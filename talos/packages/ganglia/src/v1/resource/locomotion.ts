@@ -2,7 +2,9 @@ import type { Vec3 } from '#@/src/geometry.ts';
 import { hasTerminalGroundEvent, markTerminalGoal } from '#@/src/model/goals.ts';
 import {
   interpolate,
+  prepareLocomotionBlock,
   scheduleBlock,
+  schedulePreparedBlock,
   validateOptions,
   createLocomotionRules,
   type Scheduled,
@@ -13,12 +15,13 @@ import type { LocomotionOptions, Segment } from '#@/src/movement.ts';
 import type { Route } from '#@/src/route.ts';
 export type { LocomotionState } from '#@/src/model/locomotion.ts';
 const epsilon = 1e-9;
-const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((value, axis) => value - b[axis]));
+const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const finitePoint = (point: unknown) =>
   Array.isArray(point) && point.length === 3 && point.every(Number.isFinite);
-interface Label extends Scheduled {
+interface Label extends ScheduleChoice {
+  duration: number;
+  state: LocomotionState;
   previous: Label | null;
-  transition: { block: Segment[]; allowSprint: boolean; allowDash: boolean } | null;
 }
 
 const sameContinuation = (a: LocomotionState, b: LocomotionState) => {
@@ -33,32 +36,36 @@ const sameContinuation = (a: LocomotionState, b: LocomotionState) => {
     Math.abs(a.velocity - b.velocity) > epsilon
   )
     return false;
-  if (!a.previousDirection || !b.previousDirection)
-    return a.previousDirection === b.previousDirection;
-  return a.previousDirection.every(
-    (value, axis) => Math.abs(value - b.previousDirection![axis]) <= epsilon,
+  const from = a.previousDirection;
+  const to = b.previousDirection;
+  if (!from || !to) return from === to;
+  return (
+    Math.abs(from[0] - to[0]) <= epsilon &&
+    Math.abs(from[1] - to[1]) <= epsilon &&
+    Math.abs(from[2] - to[2]) <= epsilon
   );
 };
-const dominates = (a: Scheduled, b: Scheduled) =>
-  sameContinuation(a.state, b.state) &&
+const dominates = (a: Label, b: Label) =>
   a.duration <= b.duration + epsilon &&
   a.state.energy >= b.state.energy - epsilon &&
-  a.state.delay <= b.state.delay + epsilon;
+  a.state.delay <= b.state.delay + epsilon &&
+  sameContinuation(a.state, b.state);
 // Navigation/support height joins can contain a purely vertical walk. Such a
 // join cannot establish a new horizontal gait; an existing sprint may continue.
-const horizontalWalk = (block: Segment[]) =>
-  block.some((segment) =>
-    segment.points.some(
-      (point, index) =>
-        index > 0 &&
-        Math.hypot(
-          point[0] - segment.points[index - 1][0],
-          point[2] - segment.points[index - 1][2],
-        ) > epsilon,
-    ),
-  );
+const horizontalWalk = (block: Segment[]) => {
+  for (const { points } of block)
+    for (let index = 1; index < points.length; index++) {
+      const from = points[index - 1];
+      const to = points[index];
+      if (Math.hypot(to[0] - from[0], to[2] - from[2]) > epsilon) return true;
+    }
+  return false;
+};
+const enabled = [true] as const;
+const disabled = [false] as const;
+const both = [true, false] as const;
 const walkChoices = (walking: boolean, horizontal: boolean, state: LocomotionState) =>
-  !walking ? [true] : horizontal || state.sprinting ? [true, false] : [false];
+  !walking ? enabled : horizontal || state.sprinting ? both : disabled;
 const restartsSprint = (segments: Segment[]) => {
   let running = false;
   for (const segment of segments) {
@@ -76,34 +83,33 @@ export function createLocomotion(options: LocomotionOptions) {
   return {
     initial: createLocomotionRules(options).initial,
     advance(segment: Segment, state: LocomotionState, materialize = true) {
+      const segments = [segment];
+      const block = prepareLocomotionBlock(segments);
       const walking = segment.mode === 'walk',
-        horizontal = walking && horizontalWalk([segment]);
+        horizontal = walking && horizontalWalk(segments);
       const choices = walkChoices(walking, horizontal, state);
-      return choices
-        .flatMap((choice) =>
-          (options.dash && choice && horizontal ? [true, false] : [false]).map((dashing) => {
-            // Vertical joins inspect phases to reject a recovered sprint restart.
-            // Other frontier transitions only need exact clocks and resources.
-            const scheduled = scheduleBlock(
-              [segment],
-              options,
-              state,
-              choice,
-              dashing,
-              materialize || (walking && !horizontal && choice),
-            );
-            if (scheduled && walking && !horizontal && restartsSprint(scheduled.segments))
-              return null;
-            return (
-              scheduled && {
-                ...scheduled,
-                segments: materialize ? scheduled.segments : [],
-                control: { allowSprint: choice, allowDash: dashing },
-              }
-            );
-          }),
-        )
-        .filter((scheduled) => scheduled !== null);
+      const transitions: (Scheduled & { control: ScheduleChoice })[] = [];
+      for (const allowSprint of choices)
+        for (const allowDash of options.dash && allowSprint && horizontal ? both : disabled) {
+          // Vertical joins inspect phases to reject a recovered sprint restart.
+          const scheduled = schedulePreparedBlock(
+            block,
+            options,
+            state,
+            allowSprint,
+            allowDash,
+            materialize || (walking && !horizontal && allowSprint),
+          );
+          if (!scheduled || (walking && !horizontal && restartsSprint(scheduled.segments)))
+            continue;
+          // Each returned choice owns its newly computed direction.
+          const direction = scheduled.state.previousDirection;
+          if (direction && direction !== state.previousDirection)
+            scheduled.state.previousDirection = [...direction];
+          if (!materialize && scheduled.segments.length) scheduled.segments.length = 0;
+          transitions.push({ ...scheduled, control: { allowSprint, allowDash } });
+        }
+      return transitions;
     },
   };
 }
@@ -129,8 +135,8 @@ export function chooseTypeScriptSchedule(
     {
       duration: 0,
       previous: null,
-      transition: null,
-      segments: [],
+      allowSprint: false,
+      allowDash: false,
       state: {
         energy: initialEnergy,
         minimum: initialEnergy,
@@ -145,15 +151,16 @@ export function chooseTypeScriptSchedule(
   let truncated = false;
   for (const block of blocks) {
     const next: Label[] = [];
+    const prepared = prepareLocomotionBlock(block);
     const walking = block[0].mode === 'walk',
       horizontal = walking && horizontalWalk(block);
     for (const label of labels)
       for (const allowSprint of walkChoices(walking, horizontal, label.state))
-        for (const allowDash of options.dash && allowSprint && horizontal
-          ? [true, false]
-          : [false]) {
-          const scheduled = scheduleBlock(
-            block,
+        choices: for (const allowDash of options.dash && allowSprint && horizontal
+          ? both
+          : disabled) {
+          const scheduled = schedulePreparedBlock(
+            prepared,
             options,
             label.state,
             allowSprint,
@@ -164,13 +171,16 @@ export function chooseTypeScriptSchedule(
           // Continuing an existing gait must not recover and restart sprint on
           // a height join. Only these rare candidates need materialized phases.
           if (walking && !horizontal && restartsSprint(scheduled.segments)) continue;
-          const candidate = {
-            ...scheduled,
+          const candidate: Label = {
+            state: scheduled.state,
             duration: label.duration + scheduled.duration,
             previous: label,
-            transition: { block, allowSprint, allowDash },
+            allowSprint,
+            allowDash,
           };
-          if (next.some((other) => dominates(other, candidate))) continue;
+          for (const other of next) {
+            if (dominates(other, candidate)) continue choices;
+          }
           for (let index = next.length - 1; index >= 0; index--) {
             if (dominates(candidate, next[index])) next.splice(index, 1);
           }
@@ -198,7 +208,7 @@ export function chooseTypeScriptSchedule(
 
   const choices: ScheduleChoice[] = [];
   for (let current = best; current.previous; current = current.previous) {
-    const { allowSprint, allowDash } = current.transition!;
+    const { allowSprint, allowDash } = current;
     choices.push({ allowSprint, allowDash });
   }
   return { choices: choices.reverse(), truncated, maxLabels };

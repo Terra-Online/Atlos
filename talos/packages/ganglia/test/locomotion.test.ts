@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Vec3 } from '#@/src/geometry.ts';
+import { createLocomotionRules } from '#@/src/model/locomotion.ts';
 import type { Segment } from '#@/src/movement.ts';
 import { sampleJourney } from '#@/src/playback.ts';
 import type { Route } from '#@/src/route.ts';
@@ -885,4 +886,110 @@ test('frontier transitions retain exact clocks and controls without playback geo
         playback.map((choice) => ({ ...choice, segments: [] })),
       );
     }
+});
+
+test('curved walks retain exact capped controls, resource clocks and route playback', () => {
+  const policy = {
+    speed: 2,
+    sprintSpeed: 4,
+    sprintAcceleration: 17,
+    dash: { speed: 6, duration: 0.3, cooldown: 0.8, cost: 1 },
+    stamina: {
+      capacity: 4,
+      initial: 2,
+      sprintDrain: 1,
+      activationCost: 0.5,
+      recoveryRate: 1.25,
+      recoveryDelay: 0.2,
+      reserve: 0.25,
+    },
+  };
+  const approach = walk([
+    [0, 0, 0],
+    [0.3, 0, 0.4],
+    [1.7, 0, 0.4],
+    [1.7, 0, 2],
+  ]);
+  const drop: Segment = {
+    mode: 'drop',
+    points: [
+      [1.7, 0, 2],
+      [2.1, -1, 3],
+    ],
+    times: [0, 0.31],
+  };
+  const exit = walk([
+    [2.1, -1, 3],
+    [2.1, -1, 9],
+  ]);
+  const blocks = [[approach], [drop], [exit]];
+  const capped = chooseTypeScriptSchedule(blocks, policy, 2);
+  assert.deepEqual(capped, {
+    choices: [
+      { allowSprint: true, allowDash: true },
+      { allowSprint: true, allowDash: false },
+      { allowSprint: true, allowDash: true },
+    ],
+    truncated: true,
+    maxLabels: 2,
+  });
+  const full = chooseTypeScriptSchedule(blocks, policy);
+  assert.deepEqual(full, {
+    choices: [
+      { allowSprint: true, allowDash: false },
+      { allowSprint: true, allowDash: false },
+      { allowSprint: true, allowDash: true },
+    ],
+    truncated: false,
+    maxLabels: 256,
+  });
+
+  const rules = createLocomotionRules(policy);
+  let state = rules.initial();
+  const durations = blocks.map((block, index) => {
+    const result = rules.advance(block, state, capped!.choices[index]);
+    assert.ok(result);
+    state = result.state;
+    return result.duration;
+  });
+  assert.deepEqual(durations, [0.9509803921568628, 0.31, 1.9911764705882353]);
+  assert.deepEqual(state, {
+    energy: 0.3411764705882352,
+    minimum: 0.25,
+    delay: 0,
+    sprinting: true,
+    hasActivated: true,
+    velocity: 4,
+    previousDirection: [0, 0, 1],
+    dashCooldown: 0.09117647058823519,
+    dashRemaining: 0,
+    dashCount: 2,
+  });
+
+  const result = retimeGroundRoute(route([approach, drop, exit]), policy);
+  assert.ok(result.status === 'complete');
+  assert.equal(result.cost, 6.178564011970246);
+  assert.deepEqual(
+    result.segments.map(({ mode, gait, times }) => [gait ?? mode, times]),
+    [
+      ['run', [0, 0.25]],
+      ['run', [0, 0.6499999999999999]],
+      ['sprint', [0, 0.042370241279240536]],
+      ['sprint', [0, 0.058823529411764705, 0.11764705882352941, 0.4294117647058824]],
+      ['drop', [0, 0.31]],
+      ['dash', [0, 0.3]],
+      ['sprint', [0, 0.44999999999999996]],
+      ['sprint', [0, 0.44999999999999973]],
+      ['sprint', [0, 0.0032179940148775454]],
+      ['run', [0, 0.2935640119702456]],
+    ],
+  );
+  assert.deepEqual(
+    [0.17, 1.3, 2.2].map((clock) => sampleJourney(result, clock).position),
+    [
+      [0.20400000000000001, 0, 0.272],
+      [1.7, 0, 1.7128719760595088],
+      [2.1, -1, 5.6728719760595085],
+    ],
+  );
 });

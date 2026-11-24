@@ -19,7 +19,7 @@ export interface Scheduled {
   duration: number;
 }
 const epsilon = 1e-9;
-const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((value, axis) => value - b[axis]));
+const turnAlignment = Math.cos(Math.PI / 6);
 export const interpolate = (a: Vec3, b: Vec3, fraction: number): Vec3 => [
   a[0] + (b[0] - a[0]) * fraction,
   a[1] + (b[1] - a[1]) * fraction,
@@ -99,6 +99,33 @@ function sprintDistance(seconds: number, speed: number, cap: number, acceleratio
     cap * (seconds - accelerated)
   );
 }
+/** Span geometry depends only on the input walk. Prepare it once for all
+ * resource labels and gait choices visiting the block. */
+export function prepareLocomotionBlock(segments: Segment[]) {
+  const spans = segments.map((segment) => {
+    if (segment.mode !== 'walk') return null;
+    const spans: { from: Vec3; to: Vec3; length: number; direction: Vec3 }[] = [];
+    for (let index = 1; index < segment.points.length; index++) {
+      const from = segment.points[index - 1];
+      const to = segment.points[index];
+      const length = Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2]);
+      if (length <= epsilon) continue;
+      spans.push({
+        from,
+        to,
+        length,
+        direction: [
+          (to[0] - from[0]) / length,
+          (to[1] - from[1]) / length,
+          (to[2] - from[2]) / length,
+        ],
+      });
+    }
+    return spans;
+  });
+  return { segments, spans };
+}
+
 export function scheduleBlock(
   block: Segment[],
   options: LocomotionModel,
@@ -107,9 +134,27 @@ export function scheduleBlock(
   allowDash = false,
   materialize = true,
 ): Scheduled | null {
+  return schedulePreparedBlock(
+    prepareLocomotionBlock(block),
+    options,
+    state,
+    allowSprint,
+    allowDash,
+    materialize,
+  );
+}
+
+export function schedulePreparedBlock(
+  { segments, spans }: ReturnType<typeof prepareLocomotionBlock>,
+  options: LocomotionModel,
+  state: LocomotionState,
+  allowSprint: boolean,
+  allowDash: boolean,
+  materialize: boolean,
+): Scheduled | null {
   const { sprintAcceleration, stamina, dash } = options;
-  const speed = options.speed * (block[0].boost?.multiplier ?? 1);
-  const sprintSpeed = options.sprintSpeed * (block[0].boost?.multiplier ?? 1);
+  const speed = options.speed * (segments[0].boost?.multiplier ?? 1);
+  const sprintSpeed = options.sprintSpeed * (segments[0].boost?.multiplier ?? 1);
   const drain = stamina?.sprintDrain ?? 0;
   const draining = drain > 0;
   const activationCost = stamina?.activationCost ?? 0;
@@ -128,32 +173,27 @@ export function scheduleBlock(
     sprinting = false;
     velocity = speed;
   }
-  // Frontier labels need resource states and clocks, while only the selected
-  // chain needs playback samples. Keep the same per-output clock additions in
-  // both modes: summing physical phase durations would change tie rounding.
-  type Output = { gait?: Segment['gait']; duration: number; segment?: Segment };
-  const outputs: Output[] = [];
-  for (const segment of block) {
+  // Sum elapsed samples within each playback segment, then sum those segment
+  // durations in order. Frontier clocks need the same rounding as playback.
+  const outputs: Segment[] = [];
+  let total = 0;
+  for (let index = 0; index < segments.length; index++) {
+    const segment = segments[index];
     if (segment.mode !== 'walk') {
       // A faster authored air trajectory cannot activate sprint or spend energy
       // retroactively. Only a feasible approach may establish its required gait.
       if (segment.requiredGait === 'sprint' && !sprinting) return null;
-      advanceClock(segment.times.at(-1)!);
+      const duration = segment.times.at(-1)!;
+      advanceClock(duration);
       dashRemaining = 0;
-      outputs.push({
-        duration: segment.times.at(-1)!,
-        ...(materialize
-          ? {
-              segment: {
-                ...segment,
-                points: segment.points.map((point) => [...point]),
-                times: [...segment.times],
-              },
-            }
-          : {}),
-      });
+      total += duration;
+      if (materialize)
+        outputs.push({
+          ...segment,
+          points: segment.points.map((point) => [...point]),
+          times: [...segment.times],
+        });
       if (stamina?.recoveryDuringNonWalk) {
-        const duration = segment.times.at(-1)!;
         const recovering = Math.max(0, duration - delay);
         delay = Math.max(0, delay - duration);
         energy = Math.min(stamina!.capacity, energy + recovering * recoveryRate);
@@ -163,41 +203,38 @@ export function scheduleBlock(
       previousDirection = null;
       continue;
     }
-    let output: Output | null = null;
+    let output: Segment | undefined;
+    let phaseGait: Segment['gait'];
+    let phaseDuration = 0;
     const append = (
-      gait: Segment['gait'],
+      gait: NonNullable<Segment['gait']>,
       point: Vec3 | null,
       elapsed: number,
       start: Vec3 | null,
     ) => {
-      if (!output || output.gait !== gait) {
-        output = {
-          gait,
-          duration: 0,
-          ...(materialize
-            ? { segment: { ...segment, gait, points: [[...start!]], times: [0] } }
-            : {}),
-        };
-        outputs.push(output);
+      if (phaseGait !== gait) {
+        if (phaseGait !== undefined) total += phaseDuration;
+        phaseGait = gait;
+        phaseDuration = 0;
+        if (materialize) {
+          output = { ...segment, gait, points: [start!], times: [0] };
+          outputs.push(output);
+        }
       }
-      output.duration += elapsed;
-      if (output.segment) {
-        output.segment.points.push([...point!]);
-        output.segment.times.push(output.duration);
+      phaseDuration += elapsed;
+      if (output) {
+        output.points.push(point!);
+        output.times.push(phaseDuration);
       }
     };
-    for (let index = 1; index < segment.points.length; index++) {
-      const a = segment.points[index - 1];
-      const b = segment.points[index];
-      const length = distance(a, b);
-      if (length <= epsilon) continue;
-      const direction = b.map((value, axis) => (value - a[axis]) / length);
+    for (const { from: a, to: b, length, direction } of spans[index]!) {
       if (previousDirection) {
-        const alignment = direction.reduce(
-          (sum, value, axis) => sum + value * previousDirection![axis],
-          0,
-        );
-        if (alignment < Math.cos(Math.PI / 6)) velocity = speed;
+        const alignment =
+          0 +
+          direction[0] * previousDirection[0] +
+          direction[1] * previousDirection[1] +
+          direction[2] * previousDirection[2];
+        if (alignment < turnAlignment) velocity = speed;
         // A dash pulse follows one direction. Collinear navmesh seams retain it,
         // while a geometric turn ends the pulse and keeps its paid cooldown.
         if (alignment < 1 - 1e-6) dashRemaining = 0;
@@ -220,7 +257,8 @@ export function scheduleBlock(
           dashCount++;
           sprinting = true;
           hasActivated = true;
-          output = null;
+          if (phaseGait !== undefined) total += phaseDuration;
+          phaseGait = undefined;
         }
         if (dashRemaining > epsilon) {
           const dashSpeed = dash!.speed * (segment.boost?.multiplier ?? 1);
@@ -317,19 +355,19 @@ export function scheduleBlock(
           dashBoundary,
         );
         const accelerationTime = Math.min(duration, (sprintSpeed - velocity) / sprintAcceleration);
-        const samples = [];
         const count = Math.ceil(accelerationTime / 0.1);
-        for (let sample = 1; sample <= count; sample++)
-          samples.push((accelerationTime * sample) / count);
-        if (!samples.length || duration - samples.at(-1)! > epsilon) samples.push(duration);
         const initialDistance = travelled;
         let previousTime = 0;
-        for (const sample of samples) {
+        for (let sampleIndex = 1; ; sampleIndex++) {
+          const accelerating = sampleIndex <= count;
+          if (!accelerating && sampleIndex > 1 && !(duration - previousTime > epsilon)) break;
+          const sample = accelerating ? (accelerationTime * sampleIndex) / count : duration;
           const start = materialize ? interpolate(a, b, travelled / length) : null;
-          travelled = Math.min(
-            length,
-            initialDistance + sprintDistance(sample, velocity, sprintSpeed, sprintAcceleration),
-          );
+          if (materialize)
+            travelled = Math.min(
+              length,
+              initialDistance + sprintDistance(sample, velocity, sprintSpeed, sprintAcceleration),
+            );
           append(
             'sprint',
             materialize ? interpolate(a, b, travelled / length) : null,
@@ -337,7 +375,16 @@ export function scheduleBlock(
             start,
           );
           previousTime = sample;
+          if (!accelerating) break;
         }
+        // Every sample measures distance from the same phase start. The
+        // frontier still adds every sample clock, but only needs the last distance.
+        if (!materialize)
+          travelled = Math.min(
+            length,
+            initialDistance +
+              sprintDistance(previousTime, velocity, sprintSpeed, sprintAcceleration),
+          );
         advanceClock(duration);
         velocity = Math.min(sprintSpeed, velocity + sprintAcceleration * duration);
         if (stamina) {
@@ -351,9 +398,10 @@ export function scheduleBlock(
         }
       }
     }
+    if (phaseGait !== undefined) total += phaseDuration;
   }
   return {
-    segments: materialize ? outputs.map((output) => output.segment!) : [],
+    segments: outputs,
     state: {
       energy,
       minimum,
@@ -364,7 +412,7 @@ export function scheduleBlock(
       previousDirection,
       ...(dash ? { dashCooldown, dashRemaining, dashCount } : {}),
     },
-    duration: outputs.reduce((sum, output) => sum + output.duration, 0),
+    duration: total,
   };
 }
 
