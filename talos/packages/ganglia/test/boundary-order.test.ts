@@ -70,6 +70,72 @@ test('lazy boundary ordering resumes the same regional round-robin across tied r
   );
 });
 
+test('uneven nested round-robin preserves tied prefixes and independent suspended cursors', () => {
+  const rows = [
+    ['a0', 0.1, 3],
+    ['a1', 0.2, 1],
+    ['a2', 4.1, 1],
+    ['a3', 4.2, 2],
+    ['a4', 2.1, 1],
+    ['a5', 0.3, 3],
+    ['b0', 8.1, 1],
+    ['b1', 8.2, 1],
+    ['b2', 12.1, 2],
+    ['b3', 12.2, 3],
+    ['c0', -1.1, 2],
+    ['c1', -6.1, 1],
+  ] as const;
+  const entries = rows.map(([id, x, score]) => ({ id, midpoint: [x, 0, 0], score }));
+  type Item = (typeof entries)[number];
+  const tree = boundaryTree(entries, 8, 2, 1);
+  const compare = (a: Item, b: Item) => a.score - b.score;
+  const forward = (limit: number) => boundaryOrderIterator(tree, () => true, compare, limit);
+  const reverse = (limit: number) =>
+    boundaryOrderIterator(
+      tree,
+      (entry) => !['a2', 'b0', 'c1'].includes(entry.id),
+      (a, b) => compare(b, a),
+      limit,
+    );
+  const forwardIds = ['a1', 'b0', 'c1', 'a2', 'b2', 'c0', 'a4', 'b1', 'a3', 'b3', 'a0', 'a5'];
+  const reverseIds = ['a0', 'b3', 'c0', 'a3', 'b1', 'a4', 'b2', 'a5', 'a1'];
+
+  for (const [open, ids] of [
+    [forward, forwardIds],
+    [reverse, reverseIds],
+  ] as const) {
+    for (let limit = 0; limit <= entries.length + 1; limit++) {
+      const actual = Array.from(open(limit));
+      const expected = ids.slice(0, limit);
+      assert.equal(actual.length, expected.length);
+      for (let index = 0; index < expected.length; index++) {
+        assert.equal(
+          actual[index],
+          entries.find((entry) => entry.id === expected[index]),
+        );
+      }
+    }
+  }
+
+  const first = forward(entries.length);
+  const second = reverse(entries.length);
+  assert.equal(first[Symbol.iterator](), first);
+  for (let i = 0; i < 5; i++) {
+    assert.equal(first.next().value?.id, forwardIds[i]);
+    assert.equal(second.next().value?.id, reverseIds[i]);
+  }
+  assert.deepEqual(first.return(undefined), { value: undefined, done: true });
+  assert.equal(first.next().done, true);
+  assert.deepEqual(
+    Array.from(second, (entry) => entry.id),
+    reverseIds.slice(5),
+  );
+  assert.deepEqual(
+    Array.from(forward(entries.length), (entry) => entry.id),
+    forwardIds,
+  );
+});
+
 test('streamed boundary merging deduplicates after raw ordering slots without draining unused tails', () => {
   const orders = [['a', 'b', 'c'], ['a', 'd'], [], ['e', 'b']];
   for (const [limit, expected] of [
@@ -88,6 +154,58 @@ test('streamed boundary merging deduplicates after raw ordering slots without dr
     throw new Error('Unused boundary tail was consumed');
   };
   assert.deepEqual(Array.from(interleaveBoundaryOrders([guarded(), ['a', 'b']], 2)), ['a']);
+});
+
+test('interleaving preserves lazy pulls, duplicate charges, and early termination', () => {
+  const exercise = (limit: number) => {
+    const pulls: string[] = [];
+    const track = (name: string, values: string[]): Iterable<string> => ({
+      [Symbol.iterator]() {
+        pulls.push(`open:${name}`);
+        const source = values[Symbol.iterator]();
+        return {
+          next() {
+            const next = source.next();
+            pulls.push(`${name}:${next.done ? 'done' : next.value}`);
+            return next;
+          },
+        };
+      },
+    });
+    const order = interleaveBoundaryOrders(
+      [
+        track('source', ['a', 'b', 'c']),
+        track('goal', ['a', 'd']),
+        track('empty', []),
+        track('other', ['e', 'b']),
+      ],
+      limit,
+    );
+    return { order, pulls };
+  };
+
+  const { order, pulls } = exercise(6);
+  assert.deepEqual(pulls, []);
+  assert.deepEqual(order.next(), { value: 'a', done: false });
+  assert.deepEqual(pulls, ['open:source', 'open:goal', 'open:empty', 'open:other', 'source:a']);
+  assert.deepEqual(order.next(), { value: 'e', done: false });
+  assert.deepEqual(pulls.slice(-3), ['goal:a', 'empty:done', 'other:e']);
+  assert.deepEqual(Array.from(order), ['b', 'd']);
+  assert.deepEqual(pulls.slice(8), ['source:b', 'goal:d', 'other:b']);
+
+  const early = exercise(Infinity);
+  for (const entry of early.order) {
+    assert.equal(entry, 'a');
+    break;
+  }
+  assert.equal(early.order.next().done, true);
+  assert.deepEqual(early.pulls, [
+    'open:source',
+    'open:goal',
+    'open:empty',
+    'open:other',
+    'source:a',
+  ]);
 });
 
 test('extendBoundaryTree matches full boundaryTree across empty, singleton split, multi-entry, and new cells', () => {

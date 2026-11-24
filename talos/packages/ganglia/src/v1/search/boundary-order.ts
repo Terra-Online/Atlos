@@ -133,6 +133,12 @@ export const extendBoundaryTree = <T extends Entry>(
     entryCount: base.entryCount + extra.length,
   });
 };
+type Cursor<T> =
+  | { entries: T[]; children?: never; index: number }
+  | { entries?: never; children: TreeNode<T>[]; index: number; kept: number };
+
+const exhausted = Symbol();
+
 export const boundaryOrderIterator = <T>(
   tree: BoundaryTree<T>,
   eligible: (entry: T) => boolean,
@@ -164,44 +170,57 @@ export const boundaryOrderIterator = <T>(
     best[node.slot] = first;
     return first;
   };
+  if (rank(tree) === null) return (function* () {})();
+
   // A region appears in a globally sorted list at its least-ranked eligible edge.
   // Only regions actually visited by the round-robin prefix need sorting/streams.
-  const stream = function* (node: TreeNode<T>): Generator<T> {
-    if (node.entries) {
-      const entries = node.entries;
-      const slots = node.entrySlots;
-      const picked: T[] = [];
-      for (let i = 0; i < entries.length; i++) {
-        if (included[slots[i]]) picked.push(entries[i]);
-      }
-      if (picked.length > 1) picked.sort(compare);
-      yield* picked;
-      return;
-    }
-    let active = node.children
-      .filter((child) => best[child.slot] !== null)
-      .sort((a, b) => compare(best[a.slot]!, best[b.slot]!))
-      .slice(0, limit)
-      .map(stream);
-    while (active.length) {
-      const pending = [];
-      for (const iterator of active) {
-        const next = iterator.next();
-        if (!next.done) {
-          yield next.value;
-          pending.push(iterator);
+  const cursors: (Cursor<T> | undefined)[] = [];
+  const pull = (node: TreeNode<T>): T | typeof exhausted => {
+    let cursor = cursors[node.slot];
+    if (!cursor) {
+      if (node.entries) {
+        const entries = node.entries;
+        const slots = node.entrySlots;
+        const picked: T[] = [];
+        for (let i = 0; i < entries.length; i++) {
+          if (included[slots[i]]) picked.push(entries[i]);
         }
+        if (picked.length > 1) picked.sort(compare);
+        cursor = { entries: picked, index: 0 };
+      } else {
+        const children = node.children
+          .filter((child) => best[child.slot] !== null)
+          .sort((a, b) => compare(best[a.slot]!, best[b.slot]!));
+        if (children.length > limit) children.length = Math.trunc(limit);
+        cursor = { children, index: 0, kept: 0 };
       }
-      active = pending;
+      cursors[node.slot] = cursor;
     }
+    if (cursor.entries) {
+      if (cursor.index < cursor.entries.length) return cursor.entries[cursor.index++];
+    } else {
+      const children = cursor.children;
+      // Retain surviving children in the consumed part of the array. The unread
+      // suffix stays intact while any parent or consumer is suspended.
+      while (children.length) {
+        const child = children[cursor.index++];
+        const value = pull(child);
+        if (value !== exhausted) children[cursor.kept++] = child;
+        if (cursor.index === children.length) {
+          children.length = cursor.kept;
+          cursor.index = cursor.kept = 0;
+        }
+        if (value !== exhausted) return value;
+      }
+    }
+    cursors[node.slot] = undefined;
+    return exhausted;
   };
-  if (rank(tree) === null) return (function* () {})();
   return (function* (): Generator<T> {
-    const iterator = stream(tree);
     for (let count = 0; count < limit; count++) {
-      const next = iterator.next();
-      if (next.done) return;
-      yield next.value;
+      const value = pull(tree);
+      if (value === exhausted) return;
+      yield value;
     }
   })();
 };
@@ -216,21 +235,21 @@ export const boundaryOrder = <T>(
 // The limit applies before deduplication, matching an interleaved array followed
 // by a Set. Repeated boundaries still occupy their original ordering slots.
 export function* interleaveBoundaryOrders<T>(orders: Iterable<T>[], limit: number): Generator<T> {
-  let active = orders.map((order) => order[Symbol.iterator]());
+  const active = orders.map((order) => order[Symbol.iterator]());
   const seen = new Set<T>();
   let count = 0;
   while (active.length && count < limit) {
-    const pending = [];
-    for (const iterator of active) {
-      if (count >= limit) break;
+    let kept = 0;
+    for (let index = 0; index < active.length && count < limit; index++) {
+      const iterator = active[index];
       const next = iterator.next();
       if (next.done) continue;
-      pending.push(iterator);
+      active[kept++] = iterator;
       count++;
       if (seen.has(next.value)) continue;
       seen.add(next.value);
       yield next.value;
     }
-    active = pending;
+    active.length = kept;
   }
 }
