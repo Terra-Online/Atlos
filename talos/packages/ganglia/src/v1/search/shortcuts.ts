@@ -1239,10 +1239,9 @@ function findConnections(
         start.position[2] + maxHorizontalDistance,
       ],
     };
-    const heights = new Set<number>([
-      start.position[1],
-      Math.min(bounds.max[1], Math.max(bounds.min[1], to[1])),
-    ]);
+    const otherHeight = Math.min(bounds.max[1], Math.max(bounds.min[1], to[1]));
+    const approachTime =
+      Math.max(0, horizontal(from, start.position) - profile.radius) / boundSpeed;
     for (const { query, boundary } of landingQueries) {
       const envelope = createJumpEnvelope(start.position, {
         model,
@@ -1251,8 +1250,6 @@ function findConnections(
         endpointTolerance,
         padding: boundary ? [profile.radius / 2, maxVertical, profile.radius / 2] : [0, 0, 0],
       });
-      const approachTime =
-        Math.max(0, horizontal(from, start.position) - profile.radius) / boundSpeed;
       const inset = boundary ? profile.radius / 2 : 0;
       const intersects = Number.isFinite(costLimit)
         ? (box: Bounds) => {
@@ -1284,13 +1281,22 @@ function findConnections(
             );
           }
         : envelope;
-      for (const height of heights) {
-        const target: Vec3 = [start.position[0], height, start.position[2]];
-        active.push(
-          boundary
-            ? { start, boundary: true, iterator: query.nearest(bounds, target, intersects) }
-            : { start, boundary: false, iterator: query.nearest(bounds, target, intersects) },
-        );
+      if (boundary) {
+        for (const iterator of query.nearestByHeight(
+          bounds,
+          start.position,
+          otherHeight,
+          intersects,
+        ))
+          active.push({ start, boundary, iterator });
+      } else {
+        for (const iterator of query.nearestByHeight(
+          bounds,
+          start.position,
+          otherHeight,
+          intersects,
+        ))
+          active.push({ start, boundary, iterator });
       }
     }
   }

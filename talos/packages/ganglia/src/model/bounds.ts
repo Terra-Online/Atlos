@@ -28,6 +28,13 @@ export interface BoundsIndex<T extends Bounds, G = unknown> {
     target: readonly number[],
     intersects?: (bounds: Bounds) => boolean,
   ): Generator<T>;
+  /** Independent rankings with one pure eligibility predicate for both heights. */
+  nearestByHeight(
+    bounds: Bounds,
+    target: readonly number[],
+    otherHeight: number,
+    intersects: (bounds: Bounds) => boolean,
+  ): Generator<T>[];
   empty: boolean;
   filter(eligible: (entry: T) => boolean): BoundsIndex<T, G>;
   filterGroups(eligible: (group: G) => boolean): BoundsIndex<T, G>;
@@ -861,10 +868,13 @@ const fromFlat = <T extends Bounds, G>(
     }
   };
 
-  query.nearest = function* (
+  const entryOrdinal = baseCount + (overlay?.nodeLeft.length ?? 0);
+  const overlayEntryOrdinal = entryOrdinal + baseEntries.length;
+  const nearest = function* (
     bounds: Bounds,
     target: readonly number[],
     intersects?: (bounds: Bounds) => boolean,
+    shared?: (bounds: Bounds, ordinal: number) => boolean,
   ): Generator<T> {
     if (root < 0) return;
     const qMinX = bounds.min[0],
@@ -876,9 +886,9 @@ const fromFlat = <T extends Bounds, G>(
     const tx = target[0],
       ty = target[1],
       tz = target[2];
-    const nodeMin = intersects ? [0, 0, 0] : null;
-    const nodeMax = intersects ? [0, 0, 0] : null;
-    const nodeBounds: Bounds | null = intersects ? { min: nodeMin!, max: nodeMax! } : null;
+    const nodeMin = intersects || shared ? [0, 0, 0] : null;
+    const nodeMax = intersects || shared ? [0, 0, 0] : null;
+    const nodeBounds: Bounds | null = nodeMin ? { min: nodeMin, max: nodeMax! } : null;
 
     // kind: 0 = tree node, 1 = base entry, 2 = overlay entry.
     const { ids, kinds, pushHeap, popHeap } = createNearestHeap();
@@ -903,14 +913,14 @@ const fromFlat = <T extends Bounds, G>(
         bMaxZ < qMinZ
       )
         return;
-      if (intersects) {
+      if (nodeBounds) {
         nodeMin![0] = bMinX;
         nodeMin![1] = bMinY;
         nodeMin![2] = bMinZ;
         nodeMax![0] = bMaxX;
         nodeMax![1] = bMaxY;
         nodeMax![2] = bMaxZ;
-        if (!intersects(nodeBounds!)) return;
+        if (shared ? !shared(nodeBounds, node) : !intersects!(nodeBounds)) return;
       }
       pushHeap(node, 0, boxDistSq3(bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ, tx, ty, tz));
     };
@@ -933,9 +943,14 @@ const fromFlat = <T extends Bounds, G>(
         eMaxZ < qMinZ
       )
         return;
-      if (intersects) {
+      if (intersects || shared) {
         const entry = isBase ? baseEntries[slot] : overlay!.entries[slot];
-        if (!intersects(entry)) return;
+        if (
+          shared
+            ? !shared(entry, (isBase ? entryOrdinal : overlayEntryOrdinal) + slot)
+            : !intersects!(entry)
+        )
+          return;
       }
       pushHeap(
         slot,
@@ -971,6 +986,37 @@ const fromFlat = <T extends Bounds, G>(
     }
   };
 
+  query.nearest = nearest;
+  const nearestByHeight: BoundsIndex<T, G>['nearestByHeight'] = (
+    bounds,
+    target,
+    otherHeight,
+    intersects,
+  ) => {
+    if (otherHeight === target[1] || (Number.isNaN(otherHeight) && Number.isNaN(target[1]))) {
+      return [nearest(bounds, target, intersects)];
+    }
+    // Node IDs and the two entry slot ranges are disjoint within this view.
+    // Pack 16 tri-state decisions per word and allocate words only for visited
+    // ranges. Both suspended heaps retain the same query-local decisions.
+    let decisions: Map<number, number> | undefined;
+    const shared = (box: Bounds, ordinal: number) => {
+      const block = Math.floor(ordinal / 16);
+      const shift = (ordinal & 15) * 2;
+      decisions ??= new Map();
+      const word = decisions.get(block) ?? 0;
+      const state = (word >>> shift) & 3;
+      if (state) return state === 2;
+      const accepted = intersects(box);
+      decisions.set(block, word | ((accepted ? 2 : 1) << shift));
+      return accepted;
+    };
+    return [
+      nearest(bounds, target, undefined, shared),
+      nearest(bounds, [target[0], otherHeight, target[2]], undefined, shared),
+    ];
+  };
+  query.nearestByHeight = nearestByHeight;
   query.empty = root < 0;
   let sharedStack = new Int32Array(128);
   let stackInUse = false;

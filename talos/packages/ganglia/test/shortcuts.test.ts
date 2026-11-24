@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import { createCollisionWorld } from '#@/src/collision.ts';
 import type { Surface, Vec3, Wall } from '#@/src/geometry.ts';
+import type { Bounds, BoundsIndex } from '#@/src/model/bounds.ts';
 import type { GroundArrival, GroundConnection } from '#@/src/route.ts';
 import { jumpConnection } from '#@/src/v1/motion/jumps.ts';
 import { advanceDistanceField } from '#@/src/v1/reach/distance-field.ts';
@@ -787,7 +788,7 @@ test('provided ground planners retain gait-aware shortcut bounds without repeate
   );
 });
 
-test('overlay geometries sharing IndexedBoundary objects preserve differing component splits', () => {
+test('overlay geometries sharing IndexedBoundary objects preserve differing component splits', (t) => {
   const staticSurfaces: Surface[] = [
     floor('left', 0, 4, 0, -2, 2),
     floor('bridge', 4, 6, 0, -0.5, 0.5),
@@ -911,6 +912,41 @@ test('overlay geometries sharing IndexedBoundary objects preserve differing comp
       groundPlanner: createGroundPlanner(layoutSurfaces, { ...groundOpts, walls: [idleWall] }),
     }),
   );
+
+  // The raised roof gives floor takeoffs a second ranking height. Compare the
+  // split view's bounded batches with two independent nearest traversals.
+  const raisedGoal: Vec3 = [1, 1.5, 5];
+  const batchLimits = [1, 2, 4, 8];
+  const batches = (cache: ShortcutCache) =>
+    batchLimits.map((maxCandidates) =>
+      findJumpFrontier(
+        layoutSurfaces,
+        world,
+        { ...splitQuery, to: raisedGoal, maxCandidates },
+        cache,
+      ),
+    );
+  const paired = batches({});
+  let pairedRanks = 0;
+  const useIndependentRankings = <T extends Bounds>(index: BoundsIndex<T, number>) => {
+    const filter = index.filterGroups;
+    t.mock.method(index, 'filterGroups', (eligible: (group: number) => boolean) => {
+      const view = filter(eligible);
+      view.nearestByHeight = (bounds, target, otherHeight, intersects) => {
+        const first = view.nearest(bounds, target, intersects);
+        if (target[1] === otherHeight) return [first];
+        pairedRanks++;
+        return [first, view.nearest(bounds, [target[0], otherHeight, target[2]], intersects)];
+      };
+      return view;
+    });
+  };
+  useIndependentRankings(splitCache.geometry!.boundaryIndex);
+  useIndependentRankings(splitCache.geometry!.landingIndex);
+  assert.deepEqual(batches({ geometry: splitCache.geometry }), paired);
+  assert.ok(pairedRanks > 0);
+  assert.ok(paired[0].diagnostics.neighbourChecks > 0);
+  assert.ok(paired.slice(1).some(({ diagnostics }) => diagnostics.cursor?.resumed));
 });
 
 test('single-level and nested overlays reuse base reverse adjacency and landing AABBs with exact parity', () => {

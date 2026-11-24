@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createBoundsIndex } from '#@/src/model/bounds.ts';
+import { type Bounds, createBoundsIndex } from '#@/src/model/bounds.ts';
 import type { JumpModel } from '#@/src/movement.ts';
 import { jumpDuration, jumpTravel } from '#@/src/v1/motion/jumps.ts';
 import {
@@ -82,6 +82,75 @@ test('radial envelope tests preserve rounded tangencies and exceptional magnitud
   });
   assert.equal(enormous(pointBox([5e154, 0, 5e154])), true);
   assert.equal(enormous(pointBox([1e155, 0, 1e155])), false);
+});
+
+test('paired rankings share exact tangency decisions across base and filtered slots', () => {
+  const entries = [
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 1, 0],
+    [3.00000000000034, 0, 4.000000000000453],
+    [3.000000000000342, 0, 4.000000000000456],
+    ...Array.from({ length: 25 }, (_, i) => [-4 + i / 10, i % 3, 0]),
+    ...Array.from({ length: 9 }, (_, i) => [4 + i / 10, i % 3, 1]),
+  ].map((point, id) => ({ ...pointBox(point), id }));
+  const base = createBoundsIndex(entries, ({ id }) => Number(id > 4 && id % 3 === 0));
+  const view = base.filterGroups((group) => group === 0);
+  const bounds = { min: [-6, -4, -6], max: [6, 4, 6] };
+  const envelope = createJumpEnvelope([0, 0, 0], {
+    model: { ...model, maxHorizontalSpeed: 100 },
+    maxDrop: 80,
+    maxHorizontalDistance: 5,
+  });
+  const target = [0, 0, 0];
+  const other = [0, 2, 0];
+  const expected = (counts: number[]) => {
+    const testBox = (box: Bounds) => {
+      counts['id' in box ? 1 : 0]++;
+      return envelope(box);
+    };
+    return [view.nearest(bounds, target, testBox), view.nearest(bounds, other, testBox)];
+  };
+  const paired = (height: number, counts: number[]) =>
+    view.nearestByHeight(bounds, target, height, (box) => {
+      counts['id' in box ? 1 : 0]++;
+      return envelope(box);
+    });
+
+  const singleCounts = [0, 0];
+  const single = paired(-0, singleCounts);
+  assert.equal(single.length, 1);
+  const referenceCounts = [0, 0];
+  const firstRank = [...expected(referenceCounts)[0]];
+  assert.deepEqual([...single[0]], firstRank);
+  assert.deepEqual(singleCounts, referenceCounts);
+  assert.ok(firstRank.some(({ id }) => id === 3));
+  assert.ok(!firstRank.some(({ id }) => id === 4));
+  assert.ok(firstRank.some(({ id }) => id === 1) && firstRank.some(({ id }) => id === 2));
+
+  const independentCounts = [0, 0];
+  const sharedCounts = [0, 0];
+  const independent = expected(independentCounts);
+  const shared = paired(other[1], sharedCounts);
+  assert.equal(shared.length, 2);
+  // Compare exact slots, including repeats of one entry across rankings, while
+  // alternating which heap gets ahead before the two traversals finish.
+  for (const rank of [0, 1, 1, 1, 0, 0, 1, 0]) {
+    assert.deepEqual(shared[rank].next(), independent[rank].next());
+  }
+  for (const rank of [0, 1]) assert.deepEqual([...shared[rank]], [...independent[rank]]);
+  assert.deepEqual(sharedCounts, singleCounts);
+  assert.deepEqual(
+    independentCounts,
+    sharedCounts.map((value) => 2 * value),
+  );
+  assert.notDeepEqual([...view.nearest(bounds, other, envelope)], firstRank);
+
+  // A new landing view and predicate must start with fresh decisions.
+  assert.deepEqual(
+    base.nearestByHeight(bounds, target, other[1], () => false).map((iterator) => [...iterator]),
+    [[], []],
+  );
 });
 
 test('forward and inverse node tests enclose all witnesses admitted by the existing optimistic prefilter', () => {
