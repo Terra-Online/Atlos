@@ -218,7 +218,9 @@ test('a complete root query admits the built authored entry without paying a ver
   const candidate = composeRoutes([piece], input.locomotion);
   assert.ok(candidate.status === 'complete');
   let currentCandidate = candidate;
+  let physicalCalls = 0;
   resources.solve = async (_job, request) => {
+    physicalCalls++;
     if (request.target[0] !== 19) return { status: 'ready', route: currentCandidate };
     const from = request.arrival.position,
       to = request.target;
@@ -247,6 +249,7 @@ test('a complete root query admits the built authored entry without paying a ver
   });
   try {
     const result = await solver.solve(query, { onEvent: (event) => events.push(event) });
+    assert.equal(physicalCalls, 1);
     assert.equal(result.partial, false);
     assert.equal(result.route.status, 'complete');
     if (result.route.status !== 'complete') return;
@@ -431,7 +434,10 @@ test('a verified whole-guide target approach completes once and pays the selecte
     assert.equal(result.diagnostics.truncated, true);
     assert.equal(result.diagnostics.candidateAttempts, 1);
     assert.deepEqual(calls, ['open']);
-    assert.ok(events.some((event) => event.type === 'candidate' && !event.result.partial));
+    assert.deepEqual(
+      events.filter((event) => event.type === 'candidate').map((event) => event.result.partial),
+      [false],
+    );
     await solver.solve({ starts: [arrival], goal: [20, 0, 0] });
     assert.deepEqual(calls, ['open', 'open']);
     const constrainedArrival = { ...arrival, groundRange: [0, 0] as [number, number] };

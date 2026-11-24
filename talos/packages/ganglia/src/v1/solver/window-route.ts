@@ -20,12 +20,42 @@ import {
   type PhysicalNogoodCache,
 } from '#@/src/v1/solver/scene/budget.ts';
 type Complete = Extract<Route, { status: 'complete' }>;
+type CompletedWindow = {
+  status: 'complete';
+  route: Complete;
+  pieces: Complete[];
+  evidence: unknown[];
+  diagnostics: { truncated: boolean };
+};
+type WindowBuilder<Request extends WindowRequest, Job extends WindowJob> = WindowResources<
+  Request,
+  Job
+> &
+  Pick<SceneResources<Request['source'], Job>, 'physical'>;
 type PreparedGround = {
   surfaces: Surface[];
   options: GroundOptions;
   project: ReturnType<typeof createGoalProjector>;
   planner?: ReturnType<typeof createGroundPlanner>;
 };
+
+export type CoveringWindowCounters = {
+  tailCoveringStarts: number;
+  tailCoveringCompletes: number;
+  forwardReuses: number;
+  forwardReuseSkips: number;
+};
+let coveringWindowCounters: CoveringWindowCounters | undefined;
+
+/** Attach a counter sink for a serial request in an instrumented solver worker. */
+export function setCoveringWindowCounters(counters?: CoveringWindowCounters) {
+  coveringWindowCounters =
+    counters &&
+    typeof process !== 'undefined' &&
+    process.env.GANGLIA_COVERING_WINDOW_COUNTERS === '1'
+      ? counters
+      : undefined;
+}
 
 /** One immutable resource snapshot, owned by a solver with fixed walls and locomotion.
  * Ground planning is synchronous, so concurrent queries can reuse its preparation.
@@ -85,7 +115,7 @@ const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((v, i) => v - b[i]));
 /** Poll one bounded region at a time. Candidate points only select windows;
  * completion requires physical routes and one continuous resource schedule. */
 export function createWindowRoute<Request extends WindowRequest, Job extends WindowJob>(
-  builder: WindowResources<Request, Job> & Pick<SceneResources<Request['source'], Job>, 'physical'>,
+  builder: WindowBuilder<Request, Job>,
   request: Request,
   points: Vec3[],
   settings: WindowConfig,
@@ -93,21 +123,6 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
   nogoods: PhysicalNogoodCache = createPhysicalNogoodCache(),
 ) {
   const physicalTileSpan = settings.tileSpan;
-  const gridSpan = settings.gridSpan;
-  const tiles = (a: Vec3, b: Vec3, margin: number) =>
-    [0, 2].reduce(
-      (count, axis) =>
-        count *
-        (Math.ceil(
-          (Math.ceil((Math.max(a[axis], b[axis]) + margin) / gridSpan) * gridSpan) /
-            physicalTileSpan,
-        ) -
-          Math.floor(
-            (Math.floor((Math.min(a[axis], b[axis]) - margin) / gridSpan) * gridSpan) /
-              physicalTileSpan,
-          )),
-      1,
-    );
   if (
     !Number.isFinite(settings.tileSpan) ||
     settings.tileSpan <= 0 ||
@@ -148,6 +163,33 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
     candidates.push([...point]);
   }
   if (distance(candidates.at(-1)!, request.target) > 1e-6) candidates.push([...request.target]);
+  return createWindowSearch(builder, request, candidates, settings, groundCache, nogoods);
+}
+
+function createWindowSearch<Request extends WindowRequest, Job extends WindowJob>(
+  builder: WindowBuilder<Request, Job>,
+  request: Request,
+  candidates: Vec3[],
+  settings: WindowConfig,
+  groundCache: ReturnType<typeof createWindowGroundCache>,
+  nogoods: PhysicalNogoodCache,
+) {
+  const physicalTileSpan = settings.tileSpan;
+  const gridSpan = settings.gridSpan;
+  const tiles = (a: Vec3, b: Vec3, margin: number) =>
+    [0, 2].reduce(
+      (count, axis) =>
+        count *
+        (Math.ceil(
+          (Math.ceil((Math.max(a[axis], b[axis]) + margin) / gridSpan) * gridSpan) /
+            physicalTileSpan,
+        ) -
+          Math.floor(
+            (Math.floor((Math.min(a[axis], b[axis]) - margin) / gridSpan) * gridSpan) /
+              physicalTileSpan,
+          )),
+      1,
+    );
   const pieces: Complete[] = [];
   const evidence: unknown[] = [];
   const failures = new Map<string, string>();
@@ -164,10 +206,10 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
     expansion = 0,
     running = false;
   let position = request.arrival.position;
-  const windowBounds = (last: number) => {
-    const min: Vec3 = [...position],
-      max: Vec3 = [...position];
-    for (let i = cursor; i <= last; i++)
+  const windowBounds = (last: number, start = position, first = cursor) => {
+    const min: Vec3 = [...start],
+      max: Vec3 = [...start];
+    for (let i = first; i <= last; i++)
       for (const axis of [0, 2]) {
         min[axis] = Math.min(min[axis], candidates[i][axis]);
         max[axis] = Math.max(max[axis], candidates[i][axis]);
@@ -195,10 +237,12 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
       margin: settings.margin * (expansion + 1),
     },
   });
-  let tail: ReturnType<typeof createWindowRoute<Request, Job>> | undefined;
+  let tail: ReturnType<typeof createWindowSearch<Request, Job>> | undefined;
   let tailCoversStart = false;
+  // Null marks a completed handoff already considered by the forward search.
+  let completedCoveringForward: CompletedWindow | null | undefined;
   let compactChecked = false;
-  let compact: ReturnType<typeof createWindowRoute<Request, Job>> | undefined;
+  let compact: ReturnType<typeof createWindowSearch<Request, Job>> | undefined;
   return {
     async advanceTail(options: { signal?: AbortSignal } = {}): Promise<
       | (ReturnType<typeof progress> & { coversStart?: boolean })
@@ -236,65 +280,72 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
           request.arrival.state === 'available' &&
           request.arrival.groundRange === undefined &&
           candidates[first].every((value, axis) => value === request.arrival.position[axis]);
-        tail = createWindowRoute(
-          builder,
-          {
-            ...request,
-            arrival: tailCoversStart
-              ? request.arrival
-              : {
-                  id: 'target-approach',
-                  position: candidates[first],
-                  cost: 0,
-                  state: 'available',
-                },
-          },
-          candidates.slice(first + 1),
-          settings,
-          groundCache,
-          nogoods,
-        );
+        if (tailCoversStart) {
+          // The canonical guide fits from the authored start, so the compact
+          // path cannot precede this forward search.
+          const bounds = windowBounds(candidates.length - 1, request.arrival.position, 0);
+          tailCoversStart = tiles(bounds.min, bounds.max, settings.margin) <= settings.maxTiles;
+        }
+        if (tailCoversStart) {
+          if (coveringWindowCounters) coveringWindowCounters.tailCoveringStarts++;
+          tail = createWindowSearch(builder, request, candidates, settings, groundCache, nogoods);
+        } else {
+          tail = createWindowRoute(
+            builder,
+            {
+              ...request,
+              arrival: {
+                id: 'target-approach',
+                position: candidates[first],
+                cost: 0,
+                state: 'available',
+              },
+            },
+            candidates.slice(first + 1),
+            settings,
+            groundCache,
+            nogoods,
+          );
+        }
       }
       const result = await tail.advance(options);
       // A synthetic target approach is optional evidence. Its action discovery
       // must not starve the original source's device and movement stages.
       if (!tailCoversStart && result.status === 'pending' && result.window.stage !== 'walking')
         return { status: 'incomplete' as const, reason: 'target-approach-walking-miss' };
-      return result.status === 'complete'
-        ? {
-            status: 'partial' as const,
-            route: result.route,
-            start: result.route.points[0],
-            end: result.route.points.at(-1)!,
-            evidence: result.evidence,
-            diagnostics: result.diagnostics,
-            coversStart:
-              tailCoversStart &&
-              result.route.points[0].every(
-                (value, axis) => value === request.arrival.position[axis],
-              ),
-          }
-        : result.status === 'incomplete'
-          ? { ...result, coversStart: tailCoversStart }
-          : result;
+      if (result.status === 'complete') {
+        if (tailCoversStart && completedCoveringForward === undefined) {
+          completedCoveringForward = result;
+          if (coveringWindowCounters) coveringWindowCounters.tailCoveringCompletes++;
+        }
+        return {
+          status: 'partial',
+          route: result.route,
+          start: result.route.points[0],
+          end: result.route.points.at(-1)!,
+          evidence: result.evidence,
+          diagnostics: result.diagnostics,
+          coversStart:
+            tailCoversStart &&
+            result.route.points[0].every((value, axis) => value === request.arrival.position[axis]),
+        };
+      }
+      return result.status === 'incomplete' ? { ...result, coversStart: tailCoversStart } : result;
     },
     async advance({
       maxWindows = Infinity,
       signal,
     }: { maxWindows?: number; signal?: AbortSignal } = {}): Promise<
-      | ReturnType<typeof progress>
-      | {
-          status: 'complete';
-          route: Complete;
-          pieces: Complete[];
-          evidence: unknown[];
-          diagnostics: { truncated: boolean };
-        }
+      ReturnType<typeof progress> | CompletedWindow
     > {
       if (running) throw new Error('Window query already running');
       running = true;
       try {
-        if (signal?.aborted) return progress('incomplete', 'aborted');
+        if (signal?.aborted) {
+          if (completedCoveringForward && coveringWindowCounters)
+            coveringWindowCounters.forwardReuseSkips++;
+          return progress('incomplete', 'aborted');
+        }
         if (!compactChecked) {
           compactChecked = true;
           // A coarse detour can split an authored ride even when its real
@@ -390,6 +441,32 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
               nogoods,
             );
           }
+        }
+        if (completedCoveringForward) {
+          const completed = completedCoveringForward;
+          completedCoveringForward = null;
+          if (
+            cursor === 0 &&
+            pieces.length === 0 &&
+            evidence.length === 0 &&
+            !compact &&
+            completed.evidence.length <= maxWindows
+          ) {
+            for (const piece of completed.pieces) pieces.push(piece);
+            for (const entry of completed.evidence) evidence.push(entry);
+            position = completed.route.points.at(-1)!;
+            cursor = candidates.length;
+            truncated ||= completed.diagnostics.truncated;
+            if (coveringWindowCounters) coveringWindowCounters.forwardReuses++;
+            return {
+              status: 'complete',
+              route: completed.route,
+              pieces: [...pieces],
+              evidence: [...evidence],
+              diagnostics: { truncated },
+            };
+          }
+          if (coveringWindowCounters) coveringWindowCounters.forwardReuseSkips++;
         }
         if (compact) {
           const result = await compact.advance({ maxWindows, signal });

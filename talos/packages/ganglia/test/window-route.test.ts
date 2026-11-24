@@ -11,6 +11,7 @@ import { createPhysicalNogoodCache } from '#@/src/v1/solver/scene/budget.ts';
 import {
   createWindowGroundCache,
   createWindowRoute,
+  setCoveringWindowCounters,
   type WindowConfig,
 } from '#@/src/v1/solver/window-route.ts';
 
@@ -300,6 +301,9 @@ test('target-side validation publishes only a partial route without validating t
   const prefix = await search.advance({ maxWindows: 0 });
   assert.equal(prefix.status, 'incomplete');
   if (prefix.status === 'incomplete') assert.equal(prefix.completedWindows, 0);
+  assert.equal(starts.length, 1);
+  assert.equal((await search.advance()).status, 'pending');
+  assert.equal(starts[1], 0);
 });
 
 test('sparse straight ground guides split into bounded windows without depending on polygon density', async () => {
@@ -530,6 +534,164 @@ const finishWindow = async (search: ReturnType<typeof createWindowRoute>, signal
   assert.notEqual(result.status, 'pending');
   return result;
 };
+
+const coveringFixture = (requireSplit = false) => {
+  // The last interpolated span rounds above half a tile. A second subdivision
+  // adds an extra waypoint and changes the effective physical request.
+  const target: WindowRequest['target'] = [3 * (settings.tileSpan / 2), 0, 0];
+  const arrival: WindowRequest['arrival'] = {
+    ...request.arrival,
+    position: [0, 0.125, 0],
+    cost: 7,
+  };
+  const calls: WindowRequest[] = [];
+  const builder = resources({
+    query: async () => ({ status: 'ready', output: groundPath, collision: groundPath }),
+    solve: async (job, local) => {
+      calls.push(local);
+      if (requireSplit && local.arrival.position[0] === 0 && local.target[0] === target[0])
+        return { ...job, result: { route: { status: 'no-verified-route' } } };
+      const start: WindowRequest['target'] = [
+        local.arrival.position[0],
+        0,
+        local.arrival.position[2],
+      ];
+      const length = local.target[0] - start[0];
+      const duration = length / settings.locomotion.speed;
+      return {
+        ...job,
+        result: {
+          diagnostics: { truncated: true },
+          route: {
+            status: 'complete',
+            start: local.arrival.id,
+            arrivalCost: local.arrival.cost,
+            cost: local.arrival.cost + duration,
+            length,
+            points: [start, local.target],
+            segments: [{ mode: 'walk', points: [start, local.target], times: [0, duration] }],
+          },
+        },
+      };
+    },
+  });
+  const search = createWindowRoute(
+    builder,
+    {
+      ...request,
+      arrival,
+      target,
+      waypoints: [
+        [2, 0, 0],
+        [1, 0, 0],
+      ],
+    },
+    [arrival.position, target],
+    settings,
+  );
+  return { search, calls };
+};
+
+const finishCoveringTail = async (search: ReturnType<typeof createWindowRoute>) => {
+  let tail = await search.advanceTail();
+  for (let attempt = 0; attempt < 20 && tail.status === 'pending'; attempt++)
+    tail = await search.advanceTail();
+  assert.ok(tail.status === 'partial');
+  assert.equal(tail.coversStart, false);
+  return tail;
+};
+
+test('a covering tail uses the canonical forward guide and hands off its exact result', async () => {
+  const baseline = coveringFixture();
+  const expected = await finishWindow(baseline.search);
+  assert.ok(expected.status === 'complete');
+  assert.equal(baseline.calls.length, 1);
+  assert.equal(baseline.calls[0].waypoints?.length, 4);
+
+  const { search, calls } = coveringFixture();
+  const tail = await finishCoveringTail(search);
+  assert.deepEqual(calls, baseline.calls);
+  assert.deepEqual(tail.route.points[0], [0, 0, 0]);
+  const forward = await search.advance({ maxWindows: 1 });
+  assert.deepEqual(forward, expected);
+  assert.deepEqual(await search.advance(), expected);
+  assert.equal(calls.length, 1);
+});
+
+test('a covering tail cannot satisfy an exhausted forward window budget', async () => {
+  const { search, calls } = coveringFixture();
+  const tail = await finishCoveringTail(search);
+  const blocked = await search.advance({ maxWindows: 0 });
+  assert.ok(blocked.status === 'incomplete');
+  assert.equal(blocked.reason, 'window-budget');
+  assert.equal(blocked.completedWindows, 0);
+  assert.equal(calls.length, 1);
+  const forward = await finishWindow(search);
+  assert.ok(forward.status === 'complete');
+  assert.deepEqual(forward.route, tail.route);
+  assert.equal(calls.length, 2);
+});
+
+test('a covering tail that needed a split respects a one-window forward budget', async () => {
+  const { search, calls } = coveringFixture(true);
+  const tail = await finishCoveringTail(search);
+  assert.equal(tail.evidence.length, 2);
+  const tailCalls = calls.length;
+
+  let blocked = await search.advance({ maxWindows: 1 });
+  for (let attempt = 0; attempt < 20 && blocked.status === 'pending'; attempt++)
+    blocked = await search.advance({ maxWindows: 1 });
+  assert.ok(blocked.status === 'incomplete');
+  assert.equal(blocked.reason, 'window-budget');
+  assert.equal(blocked.completedWindows, 1);
+  assert.ok(calls.length > tailCalls);
+
+  const forward = await finishWindow(search);
+  assert.ok(forward.status === 'complete');
+  assert.deepEqual(forward.route, tail.route);
+  assert.deepEqual(forward.evidence, tail.evidence);
+});
+
+test('covering handoff honors abort and records counters only with the environment gate', async (t) => {
+  const env = process.env.GANGLIA_COVERING_WINDOW_COUNTERS;
+  t.after(() => {
+    setCoveringWindowCounters();
+    if (env === undefined) delete process.env.GANGLIA_COVERING_WINDOW_COUNTERS;
+    else process.env.GANGLIA_COVERING_WINDOW_COUNTERS = env;
+  });
+  const zero = {
+    tailCoveringStarts: 0,
+    tailCoveringCompletes: 0,
+    forwardReuses: 0,
+    forwardReuseSkips: 0,
+  };
+  const counters = { ...zero };
+  delete process.env.GANGLIA_COVERING_WINDOW_COUNTERS;
+  setCoveringWindowCounters(counters);
+  const uninstrumented = coveringFixture();
+  await finishCoveringTail(uninstrumented.search);
+  assert.equal((await uninstrumented.search.advance()).status, 'complete');
+  assert.deepEqual(counters, zero);
+  assert.equal(uninstrumented.calls.length, 1);
+
+  process.env.GANGLIA_COVERING_WINDOW_COUNTERS = '1';
+  setCoveringWindowCounters(counters);
+  const { search, calls } = coveringFixture();
+  await finishCoveringTail(search);
+  const blocked = await search.advance({ signal: AbortSignal.abort() });
+  assert.ok(blocked.status === 'incomplete');
+  assert.equal(blocked.reason, 'aborted');
+  assert.equal(blocked.completedWindows, 0);
+  assert.deepEqual(counters, {
+    tailCoveringStarts: 1,
+    tailCoveringCompletes: 1,
+    forwardReuses: 0,
+    forwardReuseSkips: 1,
+  });
+  assert.equal((await search.advance()).status, 'complete');
+  assert.equal(calls.length, 1);
+  assert.equal(counters.forwardReuses, 1);
+});
 
 test('a certified repeated full failure preserves the result while still checking expanded coverage', async () => {
   const original = attemptFixture({ certified: false });
