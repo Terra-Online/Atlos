@@ -156,6 +156,39 @@
     gap: .3rem;
 }
 
+.mechanismKey {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem;
+    margin-top: .4rem;
+
+    span::before {
+        content: '';
+        display: inline-block;
+        width: .8rem;
+        margin-inline-end: .3rem;
+        vertical-align: middle;
+        border-top: 2px dashed #79c5c2;
+    }
+
+    button {
+        color: inherit;
+        background: transparent;
+        border: 1px solid currentColor;
+        border-radius: 4px;
+        font: inherit;
+        padding: .1rem .35rem;
+        cursor: pointer;
+        pointer-events: auto;
+
+        &[aria-pressed='true'] {
+            color: palette.$black-1;
+            background: palette.$primary-accent-2;
+        }
+    }
+}
+
 .legendSwatch {
     position: relative;
     display: grid;

@@ -37,6 +37,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     const [scene, setScene] = useState<MapScene>();
     const sceneRef = useRef<MapScene>(undefined);
     const [navigating, setNavigating] = useState(false);
+    const [playingMechanisms, setPlayingMechanisms] = useState(false);
     const setActiveScene = useCallback((next: MapScene | undefined) => {
         sceneRef.current = next;
         setScene(next);
@@ -137,10 +138,13 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
         }
     }, [openRegion]);
 
+    useLayoutEffect(() => scene?.playMechanisms(playingMechanisms), [scene, playingMechanisms]);
+
     useLayoutEffect(() => {
         onChromeChange({
             zoom: scene?.zoom,
-            legend: scene && current && !error ? <LayerLegend region={current.region} floor={floor} /> : undefined,
+            legend: scene && current && !error ? <LayerLegend region={current.region} floor={floor}
+                playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms} /> : undefined,
             controls: (sidebarOpen) => <MapControls sidebarOpen={sidebarOpen}
                 currentRegionKey={current?.region.regionKey ?? request?.regionKey ?? entryScope.regionKey}
                 subregion={current?.region.subregion ?? request?.subregion ?? entryScope.subregionKey}
@@ -151,7 +155,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
                     scene?.resetView();
                 }} />,
         });
-    }, [current, entryScope, error, floor, onChromeChange, onSelectView, request, scene, selectRegion]);
+    }, [current, entryScope, error, floor, onChromeChange, onSelectView, playingMechanisms, request, scene, selectRegion]);
     useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
 
     return <div className={styles.surface}>

@@ -24,6 +24,27 @@ export interface Connection {
     apex?: number;
 }
 
+export type Mechanism = {
+    id: string;
+    floors: number[];
+} & ({
+    kind: 'rock' | 'lotus';
+    path: Position[];
+    rate: number;
+    mode: 'once' | 'loop' | 'return';
+    turns?: boolean;
+    vertices: number[];
+    indices: number[];
+} | {
+    kind: 'wheel';
+    center: Position;
+    axis: Position;
+    radius: number;
+    halfWidth: number;
+    period: number;
+    sign: number;
+});
+
 export function visibleConnections(connections: Connection[], floor: number | null, tierById: ReadonlyMap<number, number>) {
     return floor === null ? connections : connections.filter((link) => link.floors.some((id) => tierById.get(id) === floor));
 }
@@ -57,6 +78,7 @@ interface Manifest {
     batches: { id: number; positions: number; indices: number }[];
     floors: Floor[];
     connections: Connection[];
+    mechanisms?: Mechanism[];
     points: Record<string, Anchor>;
     labels: (Anchor & { id: string; names: Names; site?: string })[];
     portals: Portal[];

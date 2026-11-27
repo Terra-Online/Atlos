@@ -15,6 +15,7 @@ import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch'
 import { connectionKinds, visibleConnections, type Destination, type Position, type Region } from './region';
 import { createFloorGeometry, createFloorMaterial, heightScale, worldZDirection } from './floorMesh';
 import { facilityStyle } from './facilityStyle';
+import { createMechanismLayer } from './mechanismScene';
 import { anchorClearance, createTerrainOcclusion } from './terrainOcclusion';
 import { projectPortalArrow } from './portalArrow';
 
@@ -126,6 +127,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const origin = regionBounds(region).getCenter(new Vector3());
     const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
     const world = (position: Position) => viewPoint(position, origin);
+    const mechanisms = region.mechanisms?.length ? createMechanismLayer(region, world, tierById) : undefined;
+    if (mechanisms) scene.add(mechanisms.group);
+    let mechanismPlayback = false;
     const worldBounds = new Box3();
     const floors = new Map<number, Mesh<BufferGeometry, MeshStandardMaterial>>();
     for (const batch of region.batches) {
@@ -181,6 +185,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         return { kind, dashed, lines, stops };
     });
     const updateConnections = (floor: number | null) => {
+        mechanisms?.focus(floor);
         const visible = visibleConnections(region.connections, floor, tierById);
         for (const { kind, dashed, lines, stops } of connections) {
             const segments: number[] = [], points: number[] = [];
@@ -402,6 +407,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         }
         const dashScale = Math.max(0.65, canvas.height * camera.zoom / (renderer.getPixelRatio() * frameHeight));
         for (const { dashed, lines } of connections) if (dashed) lines.material.dashScale = dashScale;
+        mechanisms?.scaleDashes(dashScale);
+        const animatingMechanisms = mechanisms?.update(time, mechanismPlayback && !cancelNavigation);
         renderer.render(scene, camera);
         if (onRender && outgoingOpacity > 0) {
             // Dimmed floors provide context during floor inspection and should let its points show through.
@@ -417,7 +424,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         }
         canvas.dataset.calls = String(renderer.info.render.calls);
         if (finish) finish(readView());
-        if (motion) invalidate();
+        if (motion || animatingMechanisms) invalidate();
     };
     function invalidate() {
         if (!disposed && !frame) frame = requestAnimationFrame(render);
@@ -645,6 +652,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     return {
         level: region.level,
         focus, world, project, invalidate,
+        playMechanisms(playing: boolean) {
+            if (!mechanisms || mechanismPlayback === playing) return;
+            if (playing) mechanisms.restart();
+            mechanismPlayback = playing;
+            invalidate();
+        },
         portalArrow: (bearing: [number, number]) => projectPortalArrow(bearing, camera.matrixWorldInverse),
         markerPixelOccluded,
         hoveredMarker,
@@ -804,6 +817,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             observer.disconnect();
             controls.dispose();
             clearPreview();
+            mechanisms?.dispose();
             for (const object of [...floors.values(), ...connections.flatMap(({ lines, stops }) => [lines, stops])]) {
                 object.geometry.dispose();
                 object.material.dispose();

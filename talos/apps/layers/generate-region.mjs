@@ -5,6 +5,7 @@ import { containsVolume } from '../../.cache/noclip/packages/package-format/src/
 import { mapRegionKeyToLocaleCode } from '../../src/data/map/label/placeIndex.ts';
 import { formatRuby, normalizeRuby } from '../../src/lib/i18n/ruby.js';
 import { boundsOf, terrainShards, unprotectedShards, vertexKey } from './terrain-shards.mjs';
+import { collectMechanisms, platformKind } from './mechanisms.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -387,7 +388,13 @@ for (const level of levels.values()) {
         return { id: e.id, target: e.targetLevelId, position, original, floor,
             bearing: [-Math.sin(angle), Math.cos(angle)] };
     });
-    const connections = facilityLinks(level.level, outdoor.get(level.scene)?.traversal, floorAt);
+    const facilities = outdoor.get(level.scene)?.traversal;
+    const connections = facilityLinks(level.level, facilities, floorAt);
+    const mechanismSources = [...new Set((facilities?.structuralObjects ?? [])
+        .filter((row) => row.level === level.level && platformKind(row.template))
+        .map((row) => row.source))];
+    const mechanismFiles = await Promise.all(mechanismSources.map((path) => read(join(data, path.replace(/^Data\//, '')))));
+    const mechanisms = collectMechanisms(level.level, facilities, mechanismFiles, floorAt);
     const traversal = traversalByScene.get(level.scene) ?? { positions: [], bounds: [] };
     const initial = vector(level.config.playerInitPos);
     const anchors = [...Object.values(points), ...labels, ...portals].map(({ position }) => position)
@@ -410,7 +417,7 @@ for (const level of levels.values()) {
         elevation, batches, points, labels, portals,
         names: levelNames,
         floors: floors.filter(({ id }) => published.has(id)).map(({ id, number, names }) => ({ id, number, names })),
-        connections,
+        connections, ...(mechanisms.length ? { mechanisms } : {}),
     };
     levelsData.set(level.level, { entry, geometry, parts, removed: displayed.removed });
 }
