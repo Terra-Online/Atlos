@@ -17,6 +17,7 @@ import {
 } from '@/store/uiPrefs';
 import Drawer from '@/component/drawer/drawer';
 import SupportModal from '@/component/shared/support/support';
+import FeedbackModal from '@/component/shared/feedback/FeedbackModal';
 import Icon from '@/assets/images/UI/observator_6.webp';
 import SidebarIcon from '@/assets/logos/sideCollap.svg?react';
 import GithubIcon from '@/assets/images/UI/media/ghicon.svg?react';
@@ -43,6 +44,7 @@ interface SideBarFrameProps {
 export const SidebarFooter = ({ mobile = false }: { mobile?: boolean }) => {
   const t = useTranslateUI();
   const [supportOpen, setSupportOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const frameStyles = mobile ? mobileStyles : styles;
   return (
     <>
@@ -50,15 +52,22 @@ export const SidebarFooter = ({ mobile = false }: { mobile?: boolean }) => {
         <a href="https://beian.miit.gov.cn/">{t('footer.icp')}</a>
       </div>
       <div className={frameStyles.socialBar}>
-        <a href="https://github.com/Terra-Online/Atlos" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="github" aria-label="GitHub"><GithubIcon /></a>
-        <a href="https://discord.gg/SJCEjH9hmr" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="discord" aria-label="Discord"><DiscordIcon /></a>
-        <a href="https://bsky.app/profile/opendfieldmap.bsky.social" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="bluesky" aria-label="Bluesky"><BskyIcon /></a>
-        <a href="https://x.com/OpenEndfieldMap" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="X/Twitter" aria-label="X/Twitter"><XIcon /></a>
-        <a href="https://qm.qq.com/q/BVsCJgzBL2" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="qq" aria-label="QQ"><QQIcon /></a>
-        <span className={frameStyles.divide} />
-        <button className={frameStyles.supportBtn} type="button" onClick={() => setSupportOpen(true)}>{t('support.title')}</button>
+        <div className={frameStyles.socialLinks}>
+          <a href="https://github.com/Terra-Online/Atlos" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="github" aria-label="GitHub"><GithubIcon /></a>
+          <a href="https://discord.gg/SJCEjH9hmr" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="discord" aria-label="Discord"><DiscordIcon /></a>
+          <a href="https://bsky.app/profile/opendfieldmap.bsky.social" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="bluesky" aria-label="Bluesky"><BskyIcon /></a>
+          <a href="https://x.com/OpenEndfieldMap" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="X/Twitter" aria-label="X/Twitter"><XIcon /></a>
+          <a href="https://qm.qq.com/q/BVsCJgzBL2" target="_blank" rel="noopener noreferrer" className={frameStyles.socialLink} data-platform="qq" aria-label="QQ"><QQIcon /></a>
+        </div>
+        <span className={frameStyles.divide} aria-hidden="true" />
+        <div className={frameStyles.footerActions}>
+          <button className={frameStyles.supportBtn} type="button" onClick={() => setSupportOpen(true)}>{t('support.title')}</button>
+          <span className={frameStyles.divide} aria-hidden="true" />
+          <button className={frameStyles.supportBtn} type="button" onClick={() => setFeedbackOpen(true)}>{t('feedback.title')}</button>
+        </div>
       </div>
       <SupportModal open={supportOpen} onClose={() => setSupportOpen(false)} onChange={setSupportOpen} />
+      <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </>
   );
 };

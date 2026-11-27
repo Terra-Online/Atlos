@@ -6,6 +6,7 @@
     --modal-header-bg: #{$grey-1};
     --modal-bg: #{$light-1};
     --modal-header-text: #{$white-1};
+    --modal-copy-text: #{$grey-1};
     --modal-icon-fill: #{$white-1};
     --modal-btn-bg: #{$white-3};
     --modal-btn-text: #{$grey-1};
@@ -15,6 +16,7 @@
     --modal-header-bg: #{$black-1};
     --modal-bg: #{$dim-1};
     --modal-header-text: #{$light-1};
+    --modal-copy-text: #{$light-1};
     --modal-icon-fill: #{$light-1};
     --modal-btn-bg: #{$mid};
     --modal-btn-text: #{$black-1};
@@ -160,6 +162,18 @@
             width: 0;
     }
 }
+.modalCopy {
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.25;
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    letter-spacing: -0.2px;
+    color: var(--modal-copy-text);
+    overflow-wrap: break-word;
+    hyphens: auto;
+    unicode-bidi: plaintext;
+}
+
 .topBlur,
 .bottomBlur {
     position: absolute;

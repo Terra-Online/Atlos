@@ -115,6 +115,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Sugerencias",
+    "body": "Escribe tu sugerencia",
+    "disclosure": "Tu sugerencia se publicará en el <a href=\"{link}\">foro de Discord</a> de OEM.<br><br>Si has iniciado sesión, la publicación también mostrará tu ID de OEM y tu apodo.",
+    "attachImage": "Adjuntar una imagen",
+    "attachmentCount": "Puedes adjuntar hasta 10 imágenes.",
+    "attachmentTotal": "El tamaño total de las imágenes no debe superar los 24 MiB.",
+    "submit": "Enviar sugerencia",
+    "sending": "Enviando a Discord…",
+    "sent": "Se ha publicado tu sugerencia. ¡Gracias!",
+    "unconfirmed": "No se ha confirmado la publicación. Consulta el foro de Discord. Tu borrador sigue aquí.",
+    "failed": "No se ha podido publicar tu sugerencia. Tu borrador sigue aquí. Inténtalo más tarde.",
+    "rateLimited": "Has enviado demasiadas sugerencias en poco tiempo. Inténtalo más tarde."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Soportado por Observator 6"

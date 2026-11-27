@@ -115,6 +115,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "ご提案",
+    "body": "ご提案の内容を入力してください",
+    "disclosure": "ご提案は OEM の <a href=\"{link}\">Discord フォーラム</a>に投稿されます。<br><br>ログインしている場合は、投稿に OEM ID とニックネームも表示されます。",
+    "attachImage": "画像を添付",
+    "attachmentCount": "画像は10枚まで添付できます。",
+    "attachmentTotal": "画像の合計サイズは24 MiB以下にしてください。",
+    "submit": "提案を送信",
+    "sending": "Discord に送信中…",
+    "sent": "投稿しました。ご提案ありがとうございます！",
+    "unconfirmed": "投稿できたか確認できませんでした。Discord フォーラムをご確認ください。下書きは残っています。",
+    "failed": "投稿できませんでした。下書きは残っています。しばらくしてからもう一度お試しください。",
+    "rateLimited": "短時間に送信できる回数を超えました。しばらくしてからもう一度お試しください。"
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Observator 6 によって提供"

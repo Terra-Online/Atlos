@@ -115,6 +115,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Suggestions",
+    "body": "Rédigez votre suggestion",
+    "disclosure": "Votre suggestion sera publiée sur le <a href=\"{link}\">forum Discord</a> d’OEM.<br><br>Si vous êtes connecté, la publication affichera aussi votre identifiant OEM et votre pseudo.",
+    "attachImage": "Joindre une image",
+    "attachmentCount": "Vous pouvez joindre jusqu’à 10 images.",
+    "attachmentTotal": "La taille totale des images ne doit pas dépasser 24 Mio.",
+    "submit": "Envoyer la suggestion",
+    "sending": "Envoi vers Discord…",
+    "sent": "Votre suggestion a été publiée. Merci !",
+    "unconfirmed": "La publication n’a pas été confirmée. Consultez le forum Discord. Votre brouillon est conservé.",
+    "failed": "Impossible de publier votre suggestion. Votre brouillon est conservé. Veuillez réessayer plus tard.",
+    "rateLimited": "Trop d’envois en peu de temps. Veuillez réessayer plus tard."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Pris en charge par Observator 6"

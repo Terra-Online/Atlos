@@ -33,23 +33,23 @@ import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin';
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin';
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
 import type { Ref } from 'react';
-import styles from '@/pages/detail/comment/comments.module.scss';
-import CommentEditorToolbar from '@/pages/detail/comment/commentEditorToolbar';
-import CommentEditorOverflow from '@/pages/detail/comment/commentEditorOverflow';
+import styles from './commentEditor.module.scss';
+import CommentEditorToolbar from './commentEditorToolbar';
+import CommentEditorOverflow from './commentEditorOverflow';
 import { getCommentLength } from '@/component/shared/comments/commentMarkdown';
 import { commentEmojiToken, getCommentEmojiUrl } from '@/component/shared/comments/emojiData';
-import { $createCommentEmojiNode, CommentEmojiNode } from '@/pages/detail/comment/commentEditorEmojiNode';
+import { $createCommentEmojiNode, CommentEmojiNode } from './commentEditorEmojiNode';
 import {
     createCommentSourceNodes,
     commentSourceShape,
     getCommentRawText,
     serializeCommentNode,
-} from '@/pages/detail/comment/commentEditorSource';
+} from './commentEditorSource';
 import {
     getCommentSelectionOffsets,
     setCommentSelectionAtOffsets,
     type SelectionOffsets,
-} from '@/pages/detail/comment/commentEditorSelection';
+} from './commentEditorSelection';
 
 const COMMENT_EDITOR_CONFIG: InitialConfigType = {
     namespace: 'point-comments',
@@ -84,10 +84,11 @@ type Props = {
     placeholder: string;
     disabled: boolean;
     onChange: (value: string) => void;
-    onSubmit: () => void;
-    onKeyDown: React.KeyboardEventHandler<HTMLDivElement>;
+    onSubmit?: () => void;
+    emojiEnabled?: boolean;
+    onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
     editorElementRef: React.RefObject<HTMLDivElement | null>;
-    onEditorReady: () => void;
+    onEditorReady?: () => void;
 };
 
 const getTextToInsert = (payload: string | InputEvent): string => {
@@ -96,8 +97,8 @@ const getTextToInsert = (payload: string | InputEvent): string => {
     return transferred ?? payload.data ?? '';
 };
 
-const getInsertionUnitLength = (source: string, offset: number): number => {
-    const emoji = /^:sns_(\d{3}):/.exec(source.slice(offset));
+const getInsertionUnitLength = (source: string, offset: number, emojiEnabled: boolean): number => {
+    const emoji = emojiEnabled && /^:sns_(\d{3}):/.exec(source.slice(offset));
     if (emoji && getCommentEmojiUrl(emoji[1])) return emoji[0].length;
     return source.codePointAt(offset)! > 0xffff ? 2 : 1;
 };
@@ -107,6 +108,7 @@ const clampCommentInsertion = (
     selectionOffsets: SelectionOffsets | null,
     incoming: string,
     maxLength: number,
+    emojiEnabled: boolean,
 ): string => {
     if (!incoming) return '';
     const start = Math.min(selectionOffsets?.anchor ?? raw.length, selectionOffsets?.focus ?? raw.length);
@@ -115,10 +117,10 @@ const clampCommentInsertion = (
     const after = raw.slice(end);
     let result = '';
     for (let offset = 0; offset < incoming.length;) {
-        const unitLength = getInsertionUnitLength(incoming, offset);
+        const unitLength = getInsertionUnitLength(incoming, offset, emojiEnabled);
         const next = incoming.slice(offset, offset + unitLength);
         const candidate = `${before}${result}${next}${after}`;
-        if (getCommentLength(candidate) > maxLength) break;
+        if (getCommentLength(candidate, emojiEnabled) > maxLength) break;
         result += next;
         offset += unitLength;
     }
@@ -132,10 +134,11 @@ const serializeCommentEditorState = (
 const replaceCommentEditorContents = (
     raw: string,
     selectionOffsets: SelectionOffsets | null,
+    emojiEnabled: boolean,
 ): void => {
     const root = $getRoot();
     const paragraph = $createParagraphNode();
-    paragraph.append(...createCommentSourceNodes(raw, $createCommentEmojiNode));
+    paragraph.append(...createCommentSourceNodes(raw, emojiEnabled ? $createCommentEmojiNode : undefined));
     root.clear();
     root.append(paragraph);
 
@@ -164,7 +167,7 @@ const isWrappedByMarker = (raw: string, start: number, end: number, marker: stri
     return true;
 };
 
-const formatCommentSelection = (format: TextFormatType | 'spoiler'): void => {
+const formatCommentSelection = (format: TextFormatType | 'spoiler', emojiEnabled: boolean): void => {
     const marker = markerByFormat[format];
     if (!marker) return;
 
@@ -189,8 +192,8 @@ const formatCommentSelection = (format: TextFormatType | 'spoiler'): void => {
         focus: moveSelectionOffset(offsets.focus),
     };
 
-    if (getCommentLength(nextRaw) > EDITOR_MAX_LENGTH) return;
-    replaceCommentEditorContents(nextRaw, nextOffsets);
+    if (getCommentLength(nextRaw, emojiEnabled) > EDITOR_MAX_LENGTH) return;
+    replaceCommentEditorContents(nextRaw, nextOffsets, emojiEnabled);
 };
 
 const CommentEditorBridge = ({
@@ -199,8 +202,10 @@ const CommentEditorBridge = ({
     disabled,
     onChange,
     onSubmit,
+    emojiEnabled,
     forwardedRef,
 }: Pick<Props, 'value' | 'maxLength' | 'disabled' | 'onChange' | 'onSubmit'> & {
+    emojiEnabled: boolean;
     forwardedRef: Ref<CommentEditorHandle>;
 }) => {
     const [editor] = useLexicalComposerContext();
@@ -215,6 +220,10 @@ const CommentEditorBridge = ({
     const controlledValueRef = useRef(value);
     controlledValueRef.current = value;
 
+    const formatSelection = useCallback((format: TextFormatType | 'spoiler') => {
+        formatCommentSelection(format, emojiEnabled);
+    }, [emojiEnabled]);
+
     const scheduleSourceParse = useCallback((raw: string) => {
         pendingSourceRawRef.current = raw;
         if (isComposingRef.current) return;
@@ -226,14 +235,14 @@ const CommentEditorBridge = ({
             pendingSourceRawRef.current = null;
             if (!nextRaw || nextRaw === lastParsedRawRef.current) return;
             const sourceShape = commentSourceShape(nextRaw);
-            if (!sourceShape.includes('format:') && !sourceShape.includes('link:') && !sourceShape.includes('emoji:')) return;
+            if (!sourceShape.includes('format:') && !sourceShape.includes('link:') && !(emojiEnabled && sourceShape.includes('emoji:'))) return;
             lastParsedRawRef.current = nextRaw;
             editor.update(() => {
                 const selectionOffsets = getCommentSelectionOffsets($getSelection());
-                replaceCommentEditorContents(nextRaw, selectionOffsets);
+                replaceCommentEditorContents(nextRaw, selectionOffsets, emojiEnabled);
             }, { tag: [HISTORY_MERGE_TAG, SKIP_SCROLL_INTO_VIEW_TAG] });
         });
-    }, [editor]);
+    }, [editor, emojiEnabled]);
 
     useLayoutEffect(() => {
         editor.setEditable(!disabled);
@@ -241,7 +250,7 @@ const CommentEditorBridge = ({
 
     useLayoutEffect(() => {
         const currentValue = serializeCommentEditorState(editor.getEditorState());
-        const nextValue = clampCommentInsertion('', null, value, EDITOR_MAX_LENGTH);
+        const nextValue = clampCommentInsertion('', null, value, EDITOR_MAX_LENGTH, emojiEnabled);
         if (isComposingRef.current) {
             // Parent state echoes editor changes through `value`. Keep those
             // updates inside Lexical; only defer a value that differs from the
@@ -268,14 +277,14 @@ const CommentEditorBridge = ({
         if (currentValue === nextValue || lastEmittedRawRef.current === nextValue) return;
         lastEmittedRawRef.current = nextValue;
         lastParsedRawRef.current = nextValue;
-        editor.update(() => replaceCommentEditorContents(nextValue, null), {
+        editor.update(() => replaceCommentEditorContents(nextValue, null, emojiEnabled), {
             // Commit external clears/restores before a later value can arrive.
             // Echoing this update to the owner can otherwise overwrite a draft
             // restored after an immediately rejected submission.
             tag: [SKIP_SCROLL_INTO_VIEW_TAG, CONTROLLED_VALUE_TAG],
             discrete: true,
         });
-    }, [editor, value]);
+    }, [editor, emojiEnabled, value]);
 
     useEffect(() => {
         const root = editor.getRootElement();
@@ -292,12 +301,12 @@ const CommentEditorBridge = ({
             pendingValueRef.current = null;
             if (pendingValue !== null) {
                 compositionSyncPendingRef.current = false;
-                const nextValue = clampCommentInsertion('', null, pendingValue, EDITOR_MAX_LENGTH);
+                const nextValue = clampCommentInsertion('', null, pendingValue, EDITOR_MAX_LENGTH, emojiEnabled);
                 lastEmittedRawRef.current = nextValue;
                 lastParsedRawRef.current = nextValue;
                 editor.update(() => {
                     const selectionOffsets = getCommentSelectionOffsets($getSelection());
-                    replaceCommentEditorContents(nextValue, selectionOffsets);
+                    replaceCommentEditorContents(nextValue, selectionOffsets, emojiEnabled);
                 }, {
                     tag: SKIP_SCROLL_INTO_VIEW_TAG,
                 });
@@ -311,7 +320,7 @@ const CommentEditorBridge = ({
             root.removeEventListener('compositionstart', handleCompositionStart);
             root.removeEventListener('compositionend', handleCompositionEnd);
         };
-    }, [editor, scheduleSourceParse]);
+    }, [editor, emojiEnabled, scheduleSourceParse]);
 
     useEffect(() => editor.registerCommand(
         KEY_DOWN_COMMAND,
@@ -327,13 +336,13 @@ const CommentEditorBridge = ({
                         : null;
             if (!format) return false;
             event.preventDefault();
-            editor.update(() => formatCommentSelection(format));
+            editor.update(() => formatSelection(format));
             lastParsedRawRef.current = serializeCommentEditorState(editor.getEditorState());
             editor.focus();
             return true;
         },
         COMMAND_PRIORITY_HIGH,
-    ), [disabled, editor]);
+    ), [disabled, editor, formatSelection]);
 
     useEffect(() => editor.registerCommand(
         CONTROLLED_TEXT_INSERTION_COMMAND,
@@ -350,12 +359,13 @@ const CommentEditorBridge = ({
                 getCommentSelectionOffsets(selection),
                 incoming,
                 EDITOR_MAX_LENGTH,
+                emojiEnabled,
             );
             if (limited) selection.insertRawText(limited);
             return true;
         },
         COMMAND_PRIORITY_HIGH,
-    ), [editor]);
+    ), [editor, emojiEnabled]);
 
     useEffect(() => editor.registerCommand(
         PASTE_COMMAND,
@@ -377,6 +387,7 @@ const CommentEditorBridge = ({
                     getCommentSelectionOffsets(selection),
                     incoming,
                     EDITOR_MAX_LENGTH,
+                    emojiEnabled,
                 );
                 if (limited) {
                     if (limited.includes('\n') || limited.includes('\t')) selection.insertRawText(limited);
@@ -384,13 +395,13 @@ const CommentEditorBridge = ({
                     const nextRaw = getCommentRawText();
                     const nextSelection = getCommentSelectionOffsets($getSelection());
                     lastParsedRawRef.current = nextRaw;
-                    replaceCommentEditorContents(nextRaw, nextSelection);
+                    replaceCommentEditorContents(nextRaw, nextSelection, emojiEnabled);
                 }
             }
             return true;
         },
         COMMAND_PRIORITY_HIGH,
-    ), [editor]);
+    ), [editor, emojiEnabled]);
 
     useEffect(() => editor.registerCommand(
         INSERT_LINE_BREAK_COMMAND,
@@ -403,12 +414,13 @@ const CommentEditorBridge = ({
                 getCommentSelectionOffsets(selection),
                 '\n',
                 EDITOR_MAX_LENGTH,
+                emojiEnabled,
             );
             if (limited) selection.insertLineBreak(selectStart);
             return true;
         },
         COMMAND_PRIORITY_HIGH,
-    ), [editor]);
+    ), [editor, emojiEnabled]);
 
     useEffect(() => editor.registerCommand(
         INSERT_PARAGRAPH_COMMAND,
@@ -421,23 +433,24 @@ const CommentEditorBridge = ({
                 getCommentSelectionOffsets(selection),
                 '\n',
                 EDITOR_MAX_LENGTH,
+                emojiEnabled,
             );
             if (limited) selection.insertLineBreak();
             return true;
         },
         COMMAND_PRIORITY_HIGH,
-    ), [editor]);
+    ), [editor, emojiEnabled]);
 
     useEffect(() => editor.registerCommand(
         KEY_ENTER_COMMAND,
         (event) => {
-            if (!event || event.shiftKey || event.isComposing) return false;
+            if (!onSubmit || disabled || !event || event.shiftKey || event.isComposing) return false;
             event.preventDefault();
-            if (getCommentLength(getCommentRawText()) <= maxLength) onSubmit();
+            if (getCommentLength(getCommentRawText(), emojiEnabled) <= maxLength) onSubmit();
             return true;
         },
         COMMAND_PRIORITY_HIGH,
-    ), [editor, maxLength, onSubmit]);
+    ), [disabled, editor, emojiEnabled, maxLength, onSubmit]);
 
     useImperativeHandle(forwardedRef, () => ({
         // Enter submits inside a Lexical update; read it without forcing a nested commit.
@@ -448,7 +461,7 @@ const CommentEditorBridge = ({
             editor.focus();
         },
         insertEmoji: (id) => {
-            if (!getCommentEmojiUrl(id) || disabled) return;
+            if (!emojiEnabled || disabled || !getCommentEmojiUrl(id)) return;
             editor.update(() => {
                 let selection = $getSelection();
                 if (!$isRangeSelection(selection)) {
@@ -462,6 +475,7 @@ const CommentEditorBridge = ({
                     getCommentSelectionOffsets(selection),
                     token,
                     EDITOR_MAX_LENGTH,
+                    emojiEnabled,
                 );
                 if (limited !== token) return;
 
@@ -477,16 +491,16 @@ const CommentEditorBridge = ({
         },
         formatText: (format) => {
             if (disabled) return;
-            editor.update(() => formatCommentSelection(format));
+            editor.update(() => formatSelection(format));
             lastParsedRawRef.current = serializeCommentEditorState(editor.getEditorState());
             editor.focus();
         },
-    }), [disabled, editor]);
+    }), [disabled, editor, emojiEnabled, formatSelection]);
 
     return (
         <>
-            <CommentEditorToolbar disabled={disabled} onFormat={formatCommentSelection} />
-            <CommentEditorOverflow maxLength={maxLength} />
+            <CommentEditorToolbar disabled={disabled} onFormat={formatSelection} />
+            <CommentEditorOverflow maxLength={maxLength} emojiEnabled={emojiEnabled} />
             <OnChangePlugin
                 ignoreHistoryMergeTagChange={false}
                 onChange={(editorState, _editor, tags) => {
@@ -508,12 +522,13 @@ const CommentEditor = forwardRef<CommentEditorHandle, Props>(({
     disabled,
     onChange,
     onSubmit,
+    emojiEnabled = true,
     onKeyDown,
     editorElementRef,
     onEditorReady,
 }, ref) => {
     const shellRef = useRef<HTMLDivElement>(null);
-    useLayoutEffect(onEditorReady, [onEditorReady]);
+    useLayoutEffect(() => onEditorReady?.(), [onEditorReady]);
 
     useLayoutEffect(() => {
         const editor = editorElementRef.current;
@@ -563,6 +578,7 @@ const CommentEditor = forwardRef<CommentEditorHandle, Props>(({
                 disabled={disabled}
                 onChange={onChange}
                 onSubmit={onSubmit}
+                emojiEnabled={emojiEnabled}
                 forwardedRef={ref}
             />
         </LexicalComposer>

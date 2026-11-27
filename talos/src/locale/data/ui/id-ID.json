@@ -115,6 +115,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Saran",
+    "body": "Tulis saran Anda",
+    "disclosure": "Saran Anda akan dipublikasikan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika sudah masuk, postingan juga akan menampilkan ID OEM dan nama panggilan Anda.",
+    "attachImage": "Lampirkan gambar",
+    "attachmentCount": "Anda dapat melampirkan hingga 10 gambar.",
+    "attachmentTotal": "Ukuran total gambar tidak boleh melebihi 24 MiB.",
+    "submit": "Kirim saran",
+    "sending": "Mengirim ke Discord…",
+    "sent": "Saran Anda telah dipublikasikan. Terima kasih!",
+    "unconfirmed": "Publikasi belum terkonfirmasi. Periksa forum Discord. Draf Anda masih tersimpan.",
+    "failed": "Saran Anda tidak dapat dipublikasikan. Draf Anda masih tersimpan. Silakan coba lagi nanti.",
+    "rateLimited": "Terlalu banyak pengiriman dalam waktu singkat. Silakan coba lagi nanti."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Didukung oleh Observator 6"

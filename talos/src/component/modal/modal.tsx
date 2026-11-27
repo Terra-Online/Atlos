@@ -4,7 +4,7 @@ import { useScrollEdges } from '@/lib/dom/useScrollEdges';
 import { useFontRegion } from '@/locale/useFontRegion';
 import type { FontScope } from '@/locale/fontLoader';
 import type { TextRun } from '@/locale/fontShards';
-import { memo, useCallback, useId, useRef, type ReactNode, type RefObject } from 'react';
+import { memo, useCallback, useId, useRef, type ClipboardEventHandler, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import styles from './modal.module.scss';
 import { PillButton } from '@/component/button/button';
@@ -23,6 +23,7 @@ export interface ModalProps {
   onClose?: () => void;
   onAfterClose?: () => void;
   onChange?: (open: boolean) => void;
+  onPasteCapture?: ClipboardEventHandler<HTMLDivElement>;
   maskClosable?: boolean;
   showClose?: boolean;
   size?: 's' | 'm' | 'l' | 'full';
@@ -86,6 +87,7 @@ export default function Modal({
   onClose,
   onAfterClose,
   onChange,
+  onPasteCapture,
   maskClosable = true,
   showClose = true,
   size = 's',
@@ -148,6 +150,7 @@ export default function Modal({
         tabIndex={-1}
         ref={setDialogRef}
         onClick={(event) => event.stopPropagation()}
+        onPasteCapture={open ? onPasteCapture : undefined}
       >
         {(title || icon || showClose) && (
           <div className={styles.modalHeader}>

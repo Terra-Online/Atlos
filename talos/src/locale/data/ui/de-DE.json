@@ -115,6 +115,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Vorschläge",
+    "body": "Schreiben Sie Ihren Vorschlag",
+    "disclosure": "Ihr Vorschlag wird im <a href=\"{link}\">Discord-Forum</a> von OEM veröffentlicht.<br><br>Wenn Sie angemeldet sind, zeigt der Beitrag auch Ihre OEM-ID und Ihren Spitznamen an.",
+    "attachImage": "Bild anhängen",
+    "attachmentCount": "Sie können bis zu 10 Bilder anhängen.",
+    "attachmentTotal": "Die Bilder dürfen zusammen höchstens 24 MiB groß sein.",
+    "submit": "Vorschlag senden",
+    "sending": "Wird an Discord gesendet…",
+    "sent": "Ihr Vorschlag wurde veröffentlicht. Vielen Dank!",
+    "unconfirmed": "Die Veröffentlichung wurde noch nicht bestätigt. Prüfen Sie das Discord-Forum. Ihr Entwurf bleibt erhalten.",
+    "failed": "Ihr Vorschlag konnte nicht veröffentlicht werden. Ihr Entwurf bleibt erhalten. Bitte versuchen Sie es später erneut.",
+    "rateLimited": "Zu viele Vorschläge in kurzer Zeit. Bitte versuchen Sie es später erneut."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Unterstützt von Observator 6"

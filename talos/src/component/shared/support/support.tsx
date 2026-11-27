@@ -1,5 +1,6 @@
 import React from 'react';
 import Modal from '@/component/modal/modal';
+import modalStyles from '@/component/modal/modal.module.scss';
 import { useTranslateUI } from '@/locale';
 import styles from '@/component/shared/support/support.module.scss';
 import parse from 'html-react-parser';
@@ -26,7 +27,7 @@ const SupportModal: React.FC<SupportProps> = ({ open, onClose, onChange }) => {
       iconScale={0.75}
     >
       <div className={styles.supportContainer}>
-        <div className={styles.beforeYouSupport}>{parse(t('support.content'))}</div>
+        <div className={modalStyles.modalCopy}>{parse(t('support.content'))}</div>
         <div className={styles.supportLinks}>
           <SquareButton onClick={() => window.open('https://www.patreon.com/cirisus/', '_blank', 'noopener,noreferrer')}>
             {t('support.patreon')}
@@ -38,7 +39,7 @@ const SupportModal: React.FC<SupportProps> = ({ open, onClose, onChange }) => {
             {t('support.afdian')}
           </SquareButton>
         </div>
-        <div className={styles.afterYouSupport}>{parse(t('support.hint'))}</div>
+        <div className={`${modalStyles.modalCopy} ${styles.afterYouSupport}`}>{parse(t('support.hint'))}</div>
       </div>
     </Modal>
   );

@@ -1,0 +1,33 @@
+$stack-width: 25rem;
+
+@mixin groups {
+    .socialLinks,
+    .footerActions {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .footerActions {
+        white-space: nowrap;
+
+        > .divide {
+            flex-shrink: 0;
+            margin-inline: 0.5rem;
+            transform: none;
+        }
+    }
+}
+
+@mixin stacked {
+    flex-direction: column;
+
+    > .divide {
+        display: none;
+    }
+
+    .socialLinks,
+    .footerActions {
+        min-height: var(--footer-row-height);
+    }
+}

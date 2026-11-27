@@ -1,6 +1,5 @@
 import { useAppDocument } from '@/platform/pictureInPicture';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import classNames from 'classnames';
 import { $getSelection, $isRangeSelection, $setSelection, type RangeSelection, type TextFormatType } from 'lexical';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import Bold from '@/assets/images/UI/format/bold.svg';
@@ -10,7 +9,7 @@ import Strikethrough from '@/assets/images/UI/format/strike.svg';
 import Code from '@/assets/images/UI/format/code.svg';
 import { FloatingActionBar } from '@/component/actionBar/ActionBar';
 import HideUI from '@/assets/logos/hideUI.svg';
-import styles from '@/pages/detail/comment/comments.module.scss';
+import styles from './commentEditor.module.scss';
 
 type Format = TextFormatType | 'spoiler';
 const actions: { format: Format; label: string; icon: string }[] = [
@@ -91,7 +90,7 @@ const CommentEditorToolbar = ({ disabled, onFormat }: {
 
     return (
         <FloatingActionBar
-            className={classNames(styles.commentActions, styles.commentFormatActions)}
+            className={styles.commentFormatActions}
             ariaLabel="Text formatting"
             selection={open ? anchor : null}
             onDismiss={dismiss}

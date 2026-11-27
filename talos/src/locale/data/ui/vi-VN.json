@@ -115,6 +115,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Góp ý",
+    "body": "Nhập góp ý của bạn",
+    "disclosure": "Góp ý của bạn sẽ được đăng trên <a href=\"{link}\">diễn đàn Discord</a> của OEM.<br><br>Nếu bạn đã đăng nhập, bài đăng cũng sẽ hiển thị ID OEM và biệt danh của bạn.",
+    "attachImage": "Đính kèm ảnh",
+    "attachmentCount": "Bạn có thể đính kèm tối đa 10 ảnh.",
+    "attachmentTotal": "Tổng dung lượng ảnh không được vượt quá 24 MiB.",
+    "submit": "Gửi góp ý",
+    "sending": "Đang gửi lên Discord…",
+    "sent": "Đã đăng góp ý của bạn. Cảm ơn bạn!",
+    "unconfirmed": "Chưa xác nhận được bài đăng. Hãy kiểm tra diễn đàn Discord. Bản nháp của bạn vẫn còn.",
+    "failed": "Không thể đăng góp ý. Bản nháp của bạn vẫn còn. Vui lòng thử lại sau.",
+    "rateLimited": "Bạn đã gửi quá nhiều góp ý trong thời gian ngắn. Vui lòng thử lại sau."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "được hỗ trợ bởi Observator 6"

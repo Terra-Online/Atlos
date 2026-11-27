@@ -117,6 +117,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "提議",
+    "body": "撰寫提議正文",
+    "disclosure": "閣下之提議將發佈於 OEM 的 <a href=\"{link}\"> Discord 論壇</a>。<br><br>若已登入，帖子亦會顯示您的 OEM ID 及暱稱。",
+    "attachImage": "另附圖片附件",
+    "attachmentCount": "最多可新增 10 張圖片。",
+    "attachmentTotal": "圖片總大小不得超過 24 MiB。",
+    "submit": "提交",
+    "sending": "正在傳送至 Discord…",
+    "sent": "發佈成功，感謝閣下提議。",
+    "unconfirmed": "暫無法確認發佈是否成功。請查看 Discord 論壇，草稿已保留。",
+    "failed": "傳送失敗，草稿已保留，請稍後再試。",
+    "rateLimited": "提交過於頻繁，請稍後再試。"
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "由 Observator 6 提供支援"

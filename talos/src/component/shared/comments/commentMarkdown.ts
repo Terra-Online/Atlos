@@ -284,7 +284,8 @@ export const parseCommentSource = (content: string): CommentSourceNode[] => (
 );
 
 // Count the serialized source while treating a rendered custom emoji as two characters.
-export const getCommentLength = (content: string): number => {
+export const getCommentLength = (content: string, emojiEnabled = true): number => {
+    if (!emojiEnabled) return content.length;
     const lengthOf = (node: CommentSourceNode): number => {
         if (node.type === 'emoji') return 2;
         if (node.type === 'text' || node.type === 'token') return node.value.length;

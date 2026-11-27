@@ -2,9 +2,9 @@ import { useEffect, useId } from 'react';
 import { $getRoot, $isElementNode, $isTextNode, type LexicalNode } from 'lexical';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { getCommentLength } from '@/component/shared/comments/commentMarkdown';
-import { serializeCommentNode } from '@/pages/detail/comment/commentEditorSource';
+import { serializeCommentNode } from './commentEditorSource';
 
-const CommentEditorOverflow = ({ maxLength }: { maxLength: number }) => {
+const CommentEditorOverflow = ({ maxLength, emojiEnabled }: { maxLength: number; emojiEnabled: boolean }) => {
     const [editor] = useLexicalComposerContext();
     const name = `comment-overflow-${useId().replace(/[^a-z0-9-]/gi, '')}`;
 
@@ -37,7 +37,7 @@ const CommentEditorOverflow = ({ maxLength }: { maxLength: number }) => {
             };
             visit($getRoot());
             const root = editor.getRootElement();
-            const count = getCommentLength(serializeCommentNode($getRoot()));
+            const count = getCommentLength(serializeCommentNode($getRoot()), emojiEnabled);
             root?.toggleAttribute('data-over-limit', count > maxLength);
             const lastLine = root
                 ? [...root.children].reverse().find((element) => element.tagName === 'P')
@@ -79,7 +79,7 @@ const CommentEditorOverflow = ({ maxLength }: { maxLength: number }) => {
             window.cancelAnimationFrame(frame);
             if (typeof CSS !== 'undefined') CSS.highlights?.delete(name);
         };
-    }, [editor, maxLength, name]);
+    }, [editor, emojiEnabled, maxLength, name]);
 
     return <style>{`::highlight(${name}) { color: var(--comment-overflow); }`}</style>;
 };

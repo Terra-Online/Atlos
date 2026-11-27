@@ -115,6 +115,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Cadangan",
+    "body": "Tulis cadangan anda",
+    "disclosure": "Cadangan anda akan disiarkan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika anda sudah log masuk, siaran itu juga akan memaparkan ID OEM dan nama gelaran anda.",
+    "attachImage": "Lampirkan imej",
+    "attachmentCount": "Anda boleh melampirkan sehingga 10 imej.",
+    "attachmentTotal": "Jumlah saiz imej mestilah 24 MiB atau kurang.",
+    "submit": "Hantar cadangan",
+    "sending": "Menghantar ke Discord…",
+    "sent": "Cadangan anda telah disiarkan. Terima kasih!",
+    "unconfirmed": "Siaran belum dapat disahkan. Semak forum Discord. Draf anda masih ada.",
+    "failed": "Cadangan anda tidak dapat disiarkan. Draf anda masih ada. Sila cuba lagi kemudian.",
+    "rateLimited": "Terlalu banyak penghantaran dalam masa yang singkat. Sila cuba lagi kemudian."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Disokong oleh Observator 6"

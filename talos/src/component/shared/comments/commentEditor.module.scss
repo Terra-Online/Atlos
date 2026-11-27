@@ -1,0 +1,324 @@
+@use '@/styles/palette.scss' as *;
+@use '@/styles/curves.scss' as *;
+
+:root, :root[data-theme='light'] {
+    --comment-text: #{$black-1};
+    --comment-meta: #{$grey-1};
+    --comment-muted: #{$grey-2};
+    --comment-line: #{$grey-2};
+    --comment-input-bg: #{$white-0};
+    --comment-submit: #{$grey-1};
+    --comment-submit-active: #{$secondary-accent-4};
+    --comment-link: #{$primary-accent-6};
+    --comment-overflow: #{$primary-accent-7};
+}
+
+:root[data-theme='dark'] {
+    --comment-text: #{$black-1};
+    --comment-meta: #{$grey-1};
+    --comment-muted: #{$grey-2};
+    --comment-line: #{$grey-2};
+    --comment-input-bg: #{$white-0};
+    --comment-submit: #{$grey-1};
+    --comment-submit-active: #{$secondary-accent-4};
+    --comment-link: #{$primary-accent-6};
+    --comment-overflow: #{$primary-accent-7};
+}
+
+.commentInputBar {
+    position: relative;
+    display: block;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 0.75rem 0.85rem 0.75rem 1.25rem;
+    background: var(--comment-input-bg);
+    border-radius: 1rem;
+    box-shadow: 0 0.5rem 1rem rgba($black-0, 0.15);
+    transition: padding 0.18s $standard-curve;
+
+    @supports (corner-shape: superellipse(1.5)) {
+        /* stylelint-disable-next-line property-no-unknown */
+        corner-shape: superellipse(1.5);
+        border-radius: 1.5rem;
+    }
+
+    &[data-replying='true'] {
+        padding-top: 0.65rem;
+    }
+}
+
+.commentInputStack {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0;
+}
+
+.commentReplyQuoteShell {
+    font-family:
+        'HMSans_EN', 'UD_ShinGo Regular', HMSans, 'Noto Sans SC',
+        'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    letter-spacing: -.2px;
+    font-weight: 400;
+    font-size: 0.85em;
+    display: grid;
+    grid-template-rows: 0fr;
+    min-width: 0;
+    margin-bottom: 0;
+    color: var(--comment-text);
+    opacity: 0;
+    overflow: hidden;
+    transform: translateY(-0.15rem);
+    transition:
+        grid-template-rows 0.18s $standard-curve,
+        margin-bottom 0.18s $standard-curve,
+        opacity 0.16s ease,
+        transform 0.18s $standard-curve;
+
+    &[data-visible='true'] {
+        grid-template-rows: 1fr;
+        margin-bottom: 0.35rem;
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.commentInputRow {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(2rem, auto);
+    grid-template-areas: 'editor submit';
+    align-items: center;
+    gap: 0 0.5rem;
+    min-width: 0;
+
+    &[data-has-action='true'] {
+        grid-template-columns: minmax(0, 1fr) auto auto;
+        grid-template-areas: 'editor action submit';
+    }
+}
+
+.commentEditorLoading {
+    grid-area: editor;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    height: 2rem;
+}
+
+.commentFormatActions :is(
+    [data-action='bold'],
+    [data-action='italic'],
+    [data-action='underline'],
+    [data-action='strikethrough']
+) img {
+    width: 0.75rem;
+    height: 0.75rem;
+}
+
+.commentInput {
+    grid-area: editor;
+    font-family: 'Fedra Sans Pro', 'Noto Sans SC', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: 0.9125rem;
+    letter-spacing: -.2px;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: normal;
+    display: block;
+    margin: 0;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 2rem;
+    box-sizing: border-box;
+    padding: 0.35rem 0;
+    border: 0;
+    outline: none;
+    overflow-y: visible;
+    background: transparent;
+    position: relative;
+    color: var(--comment-text);
+    caret-color: var(--comment-text);
+
+    > p {
+        margin: 0;
+    }
+
+    &[contenteditable='false'] {
+        cursor: default;
+        opacity: 0.6;
+    }
+}
+
+.commentEditorUnderline {
+    text-decoration-line: underline;
+}
+
+.commentEditorItalic {
+    font-style: italic;
+}
+
+.commentEditorStrikethrough {
+    text-decoration-line: line-through;
+}
+
+.commentEditorUnderlineStrikethrough {
+    text-decoration-line: underline line-through;
+}
+
+.commentInput + [aria-hidden='true'] {
+    position: absolute;
+    display: block;
+    top: 50%;
+    left: 0;
+    width: 100%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    user-select: none;
+    transition: opacity 0.2s, filter 0.15s;
+    will-change: opacity, filter;
+}
+
+.commentInput a {
+    color: $primary-accent-6;
+    text-decoration: underline;
+    text-underline-offset: 0.12em;
+}
+
+.commentInput:focus + [aria-hidden='true'] {
+    opacity: 0;
+    filter: blur(6px);
+}
+
+.commentInputPlaceholder {
+    display: block;
+    font-family: 'Fedra Sans Pro', 'Noto Sans SC', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: 0.9125rem;
+    letter-spacing: -.2px;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--comment-muted);
+    font-style: italic;
+}
+
+.commentEmojiDecorator {
+    display: inline-block;
+    width: 1.25rem;
+    height: 1.25rem;
+    min-width: 1.25rem;
+    max-width: 1.25rem;
+    min-height: 1.25rem;
+    max-height: 1.25rem;
+    box-sizing: border-box;
+    overflow: hidden;
+    margin: 0 0.08em;
+    line-height: 0;
+    vertical-align: -0.35rem;
+
+    .commentEmoji {
+        display: block;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        max-width: 100%;
+        min-height: 0;
+        max-height: 100%;
+        margin: 0;
+        vertical-align: initial;
+    }
+}
+
+.commentSubmit {
+    grid-area: submit;
+    width: 1.25rem;
+    height: 1.25rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--comment-submit);
+    background: transparent;
+    cursor: pointer;
+    transition: color 0.3s ease, transform 0.2s ease, opacity 0.2s ease;
+
+    svg {
+        width: 100%;
+        height: 100%;
+        fill: currentcolor;
+        filter: drop-shadow(0 2px 2px rgba($black-0, 0.25));
+    }
+    &:hover:not(:disabled), &:focus-visible {
+        color: var(--comment-submit-active);
+        transform: translateY(-1px);
+        outline: none;
+    }
+    &:disabled {
+        cursor: default;
+        opacity: 0.5;
+    }
+}
+
+.commentEditorShell {
+    grid-area: editor;
+    position: relative;
+    min-width: 0;
+    height: var(--comment-editor-height, auto);
+    overflow: clip;
+    transition: height 0.18s $standard-curve;
+}
+
+.commentInput > p:last-child::after {
+    content: attr(data-comment-length);
+    display: none;
+    white-space: nowrap;
+    color: var(--comment-overflow);
+    font-family: 'Fedra Sans Pro', sans-serif;
+    font-feature-settings: 'lnum' 1;
+    font-variant-numeric: lining-nums;
+    font-size: 0;
+    font-weight: 500;
+    font-style: normal;
+    line-height: 0;
+    letter-spacing: 0;
+    pointer-events: none;
+    user-select: none;
+    opacity: 0;
+    visibility: hidden;
+    filter: blur(6px);
+    transition:
+        display 0.3s allow-discrete,
+        font-size 0.18s $standard-curve,
+        opacity 0.3s,
+        filter 0.2s,
+        visibility 0s 0.3s;
+}
+
+.commentInput[data-over-limit] > p:last-child::after {
+    display: inline;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+    filter: blur(0);
+}
+
+.commentEmojiDecorator[data-over-limit] {
+    background: rgba($primary-accent-7, 0.25);
+    outline: 1px solid $primary-accent-7;
+    border-radius: 0.2rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .commentInputBar,
+    .commentReplyQuoteShell,
+    .commentEditorShell,
+    .commentInput > p:last-child::after {
+        transition: none;
+    }
+}

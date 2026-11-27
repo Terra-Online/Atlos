@@ -115,6 +115,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Öneriler",
+    "body": "Önerinizi yazın",
+    "disclosure": "Öneriniz OEM’in <a href=\"{link}\">Discord forumunda</a> yayımlanacak.<br><br>Oturum açtıysanız gönderide OEM kimliğiniz ve takma adınız da görünecek.",
+    "attachImage": "Görsel ekle",
+    "attachmentCount": "En fazla 10 görsel ekleyebilirsiniz.",
+    "attachmentTotal": "Görsellerin toplam boyutu 24 MiB’ı aşmamalıdır.",
+    "submit": "Öneriyi gönder",
+    "sending": "Discord’a gönderiliyor…",
+    "sent": "Öneriniz yayımlandı. Teşekkürler!",
+    "unconfirmed": "Yayımlama doğrulanamadı. Discord forumunu kontrol edin. Taslağınız duruyor.",
+    "failed": "Öneriniz yayımlanamadı. Taslağınız duruyor. Lütfen daha sonra tekrar deneyin.",
+    "rateLimited": "Kısa sürede çok fazla gönderim yaptınız. Lütfen daha sonra tekrar deneyin."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Observator 6 tarafından desteklenmektedir"

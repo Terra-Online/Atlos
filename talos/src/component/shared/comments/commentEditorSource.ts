@@ -13,6 +13,7 @@ import {
     type CommentFormat,
     type CommentSourceNode,
 } from '@/component/shared/comments/commentMarkdown';
+import { commentEmojiToken } from '@/component/shared/comments/emojiData';
 
 type EmojiNodeFactory = (id: string) => LexicalNode;
 
@@ -39,14 +40,14 @@ const createSourceTextNodes = (value: string, formats: TextFormatType[], token =
 
 const createNodesFromSource = (
     nodes: CommentSourceNode[],
-    createEmoji: EmojiNodeFactory,
+    createEmoji: EmojiNodeFactory | undefined,
     formats: TextFormatType[] = [],
     spoiler = false,
 ): LexicalNode[] => (
     nodes.flatMap((node) => {
         if (node.type === 'text') return createSourceTextNodes(node.value, formats, false, spoiler);
         if (node.type === 'token') return createSourceTextNodes(node.value, [], true);
-        if (node.type === 'emoji') return [createEmoji(node.id)];
+        if (node.type === 'emoji') return [createEmoji?.(node.id) ?? $createTextNode(commentEmojiToken(node.id))];
         if (node.type === 'format') {
             const format = node.format === 'boldItalic'
                 ? [...formats, 'bold' as const, 'italic' as const]
@@ -78,7 +79,7 @@ export const serializeCommentNode = (node: LexicalNode): string => {
 
 export const getCommentRawText = (): string => serializeCommentNode($getRoot());
 
-export const createCommentSourceNodes = (raw: string, createEmoji: EmojiNodeFactory): LexicalNode[] => (
+export const createCommentSourceNodes = (raw: string, createEmoji?: EmojiNodeFactory): LexicalNode[] => (
     createNodesFromSource(parseCommentSource(raw), createEmoji)
 );
 

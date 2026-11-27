@@ -115,6 +115,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Förslag",
+    "body": "Skriv ditt förslag",
+    "disclosure": "Ditt förslag publiceras på OEM:s <a href=\"{link}\">Discord-forum</a>.<br><br>Om du är inloggad visas även ditt OEM-ID och ditt smeknamn i inlägget.",
+    "attachImage": "Bifoga en bild",
+    "attachmentCount": "Du kan bifoga upp till 10 bilder.",
+    "attachmentTotal": "Bildernas totala storlek får vara högst 24 MiB.",
+    "submit": "Skicka förslag",
+    "sending": "Skickar till Discord…",
+    "sent": "Ditt förslag har publicerats. Tack!",
+    "unconfirmed": "Publiceringen har inte bekräftats. Kontrollera Discord-forumet. Ditt utkast finns kvar.",
+    "failed": "Det gick inte att publicera ditt förslag. Ditt utkast finns kvar. Försök igen senare.",
+    "rateLimited": "För många förslag har skickats på kort tid. Försök igen senare."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Stöds av Observator 6"
