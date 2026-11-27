@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, StrictMode, type CSSProperties } from 'react';
+import { useState, useEffect, useRef, StrictMode, type CSSProperties, type ReactNode } from 'react';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import { useRetryImport } from '@/lib/dom/useRetryImport';
 import L from 'leaflet';
@@ -24,6 +24,7 @@ import { useLocatorStore } from '@/store/locator';
 import { useUIVisibility } from '@/pages/uiOverlay/useUIVisibility';
 import { observeProgressStorage } from '@/store/userRecord';
 import { useHistoryStore } from '@/store/history';
+import type { ZoomMap } from '@/pages/scale/scale';
 
 const loadUserGuide = () => import('@/pages/userGuide/UserGuide');
 
@@ -36,7 +37,11 @@ declare global {
     }
 }
 
-function MapPage() {
+interface MapPageProps {
+    surface?: { canvas: ReactNode; controls: (sidebarOpen: boolean) => ReactNode; zoom?: ZoomMap };
+}
+
+function MapPage({ surface }: MapPageProps) {
     useEffect(() => observeProgressStorage(() => useHistoryStore.getState().clear()), []);
     // Use persisted sidebar open state as the single source of truth
     const isSidebarOpen = useSidebarOpen();
@@ -59,9 +64,9 @@ function MapPage() {
     const locatorAuthOpen = useLocatorStore((state) => state.authOpen);
 
     // Keyboard shortcuts & map multi-select
-    useKeyboardShortcuts(mapInstance, shortcutDocument, { showUI });
+    useKeyboardShortcuts(mapInstance ?? surface?.zoom, shortcutDocument, { showUI });
     useMapMultiSelect(mapInstance);
-    useLocator(mapInstance);
+    useLocator(mapInstance, Boolean(surface));
 
     useEffect(() => {
         // Safari gestures can start on floating UI and body-level portals, not
@@ -158,30 +163,29 @@ function MapPage() {
 
     return (
         <StrictMode>
-            <MetaHelper />
+            {!surface && <MetaHelper />}
             {uiVisible && (
                 <>
                     <DomainBanner />
                     <LocatorBanner />
-                    {locatorAuthOpen && (
-                        <LocationAuth />
-                    )}
+                    {locatorAuthOpen && <LocationAuth />}
                     <EndfieldBindingHost />
                 </>
             )}
-            <div className='app theme-transition-scope' style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
+            <div className='app theme-transition-scope' data-map-ui-hidden={!uiVisible} style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
                 {UserGuide && (
                     <ErrorBoundary>
                         <UserGuide
                             map={mapInstance}
                             visible={uiVisible}
                             onReady={() => setUserGuideReady(true)}
+                            keepRegion={Boolean(surface)}
                         />
                     </ErrorBoundary>
                 )}
                 {/* Map layer - always fill the entire window */}
                 <ErrorBoundary>
-                    <Map onMapReady={handleMapReady} />
+                    {surface ? surface.canvas : <Map onMapReady={handleMapReady} />}
                 </ErrorBoundary>
                 {/* UI layer - floats over the map */}
                 <UIOverlay
@@ -191,6 +195,8 @@ function MapPage() {
                     showVisibilityControl={showVisibilityControl}
                     onToggleUI={toggleUI}
                     userGuideReady={userGuideReady}
+                    mapControls={surface?.controls}
+                    zoom={surface?.zoom}
                 />
                 {/* Sidebar layer - floats over the map */}
                 <SideBar

@@ -1,7 +1,7 @@
 import IconButton from '@/component/button/IconButton';
 import React, { useMemo } from 'react';
 import styles from '@/component/regionSwitch/regionSwitch.module.scss';
-import { useCurrentLayer, useSetCurrentLayer, useLayerStore } from '@/store/layer';
+import { useCurrentLayer, useSetCurrentLayer, useLayerStore, type LayerType } from '@/store/layer';
 import classNames from 'classnames';
 import LayerIcon from '@/assets/images/UI/layer.svg?react';
 import SatelliteIcon from '@/assets/logos/_Satellite.svg?react';
@@ -13,7 +13,6 @@ import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
 import { useSwitchMenu } from '@/pages/regSwitch/useSwitchMenu';
 import { usePresence } from '@/lib/dom/usePresence';
-
 const getContainerStyle = (selectedIndex: number, isMobile: boolean) => {
     if (selectedIndex < 0) return {};
 
@@ -31,22 +30,25 @@ const getContainerStyle = (selectedIndex: number, isMobile: boolean) => {
     };
 };
 
-const LayerSwitch: React.FC<{
+export const LayerSwitch: React.FC<{
     isSidebarOpen: boolean;
-}> = ({ isSidebarOpen }) => {
+    selection?: { layers: readonly LayerType[]; layer: LayerType; select: (layer: LayerType) => void; onOpen?: () => void };
+}> = ({ isSidebarOpen, selection }) => {
     const { isMobile } = useDevice();
     const t = useTranslateUI();
     const { currentRegionKey } = useRegion();
-    const currentLayer = useCurrentLayer();
+    const storedLayer = useCurrentLayer();
+    const currentLayer = selection?.layer ?? storedLayer;
     const satellite = useLayerStore((state) => state.satellite);
     const setSatellite = useLayerStore((state) => state.setSatellite);
-    const supportsSatellite = hasSatelliteTiles(currentRegionKey);
+    const supportsSatellite = !selection && hasSatelliteTiles(currentRegionKey);
     const satelliteActive = supportsSatellite && satellite && currentLayer === 'M';
-    const setCurrentLayer = useSetCurrentLayer();
+    const setStoredLayer = useSetCurrentLayer();
+    const setCurrentLayer = selection?.select ?? setStoredLayer;
     const forceLayerSubOpen = useForceLayerSubOpen();
 
     // Get available layers for current region
-    const availableLayers = getAvailableLayers(currentRegionKey);
+    const availableLayers = selection?.layers ?? getAvailableLayers(currentRegionKey);
     const hasSubmenu = availableLayers.length > 1 || availableLayers[0] !== 'M';
     const menu = useSwitchMenu(hasSubmenu);
     const open = hasSubmenu && (menu.activeKey !== null || forceLayerSubOpen);
@@ -96,8 +98,12 @@ const LayerSwitch: React.FC<{
                 >
                     <IconButton className={styles.mainAction} data-guide="layer-main-toggle" label={t('mapControls.layerSelect')} pressed={!satelliteActive} onClick={() => {
                         menu.open('layers');
-                        setSatellite(false);
-                        setCurrentLayer('M');
+                        if (selection) {
+                            selection.onOpen?.();
+                        } else {
+                            setSatellite(false);
+                            setCurrentLayer('M');
+                        }
                     }}>
                         <div className={styles.icon}><LayerIcon /></div>
                     </IconButton>
@@ -146,5 +152,3 @@ const LayerSwitch: React.FC<{
         </div>
     );
 };
-
-export { LayerSwitch };

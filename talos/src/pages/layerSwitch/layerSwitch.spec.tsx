@@ -12,6 +12,23 @@ vi.mock('@/services/map/tileCoverage', async (original) => ({ ...await original<
 vi.mock('@/assets/logos/_Satellite.svg?react', () => ({ default: () => null }));
 afterEach(() => { cleanup(); useLayerStore.setState({ satellite: false }); });
 
+it('uses the supplied layer choices and keeps the selected layer when opening the menu', () => {
+    useLayerStore.setState({ currentLayer: 'B1', satellite: true });
+    const select = vi.fn();
+    const onOpen = vi.fn();
+    render(<LayerSwitch isSidebarOpen={false} selection={{ layers: ['L3', 'L2', 'L1', 'M'], layer: 'L3', select, onOpen }} />);
+    const main = screen.getByRole('button', { name: 'mapControls.layerSelect' });
+    fireEvent.pointerEnter(main, { pointerType: 'mouse' });
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(main);
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(select).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Layer B1' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Layer L2' }));
+    expect(select).toHaveBeenCalledWith('L2');
+    expect(useLayerStore.getState()).toMatchObject({ currentLayer: 'B1', satellite: true });
+});
+
 it('allows keyboard activation of the floor control and keeps floor choices outside the main button', () => {
     useLayerStore.setState({ currentLayer: 'B1', satellite: true });
     render(<LayerSwitch isSidebarOpen={false} />);

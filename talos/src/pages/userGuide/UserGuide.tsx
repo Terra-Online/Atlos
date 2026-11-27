@@ -32,9 +32,10 @@ interface UserGuideProps {
     map?: L.Map;
     visible?: boolean;
     onReady?: () => void;
+    keepRegion?: boolean;
 }
 
-const UserGuide = ({ map, visible = true, onReady }: UserGuideProps) => {
+const UserGuide = ({ map, visible = true, onReady, keepRegion = false }: UserGuideProps) => {
     const { isMobile } = useDevice();
     const { width: viewportWidth, height: viewportHeight } = useAppViewport();
     const initialGuideDeviceRef = useRef<'mobile' | 'desktop'>(isMobile ? 'mobile' : 'desktop');
@@ -51,12 +52,12 @@ const UserGuide = ({ map, visible = true, onReady }: UserGuideProps) => {
     const replaceUserGuideStepCompleted = useReplaceUserGuideStepCompleted();
 
     useEffect(() => {
-        if (!isUserGuideOpen) return;
+        if (!isUserGuideOpen || keepRegion) return;
         const regionState = useRegion.getState();
         if (regionState.currentRegionKey !== DEFAULT_REGION) {
             regionState.setCurrentRegion(DEFAULT_REGION);
         }
-    }, [isUserGuideOpen]);
+    }, [isUserGuideOpen, keepRegion]);
 
     const [showIntro, setShowIntro] = useState(true);
     const guideEpoch = useRef(0);

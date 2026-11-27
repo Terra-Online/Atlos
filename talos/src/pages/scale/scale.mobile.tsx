@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import L from 'leaflet';
+import type { ZoomMap } from '@/pages/scale/scale';
 import styles from '@/pages/scale/scale.module.scss';
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const calcScale = (z: number, min: number, max: number) => clamp((z - min) / (max - min), 0, 1);
 
-const ScaleMobile = ({ map }: { map: L.Map }) => {
+const ScaleMobile = ({ map }: { map: ZoomMap }) => {
     const [zoomLevel, setZoomLevel] = useState(map?.getZoom() ?? 0);
     const [bounds, setBounds] = useState({
         min: map?.getMinZoom() ?? 0,

@@ -6,7 +6,8 @@ import React, {
     useMemo,
 } from 'react';
 import styles from '@/pages/scale/scale.module.scss';
-import L from 'leaflet';
+import type L from 'leaflet';
+import type { ZoomMap } from '@/pages/scale/scale';
 import { useAppPictureInPicture } from '@/platform/pictureInPicture';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
@@ -14,7 +15,7 @@ import { useTranslateUI } from '@/locale';
 const calculateScale = (current: number, min: number, max: number) =>
     Math.max(0, Math.min(1, (current - min) / (max - min)));
 
-const ScaleDesktop = ({ map }: { map: L.Map }) => {
+const ScaleDesktop = ({ map, pipMap }: { map: ZoomMap; pipMap?: L.Map }) => {
     const tUI = useTranslateUI();
     const [zoomLevel, setZoomLevel] = useState(map?.getZoom() || 0);
     const [zoomBounds, setZoomBounds] = useState({
@@ -26,7 +27,7 @@ const ScaleDesktop = ({ map }: { map: L.Map }) => {
     const animationFrameRef = useRef<number>(null);
     const isZoomingRef = useRef<boolean>(false);
     const targetZoomRef = useRef<number>(null);
-    const pictureInPicture = useAppPictureInPicture(map);
+    const pictureInPicture = useAppPictureInPicture(pipMap);
 
     const ZOOM_STEP = 0.5; // +/- step
 
@@ -121,8 +122,8 @@ const ScaleDesktop = ({ map }: { map: L.Map }) => {
         const handleZoomStart = () => {
             isZoomingRef.current = true;
         };
-        const handleZoomAnim = (e: L.ZoomAnimEvent) => {
-            if (isZoomingRef.current) {
+        const handleZoomAnim = (e: L.LeafletEvent) => {
+            if (isZoomingRef.current && 'zoom' in e && typeof e.zoom === 'number') {
                 const currentZoom = e.zoom;
                 const scale = calculateScale(
                     currentZoom,

@@ -1,0 +1,325 @@
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { containsVolume } from '../../.cache/noclip/packages/package-format/src/navigation.ts';
+import { mapRegionKeyToLocaleCode } from '../../src/data/map/label/placeIndex.ts';
+
+const repo = resolve(import.meta.dirname, '../../..');
+function requireEnvPath(name) {
+    const value = process.env[name];
+    if (!value) throw new Error(`Missing required environment variable ${name}`);
+    return resolve(value);
+}
+const data = requireEnvPath('LAYERS_SOURCE_DATA');
+const exportsDir = requireEnvPath('LAYERS_EXPORTS');
+const releaseDir = requireEnvPath('LAYERS_POINT_RELEASE');
+const output = join(import.meta.dirname, 'public/regions');
+const read = async (path) => JSON.parse(await readFile(path, 'utf8'));
+const readGame = (path) => read(join(data, 'Json', path + '.json'));
+const readTextIds = async (table) => JSON.parse((await readFile(join(data, 'TableCfg', table + '.json'), 'utf8'))
+    .replace(/("id"\s*:\s*)(-?\d{10,})/g, '$1"$2"'));
+
+const supportedRegions = ['Valley_4', 'Wuling', 'Weekraid_1'];
+const outdoorScenes = ['map01', 'map02'];
+const [mapRegions, terrain, catalog, navigation, textIds, descriptions, mapText, valleySubregions, wulingSubregions, regions] = await Promise.all([
+    readGame('GameplayConfig/MapRegionTable'),
+    Promise.all(outdoorScenes.map(async (scene) => {
+        const [ground, traversal] = await Promise.all([
+            read(join(exportsDir, scene + '-ground-all.json')),
+            read(join(exportsDir, scene + '-traversal-devices.json')),
+        ]);
+        return [scene, { ground, traversal }];
+    })),
+    read(join(releaseDir, 'index.json')),
+    read(join(releaseDir, 'navigation.json')),
+    readTextIds('TextTable'),
+    readTextIds('LevelDescTable'),
+    read(join(repo, 'talos/src/locale/data/region/zh-CN.json')),
+    read(join(repo, 'talos/src/data/map/subregionData/VL.json')),
+    read(join(repo, 'talos/src/data/map/subregionData/WL.json')),
+    read(join(repo, 'talos/src/data/map/region.json')),
+]);
+
+const sameSource = (a, b) => a?.buildGuid === b?.buildGuid && a?.contentHash === b?.contentHash;
+if (terrain.some(([, { ground, traversal }]) =>
+    !sameSource(catalog.source, ground.source) || !sameSource(catalog.source, traversal.source))
+    || !sameSource(navigation.source, catalog.source) || navigation.release !== catalog.release) {
+    throw new Error('Outdoor ground, facilities and World point catalog must share the same build.');
+}
+const outdoor = new Map(terrain);
+
+const languages = {
+    'zh-CN': 'CN', 'zh-HK': 'TC', 'en-US': 'EN', 'ja-JP': 'JP', 'ko-KR': 'KR',
+    'de-DE': 'DE', 'es-ES': 'MX', 'fr-FR': 'FR', 'pt-BR': 'BR', 'ru-RU': 'RU',
+    'it-IT': 'IT', 'id-ID': 'ID', 'th-TH': 'TH', 'vi-VN': 'VN',
+};
+const translations = Object.fromEntries(await Promise.all(Object.entries(languages).map(async ([lang, file]) =>
+    [lang, await read(join(data, 'TableCfg', 'I18nTextTable_' + file + '.json'))],
+)));
+const namesForId = (id) => Object.fromEntries(Object.entries(translations).flatMap(([lang, table]) =>
+    table[id] ? [[lang, table[id]]] : [],
+));
+const names = (key) => namesForId(textIds[key]?.id);
+const vector = ({ x, y, z }) => [x, y, z];
+const gridSize = 128;
+const gridKey = (x, z) => x + ',' + z;
+const surfaceGrid = (position) => gridKey(Math.floor(position[0] / gridSize), Math.floor(position[2] / gridSize));
+const center = (vertices) => [0, 1, 2].map((axis) =>
+    vertices.reduce((sum, vertex) => sum + vertex[axis], 0) / vertices.length,
+);
+const distanceXZ = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+const subregions = supportedRegions.flatMap((region) => regions[region].subregions);
+const subregionById = new Map([...valleySubregions, ...wulingSubregions].map((item) => [item.id, item]));
+
+const routes = navigation.routes.filter((route) =>
+    supportedRegions.includes(route.region) && regions[route.region].subregions.includes(route.subregion),
+);
+const companions = new Map(await Promise.all(subregions.map(async (id) => {
+    const companion = await read(join(releaseDir, 'points', id + '.json'));
+    if (companion.release !== catalog.release) throw new Error('Mismatched point companion ' + id);
+    return [id, companion];
+})));
+const levels = new Map(await Promise.all(routes.map(async (route) => {
+    const level = route.level;
+    const [config, ui, filenames] = await Promise.all([
+        readGame('LevelConfig/' + level),
+        readGame('UILevelMapLoadConfig/' + level),
+        readdir(join(data, 'Json/LevelData', level)),
+    ]);
+    const labels = await Promise.all(filenames.filter((file) => /toast/i.test(file) || file === level + '_lv_data.json')
+        .map((file) => read(join(data, 'Json/LevelData', level, file))));
+    return [level, { ...route, config, ui, toasts: labels.flatMap((file) => {
+        const area = file.functionArea;
+        return (area?.specificDatas ?? []).flatMap((item, i) =>
+            item?.subTitle?.key && area.ranges?.[i]?.m_center ? [[item.subTitle.key, area.ranges[i].m_center]] : [],
+        );
+    }) }];
+})));
+if (subregions.some((id) => !routes.some((route) => route.subregion === id))) {
+    throw new Error('World release does not cover all configured layers regions.');
+}
+
+const mainSurfaces = new Map();
+for (const [scene, { ground }] of outdoor) {
+    const owners = new Map();
+    for (const level of levels.values()) {
+        if (level.scene !== scene) continue;
+        mainSurfaces.set(level.level, []);
+        for (const { x, y } of level.config.levelGrids) owners.set(gridKey(x, y), level.level);
+    }
+    for (const { vertices } of ground.surfaces) {
+        if (vertices.length < 3) continue;
+        const level = owners.get(surfaceGrid(center(vertices)));
+        if (level) mainSurfaces.get(level).push(vertices);
+    }
+}
+
+async function geometryFor(level) {
+    const ground = outdoor.get(level.scene)?.ground;
+    if (ground) return { source: ground.source, kind: 'ground', faces: mainSurfaces.get(level.level) };
+    const nav = await read(join(exportsDir, level.scene + '-navmesh.json'));
+    if (nav.partial || nav.scene !== level.scene || nav.source?.buildGuid !== catalog.source.buildGuid) {
+        throw new Error('Invalid navigation snapshot for ' + level.scene);
+    }
+    const grids = new Set(level.config.levelGrids.map(({ x, y }) => gridKey(x, y)));
+    const faces = [];
+    for (const asset of nav.assets) {
+        const { x, y, z, w } = asset.rotation;
+        if (x !== 0 || y !== 0 || z !== 0 || w !== 1) throw new Error('Unexpected rotated navigation asset ' + asset.asset);
+        for (const tile of asset.tiles) {
+            for (const polygon of tile.polygons) {
+                if (polygon.type !== 0 || polygon.area !== 0) continue;
+                const vertices = polygon.vertices.map((index) => tile.vertices[index].map((value, axis) => value + asset.position[axis]));
+                if (grids.has(surfaceGrid(center(vertices)))) faces.push(vertices);
+            }
+        }
+    }
+    return { source: nav.source, kind: 'navmesh', faces };
+}
+
+const footprint = (floor) => Math.min(...floor.shapes.map((s) => Math.abs(s.size[0] * s.size[2])));
+const volumes = Object.values(mapRegions).flat();
+
+function makeFloors(level, tierNames = {}) {
+    const floors = volumes.filter((row) => row.levelId === level && row.mapRegionType === 3)
+        .map((row) => ({
+            id: row.mapRegionId, number: row.tierIndex, names: names(tierNames[row.mapRegionId]),
+            priority: row.priority,
+            shapes: row.shapeList.map((shape) => ({
+                kind: { 1: 'box', 2: 'sphere', 3: 'polygon' }[shape.shapeType],
+                position: vector(shape.position), rotation: vector(shape.rotation), size: vector(shape.size),
+                radius: shape.radius, points: shape.polyLinePoints.map(({ x, y }) => [x, y]),
+            })),
+        }));
+    return floors.sort((a, b) => b.priority - a.priority || footprint(a) - footprint(b) || a.id - b.id);
+}
+
+function packFaces(faces, floors, floorAt) {
+    const parts = new Map([0, ...floors.map(({ id }) => id)].map((id) => [id, {
+        positions: [], indices: [], vertices: new Map(), faces: 0,
+    }]));
+    let min = Infinity, max = -Infinity;
+    for (const vertices of faces) {
+        if (vertices.length < 3) continue;
+        const part = parts.get(floorAt(center(vertices)));
+        const face = vertices.map((vertex) => {
+            const key = vertex.map((v) => Math.round(v * 10000)).join(',');
+            let index = part.vertices.get(key);
+            if (index === undefined) {
+                index = part.positions.length / 3;
+                part.positions.push(...vertex);
+                part.vertices.set(key, index);
+            }
+            min = Math.min(min, vertex[1]);
+            max = Math.max(max, vertex[1]);
+            return index;
+        });
+        part.faces += 1;
+        for (let i = 1; i + 1 < face.length; i += 1) {
+            const [a, b, c] = [vertices[0], vertices[i], vertices[i + 1]];
+            const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+            if (Math.abs(up) <= 1e-8) continue;
+            if (up > 0) part.indices.push(face[0], face[i], face[i + 1]);
+            else part.indices.push(face[0], face[i + 1], face[i]);
+        }
+    }
+    const low = Math.round(min / 10) * 10;
+    return { parts, elevation: [low, Math.max(low + 10, Math.round(max / 10) * 10)] };
+}
+
+function nearestSurface(parts, position, tier, height) {
+    const exact = parts.get(tier)?.positions;
+    const candidates = exact?.length ? [exact] : [...parts.values()].map((part) => part.positions);
+    let best = Infinity;
+    let result = position;
+    for (const p of candidates) {
+        for (let i = 0; i < p.length; i += 3) {
+            const horizontal = (p[i] - position[0]) ** 2 + (p[i + 2] - position[2]) ** 2;
+            const d = horizontal + (height === undefined ? 0 : (p[i + 1] - height) ** 2);
+            if (d >= best) continue;
+            best = d;
+            result = [p[i], p[i + 1], p[i + 2]];
+        }
+    }
+    return result;
+}
+
+function facilityLinks(level, traversal, floorAt) {
+    if (!traversal) return [];
+    const devices = new Map(traversal.devices.filter((x) => x.level === level).map((device) => [device.id, device]));
+    const links = [];
+    const add = (id, kind, positions) => {
+        if (positions.some((p) => !Array.isArray(p) || p.length !== 3 || p.some((v) => !Number.isFinite(v)))) return;
+        links.push({ id, kind, positions, floors: positions.map(floorAt) });
+    };
+    for (const pair of traversal.ropes.pairs) {
+        const a = devices.get(pair.bottom), b = devices.get(pair.top);
+        if (a && b) add(a.id, 'rope', [a.position, b.position]);
+    }
+    for (const support of traversal.movingSupports) {
+        if (support.level !== level || !support.model.includes('lifter')) continue;
+        const stops = new Map();
+        for (const transfer of support.transfers) {
+            stops.set(transfer.fromPose, transfer.from);
+            stops.set(transfer.toPose, transfer.to);
+        }
+        if (stops.size > 1) add(support.id, 'lift', [...stops.values()].sort((a, b) => a[1] - b[1]));
+    }
+    for (const device of devices.values()) {
+        if (device.kind === 'launch') add(device.id, 'launch', [device.position]);
+    }
+    return links;
+}
+
+const levelsData = new Map();
+for (const level of levels.values()) {
+    const { faces, source, kind } = await geometryFor(level);
+    if (!faces.length) throw new Error('No surface geometry for ' + level.level);
+    const floors = makeFloors(level.level, level.ui.tierNames);
+    const floorAt = (position) => floors.find((f) => f.shapes.some((s) => containsVolume(s, position)))?.id ?? 0;
+    const { parts, elevation } = packFaces(faces, floors, floorAt);
+    const published = new Set([...parts].filter(([, part]) => part.indices.length).map(([id]) => id));
+    if (!published.size) throw new Error('No surface triangles for ' + level.level);
+    const visibleFloor = (id) => published.has(id) ? id : 0;
+    const sub = mapText[mapRegionKeyToLocaleCode(level.region)]?.sub;
+    const siteNames = sub?.[subregionById.get(level.subregion)?.name]?.site ?? sub?.site ?? {};
+    const sites = new Map(Object.entries(siteNames).map(([key, value]) => [value, key]));
+    const toast = new Map(level.toasts);
+    const elements = Object.values(level.ui.staticElements ?? {});
+    const labels = elements.filter((label) => Number(label.type) === 2 && label.textId).map((label) => {
+        const text = names(label.textId);
+        const authoredFloor = Number(label.displayTierId) || 0;
+        const volume = toast.get(label.textId);
+        const original = vector(label.position);
+        const floor = visibleFloor(authoredFloor || (volume ? floorAt(vector(volume)) : 0));
+        let position = original;
+        if (volume && (!floor || floorAt(vector(volume)) === floor)) position = vector(volume);
+        if (!position[1]) position = nearestSurface(parts, position, floor);
+        return { id: label.id, names: text, site: sites.get(text['zh-CN']), position, floor };
+    });
+    const points = Object.fromEntries(companions.get(level.subregion).points
+        .filter((point) => point.level === level.level)
+        .map(({ id, position }) => [id, { position, floor: visibleFloor(floorAt(position)) }]));
+    const portals = elements.filter((e) => (Number(e.type) === 1 || e.type === 'SwitchButton')
+        && levels.has(e.targetLevelId)).map((e) => {
+        const original = vector(e.position);
+        const floor = visibleFloor(Number(e.displayTierId) || 0);
+        const ground = nearestSurface(parts, original, floor, original[1] || undefined);
+        // SwitchButton is anchored to the authored horizontal map position.
+        // Supply the missing height for the 3D view without moving that anchor.
+        const position = [original[0], original[1] || ground[1], original[2]];
+        const angle = (e.directionAngle ?? 0) * Math.PI / 180;
+        return { id: e.id, target: e.targetLevelId, position, original, floor,
+            bearing: [-Math.sin(angle), Math.cos(angle)] };
+    });
+    const buffer = [];
+    const batches = [...parts].filter(([, part]) => part.indices.length).map(([id, { positions, indices, faces }]) => {
+        buffer.push(Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer));
+        return { id, positions: positions.length, indices: indices.length, faces };
+    });
+    const geometry = Buffer.concat(buffer);
+    const binary = level.level + '-' + createHash('sha256').update(geometry).digest('hex').slice(0, 12) + '.bin';
+    const entry = {
+        version: 2, level: level.level, scene: level.scene, regionKey: level.region, subregion: level.subregion, source, kind, binary,
+        elevation, batches, points, labels, portals,
+        names: namesForId(descriptions[level.level]?.showName?.id),
+        floors: floors.filter(({ id }) => published.has(id)).map(({ id, number, names }) => ({ id, number, names })),
+        connections: facilityLinks(level.level, outdoor.get(level.scene)?.traversal, floorAt),
+    };
+    levelsData.set(level.level, { entry, geometry, parts });
+}
+
+await mkdir(output, { recursive: true });
+async function writeJson(file, value) {
+    const pending = join(output, file + '-' + process.pid + '.tmp');
+    await writeFile(pending, JSON.stringify(value));
+    await rename(pending, join(output, file));
+}
+
+for (const { entry, geometry } of levelsData.values()) {
+    const portals = entry.portals.map(({ original, floor, ...portal }) => {
+        const destination = levelsData.get(portal.target);
+        const reverse = destination.entry.portals.filter((candidate) => candidate.target === entry.level);
+        const sameScene = entry.scene === destination.entry.scene;
+        const arrival = (sameScene
+            ? reverse.sort((a, b) => distanceXZ(a.original, original) - distanceXZ(b.original, original))[0]
+            : reverse[0])?.position;
+        const initial = vector(levels.get(portal.target).config.playerInitPos);
+        return {
+            ...portal, floor, regionKey: destination.entry.regionKey, subregion: destination.entry.subregion,
+            names: entry.subregion === destination.entry.subregion ? destination.entry.names : {},
+            arrival: arrival ?? nearestSurface(destination.parts, initial, 0, initial[1]),
+        };
+    });
+    await writeFile(join(output, entry.binary), geometry);
+    await writeJson(entry.level + '.json', { ...entry, portals });
+    console.log(entry.subregion, entry.level, entry.kind, entry.batches.reduce((n, part) => n + part.faces, 0),
+        'faces,', portals.length, 'portals,', Object.keys(entry.points).length, 'points');
+}
+
+const entries = subregions.map((subregion) => {
+    const levels = routes.filter((route) => route.subregion === subregion);
+    const route = levels.find((item) => outdoor.has(item.scene)) ?? levels[0];
+    return [subregion, route.level];
+});
+await writeJson('index.json', { version: 2, regions: Object.fromEntries(entries) });

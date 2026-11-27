@@ -9,6 +9,7 @@ import { useForceRegionSubOpen } from '@/store/uiPrefs';
 import { useDevice } from '@/platform/device';
 import { useSwitchMenu } from './useSwitchMenu';
 import { usePresence } from '@/lib/dom/usePresence';
+import { getSubregionLabel } from '@/services/map/subregionLabel';
 import Valley4 from '@/assets/logos/_Valley_4.svg?react';
 import Wuling from '@/assets/logos/_Wuling.svg?react';
 import Dijiang from '@/assets/logos/_Dijiang.svg?react';
@@ -151,13 +152,14 @@ const SubregionSwitch: React.FC<SubregionSwitchProps> = ({
 };
 
 /** Shared OEM region controls; embedding hosts own selection and loading. */
-export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpen, preparing, onSelect, onPreload }: {
+export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpen, preparing, onSelect, onPreload, availableSubregions }: {
     currentRegionKey: string;
     currentSubregionKey: string | null;
     isSidebarOpen: boolean;
     preparing: string | null;
     onSelect: (region: string, subregion?: string) => void;
     onPreload?: (region: string) => void;
+    availableSubregions?: readonly string[];
 }) => {
     const tGame = useTranslateGame();
     const { isMobile } = useDevice();
@@ -168,10 +170,13 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
         onSelect(key, subregion);
     };
     const openRegionKey = menu.activeKey ?? (forceRegionSubOpen ? currentRegionKey : null);
-    const regionIndex = useMemo(
-        () => Object.keys(REGION_DICT).indexOf(currentRegionKey),
-        [currentRegionKey],
+    const regions = useMemo(
+        () => Object.entries(REGION_DICT).map(([key, region]) => [
+            key, availableSubregions ? region.subregions.filter((id) => availableSubregions.includes(id)) : region.subregions,
+        ] as const).filter(([, subregions]) => !availableSubregions || subregions.length > 0),
+        [availableSubregions],
     );
+    const regionIndex = regions.findIndex(([key]) => key === currentRegionKey);
     return (
         <div
             ref={menu.ref}
@@ -186,12 +191,12 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
                 className={styles.indicator}
                 style={getContainerStyle(regionIndex, true, isMobile)}
             ></div>
-            {Object.entries(REGION_DICT).map(([key, region]) => {
+            {regions.map(([key, subregions]) => {
                 const Icon: React.FC = REGION_ICON_DICT[key];
                 const regionCode = REGION_I18N_CODE[key] ?? key;
                 const regionName = tGame(`region.${regionCode}.main`) || key;
                 const subRegionIndex = currentSubregionKey
-                    ? region.subregions.indexOf(currentSubregionKey)
+                    ? subregions.indexOf(currentSubregionKey)
                     : -1;
                 return (
                     <PopoverTooltip
@@ -220,14 +225,14 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
                             >
                                 <div className={styles.icon}><Icon /></div>
                             </IconButton>
-                            {region.subregions.length > 1 && (
+                            {(availableSubregions || subregions.length > 1) && (
                                 <SubregionSwitch
                                     open={openRegionKey === key}
                                     selectedIndex={subRegionIndex}
                                     isMobile={isMobile}
-                                    items={region.subregions.map((subregion) => {
+                                    items={subregions.map((subregion) => {
                                         const subKey = SUBREGION_DICT[subregion]?.name;
-                                        const fullName = subKey ? tGame(`region.${regionCode}.sub.${subKey}.name`) : subregion;
+                                        const fullName = getSubregionLabel(subregion, tGame);
                                         const shortName = (() => {
                                             if (!subKey) return subregion;
                                             const v = tGame(`region.${regionCode}.sub.${subKey}.short`);

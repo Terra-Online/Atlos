@@ -17,7 +17,7 @@ import { useMarkerStore } from '@/store/marker';
 import { useUserRecordStore } from '@/store/userRecord';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { exportMarkerData, importMarkerData } from '@/services/markerDataTransfer';
-import L from 'leaflet';
+import type { ZoomMap } from '@/pages/scale/scale';
 /** Build a map of id → hotkey string from config (only entries with a hotkey) */
 function hotkeyFor(id: string): string {
     const cfg = getShortcutConfig().find((s) => s.id === id);
@@ -29,7 +29,7 @@ interface UIShortcutActions {
 }
 
 export function useKeyboardShortcuts(
-    mapInstance: L.Map | undefined,
+    mapInstance: Pick<ZoomMap, 'zoomIn' | 'zoomOut'> | undefined,
     shortcutDocument: Document,
     { showUI }: UIShortcutActions,
 ) {

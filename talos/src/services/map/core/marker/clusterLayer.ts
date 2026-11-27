@@ -2,8 +2,8 @@ import L from 'leaflet';
 import { createCanvasAwareClusterGroup } from '@/services/map/core/canvas/canvasMarkerCluster';
 import type { CanvasClusterGroup } from '@/services/map/core/canvas/clusterGroup';
 import { IMarkerData, IMarkerType } from '@/data/marker';
-import { getItemIconUrl, getMarkerSubIconUrl } from '@/services/assets/resource';
 import { SceneIcon, setMarkerState } from '@/services/map/core/canvas/markerModel';
+import { clusterMaxZoom, clusterRadius, createClusterArt } from '@/services/map/core/marker/markerIcon';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { getDisplayedPointProgress } from '@/store/guideProgress';
 import { emitPreviewLeave } from '@/services/map/core/marker/markerRenderer';
@@ -89,20 +89,11 @@ export class ClusterLayer {
         if (this.clusterGroupsByType[type.key]) {
             return;
         }
-        const iconUrl = getItemIconUrl(type.key);
-        const hasSubIcon = Boolean(type.subIcon);
-        const subIconUrl = !type.noFrame && hasSubIcon && type.subIcon ? getMarkerSubIconUrl(type.subIcon) : '';
-
         this.clusterGroupsByType[type.key] = createCanvasAwareClusterGroup(this.deps.map, {
             expandOnClick: true,
-            disableClusteringAtZoom: 2,
-            maxClusterRadius: 60,
-            iconCreateFunction: (cluster) => {
-                const count = cluster.getChildCount();
-
-                return new SceneIcon({ image: iconUrl, subImage: subIconUrl,
-                    noFrame: Boolean(type.noFrame), tier: '', count: String(count) }, type.key);
-            },
+            disableClusteringAtZoom: clusterMaxZoom,
+            maxClusterRadius: clusterRadius,
+            iconCreateFunction: (cluster) => new SceneIcon(createClusterArt(type, cluster.getChildCount()), type.key),
         });
     }
 

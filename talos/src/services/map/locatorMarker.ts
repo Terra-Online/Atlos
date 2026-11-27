@@ -2,14 +2,16 @@ import L from 'leaflet';
 import trackerIconUrl from '@/assets/images/UI/icon_char.png';
 import styles from './locatorMarker.module.scss';
 
+export const createTrackerIcon = (): L.DivIcon => L.divIcon({
+    className: styles.trackerMarkerIcon,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    html: `<div class="${styles.trackerMarkerInner} ${styles.pulsing}"><img class="${styles.trackerMarkerImage}" src="${trackerIconUrl}" width="28" height="28" alt="" decoding="async" /></div>`,
+});
+
 export const createTrackerMarker = (pane: string, latLng: L.LatLng): L.Marker =>
     L.marker(latLng, {
-        icon: L.divIcon({
-            className: styles.trackerMarkerIcon,
-            iconSize: [28, 28],
-            iconAnchor: [14, 14],
-            html: `<div class="${styles.trackerMarkerInner} ${styles.pulsing}"><img class="${styles.trackerMarkerImage}" src="${trackerIconUrl}" width="28" height="28" alt="" decoding="async" /></div>`,
-        }),
+        icon: createTrackerIcon(),
         pane,
         keyboard: false,
         interactive: false,

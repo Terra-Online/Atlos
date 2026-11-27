@@ -2,7 +2,7 @@ import L from 'leaflet';
 import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import { MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { MarkerPainter, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
-import { markerClasses as classes } from '@/services/map/core/canvas/canvasMarkerStyle';
+import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
 import { canvasPadding } from '@/services/map/core/canvas/canvasViewport';
 import { SceneIcon, getMarkerState, setMarkerState } from '@/services/map/core/canvas/markerModel';
@@ -185,22 +185,7 @@ export class CanvasMarkerSurface {
     this.changed.add(entry); this.request();
   }
   private readOfficialStyles(loadFonts = true): void {
-    // A short-lived probe reads official typography and decoration styles once.
-    const probe = document.createElement('div'), sub = document.createElement('div');
-    probe.className = classes.markerInner; probe.dataset.tier = 'L1';
-    probe.style.cssText = 'position:absolute;visibility:hidden;width:32px;height:32px;pointer-events:none';
-    sub.className = classes.subIconContainer; probe.append(sub); this.map.getPane('markerPane')!.append(probe);
-    // Official canvas typography is slightly smaller; retain our centered line box.
-    // Read individual fields because the shorthand is empty with OpenType features.
-    const font = (style: CSSStyleDeclaration, scale: number) => `${style.fontStyle} ${style.fontWeight} ${parseFloat(style.fontSize) * scale}px ${style.fontFamily}`;
-    this.painter.font = font(getComputedStyle(probe, '::after'), 10.5 / 11);
-    const count = document.createElement('span'); count.className = classes.clusterCount;
-    probe.classList.add(classes.clusterMarker); probe.append(count);
-    this.painter.countFont = font(getComputedStyle(count), 11.5 / 12);
-    const url = (pseudo: string) => getComputedStyle(sub, pseudo).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1] ?? '';
-    this.painter.hoverDecoration = url('::before'); this.painter.selectedDecoration = url('::after');
-    probe.remove();
-    this.painter.preload(this.painter.hoverDecoration); this.painter.preload(this.painter.selectedDecoration);
+    readMarkerStyles(this.painter, this.map.getPane('markerPane')!);
     if (loadFonts && document.fonts) void Promise.all([
       document.fonts.load(this.painter.font, '0123456789BL'),
       document.fonts.load(this.painter.countFont, '0123456789'),

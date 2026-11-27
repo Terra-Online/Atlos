@@ -161,7 +161,7 @@ const showErr = (error: EFBackendError): void => {
     }
 };
 
-export function useLocator(map: L.Map | undefined): void {
+export function useLocator(map: L.Map | undefined, positionOnly = false): void {
     const [configVersion, setConfigVersion] = useState(0);
     const trackerRunningRef = useRef(false);
     const pollTimerRef = useRef<number | null>(null);
@@ -202,7 +202,7 @@ export function useLocator(map: L.Map | undefined): void {
     }, []);
 
     useEffect(() => {
-        if (!map) return;
+        if (!map && !positionOnly) return;
 
         let disposed = false;
         const sessionGeneration = ++sessionGenerationRef.current;
@@ -300,7 +300,7 @@ export function useLocator(map: L.Map | undefined): void {
 
         const syncTrackerLayerVisibility = (regionKey = currentLocatorRegionRef.current) => {
             const layer = trackerLayerRef.current;
-            if (!layer) return;
+            if (!map || !layer) return;
             if (isLocatorRegionVisible(regionKey)) {
                 if (!map.hasLayer(layer)) {
                     layer.addTo(map);
@@ -314,7 +314,7 @@ export function useLocator(map: L.Map | undefined): void {
 
         const releaseProgrammaticViewChange = () => {
             programmaticViewChangeRef.current = false;
-            map.off('moveend', releaseProgrammaticViewChange);
+            map?.off('moveend', releaseProgrammaticViewChange);
             if (programmaticViewTimeoutRef.current !== null) {
                 window.clearTimeout(programmaticViewTimeoutRef.current);
                 programmaticViewTimeoutRef.current = null;
@@ -322,6 +322,7 @@ export function useLocator(map: L.Map | undefined): void {
         };
 
         const focusLocatorPosition = (target: L.LatLng) => {
+            if (!map) return;
             releaseProgrammaticViewChange();
             programmaticViewChangeRef.current = true;
             const targetZoom = Math.min(LOCATOR_TARGET_ZOOM, map.getMaxZoom());
@@ -335,6 +336,7 @@ export function useLocator(map: L.Map | undefined): void {
         };
 
         const panLocatorIntoCenterBand = (target: L.LatLng) => {
+            if (!map) return;
             if (useLocatorStore.getState().viewMode !== 'tracking') return;
             if (!isLocatorRegionVisible()) return;
 
@@ -361,6 +363,7 @@ export function useLocator(map: L.Map | undefined): void {
         };
 
         const keepLocatorAtCenter = (target: L.LatLng) => {
+            if (!map) return;
             if (useLocatorStore.getState().viewMode !== 'tracking') return;
             if (!isLocatorRegionVisible()) return;
 
@@ -425,7 +428,7 @@ export function useLocator(map: L.Map | undefined): void {
 
         const setTargetPosition = (target: L.LatLng, options?: { keepCentered?: boolean }) => {
             const marker = markerRef.current;
-            if (!marker) return;
+            if (!map || !marker) return;
 
             const keepCentered = Boolean(options?.keepCentered);
             const state = animationRef.current;
@@ -509,9 +512,8 @@ export function useLocator(map: L.Map | undefined): void {
                 return;
             }
 
-            const pane = ensureTrackerPane(map);
-            const trackerLayer = L.layerGroup();
-            trackerLayer.addTo(map);
+            const pane = map ? ensureTrackerPane(map) : null;
+            const trackerLayer = map ? L.layerGroup().addTo(map) : null;
             trackerLayerRef.current = trackerLayer;
 
             if (disposed) return;
@@ -526,6 +528,20 @@ export function useLocator(map: L.Map | undefined): void {
 
                 const locator = convertEFPosition(payload);
                 const converted = convertGamePosition(locator);
+                const position = {
+                    lat: converted.latLng.lat,
+                    lng: converted.latLng.lng,
+                    gameX: payload.pos.x,
+                    gameY: payload.pos.y,
+                    gameZ: payload.pos.z,
+                    locatorProfile: locator.mode,
+                    regionKey: locator.regionKey,
+                    subregionKey: locator.subregionKey,
+                };
+                if (!map || !pane || !trackerLayer) {
+                    useLocatorStore.getState().setLastPosition(position);
+                    return;
+                }
                 currentLocatorRegionRef.current = locator.regionKey;
                 syncTrackerLayerVisibility(locator.regionKey);
                 let marker = markerRef.current;
@@ -572,16 +588,7 @@ export function useLocator(map: L.Map | undefined): void {
                     shouldDeferFocus = true;
                 }
 
-                useLocatorStore.getState().setLastPosition({
-                    lat: converted.latLng.lat,
-                    lng: converted.latLng.lng,
-                    gameX: payload.pos.x,
-                    gameY: payload.pos.y,
-                    gameZ: payload.pos.z,
-                    locatorProfile: locator.mode,
-                    regionKey: locator.regionKey,
-                    subregionKey: locator.subregionKey,
-                });
+                useLocatorStore.getState().setLastPosition(position);
 
                 lastSceneKeyRef.current = sceneKey;
 
@@ -764,11 +771,13 @@ export function useLocator(map: L.Map | undefined): void {
                 });
             };
 
-            map.on('talos:regionSwitched', onRegionSwitched);
-            map.on('talos:subregionSwitched', onSubregionSwitched);
-            map.on('dragstart', markDetachedByUserViewChange);
-            map.on('zoomstart', markDetachedByUserViewChange);
-            window.addEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnToCurrentPosition);
+            if (map) {
+                map.on('talos:regionSwitched', onRegionSwitched);
+                map.on('talos:subregionSwitched', onSubregionSwitched);
+                map.on('dragstart', markDetachedByUserViewChange);
+                map.on('zoomstart', markDetachedByUserViewChange);
+                window.addEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnToCurrentPosition);
+            }
 
             trackerRunningRef.current = true;
             showInitialConnectionBanner();
@@ -812,10 +821,10 @@ export function useLocator(map: L.Map | undefined): void {
             cleanupAnimation();
             cleanupPolling(parseTrackerConfig() ? 'locator disposed' : 'locator stopped');
 
-            map.off('talos:regionSwitched', onRegionSwitched);
-            map.off('talos:subregionSwitched', onSubregionSwitched);
-            map.off('dragstart', markDetachedByUserViewChange);
-            map.off('zoomstart', markDetachedByUserViewChange);
+            map?.off('talos:regionSwitched', onRegionSwitched);
+            map?.off('talos:subregionSwitched', onSubregionSwitched);
+            map?.off('dragstart', markDetachedByUserViewChange);
+            map?.off('zoomstart', markDetachedByUserViewChange);
             window.removeEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnToCurrentPosition);
 
             if (markerRef.current) {
@@ -838,5 +847,5 @@ export function useLocator(map: L.Map | undefined): void {
                 programmaticViewTimeoutRef.current = null;
             }
         };
-    }, [map, configVersion]);
+    }, [map, configVersion, positionOnly]);
 }

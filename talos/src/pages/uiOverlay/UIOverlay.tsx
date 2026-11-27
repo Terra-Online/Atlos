@@ -9,7 +9,7 @@ import { UIOverlayLayer } from '@/component/shared/uiOverlay/UIOverlayLayer';
 import LanguageModal from '@/component/shared/language/language';
 import NotifyModal from '@/pages/notify/notify';
 import SettingsModal from '@/pages/settings/settings';
-import Scale from '@/pages/scale/scale';
+import Scale, { type ZoomMap } from '@/pages/scale/scale';
 import { HeadBar, HeadItem } from '@/component/shared/siteShell/headBar/headBar';
 import { RegionContainer } from '@/pages/regSwitch/regSwitch';
 import { LayerSwitch } from '@/pages/layerSwitch/layerSwitch';
@@ -56,6 +56,8 @@ interface UIOverlayProps {
     showVisibilityControl?: boolean;
     onToggleUI?: () => void;
     userGuideReady?: boolean;
+    mapControls?: (sidebarOpen: boolean) => React.ReactNode;
+    zoom?: ZoomMap;
 }
 
 const UIOverlay: React.FC<UIOverlayProps> = ({
@@ -65,6 +67,8 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     showVisibilityControl = true,
     onToggleUI,
     userGuideReady = false,
+    mapControls,
+    zoom,
 }) => {
     const t = useTranslateUI();
     const locale = useLocale();
@@ -248,20 +252,24 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                 inert={!visible}
             >
                 {/* Scale Component */}
-                {map && <Scale map={map} />}
+                {(map || zoom) && <Scale map={map} zoom={zoom} />}
 
                 {/* Switch Area: wrap both Region and Layer switches */}
                 {!isMobile && (
                     <div className={styles.switchArea}>
-                        <RegionContainer isSidebarOpen={layoutSidebarOpen} />
-                        <LayerSwitch isSidebarOpen={layoutSidebarOpen} />
+                        {mapControls ? mapControls(layoutSidebarOpen) : <>
+                            <RegionContainer isSidebarOpen={layoutSidebarOpen} />
+                            <LayerSwitch isSidebarOpen={layoutSidebarOpen} />
+                        </>}
                         <LocatorButton variant="desktop" isSidebarOpen={layoutSidebarOpen} />
                     </div>
                 )}
                 {isMobile && (
                     <div className={styles.switchArea} data-snap={mobileDrawerSnapIndex ?? 0}>
-                        <RegionContainer isSidebarOpen={false} />
-                        <LayerSwitch isSidebarOpen={false} />
+                        {mapControls ? mapControls(false) : <>
+                            <RegionContainer isSidebarOpen={false} />
+                            <LayerSwitch isSidebarOpen={false} />
+                        </>}
                     </div>
                 )}
                 {isMobile && <LocatorButton variant="mobile" />}
