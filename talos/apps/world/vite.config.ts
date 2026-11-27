@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
+import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
 import { routeServer } from './dev-route-server';
 import worldPackage from './package.json';
@@ -31,6 +32,7 @@ export default defineConfig(async ({ command, mode }) => {
         build: { emptyOutDir: true },
         envDir: root,
         plugins: [
+            faviconPlugin(),
             fontShardsPlugin('world'),
             react(),
             svgr(),

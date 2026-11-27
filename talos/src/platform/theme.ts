@@ -64,7 +64,7 @@ const updateFavicons = (mode: Theme) => {
 
 // Favicons should ALWAYS follow browser/system preference (prefers-color-scheme),
 // independent from in-app theme switching (data-theme).
-const startFaviconSystemFollow = () => {
+export const startFaviconSystemFollow = () => {
     manager.faviconUnsubRef.current?.();
 
     const mql = window.matchMedia('(prefers-color-scheme: dark)');

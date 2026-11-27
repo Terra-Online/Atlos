@@ -6,10 +6,12 @@ import '@/styles/global.scss';
 import './style.scss';
 import './preview.css';
 import { i18nInitPromise } from '@/locale';
+import { startFaviconSystemFollow } from '@/platform/theme';
 import { Panel } from './panel';
 import { Preview } from './preview';
 import { readLaunch } from './route';
 
+startFaviconSystemFollow();
 const routePreview = new URL(location.href).searchParams.get('routePreview');
 const RouteInspection = import.meta.env.DEV
     ? lazy(() => import('./route-inspection'))

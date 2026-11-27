@@ -1,4 +1,5 @@
 import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
+import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
@@ -85,6 +86,7 @@ const intelImportDebugPlugin = (): import('vite').Plugin => ({
 export default defineConfig(({ command }) => ({
   base: '/intel/',
   plugins: [
+    faviconPlugin(),
     bundleReport('intel'), intelHtmlMetadataPlugin(), fontShardsPlugin('intel'), intelImportDebugPlugin(), react(), svgr(),
     // Compact before publishing so CDN whitespace optimization preserves the release fingerprint.
     ...(command === 'build' ? [createHtmlPlugin({ minify: true })] : []),

@@ -1,4 +1,5 @@
 import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
+import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
@@ -52,6 +53,7 @@ export default defineConfig(async ({ command }) => {
         base: '/me/',
         envDir,
         plugins: [
+            faviconPlugin(),
             bundleReport('user-hub'),
             htmlMetadataPlugin(),
             fontShardsPlugin('user-hub'),

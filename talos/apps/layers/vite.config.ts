@@ -11,6 +11,7 @@ import { defineConfig } from 'vite';
 import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
+import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 
 const talos = resolve(import.meta.dirname, '../..');
 
@@ -98,6 +99,7 @@ export default defineConfig(async ({ command }) => {
         publicDir: building ? false : undefined,
         build: { emptyOutDir: true },
         plugins: [
+            faviconPlugin(),
             fontShardsPlugin(),
             react(),
             svgr(),
