@@ -1,0 +1,99 @@
+--- a/packages/extractor/src/game/interactives/crane-tower.ts
++++ b/packages/extractor/src/game/interactives/crane-tower.ts
+@@ -25,8 +25,9 @@
+ 
+ // crane towers and the containers they hang: docs/game-data/interactives.md#crane-towers
+ 
+-/** the game's interactive component type of the crane tower component, as placements key its parameters */
+-const CRANE_TOWER_COMPONENT = 172;
++// LevelData keys the same crane component differently across client builds.
++const CRANE_TOWER_COMPONENT = 153;
++const EARLIER_CRANE_TOWER_COMPONENT = 172;
+ 
+ /** the template component that makes an interactive a crane tower */
+ export const CRANE_TOWER_COMPONENTS = ['_CraneTowerComponentDataForMemoryPack'];
+@@ -75,7 +76,11 @@
+ 		const param = interactiveParamFromValue(value);
+ 		params.set(param.key, param);
+ 	}
+-	for (const param of row.componentProperties.get(CRANE_TOWER_COMPONENT) ?? []) {
++	const overrides =
++		row.componentProperties.get(CRANE_TOWER_COMPONENT) ??
++		row.componentProperties.get(EARLIER_CRANE_TOWER_COMPONENT) ??
++		[];
++	for (const param of overrides) {
+ 		params.set(param.key, param);
+ 	}
+ 	const floats = (key: string): number[] => (params.get(key)?.values ?? []).map((atom) => toFloat(atom.bits));
+--- a/packages/extractor/src/game/interactives/crane-tower.test.ts
++++ b/packages/extractor/src/game/interactives/crane-tower.test.ts
+@@ -35,40 +35,36 @@
+ 		},
+ 	],
+ };
+-const row = {
+-	componentProperties: new Map([
+-		[
+-			172,
+-			[
+-				{
+-					key: 'position_list',
+-					type: 6,
+-					values: [22.5, 28].map((v) => ({ bits: BigInt(floatBits(v)), text: null })),
+-				},
+-				{
+-					key: 'rotation_list',
+-					type: 6,
+-					values: [158, 220].map((v) => ({ bits: BigInt(floatBits(v)), text: null })),
+-				},
+-				{ key: 'euler_angles', type: 6, values: [{ bits: BigInt(floatBits(30)), text: null }] },
+-				{ key: 'target', type: 13, values: [{ bits: 3500021665n, text: null }] },
+-			],
+-		],
+-	]),
+-} as unknown as LevelInteractive;
++const overrides = [
++	{
++		key: 'position_list',
++		type: 6,
++		values: [22.5, 28].map((v) => ({ bits: BigInt(floatBits(v)), text: null })),
++	},
++	{
++		key: 'rotation_list',
++		type: 6,
++		values: [158, 220].map((v) => ({ bits: BigInt(floatBits(v)), text: null })),
++	},
++	{ key: 'euler_angles', type: 6, values: [{ bits: BigInt(floatBits(30)), text: null }] },
++	{ key: 'target', type: 13, values: [{ bits: 3500021665n, text: null }] },
++];
+ 
+-test("a placement's crane parameters override the template's, and states pick clamped steps", () => {
+-	const tower = craneTowerOf(template, row);
+-	assert.ok(tower !== null);
+-	assert.deepEqual(tower.ropeLengths, [22.5, 28]);
+-	assert.deepEqual(tower.armYaws, [158, 220]);
+-	assert.deepEqual(tower.hookYaws, [30]);
+-	assert.equal(tower.target, 3500021665n);
+-	assert.deepEqual(craneSteps(tower, [0, 0, 0]), { ropeLength: 22.5, armYaw: 158, hookYaw: 30 });
+-	assert.deepEqual(craneSteps(tower, [5, -1, 2]), { ropeLength: 28, armYaw: 158, hookYaw: 30 });
+-	assert.equal(craneSteps({ ...tower, hookYaws: [] }, [0, 0, 0]), null);
+-	assert.equal(craneTowerOf({ componentList: [] }, row), null);
+-});
++for (const componentType of [153, 172]) {
++	test(`a crane placement overrides template steps and target under component key ${componentType}`, () => {
++		const row = { componentProperties: new Map([[componentType, overrides]]) } as LevelInteractive;
++		const tower = craneTowerOf(template, row);
++		assert.ok(tower !== null);
++		assert.deepEqual(tower.ropeLengths, [22.5, 28]);
++		assert.deepEqual(tower.armYaws, [158, 220]);
++		assert.deepEqual(tower.hookYaws, [30]);
++		assert.equal(tower.target, 3500021665n);
++		assert.deepEqual(craneSteps(tower, [0, 0, 0]), { ropeLength: 22.5, armYaw: 158, hookYaw: 30 });
++		assert.deepEqual(craneSteps(tower, [5, -1, 2]), { ropeLength: 28, armYaw: 158, hookYaw: 30 });
++		assert.equal(craneSteps({ ...tower, hookYaws: [] }, [0, 0, 0]), null);
++		assert.equal(craneTowerOf({ componentList: [] }, row), null);
++	});
++}
+ 
+ // int_crane_tower_postmodel's hierarchy, reduced to the Transforms the tower component moves:
+ // root (MonoBehaviour) → BasePoint → { Arm → ScaleBase, RopeStart → RopeEnd → Hook → RotatePoint → AttachPoint }
