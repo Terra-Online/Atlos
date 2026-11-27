@@ -23,17 +23,23 @@ import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore } from '@/store/locator';
 import { useHideCompletedMarkers, useMobileDrawerSnapIndex, useTriggerCluster, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
 import { connectionKinds, localName, visibleConnections, type Destination, type Portal, type Position, type Region } from './region';
 import { createScene, type MapScene, type RegionView } from './scene';
-import { connectionColors, elevationGradient } from './elevation';
+import { elevationGradient } from './elevation';
+import { facilityStyle } from './facilityStyle';
 import { createClusterLayout, depthOpacity } from './annotationLayout';
 import { createClusterMotion, type ClusterVisual } from './clusterMotion';
 import styles from './layers.module.scss';
 import labelStyles from '@/pages/map/Label.module.scss';
 
-const legendText = {
-    'zh-CN': { elevation: '海拔', rope: '绳索', lift: '升降机', launch: '跳跃蘑菇' },
-    'zh-HK': { elevation: '海拔', rope: '繩索', lift: '升降機', launch: '跳躍蘑菇' },
-    'en-US': { elevation: 'Elevation', rope: 'Rope', lift: 'Lift', launch: 'Jump mushroom' },
+const legendGameKeys = {
+    rope: 'markerType.key.rope',
+    lift: 'markerType.key.elevator',
+    launch: 'markerType.key.boing_mushroom',
+    jumpMachine: 'markerType.key.bounce_device',
 };
+const elevationLabels: Partial<Record<string, string>> = {
+    'zh-CN': '海拔', 'zh-HK': '海拔', 'zh-TW': '海拔', 'ja-JP': '標高',
+};
+
 export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor, onTravel, onSceneReady, error, retry }: {
     region?: Region;
     arrival?: Position;
@@ -62,7 +68,7 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
     useLayoutEffect(() => { mobile.current = isMobile; }, [isMobile]);
     const drawerSnap = useMobileDrawerSnapIndex();
     const locale = useLocale();
-    const legend = locale === 'zh-CN' || locale === 'zh-HK' ? legendText[locale] : legendText['en-US'];
+    const elevationLabel = elevationLabels[locale] ?? 'Elevation';
     const tGame = useTranslateGame();
     const tUI = useTranslateUI();
     const filter = useMarkerStore((s) => s.filter);
@@ -79,10 +85,15 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
         && tracker.subregionKey === region.subregion && trackerMode !== 'off'
         ? [tracker.gameX, tracker.gameY, tracker.gameZ] : null, [tracker, trackerMode, region]);
     const tierById = useMemo(() => new Map(region?.floors.map(({ id, number }) => [id, number])), [region]);
-    const legendKinds = useMemo(() => {
-        const visible = new Set(visibleConnections(region?.connections ?? [], floor, tierById).map(({ kind }) => kind));
-        return connectionKinds.filter((kind) => visible.has(kind));
+    const { legendKinds, mushroomTracks } = useMemo(() => {
+        const connections = visibleConnections(region?.connections ?? [], floor, tierById);
+        const visible = new Set(connections.map(({ kind }) => kind));
+        return {
+            legendKinds: connectionKinds.filter((kind) => visible.has(kind)),
+            mushroomTracks: connections.some(({ kind, positions }) => kind === 'launch' && positions.length === 2),
+        };
     }, [region, floor, tierById]);
+    const legendItems = legendKinds.map((kind) => ({ kind, label: tGame(legendGameKeys[kind]) }));
     const markers = useMemo(() => {
         if (!region) return [];
         const types = new Set(filter);
@@ -190,16 +201,14 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
     const labelText = useCallback((label: Region['labels'][number]) =>
         (label.site && regionCode && tGame('region.' + regionCode + '.' + sitePath + label.site))
             || localName(label.names, locale), [tGame, locale, regionCode, sitePath]);
-    const fontOwner = useFontRegion(useMemo(() => [{
-        faces: ['h', 'r'],
-        text: floorLabels.map((label) => localName(label.names, locale)).join('')
-            + labels.map(labelText).join('') + portals.map(portalText).join(''),
-        localized: 'game',
-    }], [floorLabels, labels, labelText, locale, portals, portalText]));
-    const attachOverlay = useCallback((element: HTMLDivElement | null) => {
-        overlay.current = element;
-        fontOwner(element);
-    }, [fontOwner]);
+    const placeText = floorLabels.map((label) => localName(label.names, locale)).join('') + labels.map(labelText).join('');
+    const legendText = region ? legendItems.map(({ label }) => label).join('') +
+        elevationLabel + region.elevation.join(' m ') + ' m' : '';
+    const portalAndLegendText = portals.map(portalText).join('') + legendText;
+    const fontOwner = useFontRegion(useMemo(() => [
+        { faces: ['h', 'r'], text: placeText, localized: 'game' },
+        { faces: locale === 'ja-JP' ? ['m'] : ['h'], text: portalAndLegendText, localized: 'game' },
+    ], [placeText, portalAndLegendText, locale]));
     const attachTracker = useCallback((element: HTMLSpanElement | null) => {
         if (element) element.replaceChildren(createTrackerIcon().createIcon());
     }, []);
@@ -233,6 +242,7 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
         const clusterArt = new Map<string, ReturnType<typeof createClusterArt>>();
         return scene.afterRender((now, revision, opacity) => {
             layer.style.opacity = opacity === 1 ? '' : String(opacity);
+            if (opacity === 0) return;
             const width = layer.clientWidth, height = layer.clientHeight;
             const ratio = Math.max(1, Math.min(devicePixelRatio, 2));
             if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
@@ -351,13 +361,13 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
     };
 
     const problem = error ?? graphicsError;
-    return <div id="map" className={styles.map} inert={navigating}
+    return <div id="map" ref={fontOwner} className={styles.map} inert={navigating}
         data-selected-floor={floor ?? ''} data-active-region={region?.subregion}
         data-active-level={region?.level}>
         <div className={styles.viewport}>
             <div className={styles.stage}>
                 <div className={styles.canvas} ref={host} />
-                <div className={styles.annotations} ref={attachOverlay}>
+                <div className={styles.annotations} ref={overlay}>
                     <canvas className={styles.markerCanvas} ref={markerCanvas} aria-hidden="true" />
                     {markers.slice().sort((a, b) => Number(b.isActive) - Number(a.isActive)).map(({ marker, art, isActive }) =>
                         <button type="button" key={marker.id} data-anchor={'point-' + marker.id}
@@ -406,16 +416,24 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
             </div>
             {region && !problem && (!isMobile || !drawerSnap) && <aside
                 className={classNames(styles.legend, isMobile && styles.mobileLegend)}>
-                {legendKinds.length > 0 && <ul>
-                    {legendKinds.map((kind) => <li key={kind}
-                        data-kind={kind} style={{ '--facility-color': connectionColors[kind] } as CSSProperties}>
-                        {kind === 'jumpMachine' ? tGame('markerType.key.bounce_device') : legend[kind]}
+                {legendItems.length > 0 && <ul>
+                    {legendItems.map(({ kind, label }) => <li key={kind} data-kind={kind}
+                        style={{ '--facility-color': facilityStyle[kind].color } as CSSProperties}>
+                        <span className={styles.legendSwatch} aria-hidden="true"
+                            data-dashed={kind === 'jumpMachine' || (kind === 'launch' && mushroomTracks) || undefined}
+                            data-point-only={kind === 'launch' && !mushroomTracks || undefined}>
+                            <i data-shape={facilityStyle[kind].shape} />
+                        </span>
+                        {label}
                     </li>)}
                 </ul>}
                 <div className={styles.elevationKey}>
-                    <span>{legend.elevation}</span>
                     <div className={styles.elevationRamp} style={{ backgroundImage: elevationGradient }} />
-                    <div className={styles.elevationRange}><span>{region.elevation[0]} m</span><span>{region.elevation[1]} m</span></div>
+                    <div className={styles.elevationRange}>
+                        <span className={styles.elevationValue}>{region.elevation[0]} m</span>
+                        <span>{elevationLabel}</span>
+                        <span className={styles.elevationValue}>{region.elevation[1]} m</span>
+                    </div>
                 </div>
             </aside>}
         </div>

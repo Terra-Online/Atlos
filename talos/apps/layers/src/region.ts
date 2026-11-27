@@ -52,7 +52,7 @@ interface Manifest {
     scene: string;
     binary: string;
     elevation: [number, number];
-    batches: { id: number; positions: number; indices: number }[];
+    batches: { id: number; positions: number; indices: number; rims?: string; hiddenFaces?: string }[];
     floors: Floor[];
     connections: Connection[];
     points: Record<string, Anchor>;
@@ -61,12 +61,19 @@ interface Manifest {
 }
 
 export type Region = Omit<Manifest, 'batches'> & {
-    batches: { id: number; positions: Float32Array; indices: Uint32Array }[];
+    batches: { id: number; positions: Float32Array; indices: Uint32Array; rims?: Uint8Array; hiddenFaces?: Uint8Array }[];
 };
 
 export const defaultDestination: Destination = { regionKey: 'Wuling', subregion: 'WL_11', level: 'map02_lv011' };
 export type RegionIndex = Record<string, string>;
 const levelPattern = /^(?:map0[12]_lv|indie_dg|dung01_wrdg)\d{3}$/;
+
+function readMask(encoded: string | undefined, bits: number) {
+    if (encoded === undefined) return undefined;
+    const mask = Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
+    if (mask.length !== Math.ceil(bits / 8)) throw new Error('Invalid layer map geometry mask');
+    return mask;
+}
 
 export function localName(names: Names, locale: string): string {
     return names[locale] ?? names['en-US'] ?? names['zh-CN'] ?? '';
@@ -98,12 +105,13 @@ export async function loadRegion(target: Destination, signal: AbortSignal): Prom
     }
     const bytes = await (await readAsset(manifest.binary, signal)).arrayBuffer();
     let offset = 0;
-    const batches = manifest.batches.map(({ id, positions, indices }) => {
+    const batches = manifest.batches.map(({ id, positions, indices, rims, hiddenFaces }) => {
         const points = new Float32Array(bytes, offset, positions);
         offset += points.byteLength;
         const triangles = new Uint32Array(bytes, offset, indices);
         offset += triangles.byteLength;
-        return { id, positions: points, indices: triangles };
+        return { id, positions: points, indices: triangles, rims: readMask(rims, indices),
+            hiddenFaces: readMask(hiddenFaces, indices / 3) };
     });
     if (offset !== bytes.byteLength) throw new Error('Layer map geometry size does not match its manifest');
     return { ...manifest, batches };

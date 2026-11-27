@@ -1,4 +1,22 @@
+@use 'sass:color';
+@use 'sass:math';
+@use '@/styles/curves.scss' as curves;
+@use '@/styles/palette.scss' as palette;
 @use '@/styles/mapSurface.scss' as surface;
+
+// Three.js expects integer channels when reading an rgb() color.
+@function facility-rgb($value) {
+    @return rgb(math.round(color.channel($value, 'red', $space: rgb)),
+        math.round(color.channel($value, 'green', $space: rgb)),
+        math.round(color.channel($value, 'blue', $space: rgb)));
+}
+
+:export {
+    ropeColor: palette.$primary-accent-2;
+    liftColor: facility-rgb(color.mix(palette.$primary-accent-4, palette.$primary-accent-5, $weight: 40%));
+    mushroomColor: facility-rgb(color.mix(palette.$white-1, palette.$secondary-accent-6, $weight: 58%));
+    jumpColor: palette.$primary-accent-6;
+}
 
 .surface, .map {
     position: absolute;
@@ -77,28 +95,50 @@
 .status button { display: block; margin: .7rem auto; }
 
 .legend {
+    --legend-default-right: max(1rem, env(safe-area-inset-right));
+    --legend-right: var(--legend-default-right);
+    --legend-available-width: calc(100% - var(--legend-right) - 1rem);
+
     position: absolute;
-    inset: auto max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) auto;
+    inset: auto var(--legend-default-right) max(1rem, env(safe-area-inset-bottom)) auto;
+    translate: calc(var(--legend-default-right) - var(--legend-right)) 0;
+    transition: translate 0.24s curves.$standard-curve;
+    z-index: 3;
     box-sizing: border-box;
-    min-width: 9.5rem;
-    max-width: calc(100% - 2rem);
+    min-width: min(9.5rem, var(--legend-available-width));
+    max-width: var(--legend-available-width);
     padding: .5rem .65rem;
-    border: 1px solid rgb(93 103 103 / 24%);
-    border-radius: .42rem;
-    background: rgb(248 248 243 / 91%);
-    box-shadow: 0 2px 9px rgb(15 24 26 / 12%);
+    border: 1px solid rgba(palette.$white-0, .78);
+    border-radius: 6px;
+    background: rgba(palette.$white-1, .79);
+    box-shadow: 0 10px 28px rgba(palette.$black-0, .22), 0 2px 6px rgba(palette.$black-0, .12);
+    -webkit-backdrop-filter: blur(8px) saturate(.92);
+    backdrop-filter: blur(8px) saturate(.92);
     color: var(--map-ink);
+    font-family: 'HMSans_EN', 'HMSans', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-size: .7rem;
+    font-weight: 500;
     line-height: 1.25;
     pointer-events: none;
 }
 
 :global([data-theme='dark']) .legend {
-    border-color: rgb(230 239 239 / 18%);
-    background: rgb(29 33 35 / 92%);
+    border-color: rgba(palette.$white-2, .38);
+    background: rgba(palette.$black-1, .79);
+    box-shadow: 0 10px 28px rgba(palette.$black-0, .42), 0 2px 6px rgba(palette.$black-0, .24);
 }
 
 :global([data-map-ui-hidden='true']) .legend { display: none; }
+
+// The floating detail shares the legend's corner through its exit animation.
+:global(.app:has([data-map-point-detail='floating'])) .legend {
+    --legend-right: calc(var(--map-detail-right) + var(--map-detail-width) + .75rem);
+    overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .legend { transition: none; }
+}
 
 .mobileLegend {
     bottom: calc(4.5rem + env(safe-area-inset-bottom));
@@ -119,23 +159,44 @@
     gap: .3rem;
 }
 
-.legend li::before {
+.legendSwatch {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 1.08rem;
+    height: .6rem;
+}
+
+.legendSwatch::before {
     content: '';
-    display: block;
-    width: .65rem;
+    position: absolute;
+    inset: 0;
+    margin-block: auto;
     height: 2px;
     background: var(--facility-color);
 }
 
-.legend li[data-kind='launch']::before {
-    width: .31rem;
-    height: .31rem;
-    border-radius: 50%;
+.legendSwatch[data-point-only='true']::before {
+    display: none;
 }
 
-.legend li[data-kind='jumpMachine']::before {
+.legendSwatch[data-dashed='true']::before {
     background: repeating-linear-gradient(90deg, var(--facility-color) 0 3px, transparent 3px 5px);
 }
+
+.legendSwatch i {
+    position: relative;
+    display: block;
+    width: .43rem;
+    height: .43rem;
+    background: var(--facility-color);
+}
+
+.legendSwatch [data-shape='triangle'] {
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.legendSwatch [data-shape='circle'] { border-radius: 50%; }
 
 .elevationKey {
     display: grid;
@@ -152,12 +213,20 @@
 }
 
 .elevationRange {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: .35rem;
     font-size: .63rem;
+}
+
+.elevationValue {
+    font-family: 'Novecento Medium', 'HMSans_EN', sans-serif;
     opacity: .82;
     font-variant-numeric: tabular-nums;
 }
+
+.elevationValue:last-child { text-align: end; }
 
 .portalTarget {
     --portal-corner: #252f34;
@@ -239,4 +308,10 @@
 
     &::before { left: -2px; }
     &::after { right: -2px; }
+}
+
+.legend:lang(ja),
+.elevationValue:lang(ja),
+.portalLabel > span:lang(ja) {
+    font-family: 'UD_ShinGo Medium', sans-serif;
 }

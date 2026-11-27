@@ -3,6 +3,9 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { containsVolume } from '../../.cache/noclip/packages/package-format/src/navigation.ts';
 import { mapRegionKeyToLocaleCode } from '../../src/data/map/label/placeIndex.ts';
+import { reliefSurface } from './relief-surface.ts';
+import { reliefContours } from './relief-contours.ts';
+import { hiddenReliefFaces } from './relief-cleanup.ts';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -204,18 +207,44 @@ function nearestSurface(parts, position, tier, height) {
     return result;
 }
 
-function jumpPath(device, template) {
+function mushroomCap([x, y, z], support) {
+    if (!support) return [x, y, z];
+    const { positions, indices } = support;
+    let height = -Infinity;
+    for (let i = 0; i < indices.length; i += 3) {
+        const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+        const bx = positions[b] - positions[a], bz = positions[b + 2] - positions[a + 2];
+        const cx = positions[c] - positions[a], cz = positions[c + 2] - positions[a + 2];
+        const det = bx * cz - bz * cx;
+        if (Math.abs(det) <= 1e-8) continue;
+        const dx = x - positions[a], dz = z - positions[a + 2];
+        const u = (dx * cz - dz * cx) / det, v = (bx * dz - bz * dx) / det;
+        if (u >= -1e-6 && v >= -1e-6 && u + v <= 1 + 1e-6) {
+            height = Math.max(height, positions[a + 1] +
+                u * (positions[b + 1] - positions[a + 1]) + v * (positions[c + 1] - positions[a + 1]));
+        }
+    }
+    return [x, Number.isFinite(height) && height >= y - 0.2 ? height : y, z];
+}
+
+function jumpPath(device, template, support) {
     const property = (list, key) => list?.find((p) => p.key === key)?.value;
-    const origin = { positions: [device.position] };
-    const target = property(device.placement.properties, 'target_position');
+    const mushroom = device.template === 'int_jump_mushroom';
+    const start = mushroom ? mushroomCap(device.position, support) : device.position;
+    const origin = { positions: [start] };
+    const overrides = device.placement.componentProperties;
+    // The mushroom's template target is a placeholder. Read the placed component.
+    const target = property(device.placement.properties, 'target_position') ??
+        (mushroom ? property(overrides.find(([id]) => id === 216)?.[1], 'target_position') : undefined);
     if (target?.type !== 11 || target.valueArray?.length !== 3 ||
         target.valueArray.some(({ valueBit64 }) => !/^-?\d+$/.test(valueBit64))) return origin;
 
     // A placement can set a free-jump template back to fixed mode.
     const variant = template?.variants?.find(([id]) => id === device.template)?.[1];
-    const component = template?.components?.find(({ type }) => /JumpMachine(?:Electric)?ComponentData/.test(type));
+    const componentType = mushroom ? /JumpMushroomComponentData/ : /JumpMachine(?:Electric)?ComponentData/;
+    const component = template?.components?.find(({ type }) => componentType.test(type));
     const parameters = [
-        ...device.placement.componentProperties.map(([, properties]) => properties),
+        ...overrides.map(([, properties]) => properties),
         device.placement.properties,
         ...(variant?.componentDiffProperties ?? []).map(([, diff]) => diff.value),
         variant?.diffProperties, template?.saved, template?.config, component?.properties,
@@ -230,20 +259,22 @@ function jumpPath(device, template) {
         return bits.getFloat32(0);
     };
     const position = target.valueArray.map(float);
-    if (!position.every(Number.isFinite) || position.every((value, axis) => value === device.position[axis])) return origin;
+    if (!position.every(Number.isFinite) || position.every((value, axis) => value === start[axis])) return origin;
 
     const heightParam = resolve('height');
     const heightAtom = heightParam?.valueArray?.[0];
     const height = (heightParam?.type === 5 || heightParam?.type === 6) && /^-?\d+$/.test(heightAtom?.valueBit64)
         ? float(heightAtom) : NaN;
-    // The fixed pad's configured rise is relative to its start. Its aim sits at least 3 m below the apex.
-    const apex = Math.max(device.position[1] + (Number.isFinite(height) && height > 0 ? height : 3), position[1] + 3);
-    return { positions: [device.position, position], apex };
+    // Fixed pads and mushrooms use different minimum clearances above their configured target.
+    const apex = Math.max(start[1] + (Number.isFinite(height) && height > 0 ? height : 3),
+        position[1] + (mushroom ? 0.1 : 3));
+    return { positions: [start, position], apex };
 }
 
 function facilityLinks(level, traversal, floorAt) {
     if (!traversal) return [];
     const devices = new Map(traversal.devices.filter((x) => x.level === level).map((device) => [device.id, device]));
+    const supports = new Map((traversal.staticSupports ?? []).map((support) => [support.id, support]));
     const links = [];
     const add = (id, kind, positions, apex) => {
         if (positions.some((p) => !Array.isArray(p) || p.length !== 3 || p.some((v) => !Number.isFinite(v)))) return;
@@ -264,12 +295,10 @@ function facilityLinks(level, traversal, floorAt) {
     }
     for (const device of devices.values()) {
         if (device.kind !== 'launch') continue;
-        if (device.template === 'int_jump_mushroom') {
-            add(device.id, 'launch', [device.position]);
-        } else if (device.template.startsWith('int_jumpmachine')) {
-            const { positions, apex } = jumpPath(device, traversal.templates[device.template]);
-            add(device.id, 'jumpMachine', positions, apex);
-        }
+        const mushroom = device.template === 'int_jump_mushroom';
+        if (!mushroom && !device.template.startsWith('int_jumpmachine')) continue;
+        const { positions, apex } = jumpPath(device, traversal.templates[device.template], supports.get(device.id));
+        add(device.id, mushroom ? 'launch' : 'jumpMachine', positions, apex);
     }
     return links;
 }
@@ -315,10 +344,23 @@ for (const level of levels.values()) {
         return { id: e.id, target: e.targetLevelId, position, original, floor,
             bearing: [-Math.sin(angle), Math.cos(angle)] };
     });
+    const connections = facilityLinks(level.level, outdoor.get(level.scene)?.traversal, floorAt);
+    const anchors = [...Object.values(points), ...labels, ...portals].map(({ position }) => position)
+        .concat(connections.flatMap(({ positions }) => positions));
+    const displayed = [...parts].filter(([, part]) => part.indices.length).map(([id, part]) => {
+        const hidden = hiddenReliefFaces(part.positions, part.indices, anchors);
+        const indices = part.indices.filter((_, i) => !hidden.has(Math.floor(i / 3)));
+        const mesh = { positions: part.positions, indices };
+        const surface = kind === 'ground' ? reliefSurface(mesh, anchors) : mesh;
+        return { id, faces: part.faces, ...surface };
+    });
+    const rims = reliefContours(displayed);
     const buffer = [];
-    const batches = [...parts].filter(([, part]) => part.indices.length).map(([id, { positions, indices, faces }]) => {
+    const batches = displayed.map(({ id, positions, indices, faces }, i) => {
         buffer.push(Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer));
-        return { id, positions: positions.length, indices: indices.length, faces };
+        const mask = Buffer.alloc(Math.ceil(indices.length / 8));
+        for (const edge of rims[i]) mask[edge >>> 3] |= 1 << (edge & 7);
+        return { id, positions: positions.length, indices: indices.length, faces, rims: mask.toString('base64') };
     });
     const geometry = Buffer.concat(buffer);
     const binary = level.level + '-' + createHash('sha256').update(geometry).digest('hex').slice(0, 12) + '.bin';
@@ -327,7 +369,7 @@ for (const level of levels.values()) {
         elevation, batches, points, labels, portals,
         names: namesForId(descriptions[level.level]?.showName?.id),
         floors: floors.filter(({ id }) => published.has(id)).map(({ id, number, names }) => ({ id, number, names })),
-        connections: facilityLinks(level.level, outdoor.get(level.scene)?.traversal, floorAt),
+        connections,
     };
     levelsData.set(level.level, { entry, geometry, parts });
 }

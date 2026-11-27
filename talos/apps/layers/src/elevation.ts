@@ -17,5 +17,3 @@ export function elevationColor(value: number, target: Color): Color {
 export const elevationGradient = 'linear-gradient(90deg, ' + Array.from({ length: 25 }, (_, i) => {
     return '#' + elevationColor(i / 24, new Color()).getHexString();
 }).join(', ') + ')';
-
-export const connectionColors = { rope: '#207d83', lift: '#a15a30', launch: '#855485', jumpMachine: '#c65370' };

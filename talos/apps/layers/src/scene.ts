@@ -1,14 +1,17 @@
 import {
-    Box3, BufferAttribute, BufferGeometry, DirectionalLight, HemisphereLight,
-    LineBasicMaterial, LineDashedMaterial, LineSegments, Mesh, MeshStandardMaterial, OrthographicCamera,
+    Box3, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, HemisphereLight,
+    Mesh, MeshStandardMaterial, OrthographicCamera,
     Points, PointsMaterial, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer, type Material,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { Evented } from 'leaflet';
 import type { ZoomMap } from '@/pages/scale/scale';
 import { connectionKinds, visibleConnections, type Destination, type Position, type Region } from './region';
 import { createFloorGeometry, createFloorMaterial, heightScale, worldZDirection } from './floorMesh';
-import { connectionColors } from './elevation';
+import { facilityStyle } from './facilityStyle';
 
 interface View {
     eye: Vector3;
@@ -21,18 +24,25 @@ export interface RegionView {
     height: number;
 }
 
+interface Navigation {
+    fit: () => View;
+    finish: (view: View) => void;
+    blur?: { previousFrame?: number; fastFrames: number };
+}
+
 interface Motion {
     from: View;
     to: View;
     start: number;
     straight?: boolean;
-    navigation?: { fit: () => View; finish: (view: View) => void };
+    navigation?: Navigation;
 }
 
 class ZoomEvents extends Evented {}
 
 const cameraDirection = new Vector3(0.73, 0.59, 1).normalize();
-const flightDuration = 760;
+const flightTiming = { duration: 480, fadeDelay: 40, fadeDuration: 240, blurStart: 45, blurEnd: 290 };
+const blurFrameBudget = 24;
 const boundsCache = new WeakMap<Region, Box3>();
 
 function regionBounds(region: Region) {
@@ -62,6 +72,24 @@ function setOpacity(material: Material, opacity: number) {
     }
     material.opacity = opacity;
 }
+
+function endpointMask(shape: 'triangle' | 'circle') {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 32;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#fff';
+    context.beginPath();
+    if (shape === 'triangle') {
+        context.moveTo(16, 2);
+        context.lineTo(31, 29);
+        context.lineTo(1, 29);
+        context.closePath();
+    } else {
+        context.arc(16, 16, 15, 0, Math.PI * 2);
+    }
+    context.fill();
+    return new CanvasTexture(canvas);
+}
 // A pad without a fixed target gets a dashed ring at its source.
 const padRing = Array.from({ length: 17 }, (_, i) => {
     const angle = i * Math.PI / 8;
@@ -80,10 +108,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     host.appendChild(canvas);
 
     const scene = new Scene();
-    const sky = new HemisphereLight('#f5f8ff', '#a8a393', 1.22);
-    const key = new DirectionalLight('#fff8ed', 2.05);
+    const sky = new HemisphereLight('#f5f8ff', '#8e8a87', 0.94);
+    const key = new DirectionalLight('#fff8ed', 2.36);
     key.position.set(-550, 670, 460);
-    const fill = new DirectionalLight('#e6f0ff', 0.63);
+    const fill = new DirectionalLight('#e6f0ff', 0.43);
     fill.position.set(450, 260, -540);
     scene.add(sky, key, fill);
 
@@ -130,19 +158,23 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         return bounds;
     };
 
-    const jumpDashes = new LineDashedMaterial({ color: connectionColors.jumpMachine, dashSize: 4, gapSize: 3 });
+    const masks = { triangle: endpointMask('triangle'), circle: endpointMask('circle') };
     const connections = connectionKinds.map((kind) => {
-        const lines = new LineSegments(new BufferGeometry(), kind === 'jumpMachine'
-            ? jumpDashes : new LineBasicMaterial({ color: connectionColors[kind] }));
+        const { color, shape } = facilityStyle[kind];
+        const dashed = kind === 'jumpMachine' || kind === 'launch';
+        const lines = new LineSegments2(new LineSegmentsGeometry(), new LineMaterial({
+            color, transparent: true, linewidth: dashed ? 1.5 : 1.3, dashed, dashSize: 4, gapSize: 3,
+        }));
         const stops = new Points(new BufferGeometry(), new PointsMaterial({
-            color: connectionColors[kind], size: kind === 'launch' ? 4 : 5, sizeAttenuation: false,
+            color, transparent: true, map: shape === 'square' ? null : masks[shape], alphaTest: shape === 'square' ? 0 : 0.15,
+            size: shape === 'triangle' ? 8 : shape === 'circle' ? 7 : 5.5, sizeAttenuation: false,
         }));
         scene.add(lines, stops);
-        return { kind, lines, stops };
+        return { kind, dashed, lines, stops };
     });
     const updateConnections = (floor: number | null) => {
         const visible = visibleConnections(region.connections, floor, tierById);
-        for (const { kind, lines, stops } of connections) {
+        for (const { kind, dashed, lines, stops } of connections) {
             const segments: number[] = [], points: number[] = [];
             for (const link of visible) {
                 if (link.kind !== kind) continue;
@@ -151,7 +183,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 let linePath = path;
                 if (kind === 'jumpMachine' && path.length === 1) {
                     linePath = padRing.map((offset) => path[0].clone().add(offset));
-                } else if (kind === 'jumpMachine' && path.length === 2) {
+                } else if (dashed && path.length === 2) {
                     const [start, target] = path;
                     const apex = link.apex === undefined
                         ? Math.max(start.y, target.y) + 3 * heightScale : (link.apex - origin.y) * heightScale;
@@ -167,13 +199,17 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                     segments.push(...linePath[i - 1], ...linePath[i]);
                 }
             }
-            for (const [object, values] of [[lines, segments], [stops, points]] as const) {
-                object.visible = values.length > 0;
-                object.geometry.dispose();
-                object.geometry = new BufferGeometry();
-                object.geometry.setAttribute('position', new BufferAttribute(new Float32Array(values), 3));
+            lines.visible = segments.length > 0;
+            lines.geometry.dispose();
+            lines.geometry = new LineSegmentsGeometry();
+            if (lines.visible) {
+                lines.geometry.setPositions(segments);
+                if (dashed) lines.computeLineDistances();
             }
-            if (kind === 'jumpMachine' && lines.visible) lines.computeLineDistances();
+            stops.visible = points.length > 0;
+            stops.geometry.dispose();
+            stops.geometry = new BufferGeometry();
+            stops.geometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
         }
     };
     updateConnections(null);
@@ -198,9 +234,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     Object.assign(key.shadow.camera, { left: -shadowExtent, right: shadowExtent, top: shadowExtent,
         bottom: -shadowExtent, near: 25, far: span * 4 });
     key.shadow.camera.updateProjectionMatrix();
-    key.shadow.normalBias = 0.5;
+    key.shadow.normalBias = 0.36;
     key.shadow.bias = -0.00006;
-    key.shadow.intensity = 0.62;
+    key.shadow.intensity = 0.76;
     const frameHeight = span * 1.35;
     const offset = cameraDirection.clone().multiplyScalar(span * 2);
     const overviewTarget = worldBounds.getCenter(new Vector3());
@@ -234,10 +270,35 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         updateFloorAppearance();
         for (const { lines, stops } of connections) {
             for (const object of [lines, stops]) {
-                object.visible = opacity > 0 && object.geometry.getAttribute('position').count > 0;
-                setOpacity(object.material, opacity);
+                const position = object.geometry.getAttribute(object instanceof LineSegments2 ? 'instanceStart' : 'position');
+                object.visible = opacity > 0 && Boolean(position?.count);
+                // Keep facilities on the same shader variant throughout the flight.
+                object.material.depthWrite = opacity === 1;
+                object.material.opacity = opacity;
             }
         }
+    };
+    const setFlightBlur = (radius = 0) => {
+        const filter = radius > 0 ? `blur(${radius}px)` : '';
+        if (canvas.style.filter !== filter) canvas.style.filter = filter;
+    };
+    const sampleFlightBlur = (navigation: Navigation, time: number, elapsed: number) => {
+        const blur = navigation.blur;
+        if (!blur || elapsed >= flightTiming.blurEnd) {
+            setFlightBlur();
+            return;
+        }
+        const fast = blur.previousFrame !== undefined && time - blur.previousFrame <= blurFrameBudget;
+        // Wait for two fast frames, then stop filtering if compositing falls behind.
+        if (!fast && blur.fastFrames === 2) {
+            navigation.blur = undefined;
+            setFlightBlur();
+            return;
+        }
+        blur.fastFrames = fast ? Math.min(2, blur.fastFrames + 1) : 0;
+        blur.previousFrame = time;
+        const phase = Math.max(0, (elapsed - flightTiming.blurStart) / (flightTiming.blurEnd - flightTiming.blurStart));
+        setFlightBlur(blur.fastFrames === 2 ? Math.round(8 * Math.sin(Math.PI * phase)) / 10 : 0);
     };
     const events = new ZoomEvents();
     const readView = (): View => ({ eye: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom });
@@ -266,12 +327,14 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         let finish: ((view: View) => void) | undefined;
         if (motion) {
             const { from, to, navigation } = motion;
-            const duration = navigation ? flightDuration : 440;
+            const duration = navigation ? flightTiming.duration : 440;
             const t = reducedMotion.matches ? 1 : Math.max(0, Math.min(1, (time - motion.start) / duration));
             const ease = t * t * (3 - 2 * t);
             if (navigation) {
-                const fade = Math.max(0, Math.min(1, (t - 0.18) / 0.72));
+                const elapsed = t * duration;
+                const fade = Math.max(0, Math.min(1, (elapsed - flightTiming.fadeDelay) / flightTiming.fadeDuration));
                 fadeSource(1 - fade * fade * (3 - 2 * fade));
+                sampleFlightBlur(navigation, time, elapsed);
             }
             if (t >= 1) {
                 finish = navigation?.finish;
@@ -296,7 +359,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             controls.enableDamping = !reducedMotion.matches;
             controls.update();
         }
-        jumpDashes.scale = Math.max(0.65, canvas.height * camera.zoom / (renderer.getPixelRatio() * frameHeight));
+        const dashScale = Math.max(0.65, canvas.height * camera.zoom / (renderer.getPixelRatio() * frameHeight));
+        for (const { dashed, lines } of connections) if (dashed) lines.material.dashScale = dashScale;
         renderer.render(scene, camera);
         onRender?.(time, viewRevision, outgoingOpacity);
         if (previousZoom !== camera.zoom) {
@@ -543,6 +607,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                         camera.far = far;
                         clearPreview();
                         fadeSource(1);
+                        setFlightBlur();
                         applyView(from);
                         invalidate();
                     }
@@ -555,6 +620,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                     navigation: {
                         fit,
                         finish: (view) => resolve({ target: sourcePoint(view.target, frame), height: frameHeight / view.zoom }),
+                        blur: { fastFrames: 0 },
                     },
                 };
                 invalidate();
@@ -602,6 +668,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 object.geometry.dispose();
                 object.material.dispose();
             }
+            masks.triangle.dispose();
+            masks.circle.dispose();
             key.shadow.dispose();
             renderer.dispose();
             renderer.forceContextLoss();
