@@ -1,4 +1,5 @@
 import { useTranslate } from '@/locale';
+import { plainRubyText } from '@/lib/i18n/ruby.js';
 
 export type PlaceKind = 'sub' | 'site';
 
@@ -41,7 +42,7 @@ export const usePlaceIndex = (regionCode: string): PlaceItem[] => {
                 region: regionCode,
                 sub: '__root__',
                 site: siteKey,
-                label: siteName,
+                label: plainRubyText(siteName),
             });
         }
         items.sort((a, b) => a.label.localeCompare(b.label));
@@ -61,7 +62,7 @@ export const usePlaceIndex = (regionCode: string): PlaceItem[] => {
             kind: 'sub',
             region: regionCode,
             sub: subKey,
-            label: name,
+            label: plainRubyText(name),
         });
 
         const site = sub.site;
@@ -75,7 +76,7 @@ export const usePlaceIndex = (regionCode: string): PlaceItem[] => {
                 region: regionCode,
                 sub: subKey,
                 site: siteKey,
-                label: siteName,
+                label: plainRubyText(siteName),
             });
         }
     }

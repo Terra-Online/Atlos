@@ -10,6 +10,7 @@ import {
 import { SUBREGION_DICT } from '@/data/map';
 import { SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
 import { retryLoad } from '@/lib/async/retryLoad';
+import { plainRubyText } from '@/lib/i18n/ruby.js';
 import { hasFullSupport, isUIOnly, resolveFileContentLocale, useTranslateGame } from '@/locale';
 import useRegion from '@/store/region';
 
@@ -491,13 +492,13 @@ const getSubregionDisplayName = (
     const subKey = SUBREGION_DICT[subregionId]?.name;
     if (subKey) {
         const localized = tGame(`region.${code}.sub.${subKey}.name`);
-        if (typeof localized === 'string' && localized.trim()) return localized;
+        if (typeof localized === 'string' && localized.trim()) return plainRubyText(localized);
     }
 
     const fallbackLocaleNameKey = fallbackLocaleNameKeyBySubregionId[subregionId];
     if (fallbackLocaleNameKey) {
         const fallbackLocalized = tGame(fallbackLocaleNameKey);
-        if (typeof fallbackLocalized === 'string' && fallbackLocalized.trim()) return fallbackLocalized;
+        if (typeof fallbackLocalized === 'string' && fallbackLocalized.trim()) return plainRubyText(fallbackLocalized);
     }
 
     const regionMainLocalized = tGame(`region.${code}.main`);

@@ -9,7 +9,9 @@ import { useForceRegionSubOpen } from '@/store/uiPrefs';
 import { useDevice } from '@/platform/device';
 import { useSwitchMenu } from './useSwitchMenu';
 import { usePresence } from '@/lib/dom/usePresence';
-import { getSubregionLabel } from '@/services/map/subregionLabel';
+import { getSubregionName } from '@/services/map/subregionLabel';
+import { plainRubyText, rubyFontText } from '@/lib/i18n/ruby.js';
+import { RubyText } from '@/locale/RubyText';
 import Valley4 from '@/assets/logos/_Valley_4.svg?react';
 import Wuling from '@/assets/logos/_Wuling.svg?react';
 import Dijiang from '@/assets/logos/_Dijiang.svg?react';
@@ -136,10 +138,13 @@ const SubregionSwitch: React.FC<SubregionSwitchProps> = ({
                         return <React.Fragment key={item.key}>{button}</React.Fragment>;
                     }
 
+                    const tooltipText = typeof item.tooltip === 'string' ? item.tooltip : undefined;
+                    const fontText = tooltipText && rubyFontText(tooltipText);
                     return (
                         <PopoverTooltip
                             key={item.key}
-                            content={item.tooltip}
+                            content={tooltipText && fontText !== tooltipText ? <RubyText text={tooltipText} /> : item.tooltip}
+                            fontText={fontText}
                             placement="right"
                         >
                             {button}
@@ -232,7 +237,7 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
                                     isMobile={isMobile}
                                     items={subregions.map((subregion) => {
                                         const subKey = SUBREGION_DICT[subregion]?.name;
-                                        const fullName = getSubregionLabel(subregion, tGame);
+                                        const fullName = getSubregionName(subregion, tGame);
                                         const shortName = (() => {
                                             if (!subKey) return subregion;
                                             const v = tGame(`region.${regionCode}.sub.${subKey}.short`);
@@ -244,7 +249,7 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
                                             label: shortName,
                                             selected: currentSubregionKey === subregion,
                                             tooltip: fullName,
-                                            ariaLabel: fullName,
+                                            ariaLabel: plainRubyText(fullName),
                                             onClick: () => {
                                                 selectRegion(key, subregion);
                                             },

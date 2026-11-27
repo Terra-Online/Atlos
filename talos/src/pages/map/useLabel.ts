@@ -10,6 +10,7 @@ import { selectLabelMapForRegion, useLabelStore } from '@/store/label';
 import { useTriggerlabelName } from '@/store/uiPrefs';
 import { registerFontRegion } from '@/locale/fontLoader';
 import { detectRegionStructure, resolveLabelText, labelFontRuns, type RegionStructure } from '@/locale/mapFonts';
+import { rubyParts } from '@/lib/i18n/ruby.js';
 
 const escapeHtml = (s: string): string => s
         .replace(/&/g, '&amp;')
@@ -64,14 +65,18 @@ const renderLabels = (
 
             const [x, y] = label.point;
             const latLng = map.unproject([x, y], coordZoom);
-            const text = resolveLabelText(t, regionCode, structure, label);
+            const text = rubyParts(resolveLabelText(t, regionCode, structure, label))
+                .map(({ text, reading }) => reading
+                    ? `<ruby>${escapeHtml(text)}<rt>${escapeHtml(reading)}</rt></ruby>`
+                    : escapeHtml(text))
+                .join('');
 
             const marker = L.marker(latLng, {
                 pane,
                 interactive: false,
                 icon: L.divIcon({
                     className: styles.label,
-                    html: `<div class="${label.type === 'site' ? styles.innerSite : styles.innerSub}">${escapeHtml(text)}</div>`,
+                    html: `<div class="${label.type === 'site' ? styles.innerSite : styles.innerSub}">${text}</div>`,
                     iconSize: [0, 0],
                 }),
             });

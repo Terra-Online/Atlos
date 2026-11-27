@@ -1,7 +1,8 @@
 import { REGION_DICT, SUBREGION_DICT } from '@/data/map';
 import { mapRegionKeyToLocaleCode } from '@/data/map/label/placeIndex';
+import { plainRubyText } from '@/lib/i18n/ruby.js';
 
-export const getSubregionLabel = (
+export const getSubregionName = (
     subregionId: string,
     translateGame: (key: string) => string,
 ): string => {
@@ -16,3 +17,6 @@ export const getSubregionLabel = (
         : `region.${regionCode}.sub.name`);
     return typeof translated === 'string' && translated.trim() ? translated : subregionId;
 };
+
+export const getSubregionLabel = (...args: Parameters<typeof getSubregionName>): string =>
+    plainRubyText(getSubregionName(...args));

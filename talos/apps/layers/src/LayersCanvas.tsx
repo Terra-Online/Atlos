@@ -6,6 +6,8 @@ import { SUBREGION_DICT } from '@/data/map';
 import { mapRegionKeyToLocaleCode } from '@/data/map/label/placeIndex';
 import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
+import { rubyFontText } from '@/lib/i18n/ruby.js';
+import { RubyText } from '@/locale/RubyText';
 import { useDevice } from '@/platform/device';
 import { activateMarker, MARKER_ICON_DICT } from '@/services/map/core/marker/markerRenderer';
 import { MarkerPainter } from '@/services/map/core/canvas/canvasMarkerPaint';
@@ -14,7 +16,7 @@ import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { getLayerByTier } from '@/store/layer';
 import { createTrackerIcon } from '@/services/map/locatorMarker';
 import { openMapPoint, registerSurfacePointNavigation } from '@/services/map/navigation';
-import { getSubregionLabel } from '@/services/map/subregionLabel';
+import { getSubregionName } from '@/services/map/subregionLabel';
 import { useDisplayedPointProgress } from '@/store/guideProgress';
 import { useMarkerStore } from '@/store/marker';
 import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore } from '@/store/locator';
@@ -199,17 +201,18 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
         (tierById.get(portal.floor) || null) === floor,
     ) ?? [], [region, floor, tierById]);
     const portalText = useCallback((portal: Portal) =>
-        localName(portal.names, locale) || getSubregionLabel(portal.subregion, tGame), [locale, tGame]);
+        localName(portal.names, locale) || getSubregionName(portal.subregion, tGame), [locale, tGame]);
     const subregionCode = region && SUBREGION_DICT[region.subregion]?.name;
     const regionCode = mapRegionKeyToLocaleCode(region?.regionKey);
     const sitePath = subregionCode ? 'sub.' + subregionCode + '.site.' : 'sub.site.';
     const labelText = useCallback((label: Region['labels'][number]) =>
         (label.site && regionCode && tGame('region.' + regionCode + '.' + sitePath + label.site))
             || localName(label.names, locale), [tGame, locale, regionCode, sitePath]);
-    const placeText = floorLabels.map((label) => localName(label.names, locale)).join('') + labels.map(labelText).join('');
+    const placeText = floorLabels.map((label) => rubyFontText(localName(label.names, locale))).join('') +
+        labels.map((label) => rubyFontText(labelText(label))).join('');
     const legendText = region ? legendItems.map(({ label }) => label).join('') +
         elevationLabel + region.elevation.join(' m ') + ' m' : '';
-    const portalAndLegendText = portals.map(portalText).join('') + legendText;
+    const portalAndLegendText = portals.map((portal) => rubyFontText(portalText(portal))).join('') + legendText;
     const fontOwner = useFontRegion(useMemo(() => [
         { faces: ['h', 'r'], text: placeText, localized: 'game' },
         { faces: locale === 'ja-JP' ? ['m'] : ['h'], text: portalAndLegendText, localized: 'game' },
@@ -339,12 +342,12 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
                     {floorLabels.map((item) => <span key={item.id} data-anchor={'floor-' + item.id}
                         className={styles.labelAnchor}>
                         <button type="button" className={classNames(labelStyles.innerSite, styles.labelTarget)}
-                            onClick={() => selectLabel(item.id)}>{localName(item.names, locale)}</button>
+                            onClick={() => selectLabel(item.id)}><RubyText text={localName(item.names, locale)} /></button>
                     </span>)}
                     {labels.map((label) => <span key={label.id} data-anchor={'label-' + label.id}
                         className={styles.labelAnchor}>
                         <button type="button" className={classNames(labelStyles.innerSite, styles.labelTarget)}
-                            onClick={() => selectLabel(label.floor, label.position)}>{labelText(label)}</button>
+                            onClick={() => selectLabel(label.floor, label.position)}><RubyText text={labelText(label)} /></button>
                     </span>)}
                     {portals.map((portal) => <span key={portal.id} data-anchor={'portal-' + portal.id} data-active="true"
                         className={styles.labelAnchor}>
@@ -358,7 +361,7 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
                             <span className={styles.portalArrowSlot} aria-hidden="true">
                                 <span className={styles.portalArrow}><i /><i /><i /></span>
                             </span>
-                            <span className={styles.portalLabel}><span>{portalText(portal)}</span></span>
+                            <span className={styles.portalLabel}><span><RubyText text={portalText(portal)} /></span></span>
                         </button>
                     </span>)}
                     {trackPosition && <span ref={attachTracker} data-anchor="tracker" data-active="true" className={styles.labelAnchor} />}

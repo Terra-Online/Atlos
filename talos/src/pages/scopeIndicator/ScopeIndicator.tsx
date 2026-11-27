@@ -1,6 +1,7 @@
 import { useTranslateGame, useTranslateUI } from '@/locale';
 import { useMarkerStore } from '@/store/marker';
-import { getSubregionLabel } from '@/services/map/subregionLabel';
+import { getSubregionName } from '@/services/map/subregionLabel';
+import { RubyText } from '@/locale/RubyText';
 import styles from '@/pages/scopeIndicator/ScopeIndicator.module.scss';
 
 const ScopeIndicator = () => {
@@ -9,7 +10,7 @@ const ScopeIndicator = () => {
     const visibleSubregionKey = useMarkerStore((state) => state.visibleSubregionKey);
     if (!visibleSubregionKey) return null;
 
-    const regionName = getSubregionLabel(visibleSubregionKey, (key) => String(tGame(key)));
+    const regionName = getSubregionName(visibleSubregionKey, tGame);
     const scopeLabel = String(tUI('contextMenu.scopeLabel') || '{region}');
     const [prefix, suffix = ''] = scopeLabel.split('{region}');
     const clearScopeLabel = String(tUI('contextMenu.showAllSubregions'));
@@ -22,7 +23,7 @@ const ScopeIndicator = () => {
                 aria-label={clearScopeLabel}
                 onClick={() => useMarkerStore.getState().setVisibleSubregionKey(null)}
             >
-                {regionName}
+                <RubyText text={regionName} />
             </button>
             {suffix && <span>{suffix}</span>}
         </div>

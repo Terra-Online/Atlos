@@ -20,6 +20,7 @@ import {
 } from '@/data/marker';
 import { SUBREGION_DICT } from '@/data/map';
 import { formatRelativeTime, parseTimestamp } from '@/lib/format/time';
+import { plainRubyText } from '@/lib/i18n/ruby.js';
 import { navigateToMarkerId, type MarkerContentTarget } from '@/services/map';
 import { useDevice } from '@/platform/device';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
@@ -285,7 +286,7 @@ const NotificationMessage = ({
     const translatedSubregionName = subregionKey ? tGame(subregionKey) : '';
     const subregionName =
         translatedSubregionName && translatedSubregionName !== subregionKey
-            ? translatedSubregionName
+            ? plainRubyText(translatedSubregionName)
             : '';
     const pointLabel = pointName
         ? formatPointName(pointName, subregionName, locale)

@@ -10,6 +10,7 @@ import {
   REGION_FILE, LABEL_FILE, defaultLocale, SEO_POINTS_OUT_DIR, seoOgOutputDir, seoTokens, seoLimit,
 } from './config.mjs';
 import { normalize } from './text.mjs';
+import { plainRubyText } from '../../src/lib/i18n/ruby.js';
 
 // Keep the browser's standalone TS codec as the source of truth on Node 20.
 const { outputText } = ts.transpileModule(
@@ -110,7 +111,7 @@ function resolveLabelText(regionBundle, regionCode, label) {
       ? scopedSub.name
       : scopedSub.site?.[label.site];
   }
-  return typeof value === 'string' ? normalize(value) : '';
+  return typeof value === 'string' ? normalize(plainRubyText(value)) : '';
 }
 
 export function resolveLabelTextWithFallback(regionBundle, fallbackBundle, regionCode, label) {

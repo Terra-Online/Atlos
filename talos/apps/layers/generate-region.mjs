@@ -3,6 +3,7 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { containsVolume } from '../../.cache/noclip/packages/package-format/src/navigation.ts';
 import { mapRegionKeyToLocaleCode } from '../../src/data/map/label/placeIndex.ts';
+import { formatRuby, normalizeRuby } from '../../src/lib/i18n/ruby.js';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -57,7 +58,7 @@ const translations = Object.fromEntries(await Promise.all(Object.entries(languag
     [lang, await read(join(data, 'TableCfg', 'I18nTextTable_' + file + '.json'))],
 )));
 const namesForId = (id) => Object.fromEntries(Object.entries(translations).flatMap(([lang, table]) =>
-    table[id] ? [[lang, table[id]]] : [],
+    table[id] ? [[lang, lang === 'ja-JP' ? normalizeRuby(table[id]) : table[id]]] : [],
 ));
 const names = (key) => namesForId(textIds[key]?.id);
 const vector = ({ x, y, z }) => [x, y, z];
@@ -348,10 +349,14 @@ for (const level of levels.values()) {
     });
     const geometry = Buffer.concat(buffer);
     const binary = level.level + '-' + createHash('sha256').update(geometry).digest('hex').slice(0, 12) + '.bin';
+    const description = descriptions[level.level];
+    const levelNames = namesForId(description?.showName?.id);
+    const reading = description?.phoneticName?.trim();
+    if (reading && levelNames['ja-JP']) levelNames['ja-JP'] = formatRuby(levelNames['ja-JP'], reading);
     const entry = {
         version: 2, level: level.level, scene: level.scene, regionKey: level.region, subregion: level.subregion, source, kind, binary,
         elevation, batches, points, labels, portals,
-        names: namesForId(descriptions[level.level]?.showName?.id),
+        names: levelNames,
         floors: floors.filter(({ id }) => published.has(id)).map(({ id, number, names }) => ({ id, number, names })),
         connections: facilityLinks(level.level, outdoor.get(level.scene)?.traversal, floorAt),
     };
