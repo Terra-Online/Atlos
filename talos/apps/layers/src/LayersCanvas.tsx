@@ -20,12 +20,14 @@ import { getSubregionName } from '@/services/map/subregionLabel';
 import { useDisplayedPointProgress } from '@/store/guideProgress';
 import { useMarkerStore } from '@/store/marker';
 import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore } from '@/store/locator';
+import useViewState, { type LayerView } from '@/store/viewState';
 import { useHideCompletedMarkers, useMobileDrawerSnapIndex, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
 import { connectionKinds, localName, visibleConnections, type Destination, type Portal, type Position, type Region } from './region';
 import { createScene, type MapScene, type RegionView } from './scene';
 import { elevationGradient } from './elevation';
 import { facilityStyle } from './facilityStyle';
-import { createMarkerOcclusion } from './annotationLayout';
+import { createMarkerOcclusion, markerBounds } from './annotationLayout';
+import { portalArrowSize } from './portalArrow';
 import styles from './layers.module.scss';
 import labelStyles from '@/pages/map/Label.module.scss';
 
@@ -39,10 +41,11 @@ const elevationLabels: Partial<Record<string, string>> = {
     'zh-CN': '海拔', 'zh-HK': '海拔', 'zh-TW': '海拔', 'ja-JP': '標高',
 };
 
-export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor, onTravel, onSceneReady, error, retry }: {
+export function LayersCanvas({ region, arrival, view, remembered, navigating, floor, onFloor, onTravel, onSceneReady, error, retry }: {
     region?: Region;
     arrival?: Position;
     view?: RegionView;
+    remembered?: LayerView;
     navigating: boolean;
     floor: number | null;
     onFloor: (id: number | null) => void;
@@ -53,7 +56,6 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
 }) {
     const host = useRef<HTMLDivElement>(null);
     const overlay = useRef<HTMLDivElement>(null);
-    const markerCanvas = useRef<HTMLCanvasElement>(null);
     const painterRef = useRef<MarkerPainter>(null);
     const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
     const [scene, setScene] = useState<MapScene>();
@@ -121,7 +123,8 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
                     bottom: mobile.current ? element.clientHeight * ((prefs.mobileDrawerSnapIndex ?? 0) > 0 ? 0.55 : 0.09) : 0,
                 };
             });
-            if (view || arrival) map.open(arrival, view);
+            if (remembered) map.restore(remembered);
+            else if (view || arrival) map.open(arrival, view);
             // Replace the departing canvas with a fully drawn frame, including in reduced-motion mode.
             map.paint();
         } catch (reason) {
@@ -131,11 +134,23 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
         setGraphicsError(undefined);
         setScene(map);
         onSceneReady(map);
+        const saveView = () => useViewState.getState().saveLayerView(map.snapshotView());
+        let saveTimer: ReturnType<typeof setTimeout> | undefined;
+        const stopWatching = map.onViewChange(() => {
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(saveView, 250);
+        });
+        window.addEventListener('pagehide', saveView);
+        saveView();
         return () => {
+            stopWatching();
+            window.removeEventListener('pagehide', saveView);
+            clearTimeout(saveTimer);
+            saveView();
             map.dispose();
             onSceneReady(undefined);
         };
-    }, [region, arrival, view, onFloor, onSceneReady]);
+    }, [region, arrival, view, remembered, onFloor, onSceneReady]);
     useLayoutEffect(() => scene?.focus(floor), [scene, floor]);
     useEffect(() => {
         const doc = host.current?.ownerDocument;
@@ -152,7 +167,7 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
     }, [floor, navigating, onFloor]);
     useLayoutEffect(() => {
         if (!scene || !overlay.current) return;
-        const painter = new MarkerPainter(Math.ceil(devicePixelRatio), scene.invalidate);
+        const painter = new MarkerPainter(Math.ceil(devicePixelRatio), scene.invalidate, undefined, true);
         painterRef.current = painter;
         readMarkerStyles(painter, overlay.current);
         const fonts = overlay.current.ownerDocument.fonts;
@@ -222,10 +237,8 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
     }, []);
     useLayoutEffect(() => {
         const layer = overlay.current;
-        const canvas = markerCanvas.current;
         const painter = painterRef.current;
-        const context = canvas?.getContext('2d');
-        if (!layer || !scene || !canvas || !painter || !context) return;
+        if (!layer || !scene || !painter) return;
         const anchors = new Map([
             ...floorLabels.flatMap(({ id }) => {
                 const point = scene.floorCenter(id);
@@ -237,30 +250,35 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
         ]);
         if (trackPosition) anchors.set('tracker', scene.world(trackPosition));
         const byId = new Map(markers.map((entry) => [entry.marker.id, entry]));
+        const bearings = new Map(portals.map(({ id, bearing }) => ['portal-' + id, bearing]));
         const elements = [...layer.querySelectorAll<HTMLElement>('[data-anchor]')].flatMap((el) => {
             const id = el.dataset.anchor ?? '';
             const position = anchors.get(id);
             if (!position) return [];
             const entry = byId.get(el.dataset.pointId ?? '');
-            return [{ el, id, position, entry, pinned: el.dataset.active === 'true' || Boolean(entry?.selected) }];
+            return [{ el, position, entry, bearing: bearings.get(id),
+                pinned: el.dataset.active === 'true' || Boolean(entry?.selected) }];
         });
-        return scene.afterRender((now, opacity) => {
+        type Target = ReturnType<typeof markerBounds> & { el: HTMLElement; depth: number };
+        let targets: Target[] = [];
+        const pick = (x: number, y: number): HTMLElement | undefined => {
+            for (let i = targets.length - 1; i >= 0; i -= 1) {
+                const { el, left, top, size, depth } = targets[i];
+                if (x >= left && x <= left + size && y >= top && y <= top + size &&
+                    !scene.markerPixelOccluded(x, y, depth)) return el;
+            }
+            return undefined;
+        };
+        const stop = scene.afterRender((now, opacity) => {
             layer.style.opacity = opacity === 1 ? '' : String(opacity);
+            targets = [];
             if (opacity === 0) return;
             const width = layer.clientWidth, height = layer.clientHeight;
-            const ratio = Math.max(1, Math.min(devicePixelRatio, 2));
-            if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
-                canvas.width = Math.round(width * ratio);
-                canvas.height = Math.round(height * ratio);
-            }
-            context.setTransform(ratio, 0, 0, ratio, 0, 0);
-            context.clearRect(0, 0, width, height);
             const drawables = elements.map((item) => {
                 const p = scene.project(item.position);
                 const x = (p.x + 1) * width / 2, y = (1 - p.y) * height / 2;
-                let edge = Math.abs(p.z) <= 1
+                const edge = Math.abs(p.z) <= 1
                     ? Math.max(0, Math.min(1, Math.min(x, width - x, y, height - y) / 18)) : 0;
-                if (edge && item.entry && scene.isMarkerOccluded(item.position)) edge = 0;
                 return { ...item, x, y, edge, depth: p.z };
             });
 
@@ -273,41 +291,66 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
                 const { entry, x, y, edge, pinned } = drawables[i];
                 alphas[i] = entry && edge ? edge * occlude(x, y, entry.art.noFrame, pinned, edge) : edge;
             }
-            for (const [i, { el, id, entry, x, y }] of drawables.entries()) {
+            const sprites: { el: HTMLElement; entry: (typeof markers)[number]; x: number; y: number; alpha: number; depth: number }[] = [];
+            for (const [i, { el, bearing, entry, x, y, depth }] of drawables.entries()) {
                 const alpha = alphas[i];
                 el.style.visibility = alpha > 0 ? 'visible' : 'hidden';
                 if (alpha > 0) el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-                el.inert = alpha < (entry ? 0.0125 : 0.045);
                 if (!entry) {
+                    el.inert = alpha < 0.045;
                     el.style.opacity = String(alpha);
-                    el.style.zIndex = String((id.startsWith('portal-') ? 2 : 1) * drawables.length + i + 1);
+                    el.style.zIndex = String((bearing ? 2 : 1) * drawables.length + i + 1);
+                    if (bearing && alpha > 0) {
+                        const { matrix, height } = scene.portalArrow(bearing);
+                        el.style.setProperty('--portal-arrow-transform', `matrix(${matrix.join(',')})`);
+                        el.style.setProperty('--portal-arrow-height', `${height}px`);
+                        el.style.setProperty('--portal-arrow-down', String(Math.max(0, matrix[1])));
+                    }
                     continue;
                 }
-                el.style.zIndex = String(i + 1);
-                if (!alpha) continue;
-                const { art } = entry;
-                let motion = motions.current.get(el);
-                if (!motion) {
-                    motion = new MarkerMotion();
-                    motions.current.set(el, motion);
+                if (alpha) sprites.push({ el, entry, x, y, alpha, depth });
+                if (alpha < 0.0125) {
+                    el.inert = true;
+                    continue;
                 }
-                const state = {
-                    selected: entry.selected || entry.isActive, checked: entry.completed, offLayer: entry.offLayer,
-                    hover: el.matches(':hover'), focus: el.matches(':focus-visible'),
-                    pulsing: false, appearing: false, disappearing: false,
-                };
-                if (!motion.state || Object.keys(state).some((key) => {
-                    const name = key as keyof typeof state;
-                    return motion.state?.[name] !== state[name];
-                })) motion.set(state, now, art.noFrame);
-                const sprite = motion.paintActive(now)
-                    ? painter.dynamic(art, motion, now) : painter.sprite(art, motion, now);
-                context.globalAlpha = alpha * motion.opacity(now);
-                context.drawImage(sprite.canvas, x + sprite.x, y + sprite.y, sprite.width, sprite.height);
-                if (motion.active(now)) scene.invalidate();
+                const bounds = markerBounds(x, y, entry.art.noFrame);
+                targets.push({ el, depth, ...bounds });
+                const { left, top, size } = bounds;
+                // Sample the button only for keyboard tab stops. Rendering and pointer picks use pixel depth.
+                const cx = left + size / 2, cy = top + size / 2, radius = size * 0.32;
+                el.inert = scene.markerPixelOccluded(cx, cy, depth) &&
+                    scene.markerPixelOccluded(cx - radius, cy, depth) && scene.markerPixelOccluded(cx + radius, cy, depth) &&
+                    scene.markerPixelOccluded(cx, cy - radius, depth) && scene.markerPixelOccluded(cx, cy + radius, depth);
             }
-            context.globalAlpha = 1;
-        });
+            const hovered = scene.hoveredMarker();
+            scene.drawMarkerSprites(sprites.length, (draw) => {
+                for (const { el, entry, x, y, alpha, depth } of sprites) {
+                    const { art } = entry;
+                    let motion = motions.current.get(el);
+                    if (!motion) {
+                        motion = new MarkerMotion();
+                        motions.current.set(el, motion);
+                    }
+                    const state = {
+                        selected: entry.selected || entry.isActive, checked: entry.completed, offLayer: entry.offLayer,
+                        hover: el === hovered, focus: el.matches(':focus-visible'),
+                        pulsing: false, appearing: false, disappearing: false,
+                    };
+                    if (!motion.state || Object.keys(state).some((key) => {
+                        const name = key as keyof typeof state;
+                        return motion.state?.[name] !== state[name];
+                    })) motion.set(state, now, art.noFrame);
+                    const sprite = motion.paintActive(now)
+                        ? painter.dynamic(art, motion, now) : painter.sprite(art, motion, now);
+                    draw(el, sprite, x, y, alpha * motion.opacity(now), depth);
+                    if (motion.active(now)) scene.invalidate();
+                }
+            });
+        }, pick);
+        return () => {
+            stop();
+            for (const { el, entry } of elements) if (entry) scene.releaseMarkerSprite(el);
+        };
     }, [scene, markers, labels, floorLabels, portals, trackPosition]);
 
     const selectLabel = (floorId: number, position?: Position) => {
@@ -315,7 +358,10 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
         const tier = tierById.get(floorId) || null;
         onFloor(tier);
         scene.focus(tier, tier === null ? undefined : floorId);
-        if (position) scene.locate(position, tier === null);
+        if (position) {
+            if (tier === null) scene.focusPlace(position);
+            else scene.locate(position);
+        }
     };
 
     const problem = error ?? graphicsError;
@@ -326,13 +372,11 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
             <div className={styles.stage}>
                 <div className={styles.canvas} ref={host} />
                 <div className={styles.annotations} ref={overlay}>
-                    <canvas className={styles.markerCanvas} ref={markerCanvas} aria-hidden="true" />
                     {markers.slice().sort((a, b) => Number(b.isActive) - Number(a.isActive)).map(({ marker, art, isActive }) =>
                         <button type="button" key={marker.id} data-anchor={'point-' + marker.id}
                             data-point-id={marker.id} data-active={isActive}
                             className={classNames(styles.markerTarget, art.noFrame && styles.noFrame)}
                             aria-label={tGame('markerType.key.' + marker.type) || marker.type}
-                            onPointerEnter={scene?.invalidate} onPointerLeave={scene?.invalidate}
                             onFocus={scene?.invalidate} onBlur={scene?.invalidate}
                             onClick={() => {
                                 activateMarker(marker);
@@ -352,14 +396,10 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
                     {portals.map((portal) => <span key={portal.id} data-anchor={'portal-' + portal.id} data-active="true"
                         className={styles.labelAnchor}>
                         <button type="button" className={styles.portalTarget} data-portal-target={portal.target}
-                            style={{
-                                '--portal-direction': Math.atan2(-portal.bearing[1], portal.bearing[0]) + 'rad',
-                                '--portal-arrow-height': Math.max(24, 42 * Math.abs(portal.bearing[1]) + 16 * Math.abs(portal.bearing[0])) + 'px',
-                            } as CSSProperties}
                             onClick={() => onTravel({ regionKey: portal.regionKey, level: portal.target, subregion: portal.subregion,
                                 departure: portal.position, arrival: portal.arrival })}>
                             <span className={styles.portalArrowSlot} aria-hidden="true">
-                                <span className={styles.portalArrow}><i /><i /><i /></span>
+                                <span className={styles.portalArrow} style={portalArrowSize}><i /><i /><i /></span>
                             </span>
                             <span className={styles.portalLabel}><span><RubyText text={portalText(portal)} /></span></span>
                         </button>

@@ -5,16 +5,19 @@ interface MarkerBounds {
     alpha: number;
 }
 
+export function markerBounds(x: number, y: number, noFrame: boolean) {
+    // Match the centered frameless and bottom-anchored framed hit targets.
+    const size = noFrame ? 50 : 32;
+    return { left: x - size / 2, top: y - (noFrame ? size / 2 : size), size };
+}
+
 /** Measure overlap against markers already placed closer to the viewer. */
 export function createMarkerOcclusion() {
     const cellSize = 50;
     const fadeStart = 0.45, fadeEnd = 0.9;
     const buckets = new Map<string, MarkerBounds[]>();
     return (x: number, y: number, noFrame: boolean, pinned: boolean, alpha: number): number => {
-        // Match the centered frameless and bottom-anchored framed hit targets.
-        const size = noFrame ? 50 : 32;
-        const left = x - size / 2;
-        const top = y - (noFrame ? size / 2 : size);
+        const { left, top, size } = markerBounds(x, y, noFrame);
         const right = left + size;
         const bottom = top + size;
         const marker = { left, top, size, alpha };

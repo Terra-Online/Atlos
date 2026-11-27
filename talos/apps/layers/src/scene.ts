@@ -9,10 +9,14 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { Evented } from 'leaflet';
 import type { ZoomMap } from '@/pages/scale/scale';
+import type { LayerCamera, LayerSnapshot, LayerView } from '@/store/viewState';
+import type { Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
+import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
 import { connectionKinds, visibleConnections, type Destination, type Position, type Region } from './region';
 import { createFloorGeometry, createFloorMaterial, heightScale, worldZDirection } from './floorMesh';
 import { facilityStyle } from './facilityStyle';
-import { createTerrainOcclusion } from './terrainOcclusion';
+import { anchorClearance, createTerrainOcclusion } from './terrainOcclusion';
+import { projectPortalArrow } from './portalArrow';
 
 interface View {
     eye: Vector3;
@@ -40,10 +44,13 @@ interface Motion {
 }
 
 class ZoomEvents extends Evented {}
+type PickMarker = (x: number, y: number) => HTMLElement | undefined;
+type DrawMarker = (key: HTMLElement, sprite: Sprite, x: number, y: number, alpha: number, depth: number) => void;
 
 const cameraDirection = new Vector3(0.73, 0.59, 1).normalize();
 const flightTiming = { duration: 480, fadeDelay: 40, fadeDuration: 240, blurStart: 45, blurEnd: 290 };
 const blurFrameBudget = 24;
+const placeRadius = 60;
 const boundsCache = new WeakMap<Region, Box3>();
 
 function regionBounds(region: Region) {
@@ -222,7 +229,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.minPolarAngle = 0.12;
     controls.enableDamping = !reducedMotion.matches;
-    controls.dampingFactor = 0.36;
+    controls.dampingFactor = 0.24;
     controls.zoomToCursor = true;
     controls.minZoom = 0.3;
     controls.maxZoom = 16;
@@ -251,6 +258,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     let frame = 0;
     let disposed = false;
     let onRender: ((time: number, opacity: number) => void) | undefined;
+    let pickMarker: PickMarker | undefined;
+    let markerSprites: CanvasSpriteBatch | undefined;
     let motion: Motion | undefined;
     let cancelNavigation: (() => void) | undefined;
     let outgoingOpacity = 1;
@@ -283,6 +292,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         const filter = radius > 0 ? `blur(${radius}px)` : '';
         if (canvas.style.filter !== filter) canvas.style.filter = filter;
     };
+    const restoreMarkerContext = () => {
+        markerSprites?.dispose();
+        markerSprites = undefined;
+        invalidate();
+    };
+    canvas.addEventListener('webglcontextrestored', restoreMarkerContext);
     const sampleFlightBlur = (navigation: Navigation, time: number, elapsed: number) => {
         const blur = navigation.blur;
         if (!blur || elapsed >= flightTiming.blurEnd) {
@@ -303,6 +318,20 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     };
     const events = new ZoomEvents();
     const readView = (): View => ({ eye: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom });
+    const saveCamera = (view: View): LayerCamera => ({
+        eye: sourcePoint(view.eye, origin),
+        target: sourcePoint(view.target, origin),
+        height: frameHeight / view.zoom,
+    });
+    const restoreCamera = (view: LayerCamera): View => ({
+        eye: world(view.eye),
+        target: world(view.target),
+        zoom: Math.max(controls.minZoom, Math.min(controls.maxZoom, frameHeight / view.height)),
+    });
+    const viewChanged = () => {
+        if (!cancelNavigation) events.fire('viewchange');
+        invalidate();
+    };
     const applyView = (view: View) => {
         // Consume the last gesture's residual motion before imposing the scripted camera pose.
         if (controls.enableDamping) {
@@ -319,6 +348,15 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const project = (position: Vector3) => {
         projected.copy(position).project(camera);
         return projected;
+    };
+    const hitPoint = new Vector3();
+    const markerPixelOccluded = (x: number, y: number, depth: number) => terrain.hides(
+        hitPoint.set(x * 2 / host.clientWidth - 1, 1 - y * 2 / host.clientHeight, depth).unproject(camera),
+    );
+    const addMarkerSprite: DrawMarker = (key, sprite, x, y, alpha, depth) => {
+        // Use the same small clearance as pointer picking for points authored inside a surface.
+        const nearBias = 2 * anchorClearance / (camera.far - camera.near);
+        markerSprites?.add(key, sprite, x, y, alpha * outgoingOpacity, Math.max(-1, depth - nearBias));
     };
     const flightStart = new Spherical();
     const flightEnd = new Spherical();
@@ -365,7 +403,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         renderer.render(scene, camera);
         if (onRender && outgoingOpacity > 0) {
             // Dimmed floors provide context during floor inspection and should let its points show through.
-            const opaque = [...floors.values()].filter(({ visible, material }) => visible && material.opacity === outgoingOpacity);
+            const opaque = [...floors.values()].filter(({ visible, material }) => visible && material.depthWrite);
             terrain.update([...opaque, ...previewFloors].map(({ geometry }) => geometry));
         }
         onRender?.(time, outgoingOpacity);
@@ -382,7 +420,22 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         if (!disposed && !frame) frame = requestAnimationFrame(render);
     }
 
-    const fit = (meshes: Iterable<Mesh<BufferGeometry>>, inset = { left: 0, bottom: 0 }, view = camera) => {
+    const fitProjectedBounds = (projectedBounds: Box3, inset = { left: 0, bottom: 0 }, view = camera, maxZoom = Infinity) => {
+        const s = projectedBounds.getSize(new Vector3());
+        const width = camera.right - camera.left, height = camera.top - camera.bottom;
+        const left = inset.left / host.clientWidth, bottom = inset.bottom / host.clientHeight;
+        const fitZoom = Math.min(width * (1 - left) / Math.max(s.x, 1), height * (1 - bottom) / Math.max(s.y, 1));
+        const zoom = Math.min(fitZoom * 0.82, maxZoom);
+        const center = projectedBounds.getCenter(new Vector3());
+        center.x -= width * left / (2 * zoom);
+        center.y -= height * bottom / (2 * zoom);
+        return {
+            target: center.applyMatrix4(view.matrixWorld),
+            zoom,
+            size: s,
+        };
+    };
+    const fit = (meshes: Iterable<Mesh<BufferGeometry>>, inset?: { left: number; bottom: number }, view = camera) => {
         const projectedBounds = new Box3();
         view.updateMatrixWorld();
         const inverse = view.matrixWorldInverse;
@@ -393,18 +446,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 projectedBounds.expandByPoint(point.fromBufferAttribute(positions, i).applyMatrix4(inverse));
             }
         }
-        const s = projectedBounds.getSize(new Vector3());
-        const width = camera.right - camera.left, height = camera.top - camera.bottom;
-        const left = inset.left / host.clientWidth, bottom = inset.bottom / host.clientHeight;
-        const zoom = Math.min(width * (1 - left) / Math.max(s.x, 1), height * (1 - bottom) / Math.max(s.y, 1)) * 0.82;
-        const center = projectedBounds.getCenter(new Vector3());
-        center.x -= width * left / (2 * zoom);
-        center.y -= height * bottom / (2 * zoom);
-        return {
-            target: center.applyMatrix4(view.matrixWorld),
-            zoom,
-            size: s,
-        };
+        return fitProjectedBounds(projectedBounds, inset, view);
     };
     const tierMeshes = (tier: number) => [...floors].filter(([id]) => tierById.get(id) === tier).map(([, mesh]) => mesh);
     const getStraightView = (tier: number | null, floor?: Mesh<BufferGeometry>): View => {
@@ -478,20 +520,37 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             view = { eye: camera.position.clone().sub(controls.target).add(target), target, zoom };
         }
         if (view) motion = { from: readView(), to: view, start: performance.now(), straight };
-        invalidate();
+        viewChanged();
     };
     const cancelMotion = () => {
         if (cancelNavigation) return;
         motion = undefined;
         controls.enableDamping = !reducedMotion.matches;
     };
-    controls.addEventListener('change', invalidate);
+    controls.addEventListener('change', viewChanged);
     controls.addEventListener('start', cancelMotion);
     reducedMotion.addEventListener('change', invalidate);
 
     const pointers = new Set<number>();
     let press: { id: number; x: number; y: number } | undefined;
+    let pendingMarker: HTMLElement | undefined;
+    let hoverPointer: { clientX: number; clientY: number } | undefined;
+    let hovered: HTMLElement | undefined;
+    const markerAt = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
+        if (!pickMarker || cancelNavigation) return;
+        const rect = canvas.getBoundingClientRect();
+        return pickMarker(clientX - rect.left, clientY - rect.top);
+    };
+    const hoveredMarker = () => {
+        const next = hoverPointer && markerAt(hoverPointer);
+        if (next !== hovered) {
+            hovered = next;
+            canvas.style.cursor = hovered ? 'pointer' : '';
+        }
+        return hovered;
+    };
     const pointerDown = (event: PointerEvent) => {
+        pendingMarker = undefined;
         pointers.add(event.pointerId);
         press = event.button === 0 && pointers.size === 1
             ? { id: event.pointerId, x: event.clientX, y: event.clientY }
@@ -499,6 +558,15 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     };
     const pointerMove = (event: PointerEvent) => {
         if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6) press = undefined;
+        if (event.pointerType === 'touch') return;
+        hoverPointer = { clientX: event.clientX, clientY: event.clientY };
+        const previous = hovered;
+        if (hoveredMarker() !== previous) invalidate();
+    };
+    const pointerLeave = () => {
+        hoverPointer = undefined;
+        const previous = hovered;
+        if (hoveredMarker() !== previous) invalidate();
     };
     const pointerCancel = (event: PointerEvent) => { pointers.delete(event.pointerId); press = undefined; };
     const ray = new Raycaster();
@@ -507,6 +575,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 6;
         pointerCancel(event);
         if (!click || cancelNavigation) return;
+        pendingMarker = markerAt(event);
+        if (pendingMarker) return;
         const rect = canvas.getBoundingClientRect();
         ray.setFromCamera(new Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
             -(event.clientY - rect.top) / rect.height * 2 + 1), camera);
@@ -516,8 +586,15 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     };
     canvas.addEventListener('pointerdown', pointerDown);
     canvas.addEventListener('pointermove', pointerMove);
+    canvas.addEventListener('pointerleave', pointerLeave);
     canvas.addEventListener('pointerup', pointerUp);
     canvas.addEventListener('pointercancel', pointerCancel);
+    // A native click handler makes the canvas a tap target alongside the DOM labels.
+    canvas.addEventListener('click', () => {
+        const marker = pendingMarker;
+        pendingMarker = undefined;
+        marker?.click();
+    });
 
     const zoom = Object.assign(events, {
         options: { zoomSnap: 0 },
@@ -544,13 +621,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         },
     }) satisfies ZoomMap;
 
-    const moveTo = (position: Position, minimumZoom: number) => {
+    const moveTo = (target: Vector3, zoom: number) => {
         if (cancelNavigation) return;
-        const target = world(position);
+        const from = readView();
         motion = {
-            from: readView(),
-            to: { eye: camera.position.clone().sub(controls.target).add(target), target,
-                zoom: Math.max(camera.zoom, minimumZoom, motion?.to.zoom ?? 0) },
+            from,
+            to: { eye: from.eye.clone().sub(from.target).add(target), target, zoom },
             start: performance.now(),
         };
         invalidate();
@@ -559,7 +635,24 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     return {
         level: region.level,
         focus, world, project, invalidate,
-        isMarkerOccluded: terrain.hides,
+        portalArrow: (bearing: [number, number]) => projectPortalArrow(bearing, camera.matrixWorldInverse),
+        markerPixelOccluded,
+        hoveredMarker,
+        drawMarkerSprites(count: number, draw: (add: DrawMarker) => void) {
+            const context = renderer.getContext() as WebGL2RenderingContext;
+            if (!count || context.isContextLost()) return;
+            // The shared sprite atlas draws directly into Three's multisampled framebuffer.
+            renderer.resetState();
+            try {
+                markerSprites ??= CanvasSpriteBatch.withDepth(context);
+                markerSprites.begin(canvas.width, canvas.height, renderer.getPixelRatio(), count);
+                draw(addMarkerSprite);
+                markerSprites.end();
+            } finally {
+                renderer.resetState();
+            }
+        },
+        releaseMarkerSprite(key: HTMLElement) { markerSprites?.release(key); },
         zoom,
         resetView() {
             if (cancelNavigation) return;
@@ -637,29 +730,63 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             }
             invalidate();
         },
+        restore(view: LayerView) {
+            activeFloor = view.floor;
+            overview = view.overview ? restoreCamera(view.overview) : readView();
+            updateFloorAppearance();
+            updateConnections(activeFloor);
+            applyView(restoreCamera(view));
+            invalidate();
+        },
+        snapshotView(): LayerSnapshot | undefined {
+            // The outgoing camera is in the destination's frame during a crossing.
+            if (cancelNavigation) return undefined;
+            return {
+                regionKey: region.regionKey, subregionKey: region.subregion, level: region.level,
+                view: { ...saveCamera(readView()), floor: activeFloor, overview: overview && saveCamera(overview) },
+            };
+        },
+        onViewChange(listener: () => void) {
+            events.on('viewchange', listener);
+            return () => events.off('viewchange', listener);
+        },
         paint() {
             cancelAnimationFrame(frame);
             render(performance.now());
         },
-        locate(position: Position, zoomIn = false) {
-            const zoom = zoomIn ? camera.zoom * Math.SQRT2 : 0;
-            moveTo(position, Math.min(controls.maxZoom, Math.max(2, zoom)));
+        locate(position: Position) {
+            moveTo(world(position), Math.max(camera.zoom, 2, motion?.to.zoom ?? 0));
+        },
+        focusPlace(position: Position) {
+            camera.updateMatrixWorld();
+            const center = world(position).applyMatrix4(camera.matrixWorldInverse);
+            // Frame the surroundings of a site without a separate floor mesh.
+            const bounds = new Box3().setFromCenterAndSize(center, new Vector3(2 * placeRadius, 2 * placeRadius, 0));
+            const { target, zoom } = fitProjectedBounds(bounds, getInsets(), camera, controls.maxZoom);
+            moveTo(target, zoom);
         },
         floorCenter: (id: number) => floors.get(id)?.geometry.boundingBox?.getCenter(new Vector3()),
-        afterRender(callback: (time: number, opacity: number) => void) {
+        afterRender(callback: (time: number, opacity: number) => void, pick: PickMarker) {
             if (!disposed) {
                 onRender = callback;
+                pickMarker = pick;
                 invalidate();
             }
             return () => {
-                if (onRender === callback) onRender = undefined;
+                if (onRender === callback) {
+                    onRender = undefined;
+                    pickMarker = undefined;
+                    hoveredMarker();
+                }
             };
         },
         dispose() {
             disposed = true;
             cancelNavigation?.();
             onRender = undefined;
+            pickMarker = undefined;
             cancelAnimationFrame(frame);
+            canvas.removeEventListener('webglcontextrestored', restoreMarkerContext);
             reducedMotion.removeEventListener('change', invalidate);
             observer.disconnect();
             controls.dispose();
@@ -670,6 +797,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             }
             masks.triangle.dispose();
             masks.circle.dispose();
+            markerSprites?.dispose();
             key.shadow.dispose();
             renderer.dispose();
             renderer.forceContextLoss();

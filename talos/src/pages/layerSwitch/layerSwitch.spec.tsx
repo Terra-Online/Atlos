@@ -15,6 +15,19 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('prepares Layers on intent and hands the current scope to the page for a mode switch', () => {
+    const onPrepareLayers = vi.fn();
+    const onSelectView = vi.fn();
+    useRegion.setState({ currentRegionKey: 'Valley_4', currentSubregionKey: 'VL_5' });
+    render(<LayerSwitch isSidebarOpen={false} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />);
+    const layer = screen.getByRole('button', { name: 'mapControls.layerPreview' });
+    fireEvent.pointerEnter(layer);
+    expect(onPrepareLayers).toHaveBeenCalledOnce();
+    expect(onSelectView).not.toHaveBeenCalled();
+    fireEvent.click(layer);
+    expect(onSelectView).toHaveBeenCalledWith('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5' });
+});
+
 it('uses the supplied layer choices and keeps the selected layer when opening the menu', () => {
     useLayerStore.setState({ currentLayer: 'B1', satellite: true });
     const select = vi.fn();

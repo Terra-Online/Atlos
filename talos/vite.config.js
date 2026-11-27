@@ -334,7 +334,9 @@ export default defineConfig({
                 },
             ]
                 .filter((target) => existsSync(target.src))
-                .concat(getMapClipTargets(), getMapClipTargets('satellite')), // 只包含存在的源路径
+                .concat(getMapClipTargets(), getMapClipTargets('satellite'),
+                    !isProd && existsSync('apps/layers/public/regions')
+                        ? [{ src: 'apps/layers/public/regions', dest: 'layer' }] : []),
         }),
         cleanDistClipsPlugin(),
         cleanDistSeoPointsPlugin(),
@@ -347,6 +349,9 @@ export default defineConfig({
         __ASSETS_HOST: JSON.stringify(assetsHost),
         __APP_VERSION__: JSON.stringify(buildAssetVersion),
         __SEARCH_DOC_VERSIONS__: JSON.stringify(searchDocVersions),
+        'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
+            isProd && buildTarget === 'r2' ? joinCdnPath(assetsHost, 'layer/regions') + '/' : '',
+        ),
     },
     resolve: {
         alias: {
@@ -365,7 +370,7 @@ export default defineConfig({
     },
     optimizeDeps: {
         // Archived SEO builds under dist/ are outputs, never dependency entries.
-        entries: ['index.html'],
+        entries: ['index.html', 'apps/layers/src/LayerSurface.tsx'],
         esbuildOptions: {
             loader: {
                 '.js': 'jsx',

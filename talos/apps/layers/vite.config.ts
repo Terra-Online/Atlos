@@ -132,6 +132,10 @@ export default defineConfig(async ({ command }) => {
                                   src: resolve(talos, 'public/search/docs'),
                                   dest: 'search',
                               },
+                              ...['clips', 'satellite'].map((source) => ({
+                                  src: resolve(talos, 'public', source),
+                                  dest: '.',
+                              })),
                           ].filter(({ src }) => existsSync(src)),
                       }),
                   ]
@@ -141,8 +145,10 @@ export default defineConfig(async ({ command }) => {
             alias: { '@': resolve(talos, 'src') },
             dedupe: ['react', 'react-dom'],
         },
+        optimizeDeps: { entries: ['index.html', 'src/LayerSurface.tsx'] },
         define: {
             __ASSETS_HOST: JSON.stringify(assetsHost),
+            'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(building ? '/layer/regions/' : '/regions/'),
             'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
                 building && org
                     ? joinCdnPath(assetsHost, 'layer/regions') + '/'

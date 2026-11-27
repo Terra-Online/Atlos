@@ -1,5 +1,5 @@
 import IconButton from '@/component/button/IconButton';
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import classNames from 'classnames';
 import styles from './regionSwitch.module.scss';
 import PopoverTooltip from '@/component/popover/popover';
@@ -156,15 +156,16 @@ const SubregionSwitch: React.FC<SubregionSwitchProps> = ({
     );
 };
 
+const regions = Object.entries(REGION_DICT);
+
 /** Shared OEM region controls; embedding hosts own selection and loading. */
-export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpen, preparing, onSelect, onPreload, availableSubregions }: {
+export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpen, preparing, onSelect, onPreload }: {
     currentRegionKey: string;
     currentSubregionKey: string | null;
     isSidebarOpen: boolean;
     preparing: string | null;
     onSelect: (region: string, subregion?: string) => void;
     onPreload?: (region: string) => void;
-    availableSubregions?: readonly string[];
 }) => {
     const tGame = useTranslateGame();
     const { isMobile } = useDevice();
@@ -175,12 +176,6 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
         onSelect(key, subregion);
     };
     const openRegionKey = menu.activeKey ?? (forceRegionSubOpen ? currentRegionKey : null);
-    const regions = useMemo(
-        () => Object.entries(REGION_DICT).map(([key, region]) => [
-            key, availableSubregions ? region.subregions.filter((id) => availableSubregions.includes(id)) : region.subregions,
-        ] as const).filter(([, subregions]) => !availableSubregions || subregions.length > 0),
-        [availableSubregions],
-    );
     const regionIndex = regions.findIndex(([key]) => key === currentRegionKey);
     return (
         <div
@@ -196,7 +191,7 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
                 className={styles.indicator}
                 style={getContainerStyle(regionIndex, true, isMobile)}
             ></div>
-            {regions.map(([key, subregions]) => {
+            {regions.map(([key, { subregions }]) => {
                 const Icon: React.FC = REGION_ICON_DICT[key];
                 const regionCode = REGION_I18N_CODE[key] ?? key;
                 const regionName = tGame(`region.${regionCode}.main`) || key;

@@ -171,13 +171,14 @@ it('lets the embedded host own region selection without main-site loading or per
     expect(preloadMapTiles).not.toHaveBeenCalled();
 });
 
-it('selects Weekraid directly when its only subregion is available', () => {
+it('keeps all main regions available while selecting a single-subregion map directly', () => {
     const select = vi.fn();
     render(<RegionMenu currentRegionKey="Weekraid_1" currentSubregionKey="ES_1" isSidebarOpen={false}
-        preparing={null} availableSubregions={['ES_1']} onSelect={select} />);
+        preparing={null} onSelect={select} />);
     const weekraid = screen.getByRole('button', { name: 'region.ES.main' });
     pointer(weekraid, 'pointerover');
     fireEvent.click(weekraid);
-    expect(screen.getAllByRole('button')).toEqual([weekraid]);
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')))
+        .toEqual(['region.VL.main', 'region.WL.main', 'region.DJ.main', 'region.ES.main']);
     expect(select).toHaveBeenCalledWith('Weekraid_1', undefined);
 });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { OrthographicCamera, Vector3 } from 'three';
 import { createFloorGeometry, worldZDirection } from '../src/floorMesh.ts';
+import { projectPortalArrow } from '../src/portalArrow.ts';
 
 test('keeps east to the right and north up while preserving upward mesh normals', () => {
     const geometry = createFloorGeometry({
@@ -41,4 +42,47 @@ test('gives exposed deck edges depth without drawing a wall along the internal d
         assert(colors.getX(edge + 2) < colors.getX(edge));
     }
     geometry.dispose();
+});
+
+test('projects both portal arrow axes and reverses the heading when orbiting around the portal', () => {
+    const camera = new OrthographicCamera(-180, 180, 90, -90, 0.1, 1000);
+    const bearing: [number, number] = [-0.8, 0.6];
+    const assertProjection = () => {
+        camera.lookAt(0, 0, 0);
+        camera.updateMatrixWorld();
+        const origin = new Vector3().project(camera);
+        const screenVector = (x: number, z: number) => {
+            const end = new Vector3(x, 0, z * worldZDirection).project(camera).sub(origin);
+            return [end.x * 180, -end.y * 90];
+        };
+        const { matrix } = projectPortalArrow(bearing, camera.matrixWorldInverse);
+        const expected = [...screenVector(0.6, 0.8), ...screenVector(0.8, -0.6)];
+        expected.forEach((value, i) => assert(Math.abs(value - matrix[i]) < 1e-9));
+        return matrix;
+    };
+
+    camera.position.set(30, 25, 60);
+    const first = assertProjection();
+    assert(first[0] ** 2 + first[1] ** 2 < 1);
+    camera.position.set(-30, 25, -60);
+    const opposite = assertProjection();
+    assert(first[0] * opposite[0] + first[1] * opposite[1] < 0);
+});
+
+test('a north-up portal points east at zero degrees and south at minus ninety', () => {
+    const camera = new OrthographicCamera(-90, 90, 90, -90, 0.1, 1000);
+    camera.position.set(0, 100, 0);
+    camera.up.set(0, 0, -1);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+
+    const assertFacing = (bearing: [number, number], x: number, y: number) => {
+        const { matrix } = projectPortalArrow(bearing, camera.matrixWorldInverse);
+        assert(Math.abs(matrix[0] - x) < 1e-9);
+        assert(Math.abs(matrix[1] - y) < 1e-9);
+    };
+    assertFacing([0, 1], 1, 0);
+    assertFacing([1, 0], 0, 1);
+    assertFacing([-1, 0], 0, -1);
+    assertFacing([Math.sqrt(3) / 2, 0.5], 0.5, Math.sqrt(3) / 2);
 });

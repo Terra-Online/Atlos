@@ -11,12 +11,12 @@ interface Sheet { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; 
 export interface PaintRect { x: number; y: number; width: number; height: number }
 const ATLAS_SIZE = 1024;
 const MAX_PAGES = 64;
-const STRIDE = 10;
+const STRIDE = 11;
 const vertexSource = `#version 300 es
 precision highp float;
 layout(location=0) in vec4 rect;
 layout(location=1) in vec4 texRect;
-layout(location=2) in vec2 meta;
+layout(location=2) in vec3 meta;
 uniform vec2 viewport;
 uniform vec2 origin;
 uniform bool flip;
@@ -26,7 +26,7 @@ flat out float page;
 void main(){
  vec2 corner=vec2(float(gl_VertexID & 1),float((gl_VertexID >> 1) & 1));
  vec2 position=rect.xy+corner*rect.zw-origin;
- gl_Position=vec4(position/viewport*vec2(2.0,-2.0)+vec2(-1.0,1.0),0.0,1.0);
+ gl_Position=vec4(position/viewport*vec2(2.0,-2.0)+vec2(-1.0,1.0),meta.z,1.0);
  if(flip)gl_Position.y=-gl_Position.y;
  uv=texRect.xy+corner*texRect.zw;opacity=meta.x;page=meta.y;
 }`;
@@ -93,7 +93,11 @@ export class CanvasSpriteBatch {
     try { return new CanvasSpriteBatch(gl, output, lost); }
     catch { gl.getExtension('WEBGL_lose_context')?.loseContext(); return undefined; }
   }
-  private constructor(private gl: WebGL2RenderingContext, private output: CanvasRenderingContext2D, private lost: () => void) {
+  /** Draw into a renderer's existing color and depth buffers without owning its context. */
+  static withDepth(gl: WebGL2RenderingContext): CanvasSpriteBatch {
+    return new CanvasSpriteBatch(gl);
+  }
+  private constructor(private gl: WebGL2RenderingContext, private output?: CanvasRenderingContext2D, private lost?: () => void) {
     this.source = gl.canvas as HTMLCanvasElement;
     const shader = (type: number, source: string) => {
       const shader = gl.createShader(type)!;
@@ -121,21 +125,23 @@ export class CanvasSpriteBatch {
     this.uploadTexture = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.uploadTexture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     this.atlas = this.allocateAtlas(1);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-    gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.DITHER);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.canvas.addEventListener('webglcontextlost', this.contextLost);
+    if (output) {
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.DITHER);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.canvas.addEventListener('webglcontextlost', this.contextLost);
+    }
   }
   private configure(vao: WebGLVertexArrayObject, buffer: WebGLBuffer): void {
     const gl = this.gl;
     gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    for (const [index, size, offset] of [[0, 4, 0], [1, 4, 4], [2, 2, 8]]) {
+    for (const [index, size, offset] of [[0, 4, 0], [1, 4, 4], [2, 3, 8]]) {
       gl.enableVertexAttribArray(index); gl.vertexAttribPointer(index, size, gl.FLOAT, false, STRIDE * 4, offset * 4); gl.vertexAttribDivisor(index, 1);
     }
   }
   private contextLost = (event: Event): void => {
     if (this.disposed) return;
-    event.preventDefault(); this.lost();
+    event.preventDefault(); this.lost?.();
   };
   private allocateAtlas(depth: number): WebGLTexture {
     const gl = this.gl, texture = gl.createTexture();
@@ -294,7 +300,7 @@ export class CanvasSpriteBatch {
       parts.forEach((part, index) => {
         const slot = pinned[index], offset = index * STRIDE;
         data.set([part.x, part.y, part.width, part.height, slot.x / ATLAS_SIZE, slot.y / ATLAS_SIZE,
-          part.canvas.width / ATLAS_SIZE, part.canvas.height / ATLAS_SIZE, 1, slot.page], offset);
+          part.canvas.width / ATLAS_SIZE, part.canvas.height / ATLAS_SIZE, 1, slot.page, 0], offset);
       });
       gl.bindTexture(gl.TEXTURE_2D, this.uploadTexture); this.sizeUpload(sprite.canvas.width, sprite.canvas.height);
       // Render into the separate 2D scratch texture, never into the sampled
@@ -382,16 +388,24 @@ export class CanvasSpriteBatch {
     this.paintWidth = paintWidth; this.paintHeight = paintHeight;
     this.skip = paintWidth <= 0 || paintHeight <= 0;
     if (this.skip) return;
-    if (this.source.width !== width) this.source.width = width;
-    if (this.source.height !== height) this.source.height = height;
+    if (this.output) {
+      if (this.source.width !== width) this.source.width = width;
+      if (this.source.height !== height) this.source.height = height;
+    } else {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.disable(gl.CULL_FACE);
+      gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, paintWidth, paintHeight);
     gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, paintWidth, paintHeight);
-    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (this.output) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     gl.useProgram(this.program); gl.uniform2f(this.viewport, paintWidth / ratio, paintHeight / ratio);
     gl.uniform2f(this.origin, this.paintX / ratio, this.paintY / ratio); gl.uniform1i(this.flip, 0);
     gl.bindVertexArray(this.vao);
   }
-  add(key: object, sprite: Sprite, x: number, y: number, alpha: number): void {
+  add(key: object, sprite: Sprite, x: number, y: number, alpha: number, depth = 0): void {
     if (this.skip) return;
     if (this.count * STRIDE >= this.data.length) throw new Error('Canvas instance buffer overflow');
     const previous = this.bindings.get(key);
@@ -403,6 +417,7 @@ export class CanvasSpriteBatch {
     data[offset + 4] = slot.x / ATLAS_SIZE; data[offset + 5] = slot.y / ATLAS_SIZE;
     data[offset + 6] = sprite.canvas.width / ATLAS_SIZE; data[offset + 7] = sprite.canvas.height / ATLAS_SIZE;
     data[offset + 8] = alpha; data[offset + 9] = slot.page;
+    data[offset + 10] = depth;
   }
   end(): void {
     if (this.skip) return;
@@ -410,12 +425,16 @@ export class CanvasSpriteBatch {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlas);
     if (this.count) {
+      if (!this.output) {
+        gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+      }
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data.subarray(0, this.count * STRIDE));
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count); this.drawCalls++;
     }
     gl.disable(gl.SCISSOR_TEST);
     if (gl.isContextLost()) throw new Error('Canvas graphics context lost');
     const ctx = this.output;
+    if (!ctx) return;
     // Copy replaces transparent pixels too. Clip is required: the copy composite
     // operation otherwise clears the rest of the canvas. Integer backing-pixel
     // coordinates avoid seams even on displays whose DPR is below our 2x floor.
@@ -428,6 +447,7 @@ export class CanvasSpriteBatch {
     this.valid = true;
   }
   readPixels(x: number, y: number, width: number, height: number): Uint8ClampedArray {
+    if (!this.output) throw new Error('Canvas sprite batch has no 2D output');
     return this.output.getImageData(x, y, width, height).data;
   }
   get stats() { return { backend: 'webgl2', instances: this.count, drawCalls: this.drawCalls, uploads: this.uploads, compositions: this.compositions,
@@ -443,6 +463,6 @@ export class CanvasSpriteBatch {
     this.pendingUploads = [];
     if (this.sheet) { this.sheet.canvas.width = this.sheet.canvas.height = 0; this.sheet = undefined; }
     this.slots = []; this.pages = []; this.data = new Float32Array(); this.components.clear(); this.compositeData = new Float32Array(); this.sources = new WeakMap(); this.bindings = new WeakMap();
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (this.output) gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 }

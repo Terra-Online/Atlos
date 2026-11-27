@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, StrictMode, type CSSProperties, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useState, useEffect, useRef, StrictMode, type CSSProperties } from 'react';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import { useRetryImport } from '@/lib/dom/useRetryImport';
 import L from 'leaflet';
@@ -24,9 +24,27 @@ import { useLocatorStore } from '@/store/locator';
 import { useUIVisibility } from '@/pages/uiOverlay/useUIVisibility';
 import { observeProgressStorage } from '@/store/userRecord';
 import { useHistoryStore } from '@/store/history';
-import type { ZoomMap } from '@/pages/scale/scale';
+import useRegion from '@/store/region';
+import { useLayerStore } from '@/store/layer';
+import { useMarkerStore } from '@/store/marker';
+import { applyPlanarView, readMapView } from '@/services/routing/entry';
+import { hasLayerPreview, mapViewUrl, readMapScope, type MapScope, type MapView } from '@/services/routing/mapView';
+import { hasSatelliteTiles } from '@/services/map/tileCoverage';
+import { layerEntryScope } from '@/services/map/layerEntry';
+import type { LayerChrome } from '../../apps/layers/src/LayerSurface';
+import { useTranslateUI } from '@/locale';
+import mapStyles from '@/pages/map/Map.module.scss';
 
 const loadUserGuide = () => import('@/pages/userGuide/UserGuide');
+const loadLayerSurface = () => import('../../apps/layers/src/LayerSurface');
+const LayerSurface = lazy(loadLayerSurface);
+const prepareLayers = () => { void loadLayerSurface().catch(() => undefined); };
+const pendingLayerControls = () => null;
+
+function LayerLoading() {
+    const t = useTranslateUI();
+    return <div role="status" className={mapStyles.surfaceLoading}>{t('common.loading')}</div>;
+}
 
 declare global {
     interface Window {
@@ -38,18 +56,73 @@ declare global {
 }
 
 interface MapPageProps {
-    surface?: { canvas: ReactNode; controls: (sidebarOpen: boolean) => ReactNode; zoom?: ZoomMap };
+    initialLayerScope?: MapScope;
 }
 
-function MapPage({ surface }: MapPageProps) {
+function MapPage({ initialLayerScope }: MapPageProps) {
     useEffect(() => observeProgressStorage(() => useHistoryStore.getState().clear()), []);
     // Use persisted sidebar open state as the single source of truth
     const isSidebarOpen = useSidebarOpen();
     const sidebarWidth = useSidebarWidth();
     const { isDesktop } = useDevice();
+    const [layerScope, setLayerScope] = useState(initialLayerScope);
+    const [layerChrome, setLayerChrome] = useState<LayerChrome>();
     const [mapInstance, setMapInstance] = useState<L.Map | undefined>(
         undefined,
     );
+    const isLayers = layerScope !== undefined;
+    const activateView = useCallback((view: MapView, scope: MapScope) => {
+        if (view === 'layers') {
+            useMarkerStore.getState().setFilterKeys(['tp_point'], true);
+            setMapInstance(undefined);
+            if (import.meta.env.DEV) delete window.__TALOS_DEV__?.map;
+            setLayerScope(scope);
+        } else {
+            const { currentRegionKey, currentSubregionKey } = useRegion.getState();
+            const { currentActivePoint: point, visibleSubregionKey } = useMarkerStore.getState();
+            if (point && (currentRegionKey !== scope.regionKey ||
+                (scope.subregionKey && scope.subregionKey !== point.subregId))) {
+                useMarkerStore.setState({ currentActivePoint: null, commentOpenRequest: null, imageOpenRequest: null });
+            }
+            // Changing the tiles on a live map must not recenter a selected subregion.
+            const sameScope = currentRegionKey === scope.regionKey &&
+                (currentSubregionKey ?? visibleSubregionKey) === scope.subregionKey;
+            applyPlanarView(view, !isLayers && sameScope ? undefined : scope);
+            setLayerScope(undefined);
+        }
+    }, [isLayers]);
+    const selectView = useCallback((view: MapView, scope: MapScope, replace = false) => {
+        const destination = view === 'layers' && !isLayers ? layerEntryScope(scope, mapInstance) : scope;
+        const available = view === 'layers' && !hasLayerPreview(destination.regionKey) ||
+            view === 'satellite' && !hasSatelliteTiles(destination.regionKey) ? 'map' : view;
+        const url = mapViewUrl(available, destination, window.location);
+        if (replace) {
+            window.history.replaceState(window.history.state, '', url);
+        } else {
+            const { currentRegionKey, currentSubregionKey } = useRegion.getState();
+            const { satellite, currentLayer } = useLayerStore.getState();
+            const previous = isLayers ? 'layers' :
+                satellite && currentLayer === 'M' && hasSatelliteTiles(currentRegionKey) ? 'satellite' : 'map';
+            const previousScope = {
+                regionKey: currentRegionKey,
+                subregionKey: currentSubregionKey ?? useMarkerStore.getState().visibleSubregionKey,
+            };
+            const previousUrl = mapViewUrl(previous, previousScope, window.location);
+            window.history.replaceState(window.history.state, '', previousUrl);
+            if (url.href !== previousUrl.href) window.history.pushState(null, '', url);
+        }
+        activateView(available, destination);
+    }, [activateView, isLayers, mapInstance]);
+    useEffect(() => {
+        const restore = () => {
+            const scope = readMapScope(new URLSearchParams(window.location.search));
+            if (!scope) return;
+            const view = readMapView(window.location);
+            activateView(view === 'layers' && !hasLayerPreview(scope.regionKey) ? 'map' : view, scope);
+        };
+        window.addEventListener('popstate', restore);
+        return () => window.removeEventListener('popstate', restore);
+    }, [activateView]);
     const {
         shortcutDocument,
         showVisibilityControl,
@@ -64,9 +137,9 @@ function MapPage({ surface }: MapPageProps) {
     const locatorAuthOpen = useLocatorStore((state) => state.authOpen);
 
     // Keyboard shortcuts & map multi-select
-    useKeyboardShortcuts(mapInstance ?? surface?.zoom, shortcutDocument, { showUI });
+    useKeyboardShortcuts(mapInstance ?? layerChrome?.zoom, shortcutDocument, { showUI });
     useMapMultiSelect(mapInstance);
-    useLocator(mapInstance, Boolean(surface));
+    useLocator(mapInstance, isLayers);
 
     useEffect(() => {
         // Safari gestures can start on floating UI and body-level portals, not
@@ -152,18 +225,18 @@ function MapPage({ surface }: MapPageProps) {
         // no-op: components read from store directly
     };
 
-    const handleMapReady = (map: L.Map) => {
+    const handleMapReady = useCallback((map: L.Map) => {
         setMapInstance(map);
 
         if (import.meta.env.DEV) {
             window.__TALOS_DEV__ = window.__TALOS_DEV__ ?? {};
             window.__TALOS_DEV__.map = map;
         }
-    };
+    }, []);
 
     return (
         <StrictMode>
-            {!surface && <MetaHelper />}
+            {!isLayers && <MetaHelper />}
             {uiVisible && (
                 <>
                     <DomainBanner />
@@ -179,13 +252,16 @@ function MapPage({ surface }: MapPageProps) {
                             map={mapInstance}
                             visible={uiVisible}
                             onReady={() => setUserGuideReady(true)}
-                            keepRegion={Boolean(surface)}
+                            keepRegion={isLayers}
                         />
                     </ErrorBoundary>
                 )}
                 {/* Map layer - always fill the entire window */}
-                <ErrorBoundary>
-                    {surface ? surface.canvas : <Map onMapReady={handleMapReady} />}
+                <ErrorBoundary key={isLayers ? 'layers' : 'map'}>
+                    {layerScope ? <Suspense fallback={<LayerLoading />}>
+                        <LayerSurface key={layerScope.regionKey + ':' + layerScope.subregionKey}
+                            entryScope={layerScope} onSelectView={selectView} onChromeChange={setLayerChrome} />
+                    </Suspense> : <Map onMapReady={handleMapReady} />}
                 </ErrorBoundary>
                 {/* UI layer - floats over the map */}
                 <UIOverlay
@@ -195,8 +271,10 @@ function MapPage({ surface }: MapPageProps) {
                     showVisibilityControl={showVisibilityControl}
                     onToggleUI={toggleUI}
                     userGuideReady={userGuideReady}
-                    mapControls={surface?.controls}
-                    zoom={surface?.zoom}
+                    mapControls={isLayers ? layerChrome?.controls ?? pendingLayerControls : undefined}
+                    onSelectView={selectView}
+                    onPrepareLayers={prepareLayers}
+                    zoom={isLayers ? layerChrome?.zoom : undefined}
                 />
                 {/* Sidebar layer - floats over the map */}
                 <SideBar
@@ -204,7 +282,7 @@ function MapPage({ surface }: MapPageProps) {
                     currentRegion={null}
                     onToggle={handleSidebarToggle}
                     visible={uiVisible}
-                    clusterDisabled={Boolean(surface)}
+                    clusterDisabled={isLayers}
                 />
             </div>
         </StrictMode>

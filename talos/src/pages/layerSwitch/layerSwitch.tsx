@@ -10,7 +10,7 @@ import { getAvailableLayers, hasSatelliteTiles } from '@/services/map/tileCovera
 import { useForceLayerSubOpen } from '@/store/uiPrefs';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
-import { hasLayerPreview, mapViewUrl, type MapView } from '@/services/routing/mapView';
+import { hasLayerPreview, type MapScope, type MapView } from '@/services/routing/mapView';
 import { useDevice } from '@/platform/device';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
@@ -37,7 +37,9 @@ export const LayerSwitch: React.FC<{
     isSidebarOpen: boolean;
     layerPreview?: boolean;
     selection?: { layers: readonly LayerType[]; layer: LayerType; select: (layer: LayerType) => void; onOpen?: () => void };
-}> = ({ isSidebarOpen, selection, layerPreview = false }) => {
+    onSelectView?: (view: MapView, scope: MapScope) => void;
+    onPrepareLayers?: () => void;
+}> = ({ isSidebarOpen, selection, layerPreview = false, onSelectView, onPrepareLayers }) => {
     const { isMobile } = useDevice();
     const t = useTranslateUI();
     const { currentRegionKey, currentSubregionKey } = useRegion();
@@ -71,11 +73,14 @@ export const LayerSwitch: React.FC<{
         if (view === 'layers' && layerPreview) {
             selection?.onOpen?.();
         } else if (view === 'layers' || layerPreview) {
-            window.location.assign(mapViewUrl(view, scope, window.location).href);
+            onSelectView?.(view, scope);
         } else if (view === 'satellite') {
-            setSatellite(activeView !== 'satellite');
+            if (onSelectView) onSelectView(activeView === 'satellite' ? 'map' : 'satellite', scope);
+            else setSatellite(activeView !== 'satellite');
         } else if (selection) {
             selection.onOpen?.();
+        } else if (onSelectView) {
+            onSelectView('map', scope);
         } else {
             setSatellite(false);
             setCurrentLayer('M');
@@ -101,6 +106,7 @@ export const LayerSwitch: React.FC<{
             {modes.filter(({ supported }) => supported).map(({ view, label, Icon }) => {
                 const opensFloors = hasSubmenu && view === floorMenuView;
                 const selected = activeView === view;
+                const prepare = view === 'layers' && !layerPreview ? onPrepareLayers : undefined;
                 return <PopoverTooltip key={view} content={label} placement="left" disabled={isMobile || !isSidebarOpen}>
                     <div
                         {...(opensFloors ? menu.getItemProps('layers') : {})}
@@ -108,6 +114,7 @@ export const LayerSwitch: React.FC<{
                     >
                         <IconButton className={styles.mainAction} data-guide={opensFloors ? 'layer-main-toggle' : undefined}
                             label={label} pressed={selected} aria-expanded={opensFloors ? open : undefined}
+                            onPointerEnter={prepare} onFocus={prepare}
                             onClick={() => switchView(view)}>
                             <div className={styles.icon}><Icon /></div>
                         </IconButton>

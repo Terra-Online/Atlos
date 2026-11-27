@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { preloadMapFonts } from '@/locale';
+import { loadSubregionMarkers } from '@/data/marker';
+import { REGION_DICT } from '@/data/map';
+import useRegion from '@/store/region';
+import { useMarkerStore } from '@/store/marker';
+import useViewState, { type LayerView } from '@/store/viewState';
+import { hasLayerPreview, mapViewUrl, type MapScope, type MapView } from '@/services/routing/mapView';
+import { isLayerLevel, loadRegion, loadRegionIndex, type Destination, type Region, type RegionIndex } from './region';
+import type { ZoomMap } from '@/pages/scale/scale';
+import { LayersCanvas } from './LayersCanvas';
+import { MapControls } from './MapControls';
+import type { MapScene, RegionView } from './scene';
+import styles from './layers.module.scss';
+
+export interface LayerChrome {
+    zoom?: ZoomMap;
+    controls: (sidebarOpen: boolean) => ReactNode;
+}
+
+interface Props {
+    entryScope: MapScope;
+    onSelectView: (view: MapView, scope: MapScope, replace?: boolean) => void;
+    onChromeChange: (chrome: LayerChrome | undefined) => void;
+}
+
+export default function LayerSurface({ entryScope, onSelectView, onChromeChange }: Props) {
+    const index = useRef<RegionIndex>(undefined);
+    const pendingRegion = useRef<{ scope: MapScope; replace: boolean } | undefined>({ scope: entryScope, replace: true });
+    const [request, setRequest] = useState<Destination>();
+    const [current, setCurrent] = useState<{ region: Region; destination: Destination; view?: RegionView; remembered?: LayerView }>();
+    const [floor, setFloor] = useState<number | null>(null);
+    const [error, setError] = useState<string>();
+    const [attempt, setAttempt] = useState(0);
+    const [scene, setScene] = useState<MapScene>();
+    const sceneRef = useRef<MapScene>(undefined);
+    const [navigating, setNavigating] = useState(false);
+    const setActiveScene = useCallback((next: MapScene | undefined) => {
+        sceneRef.current = next;
+        setScene(next);
+    }, []);
+
+    const openRegion = useCallback((scope: MapScope, available: RegionIndex, replace = false) => {
+        const { regionKey, subregionKey } = scope;
+        const subregion = subregionKey ?? REGION_DICT[regionKey].subregions.find((id) => available[id]);
+        const level = subregion && available[subregion];
+        if (subregion && level) {
+            const saved = replace ? useViewState.getState().getLayerView(subregion) : undefined;
+            const targetLevel = saved && isLayerLevel(saved.level) ? saved.level : level;
+            setRequest({ regionKey, subregion, level: targetLevel });
+            return;
+        }
+        onSelectView('map', scope, replace);
+    }, [onSelectView]);
+
+    useEffect(() => {
+        const abort = new AbortController();
+        void loadRegionIndex(abort.signal).then((loaded) => {
+            if (abort.signal.aborted) return;
+            index.current = loaded;
+            const pending = pendingRegion.current;
+            if (pending) {
+                pendingRegion.current = undefined;
+                openRegion(pending.scope, loaded, pending.replace);
+            }
+        }).catch((reason: Error) => {
+            if (!abort.signal.aborted) setError(reason.message);
+        });
+        return () => abort.abort();
+    }, [attempt, openRegion]);
+
+    useEffect(() => {
+        if (!request) return;
+        const abort = new AbortController();
+        setError(undefined);
+        setNavigating(false);
+        const markers = loadSubregionMarkers(request.subregion);
+        void preloadMapFonts(request.regionKey).catch((reason: unknown) => console.warn('Layer map fonts unavailable:', reason));
+        void Promise.all([loadRegion(request, abort.signal), markers]).then(async ([region, points]) => {
+            if (abort.signal.aborted) return;
+            const activeScene = sceneRef.current;
+            let view: RegionView | undefined;
+            if (activeScene && activeScene.level !== region.level) {
+                useViewState.getState().saveLayerView(activeScene.snapshotView());
+                setNavigating(true);
+                view = await activeScene.navigate(region, request, abort.signal);
+                if (abort.signal.aborted) return;
+            }
+            const saved = activeScene ? undefined : useViewState.getState().getLayerView(region.subregion);
+            const remembered = saved?.level === region.level ? saved.view : undefined;
+            const restoredFloor = remembered && region.floors.some(({ number }) => number === remembered.floor)
+                ? remembered.floor : null;
+            useRegion.setState({
+                currentRegionKey: request.regionKey, currentSubregionKey: request.subregion,
+                subregionSwitchRequest: null,
+            });
+            useMarkerStore.setState((state) => ({
+                points: points.filter(({ id }) => Boolean(region.points[id])).map(({ id }) => id),
+                visibleSubregionKey: request.subregion,
+                ...(state.currentActivePoint && region.points[state.currentActivePoint.id] ? {} : {
+                    currentActivePoint: null, commentOpenRequest: null, imageOpenRequest: null,
+                }),
+            }));
+            const url = mapViewUrl('layers', { regionKey: region.regionKey, subregionKey: region.subregion }, window.location);
+            if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+            setFloor(restoredFloor);
+            setNavigating(false);
+            setCurrent({ region, destination: request, view, remembered: remembered && { ...remembered, floor: restoredFloor } });
+        }).catch((reason: Error) => {
+            if (!abort.signal.aborted) {
+                const fallback = index.current?.[request.subregion];
+                if (!sceneRef.current && fallback && fallback !== request.level &&
+                    reason.message.startsWith('Layer map data returned HTTP 404')) {
+                    setRequest({ ...request, level: fallback });
+                    return;
+                }
+                setNavigating(false);
+                setError(reason.message);
+            }
+        });
+        return () => abort.abort();
+    }, [request, attempt]);
+
+    const selectRegion = useCallback((regionKey: string, subregion?: string) => {
+        const scope = { regionKey, subregionKey: subregion ?? null };
+        const available = index.current;
+        if (available || !hasLayerPreview(regionKey)) {
+            pendingRegion.current = undefined;
+            openRegion(scope, available ?? {});
+        } else {
+            pendingRegion.current = { scope, replace: false };
+        }
+    }, [openRegion]);
+
+    useLayoutEffect(() => {
+        onChromeChange({
+            zoom: scene?.zoom,
+            controls: (sidebarOpen) => <MapControls sidebarOpen={sidebarOpen}
+                currentRegionKey={current?.region.regionKey ?? request?.regionKey ?? entryScope.regionKey}
+                subregion={current?.region.subregion ?? request?.subregion ?? entryScope.subregionKey}
+                preparing={!error && request !== current?.destination ? request?.regionKey ?? null : null}
+                floors={current?.region.floors ?? []} floor={floor} onFloor={setFloor}
+                onSelectRegion={selectRegion} onSelectView={onSelectView} onResetView={() => {
+                    setFloor(null);
+                    scene?.resetView();
+                }} />,
+        });
+    }, [current, entryScope, error, floor, onChromeChange, onSelectView, request, scene, selectRegion]);
+    useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
+
+    return <div className={styles.surface}>
+        <LayersCanvas key={current?.region.level} region={current?.region} arrival={current?.destination.arrival}
+            view={current?.view} remembered={current?.remembered} navigating={navigating} floor={floor} onFloor={setFloor} onTravel={setRequest}
+            onSceneReady={setActiveScene} error={error} retry={() => setAttempt((n) => n + 1)} />
+    </div>;
+}

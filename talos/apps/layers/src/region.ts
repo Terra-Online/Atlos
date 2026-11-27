@@ -67,29 +67,42 @@ export type Region = Omit<Manifest, 'batches'> & {
 export const defaultDestination: Destination = { regionKey: 'Wuling', subregion: 'WL_11', level: 'map02_lv011' };
 export type RegionIndex = Record<string, string>;
 const levelPattern = /^(?:map0[12]_lv|indie_dg|dung01_wrdg)\d{3}$/;
+export const isLayerLevel = (level: string) => levelPattern.test(level);
+let regionIndex: RegionIndex | undefined;
+const recentRegions = new Map<string, Region>();
 
 export function localName(names: Names, locale: string): string {
     return names[locale] ?? names['en-US'] ?? names['zh-CN'] ?? '';
 }
 
 async function readAsset(file: string, signal: AbortSignal, base?: string): Promise<Response> {
-    const path = new URL(base || import.meta.env.BASE_URL + 'regions/', location.origin);
+    const path = new URL(base || import.meta.env.VITE_LAYERS_MANIFEST_BASE || '/layer/regions/', location.origin);
     const response = await fetch(new URL(file, path), { signal });
     if (!response.ok) throw new Error('Layer map data returned HTTP ' + response.status + ' · ' + file);
     return response;
 }
 
 export async function loadRegionIndex(signal: AbortSignal): Promise<RegionIndex> {
+    signal.throwIfAborted();
+    if (regionIndex) return regionIndex;
     const index: { version: number; regions: RegionIndex } = await (await readAsset('index.json', signal)).json();
     if (index.version !== 2 || !index.regions?.[defaultDestination.subregion] ||
-        Object.entries(index.regions).some(([id, level]) => !/^(?:WL|VL|ES)_\d+$/.test(id) || !levelPattern.test(level))) {
+        Object.entries(index.regions).some(([id, level]) => !/^(?:WL|VL|ES)_\d+$/.test(id) || !isLayerLevel(level))) {
         throw new Error('Unsupported layer map region index');
     }
-    return index.regions;
+    signal.throwIfAborted();
+    return regionIndex = index.regions;
 }
 
 export async function loadRegion(target: Destination, signal: AbortSignal): Promise<Region> {
-    if (!levelPattern.test(target.level)) throw new Error('Invalid layer map level');
+    signal.throwIfAborted();
+    if (!isLayerLevel(target.level)) throw new Error('Invalid layer map level');
+    const cached = recentRegions.get(target.level);
+    if (cached?.regionKey === target.regionKey && cached.subregion === target.subregion) {
+        recentRegions.delete(target.level);
+        recentRegions.set(target.level, cached);
+        return cached;
+    }
     const manifest: Manifest = await (await readAsset(target.level + '.json', signal)).json();
     if (manifest.version !== 2 || manifest.level !== target.level || manifest.subregion !== target.subregion ||
         manifest.regionKey !== target.regionKey ||
@@ -106,5 +119,10 @@ export async function loadRegion(target: Destination, signal: AbortSignal): Prom
         return { id, positions: points, indices: triangles };
     });
     if (offset !== bytes.byteLength) throw new Error('Layer map geometry size does not match its manifest');
-    return { ...manifest, batches };
+    signal.throwIfAborted();
+    const region = { ...manifest, batches };
+    recentRegions.set(target.level, region);
+    // Revisit the last scene without holding its WebGL resources alive.
+    if (recentRegions.size > 2) recentRegions.delete(recentRegions.keys().next().value!);
+    return region;
 }

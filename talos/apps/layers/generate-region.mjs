@@ -339,6 +339,7 @@ for (const level of levels.values()) {
         // Supply the missing height for the 3D view without moving that anchor.
         const position = [original[0], original[1] || ground[1], original[2]];
         const angle = (e.directionAngle ?? 0) * Math.PI / 180;
+        // Preserve the v2 encoding. The renderer maps its zero angle to the game's east-facing arrow.
         return { id: e.id, target: e.targetLevelId, position, original, floor,
             bearing: [-Math.sin(angle), Math.cos(angle)] };
     });

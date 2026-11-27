@@ -71,6 +71,30 @@ try {
             results.push({ compact: true, before, after: batch.stats.atlasBytes, equal: previous.every((value, i) => value === compacted[i]),
                 maxAlphaDelta, maxPremultipliedDelta, changed });
         } finally { batch.dispose(); }
+        const shared = document.createElement('canvas');
+        shared.width = 40; shared.height = 24;
+        const gl = shared.getContext('webgl2', { depth: true, preserveDrawingBuffer: true });
+        if (!gl) throw new Error('WebGL2 is required for testing sprite depth.');
+        const depthBatch = CanvasSpriteBatch.withDepth(gl);
+        try {
+            const image = document.createElement('canvas'); image.width = 40; image.height = 24;
+            const ctx = image.getContext('2d'); ctx.fillStyle = 'red'; ctx.fillRect(0, 0, 40, 24);
+            const sprite = { canvas: image, x: 0, y: 0, width: 40, height: 24 }, key = {};
+            const visible = [8, 13, 22].map((covered) => {
+                gl.depthMask(true);
+                gl.clearDepth(1); gl.clearColor(0, 1, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+                gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, covered, 24);
+                gl.clearDepth(0.25); gl.clear(gl.DEPTH_BUFFER_BIT);
+                gl.disable(gl.SCISSOR_TEST);
+                depthBatch.begin(40, 24, 1, 1);
+                depthBatch.add(key, sprite, 0, 0, 1, 0);
+                depthBatch.end();
+                const pixels = new Uint8Array(40 * 4);
+                gl.readPixels(0, 12, 40, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+                return [...pixels].filter((value, i) => i % 4 === 0 && value === 255).length;
+            });
+            results.push({ depth: visible });
+        } finally { depthBatch.dispose(); }
         const L = await import('/node_modules/leaflet/dist/leaflet-src.esm.js');
         const { CanvasMarkerSurface } = await import('/src/services/map/core/canvas/canvasMarkerSurface.ts');
         const host = document.createElement('div');
@@ -88,6 +112,7 @@ try {
         return results;
     });
     for (const result of results) {
+        if ('depth' in result) { assert.deepEqual(result.depth, [32, 27, 18]); continue; }
         if ('fallback' in result) { assert.equal(result.fallback, true); continue; }
         if ('removed' in result) { assert.equal(result.removed, true); continue; }
         assert.equal(result.equal, true, JSON.stringify(result));

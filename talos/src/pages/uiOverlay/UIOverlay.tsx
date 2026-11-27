@@ -46,6 +46,7 @@ import AnnouncementIcon from '@/assets/logos/announce.svg?react';
 import { useAnnouncementFlow } from '@/pages/uiOverlay/useAnnFlow';
 import { shouldSuppressInitialAutoOverlays } from '@/services/routing';
 import ScopeIndicator from '@/pages/scopeIndicator/ScopeIndicator';
+import type { MapScope, MapView } from '@/services/routing/mapView';
 
 const loadAnnouncement = () => import('@/pages/announcement/announcement');
 
@@ -57,6 +58,8 @@ interface UIOverlayProps {
     onToggleUI?: () => void;
     userGuideReady?: boolean;
     mapControls?: (sidebarOpen: boolean) => React.ReactNode;
+    onSelectView?: (view: MapView, scope: MapScope) => void;
+    onPrepareLayers?: () => void;
     zoom?: ZoomMap;
 }
 
@@ -68,6 +71,8 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     onToggleUI,
     userGuideReady = false,
     mapControls,
+    onSelectView,
+    onPrepareLayers,
     zoom,
 }) => {
     const t = useTranslateUI();
@@ -259,7 +264,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                     <div className={styles.switchArea}>
                         {mapControls ? mapControls(layoutSidebarOpen) : <>
                             <RegionContainer isSidebarOpen={layoutSidebarOpen} />
-                            <LayerSwitch isSidebarOpen={layoutSidebarOpen} />
+                            <LayerSwitch isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
                         </>}
                         <LocatorButton variant="desktop" isSidebarOpen={layoutSidebarOpen} />
                     </div>
@@ -268,7 +273,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                     <div className={styles.switchArea} data-snap={mobileDrawerSnapIndex ?? 0}>
                         {mapControls ? mapControls(false) : <>
                             <RegionContainer isSidebarOpen={false} />
-                            <LayerSwitch isSidebarOpen={false} />
+                            <LayerSwitch isSidebarOpen={false} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
                         </>}
                     </div>
                 )}
