@@ -16,8 +16,10 @@
 
 ## 数据和入口来源
 
-`pnpm --filter @atlos/layers data` 使用 `LAYERS_SOURCE_DATA`、`LAYERS_EXPORTS` 和 `LAYERS_POINT_RELEASE` 指定的输入。分别对应解包游戏数据、导航网格与设施导出，以及点位发布目录。区域清单和二进制网格写入 Git 忽略的 `public/regions`。
+`pnpm --filter @atlos/layers data` 使用 `LAYERS_SOURCE_DATA`、`LAYERS_EXPORTS` 和 `LAYERS_POINT_RELEASE` 指定的输入。分别对应解包游戏数据、导航网格与设施导出，以及点位发布目录。区域清单和二进制网格默认写入 Git 忽略的 `public/regions`，可通过 `LAYERS_OUTPUT` 将生成结果写入单独目录。
 
 四号谷地与武陵大地图分别使用 `map01-ground-all.json` 和 `map02-ground-all.json`。独立场景使用各自的导航网格导出，例如蚀像寻遗使用 `dung01_wrdg001-navmesh.json`，由 noclip 的 `navmesh` 命令读取本机游戏数据生成。在本机使用的是同一 build GUID、不同内容哈希的导航网格快照。每份区域清单记录自己的几何来源，点位和地图配置使用 1.7.2。大地图的设施来自同构建的现有导出。
+
+生成器在划分楼层前，按原始顶点和导航网格的跨格连接判断地面的连通性。地形剔除限于投影面积小于 0.85 m²、水平包围盒对角线小于 2.2 m、高差小于 1.25 m 的孤立碎片。保留相邻台阶、跨区边缘、点位和设施附近的支撑面，以及每个原有楼层。入口高度和海拔色带使用裁剪前的地面数据。
 
 游戏客户端地图逻辑将 `SwitchButton` 交给 `InitSwitchButton(targetLevelId, directionAngle)`，以配置位置定位，并按楼层决定可见性；`SwitchMask` 负责邻区轮廓贴图及其点击区域，切区时区分连续大地图与独立场景。Atlos 使用 `SwitchButton` 作为可点击入口，将配置方向和横向轴投影到当前相机平面。基准尺寸为 48 × 24 的三段灰阶箭头以入口坐标为中心，跟随相机旋转和俯仰收缩。四角点标签在箭头下方保持水平，布局参照 [SKPORT 地图](https://game.skport.com/map/endfield) 的 Switch Button。地名使用 Harmony Sans，日间浅底深字、夜间深底白字，底条带轻量阴影和磨砂效果。遂明的地图配置中没有 `SwitchButton` 连接，由 Region Switch 进入。

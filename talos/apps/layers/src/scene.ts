@@ -350,8 +350,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         return projected;
     };
     const hitPoint = new Vector3();
+    let viewportWidth = 0;
+    let viewportHeight = 0;
     const markerPixelOccluded = (x: number, y: number, depth: number) => terrain.hides(
-        hitPoint.set(x * 2 / host.clientWidth - 1, 1 - y * 2 / host.clientHeight, depth).unproject(camera),
+        hitPoint.set(x * 2 / viewportWidth - 1, 1 - y * 2 / viewportHeight, depth).unproject(camera),
     );
     const addMarkerSprite: DrawMarker = (key, sprite, x, y, alpha, depth) => {
         // Use the same small clearance as pointer picking for points authored inside a surface.
@@ -405,6 +407,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             // Dimmed floors provide context during floor inspection and should let its points show through.
             const opaque = [...floors.values()].filter(({ visible, material }) => visible && material.depthWrite);
             terrain.update([...opaque, ...previewFloors].map(({ geometry }) => geometry));
+            readHoverBounds();
         }
         onRender?.(time, outgoingOpacity);
         if (previousZoom !== camera.zoom) {
@@ -478,6 +481,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const resize = () => {
         const { clientWidth: width, clientHeight: height } = host;
         if (!width || !height) return;
+        // Occlusion is sampled between marker style writes. Read layout only on resize.
+        viewportWidth = width;
+        viewportHeight = height;
         const ratio = Math.min(devicePixelRatio, 2);
         if (mounted && renderer.getPixelRatio() === ratio &&
             canvas.width === Math.floor(width * ratio) && canvas.height === Math.floor(height * ratio)) return;
@@ -535,14 +541,16 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     let press: { id: number; x: number; y: number } | undefined;
     let pendingMarker: HTMLElement | undefined;
     let hoverPointer: { clientX: number; clientY: number } | undefined;
+    let hoverBounds: DOMRect | undefined;
     let hovered: HTMLElement | undefined;
-    const markerAt = ({ clientX, clientY }: { clientX: number; clientY: number }) => {
-        if (!pickMarker || cancelNavigation) return;
-        const rect = canvas.getBoundingClientRect();
-        return pickMarker(clientX - rect.left, clientY - rect.top);
+    const markerAt = (x: number, y: number) => cancelNavigation ? undefined : pickMarker?.(x, y);
+    const readHoverBounds = () => {
+        // Hit testing runs after annotation styles are written, so read bounds up front.
+        if (hoverPointer && pickMarker && !cancelNavigation) hoverBounds = canvas.getBoundingClientRect();
     };
     const hoveredMarker = () => {
-        const next = hoverPointer && markerAt(hoverPointer);
+        const next = hoverPointer && hoverBounds &&
+            markerAt(hoverPointer.clientX - hoverBounds.left, hoverPointer.clientY - hoverBounds.top);
         if (next !== hovered) {
             hovered = next;
             canvas.style.cursor = hovered ? 'pointer' : '';
@@ -560,6 +568,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6) press = undefined;
         if (event.pointerType === 'touch') return;
         hoverPointer = { clientX: event.clientX, clientY: event.clientY };
+        if (frame) return;
+        readHoverBounds();
         const previous = hovered;
         if (hoveredMarker() !== previous) invalidate();
     };
@@ -575,11 +585,11 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 6;
         pointerCancel(event);
         if (!click || cancelNavigation) return;
-        pendingMarker = markerAt(event);
-        if (pendingMarker) return;
         const rect = canvas.getBoundingClientRect();
-        ray.setFromCamera(new Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
-            -(event.clientY - rect.top) / rect.height * 2 + 1), camera);
+        const x = event.clientX - rect.left, y = event.clientY - rect.top;
+        pendingMarker = markerAt(x, y);
+        if (pendingMarker) return;
+        ray.setFromCamera(new Vector2(x / rect.width * 2 - 1, 1 - y / rect.height * 2), camera);
         const hit = ray.intersectObjects([...floors.values()], false)[0];
         const tier = tierById.get(hit?.object.userData.floor as number);
         if (tier) onFloor(tier);

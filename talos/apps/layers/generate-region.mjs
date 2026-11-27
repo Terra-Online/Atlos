@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { containsVolume } from '../../.cache/noclip/packages/package-format/src/navigation.ts';
 import { mapRegionKeyToLocaleCode } from '../../src/data/map/label/placeIndex.ts';
 import { formatRuby, normalizeRuby } from '../../src/lib/i18n/ruby.js';
+import { boundsOf, terrainShards, unprotectedShards, vertexKey } from './terrain-shards.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -14,7 +15,7 @@ function requireEnvPath(name) {
 const data = requireEnvPath('LAYERS_SOURCE_DATA');
 const exportsDir = requireEnvPath('LAYERS_EXPORTS');
 const releaseDir = requireEnvPath('LAYERS_POINT_RELEASE');
-const output = join(import.meta.dirname, 'public/regions');
+const output = resolve(process.env.LAYERS_OUTPUT ?? join(import.meta.dirname, 'public/regions'));
 const read = async (path) => JSON.parse(await readFile(path, 'utf8'));
 const readGame = (path) => read(join(data, 'Json', path + '.json'));
 const readTextIds = async (table) => JSON.parse((await readFile(join(data, 'TableCfg', table + '.json'), 'utf8'))
@@ -101,6 +102,7 @@ if (subregions.some((id) => !routes.some((route) => route.subregion === id))) {
 }
 
 const mainSurfaces = new Map();
+const mainShards = new Map();
 for (const [scene, { ground }] of outdoor) {
     const owners = new Map();
     for (const level of levels.values()) {
@@ -108,34 +110,47 @@ for (const [scene, { ground }] of outdoor) {
         mainSurfaces.set(level.level, []);
         for (const { x, y } of level.config.levelGrids) owners.set(gridKey(x, y), level.level);
     }
-    for (const { vertices } of ground.surfaces) {
-        if (vertices.length < 3) continue;
-        const level = owners.get(surfaceGrid(center(vertices)));
+    const ownerOf = (vertices) => owners.get(surfaceGrid(center(vertices)));
+    const faces = ground.surfaces.filter(({ vertices }) => vertices.length >= 3);
+    for (const { vertices } of faces) {
+        const level = ownerOf(vertices);
         if (level) mainSurfaces.get(level).push(vertices);
     }
+    mainShards.set(scene, terrainShards(faces, ownerOf, ground.options.portals));
 }
 
 async function geometryFor(level) {
     const ground = outdoor.get(level.scene)?.ground;
-    if (ground) return { source: ground.source, kind: 'ground', faces: mainSurfaces.get(level.level) };
+    if (ground) {
+        return {
+            source: ground.source, kind: 'ground', faces: mainSurfaces.get(level.level), shards: mainShards.get(level.scene),
+        };
+    }
     const nav = await read(join(exportsDir, level.scene + '-navmesh.json'));
     if (nav.partial || nav.scene !== level.scene || nav.source?.buildGuid !== catalog.source.buildGuid) {
         throw new Error('Invalid navigation snapshot for ' + level.scene);
     }
     const grids = new Set(level.config.levelGrids.map(({ x, y }) => gridKey(x, y)));
+    const ownerOf = (vertices) => grids.has(surfaceGrid(center(vertices))) ? level.level : undefined;
     const faces = [];
     for (const asset of nav.assets) {
         const { x, y, z, w } = asset.rotation;
         if (x !== 0 || y !== 0 || z !== 0 || w !== 1) throw new Error('Unexpected rotated navigation asset ' + asset.asset);
         for (const tile of asset.tiles) {
             for (const polygon of tile.polygons) {
-                if (polygon.type !== 0 || polygon.area !== 0) continue;
+                if (polygon.type !== 0 || polygon.area !== 0 || polygon.vertices.length < 3) continue;
                 const vertices = polygon.vertices.map((index) => tile.vertices[index].map((value, axis) => value + asset.position[axis]));
-                if (grids.has(surfaceGrid(center(vertices)))) faces.push(vertices);
+                // Standalone snapshots do not carry resolved cross-tile portals.
+                const border = polygon.neighbours.some((neighbour) => neighbour & 0x8000);
+                faces.push({ vertices, border });
             }
         }
     }
-    return { source: nav.source, kind: 'navmesh', faces };
+    return {
+        source: nav.source, kind: 'navmesh',
+        faces: faces.map(({ vertices }) => vertices).filter(ownerOf),
+        shards: terrainShards(faces, ownerOf),
+    };
 }
 
 const footprint = (floor) => Math.min(...floor.shapes.map((s) => Math.abs(s.size[0] * s.size[2])));
@@ -164,7 +179,7 @@ function packFaces(faces, floors, floorAt) {
         if (vertices.length < 3) continue;
         const part = parts.get(floorAt(center(vertices)));
         const face = vertices.map((vertex) => {
-            const key = vertex.map((v) => Math.round(v * 10000)).join(',');
+            const key = vertexKey(vertex);
             let index = part.vertices.get(key);
             if (index === undefined) {
                 index = part.positions.length / 3;
@@ -301,9 +316,38 @@ function facilityLinks(level, traversal, floorAt) {
     return links;
 }
 
+function traversalAnchors(traversal) {
+    return traversal ? {
+        positions: traversal.devices.map(({ position }) => position)
+            .concat(traversal.movingSupports.flatMap(({ transfers }) => transfers.flatMap(({ from, to }) => [from, to])),
+                (traversal.followingSupports ?? []).map(({ spawn }) => spawn)),
+        bounds: (traversal.staticSupports ?? []).filter(({ positions }) => positions.length)
+            .map(({ positions }) => boundsOf(positions))
+            .concat(traversal.movingSupports.flatMap(({ endpoints }) => Object.values(endpoints ?? {}))),
+    } : { positions: [], bounds: [] };
+}
+
+function displayParts(parts, faces, floors, floorAt, shards, anchors, supports) {
+    const hidden = unprotectedShards(faces, shards, anchors, supports);
+    if (!hidden.size) return { parts, removed: 0 };
+    const pack = () => packFaces(faces.filter((face) => !hidden.has(shards.get(face))), floors, floorAt).parts;
+    const filtered = pack();
+    const emptied = new Set([...parts].filter(([id, part]) => part.indices.length && !filtered.get(id).indices.length)
+        .map(([id]) => id));
+    // A small named floor or standalone scene can consist entirely of eligible shards.
+    if (emptied.size) {
+        for (const vertices of faces) {
+            const shard = shards.get(vertices);
+            if (hidden.has(shard) && emptied.has(floorAt(center(vertices)))) hidden.delete(shard);
+        }
+    }
+    return { parts: emptied.size ? pack() : filtered, removed: hidden.size };
+}
+
+const traversalByScene = new Map([...outdoor].map(([scene, { traversal }]) => [scene, traversalAnchors(traversal)]));
 const levelsData = new Map();
 for (const level of levels.values()) {
-    const { faces, source, kind } = await geometryFor(level);
+    const { faces, source, kind, shards } = await geometryFor(level);
     if (!faces.length) throw new Error('No surface geometry for ' + level.level);
     const floors = makeFloors(level.level, level.ui.tierNames);
     const floorAt = (position) => floors.find((f) => f.shapes.some((s) => containsVolume(s, position)))?.id ?? 0;
@@ -343,8 +387,15 @@ for (const level of levels.values()) {
         return { id: e.id, target: e.targetLevelId, position, original, floor,
             bearing: [-Math.sin(angle), Math.cos(angle)] };
     });
+    const connections = facilityLinks(level.level, outdoor.get(level.scene)?.traversal, floorAt);
+    const traversal = traversalByScene.get(level.scene) ?? { positions: [], bounds: [] };
+    const initial = vector(level.config.playerInitPos);
+    const anchors = [...Object.values(points), ...labels, ...portals].map(({ position }) => position)
+        .concat(connections.flatMap(({ positions }) => positions), traversal.positions,
+            [initial, nearestSurface(parts, initial, 0, initial[1])]);
+    const displayed = displayParts(parts, faces, floors, floorAt, shards, anchors, traversal.bounds);
     const buffer = [];
-    const batches = [...parts].filter(([, part]) => part.indices.length).map(([id, { positions, indices, faces }]) => {
+    const batches = [...displayed.parts].filter(([, part]) => part.indices.length).map(([id, { positions, indices, faces }]) => {
         buffer.push(Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer));
         return { id, positions: positions.length, indices: indices.length, faces };
     });
@@ -359,9 +410,9 @@ for (const level of levels.values()) {
         elevation, batches, points, labels, portals,
         names: levelNames,
         floors: floors.filter(({ id }) => published.has(id)).map(({ id, number, names }) => ({ id, number, names })),
-        connections: facilityLinks(level.level, outdoor.get(level.scene)?.traversal, floorAt),
+        connections,
     };
-    levelsData.set(level.level, { entry, geometry, parts });
+    levelsData.set(level.level, { entry, geometry, parts, removed: displayed.removed });
 }
 
 await mkdir(output, { recursive: true });
@@ -371,7 +422,7 @@ async function writeJson(file, value) {
     await rename(pending, join(output, file));
 }
 
-for (const { entry, geometry } of levelsData.values()) {
+for (const { entry, geometry, removed } of levelsData.values()) {
     const portals = entry.portals.map(({ original, floor, ...portal }) => {
         const destination = levelsData.get(portal.target);
         const reverse = destination.entry.portals.filter((candidate) => candidate.target === entry.level);
@@ -389,7 +440,7 @@ for (const { entry, geometry } of levelsData.values()) {
     await writeFile(join(output, entry.binary), geometry);
     await writeJson(entry.level + '.json', { ...entry, portals });
     console.log(entry.subregion, entry.level, entry.kind, entry.batches.reduce((n, part) => n + part.faces, 0),
-        'faces,', portals.length, 'portals,', Object.keys(entry.points).length, 'points');
+        'faces,', portals.length, 'portals,', Object.keys(entry.points).length, 'points,', removed, 'terrain shards removed');
 }
 
 const entries = subregions.map((subregion) => {

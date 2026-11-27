@@ -11,7 +11,7 @@ import { RubyText } from '@/locale/RubyText';
 import { useDevice } from '@/platform/device';
 import { activateMarker, MARKER_ICON_DICT } from '@/services/map/core/marker/markerRenderer';
 import { MarkerPainter } from '@/services/map/core/canvas/canvasMarkerPaint';
-import { MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
+import { MarkerMotionPool, type MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { getLayerByTier } from '@/store/layer';
 import { createTrackerIcon } from '@/services/map/locatorMarker';
@@ -48,6 +48,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const host = useRef<HTMLDivElement>(null);
     const overlay = useRef<HTMLDivElement>(null);
     const painterRef = useRef<MarkerPainter>(null);
+    const motionPool = useRef(new MarkerMotionPool());
     const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
     const [scene, setScene] = useState<MapScene>();
     const previewScene = useRef<MapScene>(undefined);
@@ -263,10 +264,13 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             return undefined;
         };
         const stop = scene.afterRender((now, opacity) => {
-            layer.style.opacity = opacity === 1 ? '' : String(opacity);
+            const overlayOpacity = opacity === 1 ? '' : String(opacity);
+            if (layer.style.opacity !== overlayOpacity) layer.style.opacity = overlayOpacity;
             targets = [];
             if (opacity === 0) return;
             const width = layer.clientWidth, height = layer.clientHeight;
+            const activeElement = layer.ownerDocument.activeElement;
+            const focusVisible = activeElement?.matches(':focus-visible') ? activeElement : null;
             const drawables = elements.map((item) => {
                 const p = scene.project(item.position);
                 const x = (p.x + 1) * width / 2, y = (1 - p.y) * height / 2;
@@ -320,21 +324,13 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             scene.drawMarkerSprites(sprites.length, (draw) => {
                 for (const { el, entry, x, y, alpha, depth } of sprites) {
                     const { art } = entry;
-                    let motion = motions.current.get(el);
-                    if (!motion) {
-                        motion = new MarkerMotion();
-                        motions.current.set(el, motion);
-                    }
-                    const state = {
-                        selected: entry.selected || entry.isActive, checked: entry.completed, offLayer: entry.offLayer,
-                        hover: el === hovered, focus: el.matches(':focus-visible'),
-                        pulsing: entry.isActive && entry.marker.id === pulse?.pointId && now < pulse.until,
-                        appearing: false, disappearing: false,
-                    };
-                    if (!motion.state || Object.keys(state).some((key) => {
-                        const name = key as keyof typeof state;
-                        return motion.state?.[name] !== state[name];
-                    })) motion.set(state, now, art.noFrame);
+                    const pulsing = entry.isActive && entry.marker.id === pulse?.pointId && now < pulse.until;
+                    const flags = +(entry.selected || entry.isActive) | (+entry.completed << 1) | (+entry.offLayer << 2)
+                        | (+(el === hovered) << 3) | (+(el === focusVisible) << 4) | (+pulsing << 5);
+                    const pool = motionPool.current;
+                    const previous = motions.current.get(el) ?? pool.initial;
+                    const motion = pool.transition(previous, flags, now, art.noFrame, false);
+                    if (motion !== previous) motions.current.set(el, motion);
                     const sprite = motion.paintActive(now)
                         ? painter.dynamic(art, motion, now) : painter.sprite(art, motion, now);
                     draw(el, sprite, x, y, alpha * motion.opacity(now), depth);
