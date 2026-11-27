@@ -3,7 +3,7 @@ import path from 'node:path';
 import { joinCdnPath, resolveDeployPrefix } from './release-channel.js';
 
 export const targets = { cn: 'oss', org: 'r2' };
-export const apps = { main: '', intel: 'intel', 'user-hub': 'me' };
+export const apps = { main: '', intel: 'intel', 'user-hub': 'me', layers: 'layer' };
 export const receipt = '.atlos-build.json';
 
 const isWithin = (parent, child) => {
@@ -135,6 +135,7 @@ export const verifyArtifact = async (dir, options, target) => {
         const assets = await fs.readdir(path.join(dir, apps[name], 'assets'));
         if (!assets.length) throw new Error(`Empty ${name} assets in ${dir}`);
     }
+    if (!info.sourceOnly) await fs.access(path.join(dir, 'layer/regions/index.json'));
     await fs.access(path.join(dir, 'sitemap.xml'));
     await fs.access(path.join(dir, 'robots.txt'));
     const points = await fs.readdir(

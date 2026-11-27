@@ -83,6 +83,22 @@ describe('oem-relink worker routes', () => {
     it.each([
         ['CN', 'https://opendfieldmap.cn'],
         ['US', 'https://opendfieldmap.org'],
+    ])('routes Layers visitors from %s to the regional app', async (country, origin) => {
+        for (const path of ['/', '/layer', '/layer/']) {
+            const response = await worker.fetch(
+                new Request(`https://layer.oem.re${path}?r=WL&imageId=image%2F1`, {
+                    headers: { 'cf-ipcountry': country },
+                }),
+            );
+            expect(response.status).toBe(302);
+            expect(response.headers.get('location')).toBe(`${origin}/layer/?r=WL&imageId=image%2F1`);
+            expect(response.headers.get('cache-control')).toBe('no-store');
+        }
+    });
+
+    it.each([
+        ['CN', 'https://opendfieldmap.cn'],
+        ['US', 'https://opendfieldmap.org'],
     ])('preserves user-center routes for %s visitors', async (country, origin) => {
         for (const path of [
             '/me',

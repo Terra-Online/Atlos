@@ -52,7 +52,7 @@ interface Manifest {
     scene: string;
     binary: string;
     elevation: [number, number];
-    batches: { id: number; positions: number; indices: number; rims?: string; hiddenFaces?: string }[];
+    batches: { id: number; positions: number; indices: number }[];
     floors: Floor[];
     connections: Connection[];
     points: Record<string, Anchor>;
@@ -61,26 +61,19 @@ interface Manifest {
 }
 
 export type Region = Omit<Manifest, 'batches'> & {
-    batches: { id: number; positions: Float32Array; indices: Uint32Array; rims?: Uint8Array; hiddenFaces?: Uint8Array }[];
+    batches: { id: number; positions: Float32Array; indices: Uint32Array }[];
 };
 
 export const defaultDestination: Destination = { regionKey: 'Wuling', subregion: 'WL_11', level: 'map02_lv011' };
 export type RegionIndex = Record<string, string>;
 const levelPattern = /^(?:map0[12]_lv|indie_dg|dung01_wrdg)\d{3}$/;
 
-function readMask(encoded: string | undefined, bits: number) {
-    if (encoded === undefined) return undefined;
-    const mask = Uint8Array.from(atob(encoded), (byte) => byte.charCodeAt(0));
-    if (mask.length !== Math.ceil(bits / 8)) throw new Error('Invalid layer map geometry mask');
-    return mask;
-}
-
 export function localName(names: Names, locale: string): string {
     return names[locale] ?? names['en-US'] ?? names['zh-CN'] ?? '';
 }
 
-async function readAsset(file: string, signal: AbortSignal): Promise<Response> {
-    const path = new URL(import.meta.env.BASE_URL + 'regions/', location.origin);
+async function readAsset(file: string, signal: AbortSignal, base?: string): Promise<Response> {
+    const path = new URL(base || import.meta.env.BASE_URL + 'regions/', location.origin);
     const response = await fetch(new URL(file, path), { signal });
     if (!response.ok) throw new Error('Layer map data returned HTTP ' + response.status + ' · ' + file);
     return response;
@@ -103,15 +96,14 @@ export async function loadRegion(target: Destination, signal: AbortSignal): Prom
         !new RegExp('^' + target.level + '-[a-f0-9]{12}\\.bin$').test(manifest.binary)) {
         throw new Error('Unsupported layer map region data');
     }
-    const bytes = await (await readAsset(manifest.binary, signal)).arrayBuffer();
+    const bytes = await (await readAsset(manifest.binary, signal, import.meta.env.VITE_LAYERS_GEOMETRY_BASE)).arrayBuffer();
     let offset = 0;
-    const batches = manifest.batches.map(({ id, positions, indices, rims, hiddenFaces }) => {
+    const batches = manifest.batches.map(({ id, positions, indices }) => {
         const points = new Float32Array(bytes, offset, positions);
         offset += points.byteLength;
         const triangles = new Uint32Array(bytes, offset, indices);
         offset += triangles.byteLength;
-        return { id, positions: points, indices: triangles, rims: readMask(rims, indices),
-            hiddenFaces: readMask(hiddenFaces, indices / 3) };
+        return { id, positions: points, indices: triangles };
     });
     if (offset !== bytes.byteLength) throw new Error('Layer map geometry size does not match its manifest');
     return { ...manifest, batches };

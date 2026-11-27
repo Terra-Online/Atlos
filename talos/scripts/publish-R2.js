@@ -162,6 +162,7 @@ const deleteRemoteObjectKeys = async (keys) => {
  */
 const getCacheControl = (relativePath) => {
   const p = relativePath.replace(/\\/g, '/');
+  if (/^layer\/regions\/[^/]+-[a-f0-9]{12}\.bin$/.test(p)) return 'public, max-age=31536000, immutable';
   if (p.startsWith('assets/')) return 'public, max-age=31536000, immutable';
   if (p.startsWith('files/'))  return 'public, max-age=604800';
   if (p.endsWith('.html'))     return 'no-cache, no-store, must-revalidate';
@@ -206,7 +207,7 @@ const verboseSkips = process.env.PUBLISH_VERBOSE_SKIPS === "1";
 const shouldUploadSeoPointAliases = process.env.SEO_UPLOAD_POINT_ALIASES === "1";
 const seoPointAliasConcurrency = Number.parseInt(process.env.SEO_POINT_ALIAS_CONCURRENCY || "150", 10);
 const uploadProfile = process.env.R2_UPLOAD_PROFILE === "resources" ? "resources" : "full";
-const resourceUploadPrefixes = ["assets/", "files/", "search/", "clips/", "satellite/"];
+const resourceUploadPrefixes = ["assets/", "files/", "search/", "clips/", "satellite/", "layer/regions/"];
 const seoPointTarget = "r2";
 const targetSeoPointPrefix = `seo/points/${seoPointTarget}/`;
 const targetSeoPointHtmlPattern = new RegExp(`^${targetSeoPointPrefix}[0-9a-zA-Z]{7}\\.html$`);

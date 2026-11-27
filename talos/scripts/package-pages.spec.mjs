@@ -14,9 +14,11 @@ const fixture = async (t) => {
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const source = path.join(root, 'source'), output = path.join(root, 'pages');
     const files = {
-        '.atlos-build.json': JSON.stringify({ target: 'org', channel: 'prod', apps: ['main', 'user-hub'] }),
+        '.atlos-build.json': JSON.stringify({ target: 'org', channel: 'prod', apps: ['main', 'user-hub', 'layers'] }),
         'index.html': '<html>map entry</html>', 'assets/main.js': 'main',
         'satellite/index.html': '<html>map entry</html>', 'satellite/Dijiang/1/1_1.webp': 'tile',
+        'layer/index.html': '<html>layers</html>', 'layer/assets/main.js': 'layers',
+        'layer/regions/index.json': '{}', 'layer/regions/map02_lv002-bab0fd1a4339.bin': 'mesh',
         'me/index.html': '<html>user hub</html>', 'me/assets/main.js': 'hub',
         'sitemap.xml': 'sitemap', 'robots.txt': 'robots', 'seo/points/r2/Ab12345.html': 'point',
     };
@@ -34,7 +36,10 @@ test('packages the satellite SPA entry without bringing tile resources into Page
         await fs.readFile(path.join(output, 'index.html'), 'utf8'));
     assert.deepEqual(await fs.readdir(path.join(output, 'satellite')), ['index.html']);
     assert.ok(await fs.stat(path.join(output, 'me/index.html')));
-
+    assert.equal(await fs.readFile(path.join(output, 'layer/index.html'), 'utf8'), '<html>layers</html>');
+    assert.ok(await fs.stat(path.join(output, 'layer/assets/main.js')));
+    assert.deepEqual(await fs.readdir(path.join(output, 'layer/regions')), ['index.json']);
+    assert.match(await fs.readFile(path.join(output, '_redirects'), 'utf8'), /^\/layer \/layer\/ 302$/m);
 });
 
 test('rejects a missing satellite entry before replacing an existing package', async (t) => {

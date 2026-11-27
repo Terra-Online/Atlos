@@ -118,6 +118,7 @@ const writePagesConfigFiles = async () => {
   // Unmatched main-site paths use Pages' built-in root SPA fallback.
   const apps = shouldSkipIntel ? ['me'] : ['me', 'intel'];
   const redirects = [
+    '/layer /layer/ 302',
     ...apps.flatMap((app) => [
     `/${app} /${app}/ 302`,
     `/${app}/assets/* /${app}/assets/:splat 200`,
@@ -150,6 +151,9 @@ const writePagesConfigFiles = async () => {
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',
       ...intelHeaders,
+      '/layer/regions/*.json',
+      '  Cache-Control: no-cache, no-store, must-revalidate',
+      '',
       '/*/',
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',
@@ -201,6 +205,12 @@ await fs.emptyDir(outputDir);
 const rootCount = await copyRootFiles();
 const pointCount = await copySeoPointAliases();
 await copyUserHubApp();
+// Geometry is uploaded to R2. A single mesh can exceed the Pages asset size limit.
+const layersDir = path.resolve(distDir, 'layer');
+await fs.copy(layersDir, path.resolve(outputDir, 'layer'), {
+  filter: (file) => path.dirname(file) !== path.join(layersDir, 'regions') ||
+    path.extname(file) !== '.bin',
+});
 if (!shouldSkipIntel) await copyIntelApp();
 await writePagesConfigFiles();
 await fs.writeJson(path.join(outputDir, '.atlos-pages.json'), { target, channel });

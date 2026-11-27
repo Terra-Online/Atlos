@@ -25,7 +25,7 @@ import { connectionKinds, localName, visibleConnections, type Destination, type 
 import { createScene, type MapScene, type RegionView } from './scene';
 import { elevationGradient } from './elevation';
 import { facilityStyle } from './facilityStyle';
-import { createClusterLayout, depthOpacity } from './annotationLayout';
+import { createClusterLayout, createMarkerOcclusion } from './annotationLayout';
 import { createClusterMotion, type ClusterVisual } from './clusterMotion';
 import styles from './layers.module.scss';
 import labelStyles from '@/pages/map/Label.module.scss';
@@ -263,15 +263,6 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
                 item.entry && item.edge ? [{ ...item, type: item.entry.marker.type, tier: item.entry.tier }] : [],
             ), roster, clusterEnabled, scene.zoom.getZoom() < clusterMaxZoom, revision, now);
             const { poses, pending } = clusterMotion.update(layout.membership, markerPositions, roster, now, !reducedMotion);
-            const limit = candidates.reduce((range, { depth, id }) => {
-                if (id !== 'tracker') {
-                    range.near = Math.min(range.near, depth);
-                    range.far = Math.max(range.far, depth);
-                }
-                return range;
-            }, { near: Infinity, far: -Infinity });
-            const near = Number.isFinite(limit.near) ? limit.near : -1;
-            const far = Number.isFinite(limit.far) ? limit.far : 1;
             const byAnchor = new Map(candidates.map((item) => [item.id, item]));
             clusterTargets.current.clear();
             for (const id of layout.membership.members) {
@@ -296,10 +287,18 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
             // Render back to front and put the corresponding hit targets in the
             // same order. A selected point stays readable and clickable on top.
             drawables.sort((a, b) => Number(a.pinned) - Number(b.pinned) || b.depth - a.depth);
-            for (const [i, { el, id, entry, label, x, y, depth, edge, pinned, visual, opacity = 1, exiting }] of drawables.entries()) {
+            const occlude = createMarkerOcclusion();
+            const alphas = new Array<number>(drawables.length);
+            for (let i = drawables.length - 1; i >= 0; i -= 1) {
+                const { entry, x, y, edge, pinned, visual, opacity = 1, exiting } = drawables[i];
+                const alpha = opacity * edge;
+                const noFrame = visual && visual.members.length > 1 && entry
+                    ? Boolean(MARKER_TYPE_DICT[entry.marker.type].noFrame) : entry?.art.noFrame;
+                alphas[i] = entry && alpha ? alpha * occlude(x, y, Boolean(noFrame), pinned, alpha, exiting) : alpha;
+            }
+            for (const [i, { el, id, entry, label, x, y, visual, exiting }] of drawables.entries()) {
                 const count = visual && visual.members.length > 1 ? visual.members.length : undefined;
-                const minimum = !entry ? 0.44 : count ? 0.16 : 0.025;
-                const alpha = opacity * edge * (pinned ? 1 : depthOpacity(depth, near, far, minimum));
+                const alpha = alphas[i];
                 if (!exiting) {
                     el.style.visibility = alpha > 0 ? 'visible' : 'hidden';
                     if (alpha > 0) el.style.transform = 'translate(' + x + 'px,' + y + 'px)';

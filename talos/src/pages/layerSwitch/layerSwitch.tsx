@@ -1,16 +1,16 @@
 import IconButton from '@/component/button/IconButton';
-import React, { useMemo } from 'react';
+import type React from 'react';
 import styles from '@/component/regionSwitch/regionSwitch.module.scss';
 import { useCurrentLayer, useSetCurrentLayer, useLayerStore, type LayerType } from '@/store/layer';
 import classNames from 'classnames';
 import LayerIcon from '@/assets/images/UI/layer.svg?react';
 import SatelliteIcon from '@/assets/logos/_Satellite.svg?react';
-import LayerPreviewIcon from '@/assets/logos/_LayerPreview.svg?react';
+import LayerPreviewIcon from '@/assets/logos/_Hakoniwa.svg?react';
 import { getAvailableLayers, hasSatelliteTiles } from '@/services/map/tileCoverage';
 import { useForceLayerSubOpen } from '@/store/uiPrefs';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
-import { hasLayerPreview, mapViewUrl } from '@/services/routing/mapView';
+import { hasLayerPreview, mapViewUrl, type MapView } from '@/services/routing/mapView';
 import { useDevice } from '@/platform/device';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
@@ -43,34 +43,49 @@ export const LayerSwitch: React.FC<{
     const { currentRegionKey, currentSubregionKey } = useRegion();
     const visibleSubregionKey = useMarkerStore((state) => state.visibleSubregionKey);
     const scope = { regionKey: currentRegionKey, subregionKey: currentSubregionKey ?? visibleSubregionKey };
-    const previewTarget = hasLayerPreview(currentRegionKey)
-        ? mapViewUrl(layerPreview ? 'map' : 'layers', scope, window.location)
-        : undefined;
+    const supportsPreview = hasLayerPreview(currentRegionKey);
     const storedLayer = useCurrentLayer();
     const currentLayer = selection?.layer ?? storedLayer;
     const satellite = useLayerStore((state) => state.satellite);
     const setSatellite = useLayerStore((state) => state.setSatellite);
-    const supportsSatellite = (layerPreview || !selection) && hasSatelliteTiles(currentRegionKey);
-    const satelliteActive = !layerPreview && supportsSatellite && satellite && currentLayer === 'M';
+    const supportsSatellite = hasSatelliteTiles(currentRegionKey);
+    const activeView = layerPreview ? 'layers' : supportsSatellite && satellite && currentLayer === 'M' ? 'satellite' : 'map';
     const setStoredLayer = useSetCurrentLayer();
     const setCurrentLayer = selection?.select ?? setStoredLayer;
     const forceLayerSubOpen = useForceLayerSubOpen();
 
-    // Get available layers for current region
     const availableLayers = selection?.layers ?? getAvailableLayers(currentRegionKey);
     const hasSubmenu = availableLayers.length > 1 || availableLayers[0] !== 'M';
+    const floorMenuView = layerPreview ? 'layers' : 'map';
     const menu = useSwitchMenu(hasSubmenu);
     const open = hasSubmenu && (menu.activeKey !== null || forceLayerSubOpen);
     const submenu = usePresence({ open, exitDuration: 200 });
+    const layerIndex = availableLayers.indexOf(currentLayer);
 
-    const layerIndex = useMemo(
-        () => availableLayers.indexOf(currentLayer),
-        [currentLayer, availableLayers],
-    );
-
-    if (!hasSubmenu && !supportsSatellite && !previewTarget) {
+    if (!hasSubmenu && !supportsSatellite && !supportsPreview && !layerPreview) {
         return null;
     }
+
+    const switchView = (view: MapView) => {
+        if (hasSubmenu && view === floorMenuView) menu.open('layers');
+        if (view === 'layers' && layerPreview) {
+            selection?.onOpen?.();
+        } else if (view === 'layers' || layerPreview) {
+            window.location.assign(mapViewUrl(view, scope, window.location).href);
+        } else if (view === 'satellite') {
+            setSatellite(activeView !== 'satellite');
+        } else if (selection) {
+            selection.onOpen?.();
+        } else {
+            setSatellite(false);
+            setCurrentLayer('M');
+        }
+    };
+    const modes = [
+        { view: 'map', label: t('mapControls.mainMap'), Icon: LayerIcon, supported: true },
+        { view: 'satellite', label: t('mapControls.satellite'), Icon: SatelliteIcon, supported: supportsSatellite },
+        { view: 'layers', label: t('mapControls.layerPreview'), Icon: LayerPreviewIcon, supported: supportsPreview || layerPreview },
+    ] as const;
 
     return (
         <div
@@ -83,76 +98,38 @@ export const LayerSwitch: React.FC<{
             )}
         >
             <div className={classNames(styles.regLabel, styles.layerLabel)}></div>
-            {supportsSatellite && (
-                <PopoverTooltip content={t('mapControls.satellite')} placement="left" disabled={isMobile || !isSidebarOpen}>
-                    <div className={classNames(styles.regItem, satelliteActive && styles.selected)}>
-                        <IconButton className={styles.mainAction} label={t('mapControls.satellite')} pressed={satelliteActive}
-                            onClick={() => {
-                                if (!layerPreview) {
-                                    setSatellite(!satelliteActive);
-                                    return;
-                                }
-                                const target = mapViewUrl('satellite', scope, window.location);
-                                if (target) window.location.assign(target.href);
-                            }}>
-                            <div className={styles.icon}><SatelliteIcon /></div>
+            {modes.filter(({ supported }) => supported).map(({ view, label, Icon }) => {
+                const opensFloors = hasSubmenu && view === floorMenuView;
+                const selected = activeView === view;
+                return <PopoverTooltip key={view} content={label} placement="left" disabled={isMobile || !isSidebarOpen}>
+                    <div
+                        {...(opensFloors ? menu.getItemProps('layers') : {})}
+                        className={classNames(styles.regItem, selected && styles.selected)}
+                    >
+                        <IconButton className={styles.mainAction} data-guide={opensFloors ? 'layer-main-toggle' : undefined}
+                            label={label} pressed={selected} aria-expanded={opensFloors ? open : undefined}
+                            onClick={() => switchView(view)}>
+                            <div className={styles.icon}><Icon /></div>
                         </IconButton>
-                    </div>
-                </PopoverTooltip>
-            )}
-            {previewTarget && (
-                <PopoverTooltip content={t('mapControls.layerPreview')} placement="left" disabled={isMobile || !isSidebarOpen}>
-                    <div className={classNames(styles.regItem, layerPreview && styles.selected)}>
-                        <IconButton className={styles.mainAction} label={t('mapControls.layerPreview')}
-                            pressed={layerPreview} onClick={() => window.location.assign(previewTarget.href)}>
-                            <div className={styles.icon}><LayerPreviewIcon /></div>
-                        </IconButton>
-                    </div>
-                </PopoverTooltip>
-            )}
-            {hasSubmenu && <PopoverTooltip
-                content={t('mapControls.layerSelect')}
-                placement="left"
-                disabled={isMobile || !isSidebarOpen}
-            >
-                <div
-                    {...menu.getItemProps('layers')}
-                    className={classNames(
-                        styles.regItem,
-                        !satelliteActive && styles.selected,
-                    )}
-                >
-                    <IconButton className={styles.mainAction} data-guide="layer-main-toggle" label={t('mapControls.layerSelect')} pressed={!satelliteActive} onClick={() => {
-                        menu.open('layers');
-                        if (selection) {
-                            selection.onOpen?.();
-                        } else {
-                            setSatellite(false);
-                            setCurrentLayer('M');
-                        }
-                    }}>
-                        <div className={styles.icon}><LayerIcon /></div>
-                    </IconButton>
-                    {submenu.present && (
-                        <div
-                            className={styles.subregionSwitchContainer}
-                            data-state={submenu.phase}
-                            inert={!open}
-                            aria-hidden={!open}
-                            onClick={(e) => {
-                                e.stopPropagation();
-                            }}
-                        >
-                            <div className={styles.subregionSwitch}>
-                                <div
-                                    className={classNames(
-                                        styles.indicator,
-                                        layerIndex < 0 && styles.hidden,
-                                    )}
-                                    style={getContainerStyle(layerIndex, isMobile)}
-                                ></div>
-                                {availableLayers.map((layer) => {
-                                    return (
+                        {opensFloors && submenu.present && (
+                            <div
+                                className={styles.subregionSwitchContainer}
+                                data-state={submenu.phase}
+                                inert={!open}
+                                aria-hidden={!open}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                }}
+                            >
+                                <div className={styles.subregionSwitch}>
+                                    <div
+                                        className={classNames(
+                                            styles.indicator,
+                                            layerIndex < 0 && styles.hidden,
+                                        )}
+                                        style={getContainerStyle(layerIndex, isMobile)}
+                                    ></div>
+                                    {availableLayers.map((layer) => (
                                         <button
                                             type="button"
                                             key={layer}
@@ -161,20 +138,18 @@ export const LayerSwitch: React.FC<{
                                                 currentLayer === layer && styles.selected,
                                             )}
                                             data-guide='layer-switch-item'
-                                            onClick={() => {
-                                                setCurrentLayer(layer);
-                                            }}
+                                            onClick={() => setCurrentLayer(layer)}
                                             aria-label={`Layer ${layer}`}
                                         >
                                             <div className={styles.subregName}>{layer}</div>
                                         </button>
-                                    );
-                                })}
+                                    ))}
+                                </div>
                             </div>
-                        </div>
-                    )}
-                </div>
-            </PopoverTooltip>}
+                        )}
+                    </div>
+                </PopoverTooltip>;
+            })}
         </div>
     );
 };

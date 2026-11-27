@@ -1,5 +1,11 @@
 import { resolve } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+    getDeployChannel,
+    joinCdnPath,
+} from '../../scripts/release-channel.js';
+import { resourceConfig } from '../../scripts/release-artifact.mjs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import svgr from 'vite-plugin-svgr';
@@ -8,28 +14,147 @@ import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 
 const talos = resolve(import.meta.dirname, '../..');
 
-export default defineConfig({
-    plugins: [
-        fontShardsPlugin(),
-        react(),
-        svgr(),
-        viteStaticCopy({
-            targets: [
-                ...['marker', 'item', 'category', 'emoji'].map((category) => ({
-                    src: resolve(talos, 'src/assets/images', category),
-                    dest: 'assets/images',
-                })),
-                { src: resolve(talos, 'public/files'), dest: '.' },
-                { src: resolve(talos, 'public/search/docs'), dest: 'search' },
-            ].filter(({ src }) => existsSync(src)),
-        }),
-    ],
-    resolve: { alias: { '@': resolve(talos, 'src') }, dedupe: ['react', 'react-dom'] },
-    define: {
-        __ASSETS_HOST: JSON.stringify(''),
-        __APP_VERSION__: JSON.stringify(''),
-        __SEARCH_DOC_VERSIONS__: '{}',
-    },
-    envDir: talos,
-    server: { host: '127.0.0.1', port: 5177, strictPort: true, fs: { allow: [talos] } },
+// Keep the release asset set tied to the index and all reachable portals.
+function releaseRegions(directory: string): string[] {
+    const indexPath = resolve(directory, 'index.json');
+    if (!existsSync(indexPath))
+        throw new Error(
+            'Layers data is missing. Run pnpm --filter @atlos/layers data.',
+        );
+
+    const index = JSON.parse(readFileSync(indexPath, 'utf8'));
+    if (index.version !== 2 || !index.regions?.WL_11)
+        throw new Error(
+            'Layers data index is invalid. Regenerate the Layers data.',
+        );
+
+    const files = [indexPath];
+    const visited = new Set<string>();
+    const pending = Object.entries<string>(index.regions);
+    for (const [subregion, level] of pending) {
+        if (
+            !/^(?:WL|VL|ES)_\d+$/.test(subregion) ||
+            !/^(?:map0[12]_lv|indie_dg|dung01_wrdg)\d{3}$/.test(level)
+        )
+            throw new Error(
+                `Invalid Layers destination: ${subregion}/${level}.`,
+            );
+        const destination = `${subregion}/${level}`;
+        if (visited.has(destination)) continue;
+        visited.add(destination);
+
+        const manifestPath = resolve(directory, `${level}.json`);
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+        if (
+            manifest.version !== 2 ||
+            manifest.level !== level ||
+            manifest.subregion !== subregion ||
+            !new RegExp(`^${level}-[a-f0-9]{12}\\.bin$`).test(manifest.binary)
+        )
+            throw new Error(`Layers data for ${level} is incompatible.`);
+
+        const binaryPath = resolve(directory, manifest.binary);
+        const bytes = readFileSync(binaryPath);
+        const size = manifest.batches.reduce(
+            (sum: number, batch: { positions: number; indices: number }) =>
+                sum + (batch.positions + batch.indices) * 4,
+            0,
+        );
+        const hash = createHash('sha256')
+            .update(bytes)
+            .digest('hex')
+            .slice(0, 12);
+        if (bytes.length !== size || manifest.binary !== `${level}-${hash}.bin`)
+            throw new Error(
+                `Layers geometry for ${level} does not match its manifest.`,
+            );
+        files.push(manifestPath, binaryPath);
+        for (const portal of manifest.portals)
+            pending.push([portal.subregion, portal.target]);
+    }
+    return files;
+}
+
+export default defineConfig(async ({ command }) => {
+    const building = command === 'build';
+    const org = process.env.BUILD_TARGET === 'r2';
+    const sourceOnly = process.env.ATLOS_SOURCE_ONLY === '1';
+    const regions =
+        building && !sourceOnly
+            ? releaseRegions(resolve(import.meta.dirname, 'public/regions'))
+            : [];
+    const assetsHost = building
+        ? (
+              await resourceConfig(
+                  talos,
+                  process.env,
+                  { channel: getDeployChannel() },
+                  org ? 'org' : 'cn',
+              )
+          ).assetsHost
+        : '';
+    return {
+        base: building ? '/layer/' : '/',
+        publicDir: building ? false : undefined,
+        build: { emptyOutDir: true },
+        plugins: [
+            fontShardsPlugin(),
+            react(),
+            svgr(),
+            ...(regions.length
+                ? [
+                      viteStaticCopy({
+                          targets: [{ src: regions, dest: 'regions' }],
+                      }),
+                  ]
+                : []),
+            ...(!building
+                ? [
+                      viteStaticCopy({
+                          targets: [
+                              ...['marker', 'item', 'category', 'emoji'].map(
+                                  (category) => ({
+                                      src: resolve(
+                                          talos,
+                                          'src/assets/images',
+                                          category,
+                                      ),
+                                      dest: 'assets/images',
+                                  }),
+                              ),
+                              {
+                                  src: resolve(talos, 'public/files'),
+                                  dest: '.',
+                              },
+                              {
+                                  src: resolve(talos, 'public/search/docs'),
+                                  dest: 'search',
+                              },
+                          ].filter(({ src }) => existsSync(src)),
+                      }),
+                  ]
+                : []),
+        ],
+        resolve: {
+            alias: { '@': resolve(talos, 'src') },
+            dedupe: ['react', 'react-dom'],
+        },
+        define: {
+            __ASSETS_HOST: JSON.stringify(assetsHost),
+            'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
+                building && org
+                    ? joinCdnPath(assetsHost, 'layer/regions') + '/'
+                    : '',
+            ),
+            __APP_VERSION__: JSON.stringify(''),
+            __SEARCH_DOC_VERSIONS__: '{}',
+        },
+        envDir: talos,
+        server: {
+            host: '127.0.0.1',
+            port: 5177,
+            strictPort: true,
+            fs: { allow: [talos] },
+        },
+    };
 });

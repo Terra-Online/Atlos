@@ -247,3 +247,29 @@ referenced assets and cache headers on the intended production/beta domain.
 
 The five old build/deploy orchestrators are removed. Individual generators and
 transport implementations remain directly callable for focused maintenance.
+
+## Layers
+
+Full regional builds include the Layers application at `/layer/`. Generate its
+region data from the asset-complete checkout with `pnpm --filter @atlos/layers data`
+before a full release. The source-only CI build compiles Layers without the
+private region assets. The CN server archive includes the Layers shell, bundles,
+and all region data. On ORG, Pages serves the shell, bundles, and region
+manifests. Hashed meshes are served from the release channel’s R2 CDN under
+`layer/regions/` because larger meshes exceed the [Pages file size limit](https://developers.cloudflare.com/pages/platform/limits/#file-size).
+Use the full ORG publish flow to upload meshes before deploying Pages. Shared
+site assets use the regional CDN.
+
+On CN, the apex Nginx site must serve the deployed `layer/index.html` and
+`layer/` static files. If its existing directory handling does not send
+`/layer` to `/layer/` with the query intact, add
+`location = /layer { return 302 /layer/$is_args$args; }` to the apex server
+block. Ensure `/layer/regions/` requests reach the static files and return 404
+for missing assets. ORG Pages gets its slash redirect from the package.
+
+For the short domain, add a proxied DNS record for `layer.oem.re` in the
+`oem.re` zone using the existing short-domain origin, and bind the explicit
+`layer.oem.re/*` route to `oem-relink`. The Worker sends CN visitors to
+`https://opendfieldmap.cn/layer/` and other visitors to
+`https://opendfieldmap.org/layer/`, preserving query parameters. Verify both
+regional releases before enabling the short-domain route.

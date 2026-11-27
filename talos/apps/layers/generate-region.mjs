@@ -3,9 +3,6 @@ import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { containsVolume } from '../../.cache/noclip/packages/package-format/src/navigation.ts';
 import { mapRegionKeyToLocaleCode } from '../../src/data/map/label/placeIndex.ts';
-import { reliefSurface } from './relief-surface.ts';
-import { reliefContours } from './relief-contours.ts';
-import { hiddenReliefFaces } from './relief-cleanup.ts';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -344,23 +341,10 @@ for (const level of levels.values()) {
         return { id: e.id, target: e.targetLevelId, position, original, floor,
             bearing: [-Math.sin(angle), Math.cos(angle)] };
     });
-    const connections = facilityLinks(level.level, outdoor.get(level.scene)?.traversal, floorAt);
-    const anchors = [...Object.values(points), ...labels, ...portals].map(({ position }) => position)
-        .concat(connections.flatMap(({ positions }) => positions));
-    const displayed = [...parts].filter(([, part]) => part.indices.length).map(([id, part]) => {
-        const hidden = hiddenReliefFaces(part.positions, part.indices, anchors);
-        const indices = part.indices.filter((_, i) => !hidden.has(Math.floor(i / 3)));
-        const mesh = { positions: part.positions, indices };
-        const surface = kind === 'ground' ? reliefSurface(mesh, anchors) : mesh;
-        return { id, faces: part.faces, ...surface };
-    });
-    const rims = reliefContours(displayed);
     const buffer = [];
-    const batches = displayed.map(({ id, positions, indices, faces }, i) => {
+    const batches = [...parts].filter(([, part]) => part.indices.length).map(([id, { positions, indices, faces }]) => {
         buffer.push(Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer));
-        const mask = Buffer.alloc(Math.ceil(indices.length / 8));
-        for (const edge of rims[i]) mask[edge >>> 3] |= 1 << (edge & 7);
-        return { id, positions: positions.length, indices: indices.length, faces, rims: mask.toString('base64') };
+        return { id, positions: positions.length, indices: indices.length, faces };
     });
     const geometry = Buffer.concat(buffer);
     const binary = level.level + '-' + createHash('sha256').update(geometry).digest('hex').slice(0, 12) + '.bin';
@@ -369,7 +353,7 @@ for (const level of levels.values()) {
         elevation, batches, points, labels, portals,
         names: namesForId(descriptions[level.level]?.showName?.id),
         floors: floors.filter(({ id }) => published.has(id)).map(({ id, number, names }) => ({ id, number, names })),
-        connections,
+        connections: facilityLinks(level.level, outdoor.get(level.scene)?.traversal, floorAt),
     };
     levelsData.set(level.level, { entry, geometry, parts });
 }

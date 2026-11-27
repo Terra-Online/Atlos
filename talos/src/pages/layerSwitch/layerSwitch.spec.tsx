@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLayerStore } from '@/store/layer';
@@ -8,19 +8,23 @@ import useRegion from '@/store/region';
 vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: false }) }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => (key: string) => key }));
 vi.mock('@/assets/images/UI/layer.svg?react', () => ({ default: () => null }));
-vi.mock('@/services/map/tileCoverage', async (original) => ({ ...await original<typeof import('@/services/map/tileCoverage')>(), hasSatelliteTiles: (region: string) => region === 'Dijiang' || region === 'Valley_4' }));
 vi.mock('@/assets/logos/_Satellite.svg?react', () => ({ default: () => null }));
-afterEach(() => { cleanup(); useLayerStore.setState({ satellite: false }); });
+beforeEach(() => {
+    useRegion.setState({ currentRegionKey: 'Valley_4', currentSubregionKey: null });
+    useLayerStore.setState({ currentLayer: 'M', satellite: false });
+});
+afterEach(cleanup);
 
 it('uses the supplied layer choices and keeps the selected layer when opening the menu', () => {
     useLayerStore.setState({ currentLayer: 'B1', satellite: true });
     const select = vi.fn();
     const onOpen = vi.fn();
-    render(<LayerSwitch isSidebarOpen={false} selection={{ layers: ['L3', 'L2', 'L1', 'M'], layer: 'L3', select, onOpen }} />);
-    const main = screen.getByRole('button', { name: 'mapControls.layerSelect' });
-    fireEvent.pointerEnter(main, { pointerType: 'mouse' });
+    render(<LayerSwitch isSidebarOpen={false} layerPreview
+        selection={{ layers: ['L3', 'L2', 'L1', 'M'], layer: 'L3', select, onOpen }} />);
+    const preview = screen.getByRole('button', { name: 'mapControls.layerPreview' });
+    fireEvent.pointerEnter(preview, { pointerType: 'mouse' });
     expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.click(main);
+    fireEvent.click(preview);
     expect(onOpen).toHaveBeenCalledOnce();
     expect(select).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Layer B1' })).toBeNull();
@@ -32,7 +36,7 @@ it('uses the supplied layer choices and keeps the selected layer when opening th
 it('allows keyboard activation of the floor control and keeps floor choices outside the main button', () => {
     useLayerStore.setState({ currentLayer: 'B1', satellite: true });
     render(<LayerSwitch isSidebarOpen={false} />);
-    const main = screen.getByRole('button', { name: 'mapControls.layerSelect' });
+    const main = screen.getByRole('button', { name: 'mapControls.mainMap' });
     expect(screen.queryByRole('button', { name: 'Layer B1' })).toBeNull();
     act(() => main.focus());
     userEvent.keyboard('{Enter}');
@@ -56,7 +60,7 @@ it('returns to standard imagery when the main floor button is clicked in satelli
     useLayerStore.setState({ currentLayer: 'M', satellite: true });
     render(<LayerSwitch isSidebarOpen={false} />);
     const satellite = screen.getByRole('button', { name: 'mapControls.satellite' });
-    const main = screen.getByRole('button', { name: 'mapControls.layerSelect' });
+    const main = screen.getByRole('button', { name: 'mapControls.mainMap' });
     expect(satellite.getAttribute('aria-pressed')).toBe('true');
     expect(main.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(main);
@@ -70,7 +74,7 @@ it('keeps standard mode active on floors and when satellite imagery is unavailab
     useRegion.setState({ currentRegionKey: 'Valley_4' });
     useLayerStore.setState({ currentLayer: 'B1', satellite: true });
     render(<LayerSwitch isSidebarOpen={false} />);
-    const main = screen.getByRole('button', { name: 'mapControls.layerSelect' });
+    const main = screen.getByRole('button', { name: 'mapControls.mainMap' });
     expect(main.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'mapControls.satellite' }).getAttribute('aria-pressed')).toBe('false');
     act(() => {
@@ -82,10 +86,11 @@ it('keeps standard mode active on floors and when satellite imagery is unavailab
 
 it('clears the menu when the selected region no longer has floors', () => {
     render(<LayerSwitch isSidebarOpen={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'mapControls.layerSelect' }));
+    fireEvent.click(screen.getByRole('button', { name: 'mapControls.mainMap' }));
     expect(screen.queryByRole('button', { name: 'Layer B1' })).not.toBeNull();
     act(() => useRegion.getState().setCurrentRegion('Dijiang'));
-    expect(screen.queryByRole('button', { name: 'mapControls.layerSelect' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'mapControls.mainMap' }).hasAttribute('aria-expanded')).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Layer B1' })).toBeNull();
     act(() => useRegion.getState().setCurrentRegion('Valley_4'));
     expect(screen.queryByRole('button', { name: 'Layer B1' })).toBeNull();
 });
@@ -96,21 +101,29 @@ it('offers satellite mode only for covered regions, including regions without fl
     expect(screen.queryByRole('button', { name: 'mapControls.satellite' })).toBeNull();
     act(() => useRegion.getState().setCurrentRegion('Dijiang'));
     const satellite = screen.getByRole('button', { name: 'mapControls.satellite' });
-    expect(screen.queryByRole('button', { name: 'mapControls.layerSelect' })).toBeNull();
+    const main = screen.getByRole('button', { name: 'mapControls.mainMap' });
+    expect(main.getAttribute('aria-pressed')).toBe('true');
     act(() => useLayerStore.setState({ currentLayer: 'B1' }));
     fireEvent.click(satellite);
     expect(useLayerStore.getState()).toMatchObject({ satellite: true, currentLayer: 'M' });
     expect(satellite.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(satellite);
+    fireEvent.click(main);
     expect(useLayerStore.getState().satellite).toBe(false);
+    expect(main.getAttribute('aria-pressed')).toBe('true');
     act(() => useRegion.getState().setCurrentRegion('Wuling'));
     expect(screen.queryByRole('button', { name: 'mapControls.satellite' })).toBeNull();
 });
 
-it('keeps the layered preview toggle available on a single-floor scene', () => {
+it('shows each supported mode independent of floor choices', () => {
     useRegion.setState({ currentRegionKey: 'Weekraid_1', currentSubregionKey: 'ES_1' });
     render(<LayerSwitch isSidebarOpen={false} layerPreview
         selection={{ layers: ['M'], layer: 'M', select: vi.fn() }} />);
-    expect(screen.getByRole('button', { name: 'mapControls.layerPreview' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByRole('button', { name: 'mapControls.layerSelect' })).toBeNull();
+    const names = () => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+    expect(names()).toEqual(['mapControls.mainMap', 'mapControls.layerPreview']);
+    const preview = screen.getByRole('button', { name: 'mapControls.layerPreview' });
+    expect(preview.getAttribute('aria-pressed')).toBe('true');
+    expect(preview.hasAttribute('aria-expanded')).toBe(false);
+    expect(screen.getByRole('button', { name: 'mapControls.mainMap' }).getAttribute('aria-pressed')).toBe('false');
+    act(() => useRegion.getState().setCurrentRegion('Valley_4'));
+    expect(names()).toEqual(['mapControls.mainMap', 'mapControls.satellite', 'mapControls.layerPreview']);
 });

@@ -76,7 +76,10 @@ const fixture = async (t, fail = () => false) => {
                 ? 'intel'
                 : args.includes('@atlos/user-hub')
                   ? 'me'
-                  : '';
+                  : args.includes('@atlos/layers')
+                    ? 'layer'
+                    : '';
+            if (name === 'layer') await write(path.join(dir, 'regions/index.json'), '{}');
             const prefix = name
                 ? `/${name}`
                 : `https://test.invalid/${env.DEPLOY_CHANNEL === 'beta' ? 'beta' : 'prod'}`;
@@ -230,7 +233,8 @@ test('full build validates frozen fonts once without generating or publishing', 
         0,
     );
     assert.equal(countScript(f.calls, 'fonts/catalog.mjs'), 1);
-    assert.equal(f.calls.filter(({ args }) => args.includes('vite')).length, 6);
+    assert.equal(f.calls.filter(({ args }) => args.includes('vite')).length, 8);
+    assert.equal(f.calls.filter(({ args }) => args.includes('@atlos/layers') && args.includes('build')).length, 2);
     assert.equal(f.calls.some(isRemote), false);
     assert.ok(
         f.calls
@@ -400,7 +404,8 @@ test('CI check builds all targets after preparing types only once and covers sta
     await runTask(['check', '--build', '--source-only', '--skip-subset'], f);
     assert.equal(countScript(f.calls, 'build-marker-version-new.mjs'), 1);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
-    assert.equal(f.calls.filter(({ args }) => args.includes('tsc')).length, 6);
+    assert.equal(f.calls.filter(({ args }) => args.includes('tsc')).length, 7);
+    assert.ok(f.calls.some(({ args }) => args.includes('@atlos/layers') && args.includes('test')));
     assert.equal(
         f.calls.filter(({ args }) => args.includes('vitest')).length,
         4,
@@ -1110,8 +1115,9 @@ test('frozen production preview preserves app routes, rejects missing assets and
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-preview-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     for (const [name, value] of Object.entries({ 'index.html': 'main', 'intel/index.html': 'intel', 'me/index.html': 'hub',
+        'layer/index.html': 'layers', 'layer/regions/index.json': '{}',
         'assets/runtime.js': 'export const ready = true;', '.atlos-build.json': JSON.stringify({ sourceOnly: false,
-            apps: ['main', 'intel', 'user-hub'], resources: { assetsHost: 'https://cdn.example.test/version' } }) })) {
+            apps: ['main', 'intel', 'user-hub', 'layers'], resources: { assetsHost: 'https://cdn.example.test/version' } }) })) {
         await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true });
         await fs.writeFile(path.join(root, name), value);
     }
@@ -1119,6 +1125,10 @@ test('frozen production preview preserves app routes, rejects missing assets and
     t.after(() => server.close());
     assert.equal(await (await fetch(server.origin + '/me/profile')).text(), 'hub');
     assert.equal(await (await fetch(server.origin + '/intel/')).text(), 'intel');
+    const layerRedirect = await fetch(server.origin + '/layer?r=WL', { redirect: 'manual' });
+    assert.equal(layerRedirect.headers.get('location'), '/layer/?r=WL');
+    assert.equal(await (await fetch(server.origin + '/layer/')).text(), 'layers');
+    assert.deepEqual(await (await fetch(server.origin + '/layer/regions/index.json')).json(), {});
     assert.equal((await fetch(server.origin + '/minimap/')).status, 404);
     const asset = await fetch(server.origin + '/assets/runtime.js');
     assert.equal(asset.headers.get('content-type'), 'text/javascript');

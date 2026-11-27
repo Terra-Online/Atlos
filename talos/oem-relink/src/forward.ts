@@ -445,7 +445,15 @@ const detectCountrySource = (request: Request): CountrySource => {
     return { byHeader, byCfCountry };
 };
 
-const buildRedirectUrl = (requestUrl: URL, targetOrigin: string): string => {
+const buildRedirectUrl = (requestUrl: URL, targetOrigin: string, isLayer: boolean): string => {
+    if (isLayer) {
+        const targetUrl = new URL(targetOrigin);
+        const path = requestUrl.pathname;
+        targetUrl.pathname = path === '/layer' ? '/layer/' :
+            path.startsWith('/layer/') ? path : `/layer${path}`;
+        targetUrl.search = requestUrl.search;
+        return targetUrl.toString();
+    }
     const intelImportToken = getIntelImportToken(requestUrl);
     if (intelImportToken) {
         const targetUrl = new URL('/intel', targetOrigin);
@@ -474,7 +482,7 @@ export const handleForwardRequest = async (
     const country = detectCountrySource(request);
     const mode = hostDecision.rule?.mode ?? 'geo';
     const target = resolveTargetOrigin(country, mode, hostDecision);
-    const redirectUrl = buildRedirectUrl(requestUrl, target.origin);
+    const redirectUrl = buildRedirectUrl(requestUrl, target.origin, hostDecision.key === 'layer');
     const isSocialPreview = shouldServeSocialPreview(userAgent, forcePreview);
 
     if (isDebugRequest) {

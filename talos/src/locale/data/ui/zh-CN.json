@@ -12,6 +12,7 @@
     "settings": "偏好设置"
   },
   "mapControls": {
+    "mainMap": "主图",
     "layerPreview": "分层演示",
     "satellite": "卫星模式",
     "layerSelect": "图层选择",

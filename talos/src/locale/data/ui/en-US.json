@@ -12,6 +12,7 @@
     "settings": "Preferences"
   },
   "mapControls": {
+    "mainMap": "Main map",
     "layerPreview": "Layered preview",
     "satellite": "Satellite mode",
     "layerSelect": "Layer selection",

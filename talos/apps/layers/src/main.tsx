@@ -8,6 +8,7 @@ import { REGION_DICT } from '@/data/map';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
 import { hasLayerPreview, readMapScope } from '@/services/routing/mapView';
+import hakoniwaIcon from '@/assets/logos/_Hakoniwa.svg?url';
 import '@/styles/global.scss';
 import { defaultDestination, loadRegion, loadRegionIndex, type Destination, type Region, type RegionIndex } from './region';
 import { LayersCanvas } from './LayersCanvas';
@@ -109,10 +110,13 @@ function App() {
 }
 
 async function bootstrap() {
+    const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (favicon) favicon.href = hakoniwaIcon;
     const scope = requestedScope && hasLayerPreview(requestedScope.regionKey)
         ? requestedScope : { regionKey: defaultDestination.regionKey, subregionKey: defaultDestination.subregion };
     useRegion.setState({ currentRegionKey: scope.regionKey, currentSubregionKey: scope.subregionKey });
     useMarkerStore.getState().setVisibleSubregionKey(scope.subregionKey);
+    useMarkerStore.getState().setFilterKeys(['tp_point'], true);
     await i18nInitPromise;
     await Promise.allSettled([fontLoader(), preloadMapFonts(scope.regionKey)]);
     const root = document.getElementById('root');

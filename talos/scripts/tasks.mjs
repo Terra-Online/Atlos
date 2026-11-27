@@ -27,7 +27,7 @@ import {
     verifyOutput,
 } from './release-artifact.mjs';
 const help = `Usage: pnpm <command> [options]
-  build       [--target cn|org|all] [--app main|intel|user-hub|world]
+  build       [--target cn|org|all] [--app main|intel|user-hub|layers|world]
   deploy:all  [--skip-og] [--skip-subset]
   deploy:cn / deploy:org [--channel prod|beta] [--app intel|user-hub]
   run publish [--target cn|org] [--only oss|r2|server|pages|resources] [--app intel|user-hub]
@@ -35,8 +35,8 @@ const help = `Usage: pnpm <command> [options]
   og          [--target cn|org|all] [--action build|publish|refresh]
   worker      search|relink check|deploy
   check [--build] / lint / lint:fix / type-check / test
-  type-check [--app main|intel|user-hub|world|relink|search]
-  run test    [--app main|intel|user-hub|world|relink|scripts]
+  type-check [--app main|intel|user-hub|layers|world|relink|search]
+  run test    [--app main|intel|user-hub|layers|world|relink|scripts]
   data        prepare|check|overrides|intel|locale|tile-coverage|marker-stats|marker-lookup|marker-diff|search-index|relink-preview|seo
   data fonts  (generate shared immutable shards for all apps)
 Common: --channel prod|beta, --dry-run, --help

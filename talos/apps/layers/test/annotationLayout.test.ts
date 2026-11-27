@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createClusterLayout, depthOpacity, type ClusterPoint } from '../src/annotationLayout.ts';
+import { createClusterLayout, createMarkerOcclusion, type ClusterPoint } from '../src/annotationLayout.ts';
 
 function point(id: string, x: number, options: Partial<ClusterPoint> = {}): ClusterPoint {
     return { id, x, y: 0, depth: 0, type: 'ore', tier: 1, pinned: false, ...options };
@@ -30,8 +30,15 @@ test('keeps groups while orbiting, splits after zoom and restores dense mode whe
     assert.equal(toggled.pending, false);
 });
 
-test('keeps background points visible with weaker opacity', () => {
-    assert.equal(depthOpacity(-0.5, -0.5, -0.25, 0.025), 1);
-    assert(depthOpacity(-0.375, -0.5, -0.25, 0.025) < 0.12);
-    assert.equal(depthOpacity(-0.25, -0.5, -0.25, 0.025), 0.025);
+test('dims only substantially covered markers and restores full opacity as they separate', () => {
+    const behind = (distance: number, pinned = false) => {
+        const occlude = createMarkerOcclusion();
+        assert.equal(occlude(48, 68, false, false, 1), 1);
+        return occlude(48 + distance, 68, false, pinned, 1);
+    };
+    assert.equal(behind(0), 0.64);
+    assert(behind(8) > 0.64 && behind(8) < 1);
+    assert.equal(behind(18), 1);
+    assert.equal(behind(100), 1);
+    assert.equal(behind(0, true), 1);
 });
