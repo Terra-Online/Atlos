@@ -38,6 +38,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     const sceneRef = useRef<MapScene>(undefined);
     const [navigating, setNavigating] = useState(false);
     const [playingMechanisms, setPlayingMechanisms] = useState(false);
+    const [showLandmarks, setShowLandmarks] = useState(true);
     const setActiveScene = useCallback((next: MapScene | undefined) => {
         sceneRef.current = next;
         setScene(next);
@@ -139,12 +140,14 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     }, [openRegion]);
 
     useLayoutEffect(() => scene?.playMechanisms(playingMechanisms), [scene, playingMechanisms]);
+    useLayoutEffect(() => scene?.showLandmarks(showLandmarks), [scene, showLandmarks]);
 
     useLayoutEffect(() => {
         onChromeChange({
             zoom: scene?.zoom,
             legend: scene && current && !error ? <LayerLegend region={current.region} floor={floor}
-                playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms} /> : undefined,
+                playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms}
+                showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} /> : undefined,
             controls: (sidebarOpen) => <MapControls sidebarOpen={sidebarOpen}
                 currentRegionKey={current?.region.regionKey ?? request?.regionKey ?? entryScope.regionKey}
                 subregion={current?.region.subregion ?? request?.subregion ?? entryScope.subregionKey}
@@ -155,7 +158,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
                     scene?.resetView();
                 }} />,
         });
-    }, [current, entryScope, error, floor, onChromeChange, onSelectView, playingMechanisms, request, scene, selectRegion]);
+    }, [current, entryScope, error, floor, onChromeChange, onSelectView, playingMechanisms, request, scene, selectRegion, showLandmarks]);
     useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
 
     return <div className={styles.surface}>

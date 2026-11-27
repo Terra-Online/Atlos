@@ -70,6 +70,21 @@ function releaseRegions(directory: string): string[] {
                 `Layers geometry for ${level} does not match its manifest.`,
             );
         files.push(manifestPath, binaryPath);
+        if (manifest.landmark) {
+            const { binary, positions, indices, rotors = [] } = manifest.landmark;
+            if (!new RegExp(`^${level}-landmarks-[a-f0-9]{12}[.]bin$`).test(binary)) {
+                throw new Error(`Invalid landmark asset for ${level}.`);
+            }
+            const file = resolve(directory, binary);
+            const mesh = readFileSync(file);
+            const hash = createHash('sha256').update(mesh).digest('hex').slice(0, 12);
+            const size = rotors.reduce((count: number, rotor: { positions: number; indices: number }) =>
+                count + (rotor.positions + rotor.indices) * 4, (positions + indices) * 4);
+            if (mesh.length !== size || binary !== `${level}-landmarks-${hash}.bin`) {
+                throw new Error(`Landmark geometry for ${level} does not match its manifest.`);
+            }
+            files.push(file);
+        }
         for (const portal of manifest.portals)
             pending.push([portal.subregion, portal.target]);
     }

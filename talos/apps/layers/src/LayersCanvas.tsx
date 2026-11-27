@@ -238,7 +238,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                 const point = scene.floorCenter(id);
                 return point ? [['floor-' + id, point] as const] : [];
             }),
-            ...labels.map((label) => ['label-' + label.id, scene.world(label.position)] as const),
+            ...labels.map(({ id, position: [x, y, z] }) => ['label-' + id, scene.world([x, y + 1.4, z])] as const),
             ...portals.map((portal) => ['portal-' + portal.id, scene.world(portal.position)] as const),
             ...markers.map(({ marker, position }) => ['point-' + marker.id, scene.world([...position])] as const),
         ]);

@@ -12,7 +12,8 @@ import type { ZoomMap } from '@/pages/scale/scale';
 import type { LayerCamera, LayerSnapshot, LayerView } from '@/store/viewState';
 import type { Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
-import { connectionKinds, visibleConnections, type Destination, type Position, type Region } from './region';
+import { connectionKinds, loadLandmark, visibleConnections, type Destination, type Position, type Region } from './region';
+import { createLandmark } from './landmarkScene';
 import { createFloorGeometry, createFloorMaterial, heightScale, worldZDirection } from './floorMesh';
 import { facilityStyle } from './facilityStyle';
 import { createMechanismLayer } from './mechanismScene';
@@ -108,6 +109,7 @@ const padRing = Array.from({ length: 17 }, (_, i) => {
 export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: number) => void,
     getInsets: () => { left: number; bottom: number }) {
     const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.localClippingEnabled = true;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
@@ -124,9 +126,13 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     fill.position.set(450, 260, -540);
     scene.add(sky, key, fill);
 
-    const origin = regionBounds(region).getCenter(new Vector3());
+    const bounds = regionBounds(region);
+    const origin = bounds.getCenter(new Vector3());
+    const lowestY = (bounds.min.y - origin.y) * heightScale;
     const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
     const world = (position: Position) => viewPoint(position, origin);
+    let landmark: ReturnType<typeof createLandmark> | undefined;
+    let landmarkRequest: AbortController | undefined;
     const mechanisms = region.mechanisms?.length ? createMechanismLayer(region, world, tierById) : undefined;
     if (mechanisms) scene.add(mechanisms.group);
     let mechanismPlayback = false;
@@ -409,6 +415,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         for (const { dashed, lines } of connections) if (dashed) lines.material.dashScale = dashScale;
         mechanisms?.scaleDashes(dashScale);
         const animatingMechanisms = mechanisms?.update(time, mechanismPlayback && !cancelNavigation);
+        const animatingLandmark = landmark?.update(time, mechanismPlayback && !cancelNavigation);
         renderer.render(scene, camera);
         if (onRender && outgoingOpacity > 0) {
             // Dimmed floors provide context during floor inspection and should let its points show through.
@@ -424,7 +431,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         }
         canvas.dataset.calls = String(renderer.info.render.calls);
         if (finish) finish(readView());
-        if (motion || animatingMechanisms) invalidate();
+        if (motion || animatingMechanisms || animatingLandmark) invalidate();
     };
     function invalidate() {
         if (!disposed && !frame) frame = requestAnimationFrame(render);
@@ -652,9 +659,34 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     return {
         level: region.level,
         focus, world, project, invalidate,
+        showLandmarks(visible: boolean) {
+            if (landmark) {
+                landmark.group.visible = visible;
+                invalidate();
+            } else if (!visible) {
+                landmarkRequest?.abort();
+                landmarkRequest = undefined;
+            } else if (region.landmark && !landmarkRequest) {
+                const request = new AbortController();
+                landmarkRequest = request;
+                void loadLandmark(region, request.signal).then((geometry) => {
+                    if (!geometry || request.signal.aborted) return;
+                    landmark = createLandmark(geometry, viewPoint([0, 0, 0], origin), lowestY);
+                    scene.add(landmark.group);
+                    invalidate();
+                }).catch((error: unknown) => {
+                    if (!request.signal.aborted) console.warn('Landmark geometry unavailable:', error);
+                }).finally(() => {
+                    if (landmarkRequest === request) landmarkRequest = undefined;
+                });
+            }
+        },
         playMechanisms(playing: boolean) {
-            if (!mechanisms || mechanismPlayback === playing) return;
-            if (playing) mechanisms.restart();
+            if ((!mechanisms && !region.landmark?.rotors?.length) || mechanismPlayback === playing) return;
+            if (playing) {
+                mechanisms?.restart();
+                landmark?.restart();
+            }
             mechanismPlayback = playing;
             invalidate();
         },
@@ -817,6 +849,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             observer.disconnect();
             controls.dispose();
             clearPreview();
+            landmarkRequest?.abort();
+            landmark?.dispose();
             mechanisms?.dispose();
             for (const object of [...floors.values(), ...connections.flatMap(({ lines, stops }) => [lines, stops])]) {
                 object.geometry.dispose();

@@ -46,3 +46,33 @@ test('keeps authored anchors and supported patches without keeping an unrelated 
 
     assert.deepEqual([...hidden], [shards.get(upperDebris)]);
 });
+
+test('culls larger floating fragments while keeping nearby takeoff and overhead drop surfaces', () => {
+    const ground = triangle(0, 0, 0, 20);
+    const floating = triangle(2, 15, 2, 3);
+    const orphan = triangle(100, 30, 0, 3);
+    const jumpTarget = triangle(180, 9, 0, 3);
+    const takeoff = triangle(190, 0, 1, 12);
+    const dropTarget = triangle(240, 15, 0, 3);
+    const overhead = triangle(245, 55, 0, 12);
+    const platform = triangle(300, 35, 0, 8);
+    const faces = [ground, floating, orphan, jumpTarget, takeoff, dropTarget, overhead, platform];
+    const shards = terrainShards(faces.map((vertices) => ({ vertices })), () => 'level');
+
+    assert.deepEqual([...shards.keys()], [floating, orphan]);
+});
+
+test('retains a floating fragment beside a transfer stop or along a moving support path', () => {
+    const withLanding = triangle(10, 30, 3, 3);
+    const withPlatform = triangle(60, 30, 3, 3);
+    const orphan = triangle(110, 30, 3, 3);
+    const faces = [withLanding, withPlatform, orphan];
+    const shards = terrainShards(faces.map((vertices) => ({ vertices })), () => 'level');
+    assert.equal(shards.size, faces.length);
+
+    const hidden = unprotectedShards(faces, shards, [[15, 28, 6]], [], [
+        { min: [57, 27, 5], max: [67, 29, 7] },
+    ]);
+
+    assert.deepEqual([...hidden], [shards.get(orphan)]);
+});

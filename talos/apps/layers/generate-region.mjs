@@ -5,7 +5,9 @@ import { containsVolume } from '../../.cache/noclip/packages/package-format/src/
 import { mapRegionKeyToLocaleCode } from '../../src/data/map/label/placeIndex.ts';
 import { formatRuby, normalizeRuby } from '../../src/lib/i18n/ruby.js';
 import { boundsOf, terrainShards, unprotectedShards, vertexKey } from './terrain-shards.mjs';
-import { collectMechanisms, platformKind } from './mechanisms.mjs';
+import { collectMechanisms, isWaterLift, platformKind, waterLiftStops } from './mechanisms.mjs';
+import { loadLandmarks } from './landmark-source.mjs';
+import { labelHeight } from './label-height.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -285,7 +287,7 @@ function jumpPath(device, template, support) {
     return { positions: [start, position], apex };
 }
 
-function facilityLinks(level, traversal, floorAt) {
+function facilityLinks(level, traversal, floorAt, waterLifts) {
     if (!traversal) return [];
     const devices = new Map(traversal.devices.filter((x) => x.level === level).map((device) => [device.id, device]));
     const supports = new Map((traversal.staticSupports ?? []).map((support) => [support.id, support]));
@@ -298,6 +300,7 @@ function facilityLinks(level, traversal, floorAt) {
         const a = devices.get(pair.bottom), b = devices.get(pair.top);
         if (a && b) add(a.id, 'rope', [a.position, b.position]);
     }
+    for (const { id, positions } of waterLifts) add(id, 'waterLift', positions);
     for (const support of traversal.movingSupports) {
         if (support.level !== level || !support.model.includes('lifter')) continue;
         const stops = new Map();
@@ -325,11 +328,17 @@ function traversalAnchors(traversal) {
         bounds: (traversal.staticSupports ?? []).filter(({ positions }) => positions.length)
             .map(({ positions }) => boundsOf(positions))
             .concat(traversal.movingSupports.flatMap(({ endpoints }) => Object.values(endpoints ?? {}))),
-    } : { positions: [], bounds: [] };
+        movingBounds: traversal.movingSupports.flatMap(({ poses }) => poses ?? []).concat(
+            (traversal.followingSupports ?? []).map(({ spawn, maxDistance }) => ({
+                min: [spawn[0] - maxDistance, spawn[1], spawn[2] - maxDistance],
+                max: [spawn[0] + maxDistance, spawn[1], spawn[2] + maxDistance],
+            })),
+        ),
+    } : { positions: [], bounds: [], movingBounds: [] };
 }
 
-function displayParts(parts, faces, floors, floorAt, shards, anchors, supports) {
-    const hidden = unprotectedShards(faces, shards, anchors, supports);
+function displayParts(parts, faces, floors, floorAt, shards, anchors, supports, movingBounds) {
+    const hidden = unprotectedShards(faces, shards, anchors, supports, movingBounds);
     if (!hidden.size) return { parts, removed: 0 };
     const pack = () => packFaces(faces.filter((face) => !hidden.has(shards.get(face))), floors, floorAt).parts;
     const filtered = pack();
@@ -346,6 +355,7 @@ function displayParts(parts, faces, floors, floorAt, shards, anchors, supports) 
 }
 
 const traversalByScene = new Map([...outdoor].map(([scene, { traversal }]) => [scene, traversalAnchors(traversal)]));
+const landmarks = await loadLandmarks(releaseDir);
 const levelsData = new Map();
 for (const level of levels.values()) {
     const { faces, source, kind, shards } = await geometryFor(level);
@@ -361,16 +371,20 @@ for (const level of levels.values()) {
     const sites = new Map(Object.entries(siteNames).map(([key, value]) => [value, key]));
     const toast = new Map(level.toasts);
     const elements = Object.values(level.ui.staticElements ?? {});
-    const labels = elements.filter((label) => Number(label.type) === 2 && label.textId).map((label) => {
+    const labelEntries = elements.filter((label) => Number(label.type) === 2 && label.textId).map((label) => {
         const text = names(label.textId);
         const authoredFloor = Number(label.displayTierId) || 0;
         const volume = toast.get(label.textId);
         const original = vector(label.position);
-        const floor = visibleFloor(authoredFloor || (volume ? floorAt(vector(volume)) : 0));
-        let position = original;
-        if (volume && (!floor || floorAt(vector(volume)) === floor)) position = vector(volume);
-        if (!position[1]) position = nearestSurface(parts, position, floor);
-        return { id: label.id, names: text, site: sites.get(text['zh-CN']), position, floor };
+        const floor = visibleFloor(authoredFloor);
+        const reference = volume && Number.isFinite(volume.y) && distanceXZ(original, vector(volume)) <= gridSize * 0.75 &&
+            (!floor || floorAt(vector(volume)) === floor) ? volume.y : undefined;
+        // Mesh cleanup retains the source label's previous support independently of the UI height.
+        const supportFloor = visibleFloor(authoredFloor || (volume ? floorAt(vector(volume)) : 0));
+        const supportPoint = volume && (!supportFloor || floorAt(vector(volume)) === supportFloor)
+            ? vector(volume) : original;
+        const support = supportPoint[1] ? supportPoint : nearestSurface(parts, supportPoint, supportFloor);
+        return { id: label.id, names: text, site: sites.get(text['zh-CN']), original, floor, reference, support };
     });
     const points = Object.fromEntries(companions.get(level.subregion).points
         .filter((point) => point.level === level.level)
@@ -389,23 +403,53 @@ for (const level of levels.values()) {
             bearing: [-Math.sin(angle), Math.cos(angle)] };
     });
     const facilities = outdoor.get(level.scene)?.traversal;
-    const connections = facilityLinks(level.level, facilities, floorAt);
-    const mechanismSources = [...new Set((facilities?.structuralObjects ?? [])
-        .filter((row) => row.level === level.level && platformKind(row.template))
-        .map((row) => row.source))];
-    const mechanismFiles = await Promise.all(mechanismSources.map((path) => read(join(data, path.replace(/^Data\//, '')))));
-    const mechanisms = collectMechanisms(level.level, facilities, mechanismFiles, floorAt);
-    const traversal = traversalByScene.get(level.scene) ?? { positions: [], bounds: [] };
+    const unresolved = new Set([...(facilities?.unsupportedMovingSupports ?? []), ...(facilities?.unsupportedTransports ?? []),
+        ...(facilities?.unsupportedStructures ?? [])].map(({ id }) => id));
+    const structures = (facilities?.structuralObjects ?? []).filter((row) => row.level === level.level);
+    const previewSources = new Set(structures.filter(({ template }) => platformKind(template) || isWaterLift(template))
+        .map(({ source }) => source));
+    const sources = new Set([...previewSources, ...structures.filter(({ id }) => unresolved.has(id)).map(({ source }) => source)]);
+    const files = await Promise.all([...sources].map(async (source) =>
+        [source, await read(join(data, source.replace(/^Data\//, '')))]));
+    const previewFiles = files.filter(([source]) => previewSources.has(source)).map(([, file]) => file);
+    const connections = facilityLinks(level.level, facilities, floorAt, waterLiftStops(previewFiles));
+    const mechanisms = collectMechanisms(level.level, facilities, previewFiles, floorAt);
+    const traversal = traversalByScene.get(level.scene) ?? traversalAnchors();
+    const movingBounds = traversal.movingBounds.concat(mechanisms.flatMap((item) =>
+        item.path ? [boundsOf(item.path.flat())] : []));
+    for (const [, file] of files) {
+        for (const item of file.interactives ?? []) {
+            if (!unresolved.has(String(item.levelLogicId)) || !item.position) continue;
+            const position = vector(item.position);
+            movingBounds.push({ min: position, max: position });
+        }
+    }
+    // Unresolved launchers may still reach an unmarked platform. Leave room
+    // for at least the largest jumps seen in the exported, paired launchers.
+    for (const { kind, positions } of connections) {
+        if ((kind !== 'launch' && kind !== 'jumpMachine') || positions.length !== 1) continue;
+        const [[x, y, z]] = positions;
+        movingBounds.push({ min: [x - 50, -Infinity, z - 50], max: [x + 50, y + 32, z + 50] });
+    }
     const initial = vector(level.config.playerInitPos);
-    const anchors = [...Object.values(points), ...labels, ...portals].map(({ position }) => position)
-        .concat(connections.flatMap(({ positions }) => positions), traversal.positions,
+    const anchors = [...Object.values(points), ...portals].map(({ position }) => position)
+        .concat(labelEntries.map(({ support }) => support), connections.flatMap(({ positions }) => positions), traversal.positions,
             [initial, nearestSurface(parts, initial, 0, initial[1])]);
-    const displayed = displayParts(parts, faces, floors, floorAt, shards, anchors, traversal.bounds);
+    const displayed = displayParts(parts, faces, floors, floorAt, shards, anchors, traversal.bounds, movingBounds);
+    const labels = labelEntries.map(({ id, names, site, original, floor, reference }) => ({
+        id, names, site, floor,
+        position: [original[0], labelHeight(displayed.parts, original, floor, reference), original[2]],
+    }));
     const buffer = [];
     const batches = [...displayed.parts].filter(([, part]) => part.indices.length).map(([id, { positions, indices, faces }]) => {
         buffer.push(Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer));
         return { id, positions: positions.length, indices: indices.length, faces };
     });
+    const whiteMeshes = landmarks.get(level.level);
+    const landmarkGeometry = whiteMeshes && Buffer.concat([whiteMeshes, ...whiteMeshes.rotors].flatMap(({ positions, indices }) => [
+        Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer),
+    ]));
+    const landmarkHash = landmarkGeometry && createHash('sha256').update(landmarkGeometry).digest('hex').slice(0, 12);
     const geometry = Buffer.concat(buffer);
     const binary = level.level + '-' + createHash('sha256').update(geometry).digest('hex').slice(0, 12) + '.bin';
     const description = descriptions[level.level];
@@ -417,9 +461,16 @@ for (const level of levels.values()) {
         elevation, batches, points, labels, portals,
         names: levelNames,
         floors: floors.filter(({ id }) => published.has(id)).map(({ id, number, names }) => ({ id, number, names })),
-        connections, ...(mechanisms.length ? { mechanisms } : {}),
+        connections, ...(whiteMeshes ? { landmark: {
+            binary: level.level + '-landmarks-' + landmarkHash + '.bin',
+            positions: whiteMeshes.positions.length, indices: whiteMeshes.indices.length,
+            ...(whiteMeshes.rotors.length ? { rotors: whiteMeshes.rotors.map(({ positions, indices, pivot, axis, speed }) => ({
+                positions: positions.length, indices: indices.length, pivot, axis, speed,
+            })) } : {}),
+        } } : {}),
+        ...(mechanisms.length ? { mechanisms } : {}),
     };
-    levelsData.set(level.level, { entry, geometry, parts, removed: displayed.removed });
+    levelsData.set(level.level, { entry, geometry, landmarkGeometry, parts, removed: displayed.removed });
 }
 
 await mkdir(output, { recursive: true });
@@ -429,7 +480,7 @@ async function writeJson(file, value) {
     await rename(pending, join(output, file));
 }
 
-for (const { entry, geometry, removed } of levelsData.values()) {
+for (const { entry, geometry, landmarkGeometry, removed } of levelsData.values()) {
     const portals = entry.portals.map(({ original, floor, ...portal }) => {
         const destination = levelsData.get(portal.target);
         const reverse = destination.entry.portals.filter((candidate) => candidate.target === entry.level);
@@ -445,6 +496,7 @@ for (const { entry, geometry, removed } of levelsData.values()) {
         };
     });
     await writeFile(join(output, entry.binary), geometry);
+    if (entry.landmark) await writeFile(join(output, entry.landmark.binary), landmarkGeometry);
     await writeJson(entry.level + '.json', { ...entry, portals });
     console.log(entry.subregion, entry.level, entry.kind, entry.batches.reduce((n, part) => n + part.faces, 0),
         'faces,', portals.length, 'portals,', Object.keys(entry.points).length, 'points,', removed, 'terrain shards removed');

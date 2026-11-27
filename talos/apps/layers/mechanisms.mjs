@@ -15,6 +15,22 @@ const props = (rows) => new Map((rows ?? []).map(({ key, value }) =>
     [key, (value.valueArray ?? []).map(({ valueBit64 }) => valueBit64)]));
 export const platformKind = (name) => /^int_platform_(?:rdtp|automove_)lotus$/.test(name) ? 'lotus' :
     /^int_(?:movingplat_rock|platform_automove_rock)_/.test(name) ? 'rock' : null;
+export const isWaterLift = (name) => /^int_platform_waterdrone(?:_02)?$/.test(name);
+
+export function waterLiftStops(files) {
+    const lifts = [];
+    for (const file of files) for (const row of file.interactives ?? []) {
+        if (!isWaterLift(row.entityDataIdKey)) continue;
+        const splineId = props(row.componentProperties?.[107]).get('spline_id')?.[0];
+        const record = file.splines?.find((spline) => spline.splineId === splineId);
+        if (!record || record.closed || record.knots.length < 2) continue;
+        const [spline] = readLevelSplines({ splines: [record] });
+        const curves = splineCurves(spline, false);
+        const positions = [curves[0][0], curves.at(-1)[3]];
+        if (validTrack(positions)) lifts.push({ id: String(row.levelLogicId), positions: positions.sort((a, b) => a[1] - b[1]) });
+    }
+    return lifts;
+}
 
 function localGeometry(positions, indices, origin) {
     return { vertices: positions.map((value, i) => round(value - origin[i % 3])), indices };

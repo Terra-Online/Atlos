@@ -14,6 +14,7 @@
 :export {
     ropeColor: palette.$primary-accent-2;
     liftColor: facility-rgb(color.mix(palette.$primary-accent-4, palette.$primary-accent-5, $weight: 40%));
+    waterLiftColor: palette.$primary-accent-3;
     mushroomColor: facility-rgb(color.mix(palette.$white-1, palette.$secondary-accent-6, $weight: 58%));
     jumpColor: palette.$primary-accent-6;
 }
@@ -29,7 +30,7 @@
     @include surface.map-surface;
 }
 
-.map, .legend {
+.map, .legendStack {
     --map-ink: #253837;
     color: var(--map-ink);
 }
@@ -37,7 +38,7 @@
 .map { z-index: 2; }
 
 :global([data-theme='dark']) {
-    .map, .legend { --map-ink: #e7eeea; }
+    .map, .legendStack { --map-ink: #e7eeea; }
 }
 
 .viewport { position: absolute; inset: 0; z-index: 2; }
@@ -95,23 +96,29 @@
 .status { position: absolute; inset: 45% 10% auto; text-align: center; }
 .status button { display: block; margin: .7rem auto; }
 
-.legend {
+.legendStack {
     --legend-default-right: max(1rem, env(safe-area-inset-right));
     --legend-right: var(--legend-default-right);
     --legend-available-width: calc(100% - var(--legend-right) - 1rem);
+    --legend-border: #{rgba(palette.$white-0, .78)};
+    --legend-background: #{rgba(palette.$white-1, .79)};
+    --legend-shadow: 0 10px 28px #{rgba(palette.$black-0, .22)}, 0 2px 6px #{rgba(palette.$black-0, .12)};
 
     position: absolute;
     inset: auto var(--legend-default-right) max(1rem, env(safe-area-inset-bottom)) auto;
     translate: calc(var(--legend-default-right) - var(--legend-right)) 0;
     transition: translate 0.24s curves.$standard-curve;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .4rem;
     box-sizing: border-box;
     min-width: min(9.5rem, var(--legend-available-width));
     max-width: var(--legend-available-width);
     padding: .5rem .65rem;
-    border: 1px solid rgba(palette.$white-0, .78);
+    border: 1px solid var(--legend-border);
     border-radius: 6px;
-    background: rgba(palette.$white-1, .79);
-    box-shadow: 0 10px 28px rgba(palette.$black-0, .22), 0 2px 6px rgba(palette.$black-0, .12);
+    background: var(--legend-background);
+    box-shadow: var(--legend-shadow);
     -webkit-backdrop-filter: blur(8px) saturate(.92);
     backdrop-filter: blur(8px) saturate(.92);
     font-family: 'HMSans_EN', 'HMSans', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
@@ -121,20 +128,20 @@
     pointer-events: none;
 }
 
-:global([data-theme='dark']) .legend {
-    border-color: rgba(palette.$white-2, .38);
-    background: rgba(palette.$black-1, .79);
-    box-shadow: 0 10px 28px rgba(palette.$black-0, .42), 0 2px 6px rgba(palette.$black-0, .24);
+:global([data-theme='dark']) .legendStack {
+    --legend-border: #{rgba(palette.$white-2, .38)};
+    --legend-background: #{rgba(palette.$black-1, .79)};
+    --legend-shadow: 0 10px 28px #{rgba(palette.$black-0, .42)}, 0 2px 6px #{rgba(palette.$black-0, .24)};
 }
 
 // The floating detail shares the legend's corner through its exit animation.
-:global(.app:has([data-map-point-detail='floating'])) .legend {
+:global(.app:has([data-map-point-detail='floating'])) .legendStack {
     --legend-right: calc(var(--map-detail-right) + var(--map-detail-width) + .75rem);
     overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .legend, .labelAnchor .labelTarget { transition: none; }
+    .legendStack, .labelAnchor .labelTarget { transition: none; }
 }
 
 .mobileLegend {
@@ -156,29 +163,24 @@
     gap: .3rem;
 }
 
-.mechanismKey {
+.legendControls {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .75rem;
-    margin-top: .4rem;
-
-    span::before {
-        content: '';
-        display: inline-block;
-        width: .8rem;
-        margin-inline-end: .3rem;
-        vertical-align: middle;
-        border-top: 2px dashed #79c5c2;
-    }
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: .2rem;
+    padding-top: .3rem;
+    border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 
     button {
+        min-width: 0;
+        min-height: 1.75rem;
+        padding: .2rem .55rem;
+        border: 0;
+        border-radius: 4px;
         color: inherit;
         background: transparent;
-        border: 1px solid currentColor;
-        border-radius: 4px;
         font: inherit;
-        padding: .1rem .35rem;
+        overflow-wrap: anywhere;
         cursor: pointer;
         pointer-events: auto;
 
@@ -186,8 +188,19 @@
             color: palette.$black-1;
             background: palette.$primary-accent-2;
         }
+
+        &[aria-pressed='false']:hover {
+            background: color-mix(in srgb, currentColor 12%, transparent);
+        }
+
+        &:focus-visible {
+            outline: 2px solid color-mix(in srgb, currentColor 55%, transparent);
+            outline-offset: 1px;
+        }
     }
 }
+
+.mobileLegend .legendControls button { min-height: 2.75rem; }
 
 .legendSwatch {
     position: relative;
@@ -196,6 +209,8 @@
     flex: 0 0 1.08rem;
     height: .6rem;
 }
+
+.mechanismSwatch { --facility-color: #79c5c2; }
 
 .legendSwatch::before {
     content: '';
@@ -373,7 +388,7 @@
     &::after { right: -2px; }
 }
 
-.legend:lang(ja),
+.legendStack:lang(ja),
 .elevationValue:lang(ja),
 .portalLabel > span:lang(ja) {
     font-family: 'UD_ShinGo Medium', sans-serif;

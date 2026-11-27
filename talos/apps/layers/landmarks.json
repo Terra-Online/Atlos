@@ -1,0 +1,206 @@
+{
+    "map01": {
+        "generation": "6c74a0ba3e78a25f2ba7b83042fc6a42",
+        "levels": {
+            "map01_lv001": [
+                {"id": 143294587, "blob": 12405, "row": 96, "name": "P_build_com_tower+1_001_09"},
+                {"id": 190316765, "blob": 12419, "row": 0, "name": "P_build_com_tower+1_001_13"},
+                {"id": 190316740, "blob": 12414, "row": 0, "name": "P_build_com_tower+1_001_11"},
+                {"id": 165964186, "blob": 12405, "row": 181, "name": "P_build_com_tower+1_001_10"},
+                {"id": 220068032, "blob": 12405, "row": 131, "name": "电站基座"},
+                {"id": 263472349, "blob": 12405, "row": 228, "name": "电站基座"}
+            ],
+            "map01_lv002": [
+                {"id": 378280087, "blob": 14906, "row": 162, "name": "P_prop_map01_crane+1_002_01c"},
+                {"id": 392689769, "blob": 14532, "row": 331, "name": "P_prop_map01_crane+1_002_01a"},
+                {"id": 327718360, "blob": 14532, "row": 332, "name": "门吊塔架"},
+                {"id": 313283523, "blob": 14532, "row": 128, "name": "门吊吊臂"},
+                {"id": 356865903, "blob": 14906, "row": 179, "name": "门吊连接段"}
+            ],
+            "map01_lv003": [
+                {"id": 519321860, "blob": 11235, "row": 462, "name": "P_prop_minetower+1_002_02"},
+                {"id": 536855881, "blob": 11246, "row": 103, "name": "S_interactive_minetower+1_002_01b_lod1"},
+                {"id": 536855878, "blob": 11344, "row": 7, "name": "S_interactive_minetower+1_002_01a_lod0"},
+                {"id": 536855883, "blob": 11246, "row": 15, "name": "S_interactive_minetower+1_002_01c_lod3"},
+                {"id": 536855889, "blob": 11187, "row": 1, "name": "采石场出口矿塔外轮廓"},
+                {"id": 414699879, "blob": 11235, "row": 409, "name": "采石场矿塔基座"}
+            ],
+            "map01_lv005": [
+                {"id": 645467943, "blob": 12207, "row": 944, "name": "P_building_tundra_tower+1_001_01b"},
+                {"id": 619109140, "blob": 12207, "row": 79, "name": "P_building_tundra_tower+1_001_01a"},
+                {"id": 575030986, "blob": 12207, "row": 972, "name": "P_building_tundra_tower+1_001_01c"},
+                {"id": 610398505, "blob": 12706, "row": 64, "name": "P_road_map01_lv005bridge+1_001_01 (1)"}
+            ],
+            "map01_lv006": [
+                {"id": 757727232, "blob": 16393, "row": 1, "name": "P_building_tundra_damsite+1_001_01a"},
+                {"id": 746887011, "blob": 16378, "row": 468, "name": "P_prop_map01_minecart+1_003_11"},
+                {"id": 724044625, "blob": 16149, "row": 7, "name": "P_prop_map01_minecart+1_003_02"},
+                {"id": 748491963, "blob": 15919, "row": 469, "name": "P_prop_map01_minecart+1_003_07"},
+                {"id": 757727233, "blob": 16393, "row": 0, "name": "旧矿区坝体侧段"},
+                {"id": 757727234, "blob": 16393, "row": 2, "name": "旧矿区坝体侧段"},
+                {"id": 757727235, "blob": 16393, "row": 3, "name": "旧矿区坝体侧段"},
+                {"id": 692246304, "blob": 16587, "row": 255, "name": "旧矿区相接矿轨"},
+                {"id": 723389393, "blob": 15919, "row": 311, "name": "旧矿区相接矿轨"}
+            ],
+            "map01_lv007": []
+        }
+    },
+    "map02": {
+        "generation": "494940669c7c5db7efc399c284f3bf1a",
+        "levels": {
+            "map02_lv001": [
+                {"id": 268377937, "blob": 34762, "row": 2, "name": "S_build_map02_tower+1_004_05_lod1"},
+                {"id": 268377949, "blob": 34761, "row": 5, "name": "S_build_map02_tower+1_004_01_lod3"},
+                {"id": 268377948, "blob": 34761, "row": 26, "name": "S_build_map02_tower+1_004_01b_lod0"},
+                {"id": 157260127, "blob": 35885, "row": 481, "name": "P_build_map02_bridge+1_001_06"},
+                {"id": 196198437, "blob": 35645, "row": 264, "name": "P_build_map02_bridge+1_001_01"},
+                {"id": 268377964, "blob": 34761, "row": 6, "name": "外寨塔体"},
+                {"id": 268377968, "blob": 34761, "row": 7, "name": "外寨塔体"},
+                {"id": 268377960, "blob": 34761, "row": 34, "name": "外寨塔体"}
+            ],
+            "map02_lv002": [
+                {"id": 373048695, "blob": 47649, "row": 125, "name": "P_build_map02_tower+1_002_02f"},
+                {"id": 331785059, "blob": 47649, "row": 133, "name": "P_build_map02_tower+1_002_02c"},
+                {"id": 307302092, "blob": 47649, "row": 28, "name": "P_build_map02_tower+1_002_01b"},
+                {"id": 332165734, "blob": 47649, "row": 123, "name": "P_build_map02_tower+1_002_01d"},
+                {"id": 386205450, "blob": 47649, "row": 24, "name": "P_build_map02_tower+1_002_01a"},
+                {"id": 288432635, "blob": 47649, "row": 126, "name": "界石坪后侧立柱"},
+                {"id": 387153210, "blob": 47649, "row": 134, "name": "界石坪后侧立柱"},
+                {"id": 298842206, "blob": 47649, "row": 122, "name": "界石坪下部支撑"},
+                {"id": 391340298, "blob": 47649, "row": 127, "name": "界石坪下部支撑"},
+                {"id": 365783659, "blob": 47649, "row": 4, "name": "界石坪低层塔件"},
+                {"id": 327247656, "blob": 47649, "row": 26, "name": "界石坪低层塔件"},
+                {"id": 279373607, "blob": 47649, "row": 2, "name": "界石坪低层塔件"},
+                {"id": 288829082, "blob": 47649, "row": 7, "name": "界石坪低层塔件"}
+            ],
+            "map02_lv003": [
+                {"id": 453837725, "blob": 47643, "row": 405, "name": "P_mod_map02_sfwaterwheel+1_001_01"},
+                {"id": 425779520, "blob": 47643, "row": 216, "name": "P_mod_map02_sfwaterwheel+1_001_03b (1)"},
+                {"id": 483306436, "blob": 47643, "row": 516, "name": "P_mod_map02_sfwaterwheel+1_001_03c (3)"},
+                {"id": 425460339, "blob": 34119, "row": 47, "name": "主寨上层水车", "spinBlocks": [34480]},
+                {"id": 425328729, "blob": 34115, "row": 0, "name": "主寨下方西侧水车", "spinBlocks": [34476]},
+                {"id": 421265497, "blob": 34125, "row": 0, "name": "主寨下方南侧水车", "spinBlocks": []},
+                {"id": 425459801, "blob": 34487, "row": 0, "name": "主寨下方北侧水车", "spinBlocks": []},
+                {"id": 424718238, "blob": 47643, "row": 222, "name": "主寨上层固定外环"}
+            ],
+            "map02_lv004": [
+                {"id": 671038539, "blob": 34590, "row": 7, "name": "S_build_map02_lv004landmark+1_001_01_lod0"},
+                {"id": 568512839, "blob": 47637, "row": 831, "name": "P_build_map02_tower+1_002_02f"},
+                {"id": 654431676, "blob": 47637, "row": 1000, "name": "P_build_map02_tower+1_002_02c"},
+                {"id": 537275541, "blob": 47637, "row": 709, "name": "P_build_map02_tower+1_002_01b"},
+                {"id": 669798352, "blob": 47637, "row": 813, "name": "P_build_map02_tower+1_002_01d"},
+                {"id": 618751097, "blob": 47637, "row": 701, "name": "P_build_map02_tower+1_002_01a"},
+                {"id": 552364061, "blob": 47637, "row": 832, "name": "首墩后侧立柱"},
+                {"id": 621961901, "blob": 47637, "row": 1001, "name": "首墩后侧立柱"},
+                {"id": 664271133, "blob": 47637, "row": 810, "name": "首墩下部支撑"},
+                {"id": 601461511, "blob": 47637, "row": 835, "name": "首墩下部支撑"},
+                {"id": 671038535, "blob": 34590, "row": 3, "name": "控制区柱体顶端"},
+                {"id": 596357642, "blob": 47637, "row": 30, "name": "首墩低层塔件"},
+                {"id": 658151760, "blob": 47637, "row": 703, "name": "首墩低层塔件"},
+                {"id": 644239030, "blob": 47637, "row": 20, "name": "首墩低层塔件"},
+                {"id": 639876356, "blob": 47637, "row": 83, "name": "首墩低层塔件"}
+            ],
+            "map02_lv005": [
+                {"id": 805256069, "blob": 37566, "row": 1, "name": "试验园区大树树干"},
+                {"id": 805256065, "blob": 37596, "row": 9, "name": "试验园区大树树冠", "blendedMaterials": [15746]},
+                {"id": 704015991, "blob": 37570, "row": 330, "name": "P_tree_map02_bossroot_poi_+1_001_03 (1)"}
+            ],
+            "map02_lv006": [
+                {"id": 939459920, "blob": 33380, "row": 9, "name": "S_prop_map02_statue+1_006_07_lod0"},
+                {"id": 939459925, "blob": 33380, "row": 13, "name": "S_prop_map02_statue+1_006_05_lod0"},
+                {"id": 939459931, "blob": 33380, "row": 7, "name": "S_prop_map02_statue+1_006_06_lod0"},
+                {"id": 900501992, "blob": 32928, "row": 95, "name": "P_build_map02_tower+1_007_03"},
+                {"id": 907135906, "blob": 33130, "row": 188, "name": "P_prop_map02_pillar+1_001_04 (18)"},
+                {"id": 865807829, "blob": 32928, "row": 278, "name": "秘库侧塔"},
+                {"id": 849062554, "blob": 32919, "row": 561, "name": "秘库侧塔"}
+            ],
+            "map02_lv007": [
+                {"id": 1044861793, "blob": 47641, "row": 55, "name": "P_build_map02_tower+1_009_03"},
+                {"id": 989703127, "blob": 47641, "row": 20, "name": "烽燧台塔身"},
+                {"id": 1011678035, "blob": 47641, "row": 131, "name": "烽燧台基座"}
+            ],
+            "map02_lv008": [
+                {"id": 1097601776, "blob": 43716, "row": 96, "name": "P_build_map02_statue+1_001_01c"},
+                {"id": 1203949788, "blob": 44149, "row": 8, "name": "P_build_map02_tower+2_002_02f (3)"},
+                {"id": 1196602897, "blob": 44149, "row": 11, "name": "裂隙塔楼底段"},
+                {"id": 1139282138, "blob": 44148, "row": 47, "name": "裂隙塔楼底段"},
+                {"id": 1169578181, "blob": 43771, "row": 14, "name": "北部禁区石像基体"}
+            ],
+            "map02_lv009": [
+                {"id": 1248647993, "blob": 47646, "row": 770, "name": "P_tree_map02_sprucesnow_poi+1_001_02a"},
+                {"id": 1208661383, "blob": 47646, "row": 392, "name": "P_tree_map02_sprucesnow_poi+1_001_01a"},
+                {"id": 1246771589, "blob": 47688, "row": 186, "name": "P_tree_map02_bossroot_poi+1_001_02"},
+                {"id": 974573954, "blob": 41365, "row": 3, "name": "P_build_map02_tower+1_008_08"},
+                {"id": 1233615113, "blob": 47646, "row": 695, "name": "雪松林同根枝干"},
+                {"id": 949037143, "blob": 41365, "row": 16, "name": "落雪山道塔顶"}
+            ],
+            "map02_lv010": [
+                {"id": 1450180707, "blob": 45201, "row": 1, "name": "小禾庄银杏树干"},
+                {"id": 1476315489, "blob": 45659, "row": 22, "name": "涨墨峰岩体"},
+                {"id": 1350109800, "blob": 47647, "row": 254, "name": "听雨窟承托岩体"},
+                {"id": 1450180930, "blob": 45193, "row": 0, "name": "小禾庄银杏侧树干", "submeshes": [0, 2, 3]},
+                {"id": 1371610108, "blob": 47647, "row": 84, "name": "听雨窟侧岩"}
+            ],
+            "map02_lv011": [
+                {"id": 1581084175, "blob": 32421, "row": 606, "name": "巨大根系主件"},
+                {"id": 1575557572, "blob": 32314, "row": 318},
+                {"id": 1583935212, "blob": 32763, "row": 1399},
+                {"id": 1581470522, "blob": 32667, "row": 994},
+                {"id": 1497892456, "blob": 32338, "row": 278},
+                {"id": 1486993350, "blob": 32314, "row": 932},
+                {"id": 1531096223, "blob": 32421, "row": 200},
+                {"id": 1506196566, "blob": 32667, "row": 856},
+                {"id": 1564156394, "blob": 47642, "row": 793},
+                {"id": 1509521133, "blob": 32375, "row": 587},
+                {"id": 1492882790, "blob": 47642, "row": 308},
+                {"id": 1528639457, "blob": 47642, "row": 655},
+                {"id": 1546144816, "blob": 32421, "row": 303},
+                {"id": 1595045438, "blob": 32421, "row": 281},
+                {"id": 1566579622, "blob": 47642, "row": 96}
+            ]
+        }
+    },
+    "indie_dg005": {
+        "generation": "46816e5b10a3ae30aea9ecae1f04f3c9",
+        "levels": {
+            "indie_dg005": [
+                {"id": 128973607, "blob": 973, "row": 1935, "name": "办公室入口框架"},
+                {"id": 27581135, "blob": 973, "row": 201, "name": "办公室内厅侧壁"},
+                {"id": 70558832, "blob": 973, "row": 4351, "name": "总桩办公室侧墙"},
+                {"id": 37974863, "blob": 973, "row": 4357, "name": "总桩办公室侧墙"}
+            ]
+        }
+    },
+    "indie_dg007": {
+        "generation": "c30bae04e99e174c1a89d27c0bc3a186",
+        "levels": {
+            "indie_dg007": [
+                {"id": 7514979, "blob": 1521, "row": 7228, "name": "P_build_prologue_babitower+1_001_05"},
+                {"id": 62880916, "blob": 1521, "row": 4, "name": "P_build_prologue_babitower+1_001_04"},
+                {"id": 44182396, "blob": 1521, "row": 9576, "name": "P_build_prologue_babitower+1_001_03"},
+                {"id": 65353129, "blob": 1521, "row": 10558, "name": "首墩内塔底部"},
+                {"id": 106233637, "blob": 1521, "row": 3334, "name": "首墩内塔下段"}
+            ]
+        }
+    },
+    "indie_dg016": {
+        "generation": "13e26a0a6bd3a4f7c0126030c0923f13",
+        "levels": {
+            "indie_dg016": [
+                {"id": 21612319, "blob": 4548, "row": 708, "name": "P_build_map02_sdfloor+1_002_02c"}
+            ]
+        }
+    },
+    "dung01_wrdg001": {
+        "generation": "df61260cbf236a27d8053197ca1e36f9",
+        "levels": {
+            "dung01_wrdg001": [
+                {"id": 38162280, "blob": 2826, "row": 416, "name": "P_mod_dung01_weektower+1_001_06"},
+                {"id": 27562714, "blob": 2806, "row": 328, "name": "P_rock_map01_sourcerocks+1_005_01 (79)"},
+                {"id": 47062412, "blob": 2635, "row": 522, "name": "P_mod_dung01_weektower+1_001_02 (1)"},
+                {"id": 26048047, "blob": 2826, "row": 557, "name": "像差塔体外环"},
+                {"id": 20080776, "blob": 2635, "row": 578, "name": "像差塔体内环"}
+            ]
+        }
+    }
+}

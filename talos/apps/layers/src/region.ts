@@ -14,7 +14,7 @@ export interface Anchor {
     floor: number;
 }
 
-export const connectionKinds = ['rope', 'lift', 'launch', 'jumpMachine'] as const;
+export const connectionKinds = ['rope', 'lift', 'waterLift', 'launch', 'jumpMachine'] as const;
 
 export interface Connection {
     id: string;
@@ -75,7 +75,8 @@ interface Manifest {
     scene: string;
     binary: string;
     elevation: [number, number];
-    batches: { id: number; positions: number; indices: number }[];
+    batches: (GeometrySize & { id: number })[];
+    landmark?: GeometrySize & { binary: string; rotors?: (GeometrySize & Spin)[] };
     floors: Floor[];
     connections: Connection[];
     mechanisms?: Mechanism[];
@@ -84,8 +85,29 @@ interface Manifest {
     portals: Portal[];
 }
 
+interface GeometrySize {
+    positions: number;
+    indices: number;
+}
+
+export interface Geometry {
+    positions: Float32Array;
+    indices: Uint32Array;
+}
+
+interface Spin {
+    pivot: Position;
+    axis: Position;
+    speed: number;
+}
+
+export interface Landmark {
+    base: Geometry;
+    rotors: (Geometry & Spin)[];
+}
+
 export type Region = Omit<Manifest, 'batches'> & {
-    batches: { id: number; positions: Float32Array; indices: Uint32Array }[];
+    batches: (Geometry & { id: number })[];
 };
 
 export const defaultDestination: Destination = { regionKey: 'Wuling', subregion: 'WL_11', level: 'map02_lv011' };
@@ -160,13 +182,14 @@ export async function loadRegion(target: Destination, signal: AbortSignal): Prom
     const manifest = await loadManifest(target, signal);
     const bytes = await (await readAsset(manifest.binary, signal, import.meta.env.VITE_LAYERS_GEOMETRY_BASE)).arrayBuffer();
     let offset = 0;
-    const batches = manifest.batches.map(({ id, positions, indices }) => {
+    const readGeometry = ({ positions, indices }: GeometrySize): Geometry => {
         const points = new Float32Array(bytes, offset, positions);
         offset += points.byteLength;
         const triangles = new Uint32Array(bytes, offset, indices);
         offset += triangles.byteLength;
-        return { id, positions: points, indices: triangles };
-    });
+        return { positions: points, indices: triangles };
+    };
+    const batches = manifest.batches.map(({ id, ...geometry }) => ({ id, ...readGeometry(geometry) }));
     if (offset !== bytes.byteLength) throw new Error('Layer map geometry size does not match its manifest');
     signal.throwIfAborted();
     const region = { ...manifest, batches };
@@ -174,4 +197,34 @@ export async function loadRegion(target: Destination, signal: AbortSignal): Prom
     // Revisit the last scene without holding its WebGL resources alive.
     if (recentRegions.size > 2) recentRegions.delete(recentRegions.keys().next().value!);
     return region;
+}
+
+export async function loadLandmark(region: Region, signal: AbortSignal): Promise<Landmark | undefined> {
+    const landmark = region.landmark;
+    if (!landmark) return;
+    const { binary, rotors = [] } = landmark;
+    const parts = [landmark, ...rotors];
+    const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0 && value % 3 === 0;
+    const validPoint = (point: Position) => point?.length === 3 && point.every(Number.isFinite);
+    if (!new RegExp('^' + region.level + '-landmarks-[a-f0-9]{12}[.]bin$').test(binary) ||
+        parts.some(({ positions, indices }) => !validCount(positions) || !validCount(indices)) ||
+        rotors.some(({ pivot, axis, speed }) => !validPoint(pivot) || !validPoint(axis) || !axis.some(Boolean) ||
+            !Number.isFinite(speed) || !speed)) {
+        throw new Error('Unsupported landmark geometry');
+    }
+    const bytes = await (await readAsset(binary, signal, import.meta.env.VITE_LAYERS_GEOMETRY_BASE)).arrayBuffer();
+    const size = parts.reduce((size, { positions, indices }) => size + (positions + indices) * 4, 0);
+    if (bytes.byteLength !== size) throw new Error('Landmark geometry size does not match its manifest');
+    signal.throwIfAborted();
+    let offset = 0;
+    const read = ({ positions, indices }: GeometrySize): Geometry => {
+        const geometry = {
+            positions: new Float32Array(bytes, offset, positions),
+            indices: new Uint32Array(bytes, offset + positions * 4, indices),
+        };
+        offset += (positions + indices) * 4;
+        return geometry;
+    };
+    const base = read(landmark);
+    return { base, rotors: rotors.map(({ pivot, axis, speed, ...geometry }) => ({ pivot, axis, speed, ...read(geometry) })) };
 }

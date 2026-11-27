@@ -5,6 +5,15 @@ const anchorPadding = [0.75, 1.65, 0.75];
 // Protect ledges separated by a small gap within the baked player radius
 // and authored step-down distance, even if the exporter omitted a portal.
 const seamPadding = [0.35, 0.6, 0.35];
+const floatingArea = 12;
+const floatingExtent = 7;
+const floatingRelief = 2.5;
+// For larger shards, preserve any plausible takeoff or drop surface. The
+// vertical margin exceeds even the exceptional jump heights in this export.
+const floatingClearance = 12;
+const approachMargin = 20;
+const approachPadding = [approachMargin, Infinity, approachMargin];
+const landingPadding = [6, 4, 6];
 
 export const vertexKey = (vertex) => vertex.map((value) => Math.round(value * 10000)).join(',');
 
@@ -62,13 +71,13 @@ function overlaps(a, b, padding) {
     );
 }
 
-function keepCloseLedges(faces, find, shards) {
+function keepSupportedPatches(faces, find, shards) {
     const cells = new Map();
     const cell = (position) => Math.floor(position / 8);
-    const [dx, , dz] = seamPadding;
     for (const [root, shard] of shards) {
-        for (let x = cell(shard.min[0] - dx); x <= cell(shard.max[0] + dx); x += 1) {
-            for (let z = cell(shard.min[2] - dz); z <= cell(shard.max[2] + dz); z += 1) {
+        const margin = shard.floating ? approachMargin : seamPadding[0];
+        for (let x = cell(shard.min[0] - margin); x <= cell(shard.max[0] + margin); x += 1) {
+            for (let z = cell(shard.min[2] - margin); z <= cell(shard.max[2] + margin); z += 1) {
                 const key = x + ',' + z;
                 const occupants = cells.get(key);
                 if (occupants) occupants.push([root, shard]);
@@ -79,7 +88,8 @@ function keepCloseLedges(faces, find, shards) {
     const keep = new Set();
     const bounds = emptyBounds();
     for (const [index, { vertices }] of faces.entries()) {
-        if (shards.has(find(index))) continue;
+        const faceRoot = find(index);
+        const neighbour = shards.get(faceRoot);
         bounds.min.fill(Infinity);
         bounds.max.fill(-Infinity);
         for (const [x, y, z] of vertices) include(bounds, x, y, z);
@@ -88,7 +98,15 @@ function keepCloseLedges(faces, find, shards) {
                 const occupants = cells.get(x + ',' + z);
                 if (!occupants) continue;
                 for (const [root, shard] of occupants) {
-                    if (!keep.has(root) && overlaps(shard, bounds, seamPadding)) keep.add(root);
+                    if (root === faceRoot || keep.has(root)) continue;
+                    if (!shard.floating) {
+                        if (neighbour?.floating !== false && overlaps(shard, bounds, seamPadding)) keep.add(root);
+                        continue;
+                    }
+                    if (bounds.max[1] >= shard.min[1] - floatingClearance &&
+                        overlaps(shard, bounds, approachPadding)) {
+                        keep.add(root);
+                    }
                 }
             }
         }
@@ -110,7 +128,7 @@ export function terrainShards(faces, ownerOf, portals = []) {
             components.set(root, part);
         }
         part.keep ||= !owner || owner !== part.owner || !!border;
-        if (part.keep || part.area >= maxArea) continue;
+        if (part.keep || part.area >= floatingArea) continue;
         for (const [x, y, z] of vertices) include(part, x, y, z);
         const [x, , z] = vertices[0];
         for (let i = 1; i + 1 < vertices.length; i += 1) {
@@ -123,11 +141,16 @@ export function terrainShards(faces, ownerOf, portals = []) {
     const shards = new Map();
     for (const [root, part] of components) {
         const [x, y, z] = part.min;
-        if (!part.keep && part.area < maxArea && part.max[1] - y < maxRelief &&
-            Math.hypot(part.max[0] - x, part.max[2] - z) < maxExtent)
-            shards.set(root, part);
+        const extent = Math.hypot(part.max[0] - x, part.max[2] - z);
+        const relief = part.max[1] - y;
+        if (part.keep) continue;
+        if (part.area < maxArea && extent < maxExtent && relief < maxRelief) {
+            shards.set(root, { ...part, floating: false });
+        } else if (part.area < floatingArea && extent < floatingExtent && relief < floatingRelief) {
+            shards.set(root, { ...part, floating: true });
+        }
     }
-    if (shards.size) keepCloseLedges(faces, find, shards);
+    if (shards.size) keepSupportedPatches(faces, find, shards);
     const byFace = new Map();
     for (const [index, { vertices }] of faces.entries()) {
         const shard = shards.get(find(index));
@@ -136,11 +159,13 @@ export function terrainShards(faces, ownerOf, portals = []) {
     return byFace;
 }
 
-export function unprotectedShards(faces, shards, anchors, supports) {
+export function unprotectedShards(faces, shards, anchors, supports, movingBounds = []) {
     const candidates = new Set(faces.map((face) => shards.get(face)).filter(Boolean));
     const bounds = anchors.map((position) => ({ min: position, max: position })).concat(supports);
     for (const shard of candidates) {
-        if (bounds.some((anchor) => overlaps(shard, anchor, anchorPadding))) candidates.delete(shard);
+        const padding = shard.floating ? landingPadding : anchorPadding;
+        if (bounds.some((anchor) => overlaps(shard, anchor, padding)) ||
+            (shard.floating && movingBounds.some((support) => overlaps(shard, support, padding)))) candidates.delete(shard);
     }
     return candidates;
 }
