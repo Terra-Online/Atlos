@@ -12,6 +12,7 @@
     "settings": "Preferences"
   },
   "mapControls": {
+    "layerPreview": "Layered preview",
     "satellite": "Satellite mode",
     "layerSelect": "Layer selection",
     "locationTracking": "Location Sync"

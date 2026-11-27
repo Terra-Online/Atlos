@@ -12,17 +12,25 @@ export interface Anchor {
     floor: number;
 }
 
+export const connectionKinds = ['rope', 'lift', 'launch', 'jumpMachine'] as const;
+
 export interface Connection {
     id: string;
-    kind: 'rope' | 'lift' | 'launch';
+    kind: (typeof connectionKinds)[number];
     positions: Position[];
     floors: number[];
+    apex?: number;
+}
+
+export function visibleConnections(connections: Connection[], floor: number | null, tierById: ReadonlyMap<number, number>) {
+    return floor === null ? connections : connections.filter((link) => link.floors.some((id) => tierById.get(id) === floor));
 }
 
 export interface Destination {
     regionKey: string;
     level: string;
     subregion: string;
+    departure?: Position;
     arrival?: Position;
 }
 

@@ -106,3 +106,11 @@ it('offers satellite mode only for covered regions, including regions without fl
     act(() => useRegion.getState().setCurrentRegion('Wuling'));
     expect(screen.queryByRole('button', { name: 'mapControls.satellite' })).toBeNull();
 });
+
+it('keeps the layered preview toggle available on a single-floor scene', () => {
+    useRegion.setState({ currentRegionKey: 'Weekraid_1', currentSubregionKey: 'ES_1' });
+    render(<LayerSwitch isSidebarOpen={false} layerPreview
+        selection={{ layers: ['M'], layer: 'M', select: vi.fn() }} />);
+    expect(screen.getByRole('button', { name: 'mapControls.layerPreview' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'mapControls.layerSelect' })).toBeNull();
+});

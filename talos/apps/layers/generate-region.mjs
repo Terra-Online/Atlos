@@ -204,13 +204,50 @@ function nearestSurface(parts, position, tier, height) {
     return result;
 }
 
+function jumpPath(device, template) {
+    const property = (list, key) => list?.find((p) => p.key === key)?.value;
+    const origin = { positions: [device.position] };
+    const target = property(device.placement.properties, 'target_position');
+    if (target?.type !== 11 || target.valueArray?.length !== 3 ||
+        target.valueArray.some(({ valueBit64 }) => !/^-?\d+$/.test(valueBit64))) return origin;
+
+    // A placement can set a free-jump template back to fixed mode.
+    const variant = template?.variants?.find(([id]) => id === device.template)?.[1];
+    const component = template?.components?.find(({ type }) => /JumpMachine(?:Electric)?ComponentData/.test(type));
+    const parameters = [
+        ...device.placement.componentProperties.map(([, properties]) => properties),
+        device.placement.properties,
+        ...(variant?.componentDiffProperties ?? []).map(([, diff]) => diff.value),
+        variant?.diffProperties, template?.saved, template?.config, component?.properties,
+    ];
+    const resolve = (key) => parameters.map((list) => property(list, key)).find((value) => value !== undefined);
+    const free = resolve('free_jump');
+    if (free && (free.type !== 1 || free.valueArray?.[0]?.valueBit64 !== '0')) return origin;
+
+    const bits = new DataView(new ArrayBuffer(4));
+    const float = ({ valueBit64 }) => {
+        bits.setUint32(0, Number(BigInt.asUintN(32, BigInt(valueBit64))));
+        return bits.getFloat32(0);
+    };
+    const position = target.valueArray.map(float);
+    if (!position.every(Number.isFinite) || position.every((value, axis) => value === device.position[axis])) return origin;
+
+    const heightParam = resolve('height');
+    const heightAtom = heightParam?.valueArray?.[0];
+    const height = (heightParam?.type === 5 || heightParam?.type === 6) && /^-?\d+$/.test(heightAtom?.valueBit64)
+        ? float(heightAtom) : NaN;
+    // The fixed pad's configured rise is relative to its start. Its aim sits at least 3 m below the apex.
+    const apex = Math.max(device.position[1] + (Number.isFinite(height) && height > 0 ? height : 3), position[1] + 3);
+    return { positions: [device.position, position], apex };
+}
+
 function facilityLinks(level, traversal, floorAt) {
     if (!traversal) return [];
     const devices = new Map(traversal.devices.filter((x) => x.level === level).map((device) => [device.id, device]));
     const links = [];
-    const add = (id, kind, positions) => {
+    const add = (id, kind, positions, apex) => {
         if (positions.some((p) => !Array.isArray(p) || p.length !== 3 || p.some((v) => !Number.isFinite(v)))) return;
-        links.push({ id, kind, positions, floors: positions.map(floorAt) });
+        links.push({ id, kind, positions, floors: positions.map(floorAt), apex });
     };
     for (const pair of traversal.ropes.pairs) {
         const a = devices.get(pair.bottom), b = devices.get(pair.top);
@@ -226,7 +263,13 @@ function facilityLinks(level, traversal, floorAt) {
         if (stops.size > 1) add(support.id, 'lift', [...stops.values()].sort((a, b) => a[1] - b[1]));
     }
     for (const device of devices.values()) {
-        if (device.kind === 'launch') add(device.id, 'launch', [device.position]);
+        if (device.kind !== 'launch') continue;
+        if (device.template === 'int_jump_mushroom') {
+            add(device.id, 'launch', [device.position]);
+        } else if (device.template.startsWith('int_jumpmachine')) {
+            const { positions, apex } = jumpPath(device, traversal.templates[device.template]);
+            add(device.id, 'jumpMachine', positions, apex);
+        }
     }
     return links;
 }

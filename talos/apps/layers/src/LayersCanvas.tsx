@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import classNames from 'classnames';
+import { useReducedMotion } from 'motion/react';
 import { SquareButton } from '@/component/button/button';
 import { getLoadedSubregionMarkers, MARKER_TYPE_DICT } from '@/data/marker';
 import { SUBREGION_DICT } from '@/data/map';
@@ -20,10 +21,11 @@ import { useDisplayedPointProgress } from '@/store/guideProgress';
 import { useMarkerStore } from '@/store/marker';
 import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore } from '@/store/locator';
 import { useHideCompletedMarkers, useMobileDrawerSnapIndex, useTriggerCluster, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
-import { type Destination, type Portal, type Position, type Region, localName } from './region';
-import { createScene, type MapScene } from './scene';
+import { connectionKinds, localName, visibleConnections, type Destination, type Portal, type Position, type Region } from './region';
+import { createScene, type MapScene, type RegionView } from './scene';
 import { connectionColors, elevationGradient } from './elevation';
 import { createClusterLayout, depthOpacity } from './annotationLayout';
+import { createClusterMotion, type ClusterVisual } from './clusterMotion';
 import styles from './layers.module.scss';
 import labelStyles from '@/pages/map/Label.module.scss';
 
@@ -32,10 +34,11 @@ const legendText = {
     'zh-HK': { elevation: '海拔', rope: '繩索', lift: '升降機', launch: '跳躍蘑菇' },
     'en-US': { elevation: 'Elevation', rope: 'Rope', lift: 'Lift', launch: 'Jump mushroom' },
 };
-
-export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onSceneReady, error, retry }: {
+export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor, onTravel, onSceneReady, error, retry }: {
     region?: Region;
     arrival?: Position;
+    view?: RegionView;
+    navigating: boolean;
     floor: number | null;
     onFloor: (id: number | null) => void;
     onTravel: (target: Destination) => void;
@@ -47,12 +50,16 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
     const overlay = useRef<HTMLDivElement>(null);
     const markerCanvas = useRef<HTMLCanvasElement>(null);
     const painterRef = useRef<MarkerPainter>(null);
-    const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
+    const motions = useRef(new WeakMap<ClusterVisual, MarkerMotion>());
     const clusterLayout = useMemo(() => createClusterLayout(clusterRadius), [region]);
+    const clusterMotion = useMemo(() => createClusterMotion(), [region]);
     const clusterTargets = useRef(new Map<string, Position>());
     const [scene, setScene] = useState<MapScene>();
     const [graphicsError, setGraphicsError] = useState<string>();
+    const reducedMotion = useReducedMotion();
     const { isMobile } = useDevice();
+    const mobile = useRef(isMobile);
+    useLayoutEffect(() => { mobile.current = isMobile; }, [isMobile]);
     const drawerSnap = useMobileDrawerSnapIndex();
     const locale = useLocale();
     const legend = locale === 'zh-CN' || locale === 'zh-HK' ? legendText[locale] : legendText['en-US'];
@@ -72,6 +79,10 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
         && tracker.subregionKey === region.subregion && trackerMode !== 'off'
         ? [tracker.gameX, tracker.gameY, tracker.gameZ] : null, [tracker, trackerMode, region]);
     const tierById = useMemo(() => new Map(region?.floors.map(({ id, number }) => [id, number])), [region]);
+    const legendKinds = useMemo(() => {
+        const visible = new Set(visibleConnections(region?.connections ?? [], floor, tierById).map(({ kind }) => kind));
+        return connectionKinds.filter((kind) => visible.has(kind));
+    }, [region, floor, tierById]);
     const markers = useMemo(() => {
         if (!region) return [];
         const types = new Set(filter);
@@ -101,11 +112,13 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
                 if (element.closest('[data-map-ui-hidden="true"]')) return { left: 0, bottom: 0 };
                 const prefs = useUiPrefsStore.getState();
                 return {
-                    left: !isMobile && prefs.sidebarOpen ? Math.min(prefs.sidebarWidth, element.clientWidth * 0.55) : 0,
-                    bottom: isMobile ? element.clientHeight * ((prefs.mobileDrawerSnapIndex ?? 0) > 0 ? 0.55 : 0.09) : 0,
+                    left: !mobile.current && prefs.sidebarOpen ? Math.min(prefs.sidebarWidth, element.clientWidth * 0.55) : 0,
+                    bottom: mobile.current ? element.clientHeight * ((prefs.mobileDrawerSnapIndex ?? 0) > 0 ? 0.55 : 0.09) : 0,
                 };
             });
-            if (arrival) map.arrive(arrival);
+            if (view || arrival) map.open(arrival, view);
+            // Replace the departing canvas with a fully drawn frame, including in reduced-motion mode.
+            map.paint();
         } catch (reason) {
             setGraphicsError(reason instanceof Error ? reason.message : String(reason));
             return;
@@ -117,7 +130,7 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
             map.dispose();
             onSceneReady(undefined);
         };
-    }, [region, arrival, onFloor, onSceneReady, isMobile]);
+    }, [region, arrival, view, onFloor, onSceneReady]);
     useLayoutEffect(() => scene?.focus(floor), [scene, floor]);
     useLayoutEffect(() => {
         if (!scene || !overlay.current) return;
@@ -216,8 +229,10 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
             return [{ el, id, position, entry, label, pinned: el.dataset.active === 'true' || Boolean(entry?.selected) }];
         });
         const roster = elements.filter(({ entry }) => entry).map(({ id, pinned }) => id + (pinned ? '!' : '')).join('|');
+        const markerPositions = new Map(markers.map(({ marker, position }) => ['point-' + marker.id, position]));
         const clusterArt = new Map<string, ReturnType<typeof createClusterArt>>();
-        return scene.afterRender((now, revision) => {
+        return scene.afterRender((now, revision, opacity) => {
+            layer.style.opacity = opacity === 1 ? '' : String(opacity);
             const width = layer.clientWidth, height = layer.clientHeight;
             const ratio = Math.max(1, Math.min(devicePixelRatio, 2));
             if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
@@ -234,9 +249,10 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
                 return { x, y, edge, depth: p.z * scene.depthScale };
             };
             const candidates = elements.map((item) => ({ ...item, ...project(item.position) }));
-            const { membership, pending } = clusterLayout.update(candidates.flatMap((item) =>
+            const layout = clusterLayout.update(candidates.flatMap((item) =>
                 item.entry && item.edge ? [{ ...item, type: item.entry.marker.type, tier: item.entry.tier }] : [],
             ), roster, clusterEnabled, scene.zoom.getZoom() < clusterMaxZoom, revision, now);
+            const { poses, pending } = clusterMotion.update(layout.membership, markerPositions, roster, now, !reducedMotion);
             const limit = candidates.reduce((range, { depth, id }) => {
                 if (id !== 'tracker') {
                     range.near = Math.min(range.near, depth);
@@ -248,61 +264,73 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
             const far = Number.isFinite(limit.far) ? limit.far : 1;
             const byAnchor = new Map(candidates.map((item) => [item.id, item]));
             clusterTargets.current.clear();
-            for (const [id, members] of membership.groups) {
+            for (const id of layout.membership.members) {
+                const el = byAnchor.get(id)?.el;
+                if (!el) continue;
+                el.style.visibility = 'hidden';
+                el.inert = true;
+                delete el.dataset.clusterSize;
+            }
+            const drawables: (typeof candidates[number] & {
+                visual?: ClusterVisual; opacity?: number; exiting?: boolean;
+            })[] = candidates.filter((item) => !item.entry);
+            for (const { visual, position, opacity, exiting } of poses) {
+                const { id, members, center } = visual;
                 const item = byAnchor.get(id);
                 if (!item?.entry) continue;
-                const center: Position = [0, 0, 0];
-                for (const member of members) {
-                    const position = byAnchor.get(member)?.entry?.position;
-                    if (position) for (let i = 0; i < 3; i += 1) center[i] += position[i] / members.length;
-                }
-                Object.assign(item, project(scene.world(center)));
-                clusterTargets.current.set(item.entry.marker.id, center);
+                const projected = position === item.entry.position ? item : { ...item, ...project(scene.world(position)) };
+                drawables.push({ ...projected, visual, opacity, exiting });
+                if (!exiting && members.length > 1) clusterTargets.current.set(item.entry.marker.id, center);
             }
 
             // Render back to front and put the corresponding hit targets in the
             // same order. A selected point stays readable and clickable on top.
-            candidates.sort((a, b) => Number(a.pinned) - Number(b.pinned) || b.depth - a.depth);
-            for (const [i, { el, id, entry, label, x, y, depth, edge, pinned }] of candidates.entries()) {
-                const count = membership.groups.get(id)?.length;
+            drawables.sort((a, b) => Number(a.pinned) - Number(b.pinned) || b.depth - a.depth);
+            for (const [i, { el, id, entry, label, x, y, depth, edge, pinned, visual, opacity = 1, exiting }] of drawables.entries()) {
+                const count = visual && visual.members.length > 1 ? visual.members.length : undefined;
                 const minimum = !entry ? 0.44 : count ? 0.16 : 0.025;
-                const alpha = membership.members.has(id) ? 0
-                    : edge * (pinned ? 1 : depthOpacity(depth, near, far, minimum));
-                el.style.visibility = alpha > 0 ? 'visible' : 'hidden';
-                if (alpha > 0) el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-                if (!entry) {
+                const alpha = opacity * edge * (pinned ? 1 : depthOpacity(depth, near, far, minimum));
+                if (!exiting) {
+                    el.style.visibility = alpha > 0 ? 'visible' : 'hidden';
+                    if (alpha > 0) el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+                    el.inert = alpha < (entry ? 0.0125 : 0.045);
+                }
+                if (!entry || !visual) {
                     el.style.opacity = String(alpha);
-                    el.style.zIndex = String((id.startsWith('portal-') ? 2 : 1) * candidates.length + i + 1);
-                    el.inert = alpha < 0.045;
+                    el.style.zIndex = String((id.startsWith('portal-') ? 2 : 1) * drawables.length + i + 1);
                     continue;
                 }
-                el.inert = alpha < 0.0125;
-                if (count && alpha) el.dataset.clusterSize = String(count);
-                else delete el.dataset.clusterSize;
+                if (!exiting) {
+                    if (count && alpha) el.dataset.clusterSize = String(count);
+                    else delete el.dataset.clusterSize;
+                    el.style.zIndex = String(i + 1);
+                }
                 if (!alpha) continue;
-                el.style.zIndex = String(i + 1);
                 let art = entry.art;
                 if (count) {
                     const key = entry.marker.type + ':' + count;
                     art = clusterArt.get(key) ?? createClusterArt(MARKER_TYPE_DICT[entry.marker.type], count);
                     if (!clusterArt.has(key)) clusterArt.set(key, art);
                 }
-                el.setAttribute('aria-label', count ? `${label} ×${count}` : label);
-                el.classList.toggle(styles.noFrame, art.noFrame);
-                let motion = motions.current.get(el);
+                if (!exiting) {
+                    el.setAttribute('aria-label', count ? `${label} ×${count}` : label);
+                    el.classList.toggle(styles.noFrame, art.noFrame);
+                }
+                let motion = motions.current.get(visual);
                 if (!motion) {
                     motion = new MarkerMotion();
-                    motions.current.set(el, motion);
+                    motions.current.set(visual, motion);
                 }
                 const state = {
                     selected: entry.selected || entry.isActive, checked: !count && entry.completed, offLayer: !count && entry.offLayer,
-                    hover: el.matches(':hover'), focus: el.matches(':focus-visible'),
+                    hover: exiting ? Boolean(motion.state?.hover) : el.matches(':hover'),
+                    focus: exiting ? Boolean(motion.state?.focus) : el.matches(':focus-visible'),
                     pulsing: false, appearing: false, disappearing: false,
                 };
                 if (!motion.state || Object.keys(state).some((key) => {
                     const name = key as keyof typeof state;
                     return motion.state?.[name] !== state[name];
-                })) motion.set(state, now, art.noFrame);
+                })) motion.set(state, now, art.noFrame, Boolean(count));
                 const sprite = motion.paintActive(now)
                     ? painter.dynamic(art, motion, now) : painter.sprite(art, motion, now);
                 context.globalAlpha = alpha * motion.opacity(now);
@@ -310,9 +338,9 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
                 if (motion.active(now)) scene.invalidate();
             }
             context.globalAlpha = 1;
-            if (pending) scene.invalidate();
+            if (pending || layout.pending) scene.invalidate();
         });
-    }, [scene, markers, labels, floorLabels, portals, trackPosition, clusterLayout, clusterEnabled, tGame]);
+    }, [scene, markers, labels, floorLabels, portals, trackPosition, clusterLayout, clusterMotion, clusterEnabled, reducedMotion, tGame]);
 
     const selectLabel = (floorId: number, position?: Position) => {
         if (!scene) return;
@@ -323,7 +351,8 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
     };
 
     const problem = error ?? graphicsError;
-    return <div id="map" className={styles.map} data-selected-floor={floor ?? ''} data-active-region={region?.subregion}
+    return <div id="map" className={styles.map} inert={navigating}
+        data-selected-floor={floor ?? ''} data-active-region={region?.subregion}
         data-active-level={region?.level}>
         <div className={styles.viewport}>
             <div className={styles.stage}>
@@ -360,7 +389,8 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
                                 '--portal-direction': Math.atan2(-portal.bearing[1], portal.bearing[0]) + 'rad',
                                 '--portal-arrow-height': Math.max(24, 42 * Math.abs(portal.bearing[1]) + 16 * Math.abs(portal.bearing[0])) + 'px',
                             } as CSSProperties}
-                            onClick={() => onTravel({ regionKey: portal.regionKey, level: portal.target, subregion: portal.subregion, arrival: portal.arrival })}>
+                            onClick={() => onTravel({ regionKey: portal.regionKey, level: portal.target, subregion: portal.subregion,
+                                departure: portal.position, arrival: portal.arrival })}>
                             <span className={styles.portalArrowSlot} aria-hidden="true">
                                 <span className={styles.portalArrow}><i /><i /><i /></span>
                             </span>
@@ -376,12 +406,12 @@ export function LayersCanvas({ region, arrival, floor, onFloor, onTravel, onScen
             </div>
             {region && !problem && (!isMobile || !drawerSnap) && <aside
                 className={classNames(styles.legend, isMobile && styles.mobileLegend)}>
-                <ul>
-                    {(['rope', 'lift', 'launch'] as const).map((kind) => <li key={kind}
+                {legendKinds.length > 0 && <ul>
+                    {legendKinds.map((kind) => <li key={kind}
                         data-kind={kind} style={{ '--facility-color': connectionColors[kind] } as CSSProperties}>
-                        {legend[kind]}
+                        {kind === 'jumpMachine' ? tGame('markerType.key.bounce_device') : legend[kind]}
                     </li>)}
-                </ul>
+                </ul>}
                 <div className={styles.elevationKey}>
                     <span>{legend.elevation}</span>
                     <div className={styles.elevationRamp} style={{ backgroundImage: elevationGradient }} />

@@ -1,13 +1,20 @@
 @use '@/styles/mapSurface.scss' as surface;
 
-.map {
-    --map-ink: #253837;
+.surface, .map {
+    position: absolute;
     inset: 0;
+}
+
+.surface {
     z-index: 0;
     overflow: hidden;
-    color: var(--map-ink);
-
     @include surface.map-surface;
+}
+
+.map {
+    --map-ink: #253837;
+    z-index: 2;
+    color: var(--map-ink);
 }
 
 :global([data-theme='dark']) .map {
@@ -126,9 +133,16 @@
     border-radius: 50%;
 }
 
+.legend li[data-kind='jumpMachine']::before {
+    background: repeating-linear-gradient(90deg, var(--facility-color) 0 3px, transparent 3px 5px);
+}
+
 .elevationKey {
     display: grid;
     gap: .2rem;
+}
+
+.legend ul + .elevationKey {
     margin-top: .5rem;
 }
 
@@ -146,7 +160,6 @@
 }
 
 .portalTarget {
-    --portal-bg: rgb(250 249 245 / 84%);
     --portal-corner: #252f34;
     position: absolute;
     left: 0;
@@ -166,7 +179,6 @@
 }
 
 :global([data-theme='dark']) .portalTarget {
-    --portal-bg: rgb(0 0 0 / 80%);
     --portal-corner: #eee;
     color: #eee;
 }
@@ -202,8 +214,8 @@
     position: relative;
     padding: 3px 16px;
     white-space: nowrap;
-    background-color: var(--portal-bg);
-    backdrop-filter: blur(5px);
+    background-color: var(--sidebar-bg);
+    backdrop-filter: blur(3px);
     box-shadow: 0 2px 6px rgb(12 20 27 / 24%);
 
     > span {

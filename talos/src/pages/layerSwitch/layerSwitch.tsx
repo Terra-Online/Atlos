@@ -5,9 +5,12 @@ import { useCurrentLayer, useSetCurrentLayer, useLayerStore, type LayerType } fr
 import classNames from 'classnames';
 import LayerIcon from '@/assets/images/UI/layer.svg?react';
 import SatelliteIcon from '@/assets/logos/_Satellite.svg?react';
+import LayerPreviewIcon from '@/assets/logos/_LayerPreview.svg?react';
 import { getAvailableLayers, hasSatelliteTiles } from '@/services/map/tileCoverage';
 import { useForceLayerSubOpen } from '@/store/uiPrefs';
 import useRegion from '@/store/region';
+import { useMarkerStore } from '@/store/marker';
+import { hasLayerPreview, mapViewUrl } from '@/services/routing/mapView';
 import { useDevice } from '@/platform/device';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
@@ -32,17 +35,23 @@ const getContainerStyle = (selectedIndex: number, isMobile: boolean) => {
 
 export const LayerSwitch: React.FC<{
     isSidebarOpen: boolean;
+    layerPreview?: boolean;
     selection?: { layers: readonly LayerType[]; layer: LayerType; select: (layer: LayerType) => void; onOpen?: () => void };
-}> = ({ isSidebarOpen, selection }) => {
+}> = ({ isSidebarOpen, selection, layerPreview = false }) => {
     const { isMobile } = useDevice();
     const t = useTranslateUI();
-    const { currentRegionKey } = useRegion();
+    const { currentRegionKey, currentSubregionKey } = useRegion();
+    const visibleSubregionKey = useMarkerStore((state) => state.visibleSubregionKey);
+    const scope = { regionKey: currentRegionKey, subregionKey: currentSubregionKey ?? visibleSubregionKey };
+    const previewTarget = hasLayerPreview(currentRegionKey)
+        ? mapViewUrl(layerPreview ? 'map' : 'layers', scope, window.location)
+        : undefined;
     const storedLayer = useCurrentLayer();
     const currentLayer = selection?.layer ?? storedLayer;
     const satellite = useLayerStore((state) => state.satellite);
     const setSatellite = useLayerStore((state) => state.setSatellite);
-    const supportsSatellite = !selection && hasSatelliteTiles(currentRegionKey);
-    const satelliteActive = supportsSatellite && satellite && currentLayer === 'M';
+    const supportsSatellite = (layerPreview || !selection) && hasSatelliteTiles(currentRegionKey);
+    const satelliteActive = !layerPreview && supportsSatellite && satellite && currentLayer === 'M';
     const setStoredLayer = useSetCurrentLayer();
     const setCurrentLayer = selection?.select ?? setStoredLayer;
     const forceLayerSubOpen = useForceLayerSubOpen();
@@ -59,8 +68,7 @@ export const LayerSwitch: React.FC<{
         [currentLayer, availableLayers],
     );
 
-    // Regions with neither extra floors nor satellite imagery need no control.
-    if (!hasSubmenu && !supportsSatellite) {
+    if (!hasSubmenu && !supportsSatellite && !previewTarget) {
         return null;
     }
 
@@ -78,8 +86,26 @@ export const LayerSwitch: React.FC<{
             {supportsSatellite && (
                 <PopoverTooltip content={t('mapControls.satellite')} placement="left" disabled={isMobile || !isSidebarOpen}>
                     <div className={classNames(styles.regItem, satelliteActive && styles.selected)}>
-                        <IconButton className={styles.mainAction} label={t('mapControls.satellite')} pressed={satelliteActive} onClick={() => setSatellite(!satelliteActive)}>
+                        <IconButton className={styles.mainAction} label={t('mapControls.satellite')} pressed={satelliteActive}
+                            onClick={() => {
+                                if (!layerPreview) {
+                                    setSatellite(!satelliteActive);
+                                    return;
+                                }
+                                const target = mapViewUrl('satellite', scope, window.location);
+                                if (target) window.location.assign(target.href);
+                            }}>
                             <div className={styles.icon}><SatelliteIcon /></div>
+                        </IconButton>
+                    </div>
+                </PopoverTooltip>
+            )}
+            {previewTarget && (
+                <PopoverTooltip content={t('mapControls.layerPreview')} placement="left" disabled={isMobile || !isSidebarOpen}>
+                    <div className={classNames(styles.regItem, layerPreview && styles.selected)}>
+                        <IconButton className={styles.mainAction} label={t('mapControls.layerPreview')}
+                            pressed={layerPreview} onClick={() => window.location.assign(previewTarget.href)}>
+                            <div className={styles.icon}><LayerPreviewIcon /></div>
                         </IconButton>
                     </div>
                 </PopoverTooltip>

@@ -66,7 +66,7 @@ export function useMap(ele: HTMLDivElement | null) {
     const clearSubregionSwitchRequest = useRegion((state) => state.clearSubregionSwitchRequest);
 
     useEffect(() => {
-        if (!subregionSwitchRequest || !mapRef.current) return;
+        if (!subregionSwitchRequest || !mapRef.current || !mapInitialized) return;
 
         let cancelled = false;
         const subregionId = subregionSwitchRequest;
@@ -115,12 +115,12 @@ export function useMap(ele: HTMLDivElement | null) {
         // 如果子区域不属于当前主区域，先切换主区域
         const run = async () => {
             const mapCore = mapRef.current;
-            if (targetRegionKey !== currentRegion && mapCore) {
+            if (mapCore && (targetRegionKey !== currentRegion || mapCore.currentRegionId !== targetRegionKey)) {
                 // 直接切换地图区域并等待底图加载完成，避免使用任意超时
                 const regionApplied = await mapCore.switchRegion(targetRegionKey);
                 if (regionApplied === false || cancelled) return;
                 // 同步更新 store 状态（不会重复切换，下面的 effect 有去重）
-                setCurrentRegion(targetRegionKey);
+                if (targetRegionKey !== currentRegion) setCurrentRegion(targetRegionKey);
             }
             if (cancelled) return;
             selectSubregionInternal(targetRegionKey);
@@ -129,7 +129,7 @@ export function useMap(ele: HTMLDivElement | null) {
         };
         void run();
         return () => { cancelled = true; };
-    }, [subregionSwitchRequest, currentRegion, setCurrentRegion, setCurrentSubregion, clearSubregionSwitchRequest]);
+    }, [subregionSwitchRequest, currentRegion, mapInitialized, setCurrentRegion, setCurrentSubregion, clearSubregionSwitchRequest]);
 
     // 监听边界显示触发器状态
     useEffect(() => {

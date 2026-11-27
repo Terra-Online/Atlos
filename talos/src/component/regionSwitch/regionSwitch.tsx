@@ -225,7 +225,7 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
                             >
                                 <div className={styles.icon}><Icon /></div>
                             </IconButton>
-                            {(availableSubregions || subregions.length > 1) && (
+                            {subregions.length > 1 && (
                                 <SubregionSwitch
                                     open={openRegionKey === key}
                                     selectedIndex={subRegionIndex}

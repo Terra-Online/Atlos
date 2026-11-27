@@ -27,7 +27,7 @@ export function MapControls({ sidebarOpen, index, currentRegionKey, subregion, p
                     ? REGION_DICT[regionKey]?.subregions.find((key) => index[key]) : undefined);
                 if (id && index[id]) onTravel({ regionKey, level: index[id], subregion: id });
             }} />
-        <LayerSwitch isSidebarOpen={sidebarOpen} selection={{
+        <LayerSwitch isSidebarOpen={sidebarOpen} layerPreview selection={{
             layer: getLayerByTier(floor ?? 0) ?? 'M',
             layers,
             select: (layer) => onFloor(getLayerTier(layer) || null),

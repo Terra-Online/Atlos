@@ -1,6 +1,6 @@
 import L from 'leaflet';
 import { isRegionSwitching } from '@/services/map/regionLifecycle';
-import { MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
+import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { MarkerPainter, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
@@ -392,7 +392,8 @@ export class CanvasMarkerSurface {
     if (isRegionSwitching(this.map)) { this.full = true; return; }
     this.painter.beginFrame(now);
     for (const entry of this.pendingMotion) {
-      entry.offsetX?.to(0, now, 320); entry.offsetY?.to(0, now, 320); entry.reveal?.to(1, now, 160); entry.clusterUntil = now + 320;
+      entry.offsetX?.to(0, now, clusterTiming.move); entry.offsetY?.to(0, now, clusterTiming.move);
+      entry.reveal?.to(1, now, clusterTiming.reveal); entry.clusterUntil = now + clusterTiming.move;
     }
     this.pendingMotion.clear();
     for (const entry of this.changed) this.read(entry, now);
@@ -400,7 +401,7 @@ export class CanvasMarkerSurface {
     for (const ghost of this.ghosts.values()) if (!Number.isFinite(ghost.start)) ghost.start = now;
     if (this.ghosts.size) {
       this.full = true;
-      for (const [marker, ghost] of this.ghosts) if (now >= ghost.start + 320) {
+      for (const [marker, ghost] of this.ghosts) if (now >= ghost.start + clusterTiming.move) {
         this.batch?.release(ghost); this.ghosts.delete(marker);
       }
     }
@@ -530,7 +531,7 @@ export class CanvasMarkerSurface {
       if (this.ghosts.size) {
         const origin = this.map.getPixelOrigin().add(offset), scale = this.map.getZoomScale(this.map.getZoom(), 0);
         for (const ghost of this.ghosts.values()) {
-          const progress = ease((now - ghost.start) / 320, [0.6, 0, 0, 1]);
+          const progress = ease((now - ghost.start) / clusterTiming.move, curves.presto);
           const x = (ghost.base.x + (ghost.target.x - ghost.base.x) * progress) * scale - origin.x;
           const y = (ghost.base.y + (ghost.target.y - ghost.base.y) * progress) * scale - origin.y;
           ctx.globalAlpha = ghost.alpha * (1 - progress);
@@ -601,7 +602,7 @@ export class CanvasMarkerSurface {
     }
     const origin = this.map.getPixelOrigin().add(this.canvasOffset ?? L.point(0, 0)), scale = this.map.getZoomScale(this.map.getZoom(), 0);
     for (const ghost of this.ghosts.values()) {
-      const progress = ease((now - ghost.start) / 320, [0.6, 0, 0, 1]);
+      const progress = ease((now - ghost.start) / clusterTiming.move, curves.presto);
       batch.add(ghost, ghost.sprite, (ghost.base.x + (ghost.target.x - ghost.base.x) * progress) * scale - origin.x,
         (ghost.base.y + (ghost.target.y - ghost.base.y) * progress) * scale - origin.y, ghost.alpha * (1 - progress));
     }
