@@ -119,11 +119,11 @@ it('shows each supported mode independent of floor choices', () => {
     render(<LayerSwitch isSidebarOpen={false} layerPreview
         selection={{ layers: ['M'], layer: 'M', select: vi.fn() }} />);
     const names = () => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
-    expect(names()).toEqual(['mapControls.mainMap', 'mapControls.layerPreview']);
+    expect(names()).toEqual(['mapControls.layerPreview', 'mapControls.mainMap']);
     const preview = screen.getByRole('button', { name: 'mapControls.layerPreview' });
     expect(preview.getAttribute('aria-pressed')).toBe('true');
     expect(preview.hasAttribute('aria-expanded')).toBe(false);
     expect(screen.getByRole('button', { name: 'mapControls.mainMap' }).getAttribute('aria-pressed')).toBe('false');
     act(() => useRegion.getState().setCurrentRegion('Valley_4'));
-    expect(names()).toEqual(['mapControls.mainMap', 'mapControls.satellite', 'mapControls.layerPreview']);
+    expect(names()).toEqual(['mapControls.satellite', 'mapControls.layerPreview', 'mapControls.mainMap']);
 });

@@ -25,13 +25,14 @@ interface SideBarProps {
   currentRegion: null;
   onToggle: (isOpen: boolean) => void;
   visible?: boolean;
+  clusterDisabled?: boolean;
 }
 
 const SNAP0_FALLBACK = 64; // px
 const SNAP0_COLLAPSED_EXTRA = 16; // px
 const TOP_ROW_MIN_SEARCH_PX = 48;
 
-const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true }) => {
+const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clusterDisabled }) => {
   const t = useTranslateUI();
   const { height: vh } = useAppViewport();
   const filterList = useFilter();
@@ -283,7 +284,7 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true }) => 
             <AccountCard mobile />
           </div>
           <div className={mobileStyles.mobileTriggerBar}>
-            <Trigger isActive={trigCluster} onToggle={(v) => setTrigCluster(v)} label={t('trigger.clusterMode')} />
+            <Trigger isActive={trigCluster} onToggle={setTrigCluster} label={t('trigger.clusterMode')} disabled={clusterDisabled} />
             <Trigger isActive={trigBoundary} onToggle={(v) => setTrigBoundary(v)} label={t('trigger.boundaryMode')} />
             <Trigger isActive={trigOptimal} onToggle={(v) => setTrigOptimal(v)} label={t('trigger.labelName')} />
           </div>

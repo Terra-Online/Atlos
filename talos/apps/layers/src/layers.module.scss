@@ -89,6 +89,10 @@
     background: transparent;
     pointer-events: auto;
     cursor: pointer;
+
+    &:hover, &:focus-visible {
+        color: palette.$primary-accent-4;
+    }
 }
 
 .status { position: absolute; inset: 45% 10% auto; text-align: center; }

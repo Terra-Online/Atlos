@@ -42,11 +42,12 @@ interface SideBarProps {
     currentRegion: null;
     onToggle: (isOpen: boolean) => void;
     visible?: boolean;
+    clusterDisabled?: boolean;
 }
 
 const FOUR_COLUMN_THRESHOLD = 700;
 
-const SideBarDesktop = ({ onToggle, visible = true }: SideBarProps) => {
+const SideBarDesktop = ({ onToggle, visible = true, clusterDisabled }: SideBarProps) => {
     const t = useTranslateUI();
     const isOpen = useSidebarOpen();
     const setIsOpen = useSetSidebarOpen();
@@ -190,7 +191,7 @@ const SideBarDesktop = ({ onToggle, visible = true }: SideBarProps) => {
                     bottomOffset="var(--drawer-bottom)"
                 >
                     <TriggerBar>
-                        <Trigger isActive={trigCluster} onToggle={(v) => setTrigCluster(v)} label={t('trigger.clusterMode')} />
+                        <Trigger isActive={trigCluster} onToggle={setTrigCluster} label={t('trigger.clusterMode')} disabled={clusterDisabled} />
                         <Trigger isActive={trigBoundary} onToggle={(v) => setTrigBoundary(v)} label={t('trigger.boundaryMode')} />
                         <Trigger isActive={trigOptimal} onToggle={(v) => setTrigOptimal(v)} label={t('trigger.labelName')} />
                     </TriggerBar>

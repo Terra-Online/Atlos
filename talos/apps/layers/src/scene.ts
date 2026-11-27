@@ -12,6 +12,7 @@ import type { ZoomMap } from '@/pages/scale/scale';
 import { connectionKinds, visibleConnections, type Destination, type Position, type Region } from './region';
 import { createFloorGeometry, createFloorMaterial, heightScale, worldZDirection } from './floorMesh';
 import { facilityStyle } from './facilityStyle';
+import { createTerrainOcclusion } from './terrainOcclusion';
 
 interface View {
     eye: Vector3;
@@ -215,6 +216,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     updateConnections(null);
 
     const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 6000);
+    const terrain = createTerrainOcclusion(camera);
     const controls = new OrbitControls(camera, canvas);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     controls.maxPolarAngle = Math.PI * 0.49;
@@ -248,8 +250,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     let overview: View | undefined;
     let frame = 0;
     let disposed = false;
-    let viewRevision = 0;
-    let onRender: ((time: number, viewRevision: number, opacity: number) => void) | undefined;
+    let onRender: ((time: number, opacity: number) => void) | undefined;
     let motion: Motion | undefined;
     let cancelNavigation: (() => void) | undefined;
     let outgoingOpacity = 1;
@@ -362,7 +363,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         const dashScale = Math.max(0.65, canvas.height * camera.zoom / (renderer.getPixelRatio() * frameHeight));
         for (const { dashed, lines } of connections) if (dashed) lines.material.dashScale = dashScale;
         renderer.render(scene, camera);
-        onRender?.(time, viewRevision, outgoingOpacity);
+        if (onRender && outgoingOpacity > 0) {
+            // Dimmed floors provide context during floor inspection and should let its points show through.
+            const opaque = [...floors.values()].filter(({ visible, material }) => visible && material.opacity === outgoingOpacity);
+            terrain.update([...opaque, ...previewFloors].map(({ geometry }) => geometry));
+        }
+        onRender?.(time, outgoingOpacity);
         if (previousZoom !== camera.zoom) {
             previousZoom = camera.zoom;
             events.fire('zoom');
@@ -450,7 +456,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         }
         mounted = true;
         camera.updateProjectionMatrix();
-        viewRevision += 1;
         invalidate();
     };
     const observer = new ResizeObserver(resize);
@@ -480,10 +485,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         motion = undefined;
         controls.enableDamping = !reducedMotion.matches;
     };
-    controls.addEventListener('change', () => {
-        viewRevision += 1;
-        invalidate();
-    });
+    controls.addEventListener('change', invalidate);
     controls.addEventListener('start', cancelMotion);
     reducedMotion.addEventListener('change', invalidate);
 
@@ -557,7 +559,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     return {
         level: region.level,
         focus, world, project, invalidate,
-        get depthScale() { return (camera.far - camera.near) / 6000; },
+        isMarkerOccluded: terrain.hides,
         zoom,
         resetView() {
             if (cancelNavigation) return;
@@ -639,14 +641,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             cancelAnimationFrame(frame);
             render(performance.now());
         },
-        locate(position: Position, close: boolean) {
-            moveTo(position, close ? 2 : camera.zoom);
-        },
-        expandCluster(position: Position, zoomLevel: number) {
-            moveTo(position, 2 ** zoomLevel);
+        locate(position: Position, zoomIn = false) {
+            const zoom = zoomIn ? camera.zoom * Math.SQRT2 : 0;
+            moveTo(position, Math.min(controls.maxZoom, Math.max(2, zoom)));
         },
         floorCenter: (id: number) => floors.get(id)?.geometry.boundingBox?.getCenter(new Vector3()),
-        afterRender(callback: (time: number, viewRevision: number, opacity: number) => void) {
+        afterRender(callback: (time: number, opacity: number) => void) {
             if (!disposed) {
                 onRender = callback;
                 invalidate();

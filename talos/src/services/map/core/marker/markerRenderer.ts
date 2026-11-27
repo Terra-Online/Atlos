@@ -99,7 +99,8 @@ const checkSingleMarker = (id: string): void => {
     useMarkerStore.getState().setTemporarySelected(id, false);
 };
 
-const handleMarkerClickState = (markerData: IMarkerData, layer: L.Marker, handlers?: MarkerStateHandlers): void => {
+/** Advance the point's selection and collection state for either map surface. */
+export function activateMarker(markerData: IMarkerData, beforeCheck?: MarkerStateHandlers['beforeCheck']): boolean | undefined {
     const filterWasActive = useMarkerStore.getState().filter.includes(markerData.type);
     ensureMarkerTypeFilterSelected(markerData.type);
 
@@ -111,7 +112,7 @@ const handleMarkerClickState = (markerData: IMarkerData, layer: L.Marker, handle
     if (!selectedNow && !checkedNow) {
         useMarkerStore.getState().setSelected(markerData.id, true);
     } else if (selectedNow && !checkedNow) {
-        const keepVisibleAfterCheck = handlers?.beforeCheck?.(markerData, { filterWasActive }) ?? false;
+        const keepVisibleAfterCheck = beforeCheck?.(markerData, { filterWasActive }) ?? false;
         const allSelected = useMarkerStore.getState().selectedPoints;
         if (isLassoSelected(markerData.id) && allSelected.length > 1 && batchCheckSelectedPoints(allSelected)) {
             // batch check handled
@@ -120,16 +121,15 @@ const handleMarkerClickState = (markerData: IMarkerData, layer: L.Marker, handle
         }
 
         const shouldHideCompleted = useUiPrefsStore.getState().prefsHideCompletedMarkers;
-        setMarkerState(layer, { disappearing: shouldHideCompleted && !keepVisibleAfterCheck });
+        return shouldHideCompleted && !keepVisibleAfterCheck;
     } else {
         const id = markerData.id;
         commitPointProgress(`Uncollect ${id}`, { uncollect: [id] });
         useMarkerStore.getState().setSelected(id, false);
         useMarkerStore.getState().setTemporarySelected(id, false);
     }
-
-    syncMarkerState(layer, markerData.id);
-};
+    return undefined;
+}
 
 const emitPreviewEnter = (markerData: IMarkerData): void => {
     if (typeof window === 'undefined') return;
@@ -183,7 +183,9 @@ export function getMarkerLayer(
     layer.on('click', (event: L.LeafletMouseEvent) => {
         event.originalEvent.stopPropagation();
         switchToMarkerLayer(markerData);
-        handleMarkerClickState(markerData, layer, handlers);
+        const disappearing = activateMarker(markerData, handlers?.beforeCheck);
+        if (disappearing !== undefined) setMarkerState(layer, { disappearing });
+        syncMarkerState(layer, markerData.id);
         LOGGER.debug('marker clicked', markerData);
         onClick?.(markerData);
     });

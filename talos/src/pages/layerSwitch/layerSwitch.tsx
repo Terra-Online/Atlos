@@ -82,9 +82,9 @@ export const LayerSwitch: React.FC<{
         }
     };
     const modes = [
-        { view: 'map', label: t('mapControls.mainMap'), Icon: LayerIcon, supported: true },
         { view: 'satellite', label: t('mapControls.satellite'), Icon: SatelliteIcon, supported: supportsSatellite },
         { view: 'layers', label: t('mapControls.layerPreview'), Icon: LayerPreviewIcon, supported: supportsPreview || layerPreview },
+        { view: 'map', label: t('mapControls.mainMap'), Icon: LayerIcon, supported: true },
     ] as const;
 
     return (

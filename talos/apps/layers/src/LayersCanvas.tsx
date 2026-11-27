@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import classNames from 'classnames';
-import { useReducedMotion } from 'motion/react';
 import { SquareButton } from '@/component/button/button';
-import { getLoadedSubregionMarkers, MARKER_TYPE_DICT } from '@/data/marker';
+import { getLoadedSubregionMarkers } from '@/data/marker';
 import { SUBREGION_DICT } from '@/data/map';
 import { mapRegionKeyToLocaleCode } from '@/data/map/label/placeIndex';
 import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
 import { useDevice } from '@/platform/device';
-import { MARKER_ICON_DICT } from '@/services/map/core/marker/markerRenderer';
-import { clusterMaxZoom, clusterRadius, createClusterArt } from '@/services/map/core/marker/markerIcon';
+import { activateMarker, MARKER_ICON_DICT } from '@/services/map/core/marker/markerRenderer';
 import { MarkerPainter } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
@@ -20,13 +18,12 @@ import { getSubregionLabel } from '@/services/map/subregionLabel';
 import { useDisplayedPointProgress } from '@/store/guideProgress';
 import { useMarkerStore } from '@/store/marker';
 import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore } from '@/store/locator';
-import { useHideCompletedMarkers, useMobileDrawerSnapIndex, useTriggerCluster, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
+import { useHideCompletedMarkers, useMobileDrawerSnapIndex, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
 import { connectionKinds, localName, visibleConnections, type Destination, type Portal, type Position, type Region } from './region';
 import { createScene, type MapScene, type RegionView } from './scene';
 import { elevationGradient } from './elevation';
 import { facilityStyle } from './facilityStyle';
-import { createClusterLayout, createMarkerOcclusion } from './annotationLayout';
-import { createClusterMotion, type ClusterVisual } from './clusterMotion';
+import { createMarkerOcclusion } from './annotationLayout';
 import styles from './layers.module.scss';
 import labelStyles from '@/pages/map/Label.module.scss';
 
@@ -56,13 +53,9 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
     const overlay = useRef<HTMLDivElement>(null);
     const markerCanvas = useRef<HTMLCanvasElement>(null);
     const painterRef = useRef<MarkerPainter>(null);
-    const motions = useRef(new WeakMap<ClusterVisual, MarkerMotion>());
-    const clusterLayout = useMemo(() => createClusterLayout(clusterRadius), [region]);
-    const clusterMotion = useMemo(() => createClusterMotion(), [region]);
-    const clusterTargets = useRef(new Map<string, Position>());
+    const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
     const [scene, setScene] = useState<MapScene>();
     const [graphicsError, setGraphicsError] = useState<string>();
-    const reducedMotion = useReducedMotion();
     const { isMobile } = useDevice();
     const mobile = useRef(isMobile);
     useLayoutEffect(() => { mobile.current = isMobile; }, [isMobile]);
@@ -78,7 +71,6 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
     const progress = useDisplayedPointProgress();
     const hideCompleted = useHideCompletedMarkers();
     const showLabels = useTriggerlabelName();
-    const clusterEnabled = useTriggerCluster();
     const tracker = useLocatorStore((s) => s.lastPosition);
     const trackerMode = useLocatorStore((s) => s.viewMode);
     const trackPosition = useMemo((): Position | null => tracker && region
@@ -109,7 +101,7 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
             if (floor !== null && tier !== floor && !isActive) return [];
             const position = mapped.position;
             const art = { ...icon.art, tier: tier ? getLayerByTier(tier) ?? '' : '' };
-            return [{ marker, position, tier, completed: completed.has(marker.id), selected: selected.has(marker.id),
+            return [{ marker, position, completed: completed.has(marker.id), selected: selected.has(marker.id),
                 isActive, offLayer: tier !== (floor ?? 0), art }];
         });
     }, [region, filter, progress, active?.id, hideCompleted, floor, tierById, selectedPoints, temporaryPoints]);
@@ -143,6 +135,19 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
         };
     }, [region, arrival, view, onFloor, onSceneReady]);
     useLayoutEffect(() => scene?.focus(floor), [scene, floor]);
+    useEffect(() => {
+        const doc = host.current?.ownerDocument;
+        if (!doc || floor === null || navigating) return;
+        const leaveFloor = (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return;
+            const target = event.target;
+            if (target instanceof HTMLElement &&
+                (target.isContentEditable || target.matches('input, textarea, select'))) return;
+            onFloor(null);
+        };
+        doc.addEventListener('keydown', leaveFloor);
+        return () => doc.removeEventListener('keydown', leaveFloor);
+    }, [floor, navigating, onFloor]);
     useLayoutEffect(() => {
         if (!scene || !overlay.current) return;
         const painter = new MarkerPainter(Math.ceil(devicePixelRatio), scene.invalidate);
@@ -162,7 +167,7 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
         const focusLocator = () => {
             if (!trackPosition) return;
             useLocatorStore.getState().setViewMode('tracking');
-            scene.locate(trackPosition, true);
+            scene.locate(trackPosition);
         };
         window.addEventListener(LOCATOR_RETURN_CURRENT_EVENT, focusLocator);
         return () => window.removeEventListener(LOCATOR_RETURN_CURRENT_EVENT, focusLocator);
@@ -179,7 +184,7 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
             openMapPoint(marker, target.content);
             onFloor(tier);
             scene.focus(tier);
-            scene.locate(point.position, true);
+            scene.locate(point.position);
         });
     }, [scene, region, tierById, onFloor]);
 
@@ -234,13 +239,9 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
             const position = anchors.get(id);
             if (!position) return [];
             const entry = byId.get(el.dataset.pointId ?? '');
-            const label = entry ? tGame('markerType.key.' + entry.marker.type) || entry.marker.type : '';
-            return [{ el, id, position, entry, label, pinned: el.dataset.active === 'true' || Boolean(entry?.selected) }];
+            return [{ el, id, position, entry, pinned: el.dataset.active === 'true' || Boolean(entry?.selected) }];
         });
-        const roster = elements.filter(({ entry }) => entry).map(({ id, pinned }) => id + (pinned ? '!' : '')).join('|');
-        const markerPositions = new Map(markers.map(({ marker, position }) => ['point-' + marker.id, position]));
-        const clusterArt = new Map<string, ReturnType<typeof createClusterArt>>();
-        return scene.afterRender((now, revision, opacity) => {
+        return scene.afterRender((now, opacity) => {
             layer.style.opacity = opacity === 1 ? '' : String(opacity);
             if (opacity === 0) return;
             const width = layer.clientWidth, height = layer.clientHeight;
@@ -251,38 +252,14 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
             }
             context.setTransform(ratio, 0, 0, ratio, 0, 0);
             context.clearRect(0, 0, width, height);
-            const project = (position: (typeof elements)[number]['position']) => {
-                const p = scene.project(position);
+            const drawables = elements.map((item) => {
+                const p = scene.project(item.position);
                 const x = (p.x + 1) * width / 2, y = (1 - p.y) * height / 2;
-                const edge = Math.abs(p.z) <= 1
+                let edge = Math.abs(p.z) <= 1
                     ? Math.max(0, Math.min(1, Math.min(x, width - x, y, height - y) / 18)) : 0;
-                return { x, y, edge, depth: p.z * scene.depthScale };
-            };
-            const candidates = elements.map((item) => ({ ...item, ...project(item.position) }));
-            const layout = clusterLayout.update(candidates.flatMap((item) =>
-                item.entry && item.edge ? [{ ...item, type: item.entry.marker.type, tier: item.entry.tier }] : [],
-            ), roster, clusterEnabled, scene.zoom.getZoom() < clusterMaxZoom, revision, now);
-            const { poses, pending } = clusterMotion.update(layout.membership, markerPositions, roster, now, !reducedMotion);
-            const byAnchor = new Map(candidates.map((item) => [item.id, item]));
-            clusterTargets.current.clear();
-            for (const id of layout.membership.members) {
-                const el = byAnchor.get(id)?.el;
-                if (!el) continue;
-                el.style.visibility = 'hidden';
-                el.inert = true;
-                delete el.dataset.clusterSize;
-            }
-            const drawables: (typeof candidates[number] & {
-                visual?: ClusterVisual; opacity?: number; exiting?: boolean;
-            })[] = candidates.filter((item) => !item.entry);
-            for (const { visual, position, opacity, exiting } of poses) {
-                const { id, members, center } = visual;
-                const item = byAnchor.get(id);
-                if (!item?.entry) continue;
-                const projected = position === item.entry.position ? item : { ...item, ...project(scene.world(position)) };
-                drawables.push({ ...projected, visual, opacity, exiting });
-                if (!exiting && members.length > 1) clusterTargets.current.set(item.entry.marker.id, center);
-            }
+                if (edge && item.entry && scene.isMarkerOccluded(item.position)) edge = 0;
+                return { ...item, x, y, edge, depth: p.z };
+            });
 
             // Render back to front and put the corresponding hit targets in the
             // same order. A selected point stays readable and clickable on top.
@@ -290,56 +267,36 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
             const occlude = createMarkerOcclusion();
             const alphas = new Array<number>(drawables.length);
             for (let i = drawables.length - 1; i >= 0; i -= 1) {
-                const { entry, x, y, edge, pinned, visual, opacity = 1, exiting } = drawables[i];
-                const alpha = opacity * edge;
-                const noFrame = visual && visual.members.length > 1 && entry
-                    ? Boolean(MARKER_TYPE_DICT[entry.marker.type].noFrame) : entry?.art.noFrame;
-                alphas[i] = entry && alpha ? alpha * occlude(x, y, Boolean(noFrame), pinned, alpha, exiting) : alpha;
+                const { entry, x, y, edge, pinned } = drawables[i];
+                alphas[i] = entry && edge ? edge * occlude(x, y, entry.art.noFrame, pinned, edge) : edge;
             }
-            for (const [i, { el, id, entry, label, x, y, visual, exiting }] of drawables.entries()) {
-                const count = visual && visual.members.length > 1 ? visual.members.length : undefined;
+            for (const [i, { el, id, entry, x, y }] of drawables.entries()) {
                 const alpha = alphas[i];
-                if (!exiting) {
-                    el.style.visibility = alpha > 0 ? 'visible' : 'hidden';
-                    if (alpha > 0) el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
-                    el.inert = alpha < (entry ? 0.0125 : 0.045);
-                }
-                if (!entry || !visual) {
+                el.style.visibility = alpha > 0 ? 'visible' : 'hidden';
+                if (alpha > 0) el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+                el.inert = alpha < (entry ? 0.0125 : 0.045);
+                if (!entry) {
                     el.style.opacity = String(alpha);
                     el.style.zIndex = String((id.startsWith('portal-') ? 2 : 1) * drawables.length + i + 1);
                     continue;
                 }
-                if (!exiting) {
-                    if (count && alpha) el.dataset.clusterSize = String(count);
-                    else delete el.dataset.clusterSize;
-                    el.style.zIndex = String(i + 1);
-                }
+                el.style.zIndex = String(i + 1);
                 if (!alpha) continue;
-                let art = entry.art;
-                if (count) {
-                    const key = entry.marker.type + ':' + count;
-                    art = clusterArt.get(key) ?? createClusterArt(MARKER_TYPE_DICT[entry.marker.type], count);
-                    if (!clusterArt.has(key)) clusterArt.set(key, art);
-                }
-                if (!exiting) {
-                    el.setAttribute('aria-label', count ? `${label} ×${count}` : label);
-                    el.classList.toggle(styles.noFrame, art.noFrame);
-                }
-                let motion = motions.current.get(visual);
+                const { art } = entry;
+                let motion = motions.current.get(el);
                 if (!motion) {
                     motion = new MarkerMotion();
-                    motions.current.set(visual, motion);
+                    motions.current.set(el, motion);
                 }
                 const state = {
-                    selected: entry.selected || entry.isActive, checked: !count && entry.completed, offLayer: !count && entry.offLayer,
-                    hover: exiting ? Boolean(motion.state?.hover) : el.matches(':hover'),
-                    focus: exiting ? Boolean(motion.state?.focus) : el.matches(':focus-visible'),
+                    selected: entry.selected || entry.isActive, checked: entry.completed, offLayer: entry.offLayer,
+                    hover: el.matches(':hover'), focus: el.matches(':focus-visible'),
                     pulsing: false, appearing: false, disappearing: false,
                 };
                 if (!motion.state || Object.keys(state).some((key) => {
                     const name = key as keyof typeof state;
                     return motion.state?.[name] !== state[name];
-                })) motion.set(state, now, art.noFrame, Boolean(count));
+                })) motion.set(state, now, art.noFrame);
                 const sprite = motion.paintActive(now)
                     ? painter.dynamic(art, motion, now) : painter.sprite(art, motion, now);
                 context.globalAlpha = alpha * motion.opacity(now);
@@ -347,16 +304,15 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
                 if (motion.active(now)) scene.invalidate();
             }
             context.globalAlpha = 1;
-            if (pending || layout.pending) scene.invalidate();
         });
-    }, [scene, markers, labels, floorLabels, portals, trackPosition, clusterLayout, clusterMotion, clusterEnabled, reducedMotion, tGame]);
+    }, [scene, markers, labels, floorLabels, portals, trackPosition]);
 
     const selectLabel = (floorId: number, position?: Position) => {
         if (!scene) return;
         const tier = tierById.get(floorId) || null;
         onFloor(tier);
         scene.focus(tier, tier === null ? undefined : floorId);
-        if (position) scene.locate(position, true);
+        if (position) scene.locate(position, tier === null);
     };
 
     const problem = error ?? graphicsError;
@@ -376,9 +332,8 @@ export function LayersCanvas({ region, arrival, view, navigating, floor, onFloor
                             onPointerEnter={scene?.invalidate} onPointerLeave={scene?.invalidate}
                             onFocus={scene?.invalidate} onBlur={scene?.invalidate}
                             onClick={() => {
-                                const target = clusterTargets.current.get(marker.id);
-                                if (target && scene) scene.expandCluster(target, clusterMaxZoom);
-                                else openMapPoint(marker);
+                                activateMarker(marker);
+                                openMapPoint(marker);
                             }} />,
                     )}
                     {floorLabels.map((item) => <span key={item.id} data-anchor={'floor-' + item.id}

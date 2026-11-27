@@ -204,6 +204,7 @@ function MapPage({ surface }: MapPageProps) {
                     currentRegion={null}
                     onToggle={handleSidebarToggle}
                     visible={uiVisible}
+                    clusterDisabled={Boolean(surface)}
                 />
             </div>
         </StrictMode>

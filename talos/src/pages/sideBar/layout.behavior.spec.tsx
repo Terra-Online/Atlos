@@ -24,7 +24,7 @@ beforeEach(() => { installResizeObserver(); restorePointer = installPointerCaptu
 afterEach(() => { cleanup(); restorePointer(); useUiPrefsStore.setState(prefs, true); useMarkerStore.setState(markers, true); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('prepares controls on intent, opens from the shared preference and notifies a desktop toggle once', async () => {
-    const toggle = vi.fn(); render(<SideBar currentRegion={null} onToggle={toggle} />);
+    const toggle = vi.fn(); const view = render(<SideBar currentRegion={null} onToggle={toggle} />);
     expect(screen.queryByLabelText('desktop-search')).toBeNull();
     const expand = screen.getByRole('button', { name: 'common.expand' }); fireEvent.focus(expand);
     await waitFor(() => expect(Number(screen.getByTestId('filters').getAttribute('data-count'))).toBeGreaterThan(0));
@@ -32,6 +32,12 @@ it('prepares controls on intent, opens from the shared preference and notifies a
     expect(screen.getByTestId('filters').getAttribute('data-count')).toBe('3');
     const trigger = screen.getByRole('button', { name: 'trigger.clusterMode' }); const before = trigger.getAttribute('aria-pressed'); fireEvent.click(trigger);
     expect(trigger.getAttribute('aria-pressed')).not.toBe(before);
+    const saved = useUiPrefsStore.getState().triggerCluster;
+    view.rerender(<SideBar currentRegion={null} onToggle={toggle} clusterDisabled />);
+    expect(trigger).toHaveProperty('disabled', true);
+    expect(trigger.getAttribute('aria-pressed')).toBe(String(saved));
+    fireEvent.click(trigger);
+    expect(useUiPrefsStore.getState().triggerCluster).toBe(saved);
     fireEvent.click(screen.getByRole('button', { name: 'common.collapse' })); expect(toggle).toHaveBeenLastCalledWith(false);
 });
 

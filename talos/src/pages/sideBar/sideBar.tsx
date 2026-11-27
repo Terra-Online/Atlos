@@ -9,9 +9,10 @@ interface SideBarProps {
     currentRegion: null;
     onToggle: (isOpen: boolean) => void;
     visible?: boolean;
+    clusterDisabled?: boolean;
 }
 
-const SideBar = ({ currentRegion, onToggle, visible = true }: SideBarProps) => {
+const SideBar = ({ currentRegion, onToggle, visible = true, clusterDisabled }: SideBarProps) => {
     const { isMobile } = useDevice();
     const ownerDocument = useAppDocument();
     const incrementLayoutVersion = useIncrementLayoutVersion();
@@ -44,9 +45,9 @@ const SideBar = ({ currentRegion, onToggle, visible = true }: SideBarProps) => {
     }, [incrementLayoutVersion, ownerDocument]);
 
     return isMobile ? (
-        <Mobile currentRegion={currentRegion} onToggle={onToggle} visible={visible} />
+        <Mobile currentRegion={currentRegion} onToggle={onToggle} visible={visible} clusterDisabled={clusterDisabled} />
     ) : (
-        <Desktop currentRegion={currentRegion} onToggle={onToggle} visible={visible} />
+        <Desktop currentRegion={currentRegion} onToggle={onToggle} visible={visible} clusterDisabled={clusterDisabled} />
     );
 };
 
