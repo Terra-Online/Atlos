@@ -5,16 +5,18 @@ import { REGION_DICT } from '@/data/map';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
 import useViewState, { type LayerView } from '@/store/viewState';
-import { hasLayerPreview, mapViewUrl, type MapScope, type MapView } from '@/services/routing/mapView';
-import { isLayerLevel, loadRegion, loadRegionIndex, type Destination, type Region, type RegionIndex } from './region';
+import { hasLayerPreview, writeMapHistory, type MapScope, type MapView } from '@/services/routing/mapView';
+import { findLayerPointLevel, isLayerLevel, loadRegion, loadRegionIndex, type Destination, type Region, type RegionIndex } from './region';
 import type { ZoomMap } from '@/pages/scale/scale';
 import { LayersCanvas } from './LayersCanvas';
 import { MapControls } from './MapControls';
+import { LayerLegend } from './LayerLegend';
 import type { MapScene, RegionView } from './scene';
 import styles from './layers.module.scss';
 
 export interface LayerChrome {
     zoom?: ZoomMap;
+    legend?: ReactNode;
     controls: (sidebarOpen: boolean) => ReactNode;
 }
 
@@ -27,8 +29,8 @@ interface Props {
 export default function LayerSurface({ entryScope, onSelectView, onChromeChange }: Props) {
     const index = useRef<RegionIndex>(undefined);
     const pendingRegion = useRef<{ scope: MapScope; replace: boolean } | undefined>({ scope: entryScope, replace: true });
-    const [request, setRequest] = useState<Destination>();
-    const [current, setCurrent] = useState<{ region: Region; destination: Destination; view?: RegionView; remembered?: LayerView }>();
+    const [request, setRequest] = useState<Destination & { pointId?: string }>();
+    const [current, setCurrent] = useState<{ region: Region; destination: Destination; pointId?: string; view?: RegionView; remembered?: LayerView }>();
     const [floor, setFloor] = useState<number | null>(null);
     const [error, setError] = useState<string>();
     const [attempt, setAttempt] = useState(0);
@@ -40,14 +42,14 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
         setScene(next);
     }, []);
 
-    const openRegion = useCallback((scope: MapScope, available: RegionIndex, replace = false) => {
+    const openRegion = useCallback((scope: MapScope, available: RegionIndex, replace = false, pointLevel?: string) => {
         const { regionKey, subregionKey } = scope;
         const subregion = subregionKey ?? REGION_DICT[regionKey].subregions.find((id) => available[id]);
         const level = subregion && available[subregion];
         if (subregion && level) {
             const saved = replace ? useViewState.getState().getLayerView(subregion) : undefined;
-            const targetLevel = saved && isLayerLevel(saved.level) ? saved.level : level;
-            setRequest({ regionKey, subregion, level: targetLevel });
+            const targetLevel = pointLevel ?? (saved && isLayerLevel(saved.level) ? saved.level : level);
+            setRequest({ regionKey, subregion, level: targetLevel, pointId: pointLevel ? scope.pointId : undefined });
             return;
         }
         onSelectView('map', scope, replace);
@@ -55,13 +57,15 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
 
     useEffect(() => {
         const abort = new AbortController();
-        void loadRegionIndex(abort.signal).then((loaded) => {
+        void loadRegionIndex(abort.signal).then(async (loaded) => {
             if (abort.signal.aborted) return;
             index.current = loaded;
             const pending = pendingRegion.current;
             if (pending) {
+                const pointLevel = pending.scope.pointId ? await findLayerPointLevel(pending.scope, abort.signal) : undefined;
+                if (abort.signal.aborted || pendingRegion.current !== pending) return;
                 pendingRegion.current = undefined;
-                openRegion(pending.scope, loaded, pending.replace);
+                openRegion(pending.scope, loaded, pending.replace, pointLevel);
             }
         }).catch((reason: Error) => {
             if (!abort.signal.aborted) setError(reason.message);
@@ -86,7 +90,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
                 view = await activeScene.navigate(region, request, abort.signal);
                 if (abort.signal.aborted) return;
             }
-            const saved = activeScene ? undefined : useViewState.getState().getLayerView(region.subregion);
+            const saved = activeScene || request.pointId ? undefined : useViewState.getState().getLayerView(region.subregion);
             const remembered = saved?.level === region.level ? saved.view : undefined;
             const restoredFloor = remembered && region.floors.some(({ number }) => number === remembered.floor)
                 ? remembered.floor : null;
@@ -101,17 +105,18 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
                     currentActivePoint: null, commentOpenRequest: null, imageOpenRequest: null,
                 }),
             }));
-            const url = mapViewUrl('layers', { regionKey: region.regionKey, subregionKey: region.subregion }, window.location);
-            if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+            const pointId = request.pointId && Object.prototype.hasOwnProperty.call(region.points, request.pointId)
+                ? request.pointId : undefined;
+            writeMapHistory('layers', { regionKey: region.regionKey, subregionKey: region.subregion, pointId });
             setFloor(restoredFloor);
             setNavigating(false);
-            setCurrent({ region, destination: request, view, remembered: remembered && { ...remembered, floor: restoredFloor } });
+            setCurrent({ region, destination: request, pointId, view, remembered: remembered && { ...remembered, floor: restoredFloor } });
         }).catch((reason: Error) => {
             if (!abort.signal.aborted) {
                 const fallback = index.current?.[request.subregion];
                 if (!sceneRef.current && fallback && fallback !== request.level &&
                     reason.message.startsWith('Layer map data returned HTTP 404')) {
-                    setRequest({ ...request, level: fallback });
+                    setRequest({ ...request, level: fallback, pointId: undefined });
                     return;
                 }
                 setNavigating(false);
@@ -135,6 +140,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     useLayoutEffect(() => {
         onChromeChange({
             zoom: scene?.zoom,
+            legend: scene && current && !error ? <LayerLegend region={current.region} floor={floor} /> : undefined,
             controls: (sidebarOpen) => <MapControls sidebarOpen={sidebarOpen}
                 currentRegionKey={current?.region.regionKey ?? request?.regionKey ?? entryScope.regionKey}
                 subregion={current?.region.subregion ?? request?.subregion ?? entryScope.subregionKey}
@@ -149,7 +155,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
 
     return <div className={styles.surface}>
-        <LayersCanvas key={current?.region.level} region={current?.region} arrival={current?.destination.arrival}
+        <LayersCanvas key={current?.region.level} region={current?.region} arrival={current?.destination.arrival} pointId={current?.pointId}
             view={current?.view} remembered={current?.remembered} navigating={navigating} floor={floor} onFloor={setFloor} onTravel={setRequest}
             onSceneReady={setActiveScene} error={error} retry={() => setAttempt((n) => n + 1)} />
     </div>;

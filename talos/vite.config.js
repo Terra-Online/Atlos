@@ -290,8 +290,11 @@ export default defineConfig({
             transform(code, id) {
                 if (!/\/src\/locale\/data\/ui\/[^/]+\.json$/.test(id)) return null;
                 const data = JSON.parse(code);
-                // Preserve the source translations for the preview's eventual release.
-                if (data.detail) delete data.detail.noclip;
+                if (data.detail?.noclip) {
+                    // The diorama action is public. Keep other preview labels in development.
+                    const { title, layers } = data.detail.noclip;
+                    data.detail.noclip = { title, layers };
+                }
                 return { code: JSON.stringify(data), map: null };
             },
         },

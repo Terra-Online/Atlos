@@ -58,6 +58,7 @@ interface UIOverlayProps {
     onToggleUI?: () => void;
     userGuideReady?: boolean;
     mapControls?: (sidebarOpen: boolean) => React.ReactNode;
+    mapLegend?: React.ReactNode;
     onSelectView?: (view: MapView, scope: MapScope) => void;
     onPrepareLayers?: () => void;
     zoom?: ZoomMap;
@@ -71,6 +72,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     onToggleUI,
     userGuideReady = false,
     mapControls,
+    mapLegend,
     onSelectView,
     onPrepareLayers,
     zoom,
@@ -258,6 +260,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
             >
                 {/* Scale Component */}
                 {(map || zoom) && <Scale map={map} zoom={zoom} />}
+                {mapLegend && <div className={styles.mapLegend}>{mapLegend}</div>}
 
                 {/* Switch Area: wrap both Region and Layer switches */}
                 {!isMobile && (
@@ -280,7 +283,8 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                 {isMobile && <LocatorButton variant="mobile" />}
 
                 {/* Detail Panel: hide on mobile (rendered inside SideBarMobile) */}
-                {!isMobile && <Detail />}
+                {!isMobile && <Detail onPreviewLayer={!mapControls && onSelectView
+                    ? (scope) => onSelectView('layers', scope) : undefined} />}
 
                 {/* Filter List: hide on mobile (rendered inside SideBarMobile) */}
                 {!isMobile && <FilterListDesktop isSidebarOpen={isSidebarOpen} />}

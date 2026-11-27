@@ -49,11 +49,9 @@ import { commitPointProgress } from '@/store/history';
 import { resolveMarkerBulkTargets } from '@/services/map/markerBulkActions';
 import classNames from 'classnames';
 import { useTranslateGame, useTranslateUI, useLocale } from '@/locale';
-
-// Keep the unreleased preview available locally without emitting its production chunk.
-const NoclipPreview = import.meta.env.DEV
-    ? React.lazy(() => import('@/pages/detail/NoclipPreview'))
-    : null;
+import { SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
+import type { MapScope } from '@/services/routing/mapView';
+import LayerPreview from './LayerPreview';
 
 // Category icon mapping
 const CATEGORY_ICON_MAP: Record<string, React.FC<React.SVGProps<SVGSVGElement>>> = {
@@ -74,6 +72,7 @@ type DetailTab = 'general' | 'comments';
 interface DetailProps {
     inline?: boolean;
     className?: string;
+    onPreviewLayer?: (scope: MapScope) => void;
 }
 
 const DETAIL_EXIT_DURATION_MS = 300;
@@ -115,7 +114,7 @@ const getTopRatedComment = (comments: UGCCommentNode[]): UGCComment | null => {
     ));
 };
 
-export const Detail = ({ inline = false, className }: DetailProps) => {
+export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProps) => {
     const ownerDocument = useAppDocument();
     /**
      * @type {import('../mapContainer/store/marker.type').IMarkerData}
@@ -690,10 +689,10 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
                                     </div>
                                 </>
                             )}
-                            {NoclipPreview && (
-                                <React.Suspense fallback={null}>
-                                    <NoclipPreview pointId={currentPoint.id} />
-                                </React.Suspense>
+                            {onPreviewLayer && (
+                                <LayerPreview key={currentPoint.id} pointId={currentPoint.id}
+                                    subregionKey={currentPoint.subregId} regionKey={SUBREGION_TO_REGION_MAP[currentPoint.subregId]}
+                                    onOpen={onPreviewLayer} />
                             )}
                             <div className={styles.detailDivider} data-label={tUI('detail.label.url')}></div>
                             <div className={styles.detailAction} data-act="share">

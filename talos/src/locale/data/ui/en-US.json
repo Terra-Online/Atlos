@@ -37,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Diorama preview",
       "title": "Scene preview",
       "open": "View location in the 3D scene"
     },

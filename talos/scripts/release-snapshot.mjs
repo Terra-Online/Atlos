@@ -64,6 +64,14 @@ export const normalizeLiveHtml = (source) =>
             '',
         )
         .replace(/<link\b[^>]*\brel=["']preconnect["'][^>]*>/gi, '');
+
+// The CN CDN drops indentation and blank lines from the Layers app shell.
+// Keep inline code and preformatted content byte-exact.
+const normalizeLayersHtml = (source) =>
+    normalizeLiveHtml(source).replace(
+        /<(script|style|textarea|pre)\b[^>]*>[\s\S]*?<\/\1>|(?<=>)[ \t]*(?:\r?\n[ \t]*)+(?=<)/gi,
+        (match, rawTextTag) => (rawTextTag ? match : '\n'),
+    );
 const json = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 const writeJson = (file, value) =>
     fs.writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
@@ -213,11 +221,11 @@ export const verifyLive = async (runner, dir, info, origin) => {
         });
         const html = Buffer.from(await response.arrayBuffer());
         const expected = await fs.readFile(path.join(dir, file), 'utf8');
+        const normalize = name === 'layers' ? normalizeLayersHtml : normalizeLiveHtml;
         if (
             !response.ok ||
             !response.headers.get('content-type')?.includes('text/html') ||
-            sha256(normalizeLiveHtml(html.toString())) !==
-                sha256(normalizeLiveHtml(expected))
+            sha256(normalize(html.toString())) !== sha256(normalize(expected))
         )
             throw new Error(
                 `Live entrypoint differs from the release snapshot: ${url.pathname}. Complete a full publish before publishing an app.`,

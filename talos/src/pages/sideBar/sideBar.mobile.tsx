@@ -12,6 +12,7 @@ import { Trigger } from '@/component/trigger/trigger';
 import { SidebarWindow } from './sidebarWindow';
 import { SidebarFilters, categoryCount } from './sidebarFilters';
 import Detail from '@/pages/detail/detail';
+import type { MapScope } from '@/services/routing/mapView';
 
 import { MARKER_TYPE_DICT } from '@/data/marker';
 import { useTranslateUI } from '@/locale';
@@ -26,13 +27,14 @@ interface SideBarProps {
   onToggle: (isOpen: boolean) => void;
   visible?: boolean;
   clusterDisabled?: boolean;
+  onPreviewLayer?: (scope: MapScope) => void;
 }
 
 const SNAP0_FALLBACK = 64; // px
 const SNAP0_COLLAPSED_EXTRA = 16; // px
 const TOP_ROW_MIN_SEARCH_PX = 48;
 
-const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clusterDisabled }) => {
+const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clusterDisabled, onPreviewLayer }) => {
   const t = useTranslateUI();
   const { height: vh } = useAppViewport();
   const filterList = useFilter();
@@ -276,7 +278,7 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clust
                 controls live outside the masked viewport so alpha masking cannot fade them. */}
             <div aria-hidden="true" style={{ height: topRowHeight || '3rem', flexShrink: 0 }} />
 
-            <Detail inline className={mobileStyles.mobileDetail} />
+            <Detail inline className={mobileStyles.mobileDetail} onPreviewLayer={onPreviewLayer} />
 
             {preparedCount > 0 && <div className={mobileStyles.filters}>
               <SidebarFilters preparedCount={preparedCount} mobile />

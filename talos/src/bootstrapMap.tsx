@@ -11,7 +11,7 @@ import { preloadMapTiles } from '@/services/map/preload';
 import { REGION_DICT } from '@/data/map';
 import { getInitialNavigationView, prepareInitialNavigation } from '@/services/map/navigation';
 import { applyMapEntry, applyPlanarView, readMapView } from '@/services/routing/entry';
-import { hasLayerPreview, mapViewUrl, readMapScope, type MapView } from '@/services/routing/mapView';
+import { hasLayerPreview, readMapHistory, readMapScope, writeMapHistory, type MapView } from '@/services/routing/mapView';
 import { PARAM_MAP_VIEW } from '@/services/routing/protocol';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
@@ -20,8 +20,9 @@ import { layerEntryScope } from '@/services/map/layerEntry';
 
 export async function bootstrapMap(defaultView: MapView = 'map') {
     const params = new URLSearchParams(window.location.search);
-    const requestedView = readMapView(window.location, defaultView);
-    const scope = readMapScope(params);
+    const saved = params.has(PARAM_MAP_VIEW) ? undefined : readMapHistory(window.history.state);
+    const requestedView = saved?.view ?? readMapView(window.location, defaultView);
+    const scope = readMapScope(params) ?? saved?.scope;
     const { currentRegionKey, currentSubregionKey } = useRegion.getState();
     const layerScope = requestedView === 'layers'
         ? scope ?? layerEntryScope(hasLayerPreview(currentRegionKey)
@@ -47,6 +48,7 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     }
 
     if (layerScope) applyPlanarView('map', layerScope);
+    else if (saved && requestedView !== 'layers') applyPlanarView(requestedView, scope);
     else applyMapEntry(window.location);
 
     // Data and the expected view's original tiles should not wait for UI font
@@ -76,14 +78,10 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     // Resource downloads above have been progressing during this preparation.
     await preloadMapFonts(await resources).catch((error: unknown) => console.warn('Initial map fonts unavailable:', error));
 
-    // The cleanup of share parameters must leave an explicit view restorable on reload.
-    if (layerScope || params.has(PARAM_MAP_VIEW)) {
+    if (saved || layerScope || params.has(PARAM_MAP_VIEW)) {
         const { currentRegionKey, currentSubregionKey } = useRegion.getState();
-        window.history.replaceState(window.history.state, '', mapViewUrl(
-            requestedView === 'layers' ? 'map' : requestedView,
-            { regionKey: currentRegionKey, subregionKey: currentSubregionKey },
-            window.location,
-        ));
+        writeMapHistory(requestedView === 'layers' ? 'map' : requestedView,
+            { regionKey: currentRegionKey, subregionKey: currentSubregionKey });
     }
     createRoot(rootElement).render(<MapPage />);
     loadDevTools();

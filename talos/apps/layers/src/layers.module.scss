@@ -29,14 +29,15 @@
     @include surface.map-surface;
 }
 
-.map {
+.map, .legend {
     --map-ink: #253837;
-    z-index: 2;
     color: var(--map-ink);
 }
 
-:global([data-theme='dark']) .map {
-    --map-ink: #e7eeea;
+.map { z-index: 2; }
+
+:global([data-theme='dark']) {
+    .map, .legend { --map-ink: #e7eeea; }
 }
 
 .viewport { position: absolute; inset: 0; z-index: 2; }
@@ -103,7 +104,6 @@
     inset: auto var(--legend-default-right) max(1rem, env(safe-area-inset-bottom)) auto;
     translate: calc(var(--legend-default-right) - var(--legend-right)) 0;
     transition: translate 0.24s curves.$standard-curve;
-    z-index: 3;
     box-sizing: border-box;
     min-width: min(9.5rem, var(--legend-available-width));
     max-width: var(--legend-available-width);
@@ -114,7 +114,6 @@
     box-shadow: 0 10px 28px rgba(palette.$black-0, .22), 0 2px 6px rgba(palette.$black-0, .12);
     -webkit-backdrop-filter: blur(8px) saturate(.92);
     backdrop-filter: blur(8px) saturate(.92);
-    color: var(--map-ink);
     font-family: 'HMSans_EN', 'HMSans', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-size: .7rem;
     font-weight: 500;
@@ -127,8 +126,6 @@
     background: rgba(palette.$black-1, .79);
     box-shadow: 0 10px 28px rgba(palette.$black-0, .42), 0 2px 6px rgba(palette.$black-0, .24);
 }
-
-:global([data-map-ui-hidden='true']) .legend { display: none; }
 
 // The floating detail shares the legend's corner through its exit animation.
 :global(.app:has([data-map-point-detail='floating'])) .legend {

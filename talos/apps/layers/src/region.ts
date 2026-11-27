@@ -1,3 +1,5 @@
+import type { MapScope } from '@/services/routing/mapView';
+
 export type Position = [number, number, number];
 export type Names = Record<string, string>;
 
@@ -94,21 +96,46 @@ export async function loadRegionIndex(signal: AbortSignal): Promise<RegionIndex>
     return regionIndex = index.regions;
 }
 
-export async function loadRegion(target: Destination, signal: AbortSignal): Promise<Region> {
-    signal.throwIfAborted();
+async function loadManifest(target: Destination, signal: AbortSignal): Promise<Manifest> {
     if (!isLayerLevel(target.level)) throw new Error('Invalid layer map level');
-    const cached = recentRegions.get(target.level);
-    if (cached?.regionKey === target.regionKey && cached.subregion === target.subregion) {
-        recentRegions.delete(target.level);
-        recentRegions.set(target.level, cached);
-        return cached;
-    }
     const manifest: Manifest = await (await readAsset(target.level + '.json', signal)).json();
     if (manifest.version !== 2 || manifest.level !== target.level || manifest.subregion !== target.subregion ||
         manifest.regionKey !== target.regionKey ||
         !new RegExp('^' + target.level + '-[a-f0-9]{12}\\.bin$').test(manifest.binary)) {
         throw new Error('Unsupported layer map region data');
     }
+    return manifest;
+}
+
+/** A subregion can contain separate scenes behind its own crossings. */
+export async function findLayerPointLevel(scope: MapScope, signal: AbortSignal): Promise<string | undefined> {
+    const { regionKey, subregionKey: subregion, pointId } = scope;
+    if (!subregion || !pointId) return;
+    const first = (await loadRegionIndex(signal))[subregion];
+    if (!first) return;
+    const pending = new Set([first]);
+    for (const level of pending) {
+        signal.throwIfAborted();
+        const cached = recentRegions.get(level);
+        const manifest = cached?.regionKey === regionKey && cached.subregion === subregion
+            ? cached : await loadManifest({ regionKey, subregion, level }, signal);
+        if (Object.prototype.hasOwnProperty.call(manifest.points, pointId)) return level;
+        for (const portal of manifest.portals) {
+            if (portal.regionKey === regionKey && portal.subregion === subregion) pending.add(portal.target);
+        }
+    }
+    return undefined;
+}
+
+export async function loadRegion(target: Destination, signal: AbortSignal): Promise<Region> {
+    signal.throwIfAborted();
+    const cached = recentRegions.get(target.level);
+    if (cached?.regionKey === target.regionKey && cached.subregion === target.subregion) {
+        recentRegions.delete(target.level);
+        recentRegions.set(target.level, cached);
+        return cached;
+    }
+    const manifest = await loadManifest(target, signal);
     const bytes = await (await readAsset(manifest.binary, signal, import.meta.env.VITE_LAYERS_GEOMETRY_BASE)).arrayBuffer();
     let offset = 0;
     const batches = manifest.batches.map(({ id, positions, indices }) => {

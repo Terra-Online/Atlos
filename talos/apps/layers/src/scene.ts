@@ -757,11 +757,14 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         locate(position: Position) {
             moveTo(world(position), Math.max(camera.zoom, 2, motion?.to.zoom ?? 0));
         },
-        focusPlace(position: Position) {
+        focusPlace(position: Position, pushIn = false) {
             camera.updateMatrixWorld();
             const center = world(position).applyMatrix4(camera.matrixWorldInverse);
+            const radius = pushIn ? Math.min(placeRadius, frameHeight / camera.zoom * 0.28) : placeRadius;
+            // A zoom cap relative to the whole scene can keep a point in a large scene far away.
+            if (pushIn) controls.maxZoom = Math.max(controls.maxZoom, frameHeight / (2 * radius));
             // Frame the surroundings of a site without a separate floor mesh.
-            const bounds = new Box3().setFromCenterAndSize(center, new Vector3(2 * placeRadius, 2 * placeRadius, 0));
+            const bounds = new Box3().setFromCenterAndSize(center, new Vector3(2 * radius, 2 * radius, 0));
             const { target, zoom } = fitProjectedBounds(bounds, getInsets(), camera, controls.maxZoom);
             moveTo(target, zoom);
         },

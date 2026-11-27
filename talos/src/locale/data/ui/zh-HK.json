@@ -37,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "箱庭預覽",
       "title": "場景預覽",
       "open": "在3D場景中查看位置"
     },

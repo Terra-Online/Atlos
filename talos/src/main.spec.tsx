@@ -18,10 +18,10 @@ vi.mock('./locale/fontLoader.ts', () => ({ fontLoader: startup.font }));
 vi.mock('@/locale', () => ({ i18nInitPromise: Promise.resolve(), preloadMapFonts: startup.mapFonts }));
 vi.mock('@/devtools/loadDevTool', () => ({ loadDevTools: startup.devtools }));
 vi.mock('@/services/routing', () => ({ applyUrlParams: startup.apply, resolveInitialRegion: startup.region, parseUrlState: () => startup.state }));
-vi.mock('@/services/routing/entry', () => ({ applyMapEntry: startup.entry }));
-vi.mock('@/data/marker', () => ({ loadRegionMarkers: startup.markers }));
+vi.mock('@/services/routing/entry', () => ({ applyMapEntry: startup.entry, readMapView: () => 'map' }));
+vi.mock('@/data/marker', () => ({ loadRegionMarkers: startup.markers, MARKER_TYPE_DICT: { tp_point: {} } }));
 vi.mock('@/services/map/preload', () => ({ preloadMapTiles: startup.tiles }));
-vi.mock('@/data/map', () => ({ REGION_DICT: { Wuling: { initialZoom: 2 } } }));
+vi.mock('@/data/map', () => ({ REGION_DICT: { Wuling: { initialZoom: 2, subregions: ['WL_11'] } } }));
 vi.mock('@/services/map/navigation', () => ({ prepareInitialNavigation: startup.prepare, getInitialNavigationView: () => startup.initial }));
 
 let root: HTMLElement;
@@ -38,7 +38,7 @@ beforeEach(() => {
     root.id = 'root';
     document.body.append(root);
 });
-afterEach(() => { root.remove(); vi.restoreAllMocks(); });
+afterEach(() => { root.remove(); vi.restoreAllMocks(); window.history.replaceState(null, '', '/'); });
 const bootstrap = async () => { await act(async () => { await import('./main'); await vi.dynamicImportSettled(); }); };
 
 it('starts region resources early and waits for navigation and both font gates before mounting', async () => {
@@ -70,6 +70,14 @@ it('preloads only a resolved shared point view, rather than the default region v
     await bootstrap();
     expect(startup.tiles).toHaveBeenCalledExactlyOnceWith('Wuling', startup.initial.view);
     expect(startup.render).toHaveBeenCalledOnce();
+});
+
+it('restores a point preview from history on a clean Layers URL', async () => {
+    const scope = { regionKey: 'Wuling', subregionKey: 'WL_11', pointId: '123' };
+    window.history.replaceState({ atlosMap: { view: 'layers', scope } }, '', '/layer/');
+    await bootstrap();
+    expect(startup.render.mock.calls[0]?.[0].props.initialLayerScope).toEqual(scope);
+    expect(startup.tiles).not.toHaveBeenCalled();
 });
 
 it('honors coordinate URLs and continues after recoverable navigation or map-font failures', async () => {

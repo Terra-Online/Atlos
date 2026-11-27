@@ -9,7 +9,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseTask, runTask } from './tasks.mjs';
 import { verifyArtifact, verifyOutput } from './release-artifact.mjs';
-import { hashFiles, verifyReferences } from './release-snapshot.mjs';
+import { hashFiles, verifyLive, verifyReferences } from './release-snapshot.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { createServer } from 'node:http';
 import { distribution, writeProductionReport } from './report-production.mjs';
@@ -772,6 +772,36 @@ test('out-of-band live entrypoint changes and shared-resource changes block app 
         /Shared resource changed/,
     );
     assert.equal(f.calls.length, before);
+});
+
+test('live Layers verification tolerates CDN indentation changes but detects changed inline scripts', async (t) => {
+    const f = await fixture(t);
+    const dir = path.join(f.root, 'dist/oss');
+    const html = [
+        '<html>',
+        '  <head>',
+        '    <script>const title = `>',
+        '  <`;</script>',
+        '',
+        '    <title>Layers</title>',
+        '  </head>',
+        '  <body>',
+        '    <div id="root"></div>',
+        '  </body>',
+        '</html>',
+    ].join('\n');
+    await f.write(path.join(dir, 'layer/index.html'), html);
+    let live = html.replace(/\n[ \t]*(?=<)/g, '\n').replace('\n\n', '\n');
+    live = live.replace('\n<`;', '\n  <`;');
+    const check = () => verifyLive(
+        { fetch: async () => new Response(live, { headers: { 'Content-Type': 'text/html' } }) },
+        dir,
+        { apps: ['layers'] },
+        'https://opendfieldmap.cn',
+    );
+    await check();
+    live = live.replace('\n  <`;', '\n<`;');
+    await assert.rejects(check(), /Live entrypoint differs.*\/layer\//);
 });
 
 test('missing stylesheet and module dependencies are rejected before any remote mutation', async (t) => {

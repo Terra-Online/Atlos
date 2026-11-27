@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import classNames from 'classnames';
 import { SquareButton } from '@/component/button/button';
 import { getLoadedSubregionMarkers } from '@/data/marker';
@@ -15,35 +15,26 @@ import { MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { getLayerByTier } from '@/store/layer';
 import { createTrackerIcon } from '@/services/map/locatorMarker';
-import { openMapPoint, registerSurfacePointNavigation } from '@/services/map/navigation';
+import { openMapPoint, registerSurfacePointNavigation, type SharedPointTarget } from '@/services/map/navigation';
 import { getSubregionName } from '@/services/map/subregionLabel';
 import { useDisplayedPointProgress } from '@/store/guideProgress';
 import { useMarkerStore } from '@/store/marker';
 import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore } from '@/store/locator';
 import useViewState, { type LayerView } from '@/store/viewState';
-import { useHideCompletedMarkers, useMobileDrawerSnapIndex, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
-import { connectionKinds, localName, visibleConnections, type Destination, type Portal, type Position, type Region } from './region';
+import { useHideCompletedMarkers, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
+import { localName, type Destination, type Portal, type Position, type Region } from './region';
 import { createScene, type MapScene, type RegionView } from './scene';
-import { elevationGradient } from './elevation';
-import { facilityStyle } from './facilityStyle';
 import { createMarkerOcclusion, markerBounds } from './annotationLayout';
 import { portalArrowSize } from './portalArrow';
 import styles from './layers.module.scss';
 import labelStyles from '@/pages/map/Label.module.scss';
 
-const legendGameKeys = {
-    rope: 'markerType.key.rope',
-    lift: 'markerType.key.elevator',
-    launch: 'markerType.key.boing_mushroom',
-    jumpMachine: 'markerType.key.bounce_device',
-};
-const elevationLabels: Partial<Record<string, string>> = {
-    'zh-CN': '海拔', 'zh-HK': '海拔', 'zh-TW': '海拔', 'ja-JP': '標高',
-};
+const previewPulseDuration = 3500;
 
-export function LayersCanvas({ region, arrival, view, remembered, navigating, floor, onFloor, onTravel, onSceneReady, error, retry }: {
+export function LayersCanvas({ region, arrival, pointId, view, remembered, navigating, floor, onFloor, onTravel, onSceneReady, error, retry }: {
     region?: Region;
     arrival?: Position;
+    pointId?: string;
     view?: RegionView;
     remembered?: LayerView;
     navigating: boolean;
@@ -59,13 +50,13 @@ export function LayersCanvas({ region, arrival, view, remembered, navigating, fl
     const painterRef = useRef<MarkerPainter>(null);
     const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
     const [scene, setScene] = useState<MapScene>();
+    const previewScene = useRef<MapScene>(undefined);
+    const previewPulse = useRef<{ pointId: string; until: number }>(undefined);
     const [graphicsError, setGraphicsError] = useState<string>();
     const { isMobile } = useDevice();
     const mobile = useRef(isMobile);
     useLayoutEffect(() => { mobile.current = isMobile; }, [isMobile]);
-    const drawerSnap = useMobileDrawerSnapIndex();
     const locale = useLocale();
-    const elevationLabel = elevationLabels[locale] ?? 'Elevation';
     const tGame = useTranslateGame();
     const tUI = useTranslateUI();
     const filter = useMarkerStore((s) => s.filter);
@@ -81,15 +72,6 @@ export function LayersCanvas({ region, arrival, view, remembered, navigating, fl
         && tracker.subregionKey === region.subregion && trackerMode !== 'off'
         ? [tracker.gameX, tracker.gameY, tracker.gameZ] : null, [tracker, trackerMode, region]);
     const tierById = useMemo(() => new Map(region?.floors.map(({ id, number }) => [id, number])), [region]);
-    const { legendKinds, mushroomTracks } = useMemo(() => {
-        const connections = visibleConnections(region?.connections ?? [], floor, tierById);
-        const visible = new Set(connections.map(({ kind }) => kind));
-        return {
-            legendKinds: connectionKinds.filter((kind) => visible.has(kind)),
-            mushroomTracks: connections.some(({ kind, positions }) => kind === 'launch' && positions.length === 2),
-        };
-    }, [region, floor, tierById]);
-    const legendItems = legendKinds.map((kind) => ({ kind, label: tGame(legendGameKeys[kind]) }));
     const markers = useMemo(() => {
         if (!region) return [];
         const types = new Set(filter);
@@ -191,7 +173,7 @@ export function LayersCanvas({ region, arrival, view, remembered, navigating, fl
     }, [scene, trackPosition]);
     useEffect(() => {
         if (!scene || !region) return;
-        return registerSurfacePointNavigation((target) => {
+        const navigate = (target: SharedPointTarget, preview = false) => {
             if (target.regionKey !== region.regionKey || (target.subregionKey && target.subregionKey !== region.subregion)) return;
             const marker = getLoadedSubregionMarkers(region.subregion).find(({ id }) => id === target.pointId);
             const point = region.points[target.pointId];
@@ -201,9 +183,22 @@ export function LayersCanvas({ region, arrival, view, remembered, navigating, fl
             openMapPoint(marker, target.content);
             onFloor(tier);
             scene.focus(tier);
-            scene.locate(point.position);
-        });
-    }, [scene, region, tierById, onFloor]);
+            if (preview) {
+                if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                    previewPulse.current = { pointId: target.pointId, until: performance.now() + previewPulseDuration };
+                }
+                scene.focusPlace(point.position, true);
+            } else {
+                scene.locate(point.position);
+            }
+        };
+        const unregister = registerSurfacePointNavigation(navigate);
+        if (pointId && previewScene.current !== scene) {
+            previewScene.current = scene;
+            navigate({ regionKey: region.regionKey, subregionKey: region.subregion, pointId }, true);
+        }
+        return unregister;
+    }, [scene, region, tierById, onFloor, pointId]);
 
     const labels = useMemo(() => {
         if (!region || !showLabels) return [];
@@ -225,13 +220,11 @@ export function LayersCanvas({ region, arrival, view, remembered, navigating, fl
             || localName(label.names, locale), [tGame, locale, regionCode, sitePath]);
     const placeText = floorLabels.map((label) => rubyFontText(localName(label.names, locale))).join('') +
         labels.map((label) => rubyFontText(labelText(label))).join('');
-    const legendText = region ? legendItems.map(({ label }) => label).join('') +
-        elevationLabel + region.elevation.join(' m ') + ' m' : '';
-    const portalAndLegendText = portals.map((portal) => rubyFontText(portalText(portal))).join('') + legendText;
+    const portalFontText = portals.map((portal) => rubyFontText(portalText(portal))).join('');
     const fontOwner = useFontRegion(useMemo(() => [
         { faces: ['h', 'r'], text: placeText, localized: 'game' },
-        { faces: locale === 'ja-JP' ? ['m'] : ['h'], text: portalAndLegendText, localized: 'game' },
-    ], [placeText, portalAndLegendText, locale]));
+        { faces: locale === 'ja-JP' ? ['m'] : ['h'], text: portalFontText, localized: 'game' },
+    ], [placeText, portalFontText, locale]));
     const attachTracker = useCallback((element: HTMLSpanElement | null) => {
         if (element) element.replaceChildren(createTrackerIcon().createIcon());
     }, []);
@@ -323,6 +316,7 @@ export function LayersCanvas({ region, arrival, view, remembered, navigating, fl
                     scene.markerPixelOccluded(cx, cy - radius, depth) && scene.markerPixelOccluded(cx, cy + radius, depth);
             }
             const hovered = scene.hoveredMarker();
+            const pulse = previewPulse.current;
             scene.drawMarkerSprites(sprites.length, (draw) => {
                 for (const { el, entry, x, y, alpha, depth } of sprites) {
                     const { art } = entry;
@@ -334,7 +328,8 @@ export function LayersCanvas({ region, arrival, view, remembered, navigating, fl
                     const state = {
                         selected: entry.selected || entry.isActive, checked: entry.completed, offLayer: entry.offLayer,
                         hover: el === hovered, focus: el.matches(':focus-visible'),
-                        pulsing: false, appearing: false, disappearing: false,
+                        pulsing: entry.isActive && entry.marker.id === pulse?.pointId && now < pulse.until,
+                        appearing: false, disappearing: false,
                     };
                     if (!motion.state || Object.keys(state).some((key) => {
                         const name = key as keyof typeof state;
@@ -411,28 +406,6 @@ export function LayersCanvas({ region, arrival, view, remembered, navigating, fl
                     {error && <SquareButton onClick={retry}>{locale.startsWith('zh-') ? '重试' : 'Retry'}</SquareButton>}
                 </div>}
             </div>
-            {region && !problem && (!isMobile || !drawerSnap) && <aside
-                className={classNames(styles.legend, isMobile && styles.mobileLegend)}>
-                {legendItems.length > 0 && <ul>
-                    {legendItems.map(({ kind, label }) => <li key={kind} data-kind={kind}
-                        style={{ '--facility-color': facilityStyle[kind].color } as CSSProperties}>
-                        <span className={styles.legendSwatch} aria-hidden="true"
-                            data-dashed={kind === 'jumpMachine' || (kind === 'launch' && mushroomTracks) || undefined}
-                            data-point-only={kind === 'launch' && !mushroomTracks || undefined}>
-                            <i data-shape={facilityStyle[kind].shape} />
-                        </span>
-                        {label}
-                    </li>)}
-                </ul>}
-                <div className={styles.elevationKey}>
-                    <div className={styles.elevationRamp} style={{ backgroundImage: elevationGradient }} />
-                    <div className={styles.elevationRange}>
-                        <span className={styles.elevationValue}>{region.elevation[0]} m</span>
-                        <span>{elevationLabel}</span>
-                        <span className={styles.elevationValue}>{region.elevation[1]} m</span>
-                    </div>
-                </div>
-            </aside>}
         </div>
     </div>;
 }

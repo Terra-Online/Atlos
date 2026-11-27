@@ -28,7 +28,7 @@ import useRegion from '@/store/region';
 import { useLayerStore } from '@/store/layer';
 import { useMarkerStore } from '@/store/marker';
 import { applyPlanarView, readMapView } from '@/services/routing/entry';
-import { hasLayerPreview, mapViewUrl, readMapScope, type MapScope, type MapView } from '@/services/routing/mapView';
+import { hasLayerPreview, readMapHistory, readMapScope, writeMapHistory, type MapScope, type MapView } from '@/services/routing/mapView';
 import { hasSatelliteTiles } from '@/services/map/tileCoverage';
 import { layerEntryScope } from '@/services/map/layerEntry';
 import type { LayerChrome } from '../../apps/layers/src/LayerSurface';
@@ -92,32 +92,38 @@ function MapPage({ initialLayerScope }: MapPageProps) {
         }
     }, [isLayers]);
     const selectView = useCallback((view: MapView, scope: MapScope, replace = false) => {
-        const destination = view === 'layers' && !isLayers ? layerEntryScope(scope, mapInstance) : scope;
+        const destination = view === 'layers' && !isLayers && !scope.pointId ? layerEntryScope(scope, mapInstance) : scope;
         const available = view === 'layers' && !hasLayerPreview(destination.regionKey) ||
             view === 'satellite' && !hasSatelliteTiles(destination.regionKey) ? 'map' : view;
-        const url = mapViewUrl(available, destination, window.location);
         if (replace) {
-            window.history.replaceState(window.history.state, '', url);
+            writeMapHistory(available, destination);
         } else {
             const { currentRegionKey, currentSubregionKey } = useRegion.getState();
             const { satellite, currentLayer } = useLayerStore.getState();
             const previous = isLayers ? 'layers' :
                 satellite && currentLayer === 'M' && hasSatelliteTiles(currentRegionKey) ? 'satellite' : 'map';
-            const previousScope = {
+            const saved = isLayers ? readMapHistory(window.history.state)?.scope ?? layerScope : undefined;
+            const previousScope: MapScope = {
                 regionKey: currentRegionKey,
                 subregionKey: currentSubregionKey ?? useMarkerStore.getState().visibleSubregionKey,
             };
-            const previousUrl = mapViewUrl(previous, previousScope, window.location);
-            window.history.replaceState(window.history.state, '', previousUrl);
-            if (url.href !== previousUrl.href) window.history.pushState(null, '', url);
+            if (saved?.regionKey === previousScope.regionKey && saved.subregionKey === previousScope.subregionKey) {
+                previousScope.pointId = saved.pointId;
+            }
+            writeMapHistory(previous, previousScope);
+            if (available !== previous || destination.regionKey !== previousScope.regionKey ||
+                destination.subregionKey !== previousScope.subregionKey || destination.pointId !== previousScope.pointId) {
+                writeMapHistory(available, destination, false);
+            }
         }
         activateView(available, destination);
-    }, [activateView, isLayers, mapInstance]);
+    }, [activateView, isLayers, layerScope, mapInstance]);
     useEffect(() => {
-        const restore = () => {
-            const scope = readMapScope(new URLSearchParams(window.location.search));
+        const restore = (event: PopStateEvent) => {
+            const entry = readMapHistory(event.state);
+            const scope = entry?.scope ?? readMapScope(new URLSearchParams(window.location.search));
             if (!scope) return;
-            const view = readMapView(window.location);
+            const view = entry?.view ?? readMapView(window.location);
             activateView(view === 'layers' && !hasLayerPreview(scope.regionKey) ? 'map' : view, scope);
         };
         window.addEventListener('popstate', restore);
@@ -259,7 +265,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                 {/* Map layer - always fill the entire window */}
                 <ErrorBoundary key={isLayers ? 'layers' : 'map'}>
                     {layerScope ? <Suspense fallback={<LayerLoading />}>
-                        <LayerSurface key={layerScope.regionKey + ':' + layerScope.subregionKey}
+                        <LayerSurface key={layerScope.regionKey + ':' + layerScope.subregionKey + ':' + (layerScope.pointId ?? '')}
                             entryScope={layerScope} onSelectView={selectView} onChromeChange={setLayerChrome} />
                     </Suspense> : <Map onMapReady={handleMapReady} />}
                 </ErrorBoundary>
@@ -272,6 +278,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                     onToggleUI={toggleUI}
                     userGuideReady={userGuideReady}
                     mapControls={isLayers ? layerChrome?.controls ?? pendingLayerControls : undefined}
+                    mapLegend={isLayers ? layerChrome?.legend : undefined}
                     onSelectView={selectView}
                     onPrepareLayers={prepareLayers}
                     zoom={isLayers ? layerChrome?.zoom : undefined}
@@ -283,6 +290,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                     onToggle={handleSidebarToggle}
                     visible={uiVisible}
                     clusterDisabled={isLayers}
+                    onPreviewLayer={isLayers ? undefined : (scope) => selectView('layers', scope)}
                 />
             </div>
         </StrictMode>
