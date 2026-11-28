@@ -8,6 +8,10 @@
         />
         <meta name="theme-color" content="#f2f2eb" />
         <meta name="description" content="%HUB_PAGE_DESCRIPTION%" />
+        <% if (cdnOrigin) { %>
+        <link rel="preconnect" href="<%= cdnOrigin %>" crossorigin />
+        <% } %>
+        <% if (useGoogleFonts) { %>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link
@@ -16,6 +20,7 @@
             as="style"
             onload="this.rel='stylesheet'"
         />
+        <% } %>
         <title>%HUB_PAGE_TITLE%</title>
     </head>
     <body>

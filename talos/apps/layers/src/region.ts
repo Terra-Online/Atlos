@@ -102,11 +102,42 @@ interface Manifest {
 export interface GeometrySize {
     positions: number;
     indices: number;
+    indexType?: 'u16' | 'u32';
 }
 
 export interface Geometry {
     positions: Float32Array;
-    indices: Uint32Array;
+    indices: Uint16Array | Uint32Array;
+}
+
+const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0 && value % 3 === 0;
+
+export function isGeometrySize(size: GeometrySize): boolean {
+    return size != null && validCount(size.positions) && validCount(size.indices) &&
+        (size.indexType === undefined || size.indexType === 'u16' || size.indexType === 'u32');
+}
+
+export function decodeGeometry(bytes: ArrayBuffer, parts: readonly GeometrySize[], error: string): Geometry[] {
+    const view = new DataView(bytes);
+    let offset = 0;
+    const geometries = parts.map((part) => {
+        if (!isGeometrySize(part)) throw new Error(error);
+        const { positions, indices, indexType } = part;
+        const narrow = indexType === 'u16';
+        const indexOffset = offset + positions * 4;
+        const indexEnd = indexOffset + indices * (narrow ? 2 : 4);
+        // An odd number of Uint16 indices leaves two bytes before the next aligned block.
+        const end = indexEnd + (narrow && indices % 2 ? 2 : 0);
+        if (end > bytes.byteLength || (end > indexEnd && view.getUint16(indexEnd) !== 0)) throw new Error(error);
+        const geometry = {
+            positions: new Float32Array(bytes, offset, positions),
+            indices: narrow ? new Uint16Array(bytes, indexOffset, indices) : new Uint32Array(bytes, indexOffset, indices),
+        };
+        offset = end;
+        return geometry;
+    });
+    if (offset !== bytes.byteLength) throw new Error(error);
+    return geometries;
 }
 
 interface LandmarkStyle {
@@ -140,8 +171,74 @@ export const defaultDestination: Destination = { regionKey: 'Wuling', subregion:
 export type RegionIndex = Record<string, string>;
 const levelPattern = /^(?:map0[12]_lv|indie_dg|dung01_wrdg)\d{3}$/;
 export const isLayerLevel = (level: string) => levelPattern.test(level);
+interface Request<T> {
+    controller: AbortController;
+    promise: Promise<T>;
+    readers: number;
+}
+
 let regionIndex: RegionIndex | undefined;
+const manifests = new Map<string, Manifest>();
 const recentRegions = new Map<string, Region>();
+const recentLandmarks = new Map<string, Landmark>();
+const pendingIndex = new Map<string, Request<RegionIndex>>();
+const pendingManifests = new Map<string, Request<Manifest>>();
+const pendingRegions = new Map<string, Request<Region>>();
+const pendingLandmarks = new Map<string, Request<Landmark>>();
+
+export function indexedLayerDestination({ regionKey, subregionKey }: MapScope, available: RegionIndex,
+    subregions: readonly string[]): Destination | undefined {
+    const subregion = subregionKey ?? subregions.find((id) => available[id]);
+    const level = subregion && available[subregion];
+    if (subregion && level) return { regionKey, subregion, level };
+    return undefined;
+}
+
+function shareLoad<T>(pending: Map<string, Request<T>>, key: string, signal: AbortSignal | undefined,
+    load: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    signal?.throwIfAborted();
+    let request = pending.get(key);
+    if (!request) {
+        const controller = new AbortController();
+        const started: Request<T> = {
+            controller, readers: 0,
+            promise: load(controller.signal).finally(() => {
+                if (pending.get(key) === started) pending.delete(key);
+            }),
+        };
+        pending.set(key, started);
+        request = started;
+    }
+    const shared = request;
+    shared.readers++;
+    if (!signal) return shared.promise;
+    return new Promise((resolve, reject) => {
+        const abort = () => {
+            // A canceled consumer must not interrupt a prefetch or another view.
+            if (--shared.readers === 0 && pending.get(key) === shared) {
+                pending.delete(key);
+                shared.controller.abort();
+            }
+            reject(
+                signal.reason instanceof Error
+                    ? signal.reason
+                    : new DOMException(typeof signal.reason === 'string' ? signal.reason : 'Aborted', 'AbortError'),
+            );
+        };
+        signal.addEventListener('abort', abort, { once: true });
+        void shared.promise.then(resolve, reject).finally(() => {
+            signal.removeEventListener('abort', abort);
+        });
+    });
+}
+
+function rememberRecent<T>(cache: Map<string, T>, key: string, value: T) {
+    // Keep only the two most recently used sets of decoded geometry.
+    cache.delete(key);
+    cache.set(key, value);
+    if (cache.size > 2) cache.delete(cache.keys().next().value!);
+    return value;
+}
 
 export function localName(names: Names, locale: string): string {
     return names[locale] ?? names['en-US'] ?? names['zh-CN'] ?? '';
@@ -158,24 +255,35 @@ export async function readGeometryAsset(file: string, signal: AbortSignal): Prom
     return (await readAsset(file, signal, import.meta.env.VITE_LAYERS_GEOMETRY_BASE)).arrayBuffer();
 }
 
-export async function loadRegionIndex(signal: AbortSignal): Promise<RegionIndex> {
-    signal.throwIfAborted();
+export async function loadRegionIndex(signal?: AbortSignal): Promise<RegionIndex> {
+    signal?.throwIfAborted();
     if (regionIndex) return regionIndex;
-    const index: { version: number; regions: RegionIndex } = await (await readAsset('index.json', signal)).json();
-    if (index.version !== 2 || !index.regions?.[defaultDestination.subregion] ||
-        Object.entries(index.regions).some(([id, level]) => !/^(?:WL|VL|ES)_\d+$/.test(id) || !isLayerLevel(level))) {
-        throw new Error('Unsupported layer map region index');
-    }
-    signal.throwIfAborted();
-    return regionIndex = index.regions;
+    return shareLoad(pendingIndex, 'index.json', signal, async (shared) => {
+        const index: { version: number; regions: RegionIndex } = await (await readAsset('index.json', shared)).json();
+        if (index.version !== 2 || !index.regions?.[defaultDestination.subregion] ||
+            Object.entries(index.regions).some(([id, level]) => !/^(?:WL|VL|ES)_\d+$/.test(id) || !isLayerLevel(level))) {
+            throw new Error('Unsupported layer map region index');
+        }
+        shared.throwIfAborted();
+        return regionIndex = index.regions;
+    });
 }
 
 async function loadManifest(target: Destination, signal: AbortSignal): Promise<Manifest> {
+    signal.throwIfAborted();
     if (!isLayerLevel(target.level)) throw new Error('Invalid layer map level');
-    const manifest: Manifest = await (await readAsset(target.level + '.json', signal)).json();
-    if (manifest.version !== 2 || manifest.level !== target.level || manifest.subregion !== target.subregion ||
-        manifest.regionKey !== target.regionKey ||
-        !new RegExp('^' + target.level + '-[a-f0-9]{12}\\.bin$').test(manifest.binary)) {
+    const { level } = target;
+    const manifest = manifests.get(level) ?? await shareLoad(pendingManifests, level, signal, async (shared) => {
+        const data: Manifest = await (await readAsset(level + '.json', shared)).json();
+        if (data.version !== 2 || data.level !== level || !new RegExp('^' + level + '-[a-f0-9]{12}\\.bin$').test(data.binary)) {
+            throw new Error('Unsupported layer map region data');
+        }
+        shared.throwIfAborted();
+        manifests.set(level, data);
+        return data;
+    });
+    if (manifest.subregion !== target.subregion || manifest.regionKey !== target.regionKey) {
+        if (manifests.get(level) === manifest) manifests.delete(level);
         throw new Error('Unsupported layer map region data');
     }
     return manifest;
@@ -206,46 +314,39 @@ export async function loadTerrain(source: TerrainSource, signal: AbortSignal): P
     const cached = [...recentRegions.values()].find(({ binary }) => binary === source.binary);
     if (cached) return { binary: cached.binary, batches: cached.batches };
     const bytes = await readGeometryAsset(source.binary, signal);
-    let offset = 0;
-    const batches = source.batches.map(({ id, positions, indices }) => {
-        const points = new Float32Array(bytes, offset, positions);
-        offset += points.byteLength;
-        const triangles = new Uint32Array(bytes, offset, indices);
-        offset += triangles.byteLength;
-        return { id, positions: points, indices: triangles };
-    });
-    if (offset !== bytes.byteLength) throw new Error('Layer map geometry size does not match its manifest');
+    const geometry = decodeGeometry(bytes, source.batches, 'Layer map geometry size does not match its manifest');
     signal.throwIfAborted();
-    return { binary: source.binary, batches };
+    return { binary: source.binary, batches: source.batches.map(({ id }, index) => ({ id, ...geometry[index] })) };
 }
 
-export async function loadRegion(target: Destination, signal: AbortSignal, prepared?: Terrain): Promise<Region> {
-    signal.throwIfAborted();
+export async function loadRegion(target: Destination, signal?: AbortSignal, prepared?: Terrain): Promise<Region> {
+    signal?.throwIfAborted();
     const cached = recentRegions.get(target.level);
     if (cached?.regionKey === target.regionKey && cached.subregion === target.subregion) {
-        recentRegions.delete(target.level);
-        recentRegions.set(target.level, cached);
-        return cached;
+        return rememberRecent(recentRegions, target.level, cached);
     }
-    const manifest = await loadManifest(target, signal);
-    const { batches } = prepared?.binary === manifest.binary ? prepared : await loadTerrain(manifest, signal);
-    signal.throwIfAborted();
-    const region = { ...manifest, batches };
-    recentRegions.set(target.level, region);
-    // Revisit the last scene without holding its WebGL resources alive.
-    if (recentRegions.size > 2) recentRegions.delete(recentRegions.keys().next().value!);
-    return region;
+    const key = [target.regionKey, target.subregion, target.level].join('/');
+    return shareLoad(pendingRegions, key, signal, async (shared) => {
+        const manifest = await loadManifest(target, shared);
+        const { batches } = prepared?.binary === manifest.binary ? prepared : await loadTerrain(manifest, shared);
+        shared.throwIfAborted();
+        return rememberRecent(recentRegions, target.level, { ...manifest, batches });
+    });
+}
+
+export async function loadRegionLandmark(target: Destination, signal: AbortSignal): Promise<Landmark | undefined> {
+    return loadLandmark(await loadManifest(target, signal), signal);
 }
 
 export async function loadLandmark(region: LandmarkSource, signal: AbortSignal): Promise<Landmark | undefined> {
+    signal.throwIfAborted();
     const landmark = region.landmark;
     if (!landmark) return;
     const { binary, rotors = [], styles = [] } = landmark;
     const parts = [landmark, ...rotors];
-    const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0 && value % 3 === 0;
     const validPoint = (point: Position) => point?.length === 3 && point.every(Number.isFinite);
     if (!new RegExp('^' + region.level + '-landmarks-[a-f0-9]{12}[.]bin$').test(binary) ||
-        parts.some(({ positions, indices }) => !validCount(positions) || !validCount(indices)) ||
+        !parts.every(isGeometrySize) ||
         styles.some(({ start, count, color, opacity }, index) => {
             const previous = styles[index - 1];
             return !validCount(start) || !validCount(count) || !count || start + count > landmark.indices ||
@@ -259,20 +360,20 @@ export async function loadLandmark(region: LandmarkSource, signal: AbortSignal):
             !motion.angles.every((angle) => Number.isFinite(angle) && Math.abs(angle) <= Math.PI + 1e-6))))) {
         throw new Error('Unsupported landmark geometry');
     }
+    const cached = recentLandmarks.get(binary);
+    if (cached) return rememberRecent(recentLandmarks, binary, cached);
+    return shareLoad(pendingLandmarks, binary, signal, async (shared) => {
+        const geometry = await readLandmark(landmark, shared);
+        return rememberRecent(recentLandmarks, binary, geometry);
+    });
+}
+
+async function readLandmark(landmark: NonNullable<Manifest['landmark']>, signal: AbortSignal): Promise<Landmark> {
+    const { binary, rotors = [] } = landmark;
     const bytes = await readGeometryAsset(binary, signal);
-    const size = parts.reduce((size, { positions, indices }) => size + (positions + indices) * 4, 0);
-    if (bytes.byteLength !== size) throw new Error('Landmark geometry size does not match its manifest');
+    const [base, ...geometry] = decodeGeometry(bytes, [landmark, ...rotors],
+        'Landmark geometry size does not match its manifest');
     signal.throwIfAborted();
-    let offset = 0;
-    const read = ({ positions, indices }: GeometrySize): Geometry => {
-        const geometry = {
-            positions: new Float32Array(bytes, offset, positions),
-            indices: new Uint32Array(bytes, offset + positions * 4, indices),
-        };
-        offset += (positions + indices) * 4;
-        return geometry;
-    };
-    const base = read(landmark);
     return { base, styles: landmark.styles,
-        rotors: rotors.map(({ positions, indices, ...spin }) => ({ ...spin, ...read({ positions, indices }) })) };
+        rotors: rotors.map(({ positions, indices, indexType, ...spin }, index) => ({ ...spin, ...geometry[index] })) };
 }

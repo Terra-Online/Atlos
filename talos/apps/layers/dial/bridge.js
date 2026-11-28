@@ -91,15 +91,20 @@ async function geometry(parts, project, yieldTask) {
     return result;
 }
 
-async function nativeValley(assetUrl, signal) {
+async function loadValley(assetUrl, signal) {
     const response = await fetch(assetUrl('atlos-valley.json'), { signal });
     if (!response.ok) throw new Error('Could not load the Region01 catalog');
     const meta = await response.json();
     if (!meta) return;
+    signal.throwIfAborted();
     const data = await fetch(assetUrl(meta.binary), { signal });
     if (!data.ok) throw new Error('Could not load the Region01 mountain');
     const bytes = await data.arrayBuffer();
     signal.throwIfAborted();
+    return { meta, bytes };
+}
+
+function nativeValley({ meta, bytes }) {
     let offset = 0;
     const values = meta.counts.map((count, i) => {
         const array = i === 4 ? new Uint32Array(bytes, offset, count) : new Float32Array(bytes, offset, count);
@@ -157,11 +162,14 @@ export function createDialRuntime(canvas, assetBase, regionKey) {
     const nativeDomain = regionKey === 'Wuling';
     const valley = regionKey === 'Valley_4';
     const engine = createEngine(canvas, assetUrl, nativeDomain);
-    const ready = engine.ready.then((scene) => createOverview(canvas, assetUrl, engine, scene, nativeDomain, valley));
+    const valleyAssets = valley ? loadValley(assetUrl, engine.signal) : undefined;
+    // The catalog can fail before the engine is ready to configure the overview.
+    void valleyAssets?.catch(() => {});
+    const ready = engine.ready.then((scene) => createOverview(canvas, engine, scene, nativeDomain, valley, valleyAssets));
     return { ready, dispose: engine.dispose };
 }
 
-function createOverview(canvas, assetUrl, engine, { built, picking, parallax, materials }, nativeDomain, valley) {
+function createOverview(canvas, engine, { built, picking, parallax, materials }, nativeDomain, valley, valleyAssets) {
     const {
         signal, camera, state, viewport, navigation, resize, bindFrame, bindLimit, requestRender,
         queueHover, refreshNormalMats, setParallax, lockParallax, setPaused, warmRender, createMaterial, shared,
@@ -377,8 +385,10 @@ function createOverview(canvas, assetUrl, engine, { built, picking, parallax, ma
         async configure(regions, callbacks) {
             state.maxSize = farthest;
             built.region02.visible = nativeDomain;
-            if (valley) valleySource = await nativeValley(assetUrl, signal);
+            const assets = valleyAssets && await valleyAssets;
             signal.throwIfAborted();
+            if (assets) valleySource ??= nativeValley(assets);
+            valleyAssets = undefined;
             if (valleySource) {
                 extra.matrix.copy(authoredTransform(valleySource.mount))
                     .multiply(authoredTransform(valleySource.mountain.slice(0, -1)));

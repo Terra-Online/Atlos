@@ -6,8 +6,8 @@ import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
 import useViewState, { type LayerView } from '@/store/viewState';
 import { hasLayerPreview, writeMapHistory, type MapScope, type MapView } from '@/services/routing/mapView';
-import { findLayerPointLevel, isLayerLevel, loadRegion, loadRegionIndex, type Destination, type FacilityKind, type Floor,
-    type Region, type RegionIndex } from './region';
+import { findLayerPointLevel, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex, loadRegionLandmark,
+    type Destination, type FacilityKind, type Floor, type Region, type RegionIndex } from './region';
 import type { ZoomMap } from '@/pages/scale/scale';
 import { LayersCanvas } from './LayersCanvas';
 import { MapControls } from './MapControls';
@@ -67,13 +67,11 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     }, []);
 
     const openRegion = useCallback((scope: MapScope, available: RegionIndex, replace = false, pointLevel?: string) => {
-        const { regionKey, subregionKey } = scope;
-        const subregion = subregionKey ?? REGION_DICT[regionKey].subregions.find((id) => available[id]);
-        const level = subregion && available[subregion];
-        if (subregion && level) {
-            const saved = replace ? useViewState.getState().getLayerView(subregion) : undefined;
-            const targetLevel = pointLevel ?? (saved && isLayerLevel(saved.level) ? saved.level : level);
-            setRequest({ regionKey, subregion, level: targetLevel, pointId: pointLevel ? scope.pointId : undefined });
+        const target = indexedLayerDestination(scope, available, REGION_DICT[scope.regionKey].subregions);
+        if (target) {
+            const saved = replace ? useViewState.getState().getLayerView(target.subregion) : undefined;
+            const level = pointLevel ?? (saved && isLayerLevel(saved.level) ? saved.level : target.level);
+            setRequest({ ...target, level, pointId: pointLevel ? scope.pointId : undefined });
             return;
         }
         onSelectView('map', scope, replace);
@@ -156,6 +154,14 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
         });
         return () => abort.abort();
     }, [request, attempt]);
+
+    useEffect(() => {
+        if (!request || !showLandmarks) return;
+        const abort = new AbortController();
+        // The scene joins this download once the terrain and markers are ready.
+        void loadRegionLandmark(request, abort.signal).catch(() => undefined);
+        return () => abort.abort();
+    }, [request, attempt, showLandmarks]);
 
     const selectRegion = useCallback((regionKey: string, subregion?: string) => {
         if (worldOpen && !subregion && hasLayerPreview(regionKey)) {

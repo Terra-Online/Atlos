@@ -20,6 +20,7 @@ import { useKeyboardShortcuts } from '@/pages/settings/useShortcuts';
 import { useMapMultiSelect } from '@/services/map/selection/useMapMultiSelect';
 import { useLocator } from '@/pages/map/useLocator';
 import { useIsUserGuideOpen } from '@/store/uiPrefs';
+import { useHasPendingWelcomeGuide } from '@/store/userGuide';
 import { useLocatorStore } from '@/store/locator';
 import { useUIVisibility } from '@/pages/uiOverlay/useUIVisibility';
 import { observeProgressStorage } from '@/store/userRecord';
@@ -140,6 +141,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
     const UserGuide = useRetryImport(loadUserGuide, shouldLoadUserGuide)?.default;
     const [userGuideReady, setUserGuideReady] = useState(false);
     const isUserGuideOpen = useIsUserGuideOpen();
+    const hasPendingWelcomeGuide = useHasPendingWelcomeGuide(!isDesktop);
     const locatorAuthOpen = useLocatorStore((state) => state.authOpen);
 
     // Keyboard shortcuts & map multi-select
@@ -201,10 +203,11 @@ function MapPage({ initialLayerScope }: MapPageProps) {
             setShouldLoadUserGuide(true);
             return;
         }
+        if (!hasPendingWelcomeGuide) return;
 
         const id = globalThis.setTimeout(() => setShouldLoadUserGuide(true), 0);
         return () => globalThis.clearTimeout(id);
-    }, [isUserGuideOpen, shouldLoadUserGuide]);
+    }, [hasPendingWelcomeGuide, isUserGuideOpen, shouldLoadUserGuide]);
 
     // Track previous sidebar state to detect actual toggles
     const prevSidebarOpenRef = useRef(isSidebarOpen);
@@ -277,7 +280,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                     visible={uiVisible}
                     showVisibilityControl={showVisibilityControl}
                     onToggleUI={toggleUI}
-                    userGuideReady={userGuideReady}
+                    userGuideReady={userGuideReady || (!isUserGuideOpen && !hasPendingWelcomeGuide)}
                     mapControls={isLayers ? layerChrome?.controls ?? pendingLayerControls : undefined}
                     mapLegend={isLayers ? layerChrome?.legend : undefined}
                     showScopeIndicator={!isLayers || !layerChrome?.overview}

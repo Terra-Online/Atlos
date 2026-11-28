@@ -15,7 +15,8 @@ import { hasLayerPreview, readMapHistory, readMapScope, writeMapHistory, type Ma
 import { PARAM_MAP_VIEW } from '@/services/routing/protocol';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
-import { defaultDestination } from '../apps/layers/src/region';
+import useViewState from '@/store/viewState';
+import { defaultDestination, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex } from '../apps/layers/src/region';
 import { layerEntryScope } from '@/services/map/layerEntry';
 
 export async function bootstrapMap(defaultView: MapView = 'map') {
@@ -34,6 +35,15 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     if (!rootElement) throw new Error('Root element #root was not found');
 
     if (liveLayerScope) {
+        void import('../apps/layers/src/LayerSurface').catch(() => undefined);
+        void loadRegionIndex().then(async (available) => {
+            if (liveLayerScope.pointId) return;
+            const target = indexedLayerDestination(liveLayerScope, available, REGION_DICT[liveLayerScope.regionKey].subregions);
+            if (!target) return;
+            // The live view must resolve remembered alternate scenes and point links.
+            const saved = useViewState.getState().getLayerView(target.subregion);
+            if (!saved || !isLayerLevel(saved.level) || saved.level === target.level) await loadRegion(target);
+        }).catch(() => undefined);
         useRegion.setState({
             currentRegionKey: liveLayerScope.regionKey,
             currentSubregionKey: liveLayerScope.subregionKey,

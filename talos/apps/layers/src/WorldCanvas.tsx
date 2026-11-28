@@ -32,7 +32,8 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
     onHover: (subregion?: string) => void;
     terrain: RefObject<Map<string, Terrain>>;
 }) {
-    const [scene, setScene] = useState<OverviewScene>();
+    const [created, setCreated] = useState<{ regionKey: string; scene: OverviewScene }>();
+    const scene = enabled && created?.regionKey === regionKey ? created.scene : undefined;
     const [problem, setProblem] = useState<string>();
     const [attempt, setAttempt] = useState(0);
     const [assetAttempt, setAssetAttempt] = useState(0);
@@ -47,7 +48,7 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
         const { signal } = controller;
         const levels = new Map(regions.map(({ subregion, level }) => [subregion, level]));
         let map: OverviewScene | undefined;
-        setScene(undefined);
+        setCreated(undefined);
         setProblem(undefined);
         setAssetProblem(undefined);
         setPending(1);
@@ -74,7 +75,7 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
                 map = createWorldScene(container, regions, mode, regionKey, open, labels, hover);
             }
             map.setPaused(activeMode.current !== mode);
-            setScene(map);
+            setCreated({ regionKey, scene: map });
         })().catch((reason: Error) => {
             if (!signal.aborted) setProblem(reason.message);
         });
@@ -158,8 +159,12 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     const [manifest, setManifest] = useState<Manifest>();
     const [manifestProblem, setManifestProblem] = useState<string>();
     const [attempt, setAttempt] = useState(0);
-    const [keepMesh, setKeepMesh] = useState(mode === 'mesh');
-    const [keepDial, setKeepDial] = useState(mode === 'dial');
+    const [visited, setVisited] = useState({ regionKey, mesh: mode === 'mesh', dial: mode === 'dial' });
+    const sameRegion = visited.regionKey === regionKey;
+    if (!sameRegion || !visited[mode]) {
+        setVisited({ regionKey, mesh: mode === 'mesh' || (sameRegion && visited.mesh),
+            dial: mode === 'dial' || (sameRegion && visited.dial) });
+    }
     const terrain = useRef(new Map<string, Terrain>());
     const meshHost = useRef<HTMLDivElement>(null);
     const dialHost = useRef<HTMLDivElement>(null);
@@ -195,14 +200,10 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     const placeLabels = useRef<(labels: WorldLabel[], width: number, height: number) => void>(undefined);
     const clearLabels = useRef<() => void>(undefined);
     useLayoutEffect(() => { enter.current = onEnter; }, [onEnter]);
-    useLayoutEffect(() => {
-        activeMode.current = mode;
-        if (mode === 'mesh') setKeepMesh(true);
-        else setKeepDial(true);
-    }, [mode]);
+    useLayoutEffect(() => { activeMode.current = mode; }, [mode]);
     const options = { regionKey, regions, manifest, startRegion, activeMode, enter, place: placeLabels, onHover, terrain };
-    const mesh = useOverviewScene({ ...options, enabled: keepMesh || mode === 'mesh', mode: 'mesh', host: meshHost });
-    const dial = useOverviewScene({ ...options, enabled: keepDial || mode === 'dial', mode: 'dial', host: dialHost });
+    const mesh = useOverviewScene({ ...options, enabled: mode === 'mesh' || (sameRegion && visited.mesh), mode: 'mesh', host: meshHost });
+    const dial = useOverviewScene({ ...options, enabled: mode === 'dial' || (sameRegion && visited.dial), mode: 'dial', host: dialHost });
     const selected = mode === 'mesh' ? mesh : dial;
     const { scene, pending, problem, assetProblem } = selected;
     const meshScene = mesh.scene;
@@ -212,17 +213,6 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     useLayoutEffect(() => {
         if (meshScene?.mode === 'mesh') meshScene.setBridgeTheme(theme === 'dark');
     }, [meshScene, theme]);
-
-    useEffect(() => {
-        if (mode !== 'mesh' || keepDial || !meshScene || mesh.pending || mesh.problem || mesh.assetProblem) return;
-        const prepare = () => setKeepDial(true);
-        if (typeof requestIdleCallback === 'function') {
-            const id = requestIdleCallback(prepare);
-            return () => cancelIdleCallback(id);
-        }
-        const timer = window.setTimeout(prepare, 60);
-        return () => window.clearTimeout(timer);
-    }, [mode, keepDial, meshScene, mesh.pending, mesh.problem, mesh.assetProblem]);
 
     useLayoutEffect(() => {
         if (!regions.length || !overlay.current) return;

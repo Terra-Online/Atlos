@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MapPage from './MapPage';
 import { useUiPrefsStore } from '@/store/uiPrefs';
+import { useUserGuideStore } from '@/store/userGuide';
 
 const scene = vi.hoisted(() => ({ map: null as L.Map | null, fail: false, desktop: true }));
 vi.mock('@/pages/map/Map', async () => {
@@ -33,6 +34,7 @@ vi.mock('@/platform/platform', () => ({ isApplePlatform: () => false }));
 vi.mock('@/platform/pictureInPicture', () => ({ getAppDocument: () => document, getAppViewport: () => ({ isPipCompact: false }), subscribePictureInPictureState: () => () => {} }));
 
 let host: HTMLDivElement;
+const guideState = useUserGuideStore.getState();
 beforeEach(() => {
     vi.useFakeTimers();
     host = document.createElement('div');
@@ -41,8 +43,9 @@ beforeEach(() => {
     scene.fail = false;
     scene.desktop = true;
     useUiPrefsStore.setState({ sidebarOpen: false, sidebarWidth: 500, isUserGuideOpen: false });
+    useUserGuideStore.setState({ stepCompleted: {} });
 });
-afterEach(() => { cleanup(); scene.map?.remove(); host.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); useUserGuideStore.setState(guideState, true); scene.map?.remove(); host.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 it('pans desktop maps only on sidebar toggles without detaching camera constraints', () => {
     const map = scene.map!;
@@ -111,4 +114,17 @@ it('owns global Safari gesture prevention and releases it on unmount', () => {
     const after = new Event('gesturechange', { cancelable: true });
     document.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
+});
+
+it.each([true, false])('skips mounting UserGuide on startup when welcome is already completed (desktop=%s) until opened', async (desktop) => {
+    scene.desktop = desktop;
+    useUserGuideStore.setState({ stepCompleted: { [desktop ? 'STEP-0_welcome' : 'MSTEP-0_welcome']: true } });
+    render(<MapPage />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); await vi.dynamicImportSettled(); });
+    expect(screen.queryByText('Guide ready')).toBeNull();
+    expect(screen.getByTestId('overlay').dataset.guideReady).toBe('true');
+
+    act(() => { useUiPrefsStore.getState().setIsUserGuideOpen(true); });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(screen.getByText('Guide ready')).toBeTruthy();
 });

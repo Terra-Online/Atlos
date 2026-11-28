@@ -1,5 +1,5 @@
-import { isLayerLevel, loadRegionIndex, readAsset, readGeometryAsset, type Connection, type Geometry, type GeometrySize,
-    type LandmarkSource, type Names, type Position, type TerrainSource } from './region';
+import { decodeGeometry, isGeometrySize, isLayerLevel, loadRegionIndex, readAsset, readGeometryAsset, type Connection,
+    type Geometry, type GeometrySize, type LandmarkSource, type Names, type Position, type TerrainSource } from './region';
 
 export interface WorldRegion {
     level: string;
@@ -33,8 +33,7 @@ export async function loadWorld(signal: AbortSignal): Promise<Manifest> {
     const [manifest, index]: [Manifest, Awaited<ReturnType<typeof loadRegionIndex>>] = await Promise.all([
         readAsset('world.json', signal).then((response) => response.json()), loadRegionIndex(signal),
     ]);
-    const validSize = (size: GeometrySize) => [size.positions, size.indices].every((count) =>
-        Number.isSafeInteger(count) && count > 0 && count % 3 === 0);
+    const validSize = (size: GeometrySize) => isGeometrySize(size) && size.positions > 0 && size.indices > 0;
     if (manifest.version !== 2 || !/^world-[a-f0-9]{12}\.bin$/.test(manifest.binary) ||
         !Array.isArray(manifest.regions) || manifest.regions.length !== Object.keys(index).length ||
         new Set(manifest.regions.map(({ subregion }) => subregion)).size !== manifest.regions.length ||
@@ -53,17 +52,9 @@ export async function loadWorldRelief(manifest: Manifest, signal: AbortSignal): 
     if (reliefCache?.binary === manifest.binary) return reliefCache.regions;
     const bytes = await readGeometryAsset(manifest.binary, signal);
     signal.throwIfAborted();
-    let offset = 0;
-    const read = ({ positions, indices }: GeometrySize): Geometry => {
-        const geometry = {
-            positions: new Float32Array(bytes, offset, positions),
-            indices: new Uint32Array(bytes, offset + positions * 4, indices),
-        };
-        offset += (positions + indices) * 4;
-        return geometry;
-    };
-    const regions = new Map(manifest.regions.map(({ subregion, relief }) => [subregion, read(relief)]));
-    if (offset !== bytes.byteLength) throw new Error('Diorama overview geometry size does not match its manifest');
+    const geometry = decodeGeometry(bytes, manifest.regions.map(({ relief }) => relief),
+        'Diorama overview geometry size does not match its manifest');
+    const regions = new Map(manifest.regions.map(({ subregion }, index) => [subregion, geometry[index]]));
     reliefCache = { binary: manifest.binary, regions };
     return regions;
 }

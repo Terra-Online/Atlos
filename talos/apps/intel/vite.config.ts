@@ -7,9 +7,12 @@ import { createHtmlPlugin } from 'vite-plugin-html';
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { getDeployChannel } from '../../scripts/release-channel.js';
+import { resourceConfig } from '../../scripts/release-artifact.mjs';
 
 const target = process.env.BUILD_TARGET === 'r2' ? 'r2' : 'oss';
 const channel = process.env.DEPLOY_CHANNEL === 'beta' ? 'beta' : 'prod';
+const talos = resolve(import.meta.dirname, '../..');
 const fontAssetPattern = /\.(?:woff2?|otf|ttf)$/i;
 const htmlMetadata = target === 'oss'
   ? {
@@ -83,51 +86,67 @@ const intelImportDebugPlugin = (): import('vite').Plugin => ({
   },
 });
 
-export default defineConfig(({ command }) => ({
-  base: '/intel/',
-  plugins: [
-    faviconPlugin(),
-    bundleReport('intel'), intelHtmlMetadataPlugin(), fontShardsPlugin('intel'), intelImportDebugPlugin(), react(), svgr(),
-    // Compact before publishing so CDN whitespace optimization preserves the release fingerprint.
-    ...(command === 'build' ? [createHtmlPlugin({ minify: true })] : []),
-  ],
-  resolve: {
-    alias: [
-      { find: '@intel', replacement: resolve(import.meta.dirname, 'src') },
-      { find: '@main', replacement: resolve(import.meta.dirname, '../../src') },
-      { find: '@', replacement: resolve(import.meta.dirname, '../../src') },
+export default defineConfig(async ({ command }) => {
+  const building = command === 'build';
+  const assetsHost = building
+    ? (await resourceConfig(
+        talos, process.env, { channel: getDeployChannel() }, target === 'r2' ? 'org' : 'cn',
+      )).assetsHost
+    : '';
+  return {
+    base: '/intel/',
+    plugins: [
+      faviconPlugin(),
+      bundleReport('intel'), intelHtmlMetadataPlugin(), fontShardsPlugin('intel'), intelImportDebugPlugin(), react(), svgr(),
+      // Compact before publishing so CDN whitespace optimization preserves the release fingerprint.
+      createHtmlPlugin({
+        minify: building,
+        inject: {
+          data: {
+            cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
+            useGoogleFonts: !building || target === 'r2',
+          },
+        },
+      }),
     ],
-  },
-  define: {
-    __INTEL_DEPLOY_CHANNEL__: JSON.stringify(channel),
-  },
-  server: {
-    port: Number(process.env.INTEL_DEV_PORT || 5174),
-    strictPort: true,
-    fs: { allow: [resolve(import.meta.dirname, '../..')] },
-  },
-  build: {
-    outDir: resolve(import.meta.dirname, `../../dist/apps/${target === 'r2' ? 'org' : 'cn'}-${channel}/intel`),
-    emptyOutDir: true,
-    assetsDir: 'assets',
-    rollupOptions: {
-      output: {
-        entryFileNames: 'assets/intel-[hash].js',
-        chunkFileNames: 'assets/intel-[name]-[hash].js',
-        assetFileNames(assetInfo) {
-          const sourceNames = [
-            ...(assetInfo.originalFileNames || []),
-            ...(assetInfo.names || []),
-            assetInfo.name,
-          ].filter(Boolean).map((value) => String(value).replace(/\\/g, '/'));
-          if (sourceNames.some((value) => fontAssetPattern.test(value) && value.includes('/assets/fonts/'))) {
-            const family = sourceNames.find((value) => value.includes('/assets/fonts/'))
-              ?.match(/\/assets\/fonts\/([^/]+)\//)?.[1];
-            if (family) return `assets/fonts/${family}/[name]-[hash][extname]`;
-          }
-          return 'assets/intel-[name]-[hash][extname]';
+    resolve: {
+      alias: [
+        { find: '@intel', replacement: resolve(import.meta.dirname, 'src') },
+        { find: '@main', replacement: resolve(import.meta.dirname, '../../src') },
+        { find: '@', replacement: resolve(import.meta.dirname, '../../src') },
+      ],
+    },
+    define: {
+      __INTEL_DEPLOY_CHANNEL__: JSON.stringify(channel),
+    },
+    server: {
+      port: Number(process.env.INTEL_DEV_PORT || 5174),
+      strictPort: true,
+      fs: { allow: [talos] },
+    },
+    build: {
+      outDir: resolve(import.meta.dirname, `../../dist/apps/${target === 'r2' ? 'org' : 'cn'}-${channel}/intel`),
+      emptyOutDir: true,
+      assetsDir: 'assets',
+      rollupOptions: {
+        output: {
+          entryFileNames: 'assets/intel-[hash].js',
+          chunkFileNames: 'assets/intel-[name]-[hash].js',
+          assetFileNames(assetInfo) {
+            const sourceNames = [
+              ...(assetInfo.originalFileNames || []),
+              ...(assetInfo.names || []),
+              assetInfo.name,
+            ].filter(Boolean).map((value) => String(value).replace(/\\/g, '/'));
+            if (sourceNames.some((value) => fontAssetPattern.test(value) && value.includes('/assets/fonts/'))) {
+              const family = sourceNames.find((value) => value.includes('/assets/fonts/'))
+                ?.match(/\/assets\/fonts\/([^/]+)\//)?.[1];
+              if (family) return `assets/fonts/${family}/[name]-[hash][extname]`;
+            }
+            return 'assets/intel-[name]-[hash][extname]';
+          },
         },
       },
     },
-  },
-}));
+  };
+});

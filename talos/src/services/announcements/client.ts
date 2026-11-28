@@ -1,17 +1,17 @@
 import { DOCS_LOCALES, docsLocale, type DocsLocale } from '@/lib/i18n/docsLink';
 
-export const getAnnouncementApiBase = (): string => {
-    const envBase = (import.meta.env.VITE_ANNOUNCEMENT_API_BASE as string | undefined)?.trim();
-    if (envBase) return envBase.replace(/\/$/, '');
+const REMOTE_BASE = 'https://blog.opendfieldmap.org';
+const LOCAL_BASE = 'http://localhost:3000';
 
-    if (typeof window !== 'undefined') {
-        const host = window.location.hostname;
-        if (host === 'localhost') {
-            return 'http://localhost:3000';
-        }
+export const getAnnouncementApiBase = (): string => {
+    const envBase = (import.meta.env.VITE_ANNOUNCEMENT_API_BASE as string | undefined)?.trim().replace(/\/$/, '');
+    if (envBase && (import.meta.env.DEV || envBase !== LOCAL_BASE)) return envBase;
+
+    if (import.meta.env.DEV && typeof window !== 'undefined' && window.location.hostname === 'localhost') {
+        return LOCAL_BASE;
     }
 
-    return 'https://blog.opendfieldmap.org';
+    return REMOTE_BASE;
 };
 
 export interface AnnouncementApiItem {
@@ -30,8 +30,6 @@ export interface AnnouncementLatestMeta {
     locale?: string;
 }
 
-const REMOTE_BASE = 'https://blog.opendfieldmap.org';
-const LOCAL_BASE = 'http://localhost:3000';
 const BLOG_ASSET_BASE = ((import.meta.env.VITE_ANNOUNCEMENT_ASSET_BASE as string | undefined)?.trim() || REMOTE_BASE).replace(/\/$/, '');
 const ANNOUNCEMENT_STORAGE_KEY = 'announcementState';
 const OLD_ANNOUNCEMENT_LATEST_ID_KEY_PREFIX = 'announcement_latest_id';
@@ -271,17 +269,8 @@ const normalizeAnnouncementItem = (raw: unknown): AnnouncementApiItem | null => 
 
 const getAnnouncementApiBases = (): string[] => {
     const preferred = getAnnouncementApiBase();
-    const bases = [preferred];
-
-    if (preferred === LOCAL_BASE) {
-        bases.push(REMOTE_BASE);
-    } else if (preferred === REMOTE_BASE) {
-        bases.push(LOCAL_BASE);
-    } else {
-        bases.push(REMOTE_BASE);
-    }
-
-    return Array.from(new Set(bases));
+    if (preferred !== REMOTE_BASE) return [preferred, REMOTE_BASE];
+    return import.meta.env.DEV ? [REMOTE_BASE, LOCAL_BASE] : [REMOTE_BASE];
 };
 
 const toApiUrl = (base: string, locale: ApiLocale, version?: string): string => {

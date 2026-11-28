@@ -81,8 +81,9 @@ const getGitAssetVersion = () => {
     }
 };
 const buildAssetVersion = process.env.BUILD_ASSET_VERSION || getGitAssetVersion() || Date.now().toString(36);
+const cdnHost = config.web.build.cdn || '';
 const assetsHost = isProd
-    ? joinCdnPath(config?.web?.build?.cdn, resolvedPrefix)
+    ? joinCdnPath(cdnHost, resolvedPrefix)
     : '';
 const dial = dialConfig({ building: isProd, sourceOnly: process.env.ATLOS_SOURCE_ONLY === '1', assetsHost });
 
@@ -313,7 +314,8 @@ export default defineConfig({
                     description: metaInfo.description,
                     ogUrl: metaInfo.ogUrl,
                     keywords: metaInfo.keywords,
-                    cdnHost: config.web.build.cdn || '',
+                    cdnOrigin: URL.canParse(cdnHost) ? new URL(cdnHost).origin : '',
+                    useGoogleFonts: !isProd || buildTarget === 'r2',
                 },
             },
         }),

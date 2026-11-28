@@ -11,7 +11,7 @@ import { hideTerrainFace } from './terrain-overrides.mjs';
 import { collectMechanisms, isWaterLift, platformKind, presentRockModels, waterLiftStops } from './mechanisms.mjs';
 import { loadLandmarks } from './landmark-source.mjs';
 import { labelHeight } from './label-height.mjs';
-import { writeWorld } from './generate-world.mjs';
+import { packGeometry, writeWorld } from './generate-world.mjs';
 import { bridgeLinks, isBridgePlacement } from './bridge-links.mjs';
 import { ziplineLinks } from './zipline-links.mjs';
 import { regionTerrain } from './region-terrain.mjs';
@@ -514,15 +514,17 @@ for (const level of levels.values()) {
             minHeight = Math.min(minHeight, height);
             maxHeight = Math.max(maxHeight, height);
         }
-        buffer.push(Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer));
-        return { id, positions: positions.length, indices: indices.length, faces };
+        return { id, ...packGeometry(buffer, { positions, indices }), faces };
     });
     const low = Math.round(minHeight / 10) * 10;
     const elevation = [low, Math.max(low + 10, Math.round(maxHeight / 10) * 10)];
     const whiteMeshes = landmarks.get(level.level);
-    const landmarkGeometry = whiteMeshes && Buffer.concat([whiteMeshes, ...whiteMeshes.rotors].flatMap(({ positions, indices }) => [
-        Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer),
-    ]));
+    const landmarkBuffers = [];
+    const landmarkBase = whiteMeshes && packGeometry(landmarkBuffers, whiteMeshes);
+    const landmarkRotors = whiteMeshes?.rotors.map(({ positions, indices, pivot, axis, speed, motion }) => ({
+        ...packGeometry(landmarkBuffers, { positions, indices }), pivot, axis, speed, motion,
+    }));
+    const landmarkGeometry = whiteMeshes && Buffer.concat(landmarkBuffers);
     const landmarkHash = landmarkGeometry && createHash('sha256').update(landmarkGeometry).digest('hex').slice(0, 12);
     const geometry = Buffer.concat(buffer);
     const binary = level.level + '-' + createHash('sha256').update(geometry).digest('hex').slice(0, 12) + '.bin';
@@ -537,11 +539,9 @@ for (const level of levels.values()) {
         floors: floors.filter(({ id }) => published.has(id)).map(({ id, number, names }) => ({ id, number, names })),
         connections, ...(whiteMeshes ? { landmark: {
             binary: level.level + '-landmarks-' + landmarkHash + '.bin',
-            positions: whiteMeshes.positions.length, indices: whiteMeshes.indices.length,
+            ...landmarkBase,
             ...(whiteMeshes.styles.length ? { styles: whiteMeshes.styles.map(({ start, count, style }) => ({ start, count, ...style })) } : {}),
-            ...(whiteMeshes.rotors.length ? { rotors: whiteMeshes.rotors.map(({ positions, indices, pivot, axis, speed, motion }) => ({
-                positions: positions.length, indices: indices.length, pivot, axis, speed, motion,
-            })) } : {}),
+            ...(landmarkRotors.length ? { rotors: landmarkRotors } : {}),
         } } : {}),
         ...(mechanisms.length ? { mechanisms } : {}),
         ...(Object.keys(rockModels).length ? { rockModels } : {}),

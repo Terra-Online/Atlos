@@ -26,9 +26,9 @@
 
 游戏数据更新后，可在 `talos` 运行 `node scripts/prepare-butterfly-spatial.mjs <game data directory>`，将引导蝶样条和散点槽位的 XYZ 附到现有行为 sidecar。默认使用分层图的 `LAYERS_SOURCE_DATA` 输入。
 
-运行 `pnpm --filter @atlos/layers dial:prepare` 准备授权的 `webmap3d`。通过 `LAYERS_DIAL_SOURCE` 指向授权输入目录。准备过程在 `.dial-runtime` 生成 Vite 构建所需的模块，并将二进制网格、纹理与回退用的原始 JSON 写入 `public/dial/assets`。主图和分层图按需加载同一套白模运行时，在页面内创建 Canvas 并复用各自的 Three.js。生产构建从对应地区的资源 CDN 加载带内容哈希的白模资产。更新原始输入或准备脚本后，重新运行准备命令。
+运行 `pnpm --filter @atlos/layers dial:prepare` 准备授权的 `webmap3d`。通过 `LAYERS_DIAL_SOURCE` 指向授权输入目录。准备过程在 `.dial-runtime` 生成 Vite 构建所需的模块，并将打包后的二进制网格、清单与无损 WebP 纹理写入 `public/dial/assets`。主图和分层图按需加载同一套白模运行时，在页面内创建 Canvas 并复用各自的 Three.js。生产构建从对应地区的资源 CDN 加载带内容哈希的白模资产。更新原始输入或准备脚本后，重新运行准备命令。
 
-同一大区的总览保留地形与立体沙盘的渲染器。地形加载完成后会在空闲时预热沙盘，切换时暂停隐藏的场景。返回地区、切换大区或退出分层图时会释放总览的两个 WebGL 上下文。
+总览在首次选择地形或白模预览时才加载对应资产并初始化渲染器。同一大区内切换模式时，已访问的场景会保留并在隐藏时暂停。返回地区、切换大区或退出分层图时会释放已创建的总览 WebGL 上下文。
 
 四号谷地使用游戏 `Region01` 的山体网格、`M_countor` 材质参数和六个子区的原始底座位置。可通过 `LAYERS_VALLEY_SOURCE` 指定本地提取目录，包含 `region01-terrain.json`、`region01-terrain-meta.json` 和 `region01-ground-anchors.json`。准备脚本将原始顶点、法线、UV 和索引打包为二进制。缺少原生导出时，以分层地形生成连续山体。表盘在等高线基础上增加高程着色，并使用同一套雾纹理绘制谷地的体积雾。
 

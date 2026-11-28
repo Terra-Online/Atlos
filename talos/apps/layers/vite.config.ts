@@ -9,9 +9,11 @@ import { resourceConfig } from '../../scripts/release-artifact.mjs';
 import { dialAssets, dialConfig } from './dial-release.mjs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { createHtmlPlugin } from 'vite-plugin-html';
 import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
+import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
 import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import enUI from '../../src/locale/data/ui/en-US.json';
 import zhUI from '../../src/locale/data/ui/zh-CN.json';
@@ -20,6 +22,23 @@ const talos = resolve(import.meta.dirname, '../..');
 
 // Keep the release asset set tied to the index and all reachable portals.
 function releaseRegions(directory: string): string[] {
+    type Size = { positions: number; indices: number; indexType?: 'u16' | 'u32' };
+    const validCount = (count: number) => Number.isSafeInteger(count) && count >= 0 && count % 3 === 0;
+    function matchesGeometry(bytes: Buffer, parts: Size[]): boolean {
+        let offset = 0;
+        for (const { positions, indices, indexType } of parts) {
+            if (!validCount(positions) || !validCount(indices) ||
+                (indexType !== undefined && indexType !== 'u16' && indexType !== 'u32')) return false;
+            const narrow = indexType === 'u16';
+            offset += positions * 4 + indices * (narrow ? 2 : 4);
+            if (narrow && indices % 2) {
+                if (offset + 2 > bytes.length || bytes.readUInt16LE(offset) !== 0) return false;
+                offset += 2;
+            }
+        }
+        return offset === bytes.length;
+    }
+
     const indexPath = resolve(directory, 'index.json');
     if (!existsSync(indexPath))
         throw new Error(
@@ -60,32 +79,25 @@ function releaseRegions(directory: string): string[] {
 
         const binaryPath = resolve(directory, manifest.binary);
         const bytes = readFileSync(binaryPath);
-        const size = manifest.batches.reduce(
-            (sum: number, batch: { positions: number; indices: number }) =>
-                sum + (batch.positions + batch.indices) * 4,
-            0,
-        );
         const hash = createHash('sha256')
             .update(bytes)
             .digest('hex')
             .slice(0, 12);
-        if (bytes.length !== size || manifest.binary !== `${level}-${hash}.bin`)
+        if (!matchesGeometry(bytes, manifest.batches) || manifest.binary !== `${level}-${hash}.bin`)
             throw new Error(
                 `Layers geometry for ${level} does not match its manifest.`,
             );
         files.push(manifestPath, binaryPath);
         terrainSources.set(level, JSON.stringify({ binary: manifest.binary, batches: manifest.batches, landmark: manifest.landmark }));
         if (manifest.landmark) {
-            const { binary, positions, indices, rotors = [] } = manifest.landmark;
+            const { binary, rotors = [] } = manifest.landmark;
             if (!new RegExp(`^${level}-landmarks-[a-f0-9]{12}[.]bin$`).test(binary)) {
                 throw new Error(`Invalid landmark asset for ${level}.`);
             }
             const file = resolve(directory, binary);
             const mesh = readFileSync(file);
             const hash = createHash('sha256').update(mesh).digest('hex').slice(0, 12);
-            const size = rotors.reduce((count: number, rotor: { positions: number; indices: number }) =>
-                count + (rotor.positions + rotor.indices) * 4, (positions + indices) * 4);
-            if (mesh.length !== size || binary !== `${level}-landmarks-${hash}.bin`) {
+            if (!matchesGeometry(mesh, [manifest.landmark, ...rotors]) || binary !== `${level}-landmarks-${hash}.bin`) {
                 throw new Error(`Landmark geometry for ${level} does not match its manifest.`);
             }
             files.push(file);
@@ -108,10 +120,8 @@ function releaseRegions(directory: string): string[] {
     const worldMesh = resolve(directory, world.binary);
     const bytes = readFileSync(worldMesh);
     const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
-    type Size = { positions: number; indices: number };
-    const size = world.regions.reduce((total: number, { relief }: { relief: Size }) =>
-        total + (relief.positions + relief.indices) * 4, 0);
-    if (world.binary !== `world-${hash}.bin` || size !== bytes.length)
+    if (world.binary !== `world-${hash}.bin` ||
+        !matchesGeometry(bytes, world.regions.map(({ relief }: { relief: Size }) => relief)))
         throw new Error('Layers overview geometry does not match its manifest.');
     files.push(worldPath, worldMesh);
     return files;
@@ -149,6 +159,7 @@ export default defineConfig(async ({ command }) => {
         build: { emptyOutDir: true },
         plugins: [
             faviconPlugin(),
+            bundleReport('layers'),
             {
                 name: 'layers-html-metadata',
                 transformIndexHtml: {
@@ -158,6 +169,15 @@ export default defineConfig(async ({ command }) => {
                         .replace('%LAYERS_PAGE_TITLE%', () => pageTitle),
                 },
             },
+            createHtmlPlugin({
+                minify: false,
+                inject: {
+                    data: {
+                        cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
+                        useGoogleFonts: !building || org,
+                    },
+                },
+            }),
             fontShardsPlugin(),
             react(),
             svgr(),

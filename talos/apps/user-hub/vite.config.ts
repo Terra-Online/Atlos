@@ -60,7 +60,15 @@ export default defineConfig(async ({ command }) => {
             react(),
             svgr(),
             // Compact before publishing so CDN whitespace optimization preserves the release fingerprint.
-            ...(command === 'build' ? [createHtmlPlugin({ minify: true })] : []),
+            createHtmlPlugin({
+                minify: command === 'build',
+                inject: {
+                    data: {
+                        cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
+                        useGoogleFonts: command === 'serve' || target === 'r2',
+                    },
+                },
+            }),
             ...(command === 'serve'
                 ? [
                       viteStaticCopy({
