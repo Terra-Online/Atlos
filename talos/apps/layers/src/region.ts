@@ -89,7 +89,7 @@ interface Manifest {
     binary: string;
     elevation: [number, number];
     batches: (GeometrySize & { id: number })[];
-    landmark?: GeometrySize & { binary: string; rotors?: (GeometrySize & Spin)[] };
+    landmark?: GeometrySize & { binary: string; styles?: LandmarkStyle[]; rotors?: (GeometrySize & Spin)[] };
     floors: Floor[];
     connections: Connection[];
     mechanisms?: Mechanism[];
@@ -109,6 +109,13 @@ export interface Geometry {
     indices: Uint32Array;
 }
 
+interface LandmarkStyle {
+    start: number;
+    count: number;
+    color?: number;
+    opacity?: number;
+}
+
 interface Spin {
     pivot: Position;
     axis: Position;
@@ -118,6 +125,7 @@ interface Spin {
 
 export interface Landmark {
     base: Geometry;
+    styles?: LandmarkStyle[];
     rotors: (Geometry & Spin)[];
 }
 
@@ -232,12 +240,19 @@ export async function loadRegion(target: Destination, signal: AbortSignal, prepa
 export async function loadLandmark(region: LandmarkSource, signal: AbortSignal): Promise<Landmark | undefined> {
     const landmark = region.landmark;
     if (!landmark) return;
-    const { binary, rotors = [] } = landmark;
+    const { binary, rotors = [], styles = [] } = landmark;
     const parts = [landmark, ...rotors];
     const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0 && value % 3 === 0;
     const validPoint = (point: Position) => point?.length === 3 && point.every(Number.isFinite);
     if (!new RegExp('^' + region.level + '-landmarks-[a-f0-9]{12}[.]bin$').test(binary) ||
         parts.some(({ positions, indices }) => !validCount(positions) || !validCount(indices)) ||
+        styles.some(({ start, count, color, opacity }, index) => {
+            const previous = styles[index - 1];
+            return !validCount(start) || !validCount(count) || !count || start + count > landmark.indices ||
+                (previous && previous.start + previous.count > start) ||
+                (color !== undefined && (!Number.isInteger(color) || color < 0 || color > 0xffffff)) ||
+                (opacity !== undefined && (!Number.isFinite(opacity) || opacity < 0 || opacity > 1));
+        }) ||
         rotors.some(({ pivot, axis, speed, motion }) => !validPoint(pivot) || !validPoint(axis) || !axis.some(Boolean) ||
             !Number.isFinite(speed) || !speed || (motion && (!Number.isFinite(motion.frameRate) || motion.frameRate <= 0 ||
             !Array.isArray(motion.angles) || motion.angles.length < 2 ||
@@ -258,5 +273,6 @@ export async function loadLandmark(region: LandmarkSource, signal: AbortSignal):
         return geometry;
     };
     const base = read(landmark);
-    return { base, rotors: rotors.map(({ positions, indices, ...spin }) => ({ ...spin, ...read({ positions, indices }) })) };
+    return { base, styles: landmark.styles,
+        rotors: rotors.map(({ positions, indices, ...spin }) => ({ ...spin, ...read({ positions, indices }) })) };
 }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useLocale, useTranslateUI } from '@/locale';
 
-export const MetaHelper = () => {
+export const MetaHelper = ({ layerPreview = false }: { layerPreview?: boolean }) => {
     const locale = useLocale();
     const t = useTranslateUI();
 
@@ -10,7 +10,10 @@ export const MetaHelper = () => {
     }, [locale]);
 
     useEffect(() => {
-        const title = t('meta.title') || 'Open Endfield Map';
+        const siteTitle = t('meta.title') || 'Open Endfield Map';
+        const title = layerPreview
+            ? t('detail.noclip.layers') + (locale.startsWith('zh-') ? '｜' : ' - ') + siteTitle
+            : siteTitle;
         const description = t('meta.description') || 'Open Endfield Map is an open-source online map for Arknights: Endfield.';
         
         document.title = title;
@@ -39,7 +42,7 @@ export const MetaHelper = () => {
         setMeta('meta[name="twitter:title"]', title);
         setMeta('meta[name="twitter:description"]', description);
 
-    }, [t, locale]);
+    }, [t, locale, layerPreview]);
 
     return null;
 };

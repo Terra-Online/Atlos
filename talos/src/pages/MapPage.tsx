@@ -242,7 +242,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
 
     return (
         <StrictMode>
-            {!isLayers && <MetaHelper />}
+            <MetaHelper layerPreview={isLayers} />
             {uiVisible && (
                 <>
                     <DomainBanner />

@@ -512,6 +512,7 @@ for (const level of levels.values()) {
         connections, ...(whiteMeshes ? { landmark: {
             binary: level.level + '-landmarks-' + landmarkHash + '.bin',
             positions: whiteMeshes.positions.length, indices: whiteMeshes.indices.length,
+            ...(whiteMeshes.styles.length ? { styles: whiteMeshes.styles.map(({ start, count, style }) => ({ start, count, ...style })) } : {}),
             ...(whiteMeshes.rotors.length ? { rotors: whiteMeshes.rotors.map(({ positions, indices, pivot, axis, speed, motion }) => ({
                 positions: positions.length, indices: indices.length, pivot, axis, speed, motion,
             })) } : {}),

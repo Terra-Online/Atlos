@@ -17,7 +17,7 @@ function decodeVertices(geometry, stream) {
     return bytes.buffer;
 }
 
-function decode(raw, verticalRotor) {
+function decode(raw, verticalRotor, restPose) {
     const geometry = decodeGeometryBlob(raw);
     const stream = geometry.streams.find((entry) => entry.attribute === VertexAttribute.Position);
     if (!stream || (stream.format !== GeometryVertexFormat.Float32x4 && stream.format !== GeometryVertexFormat.Unorm16x4)) {
@@ -32,7 +32,8 @@ function decode(raw, verticalRotor) {
         vertices: stream.format === GeometryVertexFormat.Float32x4 ? new Float32Array(vertices) : new Uint16Array(vertices),
         indices: indexSize === 4 ? new Uint32Array(indexBytes.buffer) : new Uint16Array(indexBytes.buffer),
         submeshes: geometry.submeshes,
-        rotation: geometry.animation && (verticalRotor ? verticalRotation(geometry) : wheelRotation(geometry.animation)),
+        rotation: !restPose && geometry.animation
+            ? (verticalRotor ? verticalRotation(geometry) : wheelRotation(geometry.animation)) : undefined,
     };
 }
 
@@ -194,26 +195,33 @@ export async function loadLandmarks(releaseDir) {
         };
         const appendRow = async (output, block, row, {
             pivot, blendedMaterials = [], submeshes, baked = false, verticalRotor = false,
+            minimumLod = pivot ? 3 : 2, assembly, restPose = false,
         } = {}) => {
             const draws = chains[block.chains[row]]?.draws.filter((draw) => {
                 const material = materials.entries[draw.material];
                 const geometry = geometries.entry(draw.geometry);
                 return draw.role === DrawRole.Lit && draw.particles === null && geometry.status === 'ready' &&
-                    Boolean(geometry.animationFrames) === baked && material?.status === 'ready' &&
+                    Boolean(geometry.animationFrames) === (baked || restPose) && material?.status === 'ready' &&
                     (material.renderQueue < 3000 || blendedMaterials.includes(draw.material)) &&
                     supportedMaterials.has(material.surface.kind) && (!submeshes || submeshes.includes(draw.submesh));
             }) ?? [];
             if (!draws.length) return false;
-            const minimumLod = pivot ? 3 : 2;
             const lod = Math.min(...draws.filter(({ lod }) => lod >= minimumLod).map(({ lod }) => lod));
             const chosen = Number.isFinite(lod) ? lod : Math.max(...draws.map(({ lod }) => lod));
-            const transform = block.transforms.subarray(row * 12, row * 12 + 12);
-            const origin = pivot ? block.origin.map((value, axis) => value - pivot[axis]) : block.origin;
+            let transform = block.transforms.subarray(row * 12, row * 12 + 12);
+            let origin = pivot ? block.origin.map((value, axis) => value - pivot[axis]) : block.origin;
+            if (assembly?.scale !== undefined) {
+                // Scale the complete landmark around a shared world-space anchor.
+                const { anchor, scale } = assembly;
+                origin = origin.map((value, axis) => anchor[axis] + (value - anchor[axis]) * scale);
+                transform = transform.map((value) => value * scale);
+            }
             for (const draw of draws) {
                 if (draw.lod !== chosen) continue;
                 const geometry = geometries.blob(draw.geometry);
-                if (!meshes.has(geometry)) meshes.set(geometry, decode(await pack.readBlob(geometry), verticalRotor));
-                const mesh = meshes.get(geometry);
+                const key = restPose ? `${geometry}:rest` : geometry;
+                if (!meshes.has(key)) meshes.set(key, decode(await pack.readBlob(geometry), verticalRotor, restPose));
+                const mesh = meshes.get(key);
                 if (baked) {
                     const speed = mesh.rotation?.speed;
                     if (!speed || (output.speed && Math.abs(output.speed - speed) > 1e-4)) {
@@ -227,8 +235,11 @@ export async function loadLandmarks(releaseDir) {
             return true;
         };
         for (const [level, references] of Object.entries(levels)) {
-            const output = { positions: [], indices: [], rotors: [] };
-            for (const { id, blob, row, spinBlocks, wheelParts, verticalRotor, blendedMaterials, submeshes } of references) {
+            const output = { positions: [], indices: [], rotors: [], styles: [] };
+            const instances = references.flatMap((reference) => reference.parts
+                ? reference.parts.map((part) => ({ ...part, assembly: reference })) : reference);
+            for (const reference of instances) {
+                const { id, blob, row, spinBlocks, wheelParts, verticalRotor } = reference;
                 const block = await readBlock(blob);
                 if (wheelParts || verticalRotor) {
                     const rotor = { positions: [], indices: [], ...rotorTransform(block, row, verticalRotor) };
@@ -244,8 +255,16 @@ export async function loadLandmarks(releaseDir) {
                     continue;
                 }
                 if (!spinBlocks) {
-                    if (!await appendRow(output, block, row, { blendedMaterials, submeshes })) {
+                    const start = output.indices.length;
+                    if (!await appendRow(output, block, row, reference)) {
                         throw new Error(`No visible landmark mesh for ${level}/${id}`);
+                    }
+                    const style = reference.assembly?.style;
+                    if (style) {
+                        const count = output.indices.length - start;
+                        const previous = output.styles.at(-1);
+                        if (previous?.style === style && previous.start + previous.count === start) previous.count += count;
+                        else output.styles.push({ start, count, style });
                     }
                     continue;
                 }

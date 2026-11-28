@@ -12,6 +12,8 @@ import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
+import enUI from '../../src/locale/data/ui/en-US.json';
+import zhUI from '../../src/locale/data/ui/zh-CN.json';
 
 const talos = resolve(import.meta.dirname, '../..');
 
@@ -117,6 +119,8 @@ function releaseRegions(directory: string): string[] {
 export default defineConfig(async ({ command }) => {
     const building = command === 'build';
     const org = process.env.BUILD_TARGET === 'r2';
+    const titleUI = org ? enUI : zhUI;
+    const pageTitle = titleUI.detail.noclip.layers + (org ? ' - ' : '｜') + titleUI.meta.title;
     const sourceOnly = process.env.ATLOS_SOURCE_ONLY === '1';
     const regions =
         building && !sourceOnly
@@ -141,6 +145,15 @@ export default defineConfig(async ({ command }) => {
         build: { emptyOutDir: true },
         plugins: [
             faviconPlugin(),
+            {
+                name: 'layers-html-metadata',
+                transformIndexHtml: {
+                    order: 'pre',
+                    handler: (html) => html
+                        .replace('%LAYERS_HTML_LANG%', org ? 'en' : 'zh-CN')
+                        .replace('%LAYERS_PAGE_TITLE%', () => pageTitle),
+                },
+            },
             fontShardsPlugin(),
             react(),
             svgr(),

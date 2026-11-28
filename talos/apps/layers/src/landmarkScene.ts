@@ -10,20 +10,31 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
     group.updateMatrix();
     group.matrixAutoUpdate = false;
     const material = createLandmarkMaterial(lowestY);
+    const materials = [material];
     const geometries: BufferGeometry[] = [];
-    const addMesh = ({ positions, indices }: Geometry) => {
+    const addMesh = ({ positions, indices }: Geometry, styles?: Landmark['styles']) => {
         const geometry = new BufferGeometry();
         geometry.setAttribute('position', new BufferAttribute(positions, 3));
         geometry.setIndex(new BufferAttribute(indices, 1));
         geometry.computeVertexNormals();
         geometry.computeBoundingSphere();
         geometries.push(geometry);
-        const mesh = new Mesh(geometry, material);
+        if (styles?.length) {
+            let end = 0;
+            for (const style of styles) {
+                if (end < style.start) geometry.addGroup(end, style.start - end, 0);
+                geometry.addGroup(style.start, style.count, materials.length);
+                materials.push(createLandmarkMaterial(lowestY, style));
+                end = style.start + style.count;
+            }
+            if (end < indices.length) geometry.addGroup(end, indices.length - end, 0);
+        }
+        const mesh = new Mesh(geometry, styles?.length ? materials : material);
         group.add(mesh);
         return mesh;
     };
     if (data.base.indices.length) {
-        const base = addMesh(data.base);
+        const base = addMesh(data.base, data.styles);
         base.scale.y = heightScale;
         base.updateMatrix();
         base.matrixAutoUpdate = false;
@@ -72,7 +83,7 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
         },
         dispose() {
             for (const geometry of geometries) geometry.dispose();
-            material.dispose();
+            for (const entry of materials) entry.dispose();
             group.clear();
         },
     };
