@@ -180,11 +180,11 @@ interface Request<T> {
 let regionIndex: RegionIndex | undefined;
 const manifests = new Map<string, Manifest>();
 const recentRegions = new Map<string, Region>();
-const recentLandmarks = new Map<string, Landmark>();
+const recentLandmarks = new Map<string, ArrayBuffer>();
 const pendingIndex = new Map<string, Request<RegionIndex>>();
 const pendingManifests = new Map<string, Request<Manifest>>();
 const pendingRegions = new Map<string, Request<Region>>();
-const pendingLandmarks = new Map<string, Request<Landmark>>();
+const pendingLandmarks = new Map<string, Request<ArrayBuffer>>();
 
 export function indexedLayerDestination({ regionKey, subregionKey }: MapScope, available: RegionIndex,
     subregions: readonly string[]): Destination | undefined {
@@ -328,9 +328,14 @@ export async function loadRegion(target: Destination, signal?: AbortSignal, prep
     const key = [target.regionKey, target.subregion, target.level].join('/');
     return shareLoad(pendingRegions, key, signal, async (shared) => {
         const manifest = await loadManifest(target, shared);
-        const { batches } = prepared?.binary === manifest.binary ? prepared : await loadTerrain(manifest, shared);
-        shared.throwIfAborted();
-        return rememberRecent(recentRegions, target.level, { ...manifest, batches });
+        try {
+            const { batches } = prepared?.binary === manifest.binary ? prepared : await loadTerrain(manifest, shared);
+            shared.throwIfAborted();
+            return rememberRecent(recentRegions, target.level, { ...manifest, batches });
+        } catch (error) {
+            if (!shared.aborted && manifests.get(target.level) === manifest) manifests.delete(target.level);
+            throw error;
+        }
     });
 }
 
@@ -360,20 +365,15 @@ export async function loadLandmark(region: LandmarkSource, signal: AbortSignal):
             !motion.angles.every((angle) => Number.isFinite(angle) && Math.abs(angle) <= Math.PI + 1e-6))))) {
         throw new Error('Unsupported landmark geometry');
     }
+    // The file hash covers mesh bytes. Styles and rotor motion belong to each manifest.
     const cached = recentLandmarks.get(binary);
-    if (cached) return rememberRecent(recentLandmarks, binary, cached);
-    return shareLoad(pendingLandmarks, binary, signal, async (shared) => {
-        const geometry = await readLandmark(landmark, shared);
-        return rememberRecent(recentLandmarks, binary, geometry);
-    });
-}
-
-async function readLandmark(landmark: NonNullable<Manifest['landmark']>, signal: AbortSignal): Promise<Landmark> {
-    const { binary, rotors = [] } = landmark;
-    const bytes = await readGeometryAsset(binary, signal);
-    const [base, ...geometry] = decodeGeometry(bytes, [landmark, ...rotors],
-        'Landmark geometry size does not match its manifest');
+    const bytes = cached ? rememberRecent(recentLandmarks, binary, cached) :
+        await shareLoad(pendingLandmarks, binary, signal, (shared) => readGeometryAsset(binary, shared));
+    const [base, ...geometry] = decodeGeometry(bytes, parts, 'Landmark geometry size does not match its manifest');
     signal.throwIfAborted();
+    if (!cached) rememberRecent(recentLandmarks, binary, bytes);
     return { base, styles: landmark.styles,
-        rotors: rotors.map(({ positions, indices, indexType, ...spin }, index) => ({ ...spin, ...geometry[index] })) };
+        rotors: rotors.map(({ pivot, axis, speed, motion }, index) => ({
+            ...geometry[index], pivot, axis, speed, ...(motion && { motion }),
+        })) };
 }

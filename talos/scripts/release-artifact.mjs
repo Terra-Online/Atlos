@@ -135,7 +135,20 @@ export const verifyArtifact = async (dir, options, target) => {
         const assets = await fs.readdir(path.join(dir, apps[name], 'assets'));
         if (!assets.length) throw new Error(`Empty ${name} assets in ${dir}`);
     }
-    if (!info.sourceOnly) await fs.access(path.join(dir, 'layer/regions/index.json'));
+    if (!info.sourceOnly) {
+        const regionDir = path.join(dir, 'layer/regions');
+        const entries = await fs.readdir(regionDir, { withFileTypes: true });
+        const versions = entries.filter((entry) => entry.isDirectory() && /^[a-f0-9]{16}$/.test(entry.name));
+        // Old bundles infer Uint32 unconditionally when reading the unversioned URLs.
+        for (const entry of entries.filter((entry) => entry.isFile() && entry.name.endsWith('.json'))) {
+            const json = await fs.readFile(path.join(regionDir, entry.name), 'utf8');
+            if (/"indexType"\s*:\s*"u16"/.test(json))
+                throw new Error('Unversioned Layers manifest contains Uint16 indices. Rebuild before publishing.');
+        }
+        if (versions.length) {
+            for (const entry of versions) await fs.access(path.join(regionDir, entry.name, 'index.json'));
+        } else await fs.access(path.join(regionDir, 'index.json'));
+    }
     await fs.access(path.join(dir, 'sitemap.xml'));
     await fs.access(path.join(dir, 'robots.txt'));
     const points = await fs.readdir(

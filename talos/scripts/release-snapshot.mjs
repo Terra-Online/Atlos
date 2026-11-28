@@ -180,6 +180,9 @@ export const verifyReferences = async (dir, info, origin) => {
                     match[1] || match[2] || match[3] || match[4] || '',
                 );
         } else {
+            // The Layers loader appends filenames to the catalog URL embedded in each bundle.
+            for (const match of source.matchAll(/["']([^"'\s]*\/layer\/regions\/[a-f0-9]{16}\/)["']/g))
+                references.push(match[1] + 'index.json');
             for (const match of source.matchAll(
                 /["']((?:\.{1,2}\/|\/|assets\/|https?:\/\/)[^\s"'<>]*\.(?:js|css|woff2?|ttf|otf|png|webp|svg|jpe?g|gif|wasm))(?:\?[^"']*)?["']/g,
             )) {

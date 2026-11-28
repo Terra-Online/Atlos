@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { assetVersion } from './asset-version.mjs';
+import { existsSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { joinCdnPath } from '../../scripts/release-channel.js';
 
 export const dialAssets = join(import.meta.dirname, 'public/dial/assets');
@@ -9,14 +9,8 @@ export const runtimeDir = join(import.meta.dirname, '.dial-runtime');
 function dialVersion() {
     const files = readdirSync(dialAssets, { recursive: true, withFileTypes: true })
         .filter((entry) => entry.isFile())
-        .map((entry) => join(entry.parentPath, entry.name))
-        .sort();
-    const hash = createHash('sha256');
-    for (const file of files) {
-        hash.update(file.slice(dialAssets.length + 1) + '\0');
-        hash.update(createHash('sha256').update(readFileSync(file)).digest());
-    }
-    return hash.digest('hex').slice(0, 16);
+        .map((entry) => relative(dialAssets, join(entry.parentPath, entry.name)));
+    return assetVersion(dialAssets, files);
 }
 
 export function dialConfig({ building, sourceOnly, assetsHost, devBase = '/layer/dial/assets/' }) {

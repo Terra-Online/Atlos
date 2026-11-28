@@ -33,12 +33,13 @@ interface UserGuideProps {
     visible?: boolean;
     onReady?: () => void;
     keepRegion?: boolean;
+    initialMobile?: boolean;
 }
 
-const UserGuide = ({ map, visible = true, onReady, keepRegion = false }: UserGuideProps) => {
+const UserGuide = ({ map, visible = true, onReady, keepRegion = false, initialMobile }: UserGuideProps) => {
     const { isMobile } = useDevice();
     const { width: viewportWidth, height: viewportHeight } = useAppViewport();
-    const initialGuideDeviceRef = useRef<'mobile' | 'desktop'>(isMobile ? 'mobile' : 'desktop');
+    const initialGuideMobile = useRef(initialMobile ?? isMobile).current;
     const isUserGuideOpen = useIsUserGuideOpen();
     const setIsUserGuideOpen = useSetIsUserGuideOpen();
     const setForceRegionSubOpen = useSetForceRegionSubOpen();
@@ -166,7 +167,7 @@ const UserGuide = ({ map, visible = true, onReady, keepRegion = false }: UserGui
 
     const didAutoOpenRef = useRef(false);
     const wasOpenRef = useRef(false);
-    const deviceMatchesInitialGuide = initialGuideDeviceRef.current === (isMobile ? 'mobile' : 'desktop');
+    const deviceMatchesInitialGuide = initialGuideMobile === isMobile;
 
     const firstIncompleteIndex = useCallback((candidateSteps = detailSteps): number => {
         for (let i = 0; i < candidateSteps.length; i++) {

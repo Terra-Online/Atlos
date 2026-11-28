@@ -5,7 +5,7 @@ import MapPage from './MapPage';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { useUserGuideStore } from '@/store/userGuide';
 
-const scene = vi.hoisted(() => ({ map: null as L.Map | null, fail: false, desktop: true }));
+const scene = vi.hoisted(() => ({ map: null as L.Map | null, fail: false, desktop: true, mobile: false }));
 vi.mock('@/pages/map/Map', async () => {
     const { useEffect } = await import('react');
     return { default: function MapFixture({ onMapReady }: { onMapReady: (map: L.Map) => void }) {
@@ -29,7 +29,7 @@ vi.mock('@/pages/settings/useShortcuts', () => ({ useKeyboardShortcuts: vi.fn() 
 vi.mock('@/services/map/selection/useMapMultiSelect', () => ({ useMapMultiSelect: vi.fn() }));
 vi.mock('@/pages/map/useLocator', () => ({ useLocator: vi.fn() }));
 vi.mock('@/store/locator', () => ({ useLocatorStore: (select: (state: { authOpen: boolean }) => boolean) => select({ authOpen: false }) }));
-vi.mock('@/platform/device', () => ({ DESKTOPER_BREAKPOINT: 1280, DESKTOPEST_BREAKPOINT: 1600, useDevice: () => ({ isDesktop: scene.desktop }), useAppViewport: () => ({ isPipUiTooSmall: false, isPipCompact: false }) }));
+vi.mock('@/platform/device', () => ({ DESKTOPER_BREAKPOINT: 1280, DESKTOPEST_BREAKPOINT: 1600, useDevice: () => ({ isDesktop: scene.desktop, isMobile: scene.mobile }), useAppViewport: () => ({ isPipUiTooSmall: false, isPipCompact: false }) }));
 vi.mock('@/platform/platform', () => ({ isApplePlatform: () => false }));
 vi.mock('@/platform/pictureInPicture', () => ({ getAppDocument: () => document, getAppViewport: () => ({ isPipCompact: false }), subscribePictureInPictureState: () => () => {} }));
 
@@ -42,6 +42,7 @@ beforeEach(() => {
     scene.map = L.map(host, { zoomControl: false }).setView([0, 0], 3);
     scene.fail = false;
     scene.desktop = true;
+    scene.mobile = false;
     useUiPrefsStore.setState({ sidebarOpen: false, sidebarWidth: 500, isUserGuideOpen: false });
     useUserGuideStore.setState({ stepCompleted: {} });
 });
@@ -66,6 +67,7 @@ it('pans desktop maps only on sidebar toggles without detaching camera constrain
 
 it.each([false, true])('does not pan a mobile map or a wide view (desktop=%s)', (desktop) => {
     scene.desktop = desktop;
+    scene.mobile = !desktop;
     if (desktop) scene.map!.setZoom(1);
     const pan = vi.spyOn(scene.map!, 'panBy');
     render(<MapPage />);
@@ -118,6 +120,7 @@ it('owns global Safari gesture prevention and releases it on unmount', () => {
 
 it.each([true, false])('skips mounting UserGuide on startup when welcome is already completed (desktop=%s) until opened', async (desktop) => {
     scene.desktop = desktop;
+    scene.mobile = !desktop;
     useUserGuideStore.setState({ stepCompleted: { [desktop ? 'STEP-0_welcome' : 'MSTEP-0_welcome']: true } });
     render(<MapPage />);
     await act(async () => { await vi.advanceTimersByTimeAsync(50); await vi.dynamicImportSettled(); });
@@ -127,4 +130,17 @@ it.each([true, false])('skips mounting UserGuide on startup when welcome is alre
     act(() => { useUiPrefsStore.getState().setIsUserGuideOpen(true); });
     await act(async () => { await vi.dynamicImportSettled(); });
     expect(screen.getByText('Guide ready')).toBeTruthy();
+});
+
+it('keeps the desktop welcome record on tablets and does not auto-open on a later mobile resize', async () => {
+    scene.desktop = false;
+    useUserGuideStore.setState({ stepCompleted: { 'STEP-0_welcome': true } });
+    const page = render(<MapPage />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); await vi.dynamicImportSettled(); });
+    expect(screen.queryByText('Guide ready')).toBeNull();
+    scene.mobile = true;
+    page.rerender(<MapPage />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); await vi.dynamicImportSettled(); });
+    expect(screen.queryByText('Guide ready')).toBeNull();
+    expect(screen.getByTestId('overlay').dataset.guideReady).toBe('true');
 });

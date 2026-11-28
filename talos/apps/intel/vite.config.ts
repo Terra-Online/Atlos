@@ -4,7 +4,7 @@ import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { createHtmlPlugin } from 'vite-plugin-html';
-import { defineConfig } from 'vite';
+import { defineConfig, type UserConfig } from 'vite';
 import { resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { getDeployChannel } from '../../scripts/release-channel.js';
@@ -86,7 +86,7 @@ const intelImportDebugPlugin = (): import('vite').Plugin => ({
   },
 });
 
-export default defineConfig(async ({ command }) => {
+export default defineConfig(async ({ command }): Promise<UserConfig> => {
   const building = command === 'build';
   const assetsHost = building
     ? (await resourceConfig(
@@ -104,7 +104,7 @@ export default defineConfig(async ({ command }) => {
         inject: {
           data: {
             cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
-            useGoogleFonts: !building || target === 'r2',
+            preconnectGoogleFonts: !building || target === 'r2',
           },
         },
       }),

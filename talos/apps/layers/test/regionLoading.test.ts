@@ -124,8 +124,11 @@ test('landmark prefetch overlaps terrain and the scene reuses it while terrain c
 
     landmarkBytes.resolve(geometry());
     const loaded = await prefetch;
-    assert.strictEqual(await scene, loaded);
-    assert.strictEqual(await loadLandmark(region, signal), loaded);
+    assert.strictEqual((await scene)?.base.positions.buffer, loaded?.base.positions.buffer);
+    const styles = [{ start: 0, count: 3, color: 0x123456 }];
+    const styled = await loadLandmark({ ...region, landmark: { ...region.landmark!, styles } }, signal);
+    assert.strictEqual(styled?.base.positions.buffer, loaded?.base.positions.buffer);
+    assert.deepEqual(styled?.styles, styles);
     assert.equal(files().filter((file) => file === landmarkFile).length, 1);
 });
 
@@ -133,4 +136,15 @@ test('the terrain loader leaves landmark geometry unfetched without a landmark c
     const { loadRegion, files } = await setup(t, (file) => file.endsWith('.json') ? Response.json(manifest) : geometry());
     assert.ok((await loadRegion(target)).landmark);
     assert.deepEqual(files(), [target.level + '.json', terrainFile(target.level)]);
+});
+
+test('region retry rereads the manifest after a geometry mismatch', async (t) => {
+    let reads = 0;
+    const { loadRegion } = await setup(t, (file) => {
+        if (file.endsWith('.bin')) return geometry();
+        return Response.json(++reads === 1 ? { ...manifest, batches: [] } : manifest);
+    });
+    await assert.rejects(loadRegion(target), /geometry size/);
+    assert.equal((await loadRegion(target)).level, target.level);
+    assert.equal(reads, 2);
 });

@@ -11,16 +11,16 @@
     <link rel="preload" href="../../src/assets/fonts/Harmony/HMSans.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="../../src/assets/fonts/Novecento/Novecento-WideMedium.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="../../src/assets/fonts/Novecento/Novecento-WideDemiBold.woff2" as="font" type="font/woff2" crossorigin />
-    <% if (useGoogleFonts) { %>
+    <% if (preconnectGoogleFonts) { %>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <% } %>
     <link
       rel="preload"
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@300..900&family=Noto+Sans+Thai:wght@300..900&display=swap"
       as="style"
       onload="this.rel='stylesheet'"
     />
-    <% } %>
     <title>%INTEL_PAGE_TITLE%</title>
   </head>
   <body>

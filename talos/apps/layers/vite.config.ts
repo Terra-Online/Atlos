@@ -6,6 +6,7 @@ import {
     joinCdnPath,
 } from '../../scripts/release-channel.js';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
+import { regionCatalog } from './asset-version.mjs';
 import { dialAssets, dialConfig } from './dial-release.mjs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -147,6 +148,7 @@ export default defineConfig(async ({ command }) => {
               )
           ).assetsHost
         : '';
+    const catalog = regions.length ? regionCatalog(assetsHost) : undefined;
     const dial = dialConfig({ building, sourceOnly, assetsHost, devBase: '/dial/assets/' });
     if (building && !sourceOnly && !dial.ready)
         throw new Error('Layers Diorama files are missing. Run pnpm --filter @atlos/layers dial:prepare.');
@@ -174,17 +176,21 @@ export default defineConfig(async ({ command }) => {
                 inject: {
                     data: {
                         cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
-                        useGoogleFonts: !building || org,
+                        preconnectGoogleFonts: !building || org,
                     },
                 },
             }),
             fontShardsPlugin(),
             react(),
             svgr(),
-            ...(regions.length
+            ...(catalog
                 ? [
                       viteStaticCopy({
-                          targets: [{ src: regions, dest: 'regions' }, { src: dialAssets, dest: `dial/${dial.version}` }],
+                          targets: [
+                              { src: regions.filter((file) => file.endsWith('.json')), dest: `regions/${catalog.version}` },
+                              { src: regions.filter((file) => file.endsWith('.bin')), dest: 'regions' },
+                              { src: dialAssets, dest: `dial/${dial.version}` },
+                          ],
                       }),
                   ]
                 : []),
@@ -227,7 +233,7 @@ export default defineConfig(async ({ command }) => {
         define: {
             __ASSETS_HOST: JSON.stringify(assetsHost),
             'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
-            'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(building ? '/layer/regions/' : '/regions/'),
+            'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(catalog?.base ?? (building ? '/layer/regions/' : '/regions/')),
             'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
                 building
                     ? joinCdnPath(assetsHost, 'layer/regions') + '/'

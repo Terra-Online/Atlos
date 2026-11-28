@@ -65,7 +65,8 @@ function MapPage({ initialLayerScope }: MapPageProps) {
     // Use persisted sidebar open state as the single source of truth
     const isSidebarOpen = useSidebarOpen();
     const sidebarWidth = useSidebarWidth();
-    const { isDesktop } = useDevice();
+    const { isDesktop, isMobile } = useDevice();
+    const initialGuideMobile = useRef(isMobile).current;
     const [layerScope, setLayerScope] = useState(initialLayerScope);
     const [layerChrome, setLayerChrome] = useState<LayerChrome>();
     const [mapInstance, setMapInstance] = useState<L.Map | undefined>(
@@ -141,7 +142,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
     const UserGuide = useRetryImport(loadUserGuide, shouldLoadUserGuide)?.default;
     const [userGuideReady, setUserGuideReady] = useState(false);
     const isUserGuideOpen = useIsUserGuideOpen();
-    const hasPendingWelcomeGuide = useHasPendingWelcomeGuide(!isDesktop);
+    const hasPendingWelcomeGuide = useHasPendingWelcomeGuide(initialGuideMobile) && initialGuideMobile === isMobile;
     const locatorAuthOpen = useLocatorStore((state) => state.authOpen);
 
     // Keyboard shortcuts & map multi-select
@@ -263,6 +264,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                             visible={uiVisible}
                             onReady={() => setUserGuideReady(true)}
                             keepRegion={isLayers}
+                            initialMobile={initialGuideMobile}
                         />
                     </ErrorBoundary>
                 )}

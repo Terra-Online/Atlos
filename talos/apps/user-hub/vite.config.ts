@@ -65,7 +65,7 @@ export default defineConfig(async ({ command }) => {
                 inject: {
                     data: {
                         cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
-                        useGoogleFonts: command === 'serve' || target === 'r2',
+                        preconnectGoogleFonts: command === 'serve' || target === 'r2',
                     },
                 },
             }),

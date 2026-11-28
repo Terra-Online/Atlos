@@ -2,6 +2,7 @@ import fs from 'fs-extra';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { joinCdnPath } from './release-channel.js';
 import { pagesConfig } from './pages-config.mjs';
 import { verifyArtifact, verifyOutput } from './release-artifact.mjs';
 
@@ -112,13 +113,14 @@ const copyUserHubApp = async () => {
   await fs.copy(source, path.resolve(outputDir, 'me'));
 };
 
-const writePagesConfigFiles = async () => {
+const writePagesConfigFiles = async (legacyRegionBase) => {
   // Pages rejects wildcard rewrites to index.html as potential redirect loops.
   // Rewrite to the app directory, keeping its assets ahead of the SPA fallback.
   // Unmatched main-site paths use Pages' built-in root SPA fallback.
   const apps = shouldSkipIntel ? ['me'] : ['me', 'intel'];
   const redirects = [
     '/layer /layer/ 302',
+    ...(legacyRegionBase ? [`/layer/regions/* ${legacyRegionBase}/:splat 302`] : []),
     ...apps.flatMap((app) => [
     `/${app} /${app}/ 302`,
     `/${app}/assets/* /${app}/assets/:splat 200`,
@@ -151,6 +153,9 @@ const writePagesConfigFiles = async () => {
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',
       ...intelHeaders,
+      '/layer/assets/*',
+      '  Cache-Control: public, max-age=31536000, immutable',
+      '',
       '/layer/regions/*.json',
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',
@@ -190,7 +195,7 @@ const writePagesConfigFiles = async () => {
 };
 
 // Validate the whole site before replacing a previous Pages package.
-await verifyArtifact(distDir, { channel, skipIntel: shouldSkipIntel }, target);
+const info = await verifyArtifact(distDir, { channel, skipIntel: shouldSkipIntel }, target);
 await fs.access(path.resolve(distDir, 'satellite/index.html'));
 await verifyOutput(ROOT, outputDir, 'pages');
 const relativeOutput = path.relative(distDir, outputDir);
@@ -207,11 +212,18 @@ const pointCount = await copySeoPointAliases();
 await copyUserHubApp();
 // Diorama assets and geometry are served from R2. Some meshes exceed the Pages size limit.
 const layersDir = path.resolve(distDir, 'layer');
+const regionsDir = path.join(layersDir, 'regions');
+// Old tabs request the original URLs. Those JSON objects remain at the original R2 keys.
+const pinnedRegions = !info.sourceOnly && !(await fs.pathExists(path.join(regionsDir, 'index.json')));
+const regionBase = pinnedRegions ? joinCdnPath(info.resources.assetsHost, 'layer/regions') : undefined;
+const sameOriginRegions = new URL('/layer/regions', `https://${customDomain}`);
+const redirectRegions = regionBase && new URL(regionBase, sameOriginRegions).href !== sameOriginRegions.href ? regionBase : undefined;
 const dialDir = path.join(layersDir, 'dial');
 await fs.copy(layersDir, path.resolve(outputDir, 'layer'), {
   filter: async (file) => {
     const parent = path.dirname(file);
-    if (parent === path.join(layersDir, 'regions') && path.extname(file) === '.bin') return false;
+    if (redirectRegions && file === regionsDir) return false;
+    if (parent === regionsDir && path.extname(file) === '.bin') return false;
     // An archived release with a standalone document still needs its same-origin runtime.
     if (parent === dialDir && /^[a-f0-9]{16}$/.test(path.basename(file))) {
       return fs.pathExists(path.join(file, 'index.html'));
@@ -220,7 +232,7 @@ await fs.copy(layersDir, path.resolve(outputDir, 'layer'), {
   },
 });
 if (!shouldSkipIntel) await copyIntelApp();
-await writePagesConfigFiles();
+await writePagesConfigFiles(redirectRegions);
 await fs.writeJson(path.join(outputDir, '.atlos-pages.json'), { target, channel });
 
 console.log('[package-pages] completed.');

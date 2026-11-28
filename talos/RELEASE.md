@@ -255,10 +255,13 @@ region data with `pnpm --filter @atlos/layers data` and prepare the Diorama with
 `pnpm --filter @atlos/layers dial:prepare` from the asset-complete checkout.
 The source-only CI build compiles Layers without the private assets. The CN
 server archive includes the Layers shell, bundles, and region data. On ORG,
-Pages serves the shell, bundles, and region manifests. Both sites load hashed
-meshes under `layer/regions/` and versioned Diorama data under `layer/dial/`
-from the release channel’s resource CDN. Vite builds the Diorama runtime as
-part of the app. Use the full publish flow to upload the CDN assets with the
+Pages serves the shell and bundles. Both entry bundles pin the region manifest
+directory `layer/regions/<content-hash>/`. Both sites load those manifests,
+hashed meshes under `layer/regions/`, and versioned Diorama data under
+`layer/dial/` from the release channel’s resource CDN. Publish the resources
+before switching the entrypoints. The CN server carries the original unversioned
+JSON across directory swaps for older sessions. ORG redirects the old URLs to
+the retained R2 objects. Vite builds the Diorama runtime as part of the app. Use the full publish flow to upload the CDN assets with the
 web app. ORG Pages omits these assets because some meshes exceed the
 [Pages file size limit](https://developers.cloudflare.com/pages/platform/limits/#file-size).
 

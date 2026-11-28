@@ -7,6 +7,7 @@ const links = [
     { rel: 'apple-touch-icon', file: 'apple-touch-icon.png', type: 'image/png' },
 ];
 
+/** @returns {import('vite').Plugin} */
 export function faviconPlugin() {
     const files = new Map(links.flatMap(({ file, type }) => [file, file.replace('.', '_dark.')].map((name) =>
         [name, { type, source: readFileSync(new URL('../../public/' + name, import.meta.url)) }],

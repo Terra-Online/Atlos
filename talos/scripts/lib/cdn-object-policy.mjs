@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { normalizeObjectKey } from '../tile-index.js';
 
 const REGION_MESH = /^layer\/regions\/[^/]+-[a-f0-9]{12}\.bin$/;
+const REGION_MANIFEST = /^layer\/regions\/[a-f0-9]{16}\/[^/]+\.json$/;
 const DIAL_MESH = /^layer\/dial\/[a-f0-9]{16}\/assets\/[^/]+-[a-f0-9]{12}\.bin$/;
 const VERSIONED_APP_ASSET = /^(?:(?:layer|intel|me)\/assets\/|layer\/dial\/[a-f0-9]{16}\/)/;
 const BINARY_TYPE = 'application/octet-stream';
@@ -39,7 +40,7 @@ const mimeTypes = {
 /** Select cache headers using the object path relative to the release root. */
 export function getCacheControl(relativePath) {
   const key = normalizeObjectKey(relativePath);
-  if (key.startsWith('assets/') || REGION_MESH.test(key) || VERSIONED_APP_ASSET.test(key)) {
+  if (key.startsWith('assets/') || REGION_MESH.test(key) || REGION_MANIFEST.test(key) || VERSIONED_APP_ASSET.test(key)) {
     return 'public, max-age=31536000, immutable';
   }
   if (key.startsWith('files/')) return 'public, max-age=604800';

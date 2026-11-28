@@ -180,6 +180,12 @@ if [[ ! -f .dist-next/dist/index.html ]]; then
     exit 1
 fi
 
+# Old JS still reads same-origin JSON. Carry the original catalog across directory swaps.
+if [[ -f dist/layer/regions/index.json && ! -f .dist-next/dist/layer/regions/index.json ]]; then
+    mkdir -p .dist-next/dist/layer/regions
+    cp dist/layer/regions/*.json .dist-next/dist/layer/regions/
+fi
+
 rm -rf dist.previous
 if [[ -d dist ]]; then
     mv dist dist.previous

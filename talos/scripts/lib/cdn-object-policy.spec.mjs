@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -25,6 +27,7 @@ test('cache control distinguishes versioned assets, archives, HTML and mutable d
       'intel/assets/app-hash.css',
       'me\\assets\\app-hash.js',
       regionMesh,
+      'layer/regions/1234567890abcdef/world.json',
       dialMesh,
       `${dial}/manifest.json`,
     ]],
@@ -86,6 +89,19 @@ test('gzip uses a normalized header and round trips arbitrary bytes deterministi
   assert.equal(compressed.readUInt32LE(4), 0);
   assert.equal(compressed[9], 255);
   assert.ok(gunzipSync(compressed).equals(original));
+});
+
+test('a versioned mesh upload carries gzip metadata for the actual bytes', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'atlos-mesh-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'mesh.bin');
+  const bytes = Buffer.from([0, 1, 2, 3]);
+  await writeFile(file, bytes);
+  const payload = await prepareUploadPayload(regionMesh, file, bytes.length);
+  assert.equal(payload.contentEncoding, 'gzip');
+  assert.equal(payload.contentType, 'application/octet-stream');
+  assert.equal(payload.md5, createHash('md5').update(payload.body).digest('hex'));
+  assert.deepEqual(gunzipSync(payload.body), bytes);
 });
 
 test('raw payload preparation leaves file reads and MD5 to the caller', async () => {

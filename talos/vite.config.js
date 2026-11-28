@@ -1,6 +1,7 @@
 import { bundleReport } from './scripts/lib/bundle-report.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
+import { regionCatalog } from './apps/layers/asset-version.mjs';
 import { dialConfig } from './apps/layers/dial-release.mjs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -315,7 +316,7 @@ export default defineConfig({
                     ogUrl: metaInfo.ogUrl,
                     keywords: metaInfo.keywords,
                     cdnOrigin: URL.canParse(cdnHost) ? new URL(cdnHost).origin : '',
-                    useGoogleFonts: !isProd || buildTarget === 'r2',
+                    preconnectGoogleFonts: !isProd || buildTarget === 'r2',
                 },
             },
         }),
@@ -358,6 +359,9 @@ export default defineConfig({
         __APP_VERSION__: JSON.stringify(buildAssetVersion),
         __SEARCH_DOC_VERSIONS__: JSON.stringify(searchDocVersions),
         'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
+        'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(
+            isProd && process.env.ATLOS_SOURCE_ONLY !== '1' ? regionCatalog(assetsHost).base : '/layer/regions/',
+        ),
         'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
             isProd ? joinCdnPath(assetsHost, 'layer/regions') + '/' : '',
         ),

@@ -44,6 +44,28 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     assert.match(await fs.readFile(path.join(output, '_redirects'), 'utf8'), /^\/layer \/layer\/ 302$/m);
 });
 
+test('rejects an unversioned packed catalog before publishing over legacy manifests', async (t) => {
+    const { source, run } = await fixture(t);
+    await fs.writeFile(path.join(source, 'layer/regions/level.json'), JSON.stringify({ batches: [{ indexType: 'u16' }] }));
+    await assert.rejects(run(), /Unversioned Layers manifest contains Uint16/);
+});
+
+test('routes legacy clients to the retained R2 catalog when JS pins a new catalog', async (t) => {
+    const { source, output, run } = await fixture(t);
+    const cdn = 'https://cdn.example.test/channel';
+    const receipt = path.join(source, '.atlos-build.json');
+    const info = JSON.parse(await fs.readFile(receipt, 'utf8'));
+    await fs.writeFile(receipt, JSON.stringify({ ...info, resources: { assetsHost: cdn } }));
+    const regions = path.join(source, 'layer/regions');
+    const version = path.join(regions, 'ab0123456789cdef');
+    await fs.mkdir(version);
+    await fs.rename(path.join(regions, 'index.json'), path.join(version, 'index.json'));
+    await run();
+    assert.equal((await fs.readFile(path.join(output, '_redirects'), 'utf8')).split('\n')
+        .includes(`/layer/regions/* ${cdn}/layer/regions/:splat 302`), true);
+    await assert.rejects(fs.stat(path.join(output, 'layer/regions')), { code: 'ENOENT' });
+});
+
 test('keeps the same-origin Diorama document and runtime when repackaging an older release', async (t) => {
     const { source, output, run } = await fixture(t);
     const directory = 'layer/dial/0123456789abcdef';
