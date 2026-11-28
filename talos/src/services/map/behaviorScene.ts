@@ -1,11 +1,11 @@
-import { type BehaviorOverlay } from '@/data/marker/behavior';
+import type { BehaviorOverlay, MapPoint } from '@/data/marker/behavior';
+import type { BehaviorPoint } from '@/data/marker/behavior/butterfly';
 import { getItemIconUrl } from '@/services/assets/resource';
 
 /** Centered icon used for unlock helper bubbles. */
 export const UNLOCK_BUBBLE_IMAGE_URL = getItemIconUrl('unlock_bubble');
 
-/** Authored map coordinate in `[latitude, longitude]` order. */
-export type MapPoint = [number, number];
+export type { MapPoint } from '@/data/marker/behavior';
 /** Named reveal-speed profile for each behavior family. */
 type LineSpeed = 'butterfly' | 'line' | 'unlock' | 'aurylene';
 /** Palette role that must be resolved after the Canvas enters the DOM. */
@@ -36,12 +36,12 @@ const LINE_SPEED_PROFILES: Record<LineSpeed, LineSpeedProfile> = {
 /** Source-coordinate length below which a line is ignored as degenerate. */
 const MIN_LINE_LENGTH = 1e-6;
 
-const distance = (a: MapPoint, b: MapPoint) =>
-    Math.hypot(a[0] - b[0], a[1] - b[1]);
+const distance = (a: BehaviorPoint, b: BehaviorPoint) =>
+    Math.hypot(a[0] - b[0], a[1] - b[1], (a[2] ?? 0) - (b[2] ?? 0));
 
-export type BehaviorLine = {
-    /** Authored latitude/longitude points in traversal order. */
-    points: MapPoint[];
+export type BehaviorLine<P = MapPoint> = {
+    /** Authored 2D or XYZ points in traversal order. */
+    points: P[];
     /** Semantic palette token resolved by the Canvas layer. */
     colorRole: BehaviorColorRole;
     /** Stroke width in CSS pixels. */
@@ -68,9 +68,9 @@ export type BehaviorLine = {
     totalLength: number;
 };
 
-export type BehaviorCircle = {
-    /** Authored latitude/longitude center. */
-    point: MapPoint;
+export type BehaviorCircle<P = MapPoint> = {
+    /** Authored 2D or XYZ center. */
+    point: P;
     /** Semantic palette token resolved by the Canvas layer. */
     colorRole: BehaviorColorRole;
     /** Optional centered bitmap rendered instead of the vector circle. */
@@ -85,16 +85,32 @@ export type BehaviorCircle = {
     weight: number;
 };
 
-export type BehaviorScene = {
+export type BehaviorScene<P = MapPoint> = {
     /** Ordered line render instructions. */
-    lines: BehaviorLine[];
+    lines: BehaviorLine<P>[];
     /** Point and bitmap render instructions drawn after all lines. */
-    circles: BehaviorCircle[];
+    circles: BehaviorCircle<P>[];
     /** End of the ordered line timeline. */
     timelineDuration: number;
 };
 
-export const emptyBehaviorScene = (): BehaviorScene => ({
+export const behaviorFlow = { cycle: 1550, core: 0.15, shoulder: 0.35 };
+
+export function behaviorTimelineScale(duration: number): number {
+    return duration > 9000 ? 9000 / duration : 1;
+}
+
+export function behaviorRevealProgress(elapsed: number, delay: number, duration: number): number {
+    if (!duration) return elapsed >= delay ? 1 : 0;
+    const t = Math.max(0, Math.min(1, (elapsed - delay) / duration));
+    return 1 - (1 - t) ** 3;
+}
+
+export function behaviorHighlightRatio(length: number, rem: number): number {
+    return length > 0 ? Math.min(1, Math.max(rem, Math.min(rem * 2.5, length * 0.15)) / length) : 0;
+}
+
+export const emptyBehaviorScene = <P = MapPoint>(): BehaviorScene<P> => ({
     lines: [],
     circles: [],
     timelineDuration: 0,
@@ -114,10 +130,10 @@ const lineDurationForDistance = (
     );
 };
 
-const createLine = (
-    points: MapPoint[],
-    options: Omit<BehaviorLine, 'points' | 'cumulativeLengths' | 'totalLength'>,
-): BehaviorLine => {
+const createLine = <P extends BehaviorPoint>(
+    points: P[],
+    options: Omit<BehaviorLine<P>, 'points' | 'cumulativeLengths' | 'totalLength'>,
+): BehaviorLine<P> => {
     const cumulativeLengths = [0];
     let totalLength = 0;
     for (let index = 1; index < points.length; index += 1) {
@@ -261,9 +277,9 @@ const CIRCLE_STYLES = {
  * segment is already ordered by the exporter, so the renderer only needs to
  * assign a start time and never has to infer route topology on the client.
  */
-const appendLine = (
-    scene: BehaviorScene,
-    points: MapPoint[],
+const appendLine = <P extends BehaviorPoint>(
+    scene: BehaviorScene<P>,
+    points: P[],
     options: LineOptions,
 ): void => {
     if (points.length < 2) return;
@@ -293,9 +309,9 @@ const appendLine = (
 };
 
 /** Add several independent lines at the same timeline instant. */
-const appendConcurrentLines = (
-    scene: BehaviorScene,
-    entries: Array<{ points: MapPoint[]; options: LineOptions }>,
+const appendConcurrentLines = <P extends BehaviorPoint>(
+    scene: BehaviorScene<P>,
+    entries: Array<{ points: P[]; options: LineOptions }>,
 ): void => {
     if (entries.length === 0) return;
     const start = scene.timelineDuration;
@@ -323,9 +339,19 @@ const appendConcurrentLines = (
     });
     scene.timelineDuration += longest;
 };
-export const renderRecord = (
-    scene: BehaviorScene,
-    record: BehaviorOverlay,
+export function appendButterflyScatter<P extends BehaviorPoint>(scene: BehaviorScene<P>, points: P[], paths: P[][], center?: P) {
+    appendConcurrentLines(scene, paths.map((path) => ({ points: path, options: LINE_STYLES.butterflyDash })));
+    for (const point of points) scene.circles.push({ point, ...CIRCLE_STYLES.butterflyPoint });
+    if (center) scene.circles.push({ point: center, ...CIRCLE_STYLES.butterflyBranchCenter });
+}
+
+export function appendButterflyFlight<P extends BehaviorPoint>(scene: BehaviorScene<P>, points: P[]) {
+    appendLine(scene, points, LINE_STYLES.butterflySolid);
+}
+
+export const renderRecord = <P extends BehaviorPoint>(
+    scene: BehaviorScene<P>,
+    record: BehaviorOverlay<P>,
     selectedId: string,
 ) => {
     if (record.kind === 'relation') {
@@ -366,7 +392,7 @@ export const renderRecord = (
                 record.stages[segment.stageIndex]?.mode === 'branch'
             ) {
                 const entries: Array<{
-                    points: MapPoint[];
+                    points: P[];
                     options: LineOptions;
                 }> = [];
                 const stageIndex = segment.stageIndex;

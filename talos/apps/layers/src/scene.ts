@@ -3,11 +3,7 @@ import {
     Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera,
     Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer,
 } from 'three';
-import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
-import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { Evented } from 'leaflet';
-import type { BehaviorRoute } from '@/data/marker/behavior';
 import type { ZoomMap } from '@/pages/scale/scale';
 import type { LayerCamera, LayerSnapshot, LayerView } from '@/store/viewState';
 import type { Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
@@ -21,6 +17,8 @@ import { createMechanismLayer } from './mechanismScene';
 import { anchorClearance, createTerrainOcclusion } from './terrainOcclusion';
 import { createPortalProjection, projectPortalArrow } from './portalArrow';
 import { createOrbitControls } from './orbitControls';
+import { createBehaviorLayer } from './behaviorLayer';
+import type { SpatialScene } from './behaviorScene';
 import styles from './layers.module.scss';
 
 interface View {
@@ -162,23 +160,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         return bounds;
     };
 
-    const behaviorLines: LineSegments2[] = [];
-    const behaviorMaterials = [
-        { kind: 'aurylene', dashed: false, color: styles.auryleneRouteColor },
-        { kind: 'butterfly', dashed: false, color: styles.butterflyRouteColor },
-        { kind: 'butterfly', dashed: true, color: styles.butterflyRouteColor },
-    ].map(({ kind, dashed, color }) => ({
-        kind, dashed, material: new LineMaterial({
-            color, dashed, linewidth: 2.5, dashSize: 4, gapSize: 3, transparent: true, depthWrite: false,
-        }),
-    }));
-    const clearBehaviorRoutes = () => {
-        for (const line of behaviorLines) {
-            scene.remove(line);
-            line.geometry.dispose();
-        }
-        behaviorLines.length = 0;
-    };
     const bridgeColor = (dark: boolean) => dark ? styles.bridgeNight : styles.bridgeDay;
     const facilities = createFacilityLayer(region.connections, world, tierById, heightScale,
         bridgeColor(host.ownerDocument.documentElement.dataset.theme === 'dark'));
@@ -202,6 +183,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const size = worldBounds.getSize(new Vector3());
     const span = Math.max(size.x, size.z, size.y);
     camera.far = Math.max(camera.far, span * 4);
+    const behavior = createBehaviorLayer(world, 2 * anchorClearance / (camera.far - camera.near));
+    scene.add(behavior.group);
     if (span > 1000) key.position.setLength(span * 1.85);
     const shadowExtent = span * 0.8;
     key.castShadow = true;
@@ -255,10 +238,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         outgoingOpacity = opacity;
         updateFloorAppearance();
         facilities.fade(opacity);
-        for (const line of behaviorLines) {
-            line.material.opacity = opacity;
-            line.visible = opacity > 0;
-        }
+        behavior.fade(opacity);
     };
     const setFlightBlur = (radius = 0) => {
         const filter = radius > 0 ? `blur(${radius}px)` : '';
@@ -380,15 +360,16 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             controls.enableDamping = !reducedMotion.matches;
             controls.update();
         }
-        const dashScale = Math.max(0.65, canvas.height * camera.zoom / (renderer.getPixelRatio() * frameHeight));
+        const pixelsPerUnit = canvas.height * camera.zoom / (renderer.getPixelRatio() * frameHeight);
+        const dashScale = Math.max(0.65, pixelsPerUnit);
         if (dashScale !== previousDashScale) {
             previousDashScale = dashScale;
             facilities.scaleDashes(dashScale);
-            for (const { dashed, material } of behaviorMaterials) if (dashed) material.dashScale = dashScale;
             mechanisms?.scaleDashes(dashScale);
         }
         const animatingMechanisms = mechanisms?.update(time, mechanismPlayback && !cancelNavigation);
         const animatingLandmark = landmark?.update(time, mechanismPlayback && !cancelNavigation);
+        const animatingBehavior = behavior.update(time, !reducedMotion.matches && !cancelNavigation, pixelsPerUnit, camera);
         renderer.render(scene, camera);
         const cameraChanged = !lastViewMatrix.equals(camera.matrixWorld) || !lastProjectionMatrix.equals(camera.projectionMatrix);
         if (cameraChanged) {
@@ -420,7 +401,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             canvas.dataset.calls = String(previousCalls);
         }
         if (finish) finish(readView());
-        if (motion || animatingMechanisms || animatingLandmark) invalidate();
+        if (motion || animatingMechanisms || animatingLandmark || animatingBehavior) invalidate();
     };
     function invalidate() {
         if (!disposed && !frame) frame = requestAnimationFrame(render);
@@ -520,6 +501,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         camera.left = -camera.right;
         if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
         renderer.setSize(width, height, false);
+        behavior.resize(ratio, Number.parseFloat(getComputedStyle(host.ownerDocument.documentElement).fontSize) || 16);
         if (motion?.navigation) {
             motion.to = motion.navigation.fit();
         } else if (!mounted || activeFloor !== null) {
@@ -685,25 +667,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             mechanisms?.setPathsVisible(!hidden.has('mechanism'));
             invalidate();
         },
-        showBehaviorRoutes(routes: BehaviorRoute[]) {
-            if (disposed || (!routes.length && !behaviorLines.length)) return;
-            clearBehaviorRoutes();
-            for (const { kind, dashed, material } of behaviorMaterials) {
-                const segments: number[] = [];
-                for (const route of routes) {
-                    if (route.kind !== kind || route.dashed !== dashed) continue;
-                    const path = route.points.map(world);
-                    for (let i = 1; i < path.length; i++) segments.push(...path[i - 1], ...path[i]);
-                }
-                if (!segments.length) continue;
-                material.opacity = outgoingOpacity;
-                const line = new LineSegments2(new LineSegmentsGeometry().setPositions(segments), material);
-                if (dashed) line.computeLineDistances();
-                line.visible = outgoingOpacity > 0;
-                behaviorLines.push(line);
-                scene.add(line);
-            }
-            invalidate();
+        showBehavior(next?: SpatialScene, animate = false) {
+            if (!disposed && behavior.set(next, animate)) invalidate();
         },
         showLandmarks(visible: boolean) {
             if (mechanisms?.showWheelLandmarks(visible)) invalidate();
@@ -913,10 +878,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             landmark?.dispose();
             mechanisms?.dispose();
             facilities.dispose();
-            clearBehaviorRoutes();
+            behavior.dispose();
             for (const mesh of floors.values()) mesh.geometry.dispose();
             for (const material of [opaqueFloor, mutedFloor, fadingFloor]) material.dispose();
-            for (const { material } of behaviorMaterials) material.dispose();
             markerSprites?.dispose();
             key.shadow.dispose();
             renderer.dispose();

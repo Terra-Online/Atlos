@@ -2,7 +2,7 @@ import { cloneElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef,
 import classNames from 'classnames';
 import { SquareButton } from '@/component/button/button';
 import { getLoadedSubregionMarkers } from '@/data/marker';
-import { findBehaviorRoutes } from '@/data/marker/behavior';
+import { findBehaviorForMarker } from '@/data/marker/behavior';
 import { SUBREGION_DICT } from '@/data/map';
 import { mapRegionKeyToLocaleCode } from '@/data/map/label/placeIndex';
 import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
@@ -26,6 +26,7 @@ import useViewState, { type LayerView } from '@/store/viewState';
 import { useHideCompletedMarkers, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
 import { localName, type Destination, type Portal, type Position, type Region } from './region';
 import { createScene, type MapScene, type RegionView } from './scene';
+import { createSpatialBehaviorScene } from './behaviorScene';
 import { createMarkerOcclusion, markerBounds } from './annotationLayout';
 import { PortalButton } from './PortalButton';
 import { portalArrowSize } from './portalArrow';
@@ -70,6 +71,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const selectedPoints = useMarkerStore((s) => s.selectedPoints);
     const temporaryPoints = useMarkerStore((s) => s.temporarySelectedPoints);
     const progress = useDisplayedPointProgress();
+    const progressEnabled = useUiPrefsStore((s) => s.prefsMarkerProgressEnabled);
     const hideCompleted = useHideCompletedMarkers();
     const showLabels = useTriggerlabelName();
     const tracker = useLocatorStore((s) => s.lastPosition);
@@ -81,6 +83,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const activeId = active?.id;
     const activeSubregion = active?.subregId;
     const completed = useMemo(() => new Set(progress), [progress]);
+    const activeCollected = Boolean(progressEnabled && activeId && completed.has(activeId));
     const selected = useMemo(() => new Set([...selectedPoints, ...temporaryPoints]), [selectedPoints, temporaryPoints]);
     const markerState = useRef({ activeId, completed, selected });
     useLayoutEffect(() => {
@@ -225,21 +228,18 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
 
     useEffect(() => {
         if (!scene) return;
-        if (!region || !activeId || activeSubregion !== region.subregion || !region.points[activeId]) {
-            scene.showBehaviorRoutes([]);
-            return;
-        }
+        scene.showBehavior();
+        if (!region || !activeId || activeSubregion !== region.subregion || !region.points[activeId]) return;
         let stale = false;
-        void findBehaviorRoutes(region.subregion, activeId, region.level).then((routes) => {
-            if (!stale) scene.showBehaviorRoutes(routes);
+        void findBehaviorForMarker(region.subregion, activeId).then((records) => {
+            if (stale) return;
+            const behavior = createSpatialBehaviorScene(records, activeId, region.level, (id) => region.points[id]?.position, region.connections);
+            scene.showBehavior(behavior, !activeCollected || records.some(({ kind }) => kind === 'butterfly-path'));
         }).catch((error: unknown) => {
-            if (!stale) {
-                scene.showBehaviorRoutes([]);
-                console.warn('Point routes unavailable:', error);
-            }
+            if (!stale) console.warn('Point routes unavailable:', error);
         });
         return () => { stale = true; };
-    }, [scene, region, activeId, activeSubregion]);
+    }, [scene, region, activeId, activeSubregion, activeCollected]);
 
     const labels = useMemo(() => {
         if (!region || !showLabels) return [];

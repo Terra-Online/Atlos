@@ -1,53 +1,35 @@
 import behaviorManifest from './data/index.json';
 
-type MapPoint = [number, number];
-type GamePoint = [number, number, number];
-type StageMode = 'collinear' | 'branch' | 'multiline';
-type SegmentPhase = 'group-entry' | 'group-members' | 'chest-entry';
-type SegmentKind = 'solid' | 'dash';
+import { butterflySegments, isGamePoint, segmentPositions, type ButterflySegment, type ButterflyStage, type StageMode,
+    type MapPoint, type GamePoint } from './butterfly';
 
-export type BehaviorRoute = {
-    kind: 'butterfly' | 'aurylene';
-    points: GamePoint[];
-    dashed: boolean;
-};
+export type { MapPoint, GamePoint } from './butterfly';
 
-export type BehaviorOverlay =
+export type BehaviorOverlay<P = MapPoint> =
     | {
           kind: 'butterfly-path';
           anchorId: string;
-          stages: Array<{
-              center?: MapPoint;
-              mode: StageMode;
-              orderedPoints: Array<MapPoint>;
-              lineGroups?: Array<Array<MapPoint>>;
-          }>;
-          targetPos?: MapPoint;
-          segments: Array<{
-              order: number;
-              stageIndex: number;
-              phase: SegmentPhase;
-              kind: SegmentKind;
-              points: Array<MapPoint>;
-          }>;
+          stages: ButterflyStage<P>[];
+          targetPos?: P;
+          segments: ButterflySegment<P>[];
       }
     | {
           kind: 'relation';
           anchorId: string;
           targetId: string;
-          anchorPos: MapPoint;
-          targetPos: MapPoint;
+          anchorPos: P;
+          targetPos: P;
       }
     | {
           kind: 'unlock-group';
           anchorId: string;
-          anchorPos: MapPoint;
-          helpers: Array<{ pos: MapPoint }>;
+          anchorPos: P;
+          helpers: Array<{ pos: P }>;
       }
     | {
           kind: 'trajectory';
           anchorId: string;
-          points: Array<MapPoint>;
+          points: P[];
           closed: boolean;
       };
 
@@ -160,99 +142,12 @@ const decodeBehaviorRecord = (value: unknown): BehaviorOverlay | null => {
             });
         }
 
-        // Segment geometry is deterministic from the baked stage mode/order.
-        // Rebuild it in memory instead of repeating every line wrapper in the
-        // sidecar file.
-        const segments: Array<{
-            order: number;
-            stageIndex: number;
-            phase: SegmentPhase;
-            kind: SegmentKind;
-            points: Array<MapPoint>;
-        }> = [];
-        let current = leaderPos;
-        let order = 0;
-        const appendSegment = (
-            stageIndex: number,
-            phase: SegmentPhase,
-            kind: SegmentKind,
-            points: MapPoint[],
-        ) => {
-            if (points.length < 2) return;
-            if (
-                Math.hypot(
-                    points[0][0] - points[points.length - 1][0],
-                    points[0][1] - points[points.length - 1][1],
-                ) <= 0.01
-            ) {
-                return;
-            }
-            segments.push({ order, stageIndex, phase, kind, points });
-            order += 1;
-        };
-        stages.forEach((stage, stageIndex) => {
-            if (stage.mode === 'collinear') {
-                appendSegment(stageIndex, 'group-entry', 'solid', [
-                    current,
-                    stage.orderedPoints[0],
-                ]);
-                for (
-                    let index = 1;
-                    index < stage.orderedPoints.length;
-                    index += 1
-                ) {
-                    appendSegment(stageIndex, 'group-members', 'dash', [
-                        stage.orderedPoints[index - 1],
-                        stage.orderedPoints[index],
-                    ]);
-                }
-                current = stage.orderedPoints[stage.orderedPoints.length - 1];
-                return;
-            }
-            if (stage.mode === 'multiline') {
-                for (const line of stage.lineGroups ?? []) {
-                    if (line.length < 2) continue;
-                    appendSegment(stageIndex, 'group-entry', 'solid', [
-                        current,
-                        line[0],
-                    ]);
-                    for (let index = 1; index < line.length; index += 1) {
-                        appendSegment(stageIndex, 'group-members', 'dash', [
-                            line[index - 1],
-                            line[index],
-                        ]);
-                    }
-                    current = line[line.length - 1];
-                }
-                return;
-            }
-            const center = stage.center;
-            if (!center) return;
-            appendSegment(stageIndex, 'group-entry', 'solid', [
-                current,
-                center,
-            ]);
-            stage.orderedPoints.forEach((point) => {
-                appendSegment(stageIndex, 'group-members', 'dash', [
-                    center,
-                    point,
-                ]);
-            });
-            current = center;
-        });
-        if (targetPos) {
-            appendSegment(stages.length, 'chest-entry', 'solid', [
-                current,
-                targetPos,
-            ]);
-        }
-
         return {
             kind: 'butterfly-path',
             anchorId,
             stages,
             ...(targetPos ? { targetPos } : {}),
-            segments,
+            segments: butterflySegments(leaderPos, stages, targetPos ?? undefined),
         };
     }
 
@@ -341,29 +236,44 @@ export const loadBehaviorForSubregion = async (
     return request;
 };
 
-const isGamePoint = (value: unknown): value is GamePoint =>
-    Array.isArray(value) && value.length === 3 &&
-    value.every((component) => typeof component === 'number' && Number.isFinite(component));
-
-export async function findBehaviorRoutes(subregionId: string, markerId: string, level: string): Promise<BehaviorRoute[]> {
-    const records = await findBehaviorForMarker(subregionId, markerId);
-    return records.flatMap((record): BehaviorRoute[] => {
-        const entry = spatial.get(record);
-        if (!Array.isArray(entry) || entry[0] !== level || !Array.isArray(entry[1])) return [];
-        const geometry: unknown[] = entry[1];
-        if (record.kind === 'trajectory' && geometry.length >= 2 && geometry.every(isGamePoint)) {
-            const first = geometry[0], last = geometry[geometry.length - 1];
-            const points = record.closed && first.some((value, i) => value !== last[i])
-                ? [...geometry, first] : geometry;
-            return [{ kind: 'aurylene', points, dashed: false }];
+function decodeSpatialStages(flight: GamePoint[], entries: unknown[], planar: ButterflyStage<MapPoint>[]) {
+    const stages: ButterflyStage<GamePoint>[] = [];
+    for (const [index, entry] of entries.entries()) {
+        if (!Array.isArray(entry) || !Array.isArray(entry[0])) return;
+        const points: unknown[] = entry[0];
+        const mode = planar[index].mode;
+        if (mode === 'multiline') {
+            if (!points.length || !points.every((line): line is GamePoint[] =>
+                Array.isArray(line) && line.length >= 2 && line.every(isGamePoint))) return;
+            stages.push({ mode, orderedPoints: points.flat(), lineGroups: points });
+        } else {
+            if (!points.length || !points.every(isGamePoint)) return;
+            if (mode === 'branch' && !isGamePoint(entry[1])) return;
+            stages.push({ mode, orderedPoints: points, ...(isGamePoint(entry[1]) ? { center: entry[1] } : {}) });
         }
-        if (record.kind !== 'butterfly-path') return [];
-        return geometry.flatMap((segment): BehaviorRoute[] => {
-            if (!Array.isArray(segment) || segment.length !== 3 || (segment[0] !== 0 && segment[0] !== 1) ||
-                !isGamePoint(segment[1]) || !isGamePoint(segment[2])) return [];
-            return [{ kind: 'butterfly', points: [segment[1], segment[2]], dashed: segment[0] === 1 }];
-        });
-    });
+    }
+    return { flight, stages };
+}
+
+export function behaviorGeometry(record: BehaviorOverlay, level: string) {
+    const entry = spatial.get(record);
+    if (!Array.isArray(entry) || entry[0] !== level || !Array.isArray(entry[1])) return;
+    const geometry: unknown[] = entry[1];
+    if (record.kind === 'trajectory' && geometry.length >= 2 && geometry.every(isGamePoint)) {
+        const first = geometry[0], last = geometry[geometry.length - 1];
+        const points = record.closed && first.some((value, i) => value !== last[i])
+            ? [...geometry, first] : geometry;
+        return { kind: record.kind, points };
+    }
+    if (record.kind !== 'butterfly-path') return;
+    const positionAt = segmentPositions(record.segments, geometry);
+    if (!positionAt) return;
+    const native: unknown = entry[2];
+    const authored = Array.isArray(native) && native.length === 2 &&
+        Array.isArray(native[0]) && native[0].length >= 2 && native[0].every(isGamePoint) &&
+        Array.isArray(native[1]) && native[1].length === record.stages.length
+        ? decodeSpatialStages(native[0], native[1], record.stages) : undefined;
+    return { kind: record.kind, positionAt, authored };
 }
 
 export const findBehaviorForMarker = async (

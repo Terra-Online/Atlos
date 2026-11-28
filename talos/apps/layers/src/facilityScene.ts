@@ -3,6 +3,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { createBridgeLayer } from './bridgeScene';
+import { jumpArc } from './jumpArc';
 import { facilityStyle } from './facilityStyle';
 import { connectionKinds, visibleConnections, type Connection, type FacilityKind, type Position } from './region';
 
@@ -57,18 +58,9 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
             let linePath = path;
             if (kind === 'jumpMachine' && path.length === 1) {
                 linePath = padRing.map((offset) => path[0].clone().add(offset));
-            } else if (launch && path.length === 2) {
-                const [start, target] = path;
-                const [x, , z] = link.positions[0];
-                const apex = link.apex === undefined
-                    ? Math.max(start.y, target.y) + 3 * heightScale : world([x, link.apex, z]).y;
-                const bend = (Math.sqrt(apex - start.y) + Math.sqrt(apex - target.y)) ** 2;
-                linePath = Array.from({ length: 25 }, (_, i) => {
-                    const t = i / 24;
-                    const point = start.clone().lerp(target, t);
-                    point.y += bend * t * (1 - t);
-                    return point;
-                });
+            } else {
+                const arc = jumpArc(link);
+                if (arc) linePath = Array.from({ length: 25 }, (_, i) => world(arc.point(i / 24)));
             }
             for (let i = 1; i < linePath.length; i += 1) segments.push(...linePath[i - 1], ...linePath[i]);
             return [link, { segments, points: path }] as const;

@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { describe, expect, it, vi } from 'vitest';
 import { createBehaviorCanvasLayer } from '@/pages/map/behaviorOverlay/BehaviorCanvasLayer';
-import { emptyBehaviorScene, wallScene } from '@/pages/map/behaviorOverlay/behaviorScene';
+import { emptyBehaviorScene, wallScene } from '@/services/map/behaviorScene';
 import * as spline from './cubicSpline';
 
 describe('wall hover', () => {
