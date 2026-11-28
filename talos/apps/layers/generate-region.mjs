@@ -133,11 +133,13 @@ for (const [scene, { ground }] of outdoor) {
         for (const { x, y } of level.config.levelGrids) owners.set(gridKey(x, y), level.level);
     }
     const ownerOf = (vertices) => owners.get(surfaceGrid(center(vertices)));
-    const faces = ground.surfaces.filter(({ vertices }) => vertices.length >= 3);
-    for (const { id, vertices } of faces) {
+    const faces = ground.surfaces.filter(({ id, vertices }) => {
+        if (vertices.length < 3) return false;
         const level = ownerOf(vertices);
-        if (level && !hideTerrainFace(ground.source, level, id)) mainSurfaces.get(level).push(vertices);
-    }
+        if (hideTerrainFace(ground.source, level, id)) return false;
+        if (level) mainSurfaces.get(level).push(vertices);
+        return true;
+    });
     mainShards.set(scene, terrainShards(faces, ownerOf, ground.options.portals));
 }
 
@@ -166,9 +168,10 @@ async function geometryFor(level) {
         const { x, y, z, w } = asset.rotation;
         if (x !== 0 || y !== 0 || z !== 0 || w !== 1) throw new Error('Unexpected rotated navigation asset ' + asset.asset);
         const hasSuimingStrips = level.level === 'indie_dg016' && suimingStripAssets.has(asset.asset);
-        for (const tile of asset.tiles) {
-            for (const polygon of tile.polygons) {
+        for (const [tileIndex, tile] of asset.tiles.entries()) {
+            for (const [polygonIndex, polygon] of tile.polygons.entries()) {
                 if (polygon.type !== 0 || polygon.area !== 0 || polygon.vertices.length < 3) continue;
+                if (hideTerrainFace(nav.source, level.level, `${asset.asset}/${tileIndex}/${polygonIndex}`)) continue;
                 const vertices = polygon.vertices.map((index) => tile.vertices[index].map((value, axis) => value + asset.position[axis]));
                 if (hasSuimingStrips && vertices.every(([, y]) => y >= 347.7 && y < 348)) continue;
                 // Standalone snapshots do not carry resolved cross-tile portals.

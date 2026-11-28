@@ -3,7 +3,6 @@ import {
     Group, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Quaternion, Raycaster, Scene,
     Vector2, Vector3, WebGLRenderer, type Intersection,
 } from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -15,6 +14,7 @@ import { worldElevation, type WorldRegion } from './world';
 import { elevationColor } from './elevation';
 import { worldZDirection } from './floorMesh';
 import { createFacilityLayer } from './facilityScene';
+import { createOrbitControls } from './orbitControls';
 import styles from './layers.module.scss';
 
 const padding = 200;
@@ -192,7 +192,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     for (const { box } of areas) allBounds.union(box);
     const extent = allBounds.getSize(new Vector3()).length();
     const camera = new OrthographicCamera(-1, 1, 1, -1, 1, extent * 5);
-    const controls = new OrbitControls(camera, canvas);
+    const controls = createOrbitControls(camera, canvas);
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     controls.enableDamping = !motion.matches;
     controls.dampingFactor = .23;

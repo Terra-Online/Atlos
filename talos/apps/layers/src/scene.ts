@@ -3,7 +3,6 @@ import {
     Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera,
     Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer,
 } from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -21,6 +20,7 @@ import { cameraDirection, createFloorGeometry, createFloorMaterial, getFloorFitP
 import { createMechanismLayer } from './mechanismScene';
 import { anchorClearance, createTerrainOcclusion } from './terrainOcclusion';
 import { createPortalProjection, projectPortalArrow } from './portalArrow';
+import { createOrbitControls } from './orbitControls';
 import styles from './layers.module.scss';
 
 interface View {
@@ -193,7 +193,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const terrain = createTerrainOcclusion(camera);
     const stopTerrainWarmup = terrain.warm(Array.from(floors.values(), ({ geometry }) => geometry));
     const occluders: BufferGeometry[] = [];
-    const controls = new OrbitControls(camera, canvas);
+    const controls = createOrbitControls(camera, canvas);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.minPolarAngle = 0.12;

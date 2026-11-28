@@ -76,3 +76,21 @@ test('retains a floating fragment beside a transfer stop or along a moving suppo
 
     assert.deepEqual([...hidden], [shards.get(orphan)]);
 });
+
+test('requires nearby floating strips to lead to terrain or an authored landing', () => {
+    const strip = (x: number, y: number) => [[x, y, 0], [x + 0.6, y, 0], [x + 0.6, y, 4], [x, y, 4]];
+    const first = strip(0, 35);
+    const second = strip(11, 35);
+    const third = strip(22, 35);
+    const ground = triangle(0, 10, 0, 45);
+    const faces = [first, second, third, ground];
+    const shards = terrainShards(faces.map((vertices) => ({ vertices })), () => 'level');
+
+    assert.deepEqual([...unprotectedShards(faces, shards, [], [])], [
+        shards.get(first), shards.get(second), shards.get(third),
+    ]);
+    assert.equal(unprotectedShards(faces, shards, [[0.3, 35, 2]], []).size, 0);
+
+    const connected = [...faces, triangle(35, 35, 0, 8)];
+    assert.equal(terrainShards(connected.map((vertices) => ({ vertices })), () => 'level').size, 0);
+});

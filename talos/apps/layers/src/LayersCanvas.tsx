@@ -245,9 +245,16 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         if (!region || !showLabels) return [];
         return region.labels.filter((label) => (tierById.get(label.floor) || null) === floor);
     }, [region, floor, showLabels, tierById]);
-    const floorLabels = useMemo(() => showLabels ? region?.floors.filter((item) =>
-        (floor === null || item.number === floor) && localName(item.names, locale),
-    ) ?? [] : [], [showLabels, region, floor, locale]);
+    const floorLabels = useMemo(() => {
+        if (!region || !showLabels) return [];
+        return region.floors.filter((item) => {
+            if ((floor !== null && item.number !== floor) || !localName(item.names, locale)) return false;
+            // The game can reuse a place name as its floor title. Prefer its authored map anchor.
+            const names = Object.entries(item.names);
+            return !labels.some((label) => Object.keys(label.names).length === names.length &&
+                names.every(([language, name]) => label.names[language] === name));
+        });
+    }, [showLabels, region, floor, locale, labels]);
     const portals = useMemo(() => region?.portals.filter((portal) =>
         (tierById.get(portal.floor) || null) === floor,
     ) ?? [], [region, floor, tierById]);

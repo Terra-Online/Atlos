@@ -71,6 +71,12 @@ function overlaps(a, b, padding) {
     );
 }
 
+function keepReachableShards(keep) {
+    for (const shard of keep) {
+        for (const dependent of shard.dependents ?? []) keep.add(dependent);
+    }
+}
+
 function keepSupportedPatches(faces, find, shards) {
     const cells = new Map();
     const cell = (position) => Math.floor(position / 8);
@@ -98,20 +104,27 @@ function keepSupportedPatches(faces, find, shards) {
                 const occupants = cells.get(x + ',' + z);
                 if (!occupants) continue;
                 for (const [root, shard] of occupants) {
-                    if (root === faceRoot || keep.has(root)) continue;
+                    if (root === faceRoot || keep.has(shard)) continue;
                     if (!shard.floating) {
-                        if (neighbour?.floating !== false && overlaps(shard, bounds, seamPadding)) keep.add(root);
+                        if (neighbour?.floating !== false && overlaps(shard, bounds, seamPadding)) keep.add(shard);
                         continue;
                     }
                     if (bounds.max[1] >= shard.min[1] - floatingClearance &&
                         overlaps(shard, bounds, approachPadding)) {
-                        keep.add(root);
+                        // Two isolated floating patches cannot justify keeping each other.
+                        // Propagate support once one reaches terrain or an authored anchor.
+                        if (neighbour?.floating && neighbour.owner === shard.owner) {
+                            (neighbour.dependents ??= new Set()).add(shard);
+                        } else {
+                            keep.add(shard);
+                        }
                     }
                 }
             }
         }
     }
-    for (const root of keep) shards.delete(root);
+    keepReachableShards(keep);
+    for (const [root, shard] of shards) if (keep.has(shard)) shards.delete(root);
 }
 
 // Use source topology before assigning floor batches. A conservative vertex weld
@@ -162,10 +175,13 @@ export function terrainShards(faces, ownerOf, portals = []) {
 export function unprotectedShards(faces, shards, anchors, supports, movingBounds = []) {
     const candidates = new Set(faces.map((face) => shards.get(face)).filter(Boolean));
     const bounds = anchors.map((position) => ({ min: position, max: position })).concat(supports);
+    const keep = new Set();
     for (const shard of candidates) {
         const padding = shard.floating ? landingPadding : anchorPadding;
         if (bounds.some((anchor) => overlaps(shard, anchor, padding)) ||
-            (shard.floating && movingBounds.some((support) => overlaps(shard, support, padding)))) candidates.delete(shard);
+            (shard.floating && movingBounds.some((support) => overlaps(shard, support, padding)))) keep.add(shard);
     }
+    keepReachableShards(keep);
+    for (const shard of keep) candidates.delete(shard);
     return candidates;
 }
