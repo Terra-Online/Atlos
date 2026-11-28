@@ -307,7 +307,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     return <div id="map" ref={fonts} className={styles.map} data-layer-world={mode} aria-label={mode === 'mesh' ? terrainLabel : dioramaLabel}
         aria-busy={busy || loading || pending > 0} data-world-pending={pending} data-world-region={regionKey}>
         <div className={styles.viewport}>
-            {/* Keep the parked iframe sized so it retains its camera and framebuffer dimensions. */}
+            {/* Keep parked scenes sized so they retain their camera and framebuffer dimensions. */}
             <div className={styles.canvas} ref={meshHost} inert={busy || mode !== 'mesh'}
                 style={{ opacity: mode === 'mesh' ? 1 : 0 }} />
             <div className={styles.canvas} ref={dialHost} inert={busy || mode !== 'dial'}
@@ -321,7 +321,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
             {(status || loading) && <div className={styles.status} role={status ? 'alert' : 'status'}>
                 {status ?? tUI('common.loading')}
                 {manifestProblem && <SquareButton onClick={() => setAttempt((n) => n + 1)}>{retry}</SquareButton>}
-                {(problem || assetProblem) && <SquareButton onClick={selected.retry}>{retry}</SquareButton>}
+                {(problem || assetProblem) && <SquareButton onClick={() => selected.retry()}>{retry}</SquareButton>}
             </div>}
             {!status && !loading && pending > 0 && <div className={styles.worldLoading} role="status">{tUI('common.loading')}</div>}
         </div>

@@ -251,21 +251,26 @@ transport implementations remain directly callable for focused maintenance.
 ## Layers
 
 Full regional builds include the Layers application at `/layer/`. Generate its
-region data from the asset-complete checkout with `pnpm --filter @atlos/layers data`
-before a full release. The source-only CI build compiles Layers without the
-private region assets. The CN server archive includes the Layers shell, bundles,
-and all region data. On ORG, Pages serves the shell, bundles, and region
-manifests. Hashed meshes are served from the release channel’s R2 CDN under
-`layer/regions/` because larger meshes exceed the [Pages file size limit](https://developers.cloudflare.com/pages/platform/limits/#file-size).
-Use the full ORG publish flow to upload meshes before deploying Pages. Shared
-site assets use the regional CDN.
+region data with `pnpm --filter @atlos/layers data` and prepare the Diorama with
+`pnpm --filter @atlos/layers dial:prepare` from the asset-complete checkout.
+The source-only CI build compiles Layers without the private assets. The CN
+server archive includes the Layers shell, bundles, and region data. On ORG,
+Pages serves the shell, bundles, and region manifests. Both sites load hashed
+meshes under `layer/regions/` and versioned Diorama data under `layer/dial/`
+from the release channel’s resource CDN. Vite builds the Diorama runtime as
+part of the app. Use the full publish flow to upload the CDN assets with the
+web app. ORG Pages omits these assets because some meshes exceed the
+[Pages file size limit](https://developers.cloudflare.com/pages/platform/limits/#file-size).
 
 On CN, the apex Nginx site must serve the deployed `layer/index.html` and
 `layer/` static files. If its existing directory handling does not send
 `/layer` to `/layer/` with the query intact, add
 `location = /layer { return 302 /layer/$is_args$args; }` to the apex server
 block. Ensure `/layer/regions/` requests reach the static files and return 404
-for missing assets. ORG Pages gets its slash redirect from the package.
+for missing assets. The CN production apex redirects `/layer/assets/` and
+historical same-origin requests for hashed terrain and Diorama resources to
+the production OSS CDN. Keep the redirect destination aligned with the
+release resource prefix. ORG Pages gets its slash redirect from the package.
 
 For the short domain, add a proxied DNS record for `layer.oem.re` in the
 `oem.re` zone using the existing short-domain origin, and bind the explicit

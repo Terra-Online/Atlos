@@ -1,6 +1,7 @@
 import { bundleReport } from './scripts/lib/bundle-report.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
+import { dialConfig } from './apps/layers/dial-release.mjs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
@@ -83,6 +84,7 @@ const buildAssetVersion = process.env.BUILD_ASSET_VERSION || getGitAssetVersion(
 const assetsHost = isProd
     ? joinCdnPath(config?.web?.build?.cdn, resolvedPrefix)
     : '';
+const dial = dialConfig({ building: isProd, sourceOnly: process.env.ATLOS_SOURCE_ONLY === '1', assetsHost });
 
 const getSearchDocVersions = () => {
     const docsDir = resolve(__dirname, 'public/search/docs');
@@ -339,7 +341,8 @@ export default defineConfig({
                 .filter((target) => existsSync(target.src))
                 .concat(getMapClipTargets(), getMapClipTargets('satellite'),
                     !isProd && existsSync('apps/layers/public/regions')
-                        ? [{ src: 'apps/layers/public/regions', dest: 'layer' }] : []),
+                        ? [{ src: 'apps/layers/public/regions', dest: 'layer' }] : [],
+                    !isProd && dial.ready ? [{ src: 'apps/layers/public/dial/assets', dest: 'layer/dial' }] : []),
         }),
         cleanDistClipsPlugin(),
         cleanDistSeoPointsPlugin(),
@@ -352,13 +355,15 @@ export default defineConfig({
         __ASSETS_HOST: JSON.stringify(assetsHost),
         __APP_VERSION__: JSON.stringify(buildAssetVersion),
         __SEARCH_DOC_VERSIONS__: JSON.stringify(searchDocVersions),
+        'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
         'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
-            isProd && buildTarget === 'r2' ? joinCdnPath(assetsHost, 'layer/regions') + '/' : '',
+            isProd ? joinCdnPath(assetsHost, 'layer/regions') + '/' : '',
         ),
     },
     resolve: {
         alias: {
             '@': resolve(__dirname, 'src'),
+            '@dial-runtime': dial.entry,
             '@/components': resolve(__dirname, 'src/component'),
             '@/data': resolve(__dirname, 'src/data'),
             '@/assets': resolve(__dirname, 'src/assets'),

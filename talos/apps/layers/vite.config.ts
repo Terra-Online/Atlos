@@ -6,6 +6,7 @@ import {
     joinCdnPath,
 } from '../../scripts/release-channel.js';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
+import { dialAssets, dialConfig } from './dial-release.mjs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import svgr from 'vite-plugin-svgr';
@@ -126,10 +127,6 @@ export default defineConfig(async ({ command }) => {
         building && !sourceOnly
             ? releaseRegions(resolve(import.meta.dirname, 'public/regions'))
             : [];
-    const dial = resolve(import.meta.dirname, 'public/dial');
-    if (building && !sourceOnly && ['js/atlos.js', 'assets/atlos-valley.json', 'assets/atlos-meshes.json']
-        .some((file) => !existsSync(resolve(dial, file))))
-        throw new Error('Layers dial assets are missing or out of date. Run pnpm --filter @atlos/layers dial:prepare.');
     const assetsHost = building
         ? (
               await resourceConfig(
@@ -140,6 +137,9 @@ export default defineConfig(async ({ command }) => {
               )
           ).assetsHost
         : '';
+    const dial = dialConfig({ building, sourceOnly, assetsHost, devBase: '/dial/assets/' });
+    if (building && !sourceOnly && !dial.ready)
+        throw new Error('Layers Diorama files are missing. Run pnpm --filter @atlos/layers dial:prepare.');
     return {
         base: building ? '/layer/' : '/',
         publicDir: building ? false : undefined,
@@ -161,7 +161,7 @@ export default defineConfig(async ({ command }) => {
             ...(regions.length
                 ? [
                       viteStaticCopy({
-                          targets: [{ src: regions, dest: 'regions' }, { src: dial, dest: '.' }],
+                          targets: [{ src: regions, dest: 'regions' }, { src: dialAssets, dest: `dial/${dial.version}` }],
                       }),
                   ]
                 : []),
@@ -197,15 +197,16 @@ export default defineConfig(async ({ command }) => {
                 : []),
         ],
         resolve: {
-            alias: { '@': resolve(talos, 'src') },
+            alias: { '@': resolve(talos, 'src'), '@dial-runtime': dial.entry },
             dedupe: ['react', 'react-dom'],
         },
         optimizeDeps: { entries: ['index.html', 'src/LayerSurface.tsx'] },
         define: {
             __ASSETS_HOST: JSON.stringify(assetsHost),
+            'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
             'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(building ? '/layer/regions/' : '/regions/'),
             'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
-                building && org
+                building
                     ? joinCdnPath(assetsHost, 'layer/regions') + '/'
                     : '',
             ),

@@ -205,11 +205,19 @@ await fs.emptyDir(outputDir);
 const rootCount = await copyRootFiles();
 const pointCount = await copySeoPointAliases();
 await copyUserHubApp();
-// Geometry is uploaded to R2. A single mesh can exceed the Pages asset size limit.
+// Diorama assets and geometry are served from R2. Some meshes exceed the Pages size limit.
 const layersDir = path.resolve(distDir, 'layer');
+const dialDir = path.join(layersDir, 'dial');
 await fs.copy(layersDir, path.resolve(outputDir, 'layer'), {
-  filter: (file) => path.dirname(file) !== path.join(layersDir, 'regions') ||
-    path.extname(file) !== '.bin',
+  filter: async (file) => {
+    const parent = path.dirname(file);
+    if (parent === path.join(layersDir, 'regions') && path.extname(file) === '.bin') return false;
+    // An archived release with a standalone document still needs its same-origin runtime.
+    if (parent === dialDir && /^[a-f0-9]{16}$/.test(path.basename(file))) {
+      return fs.pathExists(path.join(file, 'index.html'));
+    }
+    return true;
+  },
 });
 if (!shouldSkipIntel) await copyIntelApp();
 await writePagesConfigFiles();

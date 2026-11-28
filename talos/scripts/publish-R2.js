@@ -207,7 +207,7 @@ const verboseSkips = process.env.PUBLISH_VERBOSE_SKIPS === "1";
 const shouldUploadSeoPointAliases = process.env.SEO_UPLOAD_POINT_ALIASES === "1";
 const seoPointAliasConcurrency = Number.parseInt(process.env.SEO_POINT_ALIAS_CONCURRENCY || "150", 10);
 const uploadProfile = process.env.R2_UPLOAD_PROFILE === "resources" ? "resources" : "full";
-const resourceUploadPrefixes = ["assets/", "files/", "search/", "clips/", "satellite/", "layer/regions/"];
+const resourceUploadPrefixes = ["assets/", "files/", "search/", "clips/", "satellite/", "layer/regions/", "layer/dial/"];
 const seoPointTarget = "r2";
 const targetSeoPointPrefix = `seo/points/${seoPointTarget}/`;
 const targetSeoPointHtmlPattern = new RegExp(`^${targetSeoPointPrefix}[0-9a-zA-Z]{7}\\.html$`);

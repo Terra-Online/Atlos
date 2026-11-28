@@ -6,7 +6,10 @@ import tseslint from 'typescript-eslint';
 import eslintConfigPrettier from 'eslint-config-prettier/flat';
 
 const tsFiles = ['**/*.{ts,tsx,mts,cts}'];
-const browserFiles = ['src/**/*.{js,jsx,mjs,ts,tsx}', 'apps/*/src/**/*.{js,jsx,mjs,ts,tsx}', 'test-support/browser/**/*.{js,jsx,mjs,ts,tsx}'];
+const browserFiles = [
+  'src/**/*.{js,jsx,mjs,ts,tsx}', 'apps/*/src/**/*.{js,jsx,mjs,ts,tsx}',
+  'apps/layers/dial/**/*.js', 'test-support/browser/**/*.{js,jsx,mjs,ts,tsx}',
+];
 
 export default [
   {
@@ -15,6 +18,7 @@ export default [
       '.pages-dist/**', '.cache/**', '.vite/**', '**/.wrangler/**',
       'performance/**', 'public/**', 'originData/**',
       '**/*.generated.*', 'apps/*/src/data/generated/**',
+      'apps/layers/.dial-runtime/**',
     ],
   },
   {
@@ -46,7 +50,7 @@ export default [
     },
   },
   {
-    files: ['scripts/**/*.{js,mjs,cjs}', '**/*.config.{js,mjs,cjs,ts,mts,cts}'],
+    files: ['scripts/**/*.{js,mjs,cjs}', 'apps/layers/*.mjs', '**/*.config.{js,mjs,cjs,ts,mts,cts}'],
     languageOptions: {
       globals: globals.node,
     },
