@@ -65,12 +65,17 @@ export const normalizeLiveHtml = (source) =>
         )
         .replace(/<link\b[^>]*\brel=["']preconnect["'][^>]*>/gi, '');
 
-// The CN CDN drops indentation and blank lines from the Layers app shell.
-// Keep inline code and preformatted content byte-exact.
+// The CN CDN compacts whitespace between tags and wraps fewer attribute lines.
+// Keep quoted attributes, inline code, and preformatted content byte-exact.
 const normalizeLayersHtml = (source) =>
     normalizeLiveHtml(source).replace(
-        /<(script|style|textarea|pre)\b[^>]*>[\s\S]*?<\/\1>|(?<=>)[ \t]*(?:\r?\n[ \t]*)+(?=<)/gi,
-        (match, rawTextTag) => (rawTextTag ? match : '\n'),
+        /<(script|style|textarea|pre)\b[^>]*>[\s\S]*?<\/\1>|<\/?[a-z][\w:-]*(?:[^"'<>]|"[^"]*"|'[^']*')*>|(?<=>)[ \t]*(?:\r?\n[ \t]*)+(?=<)/gi,
+        (match, rawTextTag) => {
+            if (rawTextTag) return match;
+            if (!match.startsWith('<')) return '\n';
+            return match.replace(/"[^"]*"|'[^']*'|\s+/g, (part) =>
+                part.startsWith('"') || part.startsWith("'") ? part : ' ');
+        },
     );
 const json = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 const writeJson = (file, value) =>
@@ -260,11 +265,20 @@ export const verifyLive = async (runner, dir, info, origin) => {
             else continue;
             if (checked.has(assetUrl.href)) continue;
             checked.add(assetUrl.href);
-            const result = await runner.fetch(assetUrl, {
+            const canRedirect = info.target === 'cn' && name === 'layers' &&
+                assetUrl.origin === url.origin && assetUrl.pathname.startsWith('/layer/assets/');
+            const init = {
                 headers: { 'Cache-Control': 'no-cache' },
                 redirect: 'error',
                 signal: AbortSignal.timeout(20000),
-            });
+            };
+            let result = await runner.fetch(assetUrl, canRedirect ? { ...init, redirect: 'manual' } : init);
+            if (canRedirect && result.status >= 300 && result.status < 400) {
+                const expected = new URL(assetUrl.pathname.slice(1) + assetUrl.search, host);
+                if (result.headers.get('location') !== expected.href)
+                    throw new Error(`Unexpected Layers CDN redirect: ${assetUrl.href}`);
+                result = await runner.fetch(expected, init);
+            }
             const type = result.headers.get('content-type') || '';
             if (
                 !result.ok ||

@@ -267,9 +267,10 @@ On CN, the apex Nginx site must serve the deployed `layer/index.html` and
 `/layer` to `/layer/` with the query intact, add
 `location = /layer { return 302 /layer/$is_args$args; }` to the apex server
 block. Ensure `/layer/regions/` requests reach the static files and return 404
-for missing assets. The CN production apex redirects `/layer/assets/` and
-historical same-origin requests for hashed terrain and Diorama resources to
-the production OSS CDN. Keep the redirect destination aligned with the
+for missing assets. CN Layers builds use the release channel's OSS CDN prefix
+for bundles and their CSS dependencies. The production apex redirects historical
+same-origin requests for Layers bundles, hashed terrain and Diorama resources
+to the production OSS CDN. Keep the redirect destination aligned with the
 release resource prefix. ORG Pages gets its slash redirect from the package.
 
 For the short domain, add a proxied DNS record for `layer.oem.re` in the

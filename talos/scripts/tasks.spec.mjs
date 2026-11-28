@@ -784,6 +784,9 @@ test('live Layers verification tolerates CDN indentation changes but detects cha
         '  <`;</script>',
         '',
         '    <title>Layers</title>',
+        '    <link',
+        '      rel="preload"',
+        '      href="font.css" data-label="two  spaces">',
         '  </head>',
         '  <body>',
         '    <div id="root"></div>',
@@ -792,7 +795,7 @@ test('live Layers verification tolerates CDN indentation changes but detects cha
     ].join('\n');
     await f.write(path.join(dir, 'layer/index.html'), html);
     let live = html.replace(/\n[ \t]*(?=<)/g, '\n').replace('\n\n', '\n');
-    live = live.replace('\n<`;', '\n  <`;');
+    live = live.replace('\n<`;', '\n  <`;').replace(/<link\s+rel="preload"\s+href=/, '<link rel="preload" href=');
     const check = () => verifyLive(
         { fetch: async () => new Response(live, { headers: { 'Content-Type': 'text/html' } }) },
         dir,
@@ -800,8 +803,38 @@ test('live Layers verification tolerates CDN indentation changes but detects cha
         'https://opendfieldmap.cn',
     );
     await check();
+    live = live.replace('two  spaces', 'two spaces');
+    await assert.rejects(check(), /Live entrypoint differs.*\/layer\//);
+    live = live.replace('two spaces', 'two  spaces');
     live = live.replace('\n  <`;', '\n<`;');
     await assert.rejects(check(), /Live entrypoint differs.*\/layer\//);
+});
+
+test('CN Layers entry assets follow only their verified OSS redirect and still check the bytes', async (t) => {
+    const f = await fixture(t);
+    const dir = path.join(f.root, 'dist/oss');
+    const html = '<script src="/layer/assets/main.js"></script>';
+    await f.write(path.join(dir, 'layer/index.html'), html);
+    await f.write(path.join(dir, 'layer/assets/main.js'), 'export const release = 1;');
+    const assetsHost = 'https://cdn.example.test/release';
+    let destination = assetsHost + '/layer/assets/main.js';
+    let script = 'export const release = 1;';
+    const check = () => verifyLive({
+        fetch: async (url, init) => {
+            if (url.pathname === '/layer/') return new Response(html, { headers: { 'Content-Type': 'text/html' } });
+            if (url.hostname === 'opendfieldmap.cn') {
+                assert.equal(init.redirect, 'manual');
+                return Response.redirect(destination, 302);
+            }
+            assert.equal(init.redirect, 'error');
+            return new Response(script, { headers: { 'Content-Type': 'application/javascript' } });
+        },
+    }, dir, { target: 'cn', apps: ['layers'], resources: { assetsHost } }, 'https://opendfieldmap.cn');
+    await check();
+    script = 'export const release = 2;';
+    await assert.rejects(check(), /Live asset is missing or differs/);
+    destination = assetsHost + '/layer/assets/other.js';
+    await assert.rejects(check(), /Unexpected Layers CDN redirect/);
 });
 
 test('missing stylesheet and module dependencies are rejected before any remote mutation', async (t) => {
