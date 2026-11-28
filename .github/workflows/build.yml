@@ -23,58 +23,28 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+defaults:
+  run:
+    working-directory: talos
+
 jobs:
-  build:
+  quality:
+    name: Quality and source build
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "26"
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.5.0
-
-      - name: Get pnpm store directory
-        shell: bash
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      - name: Prepare and validate map data
         run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Setup pnpm cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: Generate build configs
-        run: |
-          cp config/config.template.json config/config.json
-          cp config/config.r2.template.json config/config.r2.json
-        working-directory: ./talos
-
-      # These workspace packages are generated from the pinned archive and patches.
-      # They must exist before pnpm discovers and links workspace dependencies.
-      - name: Prepare pinned noclip workspace
-        run: node scripts/noclip.mjs prepare
-        working-directory: ./talos
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-        working-directory: ./talos
-
-      # Private map/font/icon assets are deliberately absent from the public checkout.
-      # This compiles all applications and targets but does not produce a release artifact.
-      - name: Check and build both site targets
-        run: pnpm check --build --source-only --skip-subset
-        working-directory: ./talos
+          pnpm data prepare --source-only
+          pnpm data check --source-only
+      - name: TypeScript
+        run: pnpm type-check
+      - name: Lint
+        run: pnpm lint
+      # Private map/font/icon assets are absent from the public checkout.
+      - name: Build both site targets
+        run: pnpm build --target all --source-only --skip-subset
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -85,3 +55,37 @@ jobs:
             talos/dist/r2/
           include-hidden-files: true
           retention-days: 7
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      - name: Prepare test data
+        id: prepare
+        run: pnpm data prepare --source-only
+      - name: Script tests
+        run: pnpm test --app scripts
+      - name: Main and Relink tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: pnpm exec vitest run
+      - name: World tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: pnpm test --app world
+      - name: Intel tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: pnpm test --app intel
+      - name: User Hub tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: pnpm test --app user-hub
+
+  # Preserve the existing required check name and report failures from either job.
+  build:
+    needs: [quality, tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require both jobs to pass
+        working-directory: .
+        run: test "${{ needs.quality.result }}" = success && test "${{ needs.tests.result }}" = success
