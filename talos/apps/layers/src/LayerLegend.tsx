@@ -26,11 +26,12 @@ export type PreviewMode = 'region' | WorldMode;
 const previewModes: readonly PreviewMode[] = ['region', 'mesh', 'dial'];
 
 export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms, showLandmarks, onShowLandmarks,
-    mode, onMode, hidden, onToggleFacility, overview }: {
+    mode, onMode, onDialIntent, hidden, onToggleFacility, overview }: {
     region: Region; floor: number | null;
     playingMechanisms: boolean; onPlayMechanisms: (playing: boolean) => void;
     showLandmarks: boolean; onShowLandmarks: (show: boolean) => void;
     mode: PreviewMode; onMode: (mode: PreviewMode) => void;
+    onDialIntent?: () => void;
     hidden: ReadonlySet<FacilityKind>;
     onToggleFacility: (kind: FacilityKind) => void;
     overview: {
@@ -137,9 +138,11 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
             </label>
         </div>
         <div className={styles.modeControl} role="radiogroup" aria-label={modeLabel} data-mode={mode}>
-            {previewModes.map((option) => <label key={option} className={styles.modeSegment}>
+            {previewModes.map((option) => <label key={option} className={styles.modeSegment}
+                onPointerEnter={option === 'dial' ? onDialIntent : undefined}>
                 <input type="radio" name={modeName} value={option} checked={mode === option} data-world-mode={option}
-                    disabled={option !== 'region' && overview.busy} onChange={() => onMode(option)} />
+                    disabled={option !== 'region' && overview.busy} onChange={() => onMode(option)}
+                    onFocus={option === 'dial' ? onDialIntent : undefined} />
                 <span>{modeLabels[option]}</span>
             </label>)}
         </div>

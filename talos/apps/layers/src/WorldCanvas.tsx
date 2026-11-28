@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { SquareButton } from '@/component/button/button';
 import { useLocale, useTranslateUI } from '@/locale';
 import { PortalButton } from './PortalButton';
@@ -9,137 +9,82 @@ import { loadLandmark, loadTerrain, localName, type Landmark, type Terrain } fro
 import { loadWorld, loadWorldRelief, type WorldMode, type WorldRegion } from './world';
 import type { DialScene } from './dialScene';
 import type { WorldLabel, WorldScene } from './worldScene';
+import { layoutWorldLabels } from './worldLabelLayout';
 import { worldLabels } from './worldLabels';
 import styles from './layers.module.scss';
 
 export type OverviewScene = WorldScene | DialScene;
-type Renderer = { mode: 'mesh'; create: typeof import('./worldScene').createWorldScene }
-    | { mode: 'dial'; create: typeof import('./dialScene').createDialScene };
+type Manifest = Awaited<ReturnType<typeof loadWorld>>;
+type LabelButton = { button: HTMLButtonElement; width: number; height: number; transform: string; occluded?: boolean };
 
-export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter, onScene, onRegions, onHover }: {
+function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRegion, host, activeMode,
+    enter, place, onHover, terrain }: {
+    enabled: boolean;
     mode: WorldMode;
     regionKey: string;
+    regions: WorldRegion[];
+    manifest?: Manifest;
     startRegion?: string;
-    busy: boolean;
-    error?: string;
-    onEnter: (regionKey: string, subregion: string) => void;
-    onScene: (scene?: OverviewScene) => void;
-    onRegions: (region: { regionKey: string; regions: WorldRegion[] }) => void;
+    host: RefObject<HTMLDivElement | null>;
+    activeMode: RefObject<WorldMode>;
+    enter: RefObject<(regionKey: string, subregion: string) => void>;
+    place: RefObject<((labels: WorldLabel[], width: number, height: number) => void) | undefined>;
     onHover: (subregion?: string) => void;
+    terrain: RefObject<Map<string, Terrain>>;
 }) {
-    const [world, setWorld] = useState<{ manifest: Awaited<ReturnType<typeof loadWorld>>; renderer: Renderer }>();
-    const [active, setActive] = useState<{ scene: OverviewScene; regionKey: string }>();
-    const scene = active?.regionKey === regionKey && active.scene.mode === mode ? active.scene : undefined;
+    const [scene, setScene] = useState<OverviewScene>();
     const [problem, setProblem] = useState<string>();
     const [attempt, setAttempt] = useState(0);
     const [assetAttempt, setAssetAttempt] = useState(0);
     const [assetProblem, setAssetProblem] = useState<string>();
-    const [pending, setPending] = useState(0);
-    const terrain = useRef(new Map<string, Terrain>());
+    const [pending, setPending] = useState(1);
     const landmarks = useRef(new Map<string, Landmark>());
-    const host = useRef<HTMLDivElement>(null);
-    const overlay = useRef<HTMLDivElement>(null);
-    const locale = useLocale();
-    const theme = useTheme();
-    const tUI = useTranslateUI();
-    const [, , terrainLabel, dioramaLabel, retry] = worldLabels[locale];
-    const manifest = world?.manifest;
-    const regions = useMemo(() => (manifest?.regions ?? []).filter((region) => region.regionKey === regionKey), [manifest, regionKey]);
-    useLayoutEffect(() => { onRegions({ regionKey, regions }); }, [onRegions, regionKey, regions]);
-    useLayoutEffect(() => { if (scene?.mode === 'mesh') scene.setBridgeTheme(theme === 'dark'); }, [scene, theme]);
-    const names = useMemo(() => regions.map((region) => ({
-        regionKey: region.regionKey, subregion: region.subregion, name: localName(region.names, locale),
-    })), [regions, locale]);
-    const fonts = useFontRegion(useMemo(() => [
-        { faces: [locale === 'ja-JP' ? 'm' : 'h', 'r'], text: names.map(({ name }) => rubyFontText(name)).join(''), localized: 'game' },
-    ], [names, locale]));
 
-    useEffect(() => {
+    useLayoutEffect(() => {
+        const container = host.current;
+        if (!enabled || !regions.length || !container) return;
         const controller = new AbortController();
+        const { signal } = controller;
+        const levels = new Map(regions.map(({ subregion, level }) => [subregion, level]));
+        let map: OverviewScene | undefined;
+        setScene(undefined);
         setProblem(undefined);
         setAssetProblem(undefined);
-        const renderer: Promise<Renderer> = mode === 'mesh'
-            ? import('./worldScene').then(({ createWorldScene }) => ({ mode, create: createWorldScene }))
-            : import('./dialScene').then(({ createDialScene }) => ({ mode, create: createDialScene }));
-        void Promise.all([loadWorld(controller.signal), renderer]).then(([manifest, renderer]) => {
-            if (!controller.signal.aborted) setWorld({ manifest, renderer });
-        }).catch((reason: Error) => {
-            if (!controller.signal.aborted) setProblem(reason.message);
-        });
-        return () => controller.abort();
-    }, [attempt, mode]);
-
-    const enter = useRef(onEnter);
-    useLayoutEffect(() => { enter.current = onEnter; }, [onEnter]);
-    useLayoutEffect(() => {
-        if (!world || world.renderer.mode !== mode || !regions.length || !host.current || !overlay.current) return;
-        const buttons = new Map([...overlay.current.querySelectorAll<HTMLButtonElement>('[data-world-area]')]
-            .map((button) => [button.dataset.worldArea!, {
-                button, width: 0, height: 0, visibility: button.style.visibility, transform: button.style.transform,
-                bounds: { left: 0, right: 0, top: 0, bottom: 0 },
-            }]));
-        const subregions = new Set(regions.map(({ subregion }) => subregion));
-        const resize = new ResizeObserver((entries) => {
-            for (const { target } of entries) {
-                const button = target as HTMLButtonElement;
-                const entry = buttons.get(button.dataset.worldArea!)!;
-                entry.width = button.offsetWidth;
-                entry.height = button.offsetHeight;
-            }
-            map?.refresh();
-        });
-        for (const { button } of buttons.values()) resize.observe(button);
-
-        const occupied: { left: number; right: number; top: number; bottom: number }[] = [];
-        const ordered: WorldLabel[] = [];
-        function place(labels: WorldLabel[], width: number) {
-            occupied.length = ordered.length = 0;
-            for (const label of labels) ordered.push(label);
-            ordered.sort((a, b) => b.priority - a.priority);
-            for (const { subregion, x, y, visible } of ordered) {
-                const entry = buttons.get(subregion);
-                if (!entry) continue;
-                const { button, bounds, width: w, height: h } = entry;
-                bounds.left = x - w / 2 - 4;
-                bounds.right = x + w / 2 + 4;
-                bounds.top = y - h / 2 - 4;
-                bounds.bottom = y + h / 2 + 4;
-                const fits = visible && w > 0 && h > 0 && bounds.left >= 4 && bounds.right <= width - 4 && !occupied.some((other) =>
-                    bounds.left < other.right && bounds.right > other.left && bounds.top < other.bottom && bounds.bottom > other.top);
-                const visibility = fits ? 'visible' : 'hidden';
-                if (visibility !== entry.visibility) button.style.visibility = entry.visibility = visibility;
-                if (fits) {
-                    occupied.push(bounds);
-                    const transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)`;
-                    if (transform !== entry.transform) button.style.transform = entry.transform = transform;
-                }
-            }
-        }
-        let map: OverviewScene | undefined;
-        try {
-            const open = (subregion: string) => {
-                if (subregions.has(subregion)) enter.current(regionKey, subregion);
-            };
-            const { renderer } = world;
-            map = renderer.mode === 'dial'
-                ? renderer.create(host.current, regions, regionKey, open, place)
-                : renderer.create(host.current, regions, 'mesh', regionKey, open, place, onHover);
-        } catch (reason) {
-            resize.disconnect();
-            setProblem(reason instanceof Error ? reason.message : String(reason));
-            return;
-        }
-        setActive({ scene: map, regionKey });
-        onScene(map);
-        return () => {
-            resize.disconnect();
-            map.dispose();
-            onScene(undefined);
-            onHover(undefined);
+        setPending(1);
+        const open = (subregion: string) => {
+            if (activeMode.current === mode && levels.has(subregion)) enter.current(regionKey, subregion);
         };
-    }, [world, mode, regionKey, regions, onScene, onHover]);
+        const labels = (labels: WorldLabel[], width: number, height: number) => {
+            if (activeMode.current === mode) place.current?.(labels, width, height);
+        };
+        const hover = (subregion?: string) => {
+            if (activeMode.current === mode) onHover(subregion);
+        };
+        void (async () => {
+            if (mode === 'dial') {
+                const { createDialScene } = await import('./dialScene');
+                signal.throwIfAborted();
+                map = createDialScene(container, regions, regionKey, open, labels, (subregion) => {
+                    const level = levels.get(subregion);
+                    return level ? terrain.current.get(level) : undefined;
+                }, hover);
+            } else {
+                const { createWorldScene } = await import('./worldScene');
+                signal.throwIfAborted();
+                map = createWorldScene(container, regions, mode, regionKey, open, labels, hover);
+            }
+            map.setPaused(activeMode.current !== mode);
+            setScene(map);
+        })().catch((reason: Error) => {
+            if (!signal.aborted) setProblem(reason.message);
+        });
+        return () => {
+            controller.abort();
+            map?.dispose();
+        };
+    }, [enabled, mode, regionKey, regions, host, activeMode, enter, place, onHover, terrain, attempt]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!manifest || !scene) return;
         const controller = new AbortController();
         const { signal } = controller;
@@ -162,7 +107,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
                 ? await loadWorldRelief(manifest, signal) : undefined;
             if (signal.aborted) return;
             let next = 0;
-            setPending(queue.length);
+            setPending(queue.length + Number(renderer.mode === 'dial'));
             async function worker() {
                 while (!signal.aborted && next < queue.length) {
                     const region = queue[next++];
@@ -178,7 +123,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
                             const model = landmarks.current.get(region.level) ?? await loadLandmark(region, signal);
                             if (signal.aborted) return;
                             if (model) landmarks.current.set(region.level, model);
-                            renderer.addArea(region.subregion, ground, model);
+                            await renderer.addArea(region.subregion, ground, model);
                         }
                     } catch (reason) {
                         fail(reason, region.subregion);
@@ -188,28 +133,197 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
                 }
             }
             await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
-            if (!signal.aborted && renderer.mode === 'dial') renderer.complete();
+            if (!signal.aborted && renderer.mode === 'dial') await renderer.complete();
         })().catch(fail).finally(() => { if (!signal.aborted) setPending(0); });
         return () => controller.abort();
-    }, [manifest, scene, regions, startRegion, assetAttempt]);
+    }, [manifest, scene, regions, startRegion, terrain, assetAttempt]);
 
-    const status = error ?? problem ?? assetProblem;
+    return { scene, pending, problem, assetProblem, retry() {
+        if (problem) setAttempt((n) => n + 1);
+        else setAssetAttempt((n) => n + 1);
+    } };
+}
+
+export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter, onScene, onRegions, onHover }: {
+    mode: WorldMode;
+    regionKey: string;
+    startRegion?: string;
+    busy: boolean;
+    error?: string;
+    onEnter: (regionKey: string, subregion: string) => void;
+    onScene: (scene?: OverviewScene) => void;
+    onRegions: (region: { regionKey: string; regions: WorldRegion[] }) => void;
+    onHover: (subregion?: string) => void;
+}) {
+    const [manifest, setManifest] = useState<Manifest>();
+    const [manifestProblem, setManifestProblem] = useState<string>();
+    const [attempt, setAttempt] = useState(0);
+    const [keepMesh, setKeepMesh] = useState(mode === 'mesh');
+    const [keepDial, setKeepDial] = useState(mode === 'dial');
+    const terrain = useRef(new Map<string, Terrain>());
+    const meshHost = useRef<HTMLDivElement>(null);
+    const dialHost = useRef<HTMLDivElement>(null);
+    const overlay = useRef<HTMLDivElement>(null);
+    const buttonHover = useRef<{ pointer?: string; focus?: string }>({});
+    const locale = useLocale();
+    const theme = useTheme();
+    const tUI = useTranslateUI();
+    const [, , terrainLabel, dioramaLabel, retry] = worldLabels[locale];
+    const regions = useMemo(() => (manifest?.regions ?? []).filter((region) => region.regionKey === regionKey), [manifest, regionKey]);
+    useLayoutEffect(() => { onRegions({ regionKey, regions }); }, [onRegions, regionKey, regions]);
+    const names = useMemo(() => regions.map((region) => ({
+        regionKey: region.regionKey, subregion: region.subregion, name: localName(region.names, locale),
+    })), [regions, locale]);
+    const fonts = useFontRegion(useMemo(() => [
+        { faces: [locale === 'ja-JP' ? 'm' : 'h', 'r'], text: names.map(({ name }) => rubyFontText(name)).join(''), localized: 'game' },
+    ], [names, locale]));
+
+    useEffect(() => {
+        const controller = new AbortController();
+        setManifestProblem(undefined);
+        void loadWorld(controller.signal).then((manifest) => {
+            if (!controller.signal.aborted) setManifest(manifest);
+        }).catch((reason: Error) => {
+            if (!controller.signal.aborted) setManifestProblem(reason.message);
+        });
+        return () => controller.abort();
+    }, [attempt]);
+
+    const enter = useRef(onEnter);
+    const activeMode = useRef(mode);
+    const activeScene = useRef<OverviewScene>(undefined);
+    const placeLabels = useRef<(labels: WorldLabel[], width: number, height: number) => void>(undefined);
+    const clearLabels = useRef<() => void>(undefined);
+    useLayoutEffect(() => { enter.current = onEnter; }, [onEnter]);
+    useLayoutEffect(() => {
+        activeMode.current = mode;
+        if (mode === 'mesh') setKeepMesh(true);
+        else setKeepDial(true);
+    }, [mode]);
+    const options = { regionKey, regions, manifest, startRegion, activeMode, enter, place: placeLabels, onHover, terrain };
+    const mesh = useOverviewScene({ ...options, enabled: keepMesh || mode === 'mesh', mode: 'mesh', host: meshHost });
+    const dial = useOverviewScene({ ...options, enabled: keepDial || mode === 'dial', mode: 'dial', host: dialHost });
+    const selected = mode === 'mesh' ? mesh : dial;
+    const { scene, pending, problem, assetProblem } = selected;
+    const meshScene = mesh.scene;
+    const dialScene = dial.scene;
+    useLayoutEffect(() => { meshScene?.setPaused(mode !== 'mesh'); }, [meshScene, mode]);
+    useLayoutEffect(() => { dialScene?.setPaused(mode !== 'dial'); }, [dialScene, mode]);
+    useLayoutEffect(() => {
+        if (meshScene?.mode === 'mesh') meshScene.setBridgeTheme(theme === 'dark');
+    }, [meshScene, theme]);
+
+    useEffect(() => {
+        if (mode !== 'mesh' || keepDial || !meshScene || mesh.pending || mesh.problem || mesh.assetProblem) return;
+        const prepare = () => setKeepDial(true);
+        if (typeof requestIdleCallback === 'function') {
+            const id = requestIdleCallback(prepare);
+            return () => cancelIdleCallback(id);
+        }
+        const timer = window.setTimeout(prepare, 60);
+        return () => window.clearTimeout(timer);
+    }, [mode, keepDial, meshScene, mesh.pending, mesh.problem, mesh.assetProblem]);
+
+    useLayoutEffect(() => {
+        if (!regions.length || !overlay.current) return;
+        const buttons = new Map<string, LabelButton>([...overlay.current.querySelectorAll<HTMLButtonElement>('[data-world-area]')]
+            .map((button) => [button.dataset.worldArea!, {
+                button, width: 0, height: 0, transform: button.style.transform,
+            }]));
+        const resize = new ResizeObserver((entries) => {
+            for (const { target } of entries) {
+                const button = target as HTMLButtonElement;
+                const entry = buttons.get(button.dataset.worldArea!)!;
+                entry.width = button.offsetWidth;
+                entry.height = button.offsetHeight;
+            }
+            activeScene.current?.refresh();
+        });
+        for (const { button } of buttons.values()) resize.observe(button);
+
+        function place(labels: WorldLabel[], width: number, height: number) {
+            for (const { label: { subregion, x, y }, onScreen, fits, zIndex } of layoutWorldLabels(labels, buttons, width, height)) {
+                const entry = buttons.get(subregion)!;
+                const { button } = entry;
+                const occluded = !fits;
+                entry.occluded = onScreen ? occluded : undefined;
+                const visibility = onScreen ? 'visible' : 'hidden';
+                if (button.style.visibility !== visibility) button.style.visibility = visibility;
+                const attribute = String(occluded);
+                if (button.dataset.occluded !== attribute) button.dataset.occluded = attribute;
+                if (button.inert !== occluded) button.inert = occluded;
+                const layer = String(zIndex);
+                if (button.style.zIndex !== layer) button.style.zIndex = layer;
+                if (onScreen) {
+                    const transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) translate(-50%,-50%)`;
+                    if (entry.transform !== transform) button.style.transform = entry.transform = transform;
+                }
+            }
+        }
+        placeLabels.current = place;
+        clearLabels.current = () => {
+            buttonHover.current = {};
+            for (const entry of buttons.values()) {
+                entry.occluded = undefined;
+                entry.button.style.visibility = 'hidden';
+                entry.button.dataset.occluded = 'true';
+                entry.button.inert = true;
+                entry.button.style.zIndex = '0';
+            }
+        };
+        return () => {
+            resize.disconnect();
+            clearLabels.current?.();
+            placeLabels.current = clearLabels.current = undefined;
+        };
+    }, [regions]);
+
+    useLayoutEffect(() => {
+        activeScene.current = scene;
+        clearLabels.current?.();
+        if (mode !== 'dial' && dialScene?.mode === 'dial') dialScene.setHover(undefined);
+        onHover(undefined);
+        onScene(scene);
+        scene?.refresh();
+    }, [scene, dialScene, mode, onScene, onHover]);
+    useLayoutEffect(() => () => {
+        activeScene.current = undefined;
+        onScene(undefined);
+        onHover(undefined);
+    }, [onScene, onHover]);
+
+    function hoverButton(source: 'pointer' | 'focus', subregion?: string) {
+        const hover = buttonHover.current;
+        const previous = hover.pointer ?? hover.focus;
+        hover[source] = subregion;
+        const next = hover.pointer ?? hover.focus;
+        if (next === previous) return;
+        if (scene?.mode === 'dial') scene.setHover(next);
+        else onHover(next);
+    }
+
+    const status = error ?? manifestProblem ?? problem ?? assetProblem;
+    const loading = !scene || (mode === 'dial' && pending > 0);
     return <div id="map" ref={fonts} className={styles.map} data-layer-world={mode} aria-label={mode === 'mesh' ? terrainLabel : dioramaLabel}
-        aria-busy={busy || !scene || pending > 0} data-world-pending={pending} data-world-region={regionKey}>
+        aria-busy={busy || loading || pending > 0} data-world-pending={pending} data-world-region={regionKey}>
         <div className={styles.viewport}>
-            <div className={styles.canvas} ref={host} inert={busy} />
+            {/* Keep the parked iframe sized so it retains its camera and framebuffer dimensions. */}
+            <div className={styles.canvas} ref={meshHost} inert={busy || mode !== 'mesh'}
+                style={{ opacity: mode === 'mesh' ? 1 : 0 }} />
+            <div className={styles.canvas} ref={dialHost} inert={busy || mode !== 'dial'}
+                style={{ opacity: mode === 'dial' ? 1 : 0 }} />
             <div className={styles.annotations} ref={overlay} inert={busy}>
                 {names.map(({ regionKey, subregion, name }) => <PortalButton key={subregion} text={name || subregion}
                     className={styles.worldArea} data-world-area={subregion} onClick={() => onEnter(regionKey, subregion)}
-                    onPointerEnter={() => onHover(subregion)} onPointerLeave={() => onHover()}
-                    onFocus={() => onHover(subregion)} onBlur={() => onHover()} />)}
+                    onPointerEnter={() => hoverButton('pointer', subregion)} onPointerLeave={() => hoverButton('pointer')}
+                    onFocus={() => hoverButton('focus', subregion)} onBlur={() => hoverButton('focus')} />)}
             </div>
-            {(status || !scene) && <div className={styles.status} role={status ? 'alert' : 'status'}>
+            {(status || loading) && <div className={styles.status} role={status ? 'alert' : 'status'}>
                 {status ?? tUI('common.loading')}
-                {problem && <SquareButton onClick={() => setAttempt((n) => n + 1)}>{retry}</SquareButton>}
-                {!problem && assetProblem && <SquareButton onClick={() => setAssetAttempt((n) => n + 1)}>{retry}</SquareButton>}
+                {manifestProblem && <SquareButton onClick={() => setAttempt((n) => n + 1)}>{retry}</SquareButton>}
+                {(problem || assetProblem) && <SquareButton onClick={selected.retry}>{retry}</SquareButton>}
             </div>}
-            {!status && scene && pending > 0 && <div className={styles.worldLoading} role="status">{tUI('common.loading')}</div>}
+            {!status && !loading && pending > 0 && <div className={styles.worldLoading} role="status">{tUI('common.loading')}</div>}
         </div>
     </div>;
 }

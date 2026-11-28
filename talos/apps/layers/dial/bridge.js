@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { createMaterial, shared } from './materials.js?v=6';
 import { buildGeometry, toV3, toQuat } from './loader.js?v=10';
 import {
-    atlosReady, bindAtlosFrame, bindAtlosLimit, camera, state, picking, resize, parallax,
-    requestRender, queueHover, refreshNormalMats, dispose as disposeEngine,
+    atlosReady, bindAtlosFrame, bindAtlosLimit, camera, state, picking, resize, parallax, navigation,
+    requestRender, queueHover, refreshNormalMats, setPaused, warmRender, dispose as disposeEngine,
 } from './main.js';
 import { buildValleyTerrain } from './valley-terrain.js';
 import { buildValleyFog } from './valley-fog.js';
@@ -28,35 +28,71 @@ function materialCopy(source) {
     for (const [key, uniform] of Object.entries(shared)) {
         if (material.uniforms[key]) material.uniforms[key] = uniform;
     }
+    // Uniform values such as colors remain independent, but textures are shared.
+    for (const [key, { value }] of Object.entries(source.uniforms)) {
+        if (value?.isTexture) material.uniforms[key].value = value;
+    }
     material.side = THREE.DoubleSide;
     return material;
 }
 
-function geometry(parts, project) {
+async function yieldTask() {
+    if (globalThis.scheduler?.yield) await scheduler.yield();
+    else await new Promise((resolve) => setTimeout(resolve, 0));
+    signal.throwIfAborted();
+}
+
+async function geometry(parts, project) {
     const positions = new Float32Array(parts.reduce((sum, part) => sum + part.positions.length, 0));
     const indices = new Uint32Array(parts.reduce((sum, part) => sum + part.indices.length, 0));
+    const batch = 3 * 4096;
+    let deadline = performance.now() + 6;
+    const overBudget = (i) => i % batch === 0 && performance.now() > deadline;
+    async function nextSlice() {
+        await yieldTask();
+        deadline = performance.now() + 6;
+    }
     let vertex = 0, index = 0;
     for (const part of parts) {
         const offset = vertex / 3;
         for (let i = 0; i < part.positions.length; i += 3) {
-            const [x, y, z] = project(part.positions[i], part.positions[i + 1], part.positions[i + 2]);
-            positions[vertex++] = x;
-            positions[vertex++] = y;
-            positions[vertex++] = z;
+            if (overBudget(i)) await nextSlice();
+            project(positions, vertex, part.positions[i], part.positions[i + 1], part.positions[i + 2]);
+            vertex += 3;
         }
         for (let i = 0; i < part.indices.length; i += 3) {
+            if (overBudget(i)) await nextSlice();
             indices[index++] = offset + part.indices[i];
             indices[index++] = offset + part.indices[i + 2];
             indices[index++] = offset + part.indices[i + 1];
         }
     }
     const result = new THREE.BufferGeometry();
-    result.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const position = new THREE.BufferAttribute(positions, 3);
+    result.setAttribute('position', position);
     result.setIndex(new THREE.BufferAttribute(indices, 1));
-    result.computeVertexNormals();
-    const normals = result.getAttribute('normal');
+    const normals = new THREE.BufferAttribute(new Float32Array(positions.length), 3);
+    result.setAttribute('normal', normals);
+    // Match Three's indexed, area-weighted normals while yielding on large landmarks.
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const ab = new THREE.Vector3(), cb = new THREE.Vector3(), normal = new THREE.Vector3();
+    for (let i = 0; i < indices.length; i += 3) {
+        if (overBudget(i)) await nextSlice();
+        a.fromBufferAttribute(position, indices[i]);
+        b.fromBufferAttribute(position, indices[i + 1]);
+        c.fromBufferAttribute(position, indices[i + 2]);
+        cb.subVectors(c, b).cross(ab.subVectors(a, b));
+        for (let k = i; k < i + 3; k++) {
+            const vertex = indices[k];
+            normal.fromBufferAttribute(normals, vertex).add(cb);
+            normals.setXYZ(vertex, normal.x, normal.y, normal.z);
+        }
+    }
     const uv = new Float32Array(normals.count * 2), uv1 = new Float32Array(uv.length);
     for (let i = 0; i < normals.count; i += 1) {
+        if (overBudget(i * 3)) await nextSlice();
+        normal.fromBufferAttribute(normals, i).normalize();
+        normals.setXYZ(i, normal.x, normal.y, normal.z);
         uv[i * 2] = normals.getX(i);
         uv[i * 2 + 1] = normals.getY(i);
         uv1[i * 2] = -normals.getZ(i);
@@ -82,7 +118,7 @@ async function nativeValley(signal) {
     });
     if (bytes.byteLength !== offset) throw new Error('Invalid Region01 mountain geometry');
     const [vertices, normals, uv0, uv1, indices] = values;
-    const geometry = buildGeometry({ vertices, normals, uv0, uv1, indices, subMeshes: meta.subMeshes });
+    const geometry = buildGeometry({ vertices, normals, uv0, uv1, indices, mirrored: meta.mirrored, subMeshes: meta.subMeshes });
     // The standalone contour node uses one material for all source submeshes.
     geometry.clearGroups();
     return { ...meta, geometry };
@@ -166,16 +202,17 @@ window.atlosDial = atlosReady.then(() => {
     const view = new THREE.Matrix4(), projection = new THREE.Matrix4(), areaMatrix = new THREE.Matrix4();
     const lastPointer = new THREE.Vector2();
     let nativeDomain = false, hover, press, hasPointer = false;
+    let pointerHover, externalHover;
     let valley = false, valleySource, landscape;
     const valleyAreas = [];
-    let onFrame, onEnter;
+    let onFrame, onEnter, onHover;
     let labelsDirty = true, lastWidth, lastHeight, lastSize;
-    let place;
     const farthest = state.size;
     let resetSize = farthest;
     let resetCenter = state.center.clone();
 
     const moveTo = (x, y, size) => {
+        navigation.cancel();
         state.center.set(x, y);
         state.size = THREE.MathUtils.clamp(size, state.minSize, state.maxSize);
         resize();
@@ -243,12 +280,15 @@ window.atlosDial = atlosReady.then(() => {
         for (const [subregion, area] of areas) {
             getAnchor(area, screen).project(camera);
             const x = (screen.x + 1) * width / 2, y = (1 - screen.y) * height / 2;
-            const visible = Math.abs(screen.z) < 1 && Math.abs(screen.x) < .95 && Math.abs(screen.y) < .89;
+            const inDepthRange = Math.abs(screen.z) < 1;
+            const visible = inDepthRange && Math.abs(screen.x) < .95 && Math.abs(screen.y) < .89;
             const priority = (hover === subregion ? 100 : 0) + (area.native ? 1 : 2);
             const { label } = area;
-            changed ||= x !== label.x || y !== label.y || visible !== label.visible || priority !== label.priority;
+            changed ||= x !== label.x || y !== label.y || inDepthRange !== label.inDepthRange ||
+                visible !== label.visible || priority !== label.priority;
             label.x = x;
             label.y = y;
+            label.inDepthRange = inDepthRange;
             label.visible = visible;
             label.priority = priority;
         }
@@ -266,9 +306,9 @@ window.atlosDial = atlosReady.then(() => {
             mesh.material.uniforms._Lightness.value = mesh.userData.lightness * factor;
         }
     }
-    function setHover(subregion) {
+    function highlight(subregion) {
         const cursor = subregion ? 'pointer' : '';
-        if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+        if (!state.drag && !state.rotate && canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
         if (hover === subregion) return;
         setLightness(hover, 1);
         setLightness(subregion, 1.4);
@@ -276,22 +316,33 @@ window.atlosDial = atlosReady.then(() => {
         labelsDirty = true;
         picking.setHover(areas.get(hover)?.nativeLevel ?? null);
         requestRender();
+        onHover?.(hover);
     }
     const pickHover = () => {
-        if (hasPointer && !state.drag && !state.rotate) setHover(locate(lastPointer.x, lastPointer.y));
+        if (state.drag || state.rotate) return;
+        pointerHover = hasPointer ? locate(lastPointer.x, lastPointer.y) : undefined;
+        highlight(externalHover ?? pointerHover);
     };
     canvas.addEventListener('pointerdown', (e) => {
-        if (e.isPrimary && e.button === 0) press = [e.clientX, e.clientY];
+        press = e.isPrimary && e.button === 0 && navigation.isSingleOrbit(e.pointerId)
+            ? { id: e.pointerId, x: e.clientX, y: e.clientY } : undefined;
     }, { signal });
-    canvas.addEventListener('pointercancel', () => { press = undefined; }, { signal });
+    const cancelPress = (e) => { if (press?.id === e.pointerId) press = undefined; };
+    canvas.addEventListener('pointercancel', cancelPress, { signal });
+    canvas.addEventListener('lostpointercapture', cancelPress, { signal });
+    window.addEventListener('blur', () => { press = undefined; }, { signal });
     canvas.addEventListener('pointerup', (e) => {
         const at = press;
-        press = undefined;
-        if (!e.isPrimary || !at || Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 5) return;
+        cancelPress(e);
+        if (!e.isPrimary || e.button !== 0 || at?.id !== e.pointerId ||
+            Math.hypot(e.clientX - at.x, e.clientY - at.y) > 6) return;
         const subregion = locate(e.clientX, e.clientY);
         if (subregion) onEnter?.(subregion);
     }, { signal });
     canvas.addEventListener('pointermove', (e) => {
+        if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) {
+            press = undefined;
+        }
         if (state.drag || state.rotate || e.pointerType === 'touch') return;
         hasPointer = true;
         lastPointer.set(e.clientX, e.clientY);
@@ -299,7 +350,9 @@ window.atlosDial = atlosReady.then(() => {
     }, { signal });
     canvas.addEventListener('pointerleave', () => {
         hasPointer = false;
-        if (!state.drag && !state.rotate) setHover();
+        pointerHover = undefined;
+        // The parent button can take over hover before the next picking frame.
+        if (!state.drag && !state.rotate) queueHover(pickHover);
     }, { signal });
 
     const runtime = {
@@ -330,43 +383,62 @@ window.atlosDial = atlosReady.then(() => {
             }
             const suimingAngle = -70 * Math.PI / 180;
             const suimingCos = Math.cos(suimingAngle), suimingSin = Math.sin(suimingAngle);
-            place = (entry, x, y, z) => {
+            const place = (entry) => {
                 const [centerX, centerZ] = xz(entry.bounds);
+                const minY = entry.bounds.min[1];
                 if (nativeDomain && entry.subregion === 'WL_16') {
-                    const dx = (x - centerX) * .018, dz = -(z - centerZ) * .018;
                     // Region02 Buildings mount plus the authored 遂明 prefab root.
-                    return [45 + dx * suimingCos + dz * suimingSin, -6 + (y - entry.bounds.min[1]) * .033,
-                        25.9 - dx * suimingSin + dz * suimingCos];
+                    return (out, i, x, y, z) => {
+                        const dx = (x - centerX) * .018, dz = -(z - centerZ) * .018;
+                        out[i] = 45 + dx * suimingCos + dz * suimingSin;
+                        out[i + 1] = -6 + (y - minY) * .033;
+                        out[i + 2] = 25.9 - dx * suimingSin + dz * suimingCos;
+                    };
                 }
                 const anchor = valleySource?.anchors[entry.level];
                 if (anchor) {
                     const [a, b, c] = valleySource.ground;
-                    return [a + anchor[0] + (x - centerX) * .026, b + anchor[1] + (y - entry.bounds.min[1]) * .033,
-                        -c - anchor[2] - (z - centerZ) * .026];
+                    return (out, i, x, y, z) => {
+                        out[i] = a + anchor[0] + (x - centerX) * .026;
+                        out[i + 1] = b + anchor[1] + (y - minY) * .033;
+                        out[i + 2] = -c - anchor[2] - (z - centerZ) * .026;
+                    };
                 }
-                return [mapX(x), -4 + (y - min[1]) * .033, mapZ(z)];
+                return (out, i, x, y, z) => {
+                    out[i] = mapX(x);
+                    out[i + 1] = -4 + (y - min[1]) * .033;
+                    out[i + 2] = mapZ(z);
+                };
             };
             for (const entry of regions) {
                 const native = supplied.includes(entry);
                 const nativeLevel = native ? entry.level.slice('map02_'.length) : undefined;
                 if (nativeLevel) nativeSubregions.set(nativeLevel, entry.subregion);
+                const project = place(entry);
+                const point = [];
+                project(point, 0, ...midpoint(entry, entry.bounds.max[1]));
                 const anchor = native ? new THREE.Box3().setFromObject(natives.get(entry.level)).getCenter(new THREE.Vector3())
-                    : new THREE.Vector3(...place(entry, ...midpoint(entry, entry.bounds.max[1])));
-                const label = { subregion: entry.subregion, x: 0, y: 0, visible: false, priority: 0 };
+                    : new THREE.Vector3(...point);
+                const label = { subregion: entry.subregion, x: 0, y: 0, inDepthRange: false, visible: false, priority: 0 };
                 labels.push(label);
-                areas.set(entry.subregion, { anchor, entry, native, nativeLevel, label, meshes: [] });
+                areas.set(entry.subregion, { anchor, entry, native, nativeLevel, label, project, meshes: [] });
             }
             onFrame = callbacks.onFrame;
             onEnter = callbacks.onEnter;
+            onHover = callbacks.onHover;
             bindAtlosFrame(update);
             requestRender();
             return supplied.map(({ subregion }) => subregion);
         },
-        addArea(subregion, ground, landmark) {
+        async addArea(subregion, ground, landmark) {
             const area = areas.get(subregion);
             if (!area || area.native || area.meshes.length) return;
-            const project = (x, y, z) => place(area.entry, x, y, z);
-            const terrain = geometry([ground], project);
+            await yieldTask();
+            const { project } = area;
+            const terrain = await geometry([ground], project);
+            const modelGeometry = landmark && await geometry([landmark.base, ...landmark.rotors], (out, i, x, y, z) =>
+                project(out, i, x, Math.max(y, area.entry.bounds.min[1]), z));
+            signal.throwIfAborted();
             const platform = new THREE.Mesh(terrain, materialCopy(building));
             platform.renderOrder = 19;
             platform.material.uniforms._Alpha.value *= .68;
@@ -375,7 +447,13 @@ window.atlosDial = atlosReady.then(() => {
             addTarget(platforms, platform);
             const surfaces = [];
             if (valley) {
-                valleyAreas.push({ ground, project });
+                if (!valleySource) {
+                    const point = [];
+                    valleyAreas.push({ ground, project: (x, y, z) => {
+                        project(point, 0, x, y, z);
+                        return point;
+                    } });
+                }
             } else {
                 const surface = new THREE.Mesh(terrain, materialCopy(contour));
                 surface.position.y = -1.8;
@@ -385,9 +463,8 @@ window.atlosDial = atlosReady.then(() => {
                 extra.add(surface);
                 surfaces.push(surface);
             }
-            if (landmark) {
-                const model = new THREE.Mesh(geometry([landmark.base, ...landmark.rotors], (x, y, z) =>
-                    project(x, Math.max(y, area.entry.bounds.min[1]), z)), materialCopy(building));
+            if (modelGeometry) {
+                const model = new THREE.Mesh(modelGeometry, materialCopy(building));
                 model.renderOrder = 20;
                 extra.add(model);
                 area.meshes.push(model);
@@ -398,11 +475,13 @@ window.atlosDial = atlosReady.then(() => {
                 mesh.userData.lightness = mesh.material.uniforms._Lightness.value;
                 return { mesh, mat: mesh.material };
             });
+            if (hover === subregion) setLightness(subregion, 1.4);
             built.stats.terrainMats.push(...entries);
             refreshNormalMats(entries);
             requestRender();
         },
-        complete() {
+        async complete() {
+            await yieldTask();
             if (!nativeDomain) {
                 if (landscape) {
                     extra.remove(landscape);
@@ -423,7 +502,7 @@ window.atlosDial = atlosReady.then(() => {
                 resetSize = state.size;
                 resetCenter = state.center.clone();
                 state.maxSize = resetSize;
-                if (valleyAreas.length) {
+                if (valley && platforms.length) {
                     const terrain = valleySource?.geometry ?? buildValleyTerrain(valleyAreas);
                     terrain.computeBoundingBox();
                     const base = valleySource
@@ -444,7 +523,6 @@ window.atlosDial = atlosReady.then(() => {
                     landscape = new THREE.Group();
                     const fogBounds = new THREE.Box3();
                     for (const { meshes } of areas.values()) for (const mesh of meshes) {
-                        mesh.geometry.computeBoundingBox();
                         fogBounds.union(mesh.geometry.boundingBox);
                     }
                     landscape.add(surface, buildValleyFog(fogBounds, fogMask, shared));
@@ -454,7 +532,20 @@ window.atlosDial = atlosReady.then(() => {
                     refreshNormalMats([entry]);
                 }
             }
+            await warmRender(yieldTask);
             requestRender();
+        },
+        setPaused(paused) {
+            if (paused) {
+                navigation.cancel();
+                hasPointer = false;
+                pointerHover = undefined;
+                externalHover = undefined;
+                press = undefined;
+                highlight();
+            }
+            labelsDirty = true;
+            setPaused(paused);
         },
         select(subregion) {
             const area = areas.get(subregion);
@@ -466,6 +557,10 @@ window.atlosDial = atlosReady.then(() => {
             state.orbitPitch = state.orbitYaw = 0;
             parallax.setManualOrbit(0, 0);
             moveTo(resetCenter.x, resetCenter.y, resetSize);
+        },
+        setHover(subregion) {
+            externalHover = subregion;
+            highlight(externalHover ?? pointerHover);
         },
         setSize(size) { moveTo(state.center.x, state.center.y, size); },
         refresh() { labelsDirty = true; requestRender(); },

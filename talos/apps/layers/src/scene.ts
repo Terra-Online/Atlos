@@ -193,13 +193,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const terrain = createTerrainOcclusion(camera);
     const stopTerrainWarmup = terrain.warm(Array.from(floors.values(), ({ geometry }) => geometry));
     const occluders: BufferGeometry[] = [];
-    const controls = createOrbitControls(camera, canvas);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    const controls = createOrbitControls(camera, canvas, reducedMotion);
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.minPolarAngle = 0.12;
-    controls.enableDamping = !reducedMotion.matches;
-    controls.dampingFactor = 0.24;
-    controls.zoomToCursor = true;
     controls.minZoom = 0.3;
     controls.maxZoom = 16;
     const size = worldBounds.getSize(new Vector3());

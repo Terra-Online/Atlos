@@ -127,7 +127,8 @@ export default defineConfig(async ({ command }) => {
             ? releaseRegions(resolve(import.meta.dirname, 'public/regions'))
             : [];
     const dial = resolve(import.meta.dirname, 'public/dial');
-    if (building && !sourceOnly && ['js/atlos.js', 'assets/atlos-valley.json'].some((file) => !existsSync(resolve(dial, file))))
+    if (building && !sourceOnly && ['js/atlos.js', 'assets/atlos-valley.json', 'assets/atlos-meshes.json']
+        .some((file) => !existsSync(resolve(dial, file))))
         throw new Error('Layers dial assets are missing or out of date. Run pnpm --filter @atlos/layers dial:prepare.');
     const assetsHost = building
         ? (

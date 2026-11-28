@@ -20,6 +20,7 @@ import styles from './layers.module.scss';
 const MemoizedMapControls = memo(MapControls);
 const emptyFloors: Floor[] = [];
 const emptyWorld: WorldRegion[] = [];
+const preloadDial = () => { void import('./dialScene').catch(() => {}); };
 
 export interface LayerChrome {
     zoom?: ZoomMap;
@@ -234,6 +235,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
         if (showLegend && region) return <LayerLegend region={region} floor={floor}
             playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms}
             showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} mode={mode} onMode={selectMode}
+            onDialIntent={mode === 'mesh' && !overviewBusy ? preloadDial : undefined}
             hidden={hiddenFacilities} onToggleFacility={toggleFacility}
             overview={{ busy: overviewBusy, normalized, regions: overviewItems, hovered: hoveredArea, onNormalize: setNormalized }} />;
         return undefined;
@@ -247,7 +249,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
 
     return <div className={styles.surface}>
-        {worldRegionKey ? <WorldCanvas mode={worldMode} regionKey={worldRegionKey} startRegion={current?.region.subregion}
+        {worldRegionKey ? <WorldCanvas key={worldRegionKey} mode={worldMode} regionKey={worldRegionKey} startRegion={current?.region.subregion}
             busy={Boolean(request && !error)} error={error}
             onEnter={selectRegion} onScene={setActiveWorld} onRegions={setOverviewRegions} onHover={setHoveredArea} /> :
         <LayersCanvas key={current?.region.level} region={current?.region} arrival={current?.destination.arrival} pointId={current?.pointId}

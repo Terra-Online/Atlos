@@ -62,8 +62,6 @@
     pointer-events: none;
 }
 
-.worldArea { visibility: hidden; }
-
 .worldLoading {
     position: absolute;
     top: 4.6rem;
@@ -486,6 +484,16 @@
             transform: translateX(var(--portal-arrow-travel));
             background-color: var(--portal-arrow-highlight);
         }
+    }
+}
+
+.worldArea {
+    visibility: hidden;
+    transition: color 180ms curves.$standard-curve, opacity 180ms curves.$standard-curve;
+
+    &[data-occluded='true'] {
+        opacity: 0;
+        pointer-events: none;
     }
 }
 
