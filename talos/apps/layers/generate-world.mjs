@@ -28,8 +28,11 @@ export async function writeWorld(entries, levels, output, writeJson) {
         const source = mergeParts(display);
         const bounds = boundsOf(source.positions);
         const relief = pack(buildWorldRelief(source, bounds));
-        const { scene, regionKey, subregion, names, elevation, binary, batches, landmark } = entry;
-        return { level, scene, regionKey, subregion, names, elevation, bounds, relief, terrain: { binary, batches }, landmark };
+        const { scene, regionKey, subregion, names, elevation, binary, batches, landmark, connections, mechanisms } = entry;
+        const mechanismPaths = mechanisms?.map((item) => item.kind === 'wheel'
+            ? { center: item.center, axis: item.axis, radius: item.radius } : { path: item.path });
+        return { level, scene, regionKey, subregion, names, elevation, connections, mechanismPaths, bounds, relief,
+            terrain: { binary, batches }, landmark };
     });
     const bytes = Buffer.concat(buffers);
     const binary = 'world-' + createHash('sha256').update(bytes).digest('hex').slice(0, 12) + '.bin';

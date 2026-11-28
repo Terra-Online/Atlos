@@ -14,7 +14,7 @@ export interface Anchor {
     floor: number;
 }
 
-export const connectionKinds = ['rope', 'lift', 'waterLift', 'launch', 'jumpMachine', 'bridge'] as const;
+export const connectionKinds = ['rope', 'lift', 'waterLift', 'launch', 'jumpMachine', 'zipline', 'bridge'] as const;
 
 export interface Connection {
     id: string;
@@ -22,6 +22,15 @@ export interface Connection {
     positions: Position[];
     floors: number[];
     apex?: number;
+}
+
+export type FacilityKind = Connection['kind'] | 'mechanism';
+
+type RockModelId = 'manual' | 'automatic';
+interface RockModel {
+    vertices: number[];
+    normals: number[];
+    indices: number[];
 }
 
 export type Mechanism = {
@@ -33,9 +42,13 @@ export type Mechanism = {
     rate: number;
     mode: 'once' | 'loop' | 'return';
     turns?: boolean;
+} & ({
     vertices: number[];
     indices: number[];
+    body?: undefined;
 } | {
+    body: { model: RockModelId; scale: Position; rotation: Position };
+}) | {
     kind: 'wheel';
     center: Position;
     axis: Position;
@@ -80,6 +93,7 @@ interface Manifest {
     floors: Floor[];
     connections: Connection[];
     mechanisms?: Mechanism[];
+    rockModels?: Partial<Record<RockModelId, RockModel>>;
     points: Record<string, Anchor>;
     labels: (Anchor & { id: string; names: Names; site?: string })[];
     portals: Portal[];
@@ -99,6 +113,7 @@ interface Spin {
     pivot: Position;
     axis: Position;
     speed: number;
+    motion?: { frameRate: number; angles: number[] };
 }
 
 export interface Landmark {
@@ -223,8 +238,10 @@ export async function loadLandmark(region: LandmarkSource, signal: AbortSignal):
     const validPoint = (point: Position) => point?.length === 3 && point.every(Number.isFinite);
     if (!new RegExp('^' + region.level + '-landmarks-[a-f0-9]{12}[.]bin$').test(binary) ||
         parts.some(({ positions, indices }) => !validCount(positions) || !validCount(indices)) ||
-        rotors.some(({ pivot, axis, speed }) => !validPoint(pivot) || !validPoint(axis) || !axis.some(Boolean) ||
-            !Number.isFinite(speed) || !speed)) {
+        rotors.some(({ pivot, axis, speed, motion }) => !validPoint(pivot) || !validPoint(axis) || !axis.some(Boolean) ||
+            !Number.isFinite(speed) || !speed || (motion && (!Number.isFinite(motion.frameRate) || motion.frameRate <= 0 ||
+            !Array.isArray(motion.angles) || motion.angles.length < 2 ||
+            !motion.angles.every((angle) => Number.isFinite(angle) && Math.abs(angle) <= Math.PI + 1e-6))))) {
         throw new Error('Unsupported landmark geometry');
     }
     const bytes = await readGeometryAsset(binary, signal);
@@ -241,5 +258,5 @@ export async function loadLandmark(region: LandmarkSource, signal: AbortSignal):
         return geometry;
     };
     const base = read(landmark);
-    return { base, rotors: rotors.map(({ pivot, axis, speed, ...geometry }) => ({ pivot, axis, speed, ...read(geometry) })) };
+    return { base, rotors: rotors.map(({ positions, indices, ...spin }) => ({ ...spin, ...read({ positions, indices }) })) };
 }

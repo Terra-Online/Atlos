@@ -17,7 +17,9 @@
     waterLiftColor: palette.$primary-accent-3;
     mushroomColor: facility-rgb(color.mix(palette.$white-1, palette.$secondary-accent-6, $weight: 58%));
     jumpColor: palette.$primary-accent-6;
-    bridgeColor: #41b78e;
+    ziplineColor: palette.$primary-accent-4;
+    bridgeDay: palette.$grey-1;
+    bridgeNight: palette.$white-2;
     butterflyRouteColor: palette.$primary-accent-4;
     auryleneRouteColor: palette.$primary-accent-3;
 }
@@ -136,7 +138,7 @@
     gap: .4rem;
     box-sizing: border-box;
     min-width: min(9.5rem, var(--legend-available-width));
-    max-width: var(--legend-available-width);
+    max-width: min(21rem, var(--legend-available-width));
     padding: .5rem .65rem;
     border: 1px solid var(--legend-border);
     border-radius: 6px;
@@ -173,6 +175,7 @@
 .legend ul {
     display: flex;
     flex-wrap: wrap;
+    justify-content: center;
     gap: .35rem .65rem;
     margin: 0;
     padding: 0;
@@ -181,8 +184,32 @@
 
 .legend li {
     display: flex;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.facilityToggle {
+    display: inline-flex;
     align-items: center;
     gap: .3rem;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: opacity .16s curves.$standard-curve;
+
+    &[aria-pressed='false'], &:disabled { opacity: .42; }
+    &:disabled { cursor: default; }
+    &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 3px;
+    }
 }
 
 .legendControls {
@@ -225,36 +252,32 @@
 .mobileLegend .legendControls button { min-height: 2.75rem; }
 
 .worldControls {
-    width: min(19rem, var(--legend-available-width));
+    display: grid;
+    contain: inline-size;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows .24s curves.$standard-curve, opacity .18s curves.$standard-curve;
 
-    .legendControls { padding-top: .28rem; }
+    &[data-world-controls] {
+        grid-template-rows: 1fr;
+        opacity: 1;
+    }
+
+    > div { overflow: hidden; }
+    .legendControls { margin: .22rem 0; padding-top: .28rem; }
+    button:focus-visible { outline-offset: -2px; }
     button:disabled { opacity: .48; cursor: default; }
 }
 
-.worldControlsHeading {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .5rem;
+.legendStack[data-overview-open] { min-width: min(15rem, var(--legend-available-width)); }
 
-    strong { font-weight: 600; }
-
-    button {
-        padding: .24rem .4rem;
-        border: 1px solid color-mix(in srgb, currentColor 23%, transparent);
-        border-radius: 4px;
-        background: transparent;
-        color: inherit;
-        font: inherit;
-        cursor: pointer;
-        pointer-events: auto;
-
-        &:hover, &:focus-visible { background: color-mix(in srgb, currentColor 12%, transparent); }
-    }
+@media (prefers-reduced-motion: reduce) {
+    .worldControls, .facilityToggle { transition: none; }
 }
 
 @media (max-width: 680px) {
-    .mobileLegend.worldControls { bottom: calc(5.75rem + env(safe-area-inset-bottom)); }
+    .mobileLegend[data-overview-open] { bottom: calc(5.75rem + env(safe-area-inset-bottom)); }
+    .mobileLegend .facilityToggle { min-height: 1.5rem; }
     .worldControls .legendControls button { min-height: 2.15rem; }
 }
 
@@ -299,9 +322,18 @@
 
 .legendSwatch [data-shape='circle'] { border-radius: 50%; }
 
-.legendSwatch [data-shape='diamond'] {
-    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+.bridgeSwatch {
+    --bridge-ink: #{palette.$grey-1};
+
+    flex: 0 0 1.08rem;
+    box-sizing: border-box;
+    height: .45rem;
+    border: 1px solid var(--bridge-ink);
+    background: repeating-linear-gradient(135deg, var(--bridge-ink) 0 1px,
+        color-mix(in srgb, var(--bridge-ink) 15%, transparent) 1px 2.5px);
 }
+
+:global([data-theme='dark']) .bridgeSwatch { --bridge-ink: #{palette.$white-2}; }
 
 .elevationKey {
     display: grid;
@@ -323,6 +355,12 @@
     align-items: center;
     gap: .35rem;
     font-size: .63rem;
+}
+
+.elevationRange > :nth-child(2) {
+    max-width: 11rem;
+    text-align: center;
+    overflow-wrap: anywhere;
 }
 
 .elevationValue {

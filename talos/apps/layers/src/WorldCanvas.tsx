@@ -1,14 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import classNames from 'classnames';
 import { SquareButton } from '@/component/button/button';
 import { useLocale, useTranslateUI } from '@/locale';
 import { PortalButton } from './PortalButton';
 import { useFontRegion } from '@/locale/useFontRegion';
 import { rubyFontText } from '@/lib/i18n/ruby.js';
-import { useDevice } from '@/platform/device';
-import { useMobileDrawerSnapIndex } from '@/store/uiPrefs';
+import { useTheme } from '@/platform/useTheme';
 import { loadLandmark, loadTerrain, localName, type Landmark, type Terrain } from './region';
-import { loadWorld, loadWorldRelief, type WorldMode } from './world';
+import { loadWorld, loadWorldRelief, type WorldMode, type WorldRegion } from './world';
 import type { DialScene } from './dialScene';
 import type { WorldLabel, WorldScene } from './worldScene';
 import { worldLabels } from './worldLabels';
@@ -18,7 +16,7 @@ export type OverviewScene = WorldScene | DialScene;
 type Renderer = { mode: 'mesh'; create: typeof import('./worldScene').createWorldScene }
     | { mode: 'dial'; create: typeof import('./dialScene').createDialScene };
 
-export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter, onScene }: {
+export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter, onScene, onRegions, onHover }: {
     mode: WorldMode;
     regionKey: string;
     startRegion?: string;
@@ -26,6 +24,8 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     error?: string;
     onEnter: (regionKey: string, subregion: string) => void;
     onScene: (scene?: OverviewScene) => void;
+    onRegions: (region: { regionKey: string; regions: WorldRegion[] }) => void;
+    onHover: (subregion?: string) => void;
 }) {
     const [world, setWorld] = useState<{ manifest: Awaited<ReturnType<typeof loadWorld>>; renderer: Renderer }>();
     const [active, setActive] = useState<{ scene: OverviewScene; regionKey: string }>();
@@ -40,10 +40,13 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     const host = useRef<HTMLDivElement>(null);
     const overlay = useRef<HTMLDivElement>(null);
     const locale = useLocale();
+    const theme = useTheme();
     const tUI = useTranslateUI();
     const [overview, , , , retry] = worldLabels[locale];
     const manifest = world?.manifest;
     const regions = useMemo(() => (manifest?.regions ?? []).filter((region) => region.regionKey === regionKey), [manifest, regionKey]);
+    useLayoutEffect(() => { onRegions({ regionKey, regions }); }, [onRegions, regionKey, regions]);
+    useLayoutEffect(() => { if (scene?.mode === 'mesh') scene.setBridgeTheme(theme === 'dark'); }, [scene, theme]);
     const names = useMemo(() => regions.map((region) => ({
         regionKey: region.regionKey, subregion: region.subregion, name: localName(region.names, locale),
     })), [regions, locale]);
@@ -120,7 +123,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
             const { renderer } = world;
             map = renderer.mode === 'dial'
                 ? renderer.create(host.current, regions, regionKey, open, place)
-                : renderer.create(host.current, regions, 'mesh', regionKey, open, place);
+                : renderer.create(host.current, regions, 'mesh', regionKey, open, place, onHover);
         } catch (reason) {
             resize.disconnect();
             setProblem(reason instanceof Error ? reason.message : String(reason));
@@ -132,8 +135,9 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
             resize.disconnect();
             map.dispose();
             onScene(undefined);
+            onHover(undefined);
         };
-    }, [world, mode, regionKey, regions, onScene]);
+    }, [world, mode, regionKey, regions, onScene, onHover]);
 
     useEffect(() => {
         if (!manifest || !scene) return;
@@ -196,7 +200,9 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
             <div className={styles.canvas} ref={host} inert={busy} />
             <div className={styles.annotations} ref={overlay} inert={busy}>
                 {names.map(({ regionKey, subregion, name }) => <PortalButton key={subregion} text={name || subregion}
-                    className={styles.worldArea} data-world-area={subregion} onClick={() => onEnter(regionKey, subregion)} />)}
+                    className={styles.worldArea} data-world-area={subregion} onClick={() => onEnter(regionKey, subregion)}
+                    onPointerEnter={() => onHover(subregion)} onPointerLeave={() => onHover()}
+                    onFocus={() => onHover(subregion)} onBlur={() => onHover()} />)}
             </div>
             {(status || !scene) && <div className={styles.status} role={status ? 'alert' : 'status'}>
                 {status ?? tUI('common.loading')}
@@ -204,34 +210,6 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
                 {!problem && assetProblem && <SquareButton onClick={() => setAssetAttempt((n) => n + 1)}>{retry}</SquareButton>}
             </div>}
             {!status && scene && pending > 0 && <div className={styles.worldLoading} role="status">{tUI('common.loading')}</div>}
-        </div>
-    </div>;
-}
-
-export function WorldControls({ mode, busy, onMode, onClose }: {
-    mode: WorldMode;
-    busy: boolean;
-    onMode: (mode: WorldMode) => void;
-    onClose: () => void;
-}) {
-    const locale = useLocale();
-    const { isMobile } = useDevice();
-    const drawerSnap = useMobileDrawerSnapIndex();
-    const [overview, dial, mesh, back] = worldLabels[locale];
-    const fonts = useFontRegion(useMemo(() => [
-        { faces: [locale === 'ja-JP' ? 'm' : 'h'], text: overview + dial + mesh + back, localized: 'ui' },
-    ], [back, dial, locale, mesh, overview]));
-
-    if (isMobile && drawerSnap) return null;
-    return <div ref={fonts} className={classNames(styles.legendStack, styles.worldControls, isMobile && styles.mobileLegend)}
-        data-world-controls>
-        <header className={styles.worldControlsHeading}>
-            <strong>{overview}</strong>
-            <button type="button" onClick={onClose} data-world-back>{back}</button>
-        </header>
-        <div className={styles.legendControls} role="group" aria-label={overview}>
-            <button type="button" aria-pressed={mode === 'dial'} disabled={busy} onClick={() => onMode('dial')} data-world-mode="dial">{dial}</button>
-            <button type="button" aria-pressed={mode === 'mesh'} disabled={busy} onClick={() => onMode('mesh')} data-world-mode="mesh">{mesh}</button>
         </div>
     </div>;
 }

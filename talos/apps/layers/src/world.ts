@@ -1,4 +1,4 @@
-import { isLayerLevel, loadRegionIndex, readAsset, readGeometryAsset, type Geometry, type GeometrySize,
+import { isLayerLevel, loadRegionIndex, readAsset, readGeometryAsset, type Connection, type Geometry, type GeometrySize,
     type LandmarkSource, type Names, type Position, type TerrainSource } from './region';
 
 export interface WorldRegion {
@@ -8,6 +8,8 @@ export interface WorldRegion {
     subregion: string;
     names: Names;
     elevation: [number, number];
+    connections?: Connection[];
+    mechanismPaths?: ({ path: Position[] } | { center: Position; axis: Position; radius: number })[];
     bounds: { min: Position; max: Position };
     relief: GeometrySize;
     terrain: TerrainSource;
@@ -16,6 +18,11 @@ export interface WorldRegion {
 
 type Manifest = { version: number; binary: string; regions: WorldRegion[] };
 export type WorldMode = 'dial' | 'mesh';
+
+export function worldElevation(regions: readonly WorldRegion[]): [number, number] {
+    return [Math.min(...regions.map(({ elevation }) => elevation[0])),
+        Math.max(...regions.map(({ elevation }) => elevation[1]))];
+}
 
 let cache: Manifest | undefined;
 let reliefCache: { binary: string; regions: Map<string, Geometry> } | undefined;

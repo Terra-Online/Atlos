@@ -39,3 +39,33 @@ test('rotates the landmark about its scaled map pivot without stretching the whe
     assert(rotor.quaternion.equals(paused));
     landmark.dispose();
 });
+
+test('follows the authored vertical rotor angles across the wrap and keeps the blades at map height', () => {
+    const mesh = {
+        positions: new Float32Array([1, 1, 0, 0, 1, 0, 0, 0, 1]),
+        indices: new Uint32Array([0, 1, 2]),
+    };
+    const data: Landmark = {
+        base: mesh,
+        rotors: [{
+            ...mesh, pivot: [2, 3, 4], axis: [0, 1, 0], speed: 0.2,
+            motion: { frameRate: 10, angles: [0, 2, -2] },
+        }],
+    };
+    const landmark = createLandmark(data, new Vector3(10, 20, 30), 22);
+    const rotor = landmark.group.children[1];
+    landmark.update(0, true);
+    landmark.update(100, true);
+    assert(new Vector3(1, 0, 0).applyQuaternion(rotor.quaternion)
+        .distanceTo(new Vector3(Math.cos(2), 0, -Math.sin(2))) < 1e-8);
+
+    landmark.update(150, true);
+    landmark.group.updateMatrixWorld(true);
+    assert(new Vector3(1, 1, 0).applyMatrix4(rotor.matrixWorld)
+        .distanceTo(new Vector3(11, 20 + 4 * heightScale, 30 + 4 * worldZDirection)) < 1e-8);
+
+    landmark.update(250, true);
+    landmark.update(300, true);
+    assert(new Vector3(1, 0, 0).applyQuaternion(rotor.quaternion).distanceTo(new Vector3(1, 0, 0)) < 1e-8);
+    landmark.dispose();
+});

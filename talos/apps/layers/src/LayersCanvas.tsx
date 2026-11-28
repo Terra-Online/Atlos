@@ -10,6 +10,7 @@ import { useFontRegion } from '@/locale/useFontRegion';
 import { rubyFontText } from '@/lib/i18n/ruby.js';
 import { RubyText } from '@/locale/RubyText';
 import { useDevice } from '@/platform/device';
+import { useTheme } from '@/platform/useTheme';
 import { activateMarker, MARKER_ICON_DICT } from '@/services/map/core/marker/markerRenderer';
 import { MarkerPainter, type MarkerArt, type Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { MarkerMotionPool, type MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
@@ -54,6 +55,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const motionPool = useRef(new MarkerMotionPool());
     const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
     const [scene, setScene] = useState<MapScene>();
+    const theme = useTheme();
     const previewScene = useRef<MapScene>(undefined);
     const previewPulse = useRef<{ pointId: string; until: number }>(undefined);
     const [graphicsError, setGraphicsError] = useState<string>();
@@ -154,6 +156,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         };
     }, [region, arrival, view, remembered, onFloor, onSceneReady]);
     useLayoutEffect(() => scene?.focus(floor), [scene, floor]);
+    useLayoutEffect(() => scene?.setBridgeTheme(theme === 'dark'), [scene, theme]);
     useEffect(() => {
         const doc = host.current?.ownerDocument;
         if (!doc || floor === null || navigating) return;

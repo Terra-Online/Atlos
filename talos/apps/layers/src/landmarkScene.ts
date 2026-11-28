@@ -1,5 +1,6 @@
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Plane, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, Vector3 } from 'three';
 import { heightScale, worldZDirection } from './floorMesh.ts';
+import { createLandmarkMaterial } from './landmarkMaterial.ts';
 import type { Geometry, Landmark } from './region';
 
 export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: number) {
@@ -8,10 +9,7 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
     group.position.copy(framePosition);
     group.updateMatrix();
     group.matrixAutoUpdate = false;
-    const material = new MeshStandardMaterial({
-        color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.48, depthWrite: false,
-        clippingPlanes: [new Plane(new Vector3(0, 1, 0), -lowestY)],
-    });
+    const material = createLandmarkMaterial(lowestY);
     const geometries: BufferGeometry[] = [];
     const addMesh = ({ positions, indices }: Geometry) => {
         const geometry = new BufferGeometry();
@@ -33,9 +31,11 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
     const rotors = data.rotors.map((rotor) => {
         const mesh = addMesh(rotor);
         const [x, y, z] = rotor.pivot;
-        // Elevate the wheel's axle with the map while keeping the rotor rigid.
+        const axis = new Vector3(...rotor.axis).normalize();
+        // Vertical rotors stay aligned with the map's height scale along their axle.
+        if (axis.x === 0 && axis.z === 0) mesh.scale.y = heightScale;
         mesh.position.set(x, y * heightScale, z);
-        return { mesh, axis: new Vector3(...rotor.axis).normalize(), speed: rotor.speed };
+        return { mesh, axis, speed: rotor.speed, motion: rotor.motion };
     });
     let elapsed = 0;
     let previous: number | undefined;
@@ -56,8 +56,17 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
             if (previous !== undefined) elapsed += Math.max(0, Math.min(time - previous, 100)) / 1000;
             previous = time;
             // Rotate in source space before the map's Z reflection.
-            for (const { mesh, axis, speed } of rotors) {
-                mesh.quaternion.setFromAxisAngle(axis, elapsed * speed % (Math.PI * 2));
+            for (const { mesh, axis, speed, motion } of rotors) {
+                let angle = elapsed * speed % (Math.PI * 2);
+                if (motion) {
+                    const frame = elapsed * motion.frameRate % motion.angles.length;
+                    const current = Math.floor(frame);
+                    const start = motion.angles[current];
+                    const next = motion.angles[(current + 1) % motion.angles.length];
+                    const delta = next - start;
+                    angle = start + Math.atan2(Math.sin(delta), Math.cos(delta)) * (frame - current);
+                }
+                mesh.quaternion.setFromAxisAngle(axis, angle);
             }
             return true;
         },

@@ -2,14 +2,17 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { containsVolume } from '../../.cache/noclip/packages/package-format/src/navigation.ts';
+import { traversalDevice } from '../../.cache/noclip/packages/extractor/src/game/traversal-devices.ts';
 import { mapRegionKeyToLocaleCode } from '../../src/data/map/label/placeIndex.ts';
 import { formatRuby, normalizeRuby } from '../../src/lib/i18n/ruby.js';
 import { boundsOf, terrainShards, unprotectedShards, vertexKey } from './terrain-shards.mjs';
-import { collectMechanisms, isWaterLift, platformKind, waterLiftStops } from './mechanisms.mjs';
+import { hideTerrainFace } from './terrain-overrides.mjs';
+import { collectMechanisms, isWaterLift, platformKind, presentRockModels, waterLiftStops } from './mechanisms.mjs';
 import { loadLandmarks } from './landmark-source.mjs';
 import { labelHeight } from './label-height.mjs';
 import { writeWorld } from './generate-world.mjs';
 import { bridgeLinks, isBridgePlacement } from './bridge-links.mjs';
+import { ziplineLinks } from './zipline-links.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -54,6 +57,13 @@ if (terrain.some(([, { ground, traversal }]) =>
     throw new Error('Outdoor ground, facilities and World point catalog must share the same build.');
 }
 const outdoor = new Map(terrain);
+const isLauncher = (template) => template === 'int_jump_mushroom' || template?.startsWith('int_jumpmachine');
+const launcherTemplates = new Map();
+for (const { traversal } of outdoor.values()) for (const [name, template] of Object.entries(traversal.templates)) {
+    if (!isLauncher(name)) continue;
+    launcherTemplates.set(name, template);
+    for (const [variant] of template.variants ?? []) launcherTemplates.set(variant, template);
+}
 
 const languages = {
     'zh-CN': 'CN', 'zh-HK': 'TC', 'en-US': 'EN', 'ja-JP': 'JP', 'ko-KR': 'KR',
@@ -86,6 +96,7 @@ const companions = new Map(await Promise.all(subregions.map(async (id) => {
     if (companion.release !== catalog.release) throw new Error('Mismatched point companion ' + id);
     return [id, companion];
 })));
+
 const levels = new Map(await Promise.all(routes.map(async (route) => {
     const level = route.level;
     const [config, ui, filenames] = await Promise.all([
@@ -97,7 +108,11 @@ const levels = new Map(await Promise.all(routes.map(async (route) => {
         .map(async (name) => [name, await read(join(data, 'Json/LevelData', level, name))]));
     const labels = files.filter(([name]) => /toast/i.test(name) || name === level + '_lv_data.json');
     const bridges = files.flatMap(([, file]) => (file.interactives ?? []).filter(isBridgePlacement));
-    return [level, { ...route, config, ui, bridges, toasts: labels.flatMap(([, file]) => {
+    // LevelData places persistent launchers. Script-only slots spawn as part of their encounters.
+    const launchers = new Map(files.flatMap(([, file]) => (file.interactives ?? []).flatMap((row) =>
+        isLauncher(row.entityDataIdKey) ? [[String(row.levelLogicId), row]] : [])));
+    const ziplines = ziplineLinks(files);
+    return [level, { ...route, config, ui, bridges, launchers, ziplines, toasts: labels.flatMap(([, file]) => {
         const area = file.functionArea;
         return (area?.specificDatas ?? []).flatMap((item, i) =>
             item?.subTitle?.key && area.ranges?.[i]?.m_center ? [[item.subTitle.key, area.ranges[i].m_center]] : [],
@@ -119,12 +134,19 @@ for (const [scene, { ground }] of outdoor) {
     }
     const ownerOf = (vertices) => owners.get(surfaceGrid(center(vertices)));
     const faces = ground.surfaces.filter(({ vertices }) => vertices.length >= 3);
-    for (const { vertices } of faces) {
+    for (const { id, vertices } of faces) {
         const level = ownerOf(vertices);
-        if (level) mainSurfaces.get(level).push(vertices);
+        if (level && !hideTerrainFace(ground.source, level, id)) mainSurfaces.get(level).push(vertices);
     }
     mainShards.set(scene, terrainShards(faces, ownerOf, ground.options.portals));
 }
+
+// Four independent strips in Suiming's collision snapshot sit at ~348 m, far above
+// every authored landing. Several polygons advertise unresolved tile seam flags.
+const suimingStripAssets = new Set([
+    '163943304_NavMeshChunkData.asset', '163812236_NavMeshChunkData.asset',
+    '164074372_NavMeshChunkData.asset', '163615621_NavMeshChunkData.asset',
+]);
 
 async function geometryFor(level) {
     const ground = outdoor.get(level.scene)?.ground;
@@ -143,10 +165,12 @@ async function geometryFor(level) {
     for (const asset of nav.assets) {
         const { x, y, z, w } = asset.rotation;
         if (x !== 0 || y !== 0 || z !== 0 || w !== 1) throw new Error('Unexpected rotated navigation asset ' + asset.asset);
+        const hasSuimingStrips = level.level === 'indie_dg016' && suimingStripAssets.has(asset.asset);
         for (const tile of asset.tiles) {
             for (const polygon of tile.polygons) {
                 if (polygon.type !== 0 || polygon.area !== 0 || polygon.vertices.length < 3) continue;
                 const vertices = polygon.vertices.map((index) => tile.vertices[index].map((value, axis) => value + asset.position[axis]));
+                if (hasSuimingStrips && vertices.every(([, y]) => y >= 347.7 && y < 348)) continue;
                 // Standalone snapshots do not carry resolved cross-tile portals.
                 const border = polygon.neighbours.some((neighbour) => neighbour & 0x8000);
                 faces.push({ vertices, border });
@@ -181,7 +205,6 @@ function packFaces(faces, floors, floorAt) {
     const parts = new Map([0, ...floors.map(({ id }) => id)].map((id) => [id, {
         positions: [], indices: [], vertices: new Map(), faces: 0,
     }]));
-    let min = Infinity, max = -Infinity;
     for (const vertices of faces) {
         if (vertices.length < 3) continue;
         const part = parts.get(floorAt(center(vertices)));
@@ -193,8 +216,6 @@ function packFaces(faces, floors, floorAt) {
                 part.positions.push(...vertex);
                 part.vertices.set(key, index);
             }
-            min = Math.min(min, vertex[1]);
-            max = Math.max(max, vertex[1]);
             return index;
         });
         part.faces += 1;
@@ -206,8 +227,7 @@ function packFaces(faces, floors, floorAt) {
             else part.indices.push(face[0], face[i + 1], face[i]);
         }
     }
-    const low = Math.round(min / 10) * 10;
-    return { parts, elevation: [low, Math.max(low + 10, Math.round(max / 10) * 10)] };
+    return parts;
 }
 
 function nearestSurface(parts, position, tier, height) {
@@ -271,7 +291,7 @@ function jumpPath(device, template, support) {
     ];
     const resolve = (key) => parameters.map((list) => property(list, key)).find((value) => value !== undefined);
     const free = resolve('free_jump');
-    if (free && (free.type !== 1 || free.valueArray?.[0]?.valueBit64 !== '0')) return origin;
+    if (free && (free.type !== 1 || String(free.valueArray?.[0]?.valueBit64) !== '0')) return origin;
 
     const bits = new DataView(new ArrayBuffer(4));
     const float = ({ valueBit64 }) => {
@@ -291,22 +311,30 @@ function jumpPath(device, template, support) {
     return { positions: [start, position], apex };
 }
 
-function facilityLinks(level, traversal, floorAt, waterLifts, bridges) {
+function facilityLinks(level, traversal, floorAt, waterLifts, bridges, launchers) {
     const links = bridgeLinks(level, traversal, bridges).map(({ id, positions }) =>
         ({ id, kind: 'bridge', positions, floors: [...new Set(positions.map(floorAt))] }));
-    if (!traversal) return links;
-    const devices = new Map(traversal.devices.filter((x) => x.level === level).map((device) => [device.id, device]));
-    const supports = new Map((traversal.staticSupports ?? []).map((support) => [support.id, support]));
+    const devices = new Map((traversal?.devices ?? []).filter((x) => x.level === level).map((device) => [device.id, device]));
+    const supports = new Map((traversal?.staticSupports ?? []).filter((x) => x.level === level).map((support) => [support.id, support]));
+    // The traversal snapshot covers the outdoor maps. Standalone stages still carry authored launcher placements.
+    for (const [id, row] of launchers) {
+        if (devices.has(id)) continue;
+        const device = traversalDevice({
+            ...row, position: vector(row.position), rotation: vector(row.rotation), scale: vector(row.scale),
+            componentProperties: Object.entries(row.componentProperties ?? {}).map(([id, properties]) => [Number(id), properties]),
+        }, level);
+        devices.set(id, { ...device, id });
+    }
     const add = (id, kind, positions, apex) => {
         if (positions.some((p) => !Array.isArray(p) || p.length !== 3 || p.some((v) => !Number.isFinite(v)))) return;
         links.push({ id, kind, positions, floors: positions.map(floorAt), apex });
     };
-    for (const pair of traversal.ropes.pairs) {
+    for (const pair of traversal?.ropes.pairs ?? []) {
         const a = devices.get(pair.bottom), b = devices.get(pair.top);
         if (a && b) add(a.id, 'rope', [a.position, b.position]);
     }
     for (const { id, positions } of waterLifts) add(id, 'waterLift', positions);
-    for (const support of traversal.movingSupports) {
+    for (const support of traversal?.movingSupports ?? []) {
         if (support.level !== level || !support.model.includes('lifter')) continue;
         const stops = new Map();
         for (const transfer of support.transfers) {
@@ -316,10 +344,9 @@ function facilityLinks(level, traversal, floorAt, waterLifts, bridges) {
         if (stops.size > 1) add(support.id, 'lift', [...stops.values()].sort((a, b) => a[1] - b[1]));
     }
     for (const device of devices.values()) {
-        if (device.kind !== 'launch') continue;
+        if (device.kind !== 'launch' || !launchers.has(device.id)) continue;
         const mushroom = device.template === 'int_jump_mushroom';
-        if (!mushroom && !device.template.startsWith('int_jumpmachine')) continue;
-        const { positions, apex } = jumpPath(device, traversal.templates[device.template], supports.get(device.id));
+        const { positions, apex } = jumpPath(device, launcherTemplates.get(device.template), supports.get(device.id));
         add(device.id, mushroom ? 'launch' : 'jumpMachine', positions, apex);
     }
     return links;
@@ -345,7 +372,7 @@ function traversalAnchors(traversal) {
 function displayParts(parts, faces, floors, floorAt, shards, anchors, supports, movingBounds) {
     const hidden = unprotectedShards(faces, shards, anchors, supports, movingBounds);
     if (!hidden.size) return { parts, removed: 0 };
-    const pack = () => packFaces(faces.filter((face) => !hidden.has(shards.get(face))), floors, floorAt).parts;
+    const pack = () => packFaces(faces.filter((face) => !hidden.has(shards.get(face))), floors, floorAt);
     const filtered = pack();
     const emptied = new Set([...parts].filter(([id, part]) => part.indices.length && !filtered.get(id).indices.length)
         .map(([id]) => id));
@@ -367,7 +394,7 @@ for (const level of levels.values()) {
     if (!faces.length) throw new Error('No surface geometry for ' + level.level);
     const floors = makeFloors(level.level, level.ui.tierNames);
     const floorAt = (position) => floors.find((f) => f.shapes.some((s) => containsVolume(s, position)))?.id ?? 0;
-    const { parts, elevation } = packFaces(faces, floors, floorAt);
+    const parts = packFaces(faces, floors, floorAt);
     const published = new Set([...parts].filter(([, part]) => part.indices.length).map(([id]) => id));
     if (!published.size) throw new Error('No surface triangles for ' + level.level);
     const visibleFloor = (id) => published.has(id) ? id : 0;
@@ -417,8 +444,12 @@ for (const level of levels.values()) {
     const files = await Promise.all([...sources].map(async (source) =>
         [source, await read(join(data, source.replace(/^Data\//, '')))]));
     const previewFiles = files.filter(([source]) => previewSources.has(source)).map(([, file]) => file);
-    const connections = facilityLinks(level.level, facilities, floorAt, waterLiftStops(previewFiles), level.bridges);
+    const connections = facilityLinks(level.level, facilities, floorAt, waterLiftStops(previewFiles), level.bridges, level.launchers);
+    for (const { id, positions } of level.ziplines) {
+        connections.push({ id, kind: 'zipline', positions, floors: [...new Set(positions.map(floorAt))] });
+    }
     const mechanisms = collectMechanisms(level.level, facilities, previewFiles, floorAt);
+    const rockModels = presentRockModels(mechanisms);
     const traversal = traversalByScene.get(level.scene) ?? traversalAnchors();
     const movingBounds = traversal.movingBounds.concat(mechanisms.flatMap((item) =>
         item.path ? [boundsOf(item.path.flat())] : []));
@@ -446,10 +477,19 @@ for (const level of levels.values()) {
         position: [original[0], labelHeight(displayed.parts, original, floor, reference), original[2]],
     }));
     const buffer = [];
+    let minHeight = Infinity, maxHeight = -Infinity;
     const batches = [...displayed.parts].filter(([, part]) => part.indices.length).map(([id, { positions, indices, faces }]) => {
+        // Only drawn triangles define the legend and color normalization range.
+        for (const index of indices) {
+            const height = positions[index * 3 + 1];
+            minHeight = Math.min(minHeight, height);
+            maxHeight = Math.max(maxHeight, height);
+        }
         buffer.push(Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer));
         return { id, positions: positions.length, indices: indices.length, faces };
     });
+    const low = Math.round(minHeight / 10) * 10;
+    const elevation = [low, Math.max(low + 10, Math.round(maxHeight / 10) * 10)];
     const whiteMeshes = landmarks.get(level.level);
     const landmarkGeometry = whiteMeshes && Buffer.concat([whiteMeshes, ...whiteMeshes.rotors].flatMap(({ positions, indices }) => [
         Buffer.from(new Float32Array(positions).buffer), Buffer.from(new Uint32Array(indices).buffer),
@@ -469,11 +509,12 @@ for (const level of levels.values()) {
         connections, ...(whiteMeshes ? { landmark: {
             binary: level.level + '-landmarks-' + landmarkHash + '.bin',
             positions: whiteMeshes.positions.length, indices: whiteMeshes.indices.length,
-            ...(whiteMeshes.rotors.length ? { rotors: whiteMeshes.rotors.map(({ positions, indices, pivot, axis, speed }) => ({
-                positions: positions.length, indices: indices.length, pivot, axis, speed,
+            ...(whiteMeshes.rotors.length ? { rotors: whiteMeshes.rotors.map(({ positions, indices, pivot, axis, speed, motion }) => ({
+                positions: positions.length, indices: indices.length, pivot, axis, speed, motion,
             })) } : {}),
         } } : {}),
         ...(mechanisms.length ? { mechanisms } : {}),
+        ...(Object.keys(rockModels).length ? { rockModels } : {}),
     };
     levelsData.set(level.level, { entry, geometry, landmarkGeometry, parts,
         display: displayed.parts, removed: displayed.removed });

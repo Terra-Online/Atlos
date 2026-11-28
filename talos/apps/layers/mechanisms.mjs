@@ -1,4 +1,10 @@
 import { bezierPoint, readLevelSplines, splineCurves } from '../../.cache/noclip/packages/formats/src/endfield/level-splines.ts';
+import { existsSync, readFileSync } from 'node:fs';
+
+const rockModelsPath = new URL('./rock-models.json', import.meta.url);
+const defaultRockModels = existsSync(rockModelsPath)
+    ? JSON.parse(readFileSync(rockModelsPath, 'utf8'))
+    : null;
 
 const bits = new DataView(new ArrayBuffer(4));
 const float = (value) => {
@@ -69,7 +75,7 @@ function splineTrack(row, file) {
         approximate: !(speed > 0) || mode === undefined || Boolean(get('use_curve_control_speed')) };
 }
 
-function fixedRock(row, moving) {
+function fixedRock(row, moving, body) {
     const positions = props(row.properties).get('position_list') ?? [];
     const path = [];
     for (let i = 0; i + 2 < positions.length; i += 3) {
@@ -77,6 +83,9 @@ function fixedRock(row, moving) {
         if (!path.length || distance(point, path.at(-1)) > 0.01) path.push(point);
     }
     if (!validTrack(path)) return;
+    const speed = float(props(row.componentProperties?.[159]).get('speed')?.[0] ?? 0);
+    const track = { path, rate: speed > 0 ? speed : 3, mode: 'once' };
+    if (body) return { ...track, body };
     const vertices = [];
     const indices = [];
     for (const [i, { vertices: polygon }] of (moving?.surfaces ?? []).entries()) {
@@ -86,14 +95,25 @@ function fixedRock(row, moving) {
         for (let i = 1; i + 1 < polygon.length; i++) indices.push(start, start + i, start + i + 1);
     }
     if (!indices.length) return;
-    const speed = float(props(row.componentProperties?.[159]).get('speed')?.[0] ?? 0);
-    return { path, rate: speed > 0 ? speed : 3, mode: 'once', ...localGeometry(vertices, indices, path[0]) };
+    return { ...track, ...localGeometry(vertices, indices, path[0]) };
 }
 
-export function collectMechanisms(level, traversal, files, floorAt) {
+function automaticPrefab(template) {
+    const suffix = /^int_platform_automove_rock_01(_[12])?$/.exec(template);
+    return suffix && 'int_platform_automove_rock_01_postmodel' + (suffix[1] ?? '') + '.prefab';
+}
+
+export function collectMechanisms(level, traversal, files, floorAt, models = defaultRockModels) {
     if (!traversal) return [];
     const statics = new Map((traversal.staticSupports ?? []).filter((row) => row.level === level).map((row) => [row.id, row]));
     const moving = new Map(traversal.movingSupports.filter((row) => row.level === level).map((row) => [row.id, row]));
+    const hasRockModels = Boolean(models?.source?.buildGuid && traversal.source.buildGuid === models.source.buildGuid);
+    const variantScales = new Map();
+    if (hasRockModels) for (const { template, parts } of statics.values()) {
+        const prefab = automaticPrefab(template);
+        const model = prefab && parts?.find(({ path }) => path.endsWith('/' + prefab))?.model;
+        if (model) variantScales.set(template, model.scale);
+    }
     const mechanisms = [];
     for (const [id, model] of moving) {
         const { circular } = model;
@@ -117,11 +137,26 @@ export function collectMechanisms(level, traversal, files, floorAt) {
         const kind = platformKind(row.entityDataIdKey);
         if (!kind) continue;
         const support = statics.get(id);
-        const spline = support?.indices.length && splineTrack(row, file);
-        const track = spline ? { ...spline, ...localGeometry(support.positions, support.indices, vector(row.position)) } :
-            kind === 'rock' ? fixedRock(row, moving.get(id)) : undefined;
+        const prefab = automaticPrefab(row.entityDataIdKey);
+        const matchingSupport = !prefab || support?.parts?.some(({ path }) => path.endsWith('/' + prefab)) ? support : undefined;
+        const scale = prefab ? variantScales.get(row.entityDataIdKey) :
+            row.entityDataIdKey === 'int_movingplat_rock_01' && vector(row.scale);
+        const body = hasRockModels && scale ? {
+            model: prefab ? 'automatic' : 'manual', scale, rotation: vector(row.rotation),
+        } : undefined;
+        const spline = (body || matchingSupport?.indices.length) && splineTrack(row, file);
+        const track = spline ? {
+            ...spline,
+            ...(body ? { body } : localGeometry(matchingSupport.positions, matchingSupport.indices, vector(row.position))),
+        } : kind === 'rock' ? fixedRock(row, moving.get(id), body) : undefined;
         if (!track) continue;
         mechanisms.push({ id, kind, ...track, floors: [...new Set(track.path.map(floorAt))] });
     }
     return mechanisms;
+}
+
+export function presentRockModels(mechanisms, models = defaultRockModels) {
+    if (!models?.models) return {};
+    return Object.fromEntries(mechanisms.flatMap(({ body }) =>
+        body && models.models[body.model] ? [[body.model, models.models[body.model]]] : []));
 }

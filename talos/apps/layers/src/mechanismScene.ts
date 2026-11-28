@@ -1,5 +1,5 @@
 import {
-    BoxGeometry, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh,
+    BoxGeometry, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Mesh,
     MeshStandardMaterial, TorusGeometry, Vector3,
 } from 'three';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -7,11 +7,12 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { heightScale, worldZDirection } from './floorMesh';
+import { createLandmarkMaterial } from './landmarkMaterial';
 import type { Mechanism, Position, Region } from './region';
 
 const forward = new Vector3(0, 0, 1);
 const turn = Math.PI * 2;
-const colors = { rock: '#ecc7a2', lotus: '#83e2ca', wheel: '#ffc36f' };
+const colors = { rock: '#c2b4a5', lotus: '#83e2ca' };
 
 function wheelGeometry(radius: number, halfWidth: number) {
     const parts: BufferGeometry[] = [];
@@ -33,12 +34,17 @@ function wheelGeometry(radius: number, halfWidth: number) {
     return geometry;
 }
 
-function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, world: (point: Position) => Vector3,
-    frame: Group, material: MeshStandardMaterial) {
+function platformGeometry({ vertices, indices, normals }: { vertices: number[]; indices: number[]; normals?: number[] }) {
     const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new Float32BufferAttribute(item.vertices, 3));
-    geometry.setIndex(item.indices);
-    geometry.computeVertexNormals();
+    geometry.setAttribute('position', new Float32BufferAttribute(vertices, 3));
+    geometry.setIndex(indices);
+    if (normals) geometry.setAttribute('normal', new Float32BufferAttribute(normals, 3));
+    else geometry.computeVertexNormals();
+    return geometry;
+}
+
+function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, world: (point: Position) => Vector3,
+    frame: Group, geometry: BufferGeometry, material: MeshStandardMaterial) {
     const points = item.path.map((point) => new Vector3(...point));
     const path = item.path.map(world);
     const distances = [0];
@@ -47,7 +53,19 @@ function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, wor
     const first = points.findIndex((point) => Math.hypot(point.x - points[0].x, point.z - points[0].z) > 0.01);
     const initialYaw = first > 0 ? Math.atan2(points[first].x - points[0].x, points[first].z - points[0].z) : 0;
     const mesh = new Mesh(geometry, material);
-    frame.add(mesh);
+    const heading = new Group();
+    heading.add(mesh);
+    frame.add(heading);
+    if (item.body) {
+        const [x, y, z] = item.body.rotation.map(MathUtils.degToRad);
+        mesh.rotation.set(x, y, z, 'YXZ');
+        mesh.scale.set(...item.body.scale);
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        const deck = new Vector3(0, geometry.boundingBox!.max.y, 0).multiply(mesh.scale).applyQuaternion(mesh.quaternion);
+        // Keep the deck at its exaggerated map elevation and retain the rock's own vertical proportions.
+        mesh.position.y = deck.y * (heightScale - 1);
+        mesh.receiveShadow = true;
+    }
     return { path, mesh, sample(elapsed: number) {
         let distance = elapsed * item.rate;
         if (item.mode === 'loop') distance %= length;
@@ -67,7 +85,7 @@ function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, wor
         frame.position.copy(path[i - 1]).lerp(path[i], span > 0 ? (distance - distances[i - 1]) / span : 0);
         if (item.turns) {
             const x = points[i].x - points[i - 1].x, z = points[i].z - points[i - 1].z;
-            if (Math.hypot(x, z) > 0.001) mesh.rotation.y = Math.atan2(x, z) - initialYaw + (backwards ? Math.PI : 0);
+            if (Math.hypot(x, z) > 0.001) heading.rotation.y = Math.atan2(x, z) - initialYaw + (backwards ? Math.PI : 0);
         }
         return item.mode !== 'once' || distance < length;
     } };
@@ -97,11 +115,25 @@ function wheelTrack(item: Extract<Mechanism, { kind: 'wheel' }>, world: (point: 
 export function createMechanismLayer(region: Region, world: (point: Position) => Vector3, tierById: ReadonlyMap<number, number>) {
     const group = new Group();
     const materials = {
-        rock: new MeshStandardMaterial({ color: colors.rock, side: DoubleSide, roughness: 0.72, depthWrite: false }),
+        rock: new MeshStandardMaterial({ color: colors.rock, roughness: 0.95 }),
+        rockSurface: new MeshStandardMaterial({ color: colors.rock, side: DoubleSide, roughness: 0.95 }),
         lotus: new MeshStandardMaterial({ color: colors.lotus, side: DoubleSide, roughness: 0.72, depthWrite: false }),
-        wheel: new MeshStandardMaterial({ color: colors.wheel, roughness: 0.76, depthWrite: false }),
+        wheel: createLandmarkMaterial(),
     };
     const wheels = new Map<string, BufferGeometry>();
+    const rocks = new Map<string, BufferGeometry>();
+    const getPlatform = (item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>) => {
+        if (!item.body) return platformGeometry(item);
+        const key = item.body.model;
+        let geometry = rocks.get(key);
+        if (!geometry) {
+            const model = region.rockModels?.[key];
+            if (!model) throw new Error('Missing floating rock geometry: ' + key);
+            geometry = platformGeometry(model);
+            rocks.set(key, geometry);
+        }
+        return geometry;
+    };
     const getWheel = (item: Extract<Mechanism, { kind: 'wheel' }>) => {
         const key = `${item.radius}:${item.halfWidth}`;
         let geometry = wheels.get(key);
@@ -113,18 +145,18 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
     };
     const tracks = (region.mechanisms ?? []).map((item, index) => {
         const frame = new Group();
-        frame.scale.set(1, item.kind === 'wheel' ? 1 : heightScale, worldZDirection);
+        frame.scale.set(1, item.kind === 'wheel' || item.body ? 1 : heightScale, worldZDirection);
         group.add(frame);
         const { path, mesh, sample } = item.kind === 'wheel'
             ? wheelTrack(item, world, frame, getWheel(item), materials.wheel)
-            : platformTrack(item, world, frame, materials[item.kind]);
-        // These meshes don't write depth, so keep the authored draw order across shared materials.
-        mesh.renderOrder = index + 1;
+            : platformTrack(item, world, frame, getPlatform(item),
+                item.kind === 'rock' && !item.body ? materials.rockSurface : materials[item.kind]);
+        if (item.kind !== 'wheel' && !mesh.material.depthWrite) mesh.renderOrder = index + 1;
         sample(0);
         const segments: number[] = [];
         for (let i = 1; i < path.length; i++) segments.push(...path[i - 1], ...path[i]);
         const tiers = new Set(item.floors.map((id) => tierById.get(id)));
-        return { mesh, sample, frame, segments, tiers };
+        return { mesh, sample, frame, segments, tiers, wheel: item.kind === 'wheel' };
     });
     const empty = new LineSegmentsGeometry();
     const line = new LineSegments2(empty,
@@ -142,16 +174,34 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
         }
     }
     group.add(line);
+    let pathsVisible = true;
+    let wheelLandmarksVisible = true;
+    let activeFloor: number | null = null;
+    const updatePaths = () => { line.visible = pathsVisible && line.geometry !== empty; };
+    const updateFrames = () => {
+        for (const { frame, tiers, wheel } of tracks) {
+            frame.visible = (!wheel || wheelLandmarksVisible) && (activeFloor === null || tiers.has(activeFloor));
+        }
+    };
     let elapsed = 0;
     let previous: number | undefined;
     return {
         group,
         focus(floor: number | null) {
-            for (const { frame, tiers } of tracks) {
-                frame.visible = floor === null || tiers.has(floor);
-            }
+            activeFloor = floor;
+            updateFrames();
             line.geometry = byFloor.get(floor) ?? empty;
-            line.visible = line.geometry !== empty;
+            updatePaths();
+        },
+        showWheelLandmarks(visible: boolean) {
+            if (!wheels.size || wheelLandmarksVisible === visible) return false;
+            wheelLandmarksVisible = visible;
+            updateFrames();
+            return true;
+        },
+        setPathsVisible(value: boolean) {
+            pathsVisible = value;
+            updatePaths();
         },
         restart() {
             elapsed = 0;

@@ -6,18 +6,20 @@ import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
 import useViewState, { type LayerView } from '@/store/viewState';
 import { hasLayerPreview, writeMapHistory, type MapScope, type MapView } from '@/services/routing/mapView';
-import { findLayerPointLevel, isLayerLevel, loadRegion, loadRegionIndex, type Destination, type Floor, type Region, type RegionIndex } from './region';
+import { findLayerPointLevel, isLayerLevel, loadRegion, loadRegionIndex, type Destination, type FacilityKind, type Floor,
+    type Region, type RegionIndex } from './region';
 import type { ZoomMap } from '@/pages/scale/scale';
 import { LayersCanvas } from './LayersCanvas';
 import { MapControls } from './MapControls';
 import { LayerLegend } from './LayerLegend';
-import { WorldCanvas, WorldControls, type OverviewScene } from './WorldCanvas';
-import type { WorldMode } from './world';
+import { WorldCanvas, type OverviewScene } from './WorldCanvas';
+import type { WorldMode, WorldRegion } from './world';
 import type { MapScene, RegionView } from './scene';
 import styles from './layers.module.scss';
 
 const MemoizedMapControls = memo(MapControls);
 const emptyFloors: Floor[] = [];
+const emptyWorld: WorldRegion[] = [];
 
 export interface LayerChrome {
     zoom?: ZoomMap;
@@ -46,6 +48,10 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     const [playingMechanisms, setPlayingMechanisms] = useState(false);
     const [showLandmarks, setShowLandmarks] = useState(true);
     const [worldMode, setWorldMode] = useState<WorldMode>('mesh');
+    const [normalized, setNormalized] = useState(true);
+    const [hiddenFacilities, setHiddenFacilities] = useState<ReadonlySet<FacilityKind>>(() => new Set());
+    const [overviewRegions, setOverviewRegions] = useState<{ regionKey: string; regions: WorldRegion[] }>();
+    const [hoveredArea, setHoveredArea] = useState<string>();
     const [worldRegionKey, setWorldRegionKey] = useState<string>();
     const worldOpen = worldRegionKey !== undefined;
     const [worldScene, setWorldScene] = useState<OverviewScene>();
@@ -170,6 +176,21 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
 
     useLayoutEffect(() => scene?.playMechanisms(playingMechanisms), [scene, playingMechanisms]);
     useLayoutEffect(() => scene?.showLandmarks(showLandmarks), [scene, showLandmarks]);
+    useLayoutEffect(() => {
+        scene?.setHiddenFacilities(hiddenFacilities);
+        if (worldScene?.mode === 'mesh') worldScene.setHiddenFacilities(hiddenFacilities);
+    }, [scene, worldScene, hiddenFacilities]);
+    useLayoutEffect(() => {
+        if (worldScene?.mode === 'mesh') worldScene.setNormalizedElevation(normalized);
+    }, [worldScene, normalized]);
+    const toggleFacility = useCallback((kind: FacilityKind) => {
+        setHiddenFacilities((current) => {
+            const next = new Set(current);
+            if (next.has(kind)) next.delete(kind);
+            else next.add(kind);
+            return next;
+        });
+    }, []);
     const openWorld = useCallback(() => {
         const snapshot = sceneRef.current?.snapshotView();
         if (snapshot) setCurrent((item) => item && { ...item, remembered: snapshot.view });
@@ -207,14 +228,18 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
         onSelectView={onSelectView} onResetView={onResetView} />,
     [controlRegionKey, controlSubregion, preparing, floors, controlFloor, selectRegion, onSelectView, onResetView]);
 
-    const showLegend = Boolean(scene && region && !error);
+    const showLegend = Boolean(region && (worldOpen || !error));
+    const overviewItems = overviewRegions?.regionKey === worldRegionKey ? overviewRegions?.regions ?? emptyWorld : emptyWorld;
     const legend = useMemo(() => {
-        if (worldOpen) return <WorldControls mode={worldMode} busy={busy} onMode={setWorldMode} onClose={closeWorld} />;
         if (showLegend && region) return <LayerLegend region={region} floor={floor}
             playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms}
-            showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} onWorld={openWorld} />;
+            showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} onWorld={worldOpen ? closeWorld : openWorld}
+            hidden={hiddenFacilities} onToggleFacility={toggleFacility}
+            overview={{ open: worldOpen, mode: worldMode, busy, normalized, regions: overviewItems, hovered: hoveredArea,
+                onMode: setWorldMode, onNormalize: setNormalized }} />;
         return undefined;
-    }, [worldOpen, worldMode, busy, closeWorld, showLegend, region, floor, playingMechanisms, showLandmarks, openWorld]);
+    }, [worldOpen, worldMode, busy, closeWorld, showLegend, region, floor, playingMechanisms, showLandmarks, openWorld,
+        normalized, overviewItems, hoveredArea, hiddenFacilities, toggleFacility]);
 
     const zoom = worldOpen ? worldScene?.zoom : scene?.zoom;
     useLayoutEffect(() => {
@@ -225,7 +250,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     return <div className={styles.surface}>
         {worldRegionKey ? <WorldCanvas mode={worldMode} regionKey={worldRegionKey} startRegion={current?.region.subregion}
             busy={Boolean(request && !error)} error={error}
-            onEnter={selectRegion} onScene={setActiveWorld} /> :
+            onEnter={selectRegion} onScene={setActiveWorld} onRegions={setOverviewRegions} onHover={setHoveredArea} /> :
         <LayersCanvas key={current?.region.level} region={current?.region} arrival={current?.destination.arrival} pointId={current?.pointId}
             view={current?.view} remembered={current?.remembered} navigating={navigating} floor={floor} onFloor={setFloor} onTravel={setRequest}
             onSceneReady={setActiveScene} error={error} retry={() => setAttempt((n) => n + 1)} />}

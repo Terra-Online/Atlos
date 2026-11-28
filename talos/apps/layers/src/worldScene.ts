@@ -1,16 +1,21 @@
 import {
     Box3, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide,
-    Group, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Raycaster, Scene,
+    Group, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Quaternion, Raycaster, Scene,
     Vector2, Vector3, WebGLRenderer, type Intersection,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { Evented } from 'leaflet';
 import type { ZoomMap } from '@/pages/scale/scale';
-import type { Geometry, Position, Terrain } from './region';
-import type { WorldRegion } from './world';
+import type { FacilityKind, Geometry, Position, Terrain } from './region';
+import { worldElevation, type WorldRegion } from './world';
 import { elevationColor } from './elevation';
 import { worldZDirection } from './floorMesh';
+import { createFacilityLayer } from './facilityScene';
+import styles from './layers.module.scss';
 
 const padding = 200;
 const gap = 145;
@@ -64,11 +69,20 @@ function arrange(regions: WorldRegion[]) {
     return boards;
 }
 
+function colorTerrain(geometry: BufferGeometry, origin: number, [min, max]: [number, number]) {
+    const { array: positions } = geometry.getAttribute('position');
+    const colors = geometry.getAttribute('color') as BufferAttribute;
+    const span = Math.max(1, max - min);
+    const color = new Color();
+    for (let i = 0; i < positions.length; i += 3) {
+        elevationColor((positions[i + 1] + origin - min) / span, color).toArray(colors.array, i);
+    }
+    colors.needsUpdate = true;
+}
+
 function meshGeometry(parts: readonly Geometry[], origin: Position, elevation: [number, number]) {
     const positions = new Float32Array(parts.reduce((total, part) => total + part.positions.length, 0));
     const indices = new Uint32Array(parts.reduce((total, part) => total + part.indices.length, 0));
-    const colors = new Float32Array(positions.length);
-    const color = new Color();
     let p = 0, k = 0;
     for (const source of parts) {
         for (let i = 0; i < source.positions.length; i += 3) {
@@ -76,7 +90,6 @@ function meshGeometry(parts: readonly Geometry[], origin: Position, elevation: [
             positions[p + i] = source.positions[i] - origin[0];
             positions[p + i + 1] = y - origin[1];
             positions[p + i + 2] = (source.positions[i + 2] - origin[2]) * worldZDirection;
-            elevationColor((y - elevation[0]) / (elevation[1] - elevation[0]), color).toArray(colors, p + i);
         }
         const base = p / 3;
         for (let i = 0; i < source.indices.length; i += 3) {
@@ -88,7 +101,8 @@ function meshGeometry(parts: readonly Geometry[], origin: Position, elevation: [
     }
     const geometry = new BufferGeometry()
         .setAttribute('position', new BufferAttribute(positions, 3)).setIndex(new BufferAttribute(indices, 1));
-    geometry.setAttribute('color', new BufferAttribute(colors, 3));
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(positions.length), 3));
+    colorTerrain(geometry, origin[1], elevation);
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
     geometry.computeBoundingBox();
@@ -105,7 +119,8 @@ export interface WorldLabel {
 
 export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], mode: 'mesh', regionKey: string,
     onEnter: (subregion: string) => void,
-    onLabels: (positions: WorldLabel[], width: number, height: number) => void) {
+    onLabels: (positions: WorldLabel[], width: number, height: number) => void,
+    onHover: (subregion?: string) => void) {
     if (!regions.length || regions.some((region) => region.regionKey !== regionKey))
         throw new Error('The mesh overview requires a single region');
     const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -130,7 +145,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         const anchor = box.getCenter(new Vector3());
         anchor.y = box.max.y + 55;
         return {
-            region, origin: board.origin, holder, box, anchor,
+            region, origin: board.origin, world, holder, box, anchor,
             label: { subregion: region.subregion, x: 0, y: 0, visible: false, priority: 0 },
             terrain: undefined as Terrain | undefined,
             surface: undefined as Surface | undefined,
@@ -138,6 +153,41 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     }));
     const labels = areas.map(({ label }) => label);
     const byId = new Map(areas.map((area) => [area.region.subregion, area]));
+    const commonElevation = worldElevation(regions);
+    let normalized = true;
+    const connections = areas.flatMap(({ region, world }) => (region.connections ?? []).map((link) => ({
+        ...link, positions: link.positions.map((point) => world(point).toArray()),
+        apex: link.apex === undefined ? undefined : world([0, link.apex, 0]).y,
+    })));
+    const bridgeColor = (dark: boolean) => dark ? styles.bridgeNight : styles.bridgeDay;
+    const facilities = createFacilityLayer(connections, (point) => new Vector3(...point), new Map(), 1,
+        bridgeColor(host.ownerDocument.documentElement.dataset.theme === 'dark'));
+    facilities.focus(null);
+    scene.add(facilities.group);
+    const mechanismSegments: number[] = [];
+    const forward = new Vector3(0, 0, 1);
+    for (const { region, world } of areas) for (const item of region.mechanismPaths ?? []) {
+        const path = 'path' in item ? item.path : (() => {
+            const axis = new Vector3(...item.axis).normalize();
+            const turn = new Vector3();
+            const rotation = new Quaternion().setFromUnitVectors(forward, axis);
+            const center = new Vector3(...item.center);
+            return Array.from({ length: 65 }, (_, index) => {
+                const angle = index * Math.PI / 32;
+                return turn.set(item.radius * Math.cos(angle), item.radius * Math.sin(angle), 0)
+                    .applyQuaternion(rotation).add(center).toArray();
+            });
+        })();
+        for (let i = 1; i < path.length; i++) mechanismSegments.push(...world(path[i - 1]), ...world(path[i]));
+    }
+    const mechanismLine = mechanismSegments.length
+        ? new LineSegments2(new LineSegmentsGeometry().setPositions(mechanismSegments),
+            new LineMaterial({ color: '#a3f2ef', linewidth: 1.5, dashed: true, dashSize: 4, gapSize: 2 }))
+        : undefined;
+    if (mechanismLine) {
+        mechanismLine.computeLineDistances();
+        scene.add(mechanismLine);
+    }
     const allBounds = new Box3();
     for (const { box } of areas) allBounds.union(box);
     const extent = allBounds.getSize(new Vector3()).length();
@@ -158,6 +208,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     let zoomEndTimer: number | undefined;
     let width = 0, height = 0, frame = 0, hoverFrame = 0, zoomBefore = camera.zoom;
     let triangles = -1;
+    let previousDashScale = 0;
     let canvasRect: DOMRect;
     let hovered: string | undefined;
     let hasPointer = false, hoverDirty = false;
@@ -298,6 +349,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     function highlight(subregion?: string, redraw = true) {
         if (hovered === subregion) return;
         hovered = subregion;
+        onHover(subregion);
         canvas.style.cursor = hovered ? 'pointer' : '';
         for (const { region, surface } of areas) {
             const selected = region.subregion === hovered;
@@ -328,6 +380,12 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             previousProjection.copy(camera.projectionMatrix);
         }
         if (hoverDirty || cameraMoved || wasFlying) updateHover(false);
+        const dashScale = Math.max(.65, height * camera.zoom / extent);
+        if (dashScale !== previousDashScale) {
+            previousDashScale = dashScale;
+            facilities.scaleDashes(dashScale);
+            if (mechanismLine) mechanismLine.material.dashScale = dashScale;
+        }
         renderer.render(scene, camera);
         if (triangles !== renderer.info.render.triangles) {
             triangles = renderer.info.render.triangles;
@@ -446,11 +504,28 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         zoom,
         refresh: invalidate,
         mode,
+        setNormalizedElevation(value: boolean) {
+            if (value === normalized) return;
+            normalized = value;
+            for (const { region, origin, surface } of areas) {
+                if (surface) colorTerrain(surface.geometry, origin[1], normalized ? commonElevation : region.elevation);
+            }
+            invalidate();
+        },
+        setHiddenFacilities(hidden: ReadonlySet<FacilityKind>) {
+            facilities.setHidden(hidden);
+            if (mechanismLine) mechanismLine.visible = !hidden.has('mechanism');
+            invalidate();
+        },
+        setBridgeTheme(dark: boolean) {
+            facilities.setBridgeColor(bridgeColor(dark));
+            invalidate();
+        },
         readyTerrain: (subregion: string) => byId.get(subregion)?.terrain,
         addTerrain(subregion: string, terrain: Terrain) {
             const area = byId.get(subregion);
             if (!area || area.terrain) return;
-            const geometry = meshGeometry(terrain.batches, area.origin, area.region.elevation);
+            const geometry = meshGeometry(terrain.batches, area.origin, normalized ? commonElevation : area.region.elevation);
             // The orbit can expose back faces on steep NavMesh slopes even when their normals point up.
             const surface = new Mesh(geometry, new MeshStandardMaterial({ side: DoubleSide, vertexColors: true, roughness: .82 }));
             surface.userData.subregion = subregion;
@@ -500,6 +575,9 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             cancelAnimationFrame(hoverFrame);
             cancelWarm?.();
             warmQueue.clear();
+            facilities.dispose();
+            mechanismLine?.geometry.dispose();
+            mechanismLine?.material.dispose();
             for (const { surface } of areas) {
                 surface?.geometry.dispose();
                 surface?.material.dispose();

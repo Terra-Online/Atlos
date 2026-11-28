@@ -1,7 +1,7 @@
 import {
-    Box3, BufferAttribute, BufferGeometry, CanvasTexture, DirectionalLight, HemisphereLight,
+    Box3, BufferGeometry, DirectionalLight, HemisphereLight,
     Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera,
-    Points, PointsMaterial, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer,
+    Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -13,11 +13,11 @@ import type { ZoomMap } from '@/pages/scale/scale';
 import type { LayerCamera, LayerSnapshot, LayerView } from '@/store/viewState';
 import type { Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
-import { connectionKinds, loadLandmark, visibleConnections, type Destination, type Position, type Region } from './region';
+import { loadLandmark, type Destination, type FacilityKind, type Position, type Region } from './region';
 import { createLandmark } from './landmarkScene';
+import { createFacilityLayer } from './facilityScene';
 import { cameraDirection, createFloorGeometry, createFloorMaterial, getFloorFitPoints, heightScale, refineFloorFitBounds,
     worldZDirection } from './floorMesh';
-import { facilityStyle } from './facilityStyle';
 import { createMechanismLayer } from './mechanismScene';
 import { anchorClearance, createTerrainOcclusion } from './terrainOcclusion';
 import { createPortalProjection, projectPortalArrow } from './portalArrow';
@@ -76,34 +76,6 @@ function sourcePoint({ x, y, z }: Vector3, origin: Vector3): Position {
 function viewPoint([x, y, z]: Position, origin: Vector3) {
     return new Vector3(x - origin.x, (y - origin.y) * heightScale, (z - origin.z) * worldZDirection);
 }
-
-function endpointMask(shape: 'triangle' | 'circle' | 'diamond') {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 32;
-    const context = canvas.getContext('2d')!;
-    context.fillStyle = '#fff';
-    context.beginPath();
-    if (shape === 'triangle') {
-        context.moveTo(16, 2);
-        context.lineTo(31, 29);
-        context.lineTo(1, 29);
-        context.closePath();
-    } else if (shape === 'diamond') {
-        context.moveTo(16, 1);
-        context.lineTo(31, 16);
-        context.lineTo(16, 31);
-        context.lineTo(1, 16);
-    } else {
-        context.arc(16, 16, 15, 0, Math.PI * 2);
-    }
-    context.fill();
-    return new CanvasTexture(canvas);
-}
-// A pad without a fixed target gets a dashed ring at its source.
-const padRing = Array.from({ length: 17 }, (_, i) => {
-    const angle = i * Math.PI / 8;
-    return new Vector3(6 * Math.cos(angle), 0.75, 6 * Math.sin(angle));
-});
 
 export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: number) => void,
     getInsets: () => { left: number; bottom: number }) {
@@ -207,76 +179,13 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         }
         behaviorLines.length = 0;
     };
-    const masks = { triangle: endpointMask('triangle'), circle: endpointMask('circle'), diamond: endpointMask('diamond') };
-    const floorTiers = [null, ...new Set(tierById.values())];
-    const connections = connectionKinds.map((kind) => {
-        const { color, shape } = facilityStyle[kind];
-        const dashed = kind === 'jumpMachine' || kind === 'launch';
-        const empty = { lines: new LineSegmentsGeometry(), stops: new BufferGeometry() };
-        const lines = new LineSegments2(empty.lines, new LineMaterial({
-            color, transparent: true, linewidth: dashed ? 1.5 : 1.3, dashed, dashSize: 4, gapSize: 3,
-        }));
-        const stops = new Points(empty.stops, new PointsMaterial({
-            color, transparent: true, map: shape === 'square' ? null : masks[shape], alphaTest: shape === 'square' ? 0 : 0.15,
-            size: shape === 'triangle' ? 8 : shape === 'square' ? 5.5 : 7, sizeAttenuation: false,
-        }));
-        const links = region.connections.filter((link) => link.kind === kind);
-        const buffers = new Map(links.map((link) => {
-            const path = link.positions.map(world);
-            const points: number[] = [], segments: number[] = [];
-            for (const [i, point] of path.entries()) {
-                if (kind !== 'bridge' || i === 0 || i === path.length - 1) points.push(...point);
-            }
-            let linePath = path;
-            if (kind === 'jumpMachine' && path.length === 1) {
-                linePath = padRing.map((offset) => path[0].clone().add(offset));
-            } else if (dashed && path.length === 2) {
-                const [start, target] = path;
-                const apex = link.apex === undefined
-                    ? Math.max(start.y, target.y) + 3 * heightScale : (link.apex - origin.y) * heightScale;
-                const bend = (Math.sqrt(apex - start.y) + Math.sqrt(apex - target.y)) ** 2;
-                linePath = Array.from({ length: 25 }, (_, i) => {
-                    const t = i / 24;
-                    const point = start.clone().lerp(target, t);
-                    point.y += bend * t * (1 - t);
-                    return point;
-                });
-            }
-            for (let i = 1; i < linePath.length; i += 1) segments.push(...linePath[i - 1], ...linePath[i]);
-            return [link, { segments, points }] as const;
-        }));
-        const byFloor = new Map<number | null, typeof empty>();
-        for (const floor of floorTiers) {
-            const segments: number[] = [], points: number[] = [];
-            for (const link of visibleConnections(links, floor, tierById)) {
-                const buffer = buffers.get(link)!;
-                segments.push(...buffer.segments);
-                points.push(...buffer.points);
-            }
-            const lineGeometry = segments.length ? new LineSegmentsGeometry().setPositions(segments) : empty.lines;
-            if (segments.length && dashed) {
-                lines.geometry = lineGeometry;
-                lines.computeLineDistances();
-            }
-            const stopGeometry = points.length ? new BufferGeometry() : empty.stops;
-            if (points.length) {
-                stopGeometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
-                stopGeometry.computeBoundingSphere();
-            }
-            byFloor.set(floor, { lines: lineGeometry, stops: stopGeometry });
-        }
-        scene.add(lines, stops);
-        return { dashed, lines, stops, empty, byFloor };
-    });
+    const bridgeColor = (dark: boolean) => dark ? styles.bridgeNight : styles.bridgeDay;
+    const facilities = createFacilityLayer(region.connections, world, tierById, heightScale,
+        bridgeColor(host.ownerDocument.documentElement.dataset.theme === 'dark'));
+    scene.add(facilities.group);
     const updateConnections = (floor: number | null) => {
         mechanisms?.focus(floor);
-        for (const { lines, stops, empty, byFloor } of connections) {
-            const geometry = byFloor.get(floor) ?? empty;
-            lines.geometry = geometry.lines;
-            lines.visible = geometry.lines !== empty.lines;
-            stops.geometry = geometry.stops;
-            stops.visible = geometry.stops !== empty.stops;
-        }
+        facilities.focus(floor);
     };
     updateConnections(null);
 
@@ -348,15 +257,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         if (opacity === outgoingOpacity) return;
         outgoingOpacity = opacity;
         updateFloorAppearance();
-        for (const { lines, stops } of connections) {
-            for (const object of [lines, stops]) {
-                const position = object.geometry.getAttribute(object instanceof LineSegments2 ? 'instanceStart' : 'position');
-                object.visible = opacity > 0 && Boolean(position?.count);
-                // Keep facilities on the same shader variant throughout the flight.
-                object.material.depthWrite = opacity === 1;
-                object.material.opacity = opacity;
-            }
-        }
+        facilities.fade(opacity);
         for (const line of behaviorLines) {
             line.material.opacity = opacity;
             line.visible = opacity > 0;
@@ -485,7 +386,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         const dashScale = Math.max(0.65, canvas.height * camera.zoom / (renderer.getPixelRatio() * frameHeight));
         if (dashScale !== previousDashScale) {
             previousDashScale = dashScale;
-            for (const { dashed, lines } of connections) if (dashed) lines.material.dashScale = dashScale;
+            facilities.scaleDashes(dashScale);
             for (const { dashed, material } of behaviorMaterials) if (dashed) material.dashScale = dashScale;
             mechanisms?.scaleDashes(dashScale);
         }
@@ -776,6 +677,17 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     return {
         level: region.level,
         focus, world, project, invalidate, invalidateMarkers,
+        setBridgeTheme(dark: boolean) {
+            if (disposed) return;
+            facilities.setBridgeColor(bridgeColor(dark));
+            invalidate();
+        },
+        setHiddenFacilities(hidden: ReadonlySet<FacilityKind>) {
+            if (disposed) return;
+            facilities.setHidden(hidden);
+            mechanisms?.setPathsVisible(!hidden.has('mechanism'));
+            invalidate();
+        },
         showBehaviorRoutes(routes: BehaviorRoute[]) {
             if (disposed || (!routes.length && !behaviorLines.length)) return;
             clearBehaviorRoutes();
@@ -797,6 +709,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             invalidate();
         },
         showLandmarks(visible: boolean) {
+            if (mechanisms?.showWheelLandmarks(visible)) invalidate();
             if (landmark) {
                 if (landmark.group.visible === visible) return;
                 landmark.group.visible = visible;
@@ -1002,18 +915,11 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             landmarkRequest?.abort();
             landmark?.dispose();
             mechanisms?.dispose();
+            facilities.dispose();
             clearBehaviorRoutes();
             for (const mesh of floors.values()) mesh.geometry.dispose();
             for (const material of [opaqueFloor, mutedFloor, fadingFloor]) material.dispose();
             for (const { material } of behaviorMaterials) material.dispose();
-            for (const { lines, stops, empty, byFloor } of connections) {
-                const geometries = new Set<BufferGeometry>([empty.lines, empty.stops]);
-                for (const pair of byFloor.values()) geometries.add(pair.lines).add(pair.stops);
-                for (const geometry of geometries) geometry.dispose();
-                lines.material.dispose();
-                stops.material.dispose();
-            }
-            for (const texture of Object.values(masks)) texture.dispose();
             markerSprites?.dispose();
             key.shadow.dispose();
             renderer.dispose();
