@@ -17,6 +17,9 @@
     waterLiftColor: palette.$primary-accent-3;
     mushroomColor: facility-rgb(color.mix(palette.$white-1, palette.$secondary-accent-6, $weight: 58%));
     jumpColor: palette.$primary-accent-6;
+    bridgeColor: #41b78e;
+    butterflyRouteColor: palette.$primary-accent-4;
+    auryleneRouteColor: palette.$primary-accent-3;
 }
 
 .surface, .map {
@@ -291,6 +294,10 @@
 }
 
 .legendSwatch [data-shape='circle'] { border-radius: 50%; }
+
+.legendSwatch [data-shape='diamond'] {
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
 
 .elevationKey {
     display: grid;

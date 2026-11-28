@@ -5,7 +5,7 @@ import { heightScale, worldZDirection } from '../src/floorMesh.ts';
 import { createLandmark } from '../src/landmarkScene.ts';
 import type { Landmark } from '../src/region';
 
-test('rotates only the landmark rotor about its source pivot before map scaling', () => {
+test('rotates the landmark about its scaled map pivot without stretching the wheel', () => {
     const mesh = {
         positions: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
         indices: new Uint32Array([0, 1, 2]),
@@ -17,7 +17,12 @@ test('rotates only the landmark rotor about its source pivot before map scaling'
     landmark.update(1100, true);
     landmark.group.updateMatrixWorld(true);
     assert(new Vector3(1, 0, 0).applyMatrix4(rotor.matrixWorld)
-        .distanceTo(new Vector3(12, 20 + 4 * heightScale, 30 + 4 * worldZDirection)) < 1e-8);
+        .distanceTo(new Vector3(12, 20 + 3 * heightScale + 1, 30 + 4 * worldZDirection)) < 1e-8);
+    const pivot = new Vector3().applyMatrix4(rotor.matrixWorld);
+    for (const point of [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)]) {
+        assert(Math.abs(point.applyMatrix4(rotor.matrixWorld).distanceTo(pivot) - 1) < 1e-8);
+    }
+    assert.equal(stand.scale.y, heightScale);
     assert.deepEqual(stand.quaternion.toArray(), [0, 0, 0, 1]);
     assert(stand instanceof Mesh && rotor instanceof Mesh);
     const material = stand.material as MeshStandardMaterial;

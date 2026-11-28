@@ -1,6 +1,7 @@
 {
   "schemaVersion": 6,
   "encoding": "tuple-v1",
+  "spatial": "game-xyz",
   "layout": {
     "records": {
       "relation": "r",

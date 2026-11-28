@@ -6,4 +6,5 @@ export const facilityStyle = {
     waterLift: { color: styles.waterLiftColor, shape: 'triangle' },
     launch: { color: styles.mushroomColor, shape: 'square' },
     jumpMachine: { color: styles.jumpColor, shape: 'square' },
+    bridge: { color: styles.bridgeColor, shape: 'diamond' },
 } as const;

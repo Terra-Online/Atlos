@@ -85,7 +85,7 @@ function wheelTrack(item: Extract<Mechanism, { kind: 'wheel' }>, world: (point: 
         const angle = i * turn / 64;
         const { x, y, z } = local.set(item.radius * Math.cos(angle), item.radius * Math.sin(angle), 0)
             .applyQuaternion(carrier.quaternion);
-        return world([item.center[0] + x, item.center[1] + y, item.center[2] + z]);
+        return new Vector3(x, y, z * worldZDirection).add(frame.position);
     });
     const mesh = new Mesh(wheelGeometry(item.radius, item.halfWidth),
         new MeshStandardMaterial({ color: colors.wheel, roughness: 0.76, depthWrite: false }));
@@ -101,7 +101,7 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
     const group = new Group();
     const tracks = (region.mechanisms ?? []).map((item) => {
         const frame = new Group();
-        frame.scale.set(1, heightScale, worldZDirection);
+        frame.scale.set(1, item.kind === 'wheel' ? 1 : heightScale, worldZDirection);
         group.add(frame);
         const track = item.kind === 'wheel' ? wheelTrack(item, world, frame) : platformTrack(item, world, frame);
         track.sample(0);

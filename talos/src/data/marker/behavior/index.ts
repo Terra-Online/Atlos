@@ -1,9 +1,16 @@
 import behaviorManifest from './data/index.json';
 
 type MapPoint = [number, number];
+type GamePoint = [number, number, number];
 type StageMode = 'collinear' | 'branch' | 'multiline';
 type SegmentPhase = 'group-entry' | 'group-members' | 'chest-entry';
 type SegmentKind = 'solid' | 'dash';
+
+export type BehaviorRoute = {
+    kind: 'butterfly' | 'aurylene';
+    points: GamePoint[];
+    dashed: boolean;
+};
 
 export type BehaviorOverlay =
     | {
@@ -290,6 +297,15 @@ const modules = import.meta.glob('./data/*.json') as Record<
 >;
 const loaded = new Map<string, BehaviorOverlay[]>();
 const pending = new Map<string, Promise<BehaviorOverlay[]>>();
+// The optional XYZ tail is independent of the normalized 2D overlay contract.
+const spatial = new WeakMap<BehaviorOverlay, unknown>();
+
+const decodeRecord = (row: CompactBehaviorRecord) => {
+    const record = decodeBehaviorRecord(row);
+    if (record?.kind === 'butterfly-path') spatial.set(record, row[5]);
+    if (record?.kind === 'trajectory') spatial.set(record, row[4]);
+    return record;
+};
 
 export const loadBehaviorForSubregion = async (
     subregionId: string,
@@ -307,7 +323,7 @@ export const loadBehaviorForSubregion = async (
         .then((module) => {
             const records = Array.isArray(module.default)
                 ? module.default
-                      .map(decodeBehaviorRecord)
+                      .map(decodeRecord)
                       .filter(
                           (record): record is BehaviorOverlay =>
                               record !== null,
@@ -324,6 +340,31 @@ export const loadBehaviorForSubregion = async (
     pending.set(subregionId, request);
     return request;
 };
+
+const isGamePoint = (value: unknown): value is GamePoint =>
+    Array.isArray(value) && value.length === 3 &&
+    value.every((component) => typeof component === 'number' && Number.isFinite(component));
+
+export async function findBehaviorRoutes(subregionId: string, markerId: string, level: string): Promise<BehaviorRoute[]> {
+    const records = await findBehaviorForMarker(subregionId, markerId);
+    return records.flatMap((record): BehaviorRoute[] => {
+        const entry = spatial.get(record);
+        if (!Array.isArray(entry) || entry[0] !== level || !Array.isArray(entry[1])) return [];
+        const geometry: unknown[] = entry[1];
+        if (record.kind === 'trajectory' && geometry.length >= 2 && geometry.every(isGamePoint)) {
+            const first = geometry[0], last = geometry[geometry.length - 1];
+            const points = record.closed && first.some((value, i) => value !== last[i])
+                ? [...geometry, first] : geometry;
+            return [{ kind: 'aurylene', points, dashed: false }];
+        }
+        if (record.kind !== 'butterfly-path') return [];
+        return geometry.flatMap((segment): BehaviorRoute[] => {
+            if (!Array.isArray(segment) || segment.length !== 3 || (segment[0] !== 0 && segment[0] !== 1) ||
+                !isGamePoint(segment[1]) || !isGamePoint(segment[2])) return [];
+            return [{ kind: 'butterfly', points: [segment[1], segment[2]], dashed: segment[0] === 1 }];
+        });
+    });
+}
 
 export const findBehaviorForMarker = async (
     subregionId: string,

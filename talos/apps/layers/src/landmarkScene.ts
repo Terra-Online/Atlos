@@ -4,7 +4,7 @@ import type { Geometry, Landmark } from './region';
 
 export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: number) {
     const group = new Group();
-    group.scale.set(1, heightScale, worldZDirection);
+    group.scale.z = worldZDirection;
     group.position.copy(framePosition);
     const material = new MeshStandardMaterial({
         color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.48, depthWrite: false,
@@ -22,10 +22,12 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
         group.add(mesh);
         return mesh;
     };
-    if (data.base.indices.length) addMesh(data.base);
+    if (data.base.indices.length) addMesh(data.base).scale.y = heightScale;
     const rotors = data.rotors.map((rotor) => {
         const mesh = addMesh(rotor);
-        mesh.position.set(...rotor.pivot);
+        const [x, y, z] = rotor.pivot;
+        // Elevate the wheel's axle with the map while keeping the rotor rigid.
+        mesh.position.set(x, y * heightScale, z);
         return { mesh, axis: new Vector3(...rotor.axis).normalize(), speed: rotor.speed };
     });
     let elapsed = 0;
@@ -45,7 +47,7 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
             }
             if (previous !== undefined) elapsed += Math.max(0, Math.min(time - previous, 100)) / 1000;
             previous = time;
-            // Apply the source-space rotation before the map's height stretch and Z reflection.
+            // Rotate in source space before the map's Z reflection.
             for (const { mesh, axis, speed } of rotors) {
                 mesh.quaternion.setFromAxisAngle(axis, elapsed * speed % (Math.PI * 2));
             }

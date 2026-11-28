@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import classNames from 'classnames';
 import { SquareButton } from '@/component/button/button';
 import { getLoadedSubregionMarkers } from '@/data/marker';
+import { findBehaviorRoutes } from '@/data/marker/behavior';
 import { SUBREGION_DICT } from '@/data/map';
 import { mapRegionKeyToLocaleCode } from '@/data/map/label/placeIndex';
 import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
@@ -200,6 +201,21 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         }
         return unregister;
     }, [scene, region, tierById, onFloor, pointId]);
+
+    const activeId = active?.id;
+    const activeSubregion = active?.subregId;
+    useEffect(() => {
+        if (!scene) return;
+        scene.showBehaviorRoutes([]);
+        if (!region || !activeId || activeSubregion !== region.subregion || !region.points[activeId]) return;
+        let stale = false;
+        void findBehaviorRoutes(region.subregion, activeId, region.level).then((routes) => {
+            if (!stale) scene.showBehaviorRoutes(routes);
+        }).catch((error: unknown) => {
+            if (!stale) console.warn('Point routes unavailable:', error);
+        });
+        return () => { stale = true; };
+    }, [scene, region, activeId, activeSubregion]);
 
     const labels = useMemo(() => {
         if (!region || !showLabels) return [];

@@ -27,6 +27,45 @@ function decode(raw) {
         vertices: stream.format === GeometryVertexFormat.Float32x4 ? new Float32Array(bytes.buffer) : new Uint16Array(bytes.buffer),
         indices: indexSize === 4 ? new Uint32Array(indexBytes.buffer) : new Uint16Array(indexBytes.buffer),
         submeshes: geometry.submeshes,
+        rotation: geometry.animation && wheelRotation(geometry.animation),
+    };
+}
+
+function wheelRotation({ boneCount, frameCount, frameRate, matrices }) {
+    if (boneCount !== 1 || frameCount < 2 || !(frameRate > 0)) throw new Error('Unsupported wheel animation');
+    const pose = matrices.subarray(0, 12);
+    const phase = Math.atan2(pose[4], pose[0]);
+    const delta = Math.atan2(matrices[16], matrices[12]) - phase;
+    const step = Math.atan2(Math.sin(delta), Math.cos(delta));
+    const last = frameCount - 1;
+    // Some baked loops hold the same closing pose for one extra frame.
+    const holdsClosingPose = pose.every((value, i) => Math.abs(matrices[last * 12 + i] - value) < 1e-4 &&
+        Math.abs(matrices[(last - 1) * 12 + i] - value) < 1e-4);
+    // Only collapse an authored clip into a rotor if it really is one rigid, constant-speed turn.
+    for (let frame = 0; frame < frameCount; frame++) {
+        const angle = phase + (holdsClosingPose && frame === last ? frame - 1 : frame) * step;
+        const c = Math.cos(angle), s = Math.sin(angle);
+        const expected = [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0];
+        if (expected.some((value, i) => !(Math.abs(matrices[frame * 12 + i] - value) < 1e-3))) {
+            throw new Error('Wheel animation is not a rigid rotation around its local Z axis');
+        }
+    }
+    return { pose, speed: step * frameRate };
+}
+
+function wheelTransform(block, row) {
+    const m = block.transforms.subarray(row * 12, row * 12 + 12);
+    const x = [m[0], m[4], m[8]], y = [m[1], m[5], m[9]];
+    const length = Math.hypot(...x);
+    if (!(length > 0) || Math.abs(length - Math.hypot(...y)) > length * 1e-3 ||
+        Math.abs(x[0] * y[0] + x[1] * y[1] + x[2] * y[2]) > length * length * 1e-3) {
+        throw new Error('Wheel instance stretches its plane of rotation');
+    }
+    const axis = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+    const axisLength = Math.hypot(...axis);
+    return {
+        pivot: block.origin.map((value, i) => value + m[i * 4 + 3]),
+        axis: axis.map((value) => value / axisLength),
     };
 }
 
@@ -36,7 +75,7 @@ function determinant(m) {
 }
 
 function appendDraw(output, geometry, draw, origin, transform) {
-    const { position, vertices, indices, submeshes } = geometry;
+    const { position, vertices, indices, submeshes, rotation } = geometry;
     const { baseVertex, firstIndex, indexCount, vertexCount } = submeshes[draw.submesh];
     const start = output.positions.length / 3;
     const scale = position.format === GeometryVertexFormat.Unorm16x4 ? 1 / 65535 : 1;
@@ -46,6 +85,12 @@ function appendDraw(output, geometry, draw, origin, transform) {
             const value = vertices[vertex * 4 + i] * scale;
             return dequantize ? position.offset[i] + value * position.scale[i] : value;
         });
+        if (rotation) {
+            const { pose } = rotation;
+            const [x, y] = p;
+            p[0] = pose[0] * x + pose[1] * y;
+            p[1] = pose[4] * x + pose[5] * y;
+        }
         for (let axis = 0; axis < 3; axis++) {
             const m = axis * 4;
             output.positions.push(origin[axis] + transform[m + 3] +
@@ -81,12 +126,12 @@ export async function loadLandmarks(releaseDir) {
             if (!blocks.has(id)) blocks.set(id, await pack.readInstanceBlock(id));
             return blocks.get(id);
         };
-        const appendRow = async (output, block, row, { pivot, blendedMaterials = [], submeshes } = {}) => {
+        const appendRow = async (output, block, row, { pivot, blendedMaterials = [], submeshes, wheel = false } = {}) => {
             const draws = chains[block.chains[row]]?.draws.filter((draw) => {
                 const material = materials.entries[draw.material];
                 const geometry = geometries.entry(draw.geometry);
                 return draw.role === DrawRole.Lit && draw.particles === null && geometry.status === 'ready' &&
-                    !geometry.animationFrames && material?.status === 'ready' &&
+                    Boolean(geometry.animationFrames) === wheel && material?.status === 'ready' &&
                     (material.renderQueue < 3000 || blendedMaterials.includes(draw.material)) &&
                     supportedMaterials.has(material.surface.kind) && (!submeshes || submeshes.includes(draw.submesh));
             }) ?? [];
@@ -100,14 +145,35 @@ export async function loadLandmarks(releaseDir) {
                 if (draw.lod !== chosen) continue;
                 const geometry = geometries.blob(draw.geometry);
                 if (!meshes.has(geometry)) meshes.set(geometry, decode(await pack.readBlob(geometry)));
-                appendDraw(output, meshes.get(geometry), draw, origin, transform);
+                const mesh = meshes.get(geometry);
+                if (wheel) {
+                    const speed = mesh.rotation?.speed;
+                    if (!speed || (output.speed && Math.abs(output.speed - speed) > 1e-4)) {
+                        throw new Error(`Incompatible wheel rotation at row ${row}`);
+                    }
+                    output.speed ??= speed;
+                }
+                appendDraw(output, mesh, draw, origin, transform);
             }
             return true;
         };
         for (const [level, references] of Object.entries(levels)) {
             const output = { positions: [], indices: [], rotors: [] };
-            for (const { id, blob, row, spinBlocks, blendedMaterials, submeshes } of references) {
+            for (const { id, blob, row, spinBlocks, wheelParts, blendedMaterials, submeshes } of references) {
                 const block = await readBlock(blob);
+                if (wheelParts) {
+                    const rotor = { positions: [], indices: [], ...wheelTransform(block, row) };
+                    const transform = block.transforms.subarray(row * 12, row * 12 + 12);
+                    for (const part of [row, ...wheelParts]) {
+                        const placement = block.transforms.subarray(part * 12, part * 12 + 12);
+                        if (placement.length !== 12 || transform.some((value, i) => Math.abs(value - placement[i]) > 1e-4) ||
+                            !await appendRow(rotor, block, part, { pivot: rotor.pivot, wheel: true })) {
+                            throw new Error(`Incomplete waterwheel assembly for ${level}/${id} at row ${part}`);
+                        }
+                    }
+                    output.rotors.push(rotor);
+                    continue;
+                }
                 if (!spinBlocks) {
                     if (!await appendRow(output, block, row, { blendedMaterials, submeshes })) {
                         throw new Error(`No visible landmark mesh for ${level}/${id}`);

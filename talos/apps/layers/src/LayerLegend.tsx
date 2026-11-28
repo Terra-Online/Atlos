@@ -28,7 +28,7 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
     const drawerSnap = useMobileDrawerSnapIndex();
     const locale = useLocale();
     const tGame = useTranslateGame();
-    const [elevationLabel, trackLabel, landmarkLabel, playLabel, waterLiftLabel] = legendLabels[locale];
+    const [elevationLabel, trackLabel, landmarkLabel, playLabel, waterLiftLabel, bridgeLabel] = legendLabels[locale];
     const [overview] = worldLabels[locale];
     const { legendKinds, mushroomTracks, showMechanisms } = useMemo(() => {
         const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
@@ -42,13 +42,14 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
         };
     }, [region, floor]);
     const legendItems = legendKinds.map((kind) => ({ kind,
-        label: kind === 'waterLift' ? waterLiftLabel : tGame(legendGameKeys[kind]),
+        label: kind === 'waterLift' ? waterLiftLabel : kind === 'bridge' ? bridgeLabel : tGame(legendGameKeys[kind]),
     }));
     const showsPlayback = showMechanisms || Boolean(region.landmark?.rotors?.length && showLandmarks);
-    const connectionsText = legendItems.filter(({ kind }) => kind !== 'waterLift').map(({ label }) => label).join('');
+    const connectionsText = legendItems.filter(({ kind }) => kind !== 'waterLift' && kind !== 'bridge').map(({ label }) => label).join('');
     const labelText = elevationLabel + region.elevation.join(' m ') + ' m' + (showMechanisms ? trackLabel : '') +
         (showsPlayback ? playLabel : '') +
-        (region.landmark ? landmarkLabel : '') + (legendKinds.includes('waterLift') ? waterLiftLabel : '') + overview;
+        (region.landmark ? landmarkLabel : '') + (legendKinds.includes('waterLift') ? waterLiftLabel : '') +
+        (legendKinds.includes('bridge') ? bridgeLabel : '') + overview;
     const fontOwner = useFontRegion(useMemo(() => {
         const face = locale === 'ja-JP' ? 'm' : 'h';
         return [

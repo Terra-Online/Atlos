@@ -8,6 +8,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { Evented } from 'leaflet';
+import type { BehaviorRoute } from '@/data/marker/behavior';
 import type { ZoomMap } from '@/pages/scale/scale';
 import type { LayerCamera, LayerSnapshot, LayerView } from '@/store/viewState';
 import type { Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
@@ -19,6 +20,7 @@ import { facilityStyle } from './facilityStyle';
 import { createMechanismLayer } from './mechanismScene';
 import { anchorClearance, createTerrainOcclusion } from './terrainOcclusion';
 import { projectPortalArrow } from './portalArrow';
+import styles from './layers.module.scss';
 
 interface View {
     eye: Vector3;
@@ -83,7 +85,7 @@ function setOpacity(material: Material, opacity: number) {
     material.opacity = opacity;
 }
 
-function endpointMask(shape: 'triangle' | 'circle') {
+function endpointMask(shape: 'triangle' | 'circle' | 'diamond') {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 32;
     const context = canvas.getContext('2d')!;
@@ -94,6 +96,11 @@ function endpointMask(shape: 'triangle' | 'circle') {
         context.lineTo(31, 29);
         context.lineTo(1, 29);
         context.closePath();
+    } else if (shape === 'diamond') {
+        context.moveTo(16, 1);
+        context.lineTo(31, 16);
+        context.lineTo(16, 31);
+        context.lineTo(1, 16);
     } else {
         context.arc(16, 16, 15, 0, Math.PI * 2);
     }
@@ -176,7 +183,16 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         return bounds;
     };
 
-    const masks = { triangle: endpointMask('triangle'), circle: endpointMask('circle') };
+    const behaviorLines: LineSegments2[] = [];
+    const clearBehaviorRoutes = () => {
+        for (const line of behaviorLines) {
+            scene.remove(line);
+            line.geometry.dispose();
+            line.material.dispose();
+        }
+        behaviorLines.length = 0;
+    };
+    const masks = { triangle: endpointMask('triangle'), circle: endpointMask('circle'), diamond: endpointMask('diamond') };
     const connections = connectionKinds.map((kind) => {
         const { color, shape } = facilityStyle[kind];
         const dashed = kind === 'jumpMachine' || kind === 'launch';
@@ -185,7 +201,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         }));
         const stops = new Points(new BufferGeometry(), new PointsMaterial({
             color, transparent: true, map: shape === 'square' ? null : masks[shape], alphaTest: shape === 'square' ? 0 : 0.15,
-            size: shape === 'triangle' ? 8 : shape === 'circle' ? 7 : 5.5, sizeAttenuation: false,
+            size: shape === 'triangle' ? 8 : shape === 'square' ? 5.5 : 7, sizeAttenuation: false,
         }));
         scene.add(lines, stops);
         return { kind, dashed, lines, stops };
@@ -198,7 +214,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             for (const link of visible) {
                 if (link.kind !== kind) continue;
                 const path = link.positions.map(world);
-                for (const point of path) points.push(...point);
+                for (const [i, point] of path.entries()) {
+                    if (kind !== 'bridge' || i === 0 || i === path.length - 1) points.push(...point);
+                }
                 let linePath = path;
                 if (kind === 'jumpMachine' && path.length === 1) {
                     linePath = padRing.map((offset) => path[0].clone().add(offset));
@@ -297,6 +315,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 object.material.depthWrite = opacity === 1;
                 object.material.opacity = opacity;
             }
+        }
+        for (const line of behaviorLines) {
+            line.material.opacity = opacity;
+            line.visible = opacity > 0;
         }
     };
     const setFlightBlur = (radius = 0) => {
@@ -413,6 +435,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         }
         const dashScale = Math.max(0.65, canvas.height * camera.zoom / (renderer.getPixelRatio() * frameHeight));
         for (const { dashed, lines } of connections) if (dashed) lines.material.dashScale = dashScale;
+        for (const line of behaviorLines) if (line.material.dashed) line.material.dashScale = dashScale;
         mechanisms?.scaleDashes(dashScale);
         const animatingMechanisms = mechanisms?.update(time, mechanismPlayback && !cancelNavigation);
         const animatingLandmark = landmark?.update(time, mechanismPlayback && !cancelNavigation);
@@ -659,6 +682,31 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     return {
         level: region.level,
         focus, world, project, invalidate,
+        showBehaviorRoutes(routes: BehaviorRoute[]) {
+            if (disposed || (!routes.length && !behaviorLines.length)) return;
+            clearBehaviorRoutes();
+            for (const kind of ['aurylene', 'butterfly'] as const) {
+                const color = kind === 'aurylene' ? styles.auryleneRouteColor : styles.butterflyRouteColor;
+                for (const dashed of kind === 'butterfly' ? [false, true] : [false]) {
+                    const segments: number[] = [];
+                    for (const route of routes) {
+                        if (route.kind !== kind || route.dashed !== dashed) continue;
+                        const path = route.points.map(world);
+                        for (let i = 1; i < path.length; i++) segments.push(...path[i - 1], ...path[i]);
+                    }
+                    if (!segments.length) continue;
+                    const line = new LineSegments2(new LineSegmentsGeometry().setPositions(segments), new LineMaterial({
+                        color, dashed, linewidth: 2.5, dashSize: 4, gapSize: 3,
+                        transparent: true, opacity: outgoingOpacity, depthWrite: false,
+                    }));
+                    if (dashed) line.computeLineDistances();
+                    line.visible = outgoingOpacity > 0;
+                    behaviorLines.push(line);
+                    scene.add(line);
+                }
+            }
+            invalidate();
+        },
         showLandmarks(visible: boolean) {
             if (landmark) {
                 landmark.group.visible = visible;
@@ -852,12 +900,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             landmarkRequest?.abort();
             landmark?.dispose();
             mechanisms?.dispose();
+            clearBehaviorRoutes();
             for (const object of [...floors.values(), ...connections.flatMap(({ lines, stops }) => [lines, stops])]) {
                 object.geometry.dispose();
                 object.material.dispose();
             }
-            masks.triangle.dispose();
-            masks.circle.dispose();
+            for (const texture of Object.values(masks)) texture.dispose();
             markerSprites?.dispose();
             key.shadow.dispose();
             renderer.dispose();

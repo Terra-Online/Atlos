@@ -9,6 +9,7 @@ import { collectMechanisms, isWaterLift, platformKind, waterLiftStops } from './
 import { loadLandmarks } from './landmark-source.mjs';
 import { labelHeight } from './label-height.mjs';
 import { writeWorld } from './generate-world.mjs';
+import { bridgeLinks, isBridgePlacement } from './bridge-links.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -92,9 +93,11 @@ const levels = new Map(await Promise.all(routes.map(async (route) => {
         readGame('UILevelMapLoadConfig/' + level),
         readdir(join(data, 'Json/LevelData', level)),
     ]);
-    const labels = await Promise.all(filenames.filter((file) => /toast/i.test(file) || file === level + '_lv_data.json')
-        .map((file) => read(join(data, 'Json/LevelData', level, file))));
-    return [level, { ...route, config, ui, toasts: labels.flatMap((file) => {
+    const files = await Promise.all(filenames.filter((file) => file.endsWith('.json'))
+        .map(async (name) => [name, await read(join(data, 'Json/LevelData', level, name))]));
+    const labels = files.filter(([name]) => /toast/i.test(name) || name === level + '_lv_data.json');
+    const bridges = files.flatMap(([, file]) => (file.interactives ?? []).filter(isBridgePlacement));
+    return [level, { ...route, config, ui, bridges, toasts: labels.flatMap(([, file]) => {
         const area = file.functionArea;
         return (area?.specificDatas ?? []).flatMap((item, i) =>
             item?.subTitle?.key && area.ranges?.[i]?.m_center ? [[item.subTitle.key, area.ranges[i].m_center]] : [],
@@ -288,11 +291,12 @@ function jumpPath(device, template, support) {
     return { positions: [start, position], apex };
 }
 
-function facilityLinks(level, traversal, floorAt, waterLifts) {
-    if (!traversal) return [];
+function facilityLinks(level, traversal, floorAt, waterLifts, bridges) {
+    const links = bridgeLinks(level, traversal, bridges).map(({ id, positions }) =>
+        ({ id, kind: 'bridge', positions, floors: [...new Set(positions.map(floorAt))] }));
+    if (!traversal) return links;
     const devices = new Map(traversal.devices.filter((x) => x.level === level).map((device) => [device.id, device]));
     const supports = new Map((traversal.staticSupports ?? []).map((support) => [support.id, support]));
-    const links = [];
     const add = (id, kind, positions, apex) => {
         if (positions.some((p) => !Array.isArray(p) || p.length !== 3 || p.some((v) => !Number.isFinite(v)))) return;
         links.push({ id, kind, positions, floors: positions.map(floorAt), apex });
@@ -413,7 +417,7 @@ for (const level of levels.values()) {
     const files = await Promise.all([...sources].map(async (source) =>
         [source, await read(join(data, source.replace(/^Data\//, '')))]));
     const previewFiles = files.filter(([source]) => previewSources.has(source)).map(([, file]) => file);
-    const connections = facilityLinks(level.level, facilities, floorAt, waterLiftStops(previewFiles));
+    const connections = facilityLinks(level.level, facilities, floorAt, waterLiftStops(previewFiles), level.bridges);
     const mechanisms = collectMechanisms(level.level, facilities, previewFiles, floorAt);
     const traversal = traversalByScene.get(level.scene) ?? traversalAnchors();
     const movingBounds = traversal.movingBounds.concat(mechanisms.flatMap((item) =>
