@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { containsVolume } from '../../.cache/noclip/packages/package-format/src/navigation.ts';
 import { traversalDevice } from '../../.cache/noclip/packages/extractor/src/game/traversal-devices.ts';
 import { mapRegionKeyToLocaleCode } from '../../src/data/map/label/placeIndex.ts';
+import { outdoorMapTransforms } from '../../src/services/endfield/outdoorMapTransforms.ts';
 import { formatRuby, normalizeRuby } from '../../src/lib/i18n/ruby.js';
 import { boundsOf, terrainShards, unprotectedShards, vertexKey } from './terrain-shards.mjs';
 import { hideTerrainFace } from './terrain-overrides.mjs';
@@ -13,6 +14,8 @@ import { labelHeight } from './label-height.mjs';
 import { writeWorld } from './generate-world.mjs';
 import { bridgeLinks, isBridgePlacement } from './bridge-links.mjs';
 import { ziplineLinks } from './zipline-links.mjs';
+import { regionTerrain } from './region-terrain.mjs';
+import { separateTerrain } from './terrain-seams.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -125,22 +128,41 @@ if (subregions.some((id) => !routes.some((route) => route.subregion === id))) {
 
 const mainSurfaces = new Map();
 const mainShards = new Map();
-for (const [scene, { ground }] of outdoor) {
+const nativeSurfaces = new Map();
+for (const [scene, { ground, traversal }] of outdoor) {
     const owners = new Map();
-    for (const level of levels.values()) {
-        if (level.scene !== scene) continue;
+    const sceneLevels = [...levels.values()].filter((level) => level.scene === scene);
+    for (const level of sceneLevels) {
         mainSurfaces.set(level.level, []);
+        nativeSurfaces.set(level.level, []);
         for (const { x, y } of level.config.levelGrids) owners.set(gridKey(x, y), level.level);
     }
     const ownerOf = (vertices) => owners.get(surfaceGrid(center(vertices)));
-    const faces = ground.surfaces.filter(({ id, vertices }) => {
-        if (vertices.length < 3) return false;
-        const level = ownerOf(vertices);
-        if (hideTerrainFace(ground.source, level, id)) return false;
-        if (level) mainSurfaces.get(level).push(vertices);
-        return true;
+    const region = sceneLevels[0].region;
+    const transform = outdoorMapTransforms[mapRegionKeyToLocaleCode(region)];
+    const areas = sceneLevels.map(({ level, subregion }) => ({ level, area: subregionById.get(subregion) }));
+    const split = regionTerrain(areas, owners, gridSize, transform, regions[region].coordZoom);
+    const faces = ground.surfaces.filter(({ id, vertices }) => vertices.length >= 3 &&
+        !hideTerrainFace(ground.source, ownerOf(vertices), id));
+    const sourceShards = terrainShards(faces, ownerOf, ground.options.portals);
+    const shards = new Map();
+    for (const { vertices } of faces) {
+        const owner = ownerOf(vertices);
+        if (owner) nativeSurfaces.get(owner).push(vertices);
+    }
+    const anchors = new Map(sceneLevels.map((level) => [level.level, [
+        vector(level.config.playerInitPos),
+        ...companions.get(level.subregion).points.filter((point) => point.level === level.level).map(({ position }) => position),
+        ...traversal.devices.filter((device) => device.level === level.level).map(({ position }) => position),
+        ...Object.values(level.ui.staticElements ?? {}).filter(({ position }) => position?.y).map(({ position }) => vector(position)),
+    ]]));
+    const moved = separateTerrain(faces, ground.options.portals, ownerOf, split, anchors, (level, piece, { vertices }) => {
+        mainSurfaces.get(level).push(piece);
+        const shard = sourceShards.get(vertices);
+        if (shard) shards.set(piece, shard);
     });
-    mainShards.set(scene, terrainShards(faces, ownerOf, ground.options.portals));
+    console.log(scene, moved, 'terrain components reassigned by seam topology');
+    mainShards.set(scene, shards);
 }
 
 // Four independent strips in Suiming's collision snapshot sit at ~348 m, far above
@@ -398,6 +420,10 @@ for (const level of levels.values()) {
     const floors = makeFloors(level.level, level.ui.tierNames);
     const floorAt = (position) => floors.find((f) => f.shapes.some((s) => containsVolume(s, position)))?.id ?? 0;
     const parts = packFaces(faces, floors, floorAt);
+    // Entrance anchors describe the original gameplay crossing, independent of
+    // which side of the displayed boundary contains its walking surface.
+    const sourceFaces = nativeSurfaces.get(level.level);
+    const sourceParts = sourceFaces ? packFaces(sourceFaces, floors, floorAt) : parts;
     const published = new Set([...parts].filter(([, part]) => part.indices.length).map(([id]) => id));
     if (!published.size) throw new Error('No surface triangles for ' + level.level);
     const visibleFloor = (id) => published.has(id) ? id : 0;
@@ -428,7 +454,7 @@ for (const level of levels.values()) {
         && levels.has(e.targetLevelId)).map((e) => {
         const original = vector(e.position);
         const floor = visibleFloor(Number(e.displayTierId) || 0);
-        const ground = nearestSurface(parts, original, floor, original[1] || undefined);
+        const ground = nearestSurface(sourceParts, original, floor, original[1] || undefined);
         // SwitchButton is anchored to the authored horizontal map position.
         // Supply the missing height for the 3D view without moving that anchor.
         const position = [original[0], original[1] || ground[1], original[2]];
@@ -520,7 +546,7 @@ for (const level of levels.values()) {
         ...(mechanisms.length ? { mechanisms } : {}),
         ...(Object.keys(rockModels).length ? { rockModels } : {}),
     };
-    levelsData.set(level.level, { entry, geometry, landmarkGeometry, parts,
+    levelsData.set(level.level, { entry, geometry, landmarkGeometry, arrival: nearestSurface(sourceParts, initial, 0, initial[1]),
         display: displayed.parts, removed: displayed.removed });
 }
 
@@ -539,11 +565,10 @@ for (const { entry, geometry, landmarkGeometry, removed } of levelsData.values()
         const arrival = (sameScene
             ? reverse.sort((a, b) => distanceXZ(a.original, original) - distanceXZ(b.original, original))[0]
             : reverse[0])?.position;
-        const initial = vector(levels.get(portal.target).config.playerInitPos);
         return {
             ...portal, floor, regionKey: destination.entry.regionKey, subregion: destination.entry.subregion,
             names: entry.subregion === destination.entry.subregion ? destination.entry.names : {},
-            arrival: arrival ?? nearestSurface(destination.parts, initial, 0, initial[1]),
+            arrival: arrival ?? destination.arrival,
         };
     });
     await writeFile(join(output, entry.binary), geometry);

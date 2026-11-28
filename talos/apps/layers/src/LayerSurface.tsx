@@ -11,7 +11,7 @@ import { findLayerPointLevel, isLayerLevel, loadRegion, loadRegionIndex, type De
 import type { ZoomMap } from '@/pages/scale/scale';
 import { LayersCanvas } from './LayersCanvas';
 import { MapControls } from './MapControls';
-import { LayerLegend } from './LayerLegend';
+import { LayerLegend, type PreviewMode } from './LayerLegend';
 import { WorldCanvas, type OverviewScene } from './WorldCanvas';
 import type { WorldMode, WorldRegion } from './world';
 import type { MapScene, RegionView } from './scene';
@@ -191,20 +191,18 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
             return next;
         });
     }, []);
-    const openWorld = useCallback(() => {
-        const snapshot = sceneRef.current?.snapshotView();
-        if (snapshot) setCurrent((item) => item && { ...item, remembered: snapshot.view });
+    const selectMode = useCallback((mode: PreviewMode) => {
+        if (mode !== 'region') {
+            setWorldMode(mode);
+            if (worldOpen) return;
+            const snapshot = sceneRef.current?.snapshotView();
+            if (snapshot) setCurrent((item) => item && { ...item, remembered: snapshot.view });
+        }
         setRequest(undefined);
         setError(undefined);
         setNavigating(false);
-        setWorldRegionKey(current?.region.regionKey ?? entryScope.regionKey);
-    }, [current?.region.regionKey, entryScope.regionKey]);
-    const closeWorld = useCallback(() => {
-        setRequest(undefined);
-        setError(undefined);
-        setNavigating(false);
-        setWorldRegionKey(undefined);
-    }, []);
+        setWorldRegionKey(mode === 'region' ? undefined : current?.region.regionKey ?? entryScope.regionKey);
+    }, [current?.region.regionKey, entryScope.regionKey, worldOpen]);
 
     const onResetView = useCallback(() => {
         if (worldRegionKey) {
@@ -230,15 +228,16 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
 
     const showLegend = Boolean(region && (worldOpen || !error));
     const overviewItems = overviewRegions?.regionKey === worldRegionKey ? overviewRegions?.regions ?? emptyWorld : emptyWorld;
+    const mode = worldOpen ? worldMode : 'region';
+    const overviewBusy = worldOpen && busy;
     const legend = useMemo(() => {
         if (showLegend && region) return <LayerLegend region={region} floor={floor}
             playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms}
-            showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} onWorld={worldOpen ? closeWorld : openWorld}
+            showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} mode={mode} onMode={selectMode}
             hidden={hiddenFacilities} onToggleFacility={toggleFacility}
-            overview={{ open: worldOpen, mode: worldMode, busy, normalized, regions: overviewItems, hovered: hoveredArea,
-                onMode: setWorldMode, onNormalize: setNormalized }} />;
+            overview={{ busy: overviewBusy, normalized, regions: overviewItems, hovered: hoveredArea, onNormalize: setNormalized }} />;
         return undefined;
-    }, [worldOpen, worldMode, busy, closeWorld, showLegend, region, floor, playingMechanisms, showLandmarks, openWorld,
+    }, [mode, selectMode, overviewBusy, showLegend, region, floor, playingMechanisms, showLandmarks,
         normalized, overviewItems, hoveredArea, hiddenFacilities, toggleFacility]);
 
     const zoom = worldOpen ? worldScene?.zoom : scene?.zoom;

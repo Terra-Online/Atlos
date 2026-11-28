@@ -22,28 +22,31 @@ const legendGameKeys = {
     zipline: 'markerType.key.zipline_pylon',
 };
 
+export type PreviewMode = 'region' | WorldMode;
+const previewModes: readonly PreviewMode[] = ['region', 'mesh', 'dial'];
+
 export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms, showLandmarks, onShowLandmarks,
-    onWorld, hidden, onToggleFacility, overview }: {
+    mode, onMode, hidden, onToggleFacility, overview }: {
     region: Region; floor: number | null;
     playingMechanisms: boolean; onPlayMechanisms: (playing: boolean) => void;
     showLandmarks: boolean; onShowLandmarks: (show: boolean) => void;
-    onWorld: () => void;
+    mode: PreviewMode; onMode: (mode: PreviewMode) => void;
     hidden: ReadonlySet<FacilityKind>;
     onToggleFacility: (kind: FacilityKind) => void;
     overview: {
-        open: boolean; mode: WorldMode; busy: boolean; normalized: boolean; regions: WorldRegion[];
-        hovered?: string; onMode: (mode: WorldMode) => void; onNormalize: (value: boolean) => void;
+        busy: boolean; normalized: boolean; regions: WorldRegion[];
+        hovered?: string; onNormalize: (value: boolean) => void;
     };
 }) {
-    const expansionId = useId();
+    const modeName = useId();
     const { isMobile } = useDevice();
     const drawerSnap = useMobileDrawerSnapIndex();
     const locale = useLocale();
     const tGame = useTranslateGame();
     const [elevationLabel, trackLabel, landmarkLabel, playLabel, waterLiftLabel, bridgeLabel] = legendLabels[locale];
-    const [overviewLabel, dialLabel, meshLabel, backLabel, , normalizeLabel] = worldLabels[locale];
-    const overviewRegions = overview.open && overview.regions.length ? overview.regions : undefined;
-    const dialOpen = overview.open && overview.mode === 'dial';
+    const [modeLabel, regionLabel, terrainLabel, dioramaLabel, , normalizeLabel] = worldLabels[locale];
+    const modeLabels = { region: regionLabel, mesh: terrainLabel, dial: dioramaLabel };
+    const overviewRegions = mode !== 'region' && overview.regions.length ? overview.regions : undefined;
     const { legendKinds, mushroomTracks, showMechanisms } = useMemo(() => {
         const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
         const connections = overviewRegions
@@ -57,7 +60,7 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
                 : region.mechanisms?.some((item) => floor === null || item.floors.some((id) => tierById.get(id) === floor)),
         };
     }, [region, floor, overviewRegions]);
-    const localElevation = overview.mode === 'mesh' && !overview.normalized &&
+    const localElevation = mode === 'mesh' && !overview.normalized &&
         (overviewRegions?.find(({ subregion }) => subregion === (overview.hovered ?? region.subregion)) ?? overviewRegions?.[0]);
     const elevation = localElevation ? localElevation.elevation : overviewRegions ? worldElevation(overviewRegions) : region.elevation;
     const areaName = localElevation ? localName(localElevation.names, locale).trim() : '';
@@ -65,12 +68,11 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
         label: kind === 'waterLift' ? waterLiftLabel : kind === 'bridge' ? bridgeLabel : tGame(legendGameKeys[kind]),
     }));
     const hasLandmarks = Boolean(region.landmark || region.mechanisms?.some(({ kind }) => kind === 'wheel'));
-    const showsPlayback = showMechanisms || Boolean(region.landmark?.rotors?.length && showLandmarks);
+    const canPlayMotion = mode === 'region' && (showMechanisms || Boolean(region.landmark?.rotors?.length && showLandmarks));
     const connectionsText = legendItems.filter(({ kind }) => kind !== 'waterLift' && kind !== 'bridge').map(({ label }) => label).join('');
     const labelText = elevationLabel + elevation.join(' m ') + ' m' + (showMechanisms ? trackLabel : '') +
-        (showsPlayback ? playLabel : '') +
-        (hasLandmarks ? landmarkLabel : '') + (legendKinds.includes('waterLift') ? waterLiftLabel : '') +
-        (legendKinds.includes('bridge') ? bridgeLabel : '') + overviewLabel + backLabel + dialLabel + meshLabel + normalizeLabel;
+        (legendKinds.includes('waterLift') ? waterLiftLabel : '') + (legendKinds.includes('bridge') ? bridgeLabel : '') +
+        landmarkLabel + playLabel + normalizeLabel + modeLabel + regionLabel + terrainLabel + dioramaLabel;
     const fontOwner = useFontRegion(useMemo(() => {
         const face = locale === 'ja-JP' ? 'm' : 'h';
         return [
@@ -81,13 +83,13 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
 
     if (isMobile && drawerSnap) return null;
     return <div ref={fontOwner} className={classNames(styles.legendStack, isMobile && styles.mobileLegend)}
-        data-overview-open={overview.open || undefined}>
+        data-overview-open={mode !== 'region' || undefined}>
         <aside className={styles.legend}>
             {(legendItems.length > 0 || showMechanisms) && <ul>
                 {legendItems.map(({ kind, label }) => <li key={kind} data-kind={kind}
                     style={kind === 'bridge' ? undefined : { '--facility-color': facilityStyle[kind].color } as CSSProperties}>
                     <button type="button" className={styles.facilityToggle} aria-pressed={!hidden.has(kind)}
-                        disabled={dialOpen} onClick={() => onToggleFacility(kind)}>
+                        disabled={mode === 'dial'} onClick={() => onToggleFacility(kind)}>
                         {kind === 'bridge' ? <span className={styles.bridgeSwatch} aria-hidden="true" /> :
                             <span className={styles.legendSwatch} aria-hidden="true"
                                 data-dashed={kind === 'zipline' || kind === 'jumpMachine' || (kind === 'launch' && mushroomTracks) || undefined}
@@ -99,7 +101,7 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
                 </li>)}
                 {showMechanisms && <li data-kind="mechanism">
                     <button type="button" className={styles.facilityToggle} aria-pressed={!hidden.has('mechanism')}
-                        disabled={dialOpen} onClick={() => onToggleFacility('mechanism')}>
+                        disabled={mode === 'dial'} onClick={() => onToggleFacility('mechanism')}>
                         <span className={classNames(styles.legendSwatch, styles.mechanismSwatch)} aria-hidden="true" data-dashed="true" />
                         {trackLabel}
                     </button>
@@ -116,34 +118,30 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
                 </div>
             </div>
         </aside>
-        <div>
-            <div className={styles.legendControls}>
-                {!overview.open && hasLandmarks && <button type="button" aria-pressed={showLandmarks} onClick={() => onShowLandmarks(!showLandmarks)}>
-                    {landmarkLabel}
-                </button>}
-                {!overview.open && showsPlayback &&
-                    <button type="button" aria-pressed={playingMechanisms} onClick={() => onPlayMechanisms(!playingMechanisms)}>
-                        {playLabel}
-                    </button>}
-                <button type="button" onClick={onWorld} data-world-open={!overview.open || undefined}
-                    data-world-back={overview.open || undefined} aria-expanded={overview.open} aria-controls={expansionId}>
-                    {overview.open ? backLabel : overviewLabel}
-                </button>
-            </div>
-            <div className={styles.worldControls} id={expansionId} data-world-controls={overview.open || undefined}
-                inert={!overview.open}>
-                <div>
-                    <div className={styles.legendControls} role="group" aria-label={overviewLabel}>
-                        <button type="button" aria-pressed={overview.mode === 'dial'} disabled={overview.busy}
-                            onClick={() => overview.onMode('dial')} data-world-mode="dial">{dialLabel}</button>
-                        <button type="button" aria-pressed={overview.mode === 'mesh'} disabled={overview.busy}
-                            onClick={() => overview.onMode('mesh')} data-world-mode="mesh">{meshLabel}</button>
-                        <button type="button" aria-pressed={overview.mode === 'mesh' && overview.normalized}
-                            disabled={overview.busy || overview.mode !== 'mesh' || !overviewRegions}
-                            onClick={() => overview.onNormalize(!overview.normalized)} data-world-normalize>{normalizeLabel}</button>
-                    </div>
-                </div>
-            </div>
+        <div className={styles.legendToggles}>
+            <label className={styles.legendToggle}>
+                <input type="checkbox" checked={showLandmarks} disabled={mode !== 'region' || !hasLandmarks}
+                    onChange={(event) => onShowLandmarks(event.currentTarget.checked)} />
+                <span data-label={landmarkLabel}>{landmarkLabel}</span>
+            </label>
+            <label className={styles.legendToggle}>
+                <input type="checkbox" checked={playingMechanisms} disabled={!canPlayMotion}
+                    onChange={(event) => onPlayMechanisms(event.currentTarget.checked)} />
+                <span data-label={playLabel}>{playLabel}</span>
+            </label>
+            <label className={styles.legendToggle}>
+                <input type="checkbox" checked={overview.normalized} data-world-normalize
+                    disabled={mode !== 'mesh' || overview.busy || !overviewRegions}
+                    onChange={(event) => overview.onNormalize(event.currentTarget.checked)} />
+                <span data-label={normalizeLabel}>{normalizeLabel}</span>
+            </label>
+        </div>
+        <div className={styles.modeControl} role="radiogroup" aria-label={modeLabel} data-mode={mode}>
+            {previewModes.map((option) => <label key={option} className={styles.modeSegment}>
+                <input type="radio" name={modeName} value={option} checked={mode === option} data-world-mode={option}
+                    disabled={option !== 'region' && overview.busy} onChange={() => onMode(option)} />
+                <span>{modeLabels[option]}</span>
+            </label>)}
         </div>
     </div>;
 }

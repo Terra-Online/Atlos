@@ -140,6 +140,8 @@ $transition-speed: 0.3s;
             width: 100%;
             bottom: 0;
             background-color: var(--sidebar-footer);
+            -webkit-backdrop-filter: blur(0.5rem);
+            backdrop-filter: blur(0.5rem);
             box-shadow: 0 -2px 3px rgba($black-0, 0.25);
             height: 1.5rem;
             max-height: 1.5rem;
@@ -160,14 +162,6 @@ $transition-speed: 0.3s;
                     font-weight: 650;
                     transition: font-weight 0.2s;
                 }
-            }
-            &::after {
-                content: '';
-                position: absolute;
-                backdrop-filter: blur(0.5rem);
-                width: 100%;
-                height: inherit;
-                z-index: -1;
             }
         }
         .socialBar {
@@ -452,8 +446,6 @@ $transition-speed: 0.3s;
         backdrop-filter: none;
     }
 
-    .sidebar .copyright::after,
-    .sidebar .socialBar::after,
     .selectionBox {
         backdrop-filter: none;
     }

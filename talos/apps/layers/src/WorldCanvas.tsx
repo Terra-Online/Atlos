@@ -42,7 +42,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     const locale = useLocale();
     const theme = useTheme();
     const tUI = useTranslateUI();
-    const [overview, , , , retry] = worldLabels[locale];
+    const [, , terrainLabel, dioramaLabel, retry] = worldLabels[locale];
     const manifest = world?.manifest;
     const regions = useMemo(() => (manifest?.regions ?? []).filter((region) => region.regionKey === regionKey), [manifest, regionKey]);
     useLayoutEffect(() => { onRegions({ regionKey, regions }); }, [onRegions, regionKey, regions]);
@@ -194,7 +194,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     }, [manifest, scene, regions, startRegion, assetAttempt]);
 
     const status = error ?? problem ?? assetProblem;
-    return <div id="map" ref={fonts} className={styles.map} data-layer-world={mode} aria-label={overview}
+    return <div id="map" ref={fonts} className={styles.map} data-layer-world={mode} aria-label={mode === 'mesh' ? terrainLabel : dioramaLabel}
         aria-busy={busy || !scene || pending > 0} data-world-pending={pending} data-world-region={regionKey}>
         <div className={styles.viewport}>
             <div className={styles.canvas} ref={host} inert={busy} />
