@@ -34,17 +34,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-source-ci
-      - name: Prepare and validate map data
-        run: |
-          pnpm data prepare --source-only
-          pnpm data check --source-only
-      - name: TypeScript
-        run: pnpm type-check
-      - name: Lint
-        run: pnpm lint
       # Private map/font/icon assets are absent from the public checkout.
-      - name: Build both site targets
-        run: pnpm build --target all --source-only --skip-subset
+      - name: Validate data, check TypeScript, lint and build both sites
+        run: node scripts/tasks.mjs ci-build --source-only
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

@@ -130,10 +130,14 @@ export const lint = async (runner, fix = false) => {
     await runner.run('node', ['./scripts/lint.mjs', ...(fix ? ['--fix'] : [])]);
 };
 
-export const check = async (runner, prepared = false) => {
+export const checkSources = async (runner, prepared = false) => {
     await dataTask(runner, 'check');
     if (!prepared) await prepareTypes(runner);
     await typeCheck(runner, 'all', false);
     await lint(runner);
+};
+
+export const check = async (runner, prepared = false) => {
+    await checkSources(runner, prepared);
     await test(runner);
 };
