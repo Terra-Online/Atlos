@@ -28,14 +28,24 @@ defaults:
     working-directory: talos
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      - name: Prepare data for typed lint
+        run: pnpm data prepare --source-only
+      - run: pnpm lint
+
   quality:
-    name: Quality and source build
+    name: TypeScript and source build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-source-ci
       # Private map/font/icon assets are absent from the public checkout.
-      - name: Validate data, check TypeScript, lint and build both sites
+      - name: Validate data, check TypeScript and build both sites
         run: node scripts/tasks.mjs ci-build --source-only
 
       - name: Upload build artifacts
@@ -72,12 +82,15 @@ jobs:
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: pnpm test --app user-hub
 
-  # Preserve the existing required check name and report failures from either job.
+  # Preserve the existing required check name.
   build:
-    needs: [quality, tests]
+    needs: [lint, quality, tests]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require both jobs to pass
+      - name: Require all jobs to pass
         working-directory: .
-        run: test "${{ needs.quality.result }}" = success && test "${{ needs.tests.result }}" = success
+        run: |
+          test "${{ needs.lint.result }}" = success
+          test "${{ needs.quality.result }}" = success
+          test "${{ needs.tests.result }}" = success

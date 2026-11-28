@@ -16,7 +16,7 @@ import {
     verifyLive,
     siteUrl,
 } from './release-snapshot.mjs';
-import { check, checkSources, dataTask, lint, test, typeCheck } from './checks.mjs';
+import { check, checkDataAndTypes, dataTask, lint, test, typeCheck } from './checks.mjs';
 import { pagesConfig } from './pages-config.mjs';
 import {
     targets,
@@ -35,7 +35,7 @@ const help = `Usage: pnpm <command> [options]
   og          [--target cn|org|all] [--action build|publish|refresh]
   worker      search|relink check|deploy
   check [--build] / lint / lint:fix / type-check / test
-  node scripts/tasks.mjs ci-build --source-only  (CI runs tests in a separate job)
+  node scripts/tasks.mjs ci-build --source-only  (CI runs lint and tests in separate jobs)
   type-check [--app main|intel|user-hub|world|relink|search]
   run test    [--app main|intel|user-hub|world|relink|scripts]
   data        prepare|check|overrides|intel|locale|tile-coverage|marker-stats|marker-lookup|marker-diff|search-index|relink-preview|seo
@@ -715,7 +715,7 @@ const executeTask = async (argv, dependencies = {}) => {
             break;
         case 'ci-build':
             await dataTask(runner, 'prepare');
-            await checkSources(runner, true);
+            await checkDataAndTypes(runner, true);
             await buildCheckedSites(runner, options);
             break;
         case 'check':

@@ -418,8 +418,8 @@ test('CI check builds all targets after preparing types only once and covers sta
     assert.equal(f.calls.some(isRemote), false);
 });
 
-test('ci-build prepares map data once and stops before building when lint fails', async (t) => {
-    const f = await fixture(t, ({ args }) => args.includes('./scripts/lint.mjs'));
+test('ci-build prepares map data once and stops before building when type checking fails', async (t) => {
+    const f = await fixture(t, ({ args }) => args.includes('tsc') && args.includes('oem-relink'));
     await assert.rejects(runTask(['ci-build', '--source-only'], f), /injected failure/);
     assert.equal(countScript(f.calls, 'build-marker-version-new.mjs'), 1);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
