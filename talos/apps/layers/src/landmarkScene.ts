@@ -6,6 +6,8 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
     const group = new Group();
     group.scale.z = worldZDirection;
     group.position.copy(framePosition);
+    group.updateMatrix();
+    group.matrixAutoUpdate = false;
     const material = new MeshStandardMaterial({
         color: 0xffffff, roughness: 0.9, transparent: true, opacity: 0.48, depthWrite: false,
         clippingPlanes: [new Plane(new Vector3(0, 1, 0), -lowestY)],
@@ -22,7 +24,12 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
         group.add(mesh);
         return mesh;
     };
-    if (data.base.indices.length) addMesh(data.base).scale.y = heightScale;
+    if (data.base.indices.length) {
+        const base = addMesh(data.base);
+        base.scale.y = heightScale;
+        base.updateMatrix();
+        base.matrixAutoUpdate = false;
+    }
     const rotors = data.rotors.map((rotor) => {
         const mesh = addMesh(rotor);
         const [x, y, z] = rotor.pivot;
@@ -35,6 +42,7 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
 
     return {
         group,
+        hasClipping: geometries.length > 0,
         restart() {
             elapsed = 0;
             previous = undefined;

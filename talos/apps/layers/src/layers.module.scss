@@ -55,7 +55,10 @@
     touch-action: none;
 }
 
-.annotations { pointer-events: none; }
+.annotations {
+    contain: layout style;
+    pointer-events: none;
+}
 
 .worldArea { visibility: hidden; }
 
@@ -78,6 +81,8 @@
     left: 0;
     top: 0;
 }
+
+.labelAnchor { contain: layout style; }
 
 .markerTarget {
     margin: -32px 0 0 -16px;
@@ -119,7 +124,7 @@
     --legend-right: var(--legend-default-right);
     --legend-available-width: calc(100% - var(--legend-right) - 1rem);
     --legend-border: #{rgba(palette.$white-0, .78)};
-    --legend-background: #{rgba(palette.$white-1, .79)};
+    --legend-background: #{rgba(palette.$white-1, .94)};
     --legend-shadow: 0 10px 28px #{rgba(palette.$black-0, .22)}, 0 2px 6px #{rgba(palette.$black-0, .12)};
 
     position: absolute;
@@ -135,10 +140,9 @@
     padding: .5rem .65rem;
     border: 1px solid var(--legend-border);
     border-radius: 6px;
-    background: var(--legend-background);
+    background: linear-gradient(155deg, rgb(255 255 255 / 6%), transparent 60%), var(--legend-background);
     box-shadow: var(--legend-shadow);
-    -webkit-backdrop-filter: blur(8px) saturate(.92);
-    backdrop-filter: blur(8px) saturate(.92);
+    contain: layout style;
     font-family: 'HMSans_EN', 'HMSans', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-size: .7rem;
     font-weight: 500;
@@ -148,12 +152,12 @@
 
 :global([data-theme='dark']) .legendStack {
     --legend-border: #{rgba(palette.$white-2, .38)};
-    --legend-background: #{rgba(palette.$black-1, .79)};
+    --legend-background: #{rgba(palette.$black-1, .94)};
     --legend-shadow: 0 10px 28px #{rgba(palette.$black-0, .42)}, 0 2px 6px #{rgba(palette.$black-0, .24)};
 }
 
 // The floating detail shares the legend's corner through its exit animation.
-:global(.app:has([data-map-point-detail='floating'])) .legendStack {
+:global(.app[data-map-point-detail-floating='true']) .legendStack {
     --legend-right: calc(var(--map-detail-right) + var(--map-detail-width) + .75rem);
     overflow-wrap: anywhere;
 }
@@ -332,12 +336,13 @@
 .portalTarget {
     --portal-corner: #252f34;
     --portal-ink: #232a2c;
+    --portal-label-bg: #{rgba(palette.$white-0, .94)};
     --portal-highlight: #{palette.$primary-accent-6};
     --portal-arrow-travel: 8px;
     position: absolute;
     left: 0;
     top: 0;
-    transform: translate(-50%, calc(var(--portal-arrow-height, 24px) / -2));
+    transform: translate3d(-50%, -12px, 0);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -365,24 +370,21 @@
 .map[data-layer-world='dial'] .portalTarget {
     --portal-corner: #eee;
     --portal-ink: #eee;
+    --portal-label-bg: #{rgba(palette.$black-1, .94)};
     --portal-highlight: #{palette.$primary-accent-4};
 }
-
-.map[data-layer-world='dial'] .portalTarget { --portal-label-bg: rgba(palette.$black-1, .82); }
 
 .portalArrowSlot {
     display: grid;
     place-items: center;
-    height: var(--portal-arrow-height, 24px);
-    margin-bottom: calc(4px + var(--portal-arrow-down, 0) * var(--portal-arrow-travel));
+    height: 24px;
+    margin-bottom: 4px;
 }
 
 .portalArrow {
     display: flex;
     align-items: center;
     padding-inline: 3px;
-    transform: var(--portal-arrow-transform, none);
-    filter: drop-shadow(0 0 1px rgb(0 0 0 / 80%));
 
     > i {
         --portal-arrow-highlight: #{palette.$primary-accent-4};
@@ -420,8 +422,7 @@
     position: relative;
     padding: 3px 16px;
     white-space: nowrap;
-    background-color: var(--portal-label-bg, var(--sidebar-bg));
-    backdrop-filter: blur(3px);
+    background-color: var(--portal-label-bg);
     box-shadow: 0 2px 6px rgb(12 20 27 / 24%);
 
     > span {

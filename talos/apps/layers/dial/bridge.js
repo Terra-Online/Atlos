@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { createMaterial, shared } from './materials.js?v=6';
 import { buildGeometry, toV3, toQuat } from './loader.js?v=10';
-import { atlosReady, bindAtlosLimit, camera, state, picking, resize, applyCameraCenter, parallax } from './main.js';
+import {
+    atlosReady, bindAtlosFrame, bindAtlosLimit, camera, state, picking, resize, parallax,
+    requestRender, queueHover, refreshNormalMats, dispose as disposeEngine,
+} from './main.js';
 import { buildValleyTerrain } from './valley-terrain.js';
 import { buildValleyFog } from './valley-fog.js';
 
@@ -63,12 +66,12 @@ function geometry(parts, project) {
     return result;
 }
 
-async function nativeValley() {
-    const response = await fetch('assets/atlos-valley.json');
+async function nativeValley(signal) {
+    const response = await fetch('assets/atlos-valley.json', { signal });
     if (!response.ok) throw new Error('Could not load the Region01 catalog');
     const meta = await response.json();
     if (!meta) return;
-    const data = await fetch('assets/' + meta.binary);
+    const data = await fetch('assets/' + meta.binary, { signal });
     if (!data.ok) throw new Error('Could not load the Region01 mountain');
     const bytes = await data.arrayBuffer();
     let offset = 0;
@@ -122,7 +125,15 @@ function valleyMaterial(contour, bounds, authored) {
     return material;
 }
 
+const lifetime = new AbortController();
+const { signal } = lifetime;
+function disposeDial() {
+    lifetime.abort();
+    disposeEngine();
+}
+window.atlosDispose = disposeDial;
 window.atlosDial = atlosReady.then(() => {
+    signal.throwIfAborted();
     if (document.getElementById('loadbar').style.width !== '100%') {
         throw new Error(document.getElementById('loadmsg').textContent || 'Could not load the dial');
     }
@@ -142,16 +153,23 @@ window.atlosDial = atlosReady.then(() => {
     built.panel.add(extra);
     const areas = new Map();
     const natives = new Map();
+    const nativeSubregions = new Map();
     for (const ground of built.grounds.children) {
         const level = /^(map02_lv\d+)_ground/.exec(ground.name)?.[1];
         if (level) natives.set(level, ground);
     }
     const hoverRay = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    let nativeDomain = false, hover, press, frame;
+    const screen = new THREE.Vector3();
+    const platforms = [], landmarks = [], candidates = [], hits = [];
+    const labels = [];
+    const view = new THREE.Matrix4(), projection = new THREE.Matrix4(), areaMatrix = new THREE.Matrix4();
+    const lastPointer = new THREE.Vector2();
+    let nativeDomain = false, hover, press, hasPointer = false;
     let valley = false, valleySource, landscape;
     const valleyAreas = [];
     let onFrame, onEnter;
+    let labelsDirty = true, lastWidth, lastHeight, lastSize;
     let place;
     const farthest = state.size;
     let resetSize = farthest;
@@ -160,7 +178,6 @@ window.atlosDial = atlosReady.then(() => {
     const moveTo = (x, y, size) => {
         state.center.set(x, y);
         state.size = THREE.MathUtils.clamp(size, state.minSize, state.maxSize);
-        applyCameraCenter();
         resize();
     };
     const fit = (bounds) => {
@@ -172,64 +189,127 @@ window.atlosDial = atlosReady.then(() => {
         moveTo(state.center.x + center.x, state.center.y + center.y,
             Math.max(extent.y, extent.x * innerHeight / innerWidth) * .59);
     };
-    const getAnchor = (area) => area.world ? area.anchor.clone() : extra.localToWorld(area.anchor.clone());
+    const getAnchor = (area, target) => {
+        target.copy(area.anchor);
+        return area.native ? target : target.applyMatrix4(extra.matrixWorld);
+    };
     bindAtlosLimit((navigation) => {
         const travel = resetSize * .15 + (navigation.maxSize - navigation.size) * .88;
         const horizontal = travel * Math.max(1, innerWidth / innerHeight);
         navigation.center.x = THREE.MathUtils.clamp(navigation.center.x, resetCenter.x - horizontal, resetCenter.x + horizontal);
         navigation.center.y = THREE.MathUtils.clamp(navigation.center.y, resetCenter.y - travel, resetCenter.y + travel);
     });
-    const locate = (event) => {
-        pointer.set(event.clientX * 2 / innerWidth - 1, 1 - event.clientY * 2 / innerHeight);
+    function pickTargets() {
+        const hit = hoverRay.intersectObjects(candidates, false, hits)[0];
+        candidates.length = hits.length = 0;
+        return hit;
+    }
+    function addTarget(targets, mesh) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        mesh.updateWorldMatrix(true, false);
+        targets.push({ mesh, bounds: mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld) });
+    }
+    const locate = (x, y) => {
+        pointer.set(x * 2 / innerWidth - 1, 1 - y * 2 / innerHeight);
         hoverRay.setFromCamera(pointer, camera);
-        const supplemental = [...areas.values()].flatMap(({ meshes }) => meshes);
-        const hit = hoverRay.intersectObjects(supplemental, false)[0];
-        if (hit) return hit.object.userData.subregion;
-        if (nativeDomain) {
-            const level = picking.hover(event, canvas);
-            return [...areas.values()].find((area) => area.native && area.entry.level === 'map02_' + level)?.entry.subregion;
+        for (const { mesh, bounds } of platforms) {
+            if (hoverRay.ray.intersectsBox(bounds)) candidates.push(mesh);
         }
+        const groundHit = pickTargets();
+        const ground = groundHit?.object.userData.subregion;
+        let competingArea = false;
+        for (const { mesh, bounds } of landmarks) {
+            if (!hoverRay.ray.intersectsBox(bounds)) continue;
+            competingArea ||= mesh.userData.subregion !== ground;
+            candidates.push(mesh);
+        }
+        // A landmark only changes the result if the ray can reach another area.
+        if (competingArea) {
+            const hit = pickTargets();
+            if (hit && (!groundHit || hit.distance < groundHit.distance)) return hit.object.userData.subregion;
+        } else {
+            candidates.length = 0;
+        }
+        return ground ?? (nativeDomain ? nativeSubregions.get(picking.hover(x, y)) : undefined);
     };
     function update() {
-        const labels = [];
+        const width = innerWidth, height = innerHeight;
+        let changed = labelsDirty || width !== lastWidth || height !== lastHeight || state.size !== lastSize;
+        if (!changed && view.equals(camera.matrixWorldInverse) && projection.equals(camera.projectionMatrix) &&
+            areaMatrix.equals(extra.matrixWorld)) return;
+        view.copy(camera.matrixWorldInverse);
+        projection.copy(camera.projectionMatrix);
+        areaMatrix.copy(extra.matrixWorld);
         for (const [subregion, area] of areas) {
-            const screen = getAnchor(area).project(camera);
-            labels.push({ subregion, x: (screen.x + 1) * innerWidth / 2, y: (1 - screen.y) * innerHeight / 2,
-                visible: Math.abs(screen.z) < 1 && Math.abs(screen.x) < .95 && Math.abs(screen.y) < .89,
-                priority: (hover === subregion ? 100 : 0) + (area.native ? 1 : 2) });
+            getAnchor(area, screen).project(camera);
+            const x = (screen.x + 1) * width / 2, y = (1 - screen.y) * height / 2;
+            const visible = Math.abs(screen.z) < 1 && Math.abs(screen.x) < .95 && Math.abs(screen.y) < .89;
+            const priority = (hover === subregion ? 100 : 0) + (area.native ? 1 : 2);
+            const { label } = area;
+            changed ||= x !== label.x || y !== label.y || visible !== label.visible || priority !== label.priority;
+            label.x = x;
+            label.y = y;
+            label.visible = visible;
+            label.priority = priority;
         }
-        onFrame?.(labels, innerWidth, innerHeight, state.size);
-        frame = requestAnimationFrame(update);
+        if (!changed) return;
+        labelsDirty = false;
+        lastWidth = width;
+        lastHeight = height;
+        lastSize = state.size;
+        onFrame?.(labels, width, height, state.size);
     }
+    function setLightness(subregion, factor) {
+        const area = areas.get(subregion);
+        if (!area) return;
+        for (const mesh of area.meshes) {
+            mesh.material.uniforms._Lightness.value = mesh.userData.lightness * factor;
+        }
+    }
+    function setHover(subregion) {
+        const cursor = subregion ? 'pointer' : '';
+        if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+        if (hover === subregion) return;
+        setLightness(hover, 1);
+        setLightness(subregion, 1.4);
+        hover = subregion;
+        labelsDirty = true;
+        picking.setHover(areas.get(hover)?.nativeLevel ?? null);
+        requestRender();
+    }
+    const pickHover = () => {
+        if (hasPointer && !state.drag && !state.rotate) setHover(locate(lastPointer.x, lastPointer.y));
+    };
     canvas.addEventListener('pointerdown', (e) => {
         if (e.isPrimary && e.button === 0) press = [e.clientX, e.clientY];
-    });
-    canvas.addEventListener('pointercancel', () => { press = undefined; });
+    }, { signal });
+    canvas.addEventListener('pointercancel', () => { press = undefined; }, { signal });
     canvas.addEventListener('pointerup', (e) => {
         const at = press;
         press = undefined;
         if (!e.isPrimary || !at || Math.hypot(e.clientX - at[0], e.clientY - at[1]) > 5) return;
-        const subregion = locate(e);
+        const subregion = locate(e.clientX, e.clientY);
         if (subregion) onEnter?.(subregion);
-    });
+    }, { signal });
     canvas.addEventListener('pointermove', (e) => {
         if (state.drag || state.rotate || e.pointerType === 'touch') return;
-        hover = locate(e);
-        canvas.style.cursor = hover ? 'pointer' : '';
-        for (const [subregion, { meshes }] of areas) for (const mesh of meshes) {
-            const lightness = mesh.material.uniforms._Lightness;
-            if (lightness) lightness.value = mesh.userData.lightness * (subregion === hover ? 1.4 : 1);
-        }
-    });
+        hasPointer = true;
+        lastPointer.set(e.clientX, e.clientY);
+        queueHover(pickHover);
+    }, { signal });
+    canvas.addEventListener('pointerleave', () => {
+        hasPointer = false;
+        if (!state.drag && !state.rotate) setHover();
+    }, { signal });
 
-    return {
+    const runtime = {
         async configure(regionKey, regions, callbacks) {
             nativeDomain = regionKey === 'Wuling';
             valley = regionKey === 'Valley_4';
             state.maxSize = farthest;
             built.region02.visible = nativeDomain;
-            if (!nativeDomain) picking.hover = () => null;
-            if (valley) valleySource = await nativeValley();
+            if (valley) valleySource = await nativeValley(signal);
+            signal.throwIfAborted();
             if (valleySource) {
                 extra.matrix.copy(authoredTransform(valleySource.mount))
                     .multiply(authoredTransform(valleySource.mountain.slice(0, -1)));
@@ -268,13 +348,18 @@ window.atlosDial = atlosReady.then(() => {
             };
             for (const entry of regions) {
                 const native = supplied.includes(entry);
+                const nativeLevel = native ? entry.level.slice('map02_'.length) : undefined;
+                if (nativeLevel) nativeSubregions.set(nativeLevel, entry.subregion);
                 const anchor = native ? new THREE.Box3().setFromObject(natives.get(entry.level)).getCenter(new THREE.Vector3())
                     : new THREE.Vector3(...place(entry, ...midpoint(entry, entry.bounds.max[1])));
-                areas.set(entry.subregion, { anchor, world: native, entry, native, meshes: [] });
+                const label = { subregion: entry.subregion, x: 0, y: 0, visible: false, priority: 0 };
+                labels.push(label);
+                areas.set(entry.subregion, { anchor, entry, native, nativeLevel, label, meshes: [] });
             }
             onFrame = callbacks.onFrame;
             onEnter = callbacks.onEnter;
-            frame = requestAnimationFrame(update);
+            bindAtlosFrame(update);
+            requestRender();
             return supplied.map(({ subregion }) => subregion);
         },
         addArea(subregion, ground, landmark) {
@@ -287,6 +372,7 @@ window.atlosDial = atlosReady.then(() => {
             platform.material.uniforms._Alpha.value *= .68;
             extra.add(platform);
             area.meshes.push(platform);
+            addTarget(platforms, platform);
             const surfaces = [];
             if (valley) {
                 valleyAreas.push({ ground, project });
@@ -305,23 +391,29 @@ window.atlosDial = atlosReady.then(() => {
                 model.renderOrder = 20;
                 extra.add(model);
                 area.meshes.push(model);
+                addTarget(landmarks, model);
             }
-            for (const mesh of [...surfaces, ...area.meshes]) {
+            const entries = [...surfaces, ...area.meshes].map((mesh) => {
                 mesh.userData.subregion = subregion;
                 mesh.userData.lightness = mesh.material.uniforms._Lightness.value;
-                built.stats.terrainMats.push({ mesh, mat: mesh.material });
-            }
+                return { mesh, mat: mesh.material };
+            });
+            built.stats.terrainMats.push(...entries);
+            refreshNormalMats(entries);
+            requestRender();
         },
         complete() {
             if (!nativeDomain) {
                 if (landscape) {
                     extra.remove(landscape);
                     built.stats.terrainMats = built.stats.terrainMats.filter(({ mesh }) => mesh.parent !== landscape);
+                    const geometries = new Set();
                     landscape.traverse((object) => {
                         if (!object.isMesh) return;
-                        object.geometry.dispose();
+                        if (object.geometry !== valleySource?.geometry) geometries.add(object.geometry);
                         object.material.dispose();
                     });
+                    for (const geometry of geometries) geometry.dispose();
                 }
                 const focus = new THREE.Box3().setFromObject(extra);
                 state.maxSize = farthest;
@@ -357,14 +449,17 @@ window.atlosDial = atlosReady.then(() => {
                     }
                     landscape.add(surface, buildValleyFog(fogBounds, fogMask, shared));
                     extra.add(landscape);
-                    built.stats.terrainMats.push({ mesh: surface, mat: surface.material });
+                    const entry = { mesh: surface, mat: surface.material };
+                    built.stats.terrainMats.push(entry);
+                    refreshNormalMats([entry]);
                 }
             }
+            requestRender();
         },
         select(subregion) {
             const area = areas.get(subregion);
             if (!area) return;
-            const anchor = getAnchor(area).applyMatrix4(camera.matrixWorldInverse);
+            const anchor = getAnchor(area, screen).applyMatrix4(camera.matrixWorldInverse);
             moveTo(state.center.x + anchor.x, state.center.y + anchor.y, Math.max(state.minSize, state.size * .66));
         },
         reset() {
@@ -373,7 +468,15 @@ window.atlosDial = atlosReady.then(() => {
             moveTo(resetCenter.x, resetCenter.y, resetSize);
         },
         setSize(size) { moveTo(state.center.x, state.center.y, size); },
+        refresh() { labelsDirty = true; requestRender(); },
         maxSize: () => state.maxSize,
-        dispose() { cancelAnimationFrame(frame); },
+        dispose() {
+            if (signal.aborted) return;
+            if (!landscape) valleySource?.geometry.dispose();
+            disposeDial();
+        },
     };
+    window.atlosDispose = runtime.dispose;
+    return runtime;
 });
+void window.atlosDial.catch(() => {});

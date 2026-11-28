@@ -251,7 +251,8 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                     <EndfieldBindingHost />
                 </>
             )}
-            <div className='app theme-transition-scope' data-map-ui-hidden={!uiVisible} style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
+            <div className='app theme-transition-scope' data-map-renderer={isLayers ? 'layers' : 'map'}
+                data-map-ui-hidden={!uiVisible} style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
                 {UserGuide && (
                     <ErrorBoundary>
                         <UserGuide

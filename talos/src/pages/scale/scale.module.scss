@@ -106,15 +106,8 @@
             border-radius: 2px;
             transform: scaleY(var(--scale));
             transform-origin: bottom;
-            transition:
-                transform 0.4s ease,
-                box-shadow 0.1s ease;
-            box-shadow:
-                0 0 3px 0.5px rgba($black-0, 0.4),
-                0 calc(1.5px * max(1, min(10, 1 / max(0.1, var(--scale))))) 4px
-                    0.5px rgba($black-0, 0.2),
-                0 calc(-1.5px * max(1, min(10, 1 / max(0.1, var(--scale))))) 4px
-                    0.5px rgba($black-0, 0.2); // make shadow grow with scale
+            transition: transform 0.4s ease;
+            box-shadow: 0 0 3px 0.5px rgba($black-0, 0.4);
         }
     }
 }
@@ -186,17 +179,10 @@
     border-radius: 3px;
     transform: scaleY(min(var(--scale), 1));
     transform-origin: bottom;
-    transition:
-        transform 0.2s ease,
-        box-shadow 0.1s ease;
-    box-shadow:
-        0 0 3px 0.5px rgba($black-0, 0.4),
-        0 calc(1.5px * max(1, min(10, 1 / max(0.1, var(--scale))))) 4px
-            0.5px rgba($black-0, 0.2),
-        0 calc(-1.5px * max(1, min(10, 1 / max(0.1, var(--scale))))) 4px
-            0.5px rgba($black-0, 0.2);
+    transition: transform 0.2s ease;
+    box-shadow: 0 0 3px 0.5px rgba($black-0, 0.4);
 }
 
 .scaleContainerMobile.dragging .scalerMobile {
-    transition: box-shadow 0.1s ease;
+    transition: none;
 }

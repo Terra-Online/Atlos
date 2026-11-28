@@ -255,6 +255,7 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
     const [detailOpen, setDetailOpen] = useState(false);
     const presence = usePresence({ open: detailOpen && Boolean(currentPoint), exitDuration: DETAIL_EXIT_DURATION_MS, ownerDocument });
     const detailPhase = presence.phase === 'unmounted' ? 'hidden' : presence.phase;
+    const detailPresent = presence.present && Boolean(currentPoint);
     const ref = useRef<HTMLDivElement | null>(null);
     const fontRef = useFontRegion([
         { faces: ['db'], text: pointName, localized: 'game' },
@@ -272,6 +273,15 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
     const generalPanelRef = useRef<HTMLDivElement | null>(null);
     const commentsPanelRef = useRef<HTMLDivElement | null>(null);
     const [hasOpenedComments, setHasOpenedComments] = useState(false);
+
+    useLayoutEffect(() => {
+        if (inline || !detailPresent) return;
+        const app = ref.current?.closest('.app');
+        if (!app) return;
+        app.setAttribute('data-map-point-detail-floating', 'true');
+        return () => app.removeAttribute('data-map-point-detail-floating');
+    }, [inline, detailPresent, ownerDocument]);
+
     const updateDetailHeight = useCallback(() => {
         const container = ref.current;
         const header = headerRef.current;
@@ -306,8 +316,15 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
         const naturalHeight = headerHeight + tabsHeight + activePanelHeight;
         const maxHeight = Math.max(0, Math.min(view.innerHeight * 0.8, getElementMaxHeight(container)));
         const nextHeight = Math.ceil(Math.min(naturalHeight, maxHeight));
-        container.style.setProperty('--detail-panel-height', `${nextHeight}px`);
-        container.style.setProperty('--detail-content-height', `${Math.max(0, nextHeight - headerHeight - tabsHeight)}px`);
+        const panelHeight = `${nextHeight}px`;
+        const contentHeight = `${Math.max(0, nextHeight - headerHeight - tabsHeight)}px`;
+        // Inline values cache the last measurement for this particular mounted panel.
+        if (container.style.getPropertyValue('--detail-panel-height') !== panelHeight) {
+            container.style.setProperty('--detail-panel-height', panelHeight);
+        }
+        if (container.style.getPropertyValue('--detail-content-height') !== contentHeight) {
+            container.style.setProperty('--detail-content-height', contentHeight);
+        }
     }, [activeTab, ownerDocument]);
     
     // 当 currentPoint 更新时，显示 detail
@@ -334,69 +351,47 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
     );
 
     useLayoutEffect(() => {
-        if (!currentPoint || detailPhase === 'hidden') return;
+        if (!detailPresent) return;
         updateDetailHeight();
-    }, [
-        currentPoint,
-        detailPhase,
-        activeTab,
-        hasFullText,
-        highlightComment,
-        pointName,
-        statItems,
-        updateDetailHeight,
-    ]);
-
-    useEffect(() => {
-        if (detailPhase === 'hidden' || typeof ResizeObserver === 'undefined') return undefined;
-        const resizeObserver = new ResizeObserver(() => updateDetailHeight());
-        if (headerRef.current) resizeObserver.observe(headerRef.current);
-        if (tabsRef.current) resizeObserver.observe(tabsRef.current);
-        if (generalPanelRef.current) resizeObserver.observe(generalPanelRef.current);
-        if (commentsPanelRef.current) resizeObserver.observe(commentsPanelRef.current);
-        return () => resizeObserver.disconnect();
-    }, [detailPhase, updateDetailHeight]);
+    }, [currentPointId, detailPresent, updateDetailHeight]);
 
     useEffect(() => {
         const view = ownerDocument?.defaultView;
-        if (detailPhase === 'hidden' || !view || typeof MutationObserver === 'undefined') return undefined;
+        if (!detailPresent || !view) return;
         let frameId: number | undefined;
         const scheduleUpdate = () => {
-            if (frameId) view.cancelAnimationFrame(frameId);
+            if (frameId !== undefined) return;
             frameId = view.requestAnimationFrame(() => {
                 frameId = undefined;
                 updateDetailHeight();
             });
         };
-        const mutationObserver = new MutationObserver(scheduleUpdate);
-        if (generalPanelRef.current) {
-            mutationObserver.observe(generalPanelRef.current, {
-                attributes: true,
-                childList: true,
-                characterData: true,
-                subtree: true,
-            });
-        }
-        if (commentsPanelRef.current) {
-            mutationObserver.observe(commentsPanelRef.current, {
-                attributes: true,
-                childList: true,
-                characterData: true,
-                subtree: true,
-            });
-        }
-        return () => {
-            if (frameId) view.cancelAnimationFrame(frameId);
-            mutationObserver.disconnect();
-        };
-    }, [detailPhase, updateDetailHeight, ownerDocument]);
+        const resizeObserver = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(scheduleUpdate);
+        if (headerRef.current) resizeObserver?.observe(headerRef.current);
+        if (tabsRef.current) resizeObserver?.observe(tabsRef.current);
+        const activePanel = activeTab === 'comments' ? commentsPanelRef.current : generalPanelRef.current;
+        // The comments viewport uses our measured height. Observe its composer instead.
+        const naturalBox = activeTab === 'comments'
+            ? activePanel?.querySelector('[data-comment-input="true"]')
+            : activePanel;
+        if (naturalBox) resizeObserver?.observe(naturalBox);
 
-    useEffect(() => {
-        if (detailPhase === 'hidden') return undefined;
-        const view = ownerDocument?.defaultView;
-        view?.addEventListener('resize', updateDetailHeight);
-        return () => view?.removeEventListener('resize', updateDetailHeight);
-    }, [detailPhase, updateDetailHeight, ownerDocument]);
+        const mutationObserver = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(scheduleUpdate);
+        if (activePanel) {
+            mutationObserver?.observe(activePanel, {
+                childList: true,
+                characterData: true,
+                subtree: true,
+            });
+        }
+        view.addEventListener('resize', scheduleUpdate);
+        return () => {
+            if (frameId !== undefined) view.cancelAnimationFrame(frameId);
+            resizeObserver?.disconnect();
+            mutationObserver?.disconnect();
+            view.removeEventListener('resize', scheduleUpdate);
+        };
+    }, [activeTab, currentPointId, detailPresent, hasOpenedComments, updateDetailHeight, ownerDocument]);
 
     useEffect(() => {
         contentRef.current?.scrollTo({ top: 0 });

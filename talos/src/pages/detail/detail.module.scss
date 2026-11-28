@@ -60,7 +60,7 @@
     transition:
         height 0.28s $standard-curve,
         transform 0.3s $standard-curve;
-    will-change: height, transform;
+    will-change: transform;
     user-select: none;
 
     &[data-state='open'] {

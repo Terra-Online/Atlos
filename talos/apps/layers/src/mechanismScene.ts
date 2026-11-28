@@ -33,7 +33,8 @@ function wheelGeometry(radius: number, halfWidth: number) {
     return geometry;
 }
 
-function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, world: (point: Position) => Vector3, frame: Group) {
+function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, world: (point: Position) => Vector3,
+    frame: Group, material: MeshStandardMaterial) {
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute(item.vertices, 3));
     geometry.setIndex(item.indices);
@@ -45,10 +46,7 @@ function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, wor
     const length = distances[distances.length - 1];
     const first = points.findIndex((point) => Math.hypot(point.x - points[0].x, point.z - points[0].z) > 0.01);
     const initialYaw = first > 0 ? Math.atan2(points[first].x - points[0].x, points[first].z - points[0].z) : 0;
-    const mesh = new Mesh(geometry, new MeshStandardMaterial({
-        color: colors[item.kind], side: DoubleSide, roughness: 0.72, depthWrite: false,
-    }));
-    mesh.renderOrder = 1;
+    const mesh = new Mesh(geometry, material);
     frame.add(mesh);
     return { path, mesh, sample(elapsed: number) {
         let distance = elapsed * item.rate;
@@ -75,7 +73,8 @@ function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, wor
     } };
 }
 
-function wheelTrack(item: Extract<Mechanism, { kind: 'wheel' }>, world: (point: Position) => Vector3, frame: Group) {
+function wheelTrack(item: Extract<Mechanism, { kind: 'wheel' }>, world: (point: Position) => Vector3,
+    frame: Group, geometry: BufferGeometry, material: MeshStandardMaterial) {
     frame.position.copy(world(item.center));
     const carrier = new Group();
     carrier.quaternion.setFromUnitVectors(forward, new Vector3(...item.axis).normalize());
@@ -87,9 +86,7 @@ function wheelTrack(item: Extract<Mechanism, { kind: 'wheel' }>, world: (point: 
             .applyQuaternion(carrier.quaternion);
         return new Vector3(x, y, z * worldZDirection).add(frame.position);
     });
-    const mesh = new Mesh(wheelGeometry(item.radius, item.halfWidth),
-        new MeshStandardMaterial({ color: colors.wheel, roughness: 0.76, depthWrite: false }));
-    mesh.renderOrder = 1;
+    const mesh = new Mesh(geometry, material);
     carrier.add(mesh);
     return { path, mesh, sample(elapsed: number) {
         mesh.rotation.z = (elapsed % item.period) * turn / item.period * item.sign;
@@ -99,42 +96,71 @@ function wheelTrack(item: Extract<Mechanism, { kind: 'wheel' }>, world: (point: 
 
 export function createMechanismLayer(region: Region, world: (point: Position) => Vector3, tierById: ReadonlyMap<number, number>) {
     const group = new Group();
-    const tracks = (region.mechanisms ?? []).map((item) => {
+    const materials = {
+        rock: new MeshStandardMaterial({ color: colors.rock, side: DoubleSide, roughness: 0.72, depthWrite: false }),
+        lotus: new MeshStandardMaterial({ color: colors.lotus, side: DoubleSide, roughness: 0.72, depthWrite: false }),
+        wheel: new MeshStandardMaterial({ color: colors.wheel, roughness: 0.76, depthWrite: false }),
+    };
+    const wheels = new Map<string, BufferGeometry>();
+    const getWheel = (item: Extract<Mechanism, { kind: 'wheel' }>) => {
+        const key = `${item.radius}:${item.halfWidth}`;
+        let geometry = wheels.get(key);
+        if (!geometry) {
+            geometry = wheelGeometry(item.radius, item.halfWidth);
+            wheels.set(key, geometry);
+        }
+        return geometry;
+    };
+    const tracks = (region.mechanisms ?? []).map((item, index) => {
         const frame = new Group();
         frame.scale.set(1, item.kind === 'wheel' ? 1 : heightScale, worldZDirection);
         group.add(frame);
-        const track = item.kind === 'wheel' ? wheelTrack(item, world, frame) : platformTrack(item, world, frame);
-        track.sample(0);
-        return { ...track, item, frame };
+        const { path, mesh, sample } = item.kind === 'wheel'
+            ? wheelTrack(item, world, frame, getWheel(item), materials.wheel)
+            : platformTrack(item, world, frame, materials[item.kind]);
+        // These meshes don't write depth, so keep the authored draw order across shared materials.
+        mesh.renderOrder = index + 1;
+        sample(0);
+        const segments: number[] = [];
+        for (let i = 1; i < path.length; i++) segments.push(...path[i - 1], ...path[i]);
+        const tiers = new Set(item.floors.map((id) => tierById.get(id)));
+        return { mesh, sample, frame, segments, tiers };
     });
-    const line = new LineSegments2(new LineSegmentsGeometry(),
+    const empty = new LineSegmentsGeometry();
+    const line = new LineSegments2(empty,
         new LineMaterial({ color: '#a3f2ef', linewidth: 1.5, dashed: true, dashSize: 4, gapSize: 2 }));
+    const byFloor = new Map<number | null, LineSegmentsGeometry>();
+    for (const floor of [null, ...new Set(tierById.values())]) {
+        const paths: number[] = [];
+        for (const { segments, tiers } of tracks) {
+            if (floor === null || tiers.has(floor)) paths.push(...segments);
+        }
+        if (paths.length) {
+            line.geometry = new LineSegmentsGeometry().setPositions(paths);
+            line.computeLineDistances();
+            byFloor.set(floor, line.geometry);
+        }
+    }
     group.add(line);
     let elapsed = 0;
     let previous: number | undefined;
     return {
         group,
         focus(floor: number | null) {
-            const paths: number[] = [];
-            for (const { frame, item, path } of tracks) {
-                frame.visible = floor === null || item.floors.some((id) => tierById.get(id) === floor);
-                if (!frame.visible) continue;
-                for (let i = 1; i < path.length; i++) paths.push(...path[i - 1], ...path[i]);
+            for (const { frame, tiers } of tracks) {
+                frame.visible = floor === null || tiers.has(floor);
             }
-            line.visible = paths.length > 0;
-            line.geometry.dispose();
-            line.geometry = new LineSegmentsGeometry();
-            if (paths.length) {
-                line.geometry.setPositions(paths);
-                line.computeLineDistances();
-            }
+            line.geometry = byFloor.get(floor) ?? empty;
+            line.visible = line.geometry !== empty;
         },
         restart() {
             elapsed = 0;
             previous = undefined;
             for (const { sample } of tracks) sample(0);
         },
-        scaleDashes(scale: number) { line.material.dashScale = scale; },
+        scaleDashes(scale: number) {
+            if (line.material.dashScale !== scale) line.material.dashScale = scale;
+        },
         update(time: number, playing: boolean) {
             if (!playing) {
                 previous = undefined;
@@ -147,11 +173,11 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
             return animate;
         },
         dispose() {
-            for (const { mesh } of tracks) {
-                mesh.geometry.dispose();
-                mesh.material.dispose();
-            }
-            line.geometry.dispose();
+            const geometries = new Set(tracks.map(({ mesh }) => mesh.geometry));
+            for (const geometry of geometries) geometry.dispose();
+            for (const material of Object.values(materials)) material.dispose();
+            for (const geometry of byFloor.values()) geometry.dispose();
+            empty.dispose();
             line.material.dispose();
             group.clear();
         },

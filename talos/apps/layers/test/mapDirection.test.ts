@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OrthographicCamera, Vector3 } from 'three';
-import { createFloorGeometry, worldZDirection } from '../src/floorMesh.ts';
+import { Box3, OrthographicCamera, Vector3 } from 'three';
+import { cameraDirection, createFloorGeometry, getFloorFitPoints, refineFloorFitBounds, worldZDirection } from '../src/floorMesh.ts';
 import { projectPortalArrow } from '../src/portalArrow.ts';
 
 test('keeps east to the right and north up while preserving upward mesh normals', () => {
@@ -34,14 +34,57 @@ test('gives exposed deck edges depth without drawing a wall along the internal d
     }, new Vector3(), [0, 20]);
     const positions = geometry.getAttribute('position');
     const colors = geometry.getAttribute('color');
+    const normals = geometry.getAttribute('normal');
+    const center = new Vector3(2, 0, -2);
+    const outside = new Vector3();
     assert.equal(positions.count, 4 + 4 * 4);
     assert.equal(geometry.index?.count, 6 + 4 * 6);
     for (let edge = 4; edge < positions.count; edge += 4) {
         assert.equal(positions.getY(edge), 0);
         assert(positions.getY(edge + 2) < 0);
         assert(colors.getX(edge + 2) < colors.getX(edge));
+        outside.fromBufferAttribute(positions, edge).sub(center);
+        assert(new Vector3().fromBufferAttribute(normals, edge).dot(outside) > 0);
     }
     geometry.dispose();
+});
+
+test('fits the complete terrain and rims from default and orbited camera angles', () => {
+    const positions: number[] = [], indices: number[] = [];
+    for (let i = 0; i < 40; i++) {
+        const x = i - 20, y = Math.sin(i) * 4, z = Math.cos(i) * 8;
+        positions.push(x, y, z, x, y + 1, z + 3, x + 3, y, z);
+        indices.push(i * 3, i * 3 + 1, i * 3 + 2);
+    }
+    const batch = { id: 1, positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+    const camera = new OrthographicCamera();
+    let neededRefinement = false;
+    for (const origin of [new Vector3(), new Vector3(62, 3, -72)]) {
+        const geometry = createFloorGeometry(batch, origin, [-4, 5]);
+        const points = getFloorFitPoints(geometry);
+        assert(points && points.length <= 32);
+        const positions = geometry.getAttribute('position');
+        const point = new Vector3();
+        for (const direction of [cameraDirection, new Vector3(-3, 1, 2), new Vector3(4, 0.5, -3)]) {
+            camera.position.copy(direction).multiplyScalar(100);
+            camera.lookAt(0, 0, 0);
+            camera.updateMatrixWorld();
+            const inverse = camera.matrixWorldInverse;
+            const cached = new Box3().setFromPoints(points.map((vertex) => vertex.clone().applyMatrix4(inverse)));
+            const full = new Box3();
+            for (let i = 0; i < positions.count; i++) {
+                full.expandByPoint(point.fromBufferAttribute(positions, i).applyMatrix4(inverse));
+            }
+            if (direction !== cameraDirection) {
+                neededRefinement ||= cached.min.distanceTo(full.min) > 1e-6 || cached.max.distanceTo(full.max) > 1e-6;
+                refineFloorFitBounds(geometry, cached, inverse);
+            }
+            assert(cached.min.distanceTo(full.min) < 1e-6);
+            assert(cached.max.distanceTo(full.max) < 1e-6);
+        }
+        geometry.dispose();
+    }
+    assert(neededRefinement);
 });
 
 test('projects both portal arrow axes and reverses the heading when orbiting around the portal', () => {

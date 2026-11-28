@@ -3,42 +3,38 @@ import type { ZoomMap } from '@/pages/scale/scale';
 import styles from '@/pages/scale/scale.module.scss';
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
-const calcScale = (z: number, min: number, max: number) => clamp((z - min) / (max - min), 0, 1);
+const calcScale = (z: number, min: number, max: number) => max > min ? clamp((z - min) / (max - min), 0, 1) : 0;
 
 const ScaleMobile = ({ map }: { map: ZoomMap }) => {
-    const [zoomLevel, setZoomLevel] = useState(map?.getZoom() ?? 0);
-    const [bounds, setBounds] = useState({
-        min: map?.getMinZoom() ?? 0,
-        max: map?.getMaxZoom() ?? 3,
-    });
     const [dragging, setDragging] = useState(false);
 
     const wrapRef = useRef<HTMLDivElement>(null);
+    const scalerRef = useRef<HTMLDivElement>(null);
+    const zoomLevelRef = useRef(0);
     const touchStartRef = useRef<number | null>(null);
     const initialZoomRef = useRef<number | null>(null);
     const draggingWasEnabledRef = useRef(false);
-    const frameRef = useRef<number | null>(null);
     const zoomFrameRef = useRef<number | null>(null);
     const pendingZoomRef = useRef<number | null>(null);
 
-    // Derived ratio was unused; removed to avoid unused variable warning
-
     const setUIScale = useCallback((s: number) => {
-        if (frameRef.current) cancelAnimationFrame(frameRef.current);
-        frameRef.current = requestAnimationFrame(() => {
-            wrapRef.current?.style.setProperty('--scale', s.toString());
-            frameRef.current = null;
-        });
+        const style = scalerRef.current?.style;
+        const scale = String(s);
+        if (style && style.getPropertyValue('--scale') !== scale) {
+            style.setProperty('--scale', scale);
+        }
     }, []);
 
     const snapZoom = useCallback(
         (z: number) => {
-            const clamped = clamp(z, bounds.min, bounds.max);
-            const snap = map?.options?.zoomSnap ?? 0;
+            const min = map.getMinZoom();
+            const max = map.getMaxZoom();
+            const clamped = clamp(z, min, max);
+            const snap = map.options.zoomSnap ?? 0;
             if (snap <= 0) return clamped;
-            return clamp(Math.round(clamped / snap) * snap, bounds.min, bounds.max);
+            return clamp(Math.round(clamped / snap) * snap, min, max);
         },
-        [map, bounds]
+        [map]
     );
 
     const cancelPendingZoom = useCallback(() => {
@@ -72,19 +68,21 @@ const ScaleMobile = ({ map }: { map: ZoomMap }) => {
         setDragging(true);
         const y = e.touches[0].clientY;
         touchStartRef.current = y;
-        initialZoomRef.current = zoomLevel;
-    }, [map, zoomLevel, cancelPendingZoom]);
+        initialZoomRef.current = zoomLevelRef.current;
+    }, [map, cancelPendingZoom]);
 
     const onTouchMove = useCallback((e: React.TouchEvent) => {
         e.stopPropagation();
         if (touchStartRef.current === null || !wrapRef.current || initialZoomRef.current === null) return;
         const deltaY = touchStartRef.current - e.touches[0].clientY;
         const h = wrapRef.current.getBoundingClientRect().height || 1;
-        const dz = (deltaY / h) * (bounds.max - bounds.min);
-        const newZoom = clamp(initialZoomRef.current + dz, bounds.min, bounds.max);
-        setUIScale(calcScale(newZoom, bounds.min, bounds.max));
+        const min = map.getMinZoom();
+        const max = map.getMaxZoom();
+        const dz = (deltaY / h) * (max - min);
+        const newZoom = clamp(initialZoomRef.current + dz, min, max);
+        setUIScale(calcScale(newZoom, min, max));
         scheduleZoom(newZoom);
-    }, [bounds, setUIScale, scheduleZoom]);
+    }, [map, setUIScale, scheduleZoom]);
 
     const onTouchEnd = useCallback(() => {
         if (!map) return;
@@ -92,50 +90,34 @@ const ScaleMobile = ({ map }: { map: ZoomMap }) => {
         const clamped = snapZoom(pendingZoomRef.current ?? map.getZoom());
         pendingZoomRef.current = null;
         map.setZoom(clamped, { animate: true });
-        setZoomLevel(clamped);
-        setUIScale(calcScale(clamped, bounds.min, bounds.max));
+        zoomLevelRef.current = clamped;
+        setUIScale(calcScale(clamped, map.getMinZoom(), map.getMaxZoom()));
         setDragging(false);
         if (draggingWasEnabledRef.current) map.dragging.enable();
         draggingWasEnabledRef.current = false;
         touchStartRef.current = null;
         initialZoomRef.current = null;
-    }, [map, bounds, snapZoom, setUIScale, cancelPendingZoom]);
+    }, [map, snapZoom, setUIScale, cancelPendingZoom]);
 
     // --- Sync with map zoom ---
     useEffect(() => {
-        if (!map) return;
         const sync = () => {
             const z = map.getZoom();
-            setZoomLevel(z);
-            setUIScale(calcScale(z, bounds.min, bounds.max));
+            zoomLevelRef.current = z;
+            setUIScale(calcScale(z, map.getMinZoom(), map.getMaxZoom()));
         };
+        sync();
         map.on('zoom', sync);
+        map.on('zoomend', sync);
+        map.on('talos:regionSwitched', sync);
         return () => {
             map.off('zoom', sync);
-        };
-    }, [map, bounds, setUIScale]);
-
-    // --- Init ---
-    useEffect(() => {
-        if (!map) return;
-        
-        const updateBounds = () => {
-            const min = map.getMinZoom(), max = map.getMaxZoom();
-            setBounds({ min, max });
-            setZoomLevel(map.getZoom());
-            setUIScale(calcScale(map.getZoom(), min, max));
-        };
-
-        updateBounds();
-        map.on('talos:regionSwitched', updateBounds);
-        
-        return () => {
-            map.off('talos:regionSwitched', updateBounds);
+            map.off('zoomend', sync);
+            map.off('talos:regionSwitched', sync);
         };
     }, [map, setUIScale]);
 
     useEffect(() => () => {
-        if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
         cancelPendingZoom();
         // A responsive layout change can remove the mobile control mid-touch.
         // Release only the dragging lock acquired by this gesture.
@@ -155,7 +137,7 @@ const ScaleMobile = ({ map }: { map: ZoomMap }) => {
                 onTouchEnd={onTouchEnd}
                 onTouchCancel={onTouchEnd}
             >
-                <div className={styles.scalerMobile} />
+                <div className={styles.scalerMobile} ref={scalerRef} />
             </div>
         </div>
     );

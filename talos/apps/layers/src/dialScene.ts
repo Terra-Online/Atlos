@@ -14,9 +14,12 @@ interface Runtime {
     select: (subregion: string) => void;
     reset: () => void;
     setSize: (size: number) => void;
+    refresh: () => void;
     maxSize: () => number;
     dispose: () => void;
 }
+
+type DialWindow = Window & { atlosDial?: Promise<Runtime>; atlosDispose?: () => void };
 
 class ZoomEvents extends Evented {}
 const defaultSize = 750;
@@ -30,6 +33,7 @@ export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], re
     iframe.style.cssText = 'display:block;width:100%;height:100%;border:0;visibility:hidden';
     iframe.src = new URL('dial/index.html', new URL(import.meta.env.BASE_URL, location.origin)).href;
     const events = new ZoomEvents();
+    let zoomEndTimer: number | undefined;
     const lifetime = new AbortController();
     let runtime: Runtime | undefined;
     let dragging = true;
@@ -38,13 +42,14 @@ export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], re
         onLabels(labels, width, height);
         if (value !== size) {
             size = value;
+            window.clearTimeout(zoomEndTimer);
+            zoomEndTimer = window.setTimeout(() => events.fire('zoomend'), 120);
             events.fire('zoom');
-            events.fire('zoomend');
         }
     };
     const ready = new Promise<ReadonlySet<string>>((resolve, reject) => {
         iframe.addEventListener('load', () => {
-            const child = iframe.contentWindow as (Window & { atlosDial?: Promise<Runtime> }) | null;
+            const child = iframe.contentWindow as DialWindow | null;
             if (!child?.atlosDial) {
                 reject(new Error('The RegionMap3D renderer could not load'));
                 return;
@@ -57,7 +62,7 @@ export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], re
                 iframe.style.visibility = 'visible';
                 resolve(new Set(native));
             }).catch(reject);
-        }, { once: true });
+        }, { once: true, signal: lifetime.signal });
         lifetime.signal.addEventListener('abort', () => reject(lifetime.signal.reason), { once: true });
     });
     void ready.catch(() => {});
@@ -82,7 +87,7 @@ export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], re
         mode: 'dial' as const,
         ready,
         zoom,
-        refresh() {}, // The reference renderer projects labels every frame.
+        refresh() { runtime?.refresh(); },
         readyTerrain: (_subregion: string) => undefined,
         focus(_regionKey: string | null) { runtime?.reset(); },
         addArea(subregion: string, geometry: Geometry, landmark?: Landmark) { runtime?.addArea(subregion, geometry, landmark); },
@@ -101,8 +106,10 @@ export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], re
             });
         },
         dispose() {
+            window.clearTimeout(zoomEndTimer);
             lifetime.abort();
-            runtime?.dispose();
+            if (runtime) runtime.dispose();
+            else (iframe.contentWindow as DialWindow | null)?.atlosDispose?.();
             iframe.remove();
         },
     };

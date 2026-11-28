@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { preloadMapFonts } from '@/locale';
 import { loadSubregionMarkers } from '@/data/marker';
 import { REGION_DICT } from '@/data/map';
@@ -6,7 +6,7 @@ import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
 import useViewState, { type LayerView } from '@/store/viewState';
 import { hasLayerPreview, writeMapHistory, type MapScope, type MapView } from '@/services/routing/mapView';
-import { findLayerPointLevel, isLayerLevel, loadRegion, loadRegionIndex, type Destination, type Region, type RegionIndex } from './region';
+import { findLayerPointLevel, isLayerLevel, loadRegion, loadRegionIndex, type Destination, type Floor, type Region, type RegionIndex } from './region';
 import type { ZoomMap } from '@/pages/scale/scale';
 import { LayersCanvas } from './LayersCanvas';
 import { MapControls } from './MapControls';
@@ -15,6 +15,9 @@ import { WorldCanvas, WorldControls, type OverviewScene } from './WorldCanvas';
 import type { WorldMode } from './world';
 import type { MapScene, RegionView } from './scene';
 import styles from './layers.module.scss';
+
+const MemoizedMapControls = memo(MapControls);
+const emptyFloors: Floor[] = [];
 
 export interface LayerChrome {
     zoom?: ZoomMap;
@@ -182,34 +185,41 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
         setWorldRegionKey(undefined);
     }, []);
 
+    const onResetView = useCallback(() => {
+        if (worldRegionKey) {
+            worldRef.current?.focus(worldRegionKey);
+            return;
+        }
+        setFloor(null);
+        sceneRef.current?.resetView();
+    }, [worldRegionKey]);
+
+    const region = current?.region;
+    const busy = Boolean(request && request !== current?.destination && !error);
+    const controlRegionKey = worldRegionKey ?? region?.regionKey ?? request?.regionKey ?? entryScope.regionKey;
+    const controlSubregion = worldOpen ? null : region?.subregion ?? request?.subregion ?? entryScope.subregionKey;
+    const preparing = busy ? request?.regionKey ?? null : null;
+    const floors = worldOpen ? emptyFloors : region?.floors ?? emptyFloors;
+    const controlFloor = worldOpen ? null : floor;
+    const controls = useCallback((sidebarOpen: boolean) => <MemoizedMapControls sidebarOpen={sidebarOpen}
+        currentRegionKey={controlRegionKey} subregion={controlSubregion} preparing={preparing}
+        floors={floors} floor={controlFloor} onFloor={setFloor} onSelectRegion={selectRegion}
+        onSelectView={onSelectView} onResetView={onResetView} />,
+    [controlRegionKey, controlSubregion, preparing, floors, controlFloor, selectRegion, onSelectView, onResetView]);
+
+    const showLegend = Boolean(scene && region && !error);
+    const legend = useMemo(() => {
+        if (worldOpen) return <WorldControls mode={worldMode} busy={busy} onMode={setWorldMode} onClose={closeWorld} />;
+        if (showLegend && region) return <LayerLegend region={region} floor={floor}
+            playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms}
+            showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} onWorld={openWorld} />;
+        return undefined;
+    }, [worldOpen, worldMode, busy, closeWorld, showLegend, region, floor, playingMechanisms, showLandmarks, openWorld]);
+
+    const zoom = worldOpen ? worldScene?.zoom : scene?.zoom;
     useLayoutEffect(() => {
-        const busy = Boolean(request && request !== current?.destination && !error);
-        onChromeChange({
-            overview: worldOpen,
-            zoom: worldOpen ? worldScene?.zoom : scene?.zoom,
-            legend: worldOpen
-                ? <WorldControls mode={worldMode} busy={busy} onMode={setWorldMode} onClose={closeWorld} />
-                : scene && current && !error ? <LayerLegend region={current.region} floor={floor}
-                playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms}
-                showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} onWorld={openWorld} /> : undefined,
-            controls: (sidebarOpen) => <MapControls sidebarOpen={sidebarOpen}
-                currentRegionKey={worldRegionKey ?? current?.region.regionKey ?? request?.regionKey ?? entryScope.regionKey}
-                subregion={worldOpen ? null : current?.region.subregion ?? request?.subregion ?? entryScope.subregionKey}
-                preparing={busy ? request?.regionKey ?? null : null}
-                floors={worldOpen ? [] : current?.region.floors ?? []} floor={worldOpen ? null : floor} onFloor={setFloor}
-                onSelectRegion={selectRegion}
-                onSelectView={onSelectView}
-                onResetView={() => {
-                    if (worldRegionKey) {
-                        worldRef.current?.focus(worldRegionKey);
-                        return;
-                    }
-                    setFloor(null);
-                    scene?.resetView();
-                }} />,
-        });
-    }, [closeWorld, current, entryScope, error, floor, onChromeChange, onSelectView, openWorld,
-        playingMechanisms, request, scene, selectRegion, showLandmarks, worldMode, worldOpen, worldScene, worldRegionKey]);
+        onChromeChange({ overview: worldOpen, zoom, legend, controls });
+    }, [onChromeChange, worldOpen, zoom, legend, controls]);
     useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
 
     return <div className={styles.surface}>

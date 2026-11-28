@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createMarkerOcclusion } from '../src/annotationLayout.ts';
+import { createMarkerOcclusion, markerBounds } from '../src/annotationLayout.ts';
 
 test('dims only substantially covered markers and restores full opacity as they separate', () => {
     const behind = (distance: number, pinned = false) => {
@@ -13,4 +13,17 @@ test('dims only substantially covered markers and restores full opacity as they 
     assert.equal(behind(18), 1);
     assert.equal(behind(100), 1);
     assert.equal(behind(0, true), 1);
+});
+
+test('reuses projected bounds and clears overlap between frames across the grid origin', () => {
+    const occlude = createMarkerOcclusion();
+    const front = markerBounds(2, 4, false);
+    const back = markerBounds(2, 4, false);
+    assert.equal(occlude.add(front, false, 1), 1);
+    assert.equal(occlude.add(back, false, 1), 0.64);
+
+    occlude.clear();
+    markerBounds(90, 4, false, front);
+    assert.equal(occlude.add(front, false, 1), 1);
+    assert.equal(occlude.add(back, false, 1), 1);
 });

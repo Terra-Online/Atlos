@@ -44,10 +44,11 @@ export function buildValleyFog(bounds, texture, shared) {
                     vec3 safeRay = sign(ray + vec3(0.00001)) * max(abs(ray), vec3(0.0001));
                     vec3 exitAt = max((vec3(-1.) - volumePosition) / safeRay,
                         (vec3(1.) - volumePosition) / safeRay);
-                    float stride = max(0., min(exitAt.x, min(exitAt.y, exitAt.z))) / 16.;
+                    float stride = max(0., min(exitAt.x, min(exitAt.y, exitAt.z))) / 8.;
+                    float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
                     float density = 0.;
-                    for (int step = 0; step < 16; ++step) {
-                        vec3 p = volumePosition + ray * (float(step) + .5) * stride;
+                    for (int step = 0; step < 8; ++step) {
+                        vec3 p = volumePosition + ray * (float(step) + mix(.2, .8, jitter)) * stride;
                         float edge = 1. - smoothstep(.30, 1., dot(p, p));
                         vec2 uv = p.xz * .45 + .5 + vec2(time * .006 + phase, p.y * .12);
                         vec4 mask = texture2D(fogMask, fract(uv));
@@ -73,7 +74,10 @@ export function buildValleyFog(bounds, texture, shared) {
             bounds.min.z + span.z * z,
         );
         volume.scale.set(span.x * rx, Math.max(1.5, span.y * .23), span.z * rz);
+        const previousWorld = new THREE.Matrix4();
         volume.onBeforeRender = () => {
+            if (previousWorld.equals(volume.matrixWorld)) return;
+            previousWorld.copy(volume.matrixWorld);
             inverse.copy(volume.matrixWorld).invert();
             material.uniforms.worldToLocal.value.setFromMatrix4(inverse);
         };

@@ -71,31 +71,44 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     useLayoutEffect(() => {
         if (!world || world.renderer.mode !== mode || !regions.length || !host.current || !overlay.current) return;
         const buttons = new Map([...overlay.current.querySelectorAll<HTMLButtonElement>('[data-world-area]')]
-            .map((button) => [button.dataset.worldArea!, button]));
+            .map((button) => [button.dataset.worldArea!, {
+                button, width: 0, height: 0, visibility: button.style.visibility, transform: button.style.transform,
+                bounds: { left: 0, right: 0, top: 0, bottom: 0 },
+            }]));
         const subregions = new Set(regions.map(({ subregion }) => subregion));
-        const dimensions = new Map<string, [number, number]>();
         const resize = new ResizeObserver((entries) => {
             for (const { target } of entries) {
                 const button = target as HTMLButtonElement;
-                dimensions.set(button.dataset.worldArea!, [button.offsetWidth, button.offsetHeight]);
+                const entry = buttons.get(button.dataset.worldArea!)!;
+                entry.width = button.offsetWidth;
+                entry.height = button.offsetHeight;
             }
             map?.refresh();
         });
-        for (const button of buttons.values()) resize.observe(button);
+        for (const { button } of buttons.values()) resize.observe(button);
 
+        const occupied: { left: number; right: number; top: number; bottom: number }[] = [];
+        const ordered: WorldLabel[] = [];
         function place(labels: WorldLabel[], width: number) {
-            const occupied: { left: number; right: number; top: number; bottom: number }[] = [];
-            for (const { subregion, x, y, visible } of labels.sort((a, b) => b.priority - a.priority)) {
-                const button = buttons.get(subregion);
-                if (!button) continue;
-                const [w, h] = dimensions.get(subregion) ?? [button.offsetWidth, button.offsetHeight];
-                const bounds = { left: x - w / 2 - 4, right: x + w / 2 + 4, top: y - h / 2 - 4, bottom: y + h / 2 + 4 };
-                const fits = visible && bounds.left >= 4 && bounds.right <= width - 4 && !occupied.some((other) =>
+            occupied.length = ordered.length = 0;
+            for (const label of labels) ordered.push(label);
+            ordered.sort((a, b) => b.priority - a.priority);
+            for (const { subregion, x, y, visible } of ordered) {
+                const entry = buttons.get(subregion);
+                if (!entry) continue;
+                const { button, bounds, width: w, height: h } = entry;
+                bounds.left = x - w / 2 - 4;
+                bounds.right = x + w / 2 + 4;
+                bounds.top = y - h / 2 - 4;
+                bounds.bottom = y + h / 2 + 4;
+                const fits = visible && w > 0 && h > 0 && bounds.left >= 4 && bounds.right <= width - 4 && !occupied.some((other) =>
                     bounds.left < other.right && bounds.right > other.left && bounds.top < other.bottom && bounds.bottom > other.top);
-                button.style.visibility = fits ? 'visible' : 'hidden';
+                const visibility = fits ? 'visible' : 'hidden';
+                if (visibility !== entry.visibility) button.style.visibility = entry.visibility = visibility;
                 if (fits) {
                     occupied.push(bounds);
-                    button.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)`;
+                    const transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0) translate(-50%,-50%)`;
+                    if (transform !== entry.transform) button.style.transform = entry.transform = transform;
                 }
             }
         }

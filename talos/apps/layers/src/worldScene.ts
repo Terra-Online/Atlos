@@ -1,7 +1,7 @@
 import {
     Box3, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide,
-    Group, HemisphereLight, Mesh, MeshStandardMaterial, OrthographicCamera, Raycaster, Scene,
-    Vector2, Vector3, WebGLRenderer,
+    Group, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Raycaster, Scene,
+    Vector2, Vector3, WebGLRenderer, type Intersection,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
@@ -131,10 +131,12 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         anchor.y = box.max.y + 55;
         return {
             region, origin: board.origin, holder, box, anchor,
+            label: { subregion: region.subregion, x: 0, y: 0, visible: false, priority: 0 },
             terrain: undefined as Terrain | undefined,
             surface: undefined as Surface | undefined,
         };
     }));
+    const labels = areas.map(({ label }) => label);
     const byId = new Map(areas.map((area) => [area.region.subregion, area]));
     const allBounds = new Box3();
     for (const { box } of areas) allBounds.union(box);
@@ -153,25 +155,42 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     camera.updateMatrixWorld();
     const overviewSize = allBounds.clone().applyMatrix4(camera.matrixWorldInverse).getSize(new Vector3());
     const events = new ZoomEvents();
-    let width = 0, height = 0, frame = 0, zoomBefore = camera.zoom;
+    let zoomEndTimer: number | undefined;
+    let width = 0, height = 0, frame = 0, hoverFrame = 0, zoomBefore = camera.zoom;
+    let triangles = -1;
+    let canvasRect: DOMRect;
     let hovered: string | undefined;
-    let pointer: Vector2 | undefined;
+    let hasPointer = false, hoverDirty = false;
+    const pointer = new Vector2();
+    const ndc = new Vector2();
     let gesture = false;
     let press: { id: number; x: number; y: number } | undefined;
     type Pose = { center: Vector3; zoom: number };
     let flight: { from: Pose; to: Pose; start: number; duration: number; done?: () => void } | undefined;
     const ray = new Raycaster();
     ray.firstHitOnly = true;
+    const targets: Surface[] = [];
+    const hits: Intersection[] = [];
+    const warmQueue = new Set<BufferGeometry>();
+    let cancelWarm: (() => void) | undefined;
     const projected = new Vector3();
+    const previousView = new Matrix4();
+    const previousProjection = new Matrix4();
     const viewBounds = new Box3();
     const viewSize = new Vector3(), viewCenter = new Vector3(), pan = new Vector3(), upDirection = new Vector3();
+    const flightCenter = new Vector3(), cameraDelta = new Vector3();
 
     function invalidate() {
-        if (!frame) frame = requestAnimationFrame(render);
+        if (frame) return;
+        if (hoverFrame) {
+            cancelAnimationFrame(hoverFrame);
+            hoverFrame = 0;
+        }
+        frame = requestAnimationFrame(render);
     }
     function pose(): Pose { return { center: controls.target.clone(), zoom: camera.zoom }; }
-    function apply({ center, zoom }: Pose) {
-        camera.position.add(center.clone().sub(controls.target));
+    function apply(center: Vector3, zoom: number) {
+        camera.position.add(cameraDelta.subVectors(center, controls.target));
         controls.target.copy(center);
         camera.zoom = clampZoom(zoom);
         camera.updateProjectionMatrix();
@@ -227,7 +246,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         controls.update();
         controls.enableDamping = !motion.matches;
         if (motion.matches) {
-            apply(to);
+            apply(to.center, to.zoom);
             done?.();
             invalidate();
             return;
@@ -235,13 +254,48 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         flight = { from: pose(), to, duration, start: performance.now(), done };
         invalidate();
     }
-    function hit(point: Vector2) {
-        ray.setFromCamera(point, camera);
-        const targets: Surface[] = [];
-        for (const { surface } of areas) if (surface) targets.push(surface);
-        return ray.intersectObjects(targets, false)[0]?.object.userData.subregion as string | undefined;
+    function scheduleWarm() {
+        if (cancelWarm || !warmQueue.size) return;
+        const buildNext = () => {
+            cancelWarm = undefined;
+            for (const geometry of warmQueue) {
+                warmQueue.delete(geometry);
+                if (geometry.boundsTree) continue;
+                geometry.boundsTree = new MeshBVH(geometry, { indirect: true });
+                break;
+            }
+            scheduleWarm();
+        };
+        if (typeof requestIdleCallback === 'function') {
+            const id = requestIdleCallback(buildNext, { timeout: 250 });
+            cancelWarm = () => cancelIdleCallback(id);
+        } else {
+            const id = window.setTimeout(buildNext, 16);
+            cancelWarm = () => clearTimeout(id);
+        }
     }
-    function highlight(subregion?: string) {
+    function hit(x: number, y: number) {
+        if (!canvasRect.width || !canvasRect.height) return;
+        ndc.set((x - canvasRect.left) * 2 / canvasRect.width - 1, 1 - (y - canvasRect.top) * 2 / canvasRect.height);
+        ray.setFromCamera(ndc, camera);
+        const selected = ray.intersectObjects(targets, false, hits)[0]?.object.userData.subregion as string | undefined;
+        hits.length = 0;
+        return selected;
+    }
+    function scheduleHover() {
+        if (!hasPointer || gesture || flight) return;
+        hoverDirty = true;
+        if (frame || hoverFrame) return;
+        hoverFrame = requestAnimationFrame(() => {
+            hoverFrame = 0;
+            updateHover(true);
+        });
+    }
+    function updateHover(redraw: boolean) {
+        hoverDirty = false;
+        if (hasPointer && !gesture && !flight) highlight(hit(pointer.x, pointer.y), redraw);
+    }
+    function highlight(subregion?: string, redraw = true) {
         if (hovered === subregion) return;
         hovered = subregion;
         canvas.style.cursor = hovered ? 'pointer' : '';
@@ -252,40 +306,52 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
                 surface.material.emissiveIntensity = selected ? .3 : .16;
             }
         }
-        invalidate();
+        if (redraw) invalidate();
     }
     function render(time: number) {
         frame = 0;
+        const wasFlying = !!flight;
         if (flight) {
             const current = flight;
             const t = Math.max(0, Math.min(1, (time - current.start) / current.duration));
             const p = t * t * (3 - 2 * t);
-            apply({ center: current.from.center.clone().lerp(current.to.center, p),
-                zoom: current.from.zoom * (current.to.zoom / current.from.zoom) ** p });
+            apply(flightCenter.lerpVectors(current.from.center, current.to.center, p),
+                current.from.zoom * (current.to.zoom / current.from.zoom) ** p);
             if (t >= 1) stopFlight();
         } else controls.update();
         camera.updateMatrixWorld();
         limitPan();
-        if (pointer && !gesture && !flight) highlight(hit(pointer));
+        const cameraMoved = !previousView.equals(camera.matrixWorldInverse) ||
+            !previousProjection.equals(camera.projectionMatrix);
+        if (cameraMoved) {
+            previousView.copy(camera.matrixWorldInverse);
+            previousProjection.copy(camera.projectionMatrix);
+        }
+        if (hoverDirty || cameraMoved || wasFlying) updateHover(false);
         renderer.render(scene, camera);
-        canvas.dataset.triangles = String(renderer.info.render.triangles);
-        const labels = areas.map(({ region, anchor, box }) => {
+        if (triangles !== renderer.info.render.triangles) {
+            triangles = renderer.info.render.triangles;
+            canvas.dataset.triangles = String(triangles);
+        }
+        for (const { anchor, box, label } of areas) {
             projected.copy(anchor).project(camera);
             const x = (projected.x + 1) * width / 2, y = (1 - projected.y) * height / 2;
-            return { subregion: region.subregion, x, y,
-                visible: Math.abs(projected.z) < 1 &&
-                    x > 34 && x < width - 34 && y > 86 && y < height - 100,
-                priority: box.max.x - box.min.x + (region.subregion === hovered ? 10000 : 0) };
-        });
+            label.x = x;
+            label.y = y;
+            label.visible = Math.abs(projected.z) < 1 && x > 34 && x < width - 34 && y > 86 && y < height - 100;
+            label.priority = box.max.x - box.min.x + (label.subregion === hovered ? 10000 : 0);
+        }
         onLabels(labels, width, height);
         if (zoomBefore !== camera.zoom) {
             zoomBefore = camera.zoom;
+            window.clearTimeout(zoomEndTimer);
+            zoomEndTimer = window.setTimeout(() => events.fire('zoomend'), 120);
             events.fire('zoom');
-            if (!flight) events.fire('zoomend');
         }
         if (flight) invalidate();
     }
     function resize() {
+        cacheRect();
         const previousHeight = height;
         const previousMin = controls.minZoom;
         const previousZoom = camera.zoom;
@@ -301,14 +367,16 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(width, height, false);
         camera.updateProjectionMatrix();
-        if (!previousHeight || (!flight && previousZoom <= previousMin + 1e-6)) apply(fit(allBounds));
-        else if (!flight) apply({ center: controls.target, zoom: previousZoom / previousMin * controls.minZoom });
+        if (!previousHeight || (!flight && previousZoom <= previousMin + 1e-6)) {
+            const { center, zoom } = fit(allBounds);
+            apply(center, zoom);
+        } else if (!flight) apply(controls.target, previousZoom / previousMin * controls.minZoom);
         invalidate();
     }
-    const coordinates = (event: PointerEvent) => {
-        const rect = canvas.getBoundingClientRect();
-        return new Vector2((event.clientX - rect.left) * 2 / rect.width - 1, 1 - (event.clientY - rect.top) * 2 / rect.height);
-    };
+    function cacheRect() {
+        canvasRect = canvas.getBoundingClientRect();
+        scheduleHover();
+    }
     const pointers = new Set<number>();
     const down = (event: PointerEvent) => {
         pointers.add(event.pointerId);
@@ -317,8 +385,10 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     };
     const move = (event: PointerEvent) => {
         if (press && Math.hypot(press.x - event.clientX, press.y - event.clientY) > 6) press = undefined;
-        if (event.pointerType !== 'touch') pointer = coordinates(event);
-        invalidate();
+        if (event.pointerType === 'touch') return;
+        hasPointer = true;
+        pointer.set(event.clientX, event.clientY);
+        scheduleHover();
     };
     const cancel = (event: PointerEvent) => { pointers.delete(event.pointerId); press = undefined; };
     const up = (event: PointerEvent) => {
@@ -326,16 +396,16 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             Math.hypot(press.x - event.clientX, press.y - event.clientY) <= 6;
         cancel(event);
         if (!clicked || flight) return;
-        const selected = hit(coordinates(event));
+        const selected = hit(event.clientX, event.clientY);
         if (selected) onEnter(selected);
     };
-    const leave = () => { pointer = undefined; highlight(); };
+    const leave = () => { hasPointer = false; highlight(); };
     const beginGesture = () => {
         gesture = true;
         stopFlight();
         highlight();
     };
-    const endGesture = () => { gesture = false; invalidate(); };
+    const endGesture = () => { gesture = false; invalidate(); scheduleHover(); };
     const updateMotion = () => { controls.enableDamping = !motion.matches; invalidate(); };
     controls.addEventListener('start', beginGesture);
     controls.addEventListener('end', endGesture);
@@ -346,6 +416,8 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     canvas.addEventListener('pointercancel', cancel);
     canvas.addEventListener('pointerleave', leave);
     motion.addEventListener('change', updateMotion);
+    window.addEventListener('resize', resize);
+    window.addEventListener('scroll', cacheRect, { passive: true, capture: true });
     const observer = new ResizeObserver(resize);
     observer.observe(host);
     resize();
@@ -359,7 +431,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             if (flight?.done) return;
             const next = { center: controls.target.clone(), zoom: clampZoom(2 ** level) };
             if (options?.animate) startFlight(next, 240);
-            else { stopFlight(); apply(next); invalidate(); }
+            else { stopFlight(); apply(next.center, next.zoom); invalidate(); }
         },
         zoomIn(delta: number) { this.setZoom(this.getZoom() + delta, { animate: true }); },
         zoomOut(delta: number) { this.setZoom(this.getZoom() - delta, { animate: true }); },
@@ -379,6 +451,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             const area = byId.get(subregion);
             if (!area || area.terrain) return;
             const geometry = meshGeometry(terrain.batches, area.origin, area.region.elevation);
+            // The orbit can expose back faces on steep NavMesh slopes even when their normals point up.
             const surface = new Mesh(geometry, new MeshStandardMaterial({ side: DoubleSide, vertexColors: true, roughness: .82 }));
             surface.userData.subregion = subregion;
             surface.raycast = (raycaster, hits) => {
@@ -387,8 +460,13 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
                 acceleratedRaycast.call(surface, raycaster, hits);
             };
             area.holder.add(surface);
+            surface.updateWorldMatrix(true, false);
             area.terrain = terrain;
             area.surface = surface;
+            targets.push(surface);
+            warmQueue.add(geometry);
+            scheduleWarm();
+            scheduleHover();
             invalidate();
         },
         focus(_regionKey: string | null) {
@@ -411,11 +489,17 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             });
         },
         dispose() {
+            window.clearTimeout(zoomEndTimer);
             stopFlight();
             observer.disconnect();
+            window.removeEventListener('resize', resize);
+            window.removeEventListener('scroll', cacheRect, true);
             motion.removeEventListener('change', updateMotion);
             controls.dispose();
             cancelAnimationFrame(frame);
+            cancelAnimationFrame(hoverFrame);
+            cancelWarm?.();
+            warmQueue.clear();
             for (const { surface } of areas) {
                 surface?.geometry.dispose();
                 surface?.material.dispose();
