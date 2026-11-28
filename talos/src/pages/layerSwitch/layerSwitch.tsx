@@ -37,26 +37,27 @@ export const LayerSwitch: React.FC<{
     isSidebarOpen: boolean;
     layerPreview?: boolean;
     selection?: { layers: readonly LayerType[]; layer: LayerType; select: (layer: LayerType) => void; onOpen?: () => void };
+    viewScope?: MapScope;
     onSelectView?: (view: MapView, scope: MapScope) => void;
     onPrepareLayers?: () => void;
-}> = ({ isSidebarOpen, selection, layerPreview = false, onSelectView, onPrepareLayers }) => {
+}> = ({ isSidebarOpen, selection, viewScope, layerPreview = false, onSelectView, onPrepareLayers }) => {
     const { isMobile } = useDevice();
     const t = useTranslateUI();
     const { currentRegionKey, currentSubregionKey } = useRegion();
     const visibleSubregionKey = useMarkerStore((state) => state.visibleSubregionKey);
-    const scope = { regionKey: currentRegionKey, subregionKey: currentSubregionKey ?? visibleSubregionKey };
-    const supportsPreview = hasLayerPreview(currentRegionKey);
+    const scope = viewScope ?? { regionKey: currentRegionKey, subregionKey: currentSubregionKey ?? visibleSubregionKey };
+    const supportsPreview = hasLayerPreview(scope.regionKey);
     const storedLayer = useCurrentLayer();
     const currentLayer = selection?.layer ?? storedLayer;
     const satellite = useLayerStore((state) => state.satellite);
     const setSatellite = useLayerStore((state) => state.setSatellite);
-    const supportsSatellite = hasSatelliteTiles(currentRegionKey);
+    const supportsSatellite = hasSatelliteTiles(scope.regionKey);
     const activeView = layerPreview ? 'layers' : supportsSatellite && satellite && currentLayer === 'M' ? 'satellite' : 'map';
     const setStoredLayer = useSetCurrentLayer();
     const setCurrentLayer = selection?.select ?? setStoredLayer;
     const forceLayerSubOpen = useForceLayerSubOpen();
 
-    const availableLayers = selection?.layers ?? getAvailableLayers(currentRegionKey);
+    const availableLayers = selection?.layers ?? getAvailableLayers(scope.regionKey);
     const hasSubmenu = availableLayers.length > 1 || availableLayers[0] !== 'M';
     const floorMenuView = layerPreview ? 'layers' : 'map';
     const menu = useSwitchMenu(hasSubmenu);

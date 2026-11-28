@@ -55,6 +55,7 @@ interface UIOverlayProps {
     isSidebarOpen: boolean;
     visible?: boolean;
     showVisibilityControl?: boolean;
+    showScopeIndicator?: boolean;
     onToggleUI?: () => void;
     userGuideReady?: boolean;
     mapControls?: (sidebarOpen: boolean) => React.ReactNode;
@@ -69,6 +70,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     isSidebarOpen,
     visible = true,
     showVisibilityControl = true,
+    showScopeIndicator = true,
     onToggleUI,
     userGuideReady = false,
     mapControls,
@@ -288,7 +290,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
 
                 {/* Filter List: hide on mobile (rendered inside SideBarMobile) */}
                 {!isMobile && <FilterListDesktop isSidebarOpen={isSidebarOpen} />}
-                <ScopeIndicator />
+                {showScopeIndicator && <ScopeIndicator />}
             </div>
 
             {/* Language Modal */}

@@ -8,6 +8,7 @@ import { boundsOf, terrainShards, unprotectedShards, vertexKey } from './terrain
 import { collectMechanisms, isWaterLift, platformKind, waterLiftStops } from './mechanisms.mjs';
 import { loadLandmarks } from './landmark-source.mjs';
 import { labelHeight } from './label-height.mjs';
+import { writeWorld } from './generate-world.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..');
 function requireEnvPath(name) {
@@ -470,7 +471,8 @@ for (const level of levels.values()) {
         } } : {}),
         ...(mechanisms.length ? { mechanisms } : {}),
     };
-    levelsData.set(level.level, { entry, geometry, landmarkGeometry, parts, removed: displayed.removed });
+    levelsData.set(level.level, { entry, geometry, landmarkGeometry, parts,
+        display: displayed.parts, removed: displayed.removed });
 }
 
 await mkdir(output, { recursive: true });
@@ -508,3 +510,4 @@ const entries = subregions.map((subregion) => {
     return [subregion, route.level];
 });
 await writeJson('index.json', { version: 2, regions: Object.fromEntries(entries) });
+await writeWorld(entries, levelsData, output, writeJson);

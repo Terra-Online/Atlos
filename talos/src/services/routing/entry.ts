@@ -1,7 +1,7 @@
 import { useLayerStore } from '@/store/layer';
 import useRegion from '@/store/region';
 import { PARAM_MAP_VIEW } from './protocol';
-import { readMapScope, type MapScope, type MapView } from './mapView';
+import { isLayersHost, readMapScope, type MapScope, type MapView } from './mapView';
 
 const SATELLITE_HOSTS = new Set([
     'satellite.oem.re',
@@ -15,7 +15,9 @@ export function readMapView(location: EntryLocation, fallback: MapView = 'map'):
     const params = new URLSearchParams(location.search);
     const view = params.get(PARAM_MAP_VIEW);
     if (view === 'map' || view === 'satellite' || view === 'layers') return view;
-    if (/^\/layer(?:\/|$)/.test(location.pathname)) return 'layers';
+    if (/^\/layer(?:\/|$)/.test(location.pathname) || (location.pathname === '/' && isLayersHost(location.hostname))) {
+        return 'layers';
+    }
     if (SATELLITE_HOSTS.has(location.hostname.toLowerCase().replace(/\.$/, ''))
         || /^\/satellite(?:\/|$)/.test(location.pathname)) {
         return 'satellite';

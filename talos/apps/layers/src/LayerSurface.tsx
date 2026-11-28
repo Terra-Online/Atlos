@@ -11,12 +11,15 @@ import type { ZoomMap } from '@/pages/scale/scale';
 import { LayersCanvas } from './LayersCanvas';
 import { MapControls } from './MapControls';
 import { LayerLegend } from './LayerLegend';
+import { WorldCanvas, WorldControls, type OverviewScene } from './WorldCanvas';
+import type { WorldMode } from './world';
 import type { MapScene, RegionView } from './scene';
 import styles from './layers.module.scss';
 
 export interface LayerChrome {
     zoom?: ZoomMap;
     legend?: ReactNode;
+    overview?: boolean;
     controls: (sidebarOpen: boolean) => ReactNode;
 }
 
@@ -39,9 +42,18 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     const [navigating, setNavigating] = useState(false);
     const [playingMechanisms, setPlayingMechanisms] = useState(false);
     const [showLandmarks, setShowLandmarks] = useState(true);
+    const [worldMode, setWorldMode] = useState<WorldMode>('mesh');
+    const [worldRegionKey, setWorldRegionKey] = useState<string>();
+    const worldOpen = worldRegionKey !== undefined;
+    const [worldScene, setWorldScene] = useState<OverviewScene>();
+    const worldRef = useRef<OverviewScene>(undefined);
     const setActiveScene = useCallback((next: MapScene | undefined) => {
         sceneRef.current = next;
         setScene(next);
+    }, []);
+    const setActiveWorld = useCallback((next?: OverviewScene) => {
+        worldRef.current = next;
+        setWorldScene(next);
     }, []);
 
     const openRegion = useCallback((scope: MapScope, available: RegionIndex, replace = false, pointLevel?: string) => {
@@ -82,17 +94,23 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
         setNavigating(false);
         const markers = loadSubregionMarkers(request.subregion);
         void preloadMapFonts(request.regionKey).catch((reason: unknown) => console.warn('Layer map fonts unavailable:', reason));
-        void Promise.all([loadRegion(request, abort.signal), markers]).then(async ([region, points]) => {
+        const prepared = worldRef.current?.readyTerrain(request.subregion);
+        void Promise.all([loadRegion(request, abort.signal, prepared), markers]).then(async ([region, points]) => {
             if (abort.signal.aborted) return;
             const activeScene = sceneRef.current;
+            const world = worldRef.current;
             let view: RegionView | undefined;
-            if (activeScene && activeScene.level !== region.level) {
+            if (world) {
+                setNavigating(true);
+                await world.enter(region.subregion, abort.signal);
+                if (abort.signal.aborted) return;
+            } else if (activeScene && activeScene.level !== region.level) {
                 useViewState.getState().saveLayerView(activeScene.snapshotView());
                 setNavigating(true);
                 view = await activeScene.navigate(region, request, abort.signal);
                 if (abort.signal.aborted) return;
             }
-            const saved = activeScene || request.pointId ? undefined : useViewState.getState().getLayerView(region.subregion);
+            const saved = activeScene || world || request.pointId ? undefined : useViewState.getState().getLayerView(region.subregion);
             const remembered = saved?.level === region.level ? saved.view : undefined;
             const restoredFloor = remembered && region.floors.some(({ number }) => number === remembered.floor)
                 ? remembered.floor : null;
@@ -112,6 +130,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
             writeMapHistory('layers', { regionKey: region.regionKey, subregionKey: region.subregion, pointId });
             setFloor(restoredFloor);
             setNavigating(false);
+            setWorldRegionKey(undefined);
             setCurrent({ region, destination: request, pointId, view, remembered: remembered && { ...remembered, floor: restoredFloor } });
         }).catch((reason: Error) => {
             if (!abort.signal.aborted) {
@@ -129,6 +148,13 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
     }, [request, attempt]);
 
     const selectRegion = useCallback((regionKey: string, subregion?: string) => {
+        if (worldOpen && !subregion && hasLayerPreview(regionKey)) {
+            setRequest(undefined);
+            setError(undefined);
+            setNavigating(false);
+            setWorldRegionKey(regionKey);
+            return;
+        }
         const scope = { regionKey, subregionKey: subregion ?? null };
         const available = index.current;
         if (available || !hasLayerPreview(regionKey)) {
@@ -137,33 +163,61 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange 
         } else {
             pendingRegion.current = { scope, replace: false };
         }
-    }, [openRegion]);
+    }, [openRegion, worldOpen]);
 
     useLayoutEffect(() => scene?.playMechanisms(playingMechanisms), [scene, playingMechanisms]);
     useLayoutEffect(() => scene?.showLandmarks(showLandmarks), [scene, showLandmarks]);
+    const openWorld = useCallback(() => {
+        const snapshot = sceneRef.current?.snapshotView();
+        if (snapshot) setCurrent((item) => item && { ...item, remembered: snapshot.view });
+        setRequest(undefined);
+        setError(undefined);
+        setNavigating(false);
+        setWorldRegionKey(current?.region.regionKey ?? entryScope.regionKey);
+    }, [current?.region.regionKey, entryScope.regionKey]);
+    const closeWorld = useCallback(() => {
+        setRequest(undefined);
+        setError(undefined);
+        setNavigating(false);
+        setWorldRegionKey(undefined);
+    }, []);
 
     useLayoutEffect(() => {
+        const busy = Boolean(request && request !== current?.destination && !error);
         onChromeChange({
-            zoom: scene?.zoom,
-            legend: scene && current && !error ? <LayerLegend region={current.region} floor={floor}
+            overview: worldOpen,
+            zoom: worldOpen ? worldScene?.zoom : scene?.zoom,
+            legend: worldOpen
+                ? <WorldControls mode={worldMode} busy={busy} onMode={setWorldMode} onClose={closeWorld} />
+                : scene && current && !error ? <LayerLegend region={current.region} floor={floor}
                 playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms}
-                showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} /> : undefined,
+                showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} onWorld={openWorld} /> : undefined,
             controls: (sidebarOpen) => <MapControls sidebarOpen={sidebarOpen}
-                currentRegionKey={current?.region.regionKey ?? request?.regionKey ?? entryScope.regionKey}
-                subregion={current?.region.subregion ?? request?.subregion ?? entryScope.subregionKey}
-                preparing={!error && request !== current?.destination ? request?.regionKey ?? null : null}
-                floors={current?.region.floors ?? []} floor={floor} onFloor={setFloor}
-                onSelectRegion={selectRegion} onSelectView={onSelectView} onResetView={() => {
+                currentRegionKey={worldRegionKey ?? current?.region.regionKey ?? request?.regionKey ?? entryScope.regionKey}
+                subregion={worldOpen ? null : current?.region.subregion ?? request?.subregion ?? entryScope.subregionKey}
+                preparing={busy ? request?.regionKey ?? null : null}
+                floors={worldOpen ? [] : current?.region.floors ?? []} floor={worldOpen ? null : floor} onFloor={setFloor}
+                onSelectRegion={selectRegion}
+                onSelectView={onSelectView}
+                onResetView={() => {
+                    if (worldRegionKey) {
+                        worldRef.current?.focus(worldRegionKey);
+                        return;
+                    }
                     setFloor(null);
                     scene?.resetView();
                 }} />,
         });
-    }, [current, entryScope, error, floor, onChromeChange, onSelectView, playingMechanisms, request, scene, selectRegion, showLandmarks]);
+    }, [closeWorld, current, entryScope, error, floor, onChromeChange, onSelectView, openWorld,
+        playingMechanisms, request, scene, selectRegion, showLandmarks, worldMode, worldOpen, worldScene, worldRegionKey]);
     useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
 
     return <div className={styles.surface}>
+        {worldRegionKey ? <WorldCanvas mode={worldMode} regionKey={worldRegionKey} startRegion={current?.region.subregion}
+            busy={Boolean(request && !error)} error={error}
+            onEnter={selectRegion} onScene={setActiveWorld} /> :
         <LayersCanvas key={current?.region.level} region={current?.region} arrival={current?.destination.arrival} pointId={current?.pointId}
             view={current?.view} remembered={current?.remembered} navigating={navigating} floor={floor} onFloor={setFloor} onTravel={setRequest}
-            onSceneReady={setActiveScene} error={error} retry={() => setAttempt((n) => n + 1)} />
+            onSceneReady={setActiveScene} error={error} retry={() => setAttempt((n) => n + 1)} />}
     </div>;
 }

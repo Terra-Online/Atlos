@@ -85,7 +85,7 @@ interface Manifest {
     portals: Portal[];
 }
 
-interface GeometrySize {
+export interface GeometrySize {
     positions: number;
     indices: number;
 }
@@ -109,6 +109,9 @@ export interface Landmark {
 export type Region = Omit<Manifest, 'batches'> & {
     batches: (Geometry & { id: number })[];
 };
+export type TerrainSource = Pick<Manifest, 'binary' | 'batches'>;
+export type Terrain = Pick<Region, 'binary' | 'batches'>;
+export type LandmarkSource = Pick<Manifest, 'level' | 'landmark'>;
 
 export const defaultDestination: Destination = { regionKey: 'Wuling', subregion: 'WL_11', level: 'map02_lv011' };
 export type RegionIndex = Record<string, string>;
@@ -121,11 +124,15 @@ export function localName(names: Names, locale: string): string {
     return names[locale] ?? names['en-US'] ?? names['zh-CN'] ?? '';
 }
 
-async function readAsset(file: string, signal: AbortSignal, base?: string): Promise<Response> {
+export async function readAsset(file: string, signal: AbortSignal, base?: string): Promise<Response> {
     const path = new URL(base || import.meta.env.VITE_LAYERS_MANIFEST_BASE || '/layer/regions/', location.origin);
     const response = await fetch(new URL(file, path), { signal });
     if (!response.ok) throw new Error('Layer map data returned HTTP ' + response.status + ' · ' + file);
     return response;
+}
+
+export async function readGeometryAsset(file: string, signal: AbortSignal): Promise<ArrayBuffer> {
+    return (await readAsset(file, signal, import.meta.env.VITE_LAYERS_GEOMETRY_BASE)).arrayBuffer();
 }
 
 export async function loadRegionIndex(signal: AbortSignal): Promise<RegionIndex> {
@@ -171,7 +178,25 @@ export async function findLayerPointLevel(scope: MapScope, signal: AbortSignal):
     return undefined;
 }
 
-export async function loadRegion(target: Destination, signal: AbortSignal): Promise<Region> {
+export async function loadTerrain(source: TerrainSource, signal: AbortSignal): Promise<Terrain> {
+    signal.throwIfAborted();
+    const cached = [...recentRegions.values()].find(({ binary }) => binary === source.binary);
+    if (cached) return { binary: cached.binary, batches: cached.batches };
+    const bytes = await readGeometryAsset(source.binary, signal);
+    let offset = 0;
+    const batches = source.batches.map(({ id, positions, indices }) => {
+        const points = new Float32Array(bytes, offset, positions);
+        offset += points.byteLength;
+        const triangles = new Uint32Array(bytes, offset, indices);
+        offset += triangles.byteLength;
+        return { id, positions: points, indices: triangles };
+    });
+    if (offset !== bytes.byteLength) throw new Error('Layer map geometry size does not match its manifest');
+    signal.throwIfAborted();
+    return { binary: source.binary, batches };
+}
+
+export async function loadRegion(target: Destination, signal: AbortSignal, prepared?: Terrain): Promise<Region> {
     signal.throwIfAborted();
     const cached = recentRegions.get(target.level);
     if (cached?.regionKey === target.regionKey && cached.subregion === target.subregion) {
@@ -180,17 +205,7 @@ export async function loadRegion(target: Destination, signal: AbortSignal): Prom
         return cached;
     }
     const manifest = await loadManifest(target, signal);
-    const bytes = await (await readAsset(manifest.binary, signal, import.meta.env.VITE_LAYERS_GEOMETRY_BASE)).arrayBuffer();
-    let offset = 0;
-    const readGeometry = ({ positions, indices }: GeometrySize): Geometry => {
-        const points = new Float32Array(bytes, offset, positions);
-        offset += points.byteLength;
-        const triangles = new Uint32Array(bytes, offset, indices);
-        offset += triangles.byteLength;
-        return { positions: points, indices: triangles };
-    };
-    const batches = manifest.batches.map(({ id, ...geometry }) => ({ id, ...readGeometry(geometry) }));
-    if (offset !== bytes.byteLength) throw new Error('Layer map geometry size does not match its manifest');
+    const { batches } = prepared?.binary === manifest.binary ? prepared : await loadTerrain(manifest, signal);
     signal.throwIfAborted();
     const region = { ...manifest, batches };
     recentRegions.set(target.level, region);
@@ -199,7 +214,7 @@ export async function loadRegion(target: Destination, signal: AbortSignal): Prom
     return region;
 }
 
-export async function loadLandmark(region: Region, signal: AbortSignal): Promise<Landmark | undefined> {
+export async function loadLandmark(region: LandmarkSource, signal: AbortSignal): Promise<Landmark | undefined> {
     const landmark = region.landmark;
     if (!landmark) return;
     const { binary, rotors = [] } = landmark;
@@ -212,7 +227,7 @@ export async function loadLandmark(region: Region, signal: AbortSignal): Promise
             !Number.isFinite(speed) || !speed)) {
         throw new Error('Unsupported landmark geometry');
     }
-    const bytes = await (await readAsset(binary, signal, import.meta.env.VITE_LAYERS_GEOMETRY_BASE)).arrayBuffer();
+    const bytes = await readGeometryAsset(binary, signal);
     const size = parts.reduce((size, { positions, indices }) => size + (positions + indices) * 4, 0);
     if (bytes.byteLength !== size) throw new Error('Landmark geometry size does not match its manifest');
     signal.throwIfAborted();

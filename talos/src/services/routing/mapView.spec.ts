@@ -30,6 +30,13 @@ it('opens the Layers entry or its standalone dev entry without an explicit view'
     expect(readMapView(new URL('http://127.0.0.1:5177/'), 'layers')).toBe('layers');
 });
 
+it.each(['layer.opendfieldmap.cn', 'layer.opendfieldmap.org'])('opens Layers from %s without a redirect', (host) => {
+    expect(readMapView(new URL(`https://${host}/?r=WL`))).toBe('layers');
+    expect(readMapView(new URL(`https://${host}/?view=map&r=WL`))).toBe('map');
+    expect(readMapView(new URL(`https://${host}/?view=satellite&r=WL`))).toBe('satellite');
+    expect(readMapView(new URL(`https://${host}.example.com/`))).toBe('map');
+});
+
 it('restores the point with its exact subregion when opening a diorama preview', () => {
     const target = { regionKey: 'Wuling', subregionKey: 'WL_4', pointId: '200100000001' };
     const entry = layerPreviewUrl(target, { href: 'https://opendfieldmap.cn/satellite/?p=21' });

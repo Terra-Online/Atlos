@@ -5,6 +5,9 @@ export type MapView = 'map' | 'satellite' | 'layers';
 export type MapScope = { regionKey: string; subregionKey: string | null; pointId?: string };
 type MapEntry = { view: MapView; scope: MapScope };
 
+export const isLayersHost = (hostname: string): boolean =>
+    /^layer\.opendfieldmap\.(?:cn|org)\.?$/i.test(hostname);
+
 export const hasLayerPreview = (regionKey: string): boolean =>
     regionKey === 'Valley_4' || regionKey === 'Wuling' || regionKey === 'Weekraid_1';
 
@@ -25,8 +28,8 @@ export function mapViewUrl(view: MapView, location: Pick<Location, 'href'>): URL
     MAP_URL_PARAMS.forEach((param) => url.searchParams.delete(param));
     if (view === 'layers') url.pathname = '/layer/';
     else if (view === 'satellite') url.pathname = '/satellite/';
-    // Dedicated Layers hosts redirect their root back to /layer/.
-    else url.pathname = /^layer\.opendfieldmap\.(?:cn|org)$/.test(url.hostname) ? '/layer/' : '/';
+    // Keep view switches on the dedicated Layers entry.
+    else url.pathname = isLayersHost(url.hostname) ? '/layer/' : '/';
     return url;
 }
 

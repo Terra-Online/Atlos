@@ -54,6 +54,21 @@
 
 .annotations { pointer-events: none; }
 
+.worldArea { visibility: hidden; }
+
+.worldLoading {
+    position: absolute;
+    top: 4.6rem;
+    left: 50%;
+    translate: -50% 0;
+    padding: .25rem .6rem;
+    border-radius: 4px;
+    background: rgba(palette.$black-1, .8);
+    color: palette.$white-1;
+    font-size: .72rem;
+    pointer-events: none;
+}
+
 .labelAnchor, .markerTarget {
     visibility: hidden;
     position: absolute;
@@ -202,6 +217,40 @@
 
 .mobileLegend .legendControls button { min-height: 2.75rem; }
 
+.worldControls {
+    width: min(19rem, var(--legend-available-width));
+
+    .legendControls { padding-top: .28rem; }
+    button:disabled { opacity: .48; cursor: default; }
+}
+
+.worldControlsHeading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+
+    strong { font-weight: 600; }
+
+    button {
+        padding: .24rem .4rem;
+        border: 1px solid color-mix(in srgb, currentColor 23%, transparent);
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        pointer-events: auto;
+
+        &:hover, &:focus-visible { background: color-mix(in srgb, currentColor 12%, transparent); }
+    }
+}
+
+@media (max-width: 680px) {
+    .mobileLegend.worldControls { bottom: calc(5.75rem + env(safe-area-inset-bottom)); }
+    .worldControls .legendControls button { min-height: 2.15rem; }
+}
+
 .legendSwatch {
     position: relative;
     display: grid;
@@ -305,11 +354,14 @@
     }
 }
 
-:global([data-theme='dark']) .portalTarget {
+:global([data-theme='dark']) .portalTarget,
+.map[data-layer-world='dial'] .portalTarget {
     --portal-corner: #eee;
     --portal-ink: #eee;
     --portal-highlight: #{palette.$primary-accent-4};
 }
+
+.map[data-layer-world='dial'] .portalTarget { --portal-label-bg: rgba(palette.$black-1, .82); }
 
 .portalArrowSlot {
     display: grid;
@@ -361,7 +413,7 @@
     position: relative;
     padding: 3px 16px;
     white-space: nowrap;
-    background-color: var(--sidebar-bg);
+    background-color: var(--portal-label-bg, var(--sidebar-bg));
     backdrop-filter: blur(3px);
     box-shadow: 0 2px 6px rgb(12 20 27 / 24%);
 

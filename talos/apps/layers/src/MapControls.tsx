@@ -25,7 +25,8 @@ export function MapControls({ sidebarOpen, currentRegionKey, subregion, preparin
             onSelect={(regionKey, selected) => {
                 if (regionKey !== currentRegionKey || selected) onSelectRegion(regionKey, selected);
             }} />
-        <LayerSwitch isSidebarOpen={sidebarOpen} layerPreview onSelectView={onSelectView} selection={{
+        <LayerSwitch isSidebarOpen={sidebarOpen} layerPreview viewScope={{ regionKey: currentRegionKey, subregionKey: subregion }}
+            onSelectView={onSelectView} selection={{
             layer: getLayerByTier(floor ?? 0) ?? 'M',
             layers,
             select: (layer) => onFloor(getLayerTier(layer) || null),

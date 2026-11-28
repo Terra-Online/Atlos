@@ -30,6 +30,7 @@ function releaseRegions(directory: string): string[] {
         );
 
     const files = [indexPath];
+    const terrainSources = new Map<string, string>();
     const visited = new Set<string>();
     const pending = Object.entries<string>(index.regions);
     for (const [subregion, level] of pending) {
@@ -70,6 +71,7 @@ function releaseRegions(directory: string): string[] {
                 `Layers geometry for ${level} does not match its manifest.`,
             );
         files.push(manifestPath, binaryPath);
+        terrainSources.set(level, JSON.stringify({ binary: manifest.binary, batches: manifest.batches, landmark: manifest.landmark }));
         if (manifest.landmark) {
             const { binary, positions, indices, rotors = [] } = manifest.landmark;
             if (!new RegExp(`^${level}-landmarks-[a-f0-9]{12}[.]bin$`).test(binary)) {
@@ -88,6 +90,27 @@ function releaseRegions(directory: string): string[] {
         for (const portal of manifest.portals)
             pending.push([portal.subregion, portal.target]);
     }
+    const worldPath = resolve(directory, 'world.json');
+    if (!existsSync(worldPath)) throw new Error('Layers overview data is missing. Regenerate the Layers data.');
+    const world = JSON.parse(readFileSync(worldPath, 'utf8'));
+    if (world.version !== 2 || !/^world-[a-f0-9]{12}\.bin$/.test(world.binary) ||
+        world.regions.length !== Object.keys(index.regions).length ||
+        new Set(world.regions.map(({ subregion }: { subregion: string }) => subregion)).size !== world.regions.length ||
+        world.regions.some(({ level, subregion }: { level: string; subregion: string }) => index.regions[subregion] !== level))
+        throw new Error('Layers overview does not match the region index.');
+    for (const { level, terrain, landmark } of world.regions) {
+        if (terrainSources.get(level) !== JSON.stringify({ ...terrain, landmark }))
+            throw new Error(`Layers overview terrain for ${level} differs from the regional data.`);
+    }
+    const worldMesh = resolve(directory, world.binary);
+    const bytes = readFileSync(worldMesh);
+    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
+    type Size = { positions: number; indices: number };
+    const size = world.regions.reduce((total: number, { relief }: { relief: Size }) =>
+        total + (relief.positions + relief.indices) * 4, 0);
+    if (world.binary !== `world-${hash}.bin` || size !== bytes.length)
+        throw new Error('Layers overview geometry does not match its manifest.');
+    files.push(worldPath, worldMesh);
     return files;
 }
 
@@ -99,6 +122,9 @@ export default defineConfig(async ({ command }) => {
         building && !sourceOnly
             ? releaseRegions(resolve(import.meta.dirname, 'public/regions'))
             : [];
+    const dial = resolve(import.meta.dirname, 'public/dial');
+    if (building && !sourceOnly && ['js/atlos.js', 'assets/atlos-valley.json'].some((file) => !existsSync(resolve(dial, file))))
+        throw new Error('Layers dial assets are missing or out of date. Run pnpm --filter @atlos/layers dial:prepare.');
     const assetsHost = building
         ? (
               await resourceConfig(
@@ -121,7 +147,7 @@ export default defineConfig(async ({ command }) => {
             ...(regions.length
                 ? [
                       viteStaticCopy({
-                          targets: [{ src: regions, dest: 'regions' }],
+                          targets: [{ src: regions, dest: 'regions' }, { src: dial, dest: '.' }],
                       }),
                   ]
                 : []),

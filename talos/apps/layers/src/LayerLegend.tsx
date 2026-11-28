@@ -8,6 +8,7 @@ import { connectionKinds, visibleConnections, type Region } from './region';
 import { elevationGradient } from './elevation';
 import { facilityStyle } from './facilityStyle';
 import { legendLabels } from './legendLabels';
+import { worldLabels } from './worldLabels';
 import styles from './layers.module.scss';
 
 const legendGameKeys = {
@@ -17,16 +18,18 @@ const legendGameKeys = {
     jumpMachine: 'markerType.key.bounce_device',
 };
 
-export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms, showLandmarks, onShowLandmarks }: {
+export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms, showLandmarks, onShowLandmarks, onWorld }: {
     region: Region; floor: number | null;
     playingMechanisms: boolean; onPlayMechanisms: (playing: boolean) => void;
     showLandmarks: boolean; onShowLandmarks: (show: boolean) => void;
+    onWorld: () => void;
 }) {
     const { isMobile } = useDevice();
     const drawerSnap = useMobileDrawerSnapIndex();
     const locale = useLocale();
     const tGame = useTranslateGame();
     const [elevationLabel, trackLabel, landmarkLabel, playLabel, waterLiftLabel] = legendLabels[locale];
+    const [overview] = worldLabels[locale];
     const { legendKinds, mushroomTracks, showMechanisms } = useMemo(() => {
         const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
         const connections = visibleConnections(region.connections, floor, tierById);
@@ -45,7 +48,7 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
     const connectionsText = legendItems.filter(({ kind }) => kind !== 'waterLift').map(({ label }) => label).join('');
     const labelText = elevationLabel + region.elevation.join(' m ') + ' m' + (showMechanisms ? trackLabel : '') +
         (showsPlayback ? playLabel : '') +
-        (region.landmark ? landmarkLabel : '') + (legendKinds.includes('waterLift') ? waterLiftLabel : '');
+        (region.landmark ? landmarkLabel : '') + (legendKinds.includes('waterLift') ? waterLiftLabel : '') + overview;
     const fontOwner = useFontRegion(useMemo(() => {
         const face = locale === 'ja-JP' ? 'm' : 'h';
         return [
@@ -81,7 +84,7 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
                 </div>
             </div>
         </aside>
-        {(region.landmark || showsPlayback) && <div className={styles.legendControls}>
+        <div className={styles.legendControls}>
             {region.landmark && <button type="button" aria-pressed={showLandmarks} onClick={() => onShowLandmarks(!showLandmarks)}>
                 {landmarkLabel}
             </button>}
@@ -89,6 +92,7 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
                 <button type="button" aria-pressed={playingMechanisms} onClick={() => onPlayMechanisms(!playingMechanisms)}>
                     {playLabel}
                 </button>}
-        </div>}
+            <button type="button" onClick={onWorld} data-world-open>{overview}</button>
+        </div>
     </div>;
 }

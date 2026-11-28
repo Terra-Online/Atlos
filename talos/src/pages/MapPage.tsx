@@ -279,6 +279,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                     userGuideReady={userGuideReady}
                     mapControls={isLayers ? layerChrome?.controls ?? pendingLayerControls : undefined}
                     mapLegend={isLayers ? layerChrome?.legend : undefined}
+                    showScopeIndicator={!isLayers || !layerChrome?.overview}
                     onSelectView={selectView}
                     onPrepareLayers={prepareLayers}
                     zoom={isLayers ? layerChrome?.zoom : undefined}

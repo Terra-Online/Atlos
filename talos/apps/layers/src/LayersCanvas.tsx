@@ -25,7 +25,7 @@ import { useHideCompletedMarkers, useTriggerlabelName, useUiPrefsStore } from '@
 import { localName, type Destination, type Portal, type Position, type Region } from './region';
 import { createScene, type MapScene, type RegionView } from './scene';
 import { createMarkerOcclusion, markerBounds } from './annotationLayout';
-import { portalArrowSize } from './portalArrow';
+import { PortalButton } from './PortalButton';
 import styles from './layers.module.scss';
 import labelStyles from '@/pages/map/Label.module.scss';
 
@@ -386,14 +386,9 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                     </span>)}
                     {portals.map((portal) => <span key={portal.id} data-anchor={'portal-' + portal.id} data-active="true"
                         className={styles.labelAnchor}>
-                        <button type="button" className={styles.portalTarget} data-portal-target={portal.target}
+                        <PortalButton text={portalText(portal)} data-portal-target={portal.target}
                             onClick={() => onTravel({ regionKey: portal.regionKey, level: portal.target, subregion: portal.subregion,
-                                departure: portal.position, arrival: portal.arrival })}>
-                            <span className={styles.portalArrowSlot} aria-hidden="true">
-                                <span className={styles.portalArrow} style={portalArrowSize}><i /><i /><i /></span>
-                            </span>
-                            <span className={styles.portalLabel}><span><RubyText text={portalText(portal)} /></span></span>
-                        </button>
+                                departure: portal.position, arrival: portal.arrival })} />
                     </span>)}
                     {trackPosition && <span ref={attachTracker} data-anchor="tracker" data-active="true" className={styles.labelAnchor} />}
                 </div>
