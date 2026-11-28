@@ -166,6 +166,21 @@
             @include feed.metadata;
         }
 
+        .feedbackReply {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.35rem;
+
+            .replyAuthor {
+                color: var(--notify-muted);
+            }
+
+            .replyBody {
+                white-space: pre-wrap;
+            }
+        }
+
         .cardTime {
             position: absolute;
             right: 0.75rem;

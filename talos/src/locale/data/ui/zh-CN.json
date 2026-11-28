@@ -173,6 +173,10 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "你的建议有新回复",
+      "discordLink": "在 Discord 查看回复"
+    },
     "title": "消息通知",
     "tabs": {
       "community": "互动消息",

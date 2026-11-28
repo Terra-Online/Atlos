@@ -170,6 +170,10 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "제안에 대한 답변",
+      "discordLink": "Discord에서 답변 보기"
+    },
     "title": "알림",
     "tabs": {
       "community": "상호작용",

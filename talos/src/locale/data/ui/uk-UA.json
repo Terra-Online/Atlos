@@ -170,6 +170,10 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Відповідь на вашу пропозицію",
+      "discordLink": "Переглянути відповідь у Discord"
+    },
     "title": "Сповіщення",
     "tabs": {
       "community": "Взаємодії",

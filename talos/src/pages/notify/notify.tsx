@@ -31,6 +31,7 @@ import {
     markNotificationsRead,
     NOTIFICATION_CATEGORIES,
     notificationCategoryForType,
+    readFeedbackReply,
     type NotificationCategory,
     type NotificationItem,
     subscribeNotificationLive,
@@ -244,6 +245,9 @@ const NotificationMessage = ({
     const t = useTranslateUI();
     const tGame = useTranslateGame();
     const locale = useLocale();
+    const feedbackReply = item.type === 'community.feedback.reply'
+        ? readFeedbackReply(item.payload.feedbackReply)
+        : null;
     const markerId = item.target.markerId;
     const [marker, setMarker] = useState<IMarkerData | null>(null);
     const kind = item.payload.kind;
@@ -292,8 +296,8 @@ const NotificationMessage = ({
         ? formatPointName(pointName, subregionName, locale)
         : '';
     const fontRef = useFontRegion([
-        { faces: ['h', 'm'], text: translatedSubject, localized: 'ui' },
-        { faces: ['m'], text: pointLabel, localized: 'game' },
+        { faces: ['h', 'm'], text: feedbackReply ? t('notification.feedbackReply.title') : translatedSubject, localized: 'ui' },
+        { faces: ['m'], text: feedbackReply ? `${feedbackReply.authorName}\n${feedbackReply.body}` : pointLabel, localized: feedbackReply ? undefined : 'game' },
     ], { scope: 'background' });
     const countValue = Number(item.payload.messageCount);
     const count =
@@ -315,6 +319,25 @@ const NotificationMessage = ({
         });
         return () => { controller.abort(); };
     }, [active, markerId]);
+
+    if (feedbackReply) {
+        const { ticket, guildId, threadId, messageId, authorName, body } = feedbackReply;
+        return (
+            <div ref={fontRef} className={`${styles.messageText} ${styles.feedbackReply}`}>
+                <div>{t('notification.feedbackReply.title')} <strong dir="ltr">{ticket}</strong></div>
+                <span className={styles.replyAuthor}>{authorName}</span>
+                {body && <span className={styles.replyBody}>{body}</span>}
+                <a
+                    className={styles.keyword}
+                    href={`https://discord.com/channels/${guildId}/${threadId}/${messageId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    {t('notification.feedbackReply.discordLink')}
+                </a>
+            </div>
+        );
+    }
 
     const canNavigate = Boolean(markerId) && !item.isMultiMsg;
     const renderSubject = (parts: React.ReactNode[]) =>

@@ -171,6 +171,10 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "ご提案への返信",
+      "discordLink": "Discordで返信を見る"
+    },
     "title": "お知らせ",
     "tabs": {
       "community": "リアクション",

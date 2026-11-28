@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import NotifyModal from './notify';
 import type { NotificationItem, NotificationListResult, subscribeNotificationLive } from '@/services/notifications/client';
+import { normalizeNotificationItem } from '@/services/notifications/client';
 import { useAuthStore } from '@/store/auth';
 import { deferred } from '../../../test-support/pages';
 import { installResizeObserver } from '../../../test-support/browser';
@@ -73,6 +74,33 @@ it('preserves a live item and its newer unread counts when an older list request
     await act(async () => { pending.resolve(result([item('old')])); await pending.promise; });
     expect([...document.querySelectorAll('[data-notification-id]')].map((node) => node.getAttribute('data-notification-id'))).toEqual(['live', 'old']);
     expect(unread).toHaveBeenLastCalledWith(counts(7, 4));
+});
+
+it('shows a Discord feedback reply in Interactions and links to its message', async () => {
+    const reply = normalizeNotificationItem(item('feedback-reply', {
+        type: 'community.feedback.reply',
+        payload: {
+            feedbackReply: {
+                ticket: 'OEMFB-A001',
+                guildId: '1338365284448206899',
+                threadId: '1462378579403735252',
+                messageId: '1470000000000000001',
+                authorName: '工单组',
+                body: '<em>收到，已修复。</em>',
+            },
+        },
+    }));
+    expect(reply).toBeTruthy();
+    api.list.mockImplementation((category: string) => Promise.resolve(result(
+        category === 'community' ? [reply!] : [],
+    )));
+    render(<NotifyModal open onClose={vi.fn()} />);
+    await flush();
+    expect(screen.getByText('OEMFB-A001')).toBeTruthy();
+    expect(screen.getByText('工单组')).toBeTruthy();
+    expect(screen.getByText('<em>收到，已修复。</em>')).toBeTruthy();
+    const link = screen.getByRole('link', { name: 'notification.feedbackReply.discordLink' });
+    expect(link.getAttribute('href')).toBe('https://discord.com/channels/1338365284448206899/1462378579403735252/1470000000000000001');
 });
 
 it('batches an explicitly read card and navigates its content without losing the target or duplicating close callbacks', async () => {

@@ -170,6 +170,10 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Önerinize yanıt",
+      "discordLink": "Yanıtı Discord’da görüntüle"
+    },
     "title": "Bildirimler",
     "tabs": {
       "community": "Etkileşimler",

@@ -170,6 +170,10 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Réponse à votre suggestion",
+      "discordLink": "Voir la réponse sur Discord"
+    },
     "title": "Notifications",
     "tabs": {
       "community": "Interactions",

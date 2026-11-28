@@ -10,7 +10,8 @@ export type NotificationType =
     | 'system.submission.needs_review'
     | 'system.remove_request.resolved'
     | 'community.comment.reply'
-    | 'community.comment.vote';
+    | 'community.comment.vote'
+    | 'community.feedback.reply';
 
 export interface NotificationUnreadCounts {
     system: number;
@@ -114,6 +115,7 @@ const normalizeType = (value: unknown): NotificationType | null => {
         || type === 'system.remove_request.resolved'
         || type === 'community.comment.reply'
         || type === 'community.comment.vote'
+        || type === 'community.feedback.reply'
     ) {
         return type;
     }
@@ -123,6 +125,17 @@ const normalizeType = (value: unknown): NotificationType | null => {
 export const notificationCategoryForType = (type: NotificationType): NotificationCategory => (
     type.startsWith('community.') ? 'community' : 'system'
 );
+
+export const readFeedbackReply = (value: unknown) => {
+    if (!isRecord(value)) return null;
+    const { ticket, guildId, threadId, messageId, authorName, body } = value;
+    if (typeof ticket !== 'string' || !/^(?:OEMFB-A[0-9]{3,}|#[0-9A-F]{16})$/.test(ticket)
+        || typeof guildId !== 'string' || !/^\d{17,20}$/.test(guildId)
+        || typeof threadId !== 'string' || !/^\d{17,20}$/.test(threadId)
+        || typeof messageId !== 'string' || !/^\d{17,20}$/.test(messageId)
+        || typeof authorName !== 'string' || typeof body !== 'string') return null;
+    return { ticket, guildId, threadId, messageId, authorName, body };
+};
 
 export const normalizeNotificationUnread = (value: unknown): NotificationUnreadCounts => {
     if (!isRecord(value)) return { ...EMPTY_UNREAD };
@@ -153,6 +166,11 @@ export const normalizeNotificationItem = (
     const type = normalizeType(value.type);
     const createdAt = asString(value.createdAt);
     if (!id || !type || !createdAt) return null;
+    if (type === 'community.feedback.reply') {
+        const reply = readFeedbackReply(rawPayload.feedbackReply);
+        if (!reply) return null;
+        payload.feedbackReply = reply;
+    }
     const target = {
         submissionId: asString(targetValue.submissionId),
         parentSubmissionId: asString(targetValue.parentSubmissionId),
