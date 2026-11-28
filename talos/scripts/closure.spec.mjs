@@ -111,17 +111,18 @@ test('startup stage diagnostics are opt-in and reject drifted source anchors', a
         assert.equal(startupProbe(), null);
         process.env.BENCH_STARTUP_PROBE = '1';
         const plugin = startupProbe();
-        const main = await readFile(new URL('../src/main.tsx', import.meta.url), 'utf8');
+        const bootstrap = await readFile(new URL('../src/bootstrapMap.tsx', import.meta.url), 'utf8');
         const locale = await readFile(new URL('../src/locale/index.ts', import.meta.url), 'utf8');
-        const output = plugin.transform(main, '/repo/talos/src/main.tsx');
+        const output = plugin.transform(bootstrap, '/repo/talos/src/bootstrapMap.tsx');
         assert.match(output, /atlos:map-fonts:end/);
         assert.match(plugin.transform(locale, '/repo/talos/src/locale/index.ts'), /atlos:i18n:end/);
-        assert.equal(plugin.transform(main, '/repo/talos/apps/intel/src/main.tsx'), null);
+        assert.equal(plugin.transform(bootstrap, '/repo/talos/src/main.tsx'), null);
+        assert.equal(plugin.transform(bootstrap, '/repo/talos/apps/intel/src/bootstrapMap.tsx'), null);
         for (const app of ['intel', 'user-hub']) {
             const appLocale = await readFile(new URL(`../apps/${app}/src/locale/index.ts`, import.meta.url), 'utf8');
             assert.equal(plugin.transform(appLocale, `/repo/talos/apps/${app}/src/locale/index.ts`), null);
         }
-        assert.throws(() => plugin.transform(main.replace('await fontLoader();', 'await changedLoader();'), '/repo/talos/src/main.tsx'), /anchor is missing/);
+        assert.throws(() => plugin.transform(bootstrap.replace('await fontLoader();', 'await changedLoader();'), '/repo/talos/src/bootstrapMap.tsx'), /anchor is missing/);
     } finally {
         if (old === undefined) delete process.env.BENCH_STARTUP_PROBE; else process.env.BENCH_STARTUP_PROBE = old;
     }

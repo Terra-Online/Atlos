@@ -567,13 +567,7 @@ export const Preview = ({
         const scheduleSave = () => {
             if (saveTimer === undefined) saveTimer = setTimeout(save, 500);
         };
-        let stateRevision = viewer.stateRevision;
-        const stopSettings = viewer.subscribe(() => {
-            if (stateRevision !== viewer.stateRevision) {
-                stateRevision = viewer.stateRevision;
-                scheduleSave();
-            }
-        });
+        const stopSettings = viewer.subscribe('state', scheduleSave);
         window.addEventListener('pagehide', save, { signal: abort.signal });
         document.addEventListener(
             'visibilitychange',
