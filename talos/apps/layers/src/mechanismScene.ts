@@ -1,3 +1,4 @@
+import { elevationMatchesMechanism, type ElevationSlice } from './elevationCursor';
 import {
     BoxGeometry, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, MathUtils, Mesh,
     MeshStandardMaterial, TorusGeometry, Vector3,
@@ -156,41 +157,58 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
         const segments: number[] = [];
         for (let i = 1; i < path.length; i++) segments.push(...path[i - 1], ...path[i]);
         const tiers = new Set(item.floors.map((id) => tierById.get(id)));
-        return { mesh, sample, frame, segments, tiers, wheel: item.kind === 'wheel' };
+        return { item, mesh, sample, frame, segments, tiers };
     });
     const empty = new LineSegmentsGeometry();
     const line = new LineSegments2(empty,
         new LineMaterial({ color: '#a3f2ef', linewidth: 1.5, dashed: true, dashSize: 4, gapSize: 2 }));
     const byFloor = new Map<number | null, LineSegmentsGeometry>();
-    for (const floor of [null, ...new Set(tierById.values())]) {
+    const buildPaths = (visible: typeof tracks) => {
         const paths: number[] = [];
-        for (const { segments, tiers } of tracks) {
-            if (floor === null || tiers.has(floor)) paths.push(...segments);
-        }
-        if (paths.length) {
-            line.geometry = new LineSegmentsGeometry().setPositions(paths);
-            line.computeLineDistances();
-            byFloor.set(floor, line.geometry);
-        }
+        for (const { segments } of visible) paths.push(...segments);
+        if (!paths.length) return empty;
+        line.geometry = new LineSegmentsGeometry().setPositions(paths);
+        line.computeLineDistances();
+        return line.geometry;
+    };
+    for (const floor of [null, ...new Set(tierById.values())]) {
+        byFloor.set(floor, buildPaths(tracks.filter(({ tiers }) => floor === null || tiers.has(floor))));
     }
     group.add(line);
     let pathsVisible = true;
     let wheelLandmarksVisible = true;
-    let activeFloor: number | null = null;
+    let focused = tracks;
+    let sliced: LineSegmentsGeometry | undefined;
+    const clearSlice = () => {
+        if (sliced && sliced !== empty) sliced.dispose();
+        sliced = undefined;
+    };
     const updatePaths = () => { line.visible = pathsVisible && line.geometry !== empty; };
     const updateFrames = () => {
-        for (const { frame, tiers, wheel } of tracks) {
-            frame.visible = (!wheel || wheelLandmarksVisible) && (activeFloor === null || tiers.has(activeFloor));
+        const visible = new Set(focused);
+        for (const track of tracks) {
+            track.frame.visible = visible.has(track) && (track.item.kind !== 'wheel' || wheelLandmarksVisible);
         }
     };
     let elapsed = 0;
     let previous: number | undefined;
     return {
         group,
-        focus(floor: number | null) {
-            activeFloor = floor;
+        focus(floor: number | null, slice: ElevationSlice | null = null) {
+            if (!slice) {
+                clearSlice();
+                focused = tracks.filter(({ tiers }) => floor === null || tiers.has(floor));
+                line.geometry = byFloor.get(floor) ?? empty;
+            } else {
+                const visible = tracks.filter(({ item }) => elevationMatchesMechanism(item, slice));
+                if (!sliced || visible.length !== focused.length || !visible.every((track, i) => track === focused[i])) {
+                    clearSlice();
+                    sliced = buildPaths(visible);
+                }
+                focused = visible;
+                line.geometry = sliced;
+            }
             updateFrames();
-            line.geometry = byFloor.get(floor) ?? empty;
             updatePaths();
         },
         showWheelLandmarks(visible: boolean) {
@@ -226,7 +244,8 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
             const geometries = new Set(tracks.map(({ mesh }) => mesh.geometry));
             for (const geometry of geometries) geometry.dispose();
             for (const material of Object.values(materials)) material.dispose();
-            for (const geometry of byFloor.values()) geometry.dispose();
+            clearSlice();
+            for (const geometry of new Set(byFloor.values())) if (geometry !== empty) geometry.dispose();
             empty.dispose();
             line.material.dispose();
             group.clear();

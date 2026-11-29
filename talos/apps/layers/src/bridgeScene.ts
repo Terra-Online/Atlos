@@ -75,15 +75,18 @@ export function createBridgeGeometry(paths: readonly Vector3[][]) {
 }
 
 export function createBridgeLayer(connections: Connection[], world: (position: Position) => Vector3,
-    tierById: ReadonlyMap<number, number>, color: string) {
-    const links = connections.filter(({ kind }) => kind === 'bridge');
+    tierById: ReadonlyMap<number, number>, color: string, kind: 'bridge' | 'rainbowBridge' = 'bridge') {
+    const links = connections.filter((link) => link.kind === kind);
     if (!links.length) return;
     const paths = new Map(links.map((link) => [link, link.positions.map(world)]));
     const byFloor = new Map([null, ...new Set(tierById.values())].map((floor) => [floor,
         createBridgeGeometry(visibleConnections(links, floor, tierById).map((link) => paths.get(link)!)),
     ]));
     const material = new ShaderMaterial({
-        uniforms: { ink: { value: new Color(color) }, opacity: { value: 1 }, deckWidth: { value: width } },
+        uniforms: {
+            ink: { value: new Color(color) }, opacity: { value: 1 }, deckWidth: { value: width },
+            rainbow: { value: kind === 'rainbowBridge' ? 1 : 0 },
+        },
         transparent: true, depthWrite: false,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
         vertexShader: /* glsl */ `
@@ -92,10 +95,12 @@ export function createBridgeLayer(connections: Connection[], world: (position: P
             varying vec2 deck;
             varying float lengthAlong;
             varying float sideFace;
+            varying vec2 tintXZ;
             void main() {
                 deck = uv;
                 lengthAlong = deckLength;
                 sideFace = deckSide;
+                tintXZ = position.xz;
                 gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
             }
         `,
@@ -103,12 +108,26 @@ export function createBridgeLayer(connections: Connection[], world: (position: P
             uniform vec3 ink;
             uniform float opacity;
             uniform float deckWidth;
+            uniform float rainbow;
             varying vec2 deck;
             varying float lengthAlong;
             varying float sideFace;
+            varying vec2 tintXZ;
             void main() {
+                float phaseTint = 0.042 * tintXZ.x + 0.030 * tintXZ.y
+                    + 0.10 * sin(0.072 * tintXZ.y);
+                vec3 hue = 0.5 + 0.5 * cos(6.2831853 *
+                    (phaseTint + vec3(0.0, 0.666667, 0.333333)));
+                float night = smoothstep(0.12, 0.55, dot(ink, vec3(0.2126, 0.7152, 0.0722)));
+                vec3 stripeTint = mix(vec3(0.08) + 0.32 * hue,
+                    vec3(0.38) + 0.54 * hue, night);
+                vec3 edgeTint = mix(vec3(0.06) + 0.38 * hue,
+                    vec3(0.32) + 0.62 * hue, night);
+                vec3 deckInk = mix(ink, stripeTint, 0.58 * rainbow);
+                vec3 edgeInk = mix(ink, edgeTint, 0.68 * rainbow);
                 if (sideFace > 0.5) {
-                    gl_FragColor = vec4(ink * 0.65, opacity * 0.96);
+                    vec3 sideInk = mix(ink * 0.65, edgeInk * mix(0.72, 0.74, night), rainbow);
+                    gl_FragColor = vec4(sideInk, opacity * 0.96);
                 } else {
                     float phase = (deck.x - deck.y) / 1.45;
                     float pixel = max(fwidth(phase), 0.001);
@@ -118,7 +137,8 @@ export function createBridgeLayer(connections: Connection[], world: (position: P
                     float edge = min(min(deck.y, deckWidth - deck.y), min(deck.x, lengthAlong - deck.x));
                     float feather = min(fwidth(edge) * 0.5, 0.24);
                     float border = 1.0 - smoothstep(0.25 - feather, 0.251 + feather, edge);
-                    gl_FragColor = vec4(ink, opacity * max(border, mix(0.12, 0.87, stripe)));
+                    vec3 topInk = mix(deckInk, edgeInk, border * rainbow);
+                    gl_FragColor = vec4(topInk, opacity * max(border, mix(0.12, 0.87, stripe)));
                 }
                 #include <colorspace_fragment>
             }
@@ -126,14 +146,26 @@ export function createBridgeLayer(connections: Connection[], world: (position: P
     });
     const mesh = new Mesh(byFloor.get(null)!, material);
     let active = byFloor.get(null);
+    let sliced: { links: Connection[]; geometry: BufferGeometry } | undefined;
+    const clearSlice = () => { sliced?.geometry.dispose(); sliced = undefined; };
     const updateVisibility = () => {
         mesh.visible = material.uniforms.opacity.value > 0 && (active?.index?.count ?? 0) > 0;
     };
     updateVisibility();
     return {
         mesh,
-        focus(floor: number | null) {
-            active = byFloor.get(floor);
+        focus(floor: number | null, matches?: (link: Connection) => boolean) {
+            if (!matches) {
+                clearSlice();
+                active = byFloor.get(floor);
+            } else {
+                const visible = links.filter(matches);
+                if (!sliced || visible.length !== sliced.links.length || !visible.every((link, i) => link === sliced!.links[i])) {
+                    clearSlice();
+                    sliced = { links: visible, geometry: createBridgeGeometry(visible.map((link) => paths.get(link)!)) };
+                }
+                active = sliced.geometry;
+            }
             if (active) mesh.geometry = active;
             updateVisibility();
         },
@@ -145,6 +177,7 @@ export function createBridgeLayer(connections: Connection[], world: (position: P
             material.uniforms.ink.value.set(color);
         },
         dispose() {
+            clearSlice();
             for (const geometry of byFloor.values()) geometry.dispose();
             material.dispose();
         },

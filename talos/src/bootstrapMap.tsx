@@ -6,14 +6,16 @@ import { fontLoader } from './locale/fontLoader.ts';
 import { i18nInitPromise, preloadMapFonts } from '@/locale';
 import { loadDevTools } from '@/devtools/loadDevTool';
 import { applyUrlParams, resolveInitialRegion, parseUrlState } from '@/services/routing';
-import { loadRegionMarkers } from '@/data/marker';
+import { decodePointIdToken } from '@/services/routing/pointToken';
+import { findMarkerById, loadRegionMarkers } from '@/data/marker';
 import { preloadMapTiles } from '@/services/map/preload';
 import { REGION_DICT } from '@/data/map';
 import { getInitialNavigationView, prepareInitialNavigation } from '@/services/map/navigation';
 import { applyMapEntry, applyPlanarView, readMapView } from '@/services/routing/entry';
-import { hasLayerPreview, readMapHistory, readMapScope, writeMapHistory, type MapView } from '@/services/routing/mapView';
-import { PARAM_MAP_VIEW } from '@/services/routing/protocol';
+import { hasLayerPreview, readMapHistory, readMapScope, readQueryMapView, supportedMapView, writeMapHistory, type MapView } from '@/services/routing/mapView';
+import { PARAM_POINT_TOKEN, SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
 import useRegion from '@/store/region';
+import { resolveLayerMode, resolveRegionView, useLayerStore } from '@/store/layer';
 import { useMarkerStore } from '@/store/marker';
 import useViewState from '@/store/viewState';
 import { defaultDestination, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex } from '../apps/layers/src/region';
@@ -21,10 +23,33 @@ import { layerEntryScope } from '@/services/map/layerEntry';
 
 export async function bootstrapMap(defaultView: MapView = 'map') {
     const params = new URLSearchParams(window.location.search);
-    const saved = params.has(PARAM_MAP_VIEW) ? undefined : readMapHistory(window.history.state);
-    const requestedView = saved?.view ?? readMapView(window.location, defaultView);
-    const scope = readMapScope(params) ?? saved?.scope;
+    const pointToken = params.get('pt');
+    if (pointToken !== null) {
+        if (!params.has(PARAM_POINT_TOKEN)) params.set(PARAM_POINT_TOKEN, pointToken);
+        params.delete('pt');
+        const url = new URL(window.location.href);
+        url.search = params.toString();
+        window.history.replaceState(window.history.state, '', url);
+    }
+    const urlState = parseUrlState(window.location);
+    const queryView = readQueryMapView(params);
+    let queryScope = readMapScope(params);
+    const hasPointDestination = Boolean(urlState.pointId || urlState.pointToken || urlState.typeKey);
+    const hasDestination = Boolean(queryScope || hasPointDestination || urlState.coordinate);
+    const saved = queryView || hasDestination ? undefined : readMapHistory(window.history.state);
     const { currentRegionKey, currentSubregionKey } = useRegion.getState();
+    const { satellite, regionViews } = useLayerStore.getState();
+    const regionKey = queryScope?.regionKey ?? currentRegionKey;
+    const fallback = hasPointDestination || urlState.coordinate || defaultView !== 'map'
+        ? defaultView : resolveRegionView(regionKey, satellite ? 'satellite' : 'map');
+    const requestedView = saved?.view ?? readMapView(window.location, fallback);
+    if (requestedView === 'layers' && !queryScope?.pointId && (urlState.pointId || urlState.pointToken)) {
+        const id = (urlState.pointToken && decodePointIdToken(urlState.pointToken)) || urlState.pointId;
+        const point = id ? await findMarkerById(id).catch(() => undefined) : undefined;
+        const pointRegion = point && SUBREGION_TO_REGION_MAP[point.subregId];
+        if (point && pointRegion) queryScope = { regionKey: pointRegion, subregionKey: point.subregId, pointId: point.id };
+    }
+    const scope = queryScope ?? saved?.scope;
     const layerScope = requestedView === 'layers'
         ? scope ?? layerEntryScope(hasLayerPreview(currentRegionKey)
             ? { regionKey: currentRegionKey, subregionKey: currentSubregionKey }
@@ -35,30 +60,41 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     if (!rootElement) throw new Error('Root element #root was not found');
 
     if (liveLayerScope) {
+        const mode = liveLayerScope.pointId || (queryScope?.subregionKey && !saved) ? 'region' :
+            resolveLayerMode(liveLayerScope.regionKey, liveLayerScope.layerMode);
+        const destination = { ...liveLayerScope, ...(mode !== 'region' || liveLayerScope.layerMode ? { layerMode: mode } : {}) };
         void import('../apps/layers/src/LayerSurface').catch(() => undefined);
         void loadRegionIndex().then(async (available) => {
-            if (liveLayerScope.pointId) return;
+            if (liveLayerScope.pointId || mode !== 'region') return;
             const target = indexedLayerDestination(liveLayerScope, available, REGION_DICT[liveLayerScope.regionKey].subregions);
             if (!target) return;
             // The live view must resolve remembered alternate scenes and point links.
             const saved = useViewState.getState().getLayerView(target.subregion);
             if (!saved || !isLayerLevel(saved.level) || saved.level === target.level) await loadRegion(target);
         }).catch(() => undefined);
+        useLayerStore.getState().setRegionView(liveLayerScope.regionKey, 'layers',
+            (!liveLayerScope.pointId && !saved) || regionViews[liveLayerScope.regionKey] === undefined);
+        if (queryScope?.subregionKey && !liveLayerScope.pointId) useLayerStore.getState().setLayerMode(liveLayerScope.regionKey, 'region');
+        const subregionKey = mode === 'region' ? liveLayerScope.subregionKey : null;
         useRegion.setState({
             currentRegionKey: liveLayerScope.regionKey,
-            currentSubregionKey: liveLayerScope.subregionKey,
+            currentSubregionKey: subregionKey,
             subregionSwitchRequest: null,
         });
-        useMarkerStore.getState().setVisibleSubregionKey(liveLayerScope.subregionKey);
+        useMarkerStore.getState().setVisibleSubregionKey(subregionKey);
         useMarkerStore.getState().setFilterKeys(['tp_point'], true);
+        writeMapHistory('layers', destination);
         await i18nInitPromise;
         await Promise.allSettled([fontLoader(), preloadMapFonts(liveLayerScope.regionKey)]);
-        createRoot(rootElement).render(<MapPage initialLayerScope={liveLayerScope} />);
+        createRoot(rootElement).render(<MapPage initialLayerScope={destination} />);
         return;
     }
 
-    if (layerScope) applyPlanarView('map', layerScope);
-    else if (saved && requestedView !== 'layers') applyPlanarView(requestedView, scope);
+    const planarView = requestedView === 'layers' ? 'map' : requestedView;
+    const explicit = Boolean(saved || queryView || scope || layerScope || regionViews[regionKey] ||
+        readMapView(window.location) !== 'map');
+    if (layerScope || scope || queryView) applyPlanarView(planarView, layerScope ?? scope, false);
+    else if (explicit) useLayerStore.getState().setRegionView(regionKey, planarView, false);
     else applyMapEntry(window.location);
 
     // Data and the expected view's original tiles should not wait for UI font
@@ -79,6 +115,9 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
 
     // Apply URL parameters to set initial state
     await applyUrlParams();
+    const activeRegionKey = useRegion.getState().currentRegionKey;
+    const rememberPlanar = (!hasPointDestination && !urlState.coordinate && !saved) || regionViews[activeRegionKey] === undefined;
+    useLayerStore.getState().setRegionView(activeRegionKey, planarView, rememberPlanar);
     await prepareInitialNavigation().catch((error: unknown) => console.warn('Initial navigation preparation unavailable:', error));
     const initial = getInitialNavigationView();
     if (initial?.kind === 'point') preloadMapTiles(initial.regionId, initial.view);
@@ -88,9 +127,9 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     // Resource downloads above have been progressing during this preparation.
     await preloadMapFonts(await resources).catch((error: unknown) => console.warn('Initial map fonts unavailable:', error));
 
-    if (saved || layerScope || params.has(PARAM_MAP_VIEW)) {
+    if (saved || scope || queryView || hasDestination || planarView === 'satellite') {
         const { currentRegionKey, currentSubregionKey } = useRegion.getState();
-        writeMapHistory(requestedView === 'layers' ? 'map' : requestedView,
+        writeMapHistory(supportedMapView(currentRegionKey, planarView),
             { regionKey: currentRegionKey, subregionKey: currentSubregionKey });
     }
     createRoot(rootElement).render(<MapPage />);

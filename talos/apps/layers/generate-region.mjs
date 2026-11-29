@@ -337,8 +337,8 @@ function jumpPath(device, template, support) {
 }
 
 function facilityLinks(level, traversal, floorAt, waterLifts, bridges, launchers) {
-    const links = bridgeLinks(level, traversal, bridges).map(({ id, positions }) =>
-        ({ id, kind: 'bridge', positions, floors: [...new Set(positions.map(floorAt))] }));
+    const links = bridgeLinks(level, traversal, bridges).map((link) =>
+        ({ ...link, floors: [...new Set(link.positions.map(floorAt))] }));
     const devices = new Map((traversal?.devices ?? []).filter((x) => x.level === level).map((device) => [device.id, device]));
     const supports = new Map((traversal?.staticSupports ?? []).filter((x) => x.level === level).map((support) => [support.id, support]));
     // The traversal snapshot covers the outdoor maps. Standalone stages still carry authored launcher placements.

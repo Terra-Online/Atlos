@@ -14,7 +14,7 @@ export interface Anchor {
     floor: number;
 }
 
-export const connectionKinds = ['rope', 'lift', 'waterLift', 'launch', 'jumpMachine', 'zipline', 'bridge'] as const;
+export const connectionKinds = ['rope', 'lift', 'waterLift', 'launch', 'jumpMachine', 'zipline', 'bridge', 'rainbowBridge'] as const;
 
 export interface Connection {
     id: string;

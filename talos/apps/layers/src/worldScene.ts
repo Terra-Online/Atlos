@@ -9,6 +9,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { Evented } from 'leaflet';
 import type { ZoomMap } from '@/pages/scale/scale';
+import type { WorldView } from '@/store/viewState';
 import type { FacilityKind, Geometry, Position, Terrain } from './region';
 import { worldElevation, type WorldRegion } from './world';
 import { elevationColor } from './elevation';
@@ -121,7 +122,8 @@ export interface WorldLabel {
 export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], mode: 'mesh', regionKey: string,
     onEnter: (subregion: string) => void,
     onLabels: (positions: WorldLabel[], width: number, height: number) => void,
-    onHover: (subregion?: string) => void) {
+    onHover: (subregion?: string) => void,
+    initialView?: WorldView, onViewChange?: () => void) {
     if (!regions.length || regions.some((region) => region.regionKey !== regionKey))
         throw new Error('The mesh overview requires a single region');
     const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -377,6 +379,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         if (cameraMoved) {
             previousView.copy(camera.matrixWorldInverse);
             previousProjection.copy(camera.projectionMatrix);
+            onViewChange?.();
         }
         if (hoverDirty || cameraMoved || wasFlying) updateHover(false);
         const dashScale = Math.max(.65, height * camera.zoom / extent);
@@ -428,7 +431,9 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         if (pixelRatio !== nextRatio) renderer.setPixelRatio(pixelRatio = nextRatio);
         renderer.setSize(width, height, false);
         camera.updateProjectionMatrix();
-        if (!previousHeight || (!flight && previousZoom <= previousMin + 1e-6)) {
+        if (!previousHeight && initialView) {
+            apply(new Vector3(...initialView.target), initialView.zoom);
+        } else if (!previousHeight || (!flight && previousZoom <= previousMin + 1e-6)) {
             const { center, zoom } = fit(allBounds);
             apply(center, zoom);
         } else if (!flight) apply(controls.target, previousZoom / previousMin * controls.minZoom);
@@ -531,6 +536,9 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         refresh: invalidate,
         setPaused,
         mode,
+        snapshotView(): WorldView | undefined {
+            return width ? { target: controls.target.toArray(), zoom: camera.zoom } : undefined;
+        },
         setNormalizedElevation(value: boolean) {
             if (value === normalized) return;
             normalized = value;

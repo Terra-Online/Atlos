@@ -8,6 +8,7 @@ import { RegionMenu } from '@/component/regionSwitch/regionSwitch';
 import { loadRegionMarkers } from '@/data/marker';
 import { preloadMapTiles } from '@/services/map/preload';
 import { preloadMapFonts } from '@/locale';
+import { useLayerStore } from '@/store/layer';
 
 vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: false }) }));
 vi.mock('@/locale', () => ({ useTranslateGame: () => (key: string) => key, preloadMapFonts: vi.fn(() => Promise.resolve()) }));
@@ -24,6 +25,7 @@ beforeEach(() => {
     vi.mocked(preloadMapFonts).mockResolvedValue();
     useRegion.setState({ currentRegionKey: 'Valley_4', currentSubregionKey: null, subregionSwitchRequest: null });
     useUiPrefsStore.setState({ forceRegionSubOpen: false });
+    useLayerStore.setState({ regionViews: {}, layerModes: {}, satellite: false, currentLayer: 'M' });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -37,6 +39,21 @@ const subButton = (region: 'Valley_4' | 'Wuling') => {
     const code = region === 'Wuling' ? 'WL' : 'VL';
     return screen.queryByRole('button', { name: `region.${code}.sub.${SUBREGION_DICT[REGION_DICT[region].subregions[0]].name}.name` });
 };
+
+it('returns to a region’s saved Layers surface and opens submenu choices in its regional scene', () => {
+    useRegion.getState().setCurrentRegion('Dijiang');
+    useLayerStore.setState({ regionViews: { Valley_4: 'layers', Wuling: 'layers', Dijiang: 'map' },
+        layerModes: { Valley_4: 'dial', Wuling: 'mesh' } });
+    const onSelectView = vi.fn();
+    render(<RegionContainer isSidebarOpen={false} onSelectView={onSelectView} />);
+    fireEvent.click(screen.getByRole('button', { name: 'region.VL.main' }));
+    expect(onSelectView).toHaveBeenLastCalledWith('layers', { regionKey: 'Valley_4', subregionKey: null });
+    pointer(screen.getByRole('button', { name: 'region.WL.main' }), 'pointerover');
+    fireEvent.click(subButton('Wuling')!);
+    expect(onSelectView).toHaveBeenLastCalledWith('layers', {
+        regionKey: 'Wuling', subregionKey: REGION_DICT.Wuling.subregions[0], layerMode: 'region',
+    });
+});
 
 it('warms only the intended region and reuses pointer, focus and click preparation', () => {
     render(<RegionContainer isSidebarOpen={false} />);

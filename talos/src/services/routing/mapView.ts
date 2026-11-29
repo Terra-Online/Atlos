@@ -1,8 +1,10 @@
 import { REGION_DICT } from '@/data/map';
-import { MAP_URL_PARAMS, PARAM_POINT, PARAM_REGION, PARAM_SUBREGION, REGION_CODE_MAP, REGION_CODE_REVERSE, SUBREGION_TO_REGION_MAP } from './protocol';
+import { hasSatelliteTiles } from '@/services/map/tileCoverage';
+import { MAP_URL_PARAMS, PARAM_MAP_VIEW, PARAM_POINT, PARAM_REGION, PARAM_SUBREGION, REGION_CODE_MAP, REGION_CODE_REVERSE, SUBREGION_TO_REGION_MAP } from './protocol';
 
 export type MapView = 'map' | 'satellite' | 'layers';
-export type MapScope = { regionKey: string; subregionKey: string | null; pointId?: string };
+export type PreviewMode = 'region' | 'mesh' | 'dial';
+export type MapScope = { regionKey: string; subregionKey: string | null; pointId?: string; layerMode?: PreviewMode };
 type MapEntry = { view: MapView; scope: MapScope };
 
 export const isLayersHost = (hostname: string): boolean =>
@@ -10,6 +12,17 @@ export const isLayersHost = (hostname: string): boolean =>
 
 export const hasLayerPreview = (regionKey: string): boolean =>
     regionKey === 'Valley_4' || regionKey === 'Wuling' || regionKey === 'Weekraid_1';
+
+export function supportedMapView(regionKey: string, view: MapView): MapView {
+    if (view === 'layers' && !hasLayerPreview(regionKey) ||
+        view === 'satellite' && !hasSatelliteTiles(regionKey)) return 'map';
+    return view;
+}
+
+export function readQueryMapView(params: URLSearchParams): MapView | undefined {
+    const view = params.get(PARAM_MAP_VIEW) ?? params.get('mv');
+    return view === 'map' || view === 'satellite' || view === 'layers' ? view : undefined;
+}
 
 export function readMapScope(params: URLSearchParams): MapScope | undefined {
     const region = params.get(PARAM_REGION);
@@ -26,6 +39,8 @@ export function readMapScope(params: URLSearchParams): MapScope | undefined {
 export function mapViewUrl(view: MapView, location: Pick<Location, 'href'>): URL {
     const url = new URL(location.href);
     MAP_URL_PARAMS.forEach((param) => url.searchParams.delete(param));
+    url.searchParams.delete('mv');
+    url.searchParams.delete('pt');
     if (view === 'layers') url.pathname = '/layer/';
     else if (view === 'satellite') url.pathname = '/satellite/';
     // Keep view switches on the dedicated Layers entry.

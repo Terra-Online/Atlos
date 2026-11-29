@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshStandardMaterial, NoBlending, Vector3 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshDepthMaterial, MeshStandardMaterial, NoBlending, Vector2, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
 import { elevationColor } from './elevation.ts';
 import type { Region } from './region';
 
@@ -191,7 +191,25 @@ export function createFloorGeometry(batch: Region['batches'][number], origin: Ve
     return geometry;
 }
 
-export function createFloorMaterial(originY: number, transparent = false): MeshStandardMaterial {
+function addElevation(shader: WebGLProgramParametersWithUniforms, originY: number) {
+    shader.uniforms.elevationOrigin = { value: originY };
+    shader.vertexShader = 'uniform float elevationOrigin; varying float vElevation;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+            vElevation = position.y / ${heightScale.toFixed(2)} + elevationOrigin;`);
+    shader.fragmentShader = 'varying float vElevation;\n' + shader.fragmentShader;
+}
+
+function clipElevation(shader: WebGLProgramParametersWithUniforms, band: Vector2, keepOutside = false) {
+    shader.uniforms.floorSliceBand = { value: band };
+    const outside = 'vElevation < floorSliceBand.x || vElevation > floorSliceBand.y';
+    shader.fragmentShader = 'uniform vec2 floorSliceBand;\n' + shader.fragmentShader.replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>\nif (${keepOutside ? `!(${outside})` : outside}) discard;`,
+    );
+}
+
+export function createFloorMaterial(originY: number, transparent = false,
+    slice?: { band: Vector2; keepOutside?: boolean }): MeshStandardMaterial {
     const material = new MeshStandardMaterial({
         // Open decks and steep slopes can expose backs to the camera and key light.
         vertexColors: true, side: DoubleSide, roughness: 0.86, metalness: 0, forceSinglePass: true,
@@ -200,16 +218,14 @@ export function createFloorMaterial(originY: number, transparent = false): MeshS
     // Three already disables blending for opaque materials. Setting it explicitly lets all floor passes share
     // the shader that honors opacity, while keeping the opaque render queue and depth writes.
     if (!transparent) material.blending = NoBlending;
-    material.customProgramCacheKey = () => 'layers-floor-contours';
+    material.customProgramCacheKey = () => !slice ? 'layers-floor-contours' :
+        slice.keepOutside ? 'layers-floor-slice-outside' : 'layers-floor-slice-inside';
     material.onBeforeCompile = (shader) => {
-        shader.uniforms.elevationOrigin = { value: originY };
-        shader.vertexShader = 'uniform float elevationOrigin; varying float vElevation;\n' + shader.vertexShader
-            .replace('#include <begin_vertex>', `#include <begin_vertex>
-                vElevation = position.y / ${heightScale.toFixed(2)} + elevationOrigin;`);
+        addElevation(shader, originY);
+        if (slice) clipElevation(shader, slice.band, slice.keepOutside);
         // Draw antialiased contours only where height changes across the surface.
         // A level deck stays solid even if it lies exactly on a contour.
-        shader.fragmentShader = 'varying float vElevation;\n' + shader.fragmentShader
-            .replace('#include <color_fragment>', `#include <color_fragment>
+        shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
                 float heightGradient = fwidth(vElevation);
                 float distanceToContour = abs(fract(vElevation / 12.0 + 0.5) - 0.5) * 12.0;
                 float contourWidth = max(0.22, min(heightGradient, 1.25));
@@ -219,4 +235,20 @@ export function createFloorMaterial(originY: number, transparent = false): MeshS
             `);
     };
     return material;
+}
+
+export function createFloorSliceMaterials(originY: number) {
+    const band = new Vector2();
+    const opaque = createFloorMaterial(originY, false, { band });
+    const fading = createFloorMaterial(originY, true, { band });
+    const muted = createFloorMaterial(originY, true, { band, keepOutside: true });
+    const shadow = new MeshDepthMaterial({ side: DoubleSide });
+    shadow.customProgramCacheKey = () => 'layers-floor-slice-shadow';
+    shadow.onBeforeCompile = (shader) => {
+        addElevation(shader, originY);
+        clipElevation(shader, band);
+    };
+    return { band, opaque, muted, fading, shadow, dispose() {
+        for (const material of [opaque, muted, fading, shadow]) material.dispose();
+    } };
 }

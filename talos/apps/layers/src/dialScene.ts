@@ -3,6 +3,7 @@ import { createDialRuntime, type DialRuntime } from '@dial-runtime';
 import type { Geometry, Landmark, Terrain } from './region';
 import type { WorldRegion } from './world';
 import type { WorldLabel } from './worldScene';
+import type { DialView } from '@/store/viewState';
 
 class ZoomEvents extends Evented {}
 const defaultSize = 750;
@@ -10,7 +11,8 @@ const minSize = 200;
 
 export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], regionKey: string,
     onEnter: (subregion: string) => void, onLabels: (labels: WorldLabel[], width: number, height: number) => void,
-    readyTerrain: (subregion: string) => Terrain | undefined, onHover: (subregion?: string) => void) {
+    readyTerrain: (subregion: string) => Terrain | undefined, onHover: (subregion?: string) => void,
+    initialView?: DialView, onViewChange?: () => void) {
     const canvas = document.createElement('canvas');
     canvas.dataset.worldDial = '';
     canvas.style.visibility = 'hidden';
@@ -38,7 +40,11 @@ export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], re
     const ready = handle.ready.then(async (value): Promise<ReadonlySet<string>> => {
         lifetime.signal.throwIfAborted();
         runtime = value;
-        const native = await value.configure(regions, { onEnter, onFrame: change, onHover });
+        const native = await value.configure(regions, {
+            onEnter, onFrame: change, onHover, onViewChange: () => {
+                if (prepared && !paused) onViewChange?.();
+            },
+        });
         lifetime.signal.throwIfAborted();
         return new Set(native);
     });
@@ -65,14 +71,17 @@ export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], re
         ready,
         zoom,
         refresh() { runtime?.refresh(); },
+        snapshotView() { return prepared ? runtime?.snapshotView() : undefined; },
         readyTerrain,
         focus(_regionKey: string | null) { runtime?.reset(); },
         addArea(subregion: string, geometry: Geometry, landmark?: Landmark) { return runtime?.addArea(subregion, geometry, landmark); },
         async complete() {
             await runtime?.complete();
             lifetime.signal.throwIfAborted();
+            if (!prepared && initialView) runtime?.restoreView(initialView);
             prepared = true;
             runtime?.setPaused(paused);
+            if (!paused) onViewChange?.();
             canvas.style.visibility = 'visible';
         },
         setHover(subregion?: string) { runtime?.setHover(subregion); },

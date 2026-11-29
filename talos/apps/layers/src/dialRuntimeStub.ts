@@ -1,12 +1,14 @@
 import type { WorldRegion } from './world';
 import type { WorldLabel } from './worldScene';
 import type { Geometry, Landmark } from './region';
+import type { DialView } from '@/store/viewState';
 
 export interface DialRuntime {
     configure(regions: WorldRegion[], listeners: {
         onEnter: (subregion: string) => void;
         onFrame: (labels: WorldLabel[], width: number, height: number, size: number) => void;
         onHover: (subregion?: string) => void;
+        onViewChange: () => void;
     }): Promise<string[]>;
     addArea(subregion: string, ground: Geometry, landmark?: Landmark): Promise<void>;
     complete(): Promise<void>;
@@ -15,6 +17,8 @@ export interface DialRuntime {
     reset(): void;
     setHover(subregion?: string): void;
     setSize(size: number): void;
+    snapshotView(): DialView;
+    restoreView(view: DialView): void;
     refresh(): void;
     maxSize(): number;
 }

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { RegionMapFXAA } from '../.dial-runtime/fxaa.js';
-import { buildLayers, MapParallax, MapPicking } from '../.dial-runtime/interact.js';
+import { MapParallax, MapPicking } from '../.dial-runtime/interact.js';
 import { buildScene, loadAssets } from '../.dial-runtime/loader.js';
 import { createMaterials } from '../.dial-runtime/materials.js';
 import { bindNavigation } from './navigation.js';
 
-export function createEngine(canvas, assetUrl, nativeWuling) {
+export function createEngine(canvas, assetUrl, regionKey) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
     // Three interprets the encoded clear color as sRGB.
     renderer.setClearColor(0x2c3337);
@@ -18,7 +18,6 @@ export function createEngine(canvas, assetUrl, nativeWuling) {
         drag: false, rotate: false, orbitPitch: 0, orbitYaw: 0,
     };
     const viewport = { width: 1, height: 1 };
-    const { createMaterial, shared, texturesReady } = createMaterials(assetUrl);
     const lifetime = new AbortController();
     const { signal } = lifetime;
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -28,6 +27,7 @@ export function createEngine(canvas, assetUrl, nativeWuling) {
     const cameraRotation = new THREE.Quaternion();
     let frame = 0, ambientTimer = 0, lastTime, pixelRatio = 0;
     let built, parallax, picking, limit, onFrame, pendingHover;
+    let shared, texturesReady, fitViewport;
     let paused = true, drawPending = false, parallaxLocked = false;
 
     function scheduleFrame() {
@@ -79,6 +79,7 @@ export function createEngine(canvas, assetUrl, nativeWuling) {
         const dpr = Math.min(devicePixelRatio, 2);
         viewport.width = width;
         viewport.height = height;
+        fitViewport?.(width / height);
         if (dpr !== pixelRatio || renderer.domElement.width !== Math.floor(width * dpr) ||
             renderer.domElement.height !== Math.floor(height * dpr)) {
             // setPixelRatio calls setSize internally, so only update it when it changes.
@@ -175,15 +176,17 @@ export function createEngine(canvas, assetUrl, nativeWuling) {
             scheduleFrame();
         else if (!paused && !signal.aborted && !document.hidden) {
             lastTime = undefined;
-            // Native glints and Valley fog animate even when the camera is still.
+            // Native glints animate even when the camera is still.
             ambientTimer = setTimeout(requestRender, 83);
         }
     }
 
     const ready = (async () => {
-        const assets = await loadAssets(assetUrl, signal, nativeWuling);
+        const assets = await loadAssets(assetUrl, signal, regionKey);
         signal.throwIfAborted();
-        built = buildScene(assets, scene, createMaterial, assetUrl, nativeWuling);
+        const materials = createMaterials(assetUrl, assets.textures);
+        ({ shared, texturesReady } = materials);
+        built = buildScene(assets, scene, materials.createMaterial);
         // The pivot carries the camera while the panel stays in world coordinates.
         const pivot = new THREE.Object3D();
         pivot.position.set(center.x, center.y, state.pivotZ);
@@ -192,12 +195,11 @@ export function createEngine(canvas, assetUrl, nativeWuling) {
         parallax = new MapParallax(pivot);
         built.panel.position.copy(pivot.position);
         scene.add(built.panel);
-        const layers = buildLayers(built.panel, built.findByPath);
-        picking = new MapPicking(camera, built.panel, layers);
+        picking = new MapPicking(camera, built.panel);
         picking.groups = picking.buildGroups();
         refreshNormalMats();
         resize();
-        return { built, parallax, picking, materials: assets.materials };
+        return { built, parallax, picking, materials: assets.materials, createMaterial: materials.createMaterial, shared };
     })();
 
     async function warmRender(yieldTask) {
@@ -262,9 +264,10 @@ export function createEngine(canvas, assetUrl, nativeWuling) {
     }
 
     return {
-        ready, signal, createMaterial, shared, camera, state, viewport, navigation, resize,
+        ready, signal, camera, state, viewport, navigation, resize,
         bindFrame(callback) { onFrame = callback; },
         bindLimit(callback) { limit = callback; },
+        bindViewportFit(callback) { fitViewport = callback; },
         requestRender, queueHover, refreshNormalMats, setParallax, lockParallax, setPaused, warmRender, dispose,
     };
 }

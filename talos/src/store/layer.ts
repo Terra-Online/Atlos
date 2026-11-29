@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { LAYER_ORDER } from '@/data/map/tiles';
+import { hasLayerPreview, supportedMapView, type MapView, type PreviewMode } from '@/services/routing/mapView';
+import useRegion from './region';
 
 export type LayerType = (typeof LAYER_ORDER)[number];
 
@@ -9,18 +11,75 @@ interface LayerState {
     setCurrentLayer: (layer: LayerType) => void;
     satellite: boolean;
     setSatellite: (enabled: boolean) => void;
+    regionViews: Record<string, MapView>;
+    layerModes: Record<string, PreviewMode>;
+    setRegionView: (regionKey: string, view: MapView, remember?: boolean) => void;
+    setLayerMode: (regionKey: string, mode: PreviewMode) => void;
+}
+
+export function resolveRegionView(regionKey: string, inherit: MapView): MapView {
+    return supportedMapView(regionKey, useLayerStore.getState().regionViews[regionKey] ?? inherit);
+}
+
+export function activePlanarView(regionKey: string): 'map' | 'satellite' {
+    const { satellite, currentLayer } = useLayerStore.getState();
+    return satellite && currentLayer === 'M' && supportedMapView(regionKey, 'satellite') === 'satellite'
+        ? 'satellite' : 'map';
+}
+
+export function resolveLayerMode(regionKey: string, override?: PreviewMode): PreviewMode {
+    return override ?? useLayerStore.getState().layerModes[regionKey] ?? 'region';
+}
+
+function readModes<T extends string>(value: unknown, modes: readonly T[]): Record<string, T> {
+    return Object.fromEntries(Object.entries(value && typeof value === 'object' ? value : {})
+        .filter(([key, mode]) => key !== '__proto__' && modes.includes(mode)));
 }
 
 export const useLayerStore = create<LayerState>()(
     persist(
-        (set) => ({
+        (set, get) => ({
             currentLayer: 'M',
             setCurrentLayer: (layer) => set({ currentLayer: layer }),
             satellite: false,
             setSatellite: (satellite) => set(satellite ? { satellite, currentLayer: 'M' } : { satellite }),
+            regionViews: {},
+            layerModes: {},
+            setRegionView: (regionKey, requested, remember = true) => {
+                const view = supportedMapView(regionKey, requested);
+                const satellite = view === 'satellite';
+                const { regionViews, currentLayer } = get();
+                set({
+                    satellite,
+                    currentLayer: satellite ? 'M' : currentLayer,
+                    regionViews: remember && regionViews[regionKey] !== view
+                        ? { ...regionViews, [regionKey]: view } : regionViews,
+                });
+            },
+            setLayerMode: (regionKey, mode) => {
+                const { layerModes } = get();
+                if (hasLayerPreview(regionKey) && layerModes[regionKey] !== mode) {
+                    set({ layerModes: { ...layerModes, [regionKey]: mode } });
+                }
+            },
         }),
         {
             name: 'atlos-layer-storage',
+            merge: (stored, current) => {
+                const saved = stored as Partial<LayerState> | undefined;
+                const regionViews = readModes(saved?.regionViews, ['map', 'satellite', 'layers'] as const);
+                const regionKey = useRegion.getState().currentRegionKey;
+                if (saved?.regionViews === undefined && saved?.satellite === true) {
+                    regionViews[regionKey] = supportedMapView(regionKey, 'satellite');
+                }
+                return {
+                    ...current,
+                    currentLayer: saved?.currentLayer && LAYER_ORDER.includes(saved.currentLayer) ? saved.currentLayer : current.currentLayer,
+                    satellite: saved?.satellite === true,
+                    regionViews,
+                    layerModes: readModes(saved?.layerModes, ['region', 'mesh', 'dial'] as const),
+                };
+            },
         }
     )
 );

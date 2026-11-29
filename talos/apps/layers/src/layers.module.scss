@@ -60,7 +60,6 @@
 }
 
 .annotations {
-    contain: layout style;
     pointer-events: none;
 }
 
@@ -84,8 +83,6 @@
     top: 0;
 }
 
-.labelAnchor { contain: layout style; }
-
 .markerTarget {
     margin: -32px 0 0 -16px;
     width: 32px;
@@ -103,19 +100,23 @@
     height: 50px;
 }
 
+.portalTarget, .labelAnchor .labelTarget {
+    outline: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    touch-action: none;
+
+    &:focus, &:focus-visible { outline: none; }
+}
+
 .labelAnchor .labelTarget {
     width: max-content;
     max-width: 8.8rem;
     padding: .1rem .2rem;
     border: 0;
     background: transparent;
-    pointer-events: auto;
-    cursor: pointer;
-    transition: color 180ms curves.$standard-curve;
-
-    &:hover, &:focus-visible {
-        color: palette.$primary-accent-4;
-    }
+    pointer-events: none;
 }
 
 .status { position: absolute; inset: 45% 10% auto; text-align: center; }
@@ -176,7 +177,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .legendStack, .labelAnchor .labelTarget { transition: none; }
+    .legendStack { transition: none; }
 }
 
 .mobileLegend {
@@ -419,6 +420,26 @@
 
 :global([data-theme='dark']) .bridgeSwatch { --bridge-ink: #{palette.$white-2}; }
 
+.rainbowSwatch {
+    --rainbow-stops: #a86c82, #9e8a52, #5a947a, #6082a6, #876ea6;
+
+    position: relative;
+    border-image: linear-gradient(90deg, var(--rainbow-stops)) 1;
+    background: none;
+
+    &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, var(--rainbow-stops));
+        mask: repeating-linear-gradient(135deg, #000 0 1px, rgb(0 0 0 / 15%) 1px 2.5px);
+    }
+}
+
+:global([data-theme='dark']) .rainbowSwatch {
+    --rainbow-stops: #ebbecf, #e8ddb0, #b3e3cc, #b8d6ed, #d5bff0;
+}
+
 .elevationKey {
     display: grid;
     gap: .2rem;
@@ -431,6 +452,245 @@
 .elevationRamp {
     height: .32rem;
     border-radius: .17rem;
+}
+
+.elevationKey[data-interactive] {
+    gap: .05rem;
+    pointer-events: auto;
+    user-select: none;
+}
+
+.elevationControl {
+    --cursor-width: 10px;
+    --cursor-height: 15px;
+    --free-cursor-height: 17px;
+    --ramp-height: 18px;
+    --cursor-base: 13px;
+    --cursor-fill: #fffdf8;
+    --cursor-edge: #303036;
+    --cursor-accent: #ffcb4c;
+    --cursor-spring: cubic-bezier(0.22, 1.32, 0.36, 1);
+    --cursor-glide: cubic-bezier(0.22, 1, 0.36, 1);
+
+    position: relative;
+    height: calc(var(--cursor-base) + var(--free-cursor-height) + 2px);
+    margin-inline: 5px;
+    cursor: pointer;
+    touch-action: none;
+    direction: ltr;
+
+    &::before {
+        content: '';
+        position: absolute;
+        inset: -6px -12px -6px;
+    }
+
+    &:hover .elevationBar,
+    &[data-scrubbing] .elevationBar {
+        transform: translateY(-50%) scaleY(1.26);
+        filter: brightness(1.06);
+    }
+}
+
+.elevationControl .elevationRamp {
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--ramp-height);
+    cursor: inherit;
+    touch-action: none;
+}
+
+.elevationBar {
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: .34rem;
+    border-radius: 999px;
+    transform: translateY(-50%);
+    box-shadow: inset 0 0 0 .5px rgb(0 0 0 / 12%);
+    pointer-events: none;
+    transition: transform 200ms var(--cursor-glide), filter 200ms var(--cursor-glide);
+}
+
+.elevationBand, .elevationBandExit {
+    position: absolute;
+    top: 50%;
+    height: .4rem;
+    transform: translateY(-50%);
+    transform-origin: center;
+    box-sizing: border-box;
+    border: 1px solid var(--cursor-edge);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--cursor-accent) 82%, transparent);
+    pointer-events: none;
+}
+
+.elevationBand {
+    transition: left 240ms var(--cursor-glide), right 240ms var(--cursor-glide),
+        transform 200ms var(--cursor-spring), box-shadow 200ms ease;
+    animation: elevationBandIn 220ms var(--cursor-glide) backwards;
+}
+
+.elevationBandExit {
+    animation: elevationBandOut 180ms ease-in forwards;
+}
+
+.elevationPreset, .elevationCursor, .elevationCursorExit {
+    position: absolute;
+    display: block;
+    bottom: var(--cursor-base);
+    width: var(--cursor-width);
+    height: var(--cursor-height);
+    padding: 0;
+    border: 0;
+    background: none;
+    translate: -50% 0;
+    touch-action: none;
+
+    > svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        fill: var(--cursor-fill);
+        stroke: var(--cursor-edge);
+        stroke-width: 1.3;
+        stroke-linejoin: miter;
+        transform-origin: 50% 100%;
+        filter: drop-shadow(0 1px 1.2px rgb(0 0 0 / 34%));
+        pointer-events: none;
+        transition: transform 220ms var(--cursor-spring), fill 180ms curves.$standard-curve,
+            filter 180ms curves.$standard-curve;
+    }
+}
+
+.elevationPreset, .elevationCursor {
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 1.5px solid var(--cursor-edge);
+        outline-offset: 1px;
+    }
+}
+
+.elevationPreset {
+    &::before {
+        content: '';
+        position: absolute;
+        inset: -7px -2px -1px;
+    }
+
+    &:hover > svg {
+        transform: translateY(-2.5px) scale(1.12);
+        filter: drop-shadow(0 3px 5px rgb(0 0 0 / 32%));
+    }
+
+    &[aria-pressed='true'] {
+        --cursor-fill: var(--cursor-accent);
+
+        > svg {
+            transform: translateY(2px) scale(1.06);
+            filter: drop-shadow(0 2px 4px rgb(0 0 0 / 30%));
+        }
+
+        &:hover > svg {
+            transform: translateY(2px) scale(1.14);
+            filter: drop-shadow(0 4px 6px rgb(0 0 0 / 34%));
+        }
+    }
+}
+
+.elevationCursor, .elevationCursorExit {
+    --cursor-fill: var(--cursor-accent);
+    height: var(--free-cursor-height);
+}
+
+.elevationCursor {
+    cursor: grab;
+    transition: left 240ms var(--cursor-glide);
+
+    &::before {
+        content: '';
+        position: absolute;
+        inset: -8px -7px -3px;
+    }
+
+    > svg {
+        animation: elevationCursorIn 260ms var(--cursor-spring) backwards;
+    }
+
+    &:hover > svg {
+        transform: translateY(-2.5px) scale(1.1);
+        filter: drop-shadow(0 3.5px 6px rgb(0 0 0 / 34%));
+    }
+}
+
+.elevationCursorExit {
+    pointer-events: none;
+
+    > svg {
+        animation: elevationCursorOut 180ms ease-in forwards;
+    }
+}
+
+.elevationControl[data-scrubbing] {
+    cursor: grabbing;
+
+    .elevationPreset { pointer-events: none; }
+    .elevationCursor, .elevationBand { transition: none; }
+
+    .elevationCursor {
+        cursor: inherit;
+
+        > svg {
+            transform: translateY(-3.5px) scale(1.14);
+            filter: drop-shadow(0 5px 9px rgb(0 0 0 / 38%));
+        }
+    }
+
+    .elevationBand {
+        transform: translateY(-50%) scaleY(1.2);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--cursor-accent) 45%, transparent);
+    }
+}
+
+.elevationReadout {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    animation: elevationReadoutIn 160ms var(--cursor-glide) backwards;
+}
+
+@keyframes elevationCursorIn {
+    from { opacity: 0; transform: translateY(-6px) scale(.86); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes elevationCursorOut {
+    from { opacity: 1; transform: translateY(0) scale(1); }
+    to { opacity: 0; transform: translateY(-6px) scale(.86); }
+}
+
+@keyframes elevationBandIn {
+    from { opacity: 0; transform: translateY(-50%) scaleX(.6); }
+    to { opacity: 1; transform: translateY(-50%) scaleX(1); }
+}
+
+@keyframes elevationBandOut {
+    from { opacity: 1; transform: translateY(-50%) scaleX(1); }
+    to { opacity: 0; transform: translateY(-50%) scaleX(.6); }
+}
+
+@keyframes elevationReadoutIn {
+    from { opacity: 0; transform: translateY(2px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .elevationBar, .elevationPreset > svg, .elevationCursor, .elevationCursor > svg,
+    .elevationCursorExit > svg, .elevationBand, .elevationBandExit, .elevationReadout {
+        transition: none;
+        animation: none;
+    }
 }
 
 .elevationRange {
@@ -458,7 +718,6 @@
 .portalTarget {
     --portal-corner: #252f34;
     --portal-ink: #232a2c;
-    --portal-label-bg: #{rgba(palette.$white-0, .94)};
     --portal-highlight: #{palette.$primary-accent-6};
     --portal-arrow-travel: 8px;
     position: absolute;
@@ -474,12 +733,11 @@
     background: transparent;
     color: var(--portal-ink);
     font: 12px / 18px sans-serif;
-    user-select: none;
     pointer-events: auto;
     cursor: pointer;
     transition: color 180ms curves.$standard-curve;
 
-    &:hover, &:focus-visible {
+    &:hover, &:focus-visible, &[data-hovered='true'] {
         color: var(--portal-highlight);
 
         .portalArrow > i {
@@ -491,11 +749,12 @@
 
 .worldArea {
     visibility: hidden;
+    pointer-events: none;
+    cursor: default;
     transition: color 180ms curves.$standard-curve, opacity 180ms curves.$standard-curve;
 
     &[data-occluded='true'] {
         opacity: 0;
-        pointer-events: none;
     }
 }
 
@@ -503,8 +762,11 @@
 .map[data-layer-world='dial'] .portalTarget {
     --portal-corner: #eee;
     --portal-ink: #eee;
-    --portal-label-bg: #{rgba(palette.$black-1, .94)};
     --portal-highlight: #{palette.$primary-accent-4};
+}
+
+.map[data-layer-world='dial'] .portalTarget {
+    --portal-label-bg: #{rgba(palette.$black-1, .82)};
 }
 
 .portalArrowSlot {
@@ -556,7 +818,9 @@
     position: relative;
     padding: 3px 16px;
     white-space: nowrap;
-    background-color: var(--portal-label-bg);
+    background-color: var(--portal-label-bg, var(--sidebar-bg));
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
     box-shadow: 0 2px 6px rgb(12 20 27 / 24%);
 
     > span {

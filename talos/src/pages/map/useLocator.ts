@@ -1,10 +1,12 @@
 import { ensureMapPane } from '@/services/map/panes';
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { useAuthStore } from '@/store/auth';
 import useRegion from '@/store/region';
 import { REGION_DICT } from '@/data/map';
 import { createTrackerMarker, setTrackerBearing } from '@/services/map/locatorMarker';
-import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore } from '@/store/locator';
+import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore, type LocatorPosition } from '@/store/locator';
+import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import {
     EFBackendError,
     getEFPosition,
@@ -78,8 +80,15 @@ type AnimationState = {
     keepCentered: boolean;
 };
 
-const getPositionSceneKey = (payload: PositionResponse['data']): string =>
-    `${payload.mapId.trim().toLowerCase()}\n${payload.levelId.trim().toLowerCase()}`;
+const getPositionSceneKey = ({ mapId, levelId }: Pick<LocatorPosition, 'mapId' | 'levelId'>): string =>
+    `${mapId}\n${levelId}`;
+
+let positionSequence = 0;
+
+const startTrackingIfOff = () => {
+    const store = useLocatorStore.getState();
+    if (store.viewMode === 'off') store.setViewMode('tracking');
+};
 
 const DEFAULT_LOCATOR_INTERVAL_MS = 1000;
 const LOCATOR_TARGET_ZOOM = 3;
@@ -110,7 +119,6 @@ const disableLocatorSync = (): void => {
         });
     }
     useLocatorStore.getState().setViewMode('off');
-    useLocatorStore.getState().setLastPosition(null);
 };
 
 const errInfo = (error: EFBackendError): {
@@ -161,8 +169,11 @@ const showErr = (error: EFBackendError): void => {
     }
 };
 
-export function useLocator(map: L.Map | undefined, positionOnly = false): void {
+export function useLocator(planarMap: L.Map | undefined, positionOnly = false): void {
+    const map = positionOnly ? undefined : planarMap;
     const [configVersion, setConfigVersion] = useState(0);
+    const ownerVersion = useAuthStore((state) => state.sessionOwnerVersion);
+    const bindingRef = useRef<string>(undefined);
     const trackerRunningRef = useRef(false);
     const pollTimerRef = useRef<number | null>(null);
     const socketRef = useRef<WebSocket | null>(null);
@@ -192,6 +203,7 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
 
     useEffect(() => {
         const onConfigUpdated = () => {
+            sessionGenerationRef.current += 1;
             setConfigVersion((v) => v + 1);
         };
 
@@ -201,13 +213,30 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
         };
     }, []);
 
+    useEffect(() => () => useLocatorStore.getState().setLastPosition(null), []);
+
     useEffect(() => {
+        const config = parseTrackerConfig();
+        if (!config) {
+            bindingRef.current = undefined;
+            initialConnectionBannerShownRef.current = false;
+            const store = useLocatorStore.getState();
+            if (store.bannerKey === 'locator.status.connecting') store.clearBanner();
+            store.setViewMode('off');
+            return;
+        }
+        const binding = JSON.stringify([ownerVersion, config.baseUrl, config.roleId, config.serverId]);
+        if (bindingRef.current !== undefined && bindingRef.current !== binding) {
+            useLocatorStore.getState().setLastPosition(null);
+        }
+        bindingRef.current = binding;
         if (!map && !positionOnly) return;
 
         let disposed = false;
         const sessionGeneration = ++sessionGenerationRef.current;
         let pausedForPagehide = false;
-        const isCurrentSession = () => !disposed && sessionGenerationRef.current === sessionGeneration;
+        const isCurrentSession = () => !disposed && sessionGenerationRef.current === sessionGeneration
+            && useAuthStore.getState().sessionOwnerVersion === ownerVersion;
 
         const showInitialConnectionBanner = () => {
             if (initialConnectionBannerShownRef.current) return;
@@ -251,6 +280,7 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
         const onPageHide = () => {
             pausedForPagehide = true;
             cleanupPolling('page hidden');
+            useLocatorStore.getState().setLastPosition(null);
         };
 
         const onPageShow = () => {
@@ -262,7 +292,8 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
         const pauseForErr = (error: EFBackendError) => {
             showErr(error);
             cleanupPolling();
-            useLocatorStore.getState().setViewMode('tracking');
+            useLocatorStore.getState().setLastPosition(null);
+            startTrackingIfOff();
         };
 
         const onPolicy = (error: EFBackendError) => {
@@ -332,7 +363,6 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
                 animate: true,
                 duration: 0.9,
             });
-            useLocatorStore.getState().setViewMode('tracking');
         };
 
         const panLocatorIntoCenterBand = (target: L.LatLng) => {
@@ -381,7 +411,29 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
             const target = pendingLocatorFocusRef.current;
             if (!target) return;
             pendingLocatorFocusRef.current = null;
-            focusLocatorPosition(target);
+            if (useLocatorStore.getState().viewMode === 'tracking') focusLocatorPosition(target);
+        };
+
+        const consumePlanarFocus = (appliedSubregion?: string) => {
+            const store = useLocatorStore.getState();
+            const target = store.pendingPlanarFocus;
+            if (!map || !target || isRegionSwitching(map)) return;
+            const { currentRegionKey, currentSubregionKey, subregionSwitchRequest } = useRegion.getState();
+            if (currentRegionKey !== target.regionKey ||
+                (target.subregionKey && (currentSubregionKey !== target.subregionKey ||
+                    (subregionSwitchRequest && appliedSubregion !== target.subregionKey)))) return;
+
+            store.setPendingPlanarFocus(null);
+            const latLng = L.latLng(target.lat, target.lng);
+            currentLocatorRegionRef.current = target.regionKey;
+            syncTrackerLayerVisibility();
+            const layer = trackerLayerRef.current;
+            if (layer && !markerRef.current) markerRef.current = createTrackerMarker(ensureTrackerPane(map), latLng).addTo(layer);
+            if (store.lastPosition?.regionKey === target.regionKey) {
+                lastSceneKeyRef.current = getPositionSceneKey(store.lastPosition);
+            }
+            hasCenteredOnFirstUpdateRef.current = true;
+            focusLocatorPosition(latLng);
         };
 
         const onRegionSwitched = () => {
@@ -390,12 +442,14 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
             if (isLocatorRegionVisible()) {
                 consumePendingLocatorFocus();
             }
+            consumePlanarFocus();
         };
 
         const markDetachedByUserViewChange = () => {
             if (programmaticViewChangeRef.current) return;
             if (!trackerRunningRef.current) return;
-            useLocatorStore.getState().setViewMode('detached');
+            const store = useLocatorStore.getState();
+            if (store.viewMode === 'tracking') store.setViewMode('detached');
         };
 
         const returnToCurrentPosition = () => {
@@ -422,8 +476,9 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
             focusLocatorPosition(target);
         };
 
-        const onSubregionSwitched = () => {
+        const onSubregionSwitched = (event: L.LeafletEvent & { subregionId?: string }) => {
             consumePendingLocatorFocus();
+            consumePlanarFocus(event.subregionId);
         };
 
         const setTargetPosition = (target: L.LatLng, options?: { keepCentered?: boolean }) => {
@@ -504,14 +559,6 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
         };
 
         const boot = () => {
-            const config = parseTrackerConfig();
-            if (!config) {
-                initialConnectionBannerShownRef.current = false;
-                clearInitialConnectionBanner();
-                useLocatorStore.getState().setViewMode('off');
-                return;
-            }
-
             const pane = map ? ensureTrackerPane(map) : null;
             const trackerLayer = map ? L.layerGroup().addTo(map) : null;
             trackerLayerRef.current = trackerLayer;
@@ -519,21 +566,30 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
             if (disposed) return;
 
             const applyPositionUpdate = (payload: PositionResponse['data']) => {
-                if (payload.isOnline === false) {
+                if (payload?.isOnline === false) {
                     clearInitialConnectionBanner();
                     return;
                 }
 
+                const pos = payload?.pos;
+                if (!pos || ![pos.x, pos.y, pos.z].every(Number.isFinite)) return;
                 clearInitialConnectionBanner();
 
-                const locator = convertEFPosition(payload);
+                const mapId = typeof payload.mapId === 'string' ? payload.mapId.trim().toLowerCase() : '';
+                const levelId = typeof payload.levelId === 'string' ? payload.levelId.trim().toLowerCase() : '';
+                const locator = convertEFPosition({ ...payload, mapId, levelId });
                 const converted = convertGamePosition(locator);
-                const position = {
+                if (!Number.isFinite(converted.latLng.lat) || !Number.isFinite(converted.latLng.lng)) return;
+                const position: LocatorPosition = {
                     lat: converted.latLng.lat,
                     lng: converted.latLng.lng,
-                    gameX: payload.pos.x,
-                    gameY: payload.pos.y,
-                    gameZ: payload.pos.z,
+                    gameX: pos.x,
+                    gameY: pos.y,
+                    gameZ: pos.z,
+                    mapId,
+                    levelId,
+                    sequence: ++positionSequence,
+                    receivedAtMs: performance.now(),
                     locatorProfile: locator.mode,
                     regionKey: locator.regionKey,
                     subregionKey: locator.subregionKey,
@@ -546,7 +602,7 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
                 syncTrackerLayerVisibility(locator.regionKey);
                 let marker = markerRef.current;
                 let shouldDeferFocus = false;
-                const sceneKey = getPositionSceneKey(payload);
+                const sceneKey = getPositionSceneKey(position);
                 const isFirstScene = lastSceneKeyRef.current === null;
                 const sceneChanged = isFirstScene || sceneKey !== lastSceneKeyRef.current;
 
@@ -556,12 +612,13 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
                 }
 
                 const mappedRegion = locator.regionKey;
-                const shouldFocusScene = Boolean(config.locatorSync
-                    && sceneChanged
+                const tracking = useLocatorStore.getState().viewMode === 'tracking';
+                const syncScene = config.locatorSync && tracking && sceneChanged;
+                const shouldFocusScene = Boolean(syncScene
                     && mappedRegion
                     && REGION_DICT[mappedRegion]);
 
-                if (config.locatorSync && sceneChanged && mappedRegion && REGION_DICT[mappedRegion]) {
+                if (syncScene && mappedRegion && REGION_DICT[mappedRegion]) {
                     const store = useRegion.getState();
                     const targetRegion = mappedRegion;
                     if (
@@ -577,8 +634,7 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
                 }
 
                 if (
-                    config.locatorSync
-                    && sceneChanged
+                    syncScene
                     && locator.subregionKey
                     && locator.subregionKey !== lastSyncedSubregionRef.current
                 ) {
@@ -614,7 +670,7 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
                     return;
                 }
 
-                if (config.centerOnPosition) {
+                if (config.centerOnPosition && tracking) {
                     setTargetPosition(converted.latLng, { keepCentered: true });
                     return;
                 }
@@ -650,6 +706,7 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
             const retryExpiredCredentials = (error: EFBackendError) => {
                 showErr(error);
                 cleanupPolling();
+                useLocatorStore.getState().setLastPosition(null);
                 if (errCode(error) === 10002) {
                     disableLocatorSync();
                     return;
@@ -780,13 +837,14 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
             }
 
             trackerRunningRef.current = true;
+            consumePlanarFocus();
             showInitialConnectionBanner();
             void getEFPosition({ includeBinding: true, includeSocketTicket: true })
                 .then((response) => {
                     if (!isCurrentSession() || !trackerRunningRef.current) return;
                     updateSocketTicket(response.socketTicket);
+                    startTrackingIfOff();
                     applyPositionUpdate(response.data);
-                    useLocatorStore.getState().setViewMode('tracking');
                     startPositionSocket();
                 })
                 .catch((error: unknown) => {
@@ -799,7 +857,7 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
                             disableLocatorSync();
                             return;
                         }
-                        useLocatorStore.getState().setViewMode('tracking');
+                        startTrackingIfOff();
                         scheduleNextPoll(POSITION_UNAVAILABLE_RETRY_MS);
                         return;
                     }
@@ -847,5 +905,5 @@ export function useLocator(map: L.Map | undefined, positionOnly = false): void {
                 programmaticViewTimeoutRef.current = null;
             }
         };
-    }, [map, configVersion, positionOnly]);
+    }, [map, configVersion, positionOnly, ownerVersion]);
 }

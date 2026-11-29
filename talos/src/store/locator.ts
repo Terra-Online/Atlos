@@ -3,25 +3,38 @@ import type { RegionProfile } from '@/services/endfield';
 
 export type LocatorViewMode = 'off' | 'tracking' | 'detached';
 
-type LocatorPosition = {
+export type LocatorPosition = {
     lat: number;
     lng: number;
     gameX: number;
     gameY: number;
     gameZ: number;
+    mapId: string;
+    levelId: string;
+    sequence: number;
+    receivedAtMs: number;
     locatorProfile?: RegionProfile | null;
     regionKey?: string | null;
     subregionKey?: string | null;
 };
 
+type PlanarFocus = {
+    lat: number;
+    lng: number;
+    regionKey: string;
+    subregionKey: string | null;
+};
+
 interface LocatorState {
     viewMode: LocatorViewMode;
     lastPosition: LocatorPosition | null;
+    pendingPlanarFocus: PlanarFocus | null;
     bannerKey: string | null;
     bindReq: number;
     authOpen: boolean;
     setViewMode: (mode: LocatorViewMode) => void;
     setLastPosition: (position: LocatorPosition | null) => void;
+    setPendingPlanarFocus: (focus: PlanarFocus | null) => void;
     showBanner: (key: string) => void;
     clearBanner: () => void;
     reqBind: () => void;
@@ -32,11 +45,17 @@ interface LocatorState {
 export const useLocatorStore = create<LocatorState>((set) => ({
     viewMode: 'off',
     lastPosition: null,
+    pendingPlanarFocus: null,
     bannerKey: null,
     bindReq: 0,
     authOpen: false,
-    setViewMode: (viewMode) => set({ viewMode }),
-    setLastPosition: (lastPosition) => set({ lastPosition }),
+    setViewMode: (viewMode) => set(viewMode === 'off'
+        ? { viewMode, lastPosition: null, pendingPlanarFocus: null }
+        : { viewMode }),
+    setLastPosition: (lastPosition) => set(lastPosition
+        ? { lastPosition }
+        : { lastPosition, pendingPlanarFocus: null }),
+    setPendingPlanarFocus: (pendingPlanarFocus) => set({ pendingPlanarFocus }),
     showBanner: (bannerKey) => set({ bannerKey }),
     clearBanner: () => set({ bannerKey: null }),
     reqBind: () => set((state) => ({ bindReq: state.bindReq + 1 })),

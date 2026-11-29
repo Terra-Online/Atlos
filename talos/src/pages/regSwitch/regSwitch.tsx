@@ -4,10 +4,13 @@ import { preloadMapFonts } from '@/locale';
 import { loadRegionMarkers } from '@/data/marker';
 import { preloadMapTiles } from '@/services/map/preload';
 import { RegionMenu } from '@/component/regionSwitch/regionSwitch';
+import { activePlanarView, resolveRegionView, useLayerStore } from '@/store/layer';
+import type { MapScope, MapView } from '@/services/routing/mapView';
 
 const RegionContainer: React.FC<{
     isSidebarOpen: boolean;
-}> = ({ isSidebarOpen }) => {
+    onSelectView?: (view: MapView, scope: MapScope) => void;
+}> = ({ isSidebarOpen, onSelectView }) => {
     const {
         currentRegionKey,
         currentSubregionKey,
@@ -36,11 +39,22 @@ const RegionContainer: React.FC<{
     useEffect(() => () => { selection.current++; tilePreload.current?.cancel(); }, []);
     const selectRegion = (key: string, subregion?: string) => {
         const request = ++selection.current;
+        const active = activePlanarView(currentRegionKey);
+        const view = resolveRegionView(key, active);
+        const scope: MapScope = { regionKey: key, subregionKey: subregion ?? null,
+            ...(view === 'layers' && subregion ? { layerMode: 'region' } : {}) };
         if (key === currentRegionKey) {
             setPreparing(null);
             tilePreload.current?.cancel();
             tilePreload.current = undefined;
-            if (subregion) requestSubregionSwitch(subregion);
+            if (subregion) {
+                if (onSelectView && view !== active) onSelectView(view, scope);
+                else requestSubregionSwitch(subregion);
+            }
+            return;
+        }
+        if (onSelectView && view === 'layers') {
+            onSelectView(view, scope);
             return;
         }
         setPreparing(key);
@@ -49,8 +63,12 @@ const RegionContainer: React.FC<{
         void preloadRegion(key)?.then(() => {
             if (selection.current !== request) return;
             setPreparing(null);
-            setCurrentRegion(key);
-            if (subregion) requestSubregionSwitch(subregion);
+            if (onSelectView) onSelectView(view, scope);
+            else {
+                useLayerStore.getState().setRegionView(key, view === 'layers' ? 'map' : view);
+                setCurrentRegion(key);
+                if (subregion) requestSubregionSwitch(subregion);
+            }
         }, (error: unknown) => {
             if (selection.current !== request) return;
             setPreparing(null);

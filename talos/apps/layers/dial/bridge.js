@@ -1,8 +1,6 @@
 import * as THREE from 'three';
-import { buildGeometry, toV3, toQuat } from '../.dial-runtime/loader.js';
 import { createEngine } from './engine.js';
-import { buildValleyTerrain } from './valley-terrain.js';
-import { buildValleyFog } from './valley-fog.js';
+import { mountWeekraid } from './weekraid.js';
 
 const xz = (bounds) => [0, 2].map((axis) => (bounds.min[axis] + bounds.max[axis]) / 2);
 const midpoint = (region, y) => {
@@ -91,89 +89,21 @@ async function geometry(parts, project, yieldTask) {
     return result;
 }
 
-async function loadValley(assetUrl, signal) {
-    const response = await fetch(assetUrl('atlos-valley.json'), { signal });
-    if (!response.ok) throw new Error('Could not load the Region01 catalog');
-    const meta = await response.json();
-    if (!meta) return;
-    signal.throwIfAborted();
-    const data = await fetch(assetUrl(meta.binary), { signal });
-    if (!data.ok) throw new Error('Could not load the Region01 mountain');
-    const bytes = await data.arrayBuffer();
-    signal.throwIfAborted();
-    return { meta, bytes };
-}
-
-function nativeValley({ meta, bytes }) {
-    let offset = 0;
-    const values = meta.counts.map((count, i) => {
-        const array = i === 4 ? new Uint32Array(bytes, offset, count) : new Float32Array(bytes, offset, count);
-        offset += count * 4;
-        return array;
-    });
-    if (bytes.byteLength !== offset) throw new Error('Invalid Region01 mountain geometry');
-    const [vertices, normals, uv0, uv1, indices] = values;
-    const geometry = buildGeometry({ vertices, normals, uv0, uv1, indices, mirrored: meta.mirrored, subMeshes: meta.subMeshes });
-    // The standalone contour node uses one material for all source submeshes.
-    geometry.clearGroups();
-    return { ...meta, geometry };
-}
-
-function authoredTransform(stack) {
-    const result = new THREE.Matrix4();
-    for (const { position, rotation, scale } of stack) {
-        result.multiply(new THREE.Matrix4().compose(toV3(position), toQuat(rotation), new THREE.Vector3(...scale)));
-    }
-    return result;
-}
-
-function valleyMaterial(contour, bounds, authored, shared) {
-    const material = materialCopy(contour, shared);
-    const min = bounds.min, max = bounds.max;
-    material.uniforms.valleyElevation = { value: new THREE.Vector2(min.y, 1 / Math.max(1, max.y - min.y)) };
-    material.uniforms.valleyFootprint = { value: new THREE.Vector4(
-        (min.x + max.x) / 2, (min.z + max.z) / 2,
-        2 / Math.max(1, max.x - min.x), 2 / Math.max(1, max.z - min.z)) };
-    if (!authored) {
-        material.uniforms._HeightInterval.value = 2.3;
-        material.uniforms._TerrainNormalSmoothness.value = 1;
-        material.uniforms._ContourColorIntensity.value = .56;
-        material.uniforms._TerrainColorIntensity.value = .37;
-    }
-    // Keep the reference contour ramp and slope coverage. Elevation tints
-    // the terrain fill separately from the contour lines.
-    material.fragmentShader = 'uniform vec2 valleyElevation;\nuniform vec4 valleyFootprint;\n' + material.fragmentShader
-        .replace('vec3 rgb = (cov', `
-            float elevation = clamp((vPosOS.y - valleyElevation.x) * valleyElevation.y, 0., 1.);
-            vec3 tint = mix(vec3(.45, .68, .86), vec3(.91, .76, .47), smoothstep(.16, .89, elevation));
-            terrainRGB *= tint * mix(.53, 1.11, elevation);
-            vec3 rgb = (cov`)
-        .replace('gl_FragColor = Finish(rgb, radial * _Alpha * edgeMask);', `
-            vec2 border = abs((vPosOS.xz - valleyFootprint.xy) * valleyFootprint.zw);
-            float feather = 1. - smoothstep(.70, 1., max(border.x, border.y));
-            gl_FragColor = Finish(rgb, radial * _Alpha * edgeMask * feather);
-        `);
-    return material;
-}
-
 export function createDialRuntime(canvas, assetBase, regionKey) {
     const base = new URL(assetBase, window.location.origin);
     const assetUrl = (file) => new URL(file, base).href;
-    const nativeDomain = regionKey === 'Wuling';
-    const valley = regionKey === 'Valley_4';
-    const engine = createEngine(canvas, assetUrl, nativeDomain);
-    const valleyAssets = valley ? loadValley(assetUrl, engine.signal) : undefined;
-    // The catalog can fail before the engine is ready to configure the overview.
-    void valleyAssets?.catch(() => {});
-    const ready = engine.ready.then((scene) => createOverview(canvas, engine, scene, nativeDomain, valley, valleyAssets));
+    const engine = createEngine(canvas, assetUrl, regionKey);
+    const ready = engine.ready.then((scene) => createOverview(canvas, engine, scene, regionKey));
     return { ready, dispose: engine.dispose };
 }
 
-function createOverview(canvas, engine, { built, picking, parallax, materials }, nativeDomain, valley, valleyAssets) {
+function createOverview(canvas, engine, { built, picking, parallax, materials, createMaterial, shared }, regionKey) {
     const {
-        signal, camera, state, viewport, navigation, resize, bindFrame, bindLimit, requestRender,
-        queueHover, refreshNormalMats, setParallax, lockParallax, setPaused, warmRender, createMaterial, shared,
+        signal, camera, state, viewport, navigation, resize, bindFrame, bindLimit, bindViewportFit, requestRender,
+        queueHover, refreshNormalMats, setParallax, lockParallax, setPaused, warmRender,
     } = engine;
+    const nativeDomain = built.nativeRegion === 'Wuling';
+    const nativeValley = built.nativeRegion === 'Valley_4';
     signal.throwIfAborted();
     async function yieldTask() {
         if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
@@ -190,24 +120,31 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
         signal.addEventListener('abort', () => material.dispose(), { once: true });
         return material;
     };
-    const building = nativeDomain ? template('_USE_BUILDING') : detachedMaterial('M_GreatWall');
-    const contour = nativeDomain ? template('_USE_CONTOUR') : detachedMaterial('M_countor_map02');
-    const fogMask = valley ? detachedMaterial('M_Region02_fog')?.uniforms._BuildingTex.value : undefined;
-    if (!building || !contour) throw new Error('webmap3d is missing the dial materials');
+    const weekraid = !built.nativeRegion && regionKey === 'Weekraid_1'
+        ? mountWeekraid(built, materials, createMaterial) : undefined;
+    const building = weekraid ? undefined : built.nativeRegion ? template('_USE_BUILDING') : detachedMaterial('M_GreatWall');
+    const contour = weekraid ? undefined : built.nativeRegion ? template('_USE_CONTOUR') : detachedMaterial('M_countor_map02');
+    if (!weekraid && (!building || !contour)) throw new Error('webmap3d is missing the dial materials');
 
-    const extra = new THREE.Group();
-    // The reference's Wuling subtree is hidden in other Region Switch views.
-    // Keep the supplemental group under the panel in the same model coordinates.
-    modelRoot.updateWorldMatrix(true, false);
-    extra.matrix.copy(built.panel.matrixWorld).invert().multiply(modelRoot.matrixWorld);
-    extra.matrixAutoUpdate = false;
-    built.panel.add(extra);
+    const extra = weekraid?.root ?? new THREE.Group();
+    if (!weekraid) {
+        // Supplemental areas in the native regions use the existing model coordinates.
+        modelRoot.updateWorldMatrix(true, false);
+        extra.matrix.copy(built.panel.matrixWorld).invert().multiply(modelRoot.matrixWorld);
+        extra.matrixAutoUpdate = false;
+        extra.matrixWorldNeedsUpdate = true;
+        built.panel.add(extra);
+        extra.updateWorldMatrix(true, false);
+    }
     const areas = new Map();
     const natives = new Map();
     const nativeSubregions = new Map();
+    const buildings = new Map(built.buildings.children.map((object) => [object.name, object]));
     for (const ground of built.grounds.children) {
-        const level = /^(map02_lv\d+)_ground/.exec(ground.name)?.[1];
-        if (level) natives.set(level, ground);
+        const level = /^(map0[12]_lv\d+)_ground/.exec(ground.name)?.[1];
+        if (!level) continue;
+        const building = buildings.get(level + '_building(Clone)');
+        if (building) natives.set(level, { ground, building });
     }
     const hoverRay = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -218,16 +155,13 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
     const lastPointer = new THREE.Vector2();
     let hover, press, hasPointer = false;
     let pointerHover, externalHover;
-    let valleySource, landscape;
-    signal.addEventListener('abort', () => {
-        if (!landscape) valleySource?.geometry.dispose();
-    }, { once: true });
-    const valleyAreas = [];
-    let onFrame, onEnter, onHover;
+    let onFrame, onEnter, onHover, onViewChange;
     let labelsDirty = true, lastWidth, lastHeight, lastSize;
+    let lastX, lastY, lastPitch, lastYaw, lastViewSize;
     const farthest = state.size;
     let resetSize = farthest;
     let resetCenter = state.center.clone();
+    if (weekraid) state.maxSize = resetSize;
 
     const moveTo = (x, y, size) => {
         navigation.cancel();
@@ -254,15 +188,53 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
         navigation.center.x = THREE.MathUtils.clamp(navigation.center.x, resetCenter.x - horizontal, resetCenter.x + horizontal);
         navigation.center.y = THREE.MathUtils.clamp(navigation.center.y, resetCenter.y - travel, resetCenter.y + travel);
     });
+    if (weekraid) {
+        bindViewportFit((aspect) => {
+            const size = weekraid.fitSize(aspect);
+            if (state.size === resetSize) state.size = size;
+            else state.size = Math.min(state.size, size);
+            state.maxSize = resetSize = size;
+            const offset = weekraid.viewportOffset(aspect) * size / state.size;
+            // Reserve space for the portrait legend while keeping the navigation origin fixed.
+            if (offset) camera.setViewOffset(viewport.width, viewport.height, 0, viewport.height * offset,
+                viewport.width, viewport.height);
+            else if (camera.view?.enabled) camera.clearViewOffset();
+        });
+    } else if (nativeValley) {
+        const bounds = new THREE.Box3();
+        for (const { ground, building } of natives.values()) {
+            bounds.expandByObject(ground, true);
+            // The glow quads are decorative and should not determine the interactive frame.
+            building.geometry.computeBoundingBox();
+            bounds.union(building.geometry.boundingBox.clone().applyMatrix4(building.matrixWorld));
+        }
+        const halfWidth = Math.max(resetCenter.x - bounds.min.x, bounds.max.x - resetCenter.x);
+        bindViewportFit((aspect) => {
+            const size = Math.max(farthest, halfWidth / aspect);
+            if (state.size === resetSize) state.size = size;
+            else state.size = Math.min(state.size, size);
+            state.maxSize = resetSize = size;
+        });
+    }
     function pickTargets() {
         const hit = hoverRay.intersectObjects(candidates, false, hits)[0];
         candidates.length = hits.length = 0;
         return hit;
     }
-    function addTarget(targets, mesh) {
+    function setTargetBounds(mesh, bounds) {
         if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         mesh.updateWorldMatrix(true, false);
-        targets.push({ mesh, bounds: mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld) });
+        bounds.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld);
+    }
+    function addTarget(targets, mesh) {
+        const bounds = new THREE.Box3();
+        setTargetBounds(mesh, bounds);
+        targets.push({ mesh, bounds });
+    }
+    function refreshTargets() {
+        for (const targets of [platforms, landmarks]) {
+            for (const { mesh, bounds } of targets) setTargetBounds(mesh, bounds);
+        }
     }
     function setPointer(x, y) {
         const rect = canvas.getBoundingClientRect();
@@ -290,13 +262,25 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
         } else {
             candidates.length = 0;
         }
-        return ground ?? (nativeDomain ? nativeSubregions.get(picking.hover(pointer)) : undefined);
+        return ground ?? nativeSubregions.get(picking.hover(pointer));
     };
     function update() {
+        const { center, size, orbitPitch, orbitYaw } = state;
+        if (center.x !== lastX || center.y !== lastY || size !== lastViewSize ||
+            orbitPitch !== lastPitch || orbitYaw !== lastYaw) {
+            lastX = center.x;
+            lastY = center.y;
+            lastViewSize = size;
+            lastPitch = orbitPitch;
+            lastYaw = orbitYaw;
+            onViewChange?.();
+        }
+        if (weekraid?.updateHover(performance.now())) requestRender();
         const { width, height } = viewport;
         let changed = labelsDirty || width !== lastWidth || height !== lastHeight || state.size !== lastSize;
         if (!changed && view.equals(camera.matrixWorldInverse) && projection.equals(camera.projectionMatrix) &&
             areaMatrix.equals(extra.matrixWorld)) return;
+        if (!areaMatrix.equals(extra.matrixWorld)) refreshTargets();
         view.copy(camera.matrixWorldInverse);
         projection.copy(camera.projectionMatrix);
         areaMatrix.copy(extra.matrixWorld);
@@ -333,8 +317,11 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
         const cursor = subregion ? 'pointer' : '';
         if (!state.drag && !state.rotate && canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
         if (hover === subregion) return;
-        setLightness(hover, 1);
-        setLightness(subregion, 1.4);
+        if (weekraid) weekraid.setHover(Boolean(subregion), performance.now());
+        else {
+            setLightness(hover, 1);
+            setLightness(subregion, 1.4);
+        }
         hover = subregion;
         labelsDirty = true;
         picking.setHover(areas.get(hover)?.nativeLevel ?? null);
@@ -383,25 +370,15 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
 
     return {
         async configure(regions, callbacks) {
-            state.maxSize = farthest;
-            built.region02.visible = nativeDomain;
-            const assets = valleyAssets && await valleyAssets;
             signal.throwIfAborted();
-            if (assets) valleySource ??= nativeValley(assets);
-            valleyAssets = undefined;
-            if (valleySource) {
-                extra.matrix.copy(authoredTransform(valleySource.mount))
-                    .multiply(authoredTransform(valleySource.mountain.slice(0, -1)));
-                extra.matrixWorldNeedsUpdate = true;
-            }
-            const supplied = regions.filter(({ level }) => nativeDomain && natives.has(level));
+            const supplied = regions.filter(({ level }) => natives.has(level));
             const min = [0, 1, 2].map((i) => Math.min(...regions.map(({ bounds }) => bounds.min[i])));
             const max = [0, 1, 2].map((i) => Math.max(...regions.map(({ bounds }) => bounds.max[i])));
             let mapX = (x) => (x - (min[0] + max[0]) / 2) * .026;
             let mapZ = (z) => -(z - (min[2] + max[2]) / 2) * .026;
-            if (supplied.length >= 3) {
+            if (nativeDomain && supplied.length >= 3) {
                 const samples = supplied.map((entry) => {
-                    const anchor = new THREE.Box3().setFromObject(natives.get(entry.level)).getCenter(new THREE.Vector3());
+                    const anchor = new THREE.Box3().setFromObject(natives.get(entry.level).ground).getCenter(new THREE.Vector3());
                     return { entry, anchor: modelRoot.worldToLocal(anchor) };
                 });
                 mapX = regression(samples.map(({ entry, anchor }) => [xz(entry.bounds)[0], anchor.x]));
@@ -421,15 +398,6 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
                         out[i + 2] = 25.9 - dx * suimingSin + dz * suimingCos;
                     };
                 }
-                const anchor = valleySource?.anchors[entry.level];
-                if (anchor) {
-                    const [a, b, c] = valleySource.ground;
-                    return (out, i, x, y, z) => {
-                        out[i] = a + anchor[0] + (x - centerX) * .026;
-                        out[i + 1] = b + anchor[1] + (y - minY) * .033;
-                        out[i + 2] = -c - anchor[2] - (z - centerZ) * .026;
-                    };
-                }
                 return (out, i, x, y, z) => {
                     out[i] = mapX(x);
                     out[i + 1] = -4 + (y - min[1]) * .033;
@@ -437,19 +405,22 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
                 };
             };
             for (const entry of regions) {
-                const native = supplied.includes(entry);
-                const nativeLevel = native ? entry.level.slice('map02_'.length) : undefined;
+                if (areas.has(entry.subregion)) continue;
+                const source = natives.get(entry.level);
+                const native = Boolean(source);
+                const nativeLevel = native ? entry.level.split('_')[1] : undefined;
                 if (nativeLevel) nativeSubregions.set(nativeLevel, entry.subregion);
-                const project = place(entry);
+                const project = native ? undefined : weekraid ? weekraid.project(entry.bounds) : place(entry);
                 const point = [];
-                project(point, 0, ...midpoint(entry, entry.bounds.max[1]));
-                const anchor = native ? new THREE.Box3().setFromObject(natives.get(entry.level)).getCenter(new THREE.Vector3())
-                    : new THREE.Vector3(...point);
+                if (project && !weekraid) project(point, 0, ...midpoint(entry, entry.bounds.max[1]));
+                const anchor = native ? new THREE.Box3().setFromObject(source.ground).getCenter(new THREE.Vector3())
+                    : weekraid ? weekraid.anchor() : new THREE.Vector3(...point);
                 const label = { subregion: entry.subregion, x: 0, y: 0, inDepthRange: false, visible: false, priority: 0 };
                 labels.push(label);
                 areas.set(entry.subregion, { anchor, entry, native, nativeLevel, label, project, meshes: [] });
             }
             onFrame = callbacks.onFrame;
+            onViewChange = callbacks.onViewChange;
             onEnter = callbacks.onEnter;
             onHover = callbacks.onHover;
             bindFrame(update);
@@ -461,6 +432,34 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
             if (!area || area.native || area.meshes.length) return;
             await yieldTask();
             const { project } = area;
+            if (weekraid) {
+                const relief = await geometry([ground], project, yieldTask);
+                let tower;
+                let mounted = false;
+                try {
+                    tower = landmark && await geometry([landmark.base, ...landmark.rotors], project, yieldTask);
+                    signal.throwIfAborted();
+                    if (area.meshes.length) return;
+                    const { mountain, platform, model } = weekraid.addArea(relief, tower);
+                    mounted = true;
+                    area.meshes.push(platform);
+                    if (model) area.meshes.push(model);
+                    for (const mesh of area.meshes) mesh.userData.subregion = subregion;
+                    addTarget(platforms, platform);
+                    if (model) addTarget(landmarks, model);
+                    const entries = [mountain, ...area.meshes].map((mesh) => ({ mesh, mat: mesh.material }));
+                    built.stats.terrainMats.push(...entries);
+                    refreshNormalMats(entries);
+                    requestRender();
+                } finally {
+                    // A navigation abort can arrive while landmark geometry is yielding.
+                    if (!mounted) {
+                        relief.dispose();
+                        tower?.dispose();
+                    }
+                }
+                return;
+            }
             const terrain = await geometry([ground], project, yieldTask);
             const modelGeometry = landmark && await geometry([landmark.base, ...landmark.rotors], (out, i, x, y, z) =>
                 project(out, i, x, Math.max(y, area.entry.bounds.min[1]), z), yieldTask);
@@ -471,24 +470,12 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
             extra.add(platform);
             area.meshes.push(platform);
             addTarget(platforms, platform);
-            const surfaces = [];
-            if (valley) {
-                if (!valleySource) {
-                    const point = [];
-                    valleyAreas.push({ ground, project: (x, y, z) => {
-                        project(point, 0, x, y, z);
-                        return point;
-                    } });
-                }
-            } else {
-                const surface = new THREE.Mesh(terrain, materialCopy(contour, shared));
-                surface.position.y = -1.8;
-                surface.material.uniforms._HeightInterval.value = 1.45;
-                surface.material.uniforms._TerrainNormalSmoothness.value = 1;
-                surface.renderOrder = 0;
-                extra.add(surface);
-                surfaces.push(surface);
-            }
+            const surface = new THREE.Mesh(terrain, materialCopy(contour, shared));
+            surface.position.y = -1.8;
+            surface.material.uniforms._HeightInterval.value = 1.45;
+            surface.material.uniforms._TerrainNormalSmoothness.value = 1;
+            surface.renderOrder = 0;
+            extra.add(surface);
             if (modelGeometry) {
                 const model = new THREE.Mesh(modelGeometry, materialCopy(building, shared));
                 model.renderOrder = 20;
@@ -496,7 +483,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
                 area.meshes.push(model);
                 addTarget(landmarks, model);
             }
-            const entries = [...surfaces, ...area.meshes].map((mesh) => {
+            const entries = [surface, ...area.meshes].map((mesh) => {
                 mesh.userData.subregion = subregion;
                 mesh.userData.lightness = mesh.material.uniforms._Lightness.value;
                 return { mesh, mat: mesh.material };
@@ -508,53 +495,15 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
         },
         async complete() {
             await yieldTask();
-            if (!nativeDomain) {
-                if (landscape) {
-                    extra.remove(landscape);
-                    built.stats.terrainMats = built.stats.terrainMats.filter(({ mesh }) => mesh.parent !== landscape);
-                    const geometries = new Set();
-                    landscape.traverse((object) => {
-                        if (!object.isMesh) return;
-                        if (object.geometry !== valleySource?.geometry) geometries.add(object.geometry);
-                        object.material.dispose();
-                    });
-                    for (const geometry of geometries) geometry.dispose();
-                    landscape = undefined;
-                }
+            if (!built.nativeRegion && !weekraid) {
                 const focus = new THREE.Box3().setFromObject(extra);
-                state.maxSize = farthest;
-                resetCenter = focus.getCenter(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse)
-                    .add(new THREE.Vector3(state.center.x, state.center.y, 0));
-                fit(focus);
-                resetSize = state.size;
-                resetCenter = state.center.clone();
-                state.maxSize = resetSize;
-                if (valley && platforms.length) {
-                    const terrain = valleySource?.geometry ?? buildValleyTerrain(valleyAreas);
-                    terrain.computeBoundingBox();
-                    const base = valleySource
-                        ? createMaterial('M_countor', valleySource.contour, {})
-                        : contour;
-                    const surface = new THREE.Mesh(terrain, valleyMaterial(base, terrain.boundingBox, !!valleySource, shared));
-                    if (valleySource) {
-                        surface.matrix.copy(authoredTransform(valleySource.mountain.slice(-1)));
-                        surface.matrixAutoUpdate = false;
-                        surface.material.depthWrite = false;
-                        base.dispose();
-                    }
-                    surface.name = 'ValleyContourTerrain';
-                    surface.renderOrder = 0;
-                    if (!fogMask) throw new Error('webmap3d is missing the fog mask');
-                    landscape = new THREE.Group();
-                    const fogBounds = new THREE.Box3();
-                    for (const { meshes } of areas.values()) for (const mesh of meshes) {
-                        fogBounds.union(mesh.geometry.boundingBox);
-                    }
-                    landscape.add(surface, buildValleyFog(fogBounds, fogMask, shared));
-                    extra.add(landscape);
-                    const entry = { mesh: surface, mat: surface.material };
-                    built.stats.terrainMats.push(entry);
-                    refreshNormalMats([entry]);
+                if (!focus.isEmpty()) {
+                    resetCenter = focus.getCenter(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse)
+                        .add(new THREE.Vector3(state.center.x, state.center.y, 0));
+                    fit(focus);
+                    resetSize = state.size;
+                    resetCenter = state.center.clone();
+                    state.maxSize = resetSize;
                 }
             }
             await warmRender(yieldTask);
@@ -589,6 +538,15 @@ function createOverview(canvas, engine, { built, picking, parallax, materials },
             highlight(externalHover ?? pointerHover);
         },
         setSize(size) { moveTo(state.center.x, state.center.y, size); },
+        snapshotView() {
+            return { center: state.center.toArray(), size: state.size, orbitPitch: state.orbitPitch, orbitYaw: state.orbitYaw };
+        },
+        restoreView({ center, size, orbitPitch, orbitYaw }) {
+            state.orbitPitch = THREE.MathUtils.clamp(orbitPitch, -28, 28);
+            state.orbitYaw = THREE.MathUtils.clamp(orbitYaw, -50, 50);
+            parallax.setManualOrbit(state.orbitPitch, state.orbitYaw);
+            moveTo(center[0], center[1], size);
+        },
         refresh() { labelsDirty = true; requestRender(); },
         maxSize: () => state.maxSize,
     };

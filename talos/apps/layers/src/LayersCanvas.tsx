@@ -16,16 +16,16 @@ import { MarkerPainter, type MarkerArt, type Sprite } from '@/services/map/core/
 import { MarkerMotionPool, type MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { getLayerByTier } from '@/store/layer';
-import { createTrackerIcon } from '@/services/map/locatorMarker';
 import { openMapPoint, registerSurfacePointNavigation, type SharedPointTarget } from '@/services/map/navigation';
 import { getSubregionName } from '@/services/map/subregionLabel';
 import { useDisplayedPointProgress } from '@/store/guideProgress';
 import { useMarkerStore } from '@/store/marker';
-import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore } from '@/store/locator';
 import useViewState, { type LayerView } from '@/store/viewState';
 import { useHideCompletedMarkers, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
 import { localName, type Destination, type Portal, type Position, type Region } from './region';
+import { elevationMatchesAnchor, resolveElevationSlice } from './elevationCursor';
 import { createScene, type MapScene, type RegionView } from './scene';
+import type { TrackerSample, TrackerView } from './trackerCamera';
 import { createSpatialBehaviorScene } from './behaviorScene';
 import { createMarkerOcclusion, markerBounds } from './annotationLayout';
 import { PortalButton } from './PortalButton';
@@ -36,7 +36,8 @@ import labelStyles from '@/pages/map/Label.module.scss';
 const previewPulseDuration = 3500;
 const markerArt = new Map<string, MarkerArt>();
 
-export function LayersCanvas({ region, arrival, pointId, view, remembered, navigating, floor, onFloor, onTravel, onSceneReady, error, retry }: {
+export function LayersCanvas({ region, arrival, pointId, view, remembered, navigating, floor, onFloor, elevation, onElevation, onTravel,
+    trackerSample, trackerView, onTrackerDetach, onSceneReady, error, retry }: {
     region?: Region;
     arrival?: Position;
     pointId?: string;
@@ -45,7 +46,12 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     navigating: boolean;
     floor: number | null;
     onFloor: (id: number | null) => void;
+    elevation?: number | null;
+    onElevation?: (value: number | null) => void;
     onTravel: (target: Destination) => void;
+    trackerSample: TrackerSample | null;
+    trackerView: TrackerView;
+    onTrackerDetach: () => void;
     onSceneReady: (scene: MapScene | undefined) => void;
     error?: string;
     retry: () => void;
@@ -57,6 +63,15 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
     const [scene, setScene] = useState<MapScene>();
     const theme = useTheme();
+    const dark = theme === 'dark';
+    const tracker = useRef({ dark, view: trackerView, sample: trackerSample });
+    useLayoutEffect(() => {
+        tracker.current = { dark, view: trackerView, sample: trackerSample };
+    }, [dark, trackerView, trackerSample]);
+    const selectFloor = useCallback((next: number | null) => {
+        onTrackerDetach();
+        onFloor(next);
+    }, [onFloor, onTrackerDetach]);
     const previewScene = useRef<MapScene>(undefined);
     const previewPulse = useRef<{ pointId: string; until: number }>(undefined);
     const [graphicsError, setGraphicsError] = useState<string>();
@@ -74,13 +89,11 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const progressEnabled = useUiPrefsStore((s) => s.prefsMarkerProgressEnabled);
     const hideCompleted = useHideCompletedMarkers();
     const showLabels = useTriggerlabelName();
-    const tracker = useLocatorStore((s) => s.lastPosition);
-    const trackerMode = useLocatorStore((s) => s.viewMode);
-    const trackPosition = useMemo((): Position | null => tracker && region
-        && tracker.subregionKey === region.subregion && trackerMode !== 'off'
-        ? [tracker.gameX, tracker.gameY, tracker.gameZ] : null, [tracker, trackerMode, region]);
     const tierById = useMemo(() => new Map(region?.floors.map(({ id, number }) => [id, number])), [region]);
-    const activeId = active?.id;
+    const slice = useMemo(() => region && elevation != null ? resolveElevationSlice(region, elevation) : null,
+        [region, elevation]);
+    const activePoint = active && region?.points[active.id];
+    const activeId = slice && activePoint && !elevationMatchesAnchor(activePoint, slice) ? undefined : active?.id;
     const activeSubregion = active?.subregId;
     const completed = useMemo(() => new Set(progress), [progress]);
     const activeCollected = Boolean(progressEnabled && activeId && completed.has(activeId));
@@ -103,15 +116,16 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                 art = { ...icon.art, tier: tier ? getLayerByTier(tier) ?? '' : '' };
                 markerArt.set(key, art);
             }
-            return [{ marker, position: mapped.position, tier, art }];
+            return [{ marker, ...mapped, tier, art }];
         });
     }, [region, tierById]);
     const hiddenCompleted = hideCompleted ? completed : undefined;
     const filtered = useMemo(() => {
         const types = new Set(filter);
-        return mappedMarkers.filter(({ marker, tier }) => types.has(marker.type) &&
-            (floor === null || tier === floor) && !hiddenCompleted?.has(marker.id));
-    }, [mappedMarkers, filter, floor, hiddenCompleted]);
+        return mappedMarkers.filter((item) => types.has(item.marker.type) &&
+            (slice ? elevationMatchesAnchor(item, slice) : floor === null || item.tier === floor) &&
+            !hiddenCompleted?.has(item.marker.id));
+    }, [mappedMarkers, filter, floor, hiddenCompleted, slice]);
     const filteredIds = useMemo(() => new Set(filtered.map(({ marker }) => marker.id)), [filtered]);
     const extraMarker = activeId && !filteredIds.has(activeId)
         ? mappedMarkers.find(({ marker }) => marker.id === activeId) : undefined;
@@ -122,7 +136,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         let map: MapScene;
         try {
             const element = host.current;
-            map = createScene(element, region, onFloor, () => {
+            map = createScene(element, region, selectFloor, () => {
                 if (element.closest('[data-map-ui-hidden="true"]')) return { left: 0, bottom: 0 };
                 const prefs = useUiPrefsStore.getState();
                 return {
@@ -132,6 +146,10 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             });
             if (remembered) map.restore(remembered);
             else if (view || arrival) map.open(arrival, view);
+            const initialTracker = tracker.current;
+            map.setTrackerTheme(initialTracker.dark);
+            map.setTrackerView(initialTracker.view);
+            map.setTrackerSample(initialTracker.sample);
             // Replace the departing canvas with a fully drawn frame, including in reduced-motion mode.
             map.paint();
         } catch (reason) {
@@ -141,11 +159,13 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         setGraphicsError(undefined);
         setScene(map);
         onSceneReady(map);
-        const saveView = () => useViewState.getState().saveLayerView(map.snapshotView());
+        const saveView = () => {
+            if (!tracker.current.view.follow) useViewState.getState().saveLayerView(map.snapshotView());
+        };
         let saveTimer: ReturnType<typeof setTimeout> | undefined;
         const stopWatching = map.onViewChange(() => {
             clearTimeout(saveTimer);
-            saveTimer = setTimeout(saveView, 250);
+            if (!tracker.current.view.follow) saveTimer = setTimeout(saveView, 250);
         });
         window.addEventListener('pagehide', saveView);
         saveView();
@@ -157,22 +177,29 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             map.dispose();
             onSceneReady(undefined);
         };
-    }, [region, arrival, view, remembered, onFloor, onSceneReady]);
+    }, [region, arrival, view, remembered, selectFloor, onSceneReady]);
     useLayoutEffect(() => scene?.focus(floor), [scene, floor]);
-    useLayoutEffect(() => scene?.setBridgeTheme(theme === 'dark'), [scene, theme]);
+    useLayoutEffect(() => scene?.setElevationSlice(slice), [scene, slice]);
+    useLayoutEffect(() => scene?.setBridgeTheme(dark), [scene, dark]);
+    useLayoutEffect(() => scene?.setTrackerTheme(dark), [scene, dark]);
+    useLayoutEffect(() => scene?.setTrackerView(trackerView), [scene, trackerView]);
+    useLayoutEffect(() => scene?.setTrackerSample(trackerSample), [scene, trackerSample]);
+    useLayoutEffect(() => scene?.onTrackerDetach(onTrackerDetach), [scene, onTrackerDetach]);
     useEffect(() => {
         const doc = host.current?.ownerDocument;
-        if (!doc || floor === null || navigating) return;
+        const leaveElevation = slice && onElevation;
+        if (!doc || (!leaveElevation && floor === null) || navigating) return;
         const leaveFloor = (event: KeyboardEvent) => {
             if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat) return;
             const target = event.target;
             if (target instanceof HTMLElement &&
                 (target.isContentEditable || target.matches('input, textarea, select'))) return;
-            onFloor(null);
+            if (leaveElevation) leaveElevation(null);
+            else selectFloor(null);
         };
         doc.addEventListener('keydown', leaveFloor);
         return () => doc.removeEventListener('keydown', leaveFloor);
-    }, [floor, navigating, onFloor]);
+    }, [floor, slice, navigating, onElevation, selectFloor]);
     useLayoutEffect(() => {
         if (!scene || !overlay.current) return;
         const painter = new MarkerPainter(Math.ceil(devicePixelRatio), scene.invalidateMarkers, undefined, true);
@@ -188,22 +215,14 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         };
     }, [scene]);
     useEffect(() => {
-        if (!scene) return;
-        const focusLocator = () => {
-            if (!trackPosition) return;
-            useLocatorStore.getState().setViewMode('tracking');
-            scene.locate(trackPosition);
-        };
-        window.addEventListener(LOCATOR_RETURN_CURRENT_EVENT, focusLocator);
-        return () => window.removeEventListener(LOCATOR_RETURN_CURRENT_EVENT, focusLocator);
-    }, [scene, trackPosition]);
-    useEffect(() => {
         if (!scene || !region) return;
         const navigate = (target: SharedPointTarget, preview = false) => {
             if (target.regionKey !== region.regionKey || (target.subregionKey && target.subregionKey !== region.subregion)) return;
             const marker = getLoadedSubregionMarkers(region.subregion).find(({ id }) => id === target.pointId);
             const point = region.points[target.pointId];
             if (!marker || !point) return;
+            if (preview && tracker.current.view.follow) return;
+            if (!preview) onTrackerDetach();
             const tier = tierById.get(point.floor) || null;
             useMarkerStore.getState().setFilterKeys([marker.type], true);
             openMapPoint(marker, target.content);
@@ -224,7 +243,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             navigate({ regionKey: region.regionKey, subregionKey: region.subregion, pointId }, true);
         }
         return unregister;
-    }, [scene, region, tierById, onFloor, pointId]);
+    }, [scene, region, tierById, onFloor, onTrackerDetach, pointId]);
 
     useEffect(() => {
         if (!scene) return;
@@ -243,21 +262,29 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
 
     const labels = useMemo(() => {
         if (!region || !showLabels) return [];
-        return region.labels.filter((label) => (tierById.get(label.floor) || null) === floor);
-    }, [region, floor, showLabels, tierById]);
+        return region.labels.filter((label) =>
+            slice ? elevationMatchesAnchor(label, slice) : (tierById.get(label.floor) || null) === floor);
+    }, [region, floor, showLabels, tierById, slice]);
     const floorLabels = useMemo(() => {
         if (!region || !showLabels) return [];
         return region.floors.filter((item) => {
-            if ((floor !== null && item.number !== floor) || !localName(item.names, locale)) return false;
+            if (!localName(item.names, locale)) return false;
+            if (slice) {
+                if (item.id === 0) {
+                    const center = scene?.floorCenter(0);
+                    if (!scene || !center || center.y < scene.world([0, slice.min, 0]).y ||
+                        center.y > scene.world([0, slice.max, 0]).y) return false;
+                } else if (!slice.activeBatchIds.has(item.id)) return false;
+            } else if (floor !== null && item.number !== floor) return false;
             // The game can reuse a place name as its floor title. Prefer its authored map anchor.
             const names = Object.entries(item.names);
             return !labels.some((label) => Object.keys(label.names).length === names.length &&
                 names.every(([language, name]) => label.names[language] === name));
         });
-    }, [showLabels, region, floor, locale, labels]);
+    }, [showLabels, region, floor, locale, labels, scene, slice]);
     const portals = useMemo(() => region?.portals.filter((portal) =>
-        (tierById.get(portal.floor) || null) === floor,
-    ) ?? [], [region, floor, tierById]);
+        slice ? elevationMatchesAnchor(portal, slice) : (tierById.get(portal.floor) || null) === floor,
+    ) ?? [], [region, floor, tierById, slice]);
     const portalText = useCallback((portal: Portal) =>
         localName(portal.names, locale) || getSubregionName(portal.subregion, tGame), [locale, tGame]);
     const subregionCode = region && SUBREGION_DICT[region.subregion]?.name;
@@ -273,9 +300,6 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         { faces: ['h', 'r'], text: placeText, localized: 'game' },
         { faces: locale === 'ja-JP' ? ['m'] : ['h'], text: portalFontText, localized: 'game' },
     ], [placeText, portalFontText, locale]));
-    const attachTracker = useCallback((element: HTMLSpanElement | null) => {
-        if (element) element.replaceChildren(createTrackerIcon().createIcon());
-    }, []);
     useLayoutEffect(() => {
         const layer = overlay.current;
         const painter = painterRef.current;
@@ -289,7 +313,6 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             ...portals.map((portal) => ['portal-' + portal.id, scene.world(portal.position)] as const),
             ...markers.map(({ marker, position }) => ['point-' + marker.id, scene.world(position)] as const),
         ]);
-        if (trackPosition) anchors.set('tracker', scene.world(trackPosition));
         const byId = new Map(markers.map((entry, order) => [entry.marker.id, { entry, order }]));
         const bearings = new Map(portals.map(({ id, bearing }) => ['portal-' + id, bearing]));
         const drawables = Array.from(layer.querySelectorAll<HTMLElement>('[data-anchor]')).flatMap((el, index) => {
@@ -402,7 +425,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                 positionAnchor(item);
                 const inert = alpha < 0.045;
                 if (el.inert !== inert) el.inert = inert;
-                const opacity = String(alpha);
+                const opacity = alpha === 1 ? '' : String(alpha);
                 if (el.style.opacity !== opacity) el.style.opacity = opacity;
                 const zIndex = String((portal ? 2 : 1) * drawables.length + i + 1);
                 if (el.style.zIndex !== zIndex) el.style.zIndex = zIndex;
@@ -507,7 +530,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             stop();
             for (const el of markerTargets.keys()) scene.releaseMarkerSprite(el);
         };
-    }, [scene, markers, labels, floorLabels, portals, trackPosition, floor]);
+    }, [scene, markers, labels, floorLabels, portals, floor]);
 
     const markerTypes = useMemo(() => Array.from(new Set(markers.map(({ marker }) => marker.type))), [markers]);
     // Compare the translated catalog values so a late locale load updates the cached buttons.
@@ -522,11 +545,12 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                 aria-label={labelByType.get(marker.type)}
                 onFocus={scene?.invalidateMarkers} onBlur={scene?.invalidateMarkers}
                 onClick={() => {
+                    onTrackerDetach();
                     activateMarker(marker);
                     openMapPoint(marker);
                 }} />,
         );
-    }, [markers, markerTypes, markerLabels, scene]);
+    }, [markers, markerTypes, markerLabels, scene, onTrackerDetach]);
     const orderedButtons = useMemo(() => {
         if (!activeId) return markerButtons;
         const index = markerButtons.findIndex(({ key }) => key === activeId);
@@ -538,35 +562,26 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         return buttons;
     }, [markerButtons, activeId]);
 
-    const selectLabel = (floorId: number, position?: Position) => {
-        if (!scene) return;
-        const tier = tierById.get(floorId) || null;
-        onFloor(tier);
-        scene.focus(tier, tier === null ? undefined : floorId);
-        if (position) {
-            if (tier === null) scene.focusPlace(position);
-            else scene.locate(position);
-        }
-    };
-
     const problem = error ?? graphicsError;
-    return <div id="map" ref={fontOwner} className={styles.map} inert={navigating}
+    return <div id="map" ref={fontOwner} className={styles.map} inert={navigating} onContextMenu={(event) => event.preventDefault()}
         data-selected-floor={floor ?? ''} data-active-region={region?.subregion}
         data-active-level={region?.level}>
         <div className={styles.viewport}>
             <div className={styles.stage}>
                 <div className={styles.canvas} ref={host} />
-                <div className={styles.annotations} ref={overlay}>
+                <div ref={overlay} className={styles.annotations}>
                     {orderedButtons}
                     {floorLabels.map((item) => <span key={item.id} data-anchor={'floor-' + item.id}
                         className={styles.labelAnchor}>
-                        <button type="button" className={classNames(labelStyles.innerSite, styles.labelTarget)}
-                            onClick={() => selectLabel(item.id)}><RubyText text={localName(item.names, locale)} /></button>
+                        <span className={classNames(labelStyles.innerSite, styles.labelTarget)} aria-hidden="true">
+                            <RubyText text={localName(item.names, locale)} />
+                        </span>
                     </span>)}
                     {labels.map((label) => <span key={label.id} data-anchor={'label-' + label.id}
                         className={styles.labelAnchor}>
-                        <button type="button" className={classNames(labelStyles.innerSite, styles.labelTarget)}
-                            onClick={() => selectLabel(label.floor, label.position)}><RubyText text={labelText(label)} /></button>
+                        <span className={classNames(labelStyles.innerSite, styles.labelTarget)} aria-hidden="true">
+                            <RubyText text={labelText(label)} />
+                        </span>
                     </span>)}
                     {portals.map((portal) => <span key={portal.id} data-anchor={'portal-' + portal.id} data-active="true"
                         className={styles.labelAnchor}>
@@ -574,7 +589,6 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                             onClick={() => onTravel({ regionKey: portal.regionKey, level: portal.target, subregion: portal.subregion,
                                 departure: portal.position, arrival: portal.arrival })} />
                     </span>)}
-                    {trackPosition && <span ref={attachTracker} data-anchor="tracker" data-active="true" className={styles.labelAnchor} />}
                 </div>
                 {(!region || problem) && <div className={styles.status} role={problem ? 'alert' : 'status'}>
                     {problem ?? tUI('common.loading')}

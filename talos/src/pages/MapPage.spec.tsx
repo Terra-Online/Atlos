@@ -4,6 +4,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MapPage from './MapPage';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { useUserGuideStore } from '@/store/userGuide';
+import { useLayerStore } from '@/store/layer';
+import useRegion from '@/store/region';
+import { readMapHistory, type MapScope, type MapView } from '@/services/routing/mapView';
 
 const scene = vi.hoisted(() => ({ map: null as L.Map | null, fail: false, desktop: true, mobile: false }));
 vi.mock('@/pages/map/Map', async () => {
@@ -14,7 +17,19 @@ vi.mock('@/pages/map/Map', async () => {
         return <div data-testid="map" />;
     } };
 });
-vi.mock('@/pages/uiOverlay/UIOverlay', () => ({ default: ({ visible, onToggleUI, userGuideReady }: { visible: boolean; onToggleUI: () => void; userGuideReady: boolean }) => <div data-testid="overlay" data-visible={visible} data-guide-ready={userGuideReady}><button onClick={onToggleUI}>Toggle UI</button></div> }));
+vi.mock('@/pages/uiOverlay/UIOverlay', () => ({ default: ({ visible, onToggleUI, userGuideReady, onSelectView }: {
+    visible: boolean; onToggleUI: () => void; userGuideReady: boolean;
+    onSelectView: (view: MapView, scope: MapScope) => void;
+}) => <div data-testid="overlay" data-visible={visible} data-guide-ready={userGuideReady}>
+    <button onClick={onToggleUI}>Toggle UI</button>
+    <button onClick={() => onSelectView('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5', layerMode: 'region' })}>Preview point</button>
+    <button onClick={() => onSelectView('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5' })}>Open Layers</button>
+</div> }));
+vi.mock('../../apps/layers/src/LayerSurface', () => ({ default: ({ entryScope, onSelectView }: {
+    entryScope: MapScope; onSelectView: (view: MapView, scope: MapScope) => void;
+}) => <div data-testid="layers" data-mode={entryScope.layerMode}>
+    <button onClick={() => onSelectView('map', { regionKey: 'Dijiang', subregionKey: null })}>Open Dijiang</button>
+</div> }));
 vi.mock('@/pages/sideBar/sideBar', () => ({ default: ({ visible }: { visible: boolean }) => <aside data-testid="sidebar" data-visible={visible} /> }));
 vi.mock('@/pages/domain/domain', () => ({ default: () => <div>Domain notice</div> }));
 vi.mock('@/pages/locator/LocatorBanner', () => ({ default: () => null }));
@@ -45,6 +60,9 @@ beforeEach(() => {
     scene.mobile = false;
     useUiPrefsStore.setState({ sidebarOpen: false, sidebarWidth: 500, isUserGuideOpen: false });
     useUserGuideStore.setState({ stepCompleted: {} });
+    useRegion.setState({ currentRegionKey: 'Valley_4', currentSubregionKey: 'VL_5', subregionSwitchRequest: null });
+    useLayerStore.setState({ satellite: false, currentLayer: 'M', regionViews: {}, layerModes: {} });
+    window.history.replaceState(null, '', '/');
 });
 afterEach(() => { cleanup(); useUserGuideStore.setState(guideState, true); scene.map?.remove(); host.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
@@ -143,4 +161,41 @@ it('keeps the desktop welcome record on tablets and does not auto-open on a late
     await act(async () => { await vi.advanceTimersByTimeAsync(50); await vi.dynamicImportSettled(); });
     expect(screen.queryByText('Guide ready')).toBeNull();
     expect(screen.getByTestId('overlay').dataset.guideReady).toBe('true');
+});
+
+it('restores Diorama after leaving Layers and lets history and point preview override the scene', async () => {
+    useLayerStore.setState({ regionViews: { Valley_4: 'layers' }, layerModes: { Valley_4: 'dial' } });
+    render(<MapPage />);
+    await act(async () => { fireEvent.click(screen.getByText('Open Layers')); await vi.dynamicImportSettled(); });
+    expect(screen.getByTestId('layers').dataset.mode).toBe('dial');
+    const overview = window.history.state;
+    expect(useRegion.getState()).toMatchObject({ currentRegionKey: 'Valley_4', currentSubregionKey: null });
+    fireEvent.click(screen.getByText('Open Dijiang'));
+    expect(screen.getByTestId('map')).toBeTruthy();
+    expect(useLayerStore.getState()).toMatchObject({ regionViews: { Valley_4: 'layers', Dijiang: 'map' } });
+    expect(readMapHistory(window.history.state)?.scope.regionKey).toBe('Dijiang');
+
+    fireEvent.click(screen.getByText('Preview point'));
+    expect(screen.getByTestId('layers').dataset.mode).toBe('region');
+    expect(useLayerStore.getState().layerModes.Valley_4).toBe('region');
+    act(() => {
+        window.history.replaceState(overview, '', '/layer/');
+        window.dispatchEvent(new PopStateEvent('popstate', { state: overview }));
+    });
+    expect(screen.getByTestId('layers').dataset.mode).toBe('dial');
+    expect(useLayerStore.getState().layerModes.Valley_4).toBe('region');
+});
+
+it('keeps a programmatic planar region jump separate from the target’s saved Layers view', () => {
+    useLayerStore.setState({ satellite: true, regionViews: { Valley_4: 'satellite', Wuling: 'layers' },
+        layerModes: { Wuling: 'mesh' } });
+    render(<MapPage />);
+    act(() => useRegion.getState().setCurrentRegion('Wuling'));
+    expect(screen.getByTestId('map')).toBeTruthy();
+    expect(readMapHistory(window.history.state)).toEqual({
+        view: 'map', scope: { regionKey: 'Wuling', subregionKey: null },
+    });
+    expect(useLayerStore.getState()).toMatchObject({
+        satellite: false, regionViews: { Valley_4: 'satellite', Wuling: 'layers' }, layerModes: { Wuling: 'mesh' },
+    });
 });

@@ -1,4 +1,4 @@
-import { transformPoint, trsMatrix, unityEulerQuaternion } from '../../.cache/noclip/packages/formats/src/unity/transform.ts';
+import { inverseTransformPoint, transformPoint, trsMatrix, unityEulerQuaternion } from '../../.cache/noclip/packages/formats/src/unity/transform.ts';
 
 // Centerline samples from the state=1 colliders of the three drawbridge view states.
 const lowered = {
@@ -8,6 +8,8 @@ const lowered = {
 };
 const vector = ({ x, y, z }) => [x, y, z];
 const magic = /^int_bridge_wuling_(12|18|24|94)m(?:_\d+)?$/;
+const rainbowEffect = /P_fxint_l_map02_lv011_rainbowbridge_(15|25|35)m_801\.prefab$/;
+const rainbowMounts = { 15: [.16, 8.70], 25: [.16, 14.25], 35: [.22, 19.40] };
 export const isBridgePlacement = ({ entityDataIdKey }) => entityDataIdKey === 'int_telescopic' || magic.test(entityDataIdKey);
 
 function place({ position, rotation, scale }, points) {
@@ -92,12 +94,29 @@ export function bridgeLinks(level, traversal, interactives) {
     const represented = new Set(supports.map(({ id }) => id));
     const stones = [];
     const links = [];
-    const add = (id, positions) => {
+    const add = (id, positions, kind = 'bridge') => {
         if (positions.length < 2 || !positions.every((point) => point.every(Number.isFinite))) return;
-        links.push({ id, positions: positions.map(([x, y, z]) => [x, y + .16, z]) });
+        links.push({ id, kind, positions: positions.map(([x, y, z]) => [x, y + .16, z]) });
     };
     for (const support of supports) {
-        if (support.level !== level || !isBridge(support, records.get(support.id))) continue;
+        const record = records.get(support.id);
+        if (support.level !== level || !isBridge(support, record)) continue;
+        if (support.pose === 'connected-effect-deck' && record?.category === 'bridge-deck') {
+            const effect = support.parts?.find(({ path }) => rainbowEffect.test(path));
+            if (effect) {
+                const [, length] = rainbowEffect.exec(effect.path);
+                const [mountY, mountZ] = rainbowMounts[length];
+                const { position, rotation, scale } = effect.model;
+                const matrix = trsMatrix(position, unityEulerQuaternion(rotation), scale);
+                // Revision-2 connected-effect-deck samples omit the prefab's Bridge child mount.
+                const points = centerline([support]).map((point) => {
+                    const [x, y, z] = inverseTransformPoint(matrix, point);
+                    return transformPoint(matrix, [z, y + mountY, mountZ - x]);
+                });
+                add(support.id, points, 'rainbowBridge');
+                continue;
+            }
+        }
         if (/^int_stoneBridge/i.test(support.template ?? '')) {
             stones.push(support);
             continue;

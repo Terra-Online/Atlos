@@ -30,7 +30,7 @@
 
 总览在首次选择地形或白模预览时才加载对应资产并初始化渲染器。同一大区内切换模式时，已访问的场景会保留并在隐藏时暂停。返回地区、切换大区或退出分层图时会释放已创建的总览 WebGL 上下文。
 
-四号谷地使用游戏 `Region01` 的山体网格、`M_countor` 材质参数和六个子区的原始底座位置。可通过 `LAYERS_VALLEY_SOURCE` 指定本地提取目录，包含 `region01-terrain.json`、`region01-terrain-meta.json` 和 `region01-ground-anchors.json`。准备脚本将原始顶点、法线、UV 和索引打包为二进制。缺少原生导出时，以分层地形生成连续山体。表盘在等高线基础上增加高程着色，并使用同一套雾纹理绘制谷地的体积雾。
+四号谷地白模预览使用原生 `Region01` 场景和六组 `map01_lvXXX` 建筑、底座预制件，包括原版山体的菲涅尔着色与彩色等高线、侵蚀点云、底座描边、建筑辉光和悬停动画。准备脚本保留网格的原始 UV 数据，并按 Unity 的纹理色彩空间、寻址方式和材质混合状态渲染。`LAYERS_VALLEY_SOURCE` 可指定包含 `scene.json`、`index.json`、`materials.json`、`textures.json` 以及 `meshes/`、`textures/` 的导出目录。未设置该环境变量时，预览使用分层地形和地标。
 
 四号谷地与武陵大地图分别使用 `map01-ground-all.json` 和 `map02-ground-all.json`。独立场景使用各自的导航网格导出，例如蚀像寻遗使用 `dung01_wrdg001-navmesh.json`，由 noclip 的 `navmesh` 命令读取本机游戏数据生成。在本机使用的是同一 build GUID、不同内容哈希的导航网格快照。每份区域清单记录自己的几何来源，点位和地图配置使用 1.7.2。大地图的设施来自同构建的现有导出。
 

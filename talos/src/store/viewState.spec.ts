@@ -48,3 +48,48 @@ it('honors the existing map-view preference and discards malformed camera data',
     await useViewState.persist.rehydrate();
     expect(useViewState.getState().getLayerView()).toBeUndefined();
 });
+
+it('keeps the regional Layers snapshot scoped to the requested region', () => {
+    const valley: LayerSnapshot = { ...saved, regionKey: 'Valley_4', subregionKey: 'VL_5', level: 'map01_lv005' };
+    useViewState.getState().saveLayerView(saved);
+    useViewState.getState().saveLayerView(valley);
+    expect(useViewState.getState().getRegionLayerView('Wuling')).toEqual(saved);
+    expect(useViewState.getState().getRegionLayerView('Valley_4')).toEqual(valley);
+    expect(useViewState.getState().getRegionLayerView('Weekraid_1')).toBeUndefined();
+});
+
+it('rehydrates distinct camera poses by region and overview mode and clears them together', async () => {
+    const mesh = { target: camera.target, zoom: 1.2 };
+    const dial = { center: [163, -89] as [number, number], size: 600, orbitPitch: -12, orbitYaw: 20 };
+    const { saveWorldView, getWorldView, getDialView, clearAllViewStates } = useViewState.getState();
+    saveWorldView('Valley_4', mesh);
+    saveWorldView('Valley_4', dial);
+    saveWorldView('Wuling', { ...mesh, zoom: 2.5 });
+    const persisted = localStorage.getItem(storageKey)!;
+    clearAllViewStates();
+    localStorage.setItem(storageKey, persisted);
+    await useViewState.persist.rehydrate();
+    expect(getWorldView('Valley_4')).toEqual(mesh);
+    expect(getWorldView('Wuling')).toEqual({ ...mesh, zoom: 2.5 });
+    expect(getDialView('Valley_4')).toEqual(dial);
+    expect(getDialView('Wuling')).toBeUndefined();
+    clearAllViewStates();
+    expect(useViewState.getState()).toMatchObject({ worldViews: {}, dialViews: {} });
+});
+
+it('rejects invalid overview poses and gates reads and writes on the view preference', async () => {
+    const mesh = { target: camera.target, zoom: 1.2 };
+    localStorage.setItem(storageKey, JSON.stringify({ state: {
+        worldViews: { 'Valley_4:mesh': mesh, 'Wuling:mesh': { ...mesh, zoom: 0 } },
+        dialViews: { 'Wuling:dial': { center: [1, 2, 3], size: 200, orbitPitch: 5, orbitYaw: 8 } },
+    }, version: 0 }));
+    await useViewState.persist.rehydrate();
+    const { getWorldView, getDialView, saveWorldView } = useViewState.getState();
+    expect(getWorldView('Wuling')).toBeUndefined();
+    expect(getDialView('Wuling')).toBeUndefined();
+    useUiPrefsStore.setState({ prefsViewStateEnabled: false });
+    expect(getWorldView('Valley_4')).toBeUndefined();
+    saveWorldView('Valley_4', { ...mesh, zoom: 2 });
+    useUiPrefsStore.setState({ prefsViewStateEnabled: true });
+    expect(getWorldView('Valley_4')).toEqual(mesh);
+});

@@ -2,7 +2,7 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 function gestureFor({ pointerType, button, shiftKey, ctrlKey, metaKey }) {
     if (pointerType === 'touch') return 'rotate';
-    if (button === 1 || (button === 0 && (shiftKey || ctrlKey || metaKey))) return 'pan';
+    if (button === 1 || button === 2 || (button === 0 && (shiftKey || ctrlKey || metaKey))) return 'pan';
     return button === 0 ? 'rotate' : undefined;
 }
 
@@ -22,10 +22,12 @@ function pan(target, dx, dy, height) {
 }
 
 export function bindNavigation(canvas, state, { listen, limit, requestRender, neutralizeParallax }) {
-    const view = canvas.ownerDocument.defaultView;
+    const doc = canvas.ownerDocument;
+    const view = doc.defaultView;
     const motion = view.matchMedia('(prefers-reduced-motion: reduce)');
     const pointers = new Map();
     let goal, mouseGesture, touchGesture, wheelAnchor;
+    let rightPointer, releaseTimer;
 
     function snapshot() {
         return {
@@ -53,18 +55,46 @@ export function bindNavigation(canvas, state, { listen, limit, requestRender, ne
         canvas.style.cursor = state.drag || state.rotate ? 'grabbing' : '';
     }
 
-    listen(canvas, 'mousedown', (event) => {
-        if (event.button === 1) event.preventDefault();
-    });
+    function clearRightDrag() {
+        clearTimeout(releaseTimer);
+        releaseTimer = undefined;
+        rightPointer = undefined;
+    }
+
+    function finishRightDrag() {
+        if (rightPointer !== undefined && releaseTimer === undefined) {
+            releaseTimer = setTimeout(clearRightDrag, 0);
+        }
+    }
+
+    function preventPanDefault(event) {
+        if (event.button === 1 || event.button === 2) event.preventDefault();
+    }
+
+    listen(canvas, 'mousedown', preventPanDefault);
+    listen(canvas, 'auxclick', preventPanDefault);
     listen(canvas, 'contextmenu', (event) => event.preventDefault());
+    // Windows can target the menu outside the canvas after releasing the drag.
+    listen(doc, 'contextmenu', (event) => {
+        if (rightPointer === undefined) return;
+        event.preventDefault();
+        if (releaseTimer !== undefined) clearRightDrag();
+    }, { capture: true });
     listen(canvas, 'pointerdown', (event) => {
         const gesture = gestureFor(event);
         const touch = event.pointerType === 'touch';
-        if (!gesture || (pointers.size && (!touch || !touchGesture))) return;
+        if (!gesture || (pointers.size && (!touch || !touchGesture))) {
+            preventPanDefault(event);
+            return;
+        }
         if (!pointers.size) {
             if (wheelAnchor) cancel();
             touchGesture = touch;
             mouseGesture = gesture;
+        }
+        if (event.button === 2) {
+            clearRightDrag();
+            rightPointer = event.pointerId;
         }
         pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
         updateGesture();
@@ -108,12 +138,14 @@ export function bindNavigation(canvas, state, { listen, limit, requestRender, ne
     });
 
     function endPointer(event) {
+        if (event.pointerId === rightPointer) finishRightDrag();
         if (pointers.delete(event.pointerId)) updateGesture();
     }
-    listen(canvas, 'pointerup', endPointer);
-    listen(canvas, 'pointercancel', endPointer);
+    listen(doc, 'pointerup', endPointer, { capture: true });
+    listen(doc, 'pointercancel', endPointer, { capture: true });
     listen(canvas, 'lostpointercapture', endPointer);
     listen(view, 'blur', () => {
+        finishRightDrag();
         const ids = [...pointers.keys()];
         pointers.clear();
         updateGesture();

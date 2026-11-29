@@ -50,7 +50,6 @@ export const LayerSwitch: React.FC<{
     const storedLayer = useCurrentLayer();
     const currentLayer = selection?.layer ?? storedLayer;
     const satellite = useLayerStore((state) => state.satellite);
-    const setSatellite = useLayerStore((state) => state.setSatellite);
     const supportsSatellite = hasSatelliteTiles(scope.regionKey);
     const activeView = layerPreview ? 'layers' : supportsSatellite && satellite && currentLayer === 'M' ? 'satellite' : 'map';
     const setStoredLayer = useSetCurrentLayer();
@@ -77,13 +76,13 @@ export const LayerSwitch: React.FC<{
             onSelectView?.(view, scope);
         } else if (view === 'satellite') {
             if (onSelectView) onSelectView(activeView === 'satellite' ? 'map' : 'satellite', scope);
-            else setSatellite(activeView !== 'satellite');
+            else useLayerStore.getState().setRegionView(scope.regionKey, activeView === 'satellite' ? 'map' : 'satellite');
         } else if (selection) {
             selection.onOpen?.();
         } else if (onSelectView) {
             onSelectView('map', scope);
         } else {
-            setSatellite(false);
+            useLayerStore.getState().setRegionView(scope.regionKey, 'map');
             setCurrentLayer('M');
         }
     };

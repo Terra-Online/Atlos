@@ -439,23 +439,6 @@ $transition-speed: 0.3s;
     contain: layout paint style;
 }
 
-:global(.app[data-map-renderer='layers']) {
-    .sidebar {
-        background-color: rgba($white-0, .95);
-        background-image: linear-gradient(155deg, rgba($white-0, .5), transparent 60%);
-        backdrop-filter: none;
-    }
-
-    .selectionBox {
-        backdrop-filter: none;
-    }
-}
-
-:root[data-theme='dark'] :global(.app[data-map-renderer='layers']) .sidebar {
-    background-color: rgba($black-1, .96);
-    background-image: linear-gradient(155deg, rgba($white-0, .05), transparent 60%);
-}
-
 html:not(:lang(zh-CN), :lang(zh-HK)) {
     .sidebar > .copyright {
         transform: translateY(1.5rem);

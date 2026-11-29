@@ -1,0 +1,231 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { test, type TestContext } from 'node:test';
+import { JSDOM } from 'jsdom';
+import * as Three from 'three';
+import type { ElevationSlice } from '../src/elevationCursor.ts';
+import type { Region } from '../src/region.ts';
+import * as floorMesh from '../src/floorMesh.ts';
+import * as orbitControls from '../src/orbitControls.ts';
+import * as terrainOcclusion from '../src/terrainOcclusion.ts';
+import * as trackerCamera from '../src/trackerCamera.ts';
+import * as trackerCursor from '../src/trackerCursor.ts';
+import { importModule, setGlobal } from './importModule.ts';
+
+function batch(id: number, x: number, heights: number[]): Region['batches'][number] {
+    return {
+        id,
+        positions: Float32Array.from(heights.flatMap((y) =>
+            [x - 12, y, -12, x - 12, y, 12, x + 12, y, -12, x + 12, y, 12])),
+        indices: Uint16Array.from(heights.flatMap((_, i) => [0, 1, 2, 2, 1, 3].map((index) => index + i * 4))),
+    };
+}
+
+const region: Region = {
+    version: 2, subregion: 'WL_11', regionKey: 'Wuling', level: 'fixture', scene: 'fixture', binary: 'fixture.bin',
+    elevation: [0, 200], batches: [batch(0, 0, [20, 120]), batch(31, -65, [35]), batch(35, 65, [140])],
+    floors: [{ id: 31, number: -1, names: {} }, { id: 35, number: 1, names: {} }],
+    points: {}, labels: [], portals: [], connections: [],
+};
+const elevationSlice = (elevation: number, ids: number[], sliceBase = true): ElevationSlice =>
+    ({ elevation, halfBand: 12, min: elevation - 12, max: elevation + 12, activeBatchIds: new Set(ids), sliceBase });
+
+async function mountScene(t: TestContext, data = region) {
+    const { window } = new JSDOM('<div id="map"></div>');
+    const fixture: { dispose?: () => void } = {};
+    t.after(() => { fixture.dispose?.(); window.close(); });
+    const host = window.document.querySelector<HTMLDivElement>('#map')!;
+    Object.defineProperties(host, { clientWidth: { value: 1000 }, clientHeight: { value: 800 } });
+    setGlobal(t, 'window', window);
+    setGlobal(t, 'matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    setGlobal(t, 'devicePixelRatio', 1);
+    setGlobal(t, 'getComputedStyle', window.getComputedStyle);
+    setGlobal(t, 'ResizeObserver', class { observe() {} disconnect() {} });
+    setGlobal(t, 'requestAnimationFrame', () => 1);
+    setGlobal(t, 'cancelAnimationFrame', () => {});
+
+    let renderedScene: Three.Scene;
+    let renderedCamera: Three.OrthographicCamera;
+    class Renderer {
+        domElement = window.document.createElement('canvas');
+        info = { render: { calls: 1 } };
+        shadowMap = { needsUpdate: false };
+        getPixelRatio() { return 1; }
+        setSize(w: number, h: number) { this.domElement.width = w; this.domElement.height = h; }
+        render(scene: Three.Scene, camera: Three.OrthographicCamera) {
+            scene.updateMatrixWorld();
+            camera.updateMatrixWorld();
+            renderedScene = scene;
+            renderedCamera = camera;
+            this.shadowMap.needsUpdate = false;
+        }
+        dispose() {}
+        forceContextLoss() {}
+    }
+
+    const noop = () => {};
+    const facilities = t.mock.fn<(floor: number | null, slice: ElevationSlice | null) => void>();
+    const occluders = t.mock.fn<(geometry: Three.BufferGeometry[]) => void>();
+    const { createScene } = await importModule(t, new URL('../src/scene.ts', import.meta.url), {
+        three: { ...Three, WebGLRenderer: Renderer },
+        leaflet: { Evented: class extends EventEmitter { fire(name: string) { this.emit(name); } } },
+        '@/store/uiPrefs': { useUiPrefsStore: { subscribe: () => noop } },
+        '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
+        './region': { loadLandmark: noop },
+        './landmarkScene': { createLandmark: noop },
+        './facilityScene': { createFacilityLayer: () => ({
+            group: new Three.Group(), focus: facilities, scaleDashes: noop, dispose: noop,
+        }) },
+        './floorMesh': floorMesh,
+        './mechanismScene': { createMechanismLayer: noop },
+        './terrainOcclusion': {
+            ...terrainOcclusion,
+            createTerrainOcclusion(camera: Three.OrthographicCamera) {
+                const terrain = terrainOcclusion.createTerrainOcclusion(camera);
+                return {
+                    ...terrain,
+                    update(geometries: Three.BufferGeometry[]) {
+                        occluders(geometries.slice());
+                        terrain.update(geometries);
+                    },
+                };
+            },
+        },
+        './portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
+        './orbitControls': orbitControls,
+        './behaviorLayer': { createBehaviorLayer: () => ({
+            group: new Three.Group(), resize: noop, update: () => false, dispose: noop,
+        }) },
+        './trackerCamera': trackerCamera,
+        './trackerCursor': trackerCursor,
+        './layers.module.scss': { default: {} },
+    }) as typeof import('../src/scene.ts');
+    const onFloor = t.mock.fn<(tier: number) => void>();
+    const map = createScene(host, data, onFloor, () => ({ left: 0, bottom: 0 }));
+    const canvas = host.querySelector<HTMLCanvasElement>('canvas')!;
+    canvas.getBoundingClientRect = () => new (window.DOMRect as typeof DOMRect)(0, 0, 1000, 800);
+    canvas.setPointerCapture = canvas.releasePointerCapture = noop;
+    window.dispatchEvent(new window.Event('resize'));
+    const clickTerrain = (point: [number, number, number]) => {
+        const ndc = map.project(map.world(point));
+        for (const type of ['pointerdown', 'pointerup']) {
+            const event = new window.MouseEvent(type, {
+                clientX: (ndc.x + 1) * 500, clientY: (1 - ndc.y) * 400, button: 0, bubbles: true,
+            });
+            Object.assign(event, { pointerId: 1, pointerType: 'mouse' });
+            canvas.dispatchEvent(event);
+        }
+    };
+    let disposed = false;
+    const dispose = () => {
+        if (!disposed) map.dispose();
+        disposed = true;
+    };
+    fixture.dispose = dispose;
+    map.paint();
+    const meshes = () => renderedScene.children.filter((child): child is Three.Mesh<Three.BufferGeometry, Three.MeshStandardMaterial> =>
+        child instanceof Three.Mesh);
+    const hidesBelow = (elevation: number) => {
+        const hit = map.world([0, elevation, 0]).addScaledVector(renderedCamera.getWorldDirection(new Three.Vector3()), 4);
+        const point = map.project(hit);
+        return map.markerPixelOccluded((point.x + 1) * 500, (1 - point.y) * 400, point.z);
+    };
+    return { map, meshes, occluders, facilities, hidesBelow, dispose, clickTerrain, onFloor };
+}
+
+void test('tall terrain slices opaque, muted, and shadow passes on one geometry and restores occlusion when cleared', async (t) => {
+    const { map, meshes, hidesBelow, occluders, facilities, dispose, clickTerrain, onFloor } = await mountScene(t);
+    const [base, lower, upper] = meshes();
+    const original = base.material;
+    assert.equal(hidesBelow(20), true);
+    assert.equal(hidesBelow(120), true);
+
+    const lowSlice = elevationSlice(20, [31]);
+    map.setElevationSlice(lowSlice);
+    map.paint();
+    const overlay = meshes()[3];
+    assert.equal(overlay.geometry, base.geometry);
+    assert.equal(overlay.visible, true);
+    assert.equal(overlay.material.opacity, 0.13);
+    assert.equal(overlay.material.depthWrite, false);
+    assert.equal(overlay.castShadow || overlay.receiveShadow, false);
+    assert.equal(base.material.depthWrite && base.castShadow && base.receiveShadow, true);
+    assert.equal(lower.material, original);
+    assert.equal(upper.material.depthWrite || upper.castShadow || upper.receiveShadow, false);
+    assert.equal(upper.material.opacity, 0.13);
+    assert.deepEqual(occluders.mock.calls.at(-1)?.arguments[0], [lower.geometry]);
+    assert.deepEqual(facilities.mock.calls.at(-1)?.arguments, [null, lowSlice]);
+    assert.equal(hidesBelow(20), true);
+    assert.equal(hidesBelow(120), false);
+    clickTerrain([65, 140, 0]);
+    clickTerrain([-65, 35, 0]);
+    assert.deepEqual(onFloor.mock.calls.map(({ arguments: [tier] }) => tier), [-1]);
+
+    const shadow = base.customDepthMaterial!;
+    const compile = (material: Three.Material, library: 'depth' | 'standard') => {
+        const { vertexShader, fragmentShader } = Three.ShaderLib[library];
+        const shader = { vertexShader, fragmentShader, uniforms: {} as Record<string, Three.IUniform> };
+        material.onBeforeCompile(shader, {} as Three.WebGLRenderer);
+        return shader;
+    };
+    const opaque = compile(base.material, 'standard');
+    const muted = compile(overlay.material, 'standard');
+    const depth = compile(shadow, 'depth');
+    assert.match(opaque.fragmentShader, /if \(vElevation < floorSliceBand.x \|\| vElevation > floorSliceBand.y\) discard/);
+    assert.match(muted.fragmentShader, /if \(!\(vElevation < floorSliceBand.x \|\| vElevation > floorSliceBand.y\)\) discard/);
+    assert.match(depth.fragmentShader, /if \(vElevation < floorSliceBand.x \|\| vElevation > floorSliceBand.y\) discard/);
+    const band = opaque.uniforms.floorSliceBand.value as Three.Vector2;
+    assert.equal(muted.uniforms.floorSliceBand.value, band);
+    assert.equal(depth.uniforms.floorSliceBand.value, band);
+
+    map.setElevationSlice(elevationSlice(120, [35]));
+    map.paint();
+    assert.deepEqual(band.toArray(), [108, 132]);
+    assert.equal(lower.material.depthWrite, false);
+    assert.equal(upper.material, original);
+    assert.equal(hidesBelow(120), true);
+    assert.equal(hidesBelow(20), false);
+    assert.equal(meshes()[3], overlay);
+
+    const slicedMaterials = [base.material, overlay.material, shadow];
+    map.setElevationSlice(null);
+    map.paint();
+    assert.equal(base.customDepthMaterial, undefined);
+    assert.equal(overlay.visible, false);
+    assert.equal(meshes().slice(0, 3).every((mesh) => mesh.material === original && mesh.castShadow && mesh.receiveShadow), true);
+    assert.deepEqual(occluders.mock.calls.at(-1)?.arguments[0], [base.geometry, lower.geometry, upper.geometry]);
+    assert.equal(hidesBelow(20), true);
+    assert.equal(hidesBelow(120), true);
+    assert.deepEqual(facilities.mock.calls.at(-1)?.arguments, [null, null]);
+
+    const geometryDisposed = t.mock.fn();
+    base.geometry.addEventListener('dispose', geometryDisposed);
+    const materialDisposals = slicedMaterials.map((material) => {
+        const listener = t.mock.fn();
+        material.addEventListener('dispose', listener);
+        return listener;
+    });
+    dispose();
+    assert.equal(geometryDisposed.mock.callCount(), 1);
+    assert.equal(overlay.parent, null);
+    assert.deepEqual(materialDisposals.map((listener) => listener.mock.callCount()), [1, 1, 1]);
+});
+
+void test('compact terrain is a whole chunk and clearing a slice reinstates the selected floor', async (t) => {
+    const data = { ...region, batches: [batch(0, 0, [20]), ...region.batches.slice(1)] };
+    const { map, meshes, occluders } = await mountScene(t, data);
+    const [base, lower, upper] = meshes();
+    map.focus(-1);
+    map.setElevationSlice(elevationSlice(20, [0], false));
+    map.paint();
+    assert.equal(meshes().length, 3);
+    assert.equal(base.material.depthWrite, true);
+    assert.equal(lower.material.depthWrite || upper.material.depthWrite, false);
+    assert.deepEqual(occluders.mock.calls.at(-1)?.arguments[0], [base.geometry]);
+
+    map.setElevationSlice(null);
+    map.paint();
+    assert.equal(base.material.depthWrite || upper.material.depthWrite, false);
+    assert.equal(lower.material.depthWrite, true);
+    assert.deepEqual(occluders.mock.calls.at(-1)?.arguments[0], [lower.geometry]);
+});

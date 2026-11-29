@@ -1,7 +1,6 @@
 import { useLayerStore } from '@/store/layer';
 import useRegion from '@/store/region';
-import { PARAM_MAP_VIEW } from './protocol';
-import { isLayersHost, readMapScope, type MapScope, type MapView } from './mapView';
+import { isLayersHost, readMapScope, readQueryMapView, supportedMapView, type MapScope, type MapView } from './mapView';
 
 const SATELLITE_HOSTS = new Set([
     'satellite.oem.re',
@@ -12,9 +11,8 @@ const SATELLITE_HOSTS = new Set([
 type EntryLocation = Pick<Location, 'hostname' | 'pathname'> & Partial<Pick<Location, 'search'>>;
 
 export function readMapView(location: EntryLocation, fallback: MapView = 'map'): MapView {
-    const params = new URLSearchParams(location.search);
-    const view = params.get(PARAM_MAP_VIEW);
-    if (view === 'map' || view === 'satellite' || view === 'layers') return view;
+    const view = readQueryMapView(new URLSearchParams(location.search));
+    if (view) return view;
     if (/^\/layer(?:\/|$)/.test(location.pathname) || (location.pathname === '/' && isLayersHost(location.hostname))) {
         return 'layers';
     }
@@ -25,8 +23,10 @@ export function readMapView(location: EntryLocation, fallback: MapView = 'map'):
     return fallback;
 }
 
-export function applyPlanarView(view: Exclude<MapView, 'layers'>, scope?: MapScope) {
-    useLayerStore.setState({ satellite: view === 'satellite', currentLayer: 'M' });
+export function applyPlanarView(view: Exclude<MapView, 'layers'>, scope?: MapScope, remember = true) {
+    const regionKey = scope?.regionKey ?? useRegion.getState().currentRegionKey;
+    useLayerStore.getState().setRegionView(regionKey, view, remember);
+    useLayerStore.getState().setCurrentLayer('M');
     if (scope) {
         useRegion.setState({
             currentRegionKey: scope.regionKey,
@@ -39,10 +39,16 @@ export function applyPlanarView(view: Exclude<MapView, 'layers'>, scope?: MapSco
 /** Apply entry defaults before warming tiles or constructing the first map. */
 export const applyMapEntry = (location: EntryLocation): void => {
     const params = new URLSearchParams(location.search);
-    const explicit = params.get(PARAM_MAP_VIEW);
+    const explicit = readQueryMapView(params);
     if (explicit === 'map' || explicit === 'satellite') {
         applyPlanarView(explicit, readMapScope(params));
-    } else if (readMapView(location) === 'satellite') {
-        useLayerStore.getState().setSatellite(true);
+        return;
+    }
+    const { currentRegionKey } = useRegion.getState();
+    const { satellite, setRegionView } = useLayerStore.getState();
+    if (readMapView(location) === 'satellite') {
+        setRegionView(currentRegionKey, 'satellite');
+    } else if (satellite && supportedMapView(currentRegionKey, 'satellite') === 'map') {
+        setRegionView(currentRegionKey, 'map', false);
     }
 };

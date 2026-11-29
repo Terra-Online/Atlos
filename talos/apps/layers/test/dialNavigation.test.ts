@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { JSDOM } from 'jsdom';
 import { bindNavigation } from '../dial/navigation.js';
 
-function setup(reducedMotion = false, limit = (_: { center: { x: number; y: number } }) => {}) {
-    const view = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: reducedMotion }) });
+function setup(t: TestContext, reducedMotion = false, limit = (_: { center: { x: number; y: number } }) => {}) {
+    const { window } = new JSDOM('<canvas></canvas><aside></aside>');
+    const canvas = window.document.querySelector('canvas')!;
+    const outside = window.document.querySelector('aside')!;
+    const lifetime = new window.AbortController();
+    window.matchMedia = () => ({ matches: reducedMotion }) as MediaQueryList;
+    t.after(() => { lifetime.abort(); window.close(); });
     const captures = new Set<number>();
-    const canvas = Object.assign(new EventTarget(), {
-        ownerDocument: { defaultView: view },
-        style: { cursor: '' },
-        getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+    Object.assign(canvas, {
+        getBoundingClientRect: () => new window.DOMRect(0, 0, 800, 600),
         setPointerCapture: (id: number) => captures.add(id),
         hasPointerCapture: (id: number) => captures.has(id),
         releasePointerCapture: (id: number) => captures.delete(id),
@@ -19,23 +23,23 @@ function setup(reducedMotion = false, limit = (_: { center: { x: number; y: numb
     };
     const controls = bindNavigation(canvas, state, {
         listen: (target: EventTarget, type: string, callback: EventListener, options?: AddEventListenerOptions) =>
-            target.addEventListener(type, callback, options),
+            target.addEventListener(type, callback, { ...options, signal: lifetime.signal }),
         limit,
         requestRender: () => {},
         neutralizeParallax: () => {},
     });
-    const dispatch = (type: string, fields: object) => {
-        const event = Object.assign(new Event(type, { cancelable: true }), fields);
-        canvas.dispatchEvent(event);
+    const dispatch = (type: string, fields: object, target: EventTarget = canvas) => {
+        const event = Object.assign(new window.Event(type, { bubbles: true, cancelable: true }), fields);
+        target.dispatchEvent(event);
         return event.defaultPrevented;
     };
-    const pointer = (type: string, fields: object = {}) =>
-        dispatch('pointer' + type, { pointerType: 'mouse', pointerId: 1, button: 0, clientX: 400, clientY: 300, ...fields });
+    const pointer = (type: string, fields: object = {}, target?: EventTarget) =>
+        dispatch('pointer' + type, { pointerType: 'mouse', pointerId: 1, button: 0, clientX: 400, clientY: 300, ...fields }, target);
     const wheel = (deltaY: number, clientX = 500, clientY = 240) =>
         dispatch('wheel', { deltaY, deltaMode: 0, clientX, clientY });
     const worldAt = (x: number, y: number) =>
         [state.center.x + (x - 400) * state.size / 300, state.center.y - (y - 300) * state.size / 300];
-    return { state, controls, dispatch, pointer, wheel, worldAt };
+    return { state, controls, dispatch, pointer, wheel, worldAt, outside, window, captures, dispose: () => lifetime.abort() };
 }
 
 function near(actual: number[], expected: number[]) {
@@ -43,8 +47,8 @@ function near(actual: number[], expected: number[]) {
         `expected ${JSON.stringify(actual)} to equal ${JSON.stringify(expected)}`);
 }
 
-test('wheel zoom uses the visible cursor anchor throughout damping and honors the pan limit', () => {
-    const { controls, state, wheel, worldAt } = setup();
+test('wheel zoom uses the visible cursor anchor throughout damping and honors the pan limit', (t) => {
+    const { controls, state, wheel, worldAt } = setup(t);
     const firstAnchor = worldAt(500, 240);
     assert.equal(wheel(-100), true);
     controls.update(1 / 60);
@@ -61,7 +65,7 @@ test('wheel zoom uses the visible cursor anchor throughout damping and honors th
     assert.equal(controls.isSettled(), true);
     assert.ok(state.size > before);
 
-    const limited = setup(false, ({ center }) => { center.x = Math.min(center.x, 5); });
+    const limited = setup(t, false, ({ center }) => { center.x = Math.min(center.x, 5); });
     const anchor = limited.worldAt(500, 240);
     limited.wheel(-100);
     limited.controls.update(1 / 600);
@@ -70,25 +74,55 @@ test('wheel zoom uses the visible cursor anchor throughout damping and honors th
     assert.equal(limited.state.center.x, 5);
 });
 
-test('primary input rotates, middle and modified primary input pan, and right input is ignored', () => {
+test('primary input rotates and middle, right and modified primary input pan', (t) => {
     for (const input of [{}, { button: 1 }, { shiftKey: true }, { ctrlKey: true }, { metaKey: true }, { button: 2 }]) {
-        const { state, controls, dispatch, pointer } = setup(true);
+        const { state, controls, dispatch, pointer } = setup(t, true);
         const orbit = !Object.keys(input).length;
-        const pan = !orbit && input.button !== 2;
-        assert.equal(dispatch('mousedown', { button: input.button ?? 0 }), input.button === 1);
-        assert.equal(pointer('down', input), orbit || pan);
+        const mouse = { button: input.button ?? 0 };
+        assert.equal(dispatch('mousedown', mouse), mouse.button !== 0);
+        assert.equal(dispatch('auxclick', mouse), mouse.button !== 0);
+        assert.equal(pointer('down', input), true);
         assert.equal(controls.isSingleOrbit(1), orbit);
         pointer('move', { clientX: 440, clientY: 330 });
         pointer('up');
         controls.update(1 / 60);
         assert.equal(controls.isSettled(), true);
         near([state.orbitYaw, state.orbitPitch], orbit ? [14, 7.5] : [0, 0]);
-        near([state.center.x, state.center.y], pan ? [-40, 30] : [0, 0]);
+        near([state.center.x, state.center.y], orbit ? [0, 0] : [-40, 30]);
     }
 });
 
-test('touch pinch keeps the old midpoint anchored at the new midpoint and returns to single-finger orbit', () => {
-    const { state, controls, pointer, worldAt } = setup(true);
+test('right-drag suppresses the context menu across canvas edges and cleans up the guard', async (t) => {
+    const { state, dispatch, pointer, outside, window, captures, dispose } = setup(t, true);
+    const right = { button: 2 };
+    assert(dispatch('contextmenu', right));
+    assert(!dispatch('contextmenu', right, outside));
+    assert(pointer('down', right));
+    assert(captures.has(1));
+    assert(dispatch('contextmenu', right, outside), 'during a right-drag');
+    pointer('up', right, outside);
+    assert.equal(state.drag, false);
+    assert(dispatch('contextmenu', right, window.document), 'after off-canvas release');
+    assert(!dispatch('contextmenu', right, outside), 'the release menu consumes the guard');
+
+    pointer('down', right);
+    pointer('cancel', right);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert(!dispatch('contextmenu', right, outside), 'the guard expires if no menu follows cancellation');
+
+    pointer('down', right);
+    window.dispatchEvent(new window.Event('blur'));
+    assert.equal(state.drag, false);
+    assert(!captures.has(1));
+    assert(dispatch('contextmenu', right, outside), 'immediately after blur');
+    pointer('down', right);
+    dispose();
+    assert(!dispatch('contextmenu', right, outside));
+    assert(!dispatch('contextmenu', right));
+});
+
+test('touch pinch keeps the old midpoint anchored at the new midpoint and returns to single-finger orbit', (t) => {
+    const { state, controls, pointer, worldAt } = setup(t, true);
     const first = { pointerType: 'touch', pointerId: 1, clientX: 500, clientY: 240 };
     const second = { ...first, pointerId: 2, clientX: 600 };
     pointer('down', first);
@@ -105,8 +139,8 @@ test('touch pinch keeps the old midpoint anchored at the new midpoint and return
     near([state.orbitYaw, state.orbitPitch], [-1.75, -1.25]);
 });
 
-test('damping makes equal progress over equal time and eventually stops updating', () => {
-    const coarse = setup(), fine = setup();
+test('damping makes equal progress over equal time and eventually stops updating', (t) => {
+    const coarse = setup(t), fine = setup(t);
     for (const { pointer } of [coarse, fine]) {
         pointer('down');
         pointer('move', { clientX: 450, clientY: 350 });

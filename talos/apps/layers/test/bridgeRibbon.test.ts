@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
 import { createBridgeGeometry, createBridgeLayer } from '../src/bridgeScene.ts';
+import type { Connection, Position } from '../src/region.ts';
 
 test('keeps the deck flat across its width and continuous through a sloped bend', () => {
     const points = [new Vector3(0, 2, 0), new Vector3(8, 4, 0), new Vector3(8, 4, 8)];
@@ -31,18 +32,43 @@ test('keeps the deck flat across its width and continuous through a sloped bend'
     geometry.dispose();
 });
 
-test('filters the deck by floor and keeps it hidden during a completed fade', () => {
-    const bridges = createBridgeLayer([{
-        id: 'bridge', kind: 'bridge', positions: [[0, 2, 0], [8, 4, 0]], floors: [101],
-    }], (point) => new Vector3(...point), new Map([[101, 1], [102, 2]]), '#333');
-    assert(bridges);
-    assert.equal(bridges.mesh.visible, true);
-    bridges.focus(2);
-    assert.equal(bridges.mesh.visible, false);
-    bridges.fade(0);
-    bridges.focus(1);
-    assert.equal(bridges.mesh.visible, false);
-    bridges.fade(1);
-    assert.equal(bridges.mesh.visible, true);
-    bridges.dispose();
+test('filters each bridge kind with identical ribbon geometry and distinct tint uniforms', () => {
+    const positions: Position[] = [[0, 2, 0], [8, 4, 0], [8, 4, 8]];
+    const links: Connection[] = [
+        { id: 'bridge', kind: 'bridge', positions, floors: [101] },
+        { id: 'rainbow', kind: 'rainbowBridge', positions, floors: [102] },
+        { id: 'rope', kind: 'rope', positions: [[20, 2, 0], [28, 4, 0]], floors: [102] },
+    ];
+    const world = (point: Position) => new Vector3(...point);
+    const tiers = new Map([[101, 1], [102, 2]]);
+    const bridge = createBridgeLayer(links, world, tiers, '#333');
+    const rainbow = createBridgeLayer(links, world, tiers, '#333', 'rainbowBridge');
+    assert(bridge && rainbow);
+    assert.equal(createBridgeLayer(links.slice(0, 1), world, tiers, '#333', 'rainbowBridge'), undefined);
+
+    const { geometry: plainGeometry, material: plainMaterial } = bridge.mesh;
+    const { geometry: rainbowGeometry, material: rainbowMaterial } = rainbow.mesh;
+    assert.equal(plainGeometry.getAttribute('position').count, 18);
+    for (const attribute of ['position', 'uv', 'deckLength', 'deckSide']) {
+        assert.deepEqual(rainbowGeometry.getAttribute(attribute).array, plainGeometry.getAttribute(attribute).array);
+    }
+    assert.equal(plainGeometry.index?.count, 60);
+    assert.deepEqual(rainbowGeometry.index?.array, plainGeometry.index?.array);
+    assert.equal(plainMaterial.uniforms.rainbow.value, 0);
+    assert.equal(rainbowMaterial.uniforms.rainbow.value, 1);
+
+    for (const [layer, floor, otherFloor] of [[bridge, 1, 2], [rainbow, 2, 1]] as const) {
+        assert.equal(layer.mesh.visible, true);
+        layer.focus(otherFloor);
+        assert.equal(layer.mesh.visible, false);
+        layer.fade(0);
+        layer.focus(floor);
+        assert.equal(layer.mesh.visible, false);
+        layer.fade(0.5);
+        assert.equal(layer.mesh.visible, true);
+        assert.equal(layer.mesh.material.uniforms.opacity.value, 0.5);
+        layer.setColor('#e4e4e4');
+        assert.equal(layer.mesh.material.uniforms.ink.value.getHexString(), 'e4e4e4');
+        layer.dispose();
+    }
 });

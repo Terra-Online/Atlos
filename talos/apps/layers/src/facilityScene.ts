@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, CanvasTexture, Group, Points, PointsMa
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { elevationMatchesConnection, type ElevationSlice } from './elevationCursor';
 import { createBridgeLayer } from './bridgeScene';
 import { jumpArc } from './jumpArc';
 import { facilityStyle } from './facilityStyle';
@@ -33,11 +34,17 @@ const padRing = Array.from({ length: 17 }, (_, i) => {
 export function createFacilityLayer(links: Connection[], world: (position: Position) => Vector3,
     tierById: ReadonlyMap<number, number>, heightScale: number, bridgeColor: string) {
     const group = new Group();
-    const bridges = createBridgeLayer(links, world, tierById, bridgeColor);
-    if (bridges) group.add(bridges.mesh);
+    const bridges = (['bridge', 'rainbowBridge'] as const).flatMap((kind) => {
+        const layer = createBridgeLayer(links, world, tierById, bridgeColor, kind);
+        if (!layer) return [];
+        group.add(layer.mesh);
+        return [{ kind, layer }];
+    });
     const masks = { triangle: endpointMask('triangle'), circle: endpointMask('circle') };
     const floorTiers = [null, ...new Set(tierById.values())];
-    const connections = connectionKinds.filter((kind) => kind !== 'bridge' && links.some((link) => link.kind === kind)).map((kind) => {
+    const connections = connectionKinds
+        .filter((kind): kind is keyof typeof facilityStyle =>
+            kind !== 'bridge' && kind !== 'rainbowBridge' && links.some((link) => link.kind === kind)).map((kind) => {
         const { color, shape } = facilityStyle[kind];
         const launch = kind === 'jumpMachine' || kind === 'launch';
         const dashed = launch || kind === 'zipline';
@@ -66,12 +73,12 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
             return [link, { segments, points: path }] as const;
         }));
         const byFloor = new Map<number | null, typeof empty>();
-        for (const floor of floorTiers) {
+        const build = (visible: Connection[]) => {
             const segments: number[] = [], points: number[] = [];
             const ziplineStops = new Set<string>();
             const arcs: { start: Position; target: Position; apex: number }[] = [];
             const near = (a: Position, b: Position) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 0.15;
-            for (const link of visibleConnections(source, floor, tierById)) {
+            for (const link of visible) {
                 const buffer = buffers.get(link)!;
                 for (const point of buffer.points) {
                     if (kind === 'zipline') {
@@ -102,15 +109,34 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
                 stopGeometry.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
                 stopGeometry.computeBoundingSphere();
             }
-            byFloor.set(floor, { lines: lineGeometry, stops: stopGeometry });
-        }
+            return { lines: lineGeometry, stops: stopGeometry };
+        };
+        for (const floor of floorTiers) byFloor.set(floor, build(visibleConnections(source, floor, tierById)));
+        let sliced: { links: Connection[]; geometry: typeof empty } | undefined;
+        const clearSlice = () => {
+            if (sliced && sliced.geometry.lines !== empty.lines) sliced.geometry.lines.dispose();
+            if (sliced && sliced.geometry.stops !== empty.stops) sliced.geometry.stops.dispose();
+            sliced = undefined;
+        };
+        const selectGeometry = (floor: number | null, slice: ElevationSlice | null) => {
+            if (!slice) {
+                clearSlice();
+                return byFloor.get(floor) ?? empty;
+            }
+            const visible = source.filter((link) => elevationMatchesConnection(link, slice));
+            if (!sliced || visible.length !== sliced.links.length || !visible.every((link, i) => link === sliced!.links[i])) {
+                clearSlice();
+                sliced = { links: visible, geometry: build(visible) };
+            }
+            return sliced.geometry;
+        };
         group.add(lines, stops);
-        return { kind, dashed, lines, stops, empty, byFloor };
+        return { kind, dashed, lines, stops, empty, byFloor, clearSlice, selectGeometry };
     });
     let hidden: ReadonlySet<FacilityKind> = new Set();
     let opacity = 1;
     const syncVisibility = () => {
-        bridges?.fade(hidden.has('bridge') ? 0 : opacity);
+        for (const { kind, layer } of bridges) layer.fade(hidden.has(kind) ? 0 : opacity);
         for (const { kind, lines, stops, empty } of connections) {
             const enabled = opacity > 0 && !hidden.has(kind);
             lines.visible = enabled && lines.geometry !== empty.lines;
@@ -119,10 +145,10 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
     };
     return {
         group,
-        focus(floor: number | null) {
-            bridges?.focus(floor);
-            for (const { lines, stops, empty, byFloor } of connections) {
-                const geometry = byFloor.get(floor) ?? empty;
+        focus(floor: number | null, slice: ElevationSlice | null = null) {
+            for (const { layer } of bridges) layer.focus(floor, slice ? (link) => elevationMatchesConnection(link, slice) : undefined);
+            for (const { lines, stops, selectGeometry } of connections) {
+                const geometry = selectGeometry(floor, slice);
                 lines.geometry = geometry.lines;
                 stops.geometry = geometry.stops;
             }
@@ -143,13 +169,16 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
             hidden = value;
             syncVisibility();
         },
-        setBridgeColor(color: string) { bridges?.setColor(color); },
+        setBridgeColor(color: string) {
+            for (const { layer } of bridges) layer.setColor(color);
+        },
         scaleDashes(scale: number) {
             for (const { dashed, lines } of connections) if (dashed) lines.material.dashScale = scale;
         },
         dispose() {
-            bridges?.dispose();
-            for (const { lines, stops, empty, byFloor } of connections) {
+            for (const { layer } of bridges) layer.dispose();
+            for (const { lines, stops, empty, byFloor, clearSlice } of connections) {
+                clearSlice();
                 const geometries = new Set<BufferGeometry>([empty.lines, empty.stops]);
                 for (const pair of byFloor.values()) geometries.add(pair.lines).add(pair.stops);
                 for (const geometry of geometries) geometry.dispose();

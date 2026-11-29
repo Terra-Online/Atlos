@@ -268,7 +268,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                 {!isMobile && (
                     <div className={styles.switchArea}>
                         {mapControls ? mapControls(layoutSidebarOpen) : <>
-                            <RegionContainer isSidebarOpen={layoutSidebarOpen} />
+                            <RegionContainer isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} />
                             <LayerSwitch isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
                         </>}
                         <LocatorButton variant="desktop" isSidebarOpen={layoutSidebarOpen} />
@@ -277,7 +277,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                 {isMobile && (
                     <div className={styles.switchArea} data-snap={mobileDrawerSnapIndex ?? 0}>
                         {mapControls ? mapControls(false) : <>
-                            <RegionContainer isSidebarOpen={false} />
+                            <RegionContainer isSidebarOpen={false} onSelectView={onSelectView} />
                             <LayerSwitch isSidebarOpen={false} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
                         </>}
                     </div>
@@ -286,7 +286,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
 
                 {/* Detail Panel: hide on mobile (rendered inside SideBarMobile) */}
                 {!isMobile && <Detail onPreviewLayer={!mapControls && onSelectView
-                    ? (scope) => onSelectView('layers', scope) : undefined} />}
+                    ? (scope) => onSelectView('layers', { ...scope, layerMode: 'region' }) : undefined} />}
 
                 {/* Filter List: hide on mobile (rendered inside SideBarMobile) */}
                 {!isMobile && <FilterListDesktop isSidebarOpen={isSidebarOpen} />}

@@ -28,6 +28,18 @@ export interface LayerSnapshot {
     view: LayerView;
 }
 
+export interface WorldView {
+    target: Position;
+    zoom: number;
+}
+
+export interface DialView {
+    center: [number, number];
+    size: number;
+    orbitPitch: number;
+    orbitYaw: number;
+}
+
 const isPosition = (value: unknown): value is Position =>
     Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
 
@@ -43,6 +55,14 @@ const isLayerSnapshot = (snapshot: LayerSnapshot | undefined): snapshot is Layer
         (snapshot.view.floor === null || Number.isInteger(snapshot.view.floor)) &&
         (snapshot.view.overview === undefined || isLayerCamera(snapshot.view.overview)));
 
+const isWorldView = (view: WorldView | undefined): view is WorldView =>
+    Boolean(view && isPosition(view.target) && Number.isFinite(view.zoom) && view.zoom > 0);
+
+const isDialView = (view: DialView | undefined): view is DialView =>
+    Boolean(view && Array.isArray(view.center) && view.center.length === 2 && view.center.every(Number.isFinite) &&
+        Number.isFinite(view.size) && view.size > 0 &&
+        Number.isFinite(view.orbitPitch) && Number.isFinite(view.orbitYaw));
+
 interface IViewStateStore {
     viewStates: Record<string, IMapView>;
     saveViewState: (region: string, map: L.Map) => void;
@@ -51,6 +71,12 @@ interface IViewStateStore {
     lastLayerSubregion?: string;
     saveLayerView: (snapshot: LayerSnapshot | undefined) => void;
     getLayerView: (subregion?: string) => LayerSnapshot | undefined;
+    getRegionLayerView: (regionKey: string) => LayerSnapshot | undefined;
+    worldViews: Record<string, WorldView>;
+    dialViews: Record<string, DialView>;
+    saveWorldView: (regionKey: string, view: WorldView | DialView) => void;
+    getWorldView: (regionKey: string) => WorldView | undefined;
+    getDialView: (regionKey: string) => DialView | undefined;
     clearAllViewStates: () => void;
 }
 
@@ -60,6 +86,8 @@ const useViewState = create<IViewStateStore>()(
             // declare viewStates
             viewStates: {},
             layerViews: {},
+            worldViews: {},
+            dialViews: {},
 
             saveViewState: (region, map) => {
                 if (!map) return;
@@ -84,7 +112,9 @@ const useViewState = create<IViewStateStore>()(
                 const { layerViews, lastLayerSubregion } = get();
                 const key = snapshot.subregionKey;
                 if (lastLayerSubregion === key && JSON.stringify(layerViews[key]) === JSON.stringify(snapshot)) return;
-                set({ layerViews: { ...layerViews, [key]: snapshot }, lastLayerSubregion: key });
+                const recentViews = { ...layerViews };
+                delete recentViews[key];
+                set({ layerViews: { ...recentViews, [key]: snapshot }, lastLayerSubregion: key });
             },
 
             getLayerView: (subregion) => {
@@ -95,8 +125,42 @@ const useViewState = create<IViewStateStore>()(
                 return isLayerSnapshot(snapshot) && snapshot.subregionKey === key ? snapshot : undefined;
             },
 
+            getRegionLayerView: (regionKey) => {
+                const { getLayerView, layerViews } = get();
+                const last = getLayerView();
+                if (last?.regionKey === regionKey) return last;
+                return Object.keys(layerViews).reverse().map(getLayerView).find((snapshot) => snapshot?.regionKey === regionKey);
+            },
+
+            saveWorldView: (regionKey, view) => {
+                if (!hasLayerPreview(regionKey) || !useUiPrefsStore.getState().prefsViewStateEnabled) return;
+                if ('target' in view) {
+                    const key = `${regionKey}:mesh`;
+                    const { worldViews } = get();
+                    if (isWorldView(view) && JSON.stringify(worldViews[key]) !== JSON.stringify(view)) {
+                        set({ worldViews: { ...worldViews, [key]: view } });
+                    }
+                } else {
+                    const key = `${regionKey}:dial`;
+                    const { dialViews } = get();
+                    if (isDialView(view) && JSON.stringify(dialViews[key]) !== JSON.stringify(view)) {
+                        set({ dialViews: { ...dialViews, [key]: view } });
+                    }
+                }
+            },
+
+            getWorldView: (regionKey) => {
+                const view = get().worldViews[`${regionKey}:mesh`];
+                return useUiPrefsStore.getState().prefsViewStateEnabled && hasLayerPreview(regionKey) && isWorldView(view) ? view : undefined;
+            },
+
+            getDialView: (regionKey) => {
+                const view = get().dialViews[`${regionKey}:dial`];
+                return useUiPrefsStore.getState().prefsViewStateEnabled && hasLayerPreview(regionKey) && isDialView(view) ? view : undefined;
+            },
+
             clearAllViewStates: () => {
-                set({ viewStates: {}, layerViews: {}, lastLayerSubregion: undefined });
+                set({ viewStates: {}, layerViews: {}, worldViews: {}, dialViews: {}, lastLayerSubregion: undefined });
             },
         }),
         {
@@ -113,6 +177,8 @@ const useViewState = create<IViewStateStore>()(
                         ...currentState,
                         viewStates: persisted.viewStates ?? {},
                         layerViews: persisted.layerViews ?? {},
+                        worldViews: persisted.worldViews ?? {},
+                        dialViews: persisted.dialViews ?? {},
                         lastLayerSubregion: persisted.lastLayerSubregion,
                     };
                 }
