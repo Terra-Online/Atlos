@@ -174,8 +174,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "閣下的提議有新回覆",
-      "discordLink": "在 Discord 查看回覆"
+      "title": "閣下的提議<ticketTag>{ticket}</ticketTag>有<replyLink>新回覆</replyLink> <authorTag>by {author}</authorTag>"
     },
     "title": "推播通知",
     "tabs": {

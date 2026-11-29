@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "Απάντηση στην πρότασή σας",
-      "discordLink": "Προβολή απάντησης στο Discord"
+      "title": "Η πρότασή σας <ticketTag>{ticket}</ticketTag> έχει μια <replyLink>νέα απάντηση</replyLink> <authorTag>από {author}</authorTag>"
     },
     "title": "Ειδοποιήσεις",
     "tabs": {

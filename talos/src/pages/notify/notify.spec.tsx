@@ -8,7 +8,13 @@ import { deferred } from '../../../test-support/pages';
 import { installResizeObserver } from '../../../test-support/browser';
 
 const api = vi.hoisted(() => ({ live: null as Parameters<typeof subscribeNotificationLive>[0] | null, stop: vi.fn(), subscribe: vi.fn(), list: vi.fn(), read: vi.fn(), readAll: vi.fn(), unread: vi.fn(), navigate: vi.fn(), marker: vi.fn(), auth: vi.fn(),
-    t: (key: string) => key.startsWith('notification.types.') ? '<subjectTag>{subject}</subjectTag> <pointTag>{point}</pointTag>' : key === 'notification.guest' ? 'Please sign in with {account}.' : key }));
+    t: (key: string) => {
+        if (key === 'notification.feedbackReply.title') {
+            return 'Your suggestion <ticketTag>{ticket}</ticketTag> has a <replyLink>new reply</replyLink> <authorTag>by {author}</authorTag>';
+        }
+        if (key.startsWith('notification.types.')) return '<subjectTag>{subject}</subjectTag> <pointTag>{point}</pointTag>';
+        return key === 'notification.guest' ? 'Please sign in with {account}.' : key;
+    } }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useTranslateGame: () => api.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: false }) }));
@@ -96,10 +102,10 @@ it('shows a Discord feedback reply in Interactions and links to its message', as
     )));
     render(<NotifyModal open onClose={vi.fn()} />);
     await flush();
-    expect(screen.getByText('OEMFB-A001')).toBeTruthy();
-    expect(screen.getByText('工单组')).toBeTruthy();
-    expect(screen.getByText('<em>收到，已修复。</em>')).toBeTruthy();
-    const link = screen.getByRole('link', { name: 'notification.feedbackReply.discordLink' });
+    const link = screen.getByRole('link', { name: 'new reply' });
+    expect(link.parentElement?.textContent).toBe('Your suggestion [#OEMFB-A001] has a new reply by 工单组');
+    const replyBody = screen.getByText('<em>收到，已修复。</em>');
+    expect(replyBody.previousElementSibling).toBe(link.parentElement);
     expect(link.getAttribute('href')).toBe('https://discord.com/channels/1338365284448206899/1462378579403735252/1470000000000000001');
 });
 

@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "คำตอบสำหรับข้อเสนอแนะของคุณ",
-      "discordLink": "ดูคำตอบใน Discord"
+      "title": "ข้อเสนอแนะของคุณ <ticketTag>{ticket}</ticketTag> มี<replyLink>คำตอบใหม่</replyLink> <authorTag>จาก {author}</authorTag>"
     },
     "title": "การแจ้งเตือน",
     "tabs": {

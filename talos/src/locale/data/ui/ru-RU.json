@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "Ответ на ваше предложение",
-      "discordLink": "Посмотреть ответ в Discord"
+      "title": "На ваше предложение <ticketTag>{ticket}</ticketTag> поступил <replyLink>новый ответ</replyLink> <authorTag>от {author}</authorTag>"
     },
     "title": "Уведомления",
     "tabs": {

@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "Phản hồi về góp ý của bạn",
-      "discordLink": "Xem phản hồi trên Discord"
+      "title": "Góp ý của bạn <ticketTag>{ticket}</ticketTag> có <replyLink>phản hồi mới</replyLink> <authorTag>từ {author}</authorTag>"
     },
     "title": "Thông báo",
     "tabs": {

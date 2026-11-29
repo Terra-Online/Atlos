@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "Önerinize yanıt",
-      "discordLink": "Yanıtı Discord’da görüntüle"
+      "title": "Önerinize <ticketTag>{ticket}</ticketTag> <authorTag>{author} tarafından</authorTag> <replyLink>yeni bir yanıt</replyLink> verildi"
     },
     "title": "Bildirimler",
     "tabs": {

@@ -172,8 +172,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "ご提案への返信",
-      "discordLink": "Discordで返信を見る"
+      "title": "ご提案<ticketTag>{ticket}</ticketTag>に<replyLink>新しい返信</replyLink>がありました <authorTag>{author} より</authorTag>"
     },
     "title": "お知らせ",
     "tabs": {

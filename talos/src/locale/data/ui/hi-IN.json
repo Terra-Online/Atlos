@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "आपके सुझाव का जवाब",
-      "discordLink": "Discord पर जवाब देखें"
+      "title": "आपके सुझाव <ticketTag>{ticket}</ticketTag> पर <authorTag>{author} का</authorTag> <replyLink>नया जवाब</replyLink> है"
     },
     "title": "सूचनाएँ",
     "tabs": {

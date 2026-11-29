@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "Balasan untuk saran Anda",
-      "discordLink": "Lihat balasan di Discord"
+      "title": "Saran Anda <ticketTag>{ticket}</ticketTag> mendapat <replyLink>balasan baru</replyLink> <authorTag>dari {author}</authorTag>"
     },
     "title": "Notifikasi",
     "tabs": {

@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "제안에 대한 답변",
-      "discordLink": "Discord에서 답변 보기"
+      "title": "제안<ticketTag>{ticket}</ticketTag>에 <replyLink>새 답변</replyLink>이 달렸습니다 <authorTag>작성자 {author}</authorTag>"
     },
     "title": "알림",
     "tabs": {

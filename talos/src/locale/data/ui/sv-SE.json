@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "Svar på ditt förslag",
-      "discordLink": "Visa svar på Discord"
+      "title": "Ditt förslag <ticketTag>{ticket}</ticketTag> har fått ett <replyLink>nytt svar</replyLink> <authorTag>från {author}</authorTag>"
     },
     "title": "Aviseringar",
     "tabs": {

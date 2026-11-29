@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "Odpowiedź na Twoją sugestię",
-      "discordLink": "Zobacz odpowiedź na Discordzie"
+      "title": "Twoja sugestia <ticketTag>{ticket}</ticketTag> otrzymała <replyLink>nową odpowiedź</replyLink> <authorTag>od {author}</authorTag>"
     },
     "title": "Powiadomienia",
     "tabs": {

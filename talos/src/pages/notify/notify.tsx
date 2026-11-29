@@ -11,6 +11,7 @@ import React, {
 } from 'react';
 import Modal from '@/component/modal/modal';
 import { TabView, type TabViewItem } from '@/component/tabView';
+import { formatIcuMessage } from '@/locale/messageFormat';
 import { useAuthStore } from '@/store/auth';
 import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
 import {
@@ -248,6 +249,7 @@ const NotificationMessage = ({
     const feedbackReply = item.type === 'community.feedback.reply'
         ? readFeedbackReply(item.payload.feedbackReply)
         : null;
+    const feedbackTitle = feedbackReply ? t('notification.feedbackReply.title') : '';
     const markerId = item.target.markerId;
     const [marker, setMarker] = useState<IMarkerData | null>(null);
     const kind = item.payload.kind;
@@ -296,8 +298,11 @@ const NotificationMessage = ({
         ? formatPointName(pointName, subregionName, locale)
         : '';
     const fontRef = useFontRegion([
-        { faces: ['h', 'm'], text: feedbackReply ? t('notification.feedbackReply.title') : translatedSubject, localized: 'ui' },
-        { faces: ['m'], text: feedbackReply ? `${feedbackReply.authorName}\n${feedbackReply.body}` : pointLabel, localized: feedbackReply ? undefined : 'game' },
+        { faces: ['h', 'm'], text: feedbackReply ? feedbackTitle : translatedSubject, localized: 'ui' },
+        feedbackReply
+            ? { faces: ['m'], text: feedbackReply.authorName }
+            : { faces: ['m'], text: pointLabel, localized: 'game' },
+        { faces: ['r'], text: feedbackReply?.body ?? '' },
     ], { scope: 'background' });
     const countValue = Number(item.payload.messageCount);
     const count =
@@ -322,19 +327,23 @@ const NotificationMessage = ({
 
     if (feedbackReply) {
         const { ticket, guildId, threadId, messageId, authorName, body } = feedbackReply;
+        const displayedTicket = `[${ticket.startsWith('#') ? ticket : `#${ticket}`}]`;
+        const href = `https://discord.com/channels/${guildId}/${threadId}/${messageId}`;
+        const title = formatIcuMessage<React.ReactNode>(feedbackTitle, locale, {
+            ticket: displayedTicket,
+            author: <bdi>{authorName}</bdi>,
+            ticketTag: (parts) => <bdi className={styles.replyTicket} dir="ltr">{parts}</bdi>,
+            replyLink: (parts) => (
+                <a className={styles.keyword} href={href} target="_blank" rel="noopener noreferrer">
+                    {parts}
+                </a>
+            ),
+            authorTag: (parts) => <span className={styles.replyAuthor}>{parts}</span>,
+        });
         return (
             <div ref={fontRef} className={`${styles.messageText} ${styles.feedbackReply}`}>
-                <div>{t('notification.feedbackReply.title')} <strong dir="ltr">{ticket}</strong></div>
-                <span className={styles.replyAuthor}>{authorName}</span>
+                <div className={styles.replyTitle}>{React.Children.toArray(title)}</div>
                 {body && <span className={styles.replyBody}>{body}</span>}
-                <a
-                    className={styles.keyword}
-                    href={`https://discord.com/channels/${guildId}/${threadId}/${messageId}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    {t('notification.feedbackReply.discordLink')}
-                </a>
             </div>
         );
     }

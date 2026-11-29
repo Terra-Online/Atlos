@@ -171,8 +171,7 @@
   },
   "notification": {
     "feedbackReply": {
-      "title": "ردّ على اقتراحك",
-      "discordLink": "عرض الرد على Discord"
+      "title": "تلقّى اقتراحك <ticketTag>{ticket}</ticketTag> <replyLink>ردًّا جديدًا</replyLink> <authorTag>من {author}</authorTag>"
     },
     "title": "الإشعارات",
     "tabs": {
