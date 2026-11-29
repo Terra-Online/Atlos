@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 import type { Anchor, Connection, Mechanism, Region } from '../src/region.ts';
 import * as regionModule from '../src/region.ts';
 import * as elevation from '../src/elevation.ts';
+import * as canvasMarkerMotion from '../../../src/services/map/core/canvas/canvasMarkerMotion.ts';
 import { legendLabels } from '../src/legendLabels.ts';
 import { worldLabels } from '../src/worldLabels.ts';
 import { importModule, setGlobal } from './importModule.ts';
@@ -30,6 +31,7 @@ const region: Region = {
 async function loadHelpers(t: TestContext) {
     return await importModule(t, new URL('../src/elevationCursor.ts', import.meta.url), {
         '@/store/layer': { getLayerByTier: (tier: number) => (tier < 0 ? 'B' : 'L') + Math.abs(tier) },
+        '@/services/map/core/canvas/canvasMarkerMotion': canvasMarkerMotion,
     }) as typeof import('../src/elevationCursor.ts');
 }
 
@@ -62,6 +64,11 @@ void test('adaptive bands select entire chunks by percentile overlap, keeping ta
         elevation: 0, halfBand: 12, min: -12, max: 12, activeBatchIds: new Set(), sliceBase: false,
     });
     assert.deepEqual(resolveElevationSlice(compact, 26).activeBatchIds, new Set([0]));
+    // Outdoor 100 m terrain (like VL_1) still slices continuously even when p90 - p10 sits under 40 m.
+    const outdoor = { ...region, elevation: [70, 170] as [number, number], batches: [batch(0, 66, 91, 107, 127, 165)] };
+    assert.deepEqual(resolveElevationSlice(outdoor, 131), {
+        elevation: 131, halfBand: 8, min: 123, max: 139, activeBatchIds: new Set(), sliceBase: true,
+    });
     // The upper end of batch 27 overlaps while its median is outside; the outlier on batch 33 is ignored.
     const withOutlier = { ...region, batches: [...region.batches, batch(33, ...Array<number>(20).fill(0), 90), batch(34)] };
     assert.deepEqual(resolveElevationSlice(withOutlier, 97).activeBatchIds, new Set([27]));
@@ -102,6 +109,44 @@ void test('matches authored floor membership, outdoor anchor height, paths and l
     };
     assert.equal(elevationMatchesMechanism(wheel, slice), true);
     assert.equal(elevationMatchesMechanism({ ...wheel, axis: [0, 1, 0] }, slice), false);
+});
+
+void test('marker height visibility fades smoothly with standard timing and snaps on reduced motion', async (t) => {
+    const { resolveElevationSlice, markerMatchesHeight, syncMarkerVisibility, markerFadeDuration } = await loadHelpers(t);
+    assert.equal(markerFadeDuration, 200);
+    const slice = resolveElevationSlice(region, 20);
+    const point = { id: 'p-floor', floor: 21, tier: -1, position: [0, 90, 0] as [number, number, number] };
+    const offSlice = { id: 'p-outdoor', floor: 0, tier: 0, position: [0, 60, 0] as [number, number, number] };
+
+    assert.equal(markerMatchesHeight(point, null, slice, 'p-floor'), true);
+    assert.equal(markerMatchesHeight(offSlice, null, slice, 'p-outdoor'), false);
+    assert.equal(markerMatchesHeight(point, 1, null, 'p-floor'), true);
+    assert.equal(markerMatchesHeight(point, 1, null), false);
+    assert.equal(markerMatchesHeight(point, null, null), true);
+
+    const motion = new canvasMarkerMotion.Motion(0);
+    syncMarkerVisibility(motion, true, 1000, false);
+    assert.equal(motion.value(1000), 0);
+    assert.equal(motion.active(1100), true);
+    const mid = motion.value(1100);
+    assert(mid > 0 && mid < 1);
+    assert.equal(motion.value(1200), 1);
+    assert.equal(motion.active(1200), false);
+
+    // Reverse mid-fade cleanly without snapping back to 0 or 1.
+    motion.jump(0);
+    syncMarkerVisibility(motion, true, 2000, false);
+    const beforeReverse = motion.value(2080);
+    assert(beforeReverse > 0 && beforeReverse < 1);
+    syncMarkerVisibility(motion, false, 2080, false);
+    assert(Math.abs(motion.value(2080) - beforeReverse) < 1e-9);
+    assert(motion.value(2180) < beforeReverse && motion.value(2180) > 0);
+    assert.equal(motion.value(2280), 0);
+    assert.equal(motion.active(2280), false);
+
+    syncMarkerVisibility(motion, true, 3000, true);
+    assert.equal(motion.value(3000), 1);
+    assert.equal(motion.active(3000), false);
 });
 
 async function mountLegend(t: TestContext) {

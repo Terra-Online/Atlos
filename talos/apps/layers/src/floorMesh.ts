@@ -1,4 +1,4 @@
-import { Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshDepthMaterial, MeshStandardMaterial, NoBlending, Vector2, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshDepthMaterial, MeshStandardMaterial, NoBlending, RGBADepthPacking, Vector2, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
 import { elevationColor } from './elevation.ts';
 import type { Region } from './region';
 
@@ -242,7 +242,7 @@ export function createFloorSliceMaterials(originY: number) {
     const opaque = createFloorMaterial(originY, false, { band });
     const fading = createFloorMaterial(originY, true, { band });
     const muted = createFloorMaterial(originY, true, { band, keepOutside: true });
-    const shadow = new MeshDepthMaterial({ side: DoubleSide });
+    const shadow = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
     shadow.customProgramCacheKey = () => 'layers-floor-slice-shadow';
     shadow.onBeforeCompile = (shader) => {
         addElevation(shader, originY);

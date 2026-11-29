@@ -1,7 +1,10 @@
 import { MathUtils } from 'three';
 import { getLayerByTier } from '@/store/layer';
+import { curves, type Motion } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { heightScale } from './floorMesh.ts';
 import type { Anchor, Connection, Mechanism, Names, Position, Region } from './region';
+
+export const markerFadeDuration = 200;
 
 export interface ElevationPreset {
     tier: number;
@@ -79,7 +82,7 @@ export function resolveElevationSlice(region: Region, elevation: number): Elevat
     for (const { id, positions } of region.batches) {
         const stats = distribution(positions);
         if (!stats) continue;
-        if (id === 0 && stats.p90 - stats.p10 > Math.max(halfBand * 3, 40)) {
+        if (id === 0 && stats.p90 - stats.p10 > halfBand * 2) {
             sliceBase = true;
         } else if (stats.p10 <= max && stats.p90 >= min) {
             activeBatchIds.add(id);
@@ -91,6 +94,18 @@ export function resolveElevationSlice(region: Region, elevation: number): Elevat
 export function elevationMatchesAnchor({ floor, position }: Anchor, slice: ElevationSlice): boolean {
     return floor > 0 ? slice.activeBatchIds.has(floor) :
         floor === 0 && position[1] >= slice.min && position[1] <= slice.max;
+}
+
+export function markerMatchesHeight(anchor: Anchor & { tier: number; id: string }, floor: number | null,
+    slice: ElevationSlice | null, activeId?: string): boolean {
+    return slice ? elevationMatchesAnchor(anchor, slice) :
+        floor === null || anchor.tier === floor || anchor.id === activeId;
+}
+
+export function syncMarkerVisibility(motion: Motion, visible: boolean, now: number, reducedMotion: boolean): void {
+    const target = visible ? 1 : 0;
+    if (reducedMotion) motion.jump(target);
+    else motion.to(target, now, markerFadeDuration, curves.standard);
 }
 
 function pathMatches(positions: Position[], slice: ElevationSlice, apex = -Infinity): boolean {

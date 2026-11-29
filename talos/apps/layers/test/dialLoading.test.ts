@@ -135,7 +135,7 @@ test('a null Valley catalog falls back to relief, and other regions only fetch c
     other.dispose();
 });
 
-test('Wuling supplemental areas keep non-identity modelRoot transform for hover and click picking', { skip: missingRuntime }, async (t) => {
+test('Diorama picks a passive label before the terrain and keeps mesh hover outside the label', { skip: missingRuntime }, async (t) => {
     const lifetime = new AbortController();
     const panel = new Group(), modelRoot = new Group(), buildings = new Group(), grounds = new Group();
     panel.position.set(140, 303.5, -130);
@@ -169,7 +169,7 @@ test('Wuling supplemental areas keep non-identity modelRoot transform for hover 
     camera.updateMatrixWorld(true);
     const canvas = Object.assign(new EventTarget(), {
         style: { cursor: '' }, clientWidth: 1000, clientHeight: 1000,
-        getBoundingClientRect() { return { left: 0, top: 0, width: this.clientWidth, height: this.clientHeight }; },
+        getBoundingClientRect() { return { left: 65, top: 40, width: 800, height: 800 }; },
     });
     const state = { size: 750, maxSize: 750, center: new Vector2(140, 303.5), drag: false, rotate: false, orbitPitch: 0, orbitYaw: 0 };
     const { createDialRuntime } = await importModule(t, new URL('../dial/bridge.js', import.meta.url), {
@@ -200,7 +200,10 @@ test('Wuling supplemental areas keep non-identity modelRoot transform for hover 
     const entered = t.mock.fn<(subregion: string) => void>();
     const nativeEntry = { level: 'map02_lv001', subregion: 'WL_1', bounds: { min: [0, 0, 0], max: [10, 10, 10] } };
     const oldDam = { level: 'map02_lv011', subregion: 'WL_11', bounds: { min: [-2000, 100, -2000], max: [-1300, 430, -1400] } };
-    assert.deepEqual(await overview.configure([nativeEntry, oldDam], { onHover: hovered, onEnter: entered }), ['WL_1']);
+    let label: { x: number; y: number } | undefined;
+    const pickLabel = (x: number, y: number) => label && Math.abs(x - label.x) < 5 && Math.abs(y - label.y) < 5
+        ? 'WL_1' : undefined;
+    assert.deepEqual(await overview.configure([nativeEntry, oldDam], { onHover: hovered, onEnter: entered, pickLabel }), ['WL_1']);
 
     await overview.addArea('WL_11', {
         positions: new Float32Array([-2000, 200, -2000, -1300, 200, -2000, -1650, 300, -1400]),
@@ -217,7 +220,7 @@ test('Wuling supplemental areas keep non-identity modelRoot transform for hover 
     center.multiplyScalar(1 / 3).applyMatrix4(platform.matrixWorld).project(camera);
     const pointer = {
         pointerType: 'mouse', isPrimary: true, button: 0, pointerId: 1,
-        clientX: (center.x + 1) * canvas.clientWidth / 2, clientY: (1 - center.y) * canvas.clientHeight / 2,
+        clientX: 65 + (center.x + 1) * 400, clientY: 40 + (1 - center.y) * 400,
     };
     canvas.dispatchEvent(Object.assign(new Event('pointermove'), pointer));
     assert.deepEqual(hovered.mock.calls.map(({ arguments: args }) => args), [['WL_11']]);
@@ -226,4 +229,28 @@ test('Wuling supplemental areas keep non-identity modelRoot transform for hover 
     canvas.dispatchEvent(Object.assign(new Event('pointerdown'), pointer));
     canvas.dispatchEvent(Object.assign(new Event('pointerup'), pointer));
     assert.deepEqual(entered.mock.calls.map(({ arguments: args }) => args), [['WL_11']]);
+
+    label = { x: (center.x + 1) * 500, y: (1 - center.y) * 500 };
+    const dispatch = (type: string, fields = pointer) => canvas.dispatchEvent(Object.assign(new Event(type), fields));
+    dispatch('pointermove');
+    assert.deepEqual(hovered.mock.calls.at(-1)?.arguments, ['WL_1']);
+    assert.equal(canvas.style.cursor, 'pointer');
+    assert.equal(platform.material.uniforms._Lightness.value, 1);
+
+    dispatch('wheel');
+    dispatch('pointerdown', { ...pointer, button: 2 });
+    dispatch('pointerup', { ...pointer, button: 2 });
+    dispatch('pointerdown');
+    dispatch('pointermove', { ...pointer, clientX: pointer.clientX + 20 });
+    dispatch('pointerup');
+    assert.equal(entered.mock.callCount(), 1);
+
+    dispatch('pointerdown');
+    dispatch('pointerup');
+    assert.deepEqual(entered.mock.calls.at(-1)?.arguments, ['WL_1']);
+    label = { x: 500, y: 500 };
+    dispatch('pointermove', { ...pointer, clientX: 465, clientY: 440 });
+    assert.equal(canvas.style.cursor, 'pointer');
+    dispatch('pointerleave');
+    assert.deepEqual(hovered.mock.calls.at(-1)?.arguments, [undefined]);
 });

@@ -13,7 +13,7 @@ import { useDevice } from '@/platform/device';
 import { useTheme } from '@/platform/useTheme';
 import { activateMarker, MARKER_ICON_DICT } from '@/services/map/core/marker/markerRenderer';
 import { MarkerPainter, type MarkerArt, type Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
-import { MarkerMotionPool, type MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
+import { MarkerMotionPool, Motion, type MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { getLayerByTier } from '@/store/layer';
 import { openMapPoint, registerSurfacePointNavigation, type SharedPointTarget } from '@/services/map/navigation';
@@ -22,8 +22,8 @@ import { useDisplayedPointProgress } from '@/store/guideProgress';
 import { useMarkerStore } from '@/store/marker';
 import useViewState, { type LayerView } from '@/store/viewState';
 import { useHideCompletedMarkers, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
-import { localName, type Destination, type Portal, type Position, type Region } from './region';
-import { elevationMatchesAnchor, resolveElevationSlice } from './elevationCursor';
+import { localName, type Destination, type Floor, type Portal, type Position, type Region } from './region';
+import { elevationMatchesAnchor, markerMatchesHeight, resolveElevationSlice, syncMarkerVisibility } from './elevationCursor';
 import { createScene, type MapScene, type RegionView } from './scene';
 import type { TrackerSample, TrackerView } from './trackerCamera';
 import { createSpatialBehaviorScene } from './behaviorScene';
@@ -61,6 +61,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const painterRef = useRef<MarkerPainter>(null);
     const motionPool = useRef(new MarkerMotionPool());
     const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
+    const visibilityMotions = useRef(new Map<string, Motion>());
     const [scene, setScene] = useState<MapScene>();
     const theme = useTheme();
     const dark = theme === 'dark';
@@ -98,11 +99,11 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const completed = useMemo(() => new Set(progress), [progress]);
     const activeCollected = Boolean(progressEnabled && activeId && completed.has(activeId));
     const selected = useMemo(() => new Set([...selectedPoints, ...temporaryPoints]), [selectedPoints, temporaryPoints]);
-    const markerState = useRef({ activeId, completed, selected });
+    const markerState = useRef({ activeId, completed, selected, floor, slice });
     useLayoutEffect(() => {
-        markerState.current = { activeId, completed, selected };
+        markerState.current = { activeId, completed, selected, floor, slice };
         scene?.invalidateMarkers();
-    }, [scene, activeId, completed, selected]);
+    }, [scene, activeId, completed, selected, floor, slice]);
     const mappedMarkers = useMemo(() => {
         if (!region) return [];
         return getLoadedSubregionMarkers(region.subregion).flatMap((marker) => {
@@ -120,16 +121,15 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         });
     }, [region, tierById]);
     const hiddenCompleted = hideCompleted ? completed : undefined;
-    const filtered = useMemo(() => {
+    const eligible = useMemo(() => {
         const types = new Set(filter);
-        return mappedMarkers.filter((item) => types.has(item.marker.type) &&
-            (slice ? elevationMatchesAnchor(item, slice) : floor === null || item.tier === floor) &&
-            !hiddenCompleted?.has(item.marker.id));
-    }, [mappedMarkers, filter, floor, hiddenCompleted, slice]);
-    const filteredIds = useMemo(() => new Set(filtered.map(({ marker }) => marker.id)), [filtered]);
-    const extraMarker = activeId && !filteredIds.has(activeId)
-        ? mappedMarkers.find(({ marker }) => marker.id === activeId) : undefined;
-    const markers = useMemo(() => extraMarker ? [extraMarker, ...filtered] : filtered, [filtered, extraMarker]);
+        return mappedMarkers.filter((item) => types.has(item.marker.type) && !hiddenCompleted?.has(item.marker.id));
+    }, [mappedMarkers, filter, hiddenCompleted]);
+    const eligibleIds = useMemo(() => new Set(eligible.map(({ marker }) => marker.id)), [eligible]);
+    const activeMarkerId = activePoint && activeSubregion === region?.subregion ? active?.id : undefined;
+    const extraMarker = activeMarkerId && !eligibleIds.has(activeMarkerId)
+        ? mappedMarkers.find(({ marker }) => marker.id === activeMarkerId) : undefined;
+    const markers = useMemo(() => extraMarker ? [extraMarker, ...eligible] : eligible, [eligible, extraMarker]);
 
     useLayoutEffect(() => {
         if (!region || !host.current) return;
@@ -260,31 +260,10 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         return () => { stale = true; };
     }, [scene, region, activeId, activeSubregion, activeCollected]);
 
-    const labels = useMemo(() => {
-        if (!region || !showLabels) return [];
-        return region.labels.filter((label) =>
-            slice ? elevationMatchesAnchor(label, slice) : (tierById.get(label.floor) || null) === floor);
-    }, [region, floor, showLabels, tierById, slice]);
-    const floorLabels = useMemo(() => {
-        if (!region || !showLabels) return [];
-        return region.floors.filter((item) => {
-            if (!localName(item.names, locale)) return false;
-            if (slice) {
-                if (item.id === 0) {
-                    const center = scene?.floorCenter(0);
-                    if (!scene || !center || center.y < scene.world([0, slice.min, 0]).y ||
-                        center.y > scene.world([0, slice.max, 0]).y) return false;
-                } else if (!slice.activeBatchIds.has(item.id)) return false;
-            } else if (floor !== null && item.number !== floor) return false;
-            // The game can reuse a place name as its floor title. Prefer its authored map anchor.
-            const names = Object.entries(item.names);
-            return !labels.some((label) => Object.keys(label.names).length === names.length &&
-                names.every(([language, name]) => label.names[language] === name));
-        });
-    }, [showLabels, region, floor, locale, labels, scene, slice]);
-    const portals = useMemo(() => region?.portals.filter((portal) =>
-        slice ? elevationMatchesAnchor(portal, slice) : (tierById.get(portal.floor) || null) === floor,
-    ) ?? [], [region, floor, tierById, slice]);
+    const labels = useMemo(() => !region || !showLabels ? [] : region.labels, [region, showLabels]);
+    const floorLabels = useMemo(() => !region || !showLabels ? []
+        : region.floors.filter((item) => Boolean(localName(item.names, locale))), [region, showLabels, locale]);
+    const portals = useMemo(() => region?.portals ?? [], [region]);
     const portalText = useCallback((portal: Portal) =>
         localName(portal.names, locale) || getSubregionName(portal.subregion, tGame), [locale, tGame]);
     const subregionCode = region && SUBREGION_DICT[region.subregion]?.name;
@@ -304,6 +283,8 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         const layer = overlay.current;
         const painter = painterRef.current;
         if (!layer || !scene || !painter) return;
+        const initial = markerState.current;
+        const reducedMotion = layer.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)');
         const anchors = new Map([
             ...floorLabels.flatMap(({ id }) => {
                 const point = scene.floorCenter(id);
@@ -314,6 +295,12 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             ...markers.map(({ marker, position }) => ['point-' + marker.id, scene.world(position)] as const),
         ]);
         const byId = new Map(markers.map((entry, order) => [entry.marker.id, { entry, order }]));
+        for (const id of visibilityMotions.current.keys()) {
+            if (!byId.has(id)) visibilityMotions.current.delete(id);
+        }
+        const labelByKey = new Map(labels.map((label) => ['label-' + label.id, label]));
+        const floorByKey = new Map(floorLabels.map((item) => ['floor-' + item.id, item]));
+        const portalByKey = new Map(portals.map((portal) => ['portal-' + portal.id, portal]));
         const bearings = new Map(portals.map(({ id, bearing }) => ['portal-' + id, bearing]));
         const drawables = Array.from(layer.querySelectorAll<HTMLElement>('[data-anchor]')).flatMap((el, index) => {
             const id = el.dataset.anchor ?? '';
@@ -321,14 +308,34 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             if (!position) return [];
             const marker = byId.get(el.dataset.pointId ?? '');
             const motion = motions.current.get(el) ?? motionPool.current.initial;
+            let visible = true;
+            let vis: Motion | undefined;
+            if (marker) {
+                const { entry } = marker;
+                visible = markerMatchesHeight(
+                    { id: entry.marker.id, floor: entry.floor, position: entry.position, tier: entry.tier },
+                    initial.floor, initial.slice, initial.activeId,
+                );
+                vis = visibilityMotions.current.get(entry.marker.id);
+                if (!vis) {
+                    vis = new Motion(visible ? 1 : 0);
+                    visibilityMotions.current.set(entry.marker.id, vis);
+                }
+            }
             const bearing = bearings.get(id);
             const arrowEl = bearing && el.querySelector<HTMLElement>(`.${styles.portalArrow}`);
             const labelEl = bearing && el.querySelector<HTMLElement>(`.${styles.portalLabel}`);
             const portal = bearing && arrowEl && labelEl
                 ? { bearing, arrowEl, labelEl, arrowTransform: '', labelTransform: '' }
                 : undefined;
+            const siteLabel = labelByKey.get(id);
+            const floorLabel = floorByKey.get(id);
+            const labelButton = siteLabel || floorLabel ? el.querySelector<HTMLButtonElement>('button') ?? undefined : undefined;
             return [{
-                el, position, entry: marker?.entry, portal, order: marker?.order ?? markers.length + index,
+                el, position, entry: marker?.entry, siteLabel, floorLabel,
+                portalSource: portalByKey.get(id), portal, order: marker?.order ?? markers.length + index,
+                labelButton, labelWidth: labelButton?.offsetWidth ?? 0, labelHeight: labelButton?.offsetHeight ?? 0,
+                visible, vis, visAlpha: visible ? 1 : 0,
                 pinned: el.dataset.active === 'true' && !marker, active: false,
                 x: 0, y: 0, edge: 0, depth: 0, alpha: 0, bounds: { left: 0, top: 0, size: 0 },
                 sprite: undefined as Sprite | undefined, motion, motionAlpha: 1, moving: false, revision: -1,
@@ -337,25 +344,46 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         });
         type Drawable = (typeof drawables)[number];
         const markerTargets = new Map(drawables.filter(({ entry }) => entry).map((item) => [item.el, item]));
+        const labelButtons = new Map<HTMLElement, Drawable>();
+        for (const item of drawables) {
+            if (item.labelButton) labelButtons.set(item.labelButton, item);
+        }
+        const labelResize = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
+            for (const { target } of entries) {
+                const button = target as HTMLButtonElement;
+                const item = labelButtons.get(button);
+                if (!item) continue;
+                item.labelWidth = button.offsetWidth;
+                item.labelHeight = button.offsetHeight;
+            }
+        }) : undefined;
+        if (labelResize) {
+            for (const button of labelButtons.keys()) labelResize.observe(button);
+        }
         const targets: Drawable[] = [];
+        const labelTargets: Drawable[] = [];
         const sprites: Drawable[] = [];
         const moving: Drawable[] = [];
         const occlude = createMarkerOcclusion();
         let keyboardDirty = false;
         let settle: ReturnType<typeof setTimeout> | undefined;
         let projection = -1, markerVersion = -1, revision = 0;
-        let state = markerState.current;
+        let state = initial;
+        let lastFloor = initial.floor;
+        let lastSlice = initial.slice;
         let focused: HTMLElement | undefined;
         let focusVisible: HTMLElement | undefined;
         let hovered: HTMLElement | undefined;
+        let hoveredLabel: HTMLElement | undefined;
         let pulsingId: string | undefined;
         let now = 0;
 
         const positionAnchor = (item: Drawable) => {
-            const visibility = item.alpha > 0 ? 'visible' : 'hidden';
+            const shown = item.entry ? item.visible && item.alpha > 0 : item.alpha > 0;
+            const visibility = shown ? 'visible' : 'hidden';
             const { style } = item.el;
             if (style.visibility !== visibility) style.visibility = visibility;
-            if (!item.alpha) return;
+            if (!shown) return;
             const x = Math.round(item.x * 2) / 2, y = Math.round(item.y * 2) / 2;
             if (item.domX === x && item.domY === y) return;
             item.domX = x;
@@ -367,8 +395,8 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             keyboardDirty = false;
             for (const item of markerTargets.values()) {
                 positionAnchor(item);
-                const { el, alpha, depth, bounds: { left, top, size } } = item;
-                const inert = alpha < 0.0125 || scene.markerTargetOccluded(left, top, size, depth);
+                const { el, alpha, visible, depth, bounds: { left, top, size } } = item;
+                const inert = !visible || alpha < 0.0125 || scene.markerTargetOccluded(left, top, size, depth);
                 if (el.inert !== inert) el.inert = inert;
             }
         };
@@ -382,6 +410,15 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                 if (x >= left && x <= left + size && y >= top && y <= top + size &&
                     !scene.markerPixelOccluded(x, y, depth)) return el;
             }
+            for (let i = labelTargets.length - 1; i >= 0; i -= 1) {
+                const item = labelTargets[i];
+                const button = item.labelButton!;
+                const width = item.labelWidth || (item.labelWidth = button.offsetWidth);
+                const height = item.labelHeight || (item.labelHeight = button.offsetHeight);
+                if (!width || !height) continue;
+                if (x >= item.x - width / 2 && x <= item.x + width / 2 &&
+                    y >= item.y - height / 2 && y <= item.y + height / 2) return button;
+            }
             return undefined;
         };
         // Match DOM order at equal depth, where the active marker is the first tab stop.
@@ -390,6 +427,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
 
         const updatePlacement = (width: number, height: number, opacity: number, project: boolean) => {
             targets.length = 0;
+            labelTargets.length = 0;
             sprites.length = 0;
             occlude.clear();
             if (!opacity) {
@@ -408,28 +446,59 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                     if (item.entry && item.edge) markerBounds(x, y, item.entry.art.noFrame, item.bounds);
                 }
             }
+            const visibleLabels = labels.filter((label) =>
+                state.slice ? elevationMatchesAnchor(label, state.slice) : (tierById.get(label.floor) || null) === state.floor);
+            const matchesVisibleLabel = (names: Floor['names']) => {
+                const entries = Object.entries(names);
+                return visibleLabels.some((label) => Object.keys(label.names).length === entries.length &&
+                    entries.every(([language, name]) => label.names[language] === name));
+            };
+            const floorCenter0 = state.slice ? scene.floorCenter(0) : undefined;
+            const annotationVisible = ({ siteLabel, floorLabel, portalSource }: Drawable) => {
+                if (siteLabel) return state.slice ? elevationMatchesAnchor(siteLabel, state.slice) : (tierById.get(siteLabel.floor) || null) === state.floor;
+                if (portalSource) return state.slice ? elevationMatchesAnchor(portalSource, state.slice) : (tierById.get(portalSource.floor) || null) === state.floor;
+                if (!floorLabel) return true;
+                if (state.slice) {
+                    if (floorLabel.id === 0) {
+                        if (!floorCenter0 || floorCenter0.y < scene.world([0, state.slice.min, 0]).y ||
+                            floorCenter0.y > scene.world([0, state.slice.max, 0]).y) return false;
+                    } else if (!state.slice.activeBatchIds.has(floorLabel.id)) return false;
+                } else if (state.floor !== null && floorLabel.number !== state.floor) return false;
+                // The game can reuse a place name as its floor title. Prefer its authored map anchor.
+                return !matchesVisibleLabel(floorLabel.names);
+            };
             drawables.sort(backToFront);
             for (let i = drawables.length - 1; i >= 0; i -= 1) {
                 const item = drawables[i];
-                item.alpha = item.entry && item.edge
-                    ? item.edge * occlude.add(item.bounds, item.pinned, item.edge) : item.edge;
+                if (item.entry) {
+                    item.alpha = item.edge
+                        ? item.visible ? item.edge * occlude.add(item.bounds, item.pinned, item.edge) : item.edge
+                        : 0;
+                } else {
+                    item.alpha = item.edge && annotationVisible(item) ? item.edge : 0;
+                }
             }
             for (let i = 0; i < drawables.length; i += 1) {
                 const item = drawables[i];
                 const { el, entry, portal, alpha } = item;
                 if (entry) {
-                    if (alpha) sprites.push(item);
-                    if (alpha >= 0.0125) targets.push(item);
+                    if (alpha && (item.visible || item.vis!.active(now) || item.vis!.value(now) > 0.001)) sprites.push(item);
+                    if (item.visible && alpha >= 0.0125) targets.push(item);
+                    else if (!item.visible) {
+                        if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden';
+                        if (!el.inert) el.inert = true;
+                    }
                     continue;
                 }
                 positionAnchor(item);
                 const inert = alpha < 0.045;
                 if (el.inert !== inert) el.inert = inert;
+                if (item.labelButton && !inert) labelTargets.push(item);
                 const opacity = alpha === 1 ? '' : String(alpha);
                 if (el.style.opacity !== opacity) el.style.opacity = opacity;
                 const zIndex = String((portal ? 2 : 1) * drawables.length + i + 1);
                 if (el.style.zIndex !== zIndex) el.style.zIndex = zIndex;
-                if (portal && alpha > 0 && project) {
+                if (portal && alpha > 0 && (project || !portal.arrowTransform)) {
                     const { matrix, height } = scene.portalArrow(portal.bearing);
                     const arrowTransform = `matrix(${matrix.join(',')})`;
                     const offset = (height - portalArrowSize.height) / 2;
@@ -448,22 +517,24 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         };
 
         const updateSprite = (item: Drawable) => {
-            const { el, entry, motion: previous } = item;
+            const { el, entry, motion: previous, vis } = item;
             const { art, tier, marker: { id } } = entry!;
-            const flags = +item.pinned | (+state.completed.has(id) << 1) | (+(tier !== (floor ?? 0)) << 2)
+            const flags = +item.pinned | (+state.completed.has(id) << 1) | (+(tier !== (state.floor ?? 0)) << 2)
                 | (+(el === hovered) << 3) | (+(el === focusVisible) << 4) | (+(id === pulsingId) << 5);
             const motion = motionPool.current.transition(previous, flags, now, art.noFrame, false);
             if (motion !== previous) motions.current.set(el, motion);
             item.motion = motion;
             item.sprite = motion.paintActive(now) ? painter.dynamic(art, motion, now) : painter.sprite(art, motion, now);
-            item.motionAlpha = motion.opacity(now);
-            item.moving = motion.active(now);
+            item.visAlpha = vis!.value(now);
+            item.motionAlpha = motion.opacity(now) * item.visAlpha;
+            item.moving = motion.active(now) || vis!.active(now);
             item.revision = revision;
         };
         const drawSprites: Parameters<MapScene['drawMarkerSprites']>[1] = (draw) => {
             // Three clears the framebuffer even when the marker projection and artwork are unchanged.
             for (const { el, sprite, x, y, alpha, motionAlpha, depth } of sprites) {
-                draw(el, sprite!, x, y, alpha * motionAlpha, depth);
+                const opacity = alpha * motionAlpha;
+                if (opacity > 0.001) draw(el, sprite!, x, y, opacity, depth);
             }
         };
         const stop = scene.afterRender((time, frame) => {
@@ -474,14 +545,27 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             if (markerChanged) {
                 markerVersion = frame.markers;
                 state = markerState.current;
+                const heightChanged = lastFloor !== state.floor || lastSlice !== state.slice;
+                lastFloor = state.floor;
+                lastSlice = state.slice;
                 for (const item of markerTargets.values()) {
                     const id = item.entry!.marker.id;
-                    const active = id === state.activeId;
-                    const pinned = active || state.selected.has(id);
+                    const nextVisible = markerMatchesHeight(
+                        { id, floor: item.entry!.floor, position: item.entry!.position, tier: item.entry!.tier },
+                        state.floor, state.slice, state.activeId,
+                    );
+                    if (item.visible !== nextVisible) {
+                        item.visible = nextVisible;
+                        syncMarkerVisibility(item.vis!, nextVisible, now, Boolean(reducedMotion?.matches));
+                        placementChanged = true;
+                    }
+                    const active = nextVisible && id === state.activeId;
+                    const pinned = nextVisible && (active || state.selected.has(id));
                     placementChanged ||= item.pinned !== pinned || item.active !== active;
                     item.active = active;
                     item.pinned = pinned;
                 }
+                if (heightChanged) placementChanged = true;
                 const element = layer.ownerDocument.activeElement;
                 focused = element instanceof HTMLElement && markerTargets.has(element) ? element : undefined;
                 focusVisible = focused?.matches(':focus-visible') ? focused : undefined;
@@ -498,11 +582,18 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                 settle = setTimeout(syncKeyboardTargets, 150);
             }
             const nextHover = scene.hoveredMarker(placementChanged);
+            const nextHoverMarker = nextHover && markerTargets.has(nextHover) ? nextHover : undefined;
+            const nextHoverLabel = nextHover && labelButtons.has(nextHover) ? nextHover : undefined;
+            if (hoveredLabel !== nextHoverLabel) {
+                if (hoveredLabel) delete hoveredLabel.dataset.hovered;
+                hoveredLabel = nextHoverLabel;
+                if (hoveredLabel) hoveredLabel.dataset.hovered = 'true';
+            }
             const pulse = previewPulse.current;
             const nextPulse = pulse && state.activeId === pulse.pointId && time < pulse.until ? pulse.pointId : undefined;
-            const artworkChanged = markerChanged || hovered !== nextHover || pulsingId !== nextPulse;
+            const artworkChanged = markerChanged || hovered !== nextHoverMarker || pulsingId !== nextPulse;
             if (artworkChanged) revision += 1;
-            hovered = nextHover;
+            hovered = nextHoverMarker;
             pulsingId = nextPulse;
             if (focused && (placementChanged || markerChanged)) positionAnchor(markerTargets.get(focused)!);
 
@@ -513,24 +604,36 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                     if (item.moving) moving.push(item);
                 }
             } else {
+                let faded = false;
                 let count = 0;
                 for (let i = 0; i < moving.length; i += 1) {
                     const item = moving[i];
                     updateSprite(item);
                     if (item.moving) moving[count++] = item;
+                    else if (!item.visible) faded = true;
                 }
                 moving.length = count;
+                if (faded) {
+                    let kept = 0;
+                    for (let i = 0; i < sprites.length; i += 1) {
+                        const item = sprites[i];
+                        if (item.visible || item.moving || item.visAlpha > 0.001) sprites[kept++] = item;
+                    }
+                    sprites.length = kept;
+                }
             }
             scene.drawMarkerSprites(sprites.length, drawSprites);
             if (moving.length) scene.invalidate();
         }, pick);
         return () => {
             clearTimeout(settle);
+            labelResize?.disconnect();
+            if (hoveredLabel) delete hoveredLabel.dataset.hovered;
             layer.ownerDocument.removeEventListener('keydown', beforeTab, true);
             stop();
             for (const el of markerTargets.keys()) scene.releaseMarkerSprite(el);
         };
-    }, [scene, markers, labels, floorLabels, portals, floor]);
+    }, [scene, markers, labels, floorLabels, portals, tierById]);
 
     const markerTypes = useMemo(() => Array.from(new Set(markers.map(({ marker }) => marker.type))), [markers]);
     // Compare the translated catalog values so a late locale load updates the cached buttons.
@@ -562,6 +665,17 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         return buttons;
     }, [markerButtons, activeId]);
 
+    const selectLabel = (floorId: number, position?: Position) => {
+        if (!scene) return;
+        const tier = tierById.get(floorId) || null;
+        selectFloor(tier);
+        scene.focus(tier, tier === null ? undefined : floorId);
+        if (position) {
+            if (tier === null) scene.focusPlace(position);
+            else scene.locate(position);
+        }
+    };
+
     const problem = error ?? graphicsError;
     return <div id="map" ref={fontOwner} className={styles.map} inert={navigating} onContextMenu={(event) => event.preventDefault()}
         data-selected-floor={floor ?? ''} data-active-region={region?.subregion}
@@ -573,15 +687,17 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                     {orderedButtons}
                     {floorLabels.map((item) => <span key={item.id} data-anchor={'floor-' + item.id}
                         className={styles.labelAnchor}>
-                        <span className={classNames(labelStyles.innerSite, styles.labelTarget)} aria-hidden="true">
+                        <button type="button" className={classNames(labelStyles.innerSite, styles.labelTarget)}
+                            onClick={() => selectLabel(item.id)}>
                             <RubyText text={localName(item.names, locale)} />
-                        </span>
+                        </button>
                     </span>)}
                     {labels.map((label) => <span key={label.id} data-anchor={'label-' + label.id}
                         className={styles.labelAnchor}>
-                        <span className={classNames(labelStyles.innerSite, styles.labelTarget)} aria-hidden="true">
+                        <button type="button" className={classNames(labelStyles.innerSite, styles.labelTarget)}
+                            onClick={() => selectLabel(label.floor, label.position)}>
                             <RubyText text={labelText(label)} />
-                        </span>
+                        </button>
                     </span>)}
                     {portals.map((portal) => <span key={portal.id} data-anchor={'portal-' + portal.id} data-active="true"
                         className={styles.labelAnchor}>

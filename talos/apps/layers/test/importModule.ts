@@ -25,7 +25,7 @@ export async function importModule(t: TestContext, file: URL, stubs: Record<stri
             if (entry.pathname.endsWith('.tsx')) {
                 const { outputText } = ts.transpileModule(source, {
                     fileName: entry.pathname,
-                    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext },
+                    compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext },
                 });
                 return { format: 'module', source: outputText, shortCircuit: true };
             }

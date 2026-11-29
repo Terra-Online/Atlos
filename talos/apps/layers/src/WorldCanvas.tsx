@@ -10,16 +10,17 @@ import { loadLandmark, loadTerrain, localName, type Landmark, type Terrain } fro
 import { loadWorld, loadWorldRelief, type WorldMode, type WorldRegion } from './world';
 import type { DialScene } from './dialScene';
 import type { WorldLabel, WorldScene } from './worldScene';
-import { layoutWorldLabels } from './worldLabelLayout';
+import { layoutWorldLabels, pickWorldLabel } from './worldLabelLayout';
 import { worldLabels } from './worldLabels';
 import styles from './layers.module.scss';
 
 export type OverviewScene = WorldScene | DialScene;
 type Manifest = Awaited<ReturnType<typeof loadWorld>>;
 type AreaLabel = { element: HTMLElement; width: number; height: number; transform: string; occluded?: boolean };
+type PickLabel = (x: number, y: number) => string | undefined;
 
 function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRegion, host, activeMode, entering,
-    enter, place, onHover, terrain }: {
+    enter, place, pick, onHover, terrain }: {
     enabled: boolean;
     mode: WorldMode;
     regionKey: string;
@@ -31,6 +32,7 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
     entering: RefObject<boolean>;
     enter: RefObject<(regionKey: string, subregion: string) => void>;
     place: RefObject<((labels: WorldLabel[], width: number, height: number) => void) | undefined>;
+    pick: RefObject<PickLabel | undefined>;
     onHover: (subregion?: string) => void;
     terrain: RefObject<Map<string, Terrain>>;
 }) {
@@ -83,6 +85,8 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
         const hover = (subregion?: string) => {
             if (activeMode.current === mode) onHover(subregion);
         };
+        const pickLabel: PickLabel = (x, y) =>
+            activeMode.current === mode && !entering.current ? pick.current?.(x, y) : undefined;
         void (async () => {
             if (mode === 'dial') {
                 const { createDialScene } = await import('./dialScene');
@@ -90,12 +94,12 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
                 map = createDialScene(container, regions, regionKey, open, labels, (subregion) => {
                     const level = levels.get(subregion);
                     return level ? terrain.current.get(level) : undefined;
-                }, hover, useViewState.getState().getDialView(regionKey), onViewChange);
+                }, hover, useViewState.getState().getDialView(regionKey), onViewChange, pickLabel);
             } else {
                 const { createWorldScene } = await import('./worldScene');
                 signal.throwIfAborted();
                 map = createWorldScene(container, regions, mode, regionKey, open, labels, hover,
-                    useViewState.getState().getWorldView(regionKey), onViewChange);
+                    useViewState.getState().getWorldView(regionKey), onViewChange, pickLabel);
             }
             map.setPaused(activeMode.current !== mode);
             setCreated({ regionKey, scene: map });
@@ -108,7 +112,7 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
             flush();
             map?.dispose();
         };
-    }, [enabled, mode, regionKey, regions, host, activeMode, entering, enter, place, onHover, terrain, attempt]);
+    }, [enabled, mode, regionKey, regions, host, activeMode, entering, enter, place, pick, onHover, terrain, attempt]);
 
     useLayoutEffect(() => {
         if (!manifest || !scene) return;
@@ -228,11 +232,13 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     const entering = useRef(busy);
     const activeScene = useRef<OverviewScene>(undefined);
     const placeLabels = useRef<(labels: WorldLabel[], width: number, height: number) => void>(undefined);
+    const pickLabel = useRef<PickLabel>(undefined);
     const clearLabels = useRef<() => void>(undefined);
     useLayoutEffect(() => { enter.current = onEnter; }, [onEnter]);
     useLayoutEffect(() => { activeMode.current = mode; }, [mode]);
     useLayoutEffect(() => { entering.current = busy; }, [busy]);
-    const options = { regionKey, regions, manifest, startRegion, activeMode, entering, enter, place: placeLabels, onHover: handleHover, terrain };
+    const options = { regionKey, regions, manifest, startRegion, activeMode, entering, enter,
+        place: placeLabels, pick: pickLabel, onHover: handleHover, terrain };
     const mesh = useOverviewScene({ ...options, enabled: mode === 'mesh' || (sameRegion && visited.mesh), mode: 'mesh', host: meshHost });
     const dial = useOverviewScene({ ...options, enabled: mode === 'dial' || (sameRegion && visited.dial), mode: 'dial', host: dialHost });
     const selected = mode === 'mesh' ? mesh : dial;
@@ -260,18 +266,21 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
             if (target) target.dataset.hovered = 'true';
         };
         const resize = new ResizeObserver((entries) => {
-            for (const { target } of entries) {
+            for (const { target, borderBoxSize } of entries) {
                 const element = target as HTMLElement;
                 const entry = labels.get(element.dataset.worldArea!)!;
-                entry.width = element.offsetWidth;
-                entry.height = element.offsetHeight;
+                entry.width = borderBoxSize[0]?.inlineSize ?? element.offsetWidth;
+                entry.height = borderBoxSize[0]?.blockSize ?? element.offsetHeight;
             }
             activeScene.current?.refresh();
         });
         for (const { element } of labels.values()) resize.observe(element);
 
+        let placements: ReturnType<typeof layoutWorldLabels> = [];
+        pickLabel.current = (x, y) => pickWorldLabel(placements, x, y);
         function place(placed: WorldLabel[], width: number, height: number) {
-            for (const { label: { subregion, x, y }, onScreen, fits, zIndex } of layoutWorldLabels(placed, labels, width, height)) {
+            placements = layoutWorldLabels(placed, labels, width, height);
+            for (const { label: { subregion, x, y }, onScreen, fits, zIndex } of placements) {
                 const entry = labels.get(subregion)!;
                 const { element } = entry;
                 const occluded = !fits;
@@ -283,13 +292,14 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
                 const layer = String(zIndex);
                 if (element.style.zIndex !== layer) element.style.zIndex = layer;
                 if (onScreen) {
-                    const transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) translate(-50%,-50%)`;
+                    const transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%)`;
                     if (entry.transform !== transform) element.style.transform = entry.transform = transform;
                 }
             }
         }
         placeLabels.current = place;
         clearLabels.current = () => {
+            placements = [];
             setHoveredLabel.current?.(undefined);
             for (const entry of labels.values()) {
                 entry.occluded = undefined;
@@ -302,6 +312,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
             resize.disconnect();
             clearLabels.current?.();
             setHoveredLabel.current = undefined;
+            pickLabel.current = undefined;
             placeLabels.current = clearLabels.current = undefined;
         };
     }, [regions]);
@@ -309,11 +320,10 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     useLayoutEffect(() => {
         activeScene.current = scene;
         clearLabels.current?.();
-        if (mode !== 'dial' && dialScene?.mode === 'dial') dialScene.setHover(undefined);
         handleHover(undefined);
         onScene(scene);
         scene?.refresh();
-    }, [scene, dialScene, mode, onScene, handleHover]);
+    }, [scene, mode, onScene, handleHover]);
     useLayoutEffect(() => () => {
         activeScene.current = undefined;
         onScene(undefined);

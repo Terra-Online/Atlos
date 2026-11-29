@@ -13,11 +13,19 @@ interface Measurement {
     occluded?: boolean;
 }
 
+interface Placement {
+    label: WorldLabel;
+    bounds: Bounds;
+    onScreen: boolean;
+    fits: boolean;
+    zIndex: number;
+}
+
 export function layoutWorldLabels(labels: readonly WorldLabel[], measurements: ReadonlyMap<string, Measurement>,
     width: number, height: number) {
     const ordered = [...labels].sort((a, b) => b.priority - a.priority);
     const occupied: Bounds[] = [];
-    const placements: { label: WorldLabel; onScreen: boolean; fits: boolean; zIndex: number }[] = [];
+    const placements: Placement[] = [];
     for (const label of ordered) {
         const measurement = measurements.get(label.subregion);
         if (!measurement) continue;
@@ -33,7 +41,13 @@ export function layoutWorldLabels(labels: readonly WorldLabel[], measurements: R
             Math.min(right, other.right) - Math.max(left, other.left) > overlap &&
             Math.min(bottom, other.bottom) - Math.max(top, other.top) > overlap);
         if (fits) occupied.push(bounds);
-        placements.push({ label, onScreen, fits, zIndex: fits ? ordered.length - placements.length : 0 });
+        placements.push({ label, bounds, onScreen, fits, zIndex: fits ? ordered.length - placements.length : 0 });
     }
     return placements;
+}
+
+export function pickWorldLabel(placements: readonly Placement[], x: number, y: number) {
+    // Layout emits front to back. Fading labels are excluded as soon as they lose their slot.
+    return placements.find(({ fits, bounds: { left, right, top, bottom } }) =>
+        fits && x >= left && x < right && y >= top && y < bottom)?.label.subregion;
 }

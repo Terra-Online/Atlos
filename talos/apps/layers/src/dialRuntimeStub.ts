@@ -8,6 +8,7 @@ export interface DialRuntime {
         onEnter: (subregion: string) => void;
         onFrame: (labels: WorldLabel[], width: number, height: number, size: number) => void;
         onHover: (subregion?: string) => void;
+        pickLabel?: (x: number, y: number) => string | undefined;
         onViewChange: () => void;
     }): Promise<string[]>;
     addArea(subregion: string, ground: Geometry, landmark?: Landmark): Promise<void>;

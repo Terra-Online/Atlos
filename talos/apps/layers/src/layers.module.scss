@@ -117,6 +117,11 @@
     border: 0;
     background: transparent;
     pointer-events: none;
+    transition: color 180ms curves.$standard-curve;
+
+    &:hover, &:focus-visible, &[data-hovered='true'] {
+        color: palette.$primary-accent-4;
+    }
 }
 
 .status { position: absolute; inset: 45% 10% auto; text-align: center; }
@@ -177,7 +182,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .legendStack { transition: none; }
+    .legendStack, .labelAnchor .labelTarget { transition: none; }
 }
 
 .mobileLegend {
@@ -469,8 +474,6 @@
     --cursor-fill: #fffdf8;
     --cursor-edge: #303036;
     --cursor-accent: #ffcb4c;
-    --cursor-spring: cubic-bezier(0.22, 1.32, 0.36, 1);
-    --cursor-glide: cubic-bezier(0.22, 1, 0.36, 1);
 
     position: relative;
     height: calc(var(--cursor-base) + var(--free-cursor-height) + 2px);
@@ -498,6 +501,11 @@
     height: var(--ramp-height);
     cursor: inherit;
     touch-action: none;
+    outline: none;
+
+    &:focus, &:focus-visible {
+        outline: none;
+    }
 }
 
 .elevationBar {
@@ -509,7 +517,7 @@
     transform: translateY(-50%);
     box-shadow: inset 0 0 0 .5px rgb(0 0 0 / 12%);
     pointer-events: none;
-    transition: transform 200ms var(--cursor-glide), filter 200ms var(--cursor-glide);
+    transition: transform 0.2s curves.$standard-curve, filter 0.2s curves.$standard-curve;
 }
 
 .elevationBand, .elevationBandExit {
@@ -526,13 +534,13 @@
 }
 
 .elevationBand {
-    transition: left 240ms var(--cursor-glide), right 240ms var(--cursor-glide),
-        transform 200ms var(--cursor-spring), box-shadow 200ms ease;
-    animation: elevationBandIn 220ms var(--cursor-glide) backwards;
+    transition: left 0.2s curves.$standard-curve, right 0.2s curves.$standard-curve,
+        transform 0.2s curves.$standard-curve, box-shadow 0.2s curves.$standard-curve;
+    animation: elevationBandIn 0.2s curves.$standard-curve backwards;
 }
 
 .elevationBandExit {
-    animation: elevationBandOut 180ms ease-in forwards;
+    animation: elevationBandOut 0.2s curves.$standard-curve forwards;
 }
 
 .elevationPreset, .elevationCursor, .elevationCursorExit {
@@ -559,17 +567,17 @@
         transform-origin: 50% 100%;
         filter: drop-shadow(0 1px 1.2px rgb(0 0 0 / 34%));
         pointer-events: none;
-        transition: transform 220ms var(--cursor-spring), fill 180ms curves.$standard-curve,
-            filter 180ms curves.$standard-curve;
+        transition: transform 0.2s curves.$standard-curve, fill 0.2s curves.$standard-curve,
+            filter 0.2s curves.$standard-curve;
     }
 }
 
 .elevationPreset, .elevationCursor {
     cursor: pointer;
+    outline: none;
 
-    &:focus-visible {
-        outline: 1.5px solid var(--cursor-edge);
-        outline-offset: 1px;
+    &:focus, &:focus-visible {
+        outline: none;
     }
 }
 
@@ -581,7 +589,7 @@
     }
 
     &:hover > svg {
-        transform: translateY(-2.5px) scale(1.12);
+        transform: translateY(-2.5px);
         filter: drop-shadow(0 3px 5px rgb(0 0 0 / 32%));
     }
 
@@ -589,12 +597,12 @@
         --cursor-fill: var(--cursor-accent);
 
         > svg {
-            transform: translateY(2px) scale(1.06);
+            transform: translateY(2px);
             filter: drop-shadow(0 2px 4px rgb(0 0 0 / 30%));
         }
 
         &:hover > svg {
-            transform: translateY(2px) scale(1.14);
+            transform: translateY(2px);
             filter: drop-shadow(0 4px 6px rgb(0 0 0 / 34%));
         }
     }
@@ -607,7 +615,7 @@
 
 .elevationCursor {
     cursor: grab;
-    transition: left 240ms var(--cursor-glide);
+    transition: left 0.2s curves.$standard-curve;
 
     &::before {
         content: '';
@@ -616,11 +624,11 @@
     }
 
     > svg {
-        animation: elevationCursorIn 260ms var(--cursor-spring) backwards;
+        animation: elevationCursorIn 0.2s curves.$standard-curve backwards;
     }
 
     &:hover > svg {
-        transform: translateY(-2.5px) scale(1.1);
+        transform: translateY(-2.5px);
         filter: drop-shadow(0 3.5px 6px rgb(0 0 0 / 34%));
     }
 }
@@ -629,7 +637,7 @@
     pointer-events: none;
 
     > svg {
-        animation: elevationCursorOut 180ms ease-in forwards;
+        animation: elevationCursorOut 0.2s curves.$standard-curve forwards;
     }
 }
 
@@ -643,7 +651,7 @@
         cursor: inherit;
 
         > svg {
-            transform: translateY(-3.5px) scale(1.14);
+            transform: translateY(-3px);
             filter: drop-shadow(0 5px 9px rgb(0 0 0 / 38%));
         }
     }
@@ -657,32 +665,62 @@
 .elevationReadout {
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    animation: elevationReadoutIn 160ms var(--cursor-glide) backwards;
+    animation: elevationReadoutIn 0.2s curves.$standard-curve backwards;
 }
 
 @keyframes elevationCursorIn {
-    from { opacity: 0; transform: translateY(-6px) scale(.86); }
-    to { opacity: 1; transform: translateY(0) scale(1); }
+    from {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 @keyframes elevationCursorOut {
-    from { opacity: 1; transform: translateY(0) scale(1); }
-    to { opacity: 0; transform: translateY(-6px) scale(.86); }
+    from {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
 }
 
 @keyframes elevationBandIn {
-    from { opacity: 0; transform: translateY(-50%) scaleX(.6); }
-    to { opacity: 1; transform: translateY(-50%) scaleX(1); }
+    from {
+        opacity: 0;
+        transform: translateY(-50%) scaleX(.6);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(-50%) scaleX(1);
+    }
 }
 
 @keyframes elevationBandOut {
-    from { opacity: 1; transform: translateY(-50%) scaleX(1); }
-    to { opacity: 0; transform: translateY(-50%) scaleX(.6); }
+    from {
+        opacity: 1;
+        transform: translateY(-50%) scaleX(1);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(-50%) scaleX(.6);
+    }
 }
 
 @keyframes elevationReadoutIn {
-    from { opacity: 0; transform: translateY(2px); }
-    to { opacity: 1; transform: translateY(0); }
+    from {
+        opacity: 0;
+        transform: translateY(2px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {

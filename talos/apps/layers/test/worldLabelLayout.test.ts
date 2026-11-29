@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { layoutWorldLabels } from '../src/worldLabelLayout.ts';
+import { layoutWorldLabels, pickWorldLabel } from '../src/worldLabelLayout.ts';
 
 const label = (subregion: string, x: number, priority: number) =>
     ({ subregion, x, y: 100, priority, inDepthRange: true, visible: true });
@@ -49,4 +49,21 @@ test('keeps clipped labels positioned and hard-hides unavailable projections', (
 
     assert.deepEqual(layout.map(({ onScreen, fits }) => [onScreen, fits]),
         [[true, false], [true, false], [false, false], [false, false], [false, false]]);
+});
+
+test('picks the frontmost fitted label and ignores cropped or fading labels', () => {
+    const labels = [label('back', 188.5, 3), label('front', 130, 4), label('fading', 175, 2),
+        label('clipped', 32, 1), { ...label('hidden', 280, 1), visible: false }];
+    const measurements = new Map(labels.map(({ subregion }) => [subregion, { ...measured, occluded: false }]));
+    const placements = layoutWorldLabels(labels, measurements, 400, 200);
+
+    assert.equal(pickWorldLabel(placements, 159, 100), 'front');
+    assert.equal(pickWorldLabel(placements, 160, 100), 'back');
+    assert.equal(pickWorldLabel(placements, 100, 88), 'front');
+    assert.equal(pickWorldLabel(placements, 130, 112), undefined);
+    for (const x of [32, 280, 350]) assert.equal(pickWorldLabel(placements, x, 100), undefined);
+    // After the back label is clipped, the overlapping but still fading label cannot be picked.
+    labels[0].visible = false;
+    const clipped = layoutWorldLabels(labels, measurements, 400, 200);
+    assert.equal(pickWorldLabel(clipped, 175, 100), undefined);
 });

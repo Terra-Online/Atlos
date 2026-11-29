@@ -12,7 +12,7 @@ const minSize = 200;
 export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], regionKey: string,
     onEnter: (subregion: string) => void, onLabels: (labels: WorldLabel[], width: number, height: number) => void,
     readyTerrain: (subregion: string) => Terrain | undefined, onHover: (subregion?: string) => void,
-    initialView?: DialView, onViewChange?: () => void) {
+    initialView?: DialView, onViewChange?: () => void, pickLabel?: (x: number, y: number) => string | undefined) {
     const canvas = document.createElement('canvas');
     canvas.dataset.worldDial = '';
     canvas.style.visibility = 'hidden';
@@ -41,7 +41,7 @@ export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], re
         lifetime.signal.throwIfAborted();
         runtime = value;
         const native = await value.configure(regions, {
-            onEnter, onFrame: change, onHover, onViewChange: () => {
+            onEnter, onFrame: change, onHover, pickLabel, onViewChange: () => {
                 if (prepared && !paused) onViewChange?.();
             },
         });

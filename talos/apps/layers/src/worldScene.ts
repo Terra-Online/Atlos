@@ -123,7 +123,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     onEnter: (subregion: string) => void,
     onLabels: (positions: WorldLabel[], width: number, height: number) => void,
     onHover: (subregion?: string) => void,
-    initialView?: WorldView, onViewChange?: () => void) {
+    initialView?: WorldView, onViewChange?: () => void, pickLabel?: (x: number, y: number) => string | undefined) {
     if (!regions.length || regions.some((region) => region.regionKey !== regionKey))
         throw new Error('The mesh overview requires a single region');
     const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -210,7 +210,6 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     let paused = false;
     let triangles = -1;
     let previousDashScale = 0;
-    let canvasRect: DOMRect;
     let hovered: string | undefined;
     let hasPointer = false, hoverDirty = false;
     const pointer = new Vector2();
@@ -327,8 +326,13 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         }
     }
     function hit(x: number, y: number) {
-        if (!canvasRect.width || !canvasRect.height) return;
-        ndc.set((x - canvasRect.left) * 2 / canvasRect.width - 1, 1 - (y - canvasRect.top) * 2 / canvasRect.height);
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const u = (x - rect.left) / rect.width, v = (y - rect.top) / rect.height;
+        if (u < 0 || u >= 1 || v < 0 || v >= 1) return;
+        const label = pickLabel?.(u * width, v * height);
+        if (label) return label;
+        ndc.set(u * 2 - 1, 1 - v * 2);
         ray.setFromCamera(ndc, camera);
         const selected = ray.intersectObjects(targets, false, hits)[0]?.object.userData.subregion as string | undefined;
         hits.length = 0;
@@ -340,14 +344,14 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         if (frame || hoverFrame) return;
         hoverFrame = requestAnimationFrame(() => {
             hoverFrame = 0;
-            updateHover(true);
+            updateHover();
         });
     }
-    function updateHover(redraw: boolean) {
+    function updateHover() {
         hoverDirty = false;
-        if (hasPointer && !gesture && !flight) highlight(hit(pointer.x, pointer.y), redraw);
+        if (hasPointer && !gesture && !flight) highlight(hit(pointer.x, pointer.y));
     }
-    function highlight(subregion?: string, redraw = true) {
+    function highlight(subregion?: string) {
         if (hovered === subregion) return;
         hovered = subregion;
         onHover(subregion);
@@ -359,7 +363,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
                 surface.material.emissiveIntensity = selected ? .3 : .16;
             }
         }
-        if (redraw) invalidate();
+        invalidate();
     }
     function render(time: number) {
         frame = 0;
@@ -381,17 +385,11 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             previousProjection.copy(camera.projectionMatrix);
             onViewChange?.();
         }
-        if (hoverDirty || cameraMoved || wasFlying) updateHover(false);
         const dashScale = Math.max(.65, height * camera.zoom / extent);
         if (dashScale !== previousDashScale) {
             previousDashScale = dashScale;
             facilities.scaleDashes(dashScale);
             if (mechanismLine) mechanismLine.material.dashScale = dashScale;
-        }
-        renderer.render(scene, camera);
-        if (triangles !== renderer.info.render.triangles) {
-            triangles = renderer.info.render.triangles;
-            canvas.dataset.triangles = String(triangles);
         }
         for (const { anchor, box, label } of areas) {
             projected.copy(anchor).project(camera);
@@ -403,6 +401,13 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             label.priority = box.max.x - box.min.x + (label.subregion === hovered ? 10000 : 0);
         }
         onLabels(labels, width, height);
+        // Use the same bounds as the newly projected labels when the camera moves.
+        if (hoverDirty || cameraMoved || wasFlying) updateHover();
+        renderer.render(scene, camera);
+        if (triangles !== renderer.info.render.triangles) {
+            triangles = renderer.info.render.triangles;
+            canvas.dataset.triangles = String(triangles);
+        }
         if (zoomBefore !== camera.zoom) {
             zoomBefore = camera.zoom;
             window.clearTimeout(zoomEndTimer);
@@ -413,7 +418,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     }
     function resize() {
         if (paused) return;
-        cacheRect();
+        scheduleHover();
         const nextWidth = host.clientWidth, nextHeight = host.clientHeight;
         const nextRatio = Math.min(window.devicePixelRatio, 2);
         if (!nextWidth || !nextHeight || (width === nextWidth && height === nextHeight && pixelRatio === nextRatio)) return;
@@ -438,11 +443,6 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             apply(center, zoom);
         } else if (!flight) apply(controls.target, previousZoom / previousMin * controls.minZoom);
         invalidate();
-    }
-    function cacheRect() {
-        if (paused) return;
-        canvasRect = canvas.getBoundingClientRect();
-        scheduleHover();
     }
     const pointers = new Set<number>();
     const down = (event: PointerEvent) => {
@@ -484,7 +484,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     canvas.addEventListener('pointerleave', leave);
     motion.addEventListener('change', updateMotion);
     window.addEventListener('resize', resize);
-    window.addEventListener('scroll', cacheRect, { passive: true, capture: true });
+    window.addEventListener('scroll', scheduleHover, { passive: true, capture: true });
     const observer = new ResizeObserver(resize);
     observer.observe(host);
     resize();
@@ -533,7 +533,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
 
     return {
         zoom,
-        refresh: invalidate,
+        refresh() { invalidate(); scheduleHover(); },
         setPaused,
         mode,
         snapshotView(): WorldView | undefined {
@@ -602,7 +602,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             setPaused(true);
             observer.disconnect();
             window.removeEventListener('resize', resize);
-            window.removeEventListener('scroll', cacheRect, true);
+            window.removeEventListener('scroll', scheduleHover, true);
             motion.removeEventListener('change', updateMotion);
             controls.dispose();
             warmQueue.clear();

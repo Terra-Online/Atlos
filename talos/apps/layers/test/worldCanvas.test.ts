@@ -5,14 +5,24 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { importModule, setGlobal } from './importModule.ts';
 import type { WorldLabel } from '../src/worldScene.ts';
+import { layoutWorldLabels, pickWorldLabel } from '../src/worldLabelLayout.ts';
 import type { DialView, WorldView } from '../../../src/store/viewState.ts';
+
+type PickLabel = (x: number, y: number) => string | undefined;
 
 async function setupWorld(t: TestContext) {
     const { window } = new JSDOM('<div id="root"></div>');
     setGlobal(t, 'window', window);
     setGlobal(t, 'document', window.document);
     setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
-    setGlobal(t, 'ResizeObserver', class { observe() {} disconnect() {} });
+    setGlobal(t, 'ResizeObserver', class {
+        callback: (entries: Pick<ResizeObserverEntry, 'target' | 'borderBoxSize'>[]) => void;
+        constructor(callback: typeof this.callback) { this.callback = callback; }
+        observe(target: Element) {
+            this.callback([{ target, borderBoxSize: [{ inlineSize: 80, blockSize: 40 }] }]);
+        }
+        disconnect() {}
+    });
     const idle = t.mock.fn((callback: () => void) => window.setTimeout(callback, 0));
     setGlobal(t, 'requestIdleCallback', idle);
     setGlobal(t, 'cancelIdleCallback', (timer: number) => window.clearTimeout(timer));
@@ -32,6 +42,7 @@ async function setupWorld(t: TestContext) {
     const loadLandmark = t.mock.fn(async () => undefined);
     const addArea = t.mock.fn();
     const hoverEmitters = new Map<string, (subregion?: string) => void>();
+    const labelPickers = new Map<string, PickLabel>();
     const poses = new Map<string, WorldView | DialView>();
     const restored = new Map<string, WorldView | DialView | undefined>();
     const changePose = new Map<string, (view: WorldView | DialView) => void>();
@@ -83,23 +94,25 @@ async function setupWorld(t: TestContext) {
             './worldScene': {
                 createWorldScene: (host: HTMLDivElement, _regions: unknown, mode: string, regionKey: string,
                     _enter: unknown, onLabels: Parameters<typeof scene>[3], onHover: (subregion?: string) => void,
-                    initial: WorldView | undefined, onViewChange: () => void) => {
+                    initial: WorldView | undefined, onViewChange: () => void, pickLabel: PickLabel) => {
                     meshCreated.push(regionKey);
                     hoverEmitters.set(mode + ':' + regionKey, onHover);
+                    labelPickers.set(mode + ':' + regionKey, pickLabel);
                     return scene(host, mode, regionKey, onLabels, initial, onViewChange);
                 },
             },
             './dialScene': {
                 createDialScene: (host: HTMLDivElement, _regions: unknown, regionKey: string,
                     _enter: unknown, onLabels: Parameters<typeof scene>[3], _readyTerrain: unknown,
-                    onHover: (subregion?: string) => void, initial: DialView | undefined, onViewChange: () => void) => {
+                    onHover: (subregion?: string) => void, initial: DialView | undefined, onViewChange: () => void,
+                    pickLabel: PickLabel) => {
                     dialCreated.push(regionKey);
                     hoverEmitters.set('dial:' + regionKey, onHover);
+                    labelPickers.set('dial:' + regionKey, pickLabel);
                     return scene(host, 'dial', regionKey, onLabels, initial, onViewChange);
                 },
             },
-            './worldLabelLayout': { layoutWorldLabels: (labels: WorldLabel[]) =>
-                labels.map((label) => ({ label, onScreen: true, fits: true, zIndex: 1 })) },
+            './worldLabelLayout': { layoutWorldLabels, pickWorldLabel },
             './worldLabels': { worldLabels: { 'en-US': ['', '', 'Terrain', 'Diorama', 'Retry'] } },
             './layers.module.scss': styles,
         });
@@ -118,7 +131,7 @@ async function setupWorld(t: TestContext) {
         assert.equal(host.querySelector('#map')?.getAttribute('data-world-pending'), '0');
     }
     return {
-        host, window, select, onEnter, onHover, hoverEmitters,
+        host, window, select, onEnter, onHover, hoverEmitters, labelPickers,
         meshCreated, dialCreated, dispositions, terrain, idle, relief, loadLandmark, addArea,
         restored, changePose, saveWorldView,
     };
@@ -183,7 +196,7 @@ test('Global Overview only creates selected scenes and retains them within the c
 });
 
 test('overview labels are non-interactive, avoid wheel forwarding, and sync 3D hover highlight', async (t) => {
-    const { host, window, select, onHover, hoverEmitters } = await setupWorld(t);
+    const { host, window, select, onHover, hoverEmitters, labelPickers } = await setupWorld(t);
     await select('mesh', 'Wuling');
     await select('dial', 'Wuling');
     const map = host.querySelector('#map')!;
@@ -192,6 +205,9 @@ test('overview labels are non-interactive, avoid wheel forwarding, and sync 3D h
     assert.equal(label.tagName, 'DIV');
     assert.equal(label.getAttribute('aria-hidden'), 'true');
     assert.ok(label.classList.contains('worldArea'));
+    assert.equal(labelPickers.get('dial:Wuling')!(400, 300), 'WL_11', label.outerHTML);
+    assert.equal(labelPickers.get('dial:Wuling')!(440, 300), undefined);
+    assert.equal(labelPickers.get('mesh:Wuling')!(400, 300), undefined);
 
     const mesh = t.mock.fn((_event: WheelEvent) => {});
     const dial = t.mock.fn((_event: WheelEvent) => {});
@@ -219,6 +235,8 @@ test('overview labels are non-interactive, avoid wheel forwarding, and sync 3D h
     assert.equal(label.dataset.hovered, 'true');
     await select('mesh', 'Wuling');
     assert.equal(label.dataset.hovered, undefined);
+    assert.equal(labelPickers.get('mesh:Wuling')!(400, 300), 'WL_11', label.outerHTML);
+    assert.equal(labelPickers.get('dial:Wuling')!(400, 300), undefined);
 
     assert.equal(map.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true })), false);
 });

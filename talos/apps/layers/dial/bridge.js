@@ -155,7 +155,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
     const lastPointer = new THREE.Vector2();
     let hover, press, hasPointer = false;
     let pointerHover, externalHover;
-    let onFrame, onEnter, onHover, onViewChange;
+    let onFrame, onEnter, onHover, onViewChange, pickLabel;
     let labelsDirty = true, lastWidth, lastHeight, lastSize;
     let lastX, lastY, lastPitch, lastYaw, lastViewSize;
     const farthest = state.size;
@@ -239,9 +239,12 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
     function setPointer(x, y) {
         const rect = canvas.getBoundingClientRect();
         if (!rect.width || !rect.height) return false;
-        pointer.set((x - rect.left) * 2 / rect.width - 1, 1 - (y - rect.top) * 2 / rect.height);
+        const u = (x - rect.left) / rect.width, v = (y - rect.top) / rect.height;
+        if (u < 0 || u >= 1 || v < 0 || v >= 1) return false;
+        pointer.set(u * 2 - 1, 1 - v * 2);
         return true;
     }
+    const labelAtPointer = () => pickLabel?.((pointer.x + 1) * viewport.width / 2, (1 - pointer.y) * viewport.height / 2);
     const locate = () => {
         hoverRay.setFromCamera(pointer, camera);
         for (const { mesh, bounds } of platforms) {
@@ -305,6 +308,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
         lastHeight = height;
         lastSize = state.size;
         onFrame?.(labels, width, height, state.size);
+        if (hasPointer) pickHover();
     }
     function setLightness(subregion, factor) {
         const area = areas.get(subregion);
@@ -331,11 +335,15 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
     const pickHover = () => {
         if (state.drag || state.rotate) return;
         const onCanvas = hasPointer && setPointer(lastPointer.x, lastPointer.y);
-        pointerHover = onCanvas ? locate() : undefined;
+        const label = onCanvas ? labelAtPointer() : undefined;
+        pointerHover = onCanvas ? label ?? locate() : undefined;
+        // Freeze passive parallax while the pointer is on a label so it stays under the cursor.
+        lockParallax(Boolean(externalHover ?? label));
         highlight(externalHover ?? pointerHover);
         if (onCanvas) setParallax(pointer.x, pointer.y);
     };
     canvas.addEventListener('pointerdown', (e) => {
+        if (state.drag || state.rotate) lockParallax(Boolean(externalHover));
         press = e.isPrimary && e.button === 0 && navigation.isSingleOrbit(e.pointerId)
             ? { id: e.pointerId, x: e.clientX, y: e.clientY } : undefined;
     }, { signal });
@@ -346,25 +354,29 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
     canvas.addEventListener('pointerup', (e) => {
         const at = press;
         cancelPress(e);
+        if (e.pointerType !== 'touch') {
+            hasPointer = true;
+            lastPointer.set(e.clientX, e.clientY);
+            queueHover(pickHover);
+        }
         if (!e.isPrimary || e.button !== 0 || at?.id !== e.pointerId ||
             Math.hypot(e.clientX - at.x, e.clientY - at.y) > 6) return;
-        const subregion = setPointer(e.clientX, e.clientY) ? locate() : undefined;
+        const subregion = setPointer(e.clientX, e.clientY) ? labelAtPointer() ?? locate() : undefined;
         if (subregion) onEnter?.(subregion);
     }, { signal });
     canvas.addEventListener('pointermove', (e) => {
         if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) {
             press = undefined;
         }
-        if (state.drag || state.rotate || e.pointerType === 'touch') return;
+        if (e.pointerType === 'touch') return;
         hasPointer = true;
         lastPointer.set(e.clientX, e.clientY);
-        queueHover(pickHover);
+        if (!state.drag && !state.rotate) queueHover(pickHover);
     }, { signal });
     canvas.addEventListener('pointerleave', () => {
         hasPointer = false;
         pointerHover = undefined;
         setParallax(0, 0);
-        // The parent button can take over hover before the next picking frame.
         if (!state.drag && !state.rotate) queueHover(pickHover);
     }, { signal });
 
@@ -423,6 +435,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
             onViewChange = callbacks.onViewChange;
             onEnter = callbacks.onEnter;
             onHover = callbacks.onHover;
+            pickLabel = callbacks.pickLabel;
             bindFrame(update);
             requestRender();
             return supplied.map(({ subregion }) => subregion);
@@ -516,6 +529,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
                 pointerHover = undefined;
                 externalHover = undefined;
                 press = undefined;
+                lockParallax(false);
                 highlight();
             }
             labelsDirty = true;
