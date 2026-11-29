@@ -12,6 +12,8 @@
     "settings": "Inställningar"
   },
   "mapControls": {
+    "mainMap": "Huvudkarta",
+    "layerPreview": "Förhandsvisning av lager",
     "satellite": "Satellitläge",
     "layerSelect": "Lagerval",
     "locationTracking": "Platssynk"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D-förhandsvisning",
       "title": "Förhandsvisning av scen",
       "open": "Visa platsen i 3D-scenen"
     },

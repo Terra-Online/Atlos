@@ -12,6 +12,8 @@
     "settings": "Preferensi"
   },
   "mapControls": {
+    "mainMap": "Peta utama",
+    "layerPreview": "Pratinjau berlapis",
     "satellite": "Mode satelit",
     "layerSelect": "Pilihan lapisan",
     "locationTracking": "Sinkron Lokasi"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Pratinjau 3D",
       "title": "Pratinjau adegan",
       "open": "Lihat lokasi dalam adegan 3D"
     },

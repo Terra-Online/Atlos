@@ -12,6 +12,8 @@
     "settings": "Preferencje"
   },
   "mapControls": {
+    "mainMap": "Mapa główna",
+    "layerPreview": "Podgląd warstw",
     "satellite": "Tryb satelitarny",
     "layerSelect": "Wybór warstwy",
     "locationTracking": "Synchronizacja pozycji"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Podgląd 3D",
       "title": "Podgląd sceny",
       "open": "Zobacz lokalizację w scenie 3D"
     },

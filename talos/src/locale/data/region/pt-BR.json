@@ -152,7 +152,7 @@
       },
       "JY": {
         "name": "Vale de Jingyu",
-        "short": "JY",
+        "short": "VJ",
         "site": {
           "treadway": "Passagem",
           "ecological_research_station": "Estação de Pesquisa Ecológica",
@@ -171,7 +171,7 @@
       },
       "QB": {
         "name": "Paliçada de Qingbo",
-        "short": "QB",
+        "short": "PQ",
         "site": {
           "skyhold_ridge": "Cume das Nuvens",
           "ancestral_spring": "Fonte Ancestral",
@@ -223,7 +223,7 @@
       },
       "YL": {
         "name": "Passagem de Yinglung",
-        "short": "YL",
+        "short": "PY",
         "site": {
           "pass_side_canal": "Canal da Passagem",
           "odd_pine_ridge": "Serra do Pinheiro",

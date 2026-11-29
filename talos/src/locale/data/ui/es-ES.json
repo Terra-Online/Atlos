@@ -12,6 +12,8 @@
     "settings": "Ajustes"
   },
   "mapControls": {
+    "mainMap": "Mapa principal",
+    "layerPreview": "Vista previa por capas",
     "satellite": "Modo satélite",
     "layerSelect": "Selección de capa",
     "locationTracking": "Sincronización de ubicación"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Vista previa en 3D",
       "title": "Vista previa de la escena",
       "open": "Ver ubicación en la escena 3D"
     },

@@ -12,6 +12,8 @@
     "settings": "Cài đặt"
   },
   "mapControls": {
+    "mainMap": "Bản đồ chính",
+    "layerPreview": "Xem trước theo lớp",
     "satellite": "Chế độ vệ tinh",
     "layerSelect": "Chọn lớp",
     "locationTracking": "Đồng bộ vị trí"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Xem trước 3D",
       "title": "Xem trước cảnh",
       "open": "Xem vị trí trong cảnh 3D"
     },

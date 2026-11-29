@@ -12,6 +12,8 @@
     "settings": "Einstellungen"
   },
   "mapControls": {
+    "mainMap": "Hauptkarte",
+    "layerPreview": "Ebenenvorschau",
     "satellite": "Satellitenmodus",
     "layerSelect": "Ebenenauswahl",
     "locationTracking": "Positionssync"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D-Vorschau",
       "title": "Szenenvorschau",
       "open": "Position in der 3D-Szene ansehen"
     },

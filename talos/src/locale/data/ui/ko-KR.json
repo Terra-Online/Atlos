@@ -12,6 +12,8 @@
     "settings": "설정"
   },
   "mapControls": {
+    "mainMap": "기본 지도",
+    "layerPreview": "레이어 미리보기",
     "satellite": "위성 모드",
     "layerSelect": "레이어 선택",
     "locationTracking": "위치 동기화"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D 미리보기",
       "title": "장면 미리보기",
       "open": "3D 장면에서 위치 보기"
     },

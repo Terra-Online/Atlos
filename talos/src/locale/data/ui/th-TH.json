@@ -12,6 +12,8 @@
     "settings": "การตั้งค่า"
   },
   "mapControls": {
+    "mainMap": "แผนที่หลัก",
+    "layerPreview": "ตัวอย่างแบบเลเยอร์",
     "satellite": "โหมดดาวเทียม",
     "layerSelect": "เลือกเลเยอร์",
     "locationTracking": "ซิงก์ตำแหน่ง"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "ตัวอย่าง 3D",
       "title": "ตัวอย่างฉาก",
       "open": "ดูตำแหน่งในฉาก 3D"
     },

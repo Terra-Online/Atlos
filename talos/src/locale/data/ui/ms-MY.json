@@ -12,6 +12,8 @@
     "settings": "Keutamaan"
   },
   "mapControls": {
+    "mainMap": "Peta utama",
+    "layerPreview": "Pratonton berlapis",
     "satellite": "Mod satelit",
     "layerSelect": "Pemilihan lapisan",
     "locationTracking": "Segerak Lokasi"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Pratonton 3D",
       "title": "Pratonton adegan",
       "open": "Lihat lokasi dalam adegan 3D"
     },

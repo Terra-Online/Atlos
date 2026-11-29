@@ -4,7 +4,7 @@
     "sub": {
       "PL": {
         "name": "Altopiano elettrico",
-        "short": "PL",
+        "short": "AE",
         "site": {
           "old_dorms": "Vecchi dormitori",
           "originium_power_plant": "Centrale elettrica a Originium",
@@ -21,7 +21,7 @@
       },
       "OL": {
         "name": "Giacimento originario",
-        "short": "OL",
+        "short": "GO",
         "site": {
           "originium_passage": "Passaggio di Originium",
           "cradle_of_the_ages": "Culla dei secoli",
@@ -41,7 +41,7 @@
       },
       "OP": {
         "name": "Parco scientifico dell'Originium",
-        "short": "OP",
+        "short": "PS",
         "site": {
           "control_center": "Centro di controllo",
           "route_5": "Percorso 5",
@@ -58,7 +58,7 @@
       },
       "AQ": {
         "name": "Cava di Aburrey",
-        "short": "AQ",
+        "short": "CA",
         "site": {
           "quarry_entrance": "Entrata della cava",
           "refuse_stockpile": "Deposito rifiuti",
@@ -74,7 +74,7 @@
       },
       "VP": {
         "name": "Passo della Valle",
-        "short": "VP",
+        "short": "PV",
         "site": {
           "valley_fort": "Forte della Valle",
           "arsenal": "Arsenale",
@@ -86,7 +86,7 @@
       },
       "HB": {
         "name": "Polo centrale",
-        "short": "HB",
+        "short": "PC",
         "site": {
           "logistics_platform": "Piattaforma logistica",
           "rockhill_passage": "Passaggio del colle roccioso",
@@ -151,8 +151,8 @@
         }
       },
       "JY": {
-        "name": "Jingyu Valley",
-        "short": "JY",
+        "name": "Valle Jingyu",
+        "short": "VJ",
         "site": {
           "treadway": "Sentiero",
           "ecological_research_station": "Stazione di ricerca ecologica",
@@ -171,7 +171,7 @@
       },
       "QB": {
         "name": "Palizzata di Qingbo",
-        "short": "QB",
+        "short": "PQ",
         "site": {
           "skyhold_ridge": "Crinale del forte celeste",
           "ancestral_spring": "Fonte ancestrale",
@@ -182,7 +182,7 @@
       },
       "TA": {
         "name": "Area dei test",
-        "short": "TA",
+        "short": "AT",
         "site": {
           "test_area_entrance": "Entrata dell'area dei test",
           "type_c_auxiliary_pillar_area_1": "Area 1 della colonna secondaria di tipo C",
@@ -208,7 +208,7 @@
       },
       "SV": {
         "name": "Valletta di Voltaspada",
-        "short": "SV",
+        "short": "VV",
         "site": {
           "leeward_trail": "Sentiero sottovento",
           "west_gorge_path": "Sentiero della gola ovest",
@@ -223,7 +223,7 @@
       },
       "YL": {
         "name": "Valico di Yinglung",
-        "short": "YL",
+        "short": "VY",
         "site": {
           "pass_side_canal": "Canale laterale",
           "odd_pine_ridge": "Cresta dei pini strana",

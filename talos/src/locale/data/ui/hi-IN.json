@@ -12,6 +12,8 @@
     "settings": "प्राथमिकताएं"
   },
   "mapControls": {
+    "mainMap": "मुख्य मानचित्र",
+    "layerPreview": "परतों का पूर्वावलोकन",
     "satellite": "उपग्रह मोड",
     "layerSelect": "परत चयन",
     "locationTracking": "Location Sync"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D पूर्वावलोकन",
       "title": "दृश्य का पूर्वावलोकन",
       "open": "3D दृश्य में स्थान देखें"
     },

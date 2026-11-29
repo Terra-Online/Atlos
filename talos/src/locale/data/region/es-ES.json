@@ -116,7 +116,7 @@
     "sub": {
       "WL": {
         "name": "Ciudad de Wuling",
-        "short": "WL",
+        "short": "CW",
         "site": {
           "bugui_grove": "Arboleda Bugui",
           "agricultural_test_site": "Zona de pruebas agrícolas",
@@ -152,7 +152,7 @@
       },
       "JY": {
         "name": "Valle de Jingyu",
-        "short": "JY",
+        "short": "VJ",
         "site": {
           "treadway": "Pasarela",
           "ecological_research_station": "Estación de investigación ecológica",
@@ -171,7 +171,7 @@
       },
       "QB": {
         "name": "Empalizada Qingbo",
-        "short": "QB",
+        "short": "EQ",
         "site": {
           "skyhold_ridge": "Cresta de Bastión Celestial",
           "ancestral_spring": "Manantial ancestral",
@@ -182,7 +182,7 @@
       },
       "TA": {
         "name": "Área de pruebas",
-        "short": "TA",
+        "short": "AP",
         "site": {
           "test_area_entrance": "Entrada al Área de pruebas",
           "type_c_auxiliary_pillar_area_1": "Área 1 de pilares auxiliares de tipo C",
@@ -208,7 +208,7 @@
       },
       "SV": {
         "name": "Valle Ocultaespadas",
-        "short": "SV",
+        "short": "OC",
         "site": {
           "leeward_trail": "Sendero de sotavento",
           "west_gorge_path": "Sendero del desfiladero oeste",
@@ -223,7 +223,7 @@
       },
       "YL": {
         "name": "Paso de Yinglung",
-        "short": "YL",
+        "short": "PY",
         "site": {
           "pass_side_canal": "Canal lateral del paso",
           "odd_pine_ridge": "Cresta de pinos raros",

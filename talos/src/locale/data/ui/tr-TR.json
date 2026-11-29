@@ -12,6 +12,8 @@
     "settings": "Tercihler"
   },
   "mapControls": {
+    "mainMap": "Ana harita",
+    "layerPreview": "Katmanlı önizleme",
     "satellite": "Uydu modu",
     "layerSelect": "Katman seçimi",
     "locationTracking": "Konum Senkronizasyonu"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D önizleme",
       "title": "Sahne önizlemesi",
       "open": "Konumu 3D sahnede görüntüle"
     },

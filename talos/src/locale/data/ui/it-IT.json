@@ -12,6 +12,8 @@
     "settings": "Impostazioni"
   },
   "mapControls": {
+    "mainMap": "Mappa principale",
+    "layerPreview": "Anteprima a livelli",
     "satellite": "Modalità satellite",
     "layerSelect": "Selezione livello",
     "locationTracking": "Sincronizzazione posizione"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Anteprima 3D",
       "title": "Anteprima della scena",
       "open": "Visualizza la posizione nella scena 3D"
     },

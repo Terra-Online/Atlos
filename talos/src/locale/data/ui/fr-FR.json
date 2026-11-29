@@ -12,6 +12,8 @@
     "settings": "Paramètres"
   },
   "mapControls": {
+    "mainMap": "Carte principale",
+    "layerPreview": "Aperçu par couches",
     "satellite": "Mode satellite",
     "layerSelect": "Sélection de couche",
     "locationTracking": "Synchro position"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Aperçu 3D",
       "title": "Aperçu de la scène",
       "open": "Voir la position dans la scène 3D"
     },
