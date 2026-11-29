@@ -439,16 +439,18 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
         const onRegionSwitched = () => {
             syncTrackerLayerVisibility();
             lastSyncedRegionRef.current = null;
-            if (isLocatorRegionVisible()) {
+            if (isLocatorRegionVisible() && !useRegion.getState().subregionSwitchRequest) {
                 consumePendingLocatorFocus();
             }
             consumePlanarFocus();
         };
 
-        const markDetachedByUserViewChange = () => {
-            if (programmaticViewChangeRef.current) return;
-            if (!trackerRunningRef.current) return;
+        const markDetachedByUserViewChange = (event: L.LeafletEvent) => {
+            if (!map || config.centerOnPosition || programmaticViewChangeRef.current || !trackerRunningRef.current) return;
             const store = useLocatorStore.getState();
+            // Leaflet also emits zoomstart during a region or subregion change requested by the locator.
+            if (event.type === 'zoomstart' && (pendingLocatorFocusRef.current || store.pendingPlanarFocus) &&
+                (isRegionSwitching(map) || useRegion.getState().subregionSwitchRequest)) return;
             if (store.viewMode === 'tracking') store.setViewMode('detached');
         };
 
@@ -612,6 +614,9 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
                 }
 
                 const mappedRegion = locator.regionKey;
+                // Keep strict centering active when entering 2D or enabling it while detached.
+                const locatorStore = useLocatorStore.getState();
+                if (config.centerOnPosition && locatorStore.viewMode === 'detached') locatorStore.setViewMode('tracking');
                 const tracking = useLocatorStore.getState().viewMode === 'tracking';
                 const syncScene = config.locatorSync && tracking && sceneChanged;
                 const shouldFocusScene = Boolean(syncScene

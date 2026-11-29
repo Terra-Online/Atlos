@@ -97,6 +97,81 @@ it('preserves detachment across renewed HTTP boots and clears telemetry on disab
     expect(useLocatorStore.getState()).toMatchObject({ viewMode: 'off', lastPosition: null, pendingPlanarFocus: null });
 });
 
+it('resumes 2D tracking when centering is enabled and follows walking updates after a drag', async () => {
+    useRegion.setState({ currentRegionKey: 'Dijiang', currentSubregionKey: null });
+    const base = { ...packet, mapId: 'base01', levelId: 'base01_lv001' };
+    api.getPosition.mockResolvedValue({ data: base });
+    const map = L.map(document.createElement('div'), { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 3);
+    const panTo = vi.spyOn(map, 'panTo');
+    const { unmount } = renderHook(() => useLocator(map));
+    try {
+        await act(() => Promise.resolve());
+        act(() => {
+            map.fire('moveend');
+            map.fire('dragstart');
+        });
+        expect(useLocatorStore.getState().viewMode).toBe('detached');
+        await act(() => {
+            saveEFTrackerConf({ ...config, centerOnPosition: true });
+            return Promise.resolve();
+        });
+        expect(useLocatorStore.getState().viewMode).toBe('tracking');
+        panTo.mockClear();
+        act(() => {
+            map.fire('moveend');
+            map.fire('dragstart');
+            const socket = api.openSocket.mock.results.at(-1)!.value as Socket;
+            socket.position({ ...base, pos: { ...base.pos, x: 120 } });
+        });
+        const { lat, lng } = useLocatorStore.getState().lastPosition!;
+        expect(panTo).toHaveBeenCalledExactlyOnceWith(L.latLng(lat, lng), { animate: true, duration: 0.9 });
+        expect(useLocatorStore.getState().viewMode).toBe('tracking');
+    } finally {
+        unmount();
+        map.remove();
+    }
+});
+
+it.each([true, false])('follows a 2D teleport through region and subregion camera resets (centering %s)', async (centerOnPosition) => {
+    saveEFTrackerConf({ ...config, centerOnPosition });
+    useRegion.setState({ currentRegionKey: 'Dijiang', currentSubregionKey: null });
+    api.getPosition.mockResolvedValue({ data: { ...packet, mapId: 'base01', levelId: 'base01_lv001' } });
+    const map = L.map(document.createElement('div'), { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 3);
+    const flyTo = vi.spyOn(map, 'flyTo');
+    const { unmount } = renderHook(() => useLocator(map));
+    try {
+        await act(() => Promise.resolve());
+        act(() => { map.fire('moveend'); });
+        flyTo.mockClear();
+        act(() => {
+            const socket = api.openSocket.mock.results[0].value as Socket;
+            socket.position(packet);
+        });
+        expect(useRegion.getState()).toMatchObject({ currentRegionKey: 'Wuling', subregionSwitchRequest: 'WL_10' });
+        act(() => {
+            setRegionSwitching(map, true);
+            map.setView([0, 0], 2, { animate: false });
+            setRegionSwitching(map, false);
+            map.fire('talos:regionSwitched', { regionId: 'Wuling' });
+        });
+        expect(flyTo).not.toHaveBeenCalled();
+        act(() => {
+            region.setCurrentSubregion('WL_10');
+            map.setView([0, 0], 1, { animate: false });
+            map.fire('talos:subregionSwitched', { subregionId: 'WL_10' });
+            region.clearSubregionSwitchRequest();
+        });
+        const { lat, lng } = useLocatorStore.getState().lastPosition!;
+        expect(flyTo).toHaveBeenCalledTimes(1);
+        expect(map.getZoom()).toBe(3);
+        expect(map.getCenter()).toEqual(L.latLng(lat, lng));
+        expect(useLocatorStore.getState().viewMode).toBe('tracking');
+    } finally {
+        unmount();
+        map.remove();
+    }
+});
+
 it('consumes a pending Layers return after the planar region is ready while the next packet is delayed', async () => {
     const base = { ...packet, mapId: 'base01', levelId: 'base01_lv001' };
     api.getPosition.mockResolvedValueOnce({ data: base }).mockReturnValue(new Promise(() => {}));
