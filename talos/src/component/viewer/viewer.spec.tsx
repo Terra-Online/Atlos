@@ -2,11 +2,16 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installPopover } from '../../../test-support/browser';
+import GuideIcon from '@/assets/logos/guide.svg?react';
+import LoginIcon from '@/assets/logos/login.svg?react';
+import SubmitIcon from '@/assets/logos/submit.svg?react';
+import { HeadBar, HeadItem } from '@/component/shared/siteShell/headBar/headBar';
 import type { UGCImage } from '@/services/ugc/client';
 import Viewer from './viewer';
 
 vi.mock('@/locale', () => ({ useLocale: () => 'en-US', useTranslateUI: () => (key: string) => key }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update() {}, stop() {} }) }));
+vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: false }) }));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document, getAppDocument: () => document, subscribePictureInPictureState: () => () => {} }));
 
 // Distinct metadata catches a carousel that changes only its image pixels.
@@ -17,6 +22,28 @@ const images: UGCImage[] = [
 let popover: ReturnType<typeof installPopover>;
 beforeEach(() => { vi.useFakeTimers(); popover = installPopover(); });
 afterEach(() => { cleanup(); popover.restore(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+it('opens the real Viewer icons alongside HeadBar without injecting an SVG stylesheet', () => {
+    const page = (open: boolean) => (
+        <>
+            <HeadBar>
+                <HeadItem icon={LoginIcon} ariaLabel="Sign in" />
+                <HeadItem icon={SubmitIcon} ariaLabel="Submit" />
+                <HeadItem icon={GuideIcon} ariaLabel="Guide" />
+            </HeadBar>
+            <Viewer open={open} imageUrl="/one.webp" alt="One" onClose={() => {}} />
+        </>
+    );
+
+    const view = render(page(false));
+    expect(screen.queryByRole('button', { name: 'Upvote' })).toBeNull();
+    view.rerender(page(true));
+
+    for (const name of ['Sign in', 'Submit', 'Guide', 'Upvote', 'Flag', 'Share']) {
+        expect(screen.getByRole('button', { name }).querySelector('svg')).not.toBeNull();
+    }
+    expect(document.querySelectorAll('svg style')).toHaveLength(0);
+});
 
 it('keeps carousel selection, metadata and image loading state in step through the owner', () => {
     const change = vi.fn();

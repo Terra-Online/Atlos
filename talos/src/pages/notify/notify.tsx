@@ -46,7 +46,7 @@ import CommunityIcon from '@/assets/logos/reply.svg?react';
 import ModerationIcon from '@/assets/logos/moderator.svg?react';
 import GitHubLogo from '@/assets/images/UI/media/github.svg?react';
 import DiscordLogo from '@/assets/images/UI/media/discord.svg?react';
-import SklandLogo from '@/assets/images/UI/media/skland.svg?react';
+import SklandLogo from '@/assets/images/UI/media/SklandLogo';
 import SkportLogo from '@/assets/images/UI/media/skport.svg?react';
 import {
     formatNotificationMessage,
