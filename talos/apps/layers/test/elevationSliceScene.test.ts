@@ -10,6 +10,7 @@ import * as orbitControls from '../src/orbitControls.ts';
 import * as terrainOcclusion from '../src/terrainOcclusion.ts';
 import * as trackerCamera from '../src/trackerCamera.ts';
 import * as trackerCursor from '../src/trackerCursor.ts';
+import * as trackerTerrain from '../src/trackerTerrain.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
 function batch(id: number, x: number, heights: number[]): Region['batches'][number] {
@@ -30,7 +31,7 @@ const region: Region = {
 const elevationSlice = (elevation: number, ids: number[], sliceBase = true): ElevationSlice =>
     ({ elevation, halfBand: 12, min: elevation - 12, max: elevation + 12, activeBatchIds: new Set(ids), sliceBase });
 
-async function mountScene(t: TestContext, data = region) {
+async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.Group) {
     const { window } = new JSDOM('<div id="map"></div>');
     const fixture: { dispose?: () => void } = {};
     t.after(() => { fixture.dispose?.(); window.close(); });
@@ -66,13 +67,15 @@ async function mountScene(t: TestContext, data = region) {
     const noop = () => {};
     const facilities = t.mock.fn<(floor: number | null, slice: ElevationSlice | null) => void>();
     const occluders = t.mock.fn<(geometry: Three.BufferGeometry[]) => void>();
+    let opaqueGeometries: Three.BufferGeometry[] = [];
+    let floorQueries!: terrainOcclusion.FloorQueries;
     const { createScene } = await importModule(t, new URL('../src/scene.ts', import.meta.url), {
         three: { ...Three, WebGLRenderer: Renderer },
         leaflet: { Evented: class extends EventEmitter { fire(name: string) { this.emit(name); } } },
         '@/store/uiPrefs': { useUiPrefsStore: { subscribe: () => noop } },
         '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
-        './region': { loadLandmark: noop },
-        './landmarkScene': { createLandmark: noop },
+        './region': { loadLandmark: async () => landmarkGroup },
+        './landmarkScene': { createLandmark: () => ({ group: landmarkGroup, hasClipping: true, update: noop, dispose: noop }) },
         './facilityScene': { createFacilityLayer: () => ({
             group: new Three.Group(), focus: facilities, scaleDashes: noop, dispose: noop,
         }) },
@@ -80,13 +83,27 @@ async function mountScene(t: TestContext, data = region) {
         './mechanismScene': { createMechanismLayer: noop },
         './terrainOcclusion': {
             ...terrainOcclusion,
-            createTerrainOcclusion(camera: Three.OrthographicCamera) {
-                const terrain = terrainOcclusion.createTerrainOcclusion(camera);
+            createFloorQueries(floors: readonly Three.Mesh[]) {
+                const queries = floorQueries = terrainOcclusion.createFloorQueries(floors);
+                const { sync } = queries;
+                queries.sync = (...args) => {
+                    sync(...args);
+                    const [preview = [], slice] = args;
+                    // The sliced base is covered separately by the hidesBelow assertions.
+                    opaqueGeometries = [...floors, ...preview]
+                        .filter((mesh) => mesh !== slice?.mesh && mesh.visible &&
+                            [mesh.material].flat().some((material) => material.visible && material.depthWrite))
+                        .map(({ geometry }) => geometry);
+                };
+                return queries;
+            },
+            createTerrainOcclusion(camera: Three.OrthographicCamera, floors: terrainOcclusion.FloorQueries) {
+                const terrain = terrainOcclusion.createTerrainOcclusion(camera, floors);
                 return {
                     ...terrain,
-                    update(geometries: Three.BufferGeometry[]) {
-                        occluders(geometries.slice());
-                        terrain.update(geometries);
+                    update() {
+                        occluders(opaqueGeometries);
+                        terrain.update();
                     },
                 };
             },
@@ -98,6 +115,7 @@ async function mountScene(t: TestContext, data = region) {
         }) },
         './trackerCamera': trackerCamera,
         './trackerCursor': trackerCursor,
+        './trackerTerrain': trackerTerrain,
         './layers.module.scss': { default: {} },
     }) as typeof import('../src/scene.ts');
     const onFloor = t.mock.fn<(tier: number) => void>();
@@ -125,16 +143,17 @@ async function mountScene(t: TestContext, data = region) {
     map.paint();
     const meshes = () => renderedScene.children.filter((child): child is Three.Mesh<Three.BufferGeometry, Three.MeshStandardMaterial> =>
         child instanceof Three.Mesh);
-    const hidesBelow = (elevation: number) => {
-        const hit = map.world([0, elevation, 0]).addScaledVector(renderedCamera.getWorldDirection(new Three.Vector3()), 4);
+    const hidesBelowPoint = (surface: [number, number, number]) => {
+        const hit = map.world(surface).addScaledVector(renderedCamera.getWorldDirection(new Three.Vector3()), 4);
         const point = map.project(hit);
         return map.markerPixelOccluded((point.x + 1) * 500, (1 - point.y) * 400, point.z);
     };
-    return { map, meshes, occluders, facilities, hidesBelow, dispose, clickTerrain, onFloor };
+    const hidesBelow = (elevation: number) => hidesBelowPoint([0, elevation, 0]);
+    return { map, meshes, occluders, facilities, hidesBelow, hidesBelowPoint, dispose, clickTerrain, onFloor, floorQueries };
 }
 
 void test('tall terrain slices opaque, muted, and shadow passes on one geometry and restores occlusion when cleared', async (t) => {
-    const { map, meshes, hidesBelow, occluders, facilities, dispose, clickTerrain, onFloor } = await mountScene(t);
+    const { map, meshes, hidesBelow, hidesBelowPoint, occluders, facilities, dispose, clickTerrain, onFloor } = await mountScene(t);
     const [base, lower, upper] = meshes();
     const original = base.material;
     assert.equal(hidesBelow(20), true);
@@ -157,6 +176,8 @@ void test('tall terrain slices opaque, muted, and shadow passes on one geometry 
     assert.deepEqual(facilities.mock.calls.at(-1)?.arguments, [null, lowSlice]);
     assert.equal(hidesBelow(20), true);
     assert.equal(hidesBelow(120), false);
+    assert.equal(hidesBelowPoint([-65, 35, 0]), true);
+    assert.equal(hidesBelowPoint([65, 140, 0]), false);
     clickTerrain([65, 140, 0]);
     clickTerrain([-65, 35, 0]);
     assert.deepEqual(onFloor.mock.calls.map(({ arguments: [tier] }) => tier), [-1]);
@@ -185,6 +206,8 @@ void test('tall terrain slices opaque, muted, and shadow passes on one geometry 
     assert.equal(upper.material, original);
     assert.equal(hidesBelow(120), true);
     assert.equal(hidesBelow(20), false);
+    assert.equal(hidesBelowPoint([65, 140, 0]), true);
+    assert.equal(hidesBelowPoint([-65, 35, 0]), false);
     assert.equal(meshes()[3], overlay);
 
     const slicedMaterials = [base.material, overlay.material, shadow];
@@ -196,6 +219,8 @@ void test('tall terrain slices opaque, muted, and shadow passes on one geometry 
     assert.deepEqual(occluders.mock.calls.at(-1)?.arguments[0], [base.geometry, lower.geometry, upper.geometry]);
     assert.equal(hidesBelow(20), true);
     assert.equal(hidesBelow(120), true);
+    assert.equal(hidesBelowPoint([-65, 35, 0]), true);
+    assert.equal(hidesBelowPoint([65, 140, 0]), true);
     assert.deepEqual(facilities.mock.calls.at(-1)?.arguments, [null, null]);
 
     const geometryDisposed = t.mock.fn();
@@ -213,7 +238,7 @@ void test('tall terrain slices opaque, muted, and shadow passes on one geometry 
 
 void test('compact terrain is a whole chunk and clearing a slice reinstates the selected floor', async (t) => {
     const data = { ...region, batches: [batch(0, 0, [20]), ...region.batches.slice(1)] };
-    const { map, meshes, occluders } = await mountScene(t, data);
+    const { map, meshes, occluders, hidesBelowPoint } = await mountScene(t, data);
     const [base, lower, upper] = meshes();
     map.focus(-1);
     map.setElevationSlice(elevationSlice(20, [0], false));
@@ -222,10 +247,39 @@ void test('compact terrain is a whole chunk and clearing a slice reinstates the 
     assert.equal(base.material.depthWrite, true);
     assert.equal(lower.material.depthWrite || upper.material.depthWrite, false);
     assert.deepEqual(occluders.mock.calls.at(-1)?.arguments[0], [base.geometry]);
+    assert.equal(hidesBelowPoint([0, 20, 0]), true);
+    assert.equal(hidesBelowPoint([-65, 35, 0]), false);
+    assert.equal(hidesBelowPoint([65, 140, 0]), false);
 
     map.setElevationSlice(null);
     map.paint();
     assert.equal(base.material.depthWrite || upper.material.depthWrite, false);
     assert.equal(lower.material.depthWrite, true);
     assert.deepEqual(occluders.mock.calls.at(-1)?.arguments[0], [lower.geometry]);
+    assert.equal(hidesBelowPoint([-65, 35, 0]), true);
+    assert.equal(hidesBelowPoint([0, 20, 0]), false);
+    assert.equal(hidesBelowPoint([65, 140, 0]), false);
+});
+
+void test('landmark visibility updates camera sight while an elevation slice keeps independent floor queries', async (t) => {
+    const landmark = new Three.Mesh(new Three.BoxGeometry(6, 6, 6),
+        new Three.MeshBasicMaterial({ side: Three.DoubleSide, opacity: 0.48, depthWrite: false }));
+    landmark.position.set(25, 0, 0);
+    const group = new Three.Group().add(landmark);
+    t.after(() => { landmark.geometry.dispose(); landmark.material.dispose(); });
+    const data: Region = { ...region, landmark: { binary: 'fixture-landmarks.bin', positions: 0, indices: 0 } };
+    const { map, floorQueries, hidesBelow } = await mountScene(t, data, group);
+    map.setElevationSlice(elevationSlice(20, [31]));
+    map.showLandmarks(true);
+    await Promise.resolve();
+    map.paint();
+    const ray = new Three.Ray(new Three.Vector3(25, 0, 10), new Three.Vector3(0, 0, -1));
+    assert.equal(floorQueries.sight(ray, 0, 20).next().value?.object, landmark);
+    assert.equal(floorQueries.first(ray, 0, 20, 'annotation'), undefined);
+    assert.equal(hidesBelow(20), true);
+    const revision = floorQueries.sightVisibilityRevision;
+    map.showLandmarks(false);
+    assert(floorQueries.sightVisibilityRevision > revision);
+    assert.equal(floorQueries.sight(ray, 0, 20).next().value, undefined);
+    assert.equal(hidesBelow(20), true);
 });

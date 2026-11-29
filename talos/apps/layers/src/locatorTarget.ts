@@ -19,6 +19,9 @@ const unresolved = { kind: 'unresolved' } as const;
 const basemapRegions = { map01: 'Valley_4', map02: 'Wuling', dung01: 'Weekraid_1' } satisfies Record<Basemap, string>;
 const isBasemap = (id: string): id is Basemap => Object.prototype.hasOwnProperty.call(basemapRegions, id);
 const isPlanar = (id: string) => id.startsWith('base01');
+const dijiangLevel = 'base01_lv001';
+const isDijiang = (id: string) => id === 'base01' || id === dijiangLevel;
+const dijiangPlanar = { kind: 'planar', scope: { regionKey: 'Dijiang', subregionKey: null } } as const;
 const regionBySubregion = new Map(
     Object.entries(REGION_DICT).flatMap(([region, { subregions }]) => subregions.map((subregion) => [subregion, region] as const)),
 );
@@ -59,10 +62,11 @@ const layerTarget = (destination: Destination, exact = true): LocatorTarget => (
 
 export function resolvePlanarLocatorTarget({ mapId, levelId, lat, lng }: Location): LocatorTarget | undefined {
     const ids = [...new Set([levelId, mapId].filter(Boolean))];
-    if (!ids.some(isPlanar)) return;
+    // The main deck can resolve to Layers once its index has loaded.
+    if (!ids.some(isPlanar) || ids.every(isDijiang)) return;
     return Number.isFinite(lat) && Number.isFinite(lng) &&
         ids.every(isPlanar) && (ids.length === 1 || ids.includes('base01'))
-        ? { kind: 'planar', scope: { regionKey: 'Dijiang', subregionKey: null } } : unresolved;
+        ? dijiangPlanar : unresolved;
 }
 
 export function resolveOutdoorLocatorTarget(location: Location, index: RegionIndex): LocatorTarget | undefined {
@@ -140,6 +144,10 @@ export async function resolveLocatorTarget(location: Location, index: RegionInde
     const ids = [...new Set([levelId, mapId].filter(Boolean))];
     if (!ids.length || !Number.isFinite(lat) || !Number.isFinite(lng)) return unresolved;
 
+    if (ids.every(isDijiang)) {
+        const destination = indexedDestination(index, 'DJ_1');
+        return destination?.level === dijiangLevel ? layerTarget(destination) : dijiangPlanar;
+    }
     const immediate = resolvePlanarLocatorTarget(location) ?? resolveOutdoorLocatorTarget(location, index);
     if (immediate) return immediate;
 
@@ -167,4 +175,12 @@ export function confirmsInferredDestination(
     previous: { destination: Destination; sequence: number } | undefined, destination: Destination, sequence: number,
 ): boolean {
     return Boolean(previous && previous.sequence + 1 === sequence && sameDestination(previous.destination, destination));
+}
+
+export function confirmsOutdoorArrival(previous: LocatorPosition | null, destination: Destination,
+    sequence: number, index: RegionIndex): boolean {
+    if (!previous) return false;
+    const target = resolveOutdoorLocatorTarget(previous, index);
+    return target?.kind === 'layers' &&
+        confirmsInferredDestination({ sequence: previous.sequence, destination: target.destination }, destination, sequence);
 }

@@ -36,7 +36,7 @@ import labelStyles from '@/pages/map/Label.module.scss';
 const previewPulseDuration = 3500;
 const markerArt = new Map<string, MarkerArt>();
 
-export function LayersCanvas({ region, arrival, pointId, view, remembered, navigating, floor, onFloor, elevation, onElevation, onTravel,
+export function LayersCanvas({ region, arrival, pointId, view, remembered, navigating, floor, floorExplicit = true, onFloor, elevation, onElevation, onTravel,
     trackerSample, trackerView, onTrackerDetach, onSceneReady, error, retry }: {
     region?: Region;
     arrival?: Position;
@@ -45,6 +45,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     remembered?: LayerView;
     navigating: boolean;
     floor: number | null;
+    floorExplicit?: boolean;
     onFloor: (id: number | null) => void;
     elevation?: number | null;
     onElevation?: (value: number | null) => void;
@@ -160,12 +161,13 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         setScene(map);
         onSceneReady(map);
         const saveView = () => {
-            if (!tracker.current.view.follow) useViewState.getState().saveLayerView(map.snapshotView());
+            const snapshot = map.snapshotRememberedView();
+            if (snapshot) useViewState.getState().saveLayerView(snapshot);
         };
         let saveTimer: ReturnType<typeof setTimeout> | undefined;
         const stopWatching = map.onViewChange(() => {
             clearTimeout(saveTimer);
-            if (!tracker.current.view.follow) saveTimer = setTimeout(saveView, 250);
+            saveTimer = setTimeout(saveView, 250);
         });
         window.addEventListener('pagehide', saveView);
         saveView();
@@ -178,12 +180,12 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
             onSceneReady(undefined);
         };
     }, [region, arrival, view, remembered, selectFloor, onSceneReady]);
-    useLayoutEffect(() => scene?.focus(floor), [scene, floor]);
+    useLayoutEffect(() => scene?.focus(floor, undefined, floorExplicit), [scene, floor, floorExplicit]);
     useLayoutEffect(() => scene?.setElevationSlice(slice), [scene, slice]);
     useLayoutEffect(() => scene?.setBridgeTheme(dark), [scene, dark]);
     useLayoutEffect(() => scene?.setTrackerTheme(dark), [scene, dark]);
     useLayoutEffect(() => scene?.setTrackerView(trackerView), [scene, trackerView]);
-    useLayoutEffect(() => scene?.setTrackerSample(trackerSample), [scene, trackerSample]);
+    useLayoutEffect(() => scene?.setTrackerSample(trackerSample), [scene, trackerSample, trackerView.bindingKey]);
     useLayoutEffect(() => scene?.onTrackerDetach(onTrackerDetach), [scene, onTrackerDetach]);
     useEffect(() => {
         const doc = host.current?.ownerDocument;

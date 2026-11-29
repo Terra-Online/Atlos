@@ -1,4 +1,4 @@
-import { decodeGeometry, isGeometrySize, isLayerLevel, loadRegionIndex, readAsset, readGeometryAsset, type Connection,
+import { decodeGeometry, isGeometrySize, isLayerLevel, loadRegionIndex, readAsset, readGeometryAsset, validConnectionSurfaces, type Connection,
     type Geometry, type GeometrySize, type LandmarkSource, type Names, type Position, type TerrainSource } from './region';
 
 export interface WorldRegion {
@@ -37,8 +37,8 @@ export async function loadWorld(signal: AbortSignal): Promise<Manifest> {
     if (manifest.version !== 2 || !/^world-[a-f0-9]{12}\.bin$/.test(manifest.binary) ||
         !Array.isArray(manifest.regions) || manifest.regions.length !== Object.keys(index).length ||
         new Set(manifest.regions.map(({ subregion }) => subregion)).size !== manifest.regions.length ||
-        manifest.regions.some(({ level, subregion, bounds, relief, terrain }) =>
-            !isLayerLevel(level) || index[subregion] !== level || !validSize(relief) ||
+        manifest.regions.some(({ level, subregion, bounds, relief, terrain, connections }) =>
+            !isLayerLevel(level) || index[subregion] !== level || !validSize(relief) || !validConnectionSurfaces(connections) ||
             !new RegExp('^' + level + '-[a-f0-9]{12}\\.bin$').test(terrain.binary) ||
             !terrain.batches.length || !terrain.batches.every(validSize) ||
             ![bounds.min, bounds.max].every((point) =>

@@ -1,6 +1,6 @@
 # Atlos 分层图
 
-主站开发服务可直接打开 `http://localhost:5173/layer/`。在 `talos` 执行 `pnpm dev:layers` 也可以使用独立入口 `http://127.0.0.1:5177/`。分层数据覆盖武陵 12 区、四号谷地 6 区及蚀像寻遗（Weekraid）。总桩办公室和首墩内部各有独立场景，可以从相应的地图入口往返。
+主站开发服务可直接打开 `http://localhost:5173/layer/`。在 `talos` 执行 `pnpm dev:layers` 也可以使用独立入口 `http://127.0.0.1:5177/`。分层数据覆盖武陵 12 区、四号谷地 6 区、帝江号和蚀像寻遗（Weekraid）。总桩办公室和首墩内部各有独立场景，可以从相应的地图入口往返。
 
 ## 视图与交互
 
@@ -32,7 +32,19 @@
 
 四号谷地白模预览使用原生 `Region01` 场景和六组 `map01_lvXXX` 建筑、底座预制件，包括原版山体的菲涅尔着色与彩色等高线、侵蚀点云、底座描边、建筑辉光和悬停动画。准备脚本保留网格的原始 UV 数据，并按 Unity 的纹理色彩空间、寻址方式和材质混合状态渲染。`LAYERS_VALLEY_SOURCE` 可指定包含 `scene.json`、`index.json`、`materials.json`、`textures.json` 以及 `meshes/`、`textures/` 的导出目录。未设置该环境变量时，预览使用分层地形和地标。
 
+武陵白模预览从游戏 VFS 加载 `Region02` 的山体、等高线、河流和长城，以及 `map02_lv001` 至 `map02_lv011` 和遂明 `indie_dg016` 的原生建筑与底座。遂明的预制件只有建筑，标签和拾取使用原生建筑网格。底座和辉光使用预制件指定的遮罩纹理，悬停过渡使用游戏的 `regionmap3d_map_hover` 曲线。准备过程将武陵纹理单独写入 `textures/region02/`，并验证 PNG 转为无损 WebP 后的 RGBA 数据。
+
+在 Layers 目录运行 `node export-region02-full.mjs --config <game-config> --out <output-dir>` 导出武陵（也可通过 `LAYERS_GAME_CONFIG`、`LAYERS_WULING_SOURCE` 与 `LAYERS_DIAL_SOURCE` 指定路径），提取旧水坝需要包含 `map02_lv011` 白模预制件的本地 VFS 资源。导出目录包含资源差异报告及独立的帝江号 `Spaceship` 装饰预制件。帝江号是独立地图资源，武陵区域清单没有对应的子区域入口。
+
+重新运行 `pnpm --dir talos/apps/layers dial:prepare` 生成 `atlos-wuling.json` 和带哈希的 `region02-*.bin`。`LAYERS_WULING_SOURCE` 可指定武陵导出目录，目录格式与四号谷地相同。未设置该环境变量时，使用授权 `webmap3d` 的武陵资产，缺失的子区域由分层地形和地标补齐。
+
 四号谷地与武陵大地图分别使用 `map01-ground-all.json` 和 `map02-ground-all.json`。独立场景使用各自的导航网格导出，例如蚀像寻遗使用 `dung01_wrdg001-navmesh.json`，由 noclip 的 `navmesh` 命令读取本机游戏数据生成。在本机使用的是同一 build GUID、不同内容哈希的导航网格快照。每份区域清单记录自己的几何来源，点位和地图配置使用 1.7.2。大地图的设施来自同构建的现有导出。
+
+帝江号（`Dijiang` / `DJ_1`）的地面读取 `base01_lv001-navmesh.json`。可用 Node 26 执行 `node talos/.cache/noclip/packages/extractor/src/cli.ts navmesh base01_lv001 -o <exports-dir>/base01_lv001-navmesh.json --config <game-config>` 生成与蚀像寻遗相同 build GUID 的导航快照。地名、点位和分层沿用 1.7.2 的地图配置，游戏未给帝江号主甲板单独定义地图楼层。中环穹顶和玻璃围栏以半透明呈现，舰桥座位、控制台和蚀像寻遗装置外框、支撑及控制器来自场景的原始中低 LOD。
+
+帝江号白模预览使用 `base01_lv001` 的完整外部舰体，以及 VFS 中 `Spaceship` 的纹理和十字装饰。舰体沿用飞白峰舰船的白模光照，点击舰体或舰名进入帝江号分区。准备脚本生成独立的 `atlos-dijiang.json` 和舰体网格包，并为横屏和竖屏调整取景。在分层目录包含 `DJ_1` 时，定位器可直接进入该场景。旧目录缺少此条目时使用平面地图。
+
+应龙关的分区预览和全局预览使用「桥梁」图例控制墨桥、墨墙和墨房的斜纹网格。墨桥保留原始桥面轮廓，沿外缘向下添加与普通桥梁同样厚度的侧壁和底面。分区预览的海拔游标按选中高度裁切这些网格。更新本地 Git 忽略的 `yinglung-ink-surfaces.json` 后运行 `pnpm data`，同步生成两种视图的清单。
 
 生成器在划分楼层前，按原始顶点和导航网格的跨格连接判断地面的连通性。成组的浮空小碎片只有在连到有效地形、点位或设施时才互相提供支撑。相邻台阶和跨区边缘受到保护。另有少量已核对的碎片按对应导出版本的源面编号过滤。入口高度和海拔色带基于场景的有效地面。
 

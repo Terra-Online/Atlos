@@ -13,6 +13,7 @@ import { loadLandmarks } from './landmark-source.mjs';
 import { labelHeight } from './label-height.mjs';
 import { packGeometry, writeWorld } from './generate-world.mjs';
 import { bridgeLinks, isBridgePlacement } from './bridge-links.mjs';
+import { loadYinglungInkSurfaces } from './ink-surfaces.mjs';
 import { ziplineLinks } from './zipline-links.mjs';
 import { regionTerrain } from './region-terrain.mjs';
 import { separateTerrain } from './terrain-seams.mjs';
@@ -32,7 +33,7 @@ const readGame = (path) => read(join(data, 'Json', path + '.json'));
 const readTextIds = async (table) => JSON.parse((await readFile(join(data, 'TableCfg', table + '.json'), 'utf8'))
     .replace(/("id"\s*:\s*)(-?\d{10,})/g, '$1"$2"'));
 
-const supportedRegions = ['Valley_4', 'Wuling', 'Weekraid_1'];
+const supportedRegions = ['Valley_4', 'Wuling', 'Weekraid_1', 'Dijiang'];
 const outdoorScenes = ['map01', 'map02'];
 const [mapRegions, terrain, catalog, navigation, textIds, descriptions, mapText, valleySubregions, wulingSubregions, regions] = await Promise.all([
     readGame('GameplayConfig/MapRegionTable'),
@@ -336,9 +337,11 @@ function jumpPath(device, template, support) {
     return { positions: [start, position], apex };
 }
 
-function facilityLinks(level, traversal, floorAt, waterLifts, bridges, launchers) {
-    const links = bridgeLinks(level, traversal, bridges).map((link) =>
-        ({ ...link, floors: [...new Set(link.positions.map(floorAt))] }));
+function facilityLinks(level, traversal, floorAt, waterLifts, bridges, launchers, ink) {
+    const links = [...bridgeLinks(level, traversal, bridges), ...ink].map((link) => {
+        const used = link.surface ? [...new Set(link.surface.indices)].map((index) => link.positions[index]) : link.positions;
+        return { ...link, floors: [...new Set(used.map(floorAt))] };
+    });
     const devices = new Map((traversal?.devices ?? []).filter((x) => x.level === level).map((device) => [device.id, device]));
     const supports = new Map((traversal?.staticSupports ?? []).filter((x) => x.level === level).map((support) => [support.id, support]));
     // The traversal snapshot covers the outdoor maps. Standalone stages still carry authored launcher placements.
@@ -413,6 +416,7 @@ function displayParts(parts, faces, floors, floorAt, shards, anchors, supports, 
 
 const traversalByScene = new Map([...outdoor].map(([scene, { traversal }]) => [scene, traversalAnchors(traversal)]));
 const landmarks = await loadLandmarks(releaseDir);
+const ink = await loadYinglungInkSurfaces(releaseDir, catalog.source);
 const levelsData = new Map();
 for (const level of levels.values()) {
     const { faces, source, kind, shards } = await geometryFor(level);
@@ -473,7 +477,8 @@ for (const level of levels.values()) {
     const files = await Promise.all([...sources].map(async (source) =>
         [source, await read(join(data, source.replace(/^Data\//, '')))]));
     const previewFiles = files.filter(([source]) => previewSources.has(source)).map(([, file]) => file);
-    const connections = facilityLinks(level.level, facilities, floorAt, waterLiftStops(previewFiles), level.bridges, level.launchers);
+    const connections = facilityLinks(level.level, facilities, floorAt, waterLiftStops(previewFiles), level.bridges, level.launchers,
+        level.level === ink.level ? ink.links : []);
     for (const { id, positions } of level.ziplines) {
         connections.push({ id, kind: 'zipline', positions, floors: [...new Set(positions.map(floorAt))] });
     }

@@ -56,7 +56,7 @@ test('locator destinations use indexed levels, portal metadata, and the shared s
             '@/services/map/subregionArea': area,
             './region': { isLayerLevel, readAsset },
         });
-    const { resolveLocatorTarget, confirmsInferredDestination } = module;
+    const { resolveLocatorTarget, resolvePlanarLocatorTarget, confirmsInferredDestination, confirmsOutdoorArrival } = module;
     const resolve = (mapId: string, levelId: string, options: { subregionKey?: string; lat?: number; lng?: number } = {},
         current?: { level: string; subregion: string; regionKey: string; portals: ReturnType<typeof edge>[] }) =>
         resolveLocatorTarget({ ...position, mapId, levelId, ...options }, index, current, new AbortController().signal);
@@ -97,11 +97,28 @@ test('locator destinations use indexed levels, portal metadata, and the shared s
         assert.equal(confirmsInferredDestination(sample, adjacent.destination, 11), false);
         assert.equal(confirmsInferredDestination(sample, first.destination, 12), false);
         assert.equal(confirmsInferredDestination(sample, first.destination, 11), true);
+        const previous = { ...position, mapId: 'map02', levelId: '', sequence: 10,
+            gameX: 0, gameY: 0, gameZ: 0, receivedAtMs: 100 };
+        assert.equal(confirmsOutdoorArrival(previous, first.destination, 10, index), false);
+        assert.equal(confirmsOutdoorArrival(previous, first.destination, 11, index), true);
+        assert.equal(confirmsOutdoorArrival({ ...previous, levelId: 'map02_lv002' }, first.destination, 11, index), false);
+    });
+
+    await t.test('waits for the index before choosing the exact Dijiang deck or planar fallback', async () => {
+        const withDijiang = { ...index, DJ_1: 'base01_lv001' };
+        const signal = new AbortController().signal;
+        const planar = { kind: 'planar', scope: { regionKey: 'Dijiang', subregionKey: null } };
+        for (const [mapId, levelId] of [['base01', 'base01_lv001'], ['base01', ''], ['', 'base01_lv001']]) {
+            const location = { ...position, mapId, levelId, subregionKey: 'DJ_1' };
+            assert.equal(resolvePlanarLocatorTarget(location), undefined);
+            assert.deepEqual(await resolveLocatorTarget(location, withDijiang, undefined, signal),
+                layers('Dijiang', 'DJ_1', 'base01_lv001'));
+            assert.deepEqual(await resolveLocatorTarget(location, index, undefined, signal), planar);
+        }
+        assert.deepEqual(await resolve('base01', 'base01_lv003'), planar);
     });
 
     await t.test('rejects conflicting, empty, unknown, and aborted lookups', async () => {
-        assert.deepEqual(await resolve('base01', 'base01_lv001'),
-            { kind: 'planar', scope: { regionKey: 'Dijiang', subregionKey: null } });
         for (const [mapId, levelId] of [
             ['', ''], ['map02', 'unknown'], ['map02', 'map01_lv001'], ['base01', 'map02_lv004'],
             ['map02_lv002', 'map02_lv004'], ['map01', 'map02'],

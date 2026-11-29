@@ -5,7 +5,8 @@ import { useAuthStore } from '@/store/auth';
 import useRegion from '@/store/region';
 import { REGION_DICT } from '@/data/map';
 import { createTrackerMarker, setTrackerBearing } from '@/services/map/locatorMarker';
-import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore, type LocatorPosition } from '@/store/locator';
+import { LOCATOR_RETURN_CURRENT_EVENT, locatorMovement, useLocatorStore, type LocatorConfirmation,
+    type LocatorPosition } from '@/store/locator';
 import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import {
     EFBackendError,
@@ -187,6 +188,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
     const lastSyncedRegionRef = useRef<string | null>(null);
     const lastSyncedSubregionRef = useRef<string | null>(null);
     const lastSceneKeyRef = useRef<string | null>(null);
+    const requestedConfirmations = useRef(new WeakSet<LocatorPosition>());
     const pendingLocatorFocusRef = useRef<L.LatLng | null>(null);
     const currentLocatorRegionRef = useRef<string | null>(null);
     const programmaticViewChangeRef = useRef(false);
@@ -226,15 +228,20 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
             return;
         }
         const binding = JSON.stringify([ownerVersion, config.baseUrl, config.roleId, config.serverId]);
-        if (bindingRef.current !== undefined && bindingRef.current !== binding) {
+        const positionBinding = useLocatorStore.getState().positionBinding;
+        if ((bindingRef.current !== undefined && bindingRef.current !== binding) ||
+            (positionBinding !== null && positionBinding !== binding)) {
             useLocatorStore.getState().setLastPosition(null);
+            useLocatorStore.setState({ detachAnchor: null });
         }
+        useLocatorStore.setState({ positionBinding: binding });
         bindingRef.current = binding;
         if (!map && !positionOnly) return;
 
         let disposed = false;
         const sessionGeneration = ++sessionGenerationRef.current;
         let pausedForPagehide = false;
+        let stopConfirmation: (() => void) | undefined;
         const isCurrentSession = () => !disposed && sessionGenerationRef.current === sessionGeneration
             && useAuthStore.getState().sessionOwnerVersion === ownerVersion;
 
@@ -265,6 +272,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
 
         const cleanupPolling = (reason = 'locator stopped') => {
             trackerRunningRef.current = false;
+            if (useLocatorStore.getState().confirmation) useLocatorStore.setState({ confirmation: null });
             if (pollTimerRef.current !== null) {
                 window.clearTimeout(pollTimerRef.current);
                 pollTimerRef.current = null;
@@ -568,6 +576,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
             if (disposed) return;
 
             const applyPositionUpdate = (payload: PositionResponse['data']) => {
+                if (useLocatorStore.getState().confirmation) useLocatorStore.setState({ confirmation: null });
                 if (payload?.isOnline === false) {
                     clearInitialConnectionBanner();
                     return;
@@ -596,10 +605,18 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
                     regionKey: locator.regionKey,
                     subregionKey: locator.subregionKey,
                 };
-                if (!map || !pane || !trackerLayer) {
-                    useLocatorStore.getState().setLastPosition(position);
-                    return;
-                }
+                const { viewMode, detachAnchor, lastPosition } = useLocatorStore.getState();
+                const changedScene = detachAnchor && position.regionKey &&
+                    (position.levelId || position.mapId) !== (detachAnchor.levelId || detachAnchor.mapId);
+                const changedDestination = detachAnchor && lastPosition && position.subregionKey &&
+                    position.subregionKey !== detachAnchor.subregionKey && position.subregionKey === lastPosition.subregionKey &&
+                    getPositionSceneKey(position) === getPositionSceneKey(lastPosition);
+                const resume = viewMode === 'detached' && config.centerOnPosition &&
+                    ((!positionOnly && map) || changedScene || changedDestination ||
+                        (detachAnchor && locatorMovement(detachAnchor, position)));
+                const mode = resume ? 'tracking' : viewMode;
+                useLocatorStore.getState().setLastPosition(position, mode);
+                if (!map || !pane || !trackerLayer) return;
                 currentLocatorRegionRef.current = locator.regionKey;
                 syncTrackerLayerVisibility(locator.regionKey);
                 let marker = markerRef.current;
@@ -614,10 +631,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
                 }
 
                 const mappedRegion = locator.regionKey;
-                // Keep strict centering active when entering 2D or enabling it while detached.
-                const locatorStore = useLocatorStore.getState();
-                if (config.centerOnPosition && locatorStore.viewMode === 'detached') locatorStore.setViewMode('tracking');
-                const tracking = useLocatorStore.getState().viewMode === 'tracking';
+                const tracking = mode === 'tracking';
                 const syncScene = config.locatorSync && tracking && sceneChanged;
                 const shouldFocusScene = Boolean(syncScene
                     && mappedRegion
@@ -648,8 +662,6 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
                     lastSyncedSubregionRef.current = locator.subregionKey;
                     shouldDeferFocus = true;
                 }
-
-                useLocatorStore.getState().setLastPosition(position);
 
                 lastSceneKeyRef.current = sceneKey;
 
@@ -683,6 +695,39 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
                 setTargetPosition(converted.latLng);
                 panLocatorIntoCenterBand(converted.latLng);
             };
+
+            if (positionOnly) {
+                let timer: ReturnType<typeof setTimeout> | undefined;
+                const schedule = (intent: LocatorConfirmation | null) => {
+                    clearTimeout(timer);
+                    const packet = useLocatorStore.getState().lastPosition;
+                    if (!intent || intent.binding !== binding || !packet || intent.sequence !== packet.sequence ||
+                        requestedConfirmations.current.has(packet)) return;
+                    const live = () => trackerRunningRef.current && isCurrentSession() &&
+                        useLocatorStore.getState().confirmation === intent &&
+                        useLocatorStore.getState().lastPosition === packet && intent.isLive();
+                    const read = async (attempt: number) => {
+                        if (!live()) return;
+                        requestedConfirmations.current.add(packet);
+                        try {
+                            const response = await getEFPosition();
+                            if (live()) applyPositionUpdate(response.data);
+                        } catch (error) {
+                            const transient = !(error instanceof EFBackendError) || error.status >= 500 ||
+                                error.code === 'ENDFIELD_POSITION_UNAVAILABLE';
+                            if (transient && live() && attempt < 3) {
+                                timer = setTimeout(() => void read(attempt + 1), 1000 * 2 ** attempt);
+                            }
+                        }
+                    };
+                    timer = setTimeout(() => void read(0), Math.max(0, packet.receivedAtMs + 2750 - performance.now()));
+                };
+                const unsubscribe = useLocatorStore.subscribe((state, previous) => {
+                    if (state.confirmation !== previous.confirmation) schedule(state.confirmation);
+                });
+                stopConfirmation = () => { clearTimeout(timer); unsubscribe(); };
+                schedule(useLocatorStore.getState().confirmation);
+            }
 
             const scheduleNextPoll = (delayMs: number) => {
                 if (!trackerRunningRef.current || !isCurrentSession()) return;
@@ -882,6 +927,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
             window.removeEventListener('pagehide', onPageHide);
             window.removeEventListener('pageshow', onPageShow);
             cleanupAnimation();
+            stopConfirmation?.();
             cleanupPolling(parseTrackerConfig() ? 'locator disposed' : 'locator stopped');
 
             map?.off('talos:regionSwitched', onRegionSwitched);

@@ -1,0 +1,381 @@
+{
+  "scene": "base01_lv001",
+  "generation": "99099d21a8a42e4856d1facad0cbc9ac",
+  "blob": 357,
+  "instances": [
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_04c_ECSMerged#0_1B7CCF5",
+      "id": 28822773,
+      "blob": 357,
+      "row": 167
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_04c (1)_ECSMerged#0_52C911C",
+      "id": 86806812,
+      "blob": 357,
+      "row": 168
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_04c (2)_ECSMerged#0_3152E67",
+      "id": 51719783,
+      "blob": 357,
+      "row": 169
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a_ECSMerged#0_2AEBE41",
+      "id": 45006401,
+      "blob": 357,
+      "row": 208
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (1)_ECSMerged#0_ABEE53",
+      "id": 11267667,
+      "blob": 357,
+      "row": 209
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (2)_ECSMerged#0_6C5DA1F",
+      "id": 113629727,
+      "blob": 357,
+      "row": 210
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (3)_ECSMerged#0_6DC9280",
+      "id": 115118720,
+      "blob": 357,
+      "row": 211
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (4)_ECSMerged#0_5D50833",
+      "id": 97847347,
+      "blob": 357,
+      "row": 212
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (5)_ECSMerged#0_46BE61B",
+      "id": 74180123,
+      "blob": 357,
+      "row": 213
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (36)_ECSMerged#0_54AF574",
+      "id": 88798580,
+      "blob": 357,
+      "row": 214
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (37)_ECSMerged#0_5009E6",
+      "id": 5245414,
+      "blob": 357,
+      "row": 215
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (38)_ECSMerged#0_5B87B09",
+      "id": 95976201,
+      "blob": 357,
+      "row": 216
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (39)_ECSMerged#0_1DBA54E",
+      "id": 31171918,
+      "blob": 357,
+      "row": 217
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (40)_ECSMerged#0_711EFDD",
+      "id": 118616029,
+      "blob": 357,
+      "row": 218
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (41)_ECSMerged#0_4FC63A9",
+      "id": 83649449,
+      "blob": 357,
+      "row": 219
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (6)_ECSMerged#0_35E3606",
+      "id": 56505862,
+      "blob": 357,
+      "row": 220
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (7)_ECSMerged#0_53F80B1",
+      "id": 88047793,
+      "blob": 357,
+      "row": 221
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (8)_ECSMerged#0_4FEC897",
+      "id": 83806359,
+      "blob": 357,
+      "row": 222
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (9)_ECSMerged#0_17DBCBB",
+      "id": 25017531,
+      "blob": 357,
+      "row": 223
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (10)_ECSMerged#0_8F2A7D",
+      "id": 9382525,
+      "blob": 357,
+      "row": 224
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (11)_ECSMerged#0_5ED846D",
+      "id": 99452013,
+      "blob": 357,
+      "row": 225
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (42)_ECSMerged#0_7997E08",
+      "id": 127499784,
+      "blob": 357,
+      "row": 226
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (43)_ECSMerged#0_582969E",
+      "id": 92444318,
+      "blob": 357,
+      "row": 227
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (44)_ECSMerged#0_37218C2",
+      "id": 57809090,
+      "blob": 357,
+      "row": 228
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (45)_ECSMerged#0_1D9A857",
+      "id": 31041623,
+      "blob": 357,
+      "row": 229
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (46)_ECSMerged#0_2F1910E",
+      "id": 49385742,
+      "blob": 357,
+      "row": 230
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (47)_ECSMerged#0_50865B9",
+      "id": 84436409,
+      "blob": 357,
+      "row": 231
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (12)_ECSMerged#0_754F965",
+      "id": 123009381,
+      "blob": 357,
+      "row": 232
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (13)_ECSMerged#0_5FED50C",
+      "id": 100586764,
+      "blob": 357,
+      "row": 233
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (14)_ECSMerged#0_787A40C",
+      "id": 126329868,
+      "blob": 357,
+      "row": 234
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (15)_ECSMerged#0_7A94832",
+      "id": 128534578,
+      "blob": 357,
+      "row": 235
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (16)_ECSMerged#0_2B8415B",
+      "id": 45629787,
+      "blob": 357,
+      "row": 236
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (17)_ECSMerged#0_42EB74",
+      "id": 4385652,
+      "blob": 357,
+      "row": 237
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (18)_ECSMerged#0_12DBE6B",
+      "id": 19775083,
+      "blob": 357,
+      "row": 238
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (19)_ECSMerged#0_2468104",
+      "id": 38174980,
+      "blob": 357,
+      "row": 239
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (20)_ECSMerged#0_719BF20",
+      "id": 119127840,
+      "blob": 357,
+      "row": 240
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (21)_ECSMerged#0_4A0A0CE",
+      "id": 77635790,
+      "blob": 357,
+      "row": 241
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (22)_ECSMerged#0_1F3229E",
+      "id": 32711326,
+      "blob": 357,
+      "row": 242
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04a (23)_ECSMerged#0_4A4BDD0",
+      "id": 77905360,
+      "blob": 357,
+      "row": 243
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_02_ECSMerged#0_7388DF3",
+      "id": 121146867,
+      "blob": 357,
+      "row": 280
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_04_ECSMerged#0_4E18EF1",
+      "id": 81891057,
+      "blob": 357,
+      "row": 554
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_07_ECSMerged#0_364B72F",
+      "id": 56932143,
+      "blob": 357,
+      "row": 562
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_07 (1)_ECSMerged#0_3E6C8DE",
+      "id": 65456350,
+      "blob": 357,
+      "row": 563
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_07 (2)_ECSMerged#0_142D551",
+      "id": 21157201,
+      "blob": 357,
+      "row": 564
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_03_ECSMerged#0_2959F57",
+      "id": 43360087,
+      "blob": 357,
+      "row": 928
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04b_ECSMerged#0_7A15BAB",
+      "id": 128015275,
+      "blob": 357,
+      "row": 974
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04b (3)_ECSMerged#0_796CBE",
+      "id": 7957694,
+      "blob": 357,
+      "row": 975
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_04b (4)_ECSMerged#0_49C0715",
+      "id": 77334293,
+      "blob": 357,
+      "row": 976
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_08_ECSMerged#0_695B0C5",
+      "id": 110473413,
+      "blob": 357,
+      "row": 1008
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_08 (1)_ECSMerged#0_3AA99B3",
+      "id": 61512115,
+      "blob": 357,
+      "row": 1009
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_08 (2)_ECSMerged#0_2932872",
+      "id": 43198578,
+      "blob": 357,
+      "row": 1010
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_05_ECSMerged#0_7847A5C",
+      "id": 126122588,
+      "blob": 357,
+      "row": 1117
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_05 (1)_ECSMerged#0_164814F",
+      "id": 23363919,
+      "blob": 357,
+      "row": 1118
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_05 (2)_ECSMerged#0_7B92628",
+      "id": 129574440,
+      "blob": 357,
+      "row": 1119
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_01_ECSMerged#0_5F2FF4B",
+      "id": 99811147,
+      "blob": 357,
+      "row": 1154
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_06_ECSMerged#0_1454E7D",
+      "id": 21319293,
+      "blob": 357,
+      "row": 1170
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_06 (1)_ECSMerged#0_2F6EF2E",
+      "id": 49737518,
+      "blob": 357,
+      "row": 1171
+    },
+    {
+      "name": "P_farmod_tundra_dijianghao+1_001_06 (2)_ECSMerged#0_1CC3937",
+      "id": 30161207,
+      "blob": 357,
+      "row": 1172
+    },
+    {
+      "name": "P_building_tundra_dijianghao+1_001_05_ECSMerged#0_544BE70",
+      "id": 88391280,
+      "blob": 357,
+      "row": 1212
+    }
+  ],
+  "unityBounds": {
+    "min": [
+      -665.30002549,
+      -1533.78060357,
+      -9434.38843378
+    ],
+    "max": [
+      988.85471138,
+      193.81385803,
+      2425.24305012
+    ]
+  },
+  "full": {
+    "vertices": 247525,
+    "indices": 603252
+  },
+  "simplified": {
+    "vertices": 14361,
+    "indices": 88131
+  }
+}

@@ -181,6 +181,22 @@ it('persists tracking options without losing the binding and keeps scope actions
     expect(api.disable).toHaveBeenCalledOnce(); expect(close).toHaveBeenCalledOnce();
 });
 
+it.each(['detached', 'off'] as const)('enabling centering handles the %s view mode', async (mode) => {
+    api.config = { ...api.config!, enabled: true, centerOnPosition: false };
+    const store = useLocatorStore.getState();
+    if (mode === 'detached') {
+        store.setLastPosition({ lat: 0, lng: 0, gameX: 1, gameY: 2, gameZ: 3,
+            mapId: 'map02', levelId: 'map02_lv010', sequence: 1, receivedAtMs: 100 });
+    }
+    store.setViewMode(mode);
+    if (mode === 'detached') expect(useLocatorStore.getState().detachAnchor?.sequence).toBe(1);
+    render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole('button', { name: 'locator.config.centerOnPosition' }));
+    expect(api.config?.centerOnPosition).toBe(true);
+    expect(useLocatorStore.getState()).toMatchObject({ viewMode: mode === 'detached' ? 'tracking' : 'off', detachAnchor: null });
+});
+
 it('dismisses the locator banner outside without clearing it on an inside pointer and removes its listener', () => {
     useLocatorStore.setState({ bannerKey: 'locator.connectionLost' });
     const view = render(<LocatorBanner />);

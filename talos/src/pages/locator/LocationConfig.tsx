@@ -6,6 +6,7 @@ import Modal from '@/component/modal/modal';
 import profileStyles from '@/component/shared/account/profile/profile.module.scss';
 import { Trigger } from '@/component/trigger/trigger';
 import { useAuthStore } from '@/store/auth';
+import { useLocatorStore } from '@/store/locator';
 import { useLocale, useTranslateUI } from '@/locale';
 import { docsLink, linksTpl } from '@/lib/i18n/docsLink';
 import {
@@ -111,6 +112,10 @@ const saveCenterOnPosition = (centerOnPosition: boolean, binding: EFBindingSumma
             ...current,
             centerOnPosition,
         });
+        if (centerOnPosition && !current.centerOnPosition && current.enabled) {
+            const locator = useLocatorStore.getState();
+            if (locator.viewMode === 'detached') locator.setViewMode('tracking');
+        }
         return;
     }
 

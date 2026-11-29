@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mountDijiang } from './dijiang.js';
 import { createEngine } from './engine.js';
 import { mountWeekraid } from './weekraid.js';
 
@@ -110,7 +111,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
         else await new Promise((resolve) => setTimeout(resolve, 0));
         signal.throwIfAborted();
     }
-    const modelRoot = built.buildings.parent;
+    const modelRoot = built.buildings?.parent;
     const template = (branch) => built.stats.terrainMats.find(({ mat }) => mat.defines[branch])?.mat;
     // These are the templates used by the full native scene. The other
     // regions can use their material definitions without constructing its meshes.
@@ -120,14 +121,14 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
         signal.addEventListener('abort', () => material.dispose(), { once: true });
         return material;
     };
-    const weekraid = !built.nativeRegion && regionKey === 'Weekraid_1'
-        ? mountWeekraid(built, materials, createMaterial) : undefined;
-    const building = weekraid ? undefined : built.nativeRegion ? template('_USE_BUILDING') : detachedMaterial('M_GreatWall');
-    const contour = weekraid ? undefined : built.nativeRegion ? template('_USE_CONTOUR') : detachedMaterial('M_countor_map02');
-    if (!weekraid && (!building || !contour)) throw new Error('webmap3d is missing the dial materials');
+    const diorama = regionKey === 'Dijiang' ? mountDijiang(built, materials, createMaterial, signal)
+        : !built.nativeRegion && regionKey === 'Weekraid_1' ? mountWeekraid(built, materials, createMaterial) : undefined;
+    const building = diorama ? undefined : built.nativeRegion ? template('_USE_BUILDING') : detachedMaterial('M_GreatWall');
+    const contour = diorama ? undefined : built.nativeRegion ? template('_USE_CONTOUR') : detachedMaterial('M_countor_map02');
+    if (!diorama && (!building || !contour)) throw new Error('webmap3d is missing the dial materials');
 
-    const extra = weekraid?.root ?? new THREE.Group();
-    if (!weekraid) {
+    const extra = diorama?.root ?? new THREE.Group();
+    if (!diorama) {
         // Supplemental areas in the native regions use the existing model coordinates.
         modelRoot.updateWorldMatrix(true, false);
         extra.matrix.copy(built.panel.matrixWorld).invert().multiply(modelRoot.matrixWorld);
@@ -139,12 +140,26 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
     const areas = new Map();
     const natives = new Map();
     const nativeSubregions = new Map();
-    const buildings = new Map(built.buildings.children.map((object) => [object.name, object]));
-    for (const ground of built.grounds.children) {
-        const level = /^(map0[12]_lv\d+)_ground/.exec(ground.name)?.[1];
+    const grounds = new Map(built.grounds?.children.map((object) => [object.name, object]));
+    for (const building of built.buildings?.children ?? []) {
+        const name = /^(map0[12]_(?:lv\d+|indie_dg\d+))_building\(Clone\)$/.exec(building.name)?.[1];
+        const level = name?.replace(/^map02_(?=indie_)/, '');
         if (!level) continue;
-        const building = buildings.get(level + '_building(Clone)');
-        if (building) natives.set(level, { ground, building });
+        const ground = grounds.get(name + '_ground(Clone)');
+        const modelBounds = new THREE.Box3();
+        building.traverseVisible((object) => {
+            if (!object.isMesh) return;
+            const materials = Array.isArray(object.material) ? object.material : [object.material];
+            if (materials.every((mat) => mat.defines?._USE_OUTLINE || mat.defines?._USE_OUTLINE_NATIVE)) return;
+            if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+            object.updateWorldMatrix(true, false);
+            modelBounds.union(object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld));
+        });
+        if (modelBounds.isEmpty()) continue;
+        const groundBounds = ground && new THREE.Box3().setFromObject(ground, true);
+        const anchor = (groundBounds?.isEmpty() === false ? groundBounds : modelBounds).getCenter(new THREE.Vector3());
+        const bounds = groundBounds ? modelBounds.union(groundBounds) : modelBounds;
+        natives.set(level, { anchor, bounds });
     }
     const hoverRay = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -161,7 +176,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
     const farthest = state.size;
     let resetSize = farthest;
     let resetCenter = state.center.clone();
-    if (weekraid) state.maxSize = resetSize;
+    if (diorama) state.maxSize = resetSize;
 
     const moveTo = (x, y, size) => {
         navigation.cancel();
@@ -188,29 +203,31 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
         navigation.center.x = THREE.MathUtils.clamp(navigation.center.x, resetCenter.x - horizontal, resetCenter.x + horizontal);
         navigation.center.y = THREE.MathUtils.clamp(navigation.center.y, resetCenter.y - travel, resetCenter.y + travel);
     });
-    if (weekraid) {
+    if (diorama) {
         bindViewportFit((aspect) => {
-            const size = weekraid.fitSize(aspect);
+            const size = diorama.fitSize(aspect);
             if (state.size === resetSize) state.size = size;
             else state.size = Math.min(state.size, size);
             state.maxSize = resetSize = size;
-            const offset = weekraid.viewportOffset(aspect) * size / state.size;
+            const offset = diorama.viewportOffset(aspect) * size / state.size;
             // Reserve space for the portrait legend while keeping the navigation origin fixed.
             if (offset) camera.setViewOffset(viewport.width, viewport.height, 0, viewport.height * offset,
                 viewport.width, viewport.height);
             else if (camera.view?.enabled) camera.clearViewOffset();
         });
-    } else if (nativeValley) {
+    } else if ((nativeValley || built.vfsWuling) && natives.size) {
         const bounds = new THREE.Box3();
-        for (const { ground, building } of natives.values()) {
-            bounds.expandByObject(ground, true);
-            // The glow quads are decorative and should not determine the interactive frame.
-            building.geometry.computeBoundingBox();
-            bounds.union(building.geometry.boundingBox.clone().applyMatrix4(building.matrixWorld));
+        for (const native of natives.values()) bounds.union(native.bounds);
+        if (built.vfsWuling) {
+            const center = bounds.getCenter(new THREE.Vector3());
+            resetCenter.set(center.x, center.y);
+            state.center.copy(resetCenter);
         }
         const halfWidth = Math.max(resetCenter.x - bounds.min.x, bounds.max.x - resetCenter.x);
+        const halfHeight = built.vfsWuling ? bounds.getSize(new THREE.Vector3()).y / 2 : 0;
         bindViewportFit((aspect) => {
-            const size = Math.max(farthest, halfWidth / aspect);
+            const padding = built.vfsWuling ? 1.08 : 1;
+            const size = Math.max(farthest, halfHeight * padding, halfWidth * padding / aspect);
             if (state.size === resetSize) state.size = size;
             else state.size = Math.min(state.size, size);
             state.maxSize = resetSize = size;
@@ -230,6 +247,14 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
         const bounds = new THREE.Box3();
         setTargetBounds(mesh, bounds);
         targets.push({ mesh, bounds });
+    }
+    if (diorama?.hull) {
+        const { hull } = diorama;
+        hull.userData.subregion = 'DJ_1';
+        addTarget(platforms, hull);
+        const entry = { mesh: hull, mat: hull.material };
+        built.stats.terrainMats.push(entry);
+        refreshNormalMats([entry]);
     }
     function refreshTargets() {
         for (const targets of [platforms, landmarks]) {
@@ -278,7 +303,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
             lastYaw = orbitYaw;
             onViewChange?.();
         }
-        if (weekraid?.updateHover(performance.now())) requestRender();
+        if (diorama?.updateHover(performance.now())) requestRender();
         const { width, height } = viewport;
         let changed = labelsDirty || width !== lastWidth || height !== lastHeight || state.size !== lastSize;
         if (!changed && view.equals(camera.matrixWorldInverse) && projection.equals(camera.projectionMatrix) &&
@@ -321,7 +346,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
         const cursor = subregion ? 'pointer' : '';
         if (!state.drag && !state.rotate && canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
         if (hover === subregion) return;
-        if (weekraid) weekraid.setHover(Boolean(subregion), performance.now());
+        if (diorama) diorama.setHover(Boolean(subregion), performance.now());
         else {
             setLightness(hover, 1);
             setLightness(subregion, 1.4);
@@ -390,43 +415,27 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
             let mapZ = (z) => -(z - (min[2] + max[2]) / 2) * .026;
             if (nativeDomain && supplied.length >= 3) {
                 const samples = supplied.map((entry) => {
-                    const anchor = new THREE.Box3().setFromObject(natives.get(entry.level).ground).getCenter(new THREE.Vector3());
-                    return { entry, anchor: modelRoot.worldToLocal(anchor) };
+                    return { entry, anchor: modelRoot.worldToLocal(natives.get(entry.level).anchor.clone()) };
                 });
                 mapX = regression(samples.map(({ entry, anchor }) => [xz(entry.bounds)[0], anchor.x]));
                 mapZ = regression(samples.map(({ entry, anchor }) => [xz(entry.bounds)[1], anchor.z]));
             }
-            const suimingAngle = -70 * Math.PI / 180;
-            const suimingCos = Math.cos(suimingAngle), suimingSin = Math.sin(suimingAngle);
-            const place = (entry) => {
-                const [centerX, centerZ] = xz(entry.bounds);
-                const minY = entry.bounds.min[1];
-                if (nativeDomain && entry.subregion === 'WL_16') {
-                    // Region02 Buildings mount plus the authored 遂明 prefab root.
-                    return (out, i, x, y, z) => {
-                        const dx = (x - centerX) * .018, dz = -(z - centerZ) * .018;
-                        out[i] = 45 + dx * suimingCos + dz * suimingSin;
-                        out[i + 1] = -6 + (y - minY) * .033;
-                        out[i + 2] = 25.9 - dx * suimingSin + dz * suimingCos;
-                    };
-                }
-                return (out, i, x, y, z) => {
-                    out[i] = mapX(x);
-                    out[i + 1] = -4 + (y - min[1]) * .033;
-                    out[i + 2] = mapZ(z);
-                };
+            const place = (out, i, x, y, z) => {
+                out[i] = mapX(x);
+                out[i + 1] = -4 + (y - min[1]) * .033;
+                out[i + 2] = mapZ(z);
             };
             for (const entry of regions) {
                 if (areas.has(entry.subregion)) continue;
                 const source = natives.get(entry.level);
                 const native = Boolean(source);
-                const nativeLevel = native ? entry.level.split('_')[1] : undefined;
+                const nativeLevel = native ? entry.level.replace(/^map0[12]_/, '') : undefined;
                 if (nativeLevel) nativeSubregions.set(nativeLevel, entry.subregion);
-                const project = native ? undefined : weekraid ? weekraid.project(entry.bounds) : place(entry);
+                const project = native || diorama?.hull ? undefined : diorama ? diorama.project(entry.bounds) : place;
                 const point = [];
-                if (project && !weekraid) project(point, 0, ...midpoint(entry, entry.bounds.max[1]));
-                const anchor = native ? new THREE.Box3().setFromObject(source.ground).getCenter(new THREE.Vector3())
-                    : weekraid ? weekraid.anchor() : new THREE.Vector3(...point);
+                if (project && !diorama) project(point, 0, ...midpoint(entry, entry.bounds.max[1]));
+                const anchor = native ? source.anchor
+                    : diorama ? diorama.anchor() : new THREE.Vector3(...point);
                 const label = { subregion: entry.subregion, x: 0, y: 0, inDepthRange: false, visible: false, priority: 0 };
                 labels.push(label);
                 areas.set(entry.subregion, { anchor, entry, native, nativeLevel, label, project, meshes: [] });
@@ -438,29 +447,30 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
             pickLabel = callbacks.pickLabel;
             bindFrame(update);
             requestRender();
-            return supplied.map(({ subregion }) => subregion);
+            return diorama?.hull ? ['DJ_1'] : supplied.map(({ subregion }) => subregion);
         },
         async addArea(subregion, ground, landmark) {
             const area = areas.get(subregion);
-            if (!area || area.native || area.meshes.length) return;
+            if (!area || area.native || area.meshes.length || diorama?.hull) return;
             await yieldTask();
             const { project } = area;
-            if (weekraid) {
+            if (diorama) {
                 const relief = await geometry([ground], project, yieldTask);
-                let tower;
+                let landmarksGeometry;
                 let mounted = false;
                 try {
-                    tower = landmark && await geometry([landmark.base, ...landmark.rotors], project, yieldTask);
+                    landmarksGeometry = landmark && await geometry([landmark.base, ...landmark.rotors], project, yieldTask);
                     signal.throwIfAborted();
                     if (area.meshes.length) return;
-                    const { mountain, platform, model } = weekraid.addArea(relief, tower);
+                    const { mountain, platform, model } = diorama.addArea(relief, landmarksGeometry, landmark?.styles);
                     mounted = true;
                     area.meshes.push(platform);
                     if (model) area.meshes.push(model);
                     for (const mesh of area.meshes) mesh.userData.subregion = subregion;
                     addTarget(platforms, platform);
                     if (model) addTarget(landmarks, model);
-                    const entries = [mountain, ...area.meshes].map((mesh) => ({ mesh, mat: mesh.material }));
+                    const entries = [mountain, ...area.meshes].filter(Boolean).flatMap((mesh) =>
+                        (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((mat) => ({ mesh, mat })));
                     built.stats.terrainMats.push(...entries);
                     refreshNormalMats(entries);
                     requestRender();
@@ -468,7 +478,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
                     // A navigation abort can arrive while landmark geometry is yielding.
                     if (!mounted) {
                         relief.dispose();
-                        tower?.dispose();
+                        landmarksGeometry?.dispose();
                     }
                 }
                 return;
@@ -508,7 +518,7 @@ function createOverview(canvas, engine, { built, picking, parallax, materials, c
         },
         async complete() {
             await yieldTask();
-            if (!built.nativeRegion && !weekraid) {
+            if (!built.nativeRegion && !diorama) {
                 const focus = new THREE.Box3().setFromObject(extra);
                 if (!focus.isEmpty()) {
                     resetCenter = focus.getCenter(new THREE.Vector3()).applyMatrix4(camera.matrixWorldInverse)

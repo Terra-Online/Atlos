@@ -30,6 +30,53 @@ async function setup(t: TestContext, respond: (file: string, signal: AbortSignal
     return { ...region, requests, files: () => requests.map(({ file }) => file) };
 }
 
+test('region and world loaders validate indexed bridge surfaces before caching', async (t) => {
+    const bridge = {
+        id: 'ink', kind: 'bridge', floors: [0], positions: [[0, 1, 0], [1, 1, 0], [0, 1, 1]],
+        surface: { indices: [0, 1, 2] },
+    };
+    const { floors: _, ...withoutFloors } = bridge;
+    let connections: unknown[] = [];
+    const layers = await setup(t, (file) => {
+        if (file.endsWith('.bin')) return geometry();
+        if (file === 'index.json') return Response.json(index);
+        if (file === 'world.json') {
+            return Response.json({ version: 2, binary: 'world-000000000000.bin', regions: [{
+                ...target, connections, terrain: { binary: manifest.binary, batches: manifest.batches },
+                relief: geometrySize, bounds: { min: [0, 0, 0], max: [1, 1, 1] },
+            }] });
+        }
+        assert.equal(file, target.level + '.json');
+        return Response.json({ ...manifest, connections });
+    });
+    const { loadWorld } = await importModule(t, new URL('../src/world.ts', import.meta.url), { './region': layers }) as
+        typeof import('../src/world.ts');
+    const { signal } = new AbortController();
+    for (const invalid of [
+        { ...bridge, surface: { indices: [0, 1] } },
+        { ...bridge, surface: { indices: [0, 1, 3] } },
+        { ...bridge, surface: { indices: [0, 1, 1.5] } },
+        { ...bridge, surface: { ...bridge.surface, deck: 'true' } },
+        { ...bridge, positions: [[0, 1, 0], [1, 'bad', 0], [0, 1, 1]] },
+        { ...bridge, kind: 'zipline' },
+        { ...bridge, surface: null },
+        withoutFloors,
+        { ...bridge, floors: null },
+        { ...bridge, floors: 0 },
+        { ...bridge, floors: ['0'] },
+        null,
+        'ink',
+    ]) {
+        connections = [invalid];
+        await assert.rejects(layers.loadRegion(target), /Unsupported layer map region data/, JSON.stringify(invalid));
+        await assert.rejects(loadWorld(signal), /Unsupported diorama overview data/, JSON.stringify(invalid));
+    }
+    assert.ok(layers.files().every((file) => !file.endsWith('.bin')));
+    connections = [bridge, { ...bridge, id: 'deck', surface: { ...bridge.surface, deck: true } }];
+    assert.deepEqual((await layers.loadRegion(target)).connections, connections);
+    assert.deepEqual((await loadWorld(signal)).regions[0].connections, connections);
+});
+
 test('the prefetched index is shared with live callers and the successful response is retained', async (t) => {
     const response = Promise.withResolvers<Response>();
     const { loadRegionIndex, requests } = await setup(t, () => response.promise);

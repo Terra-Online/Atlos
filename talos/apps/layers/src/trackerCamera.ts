@@ -1,5 +1,7 @@
 import { MathUtils, Spherical, Vector3 } from 'three';
+import { nearestAngle, Spring, wrapAngle } from './motion.ts';
 import type { Position } from './region';
+import type { LocatorViewMode } from '@/store/locator';
 
 export interface TrackerSample {
     level: string;
@@ -12,7 +14,18 @@ export interface TrackerView {
     follow: boolean;
     centerOnPosition: boolean;
     returnId: number;
+    mode?: LocatorViewMode;
+    bindingKey?: string;
+    preferences?: TrackerPreferences;
 }
+
+export interface TrackerPreferences {
+    yaw: number;
+    elevation: number;
+    zoomRatio: number;
+}
+
+export type TrackerSupport = { status: 'hit'; clearance: number } | { status: 'miss' };
 
 interface Pose {
     eye: Vector3;
@@ -29,6 +42,8 @@ interface Frame {
     minZoom: number;
     maxZoom: number;
     reducedMotion: boolean;
+    minPolarAngle?: number;
+    maxPolarAngle?: number;
 }
 
 interface Options {
@@ -36,442 +51,617 @@ interface Options {
     heightScale: number;
     span: number;
     defaultHeading: number;
+    defaultElevation?: number;
 }
 
-type Return = 'explicit' | 'follow';
-interface Flight {
-    orbit: Spherical;
-    target: Vector3;
-    zoom: number;
-    elapsed: number;
-    reason: Return;
+export interface ManualChannels {
+    orbit?: boolean;
+    zoom?: boolean;
 }
 
 const { clamp, degToRad, lerp } = MathUtils;
-const elevation = degToRad(30);
-const fallingElevation = degToRad(42);
-const maxTurnRate = degToRad(75);
 const angleEpsilon = 0.0001;
-const positionEpsilon = 0.0001;
+const stepTime = 1 / 120;
 const up = new Vector3(0, 1, 0);
-const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
-const ease = (t: number) => t * t * (3 - 2 * t);
-const blend = (dt: number, halfLife: number) => 1 - 2 ** (-dt / halfLife);
-const forward = (pose: Pose, fallback: number) => {
-    const x = pose.target.x - pose.eye.x, z = pose.target.z - pose.eye.z;
-    return Math.hypot(x, z) > positionEpsilon ? Math.atan2(x, z) : fallback;
-};
-
-class Spring {
-    value: number;
-    velocity = 0;
-
-    constructor(value: number) {
-        this.value = value;
-    }
-
-    snap(value: number) {
-        this.value = value;
-        this.velocity = 0;
-    }
-
-    step(target: number, dt: number, smoothTime: number, maxRate = Infinity, epsilon = positionEpsilon) {
-        const error = this.value - target;
-        if (Math.abs(error) <= epsilon && Math.abs(this.velocity) <= epsilon) {
-            this.snap(target);
-            return;
-        }
-        // Exact critically damped step. Keep velocity consistent with a rate-limited step.
-        const frequency = 2 / smoothTime;
-        const decay = Math.exp(-frequency * dt);
-        const slope = this.velocity + frequency * error;
-        const change = (error + slope * dt) * decay - error;
-        const step = clamp(change, -maxRate * dt, maxRate * dt);
-        this.value += step;
-        this.velocity = step === change ? (this.velocity - frequency * slope * dt) * decay : step / dt;
-    }
-}
+const axes = ['x', 'y', 'z'] as const;
+const springs = () => axes.map(() => new Spring(0));
+const vector = (channels: Spring[], out: Vector3) => out.set(channels[0].value, channels[1].value, channels[2].value);
+const snapVector = (channels: Spring[], value: Vector3) =>
+    axes.forEach((axis, index) => channels[index].snap(value[axis]));
+const moved = ([x, y, z]: Position, [a, b, c]: Position) =>
+    Math.hypot(x - a, z - c) >= 0.20 - 1e-9 || Math.abs(y - b) >= 0.40 - 1e-9;
 
 export function trackerZoom(frame: Omit<Frame, 'reducedMotion'>) {
     return clamp(frame.frameHeight * Math.min(frame.width - frame.left, frame.height - frame.bottom) /
         (100 * frame.height), frame.minZoom, frame.maxZoom);
 }
 
-export function createTrackerCamera({ world, span, heightScale, defaultHeading }: Options) {
-    const radius = Math.max(1, 2 * span);
+export function createTrackerCamera({ world, span, heightScale, defaultHeading, defaultElevation = degToRad(30) }: Options) {
+    const orbitRadius = Math.max(1, 2 * span);
     let view: TrackerView = { follow: false, centerOnPosition: true, returnId: 0 };
-    let chasing = false;
-    let returnPending: Return | undefined;
+    let following = false;
+    let oneShot = false;
+    let ownership: 'auto' | 'free' | 'returning' = 'auto';
+    let seed = true;
+    let centerOnce = true;
+    let held = false;
+    let settling = false;
+    let manualAnchor: TrackerSample | undefined;
+    let movedDuringGesture = false;
+    let manualChannels: ManualChannels = {};
+    let manualStart: Spherical | undefined;
+    let manualZoom = 1;
+    let manualFlight = false;
+    let worldYaw = defaultHeading;
+    let preferredElevation = defaultElevation;
+    let zoomRatio = 1;
+
     let sample: TrackerSample | undefined;
-    let previousTime: number | undefined;
-    let flight: Flight | undefined;
-
+    let motionSample: { dy: number; vy: number } | undefined;
+    let supportSample: TrackerSample | undefined;
+    let nearbySupport = false;
+    let highClearances = 0;
+    let strongVertical = 0;
+    let flight: 'grounded' | 'airborne' | 'landing' = 'grounded';
+    let landingAt = Infinity;
+    let automaticTurn = false;
+    let incumbent: Pick<TrackerPreferences, 'yaw' | 'elevation'> | undefined;
+    let clock: number | undefined;
+    let remainder = 0;
+    let frame: Frame | undefined;
+    let writing = false;
     const display = new Vector3();
-    const from = new Vector3();
+    const actualPosition = new Vector3();
     const destination = new Vector3();
-    const displacement = new Vector3();
-    let packetAge = 0;
-    let duration = 0;
-    let speedHold = 0;
+    const min = new Vector3();
+    const max = new Vector3();
+    const position = springs();
+    const cursorYaw = new Spring(defaultHeading);
+    const cursorPitch = new Spring(0);
+    let cursorHeading = defaultHeading;
+    let desiredPitch = 0;
+    let hasHeading = false;
+    let cadence = 1;
+    let movingUntil = -Infinity;
     let horizontalSpeed = 0;
-    let verticalSpeed = 0;
-    let anchor: TrackerSample | undefined;
-    let evidenceYaw = defaultHeading;
-    let filteredYaw = defaultHeading;
-    let targetYaw = defaultHeading;
-    let cursorTarget = defaultHeading;
-    let cursorYaw = defaultHeading;
-    let cursorPitchTarget = 0;
-    let cursorPitch = 0;
-    const yaw = new Spring(defaultHeading);
-    const pitch = new Spring(elevation);
-    const vertical = new Spring(0);
-    let oppositePackets = 0;
-    let turnSign = 1;
-    let reversalSign = 0;
-    let reversing = false;
-    let turning = false;
-    let falling = false;
-    let recovering = false;
-    let recoveryPackets = 0;
-    let lead = 0;
-    let dropLead = 0;
-    let recenter = true;
-    let jump = false;
-    let captureNextView = true;
 
-    const base = new Vector3();
-    const offset = new Vector3();
+    const yaw = new Spring(defaultHeading);
+    const elevation = new Spring(defaultElevation);
+    const radius = new Spring(orbitRadius);
+    const logZoom = new Spring(0);
+    const left = new Spring(0);
+    const bottom = new Spring(0);
+    const offset = springs();
+    const base = springs();
     const right = new Vector3();
     const screenUp = new Vector3();
     const depth = new Vector3();
-    const leadOffset = new Vector3();
-    const target = new Vector3();
-    const eye = new Vector3();
-    const pose = { eye, target, zoom: 1 };
+    const lead = new Vector3();
+    const correction = new Vector3();
+    const basePoint = new Vector3();
+    const delta = new Vector3();
+    const goal = new Vector3();
+    const pose = { eye: new Vector3(), target: new Vector3(), zoom: 1 };
+    const rendered = { position: new Vector3(), target: new Vector3(), yaw: 0, elevation: 0, radius: 1,
+        zoom: 0, heading: 0, pitch: 0, time: 0 };
+    // Retargets can insert a partial step between normal ticks. Keep enough history
+    // to interpolate one tick behind the clock across either kind of boundary.
+    const history = Array.from({ length: 4 }, () => ({
+        ...rendered, position: new Vector3(), target: new Vector3(),
+    }));
+    let historyIndex = 0;
+    let historyCount = 0;
 
-    const wantsCamera = () => chasing || Boolean(returnPending || flight);
-    const stop = () => {
-        chasing = false;
-        returnPending = undefined;
-        flight = undefined;
-        captureNextView = true;
+    const wantsCamera = () => (following || oneShot) && ownership !== 'free';
+    const canTrack = () => wantsCamera() && !held && Boolean(sample);
+    const moving = (time: number) => time < movingUntil;
+    const minElevation = (f: Frame) => Math.PI / 2 - (f.maxPolarAngle ?? Math.PI / 2);
+    const maxElevation = (f: Frame) => Math.PI / 2 - (f.minPolarAngle ?? 0);
+    const normalElevation = (f: Frame) => clamp(preferredElevation, minElevation(f), maxElevation(f));
+    const flightElevation = (f: Frame) => clamp(degToRad(74), minElevation(f),
+        Math.max(minElevation(f), maxElevation(f) - degToRad(1)));
+
+    const read = (out: typeof rendered) => {
+        out.position.copy(actualPosition);
+        out.heading = cursorYaw.value;
+        out.pitch = cursorPitch.value;
+        out.yaw = yaw.value;
+        out.elevation = elevation.value;
+        out.radius = radius.value;
+        out.zoom = logZoom.value;
+        vector(offset, out.target).add(view.centerOnPosition || centerOnce ? actualPosition : vector(base, basePoint));
     };
 
-    const captureView = (current: Pose) => {
-        const heading = forward(current, defaultHeading);
-        evidenceYaw = targetYaw = filteredYaw = cursorTarget = cursorYaw = heading;
-        yaw.snap(heading);
-        turnSign = 1;
-        oppositePackets = reversalSign = 0;
-        reversing = false;
-        turning = false;
+    const record = (time: number, reset = false) => {
+        if (reset) historyCount = 0;
+        if (historyCount && time - history[historyIndex].time < 1e-6) return;
+        historyIndex = (historyIndex + 1) % history.length;
+        historyCount = Math.min(historyCount + 1, history.length);
+        const entry = history[historyIndex];
+        read(entry);
+        entry.time = time;
     };
 
-    const acceptHeading = (heading: number, packetInterval: number) => {
-        cursorTarget += wrap(heading - cursorTarget);
-        const difference = wrap(heading - evidenceYaw);
-        const confirming = Math.abs(difference) > degToRad(145);
-        if (confirming) {
-            if (++oppositePackets < 2) return;
-            reversalSign = Math.abs(difference) >= degToRad(170) ? turnSign : Math.sign(difference);
-            reversing = true;
-        } else {
-            oppositePackets = 0;
+    const resetFlight = () => {
+        flight = 'grounded';
+        motionSample = supportSample = undefined;
+        nearbySupport = false;
+        highClearances = strongVertical = 0;
+        landingAt = Infinity;
+    };
+
+    const tick = (time: number, dt: number, instant: boolean) => {
+        if (!sample) return false;
+        if (flight === 'airborne' && time > sample.receivedAtMs + 4000) {
+            resetFlight();
+            flight = 'landing';
         }
-        const error = wrap(heading - yaw.value);
-        let next = yaw.value + error;
-        if (reversalSign && Math.abs(error) >= degToRad(60) && Math.sign(error) !== reversalSign) {
-            next += reversalSign * 2 * Math.PI;
+        const active = moving(time);
+        const move = (channel: Spring, to: number, smooth: number, error = angleEpsilon, speed = error, rate = Infinity) => {
+            if (instant) channel.snap(to);
+            else channel.step(to, dt, smooth, rate, error, speed);
+            return !channel.settled(to, error, speed);
+        };
+
+        let cursorBusy = false;
+        for (const [index, axis] of axes.entries()) {
+            const channel = position[index];
+            cursorBusy = move(channel, destination[axis], clamp(0.55 * cadence, 0.28, 0.78), 0.01, 0.03) || cursorBusy;
+            channel.constrain(min[axis], max[axis]);
         }
-        if (Math.abs(difference) > degToRad(8) && !reversalSign) turnSign = Math.sign(difference);
-        evidenceYaw = next;
-        // The first opposite packet supplied evidence for an entire packet interval.
-        // Release that evidence only on confirmation, with the spring's speed limit still in effect.
-        if (confirming) filteredYaw = lerp(filteredYaw, evidenceYaw, blend(packetInterval, 0.22));
-    };
+        vector(position, actualPosition);
+        cursorBusy = move(cursorYaw, cursorHeading, 0.07) || cursorBusy;
+        cursorBusy = move(cursorPitch, active ? desiredPitch : 0, 0.18) || cursorBusy;
+        if (flight === 'airborne' && supportSample === sample && time >= landingAt) {
+            flight = 'landing';
+            landingAt = Infinity;
+        }
+        if (!frame || !writing) return cursorBusy;
+        const f = frame;
+        const airborne = flight === 'airborne' && !f.reducedMotion;
+        const aimYaw = nearestAngle(worldYaw, yaw.value);
+        const yawBusy = move(yaw, aimYaw, 0.8, angleEpsilon, angleEpsilon, degToRad(25));
+        const pitchBusy = move(elevation, airborne ? flightElevation(f) : normalElevation(f),
+            airborne ? 0.45 : 0.9, angleEpsilon, angleEpsilon, degToRad(airborne ? 40 : 12));
+        let cameraBusy = yawBusy || pitchBusy;
+        elevation.constrain(minElevation(f), maxElevation(f));
+        cameraBusy = move(radius, orbitRadius, 0.27) || cameraBusy;
+        const zoom = clamp(trackerZoom(f) * zoomRatio, f.minZoom, f.maxZoom);
+        const targetZoom = airborne ? zoom * 1.30 : zoom;
+        const zoomBusy = move(logZoom, Math.log(targetZoom), airborne ? 0.35 : flight === 'landing' ? 0.7 : 0.28);
+        cameraBusy = zoomBusy || cameraBusy;
+        if (flight === 'landing' && !pitchBusy && !zoomBusy) flight = 'grounded';
+        if (automaticTurn && !yawBusy && !pitchBusy) {
+            automaticTurn = false;
+            incumbent = undefined;
+        }
+        cameraBusy = move(left, f.left, 0.25, 0.02) || cameraBusy;
+        cameraBusy = move(bottom, f.bottom, 0.25, 0.02) || cameraBusy;
 
-    const leaveFall = () => {
-        falling = false;
-        recovering = true;
-        recoveryPackets = 0;
-        cursorPitchTarget = 0;
-    };
-
-    const layout = (frame: Frame, theta: number, phi: number, zoom: number, fullCenter: boolean, dt: number) => {
-        offset.setFromSphericalCoords(radius, phi, theta);
-        depth.copy(offset).normalize();
+        depth.setFromSphericalCoords(1, Math.PI / 2 - elevation.value, yaw.value + Math.PI);
         right.crossVectors(up, depth).normalize();
         screenUp.crossVectors(depth, right);
-        const pixelsPerUnit = frame.height * zoom / frame.frameHeight;
-        const xLimit = (frame.width - frame.left) / (4 * pixelsPerUnit);
-        const yLimit = (frame.height - frame.bottom) / (4 * pixelsPerUnit);
-        leadOffset.set(Math.sin(yaw.value) * lead, 0, Math.cos(yaw.value) * lead);
-        let panning = false;
-        if (fullCenter || recenter) {
-            base.copy(display);
-            // Preserve the screen anchor while still keeping lead along the viewing ray.
-            const depthLead = leadOffset.dot(depth);
-            leadOffset.copy(depth).multiplyScalar(depthLead);
-        } else {
-            displacement.copy(display).sub(base).sub(leadOffset);
-            const x = displacement.dot(right), y = displacement.dot(screenUp);
-            const extraX = x - clamp(x, -xLimit, xLimit);
-            const extraY = y - clamp(y, -yLimit, yLimit);
-            const alpha = frame.reducedMotion || jump ? 1 : blend(dt, 0.10);
-            base.addScaledVector(right, Math.abs(extraX) <= positionEpsilon ? extraX : extraX * alpha)
-                .addScaledVector(screenUp, Math.abs(extraY) <= positionEpsilon ? extraY : extraY * alpha);
-            panning = Math.abs(extraX) > positionEpsilon || Math.abs(extraY) > positionEpsilon;
+        const ppu = f.height * Math.exp(logZoom.value) / f.frameHeight;
+        const tolerance = 0.25 / (Math.sqrt(3) * ppu);
+        const targetSpeed = tolerance;
+        const distance = active && flight !== 'airborne' && !f.reducedMotion ? Math.min(6, 0.35 * horizontalSpeed) : 0;
+        lead.set(Math.sin(cursorHeading) * distance, 0, Math.cos(cursorHeading) * distance);
+        const centered = centerOnce || view.centerOnPosition;
+        if (centered) lead.copy(depth).multiplyScalar(lead.dot(depth));
+        correction.copy(lead).addScaledVector(right, -left.value / (2 * ppu))
+            .addScaledVector(screenUp, -bottom.value / (2 * ppu));
+        if (!centered) {
+            vector(base, basePoint);
+            delta.copy(actualPosition).sub(basePoint).sub(lead);
+            const x = delta.dot(right), y = delta.dot(screenUp);
+            const xLimit = Math.max(1, f.width - left.value) / (4 * ppu);
+            const yLimit = Math.max(1, f.height - bottom.value) / (4 * ppu);
+            goal.copy(basePoint).addScaledVector(right, x - clamp(x, -xLimit, xLimit))
+                .addScaledVector(screenUp, y - clamp(y, -yLimit, yLimit));
+            for (const [index, axis] of axes.entries()) {
+                cameraBusy = move(base[index], goal[axis], 0.20, tolerance * 0.01, targetSpeed) || cameraBusy;
+            }
         }
-        recenter = false;
+        for (const [index, axis] of axes.entries()) {
+            cameraBusy = move(offset[index], correction[axis], ownership === 'returning' ? 0.27 : 0.25,
+                tolerance, targetSpeed) || cameraBusy;
+        }
+        if (!cameraBusy && centerOnce) {
+            snapVector(base, actualPosition);
+            centerOnce = false;
+        }
+        return cursorBusy || cameraBusy;
+    };
 
-        target.copy(base).add(leadOffset);
-        if (falling || recovering) target.y += vertical.value - display.y;
-        target.addScaledVector(right, -frame.left / (2 * pixelsPerUnit))
-            .addScaledVector(screenUp, -frame.bottom / (2 * pixelsPerUnit));
-        return panning;
+    let busy = false;
+    const advance = (now: number, event = false) => {
+        if (clock === undefined) clock = now;
+        now = Math.max(clock, now);
+        const elapsed = (now - clock) / 1000;
+        clock = now;
+        if (!sample) return;
+        if (elapsed > 2 || frame?.reducedMotion) {
+            busy = tick(now, 0, true);
+            remainder = 0;
+            record(now, true);
+            return;
+        }
+        remainder += elapsed;
+        while (remainder + 1e-10 >= stepTime) {
+            remainder = Math.max(0, remainder - stepTime);
+            const stepAt = now - remainder * 1000;
+            busy = tick(stepAt, stepTime, false);
+            record(stepAt);
+        }
+        if (event && remainder > 1e-9) {
+            busy = tick(now, remainder, false);
+            remainder = 0;
+            record(now);
+        }
+    };
+
+    const resetPreferences = (preferences?: TrackerPreferences) => {
+        worldYaw = preferences?.yaw ?? defaultHeading;
+        preferredElevation = preferences?.elevation ?? defaultElevation;
+        zoomRatio = preferences?.zoomRatio ?? 1;
+        automaticTurn = false;
+        incumbent = undefined;
+    };
+
+    const startReturn = () => {
+        ownership = 'returning';
+        seed = centerOnce = true;
+        writing = false;
+    };
+
+    const returnAfterMovement = () => {
+        if (!held && !settling && movedDuringGesture && ownership === 'free') {
+            startReturn();
+            return true;
+        }
+        return false;
+    };
+
+    let changedOrbit = false;
+    const settleManual = (current: Pose, f: Frame | undefined) => {
+        if (!manualStart || !f) return;
+        const orbit = new Spherical().setFromVector3(delta.copy(current.eye).sub(current.target));
+        const turn = wrapAngle(orbit.theta - manualStart.theta);
+        const tilt = manualStart.phi - orbit.phi;
+        if (manualChannels.orbit && (Math.abs(turn) > angleEpsilon || Math.abs(tilt) > angleEpsilon)) {
+            worldYaw = nearestAngle(orbit.theta - Math.PI, worldYaw);
+            preferredElevation = clamp(manualFlight ? preferredElevation + tilt : Math.PI / 2 - orbit.phi,
+                minElevation(f), maxElevation(f));
+            automaticTurn = false;
+            incumbent = undefined;
+            changedOrbit = true;
+        }
+        if (manualChannels.zoom && Math.abs(Math.log(current.zoom / manualZoom)) > angleEpsilon) {
+            const baseline = trackerZoom(f);
+            const ratio = manualFlight ? zoomRatio * current.zoom / manualZoom : current.zoom / baseline;
+            zoomRatio = Math.min(ratio, f.maxZoom / baseline);
+        }
+        manualStart = undefined;
+        manualChannels = {};
+    };
+
+    const seedPose = (current: Pose, f: Frame) => {
+        if (ownership === 'returning') settleManual(current, f);
+        const orbit = new Spherical().setFromVector3(delta.copy(current.eye).sub(current.target));
+        yaw.snap(nearestAngle(orbit.theta - Math.PI, worldYaw));
+        elevation.snap(Math.PI / 2 - orbit.phi);
+        radius.snap(orbit.radius);
+        logZoom.snap(Math.log(current.zoom));
+        snapVector(offset, delta.copy(current.target).sub(actualPosition));
+        left.snap(f.left);
+        bottom.snap(f.bottom);
+        centerOnce = true;
+        seed = false;
+        const resetTerrain = changedOrbit;
+        changedOrbit = false;
+        return resetTerrain;
     };
 
     return {
         get position() { return sample ? display : undefined; },
         get destination() { return sample ? destination : undefined; },
-        get ownsCamera() { return wantsCamera() && Boolean(sample); },
-        setSample(next: TrackerSample | null, current: Pose) {
-            if (!next) {
-                const changed = Boolean(sample);
-                sample = undefined;
-                anchor = undefined;
-                cursorPitchTarget = cursorPitch = 0;
-                returnPending ??= flight?.reason ?? (chasing ? 'follow' : undefined);
-                flight = undefined;
-                previousTime = undefined;
-                return changed ? 'reset' : false;
+        get ownsCamera() { return canTrack(); },
+        get isGestureHeld() { return held; },
+        get isFree() { return ownership === 'free'; },
+        get currentSample() { return sample; },
+        get preferences(): TrackerPreferences {
+            return { yaw: incumbent?.yaw ?? worldYaw, elevation: incumbent?.elevation ?? preferredElevation, zoomRatio };
+        },
+        setTerrain(yawOffset: number, elevationOffset: number) {
+            if (yawOffset || elevationOffset) {
+                incumbent = { yaw: worldYaw, elevation: preferredElevation };
+                worldYaw = nearestAngle(rendered.yaw + yawOffset, worldYaw);
+                preferredElevation = rendered.elevation + elevationOffset;
+                automaticTurn = true;
             }
-            if (sample?.level === next.level &&
-                (next.sequence <= sample.sequence || next.receivedAtMs <= sample.receivedAtMs)) return false;
+        },
+        terrainFrame() {
+            if (!frame || !canTrack() || frame.reducedMotion || flight !== 'grounded') return;
+            return {
+                position: display, heading: cursorHeading, speed: hasHeading && moving(rendered.time) ? horizontalSpeed : 0,
+                heightScale, turning: automaticTurn,
+                yaw: rendered.yaw, elevation: rendered.elevation, minElevation: minElevation(frame),
+                maxElevation: maxElevation(frame), framing: pose.zoom,
+                target: pose.target, radius: rendered.radius,
+            };
+        },
+        hold() {
+            if (!following || !view.centerOnPosition || held) return;
+            held = true;
+            if (!settling) {
+                manualAnchor = sample;
+                movedDuringGesture = false;
+            }
+            settling = false;
+            writing = false;
+            if (ownership !== 'free') seed = true;
+        },
+        beginManual(channels: ManualChannels, current: Pose) {
+            if (!following || !view.centerOnPosition) return false;
+            if (!held && !settling) {
+                manualAnchor = sample;
+                movedDuringGesture = false;
+            }
+            ownership = 'free';
+            if (!manualStart) {
+                manualStart = new Spherical().setFromVector3(delta.copy(current.eye).sub(current.target));
+                manualZoom = current.zoom;
+                manualFlight = flight !== 'grounded' && !frame?.reducedMotion;
+            }
+            seed = true;
+            writing = false;
+            manualChannels.orbit ||= channels.orbit;
+            manualChannels.zoom ||= channels.zoom;
+            return true;
+        },
+        release(settleOrbit = false, current?: Pose) {
+            if (!held) return;
+            held = false;
+            settling = settleOrbit && ownership === 'free';
+            if (!settling && current) settleManual(current, frame);
+            returnAfterMovement();
+        },
+        finishOrbit(current?: Pose) {
+            if (!settling) return false;
+            settling = false;
+            if (current) settleManual(current, frame);
+            return returnAfterMovement();
+        },
+        setSample(next: TrackerSample | null) {
+            if (!next) {
+                if (!sample) return false;
+                sample = undefined;
+                seed = centerOnce = true;
+                writing = false;
+                movingUntil = -Infinity;
+                resetFlight();
+                return 'reset';
+            }
             const prior = sample;
+            if (prior?.level === next.level &&
+                (next.sequence <= prior.sequence || next.receivedAtMs < prior.receivedAtMs)) return false;
+
+            advance(next.receivedAtMs, true);
             const dt = prior ? (next.receivedAtMs - prior.receivedAtMs) / 1000 : 0;
             const [x, y, z] = next.position;
             const dx = prior ? x - prior.position[0] : 0;
             const dy = prior ? y - prior.position[1] : 0;
             const dz = prior ? z - prior.position[2] : 0;
             const horizontal = Math.hypot(dx, dz);
+            const horizon = Math.min(dt, 2);
+            const sameLevel = prior?.level === next.level;
+            const teleport = sameLevel && (horizontal > Math.max(80, 45 * horizon) || Math.abs(dy) > Math.max(120, 75 * horizon));
+            const discontinuity = !sameLevel || teleport;
+            const gap = dt > 4;
             sample = next;
+            motionSample = undefined;
+            if (held || ownership === 'free') {
+                const anchor = manualAnchor ??= next;
+                if (teleport || (anchor.level === next.level && moved(next.position, anchor.position))) {
+                    movedDuringGesture = true;
+                    returnAfterMovement();
+                }
+            }
+            if (gap || discontinuity) {
+                cadence = 1;
+                horizontalSpeed = 0;
+                movingUntil = -Infinity;
+                hasHeading = false;
+                desiredPitch = 0;
+                resetFlight();
+                position.forEach((channel) => { channel.velocity = 0; });
+            }
+            const previousGoal = destination.clone();
             destination.copy(world(next.position));
-            packetAge = 0;
-            if (!prior || prior.level !== next.level || dt > 4 ||
-                horizontal > Math.max(80, 45 * dt) || Math.abs(dy) > Math.max(120, 75 * dt)) {
+            min.copy(actualPosition).min(previousGoal).min(destination);
+            max.copy(actualPosition).max(previousGoal).max(destination);
+            if (discontinuity) {
+                snapVector(position, destination);
+                actualPosition.copy(destination);
                 display.copy(destination);
-                vertical.snap(display.y);
-                pitch.snap(elevation);
-                anchor = next;
-                captureView(current);
-                cursorPitchTarget = cursorPitch = 0;
-                duration = speedHold = horizontalSpeed = verticalSpeed = lead = dropLead = recoveryPackets = 0;
-                falling = recovering = false;
-                recenter = true;
-                jump = Boolean(prior);
-                if (jump && flight) flight.target.copy(display);
+                min.copy(destination);
+                max.copy(destination);
+                cursorHeading = nearestAngle(teleport ? cursorYaw.value : defaultHeading, cursorYaw.value);
+                cursorYaw.snap(cursorHeading);
+                cursorPitch.snap(0);
+                if (wantsCamera()) startReturn();
+                record(clock ?? next.receivedAtMs, true);
                 return 'reset';
             }
+            if (gap) return 'sample';
 
-            from.copy(display);
-            duration = clamp(0.75 * dt, 0.12, 0.8);
-            speedHold = Math.max(duration, 1.25 * dt);
-            horizontalSpeed = horizontal / dt;
-            verticalSpeed = dy / dt;
-            if (verticalSpeed <= -5 && -dy / Math.max(horizontal, 0.8) >= 1.5) {
-                if (!falling) {
-                    if (!recovering) vertical.snap(display.y);
-                    evidenceYaw = targetYaw = filteredYaw = yaw.value;
-                    cursorTarget = cursorYaw;
-                    yaw.snap(yaw.value);
-                    oppositePackets = reversalSign = 0;
-                    reversing = false;
-                    turning = false;
-                }
-                falling = true;
-                recovering = false;
-                recoveryPackets = 0;
+            if (horizontal >= 0.15 - 1e-9) {
+                cursorHeading = nearestAngle(Math.atan2(dx, -dz), rendered.heading);
+                hasHeading = true;
             }
-            if (falling) {
-                if (verticalSpeed > -2) {
-                    if (++recoveryPackets >= 2) leaveFall();
-                } else recoveryPackets = 0;
-                cursorPitchTarget = verticalSpeed <= -2
-                    ? clamp(Math.atan2(dy * heightScale, Math.max(horizontal, 0.8)), -degToRad(68), -degToRad(25))
-                    : 0;
-                horizontalSpeed = 0;
-                anchor = next;
-                return 'sample';
-            }
-
-            const last = anchor ?? prior;
-            const anchorX = x - last.position[0], anchorY = y - last.position[1], anchorZ = z - last.position[2];
-            const distance = Math.hypot(anchorX, anchorZ);
-            if (horizontal < 0.8 || horizontalSpeed < 0.5) horizontalSpeed = 0;
-            if (distance >= 0.8) {
-                anchor = next;
-                const speed = distance * 1000 / (next.receivedAtMs - last.receivedAtMs);
-                if (speed >= 0.5) {
-                    horizontalSpeed = speed;
-                    cursorPitchTarget = Math.abs(anchorY) >= 0.25
-                        ? clamp(Math.atan2(anchorY * heightScale, distance), -degToRad(65), degToRad(65))
-                        : 0;
-                    // The injected projection preserves X and reflects the raw Z axis.
-                    acceptHeading(Math.atan2(anchorX, -anchorZ), dt);
-                    return 'sample';
+            if (dt > 0) {
+                motionSample = { dy, vy: dy / dt };
+                if (moved(next.position, prior.position)) cadence = 0.75 * cadence + 0.25 * clamp(dt, 0.5, 1.5);
+                horizontalSpeed = horizontal >= 0.15 - 1e-9 ? horizontal / dt : 0;
+                if (horizontalSpeed || Math.abs(dy) >= 0.15) {
+                    movingUntil = (clock ?? next.receivedAtMs) + 1250 * dt;
                 }
             }
-            if (Math.abs(dy) >= 0.8 && Math.abs(verticalSpeed) >= 1.5) {
-                anchor = next;
-                cursorPitchTarget = clamp(Math.atan2(dy * heightScale, Math.max(horizontal, 3.5)), -degToRad(50), degToRad(50));
-            } else {
-                cursorPitchTarget = 0;
-            }
-            oppositePackets = 0;
+            desiredPitch = clamp(Math.atan2(dy * heightScale, Math.max(horizontal, 0.15)), -degToRad(18), degToRad(18));
             return 'sample';
         },
-        land(clearance: number | undefined) {
-            if (!falling || clearance === undefined || clearance > 1.5 || Math.abs(verticalSpeed) >= 2) return false;
-            leaveFall();
+        invalidateSupport() {
+            supportSample = undefined;
+            nearbySupport = false;
+            highClearances = strongVertical = 0;
+            landingAt = Infinity;
+        },
+        setSupport(packet: TrackerSample, support: TrackerSupport, time: number) {
+            if (packet !== sample || packet === supportSample) return false;
+            if (supportSample && packet.sequence !== supportSample.sequence + 1) {
+                highClearances = strongVertical = 0;
+                landingAt = Infinity;
+            }
+            supportSample = packet;
+            const clearance = support.status === 'hit' ? support.clearance : undefined;
+            const { dy, vy } = motionSample ?? { dy: 0, vy: Infinity };
+            const low = clearance !== undefined && clearance <= 0.65;
+            const high = clearance !== undefined && clearance >= 2.5;
+            const strong = support.status === 'miss' && Math.abs(vy) >= 4 && Math.abs(dy) >= 2;
+            const direction = strong ? Math.sign(dy) : 0;
+            strongVertical = direction && (Math.sign(strongVertical) === direction ? strongVertical + direction : direction);
+            highClearances = high && nearbySupport ? highClearances + 1 : 0;
+            if (clearance !== undefined && clearance < 1.8) nearbySupport = true;
+            const launch = !!motionSample && (
+                (clearance !== undefined && clearance >= 1.8 && Math.abs(dy) >= 1 && Math.abs(vy) >= 1.8) ||
+                highClearances >= 2 || Math.abs(strongVertical) >= 2);
+            if (flight !== 'airborne' && launch) {
+                if (automaticTurn) {
+                    worldYaw = rendered.yaw;
+                    preferredElevation = rendered.elevation;
+                    yaw.snap(worldYaw);
+                    automaticTurn = false;
+                    incumbent = undefined;
+                }
+                flight = 'airborne';
+                landingAt = Infinity;
+                return true;
+            }
+            if (flight !== 'airborne') return false;
+            if (motionSample && low && Math.abs(vy) <= 1.2 && !launch) {
+                if (!Number.isFinite(landingAt)) landingAt = time + 600;
+            } else {
+                landingAt = Infinity;
+            }
             return true;
         },
         setView(next: TrackerView) {
+            const bindingChanged = next.bindingKey !== view.bindingKey;
             if (next.follow === view.follow && next.returnId === view.returnId &&
-                next.centerOnPosition === view.centerOnPosition) return false;
-            if (!next.follow && view.follow) {
-                chasing = false;
-                if (returnPending === 'follow') returnPending = undefined;
-                if (flight?.reason === 'follow') flight = undefined;
-            }
-            if (next.returnId !== view.returnId) returnPending = 'explicit';
-            else if (next.follow && !view.follow) returnPending ??= 'follow';
-            if (next.centerOnPosition !== view.centerOnPosition && next.centerOnPosition) recenter = true;
-            if (next.returnId !== view.returnId || next.follow !== view.follow) chasing = next.follow;
+                next.centerOnPosition === view.centerOnPosition && next.mode === view.mode && !bindingChanged) return false;
+            const explicit = next.returnId > 0 && next.returnId !== view.returnId;
+            if (bindingChanged) {
+                sample = manualAnchor = undefined;
+                ownership = 'auto';
+                held = settling = movedDuringGesture = writing = false;
+                manualStart = undefined;
+                manualChannels = {};
+                manualZoom = 1;
+                movingUntil = -Infinity;
+                resetFlight();
+                resetPreferences(next.preferences);
+                seed = centerOnce = true;
+                oneShot = explicit && !next.follow;
+            } else if (explicit || (next.follow && !view.follow)) {
+                manualChannels = {};
+                oneShot = explicit && !next.follow;
+                startReturn();
+            } else if (!next.follow || (!next.centerOnPosition && held)) {
+                ownership = 'auto';
+                oneShot = false;
+                held = settling = movedDuringGesture = false;
+                manualAnchor = undefined;
+                writing = false;
+            } else if (next.centerOnPosition !== view.centerOnPosition) startReturn();
+            if (next.mode === 'off') resetPreferences();
+            following = next.follow;
             view = next;
             return true;
         },
         detach() {
-            if (!wantsCamera()) return false;
-            stop();
+            if (!following && !oneShot) return false;
+            following = oneShot = held = settling = movedDuringGesture = writing = false;
+            manualAnchor = undefined;
+            manualStart = undefined;
+            manualChannels = {};
+            ownership = 'auto';
             return true;
         },
-        update(time: number, frame: Frame, current: Pose, canWrite = true) {
-            const dt = previousTime === undefined ? 0 : clamp((time - previousTime) / 1000, 0, 0.1);
-            previousTime = time;
-            let animating = false;
-            let result: Pose | undefined;
-            let moving = false;
-            if (sample) {
-                packetAge += dt;
-                if (frame.reducedMotion || packetAge >= duration) display.copy(destination);
-                else display.copy(from).lerp(destination, ease(packetAge / duration));
-
-                moving = packetAge < speedHold && (horizontalSpeed >= 0.5 || Math.abs(verticalSpeed) >= 0.5);
-                const desiredCursorPitch = moving ? cursorPitchTarget : 0;
-                const desiredLead = moving && !falling ? Math.min(6, 0.35 * horizontalSpeed) : 0;
-                const desiredDrop = moving && falling ? Math.min(6, 0.25 * Math.abs(verticalSpeed)) * heightScale : 0;
-                const targetPitch = falling ? fallingElevation : elevation;
-                const ownsCamera = canWrite && wantsCamera();
-                const zoom = trackerZoom(frame);
-                if (!ownsCamera) captureNextView = true;
-                else if (returnPending || captureNextView) {
-                    const orbit = new Spherical().setFromVector3(current.eye.clone().sub(current.target));
-                    // Preserve movement evidence gathered while the map had another camera owner.
-                    flight = { orbit, target: current.target.clone(), zoom: current.zoom, elapsed: 0,
-                        reason: returnPending ?? flight?.reason ?? 'follow' };
-                    returnPending = undefined;
-                    recenter = true;
-                    captureNextView = false;
-                }
-                if (frame.reducedMotion) {
-                    cursorYaw = cursorTarget;
-                    cursorPitch = desiredCursorPitch;
-                    pitch.snap(elevation);
-                    vertical.snap(display.y);
-                    lead = dropLead = 0;
-                } else if (dt > 0) {
-                    const steps = Math.ceil(dt * 60);
-                    const step = dt / steps;
-                    const visibleHeight = frame.frameHeight / zoom * (frame.height - frame.bottom) / frame.height;
-                    for (let i = 0; i < steps; i++) {
-                        if (!falling) {
-                            filteredYaw = lerp(filteredYaw, evidenceYaw, blend(step, 0.22));
-                            if (Math.abs(filteredYaw - evidenceYaw) < angleEpsilon) filteredYaw = evidenceYaw;
-                            const error = Math.abs(filteredYaw - targetYaw);
-                            if (error > degToRad(8)) turning = true;
-                            if (turning) {
-                                targetYaw = filteredYaw;
-                                if (Math.abs(evidenceYaw - targetYaw) <= degToRad(4) &&
-                                    Math.abs(yaw.value - evidenceYaw) <= degToRad(4)) {
-                                    targetYaw = evidenceYaw;
-                                    turning = false;
-                                }
-                            }
-                            const remaining = targetYaw - yaw.value;
-                            // Keep a confirmed reversal near the turn-rate limit a little longer. Taper
-                            // the lead out before the final approach so the exact heading stays the endpoint.
-                            const turnLead = reversing ? Math.sign(remaining) *
-                                clamp((Math.abs(remaining) - degToRad(5)) * 0.5, 0, degToRad(4)) : 0;
-                            yaw.step(targetYaw + turnLead, step, 0.40, maxTurnRate, angleEpsilon);
-                            if (reversalSign && Math.abs(evidenceYaw - yaw.value) < degToRad(60)) reversalSign = 0;
-                            if (reversing && Math.abs(remaining) <= degToRad(5)) reversing = false;
-                            cursorYaw = lerp(cursorYaw, cursorTarget, blend(step, 0.12));
-                            if (Math.abs(cursorYaw - cursorTarget) < angleEpsilon) cursorYaw = cursorTarget;
-                        }
-                        cursorPitch = lerp(cursorPitch, desiredCursorPitch, blend(step, 0.14));
-                        if (Math.abs(cursorPitch - desiredCursorPitch) < angleEpsilon) cursorPitch = desiredCursorPitch;
-                        lead = lerp(lead, desiredLead, blend(step, 0.20));
-                        dropLead = lerp(dropLead, desiredDrop, blend(step, 0.16));
-                        if (Math.abs(lead - desiredLead) < positionEpsilon) lead = desiredLead;
-                        if (Math.abs(dropLead - desiredDrop) < positionEpsilon) dropLead = desiredDrop;
-                        pitch.step(targetPitch, step, 0.50, Infinity, angleEpsilon);
-                        const goal = display.y - dropLead;
-                        const smoothTime = goal < vertical.value ? 0.22 : 0.45;
-                        if (falling || recovering) {
-                            vertical.step(goal, step,
-                                Math.abs(goal - vertical.value) > visibleHeight * 0.15 ? smoothTime * 0.55 : smoothTime);
-                        } else vertical.snap(display.y);
-                    }
-                }
-
-                animating = !frame.reducedMotion && (!display.equals(destination) ||
-                    cursorYaw !== cursorTarget || cursorPitch !== desiredCursorPitch || moving);
-                if (ownsCamera) {
-                    let theta = yaw.value + Math.PI;
-                    let phi = Math.PI / 2 - pitch.value;
-                    if (frame.reducedMotion) {
-                        theta = flight?.orbit.theta ?? Math.atan2(current.eye.x - current.target.x, current.eye.z - current.target.z);
-                        phi = Math.PI / 2 - elevation;
-                    }
-                    const fullCenter = Boolean(flight) || view.centerOnPosition;
-                    const panning = layout(frame, theta, phi, zoom, fullCenter, dt);
-                    pose.zoom = zoom;
-                    if (flight && !frame.reducedMotion) {
-                        flight.elapsed += dt;
-                        const phase = clamp(flight.elapsed / 0.55, 0, 1);
-                        const alpha = ease(phase);
-                        const turn = wrap(theta - flight.orbit.theta);
-                        offset.setFromSphericalCoords(lerp(flight.orbit.radius, radius, alpha),
-                            lerp(flight.orbit.phi, phi, alpha), flight.orbit.theta + turn * alpha);
-                        pose.zoom = lerp(flight.zoom, zoom, alpha);
-                        if (!jump) target.lerp(flight.target, 1 - alpha);
-                        if (phase === 1) flight = undefined;
-                    } else flight = undefined;
-                    eye.copy(target).add(offset);
-                    result = pose;
-                    jump = false;
-                    animating ||= !frame.reducedMotion && (Boolean(flight) || panning ||
-                        Math.abs(yaw.value - targetYaw) > angleEpsilon || Math.abs(yaw.velocity) > angleEpsilon ||
-                        (!falling && Math.abs(evidenceYaw - targetYaw) > degToRad(8)) ||
-                        pitch.value !== targetPitch || lead !== desiredLead || dropLead !== desiredDrop ||
-                        ((falling || recovering) && vertical.value !== display.y - dropLead));
-                }
-                if (recovering && pitch.value === elevation && vertical.value === display.y) recovering = false;
+        update(time: number, nextFrame: Frame, current: Pose, canWrite = true) {
+            const owns = canWrite && canTrack();
+            if (nextFrame.reducedMotion && automaticTurn) {
+                worldYaw = rendered.yaw;
+                preferredElevation = rendered.elevation;
+                automaticTurn = false;
+                incumbent = undefined;
             }
-            if (!animating) previousTime = undefined;
-            return { pose: result, position: sample ? display : undefined, heading: cursorYaw, pitch: cursorPitch, moving, animating };
+            // Advance with the previous layout and ownership before applying this frame's inputs.
+            if (!owns) writing = false;
+            advance(time);
+            const takingOwnership = owns && (!writing || seed);
+            const resetTerrain = takingOwnership && seedPose(current, nextFrame);
+            writing = owns;
+            frame = { ...nextFrame };
+            if (!sample) return { position: undefined, pose: undefined, heading: cursorYaw.value, pitch: 0,
+                moving: false, resetTerrain: false, animating: false, deadline: Infinity };
+            busy = tick(time, 0, frame.reducedMotion);
+            if (takingOwnership || frame.reducedMotion) {
+                remainder = 0;
+                record(clock ?? time, true);
+            }
+            read(rendered);
+            let from = rendered, to = rendered, alpha = 1;
+            if (busy && historyCount && !takingOwnership && !frame.reducedMotion) {
+                const presentation = (clock ?? time) - stepTime * 1000;
+                to = history[historyIndex];
+                from = to;
+                for (let i = 1; i < historyCount; i++) {
+                    from = history[(historyIndex + history.length - i) % history.length];
+                    if (from.time <= presentation) break;
+                    to = from;
+                }
+                if (from !== to) alpha = clamp((presentation - from.time) / (to.time - from.time), 0, 1);
+            }
+            display.copy(from.position).lerp(to.position, alpha);
+            rendered.heading = lerp(from.heading, to.heading, alpha);
+            rendered.yaw = lerp(from.yaw, to.yaw, alpha);
+            rendered.elevation = lerp(from.elevation, to.elevation, alpha);
+            rendered.radius = lerp(from.radius, to.radius, alpha);
+            rendered.time = time;
+            let result: Pose | undefined;
+            if (owns) {
+                pose.target.copy(from.target).lerp(to.target, alpha);
+                pose.eye.setFromSphericalCoords(lerp(from.radius, to.radius, alpha),
+                    Math.PI / 2 - lerp(from.elevation, to.elevation, alpha),
+                    lerp(from.yaw, to.yaw, alpha) + Math.PI).add(pose.target);
+                pose.zoom = Math.exp(lerp(from.zoom, to.zoom, alpha));
+                if (takingOwnership && !frame.reducedMotion) {
+                    pose.eye.copy(current.eye);
+                    pose.target.copy(current.target);
+                    pose.zoom = current.zoom;
+                }
+                result = pose;
+                if (!busy && ownership === 'returning') {
+                    ownership = 'auto';
+                    oneShot = false;
+                }
+            }
+            const active = moving(time) && !frame.reducedMotion;
+            return { position: display, heading: lerp(from.heading, to.heading, alpha),
+                pitch: lerp(from.pitch, to.pitch, alpha), moving: active,
+                pose: result, resetTerrain, animating: !frame.reducedMotion && busy,
+                deadline: Math.min(active ? movingUntil : Infinity, supportSample === sample ? landingAt : Infinity,
+                    flight === 'airborne' ? sample.receivedAtMs + 4000 : Infinity) };
         },
     };
 }

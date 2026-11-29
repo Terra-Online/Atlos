@@ -4,7 +4,8 @@ import { loadSubregionMarkers } from '@/data/marker';
 import { REGION_DICT } from '@/data/map';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
-import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore } from '@/store/locator';
+import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore, type LocatorConfirmation } from '@/store/locator';
+import { useAuthStore } from '@/store/auth';
 import useViewState, { type LayerView } from '@/store/viewState';
 import { LOCATOR_CONFIG_UPDATED_EVENT, readEFTrackerConf } from '@/services/endfield';
 import { hasLayerPreview, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
@@ -17,8 +18,8 @@ import { LayerLegend } from './LayerLegend';
 import { WorldCanvas, type OverviewScene } from './WorldCanvas';
 import type { WorldMode, WorldRegion } from './world';
 import type { MapScene, RegionView } from './scene';
-import type { TrackerSample, TrackerView } from './trackerCamera';
-import { confirmsInferredDestination, resolveLocatorTarget, resolveOutdoorLocatorTarget, resolvePlanarLocatorTarget, sameDestination, sharedOutdoorScene,
+import type { TrackerPreferences, TrackerSample, TrackerView } from './trackerCamera';
+import { confirmsOutdoorArrival, resolveLocatorTarget, resolveOutdoorLocatorTarget, resolvePlanarLocatorTarget, sameDestination, sharedOutdoorScene,
     type LocatorTarget } from './locatorTarget';
 import styles from './layers.module.scss';
 
@@ -26,6 +27,8 @@ const MemoizedMapControls = memo(MapControls);
 const emptyFloors: Floor[] = [];
 const emptyWorld: WorldRegion[] = [];
 const preloadDial = () => { void import('./dialScene').catch(() => {}); };
+const bindingKey = (config: ReturnType<typeof readEFTrackerConf>, owner: number) =>
+    JSON.stringify([owner, config?.baseUrl, config?.roleId, config?.serverId]);
 
 type Request = Destination & { pointId?: string; rememberMode?: boolean; locator?: { exact: boolean } };
 
@@ -62,7 +65,9 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
     const [request, setRequest] = useState<Request>();
     const [current, setCurrent] = useState<{ region: Region; destination: Destination; pointId?: string; view?: RegionView; remembered?: LayerView }>();
     const [overviewLegendRegion, setOverviewLegendRegion] = useState<Region>();
-    const [floor, setFloor] = useState<number | null>(null);
+    const [{ id: floor, explicit: floorExplicit }, setFloor] = useState<{ id: number | null; explicit: boolean }>({
+        id: null, explicit: true,
+    });
     const [elevation, setElevation] = useState<number | null>(null);
     const [error, setError] = useState<string>();
     const [attempt, setAttempt] = useState(0);
@@ -81,56 +86,154 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
     const [worldScene, setWorldScene] = useState<OverviewScene>();
     const worldRef = useRef<OverviewScene>(undefined);
     const lastPosition = useLocatorStore((state) => state.lastPosition);
+    const previousPosition = useLocatorStore((state) => state.previousPosition);
+    const positionBinding = useLocatorStore((state) => state.positionBinding);
     const viewMode = useLocatorStore((state) => state.viewMode);
     const [trackerConfig, setTrackerConfig] = useState(readEFTrackerConf);
-    const [returnId, setReturnId] = useState(0);
+    const owner = useAuthStore((state) => state.sessionOwnerVersion);
+    const binding = bindingKey(trackerConfig, owner);
+    const priorBinding = useRef(binding);
+    const stalePacket = useRef<typeof lastPosition>(null);
+    const changedBinding = priorBinding.current !== binding;
+    const packet = positionBinding !== null ? (positionBinding === binding ? lastPosition : null) :
+        changedBinding || lastPosition === stalePacket.current ? null : lastPosition;
+    const [gestureHeld, setGestureHeld] = useState(false);
+    const returnCounter = useRef(0);
+    const [activeReturnId, setActiveReturnId] = useState(0);
     const [pendingReturn, setPendingReturn] = useState(false);
     const returnIntent = useRef(false);
     const planarRequested = useRef(false);
     const locatorDestination = useRef<Destination>(undefined);
+    const locatorSource = useRef<{ packet: NonNullable<typeof lastPosition>; binding: string; exact: boolean }>(undefined);
+    const preferences = useRef<{ binding: string; view: TrackerPreferences }>(undefined);
     const adoptedRequests = useRef(new WeakMap<Request, { exact: boolean }>());
-    const previousInferred = useRef<{ destination: Destination; sequence: number; confirmed: boolean }>(undefined);
+    const surface = useRef<HTMLDivElement>(null);
+    const activePointers = useRef(new Set<number>());
+    const wheelQuiet = useRef<ReturnType<typeof setTimeout>>(undefined);
+    const interactionListeners = useRef(new Set<() => void>());
+    const interacting = useCallback(() => Boolean(activePointers.current.size || wheelQuiet.current !== undefined ||
+        sceneRef.current?.isGestureHeld), []);
+    const notifyInteraction = useCallback(() => {
+        setGestureHeld(interacting());
+        for (const listener of interactionListeners.current) listener();
+    }, [interacting]);
     const region = current?.region;
-    const { mapId, levelId, subregionKey } = lastPosition ?? {};
+    const { mapId, levelId, subregionKey } = packet ?? {};
     const spatial = mapId !== undefined && levelId !== undefined && sharedOutdoorScene(mapId, levelId);
     // Only a shared outdoor scene needs coordinates for destination resolution.
     const lat = spatial ? lastPosition?.lat : 0;
     const lng = spatial ? lastPosition?.lng : 0;
     const location = useMemo(() => mapId !== undefined && levelId !== undefined && lat !== undefined && lng !== undefined
-        ? { mapId, levelId, subregionKey, lat, lng } : undefined, [mapId, levelId, subregionKey, lat, lng]);
+        ? { mapId, levelId, subregionKey, lat, lng, binding } : undefined, [mapId, levelId, subregionKey, lat, lng, binding]);
     const [resolved, setResolved] = useState<{ location: NonNullable<typeof location>; target: LocatorTarget }>();
     const immediate = useMemo(() => location && (resolvePlanarLocatorTarget(location) ??
         (availableIndex && resolveOutdoorLocatorTarget(location, availableIndex))), [location, availableIndex]);
     const target = immediate ?? (resolved?.location === location ? resolved?.target : undefined);
-    const follow = viewMode === 'tracking' || pendingReturn;
-    const syncLocator = Boolean(trackerConfig?.enabled && trackerConfig.locatorSync);
+    const inferred = target?.kind === 'layers' && !target.exact ? target.destination : undefined;
+    const confirmed = !inferred || Boolean(packet && availableIndex &&
+        confirmsOutdoorArrival(previousPosition, inferred, packet.sequence, availableIndex));
+    const retainedSample = useRef<{ binding: string; mapId?: string; levelId?: string; region: Region; sample: TrackerSample }>(undefined);
+    useLayoutEffect(() => {
+        notifyInteraction();
+        return scene?.onGestureChange(notifyInteraction);
+    }, [scene, notifyInteraction]);
+    useLayoutEffect(() => {
+        const element = surface.current;
+        if (!element) return;
+        const owner = element.ownerDocument.defaultView ?? window;
+        const press = (event: PointerEvent) => {
+            activePointers.current.add(event.pointerId);
+            notifyInteraction();
+        };
+        const release = (event: PointerEvent) => {
+            if (activePointers.current.delete(event.pointerId)) queueMicrotask(notifyInteraction);
+        };
+        const reset = () => {
+            activePointers.current.clear();
+            clearTimeout(wheelQuiet.current);
+            wheelQuiet.current = undefined;
+            queueMicrotask(notifyInteraction);
+        };
+        const wheel = (event: WheelEvent) => {
+            if (!event.deltaX && !event.deltaY && !event.deltaZ) return;
+            clearTimeout(wheelQuiet.current);
+            wheelQuiet.current = setTimeout(() => {
+                wheelQuiet.current = undefined;
+                notifyInteraction();
+            }, 120);
+            notifyInteraction();
+        };
+        element.addEventListener('pointerdown', press, true);
+        element.addEventListener('lostpointercapture', release, true);
+        element.addEventListener('wheel', wheel, { capture: true, passive: true });
+        owner.addEventListener('pointerup', release, true);
+        owner.addEventListener('pointercancel', release, true);
+        owner.addEventListener('blur', reset);
+        return () => {
+            element.removeEventListener('pointerdown', press, true);
+            element.removeEventListener('lostpointercapture', release, true);
+            element.removeEventListener('wheel', wheel, true);
+            owner.removeEventListener('pointerup', release, true);
+            owner.removeEventListener('pointercancel', release, true);
+            owner.removeEventListener('blur', reset);
+            activePointers.current.clear();
+            clearTimeout(wheelQuiet.current);
+            wheelQuiet.current = undefined;
+        };
+    }, [notifyInteraction]);
+    const follow = Boolean(trackerConfig?.enabled && (viewMode === 'tracking' || pendingReturn));
     const finishReturn = useCallback(() => {
         returnIntent.current = false;
         setPendingReturn(false);
     }, []);
-    const detach = useCallback(() => {
+    const cancelReturn = useCallback(() => {
         finishReturn();
-        const store = useLocatorStore.getState();
-        if (store.viewMode === 'tracking') store.setViewMode('detached');
+        setActiveReturnId(0);
     }, [finishReturn]);
+    useLayoutEffect(() => {
+        if (priorBinding.current === binding) return;
+        priorBinding.current = binding;
+        stalePacket.current = lastPosition;
+        preferences.current = undefined;
+        cancelReturn();
+    }, [binding, lastPosition, cancelReturn]);
+    const detach = useCallback(() => {
+        cancelReturn();
+        const store = useLocatorStore.getState();
+        if (store.viewMode !== 'off') store.setViewMode('detached');
+    }, [cancelReturn]);
     const locatorNavigationActive = useCallback(() => {
         const config = readEFTrackerConf();
         return Boolean(config?.enabled && (returnIntent.current ||
-            (config.locatorSync && useLocatorStore.getState().viewMode === 'tracking')));
+            ((config.locatorSync || config.centerOnPosition) && useLocatorStore.getState().viewMode === 'tracking')));
     }, []);
+    const needsConfirmation = Boolean(inferred && !confirmed && !sameDestination(region, inferred) && locatorNavigationActive());
+    useEffect(() => {
+        if (!packet || !needsConfirmation) return;
+        const intent: LocatorConfirmation = {
+            binding,
+            sequence: packet.sequence,
+            isLive: () => locatorNavigationActive() &&
+                bindingKey(readEFTrackerConf(), useAuthStore.getState().sessionOwnerVersion) === binding,
+        };
+        useLocatorStore.setState({ confirmation: intent });
+        return () => {
+            if (useLocatorStore.getState().confirmation === intent) useLocatorStore.setState({ confirmation: null });
+        };
+    }, [packet, needsConfirmation, inferred?.level, inferred?.regionKey, inferred?.subregion, binding, locatorNavigationActive]);
     const selectFloor = useCallback((next: number | null) => {
         detach();
         setElevation(null);
-        setFloor(next);
+        setFloor({ id: next, explicit: true });
     }, [detach]);
     const selectElevation = useCallback((next: number | null) => {
         detach();
-        if (next !== null) setFloor(null);
+        if (next !== null) setFloor({ id: null, explicit: true });
         setElevation(next);
     }, [detach]);
     const handleCanvasFloor = useCallback((next: number | null) => {
         setElevation(null);
-        setFloor(next);
+        setFloor({ id: next, explicit: true });
     }, []);
     const travel = useCallback((next: Destination) => {
         detach();
@@ -139,6 +242,11 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
     }, [detach]);
 
     const setActiveScene = useCallback((next: MapScene | undefined) => {
+        if (!next) {
+            const view = sceneRef.current?.trackerPreferences;
+            const sceneBinding = sceneRef.current?.trackerBinding;
+            if (view && sceneBinding) preferences.current = { binding: sceneBinding, view };
+        }
         sceneRef.current = next;
         setScene(next);
     }, []);
@@ -148,13 +256,17 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
     }, []);
 
     useEffect(() => {
-        const updateConfig = () => setTrackerConfig(readEFTrackerConf());
+        const updateConfig = () => {
+            const config = readEFTrackerConf();
+            setTrackerConfig(config);
+            if (!config?.enabled) cancelReturn();
+        };
         const returnCurrent = () => {
             returnIntent.current = true;
             setPendingReturn(true);
-            setReturnId((id) => id + 1);
+            setActiveReturnId(++returnCounter.current);
             setElevation(null);
-            setFloor(null);
+            setFloor({ id: null, explicit: false });
         };
         window.addEventListener(LOCATOR_CONFIG_UPDATED_EVENT, updateConfig);
         window.addEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnCurrent);
@@ -162,15 +274,21 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             window.removeEventListener(LOCATOR_CONFIG_UPDATED_EVENT, updateConfig);
             window.removeEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnCurrent);
         };
-    }, []);
+    }, [cancelReturn]);
 
     useLayoutEffect(() => {
-        if (viewMode === 'tracking') {
+        if (viewMode === 'tracking' && !interacting()) {
             setElevation(null);
-            setFloor(null);
+            setFloor((current) => current.id === null && !current.explicit ? current : { id: null, explicit: false });
         }
-        if (viewMode === 'off') finishReturn();
-    }, [viewMode, finishReturn]);
+    }, [viewMode, gestureHeld, interacting]);
+
+    useLayoutEffect(() => {
+        if (viewMode === 'off') {
+            preferences.current = undefined;
+            cancelReturn();
+        }
+    }, [viewMode, cancelReturn]);
 
     const locatorVisible = viewMode !== 'off' || pendingReturn;
     useEffect(() => {
@@ -184,34 +302,24 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             if (!abort.signal.aborted) setResolved({ location, target: { kind: 'unresolved' } });
         });
         return () => abort.abort();
-    }, [location, locatorVisible, region, attempt, spatial, immediate, returnId]);
+    }, [location, locatorVisible, region, attempt, spatial, immediate, activeReturnId]);
 
     useLayoutEffect(() => {
-        if (lastPosition !== useLocatorStore.getState().lastPosition) return;
-        if (target?.kind !== 'layers') locatorDestination.current = undefined;
-        if (!lastPosition || !target) return;
-        let confirmed = true;
-        if (target.kind === 'layers' && !target.exact) {
-            const previous = previousInferred.current;
-            confirmed = previous?.sequence === lastPosition.sequence && sameDestination(previous.destination, target.destination)
-                ? previous.confirmed
-                : confirmsInferredDestination(previous, target.destination, lastPosition.sequence);
-            previousInferred.current = { destination: target.destination, sequence: lastPosition.sequence, confirmed };
-        } else {
-            previousInferred.current = undefined;
-        }
-
-        if ((!pendingReturn && (viewMode !== 'tracking' || !syncLocator)) || !locatorNavigationActive()) return;
+        if (packet && packet !== useLocatorStore.getState().lastPosition) return;
+        if (!packet || target?.kind !== 'layers' || !confirmed) locatorDestination.current = undefined;
+        if (!packet || !target) return;
+        if (!locatorNavigationActive()) return;
         if (target.kind === 'planar') {
+            if (interacting()) return;
             if (planarRequested.current) return;
             planarRequested.current = true;
             pendingRegion.current = undefined;
             setRequest(undefined);
             useLocatorStore.getState().setPendingPlanarFocus({
-                lat: lastPosition.lat, lng: lastPosition.lng,
+                lat: packet.lat, lng: packet.lng,
                 regionKey: target.scope.regionKey, subregionKey: target.scope.subregionKey,
             });
-            finishReturn();
+            cancelReturn();
             onSelectView('map', target.scope, true);
             return;
         }
@@ -219,13 +327,21 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
 
         const { destination, exact } = target;
         const isLoaded = sameDestination(region, destination);
-        if (!isLoaded && !confirmed) return;
+        if (!isLoaded && !confirmed) {
+            locatorDestination.current = undefined;
+            return;
+        }
         locatorDestination.current = destination;
+        locatorSource.current = { packet, binding, exact };
+        if (!isLoaded && request && sameDestination(request, destination) && !request.locator) {
+            adoptedRequests.current.set(request, { exact });
+        }
+        if (interacting()) return;
         pendingRegion.current = undefined;
         if (worldOpen && isLoaded) {
             setWorldRegionKey(undefined);
             setElevation(null);
-            setFloor(null);
+            setFloor({ id: null, explicit: false });
             setCurrent((value) => value && { ...value, remembered: undefined, pointId: undefined });
             writeLayerLocation({ regionKey: destination.regionKey, subregionKey: destination.subregion }, 'region');
             useMarkerStore.setState({ visibleSubregionKey: destination.subregion });
@@ -239,20 +355,18 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             if (pendingReturn) finishReturn();
         } else if (!sameDestination(request, destination)) {
             setElevation(null);
-            setFloor(null);
+            setFloor({ id: null, explicit: false });
             setRequest({ ...destination, locator: { exact } });
-        } else if (request && !request.locator && !adoptedRequests.current.has(request)) {
-            // Join an existing load for the same destination with locator arrival semantics.
-            adoptedRequests.current.set(request, { exact });
+        } else if (request && !request.locator) {
             setElevation(null);
-            setFloor(null);
+            setFloor({ id: null, explicit: false });
         }
-    }, [lastPosition, target, pendingReturn, viewMode, syncLocator, locatorNavigationActive,
-        finishReturn, onSelectView, region, request, worldOpen]);
+    }, [packet, target, binding, confirmed, gestureHeld, interacting, pendingReturn, viewMode, trackerConfig,
+        locatorNavigationActive, cancelReturn, finishReturn, onSelectView, region, request, worldOpen]);
 
     useLayoutEffect(() => {
         if (!request || request === current?.destination || (!request.locator && !adoptedRequests.current.has(request))) return;
-        const canNavigate = pendingReturn || (viewMode === 'tracking' && syncLocator);
+        const canNavigate = locatorNavigationActive();
         if (canNavigate && sameDestination(locatorDestination.current, request)) return;
         // Preserve a replacement queued by the locator effect in the same commit.
         setRequest((pending) => pending === request ? undefined : pending);
@@ -262,18 +376,31 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             pendingRegion.current = { scope: entryScope, replace: true };
             setAttempt((n) => n + 1);
         }
-    }, [viewMode, syncLocator, pendingReturn, request, current, target, entryScope, worldOpen]);
+    }, [viewMode, trackerConfig, pendingReturn, request, current, packet, target, confirmed, locatorNavigationActive, entryScope, worldOpen]);
 
     const destination = target?.kind === 'layers' ? target.destination : undefined;
-    const trackerSample = useMemo<TrackerSample | null>(() => lastPosition && viewMode !== 'off' && region
+    const showingLocator = Boolean(packet && trackerConfig?.enabled && locatorVisible && region);
+    const acceptedSample = useMemo<TrackerSample | null>(() => showingLocator && packet && region
         && sameDestination(region, destination) ? {
             level: region.level,
-            position: [lastPosition.gameX, lastPosition.gameY, lastPosition.gameZ],
-            sequence: lastPosition.sequence,
-            receivedAtMs: lastPosition.receivedAtMs,
-        } : null, [lastPosition, viewMode, region, destination]);
+            position: [packet.gameX, packet.gameY, packet.gameZ],
+            sequence: packet.sequence,
+            receivedAtMs: packet.receivedAtMs,
+        } : null, [showingLocator, packet, region, destination]);
+    const retained = retainedSample.current;
+    const compatiblePending = showingLocator && !target && retained?.binding === binding &&
+        retained.mapId === mapId && retained.levelId === levelId && retained.region === region;
+    const trackerSample = acceptedSample ?? (compatiblePending ? retained.sample : null);
+    useLayoutEffect(() => {
+        retainedSample.current = trackerSample && region ? { binding, mapId, levelId, region, sample: trackerSample } : undefined;
+    }, [binding, levelId, mapId, region, trackerSample]);
     const centerOnPosition = trackerConfig?.centerOnPosition ?? false;
-    const trackerView = useMemo<TrackerView>(() => ({ follow, centerOnPosition, returnId }), [follow, centerOnPosition, returnId]);
+    const returnId = trackerConfig?.enabled && !changedBinding ? activeReturnId : 0;
+    const trackerView = useMemo<TrackerView>(() => ({
+        follow, centerOnPosition, returnId, mode: viewMode, bindingKey: binding,
+        preferences: (sceneRef.current?.trackerBinding === binding ? sceneRef.current.trackerPreferences :
+            preferences.current?.binding === binding ? preferences.current.view : undefined),
+    }), [follow, centerOnPosition, returnId, viewMode, binding, region]);
 
     const openRegion = useCallback((scope: MapScope, available: RegionIndex, replace = false, pointLevel?: string) => {
         const target = indexedLayerDestination(scope, available, REGION_DICT[scope.regionKey].subregions);
@@ -328,11 +455,43 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
         void preloadMapFonts(request.regionKey).catch((reason: unknown) => console.warn('Layer map fonts unavailable:', reason));
         const prepared = worldRef.current?.readyTerrain(request.subregion);
         const locatorArrival = () => request.locator ?? adoptedRequests.current.get(request);
-        const canCommitLocator = () => locatorNavigationActive() && sameDestination(locatorDestination.current, request);
+        const canCommitLocator = () => {
+            const { lastPosition: live, previousPosition, positionBinding } = useLocatorStore.getState();
+            const source = locatorSource.current;
+            if (!live || !source || live.mapId !== source.packet.mapId || live.levelId !== source.packet.levelId ||
+                (positionBinding !== null ? positionBinding !== source.binding : live === stalePacket.current) ||
+                bindingKey(readEFTrackerConf(), useAuthStore.getState().sessionOwnerVersion) !== source.binding ||
+                !locatorNavigationActive() || !sameDestination(locatorDestination.current, request)) return false;
+            if (source.exact) return live.subregionKey === source.packet.subregionKey;
+            const available = index.current;
+            if (!available) return false;
+            const latest = resolveOutdoorLocatorTarget(live, available);
+            return latest?.kind === 'layers' && !latest.exact && sameDestination(latest.destination, request) &&
+                confirmsOutdoorArrival(previousPosition, latest.destination, live.sequence, available);
+        };
+        const discardInvalidLocator = (locator: ReturnType<typeof locatorArrival>) => {
+            if (abort.signal.aborted) return true;
+            if (!locator || canCommitLocator()) return false;
+            setRequest((pending) => pending === request ? undefined : pending);
+            setNavigating(false);
+            return true;
+        };
+        const awaitInteraction = () => new Promise<void>((resolve) => {
+            const finish = () => {
+                if (!abort.signal.aborted && interacting() && canCommitLocator()) return;
+                interactionListeners.current.delete(finish);
+                abort.signal.removeEventListener('abort', finish);
+                resolve();
+            };
+            interactionListeners.current.add(finish);
+            abort.signal.addEventListener('abort', finish, { once: true });
+            finish();
+        });
         void Promise.all([loadRegion(request, abort.signal, prepared), markers]).then(async ([region, points]) => {
             if (abort.signal.aborted) return;
             let locator = locatorArrival();
-            if (locator && !canCommitLocator()) return;
+            while (locator && !abort.signal.aborted && interacting() && canCommitLocator()) await awaitInteraction();
+            if (discardInvalidLocator(locator)) return;
             const activeScene = sceneRef.current;
             const world = worldRef.current;
             let view: RegionView | undefined;
@@ -340,17 +499,22 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
                 setNavigating(true);
                 await world.enter(region.subregion, abort.signal);
                 if (abort.signal.aborted) return;
-            } else if (!locator && activeScene && activeScene.level !== region.level) {
-                useViewState.getState().saveLayerView(activeScene.snapshotView());
+            } else if (activeScene && activeScene.level !== region.level) {
+                if (!locator && !locatorNavigationActive()) {
+                    const snapshot = activeScene.snapshotRememberedView();
+                    if (snapshot) useViewState.getState().saveLayerView(snapshot);
+                }
                 setNavigating(true);
                 view = await activeScene.navigate(region, request, abort.signal);
                 if (abort.signal.aborted) return;
             }
             locator = locatorArrival();
-            if (locator && !canCommitLocator()) return;
+            while (locator && !abort.signal.aborted && interacting() && canCommitLocator()) await awaitInteraction();
+            if (discardInvalidLocator(locator)) return;
             const saved = locator || activeScene || world || request.pointId ? undefined : useViewState.getState().getLayerView(region.subregion);
             const remembered = saved?.level === region.level ? saved.view : undefined;
-            const restoredFloor = useLocatorStore.getState().viewMode !== 'tracking' && remembered
+            const tracking = useLocatorStore.getState().viewMode === 'tracking';
+            const restoredFloor = !tracking && remembered
                 && region.floors.some(({ number }) => number === remembered.floor)
                 ? remembered.floor : null;
             useMarkerStore.setState((state) => ({
@@ -365,14 +529,16 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             if (!locator && request.rememberMode) onRememberMode?.(region.regionKey, 'region');
             writeLayerLocation({ regionKey: region.regionKey, subregionKey: region.subregion, pointId }, 'region');
             setElevation(null);
-            setFloor(restoredFloor);
+            setFloor({ id: restoredFloor, explicit: !locator && !tracking });
+            // Publishing a loaded region replaces the scene, including after a retry.
+            if (!locator || !returnIntent.current) setActiveReturnId(0);
             setNavigating(false);
             setWorldRegionKey(undefined);
             setCurrent({ region, destination: request, pointId, view, remembered: remembered && { ...remembered, floor: restoredFloor } });
         }).catch((reason: Error) => {
             if (!abort.signal.aborted) {
                 const locator = locatorArrival();
-                if (locator && !canCommitLocator()) return;
+                if (discardInvalidLocator(locator)) return;
                 const fallback = index.current?.[request.subregion];
                 if (!locator?.exact && !sceneRef.current && fallback && fallback !== request.level &&
                     reason.message.startsWith('Layer map data returned HTTP 404')) {
@@ -384,7 +550,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             }
         });
         return () => abort.abort();
-    }, [request, attempt, locatorNavigationActive, onRememberMode]);
+    }, [request, attempt, interacting, locatorNavigationActive, onRememberMode]);
 
     useEffect(() => {
         if (!request || !showLandmarks) return;
@@ -441,12 +607,21 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             setElevation(null);
             setWorldMode(mode);
             if (worldOpen) return;
-            const snapshot = sceneRef.current?.snapshotView();
-            if (snapshot) setCurrent((item) => item && { ...item, remembered: snapshot.view });
+            if (current) {
+                const saved = sceneRef.current?.snapshotRememberedView() ??
+                    useViewState.getState().getLayerView(current.region.subregion);
+                if (saved?.level === current.region.level) {
+                    const { view } = saved;
+                    const floor = current.region.floors.some(({ number }) => number === view.floor) ? view.floor : null;
+                    setCurrent((item) => item?.region === current.region ? { ...item, remembered: { ...view, floor } } : item);
+                }
+            }
         } else if (!current) {
             if (index.current) openRegion(scope, index.current, true);
             else pendingRegion.current = { scope, replace: true };
             return;
+        } else if (worldOpen && current.remembered) {
+            setFloor({ id: current.remembered.floor, explicit: true });
         }
         pendingRegion.current = undefined;
         setRequest(undefined);
@@ -462,7 +637,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             return;
         }
         setElevation(null);
-        setFloor(null);
+        setFloor({ id: null, explicit: true });
         sceneRef.current?.resetView();
     }, [detach, worldRegionKey]);
 
@@ -501,13 +676,13 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
     }, [onChromeChange, worldOpen, zoom, legend, controls]);
     useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
 
-    return <div className={styles.surface}>
+    return <div className={styles.surface} ref={surface}>
         {worldRegionKey ? <WorldCanvas key={worldRegionKey} mode={worldMode} regionKey={worldRegionKey}
             startRegion={current?.region.subregion ?? entryScope.subregionKey ?? undefined}
             busy={Boolean(request && !error)} error={error}
             onEnter={selectRegion} onScene={setActiveWorld} onRegions={setOverviewRegions} onHover={setHoveredArea} /> :
         <LayersCanvas key={current?.region.level} region={current?.region} arrival={current?.destination.arrival} pointId={current?.pointId}
-            view={current?.view} remembered={current?.remembered} navigating={navigating} floor={floor} onFloor={handleCanvasFloor}
+            view={current?.view} remembered={current?.remembered} navigating={navigating} floor={floor} floorExplicit={floorExplicit} onFloor={handleCanvasFloor}
             elevation={elevation} onElevation={selectElevation} onTravel={travel}
             trackerSample={trackerSample} trackerView={trackerView} onTrackerDetach={detach}
             onSceneReady={setActiveScene} error={error} retry={() => setAttempt((n) => n + 1)} />}

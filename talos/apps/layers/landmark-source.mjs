@@ -179,6 +179,77 @@ function spinAt(block, row) {
         (value, axis) => axis < 3 ? value + block.origin[axis] : value);
 }
 
+async function readLandmarkScene(pack, scene, generation) {
+    if (pack.manifest.generation !== generation) throw new Error('Unverified landmark placements for ' + scene);
+    const [chains, materials, geometries] = await Promise.all([pack.chains(), pack.materials(), pack.geometries()]);
+    const blocks = new Map(), meshes = new Map();
+    const readBlock = async (id) => {
+        if (!blocks.has(id)) blocks.set(id, await pack.readInstanceBlock(id));
+        return blocks.get(id);
+    };
+    const appendRow = async (output, block, row, {
+        pivot, blendedMaterials = [], submeshes, baked = false, verticalRotor = false,
+        minimumLod = pivot ? 3 : 2, assembly, restPose = false,
+    } = {}) => {
+        const draws = chains[block.chains[row]]?.draws.filter((draw) => {
+            const material = materials.entries[draw.material];
+            const geometry = geometries.entry(draw.geometry);
+            return draw.role === DrawRole.Lit && draw.particles === null && geometry.status === 'ready' &&
+                Boolean(geometry.animationFrames) === (baked || restPose) && material?.status === 'ready' &&
+                (material.renderQueue < 3000 || blendedMaterials.includes(draw.material)) &&
+                supportedMaterials.has(material.surface.kind) && (!submeshes || submeshes.includes(draw.submesh));
+        }) ?? [];
+        if (!draws.length) return false;
+        const lod = Math.min(...draws.filter(({ lod }) => lod >= minimumLod).map(({ lod }) => lod));
+        const chosen = Number.isFinite(lod) ? lod : Math.max(...draws.map(({ lod }) => lod));
+        let transform = block.transforms.subarray(row * 12, row * 12 + 12);
+        let origin = pivot ? block.origin.map((value, axis) => value - pivot[axis]) : block.origin;
+        if (assembly?.scale !== undefined) {
+            // Scale the complete landmark around a shared world-space anchor.
+            const { anchor, scale } = assembly;
+            origin = origin.map((value, axis) => anchor[axis] + (value - anchor[axis]) * scale);
+            transform = transform.map((value) => value * scale);
+        }
+        for (const draw of draws) {
+            if (draw.lod !== chosen) continue;
+            const geometry = geometries.blob(draw.geometry);
+            const key = restPose ? `${geometry}:rest` : geometry;
+            if (!meshes.has(key)) meshes.set(key, decode(await pack.readBlob(geometry), verticalRotor, restPose));
+            const mesh = meshes.get(key);
+            if (baked) {
+                const speed = mesh.rotation?.speed;
+                if (!speed || (output.speed && Math.abs(output.speed - speed) > 1e-4)) {
+                    throw new Error(`Incompatible landmark rotation at row ${row}`);
+                }
+                output.speed ??= speed;
+                if (verticalRotor) output.motion = mesh.rotation.motion;
+            }
+            appendDraw(output, mesh, draw, origin, transform);
+        }
+        return true;
+    };
+    return { readBlock, appendRow };
+}
+
+export async function loadSelectedAssembly(releaseDir, { scene, generation, blob, instances }) {
+    await MeshoptDecoder.ready;
+    await using pack = await PackedPackage.open(join(releaseDir, 'packages', scene));
+    const { readBlock, appendRow } = await readLandmarkScene(pack, scene, generation);
+    const block = await readBlock(blob);
+    const output = { positions: [], indices: [] };
+    const ids = new Set(), rows = new Set();
+    for (const instance of instances) {
+        const { blob: instanceBlob, row, id } = instance;
+        if (instanceBlob !== blob || !Number.isInteger(row) || row < 0 || row >= block.chains.length ||
+            !Number.isSafeInteger(id) || ids.has(id) || rows.has(row) || !await appendRow(output, block, row)) {
+            throw new Error(`Invalid assembly binding for ${scene}/${id} at ${instanceBlob}/${row}`);
+        }
+        ids.add(id);
+        rows.add(row);
+    }
+    return output;
+}
+
 export async function loadLandmarks(releaseDir) {
     // The instance coordinates and blob indices are bound to one package generation.
     const selection = JSON.parse(await readFile(new URL('./landmarks.json', import.meta.url), 'utf8'));
@@ -186,54 +257,7 @@ export async function loadLandmarks(releaseDir) {
     const landmarks = new Map();
     for (const [scene, { generation, levels }] of Object.entries(selection)) {
         await using pack = await PackedPackage.open(join(releaseDir, 'packages', scene));
-        if (pack.manifest.generation !== generation) throw new Error('Unverified landmark placements for ' + scene);
-        const [chains, materials, geometries] = await Promise.all([pack.chains(), pack.materials(), pack.geometries()]);
-        const blocks = new Map(), meshes = new Map();
-        const readBlock = async (id) => {
-            if (!blocks.has(id)) blocks.set(id, await pack.readInstanceBlock(id));
-            return blocks.get(id);
-        };
-        const appendRow = async (output, block, row, {
-            pivot, blendedMaterials = [], submeshes, baked = false, verticalRotor = false,
-            minimumLod = pivot ? 3 : 2, assembly, restPose = false,
-        } = {}) => {
-            const draws = chains[block.chains[row]]?.draws.filter((draw) => {
-                const material = materials.entries[draw.material];
-                const geometry = geometries.entry(draw.geometry);
-                return draw.role === DrawRole.Lit && draw.particles === null && geometry.status === 'ready' &&
-                    Boolean(geometry.animationFrames) === (baked || restPose) && material?.status === 'ready' &&
-                    (material.renderQueue < 3000 || blendedMaterials.includes(draw.material)) &&
-                    supportedMaterials.has(material.surface.kind) && (!submeshes || submeshes.includes(draw.submesh));
-            }) ?? [];
-            if (!draws.length) return false;
-            const lod = Math.min(...draws.filter(({ lod }) => lod >= minimumLod).map(({ lod }) => lod));
-            const chosen = Number.isFinite(lod) ? lod : Math.max(...draws.map(({ lod }) => lod));
-            let transform = block.transforms.subarray(row * 12, row * 12 + 12);
-            let origin = pivot ? block.origin.map((value, axis) => value - pivot[axis]) : block.origin;
-            if (assembly?.scale !== undefined) {
-                // Scale the complete landmark around a shared world-space anchor.
-                const { anchor, scale } = assembly;
-                origin = origin.map((value, axis) => anchor[axis] + (value - anchor[axis]) * scale);
-                transform = transform.map((value) => value * scale);
-            }
-            for (const draw of draws) {
-                if (draw.lod !== chosen) continue;
-                const geometry = geometries.blob(draw.geometry);
-                const key = restPose ? `${geometry}:rest` : geometry;
-                if (!meshes.has(key)) meshes.set(key, decode(await pack.readBlob(geometry), verticalRotor, restPose));
-                const mesh = meshes.get(key);
-                if (baked) {
-                    const speed = mesh.rotation?.speed;
-                    if (!speed || (output.speed && Math.abs(output.speed - speed) > 1e-4)) {
-                        throw new Error(`Incompatible landmark rotation at row ${row}`);
-                    }
-                    output.speed ??= speed;
-                    if (verticalRotor) output.motion = mesh.rotation.motion;
-                }
-                appendDraw(output, mesh, draw, origin, transform);
-            }
-            return true;
-        };
+        const { readBlock, appendRow } = await readLandmarkScene(pack, scene, generation);
         for (const [level, references] of Object.entries(levels)) {
             const output = { positions: [], indices: [], rotors: [], styles: [] };
             const instances = references.flatMap((reference) => reference.parts

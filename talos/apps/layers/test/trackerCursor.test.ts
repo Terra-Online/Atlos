@@ -5,7 +5,17 @@ import {
     PlaneGeometry, Vector3,
 } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { createTrackerCursor } from '../src/trackerCursor.ts';
+import { createTrackerCursor as createCursor } from '../src/trackerCursor.ts';
+import { createFloorQueries } from '../src/terrainOcclusion.ts';
+
+function createTrackerCursor(meshes: Mesh[], scale: number, dark: boolean) {
+    const floors = createFloorQueries(meshes);
+    const cursor = createCursor(floors, scale, dark);
+    return { ...cursor, update(frame: Parameters<typeof cursor.update>[0]) {
+        floors.sync();
+        return cursor.update(frame);
+    } };
+}
 
 const heightScale = 1.6;
 const fromAbove = new Vector3(0, -1, 0);
@@ -77,7 +87,7 @@ test('extruded 2D icon geometry, 3D yaw/pitch attitude, theme, occlusion pass, a
 
     assert.equal(body.rotation.order, 'YXZ');
     const heading = Math.PI / 2;
-    const pitch = Math.PI / 6;
+    const pitch = Math.PI / 10;
     const scaleSizes: number[] = [];
     for (const pixelsPerUnit of [5, 8, 20]) {
         update(rig, new Vector3(), 0, { heading, pitch, pixelsPerUnit });
@@ -90,7 +100,7 @@ test('extruded 2D icon geometry, 3D yaw/pitch attitude, theme, occlusion pass, a
     assert(nose.distanceTo(new Vector3(Math.cos(pitch), Math.sin(pitch), 0)) <= 1e-6);
     update(rig, new Vector3(), 0, { heading: 0, pitch: -Math.PI / 4 });
     const diveNose = new Vector3(0, 0, 1).applyEuler(body.rotation);
-    assert(diveNose.distanceTo(new Vector3(0, -Math.SQRT1_2, Math.SQRT1_2)) <= 1e-6);
+    assert(diveNose.distanceTo(new Vector3(0, -Math.sin(pitch), Math.cos(pitch))) <= 1e-6);
 
     update(rig, new Vector3(), 0, { pixelsPerUnit: 0.001 });
     assert.equal(body.scale.x, 20);
@@ -100,7 +110,7 @@ test('extruded 2D icon geometry, 3D yaw/pitch attitude, theme, occlusion pass, a
     t.diagnostic(`extruded icon L:W:H 1:${size.x.toFixed(2)}:${size.y.toFixed(2)}, ${facets.size} discrete normals, projected sizes ${scaleSizes.map((px) => px.toFixed(1)).join('/')} px, scale clamps 0.55–20`);
 });
 
-test('raycasts nearest visible floor below cursor and shares its raw ground clearance', (t) => {
+test('raycasts nearest visible floor below the cursor', (t) => {
     const ground = floor(2.4);
     const roof = floor(8.01);
     const lower = floor(-8);
@@ -117,33 +127,35 @@ test('raycasts nearest visible floor below cursor and shares its raw ground clea
     const base = groundOf(rig);
     const stem = base.children[2];
     const position = new Vector3(1.234, 8, -2.5);
-    assert.equal(update(rig, position), false);
+    assert.equal(update(rig, position), true);
+    update(rig, position, 800);
     assert(base.visible && stem.visible);
     const error = Math.abs(base.position.y - ground.position.y) / heightScale;
     assert(error <= 0.2);
-    assert(Math.abs(rig.groundClearance(position)! - 3.5) <= 0.2);
     assert(Math.abs(stem.position.y + stem.scale.y / 2 - (position.y - base.position.y)) < 1e-8);
 
     const onGround = new Vector3(1.234, ground.position.y, -2.5);
-    update(rig, onGround, 100);
+    update(rig, onGround, 900);
     assert.equal(base.visible, true);
     assert.equal(stem.visible, false);
-    assert(rig.groundClearance(onGround)! <= 0.2);
     ground.visible = false;
     rig.invalidateGround();
-    update(rig, onGround, 200);
+    update(rig, onGround, 1000);
+    assert.equal(base.visible, false, 'invalidated support is discarded before the next fade-in');
+    update(rig, onGround, 1800);
     assert.equal(base.position.y, lower.position.y);
 
-    update(rig, new Vector3(50, 9, 0), 300);
+    update(rig, new Vector3(50, 9, 0), 1900);
+    assert(base.visible, 'confirmed miss starts a fade');
+    update(rig, new Vector3(50, 9, 0), 2700);
     assert.equal(base.visible, false);
-    assert.equal(rig.groundClearance(new Vector3(50, 9, 0)), undefined);
-    update(rig, undefined, 400);
+    update(rig, undefined, 2800);
     assert.equal(rig.group.visible, false);
     const emptyRig = createTrackerCursor([], heightScale, true);
     t.after(emptyRig.dispose);
     assert.equal(update(emptyRig, position), false);
     assert.equal(groundOf(emptyRig).visible, false);
-    t.diagnostic(`ground plane error ${error.toFixed(6)} game units, 3.5-unit clearance, roof/hidden/muted excluded, void and empty floors hide the ground trio`);
+    t.diagnostic(`ground plane error ${error.toFixed(6)} game units, roof/hidden/muted excluded, void and empty floors hide the ground trio`);
 });
 
 test('ground probes are prefiltered and limited to ten per second with bounded settle motion', (t) => {

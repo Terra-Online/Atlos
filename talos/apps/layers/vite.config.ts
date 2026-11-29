@@ -58,8 +58,8 @@ function releaseRegions(directory: string): string[] {
     const pending = Object.entries<string>(index.regions);
     for (const [subregion, level] of pending) {
         if (
-            !/^(?:WL|VL|ES)_\d+$/.test(subregion) ||
-            !/^(?:map0[12]_lv|indie_dg|dung01_wrdg)\d{3}$/.test(level)
+            !/^(?:WL|VL|ES|DJ)_\d+$/.test(subregion) ||
+            !/^(?:map0[12]_lv|indie_dg|dung01_wrdg|base01_lv)\d{3}$/.test(level)
         )
             throw new Error(
                 `Invalid Layers destination: ${subregion}/${level}.`,

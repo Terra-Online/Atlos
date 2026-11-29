@@ -25,6 +25,16 @@ const yinglungPass = new Set([
 ]);
 
 const overrides = {
+    base01_lv001: {
+        contentHash: '23821a7611be5c0478dc4695d96fd74a',
+        // Four upper fragments above the playable Working Sector surface.
+        faces: new Set([
+            '2_163877767_NavMeshChunkData.asset/14/0',
+            '2_163877767_NavMeshChunkData.asset/14/1',
+            '2_163877767_NavMeshChunkData.asset/19/1',
+            '2_163877768_NavMeshChunkData.asset/15/0',
+        ]),
+    },
     map02_lv001: {
         contentHash: 'cc416477bb5fa5bb079191fa8f8924fc',
         // This detached 303 m patch sits above Jingyu Valley's landings.

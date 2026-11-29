@@ -1,4 +1,4 @@
-import { MOUSE, Quaternion, TOUCH, Vector3, type OrthographicCamera } from 'three';
+import { MOUSE, Quaternion, TOUCH, Vector3, type OrthographicCamera, type Spherical } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export function createOrbitControls(camera: OrthographicCamera, canvas: HTMLCanvasElement, motion: MediaQueryList) {
@@ -52,13 +52,31 @@ export function createOrbitControls(camera: OrthographicCamera, canvas: HTMLCanv
         if (releaseTimer !== undefined) clearRightDrag();
     }, capture);
 
+    // A browser can lose capture without dispatching the pointerup OrbitControls expects.
+    const clearPointers = () => {
+        controls.disconnect();
+        controls.connect(canvas);
+    };
+    const clearDamping = () => {
+        // OrbitControls.update() applies these pending deltas before resetting them.
+        const pending = controls as typeof controls & {
+            _sphericalDelta: Spherical;
+            _panOffset: Vector3;
+            _scale: number;
+            _performCursorZoom: boolean;
+        };
+        pending._sphericalDelta.set(0, 0, 0);
+        pending._panOffset.set(0, 0, 0);
+        pending._scale = 1;
+        pending._performCursorZoom = false;
+    };
     const dispose = controls.dispose.bind(controls);
     controls.dispose = () => {
         lifetime.abort();
         clearRightDrag();
         dispose();
     };
-    return controls;
+    return Object.assign(controls, { clearPointers, clearDamping });
 }
 
 const settleAngle = 1e-7;
@@ -112,6 +130,7 @@ export function createOrbitPivot(controls: OrbitControls<OrthographicCamera>, ca
     };
 
     return {
+        get isSettling() { return active && rotated && pointer === undefined; },
         start(id: number, pivot: Vector3) {
             pointer = id;
             active = true;

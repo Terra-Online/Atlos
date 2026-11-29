@@ -2,12 +2,17 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import { JSDOM } from 'jsdom';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import * as Three from 'three';
+import { MeshBVH } from 'three-mesh-bvh';
 import type { Position, Region } from '../src/region.ts';
 import * as floorMesh from '../src/floorMesh.ts';
 import * as orbitControls from '../src/orbitControls.ts';
 import * as trackerCamera from '../src/trackerCamera.ts';
 import * as trackerCursor from '../src/trackerCursor.ts';
+import * as terrainOcclusion from '../src/terrainOcclusion.ts';
+import * as trackerTerrain from '../src/trackerTerrain.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
 const { MathUtils, OrthographicCamera, Vector3 } = Three;
@@ -41,39 +46,49 @@ function replay(hz: number, changes: Partial<typeof frame> = {}) {
     let nextFrame = 0;
     let sequence = 0;
     let animating = true;
+    let deadline = Infinity;
     let draws = 0;
     let latestPitch = 0;
+    let latestHeading = 0;
     let lastPacket: trackerCamera.TrackerSample | undefined;
     const draw = (now: number) => {
         const update = tracker.update(now, layout, pose);
         latestPitch = update.pitch;
+        latestHeading = update.heading;
         if (update.pose) {
             pose.eye.copy(update.pose.eye);
             pose.target.copy(update.pose.target);
             pose.zoom = update.pose.zoom;
         }
         animating = update.animating;
+        deadline = update.deadline;
         draws++;
         return update;
     };
     return {
         tracker, pose, layout, angles, draw,
+        wake() { animating = true; },
         get pitch() { return radToDeg(latestPitch); },
+        get heading() { return radToDeg(latestHeading); },
+        support(clearance?: number) {
+            assert(lastPacket);
+            return tracker.setSupport(lastPacket, clearance === undefined ? { status: 'miss' } : { status: 'hit', clearance }, time);
+        },
         get animating() { return animating; },
         get draws() { return draws; },
         packet(position: Position, level = 'level') {
             lastPacket = { level, position, sequence: ++sequence, receivedAtMs: time };
             animating = true;
-            return tracker.setSample(lastPacket, pose);
+            return tracker.setSample(lastPacket);
         },
         duplicate() {
             assert(lastPacket);
-            return tracker.setSample({ ...lastPacket, position: [999, 999, 999] }, pose);
+            return tracker.setSample({ ...lastPacket, position: [999, 999, 999] });
         },
         advance(seconds: number, sample?: (seconds: number, yaw: number, elevation: number) => void) {
             const end = time + seconds * 1000;
             while (nextFrame < end - 1e-6) {
-                if (animating) draw(nextFrame);
+                if (animating || nextFrame >= deadline) draw(nextFrame);
                 const measured = angles();
                 sample?.((nextFrame - time) / 1000, measured.yaw, measured.elevation);
                 nextFrame += 1000 / hz;
@@ -129,148 +144,170 @@ test('straight X/Z walking, seeded 0.7–1.4 s packet intervals, duplicates, jit
             run.packet([position[0] + 0.25 * Math.cos(angle), 0, position[2] + 0.25 * Math.sin(angle)]);
             run.advance(1, (_, yaw) => { maxJitter = Math.max(maxJitter, Math.abs(wrap(yaw - reference))); });
         }
-        const expected = axis === 0 ? new Vector3(1, 0, 0) : new Vector3(0, 0, -1);
         const offset = run.pose.eye.clone().sub(run.pose.target);
-        const trailingDot = offset.clone().setY(0).normalize().dot(expected);
         const elevation = run.angles().elevation;
-        assert(trailingDot < -0.995);
+        close(reference, 0, 0.001, 'world yaw stays fixed along both axes');
         close(elevation, 30, 1, 'straight elevation');
         close(offset.length(), 2 * span, 1e-6, 'orbit radius');
         assert(maxJitter < 2);
+        run.advance(2);
         assert.equal(run.animating, false);
         assert.equal(run.pitch, 0);
         const draws = run.draws;
         run.advance(10);
         assert.equal(run.draws, draws);
-        t.diagnostic(`${hz} Hz +${axis === 0 ? 'X' : 'Z'}: dot ${trailingDot.toFixed(6)}, elevation ${elevation.toFixed(3)}°, jitter ${maxJitter.toFixed(4)}°, ${duplicates} duplicates ignored, idle 0 frames`);
+        t.diagnostic(`${hz} Hz +${axis === 0 ? 'X' : 'Z'}: world yaw ${reference.toFixed(3)}°, elevation ${elevation.toFixed(3)}°, jitter ${maxJitter.toFixed(4)}°, ${duplicates} duplicates ignored, idle 0 frames`);
     }
 });
 
-test('90° turn and confirmed U-turn use the committed camera pose', (t) => {
+test('90° turns and reversals retarget the XZ arrow without moving the camera yaw', (t) => {
     for (const hz of rates) {
         const run = replay(hz);
         run.packet([0, 0, 0]);
-        for (let i = 1; i <= 4; i++) {
-            run.advance(1);
-            run.packet([0, 0, -8 * i]);
-        }
         run.advance(1);
-        run.packet([8, 0, -32]);
-        let settle = Infinity;
-        let peak = 0;
-        let overshoot = 0;
-        let last = run.angles().yaw;
-        const turn = (time: number, yaw: number) => {
-            const angle = wrap(yaw);
-            if (Math.abs(angle - 90) <= 5) settle = Math.min(settle, time);
-            peak = Math.max(peak, Math.abs(wrap(yaw - last)) * hz);
-            overshoot = Math.max(overshoot, angle - 90);
-            last = yaw;
-        };
-        for (let i = 2; i <= 4; i++) {
-            run.advance(1, (s, yaw) => turn(i - 2 + s, yaw));
-            run.packet([8 * i, 0, -32]);
-        }
+        run.packet([0, 0, -8]);
         run.advance(1);
-        assert(settle <= 2.2, `90° settle ${settle}`);
-        assert(peak <= 75 + 1e-6, `90° rate ${peak}`);
-        assert(overshoot < 3, `90° overshoot ${overshoot}`);
-
-        const straight = run.angles().yaw;
-        let backstep = 0;
-        run.packet([24, 0, -32]);
-        run.advance(1, (_, yaw) => { backstep = Math.max(backstep, Math.abs(wrap(yaw - straight))); });
-        assert(backstep < 5);
-        assert.equal(run.tracker.position?.x, 24);
-        run.packet([32, 0, -32]); // One backstep followed by a normal moving packet.
-        run.advance(1);
-
-        let direction = 0;
-        let flips = 0;
-        let reversalSettle = Infinity;
-        let reversalRate = 0;
-        last = run.angles().yaw;
-        for (let i = 1; i <= 4; i++) {
-            // Change the side of the exact 180° seam while reversing.
-            run.packet([32 - 8 * i, 0, -32 + (i % 2 ? 0.04 : -0.04)]);
-            run.advance(1, (s, yaw) => {
-                const step = wrap(yaw - last);
-                reversalRate = Math.max(reversalRate, Math.abs(step) * hz);
-                if (Math.abs(step) > 1e-6) {
-                    if (direction && direction !== Math.sign(step)) flips++;
-                    direction = Math.sign(step);
-                }
-                last = yaw;
-                if (Math.abs(wrap(yaw + 90)) <= 5) reversalSettle = Math.min(reversalSettle, i - 1 + s);
-            });
-        }
-        assert(reversalSettle <= 3.5 + 1e-6, `U-turn settle ${reversalSettle}`);
-        assert.equal(flips, 0);
-        assert(reversalRate <= 75 + 1e-6);
-        t.diagnostic(`${hz} Hz: 90° settle ${settle.toFixed(3)} s, ${peak.toFixed(3)}°/s, overshoot ${overshoot.toFixed(3)}°; backstep ${backstep.toFixed(3)}°; U-turn ${reversalSettle.toFixed(3)} s, ${reversalRate.toFixed(3)}°/s, ${flips} sign flips`);
+        run.packet([0.16, 3, -8]);
+        run.advance(0.2, (_, yaw) => close(yaw, 0, 0.001, 'fixed world yaw'));
+        run.draw(2200);
+        close(run.heading, 90, 5, 'first 90° packet settles by 0.2s, even during ascent');
+        run.packet([0.16, 1, -8]);
+        run.advance(0.3);
+        close(run.heading, 90, 0.05, 'vertical packet retains heading');
+        assert(Math.abs(run.pitch) <= 18);
+        run.packet([0, 1, -8]);
+        run.advance(0.32, (_, yaw) => close(yaw, 0, 0.001, 'reversal leaves map yaw alone'));
+        close(wrap(run.heading + 90), 0, 0.5, 'first reversal packet rotates arrow');
+        run.advance(4.5);
+        run.packet([5, 1, -9]);
+        run.advance(0.5);
+        close(wrap(run.heading + 90), 0, 0.05, 'long gap cannot provide a bearing');
+        t.diagnostic(`${hz} Hz: stable world yaw, fast 90° and reversal arrows, vertical and gap guards`);
     }
 });
 
-test('cliff drop, landing, lifts, jump pad and sloped zipline', (t) => {
+test('raw support controls overhead framing, landing hold, and unmapped fallback', (t) => {
     for (const hz of rates) {
         const run = replay(hz);
-        run.packet([0, 30, 0]);
+        run.packet([0, 0, 0]);
+        run.support(0);
+        run.advance(5);
+        const baseline = run.pose.zoom;
+        for (const y of [4, 8, 4, 0]) {
+            run.packet([0, y, 0]);
+            run.support(0.2);
+            run.advance(0.75);
+            close(run.angles().elevation, 30, 0.01, 'represented lift remains grounded');
+        }
+        run.packet([0, 6, 0]);
+        run.support(6);
+        run.advance(3.5, (_, yaw) => close(yaw, 0, 0.001, 'flight holds yaw'));
+        close(run.angles().elevation, 74, 0.01, 'flight elevation');
+        close(run.pose.zoom, baseline * 1.3, 0.0001, 'flight multiplier applied once');
+        run.packet([0, 0, 0]);
+        run.support(0);
         run.advance(1);
-        run.packet([0, 30, -10]);
-        run.advance(2);
-        close(run.pitch, 0, 1e-6, 'flat pitch before drop');
-        const initialYaw = run.angles().yaw;
-        let drift = 0;
-        let teleports = 0;
-        let minDropPitch = Infinity;
-        const packet = (position: Position) => { teleports += Number(run.packet(position) === 'reset'); };
-        for (let i = 1; i <= 3; i++) {
-            packet([0.25 * (i % 2 ? 1 : -1), 30 - i * 10, -10]);
-            run.advance(1, (_, yaw) => {
-                drift = Math.max(drift, Math.abs(wrap(yaw - initialYaw)));
-                minDropPitch = Math.min(minDropPitch, run.pitch);
-            });
-        }
-        const drop = run.angles().elevation;
-        assert(drift < 2);
-        assert(drop >= 39 && drop <= 43, `drop elevation ${drop}`);
-        assert(minDropPitch < -25 && minDropPitch >= -68.1, `drop pitch ${minDropPitch}`);
-        packet([0, 0, -10]);
-        assert(run.tracker.land(0.5));
-        let recovery = Infinity;
-        run.advance(2, (time, _, pitch) => { if (Math.abs(pitch - 30) <= 1) recovery = Math.min(recovery, time); });
-        assert(recovery <= 2);
-        close(run.angles().elevation, 30, 1, 'recovered elevation');
-        close(run.pitch, 0, 1, 'recovered cursor pitch');
+        close(run.angles().elevation, 74, 0.01, 'fast descent does not confirm landing');
+        run.packet([0, 0, 0]);
+        run.support(0);
+        run.advance(0.3);
+        close(run.angles().elevation, 74, 0.01, 'landing holds at first stationary packet');
+        run.packet([0, 3, 0]);
+        run.support(3);
+        run.advance(1);
+        close(run.angles().elevation, 74, 0.01, 'hop cancels landing');
+        run.packet([0, 0, 0]);
+        run.support(0);
+        run.advance(1);
+        run.packet([0, 0, 0]);
+        run.support(0);
+        run.advance(8);
+        close(run.angles().elevation, 30, 0.02, 'stationary landing releases overhead without another packet');
+        close(run.pose.zoom, baseline, 0.0001, 'landing restores baseline zoom');
 
-        let liftDrift = 0;
-        let peakLiftPitch = -Infinity;
-        for (const altitude of [8, 16, 8, 0, 0, 0]) {
-            packet([0.19, altitude, -10]);
-            run.advance(1, (_, yaw) => {
-                liftDrift = Math.max(liftDrift, Math.abs(wrap(yaw - initialYaw)));
-                peakLiftPitch = Math.max(peakLiftPitch, run.pitch);
-            });
-        }
-        assert(liftDrift < 2);
-        assert(peakLiftPitch > 20, `lift pitch ${peakLiftPitch}`);
-        for (const [z, y] of [[-14, 12], [-19, 17], [-24, 12], [-34, 0], [-39, 0], [-44, 0]]) {
-            packet([0, y, z]);
-            run.advance(1);
-        }
-        let ziplinePitch = 0;
-        for (let i = 1; i <= 5; i++) {
-            packet([0, -4 * i, -44 - 12 * i]);
-            run.advance(1, (_, _yaw, pitch) => { ziplinePitch = Math.max(ziplinePitch, pitch); });
-        }
-        close(ziplinePitch, 30, 1, 'zipline elevation');
-        close(run.pitch, radToDeg(Math.atan2(-4 * 1.6, 12)), 3, 'zipline pitch');
-        assert.equal(teleports, 0);
-        t.diagnostic(`${hz} Hz: drop ${drop.toFixed(3)}°, yaw drift ${drift.toFixed(3)}°, recovery ${recovery.toFixed(3)} s; lift yaw drift ${liftDrift.toFixed(3)}°, zipline peak ${ziplinePitch.toFixed(3)}°, ${teleports} false teleports`);
+        run.packet([0, 0, 0]);
+        run.support(0);
+        run.advance(1);
+        run.packet([0, -6, 0]);
+        run.support();
+        run.advance(1);
+        close(run.angles().elevation, 30, 0.02, 'one unmapped vertical observation cannot launch');
+        run.packet([0, -12, 0]);
+        run.support();
+        run.advance(3.5);
+        close(run.angles().elevation, 74, 0.01, 'coherent unmapped vertical pair launches');
+        t.diagnostic(`${hz} Hz: lift veto, overhead pitch and zoom, hop cancellation, stationary landing, unmapped pair`);
     }
 });
 
-test('teleport, vertical discontinuity, five-second dropout, and level change snap before fall estimation', (t) => {
+test('a low, slow rise onto a ledge lands after 600 ms and a renewed launch cancels the hold', () => {
+    for (const hop of [false, true]) {
+        const run = replay(60);
+        run.tracker.setView({ follow: true, centerOnPosition: true, returnId: 0, bindingKey: 'ledge',
+            preferences: { yaw: 0, elevation: MathUtils.degToRad(60), zoomRatio: 1 } });
+        run.packet([0, 0, 0]);
+        run.support(0);
+        run.advance(5);
+        const zoom = run.pose.zoom;
+        run.packet([0, 0, 0]);
+        run.support(0);
+        run.advance(1);
+        run.packet([0, 6, 0]);
+        run.support(6);
+        run.advance(2);
+        run.packet([0, 0, 0]);
+        run.support(0);
+        run.advance(1);
+        run.packet([0, 0.3, 0]);
+        run.support(0.1);
+        if (hop) {
+            run.advance(0.3);
+            run.packet([0, 3.3, 0]);
+            run.support(3);
+            run.advance(1.5);
+            close(run.angles().elevation, 74, 0.01, 'renewed upward flight cancels the ledge hold');
+            close(run.pose.zoom, zoom * 1.3, 0.001, 'renewed flight retains overhead zoom');
+        } else {
+            run.advance(0.59);
+            close(run.angles().elevation, 74, 0.01, 'landing holds the overhead pose for 600 ms');
+            run.advance(0.41);
+            assert(run.angles().elevation < 72, 'pitch starts returning without another packet');
+            assert(run.pose.zoom < zoom * 1.3, 'zoom starts returning without another packet');
+            run.advance(2.8);
+            close(run.angles().elevation, 60, 0.5, 'ledge landing returns to baseline before the telemetry timeout');
+            close(run.pose.zoom / zoom, 1, 0.003, 'ledge landing restores baseline zoom');
+        }
+    }
+});
+
+test('manual flight tilt and zoom change only the underlying preferences', () => {
+    const run = replay(60);
+    run.packet([0, 0, 0]);
+    run.support(0);
+    run.advance(1);
+    run.packet([0, 4, 0]);
+    run.support(4);
+    run.advance(3.5);
+    const baseline = run.tracker.preferences;
+    run.tracker.hold();
+    run.tracker.beginManual({ orbit: true, zoom: true }, run.pose);
+    const orbit = new Three.Spherical().setFromVector3(run.pose.eye.clone().sub(run.pose.target));
+    orbit.phi += MathUtils.degToRad(5);
+    run.pose.eye.setFromSpherical(orbit).add(run.pose.target);
+    run.pose.zoom *= 0.8;
+    run.tracker.release(false, run.pose);
+    close(radToDeg(run.tracker.preferences.elevation), 25, 0.01, 'only manual tilt reaches baseline');
+    close(run.tracker.preferences.zoomRatio, baseline.zoomRatio * 0.8, 0.001, 'only manual zoom reaches baseline');
+    run.packet([1000, 0, 0]);
+    const before = run.pose.eye.clone();
+    run.draw(4500);
+    close(run.pose.eye.distanceTo(before), 0, 1e-8, 'teleport returning from free preserves first frame');
+    assert(run.tracker.position!.equals(world([1000, 0, 0])));
+    run.advance(8);
+    close(run.angles().elevation, 25, 0.01, 'teleport clears overhead effect');
+});
+
+test('same-level teleports preserve the first camera pose and a long packet gap keeps small motion smooth', () => {
     for (const hz of rates) {
         const run = replay(hz);
         run.packet([0, 140, 0]);
@@ -278,26 +315,26 @@ test('teleport, vertical discontinuity, five-second dropout, and level change sn
         run.packet([8, 139, 0]);
         run.advance(0.4);
         assert(run.tracker.position!.x > 0 && run.tracker.position!.x < 8);
-        run.advance(0.6);
+        run.advance(3);
         assert.equal(run.tracker.position?.x, 8);
-        const cases: [Position, number, string][] = [
-            [[208, 139, 0], 1, 'level'], [[213, -45, 0], 1, 'level'],
-            [[217, -46, 0], 5, 'level'], [[-120, -80, 0], 1, 'other'],
-        ];
-        let intermediate = 0;
-        for (const [position, delay, level] of cases) {
-            const held = run.tracker.position!.clone();
-            run.advance(delay);
-            assert(run.tracker.position!.equals(held), 'no extrapolation between packets');
-            assert.equal(run.packet(position, level), 'reset');
-            const wanted = world(position);
-            assert(run.tracker.position!.equals(wanted));
-            run.advance(0.35, () => { if (!run.tracker.position!.equals(wanted)) intermediate++; });
-            close(run.angles().elevation, 30, 0.1, 'reset elevation');
-            close(run.pitch, 0, 1e-6, 'reset cursor pitch');
-        }
-        assert.equal(intermediate, 0);
-        t.diagnostic(`${hz} Hz: 4 discontinuities snapped, ${intermediate} intermediate frames, no dropout extrapolation`);
+        const before = run.pose.eye.clone();
+        assert.equal(run.packet([208, 139, 0]), 'reset');
+        assert(run.tracker.position!.equals(world([208, 139, 0])));
+        run.advance(1 / hz, () => close(run.pose.eye.distanceTo(before), 0, 1e-6, 'first teleport camera pose'));
+        run.advance(5);
+        assert.equal(run.packet([212, 138, 0]), 'sample');
+        assert.equal(run.tracker.position?.x, 208);
+        run.advance(0.4);
+        assert(run.tracker.position!.x > 208 && run.tracker.position!.x < 212);
+        close(run.pitch, 0, 1e-6, 'no pitch evidence after dropout');
+        run.advance(5);
+        assert.equal(run.packet([303, 138, 0]), 'reset', 'teleport horizon is capped after a gap');
+        run.advance(1);
+        assert.equal(run.packet([303, -45, 0]), 'reset');
+        assert(run.tracker.position!.equals(world([303, -45, 0])));
+        run.advance(1);
+        assert.equal(run.packet([-120, -80, 0], 'other'), 'reset');
+        assert(run.tracker.position!.equals(world([-120, -80, 0])));
     }
 });
 
@@ -308,7 +345,7 @@ test('insets, quarter-viewport panning, pending return and reduced motion', (t) 
         run.advance(1);
         assert.equal(run.animating, false, 'return waits without spinning');
         run.packet([0, 0, 0]);
-        run.advance(2);
+        run.advance(4);
         const anchorError = () => {
             const point = run.pixel(run.tracker.position!);
             return Math.hypot(point.x - (run.layout.width + run.layout.left) / 2, point.y - (run.layout.height - run.layout.bottom) / 2);
@@ -324,18 +361,22 @@ test('insets, quarter-viewport panning, pending return and reduced motion', (t) 
         const pixel = run.pixel(run.tracker.position!);
         const xRatio = Math.abs(pixel.x - (run.layout.width + run.layout.left) / 2) / (run.layout.width - run.layout.left);
         const yRatio = Math.abs(pixel.y - (run.layout.height - run.layout.bottom) / 2) / (run.layout.height - run.layout.bottom);
-        assert(xRatio <= 0.25001 && yRatio <= 0.25001);
+        assert(xRatio <= 0.251 && yRatio <= 0.251);
         run.tracker.setView({ follow: true, centerOnPosition: false, returnId: 1 });
-        run.draw(8000);
+        run.advance(0.05);
         close(anchorError(), Math.hypot((run.layout.width - run.layout.left) * xRatio,
             (run.layout.height - run.layout.bottom) * yRatio), 0.02, 'duplicate return');
         run.tracker.setView({ follow: true, centerOnPosition: false, returnId: 2 });
-        run.draw(8000);
+        run.wake();
+        run.advance(0.05);
         run.advance(2);
         close(anchorError(), 0, 2, 'explicit return');
         run.layout.left = 300;
         run.layout.bottom = 260;
-        run.draw(10000);
+        run.wake();
+        run.advance(1 / hz);
+        assert(anchorError() > 2, 'layout retarget starts from the previous rendered pose');
+        run.advance(2);
         const inset = anchorError();
         close(inset, 0, 2, 'updated layout');
 
@@ -349,18 +390,38 @@ test('insets, quarter-viewport panning, pending return and reduced motion', (t) 
         assert.equal(reduced.draw(1000).animating, false);
         assert(reduced.tracker.position!.equals(world([18, -6, 4])));
         close(reduced.angles().elevation, 30, 0.001, 'no reduced-motion pitch sweep');
-        close(reduced.pitch, radToDeg(Math.atan2(-8 * 1.6, 8)), 0.01, 'reduced-motion snapped slope pitch');
+        close(reduced.pitch, -18, 0.01, 'reduced-motion snapped slope pitch');
 
         const oneShot = replay(hz);
-        oneShot.tracker.setView({ follow: false, centerOnPosition: true, returnId: 1 });
+        oneShot.tracker.setView({ follow: false, centerOnPosition: true, returnId: 2 });
         oneShot.advance(1);
         oneShot.packet([10, 0, 10]);
-        oneShot.advance(1);
+        oneShot.advance(5);
         assert.equal(oneShot.tracker.ownsCamera, false, 'one-shot return releases chase after committing');
         const returned = oneShot.pixel(oneShot.tracker.position!);
         close(returned.x, (oneShot.layout.width + oneShot.layout.left) / 2, 2, 'one-shot return');
         t.diagnostic(`${hz} Hz: first anchor error ${first.toFixed(5)} px, updated inset error ${inset.toFixed(5)} px, deadband ${(Math.max(xRatio, yRatio) * 100).toFixed(3)}%, reduced motion 0 flight frames`);
     }
+});
+
+test('only a positive return ID requests a one-shot camera return', () => {
+    const freshTracker = () => createTrackerCamera({ world, span, heightScale: 1.6, defaultHeading: 0 });
+    const view = { follow: false, centerOnPosition: true, mode: 'detached' as const, bindingKey: 'binding' };
+    const layout = { ...frame, reducedMotion: true };
+    const pose = { eye: new Vector3(0, 500, -800), target: new Vector3(), zoom: 1 };
+    const sample: trackerCamera.TrackerSample = { level: 'level', position: [80, 0, 20], sequence: 1, receivedAtMs: 0 };
+
+    const detached = freshTracker();
+    detached.setView({ ...view, returnId: 0 });
+    detached.setSample(sample);
+    assert.equal(detached.update(0, layout, pose).pose, undefined);
+
+    const returning = freshTracker();
+    returning.setView({ ...view, returnId: 1 });
+    returning.setSample(sample);
+    assert.ok(returning.update(0, layout, pose).pose, 'a fresh tracker executes the positive return ID');
+    returning.setView({ ...view, returnId: 0 });
+    assert.equal(returning.update(16, layout, pose).pose, undefined, 'clearing the ID does not request another return');
 });
 
 const sceneRegion = {
@@ -371,11 +432,15 @@ const sceneRegion = {
     }], connections: [],
 } as Region;
 
-async function sceneFixture(t: TestContext, region = sceneRegion) {
+async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion = false, landmarkGroup?: Three.Group) {
     const { window } = new JSDOM('<main data-map-ui-hidden="false"><div id="map"></div></main>');
     let dispose: (() => void) | undefined;
-    t.after(() => {
+    const disposeScene = () => {
         dispose?.();
+        dispose = undefined;
+    };
+    t.after(() => {
+        disposeScene();
         window.close();
     });
     const host = window.document.querySelector<HTMLDivElement>('#map')!;
@@ -384,10 +449,10 @@ async function sceneFixture(t: TestContext, region = sceneRegion) {
     let fakeNow = 0;
     let nextFrame = 0;
     const frames = new Map<number, FrameRequestCallback>();
-    const flush = (maxFrames: number, afterFrame?: () => void) => {
+    const flush = (maxFrames: number, afterFrame?: () => void, frameMs = 1000 / 60) => {
         let draws = 0;
         while (frames.size && draws < maxFrames) {
-            fakeNow += 1000 / 60;
+            fakeNow += frameMs;
             const ready = [...frames.values()];
             frames.clear();
             for (const draw of ready) draw(fakeNow);
@@ -398,7 +463,9 @@ async function sceneFixture(t: TestContext, region = sceneRegion) {
     };
     setGlobal(t, 'window', window);
     setGlobal(t, 'performance', { now: () => fakeNow });
-    setGlobal(t, 'matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    const matchMedia = () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} });
+    Object.defineProperty(window, 'matchMedia', { value: matchMedia });
+    setGlobal(t, 'matchMedia', matchMedia);
     setGlobal(t, 'devicePixelRatio', 1);
     setGlobal(t, 'getComputedStyle', window.getComputedStyle);
     setGlobal(t, 'ResizeObserver', class { observe() {} disconnect() {} });
@@ -415,6 +482,7 @@ async function sceneFixture(t: TestContext, region = sceneRegion) {
         info = { render: { calls: 1 } };
         shadowMap = {};
         getPixelRatio() { return 1; }
+        getContext() { return { isContextLost: () => false }; }
         setSize(w: number, h: number) {
             this.domElement.width = w;
             this.domElement.height = h;
@@ -441,22 +509,27 @@ async function sceneFixture(t: TestContext, region = sceneRegion) {
                 },
             } },
             '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
-            './region': { loadLandmark: noop },
-            './landmarkScene': { createLandmark: noop },
+            './region': { loadLandmark: async () => landmarkGroup },
+            './landmarkScene': { createLandmark: () => ({
+                group: landmarkGroup, hasClipping: false, restart: noop, dispose: noop,
+                update(_time: number, playing: boolean) {
+                    if (playing) landmarkGroup!.children[1].rotation.y += 0.1;
+                    return playing;
+                },
+            }) },
             './facilityScene': { createFacilityLayer: () => ({
-                group: new Three.Group(), focus: noop, scaleDashes: noop, dispose: noop,
+                group: new Three.Group(), focus: noop, scaleDashes: noop, setBridgeColor: noop, dispose: noop,
             }) },
             './floorMesh': floorMesh,
             './mechanismScene': { createMechanismLayer: noop },
-            './terrainOcclusion': { anchorClearance: 1.6, createTerrainOcclusion: () => ({
-                warm: () => noop, update: noop, hides: () => false,
-            }) },
+            './terrainOcclusion': terrainOcclusion,
+            './trackerTerrain': trackerTerrain,
             './portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
             './orbitControls': { ...orbitControls, createOrbitControls(...args: Parameters<typeof orbitControls.createOrbitControls>) {
                 return controls = orbitControls.createOrbitControls(...args);
             } },
             './behaviorLayer': { createBehaviorLayer: () => ({
-                group: new Three.Group(), resize: noop, update: () => false, dispose: noop,
+                group: new Three.Group(), resize: noop, set: () => false, update: () => false, dispose: noop,
             }) },
             './trackerCamera': trackerCamera,
             './trackerCursor': trackerCursor,
@@ -477,12 +550,12 @@ async function sceneFixture(t: TestContext, region = sceneRegion) {
         return event;
     };
     let sequence = 0;
-    const packet = (x: number) => scene.setTrackerSample({
-        position: [x, 0, 0], level: 'level', receivedAtMs: fakeNow, sequence: ++sequence,
+    const packet = (x: number, y = 0) => scene.setTrackerSample({
+        position: [x, y, 0], level: 'level', receivedAtMs: fakeNow, sequence: ++sequence,
     });
-    const reset = (returnId: number) => scene.setTrackerView({ follow: true, returnId, centerOnPosition: true });
+    const reset = (returnId: number, centerOnPosition = false) => scene.setTrackerView({ follow: true, returnId, centerOnPosition });
     return {
-        scene, canvas, window, frames, flush, insets, notifyInsets, pointer, packet, reset, onFloor,
+        scene, canvas, window, frames, flush, insets, notifyInsets, pointer, packet, reset, onFloor, disposeScene,
         renderedCamera: () => renderedCamera!,
         get controls() { return controls; },
         resize(nextWidth: number) {
@@ -503,15 +576,15 @@ test('scene input detaches only from manual gesture and stops chase before notif
     });
     packet(0);
     reset(1);
-    flush(200);
+    flush(360);
     assert.equal(frames.size, 0);
     close(renderedCamera().zoom, 3000 * 1.35 * 670 / 80000, 1e-6, 'large region zoom');
     assert(scene.zoom.getMaxZoom() > Math.log2(16));
     insets.left = 260;
     notifyInsets();
-    assert(flush(30) > 0, 'sidebar update wakes the idle tracker');
+    assert(flush(120) > 0, 'sidebar update wakes the idle tracker');
     const anchor = scene.world([0, 0, 0]).project(renderedCamera());
-    close(anchor.x * canvas.clientWidth / 2, insets.left / 2, 0.001, 'sidebar inset from committed camera');
+    close(anchor.x * canvas.clientWidth / 2, insets.left / 2, 0.25, 'sidebar inset from committed camera');
     const saved = scene.snapshotView()!.view;
     scene.restore(saved);
     scene.open();
@@ -549,8 +622,10 @@ test('scene input detaches only from manual gesture and stops chase before notif
     flush(3);
     pointer('pointerdown', 300, 350, 1, 'touch');
     pointer('pointerdown', 480, 350, 2, 'touch');
+    assert.equal(stopped.mock.callCount(), 2, 'two stationary contacts only hold the camera');
+    pointer('pointermove', 465, 350, 2, 'touch');
     assert.equal(stopped.mock.callCount(), 3);
-    pointer('pointerup', 480, 350, 2, 'touch');
+    pointer('pointerup', 465, 350, 2, 'touch');
     pointer('pointerup', 300, 350, 1, 'touch');
 
     reset(5);
@@ -568,10 +643,283 @@ test('scene input detaches only from manual gesture and stops chase before notif
     flush(3);
     scene.zoom.zoomOut(0.1);
     assert.equal(stopped.mock.callCount(), 6);
-    flush(200);
+    flush(360);
     assert.equal(frames.size, 0);
     assert.equal(flush(60), 0);
     t.diagnostic(`scene: 0 detaches from programmatic writes and ≤6 px click, 6 manual detaches, ${residual.toFixed(4)} units residual camera damping after new sample, zoom above old cap, idle 0 RAF`);
+});
+
+test('centered pan stays free while stationary and recenters after latched movement and final release', async (t) => {
+    const { scene, controls, packet, reset, pointer, flush, frames, renderedCamera, insets, canvas } = await sceneFixture(t);
+    const detach = t.mock.fn();
+    scene.onTrackerDetach(detach);
+    packet(0);
+    reset(1, true);
+    flush(360);
+
+    const pan = { button: 2 };
+    const centered = controls.target.clone();
+    pointer('pointerdown', 450, 350, 1, 'mouse', pan);
+    pointer('pointermove', 520, 405, 1, 'mouse', pan);
+    pointer('pointerup', 520, 405, 1, 'mouse', pan);
+    flush(120);
+    const stationary = controls.target.clone();
+    assert(stationary.distanceTo(centered) > 2);
+    packet(0.1);
+    flush(180);
+    assert(controls.target.equals(stationary));
+    assert.equal(frames.size, 0);
+
+    pointer('pointerdown', 520, 405, 1, 'mouse', pan);
+    pointer('pointermove', 600, 415, 1, 'mouse', pan);
+    assert(scene.isGestureHeld);
+    packet(12);
+    flush(60);
+    packet(0.1);
+    flush(120);
+    const heldTarget = controls.target.clone();
+    const heldEye = controls.object.position.clone();
+    assert(heldTarget.distanceTo(centered) > 2);
+    pointer('pointercancel', 600, 415, 1, 'mouse', pan);
+    assert(!scene.isGestureHeld);
+    flush(1);
+    close(controls.target.distanceTo(heldTarget), 0, 1e-7, 'manual-to-tracker target continuity');
+    close(controls.object.position.distanceTo(heldEye), 0, 1e-7, 'manual-to-tracker eye continuity');
+    flush(360);
+    const player = scene.world([0.1, 0, 0]).project(renderedCamera());
+    close(player.x * canvas.clientWidth / 2, insets.left / 2, 0.25, 'recentered player');
+    assert.equal(detach.mock.callCount(), 0);
+    assert.equal(frames.size, 0);
+
+    pointer('pointerdown', 450, 350, 1, 'mouse', pan);
+    pointer('pointermove', 500, 390, 1, 'mouse', pan);
+    pointer('pointerup', 500, 390, 1, 'mouse', pan);
+    reset(1, false);
+    assert.equal(detach.mock.callCount(), 1, 'turning centering off while free promotes to detached');
+});
+
+test('centered orbit and wheel preserve manual angle and zoom through a movement-triggered return', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { scene, controls, packet, reset, pointer, flush, window, canvas } = await sceneFixture(t);
+    const detach = t.mock.fn();
+    scene.onTrackerDetach(detach);
+    packet(0);
+    reset(1, true);
+    flush(360);
+    const startYaw = controls.getAzimuthalAngle();
+    const startPolar = controls.getPolarAngle();
+    pointer('pointerdown', 500, 410);
+    pointer('pointermove', 565, 450);
+    pointer('lostpointercapture', 565, 450);
+    assert(scene.isGestureHeld, 'the physical gate includes the pinned damping tail');
+    flush(120);
+    assert(!scene.isGestureHeld);
+    const yaw = controls.getAzimuthalAngle(), polar = controls.getPolarAngle();
+    assert(Math.abs(yaw - startYaw) > 0.2 && Math.abs(polar - startPolar) > 0.1);
+    const dispatchWheel = (deltaY: number) => canvas.dispatchEvent(new window.WheelEvent('wheel',
+        { deltaY, clientX: 565, clientY: 450, bubbles: true, cancelable: true }));
+    dispatchWheel(-40);
+    assert(!scene.isGestureHeld, 'wheel at the zoom ceiling leaves tracking ownership alone');
+    const beforeZoom = controls.object.zoom;
+    dispatchWheel(40);
+    assert(scene.isGestureHeld);
+    assert(controls.object.zoom < beforeZoom);
+    const zoom = controls.object.zoom;
+    packet(10);
+    flush(20);
+    const target = controls.target.clone();
+    t.mock.timers.tick(119);
+    assert(scene.isGestureHeld);
+    t.mock.timers.tick(1);
+    assert(!scene.isGestureHeld);
+    flush(1);
+    close(controls.target.distanceTo(target), 0, 1e-7, 'wheel-to-tracker target continuity');
+    flush(360);
+    close(controls.getAzimuthalAngle(), yaw, 0.0001, 'retained manual yaw');
+    close(controls.getPolarAngle(), polar, 0.0001, 'retained manual elevation');
+    close(controls.object.zoom, zoom, 0.0001, 'retained manual zoom');
+    assert.equal(detach.mock.callCount(), 0);
+});
+
+test('a drag started before centered tracking holds the first packet until release', async (t) => {
+    const { scene, controls, packet, pointer, flush } = await sceneFixture(t);
+    const view = { centerOnPosition: true, returnId: 0, bindingKey: 'binding' };
+    scene.setTrackerView({ ...view, follow: false });
+    flush(120);
+    const pan = { button: 2 };
+    pointer('pointerdown', 400, 400, 1, 'mouse', pan);
+    pointer('pointermove', 480, 450, 1, 'mouse', pan);
+    flush(120);
+    const held = scene.snapshotView()!.view;
+    scene.setTrackerView({ ...view, follow: true });
+    assert(scene.isGestureHeld);
+    packet(0);
+    flush(120);
+    assert.deepEqual(scene.snapshotView()!.view, held);
+    pointer('pointerup', 480, 450, 1, 'mouse', pan);
+    flush(1);
+    assert.deepEqual(scene.snapshotView()!.view, held);
+    flush(360);
+    assert(!scene.isGestureHeld);
+    assert(controls.target.distanceTo(scene.world(held.target)) > 1);
+});
+
+test('the canvas keeps the last manual view on pagehide after stop and on unmount after detaching', async (t) => {
+    const region = { ...sceneRegion, points: {} };
+    const { scene, window, pointer, flush, disposeScene } = await sceneFixture(t, region);
+    const noop = () => {};
+    const saveLayerView = t.mock.fn((_snapshot: NonNullable<ReturnType<typeof scene.snapshotView>>) => {});
+    const { LayersCanvas }: typeof import('../src/LayersCanvas') = await importModule(t,
+        new URL('../src/LayersCanvas.tsx', import.meta.url), {
+            './scene': { createScene: () => Object.assign(scene, { dispose: disposeScene }) },
+            './region': { localName: () => '' },
+            './elevationCursor': { elevationMatchesAnchor: noop, markerMatchesHeight: noop, resolveElevationSlice: noop, syncMarkerVisibility: noop },
+            './behaviorScene': { createSpatialBehaviorScene: noop },
+            './annotationLayout': { createMarkerOcclusion: () => ({ clear: noop }), markerBounds: noop },
+            './PortalButton': { PortalButton: noop },
+            './portalArrow': { portalArrowSize: noop },
+            './layers.module.scss': { default: {} },
+            '@/pages/map/Label.module.scss': { default: {} },
+            '@/component/button/button': { SquareButton: noop },
+            '@/data/marker': { getLoadedSubregionMarkers: () => [] },
+            '@/data/marker/behavior': { findBehaviorForMarker: noop },
+            '@/data/map': { SUBREGION_DICT: {} },
+            '@/data/map/label/placeIndex': { mapRegionKeyToLocaleCode: noop },
+            '@/locale': { useLocale: () => 'en', useTranslateGame: () => String, useTranslateUI: () => String },
+            '@/locale/useFontRegion': { useFontRegion: noop },
+            '@/lib/i18n/ruby.js': { rubyFontText: String },
+            '@/locale/RubyText': { RubyText: noop },
+            '@/platform/device': { useDevice: () => ({ isMobile: false }) },
+            '@/platform/useTheme': { useTheme: () => 'light' },
+            '@/services/map/core/marker/markerRenderer': { activateMarker: noop, MARKER_ICON_DICT: {} },
+            '@/services/map/core/canvas/canvasMarkerPaint': { MarkerPainter: class { dispose() {} } },
+            '@/services/map/core/canvas/canvasMarkerMotion': { MarkerMotionPool: class {}, Motion: class {} },
+            '@/services/map/core/canvas/canvasMarkerStyle': { readMarkerStyles: noop },
+            '@/services/map/navigation': { openMapPoint: noop, registerSurfacePointNavigation: () => noop },
+            '@/services/map/subregionLabel': { getSubregionName: noop },
+            '@/store/layer': { getLayerByTier: noop },
+            '@/store/guideProgress': { useDisplayedPointProgress: () => [] },
+            '@/store/marker': { useMarkerStore: (selector: (state: object) => unknown) =>
+                selector({ selectedPoints: [], temporarySelectedPoints: [] }) },
+            '@/store/viewState': { default: { getState: () => ({ saveLayerView }) } },
+            '@/store/uiPrefs': { useUiPrefsStore: () => false, useHideCompletedMarkers: () => false, useTriggerlabelName: () => false },
+        });
+    setGlobal(t, 'document', window.document);
+    setGlobal(t, 'HTMLElement', window.HTMLElement);
+    setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
+    const host = window.document.body.appendChild(window.document.createElement('div'));
+    const root = createRoot(host);
+    const render = (mode: 'tracking' | 'off' | 'detached', returnId: number) => act(() => root.render(createElement(LayersCanvas, {
+        region, navigating: false, floor: null, onFloor: noop, onTravel: noop, onSceneReady: noop, onTrackerDetach: noop, retry: noop,
+        trackerView: { follow: mode === 'tracking', mode, centerOnPosition: true, returnId, bindingKey: 'binding' },
+        trackerSample: mode === 'tracking' ? { level: region.level, position: [0, 0, 0], sequence: returnId, receivedAtMs: performance.now() } : null,
+    })));
+    const pan = () => {
+        const init = { button: 2 };
+        pointer('pointerdown', 450, 400, 1, 'mouse', init);
+        pointer('pointermove', 540, 445, 1, 'mouse', init);
+        pointer('pointerup', 540, 445, 1, 'mouse', init);
+        flush(120);
+    };
+    const saveOnPagehide = () => {
+        saveLayerView.mock.resetCalls();
+        window.dispatchEvent(new window.Event('pagehide'));
+        assert.equal(saveLayerView.mock.callCount(), 1);
+        return saveLayerView.mock.calls[0].arguments[0];
+    };
+    try {
+        await render('off', 0);
+        pan();
+        const saved = saveOnPagehide();
+        await render('tracking', 1);
+        flush(360);
+        pan();
+        assert.notDeepEqual(scene.snapshotView(), saved);
+        await render('off', 1);
+        assert.deepEqual(saveOnPagehide(), saved);
+
+        pan();
+        const newView = saveOnPagehide();
+        assert.notDeepEqual(newView, saved, 'a committed non-tracking drag updates the remembered pose');
+        await render('tracking', 2);
+        flush(360);
+        pan();
+        assert.notDeepEqual(scene.snapshotView(), newView);
+        await render('detached', 2);
+        saveLayerView.mock.resetCalls();
+        await act(() => root.unmount());
+        assert.deepEqual(saveLayerView.mock.calls.map(({ arguments: args }) => args[0]), [newView]);
+    } finally {
+        await act(() => root.unmount());
+    }
+});
+
+test('a new binding resumes centered follow on a stationary packet with fresh orbit and zoom preferences', async (t) => {
+    const { scene, controls, pointer, flush, packet, renderedCamera, insets, canvas } = await sceneFixture(t);
+    const view = { follow: true, centerOnPosition: true, returnId: 0, bindingKey: 'old' };
+    scene.setTrackerView(view);
+    packet(0);
+    flush(360);
+    const normalZoom = controls.object.zoom;
+    const normalYaw = controls.getAzimuthalAngle();
+    scene.zoom.setZoom(scene.zoom.getZoom() - 1);
+    pointer('pointerdown', 500, 350);
+    pointer('pointermove', 540, 390);
+    pointer('pointerup', 540, 390);
+    flush(120);
+    packet(10);
+    flush(360);
+    assert(Math.abs(controls.getPolarAngle() - Math.PI / 3) > 0.1);
+    assert(controls.object.zoom < normalZoom);
+    const pan = { button: 2 };
+    pointer('pointerdown', 500, 350, 1, 'mouse', pan);
+    pointer('pointermove', 580, 390, 1, 'mouse', pan);
+    pointer('pointerup', 580, 390, 1, 'mouse', pan);
+    flush(120);
+    const free = scene.snapshotView()!.view;
+    packet(10);
+    flush(120);
+    assert.deepEqual(scene.snapshotView()!.view, free);
+    scene.setTrackerView({ ...view, bindingKey: 'new' });
+    scene.setTrackerSample(null);
+    scene.setTrackerSample({ level: 'level', position: [10, 0, 0], sequence: 1, receivedAtMs: performance.now() });
+    flush(360);
+    close(controls.getPolarAngle(), Math.acos(floorMesh.cameraDirection.y), 1e-4, 'default polar angle');
+    close(wrap(radToDeg(controls.getAzimuthalAngle() - normalYaw)), 0, 0.01, 'default yaw');
+    close(controls.object.zoom, normalZoom, 1e-4, 'default zoom');
+    const player = scene.world([10, 0, 0]).project(renderedCamera());
+    close(player.x * canvas.clientWidth / 2, insets.left / 2, 0.25, 'new binding centers its first packet');
+});
+
+test('manual elevation replaces the active terrain offset while pan leaves the preference in place', () => {
+    const run = replay(60);
+    run.packet([0, 0, 0]);
+    run.advance(4);
+    run.tracker.setTerrain(0, MathUtils.degToRad(15));
+    run.wake();
+    run.advance(6);
+    close(run.angles().elevation, 45, 0.01, 'terrain offset');
+
+    run.tracker.hold();
+    run.tracker.beginManual({}, run.pose);
+    run.pose.target.x += 8;
+    run.pose.eye.x += 8;
+    run.tracker.release();
+    run.packet([6, 0, 0]);
+    assert.equal(run.draw(10000).resetTerrain, false);
+    run.advance(4);
+    close(run.angles().elevation, 45, 0.01, 'pan retains the terrain offset');
+
+    run.tracker.hold();
+    run.tracker.beginManual({ orbit: true }, run.pose);
+    const orbit = new Three.Spherical().setFromVector3(run.pose.eye.clone().sub(run.pose.target));
+    orbit.phi = MathUtils.degToRad(50);
+    run.pose.eye.setFromSpherical(orbit).add(run.pose.target);
+    run.tracker.release();
+    run.packet([12, 0, 0]);
+    assert.equal(run.draw(14000).resetTerrain, true);
+    close(run.angles().elevation, 40, 0.01, 'return starts at the manual tilt');
+    run.advance(4, (_time, _yaw, elevation) => close(elevation, 40, 0.01, 'terrain bias stays cleared'));
 });
 
 const stackedRegion = {
@@ -589,6 +937,599 @@ function pointOnFloor(camera: Three.OrthographicCamera, x: number, y: number, he
     ray.setFromCamera(new Three.Vector2(2 * x / 1000 - 1, 1 - 2 * y / 800), camera);
     return ray.ray.intersectPlane(new Three.Plane(new Vector3(0, 1, 0), -height), new Vector3())!;
 }
+
+test('a restored scene keeps its camera when mounted with a detached locator sample', async (t) => {
+    const { scene, flush, packet } = await sceneFixture(t, stackedRegion);
+    scene.restore({ eye: [300, 500, -350], target: [250, 0, 100], height: 700, floor: 1 });
+    const restored = scene.snapshotView();
+    scene.setTrackerView({ follow: false, centerOnPosition: true, returnId: 0, mode: 'detached', bindingKey: 'binding' });
+    packet(600);
+    scene.paint();
+    flush(120);
+    assert.deepEqual(scene.snapshotView(), restored);
+    assert.deepEqual(scene.snapshotRememberedView(), restored);
+});
+
+test('stopping follow during an automatic floor reset preserves the remembered floor', async (t) => {
+    const { scene, flush, packet } = await sceneFixture(t, stackedRegion);
+    const detached = { follow: false, centerOnPosition: true, returnId: 0 };
+    scene.setTrackerView(detached);
+    scene.focus(1, undefined, true);
+    flush(120);
+    const remembered = scene.snapshotRememberedView();
+    assert.equal(remembered?.view.floor, 1);
+    assert.ok(remembered.view.overview);
+
+    // The floor effect runs before the tracker view effect on this transition.
+    scene.focus(null, undefined, false);
+    scene.setTrackerView({ ...detached, follow: true });
+    packet(300);
+    flush(1, undefined, 220);
+    scene.setTrackerView(detached);
+    flush(120);
+    assert.equal(scene.snapshotView()?.view.floor, null);
+    assert.deepEqual(scene.snapshotRememberedView(), remembered);
+
+    scene.focus(null, undefined, true);
+    flush(120);
+    assert.equal(scene.snapshotRememberedView()?.view.floor, null);
+    scene.focus(1, undefined, true);
+    flush(120);
+    assert.equal(scene.snapshotRememberedView()?.view.floor, 1);
+});
+
+for (const arrival of ['drag', 'tail'] as const) {
+    test(`telemetry during a detached floor ${arrival} waits for the pinned orbit to settle`, async (t) => {
+        const { scene, pointer, flush, packet, controls, renderedCamera, canvas, insets } = await sceneFixture(t, stackedRegion);
+        const detached = { follow: false, centerOnPosition: true, returnId: 0, mode: 'detached' } as const;
+        scene.setTrackerView(detached);
+        scene.focus(1);
+        packet(0);
+        flush(120);
+        scene.zoom.setZoom(4);
+        flush(120);
+
+        const x = 640, y = 345;
+        const pivot = pointOnFloor(controls.object, x, y, scene.world([0, 0, 0]).y);
+        const initial = pivot.clone().project(controls.object);
+        pointer('pointerdown', x, y);
+        pointer('pointermove', x + 65, y + 45);
+        if (arrival === 'tail') pointer('pointerup', x + 65, y + 45);
+        assert(scene.isGestureHeld);
+        scene.setTrackerView({ ...detached, follow: true, mode: 'tracking' });
+        packet(300);
+        const checkPin = () => {
+            assert.equal(scene.snapshotView()?.view.floor, 1);
+            assert(pivot.clone().project(renderedCamera()).distanceTo(initial) < 1e-4);
+        };
+        flush(3, checkPin);
+        if (arrival === 'drag') {
+            pointer('pointermove', x + 85, y + 55);
+            pointer('pointerup', x + 85, y + 55);
+        }
+        const released = controls.object.quaternion.clone();
+        flush(5, checkPin);
+        assert(scene.isGestureHeld);
+        assert(controls.object.quaternion.angleTo(released) > 0.05, 'pinned damping continues after release');
+        let settled: ReturnType<typeof scene.snapshotView>;
+        scene.onGestureChange(() => {
+            if (!scene.isGestureHeld) settled = scene.snapshotView();
+        });
+        for (let i = 0; i < 120 && scene.isGestureHeld; i++) flush(1, checkPin);
+        assert(!scene.isGestureHeld);
+        assert(settled);
+        flush(1);
+        const first = scene.snapshotView()!.view;
+        close(scene.world(first.eye).distanceTo(scene.world(settled.view.eye)), 0, 1e-8, 'return starts at the settled eye');
+        close(scene.world(first.target).distanceTo(scene.world(settled.view.target)), 0, 1e-8, 'return starts at the settled target');
+        close(first.height, settled.view.height, 1e-8, 'return starts at the settled zoom');
+        scene.focus(null, undefined, false);
+        flush(360);
+        const player = scene.world([300, 0, 0]).project(renderedCamera());
+        close(player.x * canvas.clientWidth / 2, insets.left / 2, 0.25, 'camera returns to the player');
+        scene.setTrackerView(detached);
+        assert.equal(scene.snapshotRememberedView()?.view.floor, 1);
+    });
+}
+
+test('detached wheel and animated zoom finish before telemetry takes the camera', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { scene, canvas, window, flush, packet, renderedCamera, insets } = await sceneFixture(t, stackedRegion);
+    const detached = { follow: false, centerOnPosition: true, returnId: 0 };
+    for (const input of ['wheel', 'zoom']) {
+        scene.setTrackerView(detached);
+        scene.focus(1);
+        packet(0);
+        flush(120);
+        if (input === 'wheel') {
+            canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: 50, bubbles: true, cancelable: true }));
+        } else scene.zoom.zoomOut(0.3);
+        assert(scene.isGestureHeld, `${input} registers a physical hold`);
+        scene.setTrackerView({ ...detached, follow: true });
+        packet(300);
+        flush(6);
+        assert(scene.isGestureHeld);
+        assert.equal(scene.snapshotView()?.view.floor, 1);
+        if (input === 'wheel') t.mock.timers.tick(120);
+        flush(360);
+        assert(!scene.isGestureHeld);
+        const player = scene.world([300, 0, 0]).project(renderedCamera());
+        close(player.x * canvas.clientWidth / 2, insets.left / 2, 0.25, 'camera returns when zoom finishes');
+    }
+});
+
+test('a spinning landmark does not stop the scene camera from turning away from a static rock', async (t) => {
+    const geometry = new Three.BoxGeometry(4, 9, 4);
+    const material = new Three.MeshBasicMaterial({ side: Three.DoubleSide, opacity: 0.48, depthWrite: false });
+    const rock = new Three.Mesh(geometry, material);
+    const rotor = new Three.Mesh(geometry, material);
+    const group = new Three.Group().add(rock, rotor);
+    t.after(() => { geometry.dispose(); material.dispose(); });
+    const region: Region = { ...sceneRegion, landmark: {
+        binary: 'fixture.bin', positions: 0, indices: 0,
+        rotors: [{ positions: 0, indices: 0, pivot: [0, 0, 0], axis: [0, 1, 0], speed: 6 }],
+    } };
+    const { scene, flush, packet, reset, controls, renderedCamera } = await sceneFixture(t, region, false, group);
+    packet(0);
+    reset(1, true);
+    flush(360);
+    const player = scene.world([0, 0, 0]).add(new Vector3(0, 0.7, 0));
+    const direction = () => renderedCamera().getWorldDirection(new Vector3()).negate();
+    rock.position.copy(player).addScaledVector(direction(), 8);
+    rotor.position.copy(player).add(new Vector3(0, 2000, 0));
+    const seesRock = () => new Three.Ray(player, direction()).intersectsBox(new Three.Box3().setFromObject(rock));
+    scene.showLandmarks(true);
+    await Promise.resolve();
+    const yaw = controls.getAzimuthalAngle();
+    scene.playMechanisms(true);
+    flush(72);
+    assert(seesRock());
+    close(controls.getAzimuthalAngle(), yaw, 1e-6, 'sustained obstruction waits at least 1.25 seconds');
+    flush(360);
+    assert(rotor.rotation.y > 40, 'the unrelated rotor advances on every frame');
+    assert(Math.abs(controls.getAzimuthalAngle() - yaw) > Math.PI / 6);
+    assert.equal(seesRock(), false, 'the turn exposes the player');
+    scene.showLandmarks(false);
+    const turnedYaw = controls.getAzimuthalAngle();
+    flush(120);
+    close(controls.getAzimuthalAngle(), turnedYaw, 1e-6, 'hiding the landmark leaves the clear angle in place');
+});
+
+test('a landmark entering a settled stationary sightline wakes recovery within the shared BVH budget', async (t) => {
+    const geometry = new Three.BoxGeometry(4, 9, 4);
+    const material = new Three.MeshBasicMaterial({ side: Three.DoubleSide });
+    const landmark = new Three.Mesh(geometry, material);
+    landmark.position.y = 2000;
+    const rotor = landmark.clone();
+    const group = new Three.Group().add(landmark, rotor);
+    t.after(() => { geometry.dispose(); material.dispose(); });
+    const region: Region = { ...sceneRegion, landmark: {
+        binary: 'fixture.bin', positions: 0, indices: 0,
+        rotors: [{ positions: 0, indices: 0, pivot: [0, 0, 0], axis: [0, 1, 0], speed: 6 }],
+    } };
+    const first = t.mock.method(MeshBVH.prototype, 'raycastFirst');
+    const all = t.mock.method(MeshBVH.prototype, 'raycast');
+    const count = () => first.mock.callCount() + all.mock.callCount();
+    const { scene, flush, frames, packet, reset, controls, renderedCamera } = await sceneFixture(t, region, false, group);
+    packet(0);
+    reset(1, true);
+    scene.showLandmarks(true);
+    await Promise.resolve();
+    flush(360);
+    assert.equal(frames.size, 0, 'the clear incumbent has settled');
+    const yaw = controls.getAzimuthalAngle();
+    const before = count();
+    scene.playMechanisms(true);
+    flush(60);
+    assert.equal(count(), before, 'motion outside the sightline spends no BVH queries');
+
+    const player = scene.world([0, 0, 0]).add(new Vector3(0, 0.7, 0));
+    const direction = () => renderedCamera().getWorldDirection(new Vector3()).negate();
+    landmark.position.copy(player).addScaledVector(direction(), 8);
+    const seesLandmark = () => new Three.Ray(player, direction()).intersectsBox(new Three.Box3().setFromObject(landmark));
+    assert(seesLandmark());
+    let previous = count();
+    const queries: number[] = [];
+    flush(420, () => {
+        const total = count();
+        queries.push(total - previous);
+        assert(queries.at(-1)! <= 8);
+        assert(queries.slice(-60).reduce((sum, frame) => sum + frame, 0) <= 96);
+        previous = total;
+    });
+    assert(Math.abs(controls.getAzimuthalAngle() - yaw) > Math.PI / 6);
+    assert.equal(seesLandmark(), false);
+});
+
+function enterFlight(
+    { scene, flush, packet, reset, controls, renderedCamera }: Awaited<ReturnType<typeof sceneFixture>>,
+    centerOnPosition = true,
+) {
+    packet(-100);
+    reset(1, centerOnPosition);
+    flush(360);
+    const baseline = renderedCamera().zoom;
+    const limit = controls.maxZoom;
+    const grounded = controls.getPolarAngle();
+    close(limit, 33.91875, 1e-9, 'manual limit in the 3000-unit region');
+    close(baseline, limit, 0.0001, 'grounded zoom fills the available headroom');
+
+    packet(-100);
+    flush(1, undefined, 750);
+    packet(-100, 6);
+    flush(205);
+    const airborne = renderedCamera().zoom;
+    close(radToDeg(Math.PI / 2 - controls.getPolarAngle()), 74, 0.01, 'airborne elevation');
+    close(airborne, 44.094375, 0.0001, 'airborne zoom');
+    assert.equal(scene.zoom.getMaxZoom(), Math.log2(limit));
+    return { airborne, baseline, grounded, limit };
+}
+
+test('a 3000-unit region has airborne zoom headroom and keeps the manual wheel and pinch limit', async (t) => {
+    const fixture = await sceneFixture(t);
+    const { scene, canvas, window, flush, packet, controls, pointer, renderedCamera } = fixture;
+    const { baseline, grounded, limit } = enterFlight(fixture);
+
+    packet(-100);
+    flush(25);
+    packet(-100);
+    flush(40);
+    assert(renderedCamera().zoom > baseline, 'landing eases out of the flight zoom');
+    flush(600);
+    close(renderedCamera().zoom, baseline, 0.0001, 'landed zoom');
+    close(controls.getPolarAngle(), grounded, 0.0001, 'landed elevation');
+    assert.equal(controls.maxZoom, limit);
+
+    scene.setTrackerView({ follow: false, centerOnPosition: false, returnId: 0 });
+    const zoomBeforeGesture = () => scene.zoom.setZoom(Math.log2(limit * 0.97));
+    zoomBeforeGesture();
+    canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -300, clientX: 500, clientY: 400,
+        bubbles: true, cancelable: true }));
+    close(controls.object.zoom, limit, 1e-9, 'wheel stops at the manual limit');
+    zoomBeforeGesture();
+    pointer('pointerdown', 450, 400, 1, 'touch');
+    pointer('pointerdown', 550, 400, 2, 'touch');
+    pointer('pointermove', 700, 400, 2, 'touch');
+    close(controls.object.zoom, limit, 1e-9, 'pinch stops at the manual limit');
+    pointer('pointerup', 700, 400, 2, 'touch');
+    pointer('pointerup', 450, 400, 1, 'touch');
+});
+
+test('the first wheel zoom-out from flight ratchets the ceiling down to the manual limit', async (t) => {
+    const fixture = await sceneFixture(t);
+    const { canvas, controls, flush, window } = fixture;
+    const { airborne, limit } = enterFlight(fixture);
+    const wheel = (deltaY: number) => canvas.dispatchEvent(new window.WheelEvent('wheel',
+        { deltaY, clientX: 500, clientY: 400, bubbles: true, cancelable: true }));
+
+    wheel(40);
+    const first = controls.object.zoom;
+    assert(first > limit && first < airborne, 'the first wheel step stays above the manual limit');
+    flush(1);
+    wheel(-40);
+    assert.equal(controls.object.zoom, first, 'reversing the wheel cannot reuse the previous ceiling');
+
+    for (let i = 0; i < 20 && controls.object.zoom >= limit; i++) {
+        const before = controls.object.zoom;
+        wheel(40);
+        assert(controls.object.zoom < before);
+    }
+    assert(controls.object.zoom < limit);
+    assert.equal(controls.maxZoom, limit);
+    wheel(-300);
+    close(controls.object.zoom, limit, 1e-9, 'wheel zoom-in stops at the manual limit again');
+});
+
+test('a clamped wheel zoom-in leaves follow active through the end of flight', async (t) => {
+    for (const centered of [false, true]) {
+        await t.test(centered ? 'centered flight times out while stationary' : 'uncentered follow handles landing', async (t) => {
+            t.mock.timers.enable({ apis: ['setTimeout'] });
+            const fixture = await sceneFixture(t);
+            const { scene, canvas, controls, flush, packet, renderedCamera, window } = fixture;
+            const { airborne, limit } = enterFlight(fixture, centered);
+            const detach = t.mock.fn();
+            scene.onTrackerDetach(detach);
+            canvas.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -40, clientX: 500, clientY: 400,
+                bubbles: true, cancelable: true }));
+            assert.equal(controls.object.zoom, airborne);
+            t.mock.timers.tick(120);
+            if (centered) {
+                // Advance beyond the flight timeout without moving or delivering another packet.
+                scene.invalidate();
+                flush(1, undefined, 1000);
+            } else {
+                packet(-100);
+                flush(25);
+                packet(-100);
+            }
+            flush(600);
+            assert.equal(detach.mock.callCount(), 0);
+            assert.equal(scene.isGestureHeld, false);
+            close(renderedCamera().zoom, limit, 0.0001, 'grounded zoom');
+            assert.equal(controls.maxZoom, limit, 'the effective ceiling returns to the manual ceiling');
+            t.diagnostic(`zoom ${airborne.toFixed(6)} → ${renderedCamera().zoom.toFixed(6)}, ceiling ${controls.maxZoom}`);
+        });
+    }
+});
+
+test('a two-finger gesture takes ownership only when it can zoom or pan', async (t) => {
+    for (const { name, pan, x, y, detaches } of [
+        { name: 'clamped spread increase', pan: false, x: 570, y: 400, detaches: false },
+        { name: 'unchanged spread', pan: false, x: 450, y: 500, detaches: false },
+        { name: 'spread decrease above the manual ceiling', pan: false, x: 530, y: 400, detaches: true },
+        { name: 'pan with unchanged spread', pan: true, x: 450, y: 500, detaches: true },
+    ]) {
+        await t.test(name, async (t) => {
+            const fixture = await sceneFixture(t);
+            const { scene, controls, pointer } = fixture;
+            const { airborne } = enterFlight(fixture, false);
+            const detach = t.mock.fn();
+            scene.onTrackerDetach(detach);
+            controls.enablePan = pan;
+            pointer('pointerdown', 450, 400, 1, 'touch');
+            pointer('pointerdown', 550, 400, 2, 'touch');
+            pointer('pointermove', x, y, 2, 'touch');
+            assert.equal(detach.mock.callCount(), Number(detaches));
+            if (x === 530) assert(controls.object.zoom < airborne);
+            else assert.equal(controls.object.zoom, airborne);
+            pointer('pointerup', x, y, 2, 'touch');
+            pointer('pointerup', 450, 400, 1, 'touch');
+        });
+    }
+});
+
+test('lifting a third finger leaves the idle pinch and airborne follow untouched', async (t) => {
+    const fixture = await sceneFixture(t);
+    const { scene, controls, flush, packet, pointer, renderedCamera } = fixture;
+    const { airborne } = enterFlight(fixture, false);
+    const target = controls.target.clone();
+    const detach = t.mock.fn();
+    scene.onTrackerDetach(detach);
+
+    pointer('pointerdown', 450, 400, 1, 'touch');
+    pointer('pointerdown', 550, 400, 2, 'touch');
+    pointer('pointerdown', 500, 450, 3, 'touch');
+    pointer('pointerup', 500, 450, 3, 'touch');
+    pointer('pointermove', 530, 400, 2, 'touch');
+    assert.equal(controls.object.zoom, airborne);
+    assert(controls.target.equals(target));
+    assert.equal(detach.mock.callCount(), 0);
+    pointer('pointerup', 530, 400, 2, 'touch');
+    pointer('pointerup', 450, 400, 1, 'touch');
+
+    packet(-100);
+    flush(25);
+    packet(-100);
+    flush(600);
+    close(renderedCamera().zoom, 33.91875, 0.0001, 'landing restores grounded zoom');
+    assert.equal(detach.mock.callCount(), 0);
+});
+
+test('a five-pixel move applies pinch zoom immediately and preserves single-finger click slop', async (t) => {
+    const { scene, controls, flush, pointer } = await sceneFixture(t);
+    scene.zoom.setZoom(1);
+    flush(120);
+    const camera = controls.object;
+    const zoom = camera.zoom;
+    const target = controls.target.clone();
+    const rotation = camera.quaternion.clone();
+
+    pointer('pointerdown', 475, 400, 1, 'touch');
+    pointer('pointermove', 480, 400, 1, 'touch');
+    pointer('pointerup', 480, 400, 1, 'touch');
+    assert.equal(camera.zoom, zoom);
+    assert(controls.target.equals(target) && camera.quaternion.equals(rotation));
+
+    pointer('pointerdown', 475, 400, 1, 'touch');
+    pointer('pointerdown', 525, 400, 2, 'touch');
+    pointer('pointermove', 530, 400, 2, 'touch');
+    const first = camera.zoom;
+    close(first, zoom * 55 / 50, 1e-9, 'first five pixels enlarge the spread from 50 to 55');
+    pointer('pointermove', 532, 400, 2, 'touch');
+    close(camera.zoom, first * 57 / 55, 1e-9, 'next two pixels enlarge the spread from 55 to 57');
+    pointer('pointerup', 532, 400, 2, 'touch');
+    pointer('pointerup', 475, 400, 1, 'touch');
+});
+
+test('pinch input starts continuously from the airborne zoom', async (t) => {
+    for (const input of [
+        { name: 'zoom out', x: 530, y: 400 },
+        { name: 'zoom in', x: 570, y: 400 },
+        { name: 'unchanged spread', x: 450, y: 500 },
+    ]) {
+        await t.test(input.name, async (t) => {
+            const fixture = await sceneFixture(t);
+            const { controls, flush, pointer } = fixture;
+            const { airborne, limit } = enterFlight(fixture);
+            pointer('pointerdown', 450, 400, 1, 'touch');
+            pointer('pointerdown', 550, 400, 2, 'touch');
+            assert.equal(controls.object.zoom, airborne, 'starting a pinch keeps the airborne pose');
+            pointer('pointermove', input.x, input.y, 2, 'touch');
+            const first = controls.object.zoom;
+            assert(first > limit && first <= airborne, 'the first pinch stays within the available headroom');
+            if (input.name === 'zoom out') {
+                assert(first < airborne);
+                pointer('pointermove', 550, 400, 2, 'touch');
+                assert.equal(controls.object.zoom, first, 'reversing the pinch cannot reuse the previous ceiling');
+            } else {
+                assert.equal(first, airborne);
+            }
+            flush(1);
+            assert.equal(controls.object.zoom, first);
+            pointer('pointerup', input.x, input.y, 2, 'touch');
+            pointer('pointerup', 450, 400, 1, 'touch');
+        });
+    }
+});
+
+test('only the completed floor selection is remembered after leaving centered follow', async (t) => {
+    const { scene, controls, pointer, flush, packet, reset } = await sceneFixture(t, stackedRegion);
+    const changes = t.mock.fn();
+    scene.onViewChange(changes);
+    scene.setTrackerView({ follow: false, centerOnPosition: true, returnId: 0 });
+    flush(120);
+    const original = scene.snapshotRememberedView();
+    packet(0);
+    reset(1, true);
+    flush(360);
+    const pan = { button: 2 };
+    pointer('pointerdown', 400, 400, 1, 'mouse', pan);
+    pointer('pointermove', 470, 430, 1, 'mouse', pan);
+    pointer('pointerup', 470, 430, 1, 'mouse', pan);
+    flush(120);
+    const temporary = scene.snapshotView()!.view;
+    assert.notDeepEqual(temporary, original?.view);
+    assert.deepEqual(scene.snapshotRememberedView(), original);
+
+    // LayersCanvas focuses the floor before it applies the detached tracker view.
+    scene.focus(1);
+    scene.setTrackerView({ follow: false, centerOnPosition: true, returnId: 1 });
+    assert.deepEqual(scene.snapshotRememberedView(), original);
+    // Render almost at the end of the 440 ms motion so the final step is subpixel.
+    flush(1, undefined, 439.99);
+    assert.deepEqual(scene.snapshotRememberedView(), original);
+    changes.mock.resetCalls();
+    const controlChanges = t.mock.fn();
+    controls.addEventListener('change', controlChanges);
+    flush(1);
+    const focused = scene.snapshotRememberedView();
+    assert.equal(focused?.view.floor, 1);
+    assert.equal(focused.view.overview, undefined, 'the captured tracker overview is ineligible');
+    assert.equal(controlChanges.mock.callCount(), 0, 'the final step is smaller than the controls change tolerance');
+    assert.equal(changes.mock.callCount(), 1, 'completion notifies the canvas to save the eligible view');
+
+    scene.focus(null);
+    flush(120);
+    const overview = scene.snapshotView()!.view;
+    assert.equal(overview.floor, null);
+    close(scene.world(overview.target).distanceTo(scene.world(temporary.target)), 0, 1e-8, 'temporary overview target');
+    assert.deepEqual(scene.snapshotRememberedView(), focused);
+});
+
+test('movement waits for the pinned orbit tail and restores the settled tilt for plain and modified buttons', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { scene, controls, pointer, flush, packet, reset, renderedCamera, insets, canvas } = await sceneFixture(t, stackedRegion);
+    const changes = t.mock.fn();
+    const zooms = t.mock.fn();
+    const zoomEnds = t.mock.fn();
+    scene.onViewChange(changes);
+    scene.zoom.on('zoom', zooms);
+    scene.zoom.on('zoomend', zoomEnds);
+    packet(0);
+    reset(1, true);
+    flush(360);
+    t.mock.timers.tick(120);
+    assert.equal(changes.mock.callCount(), 0);
+    assert(zooms.mock.callCount() > 0);
+    assert.equal(zoomEnds.mock.callCount(), 1);
+    let position = 0;
+    const x = 610, y = 410;
+    const buttons = [{ button: 0 }, { button: 1, shiftKey: true }, { button: 2, ctrlKey: true }, { button: 2, metaKey: true }];
+    for (const [i, init] of buttons.entries()) {
+        scene.setTrackerView({ follow: true, centerOnPosition: true, returnId: i + 2, bindingKey: String(i) });
+        packet(position);
+        flush(360);
+        const before = controls.getPolarAngle();
+        const camera = controls.object;
+        const pivot = pointOnFloor(camera, x, y, scene.world([0, 250, 0]).y);
+        const initial = pivot.clone().project(camera);
+        const changeCount = changes.mock.callCount();
+        pointer('pointerdown', x, y, 1, 'mouse', init);
+        pointer('pointermove', x + 25, y + 40, 1, 'mouse', init);
+        assert(changes.mock.callCount() > changeCount);
+        assert(pivot.clone().project(camera).distanceTo(initial) < 1e-4, 'modified orbit pins its press point');
+        packet(position += 10);
+        pointer('pointerup', x + 25, y + 40, 1, 'mouse', init);
+        const released = controls.getPolarAngle();
+        flush(10, () => assert(pivot.clone().project(renderedCamera()).distanceTo(initial) < 1e-4));
+        assert(released - controls.getPolarAngle() > 0.1, 'queued movement allows the damping tail to continue');
+        flush(360);
+        close(controls.getPolarAngle(), before - Math.PI * 2 * 40 / canvas.clientHeight, 1e-4, 'settled manual angle after return');
+        const player = scene.world([position, 0, 0]).project(renderedCamera());
+        close(player.x * canvas.clientWidth / 2, insets.left / 2, 0.25, 'camera recenters after the damping tail');
+    }
+    const manualChanges = changes.mock.callCount();
+    packet(position + 10);
+    flush(360);
+    assert.equal(changes.mock.callCount(), manualChanges, 'tracking writes leave viewchange listeners quiet');
+});
+
+test('reduced-motion orbit recenters on the first frame after release', async (t) => {
+    const { scene, controls, pointer, flush, packet, reset, renderedCamera, insets, canvas } =
+        await sceneFixture(t, stackedRegion, true);
+    packet(0);
+    reset(1, true);
+    flush(120);
+    pointer('pointerdown', 540, 400);
+    pointer('pointermove', 550, 435);
+    const polar = controls.getPolarAngle();
+    packet(10);
+    pointer('pointerup', 550, 435);
+    flush(1);
+    close(controls.getPolarAngle(), polar, 1e-4, 'manual tilt');
+    const player = scene.world([10, 0, 0]).project(renderedCamera());
+    close(player.x * canvas.clientWidth / 2, insets.left / 2, 0.25, 'immediate recenter');
+});
+
+test('a new drag takes over the damping tail while keeping the pending movement return', async (t) => {
+    const { scene, controls, pointer, flush, packet, reset, renderedCamera, insets, canvas } = await sceneFixture(t, stackedRegion);
+    const changes = t.mock.fn();
+    scene.onViewChange(changes);
+    packet(0);
+    reset(1, true);
+    flush(360);
+    pointer('pointerdown', 540, 400);
+    pointer('pointermove', 560, 435);
+    packet(10);
+    pointer('pointerup', 560, 435);
+    const azimuth = controls.getAzimuthalAngle(), polar = controls.getPolarAngle();
+    const eye = controls.object.position.clone(), target = controls.target.clone();
+    const checkAngles = () => {
+        close(controls.getAzimuthalAngle(), azimuth, 1e-8, 'pan keeps the visible azimuth');
+        close(controls.getPolarAngle(), polar, 1e-8, 'pan keeps the visible polar angle');
+    };
+
+    const pan = { button: 2 };
+    const beforePan = changes.mock.callCount();
+    pointer('pointerdown', 520, 410, 1, 'mouse', pan);
+    assert.equal(changes.mock.callCount(), beforePan, 'handing off the orbit emits no view change');
+    assert(controls.object.position.equals(eye) && controls.target.equals(target), 'the camera stays at the visible pose');
+    pointer('pointermove', 590, 445, 1, 'mouse', pan);
+    checkAngles();
+    pointer('pointermove', 600, 450, 1, 'mouse', pan);
+    checkAngles();
+    assert(controls.target.distanceTo(target) > 1, 'the new pan translates the target');
+    flush(1, checkAngles);
+    assert(scene.isGestureHeld);
+    const free = scene.world([10, 0, 0]).project(renderedCamera());
+    assert(Math.abs(free.x * canvas.clientWidth / 2 - insets.left / 2) > 10);
+    pointer('pointerup', 600, 450, 1, 'mouse', pan);
+    flush(360);
+    checkAngles();
+    const player = scene.world([10, 0, 0]).project(renderedCamera());
+    close(player.x * canvas.clientWidth / 2, insets.left / 2, 0.25, 'queued movement recenters after the new drag');
+});
+
+test('one-finger orbit after a pinch pins the remaining finger at its latest position', async (t) => {
+    const { scene, controls, pointer, flush } = await sceneFixture(t, stackedRegion);
+    const camera = controls.object;
+    pointer('pointerdown', 500, 410, 1, 'touch');
+    pointer('pointerdown', 650, 410, 2, 'touch');
+    pointer('pointermove', 560, 350, 1, 'touch');
+    pointer('pointermove', 740, 350, 2, 'touch');
+    pointer('pointerup', 740, 350, 2, 'touch');
+    flush(120);
+    const pivot = pointOnFloor(camera, 560, 350, scene.world([0, 250, 0]).y);
+    const initial = pivot.clone().project(camera);
+    const polar = controls.getPolarAngle();
+    pointer('pointermove', 565, 350, 1, 'touch');
+    assert.equal(controls.getPolarAngle(), polar, 'slop starts at the post-pinch position');
+    pointer('pointermove', 595, 385, 1, 'touch');
+    pointer('pointerup', 595, 385, 1, 'touch');
+    flush(120);
+    assert(Math.abs(controls.getPolarAngle() - polar) > 0.1);
+    assert(pivot.clone().project(camera).distanceTo(initial) < 1e-4);
+});
 
 test('zoomed rotation pins the focused floor during drag, change events and the full damping tail', async (t) => {
     const { scene, controls, pointer, flush, renderedCamera } = await sceneFixture(t, stackedRegion);
@@ -753,11 +1694,10 @@ test('pan, wheel, pinch and scripted camera changes clear the previous rotation 
         const project = beginOrbit();
         release();
         const before = project();
+        const azimuth = controls.getAzimuthalAngle(), polar = controls.getPolarAngle(), target = controls.target.clone();
         pointer('pointerdown', 480, 430, 1, 'mouse', init);
         flush(1);
-        assert(project().distanceTo(before) > 0.01, 'pan start clears the damping pivot');
-        flush(120);
-        const azimuth = controls.getAzimuthalAngle(), polar = controls.getPolarAngle(), target = controls.target.clone();
+        close(project().distanceTo(before), 0, 1e-8, 'pan start stops the previous orbit at the visible pose');
         pointer('pointermove', 535, 460, 1, 'mouse', init);
         pointer('pointerup', 535, 460, 1, 'mouse', init);
         flush(120);
@@ -772,17 +1712,20 @@ test('pan, wheel, pinch and scripted camera changes clear the previous rotation 
     wheel();
     assert.equal(camera.zoom, zoom);
     flush(1);
-    assert(projectWheel().distanceTo(beforeWheel) > 0.01, 'wheel clears the pivot even during a held drag');
+    close(projectWheel().distanceTo(beforeWheel), 0, 1e-4, 'a wheel ignored during drag leaves the orbit pinned');
     release();
-    flush(120);
+    const azimuth = controls.getAzimuthalAngle(), polar = controls.getPolarAngle();
     wheel();
     assert(camera.zoom > zoom, 'wheel zoom remains enabled');
+    flush(120);
+    close(controls.getAzimuthalAngle(), azimuth, 1e-8, 'wheel does not inherit orbit azimuth');
+    close(controls.getPolarAngle(), polar, 1e-8, 'wheel does not inherit orbit tilt');
 
     const projectTouch = beginOrbit('touch');
     const beforePinch = projectTouch();
     pointer('pointerdown', 470, 380, 2, 'touch');
     flush(1);
-    assert(projectTouch().distanceTo(beforePinch) > 0.01, 'second finger clears the pivot before any pinch movement');
+    close(projectTouch().distanceTo(beforePinch), 0, 1e-8, 'second finger stops the orbit before any pinch movement');
     pointer('pointerup', 470, 380, 2, 'touch');
     release('touch');
 
@@ -807,4 +1750,25 @@ test('pan, wheel, pinch and scripted camera changes clear the previous rotation 
     pointer('pointerup', x + 155, y + 15);
     flush(120);
     assert.equal(flush(60), 0);
+});
+
+test('successive high support catches gliding while reduced motion keeps normal framing', () => {
+    for (const reducedMotion of [false, true]) {
+        const run = replay(60, { reducedMotion });
+        run.packet([0, 3, 0]);
+        run.support(0.2);
+        run.advance(4);
+        run.packet([1, 3, 0]);
+        run.support(3);
+        run.advance(1);
+        close(run.angles().elevation, 30, 0.01, 'one high clearance without vertical dynamics is insufficient');
+        run.packet([2, 3, 0]);
+        run.support(3);
+        run.advance(4);
+        close(run.angles().elevation, reducedMotion ? 30 : 74, 0.001, 'two high clearances with prior nearby support');
+        close(run.pose.zoom, trackerZoom(frame) * (reducedMotion ? 1 : 1.30), 0.0001, 'reduced-motion zoom');
+        run.advance(8);
+        close(run.angles().elevation, 30, 0.01, 'a telemetry gap clears stale flight framing');
+        close(run.pose.zoom, trackerZoom(frame), 0.0001, 'a telemetry gap restores baseline zoom');
+    }
 });

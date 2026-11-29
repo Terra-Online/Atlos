@@ -640,6 +640,42 @@
             ]
         }
     },
+    "base01_lv001": {
+        "generation": "99099d21a8a42e4856d1facad0cbc9ac",
+        "levels": {
+            "base01_lv001": [
+                {
+                    "name": "中环穹顶",
+                    "style": {"opacity": 0.24},
+                    "parts": [
+                        {"id": 128915327, "blob": 358, "row": 57, "name": "P_module_zmdbuliding+1_002_m01"}
+                    ]
+                },
+                {"id": 84736012, "blob": 357, "row": 978, "name": "中环围栏框架"},
+                {
+                    "name": "中环玻璃围栏",
+                    "style": {"opacity": 0.35},
+                    "parts": [
+                        {"id": 126013726, "blob": 357, "row": 1088, "blendedMaterials": [65]},
+                        {"id": 78933169, "blob": 357, "row": 1089, "blendedMaterials": [65]},
+                        {"id": 70694755, "blob": 357, "row": 1090, "blendedMaterials": [65]},
+                        {"id": 25451994, "blob": 357, "row": 1091, "blendedMaterials": [65]},
+                        {"id": 34177901, "blob": 357, "row": 1092, "blendedMaterials": [65]},
+                        {"id": 99133437, "blob": 357, "row": 1093, "blendedMaterials": [65]}
+                    ]
+                },
+                {"id": 64977291, "blob": 358, "row": 31, "name": "舰桥左侧座椅"},
+                {"id": 10830484, "blob": 358, "row": 265, "name": "舰桥中央座椅"},
+                {"id": 66295752, "blob": 358, "row": 33, "name": "舰桥右侧座椅"},
+                {"id": 89529029, "blob": 357, "row": 1197, "name": "舰桥环形控制台"},
+                {"id": 78477463, "blob": 357, "row": 172, "name": "舰桥操作台"},
+                {"id": 117971497, "blob": 357, "row": 1007, "name": "蚀像寻遗传送装置外框"},
+                {"id": 83227658, "blob": 357, "row": 1095, "name": "蚀像寻遗传送装置支撑"},
+                {"id": 81312557, "blob": 357, "row": 59, "name": "蚀像寻遗装置控制器"},
+                {"id": 117104715, "blob": 357, "row": 58, "name": "蚀像寻遗装置控制器"}
+            ]
+        }
+    },
     "dung01_wrdg001": {
         "generation": "df61260cbf236a27d8053197ca1e36f9",
         "levels": {

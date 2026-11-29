@@ -11,7 +11,7 @@ export const isLayersHost = (hostname: string): boolean =>
     /^layer\.opendfieldmap\.(?:cn|org)\.?$/i.test(hostname);
 
 export const hasLayerPreview = (regionKey: string): boolean =>
-    regionKey === 'Valley_4' || regionKey === 'Wuling' || regionKey === 'Weekraid_1';
+    regionKey === 'Valley_4' || regionKey === 'Wuling' || regionKey === 'Weekraid_1' || regionKey === 'Dijiang';
 
 export function supportedMapView(regionKey: string, view: MapView): MapView {
     if (view === 'layers' && !hasLayerPreview(regionKey) ||

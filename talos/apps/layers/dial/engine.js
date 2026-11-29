@@ -187,6 +187,24 @@ export function createEngine(canvas, assetUrl, regionKey) {
         const materials = createMaterials(assetUrl, assets.textures);
         ({ shared, texturesReady } = materials);
         built = buildScene(assets, scene, materials.createMaterial);
+        if (built.vfsWuling) {
+            // Unity can sort the material slots of a single transparent mesh into different queues.
+            renderer.setTransparentSort((a, b) => a.groupOrder - b.groupOrder ||
+                (a.material.userData.itemOrder ?? a.renderOrder) - (b.material.userData.itemOrder ?? b.renderOrder) ||
+                b.z - a.z || a.id - b.id);
+            const gl = renderer.getContext();
+            if (renderer.capabilities.isWebGL2 &&
+                (gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'))) {
+                // Keep the tree's HDR color through blending with the buildings and the FXAA pass.
+                fxaa.rt.texture.type = THREE.HalfFloatType;
+                const colorSamples = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES);
+                const depthSamples = new Set(gl.getInternalformatParameter(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, gl.SAMPLES) ?? []);
+                let samples = 0;
+                for (const count of colorSamples ?? []) {
+                    if (count > samples && count <= 4 && depthSamples.has(count)) samples = count;
+                }
+                fxaa.rt.samples = samples;
+            }        }
         // The pivot carries the camera while the panel stays in world coordinates.
         const pivot = new THREE.Object3D();
         pivot.position.set(center.x, center.y, state.pivotZ);
@@ -195,7 +213,7 @@ export function createEngine(canvas, assetUrl, regionKey) {
         parallax = new MapParallax(pivot);
         built.panel.position.copy(pivot.position);
         scene.add(built.panel);
-        picking = new MapPicking(camera, built.panel);
+        picking = new MapPicking(camera, built.panel, built.hoverTracks);
         picking.groups = picking.buildGroups();
         refreshNormalMats();
         resize();

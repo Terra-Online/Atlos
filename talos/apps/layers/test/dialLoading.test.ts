@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { DoubleSide, Group, Matrix3, Mesh, OrthographicCamera, PlaneGeometry, ShaderMaterial, Vector2, Vector3 } from 'three';
+import { DoubleSide, Group, Matrix3, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, TextureLoader,
+    Vector2, Vector3 } from 'three';
 import { importModule, setGlobal } from './importModule.ts';
 
 const loaderUrl = new URL('../.dial-runtime/loader.js', import.meta.url);
@@ -17,6 +18,10 @@ const regions = [1, 2, 3, 5, 6, 7].map((id) => ({
     level: 'map01_lv00' + id, subregion: 'VL_' + id,
     bounds: { min: [0, 0, 0], max: [1, 1, 1] },
 }));
+const dialAssets = new URL('../public/dial/assets/', import.meta.url);
+const nativeWulingFile = new URL('atlos-wuling.json', dialAssets);
+const nativeWuling = existsSync(nativeWulingFile) && JSON.parse(readFileSync(nativeWulingFile, 'utf8'));
+const missingWuling = missingRuntime || (!nativeWuling && 'Prepare the native Region02 export first');
 
 async function setup(t: TestContext, response: Response) {
     const { loadAssets } = await import(loaderUrl.href);
@@ -134,6 +139,141 @@ test('a null Valley catalog falls back to relief, and other regions only fetch c
     assert.deepEqual(requests.map(({ file }) => file), panelFiles);
     other.dispose();
 });
+
+test('Wuling falls back to the legacy pack only when the VFS catalog is null', { skip: missingRuntime }, async (t) => {
+    const { loadAssets } = await import(loaderUrl.href);
+    const legacy = { ...catalog, binary: 'meshes-000000000000.bin' };
+    const requests: string[] = [];
+    t.mock.method(globalThis, 'fetch', (file: string) => {
+        requests.push(file);
+        if (file === 'atlos-wuling.json') return Promise.resolve(Response.json(null));
+        if (file === 'atlos-meshes.json') return Promise.resolve(Response.json(legacy));
+        if (file === legacy.binary) return Promise.resolve(new Response(new ArrayBuffer(48)));
+        if (file === 'index.json') return Promise.resolve(Response.json({ meshBySrc: { 1: 'unused' } }));
+        assert.ok(panelFiles.includes(file));
+        return Promise.resolve(Response.json({}));
+    });
+    const signal = new AbortController().signal;
+    const assets = await loadAssets((file: string) => file, signal, 'Wuling');
+    assert.equal(assets.nativeRegion, 'Wuling');
+    assert.equal(assets.vfsWuling, undefined);
+    assert.deepEqual(requests, [...panelFiles, 'atlos-wuling.json', 'atlos-meshes.json', legacy.binary]);
+});
+
+test('the Wuling VFS pack supplies native areas, labels and pointer navigation through Old Dam and Suiming',
+    { skip: missingWuling }, async (t) => {
+        const { buildScene, loadAssets } = await import(loaderUrl.href);
+        const { MapPicking } = await import(new URL('../.dial-runtime/interact.js', import.meta.url).href);
+        const { createMaterials } = await import(new URL('../.dial-runtime/materials.js', import.meta.url).href);
+        const lifetime = new AbortController();
+        const requests: string[] = [];
+        t.mock.method(globalThis, 'fetch', (input: string, { signal }: { signal: AbortSignal }) => {
+            assert.equal(signal, lifetime.signal);
+            const file = new URL(input).pathname.split('/').pop()!;
+            requests.push(file);
+            return Promise.resolve(new Response(new Uint8Array(readFileSync(new URL(file, dialAssets)))));
+        });
+        t.mock.method(TextureLoader.prototype, 'load', () => new Texture());
+        setGlobal(t, 'window', Object.assign(new EventTarget(), { location: { origin: 'https://layers.example' } }));
+        const camera = new OrthographicCamera(-1600, 1600, 1600, -1600, 1, 20000);
+        camera.position.set(140, 303.5, 10000);
+        camera.updateMatrixWorld();
+        const state = { size: 750, maxSize: 20000, center: new Vector2(140, 303.5), drag: false, rotate: false };
+        let frame: () => void;
+        let fit: (aspect: number) => void;
+        let buildings: Group;
+        let picking: { hover(pointer: Vector2): string | null; update(dt: number): void };
+        const { createDialRuntime } = await importModule(t, new URL('../dial/bridge.js', import.meta.url), {
+            './engine.js': {
+                createEngine(_canvas: unknown, assetUrl: (file: string) => string, region: string) {
+                    return {
+                        ready: loadAssets(assetUrl, lifetime.signal, region).then((assets: Awaited<ReturnType<typeof loadAssets>>) => {
+                            const { createMaterial, shared } = createMaterials(assetUrl, assets.textures);
+                            const built = buildScene(assets, new Scene(), createMaterial);
+                            built.panel.position.set(140, 303.5, -130);
+                            built.panel.updateMatrixWorld(true);
+                            buildings = built.buildings;
+                            const nativePicking = new MapPicking(camera, built.panel, built.hoverTracks);
+                            nativePicking.groups = nativePicking.buildGroups();
+                            picking = nativePicking;
+                            return { built, picking, materials: assets.materials, createMaterial, shared };
+                        }),
+                        signal: lifetime.signal, camera, state, viewport: { width: 1000, height: 1000 },
+                        navigation: { isSingleOrbit: () => true }, bindLimit() {},
+                        bindFrame: (callback: () => void) => { frame = callback; },
+                        bindViewportFit: (callback: (aspect: number) => void) => { fit = callback; },
+                        requestRender() {}, queueHover: (fn: () => void) => fn(), setParallax() {}, lockParallax() {},
+                        dispose: () => lifetime.abort(),
+                    };
+                },
+            },
+        });
+        const canvas = Object.assign(new EventTarget(), {
+            style: { cursor: '' }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }),
+        });
+        const runtime = createDialRuntime(canvas, '/dial/', 'Wuling');
+        t.after(runtime.dispose);
+        const overview = await runtime.ready;
+        const subregions = [...Array.from({ length: 11 }, (_, i) => i + 1), 16].map((id) => ({
+            subregion: 'WL_' + id, level: id === 16 ? 'indie_dg016' : 'map02_lv' + String(id).padStart(3, '0'),
+            bounds: { min: [0, 0, 0], max: [1, 1, 1] },
+        }));
+        const onFrame = t.mock.fn<(labels: { subregion: string; visible: boolean; priority: number }[]) => void>();
+        const onEnter = t.mock.fn();
+        const onHover = t.mock.fn();
+        assert.deepEqual(await overview.configure(subregions, { onFrame, onEnter, onHover }), subregions.map((entry) => entry.subregion));
+        assert.deepEqual(requests, [...panelFiles, 'atlos-wuling.json', nativeWuling.binary]);
+        fit!(0.5);
+        assert.ok(state.size > 750);
+        frame!();
+        const labels = onFrame.mock.calls[0].arguments[0];
+        assert.deepEqual(labels.map((label: { subregion: string }) => label.subregion), subregions.map((entry) => entry.subregion));
+        for (const label of labels) assert.ok(label.visible && label.priority === 1);
+        for (const { level, subregion } of subregions) {
+            await overview.addArea(subregion, { get positions() { throw Error('Native area requested synthetic geometry'); } });
+            if (!['WL_9', 'WL_10', 'WL_11', 'WL_16'].includes(subregion)) continue;
+            const key = level.replace(/^map02_/, '');
+            const name = level.startsWith('map02_') ? level : 'map02_' + level;
+            const model = buildings!.getObjectByName(name + '_building(Clone)') as Mesh;
+            assert.ok(model?.isMesh, name);
+            if (subregion === 'WL_11') {
+                const uv4 = model.geometry.getAttribute('uv4');
+                assert.ok(uv4);
+                assert.equal(uv4.count, model.geometry.getAttribute('position').count);
+            }
+            const positions = model.geometry.getAttribute('position');
+            const indices = model.geometry.index!;
+            const point = new Vector3();
+            const vertex = new Vector3();
+            let pointer: Vector2 | undefined;
+            for (let i = 0; i < indices.count; i += 3) {
+                point.set(0, 0, 0);
+                for (let j = 0; j < 3; j++) point.add(vertex.fromBufferAttribute(positions, indices.getX(i + j)));
+                point.multiplyScalar(1 / 3).applyMatrix4(model.matrixWorld).project(camera);
+                const candidate = new Vector2(point.x, point.y);
+                if (picking!.hover(candidate) === key) {
+                    pointer = candidate;
+                    break;
+                }
+            }
+            assert.ok(pointer, 'No ray hit found for ' + level);
+            const fields = {
+                pointerType: 'mouse', isPrimary: true, button: 0, pointerId: 1,
+                clientX: (pointer.x + 1) * 500, clientY: (1 - pointer.y) * 500,
+            };
+            for (const event of ['pointermove', 'pointerdown', 'pointerup'])
+                canvas.dispatchEvent(Object.assign(new Event(event), fields));
+            assert.deepEqual(onHover.mock.calls.at(-1)?.arguments, [subregion]);
+            assert.deepEqual(onEnter.mock.calls.at(-1)?.arguments, [subregion]);
+            const glow = model.getObjectByName('Glow01_hover') as Mesh<PlaneGeometry, ShaderMaterial[]>;
+            assert.equal(glow.material[0].uniforms._Alpha.value, 0);
+            picking!.update(0.2);
+            assert.equal(glow.material[0].uniforms._Alpha.value, 1);
+            canvas.dispatchEvent(new Event('pointerleave'));
+            picking!.update(0.2);
+            assert.equal(glow.material[0].uniforms._Alpha.value, 0);
+        }
+    });
 
 test('Diorama picks a passive label before the terrain and keeps mesh hover outside the label', { skip: missingRuntime }, async (t) => {
     const lifetime = new AbortController();
@@ -253,4 +393,37 @@ test('Diorama picks a passive label before the terrain and keeps mesh hover outs
     assert.equal(canvas.style.cursor, 'pointer');
     dispatch('pointerleave');
     assert.deepEqual(hovered.mock.calls.at(-1)?.arguments, [undefined]);
+});
+
+test('Dijiang loads only its own catalog and cancels a pending hull decode', { skip: missingRuntime }, async (t) => {
+    const { loadAssets } = await import(loaderUrl.href);
+    const binary = 'dijiang-000000000000.bin';
+    const requests: string[] = [];
+    const started = Promise.withResolvers<void>();
+    const bytes = Promise.withResolvers<ArrayBuffer>();
+    const lifetime = new AbortController();
+    t.mock.method(globalThis, 'fetch', async (file: string, { signal }: { signal: AbortSignal }) => {
+        requests.push(file);
+        assert.equal(signal, lifetime.signal);
+        if (file === 'atlos-dijiang.json') return Response.json({
+            kind: 'dijiang-exterior',
+            hull: { mesh: 'DijiangHull', sourceGeneration: '99099d21a8a42e4856d1facad0cbc9ac' },
+            binary,
+            entries: [['DijiangHull', 'DijiangHull', [9, 9, null, null, null, null, 3, null, null, null, null], []]],
+        });
+        assert.equal(file, binary);
+        return {
+            ok: true,
+            arrayBuffer() {
+                started.resolve();
+                return bytes.promise;
+            },
+        };
+    });
+    const load = loadAssets((file: string) => file, lifetime.signal, 'Dijiang');
+    await started.promise;
+    lifetime.abort();
+    bytes.resolve(new ArrayBuffer(78));
+    await assert.rejects(load, { name: 'AbortError' });
+    assert.deepEqual(requests, ['atlos-dijiang.json', binary]);
 });

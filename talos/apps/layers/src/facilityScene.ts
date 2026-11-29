@@ -35,9 +35,10 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
     tierById: ReadonlyMap<number, number>, heightScale: number, bridgeColor: string) {
     const group = new Group();
     const bridges = (['bridge', 'rainbowBridge'] as const).flatMap((kind) => {
-        const layer = createBridgeLayer(links, world, tierById, bridgeColor, kind);
+        const layer = createBridgeLayer(links, world, tierById, bridgeColor, kind, heightScale);
         if (!layer) return [];
         group.add(layer.mesh);
+        if (layer.surfaceMesh) group.add(layer.surfaceMesh);
         return [{ kind, layer }];
     });
     const masks = { triangle: endpointMask('triangle'), circle: endpointMask('circle') };
@@ -146,7 +147,9 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
     return {
         group,
         focus(floor: number | null, slice: ElevationSlice | null = null) {
-            for (const { layer } of bridges) layer.focus(floor, slice ? (link) => elevationMatchesConnection(link, slice) : undefined);
+            for (const { layer } of bridges) {
+                layer.focus(floor, slice ?? undefined, slice ? (link) => elevationMatchesConnection(link, slice) : undefined);
+            }
             for (const { lines, stops, selectGeometry } of connections) {
                 const geometry = selectGeometry(floor, slice);
                 lines.geometry = geometry.lines;

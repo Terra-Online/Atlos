@@ -1,6 +1,6 @@
 import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import sharp from 'sharp';
 import { dialAssets, runtimeDir } from './dial-release.mjs';
 
@@ -44,10 +44,11 @@ const interactModule = patchModule('interact.js', interact, [
   }
   isSettled() { return this.settled; }
   damp1(cur, target, dt) {`],
-    ['  constructor(camera, panel, layers) {', '  constructor(camera, panel) {'],
+    ['  constructor(camera, panel, layers) {', `  constructor(camera, panel, hoverTracks) {
+    this.authoredHover = new Map(hoverTracks?.map(track => [track.path, track]));`],
     ['// mesh → lv 归属：沿父链找 map02_lvXXX_building 组节点。',
         '// Find the level on the building bundle root, including nested building meshes.'],
-    ['/^map02_(lv\\d+)_building/', '/^map0[12]_(lv\\d+)_building/'],
+    ['/^map02_(lv\\d+)_building/', '/^map0[12]_(lv\\d+|indie_dg\\d+)_building/'],
     ['    this.meshes = [];', `    this.meshList = [];
     this.levelByMesh = new Map();
     this.bounds = new Map();
@@ -57,6 +58,7 @@ const interactModule = patchModule('interact.js', interact, [
     this.nativeTracks = new Map();
     this.transitions = new Map();
     this.meshes = [];`],
+    ['    this.panel.traverse(o => {', '    this.panel.traverseVisible(o => {'],
     [`    // 记录每个材质原始亮度（hover 回落基准）
     for (const { mesh } of this.meshes) {
       for (const mt of (Array.isArray(mesh.material) ? mesh.material : [mesh.material])) {
@@ -82,7 +84,24 @@ const interactModule = patchModule('interact.js', interact, [
         this.meshList.push(mesh);
         this.levelByMesh.set(mesh, lv);
       }
+      const relativePath = [];
+      for (let object = mesh; object && !/^map0[12]_(lv\\d+|indie_dg\\d+)_building/.test(object.name); object = object.parent) {
+        relativePath.unshift(object.name);
+      }
+      const authored = this.authoredHover.get(relativePath.join('/'));
       for (const mat of materials) {
+        if (this.authoredHover.size) {
+          const uniform = authored && mat.uniforms?.[authored.property];
+          if (uniform) {
+            const [start, end] = authored.keys;
+            const base = authored.property === '_Lightness' ? uniform.value : start.value;
+            const active = authored.property === '_Lightness' ? base * end.value / start.value : end.value;
+            uniform.value = base;
+            if (!this.nativeTracks.has(lv)) this.nativeTracks.set(lv, new Map());
+            this.nativeTracks.get(lv).set(uniform, { uniform, base, active, duration: end.time });
+          }
+          continue;
+        }
         const lightness = mat.uniforms?._Lightness;
         if (!lightness) continue;
         if (mat.defines._NATIVE_VALLEY) {
@@ -135,7 +154,7 @@ const interactModule = patchModule('interact.js', interact, [
     ['    const speed = 1 / 0.167;', `    // The authored hover clip has two keys with zero tangents.
     for (const [uniform, transition] of this.transitions) {
       transition.time += dt;
-      const t = Math.min(transition.time / (1 / 6), 1);
+      const t = Math.min(transition.time / transition.duration, 1);
       uniform.value = THREE.MathUtils.lerp(transition.from, transition.to, t * t * (3 - 2 * t));
       if (t === 1) this.transitions.delete(uniform);
       else this.settled = false;
@@ -151,8 +170,8 @@ const interactModule = patchModule('interact.js', interact, [
     ['  setHover(lv) { this.hovered = lv; }', `  setHover(lv) {
     if (this.hovered === lv) return;
     for (const [level, entering] of [[this.hovered, false], [lv, true]]) {
-      for (const { uniform, base, active } of this.nativeTracks.get(level)?.values() ?? []) {
-        this.transitions.set(uniform, { from: uniform.value, to: entering ? active : base, time: 0 });
+      for (const { uniform, base, active, duration = 1 / 6 } of this.nativeTracks.get(level)?.values() ?? []) {
+        this.transitions.set(uniform, { from: uniform.value, to: entering ? active : base, time: 0, duration });
       }
     }
     this.hovered = lv;
@@ -166,10 +185,12 @@ const fxaaModule = patchModule('fxaa.js', fxaa, [
 ]);
 
 const meshAttributes = ['vertices', 'normals', 'uv0', 'uv1', 'uv2', 'uv3', 'indices'];
+const extendedMeshAttributes = [...meshAttributes, 'uv4', 'uv5', 'uv6', 'uv7'];
 const loaderModule = patchModule('loader.js', loader, [
     ['export function buildScene(assets, threeScene, matFactory) {',
         `export function buildScene(assets, threeScene, matFactory) {
   const nativeValley = assets.nativeRegion === 'Valley_4';
+  const nativeVfs = nativeValley || assets.vfsWuling || Boolean(assets.hull);
   const regionName = nativeValley ? 'Region01' : 'Region02';
   const levelPrefix = nativeValley ? 'map01_' : 'map02_';`],
     [`  const texLoader = new THREE.TextureLoader();
@@ -188,38 +209,95 @@ const loaderModule = patchModule('loader.js', loader, [
   }
 `, ''],
     ['function buildBundle(bundle, mount, rootNameOverride)', 'function buildBundle(bundle, mount, rootNameOverride, renderMeshes = true)'],
+    ['const remap = groundMatRemap(bundle);', 'const remap = !nativeVfs && groundMatRemap(bundle);'],
     ['if (src.mesh && src.renderer) {',
-        "if (renderMeshes && src.mesh && src.renderer && !(nativeValley && name === 'Equipring')) {"],
+        "if (renderMeshes && src.mesh && src.renderer && !(nativeVfs && name === 'Equipring')) {"],
     ['{ loadTex, rendererName: name }', `{
-              nativeRegion: nativeValley,
-              groundPlane: nativeValley && meshSrc.kind === 'plane' && meshSrc.sourcePathId === '10209' &&
-                /^map01_lv\\d+_ground$/.test(bundle.rootName),
+              nativeRegion: nativeVfs,
+              wuling: Boolean(assets.vfsWuling),
+              groundPlane: nativeVfs && meshSrc.kind === 'plane' && meshSrc.sourcePathId === '10209' &&
+                /^map0[12]_lv\\d+_ground$/.test(bundle.rootName),
             }`],
     ["matFactory('M_fallback', null, { loadTex })", "matFactory('M_fallback', null)"],
     ["matFactory('M_map_bg_dot', assets.materials['M_map_bg_dot'], { loadTex })",
-        "matFactory('M_map_bg_dot', assets.materials.M_map_bg_dot, { nativeRegion: nativeValley })"],
-    ["          const ORDER_BY_MAT = [", `          const ORDER_BY_MAT = nativeValley ? [
+        "matFactory('M_map_bg_dot', assets.materials.M_map_bg_dot, { nativeRegion: nativeVfs })"],
+    ['          const mesh = new THREE.Mesh(geo, mats);', `          if (assets.vfsWuling && mats.some(mat => mat.name === 'M_countor_map02_miasma' || mat.name === 'M_river')) {
+            // The building slots use Unity queue 3001. The other slots use 3000.
+            for (const mat of mats) {
+              if (mat.name === 'M_building') mat.userData.itemOrder = 20;
+            }
+          }
+          const mesh = new THREE.Mesh(geo, mats);`],
+    ["          const ORDER_BY_MAT = [", `          const ORDER_BY_MAT = nativeVfs ? [
             [/^M_terrain_backGround$/, -1],
-            [/^M_countor$/, 0],
+            [/^M_countor_map02_(river|miasma)|^M_river/, 6],
+            [/^M_countor(?:_map02)?$/, 0],
             [/^M_regionMap_Erosion$/, 4],
-            [/^M_(Region01_)?buildingGlow(?:_|$)/, 5],
-            [/^M_(Region01_)?buildingGround/, 6],
+            [/^M_(Region0[12]_)?buildingGlow(?:_|$)/, 5],
+            [/^M_(Region0[12]_)?buildingGround/, 6],
             [/^M_DecoCross$/, 7],
-            [/^M_building$/, 20],
-            [/^M_(Region01_)?buildingGlowHover/, 21],
+            [/^M_building$|^M_GreatWall/, 20],
+            [/^M_Region02_fog/, 25],
+            [/^M_(Region0[12]_)?buildingGlowHover/, 21],
           ] : [`],
     [`  const mount = findByPath(panel, 'RegionRoot/ZoomRoot/MoveRoot/Region02');
   if (!mount) throw new Error('Panel 缺少 Region02 挂载点');
-  const region02 = buildBundle(findBundle('Region02'), mount, 'Region02(Clone)');`, `  const mount = findByPath(panel, 'RegionRoot/ZoomRoot/MoveRoot/' + regionName);
+  const region02 = buildBundle(findBundle('Region02'), mount, 'Region02(Clone)');`, `  if (assets.hull) {
+    const zoom = findByPath(panel, 'RegionRoot/ZoomRoot');
+    const decorations = buildBundle(findBundle('Spaceship'), zoom, 'Spaceship(Clone)');
+    const hull = assets.meshes[assets.hull.mesh];
+    if (!hull) throw new Error('Missing Dijiang Diorama hull mesh');
+    return { panel, stats, decorations, hull };
+  }
+  const mount = findByPath(panel, 'RegionRoot/ZoomRoot/MoveRoot/' + regionName);
   if (!mount) throw new Error('Missing panel mount for ' + regionName);
   const region = buildBundle(findBundle(regionName), mount, regionName + '(Clone)', !!assets.nativeRegion);
   region.visible = !!assets.nativeRegion;`],
     ["findByPath(region02, 'ModelNode/Buildings')", "findByPath(region, 'ModelNode/Buildings')"],
     ["findByPath(region02, 'ModelNode/BuildingGround')", "findByPath(region, 'ModelNode/BuildingGround')"],
     ["throw new Error('Region02 缺少 Buildings/BuildingGround 挂载点')", "throw new Error('Missing Buildings/BuildingGround mounts for ' + regionName)"],
+    ['if (/^fog\\d+$/.test(n))', 'if (!assets.vfsWuling && /^fog\\d+$/.test(n))'],
     ["if (!b.rootName.startsWith('map02_')) continue;", "if (!assets.nativeRegion || !b.rootName.startsWith(levelPrefix)) continue;"],
-    ['  return { panel, region02, buildings, grounds, stats, findByPath };',
-        '  return { panel, buildings, grounds, stats, nativeRegion: assets.nativeRegion };'],
+    ["if (b.rootName === 'map02_lv006_building') built.scale.multiplyScalar(100);",
+        "if (!nativeVfs && b.rootName === 'map02_lv006_building') built.scale.multiplyScalar(100);"],
+    ['  return { panel, region02, buildings, grounds, stats, findByPath };', `  if (assets.vfsWuling) {
+    const slots = (object) => !object?.material ? [] :
+      Array.isArray(object.material) ? object.material : [object.material];
+    const color = new THREE.Color();
+    // Unity's renderer curves apply to every material slot.
+    for (const [name, tracks] of Object.entries(graph.neutralTracks ?? {})) {
+      const building = buildings.getObjectByName(name + '(Clone)');
+      if (!building) continue;
+      for (const [path, attribute, value] of tracks) {
+        const target = path ? findByPath(building, path) : building;
+        const [property, channel] = attribute.split('.');
+        for (const material of slots(target)) {
+          const uniform = material.uniforms?.[property];
+          if (!uniform) continue;
+          if (!channel) {
+            uniform.value = value;
+          } else {
+            const index = 'rgba'.indexOf(channel);
+            if (index >= 0) {
+              const component = index === 3 ? value : color.setRGB(value, value, value).convertSRGBToLinear().r;
+              uniform.value.setComponent(index, component);
+            }
+          }
+        }
+      }
+    }
+    for (const { path, property, value } of graph.initialMaterials) {
+      const mesh = findByPath(mount, path);
+      for (const material of slots(mesh)) {
+        const uniform = material.uniforms?.[property];
+        if (uniform) uniform.value = value * (material.userData.introScale?.[property] ?? 1);
+      }
+    }
+  }
+  return {
+    panel, buildings, grounds, stats, nativeRegion: assets.nativeRegion, vfsWuling: assets.vfsWuling,
+    hoverTracks: graph.hoverTracks,
+  };`],
     [`export async function loadAssets(onProgress = () => {}) {
   const j = (p) => fetch(p).then(r => { if (!r.ok) throw new Error(p + ' ' + r.status); return r.json(); });
   onProgress(5, '读取索引');
@@ -236,7 +314,7 @@ const loaderModule = patchModule('loader.js', loader, [
   }));
   onProgress(65, '完成');
   return { index, scene, materials, meshes };
-}`, `async function loadMeshPack({ binary, entries }, pattern, assetUrl, signal, keys) {
+}`, `async function loadMeshPack({ binary, entries, hull }, pattern, assetUrl, signal, keys) {
     if (typeof binary !== 'string' || !pattern.test(binary) || !Array.isArray(entries) || !entries.length ||
         entries.some((entry, i) => !Array.isArray(entry) || typeof entry[0] !== 'string' ||
           (keys && entry[0] !== keys[i])) || (keys && entries.length !== keys.length))
@@ -244,11 +322,13 @@ const loaderModule = patchModule('loader.js', loader, [
     const response = await fetch(assetUrl(binary), { signal });
     if (!response.ok) throw new Error(binary + ' returned HTTP ' + response.status);
     const buffer = await response.arrayBuffer();
-    const attributes = ${JSON.stringify(meshAttributes)};
+    signal.throwIfAborted();
+    const attributes = /^(region02|dijiang)-/.test(binary) ? ${JSON.stringify(extendedMeshAttributes)}
+      : ${JSON.stringify(meshAttributes)};
     let offset = 0;
     const meshes = Object.fromEntries(entries.map(([src, name, counts, subMeshes]) => {
       if (!Array.isArray(counts) || counts.length !== attributes.length ||
-          !counts[0] || !counts.at(-1) || !Array.isArray(subMeshes)) {
+          !counts[0] || !counts[attributes.indexOf('indices')] || !Array.isArray(subMeshes)) {
         throw new Error('Invalid mesh descriptor for ' + src);
       }
       const data = { name, subMeshes, mirrored: true };
@@ -256,10 +336,11 @@ const loaderModule = patchModule('loader.js', loader, [
         const count = counts[i];
         if (count === null) continue;
         if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid ' + key + ' count for mesh ' + src);
-        if (offset + count * 4 > buffer.byteLength) throw new Error(binary + ' is truncated at mesh ' + src);
-        const ArrayType = key === 'indices' ? Uint32Array : Float32Array;
+        const ArrayType = key !== 'indices' ? Float32Array : src === hull?.mesh ? Uint16Array : Uint32Array;
+        const bytes = count * ArrayType.BYTES_PER_ELEMENT;
+        if (offset + bytes > buffer.byteLength) throw new Error(binary + ' is truncated at mesh ' + src);
         data[key] = new ArrayType(buffer, offset, count);
-        offset += count * 4;
+        offset += bytes;
       }
       return [src, data];
     }));
@@ -272,16 +353,30 @@ export async function loadAssets(assetUrl, signal, regionKey) {
     if (!r.ok) throw new Error(p + ' returned HTTP ' + r.status);
     return r.json();
   });
+  if (regionKey === 'Dijiang') {
+    const catalog = await j('atlos-dijiang.json');
+    signal.throwIfAborted();
+    if (catalog?.kind !== 'dijiang-exterior' || typeof catalog.hull?.mesh !== 'string' ||
+        typeof catalog.hull?.sourceGeneration !== 'string') throw new Error('Missing Dijiang Diorama exterior');
+    const meshes = await loadMeshPack(catalog, /^dijiang-[a-f0-9]{12}[.]bin$/, assetUrl, signal);
+    signal.throwIfAborted();
+    return { scene: catalog.scene, materials: catalog.materials, textures: catalog.textures, meshes, hull: catalog.hull };
+  }
   const panel = Promise.all(['index', 'scene', 'materials'].map((name) => j(name + '.json')));
-  const valley = regionKey === 'Valley_4' ? j('atlos-valley.json').then(async (catalog) => {
+  const source = {
+    Valley_4: ['atlos-valley.json', /^region01-[a-f0-9]{12}[.]bin$/],
+    Wuling: ['atlos-wuling.json', /^region02-[a-f0-9]{12}[.]bin$/],
+  }[regionKey];
+  const request = source && j(source[0]).then(async (catalog) => {
     if (!catalog) return;
     signal.throwIfAborted();
-    const meshes = await loadMeshPack(catalog, /^region01-[a-f0-9]{12}[.]bin$/, assetUrl, signal);
+    const meshes = await loadMeshPack(catalog, source[1], assetUrl, signal);
     return { scene: catalog.scene, materials: catalog.materials, textures: catalog.textures, meshes };
-  }) : undefined;
-  const [[index, scene, materials], native] = await Promise.all([panel, valley]);
+  });
+  const [[index, scene, materials], native] = await Promise.all([panel, request]);
   signal.throwIfAborted();
-  if (native) return { ...native, materials: { ...materials, ...native.materials }, nativeRegion: 'Valley_4' };
+  if (native) return { ...native, materials: { ...materials, ...native.materials },
+    nativeRegion: regionKey, vfsWuling: regionKey === 'Wuling' };
   if (regionKey === 'Wuling') {
     const catalog = await j('atlos-meshes.json');
     const meshes = await loadMeshPack(catalog, /^meshes-[a-f0-9]{12}[.]bin$/, assetUrl, signal, Object.keys(index.meshBySrc));
@@ -292,7 +387,8 @@ export async function loadAssets(assetUrl, signal, regionKey) {
 }`],
     ["new THREE.BufferAttribute(toV3s(d.vertices), 3)", "new THREE.BufferAttribute(d.mirrored ? d.vertices : toV3s(d.vertices), 3)"],
     ['  if (d.normals) {', "  if (d.mirrored && d.normals) g.setAttribute('normal', new THREE.BufferAttribute(d.normals, 3));\n  else if (d.normals) {"],
-    ['new Float32Array(uv), 2', '(d.mirrored ? uv : new Float32Array(uv)), 2'],
+    ['for (let i = 0; i < 4; i++) {', 'for (let i = 0; i < 8; i++) {'],
+    ['new Float32Array(uv), 2', '(d.mirrored ? uv : new Float32Array(uv)), uv.length / g.attributes.position.count'],
     [`  const idx = new Uint32Array(d.indices.length);
   for (let t = 0; t < d.indices.length; t += 3) {
     idx[t] = d.indices[t]; idx[t+1] = d.indices[t+2]; idx[t+2] = d.indices[t+1];
@@ -328,16 +424,30 @@ export function initMaterials() {
 }`, `const texCache = new Map();
 const texLoader = new THREE.TextureLoader();
 const textureLoads = [];`],
-    ["    const t = texLoader.load('assets/textures/' + name + '.png');", `    let t;
+    ["    const t = texLoader.load('assets/textures/' + name + '.png');", `    const meta = textures?.[name];
+    let t;
     textureLoads.push(new Promise((done) => {
-      t = texLoader.load(assetUrl('textures/' + name + '.webp'), () => done(), undefined, () => done());
+      t = texLoader.load(assetUrl('textures/' + (meta?.file ?? name + '.webp')), () => done(), undefined, () => done());
     }));`],
     [`    t.wrapS = t.wrapT = CLAMP_TEX.test(name) ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;`,
-        `    const meta = textures?.[name];
-    t.wrapS = t.wrapT = (meta?.clamp ?? CLAMP_TEX.test(name)) ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;`],
+        `    t.wrapS = t.wrapT = (meta?.clamp ?? CLAMP_TEX.test(name)) ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    if (meta?.sampler) {
+      const wrap = [THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.MirroredRepeatWrapping];
+      const { wrapU, wrapV, filterMode } = meta.sampler;
+      t.wrapS = wrap[wrapU] ?? THREE.ClampToEdgeWrapping;
+      t.wrapT = wrap[wrapV] ?? THREE.ClampToEdgeWrapping;
+      t.magFilter = filterMode === 0 ? THREE.NearestFilter : THREE.LinearFilter;
+      t.generateMipmaps = meta.mipCount > 1;
+      t.minFilter = t.generateMipmaps
+        ? [THREE.NearestMipmapNearestFilter, THREE.LinearMipmapNearestFilter, THREE.LinearMipmapLinearFilter][filterMode]
+        : t.magFilter;
+    }`],
     ['if (!LINEAR_TEX.test(name)) t.colorSpace = THREE.SRGBColorSpace;',
         't.colorSpace = (meta?.srgb ?? !LINEAR_TEX.test(name)) ? THREE.SRGBColorSpace : THREE.NoColorSpace;'],
     ['export function createMaterial(name, def, ctx)', 'function createMaterial(name, def, ctx)'],
+    ["  const shader = def ? def.shader : '';",
+        "  const shader = name === 'M_DecoCross' && ctx?.nativeRegion ? 'RegionMapDecoCrossRecovered' : def?.shader ?? '';"],
+    ['  mat.name = name;\n  return mat;\n}', '  mat.name = name;\n  mat.userData.introScale = def?.introScale;\n  return mat;\n}'],
     [`    mat = new THREE.ShaderMaterial({
       vertexShader: MAPBGDOT_VERT, fragmentShader: MAPBGDOT_FRAG, uniforms,
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -356,12 +466,28 @@ const textureLoads = [];`],
         _PointDissolveEnd: { value: f(def, '_PointDissolveEnd') },
       }),
       uWorldNormalMat: { value: new THREE.Matrix3() },`],
-    ["    if (name && name.startsWith('M_Region02_buildingGround')) {", `    if (native && ctx.groundPlane) {
+    ["    if (name && name.startsWith('M_Region02_buildingGround')) {", `    if (ctx?.wuling) {
+      const linearize = (key) => {
+        const value = uniforms[key].value;
+        const color = new THREE.Color(value.x, value.y, value.z).convertSRGBToLinear();
+        value.set(color.r, color.g, color.b, value.w);
+      };
+      if (name === 'M_countor_map02_miasma' || name === 'M_countor_map02_river') {
+        linearize('_MountainFresnelColor');
+        linearize('_MountainFresnelColor2');
+        defines._WULING_ZERO_AUX = 1;
+      }
+      if (name === 'M_building' || name === 'M_building01' || name === 'M_river') {
+        linearize('_InnerColor');
+        linearize('_OuterColor');
+      }
+    }
+    if (native && ctx.groundPlane) {
       // The replacement Unity 10209 plane needs both axes flipped. Glow quads keep UV0.
       uniforms._BuildingTex_ST.value.set(-1, -1, 1, 1);
     } else if (name && name.startsWith('M_Region02_buildingGround')) {`],
     ["    const side2 = name === 'M_Region02_fog' ? THREE.DoubleSide : side;", `    const side2 = name === 'M_Region02_fog' ? THREE.DoubleSide : side;
-    // Wuling's shipped masks use the legacy premultiplied blend state.
+    // Legacy webmap3d materials use premultiplied alpha.
     const factor = (name, fallback) => BLEND[native ? f(def, name, fallback) : fallback] ?? BLEND[fallback];
     const depthFunc = native && f(def, '_DisableZTest') > .5
       ? THREE.AlwaysDepth : DEPTH[native ? f(def, '_ZTest', 4) : 4] ?? THREE.LessEqualDepth;`],
@@ -373,6 +499,22 @@ const textureLoads = [];`],
       blending: THREE.CustomBlending,
       blendSrc: factor('_SrcBlend', 1), blendDst: factor('_DstBlend', 10),
       blendSrcAlpha: factor('_AlphaSrcBlend', 1), blendDstAlpha: factor('_AlphaDstBlend', 10),`],
+    ["  } else if (shader.includes('RegionMapUIVFX')) {",
+        "  } else if (shader.includes('RegionMapUIVFX') || ctx?.nativeRegion && shader === 'HGRP/UI/UIMeshVfxEffect') {"],
+    ["      _TintColorAlpha: { value: f(def, '_TintColorAlpha', 1) },",
+        `      _TintColorAlpha: { value: f(def, '_TintColorAlpha', 1) },
+      _ExpThreshold: { value: f(def, '_ExpThreshold', 1) },
+      _ExpIntensity: { value: f(def, '_ExpIntensity', 0) },`],
+    ["      transparent: true, depthWrite: f(def, '_ZWrite', 0) > 0.5,",
+        `      transparent: true, depthWrite: f(def, '_ZWrite', 0) > 0.5,
+      ...(ctx?.nativeRegion && {
+        depthFunc: DEPTH[f(def, '_ZTest', 4)] ?? THREE.LessEqualDepth,
+        blending: THREE.CustomBlending,
+        blendSrc: BLEND[f(def, '_SrcBlend', 5)],
+        blendDst: BLEND[f(def, '_DstBlend', 10)],
+        blendSrcAlpha: BLEND[f(def, '_AlphaSrcBlend', 1)],
+        blendDstAlpha: BLEND[f(def, '_AlphaDstBlend', 10)],
+      }),`],
 ]) + '\nreturn { shared, createMaterial, texturesReady: () => Promise.all(textureLoads) };\n}\n';
 
 const shadersModule = patchModule('shaders.js', shaders, [
@@ -428,6 +570,19 @@ float RecoveredSmoothstep`],
     #else
     vec3 auxN = vAuxNormalWS;
     #endif`],
+    [`    float tFace = RecoveredSmoothstep(_TerrainFresnelMin, _TerrainFresnelMax,
+                                      clamp(dot(viewWS, terrainN), 0.0, 1.0));`, `    #if defined(_WULING_ZERO_AUX)
+    // D3D saturates the invalid facing dot from a zero auxiliary normal to zero.
+    float tFace = RecoveredSmoothstep(_TerrainFresnelMin, _TerrainFresnelMax,
+                                      dot(vAuxNormalWS, vAuxNormalWS) == 0.0 ? 0.0 : clamp(dot(viewWS, terrainN), 0.0, 1.0));
+    #else
+    float tFace = RecoveredSmoothstep(_TerrainFresnelMin, _TerrainFresnelMax,
+                                      clamp(dot(viewWS, terrainN), 0.0, 1.0));
+    #endif`],
+    ['uniform float _TintColorIntensity, _TintColorAlpha;',
+        'uniform float _TintColorIntensity, _TintColorAlpha;\nuniform float _ExpThreshold, _ExpIntensity;'],
+    ['  gl_FragColor = vec4(rgb, alpha);', `  rgb = clamp(rgb + max(rgb - _ExpThreshold, 0.0) * _ExpIntensity, 0.0, 500.0);
+  gl_FragColor = vec4(rgb, clamp(alpha, 0.0, 1.0));`],
     ['    vec2 eP = abs(screenUV * 2.0 - 1.0) * _TerrainEdgeBlurIntensity;', `    vec2 eP = abs(screenUV * 2.0 - 1.0) * _TerrainEdgeBlurIntensity;
     #if defined(_NATIVE_VALLEY)
     eP = clamp(eP, 0.0, 1.0);
@@ -457,13 +612,13 @@ float RecoveredSmoothstep`],
 
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 
-function validateMesh(mesh, file) {
+function validateMesh(mesh, file, attributes) {
     const { vertexCount, indices, subMeshes } = mesh;
     const invalid = (detail) => new Error(`Invalid Diorama mesh ${file}: ${detail}`);
     if (typeof mesh.name !== 'string' || !isCount(vertexCount) || vertexCount === 0)
         throw invalid('invalid name or vertex count');
 
-    const counts = meshAttributes.map((key) => {
+    const counts = attributes.map((key) => {
         const values = mesh[key];
         if (values == null && key !== 'vertices' && key !== 'indices') return null;
         if (!Array.isArray(values)) throw invalid(`missing or invalid ${key} array`);
@@ -471,8 +626,8 @@ function validateMesh(mesh, file) {
             if (!values.length || values.length % 3 !== 0) throw invalid('indices must form whole triangles');
         } else {
             const uv = key.startsWith('uv');
-            // The source dump also stores four-component UV channels, which the pack preserves verbatim.
-            if (values.length !== vertexCount * (uv ? 2 : 3) && !(uv && values.length === vertexCount * 4))
+            const itemSize = values.length / vertexCount;
+            if (uv ? ![1, 2, 3, 4].includes(itemSize) : itemSize !== 3)
                 throw invalid(`${key} count does not match vertexCount`);
             if (values.some((value) => !Number.isFinite(value) || !Number.isFinite(Math.fround(value))))
                 throw invalid(`${key} contains an invalid float`);
@@ -525,33 +680,37 @@ function meshBytes(arrays) {
     return Buffer.concat(arrays.filter(Boolean).map((array) => Buffer.from(array.buffer)));
 }
 
-async function prepareTextures(sourceTextures, stagedTextures) {
-    const files = (await readdir(sourceTextures)).filter((file) => file.endsWith('.png'));
+async function prepareTextures(sourceTextures, stagedTextures, stagedAssets) {
+    const files = (await readdir(sourceTextures)).filter((file) => file.endsWith('.png') && file !== 'map_spaceship.png');
     if (!files.length) throw new Error(`No Diorama PNG textures in ${sourceTextures}`);
     await mkdir(stagedTextures, { recursive: true });
     const staged = new Set(await readdir(stagedTextures));
     const decode = (image) => sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    let bytes = 0, convertedCount = 0;
+    const samePixels = (a, b) => a.info.width === b.info.width && a.info.height === b.info.height &&
+        a.info.channels === 4 && b.info.channels === 4 && Buffer.compare(a.data, b.data) === 0;
+    const previous = join(dialAssets, relative(stagedAssets, stagedTextures));
+    let bytes = 0, verified = 0;
     for (const file of files) {
         const target = file.slice(0, -4) + '.webp';
         // The shared Wuling texture takes precedence, even if the native export differs.
         if (staged.has(target)) continue;
         const png = await readFile(join(sourceTextures, file));
-        // Unity texture data can carry nonzero RGB even where alpha is zero.
-        const webp = await sharp(png).webp({ lossless: true, exact: true, effort: 6, quality: 100 }).toBuffer();
-        const [original, converted] = await Promise.all([decode(png), decode(webp)]);
-        if (original.info.width !== converted.info.width || original.info.height !== converted.info.height ||
-            original.info.channels !== 4 || converted.info.channels !== 4 ||
-            Buffer.compare(original.data, converted.data) !== 0)
-            throw new Error(`Diorama texture ${file} does not round-trip to identical RGBA in lossless WebP`);
+        let webp = await readFile(join(previous, target)).catch(() => undefined);
+        const original = await decode(png);
+        if (!webp || !samePixels(original, await decode(webp).catch(() => ({ info: {} })))) {
+            // Unity texture data can carry nonzero RGB even where alpha is zero.
+            webp = await sharp(png).webp({ lossless: true, exact: true, effort: 6, quality: 100 }).toBuffer();
+            if (!samePixels(original, await decode(webp)))
+                throw new Error(`Diorama texture ${file} does not round-trip to identical RGBA in lossless WebP`);
+        }
         await writeFile(join(stagedTextures, target), webp);
-        convertedCount++;
+        verified++;
         bytes += webp.length;
     }
-    console.log('Verified RGBA equality for', convertedCount, 'Diorama WebP textures in', bytes, 'bytes');
+    console.log('Verified RGBA equality for', verified, 'Diorama WebP textures in', bytes, 'bytes');
 }
 
-async function prepareMeshPack(directory, { meshBySrc }, scene, stagedAssets, prefix) {
+async function prepareMeshPack(directory, { meshBySrc }, scene, stagedAssets, prefix, hull) {
     if (!meshBySrc || typeof meshBySrc !== 'object' || Array.isArray(meshBySrc) || !Object.keys(meshBySrc).length)
         throw new Error('Missing Diorama mesh index');
     for (const { rootName, nodes } of scene.bundles) {
@@ -563,16 +722,25 @@ async function prepareMeshPack(directory, { meshBySrc }, scene, stagedAssets, pr
 
     const entries = [];
     const meshes = [];
+    const attributes = prefix === 'region02' || prefix === 'dijiang' ? extendedMeshAttributes : meshAttributes;
     let expectedBytes = 0;
     for (const [id, file] of Object.entries(meshBySrc)) {
         const mesh = JSON.parse(await readFile(join(directory, file), 'utf8'));
-        const counts = validateMesh(mesh, file);
-        const arrays = packMesh(mesh, meshAttributes);
+        const counts = validateMesh(mesh, file, attributes);
+        const arrays = packMesh(mesh, attributes);
         if (arrays.some((array, i) => (array?.length ?? null) !== counts[i]))
             throw new Error(`Packed Diorama mesh ${file} has unexpected attribute counts`);
         expectedBytes += counts.reduce((sum, count) => sum + (count ?? 0) * 4, 0);
         entries.push([id, mesh.name, counts, mesh.subMeshes]);
         meshes.push(...arrays);
+    }
+    if (hull) {
+        const arrays = attributes.map((key) => hull[key] ?? null);
+        const counts = arrays.map((array) => array?.length ?? null);
+        // Keep the 16-bit index stream last to preserve Float32 alignment in the pack.
+        entries.push(['DijiangHull', 'DijiangHull', counts, [{ indexCount: hull.indices.length }]]);
+        meshes.push(...arrays);
+        expectedBytes += arrays.reduce((sum, array) => sum + (array?.byteLength ?? 0), 0);
     }
     const packed = meshBytes(meshes);
     if (packed.length !== expectedBytes)
@@ -583,37 +751,74 @@ async function prepareMeshPack(directory, { meshBySrc }, scene, stagedAssets, pr
     return { binary, entries };
 }
 
-async function readValley(directory, optional) {
+async function readNative(directory, optional, textureDirectory) {
     const read = (file) => readFile(join(directory, file + '.json'), 'utf8').then(JSON.parse);
-    const scene = await read('scene').catch((error) => {
-        if (error.code === 'ENOENT' && optional) return undefined;
+    try {
+        await access(directory);
+    } catch (error) {
+        if (error.code === 'ENOENT' && optional) return;
         throw error;
-    });
-    if (!scene) return;
-    const [index, materials, imports] = await Promise.all(['index', 'materials', 'textures'].map(read));
-    const textures = Object.fromEntries(Object.entries(imports).map(([name, { srgb, sampler }]) => [
-        name, { srgb, clamp: sampler.wrapU === 1 && sampler.wrapV === 1 },
-    ]));
+    }
+    const [scene, index, materials, imports] = await Promise.all(['scene', 'index', 'materials', 'textures'].map(read));
+    const textures = Object.fromEntries(Object.entries(imports).filter(([name]) => name !== 'map_spaceship')
+        .map(([name, { srgb, sampler, mipCount }]) => [
+            name, textureDirectory ? { srgb, sampler, mipCount, file: textureDirectory + '/' + name + '.webp' }
+                : { srgb, clamp: sampler.wrapU === 1 && sampler.wrapV === 1 },
+        ]));
     return { scene, index, materials, textures };
 }
 
-// Raw Unity VFS values for Region01 and Region02 share identical base shading constants in Unity's
-// linear pipeline, whereas ShaderMaterial + RegionMapFXAA renders directly in sRGB. Apply webmap3d's
-// shared display-calibrated shading baselines while keeping Valley-specific topography and states intact.
-function calibrateValleyMaterials(materials, reference) {
+async function prepareDijiang(directory, native, reference, stagedAssets) {
+    const panel = native.scene.bundles.find(({ rootName }) => rootName === 'RegionMap3DPanel');
+    const ship = native.scene.bundles.find(({ rootName }) => rootName === 'Spaceship');
+    if (!ship) throw new Error('Missing Dijiang decorations');
+    const nodes = ship.nodes.filter(({ name }) => name !== 'Equipring').map((node) => {
+        if (node.name !== 'SpaceShip') return node;
+        // Keep the authored placement origin used to align the six decorations.
+        const { mesh, renderer, ...origin } = node;
+        return { ...origin, name: 'DijiangDecorOrigin' };
+    });
+    const scene = { bundles: [panel, { ...ship, nodes }] };
+    const meshIds = new Set();
+    const materials = { M_building: reference.M_building, M_map_bg_dot: reference.M_map_bg_dot };
+    for (const bundle of scene.bundles) {
+        for (const { mesh, renderer } of bundle.nodes) {
+            if (mesh?.kind === 'asset') meshIds.add(mesh.sourcePathId);
+            for (const name of renderer?.materials ?? []) materials[name] = native.materials[name];
+        }
+    }
+    const textureNames = new Set(Object.values(materials)
+        .flatMap((def) => Object.values(def.textures ?? {}).map(({ tex }) => tex)));
+    const textures = Object.fromEntries(await Promise.all([...textureNames].map(async (name) => {
+        const meta = native.textures[name] ?? {};
+        await access(join(stagedAssets, 'textures', meta.file ?? name + '.webp'));
+        return [name, meta];
+    })));
+    const index = { meshBySrc: Object.fromEntries([...meshIds].map((id) => [id, native.index.meshBySrc[id]])) };
+    const { prepareDijiangHull } = await import('./prepare-dijiang.mjs');
+    const hull = await prepareDijiangHull();
+    const pack = await prepareMeshPack(directory, index, scene, stagedAssets, 'dijiang', hull);
+    return {
+        kind: 'dijiang-exterior', hull: { mesh: 'DijiangHull', sourceGeneration: hull.sourceGeneration },
+        ...pack, scene, materials, textures,
+    };
+}
+
+// Keep webmap3d's display calibration for the base terrain and Valley buildings.
+function calibrateMaterials(materials, reference, wuling) {
     const mappings = [
         {
-            target: 'M_countor',
+            target: wuling ? 'M_countor_map02' : 'M_countor',
             source: 'M_countor_map02',
             floats: ['_Alpha', '_Lightness', '_TerrainColorIntensity', '_ContourColorIntensity'],
             colors: ['_MountainFresnelColor', '_MountainFresnelColor2'],
         },
-        {
+        ...(!wuling ? [{
             target: 'M_building',
             source: 'M_building',
             floats: ['_Alpha', '_Lightness'],
             colors: [],
-        },
+        }] : []),
         {
             target: 'M_terrain_backGround',
             source: 'M_terrain_backGround',
@@ -624,10 +829,14 @@ function calibrateValleyMaterials(materials, reference) {
     for (const { target, source, floats, colors } of mappings) {
         const dest = materials[target];
         const ref = reference[source];
-        if (!dest) throw new Error(`Missing Valley target material ${target}`);
+        if (!dest) throw new Error(`Missing native target material ${target}`);
         if (!ref) throw new Error(`Missing reference calibration material ${source}`);
         for (const key of floats) {
             if (ref.floats?.[key] === undefined) throw new Error(`Missing ${source}.floats.${key}`);
+            // Region02's intro writes the base terrain alpha in the original material scale.
+            if (target === 'M_countor_map02' && key === '_Alpha' && dest.floats[key]) {
+                dest.introScale = { _Alpha: ref.floats[key] / dest.floats[key] };
+            }
             dest.floats[key] = ref.floats[key];
         }
         for (const key of colors) {
@@ -657,20 +866,38 @@ try {
     const wuling = await prepareMeshPack(sourceAssets, index, scene, stagedAssets, 'meshes');
     await writeFile(join(stagedAssets, 'atlos-meshes.json'), JSON.stringify(wuling));
     const stagedTextures = join(stagedAssets, 'textures');
-    await prepareTextures(join(sourceAssets, 'textures'), stagedTextures);
+    await prepareTextures(join(sourceAssets, 'textures'), stagedTextures, stagedAssets);
 
-    const directory = process.env.LAYERS_VALLEY_SOURCE ? resolve(process.env.LAYERS_VALLEY_SOURCE) : null;
-    const valley = directory ? await readValley(directory, false) : null;
-    let valleyCatalog = null;
-    if (valley) {
-        const { scene, index, materials, textures } = valley;
-        calibrateValleyMaterials(materials, referenceMaterials);
-        const pack = await prepareMeshPack(directory, index, scene, stagedAssets, 'region01');
-        await prepareTextures(join(directory, 'textures'), stagedTextures);
-        await Promise.all(Object.keys(textures).map((name) => access(join(stagedTextures, name + '.webp'))));
-        valleyCatalog = { ...pack, scene, materials, textures };
+    let dijiang = null;
+    for (const [name, prefix, input] of [
+        ['valley', 'region01', process.env.LAYERS_VALLEY_SOURCE],
+        ['wuling', 'region02', process.env.LAYERS_WULING_SOURCE],
+    ]) {
+        const directory = input ? resolve(input) : null;
+        const textureDirectory = name === 'wuling' ? prefix : undefined;
+        const native = directory ? await readNative(directory, false, textureDirectory) : null;
+        let catalog = null;
+        if (native) {
+            const { scene, index, materials, textures } = native;
+            calibrateMaterials(materials, referenceMaterials, name === 'wuling');
+            const pack = await prepareMeshPack(directory, index, scene, stagedAssets, prefix);
+            await prepareTextures(join(directory, 'textures'),
+                textureDirectory ? join(stagedTextures, textureDirectory) : stagedTextures, stagedAssets);
+            await Promise.all(Object.entries(textures).map(([name, meta]) =>
+                access(join(stagedTextures, meta.file ?? name + '.webp'))));
+            if (name === 'wuling') {
+                dijiang = await prepareDijiang(directory, native, referenceMaterials, stagedAssets);
+                scene.bundles = scene.bundles.filter(({ rootName }) => rootName !== 'Spaceship');
+                if (scene.assetUsage?.materials) {
+                    scene.assetUsage.materials = scene.assetUsage.materials.filter((name) => name !== 'M_spaceship');
+                }
+                delete materials.M_spaceship;
+            }
+            catalog = { ...pack, scene, materials, textures };
+        }
+        await writeFile(join(stagedAssets, 'atlos-' + name + '.json'), JSON.stringify(catalog));
     }
-    await writeFile(join(stagedAssets, 'atlos-valley.json'), JSON.stringify(valleyCatalog));
+    await writeFile(join(stagedAssets, 'atlos-dijiang.json'), JSON.stringify(dijiang));
     await mkdir(runtimeDir, { recursive: true });
     await Promise.all(Object.entries({
         'interact.js': interactModule,

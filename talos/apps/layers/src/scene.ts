@@ -1,9 +1,8 @@
 import {
-    Box3, BufferGeometry, DirectionalLight, DoubleSide, HemisphereLight,
+    Box3, BufferGeometry, DirectionalLight, HemisphereLight,
     Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Plane,
-    Ray, Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer,
+    Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer,
 } from 'three';
-import { MeshBVH } from 'three-mesh-bvh';
 import { Evented } from 'leaflet';
 import type { ZoomMap } from '@/pages/scale/scale';
 import { useUiPrefsStore } from '@/store/uiPrefs';
@@ -17,13 +16,14 @@ import { cameraDirection, createFloorGeometry, createFloorMaterial, createFloorS
     worldZDirection } from './floorMesh';
 import type { ElevationSlice } from './elevationCursor';
 import { createMechanismLayer } from './mechanismScene';
-import { anchorClearance, createTerrainOcclusion } from './terrainOcclusion';
+import { anchorClearance, createFloorQueries, createTerrainOcclusion, createTrackerQueryBudget, supportRay } from './terrainOcclusion';
 import { createPortalProjection, projectPortalArrow } from './portalArrow';
 import { createOrbitControls, createOrbitPivot } from './orbitControls';
 import { createBehaviorLayer } from './behaviorLayer';
 import type { SpatialScene } from './behaviorScene';
-import { createTrackerCamera, trackerZoom, type TrackerSample, type TrackerView } from './trackerCamera';
-import { createTrackerCursor } from './trackerCursor';
+import { createTrackerCamera, trackerZoom, type ManualChannels, type TrackerSample, type TrackerView } from './trackerCamera';
+import { createTrackerCursor, trackerIconScale } from './trackerCursor';
+import { createTrackerTerrain } from './trackerTerrain';
 import styles from './layers.module.scss';
 
 interface View {
@@ -48,6 +48,7 @@ interface Motion {
     to: View;
     start: number;
     straight?: boolean;
+    remember?: boolean;
     navigation?: Navigation;
 }
 
@@ -106,6 +107,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
     const world = (position: Position) => viewPoint(position, origin);
     let landmark: ReturnType<typeof createLandmark> | undefined;
+    const landmarkMeshes: Mesh[] = [];
     let landmarkRequest: AbortController | undefined;
     const mechanisms = region.mechanisms?.length ? createMechanismLayer(region, world, tierById) : undefined;
     if (mechanisms) scene.add(mechanisms.group);
@@ -125,6 +127,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         mesh.castShadow = true;
         mesh.receiveShadow = true;
         mesh.userData.floor = batch.id;
+        mesh.userData.trackerSupportIndexCount = batch.indices.length;
         floors.set(batch.id, mesh);
         scene.add(mesh);
     }
@@ -133,7 +136,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     let elevationSlice: ElevationSlice | null = null;
     let basePass: { materials: ReturnType<typeof createFloorSliceMaterials>; overlay: Mesh<BufferGeometry, MeshStandardMaterial> }
         | undefined;
-    let baseTree: MeshBVH | undefined;
     const previewFloors: Mesh<BufferGeometry, MeshStandardMaterial>[] = [];
     let previewMaterial: MeshStandardMaterial | undefined;
     let occludersDirty = true;
@@ -149,6 +151,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             scene.remove(mesh);
             mesh.geometry.dispose();
         }
+        syncFloorQueries();
         renderer.shadowMap.needsUpdate = true;
     };
     const showPreview = (next: Region, frame: Vector3) => {
@@ -166,7 +169,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             scene.add(mesh);
         }
         occludersDirty = true;
-        stopPreviewWarmup = terrain.warm(previewFloors.map(({ geometry }) => geometry));
+        syncFloorQueries();
+        stopPreviewWarmup = floorQueries.warm(previewFloors.map(({ geometry }) => geometry));
         renderer.shadowMap.needsUpdate = true;
         return bounds;
     };
@@ -182,9 +186,13 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     updateConnections(null);
 
     const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 6000);
-    const terrain = createTerrainOcclusion(camera);
-    const stopTerrainWarmup = terrain.warm(Array.from(floors.values(), ({ geometry }) => geometry));
-    const occluders: BufferGeometry[] = [];
+    const floorMeshes = Array.from(floors.values());
+    const floorQueries = createFloorQueries(floorMeshes);
+    const terrain = createTerrainOcclusion(camera, floorQueries);
+    floorQueries.warm(floorMeshes.map(({ geometry }) => geometry));
+    const syncFloorQueries = () => floorQueries.sync(previewFloors, base && elevationSlice?.sliceBase ? {
+        mesh: base, min: (elevationSlice.min - origin.y) * heightScale, max: (elevationSlice.max - origin.y) * heightScale,
+    } : null, landmarkMeshes, renderer.localClippingEnabled);
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     const controls = createOrbitControls(camera, canvas, reducedMotion);
     const orbitPivot = createOrbitPivot(controls, camera);
@@ -196,7 +204,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     controls.maxPolarAngle = Math.PI * 0.49;
     controls.minPolarAngle = 0.12;
     controls.minZoom = 0.3;
-    controls.maxZoom = 16;
+    let manualMaxZoom = 16;
+    const syncZoomCeiling = () => {
+        // Above the manual limit, native controls can hold or reduce the visible zoom.
+        controls.maxZoom = Math.max(manualMaxZoom, camera.zoom);
+    };
+    syncZoomCeiling();
     const size = worldBounds.getSize(new Vector3());
     const span = Math.max(size.x, size.z, size.y);
     camera.far = Math.max(camera.far, span * 4);
@@ -216,11 +229,20 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const offset = cameraDirection.clone().multiplyScalar(span * 2);
     const trackerCamera = createTrackerCamera({
         world, span, heightScale, defaultHeading: Math.atan2(-cameraDirection.x, -cameraDirection.z),
+        defaultElevation: Math.asin(cameraDirection.y),
     });
-    const floorMeshes = Array.from(floors.values());
-    const trackerCursor = createTrackerCursor(floorMeshes, heightScale,
+    const trackerBudget = createTrackerQueryBudget();
+    const trackerTerrain = createTrackerTerrain(floorQueries.sight, floorQueries.support, trackerBudget, floorQueries.captureSight);
+    let packetSupport: {
+        binding: string | undefined;
+        packet: TrackerSample;
+        revision: number;
+        work?: ReturnType<typeof floorQueries.support>;
+    } | undefined;
+    const trackerCursor = createTrackerCursor(floorQueries, heightScale,
         host.ownerDocument.documentElement.dataset.theme === 'dark');
     const detachListeners = new Set<() => void>();
+    const gestureListeners = new Set<() => void>();
     scene.add(trackerCursor.group);
     const overviewTarget = worldBounds.getCenter(new Vector3());
     camera.position.copy(overviewTarget).add(offset);
@@ -228,7 +250,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     controls.update();
 
     let activeFloor: number | null = null;
+    let automaticFloorReset = false;
     let overview: View | undefined;
+    let eligibleOverview = true;
     let frame = 0;
     let disposed = false;
     let onRender: ((time: number, state: AnnotationFrame) => void) | undefined;
@@ -244,7 +268,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const annotationFrame = { width: 0, height: 0, opacity: 1, projection: 0, markers: 0 };
     let hoverDirty = false;
     const updateFloorAppearance = () => {
-        trackerCursor.invalidateGround();
         const opaque = outgoingOpacity === 1;
         mutedFloor.opacity = mutedOpacity * outgoingOpacity;
         fadingFloor.opacity = outgoingOpacity;
@@ -272,6 +295,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             mesh.renderOrder = castsShadow ? -1 / batchIndex : 0;
             occludersDirty ||= wroteDepth !== (mesh.visible && mesh.material.depthWrite);
         }
+        syncFloorQueries();
     };
     const setElevationSlice = (slice: ElevationSlice | null) => {
         if (disposed || slice === elevationSlice) return;
@@ -337,26 +361,66 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const restoreCamera = (view: LayerCamera): View => ({
         eye: world(view.eye),
         target: world(view.target),
-        zoom: Math.max(controls.minZoom, Math.min(controls.maxZoom, frameHeight / view.height)),
+        zoom: Math.max(controls.minZoom, Math.min(manualMaxZoom, frameHeight / view.height)),
     });
+    let trackerView: TrackerView | undefined;
+    let pendingTrackerView: TrackerView | undefined;
+    // A mode change does not change the origin of the camera pose.
+    let eligiblePose = true;
+    let lastEligibleView: LayerSnapshot | undefined;
+    let rememberOnControlChange = false;
+    const snapshotView = (): LayerSnapshot | undefined => {
+        // The outgoing camera is in the destination's frame during a crossing.
+        if (cancelNavigation) return undefined;
+        return {
+            regionKey: region.regionKey, subregionKey: region.subregion, level: region.level,
+            view: { ...saveCamera(readView()), floor: activeFloor, overview: eligibleOverview && overview ? saveCamera(overview) : undefined },
+        };
+    };
+    const snapshotRememberedView = () => eligiblePose && !trackerView?.follow ? snapshotView() : lastEligibleView;
+    const markTemporaryPose = () => {
+        if (!eligiblePose) return;
+        if (!trackerView?.follow) lastEligibleView = snapshotView() ?? lastEligibleView;
+        eligiblePose = false;
+    };
+    let suppressViewChange = false;
+    let orbitAnimating = false;
+    const interruptControlMotion = () => {
+        clearOrbitPivot();
+        controls.clearDamping();
+        orbitAnimating = false;
+    };
     const viewChanged = () => {
-        if (!cancelNavigation) events.fire('viewchange');
+        if (!suppressViewChange && !cancelNavigation) events.fire('viewchange');
         invalidate();
     };
-    const applyView = (view: View, tracking = false) => {
-        // A press during tracking stays eligible until the user crosses the drag threshold.
-        if (tracking) orbitPivot.clear();
-        else clearOrbitPivot();
-        // Consume the last gesture's residual motion before imposing the scripted camera pose.
-        if (controls.enableDamping) {
-            controls.enableDamping = false;
-            controls.update();
+    const applyView = (view: View, source: 'script' | 'manual' | 'tracker' = 'script') => {
+        rememberOnControlChange = false;
+        if (source !== 'tracker') {
+            orbitAnimating = false;
+            clearOrbitPivot();
         }
-        camera.position.copy(view.eye);
-        controls.target.copy(view.target);
-        camera.zoom = view.zoom;
-        camera.updateProjectionMatrix();
-        controls.update();
+        const wasSuppressed = suppressViewChange;
+        suppressViewChange ||= source === 'tracker';
+        try {
+            // Consume residual motion before imposing the scripted camera pose.
+            if (controls.enableDamping) {
+                controls.enableDamping = false;
+                controls.update();
+            }
+            const becameEligible = source === 'manual' && !eligiblePose;
+            if (source === 'manual') eligiblePose = true;
+            camera.position.copy(view.eye);
+            controls.target.copy(view.target);
+            // Only the tracker can increase zoom above the manual limit.
+            camera.zoom = source === 'tracker' ? view.zoom : Math.min(view.zoom, controls.maxZoom);
+            syncZoomCeiling();
+            camera.updateProjectionMatrix();
+            // The last step of a motion can be too small for a controls change event.
+            if (!controls.update() && becameEligible) viewChanged();
+        } finally {
+            suppressViewChange = wasSuppressed;
+        }
     };
     const projected = new Vector3();
     const project = (position: Vector3) => {
@@ -367,32 +431,11 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const lastViewMatrix = new Matrix4();
     const lastProjectionMatrix = new Matrix4();
     const lastProjectionInverse = new Matrix4();
-    const sliceRay = new Ray();
-    const intersectsBaseSlice = (ray: Ray, near: number, far: number) => {
-        if (!base || !basePass || !base.visible || !base.material.depthWrite || !elevationSlice?.sliceBase) return;
-        const min = (elevationSlice.min - origin.y) * heightScale;
-        const max = (elevationSlice.max - origin.y) * heightScale;
-        // Clip the ray itself so the BVH skips muted hits and can find the first opaque surface behind them.
-        if (ray.direction.y !== 0) {
-            const a = (min - ray.origin.y) / ray.direction.y;
-            const b = (max - ray.origin.y) / ray.direction.y;
-            near = Math.max(near, Math.min(a, b));
-            far = Math.min(far, Math.max(a, b));
-        } else if (ray.origin.y < min || ray.origin.y > max) return;
-        if (near > far || !ray.intersectsBox(base.geometry.boundingBox!)) return;
-        baseTree ??= new MeshBVH(base.geometry, { indirect: true });
-        return baseTree.raycastFirst(ray, DoubleSide, near, far);
-    };
     const terrainHidesPixel = (x: number, y: number, depth: number) => {
         // Input can arrive after OrbitControls has moved the camera and before the next sprite pass.
         hitPoint.set(x * 2 / annotationFrame.width - 1, 1 - y * 2 / annotationFrame.height, depth)
             .applyMatrix4(lastProjectionInverse).applyMatrix4(lastViewMatrix);
-        if (terrain.hides(hitPoint)) return true;
-        if (!elevationSlice?.sliceBase) return false;
-        sliceRay.origin.copy(hitPoint);
-        sliceRay.direction.setFromMatrixColumn(lastViewMatrix, 2);
-        const far = (depth + 1) * (camera.far - camera.near) / 2;
-        return Boolean(intersectsBaseSlice(sliceRay, anchorClearance, far));
+        return terrain.hides(hitPoint);
     };
     const addMarkerSprite: DrawMarker = (key, sprite, x, y, alpha, depth) => {
         // Use the same small clearance as pointer picking for points authored inside a surface.
@@ -405,26 +448,73 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     let previousZoom = camera.zoom;
     let previousCalls = -1;
     let previousDashScale: number | undefined;
+    let workTimer: ReturnType<typeof setTimeout> | undefined;
+    let trackerOwned = false;
+    const cancelTrackerWork = () => {
+        clearTimeout(workTimer);
+        workTimer = undefined;
+    };
     const render = (time: number) => {
+        cancelTrackerWork();
+        const previousRevision = floorQueries.revision;
+        const animatingLandmark = landmark?.update(time, mechanismPlayback && !cancelNavigation);
+        syncFloorQueries();
+        trackerBudget.beginFrame(time);
+        occludersDirty ||= previousRevision !== floorQueries.revision;
         frame = 0;
         let finish: ((view: View) => void) | undefined;
         const { width, height } = annotationFrame;
-        const insets = trackerCamera.ownsCamera ? getInsets() : { left: 0, bottom: 0 };
+        const insets = trackerView?.follow || trackerCamera.ownsCamera ? getInsets() : { left: 0, bottom: 0 };
         const trackerFrame = {
             width: Math.max(width, 1), height: Math.max(height, 1),
             left: Math.min(insets.left, Math.max(width - 1, 0)),
             bottom: Math.min(insets.bottom, Math.max(height - 1, 0)),
-            frameHeight, minZoom: controls.minZoom, maxZoom: controls.maxZoom, reducedMotion: reducedMotion.matches,
+            frameHeight, minZoom: controls.minZoom, maxZoom: manualMaxZoom, reducedMotion: reducedMotion.matches,
+            minPolarAngle: controls.minPolarAngle, maxPolarAngle: controls.maxPolarAngle,
         };
-        const canTrack = !motion && !cancelNavigation;
+        const canTrack = !motion && !cancelNavigation && !(centerOnPosition && interactionHeld());
+        let deadline = Infinity;
+        const packet = trackerCamera.currentSample;
+        if (packet && !cancelNavigation) {
+            const binding = trackerView?.bindingKey;
+            const revision = floorQueries.revision;
+            if (packetSupport?.revision !== revision && packetSupport) trackerCamera.invalidateSupport();
+            if (!packetSupport || packetSupport.packet !== packet ||
+                packetSupport.binding !== binding || packetSupport.revision !== revision) {
+                packetSupport = { packet, revision, binding,
+                    work: floorQueries.support(supportRay(world(packet.position)), 0, Infinity, trackerBudget.take) };
+            }
+            const hit = packetSupport.work?.next();
+            if (hit?.done) {
+                packetSupport.work = undefined;
+                trackerCamera.setSupport(packet, hit.value
+                    ? { status: 'hit', clearance: Math.max(0, world(packet.position).y - hit.value.point.y) / heightScale }
+                    : { status: 'miss' }, time);
+            } else if (hit) deadline = trackerBudget.deadline;
+        }
         if (canTrack && trackerCamera.ownsCamera) {
             const requiredZoom = trackerZoom({ ...trackerFrame, maxZoom: Infinity });
-            trackerFrame.maxZoom = controls.maxZoom = Math.max(controls.maxZoom, requiredZoom);
+            trackerFrame.maxZoom = manualMaxZoom = Math.max(manualMaxZoom, requiredZoom);
+            syncZoomCeiling();
         }
+        const willTrack = canTrack && trackerCamera.ownsCamera;
+        if (willTrack && !trackerOwned) {
+            const visible = readView();
+            orbitAnimating = false;
+            orbitPivot.clear();
+            suppressViewChange = true;
+            try {
+                controls.clearDamping();
+                applyView(visible, 'tracker');
+            } finally {
+                suppressViewChange = false;
+            }
+        }
+        trackerOwned = willTrack;
         const tracked = trackerCamera.update(time, trackerFrame,
             { eye: camera.position, target: controls.target, zoom: camera.zoom }, canTrack);
         if (motion) {
-            const { from, to, navigation } = motion;
+            const { from, to, navigation, remember } = motion;
             const duration = navigation ? flightTiming.duration : 440;
             const t = reducedMotion.matches ? 1 : Math.max(0, Math.min(1, (time - motion.start) / duration));
             const ease = t * t * (3 - 2 * t);
@@ -453,25 +543,46 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 ).add(target);
             }
             animatedView.zoom = from.zoom + (to.zoom - from.zoom) * ease;
-            applyView(animatedView);
+            applyView(animatedView, t >= 1 && remember && !trackerView?.follow ? 'manual' : 'script');
         } else if (tracked.pose) {
             const view = tracked.pose;
             if (view.zoom !== camera.zoom || view.eye.distanceToSquared(camera.position) > 1e-12 ||
-                view.target.distanceToSquared(controls.target) > 1e-12) applyView(view, true);
-        } else if (!cancelNavigation) {
+                view.target.distanceToSquared(controls.target) > 1e-12) {
+                markTemporaryPose();
+                applyView(view, 'tracker');
+            }
+        } else if (!cancelNavigation && orbitAnimating) {
             controls.enableDamping = !reducedMotion.matches;
-            controls.update();
+            orbitAnimating = controls.update();
         }
         const pixelsPerUnit = canvas.height * camera.zoom / (renderer.getPixelRatio() * frameHeight);
+        deadline = Math.min(deadline, tracked.deadline);
+        if (tracked.resetTerrain) trackerTerrain.cancel();
+        const terrainFrame = canTrack && !interactionHeld() && trackerCamera.terrainFrame();
+        let turning = false;
+        if (terrainFrame) {
+            deadline = Math.min(deadline, trackerTerrain.update(time, {
+                ...terrainFrame, revision: floorQueries.sightVisibilityRevision, near: camera.near, far: camera.far,
+                iconHeight: trackerIconScale(pixelsPerUnit) * 0.13,
+            }));
+            const turn = trackerTerrain.takeTurn();
+            if (turn) {
+                trackerCamera.setTerrain(turn.yaw, turn.elevation);
+                turning = true;
+            }
+        } else trackerTerrain.cancel();
         const animatingCursor = trackerCursor.update({
             position: cancelNavigation ? undefined : tracked.position,
             heading: tracked.heading, pitch: tracked.pitch, moving: tracked.moving, pixelsPerUnit,
             reducedMotion: reducedMotion.matches, time,
+            take: trackerBudget.take, budgetDeadline: () => trackerBudget.deadline,
         });
-        const destination = trackerCamera.destination;
-        const landed = Boolean(destination && trackerCamera.land(trackerCursor.groundClearance(destination)));
-        const resumeTracker = !canTrack && !motion && !cancelNavigation && trackerCamera.ownsCamera;
-        const animatingTracker = tracked.animating || animatingCursor || landed || resumeTracker;
+        deadline = Math.min(deadline, trackerCursor.deadline);
+        if (deadline > time && Number.isFinite(deadline)) {
+            workTimer = setTimeout(invalidate, Math.max(0, deadline - performance.now()));
+        }
+        const resumeTracker = !canTrack && !motion && !cancelNavigation && !interactionHeld() && trackerCamera.ownsCamera;
+        const animatingTracker = tracked.animating || animatingCursor || turning || resumeTracker || deadline <= time;
         const dashScale = Math.max(0.65, pixelsPerUnit);
         if (dashScale !== previousDashScale) {
             previousDashScale = dashScale;
@@ -479,7 +590,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             mechanisms?.scaleDashes(dashScale);
         }
         const animatingMechanisms = mechanisms?.update(time, mechanismPlayback && !cancelNavigation);
-        const animatingLandmark = landmark?.update(time, mechanismPlayback && !cancelNavigation);
         const animatingBehavior = behavior.update(time, !reducedMotion.matches && !cancelNavigation, pixelsPerUnit, camera);
         renderer.render(scene, camera);
         const cameraChanged = !lastViewMatrix.equals(camera.matrixWorld) || !lastProjectionMatrix.equals(camera.projectionMatrix);
@@ -488,17 +598,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             lastProjectionMatrix.copy(camera.projectionMatrix);
             lastProjectionInverse.copy(camera.projectionMatrixInverse);
         }
-        if (occludersDirty) {
-            // Dimmed floors provide context during floor inspection and should let its points show through.
-            occluders.length = 0;
-            for (const mesh of floors.values()) {
-                if (mesh.visible && mesh.material.depthWrite && !(mesh === base && elevationSlice?.sliceBase)) {
-                    occluders.push(mesh.geometry);
-                }
-            }
-            for (const mesh of previewFloors) occluders.push(mesh.geometry);
-        }
-        if (cameraChanged || occludersDirty) terrain.update(occluders);
+        if (cameraChanged || occludersDirty) terrain.update();
         if (cameraChanged || occludersDirty || annotationFrame.opacity !== outgoingOpacity) {
             annotationFrame.projection += 1;
             annotationFrame.opacity = outgoingOpacity;
@@ -516,7 +616,14 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             canvas.dataset.calls = String(previousCalls);
         }
         if (finish) finish(readView());
-        if (motion || animatingMechanisms || animatingLandmark || animatingBehavior || animatingTracker) invalidate();
+        if (zoomHeld && !motion) {
+            zoomHeld = false;
+            releaseTracker();
+        }
+        // Let the last pinned damping frame render before the tracker seeds its return.
+        const resumeFollow = !orbitPivot.isSettling && trackerCamera.finishOrbit(readView());
+        notifyGesture();
+        if (motion || orbitAnimating || animatingMechanisms || animatingLandmark || animatingBehavior || animatingTracker || resumeFollow) invalidate();
     };
     function invalidate() {
         if (!disposed && !frame) frame = requestAnimationFrame(render);
@@ -644,42 +751,136 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     window.addEventListener('scroll', cacheCanvasRect, { passive: true, capture: true });
     resize();
 
-    const focus = (id: number | null, floorId?: number) => {
+    const focus = (id: number | null, floorId?: number, explicit = true) => {
         clearOrbitPivot();
         if (cancelNavigation) return;
-        if (id === activeFloor && floorId === undefined) return;
-        if (activeFloor === null && id !== null) overview = readView();
+        // An explicit All Floors selection can confirm a previous automatic reset.
+        if (id === activeFloor && floorId === undefined && !(explicit && automaticFloorReset)) return;
+        if (activeFloor === null && id !== null) {
+            overview = readView();
+            eligibleOverview = eligiblePose;
+        }
+        const straight = motion?.straight;
+        if (!explicit || (!straight && id === null && !eligibleOverview)) markTemporaryPose();
+        automaticFloorReset = !explicit;
         activeFloor = id;
         updateFloorAppearance();
         updateConnections(id);
-        const straight = motion?.straight;
         const floor = floorId === undefined ? undefined : floors.get(floorId);
         let view = straight ? getStraightView(id, floor) : overview;
         if (!straight && id !== null) {
             const { target, zoom } = fit(floor ? [floor] : tierMeshes(id), getInsets());
             view = { eye: camera.position.clone().sub(controls.target).add(target), target, zoom };
         }
-        if (view) startMotion({ from: readView(), to: view, start: performance.now(), straight });
+        if (view) startMotion({
+            from: readView(), to: view, start: performance.now(), straight,
+            remember: explicit && Boolean(straight || id !== null || eligibleOverview),
+        });
         viewChanged();
     };
     const cancelMotion = () => {
         if (cancelNavigation) return;
         motion = undefined;
+        if (zoomHeld) {
+            zoomHeld = false;
+            releaseTracker();
+        }
         controls.enableDamping = !reducedMotion.matches;
     };
-    controls.addEventListener('change', viewChanged);
-    controls.addEventListener('start', cancelMotion);
+    controls.addEventListener('change', () => {
+        syncZoomCeiling();
+        if (rememberOnControlChange && !suppressViewChange) {
+            eligiblePose = true;
+            rememberOnControlChange = false;
+        }
+        if (controls.enableDamping && !suppressViewChange) orbitAnimating = true;
+        viewChanged();
+    });
     reducedMotion.addEventListener('change', invalidate);
 
+    const pointers = new Map<number, { x: number; y: number; latestX: number; latestY: number; controlX: number; controlY: number;
+        touch: boolean; drag: boolean; moved: boolean; rotate: boolean }>();
+    let twoFingerActive = false;
+    controls.addEventListener('start', () => {
+        twoFingerActive = pointers.size === 2 && [...pointers.values()].every((pointer) => pointer.touch);
+        cancelMotion();
+    });
+    controls.addEventListener('end', () => { twoFingerActive = false; });
+    let wheelTimer: ReturnType<typeof setTimeout> | undefined;
+    let zoomHeld = false;
+    let centerOnPosition = false;
+    const interactionHeld = () => Boolean(pointers.size || wheelTimer !== undefined || zoomHeld ||
+        orbitPivot.isSettling || trackerCamera.isGestureHeld);
+    let previousInteraction = false;
+    const notifyGesture = () => {
+        const next = interactionHeld();
+        if (next === previousInteraction) return;
+        previousInteraction = next;
+        if (!next && pendingTrackerView) setTrackerView(pendingTrackerView);
+        for (const listener of gestureListeners) listener();
+    };
+    const holdTracker = () => {
+        const held = trackerCamera.isGestureHeld;
+        trackerCamera.hold();
+        if (!held && trackerCamera.isGestureHeld) {
+            trackerTerrain.cancel();
+            cancelTrackerWork();
+            notifyGesture();
+            invalidate();
+        }
+    };
+    const releaseTracker = () => {
+        if (wheelTimer !== undefined || zoomHeld || pointers.size || !trackerCamera.isGestureHeld) return;
+        trackerCamera.release(!reducedMotion.matches && orbitPivot.isSettling, readView());
+        notifyGesture();
+        invalidate();
+    };
+    const clearManualTimers = () => {
+        clearTimeout(wheelTimer);
+        wheelTimer = undefined;
+        zoomHeld = false;
+    };
     const detachTracker = () => {
+        const held = trackerCamera.isGestureHeld;
         if (!trackerCamera.detach()) return;
+        clearManualTimers();
+        cancelTrackerWork();
+        trackerTerrain.cancel(true);
+        if (held) notifyGesture();
         for (const listener of detachListeners) listener();
         invalidate();
     };
-    const pointers = new Map<number, { x: number; y: number; touch: boolean; drag: boolean; moved: boolean }>();
+    const beginManual = (channels: ManualChannels) => {
+        const temporary = trackerCamera.beginManual(channels, readView());
+        if (temporary) markTemporaryPose();
+        else detachTracker();
+        rememberOnControlChange = !temporary;
+        trackerOwned = false;
+        controls.enableDamping = !reducedMotion.matches;
+        return !temporary;
+    };
+    const canDolly = (direction: number) => direction > 0 ? camera.zoom < controls.maxZoom * (1 - 1e-12) :
+        direction < 0 && camera.zoom > controls.minZoom * (1 + 1e-12);
     const pointerWheel = (event: WheelEvent) => {
-        clearOrbitPivot();
-        if (controls.enabled && controls.enableZoom && event.deltaY !== 0) detachTracker();
+        if (!controls.enabled || !controls.enableZoom || [...pointers.values()].some((pointer) => pointer.drag)) return;
+        if (!canDolly(-event.deltaY)) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        interruptControlMotion();
+        zoomHeld = false;
+        holdTracker();
+        beginManual({ zoom: true });
+        if (centerOnPosition) {
+            clearTimeout(wheelTimer);
+            wheelTimer = setTimeout(() => {
+                wheelTimer = undefined;
+                releaseTracker();
+                notifyGesture();
+            }, 120);
+            notifyGesture();
+        }
     };
     let press: { id: number; x: number; y: number } | undefined;
     let pendingMarker: HTMLElement | undefined;
@@ -698,12 +899,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     };
     const ray = new Raycaster();
     const pickOpaqueTerrain = (ray: Raycaster) => {
-        const sliced = elevationSlice?.sliceBase;
-        const opaque = floorMeshes.filter((mesh) => mesh.visible && mesh.material.depthWrite && !(sliced && mesh === base));
-        const hit = ray.intersectObjects(opaque, false)[0];
-        const sliceHit = sliced && intersectsBaseSlice(ray.ray, ray.near, ray.far);
-        if (sliceHit && (!hit || sliceHit.distance < hit.distance)) return { object: base!, point: sliceHit.point };
-        return hit;
+        syncFloorQueries();
+        return floorQueries.first(ray.ray, ray.near, ray.far);
     };
     const pointerNdc = new Vector2();
     const pivotRay = new Raycaster();
@@ -718,9 +915,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         pivotRay.far = camera.far;
         pivotRay.setFromCamera(pointerNdc.set((x - rect.left) / rect.width * 2 - 1,
             1 - (y - rect.top) / rect.height * 2), camera);
-        const visible = floorMeshes.filter((mesh) => mesh.visible && mesh.material.visible);
         const hit = pickOpaqueTerrain(pivotRay) ??
-            (!elevationSlice && pivotRay.intersectObjects(visible.filter((mesh) => !mesh.material.depthWrite), false)[0]);
+            (!elevationSlice && floorQueries.first(pivotRay.ray, pivotRay.near, pivotRay.far, 'muted'));
         if (hit) orbitPivot.start(id, hit.point);
         else {
             pivotPlane.constant = -controls.target.y;
@@ -731,22 +927,26 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     };
     const pointerDown = (event: PointerEvent) => {
         pendingMarker = undefined;
+        // A third touch ends the native pinch without an 'end' event or a restart when it lifts.
+        twoFingerActive = false;
         const touch = event.pointerType === 'touch';
-        const drag = touch || event.button === 0 || event.button === 1 || event.button === 2;
-        pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, touch, drag, moved: false });
-        if (drag) clearOrbitPivot();
-        const rotate = touch ? pointers.size === 1 : event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey;
-        if (controls.enabled && controls.enableRotate && rotate) {
-            if (trackerCamera.ownsCamera) trackerOrbitPointer = event.pointerId;
+        const modified = event.shiftKey || event.ctrlKey || event.metaKey;
+        // OrbitControls swaps its configured rotate and pan actions under these modifiers.
+        const rotate = touch ? controls.enableRotate : (event.button === 0 ? !modified :
+            (event.button === 1 || event.button === 2) && modified);
+        const drag = controls.enabled && (touch ? controls.enableRotate || controls.enablePan || controls.enableZoom :
+            rotate ? controls.enableRotate : event.button <= 2 && controls.enablePan);
+        const wasTracking = trackerCamera.ownsCamera;
+        const { clientX: x, clientY: y } = event;
+        pointers.set(event.pointerId, { x, y, latestX: x, latestY: y, controlX: x, controlY: y,
+            touch, drag, moved: false, rotate });
+        if (drag) interruptControlMotion();
+        holdTracker();
+        if (drag && rotate && pointers.size === 1) {
+            if (wasTracking || centerOnPosition) trackerOrbitPointer = event.pointerId;
             else pickOrbitPivot(event.pointerId, event.clientX, event.clientY);
         }
-        if (touch && controls.enabled) {
-            const touches = [...pointers.values()].filter((pointer) => pointer.touch);
-            if (touches.length === 2) {
-                for (const pointer of touches) pointer.moved = true;
-                detachTracker();
-            }
-        }
+        notifyGesture();
         press = event.button === 0 && pointers.size === 1
             ? { id: event.pointerId, x: event.clientX, y: event.clientY }
             : undefined;
@@ -754,18 +954,45 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const pointerDrag = (event: PointerEvent) => {
         const pointer = pointers.get(event.pointerId);
         if (!pointer?.drag) return;
-        if (!pointer.moved && Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) <= clickSlop) {
+        pointer.latestX = event.clientX;
+        pointer.latestY = event.clientY;
+        if (pointers.size === 1 && !pointer.moved &&
+            Math.hypot(event.clientX - pointer.x, event.clientY - pointer.y) <= clickSlop) {
             if (controls.enabled) event.stopPropagation();
             return;
         }
+        const first = !pointer.moved;
         pointer.moved = true;
         if (press?.id === event.pointerId) press = undefined;
         if (!controls.enabled) return;
+        const previousX = pointer.controlX;
+        const previousY = pointer.controlY;
+        pointer.controlX = pointer.latestX;
+        pointer.controlY = pointer.latestY;
+        if (pointer.touch) {
+            const otherTouches = [...pointers.values()].filter((candidate) => candidate.touch && candidate !== pointer);
+            if (otherTouches.length > 1) return;
+            if (otherTouches.length === 1) {
+                if (!twoFingerActive) return;
+                const other = otherTouches[0];
+                // Use the last positions delivered to OrbitControls, including across the finger transition.
+                const previousSpread = Math.hypot(previousX - other.controlX, previousY - other.controlY);
+                const spread = Math.hypot(pointer.controlX - other.controlX, pointer.controlY - other.controlY);
+                const zoom = controls.enableZoom && canDolly(spread - previousSpread);
+                const pan = controls.enablePan && controls.panSpeed !== 0 &&
+                    (pointer.controlX !== previousX || pointer.controlY !== previousY);
+                if (zoom || pan) beginManual({ zoom });
+                return;
+            }
+            if (!controls.enableRotate) return;
+        }
+        if (!first && !trackerCamera.ownsCamera &&
+            (!trackerCamera.isGestureHeld || trackerCamera.isFree)) return;
+        beginManual({ orbit: pointer.rotate });
         if (trackerOrbitPointer === event.pointerId) {
             trackerOrbitPointer = undefined;
             pickOrbitPivot(event.pointerId, pointer.x, pointer.y);
         }
-        detachTracker();
     };
     const pointerMove = (event: PointerEvent) => {
         if (event.pointerType === 'touch') return;
@@ -783,10 +1010,43 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         if (hoveredMarker() !== previous) invalidate();
     };
     const pointerCancel = (event: PointerEvent) => {
-        pointers.delete(event.pointerId);
+        if (!pointers.delete(event.pointerId)) return;
         if (trackerOrbitPointer === event.pointerId) trackerOrbitPointer = undefined;
         orbitPivot.release(event.pointerId);
         press = undefined;
+        if (pointers.size === 1) {
+            const [id, pointer] = pointers.entries().next().value!;
+            if (pointer.touch && controls.enableRotate) {
+                pointer.x = pointer.latestX;
+                pointer.y = pointer.latestY;
+                pointer.rotate = true;
+                pointer.moved = false;
+                trackerOrbitPointer = id;
+            }
+        }
+        if (!pointers.size) rememberOnControlChange = false;
+        releaseTracker();
+        notifyGesture();
+    };
+    const cancelPointers = () => {
+        if (pointers.size) controls.clearPointers();
+        pointers.clear();
+        twoFingerActive = false;
+        rememberOnControlChange = false;
+        press = undefined;
+        clearOrbitPivot();
+        clearManualTimers();
+        releaseTracker();
+        notifyGesture();
+    };
+    const lostCapture = (event: PointerEvent) => {
+        if (!pointers.has(event.pointerId)) return;
+        const view = canvas.ownerDocument.defaultView;
+        const init = { pointerId: event.pointerId, pointerType: event.pointerType, bubbles: true };
+        const cancel = view?.PointerEvent ? new view.PointerEvent('pointercancel', init) :
+            Object.assign(new (view?.Event ?? Event)('pointercancel', { bubbles: true }),
+                { pointerId: event.pointerId, pointerType: event.pointerType });
+        canvas.dispatchEvent(cancel);
     };
     const pointerUp = (event: PointerEvent) => {
         if (!pointers.has(event.pointerId)) return;
@@ -803,14 +1063,16 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         const tier = tierById.get(hit?.object.userData.floor as number);
         if (tier) onFloor(tier);
     };
-    // OrbitControls receives pointermove on the document. Consume click-sized motion before it can write a pose.
+    // Consume single-pointer click slop before OrbitControls receives pointermove on the document.
     canvas.addEventListener('pointerdown', pointerDown, true);
     canvas.ownerDocument.addEventListener('pointermove', pointerDrag, true);
     canvas.ownerDocument.addEventListener('pointerup', pointerUp, true);
     canvas.addEventListener('pointermove', pointerMove);
-    canvas.addEventListener('wheel', pointerWheel, { capture: true, passive: true });
+    canvas.addEventListener('wheel', pointerWheel, { capture: true, passive: false });
     canvas.addEventListener('pointerleave', pointerLeave);
-    canvas.addEventListener('pointercancel', pointerCancel);
+    canvas.ownerDocument.addEventListener('pointercancel', pointerCancel, true);
+    canvas.addEventListener('lostpointercapture', lostCapture);
+    window.addEventListener('blur', cancelPointers);
     // A native click handler makes the canvas a tap target alongside the DOM labels.
     canvas.addEventListener('click', () => {
         const marker = pendingMarker;
@@ -822,17 +1084,24 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         options: { zoomSnap: 0 },
         getZoom: () => Math.log2(camera.zoom),
         getMinZoom: () => Math.log2(controls.minZoom),
-        getMaxZoom: () => Math.log2(controls.maxZoom),
+        getMaxZoom: () => Math.log2(manualMaxZoom),
         setZoom(level: number, options?: { animate?: boolean }) {
             if (cancelNavigation) return;
-            clearOrbitPivot();
-            detachTracker();
-            const zoom = Math.max(controls.minZoom, Math.min(controls.maxZoom, 2 ** level));
+            const zoom = Math.max(controls.minZoom, Math.min(manualMaxZoom, 2 ** level));
+            if (Math.abs(Math.log(zoom / (motion?.to.zoom ?? camera.zoom))) < 1e-12) return;
+            interruptControlMotion();
+            holdTracker();
+            const remember = beginManual({ zoom: true });
             const view = readView();
-            if (options?.animate) startMotion({ from: view, to: { ...view, zoom }, start: performance.now() });
-            else {
+            if (options?.animate && !reducedMotion.matches) {
+                zoomHeld = true;
+                notifyGesture();
+                startMotion({ from: view, to: { ...view, zoom }, start: performance.now(), remember });
+            } else {
+                zoomHeld = false;
                 motion = undefined;
-                applyView({ ...view, zoom });
+                applyView({ ...view, zoom }, remember ? 'manual' : 'script');
+                releaseTracker();
             }
             invalidate();
         },
@@ -852,9 +1121,47 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             from,
             to: { eye: from.eye.clone().sub(from.target).add(target), target, zoom },
             start: performance.now(),
+            remember: true,
         });
         invalidate();
     };
+
+    function setTrackerView(view: TrackerView) {
+        if (disposed) return;
+        const bindingChanged = view.bindingKey !== trackerView?.bindingKey;
+        if (view.follow && view.centerOnPosition && !trackerView?.follow && interactionHeld()) {
+            // Finish the detached gesture in its original mode, including its pinned damping tail.
+            pendingTrackerView = view;
+            if (!bindingChanged) return;
+            // Apply the new binding before its first sample arrives.
+            view = { ...view, follow: false, returnId: 0 };
+        } else pendingTrackerView = undefined;
+        if (!bindingChanged && !view.centerOnPosition && centerOnPosition && trackerCamera.isFree) {
+            detachTracker();
+            view = { ...view, follow: false };
+        }
+        if (view.follow && trackerView && !trackerView.follow) {
+            lastEligibleView = snapshotRememberedView() ?? lastEligibleView;
+            rememberOnControlChange = false;
+        }
+        trackerView = view;
+        centerOnPosition = view.centerOnPosition;
+        const held = trackerCamera.isGestureHeld;
+        if (!trackerCamera.setView(view)) return;
+        if (held && !trackerCamera.isGestureHeld) notifyGesture();
+        if (view.follow && view.centerOnPosition && pointers.size) {
+            holdTracker();
+        } else if (trackerCamera.ownsCamera && !view.centerOnPosition && pointers.size) {
+            clearOrbitPivot();
+        }
+        trackerTerrain.cancel(bindingChanged);
+        if (bindingChanged) {
+            packetSupport = undefined;
+            trackerCursor.invalidateGround(true);
+        }
+        cancelTrackerWork();
+        invalidate();
+    }
 
     const arrowProjection = createPortalProjection();
     return {
@@ -862,23 +1169,29 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         focus, setElevationSlice, world, project, invalidate, invalidateMarkers,
         setTrackerSample(sample: TrackerSample | null): void {
             if (disposed) return;
-            const change = trackerCamera.setSample(sample?.level === region.level ? sample : null,
-                { eye: camera.position, target: controls.target, zoom: camera.zoom });
+            if (sample && sample.level !== region.level) return;
+            const change = trackerCamera.setSample(sample);
             if (!change) return;
-            if (trackerCamera.ownsCamera) orbitPivot.clear();
-            if (change === 'reset') trackerCursor.invalidateGround(true);
+            if (change === 'reset') {
+                packetSupport = undefined;
+                trackerCursor.invalidateGround(true);
+                trackerTerrain.cancel();
+                cancelTrackerWork();
+            }
             invalidate();
         },
-        setTrackerView(view: TrackerView): void {
-            if (disposed) return;
-            if (!trackerCamera.setView(view)) return;
-            if (trackerCamera.ownsCamera) orbitPivot.clear();
-            invalidate();
-        },
+        setTrackerView,
         setTrackerTheme(dark: boolean): void {
             if (disposed) return;
             trackerCursor.setTheme(dark);
             invalidate();
+        },
+        get isGestureHeld() { return interactionHeld(); },
+        get trackerPreferences() { return trackerCamera.preferences; },
+        get trackerBinding() { return trackerView?.bindingKey; },
+        onGestureChange(listener: () => void) {
+            gestureListeners.add(listener);
+            return () => { gestureListeners.delete(listener); };
         },
         onTrackerDetach(listener: () => void): () => void {
             if (!disposed) detachListeners.add(listener);
@@ -904,6 +1217,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 if (landmark.group.visible === visible) return;
                 landmark.group.visible = visible;
                 renderer.localClippingEnabled = visible && landmark.hasClipping;
+                syncFloorQueries();
                 invalidate();
             } else if (!visible) {
                 landmarkRequest?.abort();
@@ -915,6 +1229,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                     if (!geometry || request.signal.aborted) return;
                     landmark = createLandmark(geometry, viewPoint([0, 0, 0], origin), lowestY);
                     scene.add(landmark.group);
+                    landmark.group.traverse((object) => {
+                        if (object instanceof Mesh) landmarkMeshes.push(object);
+                    });
                     renderer.localClippingEnabled = landmark.group.visible && landmark.hasClipping;
                     invalidate();
                 }).catch((error: unknown) => {
@@ -960,9 +1277,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         zoom,
         resetView() {
             if (cancelNavigation) return;
+            detachTracker();
             focus(null);
             const to = getStraightView(null);
-            startMotion({ from: readView(), to, start: performance.now(), straight: true });
+            startMotion({ from: readView(), to, start: performance.now(), straight: true, remember: true });
             invalidate();
         },
         navigate(next: Region, destination: Destination, signal: AbortSignal) {
@@ -1036,20 +1354,15 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         },
         restore(view: LayerView) {
             activeFloor = view.floor;
+            automaticFloorReset = false;
             overview = view.overview ? restoreCamera(view.overview) : readView();
+            eligibleOverview = Boolean(view.overview) || eligiblePose;
             updateFloorAppearance();
             updateConnections(activeFloor);
             applyView(restoreCamera(view));
             invalidate();
         },
-        snapshotView(): LayerSnapshot | undefined {
-            // The outgoing camera is in the destination's frame during a crossing.
-            if (cancelNavigation) return undefined;
-            return {
-                regionKey: region.regionKey, subregionKey: region.subregion, level: region.level,
-                view: { ...saveCamera(readView()), floor: activeFloor, overview: overview && saveCamera(overview) },
-            };
-        },
+        snapshotView, snapshotRememberedView,
         onViewChange(listener: () => void) {
             events.on('viewchange', listener);
             return () => events.off('viewchange', listener);
@@ -1059,17 +1372,22 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             render(performance.now());
         },
         locate(position: Position) {
+            detachTracker();
             moveTo(world(position), Math.max(camera.zoom, 2, motion?.to.zoom ?? 0));
         },
         focusPlace(position: Position, pushIn = false) {
+            detachTracker();
             camera.updateMatrixWorld();
             const center = world(position).applyMatrix4(camera.matrixWorldInverse);
             const radius = pushIn ? Math.min(placeRadius, frameHeight / camera.zoom * 0.28) : placeRadius;
             // A zoom cap relative to the whole scene can keep a point in a large scene far away.
-            if (pushIn) controls.maxZoom = Math.max(controls.maxZoom, frameHeight / (2 * radius));
+            if (pushIn) {
+                manualMaxZoom = Math.max(manualMaxZoom, frameHeight / (2 * radius));
+                syncZoomCeiling();
+            }
             // Frame the surroundings of a site without a separate floor mesh.
             const bounds = new Box3().setFromCenterAndSize(center, new Vector3(2 * radius, 2 * radius, 0));
-            const { target, zoom } = fitProjectedBounds(bounds, getInsets(), camera, controls.maxZoom);
+            const { target, zoom } = fitProjectedBounds(bounds, getInsets(), camera, manualMaxZoom);
             moveTo(target, zoom);
         },
         floorCenter: (id: number) => floors.get(id)?.geometry.boundingBox?.getCenter(new Vector3()),
@@ -1090,6 +1408,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         dispose() {
             disposed = true;
             detachListeners.clear();
+            gestureListeners.clear();
+            clearManualTimers();
+            cancelTrackerWork();
+            trackerTerrain.cancel();
             window.clearTimeout(zoomEndTimer);
             cancelNavigation?.();
             onRender = undefined;
@@ -1098,15 +1420,17 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             canvas.removeEventListener('webglcontextrestored', restoreMarkerContext);
             canvas.ownerDocument.removeEventListener('pointermove', pointerDrag, true);
             canvas.ownerDocument.removeEventListener('pointerup', pointerUp, true);
+            canvas.ownerDocument.removeEventListener('pointercancel', pointerCancel, true);
+            window.removeEventListener('blur', cancelPointers);
             reducedMotion.removeEventListener('change', invalidate);
             observer.disconnect();
             insetObserver?.disconnect();
             stopWatchingInsets();
             window.removeEventListener('resize', resize);
             window.removeEventListener('scroll', cacheCanvasRect, true);
-            stopTerrainWarmup();
             controls.dispose();
             clearPreview();
+            floorQueries.dispose();
             landmarkRequest?.abort();
             landmark?.dispose();
             mechanisms?.dispose();
@@ -1118,7 +1442,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 scene.remove(basePass.overlay);
                 basePass.materials.dispose();
                 basePass = undefined;
-                baseTree = undefined;
             }
             for (const mesh of floors.values()) mesh.geometry.dispose();
             for (const material of [opaqueFloor, mutedFloor, fadingFloor]) material.dispose();

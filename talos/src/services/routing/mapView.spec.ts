@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { layerPreviewUrl, mapViewUrl, readMapHistory, readMapScope, writeMapHistory } from './mapView';
+import { layerPreviewUrl, mapViewUrl, readMapHistory, readMapScope, supportedMapView, writeMapHistory } from './mapView';
 import { readMapView } from './entry';
 
 const scope = { regionKey: 'Valley_4', subregionKey: 'VL_5' };
@@ -45,6 +45,13 @@ it('restores the point with its exact subregion when opening a diorama preview',
     expect(readMapScope(entry.searchParams)).toEqual(target);
     expect(readMapView(entry)).toBe('layers');
     expect(mapViewUrl('satellite', entry).search).toBe('');
+});
+
+it('opens Layers for the Dijiang main deck', () => {
+    const target = { regionKey: 'Dijiang', subregionKey: 'DJ_1' };
+    const entry = layerPreviewUrl(target, { href: 'https://opendfieldmap.cn/' });
+    expect(readMapScope(entry.searchParams)).toEqual(target);
+    expect(supportedMapView(target.regionKey, readMapView(entry))).toBe('layers');
 });
 
 it('retains the Layers destination in history while dropping its launch parameters', () => {

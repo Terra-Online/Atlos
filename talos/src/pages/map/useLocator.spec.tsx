@@ -200,3 +200,95 @@ it('consumes a pending Layers return after the planar region is ready while the 
         map.remove();
     }
 });
+
+it('publishes movement and Layers resume together from a fixed detach anchor', async () => {
+    saveEFTrackerConf({ ...config, centerOnPosition: true });
+    api.getPosition.mockResolvedValue({ data: packet });
+    renderHook(() => useLocator(undefined, true));
+    await act(() => Promise.resolve());
+    const socket = api.openSocket.mock.results[0].value as Socket;
+    act(() => locator.setViewMode('detached'));
+    for (const dx of [0, 0.08, 0.15, 0.15]) {
+        act(() => socket.position({ ...packet, pos: { ...packet.pos, x: packet.pos.x + dx } }));
+        expect(useLocatorStore.getState().viewMode).toBe('detached');
+    }
+    const seen: string[] = [];
+    const unsubscribe = useLocatorStore.subscribe((next, previous) => {
+        if (next.lastPosition !== previous.lastPosition) seen.push(next.viewMode);
+    });
+    act(() => socket.position({ ...packet, pos: { ...packet.pos, x: packet.pos.x + 0.2 } }));
+    unsubscribe();
+    expect(seen).toEqual(['tracking']);
+    act(() => locator.setViewMode('detached'));
+    act(() => socket.position({ ...packet, levelId: 'map02_lv011' }));
+    expect(useLocatorStore.getState().viewMode).toBe('tracking');
+});
+
+it('requests a quiet outdoor confirmation once and discards it when ordinary telemetry wins', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+        const outdoor = { ...packet, levelId: 'map02' };
+        api.getPosition.mockResolvedValue({ data: outdoor });
+        renderHook(() => useLocator(undefined, true));
+        await act(() => Promise.resolve());
+        const requestConfirmation = () => {
+            const { lastPosition, positionBinding } = useLocatorStore.getState();
+            useLocatorStore.setState({
+                confirmation: { binding: positionBinding!, sequence: lastPosition!.sequence, isLive: () => true },
+            });
+            return lastPosition!;
+        };
+        let first!: ReturnType<typeof requestConfirmation>;
+        act(() => { first = requestConfirmation(); });
+        await act(() => vi.advanceTimersByTimeAsync(2749));
+        expect(api.getPosition).toHaveBeenCalledTimes(1);
+        await act(() => vi.advanceTimersByTimeAsync(1));
+        expect(api.getPosition).toHaveBeenCalledTimes(2);
+        expect(useLocatorStore.getState().previousPosition).toBe(first);
+        expect(useLocatorStore.getState().lastPosition?.sequence).toBe(first.sequence + 1);
+
+        const pending = deferred<{ data: PositionResponse['data'] }>();
+        api.getPosition.mockReturnValueOnce(pending.promise);
+        act(() => { requestConfirmation(); });
+        await act(() => vi.advanceTimersByTimeAsync(2750));
+        const socket = api.openSocket.mock.results[0].value as Socket;
+        act(() => socket.position({ ...outdoor, pos: { ...outdoor.pos, x: 42 } }));
+        const arrival = useLocatorStore.getState().lastPosition;
+        await act(async () => { pending.resolve({ data: outdoor }); await pending.promise; });
+        expect(useLocatorStore.getState().lastPosition).toBe(arrival);
+        await act(() => vi.advanceTimersByTimeAsync(6000));
+        expect(api.getPosition).toHaveBeenCalledTimes(3);
+    } finally {
+        vi.useRealTimers();
+    }
+});
+
+it('backs off transient confirmation failures and gives an offline reply no evidence', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+        const outdoor = { ...packet, levelId: 'map02' };
+        api.getPosition.mockResolvedValueOnce({ data: outdoor })
+            .mockRejectedValueOnce(new Error('temporary transport failure'))
+            .mockResolvedValueOnce({ data: { ...outdoor, isOnline: false } });
+        renderHook(() => useLocator(undefined, true));
+        await act(() => Promise.resolve());
+        const { lastPosition, positionBinding } = useLocatorStore.getState();
+        act(() => {
+            useLocatorStore.setState({
+                confirmation: { binding: positionBinding!, sequence: lastPosition!.sequence, isLive: () => true },
+            });
+        });
+        await act(() => vi.advanceTimersByTimeAsync(2750));
+        expect(api.getPosition).toHaveBeenCalledTimes(2);
+        await act(() => vi.advanceTimersByTimeAsync(999));
+        expect(api.getPosition).toHaveBeenCalledTimes(2);
+        await act(() => vi.advanceTimersByTimeAsync(1));
+        expect(api.getPosition).toHaveBeenCalledTimes(3);
+        expect(useLocatorStore.getState().lastPosition).toBe(lastPosition);
+        expect(useLocatorStore.getState().confirmation).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(6000));
+        expect(api.getPosition).toHaveBeenCalledTimes(3);
+    } finally {
+        vi.useRealTimers();
+    }
+});

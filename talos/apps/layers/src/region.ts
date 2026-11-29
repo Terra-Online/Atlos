@@ -22,6 +22,21 @@ export interface Connection {
     positions: Position[];
     floors: number[];
     apex?: number;
+    surface?: { indices: number[]; deck?: true };
+}
+
+export function validConnectionSurfaces(connections: Connection[] | undefined): boolean {
+    return connections === undefined || (Array.isArray(connections) && connections.every((link) => {
+        if (!link || typeof link !== 'object' || Array.isArray(link)) return false;
+        if (link.surface === undefined) return true;
+        const indices = link.surface?.indices;
+        return link.kind === 'bridge' && Array.isArray(link.floors) && link.floors.every(Number.isInteger) &&
+            (link.surface?.deck === undefined || link.surface.deck === true) &&
+            Array.isArray(link.positions) &&
+            link.positions.every((point) => Array.isArray(point) && point.length === 3 && point.every(Number.isFinite)) &&
+            Array.isArray(indices) && indices.length > 0 && indices.length % 3 === 0 &&
+            indices.every((index) => Number.isInteger(index) && index >= 0 && index < link.positions.length);
+    }));
 }
 
 export type FacilityKind = Connection['kind'] | 'mechanism';
@@ -58,7 +73,7 @@ export type Mechanism = {
     sign: number;
 });
 
-export function visibleConnections(connections: Connection[], floor: number | null, tierById: ReadonlyMap<number, number>) {
+export function visibleConnections<T extends Connection>(connections: T[], floor: number | null, tierById: ReadonlyMap<number, number>) {
     return floor === null ? connections : connections.filter((link) => link.floors.some((id) => tierById.get(id) === floor));
 }
 
@@ -169,7 +184,7 @@ export type LandmarkSource = Pick<Manifest, 'level' | 'landmark'>;
 
 export const defaultDestination: Destination = { regionKey: 'Wuling', subregion: 'WL_11', level: 'map02_lv011' };
 export type RegionIndex = Record<string, string>;
-const levelPattern = /^(?:map0[12]_lv|indie_dg|dung01_wrdg)\d{3}$/;
+const levelPattern = /^(?:map0[12]_lv|indie_dg|dung01_wrdg|base01_lv)\d{3}$/;
 export const isLayerLevel = (level: string) => levelPattern.test(level);
 interface Request<T> {
     controller: AbortController;
@@ -261,7 +276,7 @@ export async function loadRegionIndex(signal?: AbortSignal): Promise<RegionIndex
     return shareLoad(pendingIndex, 'index.json', signal, async (shared) => {
         const index: { version: number; regions: RegionIndex } = await (await readAsset('index.json', shared)).json();
         if (index.version !== 2 || !index.regions?.[defaultDestination.subregion] ||
-            Object.entries(index.regions).some(([id, level]) => !/^(?:WL|VL|ES)_\d+$/.test(id) || !isLayerLevel(level))) {
+            Object.entries(index.regions).some(([id, level]) => !/^(?:WL|VL|ES|DJ)_\d+$/.test(id) || !isLayerLevel(level))) {
             throw new Error('Unsupported layer map region index');
         }
         shared.throwIfAborted();
@@ -275,7 +290,8 @@ async function loadManifest(target: Destination, signal: AbortSignal): Promise<M
     const { level } = target;
     const manifest = manifests.get(level) ?? await shareLoad(pendingManifests, level, signal, async (shared) => {
         const data: Manifest = await (await readAsset(level + '.json', shared)).json();
-        if (data.version !== 2 || data.level !== level || !new RegExp('^' + level + '-[a-f0-9]{12}\\.bin$').test(data.binary)) {
+        if (data.version !== 2 || data.level !== level || !new RegExp('^' + level + '-[a-f0-9]{12}\\.bin$').test(data.binary) ||
+            !validConnectionSurfaces(data.connections)) {
             throw new Error('Unsupported layer map region data');
         }
         shared.throwIfAborted();

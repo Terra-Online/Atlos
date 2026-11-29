@@ -1,6 +1,7 @@
 import { MathUtils } from 'three';
 import { getLayerByTier } from '@/store/layer';
 import { curves, type Motion } from '@/services/map/core/canvas/canvasMarkerMotion';
+import { surfaceIntersectsSlice } from './bridgeScene.ts';
 import { heightScale } from './floorMesh.ts';
 import type { Anchor, Connection, Mechanism, Names, Position, Region } from './region';
 
@@ -121,8 +122,9 @@ function pathMatches(positions: Position[], slice: ElevationSlice, apex = -Infin
 }
 
 export function elevationMatchesConnection(connection: Connection, slice: ElevationSlice): boolean {
+    const { kind, positions, apex, surface } = connection;
+    if (surface) return surfaceIntersectsSlice(positions, surface, slice, heightScale);
     if (connection.floors.some((id) => id > 0 && slice.activeBatchIds.has(id))) return true;
-    const { kind, positions, apex } = connection;
     const arc = (kind === 'launch' || kind === 'jumpMachine') && positions.length === 2;
     return pathMatches(positions, slice, arc ? apex ?? Math.max(positions[0][1], positions[1][1]) + 3 : undefined);
 }

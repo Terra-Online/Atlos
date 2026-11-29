@@ -18,6 +18,16 @@ export type LocatorPosition = {
     subregionKey?: string | null;
 };
 
+export type LocatorConfirmation = {
+    binding: string;
+    sequence: number;
+    isLive: () => boolean;
+};
+
+export const locatorMovement = (from: LocatorPosition, to: LocatorPosition) =>
+    Math.hypot(to.gameX - from.gameX, to.gameZ - from.gameZ) >= 0.20 - 1e-9 ||
+    Math.abs(to.gameY - from.gameY) >= 0.40 - 1e-9;
+
 type PlanarFocus = {
     lat: number;
     lng: number;
@@ -28,12 +38,16 @@ type PlanarFocus = {
 interface LocatorState {
     viewMode: LocatorViewMode;
     lastPosition: LocatorPosition | null;
+    previousPosition: LocatorPosition | null;
+    detachAnchor: LocatorPosition | null;
+    positionBinding: string | null;
+    confirmation: LocatorConfirmation | null;
     pendingPlanarFocus: PlanarFocus | null;
     bannerKey: string | null;
     bindReq: number;
     authOpen: boolean;
     setViewMode: (mode: LocatorViewMode) => void;
-    setLastPosition: (position: LocatorPosition | null) => void;
+    setLastPosition: (position: LocatorPosition | null, mode?: LocatorViewMode) => void;
     setPendingPlanarFocus: (focus: PlanarFocus | null) => void;
     showBanner: (key: string) => void;
     clearBanner: () => void;
@@ -45,16 +59,25 @@ interface LocatorState {
 export const useLocatorStore = create<LocatorState>((set) => ({
     viewMode: 'off',
     lastPosition: null,
+    previousPosition: null,
+    detachAnchor: null,
+    positionBinding: null,
+    confirmation: null,
     pendingPlanarFocus: null,
     bannerKey: null,
     bindReq: 0,
     authOpen: false,
-    setViewMode: (viewMode) => set(viewMode === 'off'
-        ? { viewMode, lastPosition: null, pendingPlanarFocus: null }
-        : { viewMode }),
-    setLastPosition: (lastPosition) => set(lastPosition
-        ? { lastPosition }
-        : { lastPosition, pendingPlanarFocus: null }),
+    setViewMode: (viewMode) => set((state) => viewMode === 'off'
+        ? { viewMode, lastPosition: null, previousPosition: null, detachAnchor: null, confirmation: null, pendingPlanarFocus: null }
+        : { viewMode, detachAnchor: viewMode === 'detached' ? state.lastPosition : null }),
+    setLastPosition: (lastPosition, mode) => set((state) => lastPosition && state.lastPosition &&
+        lastPosition.sequence <= state.lastPosition.sequence ? state : lastPosition ? {
+        lastPosition,
+        previousPosition: state.lastPosition,
+        confirmation: null,
+        viewMode: mode ?? state.viewMode,
+        detachAnchor: (mode ?? state.viewMode) === 'detached' ? state.detachAnchor ?? lastPosition : null,
+    } : { lastPosition, previousPosition: null, confirmation: null, pendingPlanarFocus: null }),
     setPendingPlanarFocus: (pendingPlanarFocus) => set({ pendingPlanarFocus }),
     showBanner: (bannerKey) => set({ bannerKey }),
     clearBanner: () => set({ bannerKey: null }),
