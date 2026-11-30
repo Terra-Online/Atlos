@@ -285,10 +285,6 @@ const toLatestApiUrl = (base: string, locale: ApiLocale): string => {
     return `${base.replace(/\/$/, '')}/api/${locale}/announcements/latest`;
 };
 
-const isAnnouncementArray = (value: unknown): value is AnnouncementApiItem[] => {
-    return Array.isArray(value);
-};
-
 const normalizeAnnouncementLatestMeta = (raw: unknown): AnnouncementLatestMeta | null => {
     if (!isRecord(raw)) return null;
 
@@ -332,11 +328,15 @@ export const fetchAnnouncementLatestMeta = async (locale?: string): Promise<Anno
     return null;
 };
 
-export const fetchAnnouncements = async (locale?: string, version?: string): Promise<AnnouncementApiItem[]> => {
+export const fetchAnnouncements = async (
+    locale?: string,
+    version?: string,
+    options?: { throwOnUnavailable?: boolean },
+): Promise<AnnouncementApiItem[]> => {
     const currentLocale = docsLocale(locale);
     const localeCandidates: ApiLocale[] = currentLocale === 'en' ? ['en'] : [currentLocale, 'en'];
     const bases = getAnnouncementApiBases();
-    let firstEmpty: AnnouncementApiItem[] | null = null;
+    let sawEmptyList = false;
 
     for (const base of bases) {
         for (const targetLocale of localeCandidates) {
@@ -348,16 +348,16 @@ export const fetchAnnouncements = async (locale?: string, version?: string): Pro
                 if (!response.ok) continue;
 
                 const json: unknown = await response.json();
-                const rawItems = isAnnouncementArray(json) ? json : [];
-                const items = rawItems
-                    .map((item) => normalizeAnnouncementItem(item))
-                    .filter((item): item is AnnouncementApiItem => item !== null);
+                if (!Array.isArray(json)) continue;
+                if (json.length === 0) {
+                    sawEmptyList = true;
+                    continue;
+                }
 
+                const items = json.map(normalizeAnnouncementItem)
+                    .filter((item): item is AnnouncementApiItem => item !== null);
                 if (items.length > 0) {
                     return items;
-                }
-                if (firstEmpty === null) {
-                    firstEmpty = items;
                 }
             } catch {
                 // Try next candidate.
@@ -365,5 +365,8 @@ export const fetchAnnouncements = async (locale?: string, version?: string): Pro
         }
     }
 
-    return firstEmpty ?? [];
+    if (!sawEmptyList && options?.throwOnUnavailable) {
+        throw new Error('Announcement list unavailable');
+    }
+    return [];
 };

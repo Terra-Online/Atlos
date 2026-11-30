@@ -1,8 +1,13 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fetchAnnouncementLatestMeta, fetchAnnouncements, getAnnouncementApiBase } from './client';
 
 const remote = 'https://blog.opendfieldmap.org';
 const local = 'http://localhost:3000';
+
+beforeEach(() => {
+    vi.stubEnv('DEV', false);
+    vi.stubEnv('VITE_ANNOUNCEMENT_API_BASE', '');
+});
 
 afterEach(() => {
     vi.unstubAllEnvs();
@@ -10,8 +15,6 @@ afterEach(() => {
 });
 
 it('tries only the remote API in production after request failures', async () => {
-    vi.stubEnv('DEV', false);
-    vi.stubEnv('VITE_ANNOUNCEMENT_API_BASE', '');
     const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Partial<Response>>>().mockRejectedValue(
         new Error('offline'),
     );
@@ -28,7 +31,6 @@ it('tries only the remote API in production after request failures', async () =>
 
 it('uses the development server only in development when configured', async () => {
     vi.stubEnv('VITE_ANNOUNCEMENT_API_BASE', `${local}/`);
-    vi.stubEnv('DEV', false);
     expect(getAnnouncementApiBase()).toBe(remote);
 
     vi.stubEnv('DEV', true);
@@ -47,5 +49,45 @@ it('uses the development server only in development when configured', async () =
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
         `${remote}/api/en/announcements/latest`,
         `${local}/api/en/announcements/latest`,
+    ]);
+});
+
+it.each([
+    ['an error object', { error: 'Service unavailable' }],
+    ['a malformed list shape', { announcements: null }],
+    ['a non-empty list with no usable items', [null, { id: 'missing-title' }]],
+])('treats %s as unavailable for strict callers', async (_name, body) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));
+
+    await expect(fetchAnnouncements('en-US', undefined, { throwOnUnavailable: true }))
+        .rejects.toThrow('Announcement list unavailable');
+    await expect(fetchAnnouncements('en-US')).resolves.toEqual([]);
+});
+
+it('accepts a valid empty array even if a fallback response is malformed', async () => {
+    const fetch = vi.fn()
+        .mockResolvedValueOnce(Response.json([]))
+        .mockResolvedValueOnce(Response.json({ error: 'Service unavailable' }));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(fetchAnnouncements('ja-JP', undefined, { throwOnUnavailable: true })).resolves.toEqual([]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        `${remote}/api/ja/announcements`,
+        `${remote}/api/en/announcements`,
+    ]);
+});
+
+it('falls back from a malformed localized list and keeps usable English items', async () => {
+    const item = { id: 'latest', title: 'Update' };
+    const fetch = vi.fn()
+        .mockResolvedValueOnce(Response.json([{ title: 'Missing ID' }]))
+        .mockResolvedValueOnce(Response.json([null, item]));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(fetchAnnouncements('ja-JP', '2', { throwOnUnavailable: true }))
+        .resolves.toEqual([{ ...item, description: '', content: '' }]);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        `${remote}/api/ja/announcements?v=2`,
+        `${remote}/api/en/announcements?v=2`,
     ]);
 });
