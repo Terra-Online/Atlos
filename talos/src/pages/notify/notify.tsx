@@ -36,6 +36,7 @@ import {
     type NotificationCategory,
     type NotificationItem,
     subscribeNotificationLive,
+    syncNotifications,
     applyNotificationRead,
     type NotificationReadUpdate,
     type NotificationLiveUpdate,
@@ -57,8 +58,10 @@ import {
 import {
     createNotificationReadBatcher,
     createNotificationVisibilityObserver,
+    NOTIFICATION_READ_BATCH_SIZE,
     type NotificationReadBatcher,
 } from '@/pages/notify/notificationRead';
+import { notificationCards, type CardItem } from '@/pages/notify/notificationCards';
 import styles from '@/pages/notify/notify.module.scss';
 import { useNearViewport } from '@/lib/dom/useNearViewport';
 import { retryLoad } from '@/lib/async/retryLoad';
@@ -162,49 +165,41 @@ const interpolateSimpleNodes = (
 
 const updateItemReadState = (
     items: NotificationItem[],
-    id: string,
+    ids: Set<string>,
 ): NotificationItem[] => {
     const readAt = new Date().toISOString();
     return items.map((item) => {
-        if (item.id === id) {
-            return {
-                ...item,
-                readAt: item.readAt ?? readAt,
-                messages: item.messages.map((message) => ({
-                    ...message,
-                    readAt: message.readAt ?? readAt,
-                })),
-            };
-        }
+        if (!ids.has(item.id)) return item;
         return {
             ...item,
-            messages:
-                item.messages.length > 0
-                    ? updateItemReadState(item.messages, id)
-                    : item.messages,
+            readAt: item.readAt ?? readAt,
+            messages: item.messages.map((message) => ({
+                ...message,
+                readAt: message.readAt ?? readAt,
+            })),
         };
     });
 };
+
+const notificationCreatedAtMs = (item: NotificationItem): number =>
+    parseTimestamp(item.createdAt)?.getTime() ?? 0;
+
+const newestFirst = (left: NotificationItem, right: NotificationItem): number =>
+    notificationCreatedAtMs(right) - notificationCreatedAtMs(left);
 
 const mergeItems = (
     current: NotificationItem[],
     incoming: NotificationItem[],
 ): NotificationItem[] => {
     const ids = new Set(current.map((item) => item.id));
-    return [...current, ...incoming.filter((item) => !ids.has(item.id))];
+    return [...current, ...incoming.filter((item) => !ids.has(item.id))].sort(newestFirst);
 };
-
-const notificationCreatedAtMs = (item: NotificationItem): number =>
-    parseTimestamp(item.createdAt)?.getTime() ?? 0;
 
 const upsertItem = (
     items: NotificationItem[],
     incoming: NotificationItem,
 ): NotificationItem[] =>
-    [incoming, ...items.filter((item) => item.id !== incoming.id)].sort(
-        (left, right) =>
-            notificationCreatedAtMs(right) - notificationCreatedAtMs(left),
-    );
+    [incoming, ...items.filter((item) => item.id !== incoming.id)].sort(newestFirst);
 
 const markerPromiseCache = new Map<string, Promise<IMarkerData | null>>();
 
@@ -386,12 +381,12 @@ const NotificationMessage = ({
 };
 
 interface NotificationCardProps {
-    item: NotificationItem;
+    item: CardItem;
     active: boolean;
     expanded: boolean;
-    onToggle: (item: NotificationItem) => void;
-    onRead: (item: NotificationItem) => void;
-    onNavigate: (item: NotificationItem, readItem?: NotificationItem) => void;
+    onToggle: (item: CardItem) => void;
+    onRead: (item: CardItem) => void;
+    onNavigate: (item: NotificationItem, readItem?: CardItem) => void;
 }
 
 const NotificationCard = ({
@@ -528,6 +523,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
     const [markingAll, setMarkingAll] = useState(false);
     const [syncVersion, setSyncVersion] = useState(0);
     const handledSyncVersionRef = useRef(0);
+    const inboxSyncRef = useRef<{ done: Promise<void>; canceled: boolean } | null>(null);
     // Only the latest request in each category can update its feed.
     const pendingPages = useRef<Record<NotificationCategory, PendingPage | null>>({
         community: null,
@@ -575,6 +571,13 @@ const NotifyModal: React.FC<NotifyProps> = ({
                 },
             }));
             try {
+                const sync = inboxSyncRef.current;
+                if (sync) {
+                    await sync.done;
+                    if (sync.canceled ||
+                        !isCurrentSession(startSessionRevision, sessionVersion) ||
+                        pendingPages.current[category] !== page) return;
+                }
                 const result = await listNotifications(category, {
                     cursor,
                     limit: 20,
@@ -670,9 +673,26 @@ const NotifyModal: React.FC<NotifyProps> = ({
             publishUnread(EMPTY_UNREAD);
             return;
         }
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 5_000);
+        const sync = {
+            canceled: false,
+            // Older workers have no /sync route. Keep loading their inbox on failure.
+            done: syncNotifications(controller.signal).catch(() => undefined).finally(() => {
+                window.clearTimeout(timeout);
+                if (inboxSyncRef.current === sync) inboxSyncRef.current = null;
+            }),
+        };
+        inboxSyncRef.current = sync;
         void Promise.all(
             NOTIFICATION_CATEGORIES.map((category) => loadCategory(category)),
         );
+        return () => {
+            sync.canceled = true;
+            if (inboxSyncRef.current === sync) inboxSyncRef.current = null;
+            window.clearTimeout(timeout);
+            controller.abort();
+        };
         // Initial loads do not consume a cursor from the captured feed state.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, sessionUid, sessionVersion]);
@@ -721,16 +741,18 @@ const NotifyModal: React.FC<NotifyProps> = ({
     }, [loadCategory, open, syncVersion]);
 
     const handleRead = useCallback(
-        (item: NotificationItem) => {
+        (item: CardItem) => {
             if (
                 item.readAt ||
                 !sessionUser ||
                 markingAll ||
-                readIdsRef.current.has(item.id)
-                || !isCurrentSession(sessionRevisionRef.current, sessionVersion)
+                !isCurrentSession(sessionRevisionRef.current, sessionVersion)
             )
                 return;
-            readIdsRef.current.add(item.id);
+            const ids = (item.memberIds ?? [item.id]).filter((id) => !readIdsRef.current.has(id));
+            if (ids.length === 0) return;
+            for (const id of ids) readIdsRef.current.add(id);
+            const readIds = new Set(ids);
             const category = notificationCategoryForType(item.type);
             setFeeds((current) => ({
                 ...current,
@@ -738,27 +760,30 @@ const NotifyModal: React.FC<NotifyProps> = ({
                     ...current[category],
                     items: updateItemReadState(
                         current[category].items,
-                        item.id,
+                        readIds,
                     ),
                 },
             }));
             const batcher = readBatcherRef.current;
-            if (batcher) batcher.enqueue(category, item.id);
-            else {
+            if (batcher) {
+                for (const id of ids) batcher.enqueue(category, id);
+            } else {
                 const sessionRevision = sessionRevisionRef.current;
                 const revision = liveRevisionRef.current;
-                void markNotificationsRead(category, [item.id])
-                    .then((nextUnread) => {
+                void (async () => {
+                    for (let offset = 0; offset < ids.length; offset += NOTIFICATION_READ_BATCH_SIZE) {
+                        if (!isCurrentSession(sessionRevision, sessionVersion)) return;
+                        const nextUnread = await markNotificationsRead(category, ids.slice(offset, offset + NOTIFICATION_READ_BATCH_SIZE));
                         if (isCurrentSession(sessionRevision, sessionVersion) && revision === liveRevisionRef.current) publishUnread(nextUnread);
-                    })
-                    .catch(() => undefined);
+                    }
+                })().catch(() => undefined);
             }
         },
         [isCurrentSession, markingAll, publishUnread, sessionUser, sessionVersion],
     );
 
     const handleToggle = useCallback(
-        (item: NotificationItem) => {
+        (item: CardItem) => {
             handleRead(item);
             setExpandedIds((current) => {
                 const next = new Set(current);
@@ -771,7 +796,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
     );
 
     const handleNavigate = useCallback(
-        (item: NotificationItem, readItem = item) => {
+        (item: NotificationItem, readItem: CardItem = item) => {
             const markerId = item.target.markerId;
             if (!markerId) return;
             const submissionId = item.target.submissionId?.trim();
@@ -860,7 +885,8 @@ const NotifyModal: React.FC<NotifyProps> = ({
         [t, unread.community, unread.system],
     );
     const activeFeed = feeds[activeCategory];
-    const hasMessages = activeFeed.items.length > 0;
+    const cards = useMemo(() => notificationCards(activeFeed.items), [activeFeed.items]);
+    const hasMessages = cards.length > 0;
     useNearViewport({
         rootRef: notificationListRef,
         targetRef: loadMoreRef,
@@ -882,7 +908,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
             return undefined;
 
         const unreadItems = new Map(
-            activeFeed.items
+            cards
                 .filter((item) => !item.readAt)
                 .map((item) => [item.id, item]),
         );
@@ -904,7 +930,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
         return () => visibilityObserver.disconnect();
     }, [
         activeCategory,
-        activeFeed.items,
+        cards,
         activeFeed.loading,
         handleRead,
         markingAll,
@@ -980,7 +1006,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
                         </NotificationEmptyState>
                     ) : (
                         <>
-                            {activeFeed.items.map((item) => (
+                            {cards.map((item) => (
                                 <NotificationCard
                                     key={item.id}
                                     item={item}

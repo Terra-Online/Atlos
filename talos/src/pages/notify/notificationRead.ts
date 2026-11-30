@@ -1,5 +1,6 @@
 export const NOTIFICATION_READ_RATIO = 0.5;
 export const NOTIFICATION_READ_DWELL_MS = 1_000;
+export const NOTIFICATION_READ_BATCH_SIZE = 100;
 
 type ViewportSide = 'above' | 'below';
 
@@ -190,7 +191,7 @@ export const createNotificationReadBatcher = <
     send,
     onResult,
     batchDelayMs = 50,
-    maxBatchSize = 100,
+    maxBatchSize = NOTIFICATION_READ_BATCH_SIZE,
 }: NotificationReadBatcherOptions<
     TCategory,
     TResult
