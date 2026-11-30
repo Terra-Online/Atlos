@@ -33,16 +33,19 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     }
     const urlState = parseUrlState(window.location);
     const queryView = readQueryMapView(params);
+    const urlView = readMapView(window.location);
+    const planarHome = defaultView === 'map' && !queryView && window.location.pathname === '/' && urlView === 'map';
     let queryScope = readMapScope(params);
     const hasPointDestination = Boolean(urlState.pointId || urlState.pointToken || urlState.typeKey);
     const hasDestination = Boolean(queryScope || hasPointDestination || urlState.coordinate);
-    const saved = queryView || hasDestination ? undefined : readMapHistory(window.history.state);
+    const historyEntry = queryView || hasDestination ? undefined : readMapHistory(window.history.state);
+    const saved = planarHome && historyEntry?.view !== 'map' ? undefined : historyEntry;
     const { currentRegionKey, currentSubregionKey } = useRegion.getState();
     const { satellite, regionViews } = useLayerStore.getState();
     const regionKey = queryScope?.regionKey ?? currentRegionKey;
-    const fallback = hasPointDestination || urlState.coordinate || defaultView !== 'map'
+    const fallback = planarHome || hasPointDestination || urlState.coordinate || defaultView !== 'map'
         ? defaultView : resolveRegionView(regionKey, satellite ? 'satellite' : 'map');
-    const requestedView = saved?.view ?? readMapView(window.location, fallback);
+    const requestedView = saved?.view ?? queryView ?? (urlView === 'map' ? fallback : urlView);
     if (requestedView === 'layers' && !queryScope?.pointId && (urlState.pointId || urlState.pointToken)) {
         const id = (urlState.pointToken && decodePointIdToken(urlState.pointToken)) || urlState.pointId;
         const point = id ? await findMarkerById(id).catch(() => undefined) : undefined;
@@ -91,11 +94,10 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     }
 
     const planarView = requestedView === 'layers' ? 'map' : requestedView;
-    const explicit = Boolean(saved || queryView || scope || layerScope || regionViews[regionKey] ||
-        readMapView(window.location) !== 'map');
     if (layerScope || scope || queryView) applyPlanarView(planarView, layerScope ?? scope, false);
-    else if (explicit) useLayerStore.getState().setRegionView(regionKey, planarView, false);
-    else applyMapEntry(window.location);
+    else if (planarHome || saved || regionViews[regionKey] || urlView !== 'map') {
+        useLayerStore.getState().setRegionView(regionKey, planarView, false);
+    } else applyMapEntry(window.location);
 
     // Data and the expected view's original tiles should not wait for UI font
     // registration. Share queries resolve their small index before warming a
@@ -116,7 +118,9 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     // Apply URL parameters to set initial state
     await applyUrlParams();
     const activeRegionKey = useRegion.getState().currentRegionKey;
-    const rememberPlanar = (!hasPointDestination && !urlState.coordinate && !saved) || regionViews[activeRegionKey] === undefined;
+    // The home default applies only to this visit. View switches still use the saved preference.
+    const rememberPlanar = !planarHome && ((!hasPointDestination && !urlState.coordinate && !saved) ||
+        regionViews[activeRegionKey] === undefined);
     useLayerStore.getState().setRegionView(activeRegionKey, planarView, rememberPlanar);
     await prepareInitialNavigation().catch((error: unknown) => console.warn('Initial navigation preparation unavailable:', error));
     const initial = getInitialNavigationView();
@@ -127,7 +131,7 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     // Resource downloads above have been progressing during this preparation.
     await preloadMapFonts(await resources).catch((error: unknown) => console.warn('Initial map fonts unavailable:', error));
 
-    if (saved || scope || queryView || hasDestination || planarView === 'satellite') {
+    if (historyEntry || scope || queryView || hasDestination || planarView === 'satellite') {
         const { currentRegionKey, currentSubregionKey } = useRegion.getState();
         writeMapHistory(supportedMapView(currentRegionKey, planarView),
             { regionKey: currentRegionKey, subregionKey: currentSubregionKey });
