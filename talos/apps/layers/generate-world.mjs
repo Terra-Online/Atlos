@@ -45,4 +45,5 @@ export async function writeWorld(entries, levels, output, writeJson) {
     await writeFile(join(output, binary), bytes);
     await writeJson('world.json', { version: 2, binary, regions });
     console.log('World overview:', regions.length, 'regions,', bytes.length, 'relief geometry bytes');
+    return binary;
 }

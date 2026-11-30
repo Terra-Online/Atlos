@@ -1,8 +1,9 @@
-import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { endianness } from 'node:os';
 import { join, resolve } from 'node:path';
 import sharp from 'sharp';
+import { stringifyDialJson } from './dial-json.mjs';
 import { dialAssets, runtimeDir } from './dial-release.mjs';
 import { float32ToHalfBits, halfBitsToFloat32Bits } from './half-float.mjs';
 
@@ -961,20 +962,23 @@ const sourceAssets = join(source, 'assets');
 await mkdir(dialDirectory, { recursive: true });
 const stagedAssets = await mkdtemp(join(dialDirectory, '.assets-'));
 try {
-    await Promise.all(['index.json', 'scene.json', 'materials.json'].map((file) =>
-        copyFile(join(sourceAssets, file), join(stagedAssets, file))));
-    const readStaged = (file) => readFile(join(stagedAssets, file), 'utf8').then(JSON.parse);
+    const readSource = (file) => readFile(join(sourceAssets, file), 'utf8').then(JSON.parse);
+    const writeJson = (file, data) => writeFile(join(stagedAssets, file), stringifyDialJson(data));
     const [index, scene, referenceMaterials] = await Promise.all([
-        readStaged('index.json'),
-        readStaged('scene.json'),
-        readStaged('materials.json'),
+        readSource('index.json'),
+        readSource('scene.json'),
+        readSource('materials.json'),
     ]);
     const panel = scene.bundles.find(({ rootName }) => rootName === 'RegionMap3DPanel');
     if (!panel) throw new Error('Missing Diorama RegionMap3DPanel');
     if (panel.nodes.some(({ mesh }) => mesh?.kind === 'asset'))
         throw new Error('Diorama RegionMap3DPanel requires asset meshes outside Wuling. Include them in the runtime pack before preparing.');
     const wuling = await prepareMeshPack(sourceAssets, index, scene, stagedAssets, 'meshes');
-    await writeFile(join(stagedAssets, 'atlos-meshes.json'), JSON.stringify(wuling));
+    await Promise.all([
+        writeJson('scene.json', scene),
+        writeJson('materials.json', referenceMaterials),
+        writeJson('atlos-meshes.json', wuling),
+    ]);
     const stagedTextures = join(stagedAssets, 'textures');
     await mkdir(stagedTextures);
     const previous = (file) => readFile(join(dialAssets, file), 'utf8').then(JSON.parse).catch(() => undefined);
@@ -1015,10 +1019,10 @@ try {
             }
             catalog = { ...pack, scene, materials, textures };
         }
-        await writeFile(join(stagedAssets, 'atlos-' + name + '.json'), JSON.stringify(catalog));
+        await writeJson('atlos-' + name + '.json', catalog);
     }
-    await writeFile(join(stagedAssets, 'atlos-dijiang.json'), JSON.stringify(dijiang));
-    await writeFile(join(stagedAssets, 'index.json'), JSON.stringify({ ...index, textureFiles: rootTextures }));
+    await writeJson('atlos-dijiang.json', dijiang);
+    await writeJson('index.json', { ...index, textureFiles: rootTextures });
     console.log('Verified lossless RGBA for', written.size, 'unique Diorama WebP files');
     await mkdir(runtimeDir, { recursive: true });
     await Promise.all(Object.entries({

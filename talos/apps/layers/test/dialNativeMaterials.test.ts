@@ -146,19 +146,19 @@ test('Wuling VFS binds the native outline, glow and effect states from each pref
     assert.equal(treeEffect.depthWrite, false);
     assert.equal(treeEffect.uniforms._TintColorAlpha.value, wuling.materials.M_countor_map02_vfx.floats._TintColorAlpha);
     assert.equal(treeEffect.uniforms._ExpThreshold.value, 1);
-    assert.equal(treeEffect.uniforms._ExpIntensity.value, Math.fround(14.1));
+    assert.equal(treeEffect.uniforms._ExpIntensity.value, 14.1);
     assert.equal(treeEffect.uniforms._TintColorIntensity.value, 8.5);
     assert.match(treeEffect.fragmentShader, /rgb = clamp\(rgb \+ max\(rgb - _ExpThreshold, 0\.0\) \* _ExpIntensity, 0\.0, 500\.0\)/);
     assert.match(treeEffect.fragmentShader, /vec4\(rgb, clamp\(alpha, 0\.0, 1\.0\)\)/);
     assert.equal(make('M_GreatWall').depthWrite, true);
-    assert.equal(make('M_countor_map02').uniforms._HeightInterval.value, Math.fround(10.42));
+    assert.equal(make('M_countor_map02').uniforms._HeightInterval.value, 10.42);
 });
 
 function linearColor([r, g, b, a]: number[]) {
     return [...new THREE.Color(r, g, b).convertSRGBToLinear().toArray(), a];
 }
 
-test('Wuling VFS preserves native material values and linearizes the authored colors', { skip: missingWuling }, async (t) => {
+test('Wuling VFS uses the rounded native material values and linearizes the authored colors', { skip: missingWuling }, async (t) => {
     const createMaterial = await materials(t, wuling.textures);
     const make = (name: string) => createMaterial(name, wuling.materials[name], { nativeRegion: true, wuling: true });
     for (const [name, terrain, contour] of [
@@ -173,8 +173,8 @@ test('Wuling VFS preserves native material values and linearizes the authored co
         for (const [prop, value] of Object.entries({
             _Alpha: .5, _Lightness: 2, _TerrainColorIntensity: terrain, _ContourColorIntensity: contour,
         })) {
-            assert.equal(source.floats[prop], Math.fround(value));
-            assert.equal(material.uniforms[prop].value, Math.fround(value));
+            assert.equal(source.floats[prop], value);
+            assert.equal(material.uniforms[prop].value, value);
         }
         for (const prop of ['_MountainFresnelColor', '_MountainFresnelColor2']) {
             const authored = source.colors[prop];
@@ -186,7 +186,7 @@ test('Wuling VFS preserves native material values and linearizes the authored co
     for (const name of ['M_building', 'M_building01', 'M_river']) {
         const source = wuling.materials[name];
         const material = make(name);
-        const alpha = Math.fround(name === 'M_river' ? .537 : .726);
+        const alpha = name === 'M_river' ? .537 : .726;
         assert.equal(source.floats._Alpha, alpha);
         assert.equal(source.floats._Lightness, 1);
         assert.equal(source.introScale, undefined);
@@ -224,15 +224,15 @@ test('Wuling applies neutral and intro tracks to every level slot and restores m
         assert.ok(river);
         for (const { uniforms } of riverMesh.material) {
             assert.equal(uniforms._Lightness.value, 1);
-            assert.equal(uniforms._Alpha.value, Math.fround(.537));
+            assert.equal(uniforms._Alpha.value, .537);
             assert.deepEqual(uniforms._InnerColor.value.toArray(), linearColor([1, 1, 1, 1]));
-            const outer = Math.fround(.7509433);
+            const outer = .750943;
             assert.deepEqual(uniforms._OuterColor.value.toArray(), linearColor([outer, outer, outer, 1]));
         }
         const mountain = panel.getObjectByName('S_regionMap_terrain') as typeof riverMesh;
         assert.equal(mountain.material[0].uniforms._Alpha.value, wuling.materials.M_countor_map02.floats._Alpha);
 
-        const alpha = Math.fround(.726);
+        const alpha = .726;
         const buildingsToCheck = ['lv007', 'lv008'].map((level, index) => {
             const mesh = getLevelMesh(level);
             const slot = mesh.material.findIndex(({ name }) => name === 'M_countor_map02_miasma');
@@ -242,13 +242,13 @@ test('Wuling applies neutral and intro tracks to every level slot and restores m
                 assert.equal(material.uniforms._Lightness.value, 1);
             }
             const uniforms = mesh.material[slot].uniforms;
-            assert.equal(uniforms._ContourColorIntensity.value, Math.fround(4.01));
-            assert.equal(uniforms._TerrainColorIntensity.value, Math.fround(1.65));
+            assert.equal(uniforms._ContourColorIntensity.value, 4.01);
+            assert.equal(uniforms._TerrainColorIntensity.value, 1.65);
             return { level, mesh, uniforms };
         });
         const tree = buildingsToCheck[1].mesh.material.find(({ name }) => name === 'M_countor_map02_vfx');
         assert.ok(tree?.visible);
-        assert.equal(tree.uniforms._TintColorAlpha.value, Math.fround(.96));
+        assert.equal(tree.uniforms._TintColorAlpha.value, .96);
         for (const { level, uniforms } of buildingsToCheck) {
             picking.setHover(level);
             picking.update(.08);

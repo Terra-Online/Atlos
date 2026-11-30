@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { containsVolume } from '../../.cache/noclip/packages/package-format/src/navigation.ts';
 import { traversalDevice } from '../../.cache/noclip/packages/extractor/src/game/traversal-devices.ts';
@@ -15,6 +15,7 @@ import { packGeometry, writeWorld } from './generate-world.mjs';
 import { bridgeLinks, isBridgePlacement } from './bridge-links.mjs';
 import { loadPaintingBridgeSurfaces, loadYinglungInkSurfaces } from './ink-surfaces.mjs';
 import { ziplineLinks } from './zipline-links.mjs';
+import { stringifyRegionJson } from './region-json.mjs';
 import { regionTerrain } from './region-terrain.mjs';
 import { separateTerrain } from './terrain-seams.mjs';
 
@@ -561,7 +562,7 @@ for (const level of levels.values()) {
 await mkdir(output, { recursive: true });
 async function writeJson(file, value) {
     const pending = join(output, file + '-' + process.pid + '.tmp');
-    await writeFile(pending, JSON.stringify(value));
+    await writeFile(pending, stringifyRegionJson(value));
     await rename(pending, join(output, file));
 }
 
@@ -592,4 +593,17 @@ const entries = subregions.map((subregion) => {
     return [subregion, route.level];
 });
 await writeJson('index.json', { version: 2, regions: Object.fromEntries(entries) });
-await writeWorld(entries, levelsData, output, writeJson);
+const worldBinary = await writeWorld(entries, levelsData, output, writeJson);
+
+// Keep all generated levels, including portal destinations outside the index.
+// World terrain and landmarks reuse the same binary filenames.
+const referenced = new Set([worldBinary]);
+for (const { entry } of levelsData.values()) {
+    referenced.add(entry.binary);
+    if (entry.landmark) referenced.add(entry.landmark.binary);
+}
+for (const file of await readdir(output, { withFileTypes: true })) {
+    if (file.isFile() && file.name.endsWith('.bin') && !referenced.has(file.name)) {
+        await rm(join(output, file.name), { force: true });
+    }
+}

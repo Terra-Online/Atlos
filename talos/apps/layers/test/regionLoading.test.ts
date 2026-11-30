@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
+import { stringifyRegionJson } from '../region-json.mjs';
 import { importModule, setGlobal } from './importModule.ts';
 
 const target = { regionKey: 'Wuling', subregion: 'WL_11', level: 'map02_lv011' };
@@ -29,6 +30,36 @@ async function setup(t: TestContext, respond: (file: string, signal: AbortSignal
     const region: typeof import('../src/region.ts') = await importModule(t, new URL('../src/region.ts', import.meta.url));
     return { ...region, requests, files: () => requests.map(({ file }) => file) };
 }
+
+test('region JSON rounds Float32 noise and serializes tiny values as unsigned zero', () => {
+    const values = [Math.fround(12.345), Math.fround(-6.789), -1.2246467991473532e-16, -0.0001, -0];
+    const metadata = { count: 17, heading: 3.14159, label: '1.23456', enabled: true, missing: Infinity };
+
+    assert.notEqual(values[0], 12.345);
+    assert.deepEqual(JSON.parse(stringifyRegionJson({ values, metadata })), {
+        values: [12.345, -6.789, 0, 0, 0],
+        metadata: { ...metadata, heading: 3.142, missing: null },
+    });
+});
+
+test('rounded rotor motion at both angle limits passes the region landmark loader', async (t) => {
+    const angles = [3.14159, -3.14159, Math.PI, -Math.PI];
+    const rotor = { ...geometrySize, pivot: [0, 0, 0], axis: [0, 1, 0], speed: 2,
+        motion: { frameRate: 24, angles } };
+    const data = { ...manifest, landmark: { ...manifest.landmark, rotors: [rotor] } };
+    const { loadRegionLandmark } = await setup(t, (file) => {
+        if (file === target.level + '.json') return new Response(stringifyRegionJson(data));
+        assert.equal(file, landmarkFile);
+        return new Response(new ArrayBuffer(96));
+    });
+
+    const expected = [3.141, -3.141, 3.141, -3.141];
+    const landmark = await loadRegionLandmark(target, new AbortController().signal);
+    assert.deepEqual(landmark?.rotors[0].motion?.angles, expected);
+    const world = JSON.parse(stringifyRegionJson({ regions: [data] }));
+    assert.deepEqual(world.regions[0].landmark.rotors[0].motion.angles, expected);
+    assert.deepEqual(angles, [3.14159, -3.14159, Math.PI, -Math.PI]);
+});
 
 test('region and world loaders validate indexed bridge surfaces before caching', async (t) => {
     const bridge = {
