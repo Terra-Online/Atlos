@@ -256,7 +256,7 @@
   "guide": {
     "tip": "Guidetips",
     "welcome": "Välkommen till <span class=\"keyword\">Open Endfield Map</span>.<br>Det här är första gången du använder kartan. Om du stöter på problem kan du klicka på knappen <span class=\"keyword\">Hjälp</span> uppe till höger, så får du en detaljerad guide till funktionerna.</p>",
-    "sidebarToggle": "Klicka för att expandera <span class=\"keyword\">sidofältet</span>.<br>Sidofältet innehåller dina mest använda markörfilter och reglage som är nära relaterade till markörvisning.",
+    "sidebarToggle": "Använd den här knappen för att visa eller dölja <span class=\"keyword\">sidofältet</span>.<br>Sidofältet innehåller dina mest använda markörfilter och reglage som är nära relaterade till markörvisning.",
     "search": "Du kan söka efter markörer att visa med hjälp av <span class=\"keyword\">språk som stöds av spelet</span> och välja dem i sökresultaten.",
     "filterContainer": "Markörer av samma typ grupperas i ett <span class=\"keyword\">filter</span>.<br>Klicka för att expandera listan över markörer av den typen.",
     "filterSort": "Håll ner IKONEN till vänster om filtret för att gå in i <span class=\"keyword\">dragläge</span>.<br>Du kan sortera filtren som är viktiga för dig enligt dina behov.",

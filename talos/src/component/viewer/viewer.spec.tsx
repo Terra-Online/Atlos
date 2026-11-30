@@ -11,7 +11,10 @@ import Viewer from './viewer';
 
 vi.mock('@/locale', () => ({ useLocale: () => 'en-US', useTranslateUI: () => (key: string) => key }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update() {}, stop() {} }) }));
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: false }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: false }),
+}));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document, getAppDocument: () => document, subscribePictureInPictureState: () => () => {} }));
 
 // Distinct metadata catches a carousel that changes only its image pixels.

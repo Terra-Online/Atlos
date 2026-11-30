@@ -256,7 +256,7 @@
   "guide": {
     "tip": "Mẹo hướng dẫn",
     "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.</p>",
-    "sidebarToggle": "Nhấp để mở rộng <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
+    "sidebarToggle": "Dùng nút này để hiện hoặc ẩn <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
     "search": "Bạn có thể tìm kiếm các điểm cần xem bằng <span class=\"keyword\">ngôn ngữ được trò chơi hỗ trợ</span> và chọn chúng trong kết quả tìm kiếm.",
     "filterContainer": "Các điểm cùng loại được nhóm trong một <span class=\"keyword\">bộ lọc</span>.<br>Nhấp để mở rộng danh sách điểm thuộc loại đó.",
     "filterSort": "Giữ BIỂU TƯỢNG bên trái bộ lọc để vào <span class=\"keyword\">chế độ kéo</span>.<br>Bạn có thể sắp xếp các bộ lọc quan trọng với mình theo nhu cầu.",

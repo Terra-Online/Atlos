@@ -256,7 +256,7 @@
   "guide": {
     "tip": "導引說明",
     "welcome": "歡迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>這是阁下首次使用本地圖，若有任何問題，請點擊右上角的<span class=\"keyword\">幫助</span>按鈕，我們將提供詳細的功能引導。</p>",
-    "sidebarToggle": "點擊以展開<span class=\"keyword\">側邊欄</span>。<br>側邊欄包括您最常用的點位篩選器，以及與點位顯示密切相關的開關。",
+    "sidebarToggle": "點擊此按鈕可顯示或隱藏<span class=\"keyword\">側邊欄</span>。<br>側邊欄包括您最常用的點位篩選器，以及與點位顯示密切相關的開關。",
     "search": "您可以用<span class=\"keyword\">遊戲自身支持的語言</span>搜索需檢視之點位，並在搜索結果中選中它們。",
     "filterContainer": "同類型的點位位於同一個<span class=\"keyword\">篩選器</span>中。<br>點擊以展開對應類型的點位列表。",
     "filterSort": "按住篩選器左側的ICON，其將進入<span class=\"keyword\">拖拽狀態</span>。<br>您可根據自己的需要排序對您重要的篩選器。",

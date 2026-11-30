@@ -256,7 +256,7 @@
   "guide": {
     "tip": "Hinweis zur Anleitung",
     "welcome": "Willkommen bei <span class=\"keyword\">Open Endfield Map</span>.<br>Sie verwenden diese Karte zum ersten Mal. Falls Sie auf ein Problem stoßen, klicken Sie bitte oben rechts auf die Schaltfläche <span class=\"keyword\">Hilfe</span>. Dort erhalten Sie eine ausführliche Einführung in die Funktionen.</p>",
-    "sidebarToggle": "Klicken Sie, um die <span class=\"keyword\">Seitenleiste</span> zu erweitern.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
+    "sidebarToggle": "Mit dieser Schaltfläche können Sie die <span class=\"keyword\">Seitenleiste</span> ein- und ausblenden.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
     "search": "Sie können nach Markierungen suchen, die angezeigt werden sollen, indem Sie <span class=\"keyword\">vom Spiel unterstützte Sprachen</span> verwenden, und diese in den Suchergebnissen auswählen.",
     "filterContainer": "Markierungen desselben Typs sind in einem <span class=\"keyword\">Filter</span> gruppiert.<br>Klicken Sie, um die Liste der Markierungen dieses Typs zu erweitern.",
     "filterSort": "Halten Sie das SYMBOL links neben dem Filter gedrückt, um in den <span class=\"keyword\">Ziehmodus</span> zu gelangen.<br>Sie können die für Sie wichtigen Filter nach Ihren Bedürfnissen sortieren.",

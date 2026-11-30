@@ -256,7 +256,7 @@
   "guide": {
     "tip": "Rehber İpucu",
     "welcome": "<span class=\"keyword\">Open Endfield Map</span>'e hoş geldiniz.<br>Bu haritayı ilk kez kullanıyorsunuz. Herhangi bir sorunla karşılaşırsanız sağ üst köşedeki <span class=\"keyword\">Yardım</span> düğmesine tıklayın; size özellikler hakkında ayrıntılı bir rehber sunacağız.</p>",
-    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> genişletmek için tıklayın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
+    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> göstermek veya gizlemek için bu düğmeyi kullanın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
     "search": "Oyunda desteklenen dilleri kullanarak arama yapabilirsiniz.",
     "filterContainer": "Aynı türdeki işaretçiler bir <span class=\"keyword\">filtrede</span> gruplandırılır.",
     "filterSort": "<span class=\"keyword\">Sürükle modu</span> için filtrenin solundaki SİMGE'ye basılı tutun.",

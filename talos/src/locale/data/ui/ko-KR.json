@@ -256,7 +256,7 @@
   "guide": {
     "tip": "가이드 팁",
     "welcome": "<span class=\"keyword\">Open Endfield Map</span>에 오신 것을 환영합니다.<br>이 지도를 처음 사용하시는군요. 문제가 발생하면 오른쪽 상단의 <span class=\"keyword\">도움말</span> 버튼을 클릭해 주세요. 자세한 기능 안내를 제공해 드립니다.</p>",
-    "sidebarToggle": "클릭하여 <span class=\"keyword\">사이드바</span>를 펼칩니다.<br>사이드바에는 가장 자주 사용하는 마커 필터와 마커 표시와 밀접하게 관련된 스위치가 포함되어 있습니다.",
+    "sidebarToggle": "이 버튼으로 <span class=\"keyword\">사이드바</span>를 표시하거나 숨길 수 있습니다.<br>사이드바에는 가장 자주 사용하는 마커 필터와 마커 표시와 밀접하게 관련된 스위치가 포함되어 있습니다.",
     "search": "<span class=\"keyword\">게임에서 지원하는 언어</span>로 검토할 마커를 검색하고 검색 결과에서 선택할 수 있습니다.",
     "filterContainer": "동일한 유형의 마커는 하나의 <span class=\"keyword\">필터</span>에 그룹화됩니다.<br>클릭하여 해당 유형의 마커 목록을 펼칩니다.",
     "filterSort": "필터 왼쪽의 아이콘을 길게 누르면 <span class=\"keyword\">드래그 상태</span>가 됩니다.<br>필요에 따라 중요한 필터를 정렬할 수 있습니다.",

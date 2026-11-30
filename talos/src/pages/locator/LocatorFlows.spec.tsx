@@ -17,7 +17,10 @@ const api = vi.hoisted(() => ({ exchange: vi.fn(), bind: vi.fn(), status: vi.fn(
     cacheHit: false, cachedBinding: null as EFBindingSummary | null, t: (key: string) => key, config: null as EFTrackerConf | null }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: api.mobile }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: api.mobile }),
+}));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document, getOpenerDocument: () => document }));
 vi.mock('@/component/effects/AdaptiveLinearBlur', () => ({ default: () => null }));
 vi.mock('@/store/auth', async () => {

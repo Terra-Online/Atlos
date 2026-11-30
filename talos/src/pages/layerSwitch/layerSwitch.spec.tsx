@@ -5,7 +5,10 @@ import { useLayerStore } from '@/store/layer';
 import { LayerSwitch } from '@/pages/layerSwitch/layerSwitch';
 import useRegion from '@/store/region';
 
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: false }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: false }),
+}));
 vi.mock('@/locale', () => ({ useTranslateUI: () => (key: string) => key }));
 vi.mock('@/assets/images/UI/layer.svg?react', () => ({ default: () => null }));
 vi.mock('@/assets/logos/_Satellite.svg?react', () => ({ default: () => null }));

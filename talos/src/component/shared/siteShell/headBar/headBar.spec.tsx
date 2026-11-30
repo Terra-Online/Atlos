@@ -3,7 +3,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { HeadItem } from './headBar';
 
 const device = vi.hoisted(() => ({ isMobile: false }));
-vi.mock('@/platform/device', () => ({ useDevice: () => device }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => device,
+}));
 afterEach(cleanup);
 
 it('removes tooltip anchors on mobile and when an action is hidden, while preserving activation', () => {

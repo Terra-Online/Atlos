@@ -6,7 +6,10 @@ import styles from './headbar.module.scss';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 
 const device = vi.hoisted(() => ({ isMobile: false }));
-vi.mock('@/platform/device', () => ({ useDevice: () => device }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => device,
+}));
 vi.mock('liquid-glass-react-positioning', () => ({ default: ({ children }: { children: ReactNode }) => <div data-testid="glass">{children}</div> }));
 vi.mock('@/locale/fontLoader', async (importOriginal) => ({
     ...await importOriginal<typeof import('@/locale/fontLoader')>(),

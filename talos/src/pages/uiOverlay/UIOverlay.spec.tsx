@@ -10,7 +10,10 @@ const state = vi.hoisted(() => ({ mobile: false, pip: false, suppress: false, un
     updateUnread: null as ((counts: NotificationUnreadCounts) => void) | null }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => state.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update: () => {}, stop: () => {} }) }));
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: state.mobile }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: state.mobile }),
+}));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppPictureInPicture: () => ({ active: state.pip }), useAppDocument: () => document }));
 vi.mock('@/platform/theme', () => ({ initTheme: state.initTheme, cleanupTheme: state.cleanupTheme, toggleTheme: state.toggleTheme }));
 vi.mock('@/component/shared/account/authEvents', () => ({ openOemAccountModal: state.account }));

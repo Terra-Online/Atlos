@@ -11,6 +11,7 @@ import Drawer from '@/component/drawer/drawer';
 import { Trigger, TriggerBar } from '@/component/trigger/trigger';
 import { SidebarFilters, categoryCount } from './sidebarFilters';
 import {
+    SIDEBAR_FOUR_COLUMN_MIN_WIDTH,
     SIDEBAR_MIN_WIDTH,
     SIDEBAR_THREE_COLUMN_MIN_WIDTH,
     clampSidebarWidth,
@@ -44,8 +45,6 @@ interface SideBarProps {
     visible?: boolean;
     clusterDisabled?: boolean;
 }
-
-const FOUR_COLUMN_THRESHOLD = 700;
 
 const SideBarDesktop = ({ onToggle, visible = true, clusterDisabled }: SideBarProps) => {
     const t = useTranslateUI();
@@ -120,7 +119,7 @@ const SideBarDesktop = ({ onToggle, visible = true, clusterDisabled }: SideBarPr
     }, [clampWidth, incrementLayoutVersion, isResizing, maxWidth, resizeStartW, resizeStartX, setSidebarWidth]);
 
     const filterColumns: 2 | 3 | 4 =
-        sidebarWidth >= FOUR_COLUMN_THRESHOLD ? 4 :
+        sidebarWidth >= SIDEBAR_FOUR_COLUMN_MIN_WIDTH ? 4 :
         sidebarWidth >= SIDEBAR_THREE_COLUMN_MIN_WIDTH ? 3 :
         2;
 

@@ -10,7 +10,10 @@ import { preloadMapTiles } from '@/services/map/preload';
 import { preloadMapFonts } from '@/locale';
 import { useLayerStore } from '@/store/layer';
 
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: false }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: false }),
+}));
 vi.mock('@/locale', () => ({ useTranslateGame: () => (key: string) => key, preloadMapFonts: vi.fn(() => Promise.resolve()) }));
 vi.mock('@/data/marker', () => ({ loadRegionMarkers: vi.fn(() => Promise.resolve([])) }));
 vi.mock('@/services/map/preload', () => ({ preloadMapTiles: vi.fn(() => vi.fn()) }));

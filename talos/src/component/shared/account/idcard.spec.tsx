@@ -15,7 +15,10 @@ vi.mock('@/locale/useFontRegion', async () => {
     return { useFontRegion: () => fontRef };
 });
 vi.mock('@/platform/pictureInPicture', async () => (await import('../testFixtures')).pipFixture);
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: false }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: false }),
+}));
 vi.mock('@/component/shared/sync/ProgressSyncHost', () => ({ default: () => null }));
 
 beforeEach(() => {

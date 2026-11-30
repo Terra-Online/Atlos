@@ -256,7 +256,7 @@
   "guide": {
     "tip": "Conseil du guide",
     "welcome": "Bienvenue sur <span class=\"keyword\">Open Endfield Map</span>.<br>C'est la première fois que vous utilisez cette carte. Si vous rencontrez un problème, cliquez sur le bouton <span class=\"keyword\">Aide</span> en haut à droite : nous vous proposerons un guide détaillé des fonctionnalités.</p>",
-    "sidebarToggle": "Cliquez pour développer la <span class=\"keyword\">barre latérale</span>.<br>La barre latérale comprend vos filtres de marqueurs les plus utilisés, ainsi que des commutateurs étroitement liés à l'affichage des marqueurs.",
+    "sidebarToggle": "Ce bouton permet d’afficher ou de masquer la <span class=\"keyword\">barre latérale</span>.<br>La barre latérale comprend vos filtres de marqueurs les plus utilisés, ainsi que des commutateurs étroitement liés à l'affichage des marqueurs.",
     "search": "Vous pouvez rechercher des marqueurs à afficher en utilisant <span class=\"keyword\">les langues prises en charge par le jeu</span> et les sélectionner dans les résultats de recherche.",
     "filterContainer": "Les marqueurs du même type sont regroupés dans un <span class=\"keyword\">filtre</span>.<br>Cliquez pour développer la liste des marqueurs de ce type.",
     "filterSort": "Maintenez l'ICÔNE à gauche du filtre pour entrer en <span class=\"keyword\">mode glisser</span>.<br>Vous pouvez trier les filtres importants pour vous selon vos besoins.",

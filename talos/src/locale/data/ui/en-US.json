@@ -256,7 +256,7 @@
   "guide": {
     "tip": "Guide Tip",
     "welcome": "Welcome to <span class=\"keyword\">Open Endfield Map</span>.<br>This is your first time using this map. If you encounter any problems, please click the <span class=\"keyword\">Help</span> button in the top-right corner, and we will provide you with a detailed guide to its features.</p>",
-    "sidebarToggle": "Click to expand the <span class=\"keyword\">sidebar</span>.<br>The sidebar includes your most frequently used marker filters and switches closely related to marker display.",
+    "sidebarToggle": "Use this button to show or hide the <span class=\"keyword\">sidebar</span>.<br>The sidebar includes your most frequently used marker filters and switches closely related to marker display.",
     "search": "You can search for markers to view using <span class=\"keyword\">languages supported by the game</span> and select them in the search results.",
     "filterContainer": "Markers of the same type are grouped in a <span class=\"keyword\">filter</span>.<br>Click to expand the list of markers of that type.",
     "filterSort": "Hold the ICON on the left of the filter to enter <span class=\"keyword\">drag mode</span>.<br>You can sort the filters important to you according to your needs.",

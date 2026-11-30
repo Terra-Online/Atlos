@@ -14,7 +14,10 @@ import type { TreeMapNode } from '@/services/storageInspector';
 const api = vi.hoisted(() => ({ t: (key: string) => key, clear: vi.fn(), clearAll: vi.fn(), export: vi.fn(), import: vi.fn(), applyTheme: vi.fn(), followSystem: vi.fn(), tree: vi.fn() }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ type: 'desktop' }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ type: 'desktop' }),
+}));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document, getOpenerDocument: () => document }));
 vi.mock('@/component/effects/AdaptiveLinearBlur', () => ({ default: () => null }));
 vi.mock('@/platform/theme', () => ({ applyTheme: api.applyTheme, startSystemFollow: api.followSystem }));

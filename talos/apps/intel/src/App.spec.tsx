@@ -21,7 +21,10 @@ vi.mock('@main/locale', async () => {
     const { translate } = await import('./fixtures');
     return { useLocale: () => 'en-US', useTranslateUI: () => translate, useTranslateGame: () => translate };
 });
-vi.mock('@main/platform/device', () => ({ useDevice: () => ({ isMobile: runtime.mobile }) }));
+vi.mock('@main/platform/device', async (original) => ({
+    ...await original<typeof import('@main/platform/device')>(),
+    useDevice: () => ({ isMobile: runtime.mobile }),
+}));
 vi.mock('@main/platform/useTheme', () => ({ useTheme: () => 'light' }));
 // Shell, locale switching, and cloud sync have separate component suites. The
 // real filter/search/cards/collection/selection chain runs together here.
