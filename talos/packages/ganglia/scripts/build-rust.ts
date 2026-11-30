@@ -5,14 +5,10 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
-const algorithm = process.argv[2] ?? 'ganglia-v1';
-if (algorithm !== 'ganglia-v1' && algorithm !== 'ganglia-v2')
-  throw new Error(`Unknown Rust algorithm: ${algorithm}`);
-const libraryStem = algorithm.replaceAll('-', '_');
 const checkout = createHash('sha256').update(root).digest('hex').slice(0, 16);
 const target =
   process.env.CARGO_TARGET_DIR ??
-  resolve(root, '../../../.local/cache/rust-targets', checkout, algorithm);
+  resolve(root, '../../../.local/cache/rust-targets', checkout, 'ganglia-v2');
 execFileSync(
   'cargo',
   [
@@ -22,19 +18,19 @@ execFileSync(
     '--features',
     'napi',
     '--manifest-path',
-    `crates/${algorithm}/Cargo.toml`,
+    'crates/ganglia-v2/Cargo.toml',
   ],
   { cwd: root, stdio: 'inherit', env: { ...process.env, CARGO_TARGET_DIR: target } },
 );
 const library =
   process.platform === 'darwin'
-    ? `lib${libraryStem}.dylib`
+    ? 'libganglia_v2.dylib'
     : process.platform === 'win32'
-      ? `${libraryStem}.dll`
-      : `lib${libraryStem}.so`;
+      ? 'ganglia_v2.dll'
+      : 'libganglia_v2.so';
 const destination =
-  process.env[`${algorithm.replaceAll('-', '_').toUpperCase()}_RUST_LIBRARY`] ??
-  resolve(root, `../../../.local/cache/${algorithm}/${algorithm}.node`);
+  process.env.GANGLIA_V2_RUST_LIBRARY ??
+  resolve(root, '../../../.local/cache/ganglia-v2/ganglia-v2.node');
 mkdirSync(dirname(destination), { recursive: true });
 // Keep the inode of an artifact already loaded by another Node process intact.
 const staged = `${destination}.${process.pid}.tmp`;

@@ -6,10 +6,7 @@ extensions through `talos/integrations/noclip` patches; `.cache/noclip` is gener
 `feat/3d-preview` is the base branch. Unless specified otherwise, target it with
 one independently reviewable strategy or fix per PR.
 
-Use Ganglia v1 TypeScript for v1 work and comparisons. Use Ganglia v2 for
-Rust solver work. Ignore the existing v1 Rust implementation
-(`crates/ganglia-v1`, the `ganglia-v1-rust` adapter, and its results) unless
-the task explicitly targets it.
+Use Ganglia v1 TypeScript for v1 work and comparisons. Use Ganglia v2 for Rust solver work.
 
 ## Required validation
 

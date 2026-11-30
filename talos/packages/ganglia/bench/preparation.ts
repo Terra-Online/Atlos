@@ -10,7 +10,7 @@ export function benchmarkPreparation(
   adapter: BenchmarkAdapter,
   scene: string,
 ): { training: readonly Case[]; warmup: readonly Case[] } {
-  const v1 = ['ganglia-v1', 'ganglia-v1-ts', 'ganglia-v1-rust'].includes(config.algorithm);
+  const v1 = ['ganglia-v1', 'ganglia-v1-ts'].includes(config.algorithm);
   if (!v1 && !config.preparation) return { training: [], warmup: [] };
   validateServicePreparation(config.preparation);
   const policy = config.preparation!;
@@ -38,7 +38,7 @@ export function requirePreparedCatalog(
   catalog: TrainedCatalog | undefined,
   warmup: readonly Case[],
 ) {
-  const v1 = ['ganglia-v1', 'ganglia-v1-ts', 'ganglia-v1-rust'].includes(config.algorithm);
+  const v1 = ['ganglia-v1', 'ganglia-v1-ts'].includes(config.algorithm);
   if (!v1 && !config.preparation) return;
   validateServicePreparation(config.preparation);
   const policy = config.preparation!;
@@ -59,7 +59,7 @@ export function benchmarkTraining(
   scene: string,
 ): readonly Case[] {
   if (!config.preparation) {
-    if (['ganglia-v1', 'ganglia-v1-ts', 'ganglia-v1-rust'].includes(config.algorithm))
+    if (['ganglia-v1', 'ganglia-v1-ts'].includes(config.algorithm))
       validateServicePreparation(config.preparation);
     return [];
   }

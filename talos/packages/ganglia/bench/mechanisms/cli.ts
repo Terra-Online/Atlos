@@ -38,7 +38,7 @@ const { values } = parseArgs({
     },
     extractor: { type: 'string', default: resolve(root, '../../.cache/noclip') },
     'memory-budget-mib': { type: 'string', default: '2048' },
-    adapter: { type: 'string', default: 'ganglia-v1-rust' },
+    adapter: { type: 'string', default: 'ganglia-v1-ts' },
     ids: { type: 'string' },
     output: { type: 'string' },
     'scenario-workers': { type: 'string', default: '1' },
@@ -47,11 +47,11 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    'Usage: node bench/mechanism-benchmark.ts --output <new-report.json> [--data-root <candidate-input-root>] [--memory-budget-mib <total-loader-budget>] [--adapter ganglia-v1-rust|ganglia-v1-ts|ganglia-v2] [--ids id,id]. Input roots register one physical pack per scene in input-index.json. Each scenario trains the suite-declared catalog, freezes it, then measures one round without warmup. Deadlines use GANGLIA_BENCHMARK_QUERY_CUTOFF_MS and cooperative cancellation; workers are never replaced.',
+    'Usage: node bench/mechanism-benchmark.ts --output <new-report.json> [--data-root <candidate-input-root>] [--memory-budget-mib <total-loader-budget>] [--adapter ganglia-v1-ts|ganglia-v2] [--ids id,id]. Input roots register one physical pack per scene in input-index.json. Each scenario trains the suite-declared catalog, freezes it, then measures one round without warmup. Deadlines use GANGLIA_BENCHMARK_QUERY_CUTOFF_MS and cooperative cancellation; workers are never replaced.',
   );
 } else {
   if (!values.output) throw new Error('Provide --output for a new mechanism report');
-  if (!['ganglia-v1-rust', 'ganglia-v1-ts', 'ganglia-v2'].includes(values.adapter))
+  if (values.adapter !== 'ganglia-v1-ts' && values.adapter !== 'ganglia-v2')
     throw new Error('Unknown mechanism adapter');
   const scenarioWorkers = Number(values['scenario-workers']);
   if (!Number.isSafeInteger(scenarioWorkers) || scenarioWorkers < 1)
@@ -91,17 +91,15 @@ if (values.help) {
   const config =
     values.adapter === 'ganglia-v2'
       ? gangliaV2Defaults
-      : {
-          ...gangliaV1Defaults,
-          algorithm: values.adapter as 'ganglia-v1-rust' | 'ganglia-v1-ts',
-        };
-  const crate = values.adapter === 'ganglia-v2' ? 'ganglia-v2' : 'ganglia-v1';
+      : { ...gangliaV1Defaults, algorithm: values.adapter };
   const digest = () =>
-    sourceHash(
-      root,
-      ['src', 'bench', `crates/${crate}/src`],
-      [`crates/${crate}/Cargo.toml`, `crates/${crate}/Cargo.lock`],
-    );
+    config.algorithm === 'ganglia-v2'
+      ? sourceHash(
+          root,
+          ['src', 'bench', 'crates/ganglia-v2/src'],
+          ['crates/ganglia-v2/Cargo.toml', 'crates/ganglia-v2/Cargo.lock'],
+        )
+      : sourceHash(root, ['src', 'bench']);
   const before = await digest();
   const revision = execFileSync('git', ['rev-parse', 'HEAD'], {
     cwd: root,
@@ -253,13 +251,7 @@ if (values.help) {
     const items = selected.filter((item) => scenarioIds.has(item.id));
     try {
       if (binding.preparationError) throw new Error(binding.preparationError);
-      for (const item of items) {
-        checkSetup(item);
-        if (config.algorithm === 'ganglia-v1-rust' && item.setup.supportModel)
-          throw new Error(
-            'Unsupported setup: Rust circular waterwheel domains are not implemented',
-          );
-      }
+      for (const item of items) checkSetup(item);
       groups.push({ spec, binding, items });
     } catch (error) {
       for (const item of items) {

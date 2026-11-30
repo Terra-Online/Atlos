@@ -32,7 +32,7 @@ const catalog = {
   perWorker: [{ stats: { phase: 'frozen' } }],
 };
 
-for (const name of ['ganglia-v1', 'ganglia-v1-ts', 'ganglia-v1-rust'])
+for (const name of ['ganglia-v1', 'ganglia-v1-ts'])
   test(`${name} defaults bind required preparation and reject unprepared measurement`, async () => {
     const adapter = await loadAdapter(name === 'ganglia-v1' ? undefined : name);
     const preparation = benchmarkPreparation(adapter.defaults, adapter, 'map02');
@@ -65,10 +65,10 @@ for (const name of ['ganglia-v1', 'ganglia-v1-ts', 'ganglia-v1-rust'])
   });
 
 test('missing, disabled or unsatisfied V1 preparation cannot silently change the algorithm', async () => {
-  const adapter = await loadAdapter('ganglia-v1-rust');
+  const adapter = await loadAdapter('ganglia-v1-ts');
   assert.throws(
     () =>
-      benchmarkPreparation({ algorithm: 'ganglia-v1-rust', batchConcurrency: 1 }, adapter, 'map02'),
+      benchmarkPreparation({ algorithm: 'ganglia-v1-ts', batchConcurrency: 1 }, adapter, 'map02'),
     /requires positive/,
   );
   for (const preparation of [
@@ -125,7 +125,7 @@ test('V1 records unsuccessful warmup and measures after the configured preparati
 });
 
 test('an unfrozen catalog cannot enter V1 warmup or scoring', async () => {
-  const adapter = await loadAdapter('ganglia-v1-rust');
+  const adapter = await loadAdapter('ganglia-v1-ts');
   const preparation = benchmarkPreparation(adapter.defaults, adapter, 'map02');
   const { requirePreparedCatalog } = await import('#@/bench/preparation.ts');
   assert.throws(
