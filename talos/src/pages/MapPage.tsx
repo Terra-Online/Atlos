@@ -79,22 +79,22 @@ function MapPage({ initialLayerScope }: MapPageProps) {
         undefined,
     );
     const isLayers = layerScope !== undefined;
-    const activateView = useCallback((view: MapView, scope: MapScope, remember: boolean) => {
+    const activateView = useCallback((view: MapView, scope: MapScope, remember: boolean, syncLayerScope = false) => {
         if (view === 'layers') {
             const mode = scope.pointId ? 'region' : resolveLayerMode(scope.regionKey, scope.layerMode);
             useLayerStore.getState().setRegionView(scope.regionKey, view, remember);
             if (remember) useLayerStore.getState().setLayerMode(scope.regionKey, mode);
             const subregionKey = mode === 'region' ? scope.subregionKey : null;
-            if (scope.regionKey !== useRegion.getState().currentRegionKey) {
+            if (!syncLayerScope && scope.regionKey !== useRegion.getState().currentRegionKey) {
                 useMarkerStore.setState({ currentActivePoint: null, commentOpenRequest: null, imageOpenRequest: null });
             }
             useRegion.setState({ currentRegionKey: scope.regionKey, currentSubregionKey: subregionKey, subregionSwitchRequest: null });
             useMarkerStore.getState().setVisibleSubregionKey(subregionKey);
-            useMarkerStore.getState().setFilterKeys(['tp_point'], true);
+            if (!syncLayerScope) useMarkerStore.getState().setFilterKeys(['tp_point'], true);
             setMapInstance(undefined);
             if (import.meta.env.DEV) delete window.__TALOS_DEV__?.map;
             setLayerScope({ ...scope, layerMode: mode });
-            setLayerVisit((visit) => visit + 1);
+            if (!syncLayerScope) setLayerVisit((visit) => visit + 1);
         } else {
             const { currentRegionKey, currentSubregionKey } = useRegion.getState();
             const { currentActivePoint: point, visibleSubregionKey } = useMarkerStore.getState();
@@ -109,6 +109,9 @@ function MapPage({ initialLayerScope }: MapPageProps) {
             setLayerScope(undefined);
         }
     }, [isLayers]);
+    const syncRegionScope = useCallback((scope: MapScope) => {
+        activateView('layers', scope, false, true);
+    }, [activateView]);
     const selectView = useCallback((view: MapView, scope: MapScope, replace = false) => {
         const available = supportedMapView(scope.regionKey, view);
         const { currentRegionKey, currentSubregionKey } = useRegion.getState();
@@ -313,7 +316,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                     {layerScope ? <Suspense fallback={<LayerLoading />}>
                         <LayerSurface key={layerVisit}
                             entryScope={layerScope} onSelectView={selectView} onChromeChange={setLayerChrome}
-                            resolveRegionView={resolveLayersRegionView} onRememberMode={rememberLayerMode} />
+                            resolveRegionView={resolveLayersRegionView} onRememberMode={rememberLayerMode} onSyncRegionScope={syncRegionScope} />
                     </Suspense> : <Map onMapReady={handleMapReady} />}
                 </ErrorBoundary>
                 {/* UI layer - floats over the map */}

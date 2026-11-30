@@ -1,4 +1,4 @@
-import { MOUSE, Quaternion, TOUCH, Vector3, type OrthographicCamera, type Spherical } from 'three';
+import { MOUSE, Quaternion, Spherical, TOUCH, Vector3, type OrthographicCamera } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 export function createOrbitControls(camera: OrthographicCamera, canvas: HTMLCanvasElement, motion: MediaQueryList) {
@@ -6,6 +6,8 @@ export function createOrbitControls(camera: OrthographicCamera, canvas: HTMLCanv
     controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN };
     controls.touches = { ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN };
     controls.screenSpacePanning = true;
+    controls.minPolarAngle = .12;
+    controls.maxPolarAngle = Math.PI * .49;
     controls.zoomToCursor = true;
     controls.enableDamping = !motion.matches;
     controls.dampingFactor = 0.24;
@@ -149,5 +151,22 @@ export function createOrbitPivot(controls: OrbitControls<OrthographicCamera>, ca
             pointer = undefined;
             active = false;
         },
+    };
+}
+
+
+export function createOrbitInterpolation() {
+    const from = new Spherical(), to = new Spherical(), offset = new Vector3();
+    return (eye: Vector3, target: Vector3, start: { eye: Vector3; target: Vector3 },
+        end: { eye: Vector3; target: Vector3 }, progress: number) => {
+        target.lerpVectors(start.target, end.target, progress);
+        from.setFromVector3(offset.subVectors(start.eye, start.target));
+        to.setFromVector3(offset.subVectors(end.eye, end.target));
+        const turn = to.theta - from.theta;
+        eye.setFromSphericalCoords(
+            from.radius * (to.radius / from.radius) ** progress,
+            from.phi + (to.phi - from.phi) * progress,
+            from.theta + Math.atan2(Math.sin(turn), Math.cos(turn)) * progress,
+        ).add(target);
     };
 }

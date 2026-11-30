@@ -24,7 +24,7 @@ import useViewState, { type LayerView } from '@/store/viewState';
 import { useHideCompletedMarkers, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
 import { localName, type Destination, type Floor, type Portal, type Position, type Region } from './region';
 import { elevationMatchesAnchor, markerMatchesHeight, resolveElevationSlice, syncMarkerVisibility } from './elevationCursor';
-import { createScene, type MapScene, type RegionView } from './scene';
+import { createRegionGraphics, createScene, type MapScene, type RegionView } from './scene';
 import type { TrackerSample, TrackerView } from './trackerCamera';
 import { createSpatialBehaviorScene } from './behaviorScene';
 import { createMarkerOcclusion, markerBounds } from './annotationLayout';
@@ -36,13 +36,14 @@ import labelStyles from '@/pages/map/Label.module.scss';
 const previewPulseDuration = 3500;
 const markerArt = new Map<string, MarkerArt>();
 
-export function LayersCanvas({ region, arrival, pointId, view, remembered, navigating, floor, floorExplicit = true, onFloor, elevation, onElevation, onTravel,
+export function LayersCanvas({ region, arrival, pointId, view, remembered, reveal, navigating, floor, floorExplicit = true, onFloor, elevation, onElevation, onTravel,
     trackerSample, trackerView, onTrackerDetach, onSceneReady, error, retry }: {
     region?: Region;
     arrival?: Position;
     pointId?: string;
     view?: RegionView;
     remembered?: LayerView;
+    reveal?: boolean;
     navigating: boolean;
     floor: number | null;
     floorExplicit?: boolean;
@@ -63,7 +64,8 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const motionPool = useRef(new MarkerMotionPool());
     const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
     const visibilityMotions = useRef(new Map<string, Motion>());
-    const [scene, setScene] = useState<MapScene>();
+    const graphics = useRef<ReturnType<typeof createRegionGraphics>>(undefined);
+    const activeScene = useRef<{ map: MapScene; dispose: () => void }>(undefined);
     const theme = useTheme();
     const dark = theme === 'dark';
     const tracker = useRef({ dark, view: trackerView, sample: trackerSample });
@@ -74,6 +76,10 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         onTrackerDetach();
         onFloor(next);
     }, [onFloor, onTrackerDetach]);
+    const entry = useMemo(() => ({ region, arrival, view, remembered, reveal, selectFloor, onSceneReady }),
+        [region, arrival, view, remembered, reveal, selectFloor, onSceneReady]);
+    const [mountedScene, setMountedScene] = useState<{ entry: typeof entry; map: MapScene }>();
+    const scene = mountedScene?.entry === entry ? mountedScene.map : undefined;
     const previewScene = useRef<MapScene>(undefined);
     const previewPulse = useRef<{ pointId: string; until: number }>(undefined);
     const [graphicsError, setGraphicsError] = useState<string>();
@@ -133,31 +139,51 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     const markers = useMemo(() => extraMarker ? [extraMarker, ...eligible] : eligible, [eligible, extraMarker]);
 
     useLayoutEffect(() => {
-        if (!region || !host.current) return;
-        let map: MapScene;
+        const { region, arrival, view, remembered, reveal, selectFloor, onSceneReady } = entry;
+        const departing = activeScene.current;
+        activeScene.current = undefined;
+        previewScene.current = previewPulse.current = undefined;
+        motions.current = new WeakMap();
+        visibilityMotions.current.clear();
+        const element = host.current;
+        if (!region || !element) {
+            departing?.dispose();
+            setMountedScene(undefined);
+            setGraphicsError(undefined);
+            return;
+        }
+        let candidate: MapScene | undefined;
+        let prepared: ReturnType<MapScene['takePreparedRegion']>;
         try {
-            const element = host.current;
-            map = createScene(element, region, selectFloor, () => {
+            graphics.current ??= createRegionGraphics(element);
+            prepared = departing?.map.takePreparedRegion(region);
+            candidate = createScene(element, region, selectFloor, () => {
                 if (element.closest('[data-map-ui-hidden="true"]')) return { left: 0, bottom: 0 };
                 const prefs = useUiPrefsStore.getState();
                 return {
                     left: !mobile.current && prefs.sidebarOpen ? Math.min(prefs.sidebarWidth, element.clientWidth * 0.55) : 0,
                     bottom: mobile.current ? element.clientHeight * ((prefs.mobileDrawerSnapIndex ?? 0) > 0 ? 0.55 : 0.09) : 0,
                 };
-            }, tracker.current.dark);
-            if (remembered) map.restore(remembered);
-            else if (view || arrival) map.open(arrival, view);
+            }, tracker.current.dark, graphics.current, prepared);
+            if (remembered) candidate.restore(remembered, { reveal });
+            else if (view || arrival || reveal) candidate.open(arrival, view, { reveal });
             const initialTracker = tracker.current;
-            map.setTrackerView(initialTracker.view);
-            map.setTrackerSample(initialTracker.sample);
-            // Replace the departing canvas with a fully drawn frame, including in reduced-motion mode.
-            map.paint();
+            candidate.setTrackerView(initialTracker.view);
+            candidate.setTrackerSample(initialTracker.sample);
+            // Draw before disposing the previous materials so Three can reuse their live programs.
+            candidate.paint();
         } catch (reason) {
+            if (candidate) candidate.dispose();
+            else for (const geometry of prepared?.values() ?? []) geometry.dispose();
+            setMountedScene(undefined);
             setGraphicsError(reason instanceof Error ? reason.message : String(reason));
             return;
+        } finally {
+            departing?.dispose();
         }
+        const map = candidate;
         setGraphicsError(undefined);
-        setScene(map);
+        setMountedScene({ entry, map });
         onSceneReady(map);
         const saveView = () => {
             const snapshot = map.snapshotRememberedView();
@@ -170,15 +196,21 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         });
         window.addEventListener('pagehide', saveView);
         saveView();
-        return () => {
+        activeScene.current = { map, dispose() {
             stopWatching();
             window.removeEventListener('pagehide', saveView);
             clearTimeout(saveTimer);
             saveView();
             map.dispose();
             onSceneReady(undefined);
-        };
-    }, [region, arrival, view, remembered, selectFloor, onSceneReady]);
+        } };
+    }, [entry]);
+    useLayoutEffect(() => () => {
+        activeScene.current?.dispose();
+        activeScene.current = undefined;
+        graphics.current?.dispose();
+        graphics.current = undefined;
+    }, []);
     useLayoutEffect(() => scene?.focus(floor, undefined, floorExplicit), [scene, floor, floorExplicit]);
     useLayoutEffect(() => scene?.setElevationSlice(slice), [scene, slice]);
     useLayoutEffect(() => scene?.setTheme(dark), [scene, dark]);
@@ -683,7 +715,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
         <div className={styles.viewport}>
             <div className={styles.stage}>
                 <div className={styles.canvas} ref={host} />
-                <div ref={overlay} className={styles.annotations}>
+                <div key={region?.level} ref={overlay} className={styles.annotations}>
                     {orderedButtons}
                     {floorLabels.map((item) => <span key={item.id} data-anchor={'floor-' + item.id}
                         className={styles.labelAnchor}>

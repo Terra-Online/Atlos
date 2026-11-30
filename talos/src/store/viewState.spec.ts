@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { useUiPrefsStore } from './uiPrefs';
-import useViewState, { type LayerSnapshot } from './viewState';
+import useViewState, { type LayerSnapshot, type WorldView } from './viewState';
 
 const storageKey = 'map-view-states';
 const camera = { eye: [-800, 700, -600] as [number, number, number],
@@ -92,4 +92,19 @@ it('rejects invalid overview poses and gates reads and writes on the view prefer
     saveWorldView('Valley_4', { ...mesh, zoom: 2 });
     useUiPrefsStore.setState({ prefsViewStateEnabled: true });
     expect(getWorldView('Valley_4')).toEqual(mesh);
+});
+
+it('rehydrates version 2 Terrain cameras alongside legacy zoom-only views', async () => {
+    const legacy: WorldView = { target: [0, 0, 0], zoom: 1.4 };
+    const oriented: WorldView = { ...legacy, eye: [100, 180, 220], height: 240, version: 2 };
+    localStorage.setItem(storageKey, JSON.stringify({ state: {
+        worldViews: { 'Valley_4:mesh': legacy, 'Wuling:mesh': oriented },
+    }, version: 0 }));
+    await useViewState.persist.rehydrate();
+    const { getWorldView, saveWorldView } = useViewState.getState();
+    expect(getWorldView('Valley_4')).toEqual(legacy);
+    expect(getWorldView('Wuling')).toEqual(oriented);
+    saveWorldView('Wuling', { ...oriented, eye: oriented.target });
+    saveWorldView('Wuling', { ...oriented, height: -1 });
+    expect(getWorldView('Wuling')).toEqual(oriented);
 });

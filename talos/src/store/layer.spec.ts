@@ -16,7 +16,8 @@ it('remembers each region independently across fallback and reload', async () =>
     expect(resolveRegionView('Wuling', 'layers')).toBe('layers');
     setRegionView('Wuling', 'layers');
     setLayerMode('Wuling', 'mesh');
-    expect(resolveRegionView('Dijiang', 'layers')).toBe('map');
+    expect(resolveRegionView('Dijiang', 'layers')).toBe('layers');
+    expect(resolveRegionView('unknown-region', 'layers')).toBe('map');
     setRegionView('Dijiang', 'satellite');
     expect(useLayerStore.getState().satellite).toBe(true);
     expect(resolveRegionView('Weekraid_1', 'satellite')).toBe('map');

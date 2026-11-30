@@ -79,7 +79,7 @@ export function createFloorQueries(floors: readonly Mesh[]) {
     const treeFor = (geometry: BufferGeometry) => {
         let tree = trees.get(geometry);
         if (!tree) {
-            tree = new MeshBVH(geometry, { indirect: true });
+            tree = new MeshBVH(geometry, { indirect: true, targetLeafSize: 48 });
             trees.set(geometry, tree);
         }
         return tree;

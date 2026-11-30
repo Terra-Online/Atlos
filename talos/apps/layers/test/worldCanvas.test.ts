@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import * as THREE from 'three';
+import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { importModule, setGlobal } from './importModule.ts';
+import * as mechanismPath from '../src/mechanismPath.ts';
+import * as floorMesh from '../src/floorMesh.ts';
+import * as orbitControls from '../src/orbitControls.ts';
+import * as terrainOcclusion from '../src/terrainOcclusion.ts';
+import * as trackerCamera from '../src/trackerCamera.ts';
+import * as trackerCursor from '../src/trackerCursor.ts';
+import * as trackerTerrain from '../src/trackerTerrain.ts';
+import type { Position, Region } from '../src/region';
+import * as worldTrigger from '../src/worldTrigger.ts';
 import type { WorldLabel } from '../src/worldScene.ts';
 import { layoutWorldLabels, pickWorldLabel } from '../src/worldLabelLayout.ts';
 import type { DialView, WorldView } from '../../../src/store/viewState.ts';
@@ -61,7 +71,7 @@ async function setupWorld(t: TestContext) {
         canvas.dataset.testMode = mode;
         host.append(canvas);
         const labels = regions.filter((region) => region.regionKey === regionKey).map(({ subregion }) => ({
-            subregion, x: 400, y: 300, inDepthRange: true, visible: true, priority: 1,
+            subregion, x: 400, y: 300, inDepthRange: true, visible: true, priority: 1, opacity: 1,
         }));
         return {
             mode, refresh() { onLabels(labels, 800, 600); },
@@ -91,7 +101,7 @@ async function setupWorld(t: TestContext) {
             }) } },
             './PortalButton': portalButton,
             './region': { loadLandmark, loadTerrain: terrain, localName: () => '' },
-            './world': { loadWorld: async () => ({ regions }), loadWorldRelief: relief },
+            './world': { getCachedWorldManifest: () => undefined, loadWorld: async () => ({ regions }), loadWorldRelief: relief },
             './worldScene': {
                 createWorldScene: (host: HTMLDivElement, _regions: unknown, mode: string, regionKey: string,
                     _enter: unknown, onLabels: Parameters<typeof scene>[3], onHover: (subregion?: string) => void,
@@ -242,22 +252,56 @@ test('overview labels are non-interactive, avoid wheel forwarding, and sync 3D h
     assert.equal(map.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true })), false);
 });
 
-test('World terrain uses the combined vertex count for index width and offsets reflected triangles', async (t) => {
+async function createTerrainFixture(t: TestContext, reduced = false, native = false) {
+    const fixture: { dispose?: () => void } = {};
+    t.after(() => fixture.dispose?.());
+    let now = 0;
+    const frames = new Map<number, FrameRequestCallback>();
+    let next = 0;
+    let rendered: { eye: number[]; zoom: number; opacities: number[]; camera: THREE.OrthographicCamera } | undefined;
+    const shading: ReturnType<typeof floorMesh.createWorldTerrainMaterial>[] = [];
+    setGlobal(t, 'performance', { now: () => now });
     const { window } = new JSDOM('<div id="world"></div>');
     t.after(() => window.close());
     setGlobal(t, 'window', window);
-    window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: true }) as unknown as MediaQueryList;
+    window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: reduced }) as unknown as MediaQueryList;
     setGlobal(t, 'ResizeObserver', class { observe() {} disconnect() {} });
-    setGlobal(t, 'requestAnimationFrame', () => 1);
-    setGlobal(t, 'cancelAnimationFrame', () => {});
-    setGlobal(t, 'requestIdleCallback', () => 1);
-    setGlobal(t, 'cancelIdleCallback', () => {});
+    setGlobal(t, 'requestAnimationFrame', (callback: FrameRequestCallback) => {
+        frames.set(++next, callback);
+        return next;
+    });
+    setGlobal(t, 'cancelAnimationFrame', (id: number) => frames.delete(id));
+    const advance = (milliseconds: number) => {
+        now += milliseconds;
+        const queued = [...frames.values()];
+        frames.clear();
+        queued.forEach((callback) => callback(now));
+    };
+    const idle = new Map<number, () => void>();
+    setGlobal(t, 'requestIdleCallback', (callback: () => void) => {
+        idle.set(++next, callback);
+        return next;
+    });
+    setGlobal(t, 'cancelIdleCallback', (id: number) => idle.delete(id));
+    let shadowUpdates = 0;
+    let trigger: ReturnType<typeof worldTrigger.createWorldTrigger>;
+    const rawRaycast = t.mock.fn(acceleratedRaycast);
     let terrain: THREE.BufferGeometry | undefined;
     const { createWorldScene }: typeof import('../src/worldScene') = await importModule(t, new URL('../src/worldScene.ts', import.meta.url), {
         three: {
             ...THREE,
             WebGLRenderer: class {
                 domElement = window.document.createElement('canvas');
+                shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false };
+                info = { render: { triangles: 2 } };
+                setPixelRatio() {}
+                setSize() {}
+                render(_: THREE.Scene, camera: THREE.OrthographicCamera) {
+                    if (this.shadowMap.needsUpdate) shadowUpdates++;
+                    rendered = { eye: camera.position.toArray(), zoom: camera.zoom,
+                        opacities: shading.map(({ uniforms }) => uniforms.fadeOpacity.value), camera: camera.clone() };
+                    this.shadowMap.needsUpdate = false;
+                }
                 dispose() {}
                 forceContextLoss() {}
             },
@@ -268,17 +312,130 @@ test('World terrain uses the combined vertex count for index width and offsets r
                 }
             },
         },
-        leaflet: { Evented: class {} },
+        'three-mesh-bvh': { acceleratedRaycast: rawRaycast, MeshBVH },
+        leaflet: { Evented: class { fire() {} } },
         '@/platform/theme': { getActiveThemeSwitch: () => undefined },
         './world': { worldElevation: () => [0, 2] },
         './elevation': { elevationColor: (_: number, color: THREE.Color) => color },
-        './floorMesh': { worldZDirection: -1 },
-        './facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus() {}, setThemeMix() {}, dispose() {} }) },
-        './orbitControls': { createOrbitControls: () => ({ target: new THREE.Vector3(), update() {}, addEventListener() {}, dispose() {} }) },
-        './themeBlend': { createThemeBlend: () => ({ dispose() {} }) },
+        './floorMesh': { ...floorMesh, createWorldTerrainMaterial(origin: number) {
+            const handle = floorMesh.createWorldTerrainMaterial(origin);
+            shading.push(handle);
+            return handle;
+        } },
+        './worldTrigger': {
+            createWorldTrigger: (onRebuild: () => void) => trigger = worldTrigger.createWorldTrigger(onRebuild),
+        },
+        './mechanismPath': mechanismPath,
+        './facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus() {}, fade() {}, scaleDashes() {}, setBridgeColor() {}, setThemeMix() {}, dispose() {} }) },
+        './orbitControls': { ...orbitControls, createOrbitControls: native ? orbitControls.createOrbitControls : () => ({ target: new THREE.Vector3(), enabled: true, clearDamping() {}, update() {}, addEventListener() {}, dispose() {} }) },
+        './themeBlend': { createThemeBlend: () => ({ update: () => 0, dispose() {} }) },
         './layers.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
     });
     const host = window.document.getElementById('world') as HTMLDivElement;
+    Object.defineProperties(host, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
+    return { fixture, createWorldScene, host, window, advance, shading, idle, rawRaycast, trigger: () => trigger,
+        shadowUpdates: () => shadowUpdates, terrain: () => terrain, rendered: () => rendered! };
+}
+
+test('Terrain restores shadows on the next active frame or after resuming a paused scene', async (t) => {
+    const { fixture, createWorldScene, host, window, advance, shadowUpdates } = await createTerrainFixture(t);
+    const area = { scene: 'base', subregion: 'WL_11', regionKey: 'Wuling', bounds: { min: [0, 0, 0], max: [80, 20, 80] } } as
+        import('../src/world').WorldRegion;
+    const world = createWorldScene(host, [area], 'mesh', 'Wuling', () => {}, () => {}, () => {});
+    fixture.dispose = world.dispose;
+    const canvas = host.querySelector('canvas')!;
+    const restore = () => canvas.dispatchEvent(new window.Event('webglcontextrestored'));
+    advance(0);
+    assert.equal(shadowUpdates(), 0);
+    restore();
+    advance(0);
+    assert.equal(shadowUpdates(), 1);
+    world.setPaused(true);
+    restore();
+    advance(0);
+    assert.equal(shadowUpdates(), 1);
+    world.setPaused(false);
+    advance(0);
+    assert.equal(shadowUpdates(), 2);
+    const removeListener = t.mock.method(canvas, 'removeEventListener');
+    fixture.dispose = undefined;
+    world.dispose();
+    assert(removeListener.mock.calls.some(({ arguments: [event] }) => event === 'webglcontextrestored'));
+});
+
+test('Terrain batches shadows and defers raw BVHs, then picks via the trigger until raw geometry is warm', async (t) => {
+    const { fixture, createWorldScene, host, window, advance, idle, rawRaycast, trigger,
+        shadowUpdates, terrain, shading, rendered } = await createTerrainFixture(t, false, true);
+    const regions = [0, 1, 2].map((i) => ({
+        scene: 'base', subregion: 'area' + i, regionKey: 'Wuling',
+        bounds: { min: [100 * i, 0, 0], max: [100 * i + 80, 0, 80] },
+    })) as import('../src/world').WorldRegion[];
+    const hovered = t.mock.fn();
+    const world = createWorldScene(host, regions, 'mesh', 'Wuling', () => {}, () => {}, hovered);
+    fixture.dispose = world.dispose;
+    const add = (i: number) => {
+        const x = 100 * i;
+        world.addTerrain('area' + i, { binary: 'test' + i, batches: [{ id: 0, positions: new Float32Array([
+            x, 0, 0, x + 80, 0, 0, x, 0, 80, x + 80, 0, 80,
+        ]), indices: new Uint16Array([0, 1, 2, 1, 3, 2]) }] });
+        return terrain()!;
+    };
+    const first = add(0);
+    const disposeGeometry = t.mock.method(first, 'dispose');
+    const disposeMaterial = t.mock.method(shading[0].material, 'dispose');
+    advance(0);
+    assert.equal(shadowUpdates(), 1);
+    trigger().flush();
+    const canvas = host.querySelector('canvas')!;
+    canvas.getBoundingClientRect = () => new window.DOMRect(0, 0, 800, 600);
+    const point = floorMesh.projectLayerPoint([40, 0, 40], new THREE.Vector3(140, 0, 40)).project(rendered().camera);
+    const move = () => canvas.dispatchEvent(new window.MouseEvent('pointermove', {
+        clientX: (point.x + 1) * 400, clientY: (1 - point.y) * 300,
+    }));
+    move();
+    advance(0);
+    assert.equal(hovered.mock.calls.at(-1)?.arguments[0], 'area0');
+    assert.equal(rawRaycast.mock.callCount(), 0);
+
+    const controller = new AbortController();
+    const arrived = world.enter('area1', controller.signal);
+    const second = add(1);
+    advance(45);
+    const third = add(2);
+    world.complete();
+    advance(45);
+    assert.equal(shadowUpdates(), 1);
+    assert.equal(idle.size, 0);
+    assert.equal(trigger().has('area1'), false);
+    assert.equal(first.boundsTree, undefined);
+    controller.abort();
+    assert.deepEqual(await arrived, { status: 'aborted' });
+    const [id, warm] = [...idle][0];
+    idle.delete(id);
+    warm();
+    assert(second.boundsTree, 'the active destination jumps to the front of the warm queue');
+    assert.equal(first.boundsTree, undefined);
+    assert.equal(third.boundsTree, undefined);
+    advance(0);
+    assert.equal(shadowUpdates(), 2);
+    const [nextId, nextWarm] = [...idle][0];
+    idle.delete(nextId);
+    nextWarm();
+    assert(first.boundsTree);
+    const fallback = t.mock.method(trigger(), 'pick');
+    move();
+    advance(0);
+    assert.equal(rawRaycast.mock.callCount(), 1);
+    assert.equal(fallback.mock.callCount(), 0);
+    fixture.dispose = undefined;
+    world.dispose();
+    assert.equal(idle.size, 0);
+    assert.equal(disposeGeometry.mock.callCount(), 1);
+    assert.equal(disposeMaterial.mock.callCount(), 1);
+});
+
+test('World terrain uses the combined vertex count for index width and offsets reflected triangles', async (t) => {
+    const { createWorldScene, host, terrain: readTerrain } = await createTerrainFixture(t);
     const area = { scene: 'base', subregion: 'WL_11', regionKey: 'Wuling', bounds: { min: [0, 0, 0], max: [2, 2, 2] } } as
         import('../src/world').WorldRegion;
     for (const count of [65535, 65536]) {
@@ -288,6 +445,7 @@ test('World terrain uses the combined vertex count for index width and offsets r
                 { id: 1, positions: new Float32Array((count - 3) * 3), indices: new Uint16Array([0, 1, 2]) },
                 { id: 2, positions: new Float32Array([0, 0, 0, 0, 0, 2, 2, 0, 0]), indices: new Uint16Array([0, 1, 2]) },
             ] });
+            const terrain = readTerrain();
             assert(terrain?.index);
             assert.equal(terrain.getAttribute('position').count, count);
             assert.ok(terrain.index.array instanceof (count === 65535 ? Uint16Array : Uint32Array));
@@ -297,4 +455,238 @@ test('World terrain uses the combined vertex count for index width and offsets r
             scene.dispose();
         }
     }
+});
+
+for (const reduced of [false, true]) {
+    test(`Terrain hover and camera handoffs respect reduced motion=${reduced}`, async (t) => {
+        const { fixture, createWorldScene, host, window, advance, shading, rendered } = await createTerrainFixture(t, reduced);
+        const regions = [0, 1].map((i) => ({
+            scene: 'base', subregion: 'area' + i, regionKey: 'Wuling',
+            bounds: { min: [i * 100, 0, 0], max: [80 + i * 100, 20, 80] },
+        })) as import('../src/world').WorldRegion[];
+        let pickLabel: string | undefined = 'area0';
+        let labelOpacity = 1;
+        const scene = createWorldScene(host, regions, 'mesh', 'Wuling', () => {}, (labels) => {
+            labelOpacity = labels[1].opacity;
+        }, () => {}, undefined, undefined, () => pickLabel);
+        fixture.dispose = scene.dispose;
+        for (const { subregion, bounds: { min: [x] } } of regions) scene.addTerrain(subregion, {
+            binary: subregion,
+            batches: [{ id: 0, positions: new Float32Array([x, 0, 0, x + 80, 0, 0, x, 0, 80]),
+                indices: new Uint16Array([0, 1, 2]) }],
+        });
+        const canvas = host.querySelector('canvas')!;
+        canvas.getBoundingClientRect = () => new window.DOMRect(0, 0, 800, 600);
+        canvas.dispatchEvent(new window.MouseEvent('pointermove', { clientX: 400, clientY: 300 }));
+        advance(0);
+        advance(90);
+        assert.equal(shading[0].uniforms.hover.value, reduced ? 1 : .5);
+        assert.equal(shading[1].uniforms.dim.value, reduced ? 1 : .5);
+        assert.equal(labelOpacity, reduced ? .6 : .8);
+        advance(90);
+        assert.equal(shading[0].uniforms.hover.value, 1);
+        pickLabel = undefined;
+        canvas.dispatchEvent(new window.Event('pointerleave'));
+        const overview = scene.snapshotView()!;
+        const targetCamera = { eye: [60, 90, -30], target: [40, 12, 40], height: 55 } as const;
+        const view = { eye: [...targetCamera.eye], target: [...targetCamera.target], height: targetCamera.height } satisfies
+            import('../../../src/store/viewState').LayerCamera;
+        const controller = new AbortController();
+        if (!reduced) {
+            const pending = scene.enter('area0', controller.signal, { targetCamera: view });
+            advance(210);
+            assert.equal(shading[1].uniforms.fadeOpacity.value, .5);
+            controller.abort();
+            assert.deepEqual(await pending, { status: 'aborted' });
+            assert.equal(shading[1].uniforms.fadeOpacity.value, 1);
+        }
+        const entered = scene.enter('area0', new AbortController().signal, { targetCamera: view });
+        advance(420);
+        const arrival = await entered;
+        assert.equal(arrival.status, 'finished');
+        if (arrival.status !== 'finished') return;
+        assert(Math.abs(arrival.view.height - view.height) < 1e-8);
+        for (const key of ['eye', 'target'] as const) {
+            assert(arrival.view[key].every((value, i) => Math.abs(value - view[key][i]) < 1e-8));
+        }
+        assert.equal(shading[1].uniforms.fadeOpacity.value, 0);
+        const enteredFrame = rendered();
+        scene.leaveFrom('area0', view, overview);
+        if (reduced) assert.equal(rendered().zoom, overview.zoom, 'reduced motion paints the overview synchronously');
+        if (!reduced) {
+            const seed = rendered();
+            for (const [i, value] of seed.eye.entries()) assert(Math.abs(value - enteredFrame.eye[i]) < 1e-9);
+            assert.equal(seed.zoom, enteredFrame.zoom);
+            assert.equal(seed.opacities[1], 0);
+            advance(230);
+            assert.equal(shading[1].uniforms.fadeOpacity.value, .5);
+        }
+        advance(460);
+        assert.equal(shading[1].uniforms.fadeOpacity.value, 1);
+        const returned = scene.snapshotView()!;
+        assert(Math.abs(returned.zoom - overview.zoom) < 1e-9);
+        assert(returned.eye!.every((value, i) => Math.abs(value - overview.eye![i]) < 1e-9));
+    });
+}
+
+async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region) {
+    const { ownerDocument } = host;
+    setGlobal(t, 'matchMedia', ownerDocument.defaultView!.matchMedia);
+    setGlobal(t, 'devicePixelRatio', 1);
+    setGlobal(t, 'getComputedStyle', ownerDocument.defaultView!.getComputedStyle);
+    const noop = () => {};
+    const { createScene }: typeof import('../src/scene') = await importModule(t, new URL('../src/scene.ts', import.meta.url), {
+        three: { ...THREE, WebGLRenderer: class {
+            domElement = ownerDocument.createElement('canvas');
+            shadowMap = {};
+            info = { render: { calls: 1 } };
+            getPixelRatio() { return 1; }
+            setSize() {}
+            render(_: THREE.Scene, camera: THREE.Camera) { camera.updateMatrixWorld(); }
+            dispose() {}
+            forceContextLoss() {}
+        } },
+        leaflet: { Evented: class { fire() {} } },
+        '@/platform/theme': { getActiveThemeSwitch: () => undefined },
+        '@/store/uiPrefs': { useUiPrefsStore: { subscribe: () => noop } },
+        '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
+        './region': { loadLandmark: noop },
+        './landmarkScene': { createLandmark: noop },
+        './facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus: noop,
+            fade: noop, scaleDashes: noop, setThemeMix: noop, dispose: noop }) },
+        './floorMesh': floorMesh,
+        './mechanismScene': { createMechanismLayer: noop },
+        './terrainOcclusion': terrainOcclusion,
+        './trackerTerrain': trackerTerrain,
+        './portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
+        './orbitControls': orbitControls,
+        './behaviorLayer': { createBehaviorLayer: () => ({ group: new THREE.Group(), resize: noop, fade: noop,
+            set: () => false, update: () => false, dispose: noop }) },
+        './trackerCamera': trackerCamera,
+        './trackerCursor': trackerCursor,
+        './themeBlend': { createThemeBlend: () => ({ update: () => 0, dispose: noop }) },
+        './layers.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
+    });
+    return createScene(host, region, noop, () => ({ left: 0, bottom: 0 }));
+}
+
+test('native orbit controls preserve Wuling-scale projections in both directions', async (t) => {
+    const { fixture, createWorldScene, host, window, advance, rendered } = await createTerrainFixture(t, false, true);
+    const bounds = { min: [-2600, -200, -1800], max: [2600, 560, 1800] } satisfies
+        import('../src/world').WorldRegion['bounds'];
+    const region = { scene: 'map02', subregion: 'WL_1', regionKey: 'Wuling', bounds } as import('../src/world').WorldRegion;
+    let clicked: string | undefined;
+    const world = createWorldScene(host, [region], 'mesh', 'Wuling', (subregion) => { clicked = subregion; }, () => {},
+        () => {}, undefined, undefined, () => 'WL_1');
+    fixture.dispose = world.dispose;
+    world.paint();
+    const overview = world.snapshotView()!;
+    assert.equal(world.zoom.getMaxZoom(), Math.log2(14));
+    const target = [240, 70, -310] as const;
+    const heading = new THREE.Vector3().setFromSphericalCoords(320, .12, 1.7);
+    const source = (point: THREE.Vector3) => floorMesh.unprojectLayerPoint(point, new THREE.Vector3());
+    const authored = { target: [...target], eye: source(floorMesh.projectLayerPoint([...target], new THREE.Vector3()).add(heading)),
+        height: 50 } satisfies import('../../../src/store/viewState').LayerCamera;
+    const controller = new AbortController();
+    const entered = world.enter('WL_1', controller.signal, { targetCamera: authored });
+    advance(210);
+    const terrainCanvas = host.querySelector('canvas')!;
+    terrainCanvas.getBoundingClientRect = () => new window.DOMRect(0, 0, 800, 600);
+    for (const type of ['pointerdown', 'pointerup']) {
+        const event = new window.MouseEvent(type, { button: 0, clientX: 400, clientY: 300 });
+        terrainCanvas.dispatchEvent(Object.assign(event, { pointerId: 3, pointerType: 'mouse' }));
+    }
+    assert.equal(clicked, 'WL_1', 'area pointer events reach the controller during a flight');
+    advance(210);
+    const arrival = await entered;
+    assert.equal(arrival.status, 'finished');
+    if (arrival.status !== 'finished') return;
+    assert(Math.abs(arrival.view.height - 50) < 1e-8, 'serialized height matches the actual intended framing');
+    assert(rendered().zoom > 14);
+    const terrainEnd = rendered().camera;
+
+    const regionHost = window.document.createElement('div');
+    Object.defineProperties(regionHost, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
+    const detail = await mountRegion(t, regionHost, {
+        ...region, level: 'map02_lv001', floors: [{ number: 1, id: 0, names: {} }],
+        elevation: [bounds.min[1], bounds.max[1]], connections: [],
+        batches: [{ id: 0, positions: new Float32Array([...bounds.min, ...bounds.max, 2600, 100, -1800]),
+            indices: new Uint16Array([0, 1, 2]) }],
+    } as Region);
+    fixture.dispose = () => { detail.dispose(); world.dispose(); };
+    detail.open(undefined, arrival.view, { reveal: true });
+    detail.paint();
+    const points: Position[] = [[240, 70, -310], [260, 76, -325], [236, 63, -300]];
+    const boardOrigin = new THREE.Vector3(0, bounds.min[1], 0);
+    const assertContinuity = (camera: THREE.Camera) => {
+        for (const point of points) {
+            const a = floorMesh.projectLayerPoint(point, boardOrigin).project(camera);
+            const b = detail.project(detail.world(point));
+            assert(Math.abs(a.x - b.x) < 1e-8 && Math.abs(a.y - b.y) < 1e-8, JSON.stringify({ a, b }));
+        }
+    };
+    assertContinuity(terrainEnd);
+    const leaving = world.leaveFrom('WL_1', detail.snapshotLiveCamera(), overview);
+    assertContinuity(rendered().camera);
+    advance(460);
+    assert.equal(await leaving, 'finished');
+    const interrupted = world.enter('WL_1', controller.signal, { targetCamera: authored });
+    advance(100);
+    controller.abort();
+    assert.deepEqual(await interrupted, { status: 'aborted' });
+    world.paint();
+    assert.equal(rendered().zoom, overview.zoom);
+    assert.equal(world.zoom.dragging.enabled(), true);
+});
+
+test('legacy Terrain zoom preserves the old unscaled orthographic framing', async (t) => {
+    const { fixture, createWorldScene, host, rendered } = await createTerrainFixture(t, true, true);
+    const box = { min: [-100, 0, -200], max: [100, 360, 200] };
+    const region = { scene: 'base', subregion: 'WL_1', regionKey: 'Wuling', bounds: box } as import('../src/world').WorldRegion;
+    const world = createWorldScene(host, [region], 'mesh', 'Wuling', () => {}, () => {}, () => {},
+        { target: [0, 120, 0], zoom: 2 });
+    fixture.dispose = world.dispose;
+    world.paint();
+    const { camera } = rendered();
+    assert(Math.abs((camera.top - camera.bottom) / camera.zoom - Math.hypot(200, 360, 400) / 2) < 1e-8);
+    const snapshot = world.snapshotView()!;
+    assert.deepEqual(snapshot.target, [0, 192, 0]);
+    assert.equal(snapshot.version, 2);
+});
+
+test('a pointer released outside during a Terrain flight cannot block later area taps', async (t) => {
+    const { fixture, createWorldScene, host, window } = await createTerrainFixture(t);
+    const region = { scene: 'base', subregion: 'WL_1', regionKey: 'Wuling',
+        bounds: { min: [0, 0, 0], max: [100, 10, 100] } } as import('../src/world').WorldRegion;
+    const selected: string[] = [];
+    const world = createWorldScene(host, [region], 'mesh', 'Wuling', (area) => selected.push(area), () => {}, () => {},
+        undefined, undefined, () => 'WL_1');
+    fixture.dispose = world.dispose;
+    const canvas = host.querySelector('canvas')!;
+    canvas.getBoundingClientRect = () => new window.DOMRect(0, 0, 800, 600);
+    const pointer = (target: EventTarget, type: string, pointerId: number) => target.dispatchEvent(Object.assign(
+        new window.MouseEvent(type, { bubbles: true, button: 0, clientX: 400, clientY: 300 }), { pointerId, pointerType: 'touch' }));
+    const tap = (id: number) => { pointer(canvas, 'pointerdown', id); pointer(canvas, 'pointerup', id); };
+    const departure = new AbortController();
+    const entered = world.enter('WL_1', departure.signal);
+    assert.equal(world.zoom.dragging.enabled(), false);
+    pointer(canvas, 'pointerdown', 1);
+    pointer(window.document.body, 'pointerup', 1);
+    departure.abort();
+    assert.deepEqual(await entered, { status: 'aborted' });
+    tap(2);
+    assert.deepEqual(selected, ['WL_1']);
+
+    const second = new AbortController();
+    const entering = world.enter('WL_1', second.signal);
+    pointer(canvas, 'pointerdown', 3);
+    pointer(window.document.body, 'pointercancel', 3);
+    tap(4);
+    assert.deepEqual(selected, ['WL_1', 'WL_1'], 'window cancellation clears the pointer even before an abort');
+    pointer(canvas, 'pointerdown', 5);
+    world.setPaused(true);
+    assert.deepEqual(await entering, { status: 'aborted' });
+    world.setPaused(false);
+    tap(6);
+    assert.deepEqual(selected, ['WL_1', 'WL_1', 'WL_1']);
 });

@@ -157,6 +157,35 @@ test('retains every authored bridge and room, including the seven Yinglung Pass 
     }
 });
 
+test('renders all restored painting bridges and ink roads as LV010 decks', { skip: !hasPaintingSidecar }, async (t) => {
+    const painting = JSON.parse(readFileSync(paintingSidecarUrl, 'utf8')) as Pick<Sidecar, 'generation' | 'source'> & {
+        records: { id: string; deckType: string }[];
+    };
+    const { loadPaintingBridgeSurfaces } = await loadInkModule(t, () => ({
+        manifest: { generation: painting.generation, source: painting.source },
+        [Symbol.asyncDispose]() {},
+    }));
+    const { level, links } = await loadPaintingBridgeSurfaces('release', painting.source);
+    assert.equal(level, 'map02_lv010');
+    assert.equal(painting.records.filter(({ deckType }) => deckType === 'bridge').length, 8);
+    assert.equal(painting.records.filter(({ deckType }) => deckType === 'ink-road').length, 22);
+    assert.equal(new Set(links.map(({ id }: Connection) => id)).size, 30);
+    const decks = links.map((link: Omit<Connection, 'floors'>): Connection => ({ ...link, floors: [0] }));
+    assert(region.validConnectionSurfaces(decks));
+    assert(decks.every(({ surface }: Connection) => surface?.deck));
+
+    const crossing = decks.find(({ id }: Connection) => id === '37900070021');
+    assert(crossing?.surface);
+    const zs = crossing.positions.map(([, , z]: Position) => z);
+    assert(Math.min(...zs) < 1118 && Math.max(...zs) > 1145);
+    const layer = createBridgeLayer(decks, world, new Map(), '#333');
+    assert(layer?.surfaceMesh);
+    t.after(() => layer.dispose());
+    const sides = layer.surfaceMesh.geometry.getAttribute('deckSide');
+    const tops = Array.from({ length: sides.count }, (_, i) => sides.getX(i)).filter((face) => face === 3);
+    assert.equal(tops.length, 4678 * 3);
+});
+
 const room: Connection = {
     id: 'room', kind: 'bridge', floors: [101],
     positions: [[-8, 0, -2], [-6, 0, -2], [-8, 0, 3], [-8, 6, -2], [-8, 6, 3], [-6, 6, -2]],

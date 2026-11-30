@@ -1,7 +1,7 @@
 import {
     Box3, BufferGeometry, Color, DirectionalLight, HemisphereLight,
     Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Plane,
-    Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer,
+    Raycaster, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { Evented } from 'leaflet';
 import { getActiveThemeSwitch } from '@/platform/theme';
@@ -13,13 +13,13 @@ import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch'
 import { loadLandmark, type Destination, type FacilityKind, type Position, type Region } from './region';
 import { createLandmark } from './landmarkScene';
 import { createFacilityLayer } from './facilityScene';
-import { cameraDirection, createFloorGeometry, createFloorMaterial, createFloorSliceMaterials, getFloorFitPoints, heightScale, refineFloorFitBounds,
-    worldZDirection } from './floorMesh';
+import { cameraDirection, createFloorGeometry, createFloorMaterial, createFloorSliceMaterials, createFadingFloorMaterial, getFloorFitPoints, heightScale, refineFloorFitBounds,
+    projectLayerPoint, unprojectLayerPoint, worldZDirection } from './floorMesh';
 import type { ElevationSlice } from './elevationCursor';
 import { createMechanismLayer } from './mechanismScene';
 import { anchorClearance, createFloorQueries, createTerrainOcclusion, createTrackerQueryBudget, supportRay } from './terrainOcclusion';
 import { createPortalProjection, projectPortalArrow } from './portalArrow';
-import { createOrbitControls, createOrbitPivot } from './orbitControls';
+import { createOrbitControls, createOrbitInterpolation, createOrbitPivot } from './orbitControls';
 import { createBehaviorLayer } from './behaviorLayer';
 import type { SpatialScene } from './behaviorScene';
 import { createTrackerCamera, trackerZoom, type ManualChannels, type TrackerSample, type TrackerView } from './trackerCamera';
@@ -35,11 +35,14 @@ interface View {
 }
 
 export interface RegionView {
+    eye?: Position;
     target: Position;
     height: number;
 }
 
 interface Navigation {
+    duration: number;
+    zoomArc: number;
     fit: () => View;
     finish: (view: View) => void;
     blur?: { previousFrame?: number; fastFrames: number };
@@ -59,7 +62,7 @@ type PickMarker = (x: number, y: number) => HTMLElement | undefined;
 type DrawMarker = (key: HTMLElement, sprite: Sprite, x: number, y: number, alpha: number, depth: number) => void;
 type AnnotationFrame = Readonly<{ width: number; height: number; opacity: number; projection: number; markers: number }>;
 
-const flightTiming = { duration: 480, fadeDelay: 40, fadeDuration: 240, blurStart: 45, blurEnd: 290 };
+const flightTiming = { fadeDelay: 40, fadeDuration: 240, blurStart: 45, blurEnd: 290 };
 const blurFrameBudget = 7.5;
 const mutedOpacity = 0.13;
 const placeRadius = 60;
@@ -76,24 +79,36 @@ function regionBounds(region: Region) {
     return bounds;
 }
 
-function sourcePoint({ x, y, z }: Vector3, origin: Vector3): Position {
-    return [x + origin.x, y / heightScale + origin.y, z / worldZDirection + origin.z];
-}
-
-function viewPoint([x, y, z]: Position, origin: Vector3) {
-    return new Vector3(x - origin.x, (y - origin.y) * heightScale, (z - origin.z) * worldZDirection);
-}
-
-export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: number) => void,
-    getInsets: () => { left: number; bottom: number }, initialDark = host.ownerDocument.documentElement.dataset.theme === 'dark') {
+export function createRegionGraphics(host: HTMLDivElement) {
     const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
     const canvas = renderer.domElement;
     canvas.setAttribute('aria-label', 'Regional 3D map');
     canvas.dataset.mapCanvas = '';
     host.appendChild(canvas);
+    return {
+        renderer,
+        sprites: undefined as CanvasSpriteBatch | undefined,
+        dispose() {
+            this.sprites?.dispose();
+            this.sprites = undefined;
+            renderer.dispose();
+            renderer.forceContextLoss();
+            canvas.remove();
+        },
+    };
+}
+
+export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: number) => void,
+    getInsets: () => { left: number; bottom: number }, initialDark = host.ownerDocument.documentElement.dataset.theme === 'dark',
+    sharedGraphics?: ReturnType<typeof createRegionGraphics>, prepared?: Map<number, BufferGeometry>) {
+    const graphics = sharedGraphics ?? createRegionGraphics(host);
+    const { renderer } = graphics;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    renderer.localClippingEnabled = false;
+    const canvas = renderer.domElement;
+    canvas.style.filter = '';
 
     const scene = new Scene();
     const sky = new HemisphereLight('#f5f8ff', '#8e8a87', 0.94);
@@ -107,7 +122,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const origin = bounds.getCenter(new Vector3());
     const lowestY = (bounds.min.y - origin.y) * heightScale;
     const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
-    const world = (position: Position) => viewPoint(position, origin);
+    const world = (position: Position) => projectLayerPoint(position, origin);
     let landmark: ReturnType<typeof createLandmark> | undefined;
     const landmarkMeshes: Mesh[] = [];
     let landmarkRequest: AbortController | undefined;
@@ -116,14 +131,13 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     let mechanismPlayback = false;
     const worldBounds = new Box3();
     const floors = new Map<number, Mesh<BufferGeometry, MeshStandardMaterial>>();
-    const opaqueFloor = createFloorMaterial(origin.y);
+    const solidFloor = createFadingFloorMaterial(origin.y);
     const mutedFloor = createFloorMaterial(origin.y, true);
     mutedFloor.opacity = mutedOpacity;
-    const fadingFloor = createFloorMaterial(origin.y, true);
     for (const batch of region.batches) {
-        const geometry = createFloorGeometry(batch, origin, region.elevation);
+        const geometry = prepared?.get(batch.id) ?? createFloorGeometry(batch, origin, region.elevation);
         worldBounds.union(geometry.boundingBox!);
-        const mesh = new Mesh(geometry, opaqueFloor);
+        const mesh = new Mesh(geometry, solidFloor.material);
         // Keep the batch order where coplanar opaque shards overlap.
         mesh.renderOrder = -1 / (floors.size + 1);
         mesh.castShadow = true;
@@ -139,40 +153,45 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     let basePass: { materials: ReturnType<typeof createFloorSliceMaterials>; overlay: Mesh<BufferGeometry, MeshStandardMaterial> }
         | undefined;
     const previewFloors: Mesh<BufferGeometry, MeshStandardMaterial>[] = [];
-    let previewMaterial: MeshStandardMaterial | undefined;
+    let previewMaterial: ReturnType<typeof createFadingFloorMaterial> | undefined;
+    let previewGeometries: Map<number, BufferGeometry> | undefined;
+    let previewDestination: Region | undefined;
     let occludersDirty = true;
-    let stopPreviewWarmup: (() => void) | undefined;
     const clearPreview = () => {
-        previewMaterial?.dispose();
+        previewMaterial?.material.dispose();
         previewMaterial = undefined;
+        for (const geometry of previewGeometries?.values() ?? []) geometry.dispose();
+        previewGeometries = undefined;
+        previewDestination = undefined;
         if (!previewFloors.length) return;
-        stopPreviewWarmup?.();
-        stopPreviewWarmup = undefined;
         occludersDirty = true;
-        for (const mesh of previewFloors.splice(0)) {
-            scene.remove(mesh);
-            mesh.geometry.dispose();
+        for (const mesh of previewFloors.splice(0)) scene.remove(mesh);
+        if (!disposed) {
+            syncFloorQueries();
+            renderer.shadowMap.needsUpdate = true;
         }
-        syncFloorQueries();
-        renderer.shadowMap.needsUpdate = true;
     };
     const showPreview = (next: Region, frame: Vector3) => {
         clearPreview();
         const bounds = new Box3();
-        previewMaterial = createFloorMaterial(frame.y);
+        const nextOrigin = regionBounds(next).getCenter(new Vector3());
+        previewMaterial = createFadingFloorMaterial(nextOrigin.y, 0);
+        previewGeometries = new Map();
         for (const batch of next.batches) {
-            const geometry = createFloorGeometry(batch, frame, next.elevation);
-            bounds.union(geometry.boundingBox!);
-            const mesh = new Mesh(geometry, previewMaterial);
+            const geometry = createFloorGeometry(batch, nextOrigin, next.elevation);
+            previewGeometries.set(batch.id, geometry);
+            const mesh = new Mesh(geometry, previewMaterial.material);
+            mesh.position.set(nextOrigin.x - frame.x, (nextOrigin.y - frame.y) * heightScale,
+                (nextOrigin.z - frame.z) * worldZDirection);
+            bounds.union(geometry.boundingBox!.clone().translate(mesh.position));
+            mesh.visible = false;
             mesh.renderOrder = -1 / (floors.size + previewFloors.length + 1);
-            mesh.castShadow = true;
             mesh.receiveShadow = true;
             previewFloors.push(mesh);
             scene.add(mesh);
         }
         occludersDirty = true;
         syncFloorQueries();
-        stopPreviewWarmup = floorQueries.warm(previewFloors.map(({ geometry }) => geometry));
         renderer.shadowMap.needsUpdate = true;
         return bounds;
     };
@@ -196,7 +215,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const floorMeshes = Array.from(floors.values());
     const floorQueries = createFloorQueries(floorMeshes);
     const terrain = createTerrainOcclusion(camera, floorQueries);
-    floorQueries.warm(floorMeshes.map(({ geometry }) => geometry));
+    const floorGeometries = floorMeshes.map(({ geometry }) => geometry);
+    const warmFloors = () => floorQueries.warm(floorGeometries);
+    let stopFloorWarmup = warmFloors();
     const syncFloorQueries = () => floorQueries.sync(previewFloors, base && elevationSlice?.sliceBase ? {
         mesh: base, min: (elevationSlice.min - origin.y) * heightScale, max: (elevationSlice.max - origin.y) * heightScale,
     } : null, landmarkMeshes, renderer.localClippingEnabled);
@@ -208,8 +229,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         trackerOrbitPointer = undefined;
         orbitPivot.clear();
     };
-    controls.maxPolarAngle = Math.PI * 0.49;
-    controls.minPolarAngle = 0.12;
     controls.minZoom = 0.3;
     let manualMaxZoom = 16;
     const syncZoomCeiling = () => {
@@ -263,7 +282,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     let disposed = false;
     let onRender: ((time: number, state: AnnotationFrame) => void) | undefined;
     let pickMarker: PickMarker | undefined;
-    let markerSprites: CanvasSpriteBatch | undefined;
+    const spriteKeys = new Set<HTMLElement>();
     let motion: Motion | undefined;
     const startMotion = (next: Motion) => {
         clearOrbitPivot();
@@ -271,18 +290,21 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     };
     let cancelNavigation: (() => void) | undefined;
     let outgoingOpacity = 1;
+    let detailOpacity = 1, landmarkOpacity = 1;
+    let revealStart: number | undefined, landmarkStart: number | undefined;
+    const markerOpacity = () => outgoingOpacity * detailOpacity;
     const annotationFrame = { width: 0, height: 0, opacity: 1, projection: 0, markers: 0 };
     let hoverDirty = false;
     const updateFloorAppearance = () => {
         const opaque = outgoingOpacity === 1;
         mutedFloor.opacity = mutedOpacity * outgoingOpacity;
-        fadingFloor.opacity = outgoingOpacity;
+        solidFloor.setOpacity(outgoingOpacity);
         const slice = basePass && elevationSlice?.sliceBase ? basePass : undefined;
         if (basePass) basePass.overlay.visible = Boolean(slice && outgoingOpacity > 0);
         if (base && basePass) base.customDepthMaterial = slice?.materials.shadow;
         if (slice) {
             slice.materials.muted.opacity = mutedFloor.opacity;
-            slice.materials.fading.opacity = outgoingOpacity;
+            slice.materials.setOpacity(outgoingOpacity);
         }
         let batchIndex = 0;
         for (const [id, mesh] of floors) {
@@ -294,11 +316,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             mesh.castShadow = castsShadow;
             mesh.receiveShadow = !muted;
             const wroteDepth = mesh.visible && mesh.material.depthWrite;
-            mesh.visible = outgoingOpacity > 0;
-            mesh.material = sliced ? (opaque ? sliced.materials.opaque : sliced.materials.fading) :
-                muted ? mutedFloor : opaque ? opaqueFloor : fadingFloor;
+            mesh.visible = outgoingOpacity > .001;
+            mesh.material = sliced ? sliced.materials.opaque : muted ? mutedFloor : solidFloor.material;
             batchIndex++;
-            mesh.renderOrder = castsShadow ? -1 / batchIndex : 0;
+            mesh.renderOrder = muted ? 0 : -1 / batchIndex;
             occludersDirty ||= wroteDepth !== (mesh.visible && mesh.material.depthWrite);
         }
         syncFloorQueries();
@@ -325,16 +346,35 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         if (opacity === outgoingOpacity) return;
         outgoingOpacity = opacity;
         updateFloorAppearance();
+        updateDetailOpacity();
+    };
+    const updateDetailOpacity = () => {
+        const opacity = markerOpacity();
         facilities.fade(opacity);
         behavior.fade(opacity);
+        mechanisms?.fade(opacity);
+        landmark?.fade(opacity * landmarkOpacity);
+    };
+    const reveal = (enabled?: boolean) => {
+        if (!enabled || reducedMotion.matches) return;
+        stopFloorWarmup();
+        revealStart = performance.now();
+        detailOpacity = 0;
+        updateDetailOpacity();
+    };
+    const fadeProgress = (elapsed: number, duration: number) => {
+        const t = reducedMotion.matches ? 1 : Math.max(0, Math.min(1, elapsed / duration));
+        return t * t * (3 - 2 * t);
     };
     const setFlightBlur = (radius = 0) => {
         const filter = radius > 0 ? `blur(${radius}px)` : '';
         if (canvas.style.filter !== filter) canvas.style.filter = filter;
     };
     const restoreMarkerContext = () => {
-        markerSprites?.dispose();
-        markerSprites = undefined;
+        graphics.sprites?.dispose();
+        graphics.sprites = undefined;
+        spriteKeys.clear();
+        renderer.shadowMap.needsUpdate = true;
         invalidate();
     };
     canvas.addEventListener('webglcontextrestored', restoreMarkerContext);
@@ -360,14 +400,14 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     let zoomEndTimer: number | undefined;
     const readView = (): View => ({ eye: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom });
     const saveCamera = (view: View): LayerCamera => ({
-        eye: sourcePoint(view.eye, origin),
-        target: sourcePoint(view.target, origin),
+        eye: unprojectLayerPoint(view.eye, origin),
+        target: unprojectLayerPoint(view.target, origin),
         height: frameHeight / view.zoom,
     });
-    const restoreCamera = (view: LayerCamera): View => ({
+    const restoreCamera = (view: LayerCamera, handoff = false): View => ({
         eye: world(view.eye),
         target: world(view.target),
-        zoom: Math.max(controls.minZoom, Math.min(manualMaxZoom, frameHeight / view.height)),
+        zoom: handoff ? frameHeight / view.height : Math.max(controls.minZoom, Math.min(manualMaxZoom, frameHeight / view.height)),
     });
     let trackerView: TrackerView | undefined;
     let pendingTrackerView: TrackerView | undefined;
@@ -400,7 +440,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         if (!suppressViewChange && !cancelNavigation) events.fire('viewchange');
         invalidate();
     };
-    const applyView = (view: View, source: 'script' | 'manual' | 'tracker' = 'script') => {
+    const applyView = (view: View, source: 'script' | 'manual' | 'tracker' | 'handoff' = 'script') => {
         rememberOnControlChange = false;
         if (source !== 'tracker') {
             orbitAnimating = false;
@@ -418,8 +458,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             if (source === 'manual') eligiblePose = true;
             camera.position.copy(view.eye);
             controls.target.copy(view.target);
-            // Only the tracker can increase zoom above the manual limit.
-            camera.zoom = source === 'tracker' ? view.zoom : Math.min(view.zoom, controls.maxZoom);
+            const preserveZoom = source === 'tracker' || source === 'handoff';
+            camera.zoom = preserveZoom ? view.zoom : Math.min(view.zoom, controls.maxZoom);
+            if (source === 'handoff') camera.far = Math.max(camera.far, view.eye.distanceTo(overviewTarget) + span * 2);
             syncZoomCeiling();
             camera.updateProjectionMatrix();
             // The last step of a motion can be too small for a controls change event.
@@ -446,10 +487,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const addMarkerSprite: DrawMarker = (key, sprite, x, y, alpha, depth) => {
         // Use the same small clearance as pointer picking for points authored inside a surface.
         const nearBias = 2 * anchorClearance / (camera.far - camera.near);
-        markerSprites?.add(key, sprite, x, y, alpha * outgoingOpacity, Math.max(-1, depth - nearBias));
+        graphics.sprites?.add(key, sprite, x, y, alpha * markerOpacity(), Math.max(-1, depth - nearBias));
+        spriteKeys.add(key);
     };
-    const flightStart = new Spherical();
-    const flightEnd = new Spherical();
+    const interpolateOrbit = createOrbitInterpolation();
     const animatedView = { eye: new Vector3(), target: new Vector3(), zoom: 1 };
     let previousZoom = camera.zoom;
     let previousCalls = -1;
@@ -463,6 +504,20 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const render = (time: number) => {
         cancelTrackerWork();
         const previousRevision = floorQueries.revision;
+        if (revealStart !== undefined || landmarkStart !== undefined) {
+            if (revealStart !== undefined) {
+                detailOpacity = fadeProgress(time - revealStart, 200);
+                if (detailOpacity === 1) {
+                    revealStart = undefined;
+                    if (!cancelNavigation) stopFloorWarmup = warmFloors();
+                }
+            }
+            if (landmarkStart !== undefined) {
+                landmarkOpacity = fadeProgress(time - landmarkStart, 220);
+                if (landmarkOpacity === 1) landmarkStart = undefined;
+            }
+            updateDetailOpacity();
+        }
         const animatingLandmark = landmark?.update(time, mechanismPlayback && !cancelNavigation);
         syncFloorQueries();
         trackerBudget.beginFrame(time);
@@ -521,34 +576,40 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             { eye: camera.position, target: controls.target, zoom: camera.zoom }, canTrack);
         if (motion) {
             const { from, to, navigation, remember } = motion;
-            const duration = navigation ? flightTiming.duration : 440;
+            const duration = navigation?.duration ?? 440;
             const t = reducedMotion.matches ? 1 : Math.max(0, Math.min(1, (time - motion.start) / duration));
             const ease = t * t * (3 - 2 * t);
             if (navigation) {
                 const elapsed = t * duration;
-                const fade = Math.max(0, Math.min(1, (elapsed - flightTiming.fadeDelay) / flightTiming.fadeDuration));
-                fadeSource(1 - fade * fade * (3 - 2 * fade));
+                fadeSource(1 - fadeProgress(elapsed - flightTiming.fadeDelay,
+                    Math.max(flightTiming.fadeDuration, duration * .58)));
+                if (previewMaterial) {
+                    const opacity = fadeProgress(elapsed, duration * .78);
+                    previewMaterial.setOpacity(opacity);
+                    for (const mesh of previewFloors) {
+                        mesh.visible = opacity > .001;
+                        if (!mesh.castShadow && opacity === 1) {
+                            mesh.castShadow = true;
+                            renderer.shadowMap.needsUpdate = true;
+                        }
+                    }
+                }
                 sampleFlightBlur(navigation, time, elapsed);
             }
             if (t >= 1) {
                 finish = navigation?.finish;
                 motion = undefined;
             }
-            const target = animatedView.target.copy(from.target).lerp(to.target, ease);
-            const eye = animatedView.eye.copy(from.eye).lerp(to.eye, ease);
+            const { eye, target } = animatedView;
             if (navigation) {
-                // Keep the orbit radius even when the starting view faces away from the destination.
-                flightStart.setFromVector3(eye.copy(from.eye).sub(from.target));
-                flightEnd.setFromVector3(eye.copy(to.eye).sub(to.target));
-                const turn = flightEnd.theta - flightStart.theta;
-                const shortestTurn = Math.atan2(Math.sin(turn), Math.cos(turn));
-                eye.setFromSphericalCoords(
-                    flightStart.radius + (flightEnd.radius - flightStart.radius) * ease,
-                    flightStart.phi + (flightEnd.phi - flightStart.phi) * ease,
-                    flightStart.theta + shortestTurn * ease,
-                ).add(target);
+                interpolateOrbit(eye, target, from, to, ease);
+                animatedView.zoom = from.zoom * (to.zoom / from.zoom) ** ease /
+                    (1 + navigation.zoomArc * 4 * ease * (1 - ease));
+            } else {
+                target.lerpVectors(from.target, to.target, ease);
+                eye.lerpVectors(from.eye, to.eye, ease);
+                animatedView.zoom = from.zoom + (to.zoom - from.zoom) * ease;
             }
-            animatedView.zoom = from.zoom + (to.zoom - from.zoom) * ease;
             applyView(animatedView, t >= 1 && remember && !trackerView?.follow ? 'manual' : 'script');
         } else if (tracked.pose) {
             const view = tracked.pose;
@@ -612,9 +673,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             lastProjectionInverse.copy(camera.projectionMatrixInverse);
         }
         if (cameraChanged || occludersDirty) terrain.update();
-        if (cameraChanged || occludersDirty || annotationFrame.opacity !== outgoingOpacity) {
+        if (cameraChanged || occludersDirty || annotationFrame.opacity !== markerOpacity()) {
             annotationFrame.projection += 1;
-            annotationFrame.opacity = outgoingOpacity;
+            annotationFrame.opacity = markerOpacity();
         }
         occludersDirty = false;
         onRender?.(time, annotationFrame);
@@ -637,7 +698,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         const resumeFollow = !orbitPivot.isSettling && trackerCamera.finishOrbit(readView());
         notifyGesture();
         if (motion || orbitAnimating || animatingMechanisms || animatingLandmark || animatingBehavior || animatingTracker ||
-            resumeFollow || themeBlend.animating) invalidate();
+            resumeFollow || themeBlend.animating || revealStart !== undefined || landmarkStart !== undefined) invalidate();
     };
     function invalidate() {
         if (!disposed && !frame) frame = requestAnimationFrame(render);
@@ -665,14 +726,17 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const fit = (meshes: Iterable<Mesh<BufferGeometry>>, inset?: { left: number; bottom: number }, view = camera) => {
         const projectedBounds = new Box3();
         view.updateMatrixWorld();
-        const inverse = view.matrixWorldInverse;
+        const inverse = new Matrix4();
         const point = new Vector3();
-        const prepared: BufferGeometry[] = [];
-        for (const { geometry } of meshes) {
+        const fitted: Mesh<BufferGeometry>[] = [];
+        for (const mesh of meshes) {
+            const { geometry } = mesh;
+            mesh.updateWorldMatrix(true, false);
+            inverse.multiplyMatrices(view.matrixWorldInverse, mesh.matrixWorld);
             const fitPoints = getFloorFitPoints(geometry);
             if (fitPoints) {
                 for (const vertex of fitPoints) projectedBounds.expandByPoint(point.copy(vertex).applyMatrix4(inverse));
-                prepared.push(geometry);
+                fitted.push(mesh);
                 continue;
             }
             const positions = geometry.getAttribute('position');
@@ -680,7 +744,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 projectedBounds.expandByPoint(point.fromBufferAttribute(positions, i).applyMatrix4(inverse));
             }
         }
-        for (const geometry of prepared) refineFloorFitBounds(geometry, projectedBounds, inverse);
+        for (const mesh of fitted) {
+            inverse.multiplyMatrices(view.matrixWorldInverse, mesh.matrixWorld);
+            refineFloorFitBounds(mesh.geometry, projectedBounds, inverse);
+        }
         return fitProjectedBounds(projectedBounds, inset, view);
     };
     const tierMeshes = (tier: number) => [...floors].filter(([id]) => tierById.get(id) === tier).map(([, mesh]) => mesh);
@@ -1088,11 +1155,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     canvas.addEventListener('lostpointercapture', lostCapture);
     window.addEventListener('blur', cancelPointers);
     // A native click handler makes the canvas a tap target alongside the DOM labels.
-    canvas.addEventListener('click', () => {
+    const pointerClick = () => {
         const marker = pendingMarker;
         pendingMarker = undefined;
         marker?.click();
-    });
+    };
+    canvas.addEventListener('click', pointerClick);
 
     const zoom = Object.assign(events, {
         options: { zoomSnap: 0 },
@@ -1236,7 +1304,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 landmarkRequest = request;
                 void loadLandmark(region, request.signal).then((geometry) => {
                     if (!geometry || request.signal.aborted) return;
-                    landmark = createLandmark(geometry, viewPoint([0, 0, 0], origin), lowestY);
+                    landmark = createLandmark(geometry, projectLayerPoint([0, 0, 0], origin), lowestY);
+                    if (!reducedMotion.matches) {
+                        landmarkStart = performance.now();
+                        landmarkOpacity = 0;
+                    }
+                    updateDetailOpacity();
                     scene.add(landmark.group);
                     landmark.group.traverse((object) => {
                         if (object instanceof Mesh) landmarkMeshes.push(object);
@@ -1269,12 +1342,13 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         },
         hoveredMarker,
         drawMarkerSprites(count: number, draw: (add: DrawMarker) => void) {
+            if (disposed || !count) return;
             const context = renderer.getContext() as WebGL2RenderingContext;
-            if (!count || context.isContextLost()) return;
+            if (context.isContextLost()) return;
             // The shared sprite atlas draws directly into Three's multisampled framebuffer.
             renderer.resetState();
             try {
-                markerSprites ??= CanvasSpriteBatch.withDepth(context);
+                const markerSprites = graphics.sprites ??= CanvasSpriteBatch.withDepth(context);
                 markerSprites.begin(canvas.width, canvas.height, renderer.getPixelRatio(), count);
                 draw(addMarkerSprite);
                 markerSprites.end();
@@ -1282,7 +1356,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 renderer.resetState();
             }
         },
-        releaseMarkerSprite(key: HTMLElement) { markerSprites?.release(key); },
+        releaseMarkerSprite(key: HTMLElement) {
+            if (spriteKeys.delete(key)) graphics.sprites?.release(key);
+        },
         zoom,
         resetView() {
             if (cancelNavigation) return;
@@ -1314,9 +1390,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             const nextSize = bounds.getSize(new Vector3());
             const nextSpan = Math.max(nextSize.x, nextSize.y, nextSize.z);
             const nextOffset = cameraDirection.clone().multiplyScalar(nextSpan * 2);
-            const entrance = destination.arrival && viewPoint(destination.arrival, frame);
+            const entrance = destination.arrival && projectLayerPoint(destination.arrival, frame);
             const fit = () => getOverviewView(previewFloors, center, nextOffset, entrance);
             const to = fit();
+            const crossing = from.target.distanceTo(to.target) / (frameHeight / from.zoom);
+            const duration = 400 + 420 * Math.min(1, crossing / 2);
+            const zoomArc = Math.min(1.1, crossing * .55);
             const far = camera.far;
             camera.far = Math.max(far, from.eye.distanceTo(center) + nextSpan * 2,
                 to.eye.distanceTo(overviewTarget) + span * 2);
@@ -1335,43 +1414,62 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                         fadeSource(1);
                         setFlightBlur();
                         applyView(from);
+                        if (revealStart === undefined) stopFloorWarmup = warmFloors();
                         invalidate();
                     }
                     resolve(undefined);
                 };
+                stopFloorWarmup();
                 cancelNavigation = abort;
                 signal.addEventListener('abort', abort, { once: true });
                 startMotion({
                     from, to, start: performance.now(),
                     navigation: {
-                        fit,
-                        finish: (view) => resolve({ target: sourcePoint(view.target, frame), height: frameHeight / view.zoom }),
+                        fit, duration, zoomArc,
+                        finish: (view) => {
+                            previewDestination = next;
+                            resolve({
+                                eye: unprojectLayerPoint(view.eye, frame), target: unprojectLayerPoint(view.target, frame),
+                                height: frameHeight / view.zoom,
+                            });
+                        },
                         blur: { fastFrames: 0 },
                     },
                 });
                 invalidate();
             });
         },
-        open(position?: Position, view?: RegionView) {
+        takePreparedRegion(next: Region) {
+            if (previewDestination !== next) return;
+            const geometries = previewGeometries;
+            previewGeometries = undefined;
+            previewDestination = undefined;
+            return geometries;
+        },
+        open(position?: Position, view?: RegionView, options?: { reveal?: boolean }) {
             if (view) {
                 const target = world(view.target);
-                applyView({ eye: target.clone().add(offset), target, zoom: frameHeight / view.height });
+                applyView({ eye: view.eye ? world(view.eye) : target.clone().add(offset), target, zoom: frameHeight / view.height },
+                    view.eye ? 'handoff' : 'script');
             } else {
                 applyView(getOverviewView(floors.values(), overviewTarget, offset, position && world(position)));
             }
+            reveal(options?.reveal);
             invalidate();
         },
-        restore(view: LayerView) {
+        restore(view: LayerView, options?: { reveal?: boolean }) {
             activeFloor = view.floor;
             automaticFloorReset = false;
             overview = view.overview ? restoreCamera(view.overview) : readView();
             eligibleOverview = Boolean(view.overview) || eligiblePose;
             updateFloorAppearance();
             updateConnections(activeFloor);
-            applyView(restoreCamera(view));
+            applyView(restoreCamera(view, options?.reveal), options?.reveal ? 'handoff' : 'script');
+            reveal(options?.reveal);
             invalidate();
         },
         snapshotView, snapshotRememberedView,
+        snapshotLiveCamera: () => saveCamera(readView()),
         onViewChange(listener: () => void) {
             events.on('viewchange', listener);
             return () => events.off('viewchange', listener);
@@ -1415,6 +1513,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             };
         },
         dispose() {
+            if (disposed) return;
             disposed = true;
             themeBlend.dispose();
             detachListeners.clear();
@@ -1428,6 +1527,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             pickMarker = undefined;
             cancelAnimationFrame(frame);
             canvas.removeEventListener('webglcontextrestored', restoreMarkerContext);
+            canvas.removeEventListener('pointerdown', pointerDown, true);
+            canvas.removeEventListener('pointermove', pointerMove);
+            canvas.removeEventListener('wheel', pointerWheel, true);
+            canvas.removeEventListener('pointerleave', pointerLeave);
+            canvas.removeEventListener('lostpointercapture', lostCapture);
+            canvas.removeEventListener('click', pointerClick);
             canvas.ownerDocument.removeEventListener('pointermove', pointerDrag, true);
             canvas.ownerDocument.removeEventListener('pointerup', pointerUp, true);
             canvas.ownerDocument.removeEventListener('pointercancel', pointerCancel, true);
@@ -1439,6 +1544,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             window.removeEventListener('resize', resize);
             window.removeEventListener('scroll', cacheCanvasRect, true);
             controls.dispose();
+            for (const id of pointers.keys()) {
+                if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+            }
+            pointers.clear();
             clearPreview();
             floorQueries.dispose();
             landmarkRequest?.abort();
@@ -1454,12 +1563,12 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 basePass = undefined;
             }
             for (const mesh of floors.values()) mesh.geometry.dispose();
-            for (const material of [opaqueFloor, mutedFloor, fadingFloor]) material.dispose();
-            markerSprites?.dispose();
+            solidFloor.material.dispose();
+            mutedFloor.dispose();
+            for (const key of spriteKeys) graphics.sprites?.release(key);
+            spriteKeys.clear();
             key.shadow.dispose();
-            renderer.dispose();
-            renderer.forceContextLoss();
-            canvas.remove();
+            if (!sharedGraphics) graphics.dispose();
         },
     };
 }

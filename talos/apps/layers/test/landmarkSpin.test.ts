@@ -3,7 +3,11 @@ import { test } from 'node:test';
 import { Mesh, Vector3, type MeshStandardMaterial } from 'three';
 import { heightScale, worldZDirection } from '../src/floorMesh.ts';
 import { createLandmark } from '../src/landmarkScene.ts';
-import type { Landmark } from '../src/region';
+import { importModule } from './importModule.ts';
+import * as mechanismPath from '../src/mechanismPath.ts';
+import * as floorMesh from '../src/floorMesh.ts';
+import * as landmarkMaterial from '../src/landmarkMaterial.ts';
+import type { Region, Landmark } from '../src/region';
 
 test('rotates the landmark about its scaled map pivot without stretching the wheel', () => {
     const mesh = {
@@ -30,6 +34,18 @@ test('rotates the landmark about its scaled map pivot without stretching the whe
     const [plane] = material.clippingPlanes!;
     assert.equal(plane.distanceToPoint(new Vector3(0, 21, 0)), -1);
     assert.equal(plane.distanceToPoint(new Vector3(0, 23, 0)), 1);
+
+    const authored = material.opacity;
+    landmark.fade(.5);
+    assert.equal(material.opacity, authored * .5);
+    assert.equal(material.clippingPlanes![0], plane);
+    assert.equal(material.depthWrite, false);
+    landmark.fade(0);
+    assert.equal(rotor.visible, false);
+    assert.equal(landmark.update(1200, true), false);
+    landmark.fade(1);
+    assert.equal(material.opacity, authored);
+    assert.equal(rotor.visible, true);
 
     const paused = rotor.quaternion.clone();
     landmark.group.visible = false;
@@ -68,4 +84,53 @@ test('follows the authored vertical rotor angles across the wrap and keeps the b
     landmark.update(300, true);
     assert(new Vector3(1, 0, 0).applyQuaternion(rotor.quaternion).distanceTo(new Vector3(1, 0, 0)) < 1e-8);
     landmark.dispose();
+});
+
+test('mechanism fade preserves path and wheel toggles, focused floors and authored depth writes', async (t) => {
+    const { createMechanismLayer }: typeof import('../src/mechanismScene.ts') = await importModule(t,
+        new URL('../src/mechanismScene.ts', import.meta.url), {
+            './floorMesh': floorMesh,
+            './mechanismPath': mechanismPath,
+            './landmarkMaterial': landmarkMaterial,
+            './elevationCursor': { elevationMatchesMechanism: () => true },
+        });
+    const data = { mechanisms: [
+        { id: 'rock', kind: 'rock', floors: [1], path: [[0, 0, 0], [50, 0, 0]], rate: 10, mode: 'loop',
+            vertices: [0, 0, 0, 1, 0, 0, 0, 0, 1], indices: [0, 2, 1] },
+        { id: 'wheel', kind: 'wheel', floors: [2], center: [0, 0, 0], axis: [0, 1, 0],
+            radius: 8, halfWidth: 1, period: 10, sign: 1 },
+    ] } satisfies Pick<Region, 'mechanisms'>;
+    const mechanisms = createMechanismLayer(data as Region, (point) => new Vector3(...point), new Map([[1, 1], [2, 2]]));
+    t.after(() => mechanisms.dispose());
+    const [rock, wheel, paths] = mechanisms.group.children;
+    const firstMaterial = (node: typeof rock) => {
+        let result: MeshStandardMaterial | undefined;
+        node.traverse((child) => {
+            if (child instanceof Mesh) result ??= child.material as MeshStandardMaterial;
+        });
+        assert(result);
+        return result;
+    };
+    const rockMaterial = firstMaterial(rock), wheelMaterial = firstMaterial(wheel);
+    mechanisms.focus(1);
+    mechanisms.setPathsVisible(false);
+    mechanisms.showWheelLandmarks(false);
+    mechanisms.fade(.4);
+    assert.equal(rockMaterial.opacity, .4);
+    assert.equal(rockMaterial.depthWrite, false);
+    assert.equal(wheelMaterial.opacity, .48 * .4);
+    mechanisms.fade(0);
+    assert.equal(mechanisms.group.visible, false);
+    mechanisms.fade(1);
+    assert.equal(mechanisms.group.visible, true);
+    assert.equal(rockMaterial.depthWrite, true);
+    assert.equal(wheelMaterial.depthWrite, false);
+    assert.equal(wheel.visible, false);
+    assert.equal(paths.visible, false);
+    mechanisms.showWheelLandmarks(true);
+    assert.equal(wheel.visible, false, 'the wheel remains off the focused floor');
+    mechanisms.focus(2);
+    assert.equal(wheel.visible, true);
+    assert.equal(rock.visible, false);
+    assert.equal(paths.visible, false);
 });

@@ -25,10 +25,12 @@ vi.mock('@/pages/uiOverlay/UIOverlay', () => ({ default: ({ visible, onToggleUI,
     <button onClick={() => onSelectView('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5', layerMode: 'region' })}>Preview point</button>
     <button onClick={() => onSelectView('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5' })}>Open Layers</button>
 </div> }));
-vi.mock('../../apps/layers/src/LayerSurface', () => ({ default: ({ entryScope, onSelectView }: {
+vi.mock('../../apps/layers/src/LayerSurface', () => ({ default: ({ entryScope, onSelectView, onSyncRegionScope }: {
+    onSyncRegionScope: (scope: MapScope) => void;
     entryScope: MapScope; onSelectView: (view: MapView, scope: MapScope) => void;
 }) => <div data-testid="layers" data-mode={entryScope.layerMode}>
     <button onClick={() => onSelectView('map', { regionKey: 'Dijiang', subregionKey: null })}>Open Dijiang</button>
+    <button onClick={() => onSyncRegionScope({ regionKey: 'Wuling', subregionKey: 'WL_11', layerMode: 'region' })}>Sync Wuling</button>
 </div> }));
 vi.mock('@/pages/sideBar/sideBar', () => ({ default: ({ visible }: { visible: boolean }) => <aside data-testid="sidebar" data-visible={visible} /> }));
 vi.mock('@/pages/domain/domain', () => ({ default: () => <div>Domain notice</div> }));
@@ -198,4 +200,22 @@ it('keeps a programmatic planar region jump separate from the target’s saved L
     expect(useLayerStore.getState()).toMatchObject({
         satellite: false, regionViews: { Valley_4: 'satellite', Wuling: 'layers' }, layerModes: { Wuling: 'mesh' },
     });
+});
+
+it('updates the top-level scope on the mounted Layers surface and still handles popstate', async () => {
+    useLayerStore.setState({ layerModes: { Valley_4: 'dial' } });
+    render(<MapPage />);
+    await act(async () => { fireEvent.click(screen.getByText('Open Layers')); await vi.dynamicImportSettled(); });
+    const mounted = screen.getByTestId('layers');
+    const prior = window.history.state as Parameters<typeof readMapHistory>[0];
+    fireEvent.click(screen.getByText('Sync Wuling'));
+    expect(screen.getByTestId('layers')).toBe(mounted);
+    expect(useRegion.getState()).toMatchObject({ currentRegionKey: 'Wuling', currentSubregionKey: 'WL_11' });
+    expect(mounted.dataset.mode).toBe('region');
+    act(() => {
+        window.history.replaceState(prior, '', '/layer/');
+        window.dispatchEvent(new PopStateEvent('popstate', { state: prior }));
+    });
+    expect(screen.getByTestId('layers').dataset.mode).toBe('dial');
+    expect(useRegion.getState().currentRegionKey).toBe('Valley_4');
 });

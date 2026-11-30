@@ -30,7 +30,11 @@ export interface LayerSnapshot {
 
 export interface WorldView {
     target: Position;
+    // Legacy snapshots measured zoom against Terrain's unscaled board extent.
     zoom: number;
+    eye?: Position;
+    height?: number;
+    version?: 2;
 }
 
 export interface DialView {
@@ -56,7 +60,10 @@ const isLayerSnapshot = (snapshot: LayerSnapshot | undefined): snapshot is Layer
         (snapshot.view.overview === undefined || isLayerCamera(snapshot.view.overview)));
 
 const isWorldView = (view: WorldView | undefined): view is WorldView =>
-    Boolean(view && isPosition(view.target) && Number.isFinite(view.zoom) && view.zoom > 0);
+    Boolean(view && isPosition(view.target) && Number.isFinite(view.zoom) && view.zoom > 0 &&
+        (view.version === undefined || view.version === 2) &&
+        (view.eye === undefined || (isPosition(view.eye) && !view.eye.every((value, i) => value === view.target[i]))) &&
+        (view.height === undefined || (Number.isFinite(view.height) && view.height > 0)));
 
 const isDialView = (view: DialView | undefined): view is DialView =>
     Boolean(view && Array.isArray(view.center) && view.center.length === 2 && view.center.every(Number.isFinite) &&

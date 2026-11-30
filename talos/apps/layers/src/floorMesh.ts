@@ -1,12 +1,20 @@
 import { Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshDepthMaterial, MeshStandardMaterial, NoBlending, RGBADepthPacking, Vector2, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
 import { elevationColor } from './elevation.ts';
-import type { Region } from './region';
+import type { Position, Region } from './region';
 
 export const heightScale = 1.6;
 // The main map uses Unity +Z as north. Three.js looks down from +Z,
 // so display Unity +Z as -Z and keep Unity +X on the right.
 export const worldZDirection = -1;
 export const cameraDirection = new Vector3(0.73, 0.59, 1).normalize();
+
+export function projectLayerPoint([x, y, z]: Position, origin: Vector3) {
+    return new Vector3(x - origin.x, (y - origin.y) * heightScale, (z - origin.z) * worldZDirection);
+}
+
+export function unprojectLayerPoint({ x, y, z }: Vector3, origin: Vector3): Position {
+    return [x + origin.x, y / heightScale + origin.y, z / worldZDirection + origin.z];
+}
 
 const rimDepth = 1.25;
 const rimsByBatch = new WeakMap<Region['batches'][number], Uint32Array>();
@@ -256,8 +264,39 @@ function clipElevation(shader: WebGLProgramParametersWithUniforms, band: Vector2
     );
 }
 
+// Suppress contours on level decks and when adjacent lines would alias.
+const contourGLSL = `
+    float elevationContour(float interval) {
+        float gradient = fwidth(vElevation);
+        float distanceToContour = abs(fract(vElevation / interval + 0.5) - 0.5) * interval;
+        return (1.0 - smoothstep(0.0, clamp(gradient, 0.22, 1.25), distanceToContour))
+            * smoothstep(0.06, 0.34, gradient) * (1.0 - smoothstep(3.0, 8.0, gradient));
+    }
+`;
+
+function addContours(shader: WebGLProgramParametersWithUniforms, shading: string) {
+    const marker = 'varying float vElevation;';
+    shader.fragmentShader = shader.fragmentShader
+        .replace(marker, marker + contourGLSL)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + shading);
+}
+
+function addDitherFade(shader: WebGLProgramParametersWithUniforms, opacity: { value: number }) {
+    shader.uniforms.fadeOpacity = opacity;
+    shader.fragmentShader = `uniform float fadeOpacity;
+        int bayer2(ivec2 p) { return ((p.x ^ p.y) << 1) | p.y; }
+    ` + shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+        #include <clipping_planes_fragment>
+        if (fadeOpacity < 0.999) {
+            ivec2 p = ivec2(gl_FragCoord.xy) & 3;
+            int rank = 4 * bayer2(p & 1) + bayer2(p >> 1);
+            if (fadeOpacity < (float(rank) + 0.5) / 16.0) discard;
+        }
+    `);
+}
+
 export function createFloorMaterial(originY: number, transparent = false,
-    slice?: { band: Vector2; keepOutside?: boolean }): MeshStandardMaterial {
+    slice?: { band: Vector2; keepOutside?: boolean }, fade?: { value: number }): MeshStandardMaterial {
     const material = new MeshStandardMaterial({
         // Open decks and steep slopes can expose backs to the camera and key light.
         vertexColors: true, side: DoubleSide, roughness: 0.86, metalness: 0, forceSinglePass: true,
@@ -266,29 +305,56 @@ export function createFloorMaterial(originY: number, transparent = false,
     // Three already disables blending for opaque materials. Setting it explicitly lets all floor passes share
     // the shader that honors opacity, while keeping the opaque render queue and depth writes.
     if (!transparent) material.blending = NoBlending;
-    material.customProgramCacheKey = () => !slice ? 'layers-floor-contours' :
-        slice.keepOutside ? 'layers-floor-slice-outside' : 'layers-floor-slice-inside';
+    const variant = !slice ? 'layers-floor-contours' : slice.keepOutside ? 'layers-floor-slice-outside' : 'layers-floor-slice-inside';
+    material.customProgramCacheKey = () => fade ? variant + '-fade' : variant;
     material.onBeforeCompile = (shader) => {
         addElevation(shader, originY);
         if (slice) clipElevation(shader, slice.band, slice.keepOutside);
-        // Draw antialiased contours only where height changes across the surface.
-        // A level deck stays solid even if it lies exactly on a contour.
-        shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-                float heightGradient = fwidth(vElevation);
-                float distanceToContour = abs(fract(vElevation / 12.0 + 0.5) - 0.5) * 12.0;
-                float contourWidth = max(0.22, min(heightGradient, 1.25));
-                float contour = 1.0 - smoothstep(0.0, contourWidth, distanceToContour);
-                diffuseColor.rgb *= 1.0 - 0.30 * contour * smoothstep(0.06, 0.34, heightGradient)
-                    * (1.0 - smoothstep(3.0, 8.0, heightGradient));
-            `);
+        if (fade) addDitherFade(shader, fade);
+        addContours(shader, 'diffuseColor.rgb *= 1.0 - 0.30 * elevationContour(12.0);');
     };
     return material;
 }
 
+export function createFadingFloorMaterial(originY: number, opacity = 1, band?: Vector2) {
+    const fadeOpacity = { value: opacity };
+    const material = createFloorMaterial(originY, false, band && { band }, fadeOpacity);
+    return { material, setOpacity: (opacity: number) => { fadeOpacity.value = opacity; } };
+}
+
+export function createWorldTerrainMaterial(originY: number) {
+    const material = new MeshStandardMaterial({
+        vertexColors: true, side: DoubleSide, roughness: .86, forceSinglePass: true, blending: NoBlending,
+    });
+    const uniforms = { hover: { value: 0 }, dim: { value: 0 }, themeMix: { value: 0 }, fadeOpacity: { value: 1 } };
+    material.customProgramCacheKey = () => 'layers-terrain-contours';
+    material.onBeforeCompile = (shader) => {
+        addElevation(shader, originY);
+        addDitherFade(shader, uniforms.fadeOpacity);
+        Object.assign(shader.uniforms, uniforms);
+        shader.fragmentShader = 'uniform float hover, dim, themeMix;\n' + shader.fragmentShader;
+        addContours(shader, `
+            float lines = max(0.24 * elevationContour(12.0), 0.42 * elevationContour(60.0));
+            diffuseColor.rgb *= 1.0 - lines * mix(1.0, 0.7, themeMix);
+        `);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `
+            vec3 reliefNormal = transformNormalByInverseViewMatrix(normal, viewMatrix);
+            diffuseColor.rgb *= (1.0 - 0.14 * (1.0 - abs(reliefNormal.y))) * (1.0 - 0.28 * dim);
+            totalEmissiveRadiance += vec3(0.34, 0.19, 0.05) * hover * mix(0.75, 1.05, themeMix);
+            #include <lights_physical_fragment>
+        `);
+    };
+    return {
+        material, uniforms,
+        setOpacity(opacity: number) { uniforms.fadeOpacity.value = opacity; },
+    };
+}
+
+export type WorldTerrainMaterial = ReturnType<typeof createWorldTerrainMaterial>;
+
 export function createFloorSliceMaterials(originY: number) {
     const band = new Vector2();
-    const opaque = createFloorMaterial(originY, false, { band });
-    const fading = createFloorMaterial(originY, true, { band });
+    const { material: opaque, setOpacity } = createFadingFloorMaterial(originY, 1, band);
     const muted = createFloorMaterial(originY, true, { band, keepOutside: true });
     const shadow = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
     shadow.customProgramCacheKey = () => 'layers-floor-slice-shadow';
@@ -296,7 +362,7 @@ export function createFloorSliceMaterials(originY: number) {
         addElevation(shader, originY);
         clipElevation(shader, band);
     };
-    return { band, opaque, muted, fading, shadow, dispose() {
-        for (const material of [opaque, muted, fading, shadow]) material.dispose();
+    return { band, opaque, muted, shadow, setOpacity, dispose() {
+        for (const material of [opaque, muted, shadow]) material.dispose();
     } };
 }

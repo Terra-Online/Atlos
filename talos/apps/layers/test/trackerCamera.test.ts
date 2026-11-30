@@ -477,6 +477,8 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     });
     setGlobal(t, 'cancelAnimationFrame', (id: number) => { frames.delete(id); });
     let renderedCamera: Three.OrthographicCamera | undefined;
+    const landmarkFade = t.mock.fn<(value: number) => void>();
+    const facilityFade = t.mock.fn<(value: number) => void>();
     const bridgeColor = new Three.Color();
     const renderedBridge = new Three.Color();
     let facilityMix: number;
@@ -508,7 +510,8 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     const noop = () => {};
     const insets = { left: 120, bottom: 130 };
     let notifyInsets = noop;
-    const { createScene }: typeof import('../src/scene.ts') = await importModule(t,
+    const builtFloor = t.mock.fn(floorMesh.createFloorGeometry);
+    const { createRegionGraphics, createScene }: typeof import('../src/scene.ts') = await importModule(t,
         new URL('../src/scene.ts', import.meta.url), {
             three: { ...Three, WebGLRenderer: Renderer },
             leaflet: { Evented: class extends EventEmitter { fire(name: string) { this.emit(name); } } },
@@ -522,7 +525,7 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
             '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
             './region': { loadLandmark: async () => landmarkGroup },
             './landmarkScene': { createLandmark: () => ({
-                group: landmarkGroup, hasClipping: false, restart: noop, dispose: noop,
+                group: landmarkGroup, hasClipping: false, fade: landmarkFade, restart: noop, dispose: noop,
                 update(_time: number, playing: boolean) {
                     if (playing) landmarkGroup!.children[1].rotation.y += 0.1;
                     return playing;
@@ -532,11 +535,11 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
                 color: Three.ColorRepresentation, mix: number) => {
                 bridgeColor.set(color);
                 facilityMix = mix;
-                return { group: new Three.Group(), focus: noop, scaleDashes: noop,
+                return { group: new Three.Group(), focus: noop, fade: facilityFade, scaleDashes: noop,
                     setBridgeColor: (ink: Three.ColorRepresentation) => bridgeColor.set(ink),
                     setThemeMix: (nextMix: number) => { facilityMix = nextMix; }, dispose: noop };
             } },
-            './floorMesh': floorMesh,
+            './floorMesh': { ...floorMesh, createFloorGeometry: builtFloor },
             './mechanismScene': { createMechanismLayer: noop },
             './terrainOcclusion': terrainOcclusion,
             './trackerTerrain': trackerTerrain,
@@ -545,7 +548,7 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
                 return controls = orbitControls.createOrbitControls(...args);
             } },
             './behaviorLayer': { createBehaviorLayer: () => ({
-                group: new Three.Group(), resize: noop, set: () => false, update: () => false, dispose: noop,
+                group: new Three.Group(), resize: noop, fade: noop, set: () => false, update: () => false, dispose: noop,
             }) },
             './trackerCamera': trackerCamera,
             './trackerCursor': trackerCursor,
@@ -572,7 +575,8 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     });
     const reset = (returnId: number, centerOnPosition = false) => scene.setTrackerView({ follow: true, returnId, centerOnPosition });
     return {
-        scene, canvas, window, frames, flush, insets, notifyInsets, pointer, packet, reset, onFloor, disposeScene,
+        scene, canvas, window, host, createScene, createRegionGraphics, builtFloor, frames, flush, landmarkFade, facilityFade,
+        insets, notifyInsets, pointer, packet, reset, onFloor, disposeScene,
         renderedCamera: () => renderedCamera!,
         renderedBridge,
         get renderedFacilityMix() { return renderedFacilityMix; },
@@ -808,14 +812,92 @@ test('a drag started before centered tracking holds the first packet until relea
     assert(controls.target.distanceTo(scene.world(held.target)) > 1);
 });
 
-test('the canvas keeps the last manual view on pagehide after stop and on unmount after detaching', async (t) => {
-    const region = { ...sceneRegion, points: {} };
-    const { scene, window, pointer, flush, disposeScene } = await sceneFixture(t, region);
+test('Region floor BVH warmup waits for arrival reveals and aborted navigation', async (t) => {
+    let next = 0;
+    const idle = new Set<number>();
+    setGlobal(t, 'requestIdleCallback', () => {
+        idle.add(++next);
+        return next;
+    });
+    setGlobal(t, 'cancelIdleCallback', (id: number) => idle.delete(id));
+    const { scene, flush } = await sceneFixture(t);
+    assert.equal(idle.size, 1);
+    scene.open(undefined, undefined, { reveal: true });
+    assert.equal(idle.size, 0);
+    flush(1, undefined, 100);
+    assert.equal(idle.size, 0);
+    flush(1, undefined, 101);
+    assert.equal(idle.size, 1);
+    const nextRegion = { ...sceneRegion, level: 'next' };
+    const abort = new AbortController();
+    const flight = scene.navigate(nextRegion, nextRegion, abort.signal);
+    assert.equal(idle.size, 0);
+    abort.abort();
+    await flight;
+    assert.equal(idle.size, 1);
+    scene.dispose();
+    assert.equal(idle.size, 0);
+});
+
+test('Region preview geometry has one owner, and its translated landing matches the adopted scene', async (t) => {
+    const { scene, flush, host, createScene, builtFloor } = await sceneFixture(t);
+    const destination = {
+        ...sceneRegion, level: 'other', scene: 'other-board',
+        batches: sceneRegion.batches.map((batch) => ({ ...batch, positions: batch.positions.map((coordinate, i) =>
+            coordinate + [2400, 300, -2700][i % 3]) })),
+    };
+    const arrival: Position = [2100, 300, -2900];
+    const departure: Position = [20, 0, -10];
+    const route = { ...destination, arrival, departure };
+    const abort = new AbortController();
+    const pending = scene.navigate(destination, route, abort.signal);
+    const abortedPreview = builtFloor.mock.calls.at(-1)!.result!;
+    const disposeAborted = t.mock.method(abortedPreview, 'dispose');
+    assert.equal(scene.takePreparedRegion(destination), undefined, 'a running flight still owns its preview');
+    abort.abort();
+    assert.equal(await pending, undefined);
+    assert.equal(disposeAborted.mock.callCount(), 1);
+
+    const replaced = scene.navigate(destination, route, new AbortController().signal);
+    const disposeReplaced = t.mock.method(builtFloor.mock.calls.at(-1)!.result!, 'dispose');
+    const completed = scene.navigate(destination, route, new AbortController().signal);
+    assert.equal(await replaced, undefined);
+    assert.equal(disposeReplaced.mock.callCount(), 1);
+    const geometry = builtFloor.mock.calls.at(-1)!.result!;
+    const disposeAdopted = t.mock.method(geometry, 'dispose');
+    flush(60);
+    const view = await completed;
+    assert(view);
+    assert.equal(scene.takePreparedRegion({ ...destination, level: 'different' }), undefined);
+    const prepared = scene.takePreparedRegion(destination);
+    assert.equal(prepared?.get(destination.batches[0].id), geometry);
+    assert.equal(scene.takePreparedRegion(destination), undefined, 'ownership was already transferred');
+    const builds = builtFloor.mock.callCount();
+    const detail = createScene(host, destination, () => {}, () => ({ left: 0, bottom: 0 }), false, undefined, prepared);
+    try {
+        assert.equal(builtFloor.mock.callCount(), builds);
+        detail.open(arrival, view);
+        detail.paint();
+        const landed = detail.snapshotLiveCamera();
+        assert(Math.abs(landed.height - view.height) < 1e-8);
+        for (const key of ['eye', 'target'] as const) {
+            assert(landed[key].every((value, i) => Math.abs(value - view[key]![i]) < 1e-8));
+        }
+        scene.dispose();
+        assert.equal(disposeAdopted.mock.callCount(), 0);
+    } finally {
+        detail.dispose();
+    }
+    assert.equal(disposeAdopted.mock.callCount(), 1);
+});
+
+function importLayersCanvas(t: TestContext, sceneModule: object,
+    saveLayerView: (snapshot: NonNullable<ReturnType<import('../src/scene').MapScene['snapshotView']>>) => void):
+    Promise<typeof import('../src/LayersCanvas')> {
     const noop = () => {};
-    const saveLayerView = t.mock.fn((_snapshot: NonNullable<ReturnType<typeof scene.snapshotView>>) => {});
-    const { LayersCanvas }: typeof import('../src/LayersCanvas') = await importModule(t,
+    return importModule(t,
         new URL('../src/LayersCanvas.tsx', import.meta.url), {
-            './scene': { createScene: () => Object.assign(scene, { dispose: disposeScene }) },
+            './scene': sceneModule,
             './region': { localName: () => '' },
             './elevationCursor': { elevationMatchesAnchor: noop, markerMatchesHeight: noop, resolveElevationSlice: noop, syncMarkerVisibility: noop },
             './behaviorScene': { createSpatialBehaviorScene: noop },
@@ -848,6 +930,17 @@ test('the canvas keeps the last manual view on pagehide after stop and on unmoun
             '@/store/viewState': { default: { getState: () => ({ saveLayerView }) } },
             '@/store/uiPrefs': { useUiPrefsStore: () => false, useHideCompletedMarkers: () => false, useTriggerlabelName: () => false },
         });
+}
+
+test('the canvas keeps the last manual view on pagehide after stop and on unmount after detaching', async (t) => {
+    const region = { ...sceneRegion, points: {} };
+    const { scene, window, pointer, flush, disposeScene } = await sceneFixture(t, region);
+    const noop = () => {};
+    const saveLayerView = t.mock.fn((_snapshot: NonNullable<ReturnType<typeof scene.snapshotView>>) => {});
+    const { LayersCanvas } = await importLayersCanvas(t, {
+        createRegionGraphics: () => ({ dispose: noop }),
+        createScene: () => Object.assign(scene, { dispose: disposeScene }),
+    }, saveLayerView);
     setGlobal(t, 'document', window.document);
     setGlobal(t, 'HTMLElement', window.HTMLElement);
     setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
@@ -893,6 +986,70 @@ test('the canvas keeps the last manual view on pagehide after stop and on unmoun
         saveLayerView.mock.resetCalls();
         await act(() => root.unmount());
         assert.deepEqual(saveLayerView.mock.calls.map(({ arguments: args }) => args[0]), [newView]);
+    } finally {
+        await act(() => root.unmount());
+    }
+});
+
+test('LayersCanvas keeps graphics across Region switches and releases them when the overview replaces it', async (t) => {
+    const { window, createRegionGraphics, createScene, builtFloor } = await sceneFixture(t);
+    const noop = () => {};
+    setGlobal(t, 'document', window.document);
+    setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
+    const host = window.document.body.appendChild(window.document.createElement('div'));
+    const root = createRoot(host);
+    const createGraphics = t.mock.fn(createRegionGraphics);
+    const mount = t.mock.fn((...args: Parameters<typeof createScene>) => {
+        Object.defineProperties(args[0], { clientWidth: { value: 1000 }, clientHeight: { value: 800 } });
+        return createScene(...args);
+    });
+    const { LayersCanvas } = await importLayersCanvas(t, {
+        createRegionGraphics: createGraphics,
+        createScene: mount,
+    }, noop);
+    const render = (region?: Region) => act(() => root.render(region ? createElement(LayersCanvas, {
+        region, navigating: false, floor: null, onFloor: noop, onTravel: noop, onSceneReady: noop, onTrackerDetach: noop, retry: noop,
+        trackerView: { follow: false, returnId: 0 }, trackerSample: null,
+    }) : createElement('canvas', { 'data-world-canvas': '' })));
+    try {
+        const region = { ...sceneRegion, points: {}, labels: [], portals: [] };
+        await render(region);
+        const canvas = host.querySelector('canvas[data-map-canvas]');
+        assert(canvas);
+        const graphics = createGraphics.mock.calls[0].result!;
+        const disposeRenderer = t.mock.method(graphics.renderer, 'dispose');
+        const loseContext = t.mock.method(graphics.renderer, 'forceContextLoss');
+        const disposeFloor = t.mock.method(builtFloor.mock.calls.at(-1)!.result!, 'dispose');
+        const restoreSprites = t.mock.fn();
+        graphics.sprites = { dispose: restoreSprites } as unknown as NonNullable<typeof graphics.sprites>;
+        canvas.dispatchEvent(new window.Event('webglcontextrestored'));
+        assert.equal(restoreSprites.mock.callCount(), 1);
+        assert.equal(graphics.sprites, undefined);
+        const disposeSprites = t.mock.fn();
+        graphics.sprites = { dispose: disposeSprites } as unknown as NonNullable<typeof graphics.sprites>;
+
+        await render({ ...region, level: 'second' });
+        assert.equal(mount.mock.callCount(), 2);
+        assert.equal(createGraphics.mock.callCount(), 1);
+        assert.equal(host.querySelector('canvas[data-map-canvas]'), canvas);
+        assert.equal(disposeFloor.mock.callCount(), 1);
+        assert.equal(disposeRenderer.mock.callCount(), 0);
+        assert.equal(loseContext.mock.callCount(), 0);
+        assert.equal(disposeSprites.mock.callCount(), 0);
+        canvas.setPointerCapture = canvas.releasePointerCapture = noop;
+        canvas.dispatchEvent(Object.assign(new window.MouseEvent('pointerdown', { button: 2 }), { pointerId: 1 }));
+        assert.equal(mount.mock.calls[0].result!.isGestureHeld, false, 'the retired scene has no canvas listeners');
+        assert.equal(mount.mock.calls[1].result!.isGestureHeld, true);
+
+        await render();
+        assert.equal(host.querySelector('canvas[data-map-canvas]'), null);
+        assert(host.querySelector('canvas[data-world-canvas]'));
+        assert.equal(disposeRenderer.mock.callCount(), 1);
+        assert.equal(loseContext.mock.callCount(), 1);
+        assert.equal(disposeSprites.mock.callCount(), 1);
+        await render(region);
+        assert.equal(createGraphics.mock.callCount(), 2);
+        assert.notEqual(host.querySelector('canvas[data-map-canvas]'), canvas);
     } finally {
         await act(() => root.unmount());
     }
@@ -1815,4 +1972,28 @@ test('successive high support catches gliding while reduced motion keeps normal 
         close(run.angles().elevation, 30, 0.01, 'a telemetry gap clears stale flight framing');
         close(run.pose.zoom, trackerZoom(frame), 0.0001, 'a telemetry gap restores baseline zoom');
     }
+});
+
+test('Region reveal keeps the incoming camera and eases details and late landmarks independently', async (t) => {
+    const group = new Three.Group();
+    const region: Region = { ...sceneRegion, landmark: { binary: 'fixture.bin', positions: 0, indices: 0 } };
+    const { scene, flush, landmarkFade, facilityFade } = await sceneFixture(t, region, false, group);
+    const view = { eye: [40, 80, -90], target: [5, 0, 0], height: 140 } satisfies
+        import('../../../src/store/viewState').LayerCamera;
+    scene.open(undefined, view, { reveal: true });
+    const camera = scene.snapshotLiveCamera();
+    camera.eye.forEach((coordinate, i) => close(coordinate, view.eye[i], 1e-8, 'incoming eye'));
+    assert.deepEqual(camera.target, view.target);
+    close(camera.height, view.height, 1e-8, 'incoming height');
+    assert.deepEqual(facilityFade.mock.calls.at(-1)?.arguments, [0]);
+    flush(1, undefined, 100);
+    assert.deepEqual(facilityFade.mock.calls.at(-1)?.arguments, [.5]);
+    scene.showLandmarks(true);
+    await Promise.resolve();
+    assert.deepEqual(landmarkFade.mock.calls.at(-1)?.arguments, [0]);
+    flush(1, undefined, 110);
+    assert.deepEqual(facilityFade.mock.calls.at(-1)?.arguments, [1]);
+    assert.deepEqual(landmarkFade.mock.calls.at(-1)?.arguments, [.5]);
+    flush(1, undefined, 110);
+    assert.deepEqual(landmarkFade.mock.calls.at(-1)?.arguments, [1]);
 });

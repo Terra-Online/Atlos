@@ -1,3 +1,4 @@
+import { createMaterialFade } from './materialFade.ts';
 import { BufferAttribute, BufferGeometry, Group, Mesh, Vector3 } from 'three';
 import { heightScale, worldZDirection } from './floorMesh.ts';
 import { createLandmarkMaterial } from './landmarkMaterial.ts';
@@ -48,11 +49,19 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
         mesh.position.set(x, y * heightScale, z);
         return { mesh, axis, speed: rotor.speed, motion: rotor.motion };
     });
+    const fadeMaterials = createMaterialFade(materials);
+    let opacity = 1;
     let elapsed = 0;
     let previous: number | undefined;
 
     return {
         group,
+        fade(value: number) {
+            opacity = value;
+            fadeMaterials(value);
+            // Keep the independent landmark toggle on the group.
+            for (const child of group.children) child.visible = value > 0;
+        },
         hasClipping: geometries.length > 0,
         restart() {
             elapsed = 0;
@@ -60,7 +69,7 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
             for (const { mesh } of rotors) mesh.quaternion.identity();
         },
         update(time: number, playing: boolean) {
-            if (!playing || !group.visible || !rotors.length) {
+            if (!playing || !opacity || !group.visible || !rotors.length) {
                 previous = undefined;
                 return false;
             }

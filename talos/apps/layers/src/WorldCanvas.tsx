@@ -5,22 +5,24 @@ import { PortalLabel } from './PortalButton';
 import { useFontRegion } from '@/locale/useFontRegion';
 import { rubyFontText } from '@/lib/i18n/ruby.js';
 import { useTheme } from '@/platform/useTheme';
-import useViewState, { type DialView, type WorldView } from '@/store/viewState';
+import useViewState, { type DialView, type LayerCamera, type WorldView } from '@/store/viewState';
 import { loadLandmark, loadTerrain, localName, type Landmark, type Terrain } from './region';
-import { loadWorld, loadWorldRelief, type WorldMode, type WorldRegion } from './world';
+import { getCachedWorldManifest, loadWorld, loadWorldRelief, type WorldMode, type WorldRegion } from './world';
 import type { DialScene } from './dialScene';
-import type { WorldLabel, WorldScene } from './worldScene';
+import { createWorldScene, type WorldLabel, type WorldScene } from './worldScene';
 import { layoutWorldLabels, pickWorldLabel } from './worldLabelLayout';
 import { worldLabels } from './worldLabels';
 import styles from './layers.module.scss';
 
 export type OverviewScene = WorldScene | DialScene;
 type Manifest = Awaited<ReturnType<typeof loadWorld>>;
+export type TerrainReturn = { subregion: string; level: string; terrain: Terrain; camera: LayerCamera;
+    overview?: WorldView; signal: AbortSignal };
 type AreaLabel = { element: HTMLElement; width: number; height: number; transform: string; occluded?: boolean };
 type PickLabel = (x: number, y: number) => string | undefined;
 
 function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRegion, host, activeMode, entering,
-    enter, place, pick, onHover, terrain }: {
+    enter, place, pick, onHover, terrain, returning, onReturnSettled }: {
     enabled: boolean;
     mode: WorldMode;
     regionKey: string;
@@ -35,6 +37,8 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
     pick: RefObject<PickLabel | undefined>;
     onHover: (subregion?: string) => void;
     terrain: RefObject<Map<string, Terrain>>;
+    returning: RefObject<TerrainReturn | undefined>;
+    onReturnSettled?: (signal: AbortSignal) => void;
 }) {
     const [created, setCreated] = useState<{ regionKey: string; scene: OverviewScene }>();
     const scene = enabled && created?.regionKey === regionKey ? created.scene : undefined;
@@ -86,7 +90,7 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
             if (activeMode.current === mode) onHover(subregion);
         };
         const pickLabel: PickLabel = (x, y) =>
-            activeMode.current === mode && !entering.current ? pick.current?.(x, y) : undefined;
+            activeMode.current === mode && (mode === 'mesh' || !entering.current) ? pick.current?.(x, y) : undefined;
         void (async () => {
             if (mode === 'dial') {
                 const { createDialScene } = await import('./dialScene');
@@ -96,15 +100,27 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
                     return level ? terrain.current.get(level) : undefined;
                 }, hover, useViewState.getState().getDialView(regionKey), onViewChange, pickLabel);
             } else {
-                const { createWorldScene } = await import('./worldScene');
-                signal.throwIfAborted();
                 map = createWorldScene(container, regions, mode, regionKey, open, labels, hover,
-                    useViewState.getState().getWorldView(regionKey), onViewChange, pickLabel);
+                    returning.current?.overview ?? useViewState.getState().getWorldView(regionKey), onViewChange, pickLabel);
+                const seed = returning.current;
+                if (seed && !seed.signal.aborted) {
+                    let departed: ReturnType<WorldScene['leaveFrom']> = undefined;
+                    if (levels.get(seed.subregion) === seed.level) {
+                        terrain.current.set(seed.level, seed.terrain);
+                        map.addTerrain(seed.subregion, seed.terrain);
+                        departed = map.leaveFrom(seed.subregion, seed.camera, seed.overview, seed.signal);
+                        view = seed.overview;
+                    }
+                    void Promise.resolve(departed).then(() => onReturnSettled?.(seed.signal));
+                }
             }
             map.setPaused(activeMode.current !== mode);
             setCreated({ regionKey, scene: map });
         })().catch((reason: Error) => {
-            if (!signal.aborted) setProblem(reason.message);
+            if (!signal.aborted) {
+                setProblem(reason.message);
+                if (mode === 'mesh' && returning.current) onReturnSettled?.(returning.current.signal);
+            }
         });
         return () => {
             controller.abort();
@@ -112,7 +128,7 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
             flush();
             map?.dispose();
         };
-    }, [enabled, mode, regionKey, regions, host, activeMode, entering, enter, place, pick, onHover, terrain, attempt]);
+    }, [enabled, mode, regionKey, regions, host, activeMode, entering, enter, place, pick, onHover, terrain, returning, onReturnSettled, attempt]);
 
     useLayoutEffect(() => {
         if (!manifest || !scene) return;
@@ -163,7 +179,7 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
                 }
             }
             await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
-            if (!signal.aborted && renderer.mode === 'dial') await renderer.complete();
+            if (!signal.aborted) await renderer.complete();
         })().catch(fail).finally(() => { if (!signal.aborted) setPending(0); });
         return () => controller.abort();
     }, [manifest, scene, regions, startRegion, terrain, assetAttempt]);
@@ -174,10 +190,12 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
     } };
 }
 
-export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter, onScene, onRegions, onHover }: {
+export function WorldCanvas({ mode, regionKey, startRegion, returning, onReturnSettled, busy, error, onEnter, onScene, onRegions, onHover }: {
     mode: WorldMode;
     regionKey: string;
     startRegion?: string;
+    returning?: TerrainReturn;
+    onReturnSettled?: (signal: AbortSignal) => void;
     busy: boolean;
     error?: string;
     onEnter: (regionKey: string, subregion: string) => void;
@@ -185,7 +203,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     onRegions: (region: { regionKey: string; regions: WorldRegion[] }) => void;
     onHover: (subregion?: string) => void;
 }) {
-    const [manifest, setManifest] = useState<Manifest>();
+    const [manifest, setManifest] = useState<Manifest | undefined>(getCachedWorldManifest);
     const [manifestProblem, setManifestProblem] = useState<string>();
     const [attempt, setAttempt] = useState(0);
     const [visited, setVisited] = useState({ regionKey, mesh: mode === 'mesh', dial: mode === 'dial' });
@@ -217,6 +235,11 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     ], [names, locale]));
 
     useEffect(() => {
+        const cached = getCachedWorldManifest();
+        if (cached) {
+            setManifest(cached);
+            return;
+        }
         const controller = new AbortController();
         setManifestProblem(undefined);
         void loadWorld(controller.signal).then((manifest) => {
@@ -227,6 +250,8 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
         return () => controller.abort();
     }, [attempt]);
 
+    const returnSeed = useRef(returning);
+    useLayoutEffect(() => { returnSeed.current = returning; }, [returning]);
     const enter = useRef(onEnter);
     const activeMode = useRef(mode);
     const entering = useRef(busy);
@@ -238,7 +263,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
     useLayoutEffect(() => { activeMode.current = mode; }, [mode]);
     useLayoutEffect(() => { entering.current = busy; }, [busy]);
     const options = { regionKey, regions, manifest, startRegion, activeMode, entering, enter,
-        place: placeLabels, pick: pickLabel, onHover: handleHover, terrain };
+        place: placeLabels, pick: pickLabel, onHover: handleHover, terrain, returning: returnSeed, onReturnSettled };
     const mesh = useOverviewScene({ ...options, enabled: mode === 'mesh' || (sameRegion && visited.mesh), mode: 'mesh', host: meshHost });
     const dial = useOverviewScene({ ...options, enabled: mode === 'dial' || (sameRegion && visited.dial), mode: 'dial', host: dialHost });
     const selected = mode === 'mesh' ? mesh : dial;
@@ -280,13 +305,16 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
         pickLabel.current = (x, y) => pickWorldLabel(placements, x, y);
         function place(placed: WorldLabel[], width: number, height: number) {
             placements = layoutWorldLabels(placed, labels, width, height);
-            for (const { label: { subregion, x, y }, onScreen, fits, zIndex } of placements) {
+            for (const { label: { subregion, x, y, opacity }, onScreen, fits, zIndex } of placements) {
                 const entry = labels.get(subregion)!;
                 const { element } = entry;
                 const occluded = !fits;
                 entry.occluded = onScreen ? occluded : undefined;
                 const visibility = onScreen ? 'visible' : 'hidden';
                 if (element.style.visibility !== visibility) element.style.visibility = visibility;
+                const alpha = opacity === 1 || opacity === undefined ? '' : String(opacity);
+                if (element.style.getPropertyValue('--world-area-opacity') !== alpha)
+                    element.style.setProperty('--world-area-opacity', alpha);
                 const attribute = String(occluded);
                 if (element.dataset.occluded !== attribute) element.dataset.occluded = attribute;
                 const layer = String(zIndex);
@@ -304,6 +332,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
             for (const entry of labels.values()) {
                 entry.occluded = undefined;
                 entry.element.style.visibility = 'hidden';
+                entry.element.style.removeProperty('--world-area-opacity');
                 entry.element.dataset.occluded = 'true';
                 entry.element.style.zIndex = '0';
             }
@@ -337,11 +366,11 @@ export function WorldCanvas({ mode, regionKey, startRegion, busy, error, onEnter
         aria-busy={busy || loading || pending > 0} data-world-pending={pending} data-world-region={regionKey}>
         <div className={styles.viewport}>
             {/* Keep parked scenes sized so they retain their camera and framebuffer dimensions. */}
-            <div className={styles.canvas} ref={meshHost} inert={busy || mode !== 'mesh'}
+            <div className={styles.canvas} ref={meshHost} inert={mode !== 'mesh'}
                 style={{ opacity: mode === 'mesh' ? 1 : 0 }} />
             <div className={styles.canvas} ref={dialHost} inert={busy || mode !== 'dial'}
                 style={{ opacity: mode === 'dial' ? 1 : 0 }} />
-            <div ref={overlay} className={styles.annotations} inert={busy}>
+            <div ref={overlay} className={styles.annotations} inert={busy && mode === 'dial'}>
                 {names.map(({ subregion, name }) => <PortalLabel key={subregion} text={name || subregion}
                     className={styles.worldArea} data-world-area={subregion} />)}
             </div>

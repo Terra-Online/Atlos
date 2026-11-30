@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { launchWebGLChromium } from './chromium.ts';
 import { dialConfig } from '../dial-release.mjs';
 import { hideTerrainFace } from '../terrain-overrides.mjs';
 import * as THREE from 'three';
@@ -232,9 +232,8 @@ test('Dijiang renders its mounted hull material with WebGL', { skip: missingDiji
         ...['loader.js', 'materials.js', 'shaders.js'].map((file): [string, URL] =>
             [`/.dial-runtime/${file}`, new URL(file, runtime)]),
     ]);
-    const browser = await chromium.launch({
-        args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
-    });
+    const browser = await launchWebGLChromium(t);
+    if (!browser) return;
     try {
         const page = await browser.newPage();
         const errors: string[] = [];

@@ -33,7 +33,7 @@ export function layoutWorldLabels(labels: readonly WorldLabel[], measurements: R
         const { x, y, inDepthRange, visible } = label;
         const bounds = { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
         const { left, right, top, bottom } = bounds;
-        const onScreen = inDepthRange && w > 0 && h > 0 && width > 0 && height > 0 &&
+        const onScreen = label.opacity > 0 && inDepthRange && w > 0 && h > 0 && width > 0 && height > 0 &&
             left < width && right > 0 && top < height && bottom > 0;
         // Keep a label through tiny overlaps and require more space to bring it back.
         const overlap = occluded === undefined ? 0 : occluded ? -6 : 2;

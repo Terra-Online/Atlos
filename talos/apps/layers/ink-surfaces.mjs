@@ -3,33 +3,36 @@ import { join } from 'node:path';
 import { PackedPackage } from '../../.cache/noclip/packages/extractor/src/pack/read-package.ts';
 
 export const inkSidecar = new URL('./yinglung-ink-surfaces.json', import.meta.url);
+const paintingSidecar = new URL('./painting-bridge-surfaces.json', import.meta.url);
 export const readInkSidecar = async () => JSON.parse(await readFile(inkSidecar, 'utf8'));
 export const sameInkSource = (a, b) => a?.buildGuid === b.buildGuid && a?.contentHash === b.contentHash;
 
-export async function openInkPackage(releaseDir, { scene, generation, source }) {
+export async function openInkPackage(releaseDir, { scene, generation, source }, name = 'Yinglung ink') {
     const pack = await PackedPackage.open(join(releaseDir, 'packages', scene));
     if (pack.manifest.generation !== generation || !sameInkSource(pack.manifest.source, source)) {
         await pack[Symbol.asyncDispose]();
-        throw new Error('Unverified Yinglung ink placements for ' + scene);
+        throw new Error(`Unverified ${name} placements for ${scene}`);
     }
     return pack;
 }
 
-export async function loadYinglungInkSurfaces(releaseDir, source, sidecar) {
-    if (sidecar === undefined) sidecar = await readInkSidecar();
-    if (sidecar?.scene !== 'map02') throw new Error('Expected Yinglung ink scene map02');
-    if (sidecar.level !== 'map02_lv007') throw new Error('Expected Yinglung ink level map02_lv007');
-    if (!sameInkSource(source, sidecar.source)) throw new Error('Mismatched Yinglung ink source');
+async function loadSurfaces(releaseDir, source, sidecar, name, level) {
+    if (sidecar?.scene !== 'map02') throw new Error(`Expected ${name} scene map02`);
+    if (sidecar.level !== level) throw new Error(`Expected ${name} level ${level}`);
+    if (!sameInkSource(source, sidecar.source)) throw new Error(`Mismatched ${name} source`);
     if (!Array.isArray(sidecar.records) || !sidecar.records.length) {
-        throw new Error('Expected non-empty Yinglung ink records');
+        throw new Error(`Expected non-empty ${name} records`);
     }
     const links = [];
+    const ids = new Set();
     for (const [index, record] of sidecar.records.entries()) {
         // Authored records omit the kind. These surfaces become bridge links in both manifests.
         const { id, kind = 'bridge', positions, surface, prefab } = record ?? {};
         const validId = typeof id === 'string' && id.trim().length > 0;
-        const entity = 'Invalid Yinglung ink entity ' + (validId ? id : 'at index ' + index);
+        const entity = `Invalid ${name} entity ` + (validId ? id : 'at index ' + index);
         if (!validId) throw new Error(entity + ': expected a non-empty id');
+        if (ids.has(id)) throw new Error(entity + ': duplicate id');
+        ids.add(id);
         if (kind !== 'bridge') throw new Error(entity + ': expected bridge kind');
         if (!Array.isArray(positions) || !positions.length) {
             throw new Error(entity + ': expected non-empty positions');
@@ -54,6 +57,16 @@ export async function loadYinglungInkSurfaces(releaseDir, source, sidecar) {
         }
         links.push({ id, kind, positions, surface: prefab ? { indices, deck: true } : surface });
     }
-    await using pack = await openInkPackage(releaseDir, sidecar);
-    return { level: sidecar.level, links };
+    await using pack = await openInkPackage(releaseDir, sidecar, name);
+    return { level, links };
+}
+
+export async function loadYinglungInkSurfaces(releaseDir, source, sidecar) {
+    if (sidecar === undefined) sidecar = await readInkSidecar();
+    return loadSurfaces(releaseDir, source, sidecar, 'Yinglung ink', 'map02_lv007');
+}
+
+export async function loadPaintingBridgeSurfaces(releaseDir, source) {
+    const sidecar = JSON.parse(await readFile(paintingSidecar, 'utf8'));
+    return loadSurfaces(releaseDir, source, sidecar, 'painting bridge', 'map02_lv010');
 }

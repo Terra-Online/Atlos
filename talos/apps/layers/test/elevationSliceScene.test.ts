@@ -66,6 +66,7 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
     }
 
     const noop = () => {};
+    const landmarkFade = t.mock.fn<(opacity: number) => void>();
     const facilities = t.mock.fn<(floor: number | null, slice: ElevationSlice | null) => void>();
     const occluders = t.mock.fn<(geometry: Three.BufferGeometry[]) => void>();
     let opaqueGeometries: Three.BufferGeometry[] = [];
@@ -77,9 +78,9 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
         '@/store/uiPrefs': { useUiPrefsStore: { subscribe: () => noop } },
         '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
         './region': { loadLandmark: async () => landmarkGroup },
-        './landmarkScene': { createLandmark: () => ({ group: landmarkGroup, hasClipping: true, update: noop, dispose: noop }) },
+        './landmarkScene': { createLandmark: () => ({ group: landmarkGroup, hasClipping: true, fade: landmarkFade, update: noop, dispose: noop }) },
         './facilityScene': { createFacilityLayer: () => ({
-            group: new Three.Group(), focus: facilities, scaleDashes: noop, setBridgeColor: noop, setThemeMix: noop, dispose: noop,
+            group: new Three.Group(), focus: facilities, fade: noop, scaleDashes: noop, setBridgeColor: noop, setThemeMix: noop, dispose: noop,
         }) },
         './floorMesh': floorMesh,
         './mechanismScene': { createMechanismLayer: noop },
@@ -113,7 +114,7 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
         './portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
         './orbitControls': orbitControls,
         './behaviorLayer': { createBehaviorLayer: () => ({
-            group: new Three.Group(), resize: noop, update: () => false, dispose: noop,
+            group: new Three.Group(), resize: noop, fade: noop, update: () => false, dispose: noop,
         }) },
         './trackerCamera': trackerCamera,
         './trackerCursor': trackerCursor,
@@ -152,7 +153,7 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
         return map.markerPixelOccluded((point.x + 1) * 500, (1 - point.y) * 400, point.z);
     };
     const hidesBelow = (elevation: number) => hidesBelowPoint([0, elevation, 0]);
-    return { map, meshes, occluders, facilities, hidesBelow, hidesBelowPoint, dispose, clickTerrain, onFloor, floorQueries };
+    return { map, meshes, occluders, facilities, landmarkFade, hidesBelow, hidesBelowPoint, dispose, clickTerrain, onFloor, floorQueries };
 }
 
 void test('tall terrain slices opaque, muted, and shadow passes on one geometry and restores occlusion when cleared', async (t) => {
@@ -271,11 +272,12 @@ void test('landmark visibility updates camera sight while an elevation slice kee
     const group = new Three.Group().add(landmark);
     t.after(() => { landmark.geometry.dispose(); landmark.material.dispose(); });
     const data: Region = { ...region, landmark: { binary: 'fixture-landmarks.bin', positions: 0, indices: 0 } };
-    const { map, floorQueries, hidesBelow } = await mountScene(t, data, group);
+    const { map, floorQueries, hidesBelow, landmarkFade } = await mountScene(t, data, group);
     map.setElevationSlice(elevationSlice(20, [31]));
     map.showLandmarks(true);
     await Promise.resolve();
     map.paint();
+    assert.equal(landmarkFade.mock.calls.at(-1)?.arguments[0], 1, 'reduced motion attaches fully visible');
     const ray = new Three.Ray(new Three.Vector3(25, 0, 10), new Three.Vector3(0, 0, -1));
     assert.equal(floorQueries.sight(ray, 0, 20).next().value?.object, landmark);
     assert.equal(floorQueries.first(ray, 0, 20, 'annotation'), undefined);

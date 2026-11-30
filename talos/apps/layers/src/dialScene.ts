@@ -26,8 +26,8 @@ export function createDialScene(host: HTMLDivElement, regions: WorldRegion[], re
     let prepared = false;
     let dragging = true;
     let size = defaultSize;
-    const change = (labels: WorldLabel[], width: number, height: number, value: number) => {
-        if (!paused) onLabels(labels, width, height);
+    const change = (labels: Omit<WorldLabel, 'opacity'>[], width: number, height: number, value: number) => {
+        if (!paused) onLabels(labels.map((label) => ({ ...label, opacity: 1 })), width, height);
         if (value !== size) {
             size = value;
             if (!paused) {

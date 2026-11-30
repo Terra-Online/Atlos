@@ -4,23 +4,31 @@ import { JSDOM } from 'jsdom';
 import { act, createElement, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { importModule, setGlobal } from './importModule.ts';
-import { indexedLayerDestination, isLayerLevel, type Destination, type Floor } from '../src/region.ts';
+import { indexedLayerDestination, isLayerLevel, connectionKinds, visibleConnections, type Destination, type Floor } from '../src/region.ts';
 import { locatorMovement, requestLocatorReturnCurrent, useLocatorStore, type LocatorPosition } from '../../../src/store/locator.ts';
 import type { LocatorTarget } from '../src/locatorTarget';
+import type { OverviewScene, WorldCanvas } from '../src/WorldCanvas';
 import type { MapScene } from '../src/scene';
-import type { LayerSnapshot } from '../../../src/store/viewState';
+import type { LayerCamera, LayerSnapshot } from '../../../src/store/viewState';
+import { legendLabels } from '../src/legendLabels.ts';
+import { worldLabels } from '../src/worldLabels.ts';
 
-async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode }: {
+async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode, realInputs = false, coldManifest = false }: {
     position?: LocatorPosition;
     saved?: LayerSnapshot;
     locatorSync?: boolean;
     layerMode?: 'mesh';
+    realInputs?: boolean;
+    coldManifest?: boolean;
 } = {}) {
     const { window } = new JSDOM('<div id="root"></div>');
     const locator = useLocatorStore.getState();
     let root: ReturnType<typeof createRoot> | undefined;
+    let legendRoot: ReturnType<typeof createRoot> | undefined;
+    const legendHost = window.document.createElement('div');
+    window.document.body.append(legendHost);
     t.after(async () => {
-        await act(async () => root?.unmount());
+        await act(async () => { legendRoot?.unmount(); root?.unmount(); });
         useLocatorStore.setState(locator, true);
         window.close();
     });
@@ -29,11 +37,12 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     setGlobal(t, 'CustomEvent', window.CustomEvent);
     setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
     const config = { enabled: true, locatorSync, centerOnPosition: true };
-    const index = { WL_2: 'map02_lv002', WL_11: 'map02_lv011', WL_12: 'map02_lv012' };
+    const index = { VL_5: 'map01_lv005', WL_2: 'map02_lv002', WL_11: 'map02_lv011', WL_12: 'map02_lv012' };
     const loadRegionLandmark = t.mock.fn(async (_target: Destination, _signal: AbortSignal) => undefined);
     type LoadedRegion = Destination & { floors: Floor[]; points: Record<string, never> };
     const loadRegion = t.mock.fn(async (target: Destination, _signal: AbortSignal): Promise<LoadedRegion> =>
-        ({ ...target, floors: [1, 2].map((id) => ({ id, number: id, names: {} })), points: {} }));
+        ({ ...target, floors: [1, 2].map((id) => ({ id, number: id, names: {} })), points: {},
+            connections: [], elevation: [0, 100], binary: target.level + '.bin', batches: [] }));
     const resolveLocatorTarget = t.mock.fn(async ({ levelId }: { levelId: string }): Promise<LocatorTarget> => {
         if (levelId.startsWith('base01')) return { kind: 'planar', scope: { regionKey: 'Dijiang', subregionKey: null } };
         if (levelId === 'indie_dg005') return {
@@ -48,16 +57,42 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     const saveLayerView = t.mock.fn((_snapshot: LayerSnapshot) => {});
     const getLayerView = t.mock.fn((subregion: string) => saved?.subregionKey === subregion ? saved : undefined);
     const writeMapHistory = t.mock.fn<typeof import('../../../src/services/routing/mapView').writeMapHistory>();
+    let manifestCached = !coldManifest;
+    let finishManifest: (() => void) | undefined;
+    const loadWorld = t.mock.fn((signal: AbortSignal) => new Promise((resolve) => {
+        finishManifest = () => {
+            if (!signal.aborted) manifestCached = true;
+            resolve({});
+        };
+    }));
+    const legendModule = realInputs ? await importModule(t, new URL('../src/LayerLegend.tsx', import.meta.url), {
+        '@/locale': { useLocale: () => 'en-US', useTranslateGame: () => (key: string) => key },
+        '@/locale/useFontRegion': { useFontRegion: () => undefined },
+        '@/locale/RubyText': { RubyText: ({ text }: { text: string }) => text },
+        '@/lib/i18n/ruby.js': { rubyFontText: (text: string) => text },
+        '@/platform/device': { useDevice: () => ({ isMobile: false }) },
+        '@/store/uiPrefs': { useMobileDrawerSnapIndex: () => 0 },
+        './region': { connectionKinds, localName: () => '', visibleConnections },
+        './world': { worldElevation: () => [0, 100] },
+        './elevation': { elevationGradient: () => '' },
+        './elevationCursor': { computeElevationPresets: () => [],
+            elevationMatchesConnection: () => true, elevationMatchesMechanism: () => true, resolveElevationSlice: () => null },
+        './facilityStyle': { facilityStyle: {} },
+        './legendLabels': { legendLabels },
+        './worldLabels': { worldLabels },
+        './layers.module.scss': { default: {} },
+    }) : { LayerLegend: () => null };
     const LayerSurface: typeof import('../src/LayerSurface') = await importModule(t,
         new URL('../src/LayerSurface.tsx', import.meta.url), {
             '@/locale': { preloadMapFonts: async () => {} },
             '@/data/marker': { loadSubregionMarkers: async () => [] },
-            '@/data/map': { REGION_DICT: { Wuling: { subregions: ['WL_2', 'WL_11', 'WL_12'] } } },
+            '@/data/map': { REGION_DICT: { Valley_4: { subregions: ['VL_5'] }, Wuling: { subregions: ['WL_2', 'WL_11', 'WL_12'] } } },
+            '@/store/layer': { resolveLayerMode: () => 'region' },
             '@/store/region': { default: { setState() {} } },
             '@/store/marker': { useMarkerStore: { setState() {} } },
             '@/store/auth': { useAuthStore: Object.assign(() => 0, { getState: () => ({ sessionOwnerVersion: 0 }) }) },
             '@/store/locator': { useLocatorStore, LOCATOR_RETURN_CURRENT_EVENT: 'locator:return-current' },
-            '@/store/viewState': { default: { getState: () => ({ getLayerView, saveLayerView }) } },
+            '@/store/viewState': { default: { getState: () => ({ getLayerView, getWorldView: () => undefined, saveLayerView }) } },
             '@/services/endfield': { readEFTrackerConf: () => config, LOCATOR_CONFIG_UPDATED_EVENT: 'fixture:config-updated' },
             '@/services/routing/mapView': { hasLayerPreview: () => true, writeMapHistory },
             './locatorTarget': {
@@ -77,12 +112,17 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             },
             './LayersCanvas': { LayersCanvas: (props: typeof canvas) => { canvas = props; return null; } },
             './MapControls': { MapControls: () => null },
-            './LayerLegend': { LayerLegend: () => null },
-            './WorldCanvas': { WorldCanvas: () => null },
+            './LayerLegend': legendModule,
+            './world': { getCachedWorldManifest: () => manifestCached ? {} : undefined, loadWorld },
+            './WorldCanvas': { WorldCanvas: (props: typeof world) => {
+                world = props;
+                return realInputs ? createElement('canvas', { 'data-test-world': '', onPointerUp: () => props.onEnter('Wuling', 'WL_12') }) : null;
+            } },
             './layers.module.scss': { default: {} },
         });
     const surface = root = createRoot(window.document.getElementById('root')!);
     let canvas: Parameters<typeof import('../src/LayersCanvas').LayersCanvas>[0];
+    let world: Parameters<typeof WorldCanvas>[0];
     let chrome: typeof import('../src/LayerSurface').LayerChrome | undefined;
     const legend = () => chrome!.legend as ReactElement<{
         onShowLandmarks(visible: boolean): void;
@@ -90,6 +130,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         region: Destination;
     }>;
     const onSelectView = t.mock.fn();
+    const onSyncRegionScope = t.mock.fn();
     let held = false;
     const listeners = new Set<() => void>();
     const scene = {
@@ -97,6 +138,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         get isGestureHeld() { return held; },
         onGestureChange(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
         navigate: t.mock.fn(async () => undefined),
+        snapshotLiveCamera: t.mock.fn<() => LayerCamera>(() => ({ eye: [20, 20, 20], target: [0, 0, 0], height: 20 })),
         snapshotView: t.mock.fn<() => LayerSnapshot | undefined>(),
         snapshotRememberedView: t.mock.fn<() => LayerSnapshot | undefined>(),
         playMechanisms() {}, showLandmarks() {}, setHiddenFacilities() {},
@@ -113,7 +155,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         locator.setLastPosition(position);
     }
     await act(async () => surface.render(createElement(LayerSurface.default, {
-        entryScope: { regionKey: 'Wuling', subregionKey: 'WL_11', layerMode }, onSelectView,
+        entryScope: { regionKey: 'Wuling', subregionKey: 'WL_11', layerMode }, onSelectView, onSyncRegionScope,
         onChromeChange(next) { chrome = next; },
     })));
     const physical = async (type: 'pointerdown' | 'pointerup' | 'pointercancel') => {
@@ -122,8 +164,22 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             window.document.querySelector('#root > div')!.dispatchEvent(event);
         });
     };
-    return { loadRegionLandmark, loadRegion, resolveLocatorTarget, legend, chrome: () => chrome!, canvas: () => canvas,
-        onSelectView, gesture, physical, scene, getLayerView, saveLayerView, writeMapHistory };
+    const clickMode = async (mode: 'region' | 'mesh' | 'dial') => {
+        legendRoot ??= createRoot(legendHost);
+        await act(() => legendRoot!.render(legend()));
+        const button = legendHost.querySelector<HTMLInputElement>(`[data-world-mode=${mode}]`);
+        assert(button);
+        await act(async () => { button.click(); });
+    };
+    const pressArea = async () => {
+        const canvas = window.document.querySelector('[data-test-world]')!;
+        await act(async () => {
+            canvas.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+            canvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true }));
+        });
+    };
+    return { clickMode, pressArea, loadWorld, finishManifest: () => finishManifest?.(), loadRegionLandmark, loadRegion, resolveLocatorTarget, legend, chrome: () => chrome!, canvas: () => canvas,
+        onSelectView, onSyncRegionScope, world: () => world, gesture, physical, scene, getLayerView, saveLayerView, writeMapHistory };
 }
 
 test('switching regions with landmarks hidden skips the destination prefetch', async (t) => {
@@ -216,6 +272,29 @@ test('locator returns from overview, loads each exact target once, and hands a p
     const scope = { regionKey: 'Dijiang', subregionKey: null };
     assert.deepEqual(onSelectView.mock.calls.map(({ arguments: args }) => args), [['map', scope, true]]);
     assert.deepEqual(useLocatorStore.getState().pendingPlanarFocus, { ...scope, lat: planar.lat, lng: planar.lng });
+});
+
+test('the Dijiang locator reaches the bridge teleporter in deck coordinates', async (t) => {
+    const { canvas, resolveLocatorTarget } = await mountSurface(t);
+    const destination = { regionKey: 'Dijiang', subregion: 'DJ_1', level: 'base01_lv001' };
+    resolveLocatorTarget.mock.mockImplementation(async () => ({ kind: 'layers', exact: true, destination }));
+
+    const locator = useLocatorStore.getState();
+    await act(() => {
+        locator.setViewMode('tracking');
+        locator.setLastPosition({
+            lat: -528.2047, lng: 340.2204, gameX: -50, gameY: 2.41, gameZ: 0,
+            mapId: 'base01', levelId: destination.level, sequence: 1, receivedAtMs: 100,
+        });
+    });
+
+    const sample = canvas().trackerSample;
+    assert(sample);
+    assert.equal(sample.level, destination.level);
+    const [x, y, z] = sample.position;
+    // Point 9800000001 in the deck's point catalog.
+    assert(Math.hypot(x, z + 50) < 0.001);
+    assert.equal(y, 2.41);
 });
 
 test('a completed locator return leaves the restored overview camera and floor intact', async (t) => {
@@ -565,4 +644,84 @@ test('locator navigation rechecks the physical gate after the transition animati
     assert.equal(canvas().region?.level, 'map02_lv011');
     await physical('pointerup');
     assert.equal(canvas().region?.level, 'map02_lv012');
+});
+
+test('Terrain entry and segmented toggles abort and share one live camera handoff', async (t) => {
+    const { canvas, world, clickMode, pressArea, scene } = await mountSurface(t, { realInputs: true });
+    await act(() => canvas().onSceneReady(scene as unknown as MapScene));
+    await clickMode('mesh');
+    const seed = world().returning!;
+    assert.deepEqual(seed.camera, scene.snapshotLiveCamera());
+    assert.equal(seed.terrain, canvas().region);
+    const entries: { subregion: string; signal: AbortSignal; camera?: LayerCamera;
+        finish: (result: { status: 'finished'; view: LayerCamera } | { status: 'aborted' }) => void }[] = [];
+    const seeded: string[] = [];
+    const overview = {
+        mode: 'mesh', setHiddenFacilities() {}, setNormalizedElevation() {}, readyTerrain: () => undefined, snapshotView: () => undefined,
+        addTerrain(subregion: string, data: { binary: string }, level: string) {
+            assert.equal(data.binary, level + '.bin');
+            seeded.push(subregion);
+        },
+        enter(subregion: string, signal: AbortSignal, options: { targetCamera?: LayerCamera }) {
+            assert.equal(seeded.at(-1), subregion, 'the selected area is mounted before the exit flight');
+            return new Promise((finish: typeof entries[number]['finish']) => {
+                entries.push({ subregion, signal, camera: options.targetCamera, finish });
+                signal.addEventListener('abort', () => finish({ status: 'aborted' }), { once: true });
+            });
+        },
+    } as unknown as OverviewScene;
+    await act(async () => {
+        // Simulate the outgoing Region canvas being unmounted before overview picking starts.
+        canvas().onSceneReady(undefined);
+        world().onScene(overview);
+    });
+    await pressArea();
+    assert.equal(seed.signal.aborted, true);
+    assert.equal(entries[0].subregion, 'WL_12');
+    await clickMode('region');
+    assert.equal(entries[0].signal.aborted, true);
+    assert.equal(entries[1].subregion, 'WL_11');
+    assert.deepEqual(entries[1].camera, seed.camera);
+    await clickMode('mesh');
+    assert.equal(entries[1].signal.aborted, true, 'the checked Terrain radio cancels flight');
+    await pressArea();
+    await act(async () => { entries[2].finish({ status: 'finished', view: seed.camera }); });
+    assert.equal(canvas().region?.subregion, 'WL_12');
+    assert.deepEqual(canvas().view, seed.camera);
+    assert.equal(canvas().reveal, true);
+});
+
+test('switching top-level regions syncs scope after the Region flight and pushes one history entry', async (t) => {
+    const { canvas, chrome, onSyncRegionScope, onSelectView, scene, writeMapHistory } = await mountSurface(t);
+    await act(() => canvas().onSceneReady(scene as unknown as MapScene));
+    const controls = chrome().controls(false) as ReactElement<{ onSelectRegion(region: string, subregion: string): void }>;
+    await act(async () => controls.props.onSelectRegion('Valley_4', 'VL_5'));
+    assert.equal(scene.navigate.mock.callCount(), 1);
+    assert.equal(onSelectView.mock.callCount(), 0);
+    assert.deepEqual(onSyncRegionScope.mock.calls[0].arguments[0], {
+        regionKey: 'Valley_4', subregionKey: 'VL_5', layerMode: 'region', pointId: undefined,
+    });
+    assert.equal(canvas().region?.subregion, 'VL_5');
+    assert.deepEqual(writeMapHistory.mock.calls.at(-1)?.arguments, ['layers', {
+        regionKey: 'Valley_4', subregionKey: 'VL_5', layerMode: 'region', pointId: undefined,
+    }, false]);
+});
+
+test('checked Region cancels a cold manifest request and a later swap captures the latest camera', async (t) => {
+    const { canvas, clickMode, finishManifest, loadWorld, scene, world } =
+        await mountSurface(t, { realInputs: true, coldManifest: true });
+    await act(() => canvas().onSceneReady(scene as unknown as MapScene));
+    await clickMode('mesh');
+    const signal = loadWorld.mock.calls[0].arguments[0];
+    assert.equal(signal.aborted, false);
+    assert.equal(scene.snapshotLiveCamera.mock.callCount(), 0, 'no stale camera is captured before the manifest is ready');
+    await clickMode('region');
+    assert.equal(signal.aborted, true);
+    await act(async () => { finishManifest(); });
+    assert.equal(world(), undefined);
+    await clickMode('mesh');
+    const live: LayerCamera = { eye: [200, 50, -90], target: [110, 0, 20], height: 50 };
+    scene.snapshotLiveCamera.mock.mockImplementation(() => live);
+    await act(async () => { finishManifest(); });
+    assert.deepEqual(world().returning?.camera, live);
 });

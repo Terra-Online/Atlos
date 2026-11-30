@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { layoutWorldLabels, pickWorldLabel } from '../src/worldLabelLayout.ts';
 
 const label = (subregion: string, x: number, priority: number) =>
-    ({ subregion, x, y: 100, priority, inDepthRange: true, visible: true });
+    ({ subregion, x, y: 100, priority, opacity: 1, inDepthRange: true, visible: true });
 const measured = { width: 60, height: 24 };
 
 test('keeps a visible label through a small overlap and waits for clearance after occlusion', () => {

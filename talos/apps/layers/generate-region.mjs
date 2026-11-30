@@ -13,7 +13,7 @@ import { loadLandmarks } from './landmark-source.mjs';
 import { labelHeight } from './label-height.mjs';
 import { packGeometry, writeWorld } from './generate-world.mjs';
 import { bridgeLinks, isBridgePlacement } from './bridge-links.mjs';
-import { loadYinglungInkSurfaces } from './ink-surfaces.mjs';
+import { loadPaintingBridgeSurfaces, loadYinglungInkSurfaces } from './ink-surfaces.mjs';
 import { ziplineLinks } from './zipline-links.mjs';
 import { regionTerrain } from './region-terrain.mjs';
 import { separateTerrain } from './terrain-seams.mjs';
@@ -337,8 +337,8 @@ function jumpPath(device, template, support) {
     return { positions: [start, position], apex };
 }
 
-function facilityLinks(level, traversal, floorAt, waterLifts, bridges, launchers, ink) {
-    const links = [...bridgeLinks(level, traversal, bridges), ...ink].map((link) => {
+function facilityLinks(level, traversal, floorAt, waterLifts, bridges, launchers, bridgeSurfaces) {
+    const links = [...bridgeLinks(level, traversal, bridges), ...bridgeSurfaces].map((link) => {
         const used = link.surface ? [...new Set(link.surface.indices)].map((index) => link.positions[index]) : link.positions;
         return { ...link, floors: [...new Set(used.map(floorAt))] };
     });
@@ -416,7 +416,10 @@ function displayParts(parts, faces, floors, floorAt, shards, anchors, supports, 
 
 const traversalByScene = new Map([...outdoor].map(([scene, { traversal }]) => [scene, traversalAnchors(traversal)]));
 const landmarks = await loadLandmarks(releaseDir);
-const ink = await loadYinglungInkSurfaces(releaseDir, catalog.source);
+const bridgeSurfaces = new Map((await Promise.all([
+    loadYinglungInkSurfaces(releaseDir, catalog.source),
+    loadPaintingBridgeSurfaces(releaseDir, catalog.source),
+])).map(({ level, links }) => [level, links]));
 const levelsData = new Map();
 for (const level of levels.values()) {
     const { faces, source, kind, shards } = await geometryFor(level);
@@ -478,7 +481,7 @@ for (const level of levels.values()) {
         [source, await read(join(data, source.replace(/^Data\//, '')))]));
     const previewFiles = files.filter(([source]) => previewSources.has(source)).map(([, file]) => file);
     const connections = facilityLinks(level.level, facilities, floorAt, waterLiftStops(previewFiles), level.bridges, level.launchers,
-        level.level === ink.level ? ink.links : []);
+        bridgeSurfaces.get(level.level) ?? []);
     for (const { id, positions } of level.ziplines) {
         connections.push({ id, kind: 'zipline', positions, floors: [...new Set(positions.map(floorAt))] });
     }

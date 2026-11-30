@@ -839,6 +839,8 @@ $water-lift-night: palette.$primary-accent-3;
     cursor: default;
     transition: color 180ms curves.$standard-curve, opacity 180ms curves.$standard-curve;
 
+    > * { opacity: var(--world-area-opacity, 1); }
+
     &[data-occluded='true'] {
         opacity: 0;
     }

@@ -237,11 +237,11 @@ function ElevationTrack({ region, floor, cursor, slice, label, locale }: {
 }
 
 export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms, showLandmarks, onShowLandmarks,
-    mode, onMode, onDialIntent, hidden, onToggleFacility, overview, elevationCursor }: {
+    mode, onMode, pendingMode, onDialIntent, hidden, onToggleFacility, overview, elevationCursor }: {
     region: Region; floor: number | null;
     playingMechanisms: boolean; onPlayMechanisms: (playing: boolean) => void;
     showLandmarks: boolean; onShowLandmarks: (show: boolean) => void;
-    mode: PreviewMode; onMode: (mode: PreviewMode) => void;
+    mode: PreviewMode; onMode: (mode: PreviewMode) => void; pendingMode?: PreviewMode;
     onDialIntent?: () => void;
     elevationCursor?: ElevationCursor;
     hidden: ReadonlySet<FacilityKind>;
@@ -363,11 +363,12 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
                 <span data-label={normalizeLabel}>{normalizeLabel}</span>
             </label>
         </div>
-        <div className={styles.modeControl} role="radiogroup" aria-label={modeLabel} data-mode={mode}>
+        <div className={styles.modeControl} role="radiogroup" aria-label={modeLabel} data-mode={mode} data-pending-mode={pendingMode} aria-busy={Boolean(pendingMode)}>
             {previewModes.map((option) => <label key={option} className={styles.modeSegment}
                 onPointerEnter={option === 'dial' ? onDialIntent : undefined}>
                 <input type="radio" name={modeName} value={option} checked={mode === option} data-world-mode={option}
-                    disabled={option !== 'region' && overview.busy} onChange={() => onMode(option)}
+                    onChange={() => onMode(option)}
+                    onClick={mode === option && pendingMode ? () => onMode(option) : undefined}
                     onFocus={option === 'dial' ? onDialIntent : undefined} />
                 <span>{modeLabels[option]}</span>
             </label>)}

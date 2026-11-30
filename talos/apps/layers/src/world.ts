@@ -27,6 +27,8 @@ export function worldElevation(regions: readonly WorldRegion[]): [number, number
 let cache: Manifest | undefined;
 let reliefCache: { binary: string; regions: Map<string, Geometry> } | undefined;
 
+export const getCachedWorldManifest = () => cache;
+
 export async function loadWorld(signal: AbortSignal): Promise<Manifest> {
     signal.throwIfAborted();
     if (cache) return cache;

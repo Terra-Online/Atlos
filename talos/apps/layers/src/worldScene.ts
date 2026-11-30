@@ -1,6 +1,6 @@
 import {
-    Box3, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide,
-    Group, HemisphereLight, Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Quaternion, Raycaster, Scene,
+    Box3, BufferAttribute, BufferGeometry, Color, DirectionalLight,
+    Group, HemisphereLight, Matrix4, Mesh, OrthographicCamera, Raycaster, Scene,
     Vector2, Vector3, WebGLRenderer, type Intersection,
 } from 'three';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
@@ -10,14 +10,17 @@ import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { Evented } from 'leaflet';
 import { getActiveThemeSwitch } from '@/platform/theme';
 import type { ZoomMap } from '@/pages/scale/scale';
-import type { WorldView } from '@/store/viewState';
+import type { LayerCamera, WorldView } from '@/store/viewState';
 import type { FacilityKind, Geometry, Position, Terrain } from './region';
 import { worldElevation, type WorldRegion } from './world';
 import { elevationColor } from './elevation';
-import { worldZDirection } from './floorMesh';
+import { cameraDirection, createWorldTerrainMaterial, heightScale, projectLayerPoint, unprojectLayerPoint,
+    worldZDirection, type WorldTerrainMaterial } from './floorMesh';
 import { createFacilityLayer } from './facilityScene';
-import { createOrbitControls } from './orbitControls';
+import { createOrbitControls, createOrbitInterpolation } from './orbitControls';
 import { createThemeBlend } from './themeBlend';
+import { wheelOrientation, wheelPath } from './mechanismPath';
+import { createWorldTrigger } from './worldTrigger';
 import styles from './layers.module.scss';
 
 const padding = 200;
@@ -66,7 +69,7 @@ function arrange(regions: WorldRegion[]) {
     const suiming = boards.find((board) => board.regions.some(({ subregion }) => subregion === 'WL_16'));
     if (main && suiming && main !== suiming) {
         suiming.x = main.x + suimingCenter[0] - main.origin[0];
-        suiming.y = main.y + suimingCenter[1] - main.origin[1] - (suiming.center.y - suiming.origin[1]);
+        suiming.y = main.y + (suimingCenter[1] - main.origin[1] - (suiming.center.y - suiming.origin[1])) * heightScale;
         suiming.z = main.z + (suimingCenter[2] - main.origin[2]) * worldZDirection;
     }
     return boards;
@@ -78,7 +81,7 @@ function colorTerrain(geometry: BufferGeometry, origin: number, [min, max]: [num
     const span = Math.max(1, max - min);
     const color = new Color();
     for (let i = 0; i < positions.length; i += 3) {
-        elevationColor((positions[i + 1] + origin - min) / span, color).toArray(colors.array, i);
+        elevationColor((positions[i + 1] / heightScale + origin - min) / span, color).toArray(colors.array, i);
     }
     colors.needsUpdate = true;
 }
@@ -92,7 +95,7 @@ function meshGeometry(parts: readonly Geometry[], origin: Position, elevation: [
         for (let i = 0; i < source.positions.length; i += 3) {
             const y = source.positions[i + 1];
             positions[p + i] = source.positions[i] - origin[0];
-            positions[p + i + 1] = y - origin[1];
+            positions[p + i + 1] = (y - origin[1]) * heightScale;
             positions[p + i + 2] = (source.positions[i + 2] - origin[2]) * worldZDirection;
         }
         const base = p / 3;
@@ -120,6 +123,25 @@ export interface WorldLabel {
     inDepthRange: boolean;
     visible: boolean;
     priority: number;
+    opacity: number;
+}
+
+type Pose = { eye: Vector3; target: Vector3; zoom: number };
+type FlightStatus = 'finished' | 'aborted';
+type Entry = { status: 'finished'; view: LayerCamera } | { status: 'aborted' };
+const smooth = (progress: number) => progress * progress * (3 - 2 * progress);
+
+function createMechanismPaths(region: WorldRegion, world: (point: Position) => Vector3) {
+    const segments: number[] = [];
+    for (const item of region.mechanismPaths ?? []) {
+        const path = 'path' in item ? item.path.map(world) : wheelPath(world(item.center), wheelOrientation(item.axis), item.radius);
+        for (let i = 1; i < path.length; i++) segments.push(...path[i - 1], ...path[i]);
+    }
+    if (!segments.length) return;
+    const line = new LineSegments2(new LineSegmentsGeometry().setPositions(segments),
+        new LineMaterial({ color: '#a3f2ef', linewidth: 1.5, dashed: true, dashSize: 4, gapSize: 2, transparent: true }));
+    line.computeLineDistances();
+    return line;
 }
 
 export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], mode: 'mesh', regionKey: string,
@@ -134,79 +156,78 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     canvas.dataset.worldCanvas = '';
     host.append(canvas);
     const scene = new Scene();
-    const fill = new HemisphereLight('#fcfbf8', '#475567', 2.05);
-    const key = new DirectionalLight('#fff4db', 2.25);
-    key.position.set(-2400, 3900, -1200);
-    scene.add(fill, key);
-    const markerColor = '#d3a650';
-    type Surface = Mesh<BufferGeometry, MeshStandardMaterial>;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
+    const sky = new HemisphereLight();
+    const key = new DirectionalLight();
+    const fill = new DirectionalLight();
+    const palette = (day: string, night: string) => [new Color(day), new Color(night)] as const;
+    const skyColors = palette('#f5f8ff', '#95b7ed'), groundColors = palette('#8e8a87', '#36455f');
+    const keyColors = palette('#fff8ed', '#c0d4fa'), fillColors = palette('#d6e8ff', '#8caaf1');
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.bias = -.00015;
+    key.shadow.normalBias = 2;
+    fill.position.set(1, .55, .6);
+    scene.add(sky, key, key.target, fill);
+    const bridgeDay = new Color(styles.bridgeDay);
+    const bridgeNight = new Color(styles.bridgeNight);
+    const bridgeInk = new Color();
+    let dark = host.ownerDocument.documentElement.dataset.theme === 'dark';
+    let appliedMix = -1;
+    const themeBlend = createThemeBlend();
+    const trigger = createWorldTrigger(scheduleHover);
+    type Surface = Mesh<BufferGeometry, WorldTerrainMaterial['material']>;
     const areas = arrange(regions).flatMap((board) => board.regions.map((region) => {
         const holder = new Group();
         holder.position.set(board.x, board.y, board.z);
         scene.add(holder);
-        const world = ([x, y, z]: Position) => new Vector3(
-            x - board.origin[0] + board.x, y - board.origin[1] + board.y,
-            (z - board.origin[2]) * worldZDirection + board.z);
+        const sourceOrigin = new Vector3(...board.origin);
+        const world = (point: Position) => projectLayerPoint(point, sourceOrigin).add(holder.position);
         const box = new Box3().setFromPoints([world(region.bounds.min), world(region.bounds.max)]);
         const anchor = box.getCenter(new Vector3());
         anchor.y = box.max.y + 55;
+        const source = (point: Vector3) => unprojectLayerPoint(point.clone().sub(holder.position), sourceOrigin);
+        const facilities = createFacilityLayer(region.connections ?? [], world, new Map(), heightScale,
+            dark ? bridgeNight : bridgeDay, dark ? 1 : 0);
+        facilities.focus(null);
+        const mechanismLine = createMechanismPaths(region, world);
+        scene.add(facilities.group);
+        if (mechanismLine) scene.add(mechanismLine);
         return {
-            region, origin: board.origin, world, holder, box, anchor,
-            label: { subregion: region.subregion, x: 0, y: 0, inDepthRange: false, visible: false, priority: 0 },
+            region, origin: board.origin, world, source, holder, box, anchor, facilities, mechanismLine,
+            label: { subregion: region.subregion, x: 0, y: 0, inDepthRange: false, visible: false, priority: 0, opacity: 1 },
             terrain: undefined as Terrain | undefined,
             surface: undefined as Surface | undefined,
+            shading: undefined as WorldTerrainMaterial | undefined,
+            opacity: 1, hover: 0, dim: 0, fromHover: 0, fromDim: 0,
         };
     }));
     const labels = areas.map(({ label }) => label);
     const byId = new Map(areas.map((area) => [area.region.subregion, area]));
     const commonElevation = worldElevation(regions);
     let normalized = true;
-    const connections = areas.flatMap(({ region, world }) => (region.connections ?? []).map((link) => ({
-        ...link, positions: link.positions.map((point) => world(point).toArray()),
-        apex: link.apex === undefined ? undefined : world([0, link.apex, 0]).y,
-    })));
-    const bridgeDay = new Color(styles.bridgeDay);
-    const bridgeNight = new Color(styles.bridgeNight);
-    const bridgeInk = new Color();
-    let dark = host.ownerDocument.documentElement.dataset.theme === 'dark';
-    let appliedMix = dark ? 1 : 0;
-    const themeBlend = createThemeBlend();
-    const facilities = createFacilityLayer(connections, (point) => new Vector3(...point), new Map(), 1,
-        dark ? bridgeNight : bridgeDay, appliedMix);
-    facilities.focus(null);
-    scene.add(facilities.group);
-    const mechanismSegments: number[] = [];
-    const forward = new Vector3(0, 0, 1);
-    for (const { region, world } of areas) for (const item of region.mechanismPaths ?? []) {
-        const path = 'path' in item ? item.path : (() => {
-            const axis = new Vector3(...item.axis).normalize();
-            const turn = new Vector3();
-            const rotation = new Quaternion().setFromUnitVectors(forward, axis);
-            const center = new Vector3(...item.center);
-            return Array.from({ length: 65 }, (_, index) => {
-                const angle = index * Math.PI / 32;
-                return turn.set(item.radius * Math.cos(angle), item.radius * Math.sin(angle), 0)
-                    .applyQuaternion(rotation).add(center).toArray();
-            });
-        })();
-        for (let i = 1; i < path.length; i++) mechanismSegments.push(...world(path[i - 1]), ...world(path[i]));
-    }
-    const mechanismLine = mechanismSegments.length
-        ? new LineSegments2(new LineSegmentsGeometry().setPositions(mechanismSegments),
-            new LineMaterial({ color: '#a3f2ef', linewidth: 1.5, dashed: true, dashSize: 4, gapSize: 2 }))
-        : undefined;
-    if (mechanismLine) {
-        mechanismLine.computeLineDistances();
-        scene.add(mechanismLine);
-    }
+    let hiddenFacilities: ReadonlySet<FacilityKind> = new Set();
     const allBounds = new Box3();
     for (const { box } of areas) allBounds.union(box);
-    const extent = allBounds.getSize(new Vector3()).length();
+    const worldSize = allBounds.getSize(new Vector3());
+    const extent = Math.max(1, worldSize.length());
+    const legacyExtent = Math.max(1, Math.hypot(worldSize.x, worldSize.y / heightScale, worldSize.z));
+    allBounds.getCenter(key.target.position);
+    key.position.copy(key.target.position).addScaledVector(new Vector3(-.62, 1, -.42), extent);
+    const shadowCamera = key.shadow.camera;
+    shadowCamera.position.copy(key.position);
+    shadowCamera.lookAt(key.target.position);
+    shadowCamera.updateMatrixWorld();
+    const shadowBounds = allBounds.clone().applyMatrix4(shadowCamera.matrixWorldInverse).expandByScalar(12);
+    Object.assign(shadowCamera, {
+        left: shadowBounds.min.x, right: shadowBounds.max.x, bottom: shadowBounds.min.y, top: shadowBounds.max.y,
+        near: Math.max(.1, -shadowBounds.max.z), far: -shadowBounds.min.z,
+    });
+    shadowCamera.updateProjectionMatrix();
     const camera = new OrthographicCamera(-1, 1, 1, -1, 1, extent * 5);
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const controls = createOrbitControls(camera, canvas, motion);
-    controls.minPolarAngle = .11;
-    controls.maxPolarAngle = Math.PI * .45;
     controls.maxZoom = 14;
     camera.position.copy(allBounds.getCenter(controls.target)).addScaledVector(eyeDirection, extent * 1.35);
     controls.update();
@@ -224,20 +245,34 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     const ndc = new Vector2();
     let gesture = false;
     let press: { id: number; x: number; y: number } | undefined;
-    type Pose = { center: Vector3; zoom: number };
-    let flight: { from: Pose; to: Pose; start: number; duration: number; done?: () => void } | undefined;
+    const pointers = new Set<number>();
+    function resetPointers() {
+        pointers.clear();
+        press = undefined;
+        gesture = false;
+    }
+    let flight: { from: Pose; to: Pose; start: number; duration: number; area?: string; leaving?: boolean;
+        done?: (status: FlightStatus) => void } | undefined;
+    let hoverStart: number | undefined;
+    let holdingEntry = false;
+    let transferOverview: Pose | undefined;
     const ray = new Raycaster();
     ray.firstHitOnly = true;
     const targets: Surface[] = [];
     const hits: Intersection[] = [];
     const warmQueue = new Set<BufferGeometry>();
+    let warmFirst: BufferGeometry | undefined;
     let cancelWarm: (() => void) | undefined;
+    let shadowDirty = false;
+    let hasTerrainShadows = false;
+    let shadowTimer: ReturnType<typeof setTimeout> | undefined;
     const projected = new Vector3();
     const previousView = new Matrix4();
     const previousProjection = new Matrix4();
     const viewBounds = new Box3();
     const viewSize = new Vector3(), viewCenter = new Vector3(), pan = new Vector3(), upDirection = new Vector3();
-    const flightCenter = new Vector3(), cameraDelta = new Vector3();
+    const animated = { eye: new Vector3(), target: new Vector3(), zoom: 1 };
+    const interpolateOrbit = createOrbitInterpolation();
 
     function invalidate() {
         if (paused || frame) return;
@@ -247,15 +282,53 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         }
         frame = requestAnimationFrame(render);
     }
-    function pose(): Pose { return { center: controls.target.clone(), zoom: camera.zoom }; }
-    function apply(center: Vector3, zoom: number) {
-        camera.position.add(cameraDelta.subVectors(center, controls.target));
-        controls.target.copy(center);
-        camera.zoom = clampZoom(zoom);
+    function pose(): Pose { return { eye: camera.position.clone(), target: controls.target.clone(), zoom: camera.zoom }; }
+    function apply({ eye, target, zoom }: Pose, scripted = false) {
+        camera.position.copy(eye);
+        controls.target.copy(target);
+        camera.zoom = zoom;
         camera.updateProjectionMatrix();
-        controls.update();
+        if (!scripted) {
+            controls.update();
+            return;
+        }
+        // OrbitControls clamps orthographic zoom even while input is disabled.
+        const { minZoom, maxZoom } = controls;
+        controls.minZoom = Math.min(minZoom, zoom);
+        controls.maxZoom = Math.max(maxZoom, zoom);
+        try {
+            controls.update();
+        } finally {
+            controls.minZoom = minZoom;
+            controls.maxZoom = maxZoom;
+        }
+    }
+    function panPose(target: Vector3, zoom: number): Pose {
+        return { eye: camera.position.clone().sub(controls.target).add(target), target, zoom };
+    }
+    function viewPose(view: WorldView): Pose {
+        const target = new Vector3(...view.target);
+        // Older snapshots used the same board offsets with unscaled heights.
+        const legacy = view.version === undefined && view.eye === undefined && view.height === undefined;
+        if (legacy) target.y *= heightScale;
+        const zoom = view.height ? extent / view.height : legacy ? view.zoom * extent / legacyExtent : view.zoom;
+        return view.eye ? { eye: new Vector3(...view.eye), target, zoom } : panPose(target, zoom);
+    }
+    function fitRegionPose(box: Box3): Pose {
+        const target = box.getCenter(new Vector3());
+        const size = box.getSize(new Vector3());
+        const span = Math.max(1, size.x, size.y, size.z);
+        const eye = target.clone().addScaledVector(cameraDirection, span * 2);
+        const fitCamera = camera.clone();
+        fitCamera.position.copy(eye);
+        fitCamera.lookAt(target);
+        fitCamera.updateMatrixWorld();
+        box.clone().applyMatrix4(fitCamera.matrixWorldInverse).getSize(size);
+        const viewHeight = Math.max(size.y, size.x * Math.max(1, height) / Math.max(1, width), 1) / .82;
+        return { eye, target, zoom: extent / viewHeight };
     }
     function fitZoom(size: Vector3) {
+        if (!width || !height) return 1;
         const horizontalMargin = width < 680 ? Math.min(90, width * .28) : width * .16;
         const portrait = width < 680 && height > width;
         return Math.min(
@@ -272,7 +345,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             center.x -= (camera.right - camera.left) * .032 / zoom;
             center.y -= (camera.top - camera.bottom) * .075 / zoom;
         }
-        return { center: center.applyMatrix4(camera.matrixWorld), zoom };
+        return panPose(center.applyMatrix4(camera.matrixWorld), zoom);
     }
     const clampZoom = (zoom: number) => Math.max(controls.minZoom, Math.min(controls.maxZoom, zoom));
     function limitPan() {
@@ -294,35 +367,93 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         camera.position.add(pan);
         camera.updateMatrixWorld();
     }
-    const stopFlight = () => {
-        const previous = flight;
-        flight = undefined;
-        previous?.done?.();
-    };
-    function startFlight(to: Pose, duration: number, done?: () => void) {
-        stopFlight();
-        controls.enableDamping = false;
-        controls.update();
-        controls.enableDamping = !motion.matches;
-        if (motion.matches) {
-            apply(to.center, to.zoom);
-            done?.();
-            invalidate();
-            return;
-        }
-        flight = { from: pose(), to, duration, start: performance.now(), done };
+    function flushShadows() {
+        clearTimeout(shadowTimer);
+        shadowTimer = undefined;
+        if (paused || !shadowDirty) return;
+        shadowDirty = false;
+        renderer.shadowMap.needsUpdate = true;
         invalidate();
     }
+    function markShadows(firstVisible = false) {
+        shadowDirty = true;
+        if (paused) return;
+        if (firstVisible && !hasTerrainShadows) {
+            hasTerrainShadows = true;
+            flushShadows();
+        } else if (!flight) {
+            clearTimeout(shadowTimer);
+            shadowTimer = setTimeout(flushShadows, 130);
+        }
+    }
+    function restoreShadows() {
+        shadowDirty = true;
+        flushShadows();
+    }
+    function fadeArea(area: typeof areas[number], opacity: number) {
+        if (opacity === area.opacity) return;
+        area.opacity = opacity;
+        if (area.surface) {
+            if (area.surface.castShadow !== (opacity === 1)) markShadows(opacity === 1);
+            area.surface.visible = opacity > .001;
+            area.surface.castShadow = opacity === 1;
+            area.shading?.setOpacity(opacity);
+        }
+        area.facilities.fade(opacity);
+        if (area.mechanismLine) {
+            area.mechanismLine.material.opacity = opacity;
+            area.mechanismLine.visible = opacity > 0 && !hiddenFacilities.has('mechanism');
+        }
+    }
+    function settleFlight(status: FlightStatus) {
+        const previous = flight;
+        if (!previous) return;
+        flight = undefined;
+        if (status === 'aborted') resetPointers();
+        if (status === 'aborted' && previous.area) {
+            if (transferOverview) apply(transferOverview, true);
+            for (const area of areas) fadeArea(area, 1);
+        }
+        if (previous.leaving || status === 'aborted') transferOverview = undefined;
+        flushShadows();
+        trigger.setPaused(paused);
+        scheduleWarm();
+        previous.done?.(status);
+        scheduleHover();
+        invalidate();
+    }
+    const stopFlight = () => settleFlight('aborted');
+
+    function startFlight(to: Pose, duration: number, options?: { area: string; leaving?: boolean; done?: (status: FlightStatus) => void }) {
+        stopFlight();
+        resetPointers();
+        controls.clearDamping();
+        flight = { from: pose(), to, duration, start: performance.now(), ...options };
+        clearTimeout(shadowTimer);
+        shadowTimer = undefined;
+        cancelWarm?.();
+        cancelWarm = undefined;
+        trigger.setPaused(true);
+        prioritizeWarm(options?.area);
+        if (motion.matches) paint();
+        invalidate();
+    }
+    function prioritizeWarm(subregion?: string) {
+        const geometry = subregion && byId.get(subregion)?.surface?.geometry;
+        if (geometry && warmQueue.has(geometry)) warmFirst = geometry;
+        if (!flight) scheduleWarm();
+    }
     function scheduleWarm() {
-        if (paused || cancelWarm || !warmQueue.size) return;
+        if (paused || flight || cancelWarm || !warmQueue.size) return;
         const buildNext = () => {
             cancelWarm = undefined;
-            for (const geometry of warmQueue) {
-                warmQueue.delete(geometry);
-                if (geometry.boundsTree) continue;
-                geometry.boundsTree = new MeshBVH(geometry, { indirect: true });
-                break;
-            }
+            if (paused || flight) return;
+            const geometry = warmFirst && warmQueue.has(warmFirst) ? warmFirst : warmQueue.values().next().value;
+            warmFirst = undefined;
+            if (!geometry) return;
+            warmQueue.delete(geometry);
+            geometry.boundsTree ??= new MeshBVH(geometry, { indirect: true, targetLeafSize: 48 });
+            scheduleHover();
             scheduleWarm();
         };
         if (typeof requestIdleCallback === 'function') {
@@ -339,12 +470,24 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         const u = (x - rect.left) / rect.width, v = (y - rect.top) / rect.height;
         if (u < 0 || u >= 1 || v < 0 || v >= 1) return;
         const label = pickLabel?.(u * width, v * height);
-        if (label) return label;
+        if (label) {
+            prioritizeWarm(label);
+            return label;
+        }
         ndc.set(u * 2 - 1, 1 - v * 2);
         ray.setFromCamera(ndc, camera);
         const selected = ray.intersectObjects(targets, false, hits)[0]?.object.userData.subregion as string | undefined;
         hits.length = 0;
-        return selected;
+        if (selected) {
+            prioritizeWarm(selected);
+            return selected;
+        }
+        const owner = trigger.pick(ray);
+        if (owner && byId.get(owner)!.opacity > 0) {
+            prioritizeWarm(owner);
+            return owner;
+        }
+        return undefined;
     }
     function scheduleHover() {
         if (paused || !hasPointer || gesture || flight) return;
@@ -364,48 +507,70 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         hovered = subregion;
         onHover(subregion);
         canvas.style.cursor = hovered ? 'pointer' : '';
-        for (const { region, surface } of areas) {
-            const selected = region.subregion === hovered;
-            if (surface) {
-                surface.material.emissive.set(selected ? markerColor : '#000000');
-                surface.material.emissiveIntensity = selected ? .3 : .16;
-            }
+        for (const area of areas) {
+            area.fromHover = area.hover;
+            area.fromDim = area.dim;
         }
+        hoverStart = performance.now();
         invalidate();
     }
     function render(time: number) {
         frame = 0;
         const wasFlying = !!flight;
+        let finished = false;
         if (flight) {
             const current = flight;
-            const t = Math.max(0, Math.min(1, (time - current.start) / current.duration));
-            const p = t * t * (3 - 2 * t);
-            apply(flightCenter.lerpVectors(current.from.center, current.to.center, p),
-                current.from.zoom * (current.to.zoom / current.from.zoom) ** p);
-            if (t >= 1) stopFlight();
-        } else controls.update();
+            const t = motion.matches ? 1 : Math.max(0, Math.min(1, (time - current.start) / current.duration));
+            const p = smooth(t);
+            if (t === 1) apply(current.to, Boolean(current.area));
+            else {
+                interpolateOrbit(animated.eye, animated.target, current.from, current.to, p);
+                animated.zoom = current.from.zoom * (current.to.zoom / current.from.zoom) ** p;
+                apply(animated, Boolean(current.area));
+            }
+            if (current.area) for (const area of areas) fadeArea(area,
+                area.region.subregion === current.area ? 1 : current.leaving ? p : 1 - p);
+            finished = t >= 1;
+        } else if (!holdingEntry) controls.update();
         camera.updateMatrixWorld();
-        limitPan();
+        if (!wasFlying && !holdingEntry) limitPan();
+        if (hoverStart !== undefined) {
+            const t = motion.matches ? 1 : Math.max(0, Math.min(1, (time - hoverStart) / 180));
+            const p = smooth(t);
+            for (const area of areas) {
+                const selected = hovered === area.region.subregion;
+                area.hover = area.fromHover + (Number(selected) - area.fromHover) * p;
+                area.dim = area.fromDim + (Number(Boolean(hovered) && !selected) - area.fromDim) * p;
+                if (area.shading) {
+                    area.shading.uniforms.hover.value = area.hover;
+                    area.shading.uniforms.dim.value = area.dim;
+                }
+            }
+            if (t >= 1) hoverStart = undefined;
+        }
         const cameraMoved = !previousView.equals(camera.matrixWorldInverse) ||
             !previousProjection.equals(camera.projectionMatrix);
         if (cameraMoved) {
             previousView.copy(camera.matrixWorldInverse);
             previousProjection.copy(camera.projectionMatrix);
-            onViewChange?.();
+            if (!holdingEntry && !flight?.area) onViewChange?.();
         }
         const dashScale = Math.max(.65, height * camera.zoom / extent);
         if (dashScale !== previousDashScale) {
             previousDashScale = dashScale;
-            facilities.scaleDashes(dashScale);
-            if (mechanismLine) mechanismLine.material.dashScale = dashScale;
+            for (const { facilities, mechanismLine } of areas) {
+                facilities.scaleDashes(dashScale);
+                if (mechanismLine) mechanismLine.material.dashScale = dashScale;
+            }
         }
-        for (const { anchor, box, label } of areas) {
+        for (const { anchor, box, label, opacity, dim } of areas) {
             projected.copy(anchor).project(camera);
             const x = (projected.x + 1) * width / 2, y = (1 - projected.y) * height / 2;
             label.x = x;
             label.y = y;
             label.inDepthRange = Math.abs(projected.z) < 1;
             label.visible = label.inDepthRange && x > 34 && x < width - 34 && y > 86 && y < height - 100;
+            label.opacity = opacity * (1 - .4 * dim);
             label.priority = box.max.x - box.min.x + (label.subregion === hovered ? 10000 : 0);
         }
         onLabels(labels, width, height);
@@ -413,11 +578,24 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         if (hoverDirty || cameraMoved || wasFlying) updateHover();
         const mix = themeBlend.update(dark, getActiveThemeSwitch(), time, motion.matches);
         if (mix !== appliedMix) {
-            facilities.setBridgeColor(bridgeInk.lerpColors(bridgeDay, bridgeNight, mix));
-            facilities.setThemeMix(mix);
+            bridgeInk.lerpColors(bridgeDay, bridgeNight, mix);
+            sky.color.lerpColors(...skyColors, mix);
+            sky.groundColor.lerpColors(...groundColors, mix);
+            sky.intensity = .96 - .28 * mix;
+            key.color.lerpColors(...keyColors, mix);
+            key.intensity = 2.35 - .95 * mix;
+            fill.color.lerpColors(...fillColors, mix);
+            fill.intensity = .48 + .14 * mix;
+            for (const { facilities, shading } of areas) {
+                facilities.setBridgeColor(bridgeInk);
+                facilities.setThemeMix(mix);
+                if (shading) shading.uniforms.themeMix.value = mix;
+            }
             appliedMix = mix;
         }
+        if (finished) flushShadows();
         renderer.render(scene, camera);
+        if (finished) settleFlight('finished');
         if (triangles !== renderer.info.render.triangles) {
             triangles = renderer.info.render.triangles;
             canvas.dataset.triangles = String(triangles);
@@ -428,7 +606,12 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             zoomEndTimer = window.setTimeout(() => events.fire('zoomend'), 120);
             events.fire('zoom');
         }
-        if (flight || themeBlend.animating) invalidate();
+        if (flight || hoverStart !== undefined || themeBlend.animating) invalidate();
+    }
+    function paint() {
+        if (paused || !width || !height) return;
+        cancelAnimationFrame(frame);
+        render(performance.now());
     }
     function resize() {
         if (paused) return;
@@ -451,15 +634,17 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         renderer.setSize(width, height, false);
         camera.updateProjectionMatrix();
         if (!previousHeight && initialView) {
-            apply(new Vector3(...initialView.target), initialView.zoom);
+            const initial = viewPose(initialView);
+            controls.minZoom = Math.min(controls.minZoom, initial.zoom);
+            controls.maxZoom = Math.max(controls.maxZoom, initial.zoom);
+            apply(initial);
         } else if (!previousHeight || (!flight && previousZoom <= previousMin + 1e-6)) {
-            const { center, zoom } = fit(allBounds);
-            apply(center, zoom);
-        } else if (!flight) apply(controls.target, previousZoom / previousMin * controls.minZoom);
+            apply(fit(allBounds));
+        } else if (!flight) apply({ ...pose(), zoom: clampZoom(previousZoom / previousMin * controls.minZoom) });
         invalidate();
     }
-    const pointers = new Set<number>();
     const down = (event: PointerEvent) => {
+        if (paused) return;
         pointers.add(event.pointerId);
         press = event.button === 0 && pointers.size === 1
             ? { id: event.pointerId, x: event.clientX, y: event.clientY } : undefined;
@@ -471,19 +656,23 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         pointer.set(event.clientX, event.clientY);
         scheduleHover();
     };
-    const cancel = (event: PointerEvent) => { pointers.delete(event.pointerId); press = undefined; };
+    const cancel = (event: PointerEvent) => {
+        pointers.delete(event.pointerId);
+        if (press?.id === event.pointerId) press = undefined;
+    };
     const up = (event: PointerEvent) => {
         const clicked = pointers.size === 1 && press?.id === event.pointerId &&
             Math.hypot(press.x - event.clientX, press.y - event.clientY) <= 6;
         cancel(event);
-        if (!clicked || flight) return;
+        if (!clicked) return;
         const selected = hit(event.clientX, event.clientY);
         if (selected) onEnter(selected);
     };
     const leave = () => { hasPointer = false; highlight(); };
     const beginGesture = () => {
-        gesture = true;
         stopFlight();
+        gesture = true;
+        transferOverview = undefined;
         highlight();
     };
     const endGesture = () => { gesture = false; invalidate(); scheduleHover(); };
@@ -496,7 +685,11 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', cancel);
     canvas.addEventListener('pointerleave', leave);
+    canvas.addEventListener('webglcontextrestored', restoreShadows);
     motion.addEventListener('change', updateMotion);
+    window.addEventListener('pointerup', cancel);
+    window.addEventListener('pointercancel', cancel);
+    window.addEventListener('blur', resetPointers);
     window.addEventListener('resize', resize);
     window.addEventListener('scroll', scheduleHover, { passive: true, capture: true });
     const observer = new ResizeObserver(resize);
@@ -510,9 +703,10 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         getMaxZoom: () => Math.log2(controls.maxZoom),
         setZoom(level: number, options?: { animate?: boolean }) {
             if (flight?.done) return;
-            const next = { center: controls.target.clone(), zoom: clampZoom(2 ** level) };
+            transferOverview = undefined;
+            const next = { ...pose(), zoom: clampZoom(2 ** level) };
             if (options?.animate) startFlight(next, 240);
-            else { stopFlight(); apply(next.center, next.zoom); invalidate(); }
+            else { stopFlight(); apply(next); invalidate(); }
         },
         zoomIn(delta: number) { this.setZoom(this.getZoom() + delta, { animate: true }); },
         zoomOut(delta: number) { this.setZoom(this.getZoom() - delta, { animate: true }); },
@@ -524,11 +718,17 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     }) satisfies ZoomMap;
 
     function setPaused(value: boolean) {
+        if (value) resetPointers();
         if (paused === value) return;
         paused = value;
+        trigger.setPaused(paused || Boolean(flight));
         if (paused) {
             observer.disconnect();
             stopFlight();
+            holdingEntry = false;
+            if (transferOverview) apply(transferOverview);
+            transferOverview = undefined;
+            for (const area of areas) fadeArea(area, 1);
             hasPointer = false;
             highlight();
             window.clearTimeout(zoomEndTimer);
@@ -537,7 +737,10 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             frame = hoverFrame = 0;
             cancelWarm?.();
             cancelWarm = undefined;
+            clearTimeout(shadowTimer);
+            shadowTimer = undefined;
         } else {
+            flushShadows();
             observer.observe(host);
             resize();
             invalidate();
@@ -551,7 +754,9 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         setPaused,
         mode,
         snapshotView(): WorldView | undefined {
-            return width ? { target: controls.target.toArray(), zoom: camera.zoom } : undefined;
+            if (!width) return;
+            const { target, eye, zoom } = transferOverview ?? pose();
+            return { target: target.toArray(), eye: eye.toArray(), zoom, height: extent / zoom, version: 2 };
         },
         setNormalizedElevation(value: boolean) {
             if (value === normalized) return;
@@ -562,8 +767,11 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             invalidate();
         },
         setHiddenFacilities(hidden: ReadonlySet<FacilityKind>) {
-            facilities.setHidden(hidden);
-            if (mechanismLine) mechanismLine.visible = !hidden.has('mechanism');
+            hiddenFacilities = hidden;
+            for (const { facilities, mechanismLine, opacity } of areas) {
+                facilities.setHidden(hidden);
+                if (mechanismLine) mechanismLine.visible = opacity > 0 && !hidden.has('mechanism');
+            }
             invalidate();
         },
         setBridgeTheme(nextDark: boolean) {
@@ -572,60 +780,134 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             invalidate();
         },
         readyTerrain: (subregion: string) => byId.get(subregion)?.terrain,
-        addTerrain(subregion: string, terrain: Terrain) {
+        complete() {
+            if (!flight) flushShadows();
+            trigger.complete();
+        },
+        addTerrain(subregion: string, terrain: Terrain, level?: string) {
             const area = byId.get(subregion);
-            if (!area || area.terrain) return;
+            if (!area || (level && area.region.level !== level) || area.terrain?.binary === terrain.binary) return;
+            if (area.surface) {
+                area.holder.remove(area.surface);
+                targets.splice(targets.indexOf(area.surface), 1);
+                warmQueue.delete(area.surface.geometry);
+                area.surface.geometry.dispose();
+                area.surface.material.dispose();
+            }
             const geometry = meshGeometry(terrain.batches, area.origin, normalized ? commonElevation : area.region.elevation);
             // The orbit can expose back faces on steep NavMesh slopes even when their normals point up.
-            const surface = new Mesh(geometry, new MeshStandardMaterial({ side: DoubleSide, vertexColors: true, roughness: .82 }));
+            const shading = createWorldTerrainMaterial(area.origin[1]);
+            shading.uniforms.themeMix.value = Math.max(0, appliedMix);
+            shading.uniforms.hover.value = area.hover;
+            shading.uniforms.dim.value = area.dim;
+            shading.setOpacity(area.opacity);
+            const surface = new Mesh(geometry, shading.material);
+            surface.visible = area.opacity > .001;
+            surface.castShadow = area.opacity === 1;
+            surface.receiveShadow = true;
             surface.userData.subregion = subregion;
             surface.raycast = (raycaster, hits) => {
-                if (!raycaster.ray.intersectsBox(area.box)) return;
-                geometry.boundsTree ??= new MeshBVH(geometry, { indirect: true });
+                if (!surface.visible || !raycaster.ray.intersectsBox(area.box)) return;
+                if (!geometry.boundsTree && trigger.has(subregion)) return;
                 acceleratedRaycast.call(surface, raycaster, hits);
             };
             area.holder.add(surface);
             surface.updateWorldMatrix(true, false);
             area.terrain = terrain;
             area.surface = surface;
+            area.shading = shading;
+            trigger.register(subregion, area.region.scene, geometry, surface.matrixWorld);
             targets.push(surface);
             warmQueue.add(geometry);
-            scheduleWarm();
+            prioritizeWarm(flight?.area ?? hovered);
+            markShadows(surface.castShadow);
             scheduleHover();
             invalidate();
         },
         focus(_regionKey: string | null) {
+            holdingEntry = false;
+            transferOverview = undefined;
+            for (const area of areas) fadeArea(area, 1);
             highlight();
             startFlight(fit(allBounds), 350);
         },
-        enter(subregion: string, signal: AbortSignal) {
+        enter(subregion: string, signal: AbortSignal, options?: { targetCamera?: LayerCamera }): Promise<Entry> {
             const area = byId.get(subregion);
-            if (!area || signal.aborted || motion.matches) return Promise.resolve();
-            return new Promise<void>((resolve) => {
-                stopFlight();
+            if (!area || signal.aborted || paused) return Promise.resolve({ status: 'aborted' });
+            stopFlight();
+            transferOverview ??= pose();
+            highlight();
+            const targetCamera = options?.targetCamera;
+            const to = targetCamera
+                ? { eye: area.world(targetCamera.eye), target: area.world(targetCamera.target), zoom: extent / targetCamera.height }
+                : fitRegionPose(area.box);
+            camera.far = Math.max(camera.far, to.eye.distanceTo(allBounds.getCenter(new Vector3())) + extent * 2);
+            return new Promise((resolve) => {
+                const wasEnabled = controls.enabled;
                 controls.enabled = false;
+                holdingEntry = true;
                 const abort = () => stopFlight();
                 signal.addEventListener('abort', abort, { once: true });
-                startFlight(fit(area.box), 420, () => {
+                startFlight(to, 420, { area: subregion, done(status) {
                     signal.removeEventListener('abort', abort);
-                    controls.enabled = true;
-                    resolve();
-                });
+                    controls.enabled = wasEnabled;
+                    holdingEntry = status === 'finished';
+                    resolve(status === 'finished' ? {
+                        status, view: { eye: area.source(camera.position), target: area.source(controls.target),
+                            height: (camera.top - camera.bottom) / camera.zoom },
+                    } : { status });
+                } });
             });
         },
+        leaveFrom(subregion: string, fromCamera: LayerCamera, targetOverview?: WorldView, signal?: AbortSignal) {
+            const area = byId.get(subregion);
+            if (!area || paused || signal?.aborted) return;
+            stopFlight();
+            holdingEntry = false;
+            highlight();
+            const to = targetOverview ? viewPose(targetOverview) : transferOverview ?? pose();
+            transferOverview = to;
+            if (!motion.matches) {
+                controls.clearDamping();
+                camera.far = Math.max(camera.far, area.world(fromCamera.eye).distanceTo(to.target) + extent * 2);
+                apply({ eye: area.world(fromCamera.eye), target: area.world(fromCamera.target), zoom: extent / fromCamera.height }, true);
+                for (const sibling of areas) fadeArea(sibling, Number(sibling === area));
+                holdingEntry = true;
+                paint();
+                holdingEntry = false;
+            }
+            return new Promise<FlightStatus>((resolve) => {
+                const wasEnabled = controls.enabled;
+                controls.enabled = false;
+                const abort = () => stopFlight();
+                signal?.addEventListener('abort', abort, { once: true });
+                startFlight(to, 460, { area: subregion, leaving: true, done(status) {
+                    controls.enabled = wasEnabled;
+                    signal?.removeEventListener('abort', abort);
+                    resolve(status);
+                } });
+            });
+        },
+        paint,
         dispose() {
             setPaused(true);
+            canvas.removeEventListener('webglcontextrestored', restoreShadows);
             themeBlend.dispose();
             observer.disconnect();
+            window.removeEventListener('pointerup', cancel);
+            window.removeEventListener('pointercancel', cancel);
+            window.removeEventListener('blur', resetPointers);
             window.removeEventListener('resize', resize);
             window.removeEventListener('scroll', scheduleHover, true);
             motion.removeEventListener('change', updateMotion);
             controls.dispose();
             warmQueue.clear();
-            facilities.dispose();
-            mechanismLine?.geometry.dispose();
-            mechanismLine?.material.dispose();
-            for (const { surface } of areas) {
+            trigger.dispose();
+            key.shadow.dispose();
+            for (const { facilities, mechanismLine, surface } of areas) {
+                facilities.dispose();
+                mechanismLine?.geometry.dispose();
+                mechanismLine?.material.dispose();
                 surface?.geometry.dispose();
                 surface?.material.dispose();
             }

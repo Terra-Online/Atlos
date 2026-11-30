@@ -9,9 +9,10 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { heightScale, worldZDirection } from './floorMesh';
 import { createLandmarkMaterial } from './landmarkMaterial';
+import { createMaterialFade } from './materialFade.ts';
+import { wheelOrientation, wheelPath } from './mechanismPath';
 import type { Mechanism, Position, Region } from './region';
 
-const forward = new Vector3(0, 0, 1);
 const turn = Math.PI * 2;
 const colors = { rock: '#c2b4a5', lotus: '#83e2ca' };
 
@@ -96,15 +97,9 @@ function wheelTrack(item: Extract<Mechanism, { kind: 'wheel' }>, world: (point: 
     frame: Group, geometry: BufferGeometry, material: MeshStandardMaterial) {
     frame.position.copy(world(item.center));
     const carrier = new Group();
-    carrier.quaternion.setFromUnitVectors(forward, new Vector3(...item.axis).normalize());
+    carrier.quaternion.copy(wheelOrientation(item.axis));
     frame.add(carrier);
-    const local = new Vector3();
-    const path = Array.from({ length: 65 }, (_, i) => {
-        const angle = i * turn / 64;
-        const { x, y, z } = local.set(item.radius * Math.cos(angle), item.radius * Math.sin(angle), 0)
-            .applyQuaternion(carrier.quaternion);
-        return new Vector3(x, y, z * worldZDirection).add(frame.position);
-    });
+    const path = wheelPath(frame.position, carrier.quaternion, item.radius);
     const mesh = new Mesh(geometry, material);
     carrier.add(mesh);
     return { path, mesh, sample(elapsed: number) {
@@ -190,10 +185,15 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
             track.frame.visible = visible.has(track) && (track.item.kind !== 'wheel' || wheelLandmarksVisible);
         }
     };
+    const fadeMaterials = createMaterialFade([...Object.values(materials), line.material]);
     let elapsed = 0;
     let previous: number | undefined;
     return {
         group,
+        fade(opacity: number) {
+            group.visible = opacity > 0;
+            fadeMaterials(opacity);
+        },
         focus(floor: number | null, slice: ElevationSlice | null = null) {
             if (!slice) {
                 clearSlice();
@@ -230,7 +230,7 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
             if (line.material.dashScale !== scale) line.material.dashScale = scale;
         },
         update(time: number, playing: boolean) {
-            if (!playing) {
+            if (!playing || !group.visible) {
                 previous = undefined;
                 return false;
             }
