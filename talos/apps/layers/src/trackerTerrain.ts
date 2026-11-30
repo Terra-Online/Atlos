@@ -39,17 +39,24 @@ interface Score extends Angle {
     travel: number;
 }
 
-function* witnesses(snapshot: Snapshot, ground: FloorRay, take: () => boolean) {
+type OffsetY = (y: number, metres: number) => number;
+
+function* witnesses(snapshot: Snapshot, ground: FloorRay, take: () => boolean, offsetY?: OffsetY) {
     const { position, heading, speed, heightScale, iconHeight } = snapshot;
-    const raise = Math.max(0.35 * heightScale, iconHeight);
-    const center = position.clone().add(new Vector3(0, raise, 0));
+    const atOffset = (y: number, metres: number) => offsetY ? offsetY(y, metres) : y + metres * heightScale;
+    const raise = (y: number) => Math.max(atOffset(y, 0.35), y + iconHeight);
+    const center = position.clone();
+    center.y = raise(center.y);
     let forward: Vector3 | undefined;
     if (speed > 0) {
         const ahead = position.clone().addScaledVector(new Vector3(Math.sin(heading), 0, Math.cos(heading)),
             clamp(speed, 4, 8));
-        ahead.y += 3 * heightScale;
-        const support = yield* ground(supportRay(ahead), 0, 12 * heightScale, take);
-        if (support) forward = support.point.add(new Vector3(0, raise, 0));
+        ahead.y = atOffset(ahead.y, 3);
+        const support = yield* ground(supportRay(ahead), 0, ahead.y - atOffset(ahead.y, -12), take);
+        if (support) {
+            forward = support.point;
+            forward.y = raise(forward.y);
+        }
     }
     return { center, forward };
 }
@@ -82,8 +89,8 @@ const compare = (a: Score, b: Score) => Number(a.center) - Number(b.center) || a
 const improves = (current: Score, next: Score) => !next.center &&
     (current.center || next.local < current.local || (next.local === current.local && next.forward < current.forward));
 
-function* search(query: FloorRay, ground: FloorRay, sample: Snapshot, take: () => boolean) {
-    const points = yield* witnesses(sample, ground, take);
+function* search(query: FloorRay, ground: FloorRay, sample: Snapshot, take: () => boolean, offsetY?: OffsetY) {
+    const points = yield* witnesses(sample, ground, take, offsetY);
     const scores: Score[] = [];
     for (const offset of yawOffsets) {
         scores.push(yield* visibility(query, sample, points, { yaw: sample.yaw + offset, elevation: sample.elevation }, take));
@@ -113,7 +120,7 @@ const changed = (a: Snapshot, b: Snapshot) => a.revision !== b.revision ||
     Boolean(a.speed) !== Boolean(b.speed) || (a.speed && Math.abs(wrapAngle(a.heading - b.heading)) >= degToRad(12));
 
 export function createTrackerTerrain(query: FloorRay, ground = query, sharedBudget?: ReturnType<typeof createTrackerQueryBudget>,
-    captureSight: FloorQueries['captureSight'] = () => ({ query, isCurrent: () => true })) {
+    captureSight: FloorQueries['captureSight'] = () => ({ query, isCurrent: () => true }), offsetY?: OffsetY) {
     const budget = sharedBudget ?? createTrackerQueryBudget();
     const take = budget.take;
     let revision = -1;
@@ -131,10 +138,10 @@ export function createTrackerTerrain(query: FloorRay, ground = query, sharedBudg
     let turn: Angle | undefined;
 
     function* check(sight: FloorRay, snapshot: Snapshot) {
-        return yield* visibility(sight, snapshot, yield* witnesses(snapshot, ground, take), snapshot, take);
+        return yield* visibility(sight, snapshot, yield* witnesses(snapshot, ground, take, offsetY), snapshot, take);
     }
     function* recheck(snapshot: Snapshot, winner: Angle) {
-        const points = yield* witnesses(snapshot, ground, take);
+        const points = yield* witnesses(snapshot, ground, take, offsetY);
         const candidateSight = captureSight();
         const candidate = yield* visibility(candidateSight.query, snapshot, points, winner, take);
         if (!candidateSight.isCurrent()) return;
@@ -222,7 +229,7 @@ export function createTrackerTerrain(query: FloorRay, ground = query, sharedBudg
                     checkedAt = now;
                     nextCheck = now + interval;
                     if (blockedFor >= challengeAfter && now >= challengeAt && !challenge && !verification) {
-                        challenge = search(query, ground, capture(sample), take);
+                        challenge = search(query, ground, capture(sample), take, offsetY);
                     }
                 }
             }

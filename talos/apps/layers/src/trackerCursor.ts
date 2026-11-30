@@ -136,7 +136,7 @@ interface Frame {
     budgetDeadline?: () => number;
 }
 
-export function createTrackerCursor(floors: FloorQueries, heightScale: number, dark: boolean) {
+export function createTrackerCursor(floors: FloorQueries, heightScale: number, dark: boolean, gameY?: (y: number) => number) {
     const group = new Group();
     group.visible = false;
     const body = new Group();
@@ -250,7 +250,8 @@ export function createTrackerCursor(floors: FloorQueries, heightScale: number, d
             ground.visible = opacity.value > 0;
             if (ground.visible) {
                 const altitude = body.position.y - groundY.value;
-                const reveal = MathUtils.smoothstep((position.y - groundY.value) / heightScale, 0.25, 0.45);
+                const clearance = gameY ? gameY(position.y) - gameY(groundY.value) : (position.y - groundY.value) / heightScale;
+                const reveal = MathUtils.smoothstep(clearance, 0.25, 0.45);
                 ground.position.set(position.x, groundY.value, position.z);
                 shadow.position.y = 0.025;
                 shadow.material.opacity = opacity.value;

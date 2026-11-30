@@ -1,8 +1,42 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Box3, BufferGeometry, OrthographicCamera, Vector3 } from 'three';
-import { cameraDirection, createFloorGeometry, getFloorFitPoints, refineFloorFitBounds, worldZDirection } from '../src/floorMesh.ts';
+import { cameraDirection, createFloorGeometry, createLayerFrame, defaultCameraDirection, getFloorFitPoints,
+    projectLayerPoint, refineFloorFitBounds, worldZDirection } from '../src/floorMesh.ts';
 import { projectPortalArrow } from '../src/portalArrow.ts';
+
+test('only map02_lv010 uses the Wuling camera override', () => {
+    assert.deepEqual(defaultCameraDirection('map02_lv010'), new Vector3(-.25, .66, 1).normalize());
+    assert.deepEqual(defaultCameraDirection('map02_lv011'), cameraDirection);
+    assert.deepEqual(defaultCameraDirection(), cameraDirection);
+});
+
+test('compresses only the first tower gap and round-trips game coordinates beyond the ruler', () => {
+    const bounds = new Box3(new Vector3(-101, -4, -282), new Vector3(207, 2200, 79));
+    const frame = createLayerFrame(bounds, 'indie_dg007');
+    const heights = [-2000, 0, 299, 300, 301, 1220, 2139, 2140, 2141, 2200, 5000];
+    let renderedY = -Infinity;
+    for (const y of heights) {
+        const world = frame.world([450, y, -750]);
+        assert.equal(world.x, 397);
+        assert.equal(world.z, 648.5);
+        assert(world.y > renderedY);
+        renderedY = world.y;
+        const [x, actualY, z] = frame.game(world);
+        assert.equal(x, 450);
+        assert.equal(z, -750);
+        assert(Math.abs(actualY - y) < 1e-9);
+    }
+    assert(Math.abs(frame.worldY(2140) - frame.worldY(300) - 160) < 1e-9);
+    assert(Math.abs(frame.worldY(2200) - frame.worldY(2140) - 96) < 1e-9);
+    assert.equal(frame.worldY(-4), -frame.worldY(2200));
+    for (const level of ['map02_lv004', 'indie_dg016']) {
+        const ordinary = createLayerFrame(bounds, level);
+        const point = [450, 1220, -750] as const;
+        assert.deepEqual(ordinary.world([...point]), projectLayerPoint([...point], bounds.getCenter(new Vector3())));
+        assert.deepEqual(ordinary.game(ordinary.world([...point])), [...point]);
+    }
+});
 
 test('keeps east to the right and north up while preserving upward mesh normals', () => {
     const geometry = createFloorGeometry({

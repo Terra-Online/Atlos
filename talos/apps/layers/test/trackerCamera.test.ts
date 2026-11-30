@@ -430,7 +430,7 @@ const sceneRegion = {
     elevation: [0, 1], batches: [{
         id: 1, positions: new Float32Array([-1500, 0, -1500, 1500, 0, -1500, -1500, 0, 1500]),
         indices: new Uint16Array([0, 2, 1]),
-    }], connections: [],
+    }], connections: [], portals: [],
 } as Region;
 
 async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion = false, landmarkGroup?: Three.Group) {
@@ -477,6 +477,7 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     });
     setGlobal(t, 'cancelAnimationFrame', (id: number) => { frames.delete(id); });
     let renderedCamera: Three.OrthographicCamera | undefined;
+    let renderedScene: Three.Scene | undefined;
     const landmarkFade = t.mock.fn<(value: number) => void>();
     const facilityFade = t.mock.fn<(value: number) => void>();
     const bridgeColor = new Three.Color();
@@ -500,6 +501,7 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
         render(scene: Three.Scene, camera: Three.OrthographicCamera) {
             scene.updateMatrixWorld();
             camera.updateMatrixWorld();
+            renderedScene = scene;
             renderedCamera = camera.clone();
             renderedBridge.copy(bridgeColor);
             renderedFacilityMix = facilityMix;
@@ -578,6 +580,7 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
         scene, canvas, window, host, createScene, createRegionGraphics, builtFloor, frames, flush, landmarkFade, facilityFade,
         insets, notifyInsets, pointer, packet, reset, onFloor, disposeScene,
         renderedCamera: () => renderedCamera!,
+        renderedScene: () => renderedScene!,
         renderedBridge,
         get renderedFacilityMix() { return renderedFacilityMix; },
         beginThemeSwitch(dark: boolean) {
@@ -592,6 +595,44 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
         },
     };
 }
+
+test('regional camera fits off-mesh portals on open, reset, and navigation, while floor focus fits terrain', async (t) => {
+    const portal: Region['portals'][number] = {
+        id: 'outside', position: [4200, 400, 0], floor: 1, target: 'map02_lv011',
+        regionKey: 'Wuling', subregion: 'WL_11', names: {}, arrival: [0, 0, 0], bearing: [1, 0],
+    };
+    const region = { ...sceneRegion, scene: 'map02', level: 'map02_lv010', portals: [portal] };
+    const { scene, flush, renderedCamera } = await sceneFixture(t, region);
+    const assertFraming = (position: Position, direction: Three.Vector3) => {
+        const camera = renderedCamera();
+        assert(camera.getWorldDirection(new Vector3()).negate().distanceTo(direction) < 1e-8);
+        const point = scene.world(position).project(camera);
+        assert(point.toArray().every((value) => Math.abs(value) <= 1), JSON.stringify(point.toArray()));
+    };
+    const special = new Vector3(-.25, .66, 1).normalize();
+    flush(60);
+    assertFraming(portal.position, special);
+    scene.open(portal.position);
+    flush(60);
+    assertFraming(portal.position, special);
+
+    scene.focus(1);
+    flush(60);
+    const outside = scene.world(portal.position).project(renderedCamera());
+    assert(Math.abs(outside.x) > 1 || Math.abs(outside.y) > 1);
+    scene.resetView();
+    flush(60);
+    assertFraming(portal.position, special);
+
+    const nextPortal: Position = [-4500, 200, 0];
+    const next = { ...region, level: 'map02_lv011', portals: [{ ...portal, position: nextPortal }] };
+    const navigation = scene.navigate(next, {
+        level: next.level, regionKey: next.regionKey, subregion: next.subregion, arrival: nextPortal,
+    }, new AbortController().signal);
+    flush(90);
+    assert(await navigation);
+    assertFraming(nextPortal, floorMesh.cameraDirection);
+});
 
 test('the regional scene paints bridge and facility colors with the same theme mix before returning to idle', async (t) => {
     const fixture = await sceneFixture(t);
@@ -889,6 +930,64 @@ test('Region preview geometry has one owner, and its translated landing matches 
         detail.dispose();
     }
     assert.equal(disposeAdopted.mock.callCount(), 1);
+});
+
+test('portal flights into and out of the compressed tower land at the adopted render pose', async (t) => {
+    const outdoors = { ...sceneRegion, level: 'map02_lv004', scene: 'map02' };
+    const tower: Region = { ...sceneRegion, level: 'indie_dg007', scene: 'indie_dg007', elevation: [0, 2200],
+        batches: [0, 140, 170, 2178].map((y, i) => ({
+            id: i + 1, positions: new Float32Array([-80, y, -60, 80, y, -60, -80, y, 60]),
+            indices: new Uint16Array([0, 2, 1]),
+        })) };
+    for (const [from, to, departure, arrival] of [
+        [outdoors, tower, [-1748, 223, -1194], [284, 239, -10]],
+        [tower, outdoors, [284, 239, -10], [-1748, 223, -1194]],
+    ] as [Region, Region, Position, Position][]) {
+        await t.test(from.level, async (t) => {
+            const { scene, host, flush, createScene, insets, renderedCamera, renderedScene } = await sceneFixture(t, from);
+            const route = { ...to, arrival, departure };
+            const initial = scene.snapshotLiveCamera();
+            const abort = new AbortController();
+            const pending = scene.navigate(to, route, abort.signal);
+            flush(3);
+            abort.abort();
+            assert.equal(await pending, undefined);
+            const restored = scene.snapshotLiveCamera();
+            for (const key of ['eye', 'target'] as const) {
+                assert(restored[key].every((value, i) => Math.abs(value - initial[key][i]) < 1e-8));
+            }
+            assert(Math.abs(restored.height - initial.height) < 1e-8);
+
+            const completed = scene.navigate(to, route, new AbortController().signal);
+            flush(90);
+            const view = await completed;
+            assert(view?.eye);
+            const lastPreview = renderedCamera();
+            const prepared = scene.takePreparedRegion(to)!;
+            const previewGeometry = prepared.get(to.batches[0].id);
+            const previewMesh = renderedScene().children.find((child): child is Three.Mesh =>
+                child instanceof Three.Mesh && child.geometry === previewGeometry);
+            const detail = createScene(host, to, () => {}, () => insets, false, undefined, prepared);
+            try {
+                detail.open(arrival, view);
+                detail.paint();
+                const arrived = detail.snapshotLiveCamera();
+                for (const key of ['eye', 'target'] as const) {
+                    assert(arrived[key].every((value, i) => Math.abs(value - view[key]![i]) < 1e-8));
+                }
+                assert(Math.abs(arrived.height - view.height) < 1e-8);
+                const translation = scene.world(departure).sub(detail.world(arrival));
+                assert(previewMesh && previewMesh.position.distanceTo(translation) < 1e-8);
+                for (const point of [arrival, [0, 1220, 0], [0, 2178, 0]] as Position[]) {
+                    const preview = detail.world(point).add(translation).project(lastPreview);
+                    const landed = detail.project(detail.world(point));
+                    assert(Math.hypot(landed.x - preview.x, landed.y - preview.y) < 1e-8);
+                }
+            } finally {
+                detail.dispose();
+            }
+        });
+    }
 });
 
 function importLayersCanvas(t: TestContext, sceneModule: object,

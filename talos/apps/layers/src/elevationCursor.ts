@@ -2,7 +2,7 @@ import { MathUtils } from 'three';
 import { getLayerByTier } from '@/store/layer';
 import { curves, type Motion } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { surfaceIntersectsSlice } from './bridgeScene.ts';
-import { heightScale } from './floorMesh.ts';
+import { elevationGap, heightScale } from './floorMesh.ts';
 import type { Anchor, Connection, Mechanism, Names, Position, Region } from './region';
 
 export const markerFadeDuration = 200;
@@ -25,7 +25,7 @@ export interface ElevationSlice {
     sliceBase: boolean;
 }
 
-type Distribution = { p10: number; median: number; p90: number; count: number };
+type Distribution = { min: number; p10: number; median: number; p90: number; max: number; count: number };
 const distributions = new WeakMap<Float32Array, Distribution>();
 
 function distribution(positions: Float32Array): Distribution | undefined {
@@ -39,7 +39,8 @@ function distribution(positions: Float32Array): Distribution | undefined {
         const index = (heights.length - 1) * fraction;
         return MathUtils.lerp(heights[Math.floor(index)], heights[Math.ceil(index)], index % 1);
     };
-    const result = { p10: percentile(0.1), median: percentile(0.5), p90: percentile(0.9), count: heights.length };
+    const result = { min: heights[0], p10: percentile(0.1), median: percentile(0.5), p90: percentile(0.9),
+        max: heights[heights.length - 1], count: heights.length };
     distributions.set(positions, result);
     return result;
 }
@@ -79,11 +80,14 @@ export function resolveElevationSlice(region: Region, elevation: number): Elevat
     const min = elevation - halfBand;
     const max = elevation + halfBand;
     const activeBatchIds = new Set<number>();
+    const gap = elevationGap(region.level);
     let sliceBase = false;
     for (const { id, positions } of region.batches) {
         const stats = distribution(positions);
         if (!stats) continue;
-        if (id === 0 && stats.p90 - stats.p10 > halfBand * 2) {
+        // Zenith's small base strip is outside the central percentiles.
+        if (id === 0 && (stats.p90 - stats.p10 > halfBand * 2 ||
+            (gap && stats.min <= gap.start && stats.max >= gap.end))) {
             sliceBase = true;
         } else if (stats.p10 <= max && stats.p90 >= min) {
             activeBatchIds.add(id);

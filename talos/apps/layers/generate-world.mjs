@@ -38,7 +38,8 @@ export async function writeWorld(entries, levels, output, writeJson) {
         const mechanismPaths = mechanisms?.map((item) => item.kind === 'wheel'
             ? { center: item.center, axis: item.axis, radius: item.radius } : { path: item.path });
         return { level, scene, regionKey, subregion, names, elevation, connections, mechanismPaths, bounds, relief,
-            terrain: { binary, batches }, landmark };
+            terrain: { binary, batches }, landmark,
+            ...(entry.portals.length ? { portals: entry.portals.map(({ position }) => position) } : {}) };
     });
     const bytes = Buffer.concat(buffers);
     const binary = 'world-' + createHash('sha256').update(bytes).digest('hex').slice(0, 12) + '.bin';

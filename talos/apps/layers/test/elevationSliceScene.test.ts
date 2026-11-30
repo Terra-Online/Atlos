@@ -240,6 +240,40 @@ void test('tall terrain slices opaque, muted, and shadow passes on one geometry 
     assert.deepEqual(materialDisposals.map((listener) => listener.mock.callCount()), [1, 1, 1]);
 });
 
+void test('compressed base slices use real elevations for shaders and matching projected bounds for picks', async (t) => {
+    const tower: Region = { ...region, level: 'indie_dg007', elevation: [0, 2200],
+        batches: [batch(0, 0, [152, 270, 2200])] };
+    const { map, meshes, hidesBelow, floorQueries } = await mountScene(t, tower);
+    const [base] = meshes();
+    const positions = base.geometry.getAttribute('position');
+    const elevations = base.geometry.getAttribute('gameElevation');
+    const firstRim = 12;
+    assert.equal(elevations.getX(0), 152);
+    assert.equal(elevations.getX(8), 2200);
+    assert.equal(positions.getY(firstRim) - positions.getY(firstRim + 2), 1.25);
+    assert(Math.abs(elevations.getX(firstRim + 2) - (152 - 1.25 / 1.6)) < 1e-4);
+    for (const selected of [152, 270, 1000, 2200]) {
+        map.setElevationSlice(elevationSlice(selected, []));
+        map.paint();
+        for (const y of [152, 270, 2200]) {
+            assert.equal(hidesBelow(y), selected === y);
+            const ray = terrainOcclusion.supportRay(map.world([0, y + 1, 0]));
+            const hit = floorQueries.first(ray, 0, 3, 'annotation');
+            assert.equal(Boolean(hit), selected === y);
+        }
+    }
+    const [, overlay] = meshes();
+    for (const material of [base.material, overlay.material, base.customDepthMaterial!]) {
+        const library = material === base.customDepthMaterial ? 'depth' : 'standard';
+        const shader = { ...Three.ShaderLib[library], uniforms: {} as Record<string, Three.IUniform> };
+        material.onBeforeCompile(shader, {} as Three.WebGLRenderer);
+        assert.match(shader.vertexShader, /attribute float gameElevation;/);
+        assert.match(shader.vertexShader, /vElevation = gameElevation;/);
+        assert.deepEqual(shader.uniforms.floorSliceBand.value.toArray(), [2188, 2212]);
+        assert.match(material.customProgramCacheKey(), /game-elevation$/);
+    }
+});
+
 void test('compact terrain is a whole chunk and clearing a slice reinstates the selected floor', async (t) => {
     const data = { ...region, batches: [batch(0, 0, [20]), ...region.batches.slice(1)] };
     const { map, meshes, occluders, hidesBelowPoint } = await mountScene(t, data);

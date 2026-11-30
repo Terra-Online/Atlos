@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-    Color, DoubleSide, FrontSide, GreaterDepth, Group, LessEqualDepth, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+    Box3, Color, DoubleSide, FrontSide, GreaterDepth, Group, LessEqualDepth, Mesh, MeshBasicMaterial, MeshStandardMaterial,
     PlaneGeometry, Vector3,
 } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { createTrackerCursor as createCursor } from '../src/trackerCursor.ts';
 import { createFloorQueries } from '../src/terrainOcclusion.ts';
+import { createLayerFrame } from '../src/floorMesh.ts';
 
-function createTrackerCursor(meshes: Mesh[], scale: number, dark: boolean) {
+function createTrackerCursor(meshes: Mesh[], scale: number, dark: boolean, gameY?: (y: number) => number) {
     const floors = createFloorQueries(meshes);
-    const cursor = createCursor(floors, scale, dark);
+    const cursor = createCursor(floors, scale, dark, gameY);
     return { ...cursor, update(frame: Parameters<typeof cursor.update>[0]) {
         floors.sync();
         return cursor.update(frame);
@@ -186,6 +187,20 @@ test('raycasts nearest visible floor below the cursor', (t) => {
     assert.equal(update(emptyRig, position), false);
     assert.equal(groundOf(emptyRig).visible, false);
     t.diagnostic(`ground plane error ${error.toFixed(6)} game units, roof/hidden/muted excluded, void and empty floors hide the ground trio`);
+});
+
+test('reveals the tracker stem by game clearance with rendered length inside the compressed gap', (t) => {
+    const frame = createLayerFrame(new Box3(new Vector3(-20, 0, -20), new Vector3(20, 2200, 20)), 'indie_dg007');
+    const plane = floor(frame.worldY(1000));
+    const rig = createTrackerCursor([plane], heightScale, false, frame.gameY);
+    t.after(() => { rig.dispose(); plane.geometry.dispose(); plane.material.dispose(); });
+    const stem = groundOf(rig).children[2];
+    update(rig, frame.world([0, 1000.2, 0]), 0, { reducedMotion: true });
+    assert.equal(stem.visible, false);
+    const raised = frame.world([0, 1000.5, 0]);
+    update(rig, raised, 200, { reducedMotion: true });
+    assert.equal(stem.visible, true);
+    assert(Math.abs(stem.scale.y - (raised.y - plane.position.y)) < 1e-8);
 });
 
 test('ground probes are prefiltered and limited to ten per second with bounded settle motion', (t) => {

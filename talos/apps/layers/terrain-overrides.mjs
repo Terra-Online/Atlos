@@ -24,7 +24,31 @@ const yinglungPass = new Set([
     '21474836480_164270974_NavMeshChunkData.asset/8/2',
 ]);
 
+// This isolated collision slab in the first tower has no Layers placement or
+// portal anchor. Omit its exact source faces from the display export only.
+const towerSlab = new Set();
+for (const [firstAsset, lastAsset, firstTile, lastTile] of [
+    [164008836, 164008839, 10, 24],
+    [164008840, 164008840, 8, 22],
+    [164008841, 164008843, 10, 24],
+    [164041604, 164041611, 0, 24],
+    [164074372, 164074379, 0, 24],
+    [164107140, 164107147, 0, 24],
+    [164139908, 164139915, 0, 24],
+    [164172676, 164172683, 0, 24],
+    [164205444, 164205451, 0, 24],
+    [164238212, 164238219, 0, 24],
+    [164270980, 164270987, 0, 14],
+]) {
+    for (let asset = firstAsset; asset <= lastAsset; asset++) {
+        for (let tile = firstTile; tile <= lastTile; tile++) {
+            towerSlab.add(`${asset}_NavMeshChunkData.asset/${tile}/0`);
+        }
+    }
+}
+
 const overrides = {
+    indie_dg007: { contentHash: '23821a7611be5c0478dc4695d96fd74a', faces: towerSlab },
     base01_lv001: {
         contentHash: '23821a7611be5c0478dc4695d96fd74a',
         // Four upper fragments above the playable Working Sector surface.

@@ -609,7 +609,7 @@ test('native orbit controls preserve Wuling-scale projections in both directions
     Object.defineProperties(regionHost, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
     const detail = await mountRegion(t, regionHost, {
         ...region, level: 'map02_lv001', floors: [{ number: 1, id: 0, names: {} }],
-        elevation: [bounds.min[1], bounds.max[1]], connections: [],
+        elevation: [bounds.min[1], bounds.max[1]], connections: [], portals: [],
         batches: [{ id: 0, positions: new Float32Array([...bounds.min, ...bounds.max, 2600, 100, -1800]),
             indices: new Uint16Array([0, 1, 2]) }],
     } as Region);
@@ -637,6 +637,25 @@ test('native orbit controls preserve Wuling-scale projections in both directions
     world.paint();
     assert.equal(rendered().zoom, overview.zoom);
     assert.equal(world.zoom.dragging.enabled(), true);
+});
+
+test('Mesh Overview entry uses the level direction and includes off-mesh portals', async (t) => {
+    const { fixture, createWorldScene, host, rendered } = await createTerrainFixture(t, true, true);
+    const region = {
+        scene: 'map02', regionKey: 'Wuling', subregion: 'WL_10', level: 'map02_lv010',
+        bounds: { min: [-200, 0, -200], max: [200, 60, 200] }, portals: [[725, 125, -330], [-600, 0, 500]],
+    } as import('../src/world').WorldRegion;
+    const world = createWorldScene(host, [region], 'mesh', 'Wuling', () => {}, () => {}, () => {});
+    fixture.dispose = world.dispose;
+    const entry = await world.enter(region.subregion, new AbortController().signal);
+    assert.equal(entry.status, 'finished');
+    const { camera } = rendered();
+    const direction = new THREE.Vector3(-.25, .66, 1).normalize();
+    assert(camera.getWorldDirection(new THREE.Vector3()).negate().distanceTo(direction) < 1e-8);
+    for (const portal of region.portals!) {
+        const point = floorMesh.projectLayerPoint(portal, new THREE.Vector3()).project(camera);
+        assert(point.toArray().every((value) => Math.abs(value) <= 1), JSON.stringify(point.toArray()));
+    }
 });
 
 test('legacy Terrain zoom preserves the old unscaled orthographic framing', async (t) => {

@@ -7,6 +7,13 @@ export const heightScale = 1.6;
 // so display Unity +Z as -Z and keep Unity +X on the right.
 export const worldZDirection = -1;
 export const cameraDirection = new Vector3(0.73, 0.59, 1).normalize();
+const regionCameraDirections: Readonly<Record<string, Vector3>> = {
+    map02_lv010: new Vector3(-0.25, 0.66, 1).normalize(),
+};
+
+export function defaultCameraDirection(level?: string): Vector3 {
+    return (level && regionCameraDirections[level]) || cameraDirection;
+}
 
 export function projectLayerPoint([x, y, z]: Position, origin: Vector3) {
     return new Vector3(x - origin.x, (y - origin.y) * heightScale, (z - origin.z) * worldZDirection);
@@ -16,10 +23,54 @@ export function unprojectLayerPoint({ x, y, z }: Vector3, origin: Vector3): Posi
     return [x + origin.x, y / heightScale + origin.y, z / worldZDirection + origin.z];
 }
 
+type ElevationGap = { start: number; end: number; displayHeight: number };
+// This interval is clear of both the lower tower and Zenith's authored floor volume.
+const towerGap: Readonly<ElevationGap> = { start: 300, end: 2140, displayHeight: 100 };
+
+export function elevationGap(level: string) {
+    return level === 'indie_dg007' ? towerGap : undefined;
+}
+
+function displayElevation(y: number, { start, end, displayHeight }: ElevationGap) {
+    if (y <= start) return y;
+    if (y >= end) return y - (end - start - displayHeight);
+    return start + (y - start) * displayHeight / (end - start);
+}
+
+function gameElevation(y: number, { start, end, displayHeight }: ElevationGap) {
+    if (y <= start) return y;
+    if (y >= start + displayHeight) return y + (end - start - displayHeight);
+    return start + (y - start) * (end - start) / displayHeight;
+}
+
+export function createLayerFrame(bounds: Box3, level: string) {
+    const gap = elevationGap(level);
+    const origin = bounds.getCenter(new Vector3());
+    const displayOrigin = gap ? (displayElevation(bounds.min.y, gap) + displayElevation(bounds.max.y, gap)) / 2 : origin.y;
+    if (gap) origin.y = gameElevation(displayOrigin, gap);
+    const worldY = (y: number) => ((gap ? displayElevation(y, gap) : y) - displayOrigin) * heightScale;
+    const gameY = (y: number) => {
+        const displayY = y / heightScale + displayOrigin;
+        return gap ? gameElevation(displayY, gap) : displayY;
+    };
+    const world = (point: Position) => {
+        const result = projectLayerPoint(point, origin);
+        if (gap) result.y = worldY(point[1]);
+        return result;
+    };
+    const game = (point: Vector3): Position => {
+        const result = unprojectLayerPoint(point, origin);
+        if (gap) result[1] = gameY(point.y);
+        return result;
+    };
+    return { origin, gap, worldY, gameY, world, game };
+}
+
 const rimDepth = 1.25;
 const rimsByBatch = new WeakMap<Region['batches'][number], Uint32Array>();
 const fitPoints = new WeakMap<BufferGeometry, readonly Vector3[]>();
 const fitIndices = new WeakMap<Region['batches'][number], ReadonlySet<number>>();
+const compressedFitIndices = new WeakMap<Region['batches'][number], ReadonlySet<number>>();
 type FitCell = { bounds: Box3; offsets: Uint32Array };
 type FitGroup = { bounds: Box3; cells: FitCell[] };
 const fitGroups = new WeakMap<BufferGeometry, FitGroup[]>();
@@ -35,8 +86,9 @@ const fitDirections = [
     ...defaultAxes,
 ];
 
-function getFitIndices(batch: Region['batches'][number], positions: Float32Array, surface: number) {
-    const indices = fitIndices.get(batch);
+function getFitIndices(batch: Region['batches'][number], positions: Float32Array, surface: number, compressed: boolean) {
+    const cache = compressed ? compressedFitIndices : fitIndices;
+    const indices = cache.get(batch);
     if (indices) return indices;
     const extremes = new Set<number>();
     // Scene and preview copies differ only by translation, which preserves the supporting vertices.
@@ -53,7 +105,7 @@ function getFitIndices(batch: Region['batches'][number], positions: Float32Array
         extremes.add(first);
         extremes.add(last);
     }
-    fitIndices.set(batch, extremes);
+    cache.set(batch, extremes);
     return extremes;
 }
 
@@ -195,16 +247,21 @@ function indexedNormals(positions: Float32Array, indices: Uint16Array | Uint32Ar
     return normals;
 }
 
-export function createFloorGeometry(batch: Region['batches'][number], origin: Vector3, elevation: Region['elevation']): BufferGeometry {
+export function createFloorGeometry(batch: Region['batches'][number],
+    coordinates: Vector3 | ReturnType<typeof createLayerFrame>, elevation: Region['elevation']): BufferGeometry {
+    const origin = coordinates instanceof Vector3 ? coordinates : coordinates.origin;
+    const frame = coordinates instanceof Vector3 || !coordinates.gap ? undefined : coordinates;
     const surface = batch.positions.length;
     const rims = rimEdges(batch);
     const positions = new Float32Array(surface + rims.length * 6);
     const colors = new Float32Array(positions.length);
+    const elevations = frame ? new Float32Array(positions.length / 3) : undefined;
     const color = new Color();
     for (let i = 0; i < surface; i += 3) {
         const y = batch.positions[i + 1];
         positions[i] = batch.positions[i] - origin.x;
-        positions[i + 1] = (y - origin.y) * heightScale;
+        positions[i + 1] = frame ? frame.worldY(y) : (y - origin.y) * heightScale;
+        if (elevations) elevations[i / 3] = y;
         positions[i + 2] = (batch.positions[i + 2] - origin.z) * worldZDirection;
         elevationColor((y - elevation[0]) / (elevation[1] - elevation[0]), color);
         if (!batch.id) color.multiplyScalar(0.9);
@@ -213,6 +270,7 @@ export function createFloorGeometry(batch: Region['batches'][number], origin: Ve
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(positions, 3));
     geometry.setAttribute('color', new BufferAttribute(colors, 3));
+    if (elevations) geometry.setAttribute('gameElevation', new BufferAttribute(elevations, 1));
     const IndexArray = positions.length / 3 <= 0xffff ? Uint16Array : Uint32Array;
     const triangles = new IndexArray(batch.indices.length + rims.length * 3);
     triangles.set(batch.indices);
@@ -233,6 +291,9 @@ export function createFloorGeometry(batch: Region['batches'][number], origin: Ve
                 colors[target + axis] = colors[source + axis] * shade;
             }
             if (underside) positions[target + 1] -= rimDepth;
+            if (elevations && frame) {
+                elevations[target / 3] = underside ? frame.gameY(positions[target + 1]) : elevations[source / 3];
+            }
         }
         // The source half-edge reverses the reflected top edge, so these separate rim normals face out.
         triangles.set([vertex, vertex + 1, vertex + 2, vertex + 1, vertex + 3, vertex + 2], batch.indices.length + i * 3);
@@ -241,17 +302,20 @@ export function createFloorGeometry(batch: Region['batches'][number], origin: Ve
     geometry.setAttribute('normal', new BufferAttribute(indexedNormals(positions, triangles), 3));
     geometry.computeBoundingBox();
     if (positions.length) {
-        fitPoints.set(geometry, Array.from(getFitIndices(batch, positions, surface), (i) => new Vector3().fromArray(positions, i)));
+        fitPoints.set(geometry, Array.from(getFitIndices(batch, positions, surface, Boolean(elevations)),
+            (i) => new Vector3().fromArray(positions, i)));
         cacheFitCells(geometry, positions, surface, geometry.boundingBox!);
     }
     return geometry;
 }
 
-function addElevation(shader: WebGLProgramParametersWithUniforms, originY: number) {
-    shader.uniforms.elevationOrigin = { value: originY };
-    shader.vertexShader = 'uniform float elevationOrigin; varying float vElevation;\n' + shader.vertexShader
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-            vElevation = position.y / ${heightScale.toFixed(2)} + elevationOrigin;`);
+// Compressed floor geometry carries the original elevation as a vertex attribute.
+function addElevation(shader: WebGLProgramParametersWithUniforms, originY: number | undefined) {
+    const declaration = originY === undefined ? 'attribute float gameElevation;' : 'uniform float elevationOrigin;';
+    const elevation = originY === undefined ? 'gameElevation' : `position.y / ${heightScale.toFixed(2)} + elevationOrigin`;
+    if (originY !== undefined) shader.uniforms.elevationOrigin = { value: originY };
+    shader.vertexShader = declaration + ' varying float vElevation;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvElevation = ${elevation};`);
     shader.fragmentShader = 'varying float vElevation;\n' + shader.fragmentShader;
 }
 
@@ -295,7 +359,7 @@ function addDitherFade(shader: WebGLProgramParametersWithUniforms, opacity: { va
     `);
 }
 
-export function createFloorMaterial(originY: number, transparent = false,
+export function createFloorMaterial(originY: number | undefined, transparent = false,
     slice?: { band: Vector2; keepOutside?: boolean }, fade?: { value: number }): MeshStandardMaterial {
     const material = new MeshStandardMaterial({
         // Open decks and steep slopes can expose backs to the camera and key light.
@@ -306,7 +370,7 @@ export function createFloorMaterial(originY: number, transparent = false,
     // the shader that honors opacity, while keeping the opaque render queue and depth writes.
     if (!transparent) material.blending = NoBlending;
     const variant = !slice ? 'layers-floor-contours' : slice.keepOutside ? 'layers-floor-slice-outside' : 'layers-floor-slice-inside';
-    material.customProgramCacheKey = () => fade ? variant + '-fade' : variant;
+    material.customProgramCacheKey = () => variant + (fade ? '-fade' : '') + (originY === undefined ? '-game-elevation' : '');
     material.onBeforeCompile = (shader) => {
         addElevation(shader, originY);
         if (slice) clipElevation(shader, slice.band, slice.keepOutside);
@@ -316,7 +380,7 @@ export function createFloorMaterial(originY: number, transparent = false,
     return material;
 }
 
-export function createFadingFloorMaterial(originY: number, opacity = 1, band?: Vector2) {
+export function createFadingFloorMaterial(originY: number | undefined, opacity = 1, band?: Vector2) {
     const fadeOpacity = { value: opacity };
     const material = createFloorMaterial(originY, false, band && { band }, fadeOpacity);
     return { material, setOpacity: (opacity: number) => { fadeOpacity.value = opacity; } };
@@ -352,12 +416,12 @@ export function createWorldTerrainMaterial(originY: number) {
 
 export type WorldTerrainMaterial = ReturnType<typeof createWorldTerrainMaterial>;
 
-export function createFloorSliceMaterials(originY: number) {
+export function createFloorSliceMaterials(originY: number | undefined) {
     const band = new Vector2();
     const { material: opaque, setOpacity } = createFadingFloorMaterial(originY, 1, band);
     const muted = createFloorMaterial(originY, true, { band, keepOutside: true });
     const shadow = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
-    shadow.customProgramCacheKey = () => 'layers-floor-slice-shadow';
+    shadow.customProgramCacheKey = () => 'layers-floor-slice-shadow' + (originY === undefined ? '-game-elevation' : '');
     shadow.onBeforeCompile = (shader) => {
         addElevation(shader, originY);
         clipElevation(shader, band);

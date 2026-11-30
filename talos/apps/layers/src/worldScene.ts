@@ -14,7 +14,7 @@ import type { LayerCamera, WorldView } from '@/store/viewState';
 import type { FacilityKind, Geometry, Position, Terrain } from './region';
 import { worldElevation, type WorldRegion } from './world';
 import { elevationColor } from './elevation';
-import { cameraDirection, createWorldTerrainMaterial, heightScale, projectLayerPoint, unprojectLayerPoint,
+import { defaultCameraDirection, createWorldTerrainMaterial, heightScale, projectLayerPoint, unprojectLayerPoint,
     worldZDirection, type WorldTerrainMaterial } from './floorMesh';
 import { createFacilityLayer } from './facilityScene';
 import { createOrbitControls, createOrbitInterpolation } from './orbitControls';
@@ -314,16 +314,18 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         const zoom = view.height ? extent / view.height : legacy ? view.zoom * extent / legacyExtent : view.zoom;
         return view.eye ? { eye: new Vector3(...view.eye), target, zoom } : panPose(target, zoom);
     }
-    function fitRegionPose(box: Box3): Pose {
-        const target = box.getCenter(new Vector3());
-        const size = box.getSize(new Vector3());
+    function fitRegionPose(area: typeof areas[number]): Pose {
+        const fitBox = area.box.clone();
+        for (const portal of area.region.portals ?? []) fitBox.expandByPoint(area.world(portal));
+        const target = fitBox.getCenter(new Vector3());
+        const size = fitBox.getSize(new Vector3());
         const span = Math.max(1, size.x, size.y, size.z);
-        const eye = target.clone().addScaledVector(cameraDirection, span * 2);
+        const eye = target.clone().addScaledVector(defaultCameraDirection(area.region.level), span * 2);
         const fitCamera = camera.clone();
         fitCamera.position.copy(eye);
         fitCamera.lookAt(target);
         fitCamera.updateMatrixWorld();
-        box.clone().applyMatrix4(fitCamera.matrixWorldInverse).getSize(size);
+        fitBox.applyMatrix4(fitCamera.matrixWorldInverse).getSize(size);
         const viewHeight = Math.max(size.y, size.x * Math.max(1, height) / Math.max(1, width), 1) / .82;
         return { eye, target, zoom: extent / viewHeight };
     }
@@ -840,7 +842,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             const targetCamera = options?.targetCamera;
             const to = targetCamera
                 ? { eye: area.world(targetCamera.eye), target: area.world(targetCamera.target), zoom: extent / targetCamera.height }
-                : fitRegionPose(area.box);
+                : fitRegionPose(area);
             camera.far = Math.max(camera.far, to.eye.distanceTo(allBounds.getCenter(new Vector3())) + extent * 2);
             return new Promise((resolve) => {
                 const wasEnabled = controls.enabled;

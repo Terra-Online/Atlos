@@ -75,6 +75,21 @@ void test('adaptive bands select entire chunks by percentile overlap, keeping ta
     assert.deepEqual(resolveElevationSlice({ ...region, batches: [] }, 100).activeBatchIds, new Set());
 });
 
+test('slices the tower base even when its outlying deck falls outside the central percentiles', async (t) => {
+    const { resolveElevationSlice, computeElevationPresets } = await loadHelpers(t);
+    const tower: Region = { ...region, level: 'indie_dg007', elevation: [0, 2200],
+        floors: [{ id: 23, number: 1, names: {} }, { id: 27, number: 4, names: {} }],
+        batches: [batch(0, 152.456, ...Array.from({ length: 20 }, (_, i) => 246 + 1.8 * i), 2200.216),
+            batch(23, -1, 0, 1), batch(27, 2177.656)] };
+    for (const y of [152, 270, 1000, 2200]) {
+        const slice = resolveElevationSlice(tower, y);
+        assert.equal(slice.sliceBase, true);
+        assert.deepEqual([slice.elevation, slice.min, slice.max], [y, y - 30, y + 30]);
+    }
+    assert.equal(resolveElevationSlice({ ...tower, level: 'map02_lv004' }, 270).sliceBase, false);
+    assert.deepEqual(computeElevationPresets(tower).map(({ elevation }) => elevation), [0, Math.fround(2177.656)]);
+});
+
 void test('matches authored floor membership, outdoor anchor height, paths and launcher arcs', async (t) => {
     const { resolveElevationSlice, elevationMatchesAnchor, elevationMatchesConnection, elevationMatchesMechanism } =
         await loadHelpers(t);

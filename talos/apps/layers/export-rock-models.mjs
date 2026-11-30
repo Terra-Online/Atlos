@@ -25,6 +25,7 @@ await withContext(config, async (context) => {
     for (const [type, asset, rendererName] of [
         ['manual', 'int_movingplat_rock_01_postmodel', 'S_imod_map02_rock+1_001_01_lod2'],
         ['automatic', 'int_platform_automove_rock_01_postmodel', 'S_imod_com_rock+1_001_01_lod2'],
+        ['board', 'int_jinlong_movingfloor_postmodel', 'S_imod_map02_vehicle+1_001_02_lod2'],
     ]) {
         const path = 'assets/beyond/dynamicassets/gameplay/interactives/postmodels/' + asset + '.prefab';
         const [hash] = await context.world.hashesOf(path);

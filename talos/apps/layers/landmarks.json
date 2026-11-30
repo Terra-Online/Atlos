@@ -616,7 +616,34 @@
                 {"id": 128973607, "blob": 973, "row": 1935, "name": "办公室入口框架"},
                 {"id": 27581135, "blob": 973, "row": 201, "name": "办公室内厅侧壁"},
                 {"id": 70558832, "blob": 973, "row": 4351, "name": "总桩办公室侧墙"},
-                {"id": 37974863, "blob": 973, "row": 4357, "name": "总桩办公室侧墙"}
+                {"id": 37974863, "blob": 973, "row": 4357, "name": "总桩办公室侧墙"},
+                {"id": 86469885, "blob": 973, "row": 3413, "name": "沙盘台座", "minimumLod": 1},
+                {"id": 71660951, "blob": 973, "row": 4475, "name": "沙盘台面", "minimumLod": 1},
+                {"id": 105666834, "blob": 973, "row": 4708, "name": "沙盘外围框架"},
+                {"id": 120707831, "blob": 973, "row": 4466, "name": "沙盘外围饰件", "minimumLod": 1},
+                {
+                    "name": "沙盘地形投影",
+                    "style": {"color": 7982011, "opacity": 0.6},
+                    "parts": [
+                        {"id": 134217393, "blob": 930, "row": 54, "name": "diban", "blendedMaterials": [470]},
+                        {"id": 134217392, "blob": 930, "row": 213, "name": "dixing_1", "blendedMaterials": [471]},
+                        {"id": 134217391, "blob": 930, "row": 189, "name": "dixing_2", "blendedMaterials": [472]}
+                    ]
+                },
+                {
+                    "name": "沙盘建筑投影",
+                    "style": {"color": 10085584, "opacity": 0.75},
+                    "parts": [
+                        {"id": 134217389, "blob": 930, "row": 188, "name": "jianzhu", "blendedMaterials": [475]}
+                    ]
+                },
+                {
+                    "name": "沙盘侵蚀标记",
+                    "style": {"color": 15181221, "opacity": 0.45},
+                    "parts": [
+                        {"id": 54919168, "blob": 932, "row": 0, "name": "qingshi", "blendedMaterials": [419]}
+                    ]
+                }
             ]
         }
     },

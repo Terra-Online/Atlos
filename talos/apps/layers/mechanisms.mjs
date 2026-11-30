@@ -20,7 +20,8 @@ const validTrack = (points) => points.length > 1 && points.every(finitePoint) &&
 const props = (rows) => new Map((rows ?? []).map(({ key, value }) =>
     [key, (value.valueArray ?? []).map(({ valueBit64 }) => valueBit64)]));
 export const platformKind = (name) => /^int_platform_(?:rdtp|automove_)lotus$/.test(name) ? 'lotus' :
-    /^int_(?:movingplat_rock|platform_automove_rock)_/.test(name) ? 'rock' : null;
+    /^int_(?:movingplat_rock|platform_automove_rock)_/.test(name) ? 'rock' :
+    /^(?:int_movingPlat_client_only|int_platform_(?:automove|waypoint)_wltech)$/.test(name) ? 'board' : null;
 export const isWaterLift = (name) => /^int_platform_waterdrone(?:_02)?$/.test(name);
 
 export function waterLiftStops(files) {
@@ -49,9 +50,10 @@ function splineTrack(row, file) {
     if (!record?.knots?.length || record.knots.length < 2) return;
     const [spline] = readLevelSplines({ splines: [record] });
     const start = get('curve_start_index') ?? 0;
-    const target = get('curve_target_index') ?? spline.knots.length - 1;
+    const explicitTarget = get('curve_target_index');
+    const target = explicitTarget ?? spline.knots.length - 1;
     if (start < 0 || target < 0 || Math.max(start, target) >= spline.knots.length) return;
-    const wraps = start === target;
+    const wraps = start === target || (spline.closed && explicitTarget === undefined && spline.knots.length > 2);
     const curves = splineCurves(spline, spline.closed || wraps);
     const ordered = wraps ? [...curves.slice(start), ...curves.slice(0, start)] :
         curves.slice(Math.min(start, target), Math.max(start, target));
@@ -75,6 +77,18 @@ function splineTrack(row, file) {
         approximate: !(speed > 0) || mode === undefined || Boolean(get('use_curve_control_speed')) };
 }
 
+function poseGeometry(moving, origin) {
+    const vertices = [];
+    const indices = [];
+    for (const [i, { vertices: polygon }] of (moving?.surfaces ?? []).entries()) {
+        if (!moving.surfacePoses[i]?.some(({ fromPose, toPose }) => fromPose === 0 && toPose === 0)) continue;
+        const start = vertices.length / 3;
+        vertices.push(...polygon.flat());
+        for (let i = 1; i + 1 < polygon.length; i++) indices.push(start, start + i, start + i + 1);
+    }
+    if (indices.length) return localGeometry(vertices, indices, origin);
+}
+
 function fixedRock(row, moving, body) {
     const positions = props(row.properties).get('position_list') ?? [];
     const path = [];
@@ -84,18 +98,8 @@ function fixedRock(row, moving, body) {
     }
     if (!validTrack(path)) return;
     const speed = float(props(row.componentProperties?.[159]).get('speed')?.[0] ?? 0);
-    const track = { path, rate: speed > 0 ? speed : 3, mode: 'once' };
-    if (body) return { ...track, body };
-    const vertices = [];
-    const indices = [];
-    for (const [i, { vertices: polygon }] of (moving?.surfaces ?? []).entries()) {
-        if (!moving.surfacePoses[i]?.some(({ fromPose, toPose }) => fromPose === 0 && toPose === 0)) continue;
-        const start = vertices.length / 3;
-        vertices.push(...polygon.flat());
-        for (let i = 1; i + 1 < polygon.length; i++) indices.push(start, start + i, start + i + 1);
-    }
-    if (!indices.length) return;
-    return { ...track, ...localGeometry(vertices, indices, path[0]) };
+    const geometry = body ? { body } : poseGeometry(moving, path[0]);
+    if (geometry) return { path, rate: speed > 0 ? speed : 3, mode: 'once', ...geometry };
 }
 
 function automaticPrefab(template) {
@@ -140,15 +144,17 @@ export function collectMechanisms(level, traversal, files, floorAt, models = def
         const prefab = automaticPrefab(row.entityDataIdKey);
         const matchingSupport = !prefab || support?.parts?.some(({ path }) => path.endsWith('/' + prefab)) ? support : undefined;
         const scale = prefab ? variantScales.get(row.entityDataIdKey) :
-            row.entityDataIdKey === 'int_movingplat_rock_01' && vector(row.scale);
+            (kind === 'board' || row.entityDataIdKey === 'int_movingplat_rock_01') && vector(row.scale);
         const body = hasRockModels && scale ? {
-            model: prefab ? 'automatic' : 'manual', scale, rotation: vector(row.rotation),
+            model: kind === 'board' ? 'board' : prefab ? 'automatic' : 'manual', scale, rotation: vector(row.rotation),
         } : undefined;
-        const spline = (body || matchingSupport?.indices.length) && splineTrack(row, file);
-        const track = spline ? {
-            ...spline,
-            ...(body ? { body } : localGeometry(matchingSupport.positions, matchingSupport.indices, vector(row.position))),
-        } : kind === 'rock' ? fixedRock(row, moving.get(id), body) : undefined;
+        const movingSupport = moving.get(id);
+        const spline = (body || matchingSupport?.indices.length || (kind === 'board' && movingSupport)) && splineTrack(row, file);
+        const geometry = spline && (body ? { body } : matchingSupport?.indices.length
+            ? localGeometry(matchingSupport.positions, matchingSupport.indices, vector(row.position))
+            : poseGeometry(movingSupport, spline.path[0]));
+        const track = spline && geometry ? { ...spline, ...geometry } :
+            kind === 'rock' ? fixedRock(row, movingSupport, body) : undefined;
         if (!track) continue;
         mechanisms.push({ id, kind, ...track, floors: [...new Set(track.path.map(floorAt))] });
     }

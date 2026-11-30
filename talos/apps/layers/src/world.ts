@@ -8,6 +8,7 @@ export interface WorldRegion {
     subregion: string;
     names: Names;
     elevation: [number, number];
+    portals?: Position[];
     connections?: Connection[];
     mechanismPaths?: ({ path: Position[] } | { center: Position; axis: Position; radius: number })[];
     bounds: { min: Position; max: Position };
@@ -39,8 +40,10 @@ export async function loadWorld(signal: AbortSignal): Promise<Manifest> {
     if (manifest.version !== 2 || !/^world-[a-f0-9]{12}\.bin$/.test(manifest.binary) ||
         !Array.isArray(manifest.regions) || manifest.regions.length !== Object.keys(index).length ||
         new Set(manifest.regions.map(({ subregion }) => subregion)).size !== manifest.regions.length ||
-        manifest.regions.some(({ level, subregion, bounds, relief, terrain, connections }) =>
+        manifest.regions.some(({ level, subregion, bounds, relief, terrain, connections, portals }) =>
             !isLayerLevel(level) || index[subregion] !== level || !validSize(relief) || !validConnectionSurfaces(connections) ||
+            (portals !== undefined && (!Array.isArray(portals) || !portals.every((point) =>
+                Array.isArray(point) && point.length === 3 && point.every(Number.isFinite)))) ||
             !new RegExp('^' + level + '-[a-f0-9]{12}\\.bin$').test(terrain.binary) ||
             !terrain.batches.length || !terrain.batches.every(validSize) ||
             ![bounds.min, bounds.max].every((point) =>

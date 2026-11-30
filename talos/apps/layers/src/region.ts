@@ -41,7 +41,7 @@ export function validConnectionSurfaces(connections: Connection[] | undefined): 
 
 export type FacilityKind = Connection['kind'] | 'mechanism';
 
-type RockModelId = 'manual' | 'automatic';
+type RockModelId = 'manual' | 'automatic' | 'board';
 interface RockModel {
     vertices: number[];
     normals: number[];
@@ -52,7 +52,7 @@ export type Mechanism = {
     id: string;
     floors: number[];
 } & ({
-    kind: 'rock' | 'lotus';
+    kind: 'rock' | 'lotus' | 'board';
     path: Position[];
     rate: number;
     mode: 'once' | 'loop' | 'return';

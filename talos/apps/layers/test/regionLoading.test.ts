@@ -61,19 +61,20 @@ test('rounded rotor motion at both angle limits passes the region landmark loade
     assert.deepEqual(angles, [3.14159, -3.14159, Math.PI, -Math.PI]);
 });
 
-test('region and world loaders validate indexed bridge surfaces before caching', async (t) => {
+test('region and world loaders validate bridge surfaces and world portal positions before caching', async (t) => {
     const bridge = {
         id: 'ink', kind: 'bridge', floors: [0], positions: [[0, 1, 0], [1, 1, 0], [0, 1, 1]],
         surface: { indices: [0, 1, 2] },
     };
     const { floors: _, ...withoutFloors } = bridge;
     let connections: unknown[] = [];
+    let portals: unknown;
     const layers = await setup(t, (file) => {
         if (file.endsWith('.bin')) return geometry();
         if (file === 'index.json') return Response.json(index);
         if (file === 'world.json') {
             return Response.json({ version: 2, binary: 'world-000000000000.bin', regions: [{
-                ...target, connections, terrain: { binary: manifest.binary, batches: manifest.batches },
+                ...target, connections, portals, terrain: { binary: manifest.binary, batches: manifest.batches },
                 relief: geometrySize, bounds: { min: [0, 0, 0], max: [1, 1, 1] },
             }] });
         }
@@ -104,8 +105,15 @@ test('region and world loaders validate indexed bridge surfaces before caching',
     }
     assert.ok(layers.files().every((file) => !file.endsWith('.bin')));
     connections = [bridge, { ...bridge, id: 'deck', surface: { ...bridge.surface, deck: true } }];
+    for (const invalid of [null, [0, 1, 2], [[1, 2]], [[0, '1', 2]], [[0, Infinity, 2]]]) {
+        portals = invalid;
+        await assert.rejects(loadWorld(signal), /Unsupported diorama overview data/, JSON.stringify(invalid));
+    }
+    portals = [[42, 15, -7]];
     assert.deepEqual((await layers.loadRegion(target)).connections, connections);
-    assert.deepEqual((await loadWorld(signal)).regions[0].connections, connections);
+    const [world] = (await loadWorld(signal)).regions;
+    assert.deepEqual(world.connections, connections);
+    assert.deepEqual(world.portals, portals);
 });
 
 test('the prefetched index is shared with live callers and the successful response is retained', async (t) => {

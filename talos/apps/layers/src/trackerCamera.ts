@@ -507,7 +507,8 @@ export function createTrackerCamera({ world, span, heightScale, defaultHeading, 
                     movingUntil = (clock ?? next.receivedAtMs) + 1250 * dt;
                 }
             }
-            desiredPitch = clamp(Math.atan2(dy * heightScale, Math.max(horizontal, 0.15)), -degToRad(18), degToRad(18));
+            desiredPitch = clamp(Math.atan2(destination.y - previousGoal.y, Math.max(horizontal, 0.15)),
+                -degToRad(18), degToRad(18));
             return 'sample';
         },
         invalidateSupport() {

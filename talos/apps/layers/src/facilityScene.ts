@@ -63,9 +63,8 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
         }));
         const source = links.filter((link) => link.kind === kind);
         const buffers = new Map(source.map((link) => {
-            const path = link.positions.map(world);
             // Pole pivots can sit slightly below the NavMesh.
-            if (kind === 'zipline') for (const point of path) point.y += 0.25 * heightScale;
+            const path = kind === 'zipline' ? link.positions.map(([x, y, z]) => world([x, y + 0.25, z])) : link.positions.map(world);
             const segments: number[] = [];
             let linePath = path;
             if (kind === 'jumpMachine' && path.length === 1) {

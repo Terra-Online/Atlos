@@ -197,7 +197,9 @@ async function readLandmarkScene(pack, scene, generation) {
             return draw.role === DrawRole.Lit && draw.particles === null && geometry.status === 'ready' &&
                 Boolean(geometry.animationFrames) === (baked || restPose) && material?.status === 'ready' &&
                 (material.renderQueue < 3000 || blendedMaterials.includes(draw.material)) &&
-                supportedMaterials.has(material.surface.kind) && (!submeshes || submeshes.includes(draw.submesh));
+                (supportedMaterials.has(material.surface.kind) ||
+                    (material.surface.kind === 'effectStack' && blendedMaterials.includes(draw.material))) &&
+                (!submeshes || submeshes.includes(draw.submesh));
         }) ?? [];
         if (!draws.length) return false;
         const lod = Math.min(...draws.filter(({ lod }) => lod >= minimumLod).map(({ lod }) => lod));

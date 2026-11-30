@@ -14,7 +14,8 @@ import { wheelOrientation, wheelPath } from './mechanismPath';
 import type { Mechanism, Position, Region } from './region';
 
 const turn = Math.PI * 2;
-const colors = { rock: '#c2b4a5', lotus: '#83e2ca' };
+const colors = { rock: '#c2b4a5', lotus: '#83e2ca', board: '#b7cad6' };
+type Platform = Exclude<Mechanism, { kind: 'wheel' }>;
 
 function wheelGeometry(radius: number, halfWidth: number) {
     const parts: BufferGeometry[] = [];
@@ -45,7 +46,7 @@ function platformGeometry({ vertices, indices, normals }: { vertices: number[]; 
     return geometry;
 }
 
-function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, world: (point: Position) => Vector3,
+function platformTrack(item: Platform, world: (point: Position) => Vector3,
     frame: Group, geometry: BufferGeometry, material: MeshStandardMaterial) {
     const points = item.path.map((point) => new Vector3(...point));
     const path = item.path.map(world);
@@ -64,7 +65,7 @@ function platformTrack(item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>, wor
         mesh.scale.set(...item.body.scale);
         if (!geometry.boundingBox) geometry.computeBoundingBox();
         const deck = new Vector3(0, geometry.boundingBox!.max.y, 0).multiply(mesh.scale).applyQuaternion(mesh.quaternion);
-        // Keep the deck at its exaggerated map elevation and retain the rock's own vertical proportions.
+        // Keep the deck at its exaggerated map elevation and retain the model's own vertical proportions.
         mesh.position.y = deck.y * (heightScale - 1);
         mesh.receiveShadow = true;
     }
@@ -114,19 +115,21 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
         rock: new MeshStandardMaterial({ color: colors.rock, roughness: 0.95 }),
         rockSurface: new MeshStandardMaterial({ color: colors.rock, side: DoubleSide, roughness: 0.95 }),
         lotus: new MeshStandardMaterial({ color: colors.lotus, side: DoubleSide, roughness: 0.72, depthWrite: false }),
+        board: new MeshStandardMaterial({ color: colors.board, roughness: 0.82 }),
+        boardSurface: new MeshStandardMaterial({ color: colors.board, side: DoubleSide, roughness: 0.82 }),
         wheel: createLandmarkMaterial(),
     };
     const wheels = new Map<string, BufferGeometry>();
-    const rocks = new Map<string, BufferGeometry>();
-    const getPlatform = (item: Extract<Mechanism, { kind: 'rock' | 'lotus' }>) => {
+    const models = new Map<string, BufferGeometry>();
+    const getPlatform = (item: Platform) => {
         if (!item.body) return platformGeometry(item);
         const key = item.body.model;
-        let geometry = rocks.get(key);
+        let geometry = models.get(key);
         if (!geometry) {
             const model = region.rockModels?.[key];
-            if (!model) throw new Error('Missing floating rock geometry: ' + key);
+            if (!model) throw new Error('Missing floating platform geometry: ' + key);
             geometry = platformGeometry(model);
-            rocks.set(key, geometry);
+            models.set(key, geometry);
         }
         return geometry;
     };
@@ -146,7 +149,7 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
         const { path, mesh, sample } = item.kind === 'wheel'
             ? wheelTrack(item, world, frame, getWheel(item), materials.wheel)
             : platformTrack(item, world, frame, getPlatform(item),
-                item.kind === 'rock' && !item.body ? materials.rockSurface : materials[item.kind]);
+                item.body || item.kind === 'lotus' ? materials[item.kind] : materials[`${item.kind}Surface`]);
         if (item.kind !== 'wheel' && !mesh.material.depthWrite) mesh.renderOrder = index + 1;
         sample(0);
         const segments: number[] = [];
