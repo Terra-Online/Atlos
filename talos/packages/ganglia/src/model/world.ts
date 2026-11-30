@@ -14,20 +14,11 @@ import { supportIntervals } from '#@/src/model/support-coverage.ts';
 import { projectPoint } from '#@/src/model/support.ts';
 import { supportBounds } from '#@/src/model/supports.ts';
 import { createWallChecker } from '#@/src/model/walls.ts';
-import type { FollowingSupport, PhysicalInput, SweptSupport } from '#@/src/solver/physical.ts';
+import type { PhysicalInput, SweptSupport } from '#@/src/solver/physical.ts';
 
 export interface PreparedBase {
   geometry: CollisionGeometry;
   world: CollisionWorld;
-}
-
-interface Configuration {
-  followingSupports?: readonly FollowingSupport[];
-  /** Report complete local placement proofs; the caller must require a proof
-   * for every selected placement across the full snapshot set. */
-  scopedPlacements?: boolean;
-  /** Optional mesh-contact skin, supplied by verification policy; source support stays unchanged. */
-  contactTolerance?: number;
 }
 
 export type { Coverage } from '#@/src/model/coverage.ts';
@@ -72,11 +63,8 @@ export function createPhysicalWorld(
   const blocked = createWallChecker(input.roundedWalls ?? input.ground.options.walls, profile);
   const tolerance = Math.max(0.02, (input.ground.build?.cellHeight ?? 0.1) * 3 + 0.01);
   const configured = new Map<string, ReturnType<typeof build>>();
-  function build(
-    placements: readonly { device: string; position: Vec3 }[],
-    options: Configuration,
-  ) {
-    const followingSupports = options.followingSupports ?? input.devices?.followingSupports ?? [];
+  function build(placements: readonly { device: string; position: Vec3 }[]) {
+    const followingSupports = input.devices?.followingSupports ?? [];
     const validatedPlacements: string[] = [];
     const movingRanges = new Map<SweptSupport, [number, number]>();
     let movingTriangles = 0;
@@ -104,17 +92,7 @@ export function createPhysicalWorld(
         throw new Error('Invalid support placement');
       const delta = position.map((v, i) => v - support.spawn[i]);
       const initial = distance(position, support.spawn) <= 1e-5;
-      const local =
-        support.bodies.every((body) => {
-          const bounds = supportBounds([body.map((p) => p.map((v, i) => v + delta[i]) as Vec3)]);
-          return covered(bounds.min, bounds.max, 0);
-        }) &&
-        (initial ||
-          support.bodies.every((body) => {
-            const bounds = supportBounds([body]);
-            return covered(bounds.min, bounds.max, 0);
-          }));
-      const validate = supplied.length > 0 && (!options.scopedPlacements || local);
+      const validate = supplied.length > 0;
       for (const source of support.bodies) {
         if (!flatCuboid(source) || support.geometryKind !== 'box') {
           if (supplied.length) throw new Error('Unsupported support body');
@@ -239,11 +217,7 @@ export function createPhysicalWorld(
         if (!covered(a, b, body.radius + (body.inflation ?? 0)))
           throw new Error('Incomplete swept body coverage');
         if (solidBlocked(a, b, body.inflation ?? 0)) return { triangle: -1, distance: 0 };
-        const skin = Math.min(options.contactTolerance ?? 0, body.radius / 2, body.height / 4);
-        const shape = { ...body, radius: body.radius - skin, height: body.height - 2 * skin };
-        const start: Vec3 = [a[0], a[1] + skin, a[2]],
-          end: Vec3 = [b[0], b[1] + skin, b[2]];
-        return base.sweepCapsule(start, end, shape) ?? added.sweepCapsule(start, end, shape);
+        return base.sweepCapsule(a, b, body) ?? added.sweepCapsule(a, b, body);
       },
       groundAt(p, options) {
         if (!covered(p, p, options.radius ?? 0)) throw new Error('Incomplete support coverage');
@@ -467,14 +441,11 @@ export function createPhysicalWorld(
   return {
     input,
     covered,
-    configured(
-      placements: readonly { device: string; position: Vec3 }[] = [],
-      options: Configuration = {},
-    ) {
-      const key = JSON.stringify([placements, options]);
+    configured(placements: readonly { device: string; position: Vec3 }[] = []) {
+      const key = JSON.stringify(placements);
       let value = configured.get(key);
       if (!value) {
-        value = build(placements, options);
+        value = build(placements);
         configured.set(key, value);
       }
       return value;

@@ -23,11 +23,8 @@ import {
   type RegionBuild,
 } from '#@/bench/scene-data.ts';
 import { createTimings, observePhysicalReport } from '#@/bench/timings.ts';
-import { createPhysicalVerifier } from '#@/src/evaluation/physical.ts';
-import { verificationDefaults } from '#@/src/evaluation/policy.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
-import { createPhysicalWorld } from '#@/src/model/world.ts';
 import type { InteractionGoal } from '#@/src/movement.ts';
 import type { GroundArrival } from '#@/src/route.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
@@ -144,7 +141,6 @@ export async function loadScene(
     inputLoadMs,
     timings: prepared.timings,
     verifyInputs: prepared.verifyInputs,
-    verify: prepared.verify,
     prepareSourceSnapshot: prepared.prepareSourceSnapshot,
     metadata: {
       scene: dataset.navigation.scene,
@@ -155,7 +151,6 @@ export async function loadScene(
       resolvedKernel,
       rules: {
         maxVertical: dataset.navigation.options.maxVertical,
-        verification: { version: 3, policy: verificationDefaults },
       },
       get inputBytes() {
         return dataset.inputBytes;
@@ -192,87 +187,6 @@ export function prepareSceneResources(
     processRssSampledPeakBytes = Math.max(processRssSampledPeakBytes, memory.rss);
     mainHeapUsedSampledPeakBytes = Math.max(mainHeapUsedSampledPeakBytes, memory.heapUsed);
   };
-  const physicalInputs = new Map<
-    string,
-    {
-      input: PhysicalInput;
-      region: PhysicalRegion;
-      verifier?: ReturnType<typeof createPhysicalWorld>;
-    }
-  >();
-  const retainPhysicalInput = (
-    key: string,
-    entry: { input: PhysicalInput; region: PhysicalRegion },
-    keep?: ReadonlySet<PhysicalRegion>,
-  ) => {
-    if (physicalInputs.has(key)) physicalInputs.delete(key);
-    physicalInputs.set(key, entry);
-    for (const candidate of physicalInputs.keys()) {
-      if (physicalInputs.size <= 4) break;
-      if (keep?.has(physicalInputs.get(candidate)!.region)) continue;
-      physicalInputs.delete(candidate);
-    }
-  };
-  const evaluatePhysical = createPhysicalVerifier(() =>
-    [...physicalInputs.values()].map(
-      (entry) =>
-        (entry.verifier ??= createPhysicalWorld(entry.input, {
-          bounds: entry.region.ground.build.bounds,
-          tiles: entry.region.ground.tiles,
-          tileSpan: entry.region.ground.build.cellSize * entry.region.ground.build.tileCells,
-        })),
-    ),
-  );
-  const verify = async (query: import('#@/src/solver/contract.ts').RouteQuery, route: Route) => {
-    if (route.status === 'complete') {
-      const needed = new Set<PhysicalRegion>();
-      for (const segment of route.segments) {
-        const seeds = [
-          ...segment.points,
-          ...(segment.flight ? [segment.flight.start, segment.flight.end] : []),
-        ];
-        const region = dataset.regions.find((region) =>
-          seeds.every(
-            (point) =>
-              point[0] >= region.ground.build.bounds.min[0] &&
-              point[0] <= region.ground.build.bounds.max[0] &&
-              point[2] >= region.ground.build.bounds.min[1] &&
-              point[2] <= region.ground.build.bounds.max[1],
-          ),
-        );
-        if (!region) continue;
-        needed.add(region);
-        if ([...physicalInputs.values()].some((entry) => entry.region === region)) continue;
-        // Normalization exposes raw facts independently of the chosen solver,
-        // including after a timed-out worker was replaced.
-        const normalized = await preparePhysicalRoute(
-          region.files,
-          {
-            scene: dataset.navigation.scene,
-            source: dataset.navigation.source,
-            arrival: query.starts[0],
-            target: query.goal,
-            interaction: query.interaction,
-            walls: [],
-            waypoints: query.waypoints,
-          },
-          {
-            cache: {
-              begin: async () => region.binding,
-              read: async (_slot: string, path: string) => {
-                if (!dataset.hashes[path]) throw new Error('Verifier input was not preloaded');
-                return dataset.readInput(path);
-              },
-            },
-          },
-        );
-        const input = normalized.input && transform(normalized.input);
-        if (!input) throw new Error('Exporter did not provide normalized verifier input');
-        retainPhysicalInput(region.binding, { input, region }, needed);
-      }
-    }
-    return evaluatePhysical(query, route);
-  };
   const preparationStarted = performance.now();
   // Lane-local caches keep mutable preparation isolated across concurrent solves.
   // Timed input reads are served from the preloaded snapshot.
@@ -293,18 +207,12 @@ export function prepareSceneResources(
       read: async (_slot: string, path: string) => dataset.readInput(path),
       preparation: {
         ...preparation,
-        solve: (...args: Parameters<typeof preparation.solve>) => {
-          if (!thisRegion()) throw new Error('Missing verifier input region');
-          const region = thisRegion()!;
-          args[0] = transform(args[0]);
-          const key = region.binding + JSON.stringify(args[0].ground.options.walls);
-          if (!physicalInputs.has(key)) retainPhysicalInput(key, { input: args[0], region });
-          return preparation.solve(...args);
+        solve: (...[input, ...args]: Parameters<typeof preparation.solve>) => {
+          return preparation.solve(transform(input), ...args);
         },
       },
       clear: preparation.clear,
     };
-    const thisRegion = () => cache.region;
     return cache;
   });
   const idle = [...caches];
@@ -329,10 +237,6 @@ export function prepareSceneResources(
         if (!normalized.input)
           throw new Error('Game adapter does not expose normalized physical facts');
         const input = transform(normalized.input);
-        retainPhysicalInput(JSON.stringify([job.region.binding, request.walls]), {
-          input,
-          region: job.region,
-        });
         timings.normalizationMs += performance.now() - started;
         return {
           input,
@@ -409,7 +313,6 @@ export function prepareSceneResources(
   };
   return {
     resources,
-    verify,
     async prepareSourceSnapshot(
       query: RouteQuery,
       start: GroundArrival,

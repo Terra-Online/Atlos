@@ -461,8 +461,7 @@ fn stable_clearance(w: &World, a: Vec3, b: Vec3) -> bool {
     let tolerance =
         (number(&w.snapshot["input"]["ground"]["build"], "cellHeight", 0.1) * 3. + 0.01).max(0.02);
     // The walking representation may approximate a rounded support face by
-    // a chord. Keep it clear and within 2 cm of support, below the independent
-    // verifier's 2.5 cm walking allowance; artificial 5 mm lift is not physics.
+    // a chord. Keep the chord clear and within 2 cm of raw support.
     let low = 0.;
     let high = 0.02;
     let center = |p: Vec3| [p[0], p[1] + radius - low, p[2]];

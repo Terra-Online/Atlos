@@ -230,7 +230,7 @@ export async function openSceneLoader(
     sparse: boolean,
   ) {
     const { bounds, tiles, revision } = window;
-    // Search and independent replay may test the capsule just beyond the core.
+    // Search may test the capsule just beyond the core.
     const halo = Math.max(2, settings.profile.radius * 2);
     const pad = ({ min, max }: Bounds): Bounds => ({
       min: [min[0] - halo, min[1] - halo],
@@ -466,11 +466,6 @@ export async function openSceneLoader(
     digest,
     manifestBytes: bytes.length,
     describe,
-    withWindows: <T>(
-      windows: readonly Window[],
-      signal: AbortSignal | undefined,
-      use: (snapshots: readonly Snapshot[]) => T | Promise<T>,
-    ) => withWindows(windows, signal, use),
     withGround<T>(
       window: Window,
       signal: AbortSignal | undefined,

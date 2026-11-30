@@ -165,8 +165,8 @@ fn finite(p: Vec3) -> bool {
     p.iter().all(|v| v.is_finite())
 }
 // Keep already supported feet exact: authored actions and walking successors
-// must meet without changing their execution witnesses. The shared physical
-// verifier accepts clearances between 5 and 10 mm, including numerical tolerance.
+// must meet without changing their execution witnesses. Retain the 5–10 mm
+// standing clearance when the endpoint already satisfies it.
 // A surface input also authorizes exact navigation feet when raw collision has
 // no supporting face; the mesh is its supplied support contract.
 fn standing_height(height: f64, support: f64, mesh_support: bool) -> f64 {

@@ -154,6 +154,9 @@ export function readReference(value: unknown, binding: Binding): QualityRow[] {
     !Array.isArray(value.batch.results)
   )
     throw new Error('Invalid benchmark reference report');
+  // Older reports include policy metadata for the retired post-solve check.
+  const referenceRules = value.rules;
+  const { verification: _legacy, ...rules } = record(referenceRules) ? referenceRules : {};
   // Input paths can change across machines; compare all consumed content hashes.
   if (
     value.queryCutoffMs !== QUERY_CUTOFF_MS ||
@@ -161,7 +164,7 @@ export function readReference(value: unknown, binding: Binding): QualityRow[] {
     !isDeepStrictEqual(value.source, binding.source) ||
     !isDeepStrictEqual(Object.values(value.hashes).sort(), Object.values(binding.hashes).sort()) ||
     value.gameAdapterSha256 !== binding.gameAdapterSha256 ||
-    !isDeepStrictEqual(value.rules, binding.rules) ||
+    !isDeepStrictEqual(record(referenceRules) ? rules : referenceRules, binding.rules) ||
     !isDeepStrictEqual(value.cases, binding.cases)
   )
     throw new Error(

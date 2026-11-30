@@ -358,14 +358,6 @@ process.once('message', async (message: WorkerRequest) => {
       });
       return;
     }
-    if (m.type === 'verify') {
-      send({
-        type: 'error',
-        id: m.id,
-        error: 'Mechanism diagnostics report solver output; route replay is unsupported',
-      });
-      return;
-    }
     if (m.type !== 'solve') return;
     physicalDiagnostics = undefined;
     lastProgress = undefined;

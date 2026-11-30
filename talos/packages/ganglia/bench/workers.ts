@@ -12,8 +12,6 @@ import type {
 import { sceneIdentity, type SceneMetadata, type CatalogStats } from '#@/bench/adapter.ts';
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
 import { createTimings, mergeTimings, type Timings } from '#@/bench/timings.ts';
-import type { Evaluation } from '#@/src/evaluation/route.ts';
-import { verifyRoute } from '#@/src/evaluation/route.ts';
 import type { SolverSettings } from '#@/src/solver/contract.ts';
 
 type Control =
@@ -51,7 +49,6 @@ export interface WorkerSetup {
 export type WorkerRequest =
   | { type: 'setup'; setup: WorkerSetup }
   | { type: 'solve'; id: number; query: RouteQuery; events: boolean; timeoutMs?: number }
-  | { type: 'verify'; id: number; query: RouteQuery; route: RouteResult['route'] }
   | (Control & { id: number })
   | { type: 'cancel'; id: number }
   | { type: 'close' };
@@ -74,7 +71,6 @@ export type WorkerReply =
       metadata?: SceneMetadata;
       catalog?: CatalogStats;
     }
-  | { type: 'verified'; id: number; evaluation: Evaluation }
   | { type: 'event'; id: number; event: RouteEvent; memory?: Memory; detail?: string }
   | { type: 'region'; files: RegionFiles }
   | {
@@ -164,14 +160,6 @@ export async function prepareWorkerSolver(options: {
   let failure: Error | undefined;
   let closing: Promise<void> | undefined;
   let notifyDrained: (() => void) | undefined;
-  const owners = new WeakMap<RouteResult, number>();
-  const verifications = new Map<
-    number,
-    {
-      resolve: (value: Evaluation) => void;
-      reject: (error: Error) => void;
-    }
-  >();
   const controls = new Map<number, { resolve: () => void; reject: (error: Error) => void }>();
   let catalogPhase: CatalogStats['phase'] = 'disabled';
   let initialized = !options.deferKernel;
@@ -195,10 +183,6 @@ export async function prepareWorkerSolver(options: {
     failure ??= error;
     for (const control of controls.values()) control.reject(failure);
     controls.clear();
-    for (const pending of verifications.values()) {
-      pending.reject(failure);
-    }
-    verifications.clear();
     for (const task of queued.splice(0)) {
       clean(task);
       task.reject(failure);
@@ -360,21 +344,6 @@ export async function prepareWorkerSolver(options: {
             controls.delete(message.id);
             return;
           }
-          if (message.type === 'error' && verifications.has(message.id)) {
-            const pending = verifications.get(message.id)!;
-            verifications.delete(message.id);
-            pending.reject(new Error(message.error));
-            return;
-          }
-          if (message.type === 'verified') {
-            const pending = verifications.get(message.id);
-            if (!pending) throw new Error('Unexpected verifier response');
-            verifications.delete(message.id);
-            if (message.evaluation.scope !== 'physical')
-              pending.reject(new Error('Adapter did not run physical verification'));
-            else pending.resolve(message.evaluation);
-            return;
-          }
           if (message.type === 'region') {
             options.onRegion?.(message.files);
             return;
@@ -426,7 +395,6 @@ export async function prepareWorkerSolver(options: {
             sample(slot, message.memory);
             mergeTimings(timings, message.timings);
             const result = measured(message.result, task);
-            owners.set(result, slot.index);
             publish(task, result);
           }
           dispatch();
@@ -618,25 +586,6 @@ export async function prepareWorkerSolver(options: {
               initialized = true;
             });
       return initialization;
-    },
-    async verify(query: RouteQuery, result: RouteResult): Promise<Evaluation> {
-      const contract = verifyRoute(query, result.route, prepared!.metadata.rules);
-      if (!contract.valid || result.partial) return contract;
-      if (activeCount() || queued.length || closed)
-        throw new Error('Verify between batches before closing');
-      const index = owners.get(result);
-      if (index === undefined || !slots[index].ready)
-        throw new Error('Physical verifier worker unavailable');
-      return new Promise<Evaluation>((resolve, reject) => {
-        const id = ++serial;
-        verifications.set(id, { resolve, reject });
-        slots[index].worker!.send(
-          { type: 'verify', id, query, route: result.route } satisfies WorkerRequest,
-          (error) => {
-            if (error) fail(error);
-          },
-        );
-      });
     },
     // Every prepared process sees the same declared training set in the same
     // order. Splitting training across lanes would benchmark different catalogs.

@@ -9,24 +9,16 @@ import {
 } from '#@/bench/adapters/ganglia-v1/scene.ts';
 import { openSceneLoader, type Window } from '#@/bench/scene-data/loader.ts';
 import { createTimings, observePhysicalReport } from '#@/bench/timings.ts';
-import { createPhysicalVerifier } from '#@/src/evaluation/physical.ts';
-import { verificationDefaults } from '#@/src/evaluation/policy.ts';
 import type { Vec3, Wall } from '#@/src/geometry.ts';
 import { physicalCoverage, physicalTileSpan } from '#@/src/model/coverage.ts';
-import { createPhysicalWorld } from '#@/src/model/world.ts';
-import type { Route } from '#@/src/route.ts';
 import {
   collisionName,
   groundName,
-  gridTiles,
   manifestName,
   sha256,
-  type Bounds,
   type Source,
   type StaticSupportMesh,
-  tileKey,
 } from '#@/src/scene-pack.ts';
-import type { RouteQuery } from '#@/src/solver/contract.ts';
 import { createPhysicalPreparation } from '#@/src/solver/host.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import type { SceneNavigation, SceneResources, WindowRequest } from '#@/src/solver/resources.ts';
@@ -105,8 +97,6 @@ export async function loadPackedScene(options: {
     await openGameAdapter(options.extractor);
   const transform = options.hooks?.transformInput ?? ((input: PhysicalInput) => input);
   const preparation = createPhysicalPreparation();
-  const visited = new Map<string, Region>();
-  const preparedRegions = new Map<string, Region>();
   const held = new Map<
     string,
     {
@@ -244,7 +234,6 @@ export async function loadPackedScene(options: {
         return await withRaw(region, signal, async (borrowed) => {
           const prepared = await normalize(borrowed, region, request);
           if (!prepared.input) throw new Error('Missing normalized physical pack input');
-          visited.set(region.revision, region);
           const snapshot = {
             input: transform(prepared.input),
             revision: key,
@@ -272,7 +261,6 @@ export async function loadPackedScene(options: {
           });
           timings.localSolveMs += performance.now() - started;
           observePhysicalReport(timings, result.diagnostics);
-          visited.set(region.revision, region);
           activeSignal?.throwIfAborted();
           return { status: 'ready' as const, region, result };
         });
@@ -331,7 +319,6 @@ export async function loadPackedScene(options: {
       clearWarm();
       releaseGround?.();
       releasePhysical();
-      visited.clear();
       await loader.close();
     },
   };
@@ -362,7 +349,6 @@ export async function loadPackedScene(options: {
         });
         if (!prepared.input) throw new Error('Missing normalized preparation input');
         const result = await use(transform(prepared.input));
-        preparedRegions.set(region.revision, region);
         return result;
       });
     },
@@ -380,8 +366,6 @@ export async function loadPackedScene(options: {
     beginRequest(nextSignal: AbortSignal) {
       signal = nextSignal;
       inputFailure = undefined;
-      visited.clear();
-      for (const [key, region] of preparedRegions) visited.set(key, region);
     },
     endRequest() {
       releasePhysical();
@@ -389,76 +373,6 @@ export async function loadPackedScene(options: {
     },
     verifyInputs() {
       if (inputFailure !== undefined) throw inputFailure;
-    },
-    async verify(query: RouteQuery, route: Route) {
-      const selected = new Map<string, Region>();
-      if (route.status === 'complete') {
-        if (fixed) selected.set(fixed.revision, fixed);
-        else {
-          const scopes = [...visited.values()].map((region) => ({
-            region,
-            tiles: new Set(region.tiles.map(tileKey)),
-          }));
-          const radius = settings.profile.radius;
-          const sweep = (a: Vec3, b: Vec3): Bounds => ({
-            min: [Math.min(a[0], b[0]) - radius, Math.min(a[2], b[2]) - radius],
-            max: [Math.max(a[0], b[0]) + radius, Math.max(a[2], b[2]) + radius],
-          });
-          const select = (legs: readonly Bounds[]) => {
-            for (const { region, tiles } of scopes) {
-              if (
-                legs.every(
-                  (leg) =>
-                    leg.min.every(
-                      (v, axis) =>
-                        v >= region.bounds.min[axis] && leg.max[axis] <= region.bounds.max[axis],
-                    ) &&
-                    gridTiles(leg, physicalTileSpan, true).every((tile) =>
-                      tiles.has(tileKey(tile)),
-                    ),
-                )
-              )
-                selected.set(region.revision, region);
-            }
-          };
-          for (const segment of route.segments) {
-            const legs = segment.points.map((point, i) =>
-              sweep(segment.points[Math.max(0, i - 1)], point),
-            );
-            if (segment.mode !== 'walk') {
-              if (segment.flight)
-                for (const endpoint of [segment.flight.start, segment.flight.end])
-                  legs.push(sweep(endpoint, endpoint));
-              select(legs);
-              continue;
-            }
-            for (const leg of legs) select([leg]);
-          }
-        }
-      }
-      const regions = [...selected.values()];
-      const reused = warm && selected.has(warm.raw.revision) ? warm.raw : undefined;
-      if (!reused && regions.length) clearWarm();
-      const missing = regions.filter((region) => region.revision !== reused?.revision);
-      return loader.withWindows(missing.map(window), undefined, async (snapshots) => {
-        const byRevision = new Map(snapshots.map((snapshot) => [snapshot.revision, snapshot]));
-        if (reused) byRevision.set(reused.revision, reused);
-        const worlds: ReturnType<typeof createPhysicalWorld>[] = [];
-        for (const region of regions) {
-          const prepared = await normalize(byRevision.get(region.revision)!, region, {
-            scene,
-            source,
-            arrival: query.starts[0],
-            target: query.goal,
-            interaction: query.interaction,
-            waypoints: query.waypoints,
-            walls: navigation.options.walls ?? [],
-          });
-          if (!prepared.input) throw new Error('Missing normalized verifier input');
-          worlds.push(createPhysicalWorld(transform(prepared.input), coverage(region)));
-        }
-        return createPhysicalVerifier(() => worlds)(query, route);
-      });
     },
     metadata: {
       scene,
@@ -469,7 +383,6 @@ export async function loadPackedScene(options: {
       resolvedKernel,
       rules: {
         maxVertical: navigation.options.maxVertical,
-        verification: { version: 3, policy: verificationDefaults },
       },
       // Window reads are measured separately in the per-attempt loader diagnostics.
       inputBytes: inputBytes + loader.manifestBytes,

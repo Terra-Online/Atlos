@@ -23,7 +23,7 @@
     "devices": "exports/map02-traversal-devices.json",
     "movement": "exports/movement-settings-current.json"
   },
-  "selection": "These two controls were retained after observing successful bounded ground-planner + circular-join replay. They are development regressions, not unseen holdouts. New exports require explicit rebinding and replay.",
+  "selection": "These development controls exercise circular support entry and exit with bounded ground-planner joins. Rebind and solve them when changing the source export.",
   "cases": [
     {
       "id": "wheel-entry-10100290003",
@@ -40,15 +40,9 @@
         "goal": [-631.1737935329859, 229.15148812793748, -1300.1342852323921]
       },
       "requiredSupport": "10100290003",
-      "assertions": [
-        "ordinary-support-entry-and-exit",
-        "exercise:circular-support",
-        "independent-physical-replay"
-      ],
+      "assertions": ["ordinary-support-entry-and-exit", "exercise:circular-support"],
       "observed": {
         "scope": "bounded source-ground joins through wheel rim; not an ordinary whole-scene search",
-        "independentValid": true,
-        "issues": [],
         "modeledCost": 10.713121750248071
       }
     },
@@ -67,15 +61,9 @@
         "goal": [-634.7921927192536, 228.3939956052005, -1246.7252626241584]
       },
       "requiredSupport": "10100290024",
-      "assertions": [
-        "ordinary-support-entry-and-exit",
-        "exercise:circular-support",
-        "independent-physical-replay"
-      ],
+      "assertions": ["ordinary-support-entry-and-exit", "exercise:circular-support"],
       "observed": {
         "scope": "bounded source-ground joins through wheel rim; not an ordinary whole-scene search",
-        "independentValid": true,
-        "issues": [],
         "modeledCost": 14.65675363124182
       }
     }

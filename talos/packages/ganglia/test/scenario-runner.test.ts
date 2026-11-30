@@ -15,12 +15,12 @@ const item = (id: string): Case => ({
   },
 });
 
-test('scenario runner reuses trained input across measured rounds without warmup and keeps verifier failures independent', async () => {
+test('scenario runner reuses trained input across measured rounds without warmup', async () => {
   const dispatched: string[] = [];
   const input = await prepareWorkerSolver({
     count: 1,
     config: { algorithm: 'independent', batchConcurrency: 1 },
-    dataRoot: 'verifier-error',
+    dataRoot: '',
     extractor: '',
     entry: new URL('./fixtures/independent-worker.ts', import.meta.url),
     onResult() {
@@ -35,14 +35,14 @@ test('scenario runner reuses trained input across measured rounds without warmup
     onPhase(phase) {
       phases.push(phase);
     },
-    onResult(test, _result, verification) {
-      observed.push(`${test.id}:${verification.verification}`);
+    onResult(test, result) {
+      observed.push(`${test.id}:${result.route.status}`);
     },
   });
   assert.deepEqual(phases, ['training', 'batch']);
   assert.equal(dispatched.length, 4);
   assert.deepEqual(report.training.ids, ['training']);
-  assert.deepEqual(observed, ['measured:error', 'measured:error', 'measured:error']);
+  assert.deepEqual(observed, ['measured:complete', 'measured:complete', 'measured:complete']);
   assert.equal(report.batch.successfulQueries, 3);
   assert.equal(report.batch.results[0].status, 'success');
   assert.equal(report.batch.results[0].sameOutcomeAcrossRounds, true);

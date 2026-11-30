@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
  * Mechanism CLI and report projection. Authored scenarios determine
  * sharing and ordered training; ID selection only filters measurement. Every
  * scenario uses the same run-level solver configuration. The shared runner owns
- * training, frozen queries, verification and cleanup. The CLI resolves input
+ * training, frozen queries and cleanup. The CLI resolves input
  * bindings before starting workers and owns the report and run artifacts.
  */
 import { createHash } from 'node:crypto';
@@ -47,7 +47,7 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    'Usage: node bench/mechanism-benchmark.ts --output <new-report.json> [--data-root <candidate-input-root>] [--memory-budget-mib <total-loader-budget>] [--adapter ganglia-v1-rust|ganglia-v1-ts|ganglia-v2] [--ids id,id]. Input roots register one physical pack per scene in input-index.json. Each scenario trains the suite-declared catalog, freezes it, then measures one round without warmup. Independent physical verification runs after solving. Deadlines use GANGLIA_BENCHMARK_QUERY_CUTOFF_MS and cooperative cancellation; workers are never replaced.',
+    'Usage: node bench/mechanism-benchmark.ts --output <new-report.json> [--data-root <candidate-input-root>] [--memory-budget-mib <total-loader-budget>] [--adapter ganglia-v1-rust|ganglia-v1-ts|ganglia-v2] [--ids id,id]. Input roots register one physical pack per scene in input-index.json. Each scenario trains the suite-declared catalog, freezes it, then measures one round without warmup. Deadlines use GANGLIA_BENCHMARK_QUERY_CUTOFF_MS and cooperative cancellation; workers are never replaced.',
   );
 } else {
   if (!values.output) throw new Error('Provide --output for a new mechanism report');
@@ -167,7 +167,6 @@ if (values.help) {
     id: string;
     group: string;
     status: Status;
-    verification: 'valid' | 'invalid' | 'error' | 'not-run';
     matchesExpectation: boolean;
     serviceMs?: number;
     timedOut?: boolean;
@@ -175,28 +174,18 @@ if (values.help) {
   };
   const summary = () => {
     const counts: Record<string, number> = {};
-    const groups: Record<
-      string,
-      { attempted: number; success: number; verificationInvalid: number }
-    > = {};
+    const groups: Record<string, { attempted: number; success: number }> = {};
     for (const row of report.results) {
       counts[row.status] = (counts[row.status] ?? 0) + 1;
-      const group = (groups[row.group] ??= { attempted: 0, success: 0, verificationInvalid: 0 });
+      const group = (groups[row.group] ??= { attempted: 0, success: 0 });
       group.attempted++;
       group.success += Number(row.status === 'success');
-      group.verificationInvalid += Number(row.verification === 'invalid');
     }
     const attempts = report.results.filter((row) => typeof row.serviceMs === 'number');
     return {
       counts,
       groups,
       measuredAttempts: attempts.length,
-      verification: Object.fromEntries(
-        ['valid', 'invalid', 'error', 'not-run'].map((status) => [
-          status,
-          report.results.filter((row) => row.verification === status).length,
-        ]),
-      ),
       expectationsMet: report.results.filter((row) => row.matchesExpectation).length,
       meanSerialAttemptMs: attempts.length
         ? attempts.reduce((sum, row) => sum + row.serviceMs!, 0) / attempts.length
@@ -227,13 +216,11 @@ if (values.help) {
     rounds: 1,
     scenarioWorkers,
     queryCutoffMs: QUERY_CUTOFF_MS,
-    verificationPolicy:
-      'beta; observations do not affect search status, cost comparisons or acceptance',
     cancellation: 'cooperative-checkpoints; no worker replacement',
     timing:
       config.algorithm === 'ganglia-v2'
-        ? 'Serial solve attempts include cancellation tails. Scene loading, backbone construction and independent verification are separate. Queries initialize fresh routes and report each optimization round; no runtime warmup.'
-        : 'Serial solve attempts include cancellation tails. Preparation and independent verification are separate; no runtime warmup. Scenario groups retain the same trained worker. Training overlaps scored queries and retains physical actions, never query answers.',
+        ? 'Serial solve attempts include cancellation tails. Scene loading and backbone construction are measured separately. Queries initialize fresh routes and report each optimization round; no runtime warmup.'
+        : 'Serial solve attempts include cancellation tails. Preparation is measured separately; no runtime warmup. Scenario groups retain the same trained worker. Training overlaps scored queries and retains physical actions, never query answers.',
     populationTotal: suite.cases.length,
     selectedIds: selected.map((c) => c.id),
     preparations: [] as object[],
@@ -281,7 +268,6 @@ if (values.help) {
           id: item.id,
           group: item.group,
           status: 'error',
-          verification: 'not-run',
           matchesExpectation: false,
           reason: String(error),
         });
@@ -314,7 +300,6 @@ if (values.help) {
             group: item.group,
             status: 'error',
             reason,
-            verification: 'not-run',
             matchesExpectation: false,
           });
           save();
@@ -362,7 +347,7 @@ if (values.help) {
           onEvent(item, event) {
             if (event.type === 'progress') record({ phase: 'progress', id: item.id, event });
           },
-          onResult(item, raw, verification) {
+          onResult(item, raw) {
             const original = byId.get(item.id)!;
             const result = raw as WorkerResult;
             const resultFile = join(artifacts, `${item.id}.json`);
@@ -372,7 +357,6 @@ if (values.help) {
                 originalQuery: original.query,
                 query: item.query,
                 result,
-                ...verification,
               }),
             );
             const row = {
@@ -383,7 +367,6 @@ if (values.help) {
               status: classify(result),
               expectation: expectation(original),
               matchesExpectation: matchesExpectation(original, result),
-              ...verification,
               reason: result.reason,
               serviceMs: result.diagnostics.solveWallMs,
               timedOut: result.diagnostics.timedOut,
@@ -395,7 +378,7 @@ if (values.help) {
               diagnostics: result.diagnostics,
               resultFile,
             };
-            recorded.attempt(item, result, verification, row.matchesExpectation);
+            recorded.attempt(item, result, row.matchesExpectation);
             report.results.push(row);
             record({ phase: 'result', ...row });
             save();
@@ -421,7 +404,6 @@ if (values.help) {
             id: item.id,
             group: item.group,
             status: 'error',
-            verification: 'not-run',
             matchesExpectation: false,
             reason: String(error),
           });

@@ -10,7 +10,6 @@ import type { CatalogStats } from '#@/bench/adapter.ts';
 import { workerInput, type Scenario } from '#@/bench/scenario.ts';
 import type { Case } from '#@/bench/suite.ts';
 import type { WorkerInput } from '#@/bench/workers.ts';
-import type { Evaluation } from '#@/src/evaluation/route.ts';
 import type {
   RouteQuery,
   RouteResult,
@@ -42,7 +41,6 @@ export interface TrainedKernel {
     queries: readonly RouteQuery[],
     options?: SolveOptions,
   ): Promise<readonly RouteResult[]>;
-  verify(query: RouteQuery, result: RouteResult): Promise<Evaluation>;
   close(): Promise<void>;
 }
 
@@ -117,7 +115,6 @@ export function createKernel(scenario: Scenario): Kernel {
           query: (query, options) => execute(() => input.solver.solve(query, options)),
           queryBatch: (queries, options) =>
             execute(() => input.solver.solveBatch(queries, options)),
-          verify: (query, result) => execute(() => input.verify(query, result)),
           close,
         };
       })();

@@ -113,7 +113,6 @@ test('markdown exposes timeout failures and successful throughput without claimi
     execution: { mode: 'serial', workers: 0, lanes: 1 },
     config: gangliaV1Defaults,
     queryCutoffMs: 300_000,
-    verificationWallMs: 0,
     warmup: { results: [], ids: [], wallMs: 0, recoverySetupMs: 0, quality: summarizeQuality([]) },
     intervals: {
       warmup: { startedMs: 0, endedMs: 0 },
@@ -136,8 +135,6 @@ test('markdown exposes timeout failures and successful throughput without claimi
       quality: summarizeQuality(measured),
       results: measured.map((r) => ({
         ...r,
-        verification: 'not-run' as const,
-        verificationMs: 0,
         partial: false,
         cost: null,
         length: null,
@@ -145,13 +142,6 @@ test('markdown exposes timeout failures and successful throughput without claimi
         drops: 0,
         truncated: true,
         outcomeSha256: 'timeout',
-        evaluation: {
-          scope: 'route-contract' as const,
-          valid: false,
-          issues: [],
-          costSeconds: null,
-          length: null,
-        },
         queueMs: null,
         responseMs: null,
         wallSamplesMs: [300_000],
@@ -167,7 +157,7 @@ test('markdown exposes timeout failures and successful throughput without claimi
   assert.match(markdown, /Lost \/ gained solutions \| 1 \/ 0/);
   assert.match(markdown, /Batch speedup vs reference \| n\/a/);
   assert.doesNotMatch(markdown, /20\.000×/);
-  assert.match(markdown, /\| one \| timeout \| not-run \| n\/a \|/);
+  assert.match(markdown, /\| one \| timeout \| n\/a \| n\/a \|/);
   const noReference = benchmarkMarkdown({ ...report, comparison: undefined });
   assert.match(noReference, /Batch speedup vs reference \| n\/a \(No reference supplied\)/);
   const completeRows = report.batch.results.map((item) => ({
@@ -224,6 +214,7 @@ test('zero-time reference routes cannot silently disappear from cost comparisons
 test('references bind the same problem and data while allowing algorithm/config changes and relocated files', () => {
   const binding = {
     scene: 'fixture',
+    rules: { maxVertical: 0.5 },
     source: { build: 'game-build' },
     hashes: { '/current/ground.json': 'abc' },
     gameAdapterSha256: 'adapter',
@@ -233,6 +224,7 @@ test('references bind the same problem and data while allowing algorithm/config 
     ...binding,
     queryCutoffMs: 60_000,
     hashes: { '/old/ground.json': 'abc' },
+    rules: { ...binding.rules, verification: { version: 3 } },
     config: { algorithm: 'other' },
     batch: { results: [row('one', 2)] },
   };
@@ -263,7 +255,7 @@ test('references bind the same problem and data while allowing algorithm/config 
   );
   assert.throws(() => readReference({ ...reference, cases: [] }, binding), /do not match/);
   assert.throws(
-    () => readReference({ ...reference, rules: { verification: { version: 1 } } }, binding),
+    () => readReference({ ...reference, rules: { maxVertical: 9001 } }, binding),
     /do not match/,
   );
 

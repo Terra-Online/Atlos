@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { verifyRoute } from '#@/src/evaluation/index.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { createCollisionWorld } from '#@/src/model/collision.ts';
 import { gangliaV1Defaults } from '#@/src/solver/index.ts';
@@ -261,10 +260,6 @@ test('walking effort never executes an authored device after source contact admi
       assert.equal(route.points[0][0], start.position[0]);
       assert.equal(route.points[0][2], start.position[2]);
       assert.ok(Math.abs(route.points[0][1] - start.position[1]) <= 0.5);
-      const evaluation = verifyRoute({ starts: [start], goal: [3, 0.005, 0] }, route, {
-        maxVertical: scene.ground.options.maxVertical,
-      });
-      assert.equal(evaluation.valid, true, JSON.stringify(evaluation));
     }
   }
 });

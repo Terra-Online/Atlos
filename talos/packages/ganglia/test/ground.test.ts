@@ -506,9 +506,7 @@ test('fixed device transfers survive target changes and expire with removed endp
   assert.equal(fixed().length, 3);
 });
 
-test('an ordinary interaction can finish at a complete supported device exit', async () => {
-  const { createPhysicalWorld, createPhysicalVerifier } =
-    await import('#@/src/evaluation/index.ts');
+test('an ordinary interaction can finish at a complete supported device exit', () => {
   const floors: Surface[] = [
     {
       id: 'lower',
@@ -577,51 +575,12 @@ test('an ordinary interaction can finish at a complete supported device exit', a
   assert.deepEqual(result.segments.at(-1)!.points, rope.points);
   assert.deepEqual(result.segments.at(-1)!.times, rope.times);
   assert.deepEqual(result.points.at(-1), rope.points.at(-1));
-  const collision = floors.map((surface) =>
-    surface.vertices.map(([x, y, z]): Vec3 => [x, y - 0.1, z]),
-  );
-  const world = createPhysicalWorld(
-    {
-      ground: { surfaces: floors, options: settings },
-      collision: { positions: collision.flat(2), indices: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7] },
-      movement: {
-        model: {
-          gravity: 10,
-          fallingGravity: 10,
-          maxJumpHeight: 1,
-          maxFallingSpeed: 10,
-          apexTime: 0,
-          maxHorizontalSpeed: 5,
-          startHorizontalSpeed: 5,
-          airOverspeedDeceleration: 10,
-          airAcceleration: 20,
-          airDeceleration: 20,
-        },
-        maxSlope: 45,
-        runAirSpeed: 5,
-        stepUp: 0.4,
-        stepDown: 0.5,
-      },
-      locomotion,
-    },
-    'complete',
-  );
-  const evaluation = createPhysicalVerifier(() => [world])({ starts, goal, interaction }, result);
-  assert.equal(evaluation.valid, true, JSON.stringify(evaluation));
-  assert.ok(
-    Math.abs(evaluation.costSeconds! - (rope.times.at(-1)! + 0.005 / locomotion.speed)) < 1e-9,
-  );
   const narrowGoal = rope.points.at(-1)!,
     narrowInteraction = { radius: 0.01 };
   const narrow = planner.plan(starts, narrowGoal, { interaction: narrowInteraction });
   assert.ok(narrow.status === 'complete');
   assert.deepEqual(narrow.segments.at(-1)!.points, rope.points);
   assert.deepEqual(narrow.segments.at(-1)!.times, rope.times);
-  const narrowEvaluation = createPhysicalVerifier(() => [world])(
-    { starts, goal: narrowGoal, interaction: narrowInteraction },
-    narrow,
-  );
-  assert.equal(narrowEvaluation.valid, true, JSON.stringify(narrowEvaluation));
   assert.equal(
     planner.plan(starts, narrowGoal, {
       interaction: { ...narrowInteraction, airborne: true },

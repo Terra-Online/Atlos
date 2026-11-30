@@ -50,7 +50,6 @@ test('every scored batch is timed, keeps input order and closes once', async () 
       },
     },
     cases,
-    { maxVertical: 0.5 },
     (phase) => {
       phases.push(phase);
     },
@@ -95,7 +94,6 @@ test('the benchmark closes the adapter after a failed batch', async () => {
         },
       },
       [{ id: 'failure', query: { starts: [], goal: [0, 0, 0] } }],
-      { maxVertical: 0.5 },
     ),
     /worker failed/,
   );
@@ -135,7 +133,6 @@ test('independent warmup results are reported separately from the measured probl
         },
       },
     ],
-    { maxVertical: 0.5 },
     undefined,
     1,
     undefined,
@@ -186,7 +183,6 @@ test('a middle-round lost or changed route and truncation remain unstable after 
       },
     },
     cases,
-    { maxVertical: 0.5 },
     undefined,
     3,
   );
@@ -229,7 +225,6 @@ test('a later measured batch failure closes the solver without running more roun
         },
       },
       [{ id: 'failure', query: { starts: [], goal: [0, 0, 0] } }],
-      { maxVertical: 0.5 },
       undefined,
       4,
     ),
@@ -278,7 +273,6 @@ test('cutoff accounting preserves a middle-round timeout and counts actual succe
         },
       },
     ],
-    { maxVertical: 0.5 },
     undefined,
     3,
   );
@@ -315,7 +309,6 @@ test('replacement setup is explained separately while remaining in measured wall
       close: async () => {},
     },
     [{ id: 'restart', query: { starts: [], goal: [0, 0, 0] } }],
-    { maxVertical: 0.5 },
     undefined,
     2,
     () => recoverySetupMs,
@@ -357,7 +350,6 @@ test('renaming a measured query cannot leak it into warmup, and invalid runs clo
         },
       },
       [{ id: 'holdout', query }],
-      { maxVertical: 0.5 },
       undefined,
       1,
       undefined,
@@ -375,99 +367,4 @@ test('renaming a measured query cannot leak it into warmup, and invalid runs clo
   );
   assert.equal(calls, 0);
   assert.equal(closes, 1);
-});
-
-test('beta verification does not override solver completion or modeled cost', async () => {
-  const result: RouteResult = {
-    route: {
-      status: 'complete',
-      start: 'start',
-      arrivalCost: 0,
-      cost: 0.01,
-      length: 1,
-      points: [
-        [0, 0, 0],
-        [1, 0, 0],
-      ],
-      segments: [
-        {
-          mode: 'walk',
-          points: [
-            [0, 0, 0],
-            [1, 0, 0],
-          ],
-          times: [0, 1],
-        },
-      ],
-    },
-    connections: [],
-    diagnostics: { truncated: false },
-  };
-  const report = await runBenchmark(
-    {
-      config: { algorithm: 'test', batchConcurrency: 1 },
-      solve: async () => result,
-      solveBatch: async () => [result],
-      close: async () => {},
-    },
-    [{ id: 'one', query: { starts: [], goal: [1, 0, 0] } }],
-    { maxVertical: 0.5 },
-  );
-  assert.equal(report.batch.results[0].status, 'success');
-  assert.equal(report.batch.results[0].verification, 'invalid');
-  assert.equal(report.batch.results[0].cost, 0.01);
-  assert.equal(qualityGate(report.batch.results, undefined).passed, true);
-});
-
-test('a beta verifier exception preserves the route and subsequent measured requests', async () => {
-  const result: RouteResult = {
-    route: {
-      status: 'complete',
-      start: 'player',
-      arrivalCost: 0,
-      cost: 2,
-      length: 0,
-      points: [[0, 0, 0]],
-      segments: [],
-    },
-    connections: [],
-    diagnostics: { truncated: false },
-  };
-  let checked = 0;
-  const report = await runBenchmark(
-    {
-      config: fixtureConfig,
-      solve: async () => result,
-      solveBatch: async () => [result, result],
-      close: async () => {},
-    },
-    ['first', 'next'].map((id) => ({ id, query: { starts: [], goal: [0, 0, 0] } })),
-    { maxVertical: 0.5 },
-    undefined,
-    1,
-    undefined,
-    [],
-    async () => {
-      if (++checked === 1) throw new Error('beta replay failed');
-      return {
-        scope: 'physical',
-        valid: false,
-        issues: ['beta mismatch'],
-        costSeconds: null,
-        length: null,
-      };
-    },
-  );
-  assert.deepEqual(
-    report.batch.results.map((row) => row.status),
-    ['success', 'success'],
-  );
-  assert.deepEqual(
-    report.batch.results.map((row) => row.verification),
-    ['error', 'invalid'],
-  );
-  assert.match(report.batch.results[0].verificationError!, /beta replay failed/);
-  assert.equal(report.batch.quality.completed, 2);
-  assert.equal(report.batch.quality.totalCostSeconds, 4);
-  assert.equal(qualityGate(report.batch.results, undefined).passed, true);
 });

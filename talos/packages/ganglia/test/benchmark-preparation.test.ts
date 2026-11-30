@@ -57,7 +57,6 @@ for (const name of ['ganglia-v1', 'ganglia-v1-ts', 'ganglia-v1-rust'])
           },
         },
         [request(100)],
-        { maxVertical: 0.5 },
       ),
       /trained, frozen catalogs/,
     );
@@ -111,12 +110,10 @@ test('V1 records unsuccessful warmup and measures after the configured preparati
         },
       },
       [request(100)],
-      { maxVertical: 0.5 },
       undefined,
       1,
       undefined,
       [request(1), request(2)],
-      undefined,
       catalog,
     );
     const report = await run;

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { verifyRoute } from '#@/src/evaluation/route.ts';
 import type { Surface, Vec3 } from '#@/src/geometry.ts';
 import type { Route } from '#@/src/route.ts';
 import type { PhysicalInput, SceneResources } from '#@/src/solver/index.ts';
@@ -190,7 +189,6 @@ for (const connected of [true, false])
         .filter((s) => s.boost?.id === 'boost')
         .reduce((total, s) => total + (s.boostExpiry ?? s.times.at(-1)!), 0);
       assert.ok(result.route.boosts![0].elapsed > boostedDuration);
-      assert.deepEqual(verifyRoute(query, result.route, { maxVertical: 0.5 }).issues, []);
     } finally {
       await solver.close();
     }

@@ -19,7 +19,6 @@
     "./scene-pack": "./src/scene-pack.ts",
     "./collision": "./src/collision.ts",
     "./model": "./src/model/index.ts",
-    "./evaluation": "./src/evaluation/index.ts",
     "./solver": "./src/solver/index.ts",
     "./solver/ganglia-v2": "./src/solver/ganglia-v2-rust.ts",
     "./solver/host": "./src/solver/host.ts"

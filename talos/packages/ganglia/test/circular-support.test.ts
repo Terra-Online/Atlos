@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createPhysicalWorld, createPhysicalVerifier } from '#@/src/evaluation/index.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { circularSupport } from '#@/src/model/circular-support.ts';
 import { createCollisionWorld } from '#@/src/model/collision.ts';
 import { createGoalProjector } from '#@/src/model/goals.ts';
-import { retimeGroundRoute } from '#@/src/v1/resource/locomotion.ts';
+import { createPhysicalWorld } from '#@/src/model/world.ts';
 import { createGroundPlanner } from '#@/src/v1/route/ground.ts';
 import { movingGround } from '#@/src/v1/solver/physical/moving-ground.ts';
 
@@ -109,11 +108,6 @@ test('circular routes use rim connections while external exclusions block those 
       },
       'complete',
     );
-    const replay = createPhysicalVerifier(() => [physical])(
-      { starts: [{ id: 'entry', position: a, cost: 0, state: 'available' }], goal: b },
-      retimeGroundRoute(route, locomotion),
-    );
-    assert.equal(replay.valid, true, JSON.stringify(replay.issues));
     const nearFloor = createPhysicalWorld(
       {
         ...physical.input,

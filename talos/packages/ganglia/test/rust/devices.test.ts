@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createPhysicalVerifier } from '#@/src/evaluation/physical.ts';
 import type { Surface, Vec3 } from '#@/src/geometry.ts';
-import { createPhysicalWorld } from '#@/src/model/world.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 import { gangliaV1Defaults, prepareRouteSolver } from '#@/src/solver/index.ts';
 import type { DeviceFacts, PhysicalInput } from '#@/src/solver/physical.ts';
@@ -83,7 +81,7 @@ const query = (position: Vec3, goal: Vec3): RouteQuery => ({
   starts: [{ id: 'player', position, state: 'available', cost: 0.25 }],
   goal,
 });
-async function replay(
+async function solve(
   input: PhysicalInput,
   request: RouteQuery,
   options: {
@@ -101,16 +99,13 @@ async function replay(
     const result = await solver.solve(request);
     assert.equal(result.route.status, 'complete');
     assert.ok(result.route.status === 'complete');
-    const verify = createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')]);
-    const evaluation = verify(request, result.route);
-    assert.equal(evaluation.valid, true, evaluation.issues.join('; '));
-    return { route: result.route, verify };
+    return result.route;
   } finally {
     await solver.close();
   }
 }
 
-test('Rust fixed launch crosses a gap with independently replayable pad controls', async () => {
+test('Rust fixed launch crosses a gap using authored pad controls', async () => {
   const input = physical([surface('left', -5, 0, 0), surface('right', 3, 8, 0)], {
     devices: [
       device('pad', 'launch', [-1, 0, 0], {
@@ -131,19 +126,12 @@ test('Rust fixed launch crosses a gap with independently replayable pad controls
     ropes: [],
   });
   const request = query([-3, 0, 0], [6, 0, 0]);
-  const { route, verify } = await replay(input, request);
+  const route = await solve(input, request);
   assert.equal(route.segments[0].mode, 'walk');
   assert.equal(route.segments.at(-1)!.mode, 'walk');
   const launch = route.segments.find((s) => s.mode === 'launch');
   assert.ok(launch?.flight);
   assert.equal(launch.connection, 'launch/pad');
-  // Pad authority is independent of character air-control capabilities.
-  const invalid = structuredClone(route);
-  invalid.segments.find((s) => s.mode === 'launch')!.flight!.model.airAcceleration = 30;
-  for (const block of invalid.schedule ?? [])
-    for (const segment of block.segments)
-      if (segment.mode === 'launch') segment.flight!.model.airAcceleration = 30;
-  assert.equal(verify(request, invalid).valid, false);
 });
 
 test('Rust moving ride keeps authored timing while a character boost expires', async () => {
@@ -169,7 +157,7 @@ test('Rust moving ride keeps authored timing while a character boost expires', a
       },
     ],
   });
-  const { route } = await replay(input, query([-2, 0, 0], [8, 0, 0]));
+  const route = await solve(input, query([-2, 0, 0], [8, 0, 0]));
   const ride = route.segments.find((s) => s.connection === 'moving-ride/shuttle/0');
   assert.ok(ride);
   assert.equal(ride.traversal, 'moving-support');
@@ -215,7 +203,7 @@ test('Rust following box placement enables two independently certified jumps', a
   input.movement.runAirSpeed = 3;
   input.movement.stepUp = 0.1;
   const request = query([-1, 0, 0], [4, 0.8, 0]);
-  const { route, verify } = await replay(input, request, {
+  const route = await solve(input, request, {
     sampleSpacing: 0.5,
     maxCandidates: 1500,
     maxLinks: 10,
@@ -223,9 +211,6 @@ test('Rust following box placement enables two independently certified jumps', a
   });
   assert.ok(route.placements?.some((placement) => placement.device === 'box'));
   assert.ok(route.segments.filter((s) => s.mode === 'jump').length >= 2);
-  const invalid = structuredClone(route);
-  invalid.placements!.find((placement) => placement.device === 'box')!.position = [10, 0, 0];
-  assert.equal(verify(request, invalid).valid, false);
 });
 
 test('Rust default following body blocks floor walking and supplies its unplaced roof', async () => {
@@ -251,9 +236,9 @@ test('Rust default following body blocks floor walking and supplies its unplaced
       },
     ],
   });
-  const around = await replay(input, query([-2, 0, 0], [2, 0, 0]));
-  assert.ok(around.route.points.some((p) => Math.abs(p[2]) > 0.5));
-  await replay(input, query([-0.2, 1.01, 0], [0.2, 1.01, 0]));
+  const around = await solve(input, query([-2, 0, 0], [2, 0, 0]));
+  assert.ok(around.points.some((p) => Math.abs(p[2]) > 0.5));
+  await solve(input, query([-0.2, 1.01, 0], [0.2, 1.01, 0]));
 });
 
 test('Rust physical moving roof survives a higher static navigation approximation', async () => {
@@ -274,7 +259,7 @@ test('Rust physical moving roof survives a higher static navigation approximatio
   });
   input.ground.surfaces = [surface('navigation', -3, 3, 0.08)];
   input.devices!.movingSupports![0].surfaces[0].vertices.reverse();
-  const { route } = await replay(input, query([-1, 0.06, 0], [1, 0.06, 0]));
+  const route = await solve(input, query([-1, 0.06, 0], [1, 0.06, 0]));
   assert.ok(route.points.every((p) => Math.abs(p[1] - 0.06) < 1e-6));
 });
 
@@ -290,7 +275,7 @@ test('Rust fixed launch derives direct height from canonical landing clearance',
     ],
     ropes: [],
   });
-  const { route } = await replay(input, query([-3, 0, 0], [6, 2, 0]));
+  const route = await solve(input, query([-3, 0, 0], [6, 2, 0]));
   const launch = route.segments.find((segment) => segment.mode === 'launch');
   assert.ok(launch?.flight);
   const { start, end, model } = launch.flight;

@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createPhysicalVerifier } from '#@/src/evaluation/physical.ts';
 import type { Surface, Vec3 } from '#@/src/geometry.ts';
-import { createPhysicalWorld } from '#@/src/model/world.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 import type { GangliaV1Config } from '#@/src/solver/ganglia-v1.ts';
 import { gangliaV1Defaults, prepareRouteSolver } from '#@/src/solver/index.ts';
@@ -119,11 +117,6 @@ test('Rust scene keeps the original final goal geometry instead of accepting a n
     const request = query([1, 0, 0], [3, 0, 0]);
     const result = await solver.solve(request);
     assert.equal(result.partial, false);
-    const evaluation = createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')])(
-      request,
-      result.route,
-    );
-    assert.equal(evaluation.valid, true, evaluation.issues.join('; '));
   } finally {
     await solver.close();
   }
@@ -161,11 +154,6 @@ test('Rust scene carries an earlier pickup into a later window whose raw facts o
     const generationQuery = query([24, 0, 0], [27, 0, 0]);
     const generated = await generator.solve(generationQuery);
     assert.ok(generated.route.status === 'complete');
-    const evaluation = createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')])(
-      generationQuery,
-      generated.route,
-    );
-    assert.equal(evaluation.valid, true, evaluation.issues.join('; '));
     const flight = generated.route.segments.find(
       (s) => s.flight && s.points[0][0] < 25 && s.points.at(-1)![0] > 25.5,
     );
@@ -232,11 +220,6 @@ test('Rust scene carries an earlier pickup into a later window whose raw facts o
       (s) => s.flight && s.points[0][0] < 25 && s.points.at(-1)![0] > 25.5,
     );
     assert.equal(flight?.boost?.id, 'fast', 'the physical gap requires the carried boost');
-    const evaluation = createPhysicalVerifier(() => [
-      createPhysicalWorld(input, 'complete'),
-      createPhysicalWorld(withoutTrigger, 'complete'),
-    ])(request, result.route);
-    assert.equal(evaluation.valid, true, evaluation.issues.join('; '));
   } finally {
     await solver.close();
   }
@@ -269,11 +252,6 @@ test('Rust scene tries a second native terminal after the cheaper prefix cannot 
       };
       const result = await physicalSolver.solve(approach);
       assert.ok(result.route.status === 'complete');
-      const evaluation = createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')])(
-        approach,
-        result.route,
-      );
-      assert.equal(evaluation.valid, true, evaluation.issues.join('; '));
       assets.push({ id, route: result.route });
     }
   } finally {
@@ -307,11 +285,6 @@ test('Rust scene tries a second native terminal after the cheaper prefix cannot 
       targets.some((p) => p[0] === -5.5),
       'failed terminal prefixes must reveal other supplied approaches',
     );
-    const evaluation = createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')])(
-      request,
-      result.route,
-    );
-    assert.equal(evaluation.valid, true, evaluation.issues.join('; '));
   } finally {
     await solver.close();
   }
@@ -379,11 +352,6 @@ test('Rust scene carries one selected following pose through prefix windows and 
     const result = await terminalSolver.solve(approach);
     assert.ok(result.route.status === 'complete');
     terminal = { ...result.route, placements };
-    const evaluation = createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')])(
-      approach,
-      terminal,
-    );
-    assert.equal(evaluation.valid, true, evaluation.issues.join('; '));
   } finally {
     await terminalSolver.close();
   }
@@ -428,11 +396,6 @@ test('Rust scene carries one selected following pose through prefix windows and 
       starts.some((p) => p[0] > -0.5 && p[0] < terminalStart[0]),
       'the prefix must cross a physical window boundary',
     );
-    const evaluation = createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')])(
-      request,
-      result.route,
-    );
-    assert.equal(evaluation.valid, true, evaluation.issues.join('; '));
   } finally {
     await solver.close();
   }

@@ -140,7 +140,7 @@ export async function loadScenario(setup: WorkerSetup, checkpoint: () => void) {
     )
   )
     throw new Error('Navigation source or player profile differs from the suite');
-  // Scene owns the whole-route resource clock. Physical windows and replay
+  // Scene owns the whole-route resource clock. Physical windows
   // receive this same policy through transformInput above.
   scene.input.locomotion = world.locomotion ?? scene.input.locomotion;
   scene.input.scene.walls = scene.input.scene.navigation.options.walls ?? [];

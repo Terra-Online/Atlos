@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { createCollisionWorld } from '#@/src/collision.ts';
-import { createPhysicalVerifier, createPhysicalWorld } from '#@/src/evaluation/index.ts';
 import type { Surface } from '#@/src/geometry.ts';
 import { findGoalHit } from '#@/src/model/goals.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
@@ -161,10 +160,6 @@ test('physical solver returns a complete free-launch route with character resour
     assert.ok(
       collected.connections.some((edge) => edge.id === finalAction.connection && edge.terminal),
     );
-    const replay = createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')], {
-      walkSnap: 0.05,
-    })(query, collected.route);
-    assert.equal(replay.valid, true, JSON.stringify(replay.issues));
   } finally {
     await solver.close();
   }

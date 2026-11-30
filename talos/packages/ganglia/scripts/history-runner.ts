@@ -1,5 +1,5 @@
 // Historical solver measurement core. Its gate checks reported
-// completion, modeled cost, cutoff and repeatability; physical replay is a separate audit.
+// completion, modeled cost, cutoff and repeatability..
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';

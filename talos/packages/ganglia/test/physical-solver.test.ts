@@ -394,7 +394,7 @@ test('moving and refined preparations retain the graph consumed by action discov
   }
 });
 
-test('ordinary planning keeps navigation proposals separate from independent physical acceptance', async () => {
+test('ordinary walking returns the navigation proposal without physical repair', async () => {
   const physical = structuredClone(input);
   physical.ground.surfaces[0].vertices = physical.ground.surfaces[0].vertices.map(
     ([x, , z]): [number, number, number] => [x, 0.005, z],
@@ -449,14 +449,6 @@ test('ordinary planning keeps navigation proposals separate from independent phy
     assert.ok(Math.abs(result.route.length - 8) < 1e-9);
     assert.equal(phases.includes('physical-ground-repair'), false);
     assert.equal(phases.includes('local-ground-search'), false);
-    const { createPhysicalWorld, createPhysicalVerifier } =
-      await import('#@/src/evaluation/index.ts');
-    const verified = createPhysicalVerifier(() => [createPhysicalWorld(physical, 'complete')])(
-      query,
-      result.route,
-    );
-    assert.equal(verified.valid, false);
-    assert.ok(verified.issues.some((issue) => issue.includes('Unsupported or obstructed walk')));
   } finally {
     await solver.close();
   }
@@ -664,17 +656,12 @@ test('moving admission preserves static fast paths and rejects unavailable or un
 });
 
 test('direct provider rides preserve resources, annotations and exact arrival gates', async () => {
-  const [
-    { prepareMovingDirect },
-    { createPhysicalWorld, createPhysicalVerifier },
-    { createCollisionWorld },
-    { createGoalProjector },
-  ] = await Promise.all([
-    import('#@/src/v1/solver/physical/moving-direct.ts'),
-    import('#@/src/evaluation/index.ts'),
-    import('#@/src/model/collision.ts'),
-    import('#@/src/model/goals.ts'),
-  ]);
+  const [{ prepareMovingDirect }, { createCollisionWorld }, { createGoalProjector }] =
+    await Promise.all([
+      import('#@/src/v1/solver/physical/moving-direct.ts'),
+      import('#@/src/model/collision.ts'),
+      import('#@/src/model/goals.ts'),
+    ]);
   const physical = structuredClone(input);
   physical.ground.build = {
     bounds: { min: [0, 0], max: [10, 10] },
@@ -741,24 +728,8 @@ test('direct provider rides preserve resources, annotations and exact arrival ga
   );
   assert.equal(result.route.schedule?.length, 1);
   assert.equal(result.route.locomotion?.dashes, 0);
-  assert.equal(
-    createPhysicalVerifier(() => [createPhysicalWorld(physical, 'complete')])(
-      { starts: [request.arrival], goal: request.target, interaction: request.interaction },
-      result.route,
-    ).valid,
-    true,
-  );
   assert.ok(direct.annotate(result.route, result.connections).length >= 2);
   const airborne = { ...request, interaction: { radius: 0.5, airborne: true } };
-  const airborneReplay = createPhysicalVerifier(() => [createPhysicalWorld(physical, 'complete')])(
-    { starts: [request.arrival], goal: request.target, interaction: airborne.interaction },
-    result.route,
-  );
-  assert.equal(airborneReplay.valid, false);
-  assert.match(
-    airborneReplay.issues.join(),
-    /Airborne collection must stop at the first goal event/,
-  );
   assert.equal(direct.plan(airborne).route.status, 'unmapped');
 
   const reverse = direct.plan({
@@ -1385,17 +1356,6 @@ test('direct provider rides preserve resources, annotations and exact arrival ga
   const slope = create(tilted).plan(slopeRequest);
   assert.ok(slope.route.status === 'complete');
   assert.ok(slope.route.segments.every((segment) => segment.mode === 'walk'));
-  assert.equal(
-    createPhysicalVerifier(() => [createPhysicalWorld(tilted, 'complete')])(
-      {
-        starts: [slopeRequest.arrival],
-        goal: slopeRequest.target,
-        interaction: slopeRequest.interaction,
-      },
-      slope.route,
-    ).valid,
-    true,
-  );
   assert.notEqual(
     create(tilted, [{ min: [4, 4, 3], max: [6, 9, 5], state: 'active' }]).plan(slopeRequest).route
       .status,

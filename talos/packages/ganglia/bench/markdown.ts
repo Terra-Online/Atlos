@@ -89,7 +89,7 @@ export function benchmarkMarkdown(report: MarkdownReport): string {
     ...(comparison?.referenceSolverLifecycleMs === undefined || !report.lifecycle
       ? []
       : [
-          `| Solver lifecycle time excluding beta verification, reference → current | ${number(comparison.referenceSolverLifecycleMs / 1000)} → ${number(report.lifecycle.solverLifecycleMs / 1000)} s |`,
+          `| Solver lifecycle time, reference → current | ${number(comparison.referenceSolverLifecycleMs / 1000)} → ${number(report.lifecycle.solverLifecycleMs / 1000)} s |`,
         ]),
     ...(batch.meanSerialQueryMs === undefined
       ? []
@@ -122,8 +122,6 @@ export function benchmarkMarkdown(report: MarkdownReport): string {
     `- Recovery setup (included in batch wall time): ${number((batch.recoverySetupMs ?? 0) / 1000)} s.`,
     `- Repeatability: ${batch.repeatability}; matching outcomes across recorded rounds: ${batch.results.filter((r) => r.sameOutcomeAcrossRounds && r.sameTruncationAcrossRounds).length}/${batch.results.length}.`,
     `- Truncated discovery: ${batch.results.filter((r) => r.truncated).length}/${batch.results.length}.`,
-    `- Beta verification wall time: ${number(report.verificationWallMs / 1000)} s, excluded from solver lifecycle comparisons.`,
-    `- Beta verification: ${batch.results.filter((r) => r.verification === 'valid').length} valid, ${batch.results.filter((r) => r.verification === 'invalid').length} invalid, ${batch.results.filter((r) => r.verification === 'error').length} errors. Verification does not affect search outcomes or quality gates.`,
     `- Total modeled travel time: ${number(quality.totalCostSeconds, 6)} s.`,
     `- The per-query benchmark cutoff excludes queueing and initial input loading. Deferred preparation is included in service time. Timeouts count as failed routes. Successful throughput uses completed routes and the full measured batch wall time.`,
   );
@@ -148,11 +146,11 @@ export function benchmarkMarkdown(report: MarkdownReport): string {
     '<details>',
     '<summary>Per-query route results</summary>',
     '',
-    '| Query | Status | Verification (beta) | Query time (ms) | Modeled cost (s) |',
-    '| --- | --- | --- | ---: | ---: |',
+    '| Query | Status | Query time (ms) | Modeled cost (s) |',
+    '| --- | --- | ---: | ---: |',
     ...batch.results.map(
       (row) =>
-        `| ${cell(row.id)} | ${isTimedOut(row) ? 'timeout' : `${cell(row.status)}${row.partial ? ' (partial)' : ''}`} | ${row.verification} | ${number(row.wallMs ?? null)} | ${number(isTimedOut(row) ? null : row.cost, 6)} |`,
+        `| ${cell(row.id)} | ${isTimedOut(row) ? 'timeout' : `${cell(row.status)}${row.partial ? ' (partial)' : ''}`} | ${number(row.wallMs ?? null)} | ${number(isTimedOut(row) ? null : row.cost, 6)} |`,
     ),
     '',
     '</details>',
