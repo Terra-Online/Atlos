@@ -309,8 +309,8 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
             useLocatorStore.getState().openAuth();
         };
 
-        const onNotInGame = (_error: EFBackendError) => {
-            clearInitialConnectionBanner();
+        const onNotInGame = (error: EFBackendError) => {
+            showErr(error);
             cleanupPolling();
             disableLocatorSync();
         };

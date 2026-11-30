@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from '@/store/auth';
 import { useLocatorStore } from '@/store/locator';
 import useRegion from '@/store/region';
-import { saveEFTrackerConf, type PositionResponse } from '@/services/endfield';
+import { EFBackendError, readEFTrackerConf, saveEFTrackerConf, type PositionResponse } from '@/services/endfield';
 import { setRegionSwitching } from '@/services/map/regionLifecycle';
 import { deferred } from '../../../test-support/pages';
 import { useLocator } from './useLocator';
@@ -42,6 +42,34 @@ afterEach(() => {
     useRegion.setState(region, true);
     useAuthStore.setState(auth, true);
     vi.restoreAllMocks();
+});
+
+it.each(['HTTP', 'WebSocket'])('shows the game login prompt for a 19001 %s error', async (transport) => {
+    const error = {
+        status: 401,
+        code: 'ENDFIELD_POSITION_UNAVAILABLE',
+        message: 'Player is not currently logged into the game or position is unavailable.',
+        details: { upstreamCode: 19001, upstreamStatus: 200 },
+    };
+    if (transport === 'HTTP') {
+        api.getPosition.mockRejectedValue(new EFBackendError(error.message, error));
+    } else {
+        api.getPosition.mockResolvedValue({ data: packet });
+    }
+
+    renderHook(() => useLocator(undefined, true));
+    expect(useLocatorStore.getState().bannerKey).toBe('locator.status.connecting');
+    await act(() => Promise.resolve());
+
+    if (transport === 'WebSocket') {
+        const socket = api.openSocket.mock.results[0].value as Socket;
+        act(() => {
+            socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'error', error }) }));
+        });
+    }
+
+    expect(useLocatorStore.getState()).toMatchObject({ bannerKey: 'locator.errors.19001', viewMode: 'off' });
+    expect(readEFTrackerConf()).toMatchObject({ enabled: false, locatorSync: false });
 });
 
 it('publishes normalized telemetry for repeated valid packets and ignores invalid packets', async () => {
