@@ -141,14 +141,40 @@ const resolveDocsUrl = (base: string, locale: string): string => {
   return `${normalizedBase}/${locale}.json`;
 };
 
-const loadDocsFromLocale = async (env: Env, locale: string): Promise<SearchDoc[] | null> => {
-  const docsUrl = resolveDocsUrl(env.INDEX_DOCS_URL, locale);
-  const res = await fetch(docsUrl, {
+const fetchDocs = (url: string) =>
+  fetch(url, {
     method: 'GET',
     headers: { Accept: 'application/json' },
     cf: { cacheTtl: 300, cacheEverything: true },
   });
 
+// The generator can share one shard between locales with identical documents.
+const resolveAliasUrl = async (docsUrl: string, locale: string): Promise<string | undefined> => {
+  try {
+    const url = new URL(docsUrl);
+    if (!url.pathname.endsWith(`/v2/${locale}.json`)) return;
+    const indexUrl = new URL('../index.json', url);
+    const response = await fetchDocs(indexUrl.href);
+    if (!response.ok) return;
+    const manifest = await response.json<{ locales?: unknown }>();
+    if (!Array.isArray(manifest?.locales)) return;
+    const entry = manifest.locales.find((item) => item?.locale === locale);
+    if (entry?.version !== 2 || entry.format !== 'columnar' ||
+        typeof entry.file !== 'string' || !/^v2\/[a-z]{2,3}-[A-Z]{2}\.json$/.test(entry.file)) return;
+    const alias = new URL(entry.file, indexUrl);
+    if (alias.pathname !== url.pathname) return alias.href;
+  } catch {
+    return;
+  }
+};
+
+const loadDocsFromLocale = async (env: Env, locale: string): Promise<SearchDoc[] | null> => {
+  const docsUrl = resolveDocsUrl(env.INDEX_DOCS_URL, locale);
+  let res = await fetchDocs(docsUrl);
+  if (res.status === 404) {
+    const alias = await resolveAliasUrl(docsUrl, locale);
+    if (alias) res = await fetchDocs(alias);
+  }
   if (!res.ok) return null;
 
   const data = await res.json();

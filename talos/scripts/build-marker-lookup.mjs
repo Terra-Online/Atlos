@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadEffectiveMarkers, loadMarkerShards, readManualOverrides } from './marker-data.mjs';
 import { deduplicateMarkersByPositionAndType } from '../src/data/marker/deduplication.js';
+import { decodeLookup, encodeLookup } from '../src/data/marker/lookupCodec.mjs';
 
 /** Lookup indexes retain source shards, including points moved by an override. */
 export const buildMarkerLookup = (markers, sourceById, typeMap) => {
@@ -10,7 +11,7 @@ export const buildMarkerLookup = (markers, sourceById, typeMap) => {
     const points = Object.fromEntries([...sourceById].map(([id, source]) => [id, subregions.indexOf(source)]));
     const firstTypes = {};
     const archives = {};
-    const moved = {};
+    const moved = Object.create(null);
     const representatives = {};
     for (const marker of markers) {
         const source = sourceById.get(marker.id);
@@ -57,10 +58,13 @@ export const generateMarkerLookup = async (checkOnly = false) => {
     // IDs, while the renderer separately chooses its first visible representative.
     const markers = await loadEffectiveMarkers();
     const result = buildMarkerLookup(markers, sourceById, typeMap);
-    const serialized = `${JSON.stringify(result)}\n`;
+    const serialized = `${JSON.stringify(encodeLookup(result))}\n`;
     if (checkOnly) {
-        if (await fs.readFile(output, 'utf8') !== serialized)
+        const current = await fs.readFile(output, 'utf8');
+        if (current !== serialized)
             throw new Error('Marker lookup is stale. Run pnpm data marker-lookup.');
+        if (JSON.stringify(decodeLookup(JSON.parse(current))) !== JSON.stringify(result))
+            throw new Error('Marker lookup did not round-trip losslessly.');
     } else await fs.writeFile(output, serialized);
     console.log(`[marker-lookup] ${checkOnly ? 'verified' : 'wrote'} ${Object.keys(result.points).length} point pointers`);
 };

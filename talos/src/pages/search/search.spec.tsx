@@ -43,7 +43,7 @@ beforeEach(async () => {
     installResizeObserver();
     popover = installPopover();
     navigation.mockReset();
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(searchDocs), { headers: { 'Content-Type': 'application/json' } }))));
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(searchDocs))));
     Desktop = (await import('./search.desktop')).default;
     Mobile = (await import('./search.mobile')).default;
     marker = (await import('@/store/marker')).useMarkerStore;
@@ -174,29 +174,22 @@ it.each(['', 'a completely different query'])('does not publish an older in-flig
     expect(fetch).toHaveBeenCalledOnce();
     fireEvent.change(screen.getByRole('textbox'), { target: { value: nextQuery } });
     // The first response arrives during the next query's debounce window.
-    await act(async () => { resolve(new Response(JSON.stringify(searchDocs))); await Promise.resolve(); });
+    await act(async () => { resolve(Response.json(searchDocs)); await Promise.resolve(); });
     await act(async () => { await vi.dynamicImportSettled(); });
     const panel = view.container.querySelector(`.${styles.searchResultPanel}`)!;
     expect(panel.querySelectorAll('button')).toHaveLength(0);
 });
 
-const columnar = () => ({
-    v: 2, n: 3, c: searchDocs[0].map((_, field) => {
-        const values = searchDocs.slice(0, 3).map((row) => row[field]);
-        return field === 11 ? { d: ['铜矿石'], i: [0, 0, 0] } : values;
-    }),
-});
-
-it('uses the revisioned Hong Kong v2 alias and preserves ranked results from legacy rows', async () => {
+it('ranks results from the default v2 path and the revisioned Hong Kong alias identically', async () => {
     const { useAdvancedSearch } = await import('./useAdvancedSearch');
-    const legacy = renderHook(() => useAdvancedSearch('copper', 'en-US'));
+    const direct = renderHook(() => useAdvancedSearch('copper', 'en-US'));
     await tick();
-    const expected = legacy.result.current.results;
+    expect(vi.mocked(fetch).mock.lastCall?.[0]).toBe('/search/docs/v2/en-US.json');
+    const expected = direct.result.current.results;
     expect(expected.map(({ typeKey }) => typeKey)).toEqual(['ore', 'report']);
-    legacy.unmount();
+    direct.unmount();
 
     vi.stubGlobal('__SEARCH_DOC_VERSIONS__', { 'zh-HK': { file: 'v2/zh-TW.json', revision: 'abc123' } });
-    vi.mocked(fetch).mockImplementation(() => Promise.resolve(Response.json(columnar())));
     const alias = renderHook(() => useAdvancedSearch('copper', 'zh-HK'));
     await tick();
     expect(vi.mocked(fetch).mock.lastCall?.[0]).toBe('/search/docs/v2/zh-TW.json?v=abc123');
@@ -205,12 +198,12 @@ it('uses the revisioned Hong Kong v2 alias and preserves ranked results from leg
 
 it.each(['short column', 'out-of-bounds index'])('rejects a malformed v2 %s and retries the fetched shard', async (kind) => {
     vi.stubGlobal('__SEARCH_DOC_VERSIONS__', { 'en-US': { file: 'v2/en-US.json', revision: 'abc123' } });
-    const invalid = columnar();
+    const invalid = { ...searchDocs, c: [...searchDocs.c] };
     invalid.c[11] = kind === 'short column' ? ['铜矿石'] : { d: ['铜矿石'], i: [0, 0, 1] };
     vi.mocked(fetch)
         .mockResolvedValueOnce(Response.json(invalid))
         .mockResolvedValueOnce(new Response(null, { status: 503 }))
-        .mockResolvedValueOnce(Response.json(columnar()));
+        .mockResolvedValueOnce(Response.json(searchDocs));
     const { useAdvancedSearch } = await import('./useAdvancedSearch');
     const { result, rerender } = renderHook(({ query }) => useAdvancedSearch(query, 'en-US'), { initialProps: { query: 'copper' } });
     await tick();

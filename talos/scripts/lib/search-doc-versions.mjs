@@ -17,19 +17,15 @@ export function getSearchDocVersions(docsDir) {
     } catch {
         return {};
     }
-    const versions = {};
+    const versions = [];
     const locales = Array.isArray(manifest?.locales) ? manifest.locales : [];
     for (const entry of locales) {
-        if (typeof entry?.locale !== 'string') continue;
-        const v2 = entry.v2;
-        if (typeof v2?.file === 'string' && typeof v2.revision === 'string' &&
-            shardRevision(docsDir, v2.file) === v2.revision) {
-            versions[entry.locale] = { file: v2.file, revision: v2.revision };
-            continue;
+        if (typeof entry?.locale !== 'string' || entry.format !== 'columnar' || entry.version !== 2) continue;
+        const { file, revision } = entry;
+        if (typeof file === 'string' && /^v2\/[a-z]{2,3}-[A-Z]{2}\.json$/.test(file) &&
+            typeof revision === 'string' && shardRevision(docsDir, file) === revision) {
+            versions.push([entry.locale, { file, revision }]);
         }
-        if (typeof entry.file !== 'string') continue;
-        const revision = shardRevision(docsDir, entry.file) ?? entry.revision;
-        if (typeof revision === 'string' && revision) versions[entry.locale] = { file: entry.file, revision };
     }
-    return versions;
+    return Object.fromEntries(versions);
 }

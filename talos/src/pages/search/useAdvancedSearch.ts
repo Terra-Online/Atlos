@@ -158,7 +158,7 @@ const normalizeDocsLocale = (locale: string): string => {
 
 const buildDocsPath = (locale: string): string => {
     const shard = typeof __SEARCH_DOC_VERSIONS__ === 'undefined' ? undefined : __SEARCH_DOC_VERSIONS__[locale];
-    const path = `${PREBUILT_DOCS_BASE_PATH}/${shard?.file ?? locale + '.json'}`;
+    const path = `${PREBUILT_DOCS_BASE_PATH}/${shard?.file ?? `v2/${locale}.json`}`;
     const revision = shard?.revision;
     return revision ? `${path}?v=${encodeURIComponent(revision)}` : path;
 };

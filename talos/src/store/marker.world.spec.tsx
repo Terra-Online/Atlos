@@ -1,9 +1,12 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as markers from '@/data/marker';
-import lookup from '@/data/marker/lookup.json';
+import encodedLookup from '@/data/marker/lookup.json';
+import { decodeLookup } from '@/data/marker/lookupCodec.mjs';
 import { useUserRecordStore } from './userRecord';
 import { useWorldMarkerCount } from './marker';
+
+const lookup = decodeLookup(encodedLookup);
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 

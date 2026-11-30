@@ -10,8 +10,8 @@
           "sub": "__root__",
           "site": "bridge",
           "point": [
-            1115.4762738725524,
-            2104.8965935548163
+            1115.4763,
+            2104.8966
           ]
         },
         "DJ/__root__/working_sector": {
@@ -65,8 +65,8 @@
           "sub": "__root__",
           "site": "kernel_sector",
           "point": [
-            2223.143720050505,
-            1493.4095218659884
+            2223.1437,
+            1493.4095
           ]
         }
       }
@@ -888,7 +888,7 @@
           "sub": "YL",
           "point": [
             5616,
-            5520.005057955743
+            5520.0051
           ]
         },
         "WL/EZ": {
@@ -898,7 +898,7 @@
           "sub": "EZ",
           "point": [
             6776,
-            3615.3424657534247
+            3615.3425
           ]
         },
         "WL/YL/pass_side_canal": {
@@ -908,8 +908,8 @@
           "sub": "YL",
           "site": "pass_side_canal",
           "point": [
-            4734.787006825122,
-            6225.365717223161
+            4734.787,
+            6225.3657
           ]
         },
         "WL/YL/odd_pine_ridge": {
@@ -919,8 +919,8 @@
           "sub": "YL",
           "site": "odd_pine_ridge",
           "point": [
-            5492.735384437264,
-            5921.591138477707
+            5492.7354,
+            5921.5911
           ]
         },
         "WL/YL/balepyre_dais": {
@@ -930,8 +930,8 @@
           "sub": "YL",
           "site": "balepyre_dais",
           "point": [
-            5576.825025962635,
-            5613.824468233798
+            5576.825,
+            5613.8245
           ]
         },
         "WL/EZ/miasmas_end": {
@@ -941,8 +941,8 @@
           "sub": "EZ",
           "site": "miasmas_end",
           "point": [
-            5652.50570333547,
-            4586.249048793759
+            5652.5057,
+            4586.249
           ]
         },
         "WL/YL/stonepond_cliff": {
@@ -952,8 +952,8 @@
           "sub": "YL",
           "site": "stonepond_cliff",
           "point": [
-            6030.909090199641,
-            6012.4015714998295
+            6030.9091,
+            6012.4016
           ]
         },
         "WL/YL/cloudscraper_flats": {
@@ -963,8 +963,8 @@
           "sub": "YL",
           "site": "cloudscraper_flats",
           "point": [
-            6199.0883732503835,
-            5411.972467360183
+            6199.0884,
+            5411.9725
           ]
         },
         "WL/YL/ystf_filing_room": {
@@ -974,8 +974,8 @@
           "sub": "YL",
           "site": "ystf_filing_room",
           "point": [
-            6318.495664216412,
-            5630.428672392024
+            6318.4957,
+            5630.4287
           ]
         },
         "WL/YL/device_pavilion": {
@@ -985,8 +985,8 @@
           "sub": "YL",
           "site": "device_pavilion",
           "point": [
-            6209.179130233429,
-            5232.056077969662
+            6209.1791,
+            5232.0561
           ]
         },
         "WL/YL/ystf_main_camp": {
@@ -996,8 +996,8 @@
           "sub": "YL",
           "site": "ystf_main_camp",
           "point": [
-            5891.320285267524,
-            5216.921360234045
+            5891.3203,
+            5216.9214
           ]
         },
         "WL/YL/exclusion_gate": {
@@ -1007,8 +1007,8 @@
           "sub": "YL",
           "site": "exclusion_gate",
           "point": [
-            5578.506818793143,
-            4959.60528499272
+            5578.5068,
+            4959.6053
           ]
         },
         "WL/YL/abandoned_side_building": {
@@ -1018,8 +1018,8 @@
           "sub": "YL",
           "site": "abandoned_side_building",
           "point": [
-            5324.556101386521,
-            4989.878619246067
+            5324.5561,
+            4989.8786
           ]
         },
         "WL/EZ/sentry_base": {
@@ -1029,8 +1029,8 @@
           "sub": "EZ",
           "site": "sentry_base",
           "point": [
-            5886.274906776002,
-            4241.485062887114
+            5886.2749,
+            4241.4851
           ]
         },
         "WL/EZ/waterworks_hub": {
@@ -1041,7 +1041,7 @@
           "site": "waterworks_hub",
           "point": [
             5764,
-            3324.003793466807
+            3324.0038
           ]
         },
         "WL/EZ/tanjian_hall": {
@@ -1051,8 +1051,8 @@
           "sub": "EZ",
           "site": "tanjian_hall",
           "point": [
-            6513.583632555273,
-            2944.8164107406064
+            6513.5836,
+            2944.8164
           ]
         },
         "WL/EZ/xiranite_research_labs": {
@@ -1062,8 +1062,8 @@
           "sub": "EZ",
           "site": "xiranite_research_labs",
           "point": [
-            7206.482278724334,
-            3099.542768886241
+            7206.4823,
+            3099.5428
           ]
         },
         "WL/EZ/ghost_mesa_test_site": {
@@ -1073,8 +1073,8 @@
           "sub": "EZ",
           "site": "ghost_mesa_test_site",
           "point": [
-            7716.065506368085,
-            2806.9118796821617
+            7716.0655,
+            2806.9119
           ]
         },
         "WL/EZ/celestial_column": {
@@ -1085,7 +1085,7 @@
           "site": "celestial_column",
           "point": [
             7850,
-            3461.9940990516334
+            3461.9941
           ]
         },
         "WL/EZ/wuling_vlr_upper_area": {
@@ -1096,7 +1096,7 @@
           "site": "wuling_vlr_upper_area",
           "point": [
             8084,
-            3907.9755532139093
+            3907.9756
           ]
         },
         "WL/EZ/tianshi_pillar_rd_center": {
@@ -1106,8 +1106,8 @@
           "sub": "EZ",
           "site": "tianshi_pillar_rd_center",
           "point": [
-            7615.157936537639,
-            4080.029406811023
+            7615.1579,
+            4080.0294
           ]
         },
         "WL/EZ/quelltide_levee": {
@@ -1117,8 +1117,8 @@
           "sub": "EZ",
           "site": "quelltide_levee",
           "point": [
-            6807.8973778940735,
-            4012.7938459339744
+            6807.8974,
+            4012.7938
           ]
         },
         "WL/EZ/cliffside_courtyard": {
@@ -1128,8 +1128,8 @@
           "sub": "EZ",
           "site": "cliffside_courtyard",
           "point": [
-            7208.164071554841,
-            4352.501820306965
+            7208.1641,
+            4352.5018
           ]
         },
         "WL/EZ/designated_urban_area": {
@@ -1139,8 +1139,8 @@
           "sub": "EZ",
           "site": "designated_urban_area",
           "point": [
-            6384.085584606201,
-            3928.6666343264037
+            6384.0856,
+            3928.6666
           ]
         },
         "WL/YL/detention_facility": {
@@ -1150,8 +1150,8 @@
           "sub": "YL",
           "site": "detention_facility",
           "point": [
-            6068.3903961429505,
-            5212.791190907228
+            6068.3904,
+            5212.7912
           ]
         },
         "WL/YL/xiranflow_cloudseeder": {
@@ -1161,8 +1161,8 @@
           "sub": "YL",
           "site": "xiranflow_cloudseeder",
           "point": [
-            5877.982489980623,
-            4918.472950622281
+            5877.9825,
+            4918.473
           ]
         },
         "WL/SF/snowy_trail": {
@@ -1172,8 +1172,8 @@
           "sub": "SF",
           "site": "snowy_trail",
           "point": [
-            6972.259690615006,
-            6186.057725484845
+            6972.2597,
+            6186.0577
           ]
         },
         "WL/SF/hoarfrost_woods": {
@@ -1183,8 +1183,8 @@
           "sub": "SF",
           "site": "hoarfrost_woods",
           "point": [
-            7217.0054550121895,
-            6042.927314400435
+            7217.0055,
+            6042.9273
           ]
         },
         "WL/SF/snowpriestess_cabin": {
@@ -1194,8 +1194,8 @@
           "sub": "SF",
           "site": "snowpriestess_cabin",
           "point": [
-            7642.638267984592,
-            6072.923457322063
+            7642.6383,
+            6072.9235
           ]
         },
         "WL/SF/ritual_shrine": {
@@ -1205,8 +1205,8 @@
           "sub": "SF",
           "site": "ritual_shrine",
           "point": [
-            7849.39073559951,
-            5638.142448875727
+            7849.3907,
+            5638.1424
           ]
         },
         "WL/SF/hoarfrost_dale": {
@@ -1216,8 +1216,8 @@
           "sub": "SF",
           "site": "hoarfrost_dale",
           "point": [
-            8091.723872378592,
-            6606.146755055746
+            8091.7239,
+            6606.1468
           ]
         },
         "WL/SF": {
@@ -1226,8 +1226,8 @@
           "region": "WL",
           "sub": "SF",
           "point": [
-            7812.330138827621,
-            6171.261853319172
+            7812.3301,
+            6171.2619
           ]
         },
         "WL/SF/old_resting_point": {
@@ -1237,8 +1237,8 @@
           "sub": "SF",
           "site": "old_resting_point",
           "point": [
-            7613.969241830565,
-            7065.688194241853
+            7613.9692,
+            7065.6882
           ]
         },
         "WL/SM": {
@@ -1334,8 +1334,8 @@
           "sub": "SP",
           "site": "linglong_grotto",
           "point": [
-            11466.287520558924,
-            4752.6679545022225
+            11466.2875,
+            4752.668
           ]
         },
         "WL/SP/drybrush_peak": {
@@ -1345,8 +1345,8 @@
           "sub": "SP",
           "site": "drybrush_peak",
           "point": [
-            11499.352135677811,
-            5383.384324827963
+            11499.3521,
+            5383.3843
           ]
         },
         "WL/SP/cormorants_rest": {
@@ -1356,8 +1356,8 @@
           "sub": "SP",
           "site": "cormorants_rest",
           "point": [
-            11784.545758404452,
-            4097.87160321851
+            11784.5458,
+            4097.8716
           ]
         },
         "WL/SP/inkrise_peak": {
@@ -1367,8 +1367,8 @@
           "sub": "SP",
           "site": "inkrise_peak",
           "point": [
-            11885.032726761663,
-            3371.742218356238
+            11885.0327,
+            3371.7422
           ]
         },
         "WL/SP/flying_white_peak": {
@@ -1378,8 +1378,8 @@
           "sub": "SP",
           "site": "flying_white_peak",
           "point": [
-            12679.03782158708,
-            4006.0117100982084
+            12679.0378,
+            4006.0117
           ]
         },
         "WL/SP/pinesmoke_basin": {
@@ -1389,8 +1389,8 @@
           "sub": "SP",
           "site": "pinesmoke_basin",
           "point": [
-            9232.04662072088,
-            3807.99310842937
+            9232.0466,
+            3807.9931
           ]
         },
         "WL/SP/yuanyuan_manor": {
@@ -1400,8 +1400,8 @@
           "sub": "SP",
           "site": "yuanyuan_manor",
           "point": [
-            10560.38107000454,
-            3634.682073180767
+            10560.3811,
+            3634.6821
           ]
         },
         "WL/SP/cleansing_pool": {
@@ -1411,8 +1411,8 @@
           "sub": "SP",
           "site": "cleansing_pool",
           "point": [
-            10188.600498148113,
-            4096.01318314126
+            10188.6005,
+            4096.0132
           ]
         },
         "WL/SP/pearlveiled_brook": {
@@ -1422,8 +1422,8 @@
           "sub": "SP",
           "site": "pearlveiled_brook",
           "point": [
-            10926.164173043358,
-            4406.60085445759
+            10926.1642,
+            4406.6009
           ]
         },
         "WL/SP/xiaohe_manor": {
@@ -1433,8 +1433,8 @@
           "sub": "SP",
           "site": "xiaohe_manor",
           "point": [
-            11056.234559861272,
-            3503.532397127096
+            11056.2346,
+            3503.5324
           ]
         },
         "WL/SP/raintap_grotto": {
@@ -1444,8 +1444,8 @@
           "sub": "SP",
           "site": "raintap_grotto",
           "point": [
-            11440.87248944308,
-            4017.2146203699563
+            11440.8725,
+            4017.2146
           ]
         },
         "WL/SP/meandering_hike": {
@@ -1455,8 +1455,8 @@
           "sub": "SP",
           "site": "meandering_hike",
           "point": [
-            10966.360531345998,
-            4729.5578473172745
+            10966.3605,
+            4729.5578
           ]
         },
         "WL/SP/pavilion_of_parting": {
@@ -1466,8 +1466,8 @@
           "sub": "SP",
           "site": "pavilion_of_parting",
           "point": [
-            11134.727000888866,
-            5252.020943486368
+            11134.727,
+            5252.0209
           ]
         },
         "WL/OD": {
@@ -1947,8 +1947,8 @@
           "sub": "PL",
           "site": "shattered_fringe",
           "point": [
-            4379.849804555022,
-            2009.7600243545987
+            4379.8498,
+            2009.76
           ]
         },
         "VL/PL/bonekrusher_warcamp": {
@@ -1958,8 +1958,8 @@
           "sub": "PL",
           "site": "bonekrusher_warcamp",
           "point": [
-            3768.597347443623,
-            2053.7606876096993
+            3768.5973,
+            2053.7607
           ]
         },
         "VL/PL/united_parking_lot": {
@@ -1969,8 +1969,8 @@
           "sub": "PL",
           "site": "united_parking_lot",
           "point": [
-            3103.830570157102,
-            1775.4862226990626
+            3103.8306,
+            1775.4862
           ]
         },
         "VL/PL/Æther_test_site": {

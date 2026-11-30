@@ -14,7 +14,7 @@ export async function describeArtifact(kind, artifact, files) {
     const metadata = {};
     // The search generator timestamps otherwise identical manifests on each
     // build. Compare every other manifest field, including v2 paths and revisions.
-    // Shard content hashes remain ordinary inputs in both formats.
+    // Columnar shard content hashes remain ordinary inputs.
     const searchIndex = 'search/docs/index.json';
     if (inputs[searchIndex]) {
         const bytes = await readFile(resolve(artifact.root, searchIndex));
