@@ -309,8 +309,9 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
             {(legendItems.length > 0 || showMechanisms) && <ul>
                 {legendItems.map(({ kind, label }) => {
                     const bridge = kind === 'bridge' || kind === 'rainbowBridge';
+                    const style = bridge ? undefined : facilityStyle[kind];
                     return <li key={kind} data-kind={kind}
-                        style={bridge ? undefined : { '--facility-color': facilityStyle[kind].color } as CSSProperties}>
+                        style={style && !('dayColor' in style) ? { '--facility-color': style.color } as CSSProperties : undefined}>
                         <button type="button" className={styles.facilityToggle} aria-pressed={!hidden.has(kind)}
                             disabled={mode === 'dial'} onClick={() => onToggleFacility(kind)}>
                             {bridge ? <span className={classNames(styles.bridgeSwatch, kind === 'rainbowBridge' && styles.rainbowSwatch)}
@@ -318,7 +319,7 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
                                 <span className={styles.legendSwatch} aria-hidden="true"
                                     data-dashed={kind === 'zipline' || kind === 'jumpMachine' || (kind === 'launch' && mushroomTracks) || undefined}
                                     data-point-only={kind === 'launch' && !mushroomTracks || undefined}>
-                                    <i data-shape={facilityStyle[kind].shape} />
+                                    <i data-shape={style?.shape} />
                                 </span>}
                             {label}
                         </button>

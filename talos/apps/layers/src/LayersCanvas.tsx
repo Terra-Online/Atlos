@@ -144,11 +144,10 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
                     left: !mobile.current && prefs.sidebarOpen ? Math.min(prefs.sidebarWidth, element.clientWidth * 0.55) : 0,
                     bottom: mobile.current ? element.clientHeight * ((prefs.mobileDrawerSnapIndex ?? 0) > 0 ? 0.55 : 0.09) : 0,
                 };
-            });
+            }, tracker.current.dark);
             if (remembered) map.restore(remembered);
             else if (view || arrival) map.open(arrival, view);
             const initialTracker = tracker.current;
-            map.setTrackerTheme(initialTracker.dark);
             map.setTrackerView(initialTracker.view);
             map.setTrackerSample(initialTracker.sample);
             // Replace the departing canvas with a fully drawn frame, including in reduced-motion mode.
@@ -182,8 +181,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, navig
     }, [region, arrival, view, remembered, selectFloor, onSceneReady]);
     useLayoutEffect(() => scene?.focus(floor, undefined, floorExplicit), [scene, floor, floorExplicit]);
     useLayoutEffect(() => scene?.setElevationSlice(slice), [scene, slice]);
-    useLayoutEffect(() => scene?.setBridgeTheme(dark), [scene, dark]);
-    useLayoutEffect(() => scene?.setTrackerTheme(dark), [scene, dark]);
+    useLayoutEffect(() => scene?.setTheme(dark), [scene, dark]);
     useLayoutEffect(() => scene?.setTrackerView(trackerView), [scene, trackerView]);
     useLayoutEffect(() => scene?.setTrackerSample(trackerSample), [scene, trackerSample, trackerView.bindingKey]);
     useLayoutEffect(() => scene?.onTrackerDetach(onTrackerDetach), [scene, onTrackerDetach]);

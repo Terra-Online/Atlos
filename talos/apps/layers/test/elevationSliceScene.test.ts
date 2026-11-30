@@ -11,6 +11,7 @@ import * as terrainOcclusion from '../src/terrainOcclusion.ts';
 import * as trackerCamera from '../src/trackerCamera.ts';
 import * as trackerCursor from '../src/trackerCursor.ts';
 import * as trackerTerrain from '../src/trackerTerrain.ts';
+import * as themeBlend from '../src/themeBlend.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
 function batch(id: number, x: number, heights: number[]): Region['batches'][number] {
@@ -72,12 +73,13 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
     const { createScene } = await importModule(t, new URL('../src/scene.ts', import.meta.url), {
         three: { ...Three, WebGLRenderer: Renderer },
         leaflet: { Evented: class extends EventEmitter { fire(name: string) { this.emit(name); } } },
+        '@/platform/theme': { getActiveThemeSwitch: () => null },
         '@/store/uiPrefs': { useUiPrefsStore: { subscribe: () => noop } },
         '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
         './region': { loadLandmark: async () => landmarkGroup },
         './landmarkScene': { createLandmark: () => ({ group: landmarkGroup, hasClipping: true, update: noop, dispose: noop }) },
         './facilityScene': { createFacilityLayer: () => ({
-            group: new Three.Group(), focus: facilities, scaleDashes: noop, dispose: noop,
+            group: new Three.Group(), focus: facilities, scaleDashes: noop, setBridgeColor: noop, setThemeMix: noop, dispose: noop,
         }) },
         './floorMesh': floorMesh,
         './mechanismScene': { createMechanismLayer: noop },
@@ -116,7 +118,8 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
         './trackerCamera': trackerCamera,
         './trackerCursor': trackerCursor,
         './trackerTerrain': trackerTerrain,
-        './layers.module.scss': { default: {} },
+        './themeBlend': themeBlend,
+        './layers.module.scss': { default: { bridgeDay: '#333333', bridgeNight: '#e4e4e4' } },
     }) as typeof import('../src/scene.ts');
     const onFloor = t.mock.fn<(tier: number) => void>();
     const map = createScene(host, data, onFloor, () => ({ left: 0, bottom: 0 }));

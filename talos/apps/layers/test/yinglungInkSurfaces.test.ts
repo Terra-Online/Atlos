@@ -332,7 +332,7 @@ test('the facility layer themes, hides, focuses and disposes ribbons and stacked
     layer.fade(0.4);
     assert.equal(surface.material.uniforms.opacity.value, 0.4);
     assert.equal(surface.visible, true);
-    for (const color of ['#eee', '#222']) {
+    for (const color of ['#eee', new Color('#222').lerp(new Color('#eee'), .5), '#222']) {
         layer.setBridgeColor(color);
         for (const { material } of byMaterial) assert(material.uniforms.ink.value.equals(new Color(color)));
     }

@@ -149,7 +149,8 @@ void test('marker height visibility fades smoothly with standard timing and snap
     assert.equal(motion.active(3000), false);
 });
 
-async function mountLegend(t: TestContext) {
+async function mountLegend(t: TestContext, data = region,
+    facilityStyle: Partial<typeof import('../src/facilityStyle.ts').facilityStyle> = {}) {
     const { window } = new JSDOM('<div id="root"></div>');
     const fixture: { root?: ReturnType<typeof createRoot> } = {};
     t.after(() => { act(() => fixture.root?.unmount()); window.close(); });
@@ -165,7 +166,7 @@ async function mountLegend(t: TestContext) {
         '@/platform/device': { useDevice: () => ({ isMobile: false }) },
         '@/store/uiPrefs': { useMobileDrawerSnapIndex: () => 0 },
         './region': regionModule, './world': { worldElevation: () => region.elevation }, './elevation': elevation,
-        './elevationCursor': helpers, './facilityStyle': { facilityStyle: {} }, './legendLabels': { legendLabels },
+        './elevationCursor': helpers, './facilityStyle': { facilityStyle }, './legendLabels': { legendLabels },
         './worldLabels': { worldLabels }, './layers.module.scss': { default: {} },
     }) as typeof import('../src/LayerLegend.tsx');
     const mounted = fixture.root = createRoot(window.document.getElementById('root')!);
@@ -176,7 +177,7 @@ async function mountLegend(t: TestContext) {
         const [floor, setFloor] = useState<number | null>(null);
         const [value, setValue] = useState<number | null>(null);
         return createElement(LayerLegend, {
-            region, floor, mode, hidden: new Set(), playingMechanisms: false, showLandmarks: false,
+            region: data, floor, mode, hidden: new Set(), playingMechanisms: false, showLandmarks: false,
             onPlayMechanisms: noop, onShowLandmarks: noop, onMode: noop, onToggleFacility: noop,
             overview: { busy: false, regions: [], normalized: false, onNormalize: noop },
             elevationCursor: {
@@ -204,6 +205,25 @@ async function mountLegend(t: TestContext) {
     });
     return { changed, selected, render, doc, track, free, pointer, capture, key };
 }
+
+void test('legend uses CSS theme colors for rope and Lift platforms and inline colors for other facilities', async (t) => {
+    const palette = { ropeColor: '#fffc51', ropeDayColor: '#3427bc', waterLiftColor: '#ffe524', waterLiftDayColor: '#bd1d20',
+        liftColor: '#eaba28', jumpColor: '#775025' };
+    const { facilityStyle } = await importModule(t, new URL('../src/facilityStyle.ts', import.meta.url), {
+        './layers.module.scss': { default: palette },
+    }) as typeof import('../src/facilityStyle.ts');
+    const kinds = ['rope', 'waterLift', 'lift', 'jumpMachine'] as const;
+    const connections = kinds.map((kind): Connection => ({ id: kind, kind, floors: [0], positions: [[0, 0, 0], [1, 1, 0]] }));
+    const { doc } = await mountLegend(t, { ...region, connections }, facilityStyle);
+    for (const [kind, color] of [
+        ['rope', ''], ['waterLift', ''], ['lift', palette.liftColor], ['jumpMachine', palette.jumpColor],
+    ] as const) {
+        const item = doc.querySelector<HTMLElement>(`li[data-kind="${kind}"]`);
+        assert(item, kind);
+        assert.equal(item.style.getPropertyValue('--facility-color'), color, kind);
+        assert.equal(item.querySelector('i')?.dataset.shape, facilityStyle[kind].shape, kind);
+    }
+});
 
 void test('distinct overlapping presets remain independently clickable and the active preset toggles off', async (t) => {
     const { selected, doc } = await mountLegend(t);

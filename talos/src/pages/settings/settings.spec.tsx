@@ -32,6 +32,9 @@ afterEach(() => { cleanup(); useUiPrefsStore.setState(prefs, true); useMarkerSto
 const mount = () => render(<Settings open onClose={vi.fn()} />);
 
 it('writes the actual preference store from real triggers and applies explicit or system-following themes', async () => {
+    const theme = await vi.importActual<typeof import('@/platform/theme')>('@/platform/theme');
+    const media = () => Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal('matchMedia', media);
     mount(); await act(async () => { await Promise.resolve(); });
     fireEvent.click(screen.getByRole('button', { name: 'settings.uiPrefs.sidebar' }));
     expect(useUiPrefsStore.getState().prefsSidebarEnabled).toBe(false);
@@ -41,9 +44,18 @@ it('writes the actual preference store from real triggers and applies explicit o
     fireEvent.click(screen.getByRole('button', { name: /settings.theme.dark/ }));
     expect(useUiPrefsStore.getState().theme).toBe('dark');
     expect(api.applyTheme).toHaveBeenCalledExactlyOnceWith('dark', true);
-    fireEvent.click(screen.getByRole('button', { name: /settings.theme.auto/ }));
-    expect(useUiPrefsStore.getState().theme).toBe('auto');
-    expect(api.followSystem).toHaveBeenCalledExactlyOnceWith(true);
+    theme.applyTheme('dark', false);
+    api.followSystem.mockImplementationOnce(theme.startSystemFollow);
+    try {
+        fireEvent.click(screen.getByRole('button', { name: /settings.theme.auto/ }));
+        expect(useUiPrefsStore.getState().theme).toBe('auto');
+        expect(api.followSystem).toHaveBeenCalledExactlyOnceWith(true, true);
+        expect(document.documentElement.dataset.theme).toBe('light');
+        expect(document.documentElement.hasAttribute('data-theme-switching')).toBe(true);
+        expect(theme.getActiveThemeSwitch()).toMatchObject({ target: 'light', startMix: 1, durationMs: 350 });
+    } finally {
+        theme.cleanupTheme();
+    }
 });
 
 it('requires a delayed second click to clear storage, cancels outside, and keeps destructive scopes distinct', async () => {

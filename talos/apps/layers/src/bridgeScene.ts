@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Mesh, ShaderMaterial, Vector3 } from 'three';
+import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Mesh, ShaderMaterial, Vector3, type ColorRepresentation } from 'three';
 import type { ElevationSlice } from './elevationCursor';
 import { visibleConnections, type Connection, type Position } from './region.ts';
 
@@ -196,7 +196,7 @@ function createSurfaceGeometry(links: SurfaceLink[], world: (position: Position)
 }
 
 export function createBridgeLayer(connections: Connection[], world: (position: Position) => Vector3,
-    tierById: ReadonlyMap<number, number>, color: string, kind: 'bridge' | 'rainbowBridge' = 'bridge', heightScale = 1) {
+    tierById: ReadonlyMap<number, number>, color: ColorRepresentation, kind: 'bridge' | 'rainbowBridge' = 'bridge', heightScale = 1) {
     const links = connections.filter((link) => link.kind === kind);
     if (!links.length) return;
     const ribbons = links.filter((link) => !link.surface);
@@ -332,7 +332,7 @@ export function createBridgeLayer(connections: Connection[], world: (position: P
             material.uniforms.opacity.value = opacity;
             updateVisibility();
         },
-        setColor(color: string) {
+        setColor(color: ColorRepresentation) {
             material.uniforms.ink.value.set(color);
         },
         dispose() {

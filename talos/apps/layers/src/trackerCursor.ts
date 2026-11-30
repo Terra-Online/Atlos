@@ -1,5 +1,5 @@
 import {
-    BufferGeometry, CircleGeometry, CylinderGeometry, Float32BufferAttribute, FrontSide,
+    BufferGeometry, CircleGeometry, Color, CylinderGeometry, Float32BufferAttribute, FrontSide,
     GreaterDepth, Group, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, RingGeometry, Vector3,
 } from 'three';
 import { Spring } from './motion.ts';
@@ -8,6 +8,15 @@ import { supportRay, supportTolerance, type FloorQueries } from './terrainOcclus
 const groundInterval = 100;
 const iconPixels = 30;
 const pulseDuration = 1200;
+const cursorColors = {
+    core: [new Color(0xfafaf8), new Color(0xffffff)],
+    coreEmissive: [new Color(0xffffff), new Color(0xf2f2ee)],
+    frame: [new Color(0x2f2f2d), new Color(0x454543)],
+    frameEmissive: [new Color(0x000000), new Color(0x242422)],
+    rim: [new Color(0x333330), new Color(0xfff0a0)],
+    shadow: [new Color(0x101927), new Color(0x000914)],
+    ring: [new Color(0xc49506), new Color(0xf5d442)],
+} as const;
 
 function insetPolygon(ring: readonly [number, number][], distance: number): [number, number][] {
     const normals = ring.map(([x0, z0], i) => {
@@ -175,23 +184,25 @@ export function createTrackerCursor(floors: FloorQueries, heightScale: number, d
     };
     let wasMoving = false;
     let pulseStart = -Infinity;
-    const setTheme = (dark: boolean) => {
-        core.color.setHex(dark ? 0xffffff : 0xfafaf8);
-        core.emissive.setHex(dark ? 0xf2f2ee : 0xffffff);
-        core.emissiveIntensity = dark ? 0.28 : 0.18;
-        frame.color.setHex(dark ? 0x454543 : 0x2f2f2d);
-        frame.emissive.setHex(dark ? 0x242422 : 0x000000);
-        frame.emissiveIntensity = dark ? 0.24 : 0;
-        rim.material.color.setHex(dark ? 0xfff0a0 : 0x333330);
-        shadow.material.color.setHex(dark ? 0x000914 : 0x101927);
-        ring.material.color.setHex(dark ? 0xf5d442 : 0xc49506);
+    const setThemeMix = (mix: number) => {
+        core.color.lerpColors(...cursorColors.core, mix);
+        core.emissive.lerpColors(...cursorColors.coreEmissive, mix);
+        core.emissiveIntensity = MathUtils.lerp(0.18, 0.28, mix);
+        frame.color.lerpColors(...cursorColors.frame, mix);
+        frame.emissive.lerpColors(...cursorColors.frameEmissive, mix);
+        frame.emissiveIntensity = 0.24 * mix;
+        rim.material.color.lerpColors(...cursorColors.rim, mix);
+        shadow.material.color.lerpColors(...cursorColors.shadow, mix);
+        ring.material.color.lerpColors(...cursorColors.ring, mix);
         stem.material.color.copy(ring.material.color);
     };
+    const setTheme = (dark: boolean) => setThemeMix(dark ? 1 : 0);
     setTheme(dark);
 
     return {
         group,
         setTheme,
+        setThemeMix,
         get deadline() { return deadline; },
         invalidateGround(reset = false) {
             probe.invalidate();

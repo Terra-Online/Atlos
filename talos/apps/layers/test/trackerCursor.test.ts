@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-    DoubleSide, FrontSide, GreaterDepth, Group, LessEqualDepth, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+    Color, DoubleSide, FrontSide, GreaterDepth, Group, LessEqualDepth, Mesh, MeshBasicMaterial, MeshStandardMaterial,
     PlaneGeometry, Vector3,
 } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
@@ -108,6 +108,36 @@ test('extruded 2D icon geometry, 3D yaw/pitch attitude, theme, occlusion pass, a
     assert.equal(body.scale.x, 0.55);
     assert.equal(groundOf(rig).scale.x, 1);
     t.diagnostic(`extruded icon L:W:H 1:${size.x.toFixed(2)}:${size.y.toFixed(2)}, ${facets.size} discrete normals, projected sizes ${scaleSizes.map((px) => px.toFixed(1)).join('/')} px, scale clamps 0.55–20`);
+});
+
+test('updates all tracker colors and emissive intensities in place while hidden', (t) => {
+    const rig = createTrackerCursor([], heightScale, false);
+    t.after(rig.dispose);
+    const [icon, rim] = bodyOf(rig).children as [Mesh<PlaneGeometry, MeshStandardMaterial[]>, Mesh<PlaneGeometry, MeshBasicMaterial>];
+    const [shadow, ring, stem] = groundOf(rig).children as Mesh<PlaneGeometry, MeshBasicMaterial>[];
+    const [core, frame] = icon.material;
+    const meshes = [icon, rim, shadow, ring, stem];
+    const resources = meshes.map(({ material, geometry }) => ({ material, geometry }));
+    const mix = .4;
+    const between = (day: number, night: number) => new Color().lerpColors(new Color(day), new Color(night), mix);
+
+    rig.setThemeMix(mix);
+
+    assert.equal(rig.group.visible, false);
+    assert(core.color.equals(between(0xfafaf8, 0xffffff)));
+    assert(core.emissive.equals(between(0xffffff, 0xf2f2ee)));
+    assert(Math.abs(core.emissiveIntensity - .22) < 1e-12);
+    assert(frame.color.equals(between(0x2f2f2d, 0x454543)));
+    assert(frame.emissive.equals(between(0x000000, 0x242422)));
+    assert(Math.abs(frame.emissiveIntensity - .096) < 1e-12);
+    assert(rim.material.color.equals(between(0x333330, 0xfff0a0)));
+    assert(shadow.material.color.equals(between(0x101927, 0x000914)));
+    assert(ring.material.color.equals(between(0xc49506, 0xf5d442)));
+    assert(stem.material.color.equals(ring.material.color));
+    meshes.forEach(({ material, geometry }, index) => {
+        assert.equal(material, resources[index].material);
+        assert.equal(geometry, resources[index].geometry);
+    });
 });
 
 test('raycasts nearest visible floor below the cursor', (t) => {

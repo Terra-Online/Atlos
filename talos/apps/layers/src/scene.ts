@@ -1,9 +1,10 @@
 import {
-    Box3, BufferGeometry, DirectionalLight, HemisphereLight,
+    Box3, BufferGeometry, Color, DirectionalLight, HemisphereLight,
     Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Plane,
     Raycaster, Scene, Spherical, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { Evented } from 'leaflet';
+import { getActiveThemeSwitch } from '@/platform/theme';
 import type { ZoomMap } from '@/pages/scale/scale';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import type { LayerCamera, LayerSnapshot, LayerView } from '@/store/viewState';
@@ -24,6 +25,7 @@ import type { SpatialScene } from './behaviorScene';
 import { createTrackerCamera, trackerZoom, type ManualChannels, type TrackerSample, type TrackerView } from './trackerCamera';
 import { createTrackerCursor, trackerIconScale } from './trackerCursor';
 import { createTrackerTerrain } from './trackerTerrain';
+import { createThemeBlend } from './themeBlend';
 import styles from './layers.module.scss';
 
 interface View {
@@ -83,7 +85,7 @@ function viewPoint([x, y, z]: Position, origin: Vector3) {
 }
 
 export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: number) => void,
-    getInsets: () => { left: number; bottom: number }) {
+    getInsets: () => { left: number; bottom: number }, initialDark = host.ownerDocument.documentElement.dataset.theme === 'dark') {
     const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.autoUpdate = false;
@@ -175,9 +177,14 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         return bounds;
     };
 
-    const bridgeColor = (dark: boolean) => dark ? styles.bridgeNight : styles.bridgeDay;
+    const bridgeDay = new Color(styles.bridgeDay);
+    const bridgeNight = new Color(styles.bridgeNight);
+    const bridgeInk = new Color();
+    const themeBlend = createThemeBlend();
+    let dark = initialDark;
+    let appliedMix = dark ? 1 : 0;
     const facilities = createFacilityLayer(region.connections, world, tierById, heightScale,
-        bridgeColor(host.ownerDocument.documentElement.dataset.theme === 'dark'));
+        dark ? bridgeNight : bridgeDay, appliedMix);
     scene.add(facilities.group);
     const updateConnections = (floor: number | null) => {
         mechanisms?.focus(floor, elevationSlice);
@@ -239,8 +246,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         revision: number;
         work?: ReturnType<typeof floorQueries.support>;
     } | undefined;
-    const trackerCursor = createTrackerCursor(floorQueries, heightScale,
-        host.ownerDocument.documentElement.dataset.theme === 'dark');
+    const trackerCursor = createTrackerCursor(floorQueries, heightScale, dark);
     const detachListeners = new Set<() => void>();
     const gestureListeners = new Set<() => void>();
     scene.add(trackerCursor.group);
@@ -591,6 +597,13 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         }
         const animatingMechanisms = mechanisms?.update(time, mechanismPlayback && !cancelNavigation);
         const animatingBehavior = behavior.update(time, !reducedMotion.matches && !cancelNavigation, pixelsPerUnit, camera);
+        const mix = themeBlend.update(dark, getActiveThemeSwitch(), time, reducedMotion.matches);
+        if (mix !== appliedMix) {
+            facilities.setBridgeColor(bridgeInk.lerpColors(bridgeDay, bridgeNight, mix));
+            facilities.setThemeMix(mix);
+            trackerCursor.setThemeMix(mix);
+            appliedMix = mix;
+        }
         renderer.render(scene, camera);
         const cameraChanged = !lastViewMatrix.equals(camera.matrixWorld) || !lastProjectionMatrix.equals(camera.projectionMatrix);
         if (cameraChanged) {
@@ -623,7 +636,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         // Let the last pinned damping frame render before the tracker seeds its return.
         const resumeFollow = !orbitPivot.isSettling && trackerCamera.finishOrbit(readView());
         notifyGesture();
-        if (motion || orbitAnimating || animatingMechanisms || animatingLandmark || animatingBehavior || animatingTracker || resumeFollow) invalidate();
+        if (motion || orbitAnimating || animatingMechanisms || animatingLandmark || animatingBehavior || animatingTracker ||
+            resumeFollow || themeBlend.animating) invalidate();
     };
     function invalidate() {
         if (!disposed && !frame) frame = requestAnimationFrame(render);
@@ -1181,11 +1195,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             invalidate();
         },
         setTrackerView,
-        setTrackerTheme(dark: boolean): void {
-            if (disposed) return;
-            trackerCursor.setTheme(dark);
-            invalidate();
-        },
         get isGestureHeld() { return interactionHeld(); },
         get trackerPreferences() { return trackerCamera.preferences; },
         get trackerBinding() { return trackerView?.bindingKey; },
@@ -1197,9 +1206,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             if (!disposed) detachListeners.add(listener);
             return () => { detachListeners.delete(listener); };
         },
-        setBridgeTheme(dark: boolean) {
-            if (disposed) return;
-            facilities.setBridgeColor(bridgeColor(dark));
+        setTheme(nextDark: boolean) {
+            if (disposed || dark === nextDark) return;
+            dark = nextDark;
             invalidate();
         },
         setHiddenFacilities(hidden: ReadonlySet<FacilityKind>) {
@@ -1407,6 +1416,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         },
         dispose() {
             disposed = true;
+            themeBlend.dispose();
             detachListeners.clear();
             gestureListeners.clear();
             clearManualTimers();

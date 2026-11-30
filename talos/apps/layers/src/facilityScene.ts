@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, CanvasTexture, Group, Points, PointsMaterial, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CanvasTexture, Color, Group, Points, PointsMaterial, Vector3, type ColorRepresentation } from 'three';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -32,7 +32,7 @@ const padRing = Array.from({ length: 17 }, (_, i) => {
 });
 
 export function createFacilityLayer(links: Connection[], world: (position: Position) => Vector3,
-    tierById: ReadonlyMap<number, number>, heightScale: number, bridgeColor: string) {
+    tierById: ReadonlyMap<number, number>, heightScale: number, bridgeColor: ColorRepresentation, themeMix = 1) {
     const group = new Group();
     const bridges = (['bridge', 'rainbowBridge'] as const).flatMap((kind) => {
         const layer = createBridgeLayer(links, world, tierById, bridgeColor, kind, heightScale);
@@ -46,15 +46,19 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
     const connections = connectionKinds
         .filter((kind): kind is keyof typeof facilityStyle =>
             kind !== 'bridge' && kind !== 'rainbowBridge' && links.some((link) => link.kind === kind)).map((kind) => {
-        const { color, shape } = facilityStyle[kind];
+        const style = facilityStyle[kind];
+        const { color, shape } = style;
+        const dayColor = 'dayColor' in style && style.dayColor ? new Color(style.dayColor) : undefined;
+        const nightColor = dayColor ? new Color(color) : undefined;
+        const ink = dayColor && nightColor ? new Color().lerpColors(dayColor, nightColor, themeMix) : color;
         const launch = kind === 'jumpMachine' || kind === 'launch';
         const dashed = launch || kind === 'zipline';
         const empty = { lines: new LineSegmentsGeometry(), stops: new BufferGeometry() };
         const lines = new LineSegments2(empty.lines, new LineMaterial({
-            color, transparent: true, linewidth: dashed ? 1.5 : 1.3, dashed, dashSize: 4, gapSize: 3,
+            color: ink, transparent: true, linewidth: dashed ? 1.5 : 1.3, dashed, dashSize: 4, gapSize: 3,
         }));
         const stops = new Points(empty.stops, new PointsMaterial({
-            color, transparent: true, map: shape === 'square' ? null : masks[shape], alphaTest: shape === 'square' ? 0 : 0.15,
+            color: ink, transparent: true, map: shape === 'square' ? null : masks[shape], alphaTest: shape === 'square' ? 0 : 0.15,
             size: shape === 'triangle' ? 8 : shape === 'square' ? 5.5 : 7, sizeAttenuation: false,
         }));
         const source = links.filter((link) => link.kind === kind);
@@ -132,7 +136,7 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
             return sliced.geometry;
         };
         group.add(lines, stops);
-        return { kind, dashed, lines, stops, empty, byFloor, clearSlice, selectGeometry };
+        return { kind, dashed, lines, stops, dayColor, nightColor, empty, byFloor, clearSlice, selectGeometry };
     });
     let hidden: ReadonlySet<FacilityKind> = new Set();
     let opacity = 1;
@@ -172,8 +176,15 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
             hidden = value;
             syncVisibility();
         },
-        setBridgeColor(color: string) {
+        setBridgeColor(color: ColorRepresentation) {
             for (const { layer } of bridges) layer.setColor(color);
+        },
+        setThemeMix(mix: number) {
+            for (const { lines, stops, dayColor, nightColor } of connections) {
+                if (!dayColor || !nightColor) continue;
+                lines.material.color.lerpColors(dayColor, nightColor, mix);
+                stops.material.color.lerpColors(dayColor, nightColor, mix);
+            }
         },
         scaleDashes(scale: number) {
             for (const { dashed, lines } of connections) if (dashed) lines.material.dashScale = scale;

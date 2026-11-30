@@ -13,6 +13,7 @@ import * as trackerCamera from '../src/trackerCamera.ts';
 import * as trackerCursor from '../src/trackerCursor.ts';
 import * as terrainOcclusion from '../src/terrainOcclusion.ts';
 import * as trackerTerrain from '../src/trackerTerrain.ts';
+import * as themeBlend from '../src/themeBlend.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
 const { MathUtils, OrthographicCamera, Vector3 } = Three;
@@ -476,6 +477,13 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     });
     setGlobal(t, 'cancelAnimationFrame', (id: number) => { frames.delete(id); });
     let renderedCamera: Three.OrthographicCamera | undefined;
+    const bridgeColor = new Three.Color();
+    const renderedBridge = new Three.Color();
+    let facilityMix: number;
+    let renderedFacilityMix: number | undefined;
+    const bridgeDay = '#333333';
+    const bridgeNight = '#e4e4e4';
+    let activeSwitch: ReturnType<typeof import('../../../src/platform/theme').getActiveThemeSwitch> = null;
     let controls: ReturnType<typeof orbitControls.createOrbitControls>;
     class Renderer {
         domElement = window.document.createElement('canvas');
@@ -491,6 +499,8 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
             scene.updateMatrixWorld();
             camera.updateMatrixWorld();
             renderedCamera = camera.clone();
+            renderedBridge.copy(bridgeColor);
+            renderedFacilityMix = facilityMix;
         }
         dispose() {}
         forceContextLoss() {}
@@ -502,6 +512,7 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
         new URL('../src/scene.ts', import.meta.url), {
             three: { ...Three, WebGLRenderer: Renderer },
             leaflet: { Evented: class extends EventEmitter { fire(name: string) { this.emit(name); } } },
+            '@/platform/theme': { getActiveThemeSwitch: () => activeSwitch },
             '@/store/uiPrefs': { useUiPrefsStore: {
                 subscribe(listener: (next: object, prev: object) => void) {
                     notifyInsets = () => listener({ sidebarWidth: insets.left }, { sidebarWidth: 0 });
@@ -517,9 +528,14 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
                     return playing;
                 },
             }) },
-            './facilityScene': { createFacilityLayer: () => ({
-                group: new Three.Group(), focus: noop, scaleDashes: noop, setBridgeColor: noop, dispose: noop,
-            }) },
+            './facilityScene': { createFacilityLayer: (_links: unknown, _world: unknown, _tiers: unknown, _height: number,
+                color: Three.ColorRepresentation, mix: number) => {
+                bridgeColor.set(color);
+                facilityMix = mix;
+                return { group: new Three.Group(), focus: noop, scaleDashes: noop,
+                    setBridgeColor: (ink: Three.ColorRepresentation) => bridgeColor.set(ink),
+                    setThemeMix: (nextMix: number) => { facilityMix = nextMix; }, dispose: noop };
+            } },
             './floorMesh': floorMesh,
             './mechanismScene': { createMechanismLayer: noop },
             './terrainOcclusion': terrainOcclusion,
@@ -533,7 +549,8 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
             }) },
             './trackerCamera': trackerCamera,
             './trackerCursor': trackerCursor,
-            './layers.module.scss': { default: {} },
+            './themeBlend': themeBlend,
+            './layers.module.scss': { default: { bridgeDay, bridgeNight } },
         });
     const onFloor = t.mock.fn();
     const scene = createScene(host, region, onFloor, () => insets);
@@ -557,6 +574,13 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     return {
         scene, canvas, window, frames, flush, insets, notifyInsets, pointer, packet, reset, onFloor, disposeScene,
         renderedCamera: () => renderedCamera!,
+        renderedBridge,
+        get renderedFacilityMix() { return renderedFacilityMix; },
+        beginThemeSwitch(dark: boolean) {
+            activeSwitch = { target: dark ? 'dark' : 'light', startMix: dark ? 0 : 1, startedAt: fakeNow,
+                durationMs: 350, easing: 'linear', reversingShorteningFactor: 1, id: 1 };
+            scene.setTheme(dark);
+        },
         get controls() { return controls; },
         resize(nextWidth: number) {
             width = nextWidth;
@@ -564,6 +588,26 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
         },
     };
 }
+
+test('the regional scene paints bridge and facility colors with the same theme mix before returning to idle', async (t) => {
+    const fixture = await sceneFixture(t);
+    const { frames, flush, renderedBridge, beginThemeSwitch } = fixture;
+    const day = new Three.Color('#333333');
+    const night = new Three.Color('#e4e4e4');
+    flush(30, undefined, 16);
+    assert.equal(frames.size, 0);
+    assert(renderedBridge.equals(day));
+    assert.equal(fixture.renderedFacilityMix, 0);
+    beginThemeSwitch(true);
+    assert.equal(flush(1, undefined, 175), 1);
+    assert(renderedBridge.equals(new Three.Color().lerpColors(day, night, .5)));
+    assert.equal(fixture.renderedFacilityMix, .5);
+    assert.equal(frames.size, 1);
+    assert.equal(flush(1, undefined, 175), 1);
+    assert(renderedBridge.equals(night));
+    assert.equal(fixture.renderedFacilityMix, 1);
+    assert.equal(frames.size, 0);
+});
 
 test('scene input detaches only from manual gesture and stops chase before notification', async (t) => {
     const { scene, canvas, window, frames, flush, insets, notifyInsets, pointer, packet, reset, renderedCamera, resize } =

@@ -4,6 +4,11 @@
 @use '@/styles/palette.scss' as palette;
 @use '@/styles/mapSurface.scss' as surface;
 
+$rope-day: palette.$primary-accent-5;
+$rope-night: palette.$primary-accent-2;
+$water-lift-day: palette.$primary-accent-7;
+$water-lift-night: palette.$primary-accent-3;
+
 // Three.js expects integer channels when reading an rgb() color.
 @function facility-rgb($value) {
     @return rgb(math.round(color.channel($value, 'red', $space: rgb)),
@@ -12,9 +17,11 @@
 }
 
 :export {
-    ropeColor: palette.$primary-accent-2;
+    ropeColor: $rope-night;
+    ropeDayColor: $rope-day;
     liftColor: facility-rgb(color.mix(palette.$primary-accent-4, palette.$primary-accent-5, $weight: 40%));
-    waterLiftColor: palette.$primary-accent-3;
+    waterLiftColor: $water-lift-night;
+    waterLiftDayColor: $water-lift-day;
     mushroomColor: facility-rgb(color.mix(palette.$white-1, palette.$secondary-accent-6, $weight: 58%));
     jumpColor: palette.$primary-accent-6;
     ziplineColor: palette.$primary-accent-4;
@@ -35,6 +42,8 @@
     z-index: 0;
     overflow: hidden;
     @include surface.map-surface;
+
+    &::before { transition-property: opacity; }
 }
 
 .map, .legendStack {
@@ -152,7 +161,8 @@
     padding: .5rem .65rem;
     border: 1px solid var(--legend-border);
     border-radius: 6px;
-    background: linear-gradient(155deg, rgb(255 255 255 / 6%), transparent 60%), var(--legend-background);
+    background-image: linear-gradient(155deg, rgb(255 255 255 / 6%), transparent 60%);
+    background-color: var(--legend-background);
     box-shadow: var(--legend-shadow);
     -webkit-backdrop-filter: blur(8px) saturate(.92);
     backdrop-filter: blur(8px) saturate(.92);
@@ -381,13 +391,21 @@
 
 .mechanismSwatch { --facility-color: #79c5c2; }
 
+.legend li[data-kind='rope'] { --facility-color: #{$rope-day}; }
+.legend li[data-kind='waterLift'] { --facility-color: #{$water-lift-day}; }
+
+:global([data-theme='dark']) .legend {
+    li[data-kind='rope'] { --facility-color: #{$rope-night}; }
+    li[data-kind='waterLift'] { --facility-color: #{$water-lift-night}; }
+}
+
 .legendSwatch::before {
     content: '';
     position: absolute;
     inset: 0;
     margin-block: auto;
     height: 2px;
-    background: var(--facility-color);
+    background-color: var(--facility-color);
 }
 
 .legendSwatch[data-point-only='true']::before {
@@ -403,7 +421,7 @@
     display: block;
     width: .43rem;
     height: .43rem;
-    background: var(--facility-color);
+    background-color: var(--facility-color);
 }
 
 .legendSwatch [data-shape='triangle'] {
@@ -414,35 +432,62 @@
 
 .bridgeSwatch {
     --bridge-ink: #{palette.$grey-1};
+    --bridge-hatch: repeating-linear-gradient(135deg, #000 0 1px, var(--bridge-hatch-gap, transparent) 1px 2.5px);
 
+    position: relative;
     flex: 0 0 1.08rem;
     box-sizing: border-box;
     height: .45rem;
     border: 1px solid var(--bridge-ink);
-    background: repeating-linear-gradient(135deg, var(--bridge-ink) 0 1px,
-        color-mix(in srgb, var(--bridge-ink) 15%, transparent) 1px 2.5px);
-}
-
-:global([data-theme='dark']) .bridgeSwatch { --bridge-ink: #{palette.$white-2}; }
-
-.rainbowSwatch {
-    --rainbow-stops: #a86c82, #9e8a52, #5a947a, #6082a6, #876ea6;
-
-    position: relative;
-    border-image: linear-gradient(90deg, var(--rainbow-stops)) 1;
-    background: none;
+    background-color: color-mix(in srgb, var(--bridge-ink) 15%, transparent);
 
     &::before {
         content: '';
         position: absolute;
         inset: 0;
-        background: linear-gradient(90deg, var(--rainbow-stops));
-        mask: repeating-linear-gradient(135deg, #000 0 1px, rgb(0 0 0 / 15%) 1px 2.5px);
+        background-color: var(--bridge-ink);
+        mask-image: var(--bridge-hatch);
+    }
+}
+
+:global([data-theme='dark']) .bridgeSwatch { --bridge-ink: #{palette.$white-2}; }
+
+.rainbowSwatch {
+    --bridge-hatch-gap: rgb(0 0 0 / 15%);
+
+    border-color: transparent;
+    background-color: transparent;
+
+    &::before, &::after {
+        content: '';
+        position: absolute;
+        inset: -1px;
+        border: 1px solid transparent;
+        // Exclude the padding box from the opaque perimeter, then add the hatches inside it.
+        mask: var(--bridge-hatch) padding-box, linear-gradient(#000 0 0) border-box,
+            linear-gradient(#000 0 0) padding-box;
+        mask-composite: add, exclude;
+    }
+
+    &::before {
+        background: linear-gradient(90deg, #a86c82, #9e8a52, #5a947a, #6082a6, #876ea6);
+        opacity: 1;
+    }
+
+    &::after {
+        background: linear-gradient(90deg, #ebbecf, #e8ddb0, #b3e3cc, #b8d6ed, #d5bff0);
+        opacity: 0;
     }
 }
 
 :global([data-theme='dark']) .rainbowSwatch {
-    --rainbow-stops: #ebbecf, #e8ddb0, #b3e3cc, #b8d6ed, #d5bff0;
+    &::before { opacity: 0; }
+    &::after { opacity: 1; }
+}
+
+:global(:root[data-theme-switching] .theme-transition-scope) .rainbowSwatch {
+    // The shared scope supplies the timing and reduced-motion override.
+    &::before, &::after { transition-property: opacity !important; }
 }
 
 .elevationKey {
@@ -756,7 +801,10 @@
 .portalTarget {
     --portal-corner: #252f34;
     --portal-ink: #232a2c;
-    --portal-highlight: #{palette.$primary-accent-6};
+    --portal-highlight: #{palette.$secondary-accent-4};
+    --portal-arrow-highlight-1: #{palette.$secondary-accent-5};
+    --portal-arrow-highlight-2: #{palette.$secondary-accent-4};
+    --portal-arrow-highlight-3: #{palette.$secondary-accent-3};
     --portal-arrow-travel: 8px;
     position: absolute;
     left: 0;
@@ -801,6 +849,9 @@
     --portal-corner: #eee;
     --portal-ink: #eee;
     --portal-highlight: #{palette.$primary-accent-4};
+    --portal-arrow-highlight-1: #{palette.$primary-accent-4};
+    --portal-arrow-highlight-2: #{palette.$primary-accent-3};
+    --portal-arrow-highlight-3: #{palette.$primary-accent-2};
 }
 
 .map[data-layer-world='dial'] .portalTarget {
@@ -821,24 +872,24 @@
     padding-inline: 3px;
 
     > i {
-        --portal-arrow-highlight: #{palette.$primary-accent-4};
+        --portal-arrow-highlight: var(--portal-arrow-highlight-1);
         flex: 0 0 13.5px;
         height: 15.6px;
         clip-path: polygon(0 0, 100% 50%, 0 100%);
-        background: #8c9196;
+        background-color: #8c9196;
         transition: transform 300ms, background-color 300ms;
         transition-delay: 160ms;
     }
 
     > i:nth-child(2) {
-        --portal-arrow-highlight: #{palette.$primary-accent-3};
-        background: #b6b9bc;
+        --portal-arrow-highlight: var(--portal-arrow-highlight-2);
+        background-color: #b6b9bc;
         transition-delay: 80ms;
     }
 
     > i:nth-child(3) {
-        --portal-arrow-highlight: #{palette.$primary-accent-2};
-        background: #f6f4f4;
+        --portal-arrow-highlight: var(--portal-arrow-highlight-3);
+        background-color: #f6f4f4;
         transition-delay: 0ms;
     }
 }
@@ -879,10 +930,6 @@
         background-color: var(--portal-corner);
         mask-image: linear-gradient(#000 2px, transparent 2px,
             transparent calc(100% - 2px), #000 calc(100% - 2px));
-
-        @media (prefers-reduced-motion: no-preference) {
-            transition: background-color var(--theme-transition-duration) var(--theme-transition-ease);
-        }
     }
 
     &::before { left: -2px; }

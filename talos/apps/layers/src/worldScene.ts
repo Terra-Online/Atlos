@@ -8,6 +8,7 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { Evented } from 'leaflet';
+import { getActiveThemeSwitch } from '@/platform/theme';
 import type { ZoomMap } from '@/pages/scale/scale';
 import type { WorldView } from '@/store/viewState';
 import type { FacilityKind, Geometry, Position, Terrain } from './region';
@@ -16,6 +17,7 @@ import { elevationColor } from './elevation';
 import { worldZDirection } from './floorMesh';
 import { createFacilityLayer } from './facilityScene';
 import { createOrbitControls } from './orbitControls';
+import { createThemeBlend } from './themeBlend';
 import styles from './layers.module.scss';
 
 const padding = 200;
@@ -162,9 +164,14 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         ...link, positions: link.positions.map((point) => world(point).toArray()),
         apex: link.apex === undefined ? undefined : world([0, link.apex, 0]).y,
     })));
-    const bridgeColor = (dark: boolean) => dark ? styles.bridgeNight : styles.bridgeDay;
+    const bridgeDay = new Color(styles.bridgeDay);
+    const bridgeNight = new Color(styles.bridgeNight);
+    const bridgeInk = new Color();
+    let dark = host.ownerDocument.documentElement.dataset.theme === 'dark';
+    let appliedMix = dark ? 1 : 0;
+    const themeBlend = createThemeBlend();
     const facilities = createFacilityLayer(connections, (point) => new Vector3(...point), new Map(), 1,
-        bridgeColor(host.ownerDocument.documentElement.dataset.theme === 'dark'));
+        dark ? bridgeNight : bridgeDay, appliedMix);
     facilities.focus(null);
     scene.add(facilities.group);
     const mechanismSegments: number[] = [];
@@ -403,6 +410,12 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         onLabels(labels, width, height);
         // Use the same bounds as the newly projected labels when the camera moves.
         if (hoverDirty || cameraMoved || wasFlying) updateHover();
+        const mix = themeBlend.update(dark, getActiveThemeSwitch(), time, motion.matches);
+        if (mix !== appliedMix) {
+            facilities.setBridgeColor(bridgeInk.lerpColors(bridgeDay, bridgeNight, mix));
+            facilities.setThemeMix(mix);
+            appliedMix = mix;
+        }
         renderer.render(scene, camera);
         if (triangles !== renderer.info.render.triangles) {
             triangles = renderer.info.render.triangles;
@@ -414,7 +427,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             zoomEndTimer = window.setTimeout(() => events.fire('zoomend'), 120);
             events.fire('zoom');
         }
-        if (flight) invalidate();
+        if (flight || themeBlend.animating) invalidate();
     }
     function resize() {
         if (paused) return;
@@ -552,8 +565,9 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             if (mechanismLine) mechanismLine.visible = !hidden.has('mechanism');
             invalidate();
         },
-        setBridgeTheme(dark: boolean) {
-            facilities.setBridgeColor(bridgeColor(dark));
+        setBridgeTheme(nextDark: boolean) {
+            if (dark === nextDark) return;
+            dark = nextDark;
             invalidate();
         },
         readyTerrain: (subregion: string) => byId.get(subregion)?.terrain,
@@ -600,6 +614,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         },
         dispose() {
             setPaused(true);
+            themeBlend.dispose();
             observer.disconnect();
             window.removeEventListener('resize', resize);
             window.removeEventListener('scroll', scheduleHover, true);
