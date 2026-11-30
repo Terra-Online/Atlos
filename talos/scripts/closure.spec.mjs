@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { startupProbe } from './lib/startup-probe.mjs';
+import { getSearchDocVersions } from './lib/search-doc-versions.mjs';
 import { describeArtifact, acceptArtifacts, acceptClosure, summarizeClosure, startupStages } from './lib/closure-summary.mjs';
 
 const artifact = (kind = 'production') => ({ kind, source: 'a'.repeat(40), sourceDirty: false, target: 'org', channel: 'prod', resources: { sha256: 'b'.repeat(64) }, inputs: { files: 3, sha256: 'c'.repeat(64) } });
@@ -20,6 +21,27 @@ const withProbe = () => {
     return report;
 };
 
+test('Vite binds v2 search revisions only to matching shard bytes', async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'atlos-search-versions-'));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, 'v2'));
+    const legacy = '[]';
+    const columnar = '{"v":2,"n":0,"c":[]}';
+    const hash = (content) => createHash('sha256').update(content).digest('hex').slice(0, 16);
+    const v1 = { file: 'en-US.json', revision: hash(legacy) };
+    const v2 = { file: 'v2/en-US.json', revision: hash(columnar) };
+    const shard = join(root, v2.file);
+    await writeFile(join(root, v1.file), legacy);
+    await writeFile(join(root, 'index.json'), JSON.stringify({ locales: [
+        { locale: 'en-US', ...v1, revision: 'stale-v1', v2 },
+    ] }));
+    assert.deepEqual(getSearchDocVersions(root), { 'en-US': v1 });
+    await writeFile(shard, columnar);
+    assert.deepEqual(getSearchDocVersions(root), { 'en-US': v2 });
+    await writeFile(shard, columnar + '\n');
+    assert.deepEqual(getSearchDocVersions(root), { 'en-US': v1 });
+});
+
 test('artifact input identity permits diagnostic code changes but retains resources and private configuration in its digest', async (t) => {
     const build = { root: '/frozen', info: { source: 'a'.repeat(40), sourceDirty: false, target: 'org', channel: 'prod', resources: { prefix: '/assets', bucket: 'private-bucket' } } };
     const files = { '.atlos-build.json': 'receipt', 'index.html': 'html', 'assets/main.js': 'js', 'assets/main.css': 'css', 'fonts/font.woff2': 'font', 'data/index.json': 'data' };
@@ -34,11 +56,16 @@ test('artifact input identity permits diagnostic code changes but retains resour
     assert.equal(JSON.stringify(production).includes('private-bucket'), false);
     const root = await mkdtemp(join(tmpdir(), 'atlos-search-identity-'));
     t.after(() => rm(root, { recursive: true, force: true }));
-    await mkdir(join(root, 'search/docs'), { recursive: true });
-    const sample = async (builtAt, revision = 'same-docs') => {
-        const bytes = JSON.stringify({ builtAt, locales: [{ locale: 'en-US', revision }] });
+    await mkdir(join(root, 'search/docs/v2'), { recursive: true });
+    const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+    const shard = 'search/docs/v2/en-US.json';
+    const sample = async (builtAt, revision = 'same-docs', v2 = { file: 'v2/en-US.json', revision: 'same-v2' }, body = '{}') => {
+        const bytes = JSON.stringify({ builtAt, locales: [{ locale: 'en-US', revision, v2 }] });
         await writeFile(join(root, 'search/docs/index.json'), bytes);
-        return describeArtifact('production', { ...build, root }, { ...files, 'search/docs/index.json': createHash('sha256').update(bytes).digest('hex') });
+        await writeFile(join(root, shard), body);
+        return describeArtifact('production', { ...build, root }, { ...files,
+            'search/docs/index.json': sha256(bytes), [shard]: sha256(body),
+        });
     };
     const first = await sample('2026-10-28T12:00:00Z');
     const later = await sample('2026-10-28T12:01:00Z');
@@ -46,6 +73,11 @@ test('artifact input identity permits diagnostic code changes but retains resour
     assert.deepEqual(first.inputs, later.inputs);
     assert.notEqual(first.metadata.searchIndexBuiltAt, later.metadata.searchIndexBuiltAt);
     assert.notEqual((await sample('2026-10-28T12:01:00Z', 'changed-docs')).inputs.sha256, first.inputs.sha256);
+    const builtAt = '2026-10-28T12:00:00Z';
+    for (const v2 of [{ file: 'v2/alias.json', revision: 'same-v2' }, { file: 'v2/en-US.json', revision: 'changed-v2' }]) {
+        assert.notEqual((await sample(builtAt, 'same-docs', v2)).inputs.sha256, first.inputs.sha256);
+    }
+    assert.notEqual((await sample(builtAt, 'same-docs', undefined, '{"v":2}')).inputs.sha256, first.inputs.sha256);
     await assert.rejects(sample('invalid-date'), /Invalid search index/);
 });
 

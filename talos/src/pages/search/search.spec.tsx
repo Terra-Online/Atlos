@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { installPopover, installResizeObserver, setScrollMetrics } from '../../../test-support/browser';
 import { searchDocs } from '../../../test-support/search';
@@ -178,4 +178,48 @@ it.each(['', 'a completely different query'])('does not publish an older in-flig
     await act(async () => { await vi.dynamicImportSettled(); });
     const panel = view.container.querySelector(`.${styles.searchResultPanel}`)!;
     expect(panel.querySelectorAll('button')).toHaveLength(0);
+});
+
+const columnar = () => ({
+    v: 2, n: 3, c: searchDocs[0].map((_, field) => {
+        const values = searchDocs.slice(0, 3).map((row) => row[field]);
+        return field === 11 ? { d: ['铜矿石'], i: [0, 0, 0] } : values;
+    }),
+});
+
+it('uses the revisioned Hong Kong v2 alias and preserves ranked results from legacy rows', async () => {
+    const { useAdvancedSearch } = await import('./useAdvancedSearch');
+    const legacy = renderHook(() => useAdvancedSearch('copper', 'en-US'));
+    await tick();
+    const expected = legacy.result.current.results;
+    expect(expected.map(({ typeKey }) => typeKey)).toEqual(['ore', 'report']);
+    legacy.unmount();
+
+    vi.stubGlobal('__SEARCH_DOC_VERSIONS__', { 'zh-HK': { file: 'v2/zh-TW.json', revision: 'abc123' } });
+    vi.mocked(fetch).mockImplementation(() => Promise.resolve(Response.json(columnar())));
+    const alias = renderHook(() => useAdvancedSearch('copper', 'zh-HK'));
+    await tick();
+    expect(vi.mocked(fetch).mock.lastCall?.[0]).toBe('/search/docs/v2/zh-TW.json?v=abc123');
+    expect(alias.result.current.results).toEqual(expected);
+});
+
+it.each(['short column', 'out-of-bounds index'])('rejects a malformed v2 %s and retries the fetched shard', async (kind) => {
+    vi.stubGlobal('__SEARCH_DOC_VERSIONS__', { 'en-US': { file: 'v2/en-US.json', revision: 'abc123' } });
+    const invalid = columnar();
+    invalid.c[11] = kind === 'short column' ? ['铜矿石'] : { d: ['铜矿石'], i: [0, 0, 1] };
+    vi.mocked(fetch)
+        .mockResolvedValueOnce(Response.json(invalid))
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(Response.json(columnar()));
+    const { useAdvancedSearch } = await import('./useAdvancedSearch');
+    const { result, rerender } = renderHook(({ query }) => useAdvancedSearch(query, 'en-US'), { initialProps: { query: 'copper' } });
+    await tick();
+    expect(result.current.results).toEqual([]);
+    rerender({ query: '矿石' });
+    await tick();
+    expect(result.current.results).toEqual([]);
+    rerender({ query: 'copper' });
+    await tick();
+    expect(result.current.results.map(({ typeKey }) => typeKey)).toEqual(['ore', 'report']);
+    expect(fetch).toHaveBeenCalledTimes(3);
 });

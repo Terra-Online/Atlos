@@ -2,7 +2,7 @@
 declare global {
     const __ASSETS_HOST: string;
     const __APP_VERSION__: string;
-    const __SEARCH_DOC_VERSIONS__: Readonly<Record<string, string>>;
+    const __SEARCH_DOC_VERSIONS__: Readonly<Record<string, { file: string; revision: string }>>;
 
     interface Window {
         __OEM_ACCEPT_LANGUAGE__?: string;

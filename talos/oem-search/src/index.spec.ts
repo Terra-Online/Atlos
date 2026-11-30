@@ -92,3 +92,43 @@ it('prioritizes archive binder matches, deduplicates merged hits and bounds the 
     const limited = await worker.fetch(request('/search?q=binder%20record&limit=0'), env);
     expect(await limited.json()).toMatchObject({ hits: [{ pointId: 'archive-point' }] });
 });
+
+const columns = (rows: string[][]) => ({
+    v: 2, n: rows.length,
+    c: doc.map((_, field) => field === 2
+        ? { d: ['ore', 'other'], i: rows.map((row) => row[field] === 'ore' ? 0 : 1) }
+        : rows.map((row) => row[field])),
+});
+
+it('ranks columnar shards identically to legacy rows and resolves Hong Kong to the v2 Taiwan shard', async () => {
+    const rows = [doc, ['other-ore', 'point-2', 'other', 'natural', 'Iron', 'ore', '', '', ...doc.slice(8)]];
+    const fetchDocs = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(rows))
+        .mockResolvedValueOnce(Response.json(columns(rows)));
+    vi.stubGlobal('fetch', fetchDocs);
+    const { default: worker } = await import('./index');
+    const legacy = await worker.fetch(request(), { INDEX_DOCS_URL: 'https://data.example/docs/{locale}.json' });
+    const alias = await worker.fetch(request('/search?q=ore&locale=zh-HK'), { INDEX_DOCS_URL: 'https://data.example/docs/v2/{locale}.json' });
+    expect(legacy.status).toBe(200);
+    expect(alias.status).toBe(200);
+    expect(await alias.json()).toEqual(await legacy.json());
+    expect(fetchDocs.mock.lastCall?.[0]).toBe('https://data.example/docs/v2/zh-TW.json');
+});
+
+it.each([[], ['ore', 'extra'], ['ore', 1], { d: ['ore'], i: [1] }, { d: [7], i: [0] }].map((column) => [column]))
+('rejects malformed v2 column %j and retries the same locale', async (column) => {
+    const invalid = columns([doc]);
+    const invalidColumns: unknown[] = [...invalid.c];
+    invalidColumns[2] = column;
+    const fetchDocs = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ ...invalid, c: invalidColumns }))
+        .mockResolvedValueOnce(Response.json(columns([doc])));
+    vi.stubGlobal('fetch', fetchDocs);
+    const { default: worker } = await import('./index');
+    const env = { INDEX_DOCS_URL: 'https://data.example/docs/v2/{locale}.json' };
+    expect((await worker.fetch(request(), env)).status).toBe(500);
+    const recovered = await worker.fetch(request(), env);
+    expect(recovered.status).toBe(200);
+    expect(await recovered.json()).toMatchObject({ hits: [{ pointId: 'point-1' }] });
+    expect(fetchDocs).toHaveBeenCalledTimes(2);
+});

@@ -13,7 +13,8 @@ export async function describeArtifact(kind, artifact, files) {
     const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
     const metadata = {};
     // The search generator timestamps otherwise identical manifests on each
-    // build. Retain the raw artifact digest and compare every data field.
+    // build. Compare every other manifest field, including v2 paths and revisions.
+    // Shard content hashes remain ordinary inputs in both formats.
     const searchIndex = 'search/docs/index.json';
     if (inputs[searchIndex]) {
         const bytes = await readFile(resolve(artifact.root, searchIndex));

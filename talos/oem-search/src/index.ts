@@ -1,23 +1,9 @@
 import { create, insertMultiple, search } from '@orama/orama';
+import { parseSearchDocs, type SearchDoc } from '../../src/pages/search/searchDocs';
 
 interface Env {
   INDEX_DOCS_URL: string;
   ALLOW_ORIGIN?: string;
-}
-
-interface SearchDoc {
-  docId: string;
-  pointId: string;
-  typeKey: string;
-  typeMain: string;
-  title: string;
-  aliases: string;
-  binderTokens: string;
-  binderDisplay: string;
-  regionKey: string;
-  subregionId: string;
-  body: string;
-  cjk: string;
 }
 
 interface SearchHit {
@@ -127,84 +113,6 @@ const json = (data: unknown, status = 200, origin = '*'): Response =>
       'cache-control': 'no-store',
     },
   });
-
-const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
-
-const buildSearchDoc = (value: {
-  docId: unknown;
-  pointId: unknown;
-  typeKey: unknown;
-  typeMain: unknown;
-  title: unknown;
-  aliases: unknown;
-  binderTokens?: unknown;
-  binderDisplay?: unknown;
-  regionKey: unknown;
-  subregionId: unknown;
-  body: unknown;
-  cjk: unknown;
-}): SearchDoc | null => {
-  if (
-    typeof value.docId !== 'string' ||
-    typeof value.pointId !== 'string' ||
-    typeof value.typeKey !== 'string' ||
-    typeof value.typeMain !== 'string' ||
-    typeof value.title !== 'string' ||
-    typeof value.aliases !== 'string' ||
-    typeof value.regionKey !== 'string' ||
-    typeof value.subregionId !== 'string' ||
-    typeof value.body !== 'string' ||
-    typeof value.cjk !== 'string'
-  ) {
-    return null;
-  }
-
-  return {
-    docId: value.docId,
-    pointId: value.pointId,
-    typeKey: value.typeKey,
-    typeMain: value.typeMain,
-    title: value.title,
-    aliases: value.aliases,
-    binderTokens: typeof value.binderTokens === 'string' ? value.binderTokens : '',
-    binderDisplay: typeof value.binderDisplay === 'string' ? value.binderDisplay : '',
-    regionKey: value.regionKey,
-    subregionId: value.subregionId,
-    body: value.body,
-    cjk: value.cjk,
-  };
-};
-
-const parseSearchDocs = (value: unknown): SearchDoc[] => {
-  if (!Array.isArray(value)) return [];
-
-  const docs: SearchDoc[] = [];
-  value.forEach((item) => {
-    const doc = Array.isArray(item)
-      ? buildSearchDoc({
-        docId: item[0],
-        pointId: item[1],
-        typeKey: item[2],
-        typeMain: item[3],
-        title: item[4],
-        aliases: item[5],
-        binderTokens: item[6],
-        binderDisplay: item[7],
-        regionKey: item[8],
-        subregionId: item[9],
-        body: item[10],
-        cjk: item[11],
-      })
-      : isObjectRecord(item)
-        ? buildSearchDoc(item as unknown as Parameters<typeof buildSearchDoc>[0])
-        : null;
-
-    if (doc) docs.push(doc);
-  });
-
-  return docs;
-};
 
 const normalizeDocsLocale = (locale: string | null): string => {
   if (!locale) return 'en-US';

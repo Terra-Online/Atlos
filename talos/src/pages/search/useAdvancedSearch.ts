@@ -14,20 +14,7 @@ import { plainRubyText } from '@/lib/i18n/ruby.js';
 import { hasFullSupport, isUIOnly, resolveFileContentLocale, useTranslateGame } from '@/locale';
 import useRegion from '@/store/region';
 
-interface SearchDoc {
-    docId: string;
-    pointId: string;
-    typeKey: string;
-    typeMain: string;
-    title: string;
-    aliases: string;
-    binderTokens: string;
-    binderDisplay: string;
-    regionKey: string;
-    subregionId: string;
-    body: string;
-    cjk: string;
-}
+import { parseSearchDocs, type SearchDoc } from './searchDocs';
 
 type SearchDb = unknown;
 
@@ -141,9 +128,7 @@ const DOC_LIMIT = 600;
 const SEARCH_DEBOUNCE_MS = 180;
 const BASE_URL = (import.meta.env.BASE_URL as string | undefined) || '/';
 const PREBUILT_DOCS_BASE_PATH = `${BASE_URL.replace(/\/$/, '')}/search/docs`;
-const SEARCH_DOC_VERSIONS = typeof __SEARCH_DOC_VERSIONS__ !== 'undefined'
-    ? __SEARCH_DOC_VERSIONS__
-    : {};
+
 
 const CJK_RE = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
 
@@ -172,86 +157,10 @@ const normalizeDocsLocale = (locale: string): string => {
 };
 
 const buildDocsPath = (locale: string): string => {
-    const path = `${PREBUILT_DOCS_BASE_PATH}/${locale}.json`;
-    const revision = SEARCH_DOC_VERSIONS[locale];
+    const shard = typeof __SEARCH_DOC_VERSIONS__ === 'undefined' ? undefined : __SEARCH_DOC_VERSIONS__[locale];
+    const path = `${PREBUILT_DOCS_BASE_PATH}/${shard?.file ?? locale + '.json'}`;
+    const revision = shard?.revision;
     return revision ? `${path}?v=${encodeURIComponent(revision)}` : path;
-};
-
-const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null;
-
-const buildSearchDoc = (value: {
-    docId: unknown;
-    pointId: unknown;
-    typeKey: unknown;
-    typeMain: unknown;
-    title: unknown;
-    aliases: unknown;
-    binderTokens?: unknown;
-    binderDisplay?: unknown;
-    regionKey: unknown;
-    subregionId: unknown;
-    body: unknown;
-    cjk: unknown;
-}): SearchDoc | null => {
-    if (
-        typeof value.docId !== 'string' ||
-        typeof value.pointId !== 'string' ||
-        typeof value.typeKey !== 'string' ||
-        typeof value.typeMain !== 'string' ||
-        typeof value.title !== 'string' ||
-        typeof value.aliases !== 'string' ||
-        typeof value.regionKey !== 'string' ||
-        typeof value.subregionId !== 'string' ||
-        typeof value.body !== 'string' ||
-        typeof value.cjk !== 'string'
-    ) {
-        return null;
-    }
-
-    return {
-        docId: value.docId,
-        pointId: value.pointId,
-        typeKey: value.typeKey,
-        typeMain: value.typeMain,
-        title: value.title,
-        aliases: value.aliases,
-        binderTokens: typeof value.binderTokens === 'string' ? value.binderTokens : '',
-        binderDisplay: typeof value.binderDisplay === 'string' ? value.binderDisplay : '',
-        regionKey: value.regionKey,
-        subregionId: value.subregionId,
-        body: value.body,
-        cjk: value.cjk,
-    };
-};
-
-const parsePrebuiltDocs = (value: unknown): SearchDoc[] => {
-    if (!Array.isArray(value)) return [];
-    const docs: SearchDoc[] = [];
-
-    value.forEach((item) => {
-        const doc = Array.isArray(item)
-            ? buildSearchDoc({
-                docId: item[0],
-                pointId: item[1],
-                typeKey: item[2],
-                typeMain: item[3],
-                title: item[4],
-                aliases: item[5],
-                binderTokens: item[6],
-                binderDisplay: item[7],
-                regionKey: item[8],
-                subregionId: item[9],
-                body: item[10],
-                cjk: item[11],
-            })
-            : isObjectRecord(item)
-                ? buildSearchDoc(item as unknown as Parameters<typeof buildSearchDoc>[0])
-                : null;
-        if (doc) docs.push(doc);
-    });
-
-    return docs;
 };
 
 const sortByKeywordCenter = (items: SearchDoc[], rawQuery: string): SearchDoc[] => {
@@ -383,8 +292,9 @@ const createSearchDb = async (docs: SearchDoc[]): Promise<SearchDb> => {
     return db;
 };
 
-const prebuiltDbPromiseByLocale = new Map<string, Promise<SearchDb>>();
-const prebuiltDocsByLocale = new Map<string, SearchDoc[]>();
+type SearchIndex = { db: SearchDb; docs: SearchDoc[] };
+const indexByLocale = new Map<string, Promise<SearchIndex>>();
+let markerIndex: Promise<SearchIndex> | undefined;
 
 const loadPrebuiltDocs = async (docsLocale: string): Promise<SearchDoc[] | null> => {
     try {
@@ -394,40 +304,38 @@ const loadPrebuiltDocs = async (docsLocale: string): Promise<SearchDoc[] | null>
             cache: 'force-cache',
         });
         if (!res.ok) return null;
-        const docs = parsePrebuiltDocs(await res.json());
+        const docs = parseSearchDocs(await res.json());
         return docs.length > 0 ? docs : null;
     } catch {
         return null;
     }
 };
 
-const getPrebuiltDb = (docsLocale: string): Promise<SearchDb> => {
-    const existing = prebuiltDbPromiseByLocale.get(docsLocale);
+const getSearchIndex = (docsLocale: string): Promise<SearchIndex> => {
+    const existing = indexByLocale.get(docsLocale);
     if (existing) return existing;
 
     const promise = (async () => {
-        const requestedDocs = await loadPrebuiltDocs(docsLocale);
-        if (requestedDocs) {
-            prebuiltDocsByLocale.set(docsLocale, requestedDocs);
-            return createSearchDb(requestedDocs);
-        }
+        const docs = await loadPrebuiltDocs(docsLocale);
+        if (docs) return { db: await createSearchDb(docs), docs };
 
-        if (docsLocale !== 'en-US') {
-            const enDocs = await loadPrebuiltDocs('en-US');
-            if (enDocs) {
-                prebuiltDocsByLocale.set(docsLocale, enDocs);
-                prebuiltDocsByLocale.set('en-US', enDocs);
-                return createSearchDb(enDocs);
-            }
-        }
-
-        return createSearchDb(await buildFallbackDocs());
+        // Share the fallback while this request is pending, then let the next
+        // query retry the requested shard without rebuilding the fallback index.
+        const fallback = docsLocale !== 'en-US' ? getSearchIndex('en-US') : markerIndex ??= (
+            buildFallbackDocs().then(async (docs) => ({ db: await createSearchDb(docs), docs })).catch((error: unknown) => {
+                markerIndex = undefined;
+                throw error;
+            })
+        );
+        const index = await fallback;
+        indexByLocale.delete(docsLocale);
+        return index;
     })().catch((error: unknown) => {
-        prebuiltDbPromiseByLocale.delete(docsLocale);
+        indexByLocale.delete(docsLocale);
         throw error;
     });
 
-    prebuiltDbPromiseByLocale.set(docsLocale, promise);
+    indexByLocale.set(docsLocale, promise);
     return promise;
 };
 
@@ -723,7 +631,7 @@ export const useAdvancedSearch = (query: string, locale: string) => {
             }
 
             const runLocalSearch = async (): Promise<SearchHitDoc[]> => {
-                const db = await getPrebuiltDb(docsLocale);
+                const { db, docs: indexedDocs } = await getSearchIndex(docsLocale);
                 const { searchDocs } = await loadOrama();
                 if (activeTokenRef.current !== token) return [];
 
@@ -760,21 +668,21 @@ export const useAdvancedSearch = (query: string, locale: string) => {
                 const resolvedDocs = docs.length > 0
                     ? docs
                     : fallbackSubstringSearch(
-                        prebuiltDocsByLocale.get(docsLocale) ?? await buildFallbackDocs(),
+                        indexedDocs,
                         normalizedSearchQuery,
                         DOC_LIMIT * 2,
                     );
 
                 const cjkSupplement = cjkMode
                     ? fallbackSubstringSearch(
-                        prebuiltDocsByLocale.get(docsLocale) ?? await buildFallbackDocs(),
+                        indexedDocs,
                         normalizedSearchQuery,
                         DOC_LIMIT * 2,
                     )
                     : [];
 
                 const binderSupplement = binderFocusedSupplementSearch(
-                    prebuiltDocsByLocale.get(docsLocale) ?? await buildFallbackDocs(),
+                    indexedDocs,
                     normalizedSearchQuery,
                     DOC_LIMIT * 2,
                 );
