@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import * as THREE from 'three';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -239,4 +240,61 @@ test('overview labels are non-interactive, avoid wheel forwarding, and sync 3D h
     assert.equal(labelPickers.get('dial:Wuling')!(400, 300), undefined);
 
     assert.equal(map.dispatchEvent(new window.MouseEvent('contextmenu', { bubbles: true, cancelable: true })), false);
+});
+
+test('World terrain uses the combined vertex count for index width and offsets reflected triangles', async (t) => {
+    const { window } = new JSDOM('<div id="world"></div>');
+    t.after(() => window.close());
+    setGlobal(t, 'window', window);
+    window.matchMedia = () => Object.assign(new window.EventTarget(), { matches: true }) as unknown as MediaQueryList;
+    setGlobal(t, 'ResizeObserver', class { observe() {} disconnect() {} });
+    setGlobal(t, 'requestAnimationFrame', () => 1);
+    setGlobal(t, 'cancelAnimationFrame', () => {});
+    setGlobal(t, 'requestIdleCallback', () => 1);
+    setGlobal(t, 'cancelIdleCallback', () => {});
+    let terrain: THREE.BufferGeometry | undefined;
+    const { createWorldScene }: typeof import('../src/worldScene') = await importModule(t, new URL('../src/worldScene.ts', import.meta.url), {
+        three: {
+            ...THREE,
+            WebGLRenderer: class {
+                domElement = window.document.createElement('canvas');
+                dispose() {}
+                forceContextLoss() {}
+            },
+            Mesh: class extends THREE.Mesh {
+                constructor(geometry: THREE.BufferGeometry, material: THREE.Material) {
+                    super(geometry, material);
+                    terrain = geometry;
+                }
+            },
+        },
+        leaflet: { Evented: class {} },
+        '@/platform/theme': { getActiveThemeSwitch: () => undefined },
+        './world': { worldElevation: () => [0, 2] },
+        './elevation': { elevationColor: (_: number, color: THREE.Color) => color },
+        './floorMesh': { worldZDirection: -1 },
+        './facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus() {}, setThemeMix() {}, dispose() {} }) },
+        './orbitControls': { createOrbitControls: () => ({ target: new THREE.Vector3(), update() {}, addEventListener() {}, dispose() {} }) },
+        './themeBlend': { createThemeBlend: () => ({ dispose() {} }) },
+        './layers.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
+    });
+    const host = window.document.getElementById('world') as HTMLDivElement;
+    const area = { scene: 'base', subregion: 'WL_11', regionKey: 'Wuling', bounds: { min: [0, 0, 0], max: [2, 2, 2] } } as
+        import('../src/world').WorldRegion;
+    for (const count of [65535, 65536]) {
+        const scene = createWorldScene(host, [area], 'mesh', 'Wuling', () => {}, () => {}, () => {});
+        try {
+            scene.addTerrain('WL_11', { binary: 'fixture', batches: [
+                { id: 1, positions: new Float32Array((count - 3) * 3), indices: new Uint16Array([0, 1, 2]) },
+                { id: 2, positions: new Float32Array([0, 0, 0, 0, 0, 2, 2, 0, 0]), indices: new Uint16Array([0, 1, 2]) },
+            ] });
+            assert(terrain?.index);
+            assert.equal(terrain.getAttribute('position').count, count);
+            assert.ok(terrain.index.array instanceof (count === 65535 ? Uint16Array : Uint32Array));
+            assert.deepEqual(Array.from(terrain.index.array), [0, 2, 1, count - 3, count - 1, count - 2]);
+            assert.equal(terrain.getAttribute('position').getZ(count - 2), -1);
+        } finally {
+            scene.dispose();
+        }
+    }
 });

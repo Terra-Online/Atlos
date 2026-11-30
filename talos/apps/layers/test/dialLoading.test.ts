@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { DoubleSide, Group, Matrix3, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, TextureLoader,
+import { DataUtils, DoubleSide, Group, Matrix3, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, TextureLoader,
     Vector2, Vector3 } from 'three';
 import { importModule, setGlobal } from './importModule.ts';
+import { float32ToHalfBits, halfBitsToFloat32Bits } from '../half-float.mjs';
 
 const loaderUrl = new URL('../.dial-runtime/loader.js', import.meta.url);
 const missingRuntime = existsSync(loaderUrl) ? false : 'Run dial:prepare to generate the licensed runtime modules';
@@ -22,6 +23,74 @@ const dialAssets = new URL('../public/dial/assets/', import.meta.url);
 const nativeWulingFile = new URL('atlos-wuling.json', dialAssets);
 const nativeWuling = existsSync(nativeWulingFile) && JSON.parse(readFileSync(nativeWulingFile, 'utf8'));
 const missingWuling = missingRuntime || (!nativeWuling && 'Prepare the native Region02 export first');
+
+test('Diorama half encoding rounds ties to even and preserves exact Float32 bits', () => {
+    const cases: ReadonlyArray<readonly [number, number]> = [
+        [0, 0], [-0, 0x8000],
+        [2 ** -25, 0], [-(2 ** -25), 0x8000], [2 ** -25 + 2 ** -48, 1],
+        [2 ** -24, 1], [3 * 2 ** -25, 2], [1023.5 * 2 ** -24, 0x0400],
+        [1 + 2 ** -11, 0x3c00], [1 + 3 * 2 ** -11, 0x3c02],
+        [65504, 0x7bff], [65519, 0x7bff], [65520, 0x7c00],
+        [-65520, 0xfc00], [Infinity, 0x7c00], [-Infinity, 0xfc00], [NaN, 0x7e00],
+    ];
+    for (const [value, expected] of cases) assert.equal(float32ToHalfBits(value), expected, String(value));
+
+    const decoded = new Uint32Array(1);
+    const value = new Float32Array(decoded.buffer);
+    for (let half = 0; half <= 0xffff; half++) {
+        value[0] = DataUtils.fromHalfFloat(half);
+        if (Number.isNaN(value[0])) continue; // NaN payloads can differ between decoders.
+        assert.equal(halfBitsToFloat32Bits(half), decoded[0], half.toString(16));
+        assert.equal(float32ToHalfBits(value[0]), half, half.toString(16));
+    }
+    decoded[0] = halfBitsToFloat32Bits(0x7e00);
+    assert.ok(Number.isNaN(value[0]));
+});
+
+test('both Diorama pack versions reject invalid indices and incomplete draw groups', { skip: missingRuntime }, async (t) => {
+    const { loadAssets } = await import(loaderUrl.href);
+    let candidate: unknown;
+    let bytes: ArrayBuffer;
+    t.mock.method(globalThis, 'fetch', async (file: string) => {
+        if (file === binary) return new Response(bytes);
+        return Response.json(file === 'atlos-valley.json' ? candidate : {});
+    });
+    const load = () => loadAssets((file: string) => file, new AbortController().signal, 'Valley_4');
+    const setPack = (v2: boolean, indices: number[], groups: unknown[], narrow = false) => {
+        const vertexCount = narrow ? 65536 : 3;
+        const positionBytes = vertexCount * 3 * 4;
+        bytes = new ArrayBuffer(positionBytes + indices.length * (narrow ? 2 : 4));
+        const IndexArray = narrow ? Uint16Array : Uint32Array;
+        new IndexArray(bytes, positionBytes).set(indices);
+        const entry = ['1', 'mesh', [vertexCount * 3, null, null, null, null, null, indices.length], groups];
+        if (v2) entry.push(narrow ? 1 << 6 : 0);
+        candidate = { ...catalog, packVersion: v2 ? 2 : undefined, entries: [entry] };
+    };
+    const validGroups = [{ indexStart: 0, indexCount: 3 }];
+    for (const v2 of [false, true]) {
+        setPack(v2, [0, 17, 2], validGroups);
+        await assert.rejects(load(), /Out-of-range index .*: 17/);
+        setPack(v2, [0, 0xffffffff, 2], validGroups);
+        await assert.rejects(load(), /Primitive-restart index/);
+        for (const groups of [
+            [{ indexCount: -3 }],
+            [{ indexCount: 2 }],
+            [{ indexCount: 3 }, { indexStart: 3, indexCount: 3 }],
+            [{ indexStart: 1, indexCount: 3 }],
+            [{ indexStart: -1, indexCount: 3 }],
+            [{ indexStart: 0.5, indexCount: 3 }],
+            [{ indexStart: null, indexCount: 3 }],
+            [{ firstByte: 2, indexCount: 3 }],
+        ]) {
+            setPack(v2, [0, 1, 2], groups);
+            await assert.rejects(load(), /Invalid submesh .* range/);
+        }
+        setPack(v2, [0, 1, 2, 1, 2, 0], validGroups);
+        await assert.rejects(load(), /Submeshes do not cover all indices/);
+    }
+    setPack(true, [0, 65535, 2], validGroups, true);
+    await assert.rejects(load(), /Primitive-restart index/);
+});
 
 async function setup(t: TestContext, response: Response) {
     const { loadAssets } = await import(loaderUrl.href);
@@ -427,3 +496,109 @@ test('Dijiang loads only its own catalog and cancels a pending hull decode', { s
     await assert.rejects(load, { name: 'AbortError' });
     assert.deepEqual(requests, ['atlos-dijiang.json', binary]);
 });
+
+test('v2 reads attribute-major half and wide streams with padding and preserves the legacy mirror contract',
+    { skip: missingRuntime }, async (t) => {
+        const { loadAssets, buildGeometry } = await import(loaderUrl.href);
+        const name = 'region01-123456789abc.bin';
+        const halfPositions = [-1, -0, 2 ** -24, 1, 0, 0, 0, 1, 0];
+        const uv = [0, 0, 1, 0, 0, 1];
+        const uv4 = [0.1, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1];
+        const manifest = {
+            packVersion: 2, binary: name, scene: {}, materials: {},
+            entries: [
+                ['small', 'half', [9, null, 6, 12, null, null, 3], [{ indexCount: 3 }], 0b1000101],
+                ['large', 'wide', [65536 * 3, null, null, null, null, null, 3], [{ indexCount: 3 }], 0],
+            ],
+        };
+        const widePositionStart = 20;
+        const uvStart = widePositionStart + 65536 * 3 * 4;
+        const narrowIndexStart = uvStart + 12 + 48;
+        const wideIndexStart = narrowIndexStart + 8;
+        const packed = new ArrayBuffer(wideIndexStart + 12);
+        const view = new DataView(packed);
+        halfPositions.forEach((value, i) => view.setUint16(i * 2, DataUtils.toHalfFloat(value), true));
+        uv.forEach((value, i) => view.setUint16(uvStart + i * 2, DataUtils.toHalfFloat(value), true));
+        uv4.forEach((value, i) => view.setFloat32(uvStart + 12 + i * 4, value, true));
+        [0, 2, 1].forEach((value, i) => view.setUint16(narrowIndexStart + i * 2, value, true));
+        [0, 65535, 1].forEach((value, i) => view.setUint32(wideIndexStart + i * 4, value, true));
+
+        let catalog: unknown = manifest;
+        let bytes = packed;
+        let panelIndex = { textureFiles: { dots: { file: 'digest.webp' } } };
+        t.mock.method(globalThis, 'fetch', async (file: string) => {
+            if (file === name) return new Response(bytes);
+            if (file === 'atlos-valley.json') return Response.json(catalog);
+            return Response.json(file === 'index.json' ? panelIndex : {});
+        });
+        const load = () => loadAssets((file: string) => file, new AbortController().signal, 'Valley_4');
+        const { meshes, textures } = await load();
+        assert.deepEqual(textures, panelIndex.textureFiles);
+        const small = buildGeometry(meshes.small);
+        const large = buildGeometry(meshes.large);
+        assert.equal(meshes.small.mirrored, true);
+        assert.equal(small.attributes.position.array, meshes.small.vertices);
+        assert.deepEqual(Array.from(small.attributes.position.array), halfPositions);
+        assert.deepEqual([small.attributes.uv.itemSize, small.attributes.uv1.itemSize], [2, 4]);
+        assert.deepEqual(Array.from(small.attributes.uv.array), uv);
+        assert.deepEqual(Array.from(small.attributes.uv1.array), uv4.map(Math.fround));
+        assert.ok(small.index.array instanceof Uint16Array);
+        assert.ok(large.index.array instanceof Uint32Array);
+        assert.equal(small.index.array, meshes.small.indices);
+        assert.deepEqual(Array.from(large.index.array), [0, 65535, 1]);
+        assert.deepEqual(small.groups, [{ start: 0, count: 3, materialIndex: 0 }]);
+
+        const unmirrored = buildGeometry({ ...meshes.small, mirrored: false });
+        assert.notEqual(unmirrored.index.array, meshes.small.indices);
+        assert.ok(unmirrored.index.array instanceof Uint16Array);
+        assert.deepEqual(Array.from(unmirrored.index.array), [0, 1, 2]);
+        assert.equal(unmirrored.attributes.position.getZ(0), -(2 ** -24));
+        assert.deepEqual(Array.from(small.index.array), [0, 2, 1]);
+
+        setGlobal(t, 'Float16Array', undefined);
+        const fallback = (await load()).meshes.small;
+        assert.ok(fallback.vertices instanceof Float32Array);
+        assert.deepEqual(Array.from(fallback.vertices), halfPositions);
+        assert.deepEqual(Array.from(fallback.uv0), uv);
+
+        const legacy = new ArrayBuffer(48);
+        new Float32Array(legacy, 0, 9).set(halfPositions);
+        new Uint32Array(legacy, 36).set([0, 2, 1]);
+        catalog = { binary: name, entries: [['old', 'old', [9, null, null, null, null, null, 3], [{ indexCount: 3 }]]] };
+        bytes = legacy;
+        panelIndex = {} as typeof panelIndex;
+        const old = buildGeometry((await load()).meshes.old);
+        assert.deepEqual(Array.from(old.attributes.position.array), halfPositions);
+        assert.deepEqual(Array.from(old.index.array), [0, 2, 1]);
+        assert.ok(old.index.array instanceof Uint32Array);
+
+        catalog = { ...manifest, packVersion: 3 };
+        await assert.rejects(load(), /Unsupported Diorama mesh pack version/);
+        for (const mask of [1 << 1, 1 << 7, null]) {
+            catalog = { ...manifest, entries: [[...manifest.entries[0].slice(0, 4), mask], manifest.entries[1]] };
+            await assert.rejects(load(), /Invalid narrow mask/);
+        }
+        catalog = { ...manifest, entries: [
+            ['small', 'invalid', [9, null, 5, 12, null, null, 3], [{ indexCount: 3 }], 0b1000101],
+            manifest.entries[1],
+        ] };
+        await assert.rejects(load(), /Invalid uv0 count/);
+        catalog = manifest;
+        bytes = packed.slice(0, -1);
+        await assert.rejects(load(), /truncated/);
+        bytes = new ArrayBuffer(packed.byteLength + 1);
+        new Uint8Array(bytes).set(new Uint8Array(packed));
+        await assert.rejects(load(), /trailing bytes/);
+        bytes = packed;
+        for (const offset of [18, narrowIndexStart + 6]) {
+            view.setUint8(offset, 1);
+            await assert.rejects(load(), /nonzero alignment padding/);
+            view.setUint8(offset, 0);
+        }
+
+        setGlobal(t, 'Float16Array', undefined);
+        const widened = buildGeometry((await load()).meshes.small);
+        assert.ok(widened.attributes.position.array instanceof Float32Array);
+        assert.deepEqual(Array.from(widened.attributes.position.array), halfPositions);
+        assert.deepEqual(Array.from(widened.attributes.uv.array), uv);
+    });

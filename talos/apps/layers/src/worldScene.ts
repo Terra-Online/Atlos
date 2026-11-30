@@ -85,7 +85,8 @@ function colorTerrain(geometry: BufferGeometry, origin: number, [min, max]: [num
 
 function meshGeometry(parts: readonly Geometry[], origin: Position, elevation: [number, number]) {
     const positions = new Float32Array(parts.reduce((total, part) => total + part.positions.length, 0));
-    const indices = new Uint32Array(parts.reduce((total, part) => total + part.indices.length, 0));
+    const IndexArray = positions.length / 3 <= 0xffff ? Uint16Array : Uint32Array;
+    const indices = new IndexArray(parts.reduce((total, part) => total + part.indices.length, 0));
     let p = 0, k = 0;
     for (const source of parts) {
         for (let i = 0; i < source.positions.length; i += 3) {

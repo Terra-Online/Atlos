@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -205,11 +206,20 @@ test('the prepared Dijiang catalog is compact and preserves file-backed texture 
     assert.ok(Buffer.byteLength(catalogJson) < 30_000);
     assert.doesNotMatch(catalogJson, /"dataUrl"|data:/);
     const sampler = { filterMode: 1, wrapU: 0, wrapV: 0 };
-    assert.deepEqual(catalog.textures, {
-        T_building_lines: { srgb: true, sampler, mipCount: 1, file: 'region02/T_building_lines.webp' },
+    assert.equal(catalog.packVersion, 2);
+    const hull = catalog.entries.find(([id]: [string]) => id === catalog.hull.mesh);
+    assert.equal(hull[4], 1 << 6, 'only hull indices use two-byte elements');
+    const metadata = Object.fromEntries(Object.entries(catalog.textures).map(([name, entry]) => {
+        const { file, ...settings } = entry as { file: string };
+        const bytes = readFileSync(new URL('textures/' + file, assets));
+        assert.equal(file, createHash('sha256').update(bytes).digest('hex') + '.webp', name);
+        return [name, settings];
+    }));
+    assert.deepEqual(metadata, {
+        T_building_lines: { srgb: true, sampler, mipCount: 1 },
         map_bg_dot: {},
-        T_watchPanel_backGround: { srgb: true, sampler, mipCount: 12, file: 'region02/T_watchPanel_backGround.webp' },
-        ui_plus_fx_texture: { srgb: false, sampler, mipCount: 6, file: 'region02/ui_plus_fx_texture.webp' },
+        T_watchPanel_backGround: { srgb: true, sampler, mipCount: 12 },
+        ui_plus_fx_texture: { srgb: false, sampler, mipCount: 6 },
     });
 });
 
@@ -329,6 +339,26 @@ test('Dijiang renders its mounted hull material with WebGL', { skip: missingDiji
                 triangle.scale.setScalar(1e4);
                 const up = readPixel([0, 1, 0]);
                 const bothDegenerate = readPixel([0, -1e-9, 0]);
+                const HalfArray = Reflect.get(globalThis, 'Float16Array');
+                if (typeof HalfArray === 'function') {
+                    const halfGeometry = new THREE.BufferGeometry()
+                        .setAttribute('position', new THREE.BufferAttribute(new HalfArray([-1, -1, 0, 1, -1, 0, 0, 1, 0]), 3))
+                        .setAttribute('normal', new THREE.Float32BufferAttribute([0, 0.35, tilt, 0, 0.35, tilt, 0, 0.35, tilt], 3))
+                        .setIndex([0, 1, 2]);
+                    const halfTriangle = new THREE.Mesh(halfGeometry, triangle.material);
+                    scene.remove(triangle);
+                    scene.add(halfTriangle);
+                    try {
+                        renderer.render(scene, camera);
+                        const half = new Uint8Array(4);
+                        gl.readPixels(size / 2, size / 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, half);
+                        const error = gl.getError();
+                        if (error !== gl.NO_ERROR) throw new Error(`Half-float WebGL draw failed (${error})`);
+                        if (half.some((channel, i) => channel !== front[i])) throw new Error('Half-float draw changed RGBA');
+                    } finally {
+                        halfGeometry.dispose();
+                    }
+                }
                 return { front, back, flat, degenerate, hover, up, bothDegenerate };
             } finally {
                 console.error = consoleError;

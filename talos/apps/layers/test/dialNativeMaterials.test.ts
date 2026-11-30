@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import * as THREE from 'three';
@@ -134,7 +135,8 @@ test('Wuling VFS binds the native outline, glow and effect states from each pref
             assert.deepEqual(material.uniforms._BuildingTex_ST.value.toArray(), plane ? [-1, -1, 1, 1] : [1, 1, 0, 0]);
             assert.equal(sampler.colorSpace, texture.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace);
             assert.equal(sampler.wrapS, texture.sampler.wrapU === 1 ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping);
-            assert.ok(texture.file.startsWith('region02/'));
+            const bytes = readFileSync(new URL('textures/' + texture.file, assets));
+            assert.equal(texture.file, createHash('sha256').update(bytes).digest('hex') + '.webp');
         }
     }
     const treeEffect = make('M_countor_map02_vfx');
@@ -420,3 +422,26 @@ test('Wuling FXAA render target picks the highest common MSAA count up to 4 acro
         assert.deepEqual(await runCase([], [4]), { type: THREE.HalfFloatType, samples: 0 });
         assert.deepEqual(await runCase([2], null), { type: THREE.HalfFloatType, samples: 0 });
     });
+
+test('logical textures sharing a file retain independent sampling and color space', { skip: missingRuntime }, async (t) => {
+    const { createMaterials } = await import(new URL('materials.js', runtime).href);
+    const load = t.mock.method(THREE.TextureLoader.prototype, 'load', () => new THREE.Texture());
+    const file = 'a'.repeat(64) + '.webp';
+    const { createMaterial } = createMaterials((path: string) => path, {
+        first: { file, srgb: true, sampler: { wrapU: 0, wrapV: 1, filterMode: 0 }, mipCount: 1 },
+        second: { file, srgb: false, sampler: { wrapU: 2, wrapV: 0, filterMode: 2 }, mipCount: 5 },
+    });
+    const texture = (tex: string) => createMaterial(tex, {
+        shader: 'MapBgDot', textures: { _MainTex: { tex, scale: [1, 1], offset: [0, 0] } },
+    }).uniforms._MainTex.value as THREE.Texture;
+    const a = texture('first'), b = texture('second');
+    assert.notEqual(a, b);
+    assert.equal(texture('first'), a);
+    assert.deepEqual(load.mock.calls.map(({ arguments: [url] }) => url), ['textures/' + file, 'textures/' + file]);
+    const settings = (texture: THREE.Texture) =>
+        [texture.wrapS, texture.wrapT, texture.minFilter, texture.magFilter, texture.generateMipmaps, texture.colorSpace];
+    assert.deepEqual(settings(a), [THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.NearestFilter,
+        THREE.NearestFilter, false, THREE.SRGBColorSpace]);
+    assert.deepEqual(settings(b), [THREE.MirroredRepeatWrapping, THREE.RepeatWrapping, THREE.LinearMipmapLinearFilter,
+        THREE.LinearFilter, true, THREE.NoColorSpace]);
+});

@@ -1,8 +1,10 @@
 import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { join, relative, resolve } from 'node:path';
+import { endianness } from 'node:os';
+import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { dialAssets, runtimeDir } from './dial-release.mjs';
+import { float32ToHalfBits, halfBitsToFloat32Bits } from './half-float.mjs';
 
 if (!process.env.LAYERS_DIAL_SOURCE) throw new Error('Missing required environment variable LAYERS_DIAL_SOURCE');
 const source = resolve(process.env.LAYERS_DIAL_SOURCE);
@@ -314,37 +316,111 @@ const loaderModule = patchModule('loader.js', loader, [
   }));
   onProgress(65, '完成');
   return { index, scene, materials, meshes };
-}`, `async function loadMeshPack({ binary, entries, hull }, pattern, assetUrl, signal, keys) {
+}`, `async function loadMeshPack({ binary, entries, hull, packVersion }, pattern, assetUrl, signal, keys) {
+    const v2 = packVersion === 2;
+    if (!v2 && packVersion !== undefined) throw new Error('Unsupported Diorama mesh pack version: ' + packVersion);
     if (typeof binary !== 'string' || !pattern.test(binary) || !Array.isArray(entries) || !entries.length ||
-        entries.some((entry, i) => !Array.isArray(entry) || typeof entry[0] !== 'string' ||
-          (keys && entry[0] !== keys[i])) || (keys && entries.length !== keys.length))
+        (keys && entries.length !== keys.length))
       throw new Error('Invalid Diorama mesh pack manifest');
+    const attributes = /^(region02|dijiang)-/.test(binary) ? ${JSON.stringify(extendedMeshAttributes)}
+      : ${JSON.stringify(meshAttributes)};
+    const indexSlot = attributes.indexOf('indices');
+    const meshes = Object.create(null);
+    for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
+      const entry = entries[entryIndex];
+      if (!Array.isArray(entry) || entry.length !== (v2 ? 5 : 4))
+        throw new Error('Invalid Diorama mesh descriptor');
+      const [src, name, counts, subMeshes, mask = 0] = entry;
+      if (typeof src !== 'string' || typeof name !== 'string' || Object.hasOwn(meshes, src) ||
+          (keys && src !== keys[entryIndex]) || !Array.isArray(counts) || counts.length !== attributes.length ||
+          !Array.isArray(subMeshes) || !counts[0] || !counts[indexSlot])
+        throw new Error('Invalid mesh descriptor for ' + src);
+      if (v2 && (!Number.isSafeInteger(entry[4]) || mask < 0 || mask >= 2 ** attributes.length ||
+          (src === hull?.mesh && (mask & 3))))
+        throw new Error('Invalid narrow mask for mesh ' + src);
+      const vertices = counts[0] / 3;
+      for (const [slot, key] of attributes.entries()) {
+        const count = counts[slot];
+        if (count === null) {
+          if (mask & (1 << slot)) throw new Error('Invalid narrow mask for absent ' + key + ' in mesh ' + src);
+          continue;
+        }
+        const itemSize = count / vertices;
+        if (!Number.isSafeInteger(count) || count <= 0 ||
+            (key === 'indices' ? count % 3 !== 0 : key.startsWith('uv')
+              ? ![1, 2, 3, 4].includes(itemSize) : itemSize !== 3) ||
+            (key === 'vertices' && count % 3 !== 0))
+          throw new Error('Invalid ' + key + ' count for mesh ' + src);
+      }
+      meshes[src] = { name, subMeshes, mirrored: true };
+    }
+
     const response = await fetch(assetUrl(binary), { signal });
     if (!response.ok) throw new Error(binary + ' returned HTTP ' + response.status);
     const buffer = await response.arrayBuffer();
     signal.throwIfAborted();
-    const attributes = /^(region02|dijiang)-/.test(binary) ? ${JSON.stringify(extendedMeshAttributes)}
-      : ${JSON.stringify(meshAttributes)};
+    const bytes = new Uint8Array(buffer);
     let offset = 0;
-    const meshes = Object.fromEntries(entries.map(([src, name, counts, subMeshes]) => {
-      if (!Array.isArray(counts) || counts.length !== attributes.length ||
-          !counts[0] || !counts[attributes.indexOf('indices')] || !Array.isArray(subMeshes)) {
-        throw new Error('Invalid mesh descriptor for ' + src);
+    function readStream([src, , counts, , mask = 0], slot) {
+      const count = counts[slot];
+      if (count === null) return;
+      const key = attributes[slot];
+      const narrow = v2 ? Boolean(mask & (1 << slot)) : key === 'indices' && src === hull?.mesh;
+      const width = narrow ? 2 : 4;
+      const start = v2 ? Math.ceil(offset / width) * width : offset;
+      const end = start + count * width;
+      if (end > buffer.byteLength) throw new Error(binary + ' is truncated at mesh ' + src);
+      for (; offset < start; offset++) {
+        if (bytes[offset] !== 0) throw new Error(binary + ' has nonzero alignment padding at mesh ' + src);
       }
-      const data = { name, subMeshes, mirrored: true };
-      for (const [i, key] of attributes.entries()) {
-        const count = counts[i];
-        if (count === null) continue;
-        if (!Number.isSafeInteger(count) || count < 0) throw new Error('Invalid ' + key + ' count for mesh ' + src);
-        const ArrayType = key !== 'indices' ? Float32Array : src === hull?.mesh ? Uint16Array : Uint32Array;
-        const bytes = count * ArrayType.BYTES_PER_ELEMENT;
-        if (offset + bytes > buffer.byteLength) throw new Error(binary + ' is truncated at mesh ' + src);
-        data[key] = new ArrayType(buffer, offset, count);
-        offset += bytes;
+      const data = meshes[src];
+      if (key === 'indices') {
+        data[key] = narrow ? new Uint16Array(buffer, start, count) : new Uint32Array(buffer, start, count);
+      } else if (!narrow) {
+        data[key] = new Float32Array(buffer, start, count);
+      } else if (typeof globalThis.Float16Array === 'function') {
+        // Three's WebGLAttributes uploads native Float16Array as HALF_FLOAT.
+        data[key] = new globalThis.Float16Array(buffer, start, count);
+      } else {
+        data[key] = Float32Array.from(new Uint16Array(buffer, start, count), THREE.DataUtils.fromHalfFloat);
       }
-      return [src, data];
-    }));
+      offset = end;
+    }
+    if (v2) {
+      for (let slot = 0; slot < attributes.length; slot++) {
+        for (const entry of entries) readStream(entry, slot);
+      }
+    } else {
+      for (const entry of entries) {
+        for (let slot = 0; slot < attributes.length; slot++) readStream(entry, slot);
+      }
+    }
     if (offset !== buffer.byteLength) throw new Error(binary + ' has trailing bytes');
+    for (const [src, { vertices, indices, subMeshes }] of Object.entries(meshes)) {
+      // Stream lengths and attribute sizes were checked against the vertex count above.
+      const vertexCount = vertices.length / 3;
+      const restart = indices instanceof Uint16Array ? 0xffff : 0xffffffff;
+      for (const index of indices) {
+        if (index === restart) throw new Error('Primitive-restart index in Diorama mesh ' + src);
+        if (index >= vertexCount) throw new Error('Out-of-range index in Diorama mesh ' + src + ': ' + index);
+      }
+      // The renderer consumes groups in order. Unity's firstByte refers to the
+      // original index width, which can differ from the packed width.
+      let covered = 0;
+      let sourceWidths = [2, 4];
+      for (const [group, descriptor] of subMeshes.entries()) {
+        if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor))
+          throw new Error('Invalid submesh ' + group + ' in Diorama mesh ' + src);
+        const { indexStart = covered, indexCount, firstByte } = descriptor;
+        if (firstByte !== undefined) sourceWidths = sourceWidths.filter((width) => firstByte === covered * width);
+        if (!Number.isSafeInteger(indexStart) || indexStart < 0 || indexStart !== covered ||
+            !Number.isSafeInteger(indexCount) || indexCount < 0 || indexCount % 3 !== 0 ||
+            indexCount > indices.length - indexStart || !sourceWidths.length)
+          throw new Error('Invalid submesh ' + group + ' range in Diorama mesh ' + src);
+        covered += indexCount;
+      }
+      if (covered !== indices.length) throw new Error('Submeshes do not cover all indices in Diorama mesh ' + src);
+    }
     return meshes;
 }
 
@@ -375,15 +451,17 @@ export async function loadAssets(assetUrl, signal, regionKey) {
   });
   const [[index, scene, materials], native] = await Promise.all([panel, request]);
   signal.throwIfAborted();
+  const textures = index.textureFiles;
   if (native) return { ...native, materials: { ...materials, ...native.materials },
+    textures: { ...textures, ...native.textures },
     nativeRegion: regionKey, vfsWuling: regionKey === 'Wuling' };
   if (regionKey === 'Wuling') {
     const catalog = await j('atlos-meshes.json');
     const meshes = await loadMeshPack(catalog, /^meshes-[a-f0-9]{12}[.]bin$/, assetUrl, signal, Object.keys(index.meshBySrc));
-    return { scene, materials, meshes, nativeRegion: 'Wuling' };
+    return { scene, materials, textures, meshes, nativeRegion: 'Wuling' };
   }
   // Outside the native regions the hidden Wuling subtree supplies transforms for relief.
-  return { scene, materials, meshes: {} };
+  return { scene, materials, textures, meshes: {} };
 }`],
     ["new THREE.BufferAttribute(toV3s(d.vertices), 3)", "new THREE.BufferAttribute(d.mirrored ? d.vertices : toV3s(d.vertices), 3)"],
     ['  if (d.normals) {', "  if (d.mirrored && d.normals) g.setAttribute('normal', new THREE.BufferAttribute(d.normals, 3));\n  else if (d.normals) {"],
@@ -392,7 +470,8 @@ export async function loadAssets(assetUrl, signal, regionKey) {
     [`  const idx = new Uint32Array(d.indices.length);
   for (let t = 0; t < d.indices.length; t += 3) {
     idx[t] = d.indices[t]; idx[t+1] = d.indices[t+2]; idx[t+2] = d.indices[t+1];
-  }`, `  const idx = d.mirrored ? d.indices : new Uint32Array(d.indices.length);
+  }`, `  const IndexArray = d.indices instanceof Uint16Array ? Uint16Array : Uint32Array;
+  const idx = d.mirrored ? d.indices : new IndexArray(d.indices.length);
   if (!d.mirrored) {
     for (let t = 0; t < d.indices.length; t += 3) {
       idx[t] = d.indices[t]; idx[t+1] = d.indices[t+2]; idx[t+2] = d.indices[t+1];
@@ -676,38 +755,49 @@ function packMesh(mesh, attributes) {
     });
 }
 
-function meshBytes(arrays) {
-    return Buffer.concat(arrays.filter(Boolean).map((array) => Buffer.from(array.buffer)));
+function narrowStream(values, key) {
+    if (key === 'indices') return values.every((value) => value < 0xffff) ? Uint16Array.from(values) : values;
+    const bits = new Uint32Array(values.buffer, values.byteOffset, values.length);
+    const halves = new Uint16Array(values.length);
+    for (let i = 0; i < values.length; i++) {
+        const half = float32ToHalfBits(values[i]);
+        if (halfBitsToFloat32Bits(half) !== bits[i]) return values;
+        halves[i] = half;
+    }
+    return halves;
 }
 
-async function prepareTextures(sourceTextures, stagedTextures, stagedAssets) {
-    const files = (await readdir(sourceTextures)).filter((file) => file.endsWith('.png') && file !== 'map_spaceship.png');
+const digestTexture = (webp) => createHash('sha256').update(webp).digest('hex') + '.webp';
+const decodeTexture = (image) => sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+const samePixels = (a, b) => a.info.width === b.info.width && a.info.height === b.info.height &&
+    a.info.channels === 4 && b.info.channels === 4 && Buffer.compare(a.data, b.data) === 0;
+
+async function prepareTextures(sourceTextures, stagedTextures, written, mappings, previous, legacyDirectory = '') {
+    const files = (await readdir(sourceTextures)).sort()
+        .filter((file) => file.endsWith('.png') && file !== 'map_spaceship.png');
     if (!files.length) throw new Error(`No Diorama PNG textures in ${sourceTextures}`);
-    await mkdir(stagedTextures, { recursive: true });
-    const staged = new Set(await readdir(stagedTextures));
-    const decode = (image) => sharp(image).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    const samePixels = (a, b) => a.info.width === b.info.width && a.info.height === b.info.height &&
-        a.info.channels === 4 && b.info.channels === 4 && Buffer.compare(a.data, b.data) === 0;
-    const previous = join(dialAssets, relative(stagedAssets, stagedTextures));
-    let bytes = 0, verified = 0;
     for (const file of files) {
-        const target = file.slice(0, -4) + '.webp';
-        // The shared Wuling texture takes precedence, even if the native export differs.
-        if (staged.has(target)) continue;
+        const name = file.slice(0, -4);
+        // Shared files take precedence over Valley files. Wuling has its own mapping.
+        if (Object.hasOwn(mappings, name)) continue;
         const png = await readFile(join(sourceTextures, file));
-        let webp = await readFile(join(previous, target)).catch(() => undefined);
-        const original = await decode(png);
-        if (!webp || !samePixels(original, await decode(webp).catch(() => ({ info: {} })))) {
+        const previousFile = previous?.[name]?.file;
+        const oldFile = /^[a-f0-9]{64}[.]webp$/.test(previousFile) ? previousFile : join(legacyDirectory, name + '.webp');
+        let webp = await readFile(join(dialAssets, 'textures', oldFile)).catch(() => undefined);
+        const original = await decodeTexture(png);
+        if (!webp || !samePixels(original, await decodeTexture(webp).catch(() => ({ info: {} })))) {
             // Unity texture data can carry nonzero RGB even where alpha is zero.
             webp = await sharp(png).webp({ lossless: true, exact: true, effort: 6, quality: 100 }).toBuffer();
-            if (!samePixels(original, await decode(webp)))
+            if (!samePixels(original, await decodeTexture(webp)))
                 throw new Error(`Diorama texture ${file} does not round-trip to identical RGBA in lossless WebP`);
         }
-        await writeFile(join(stagedTextures, target), webp);
-        verified++;
-        bytes += webp.length;
+        const target = digestTexture(webp);
+        if (!written.has(target)) {
+            await writeFile(join(stagedTextures, target), webp);
+            written.add(target);
+        }
+        mappings[name] = { file: target };
     }
-    console.log('Verified RGBA equality for', verified, 'Diorama WebP textures in', bytes, 'bytes');
 }
 
 async function prepareMeshPack(directory, { meshBySrc }, scene, stagedAssets, prefix, hull) {
@@ -723,35 +813,52 @@ async function prepareMeshPack(directory, { meshBySrc }, scene, stagedAssets, pr
     const entries = [];
     const meshes = [];
     const attributes = prefix === 'region02' || prefix === 'dijiang' ? extendedMeshAttributes : meshAttributes;
-    let expectedBytes = 0;
+    function addMesh(id, name, counts, subMeshes, arrays) {
+        const narrowMask = arrays.reduce((mask, array, slot) => mask | (array?.BYTES_PER_ELEMENT === 2 ? 1 << slot : 0), 0);
+        entries.push([id, name, counts, subMeshes, narrowMask]);
+        meshes.push(arrays);
+    }
     for (const [id, file] of Object.entries(meshBySrc)) {
         const mesh = JSON.parse(await readFile(join(directory, file), 'utf8'));
         const counts = validateMesh(mesh, file, attributes);
-        const arrays = packMesh(mesh, attributes);
-        if (arrays.some((array, i) => (array?.length ?? null) !== counts[i]))
-            throw new Error(`Packed Diorama mesh ${file} has unexpected attribute counts`);
-        expectedBytes += counts.reduce((sum, count) => sum + (count ?? 0) * 4, 0);
-        entries.push([id, mesh.name, counts, mesh.subMeshes]);
-        meshes.push(...arrays);
+        const arrays = packMesh(mesh, attributes).map((values, slot) => values && narrowStream(values, attributes[slot]));
+        addMesh(id, mesh.name, counts, mesh.subMeshes, arrays);
     }
     if (hull) {
+        // The Dijiang hull uses its authored Float32 positions/normals and Uint16 indices directly.
         const arrays = attributes.map((key) => hull[key] ?? null);
         const counts = arrays.map((array) => array?.length ?? null);
-        // Keep the 16-bit index stream last to preserve Float32 alignment in the pack.
-        entries.push(['DijiangHull', 'DijiangHull', counts, [{ indexCount: hull.indices.length }]]);
-        meshes.push(...arrays);
-        expectedBytes += arrays.reduce((sum, array) => sum + (array?.byteLength ?? 0), 0);
+        addMesh('DijiangHull', 'DijiangHull', counts, [{ indexCount: hull.indices.length }], arrays);
     }
-    const packed = meshBytes(meshes);
-    if (packed.length !== expectedBytes)
-        throw new Error(`Diorama mesh pack has ${packed.length} bytes, expected ${expectedBytes}`);
+
+    const chunks = [];
+    let offset = 0;
+    const littleEndian = endianness() === 'LE';
+    for (let slot = 0; slot < attributes.length; slot++) {
+        for (const streams of meshes) {
+            const stream = streams[slot];
+            if (!stream) continue;
+            const width = stream.BYTES_PER_ELEMENT;
+            const padding = (width - offset % width) % width;
+            if (padding) chunks.push(Buffer.alloc(padding));
+            let bytes = Buffer.from(stream.buffer, stream.byteOffset, stream.byteLength);
+            if (!littleEndian) {
+                bytes = Buffer.from(bytes);
+                if (width === 2) bytes.swap16();
+                else bytes.swap32();
+            }
+            chunks.push(bytes);
+            offset += padding + bytes.length;
+        }
+    }
+    const packed = Buffer.concat(chunks, offset);
     const binary = prefix + '-' + createHash('sha256').update(packed).digest('hex').slice(0, 12) + '.bin';
     await writeFile(join(stagedAssets, binary), packed);
     console.log('Prepared', entries.length, 'Diorama meshes in', packed.length, 'bytes:', binary);
-    return { binary, entries };
+    return { packVersion: 2, binary, entries };
 }
 
-async function readNative(directory, optional, textureDirectory) {
+async function readNative(directory, optional, wuling) {
     const read = (file) => readFile(join(directory, file + '.json'), 'utf8').then(JSON.parse);
     try {
         await access(directory);
@@ -762,21 +869,23 @@ async function readNative(directory, optional, textureDirectory) {
     const [scene, index, materials, imports] = await Promise.all(['scene', 'index', 'materials', 'textures'].map(read));
     const textures = Object.fromEntries(Object.entries(imports).filter(([name]) => name !== 'map_spaceship')
         .map(([name, { srgb, sampler, mipCount }]) => [
-            name, textureDirectory ? { srgb, sampler, mipCount, file: textureDirectory + '/' + name + '.webp' }
+            name, wuling ? { srgb, sampler, mipCount }
                 : { srgb, clamp: sampler.wrapU === 1 && sampler.wrapV === 1 },
         ]));
     return { scene, index, materials, textures };
 }
 
-async function prepareDijiang(directory, native, reference, stagedAssets) {
+async function prepareDijiang(directory, native, reference, stagedAssets, fallbackTextures) {
     const panel = native.scene.bundles.find(({ rootName }) => rootName === 'RegionMap3DPanel');
     const ship = native.scene.bundles.find(({ rootName }) => rootName === 'Spaceship');
     if (!ship) throw new Error('Missing Dijiang decorations');
     const nodes = ship.nodes.filter(({ name }) => name !== 'Equipring').map((node) => {
         if (node.name !== 'SpaceShip') return node;
         // Keep the authored placement origin used to align the six decorations.
-        const { mesh, renderer, ...origin } = node;
-        return { ...origin, name: 'DijiangDecorOrigin' };
+        const origin = { ...node, name: 'DijiangDecorOrigin' };
+        delete origin.mesh;
+        delete origin.renderer;
+        return origin;
     });
     const scene = { bundles: [panel, { ...ship, nodes }] };
     const meshIds = new Set();
@@ -790,8 +899,9 @@ async function prepareDijiang(directory, native, reference, stagedAssets) {
     const textureNames = new Set(Object.values(materials)
         .flatMap((def) => Object.values(def.textures ?? {}).map(({ tex }) => tex)));
     const textures = Object.fromEntries(await Promise.all([...textureNames].map(async (name) => {
-        const meta = native.textures[name] ?? {};
-        await access(join(stagedAssets, 'textures', meta.file ?? name + '.webp'));
+        const meta = native.textures[name] ?? fallbackTextures[name];
+        if (!meta?.file) throw new Error(`Missing Dijiang Diorama texture ${name}`);
+        await access(join(stagedAssets, 'textures', meta.file));
         return [name, meta];
     })));
     const index = { meshBySrc: Object.fromEntries([...meshIds].map((id) => [id, native.index.meshBySrc[id]])) };
@@ -866,7 +976,12 @@ try {
     const wuling = await prepareMeshPack(sourceAssets, index, scene, stagedAssets, 'meshes');
     await writeFile(join(stagedAssets, 'atlos-meshes.json'), JSON.stringify(wuling));
     const stagedTextures = join(stagedAssets, 'textures');
-    await prepareTextures(join(sourceAssets, 'textures'), stagedTextures, stagedAssets);
+    await mkdir(stagedTextures);
+    const previous = (file) => readFile(join(dialAssets, file), 'utf8').then(JSON.parse).catch(() => undefined);
+    const previousRoot = (await previous('index.json'))?.textureFiles;
+    const rootTextures = Object.create(null);
+    const written = new Set();
+    await prepareTextures(join(sourceAssets, 'textures'), stagedTextures, written, rootTextures, previousRoot);
 
     let dijiang = null;
     for (const [name, prefix, input] of [
@@ -874,19 +989,24 @@ try {
         ['wuling', 'region02', process.env.LAYERS_WULING_SOURCE],
     ]) {
         const directory = input ? resolve(input) : null;
-        const textureDirectory = name === 'wuling' ? prefix : undefined;
-        const native = directory ? await readNative(directory, false, textureDirectory) : null;
+        const isWuling = name === 'wuling';
+        const native = directory ? await readNative(directory, false, isWuling) : null;
         let catalog = null;
         if (native) {
             const { scene, index, materials, textures } = native;
-            calibrateMaterials(materials, referenceMaterials, name === 'wuling');
+            calibrateMaterials(materials, referenceMaterials, isWuling);
             const pack = await prepareMeshPack(directory, index, scene, stagedAssets, prefix);
-            await prepareTextures(join(directory, 'textures'),
-                textureDirectory ? join(stagedTextures, textureDirectory) : stagedTextures, stagedAssets);
-            await Promise.all(Object.entries(textures).map(([name, meta]) =>
-                access(join(stagedTextures, meta.file ?? name + '.webp'))));
-            if (name === 'wuling') {
-                dijiang = await prepareDijiang(directory, native, referenceMaterials, stagedAssets);
+            const files = isWuling ? Object.create(null) : rootTextures;
+            const previousTextures = isWuling ? (await previous('atlos-wuling.json'))?.textures : previousRoot;
+            await prepareTextures(join(directory, 'textures'), stagedTextures, written, files, previousTextures,
+                isWuling ? prefix : '');
+            for (const [logicalName, meta] of Object.entries(textures)) {
+                const mapping = files[logicalName];
+                if (!mapping) throw new Error(`Missing ${name} Diorama texture ${logicalName}`);
+                meta.file = mapping.file;
+            }
+            if (isWuling) {
+                dijiang = await prepareDijiang(directory, native, referenceMaterials, stagedAssets, rootTextures);
                 scene.bundles = scene.bundles.filter(({ rootName }) => rootName !== 'Spaceship');
                 if (scene.assetUsage?.materials) {
                     scene.assetUsage.materials = scene.assetUsage.materials.filter((name) => name !== 'M_spaceship');
@@ -898,6 +1018,8 @@ try {
         await writeFile(join(stagedAssets, 'atlos-' + name + '.json'), JSON.stringify(catalog));
     }
     await writeFile(join(stagedAssets, 'atlos-dijiang.json'), JSON.stringify(dijiang));
+    await writeFile(join(stagedAssets, 'index.json'), JSON.stringify({ ...index, textureFiles: rootTextures }));
+    console.log('Verified lossless RGBA for', written.size, 'unique Diorama WebP files');
     await mkdir(runtimeDir, { recursive: true });
     await Promise.all(Object.entries({
         'interact.js': interactModule,

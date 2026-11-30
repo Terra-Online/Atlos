@@ -9,7 +9,7 @@ export const worldZDirection = -1;
 export const cameraDirection = new Vector3(0.73, 0.59, 1).normalize();
 
 const rimDepth = 1.25;
-const rimsByBatch = new WeakMap<Region['batches'][number], number[]>();
+const rimsByBatch = new WeakMap<Region['batches'][number], Uint32Array>();
 const fitPoints = new WeakMap<BufferGeometry, readonly Vector3[]>();
 const fitIndices = new WeakMap<Region['batches'][number], ReadonlySet<number>>();
 type FitCell = { bounds: Box3; offsets: Uint32Array };
@@ -27,17 +27,20 @@ const fitDirections = [
     ...defaultAxes,
 ];
 
-function getFitIndices(batch: Region['batches'][number], positions: Float32Array) {
+function getFitIndices(batch: Region['batches'][number], positions: Float32Array, surface: number) {
     const indices = fitIndices.get(batch);
     if (indices) return indices;
     const extremes = new Set<number>();
     // Scene and preview copies differ only by translation, which preserves the supporting vertices.
     for (const { x, y, z } of fitDirections) {
         let min = Infinity, max = -Infinity, first = 0, last = 0;
-        for (let i = 0; i < positions.length; i += 3) {
-            const projection = x * positions[i] + y * positions[i + 1] + z * positions[i + 2];
-            if (projection < min) { min = projection; first = i; }
-            if (projection > max) { max = projection; last = i; }
+        // Rim tops duplicate earlier surface vertices and cannot win a strict comparison.
+        for (let start = 0, end = surface; start < positions.length; start = end + 6, end += 12) {
+            for (let i = start; i < end; i += 3) {
+                const projection = x * positions[i] + y * positions[i + 1] + z * positions[i + 2];
+                if (projection < min) { min = projection; first = i; }
+                if (projection > max) { max = projection; last = i; }
+            }
         }
         extremes.add(first);
         extremes.add(last);
@@ -50,19 +53,21 @@ export function getFloorFitPoints(geometry: BufferGeometry) {
     return fitPoints.get(geometry);
 }
 
-function cacheFitCells(geometry: BufferGeometry, positions: Float32Array, { min, max }: Box3) {
+function cacheFitCells(geometry: BufferGeometry, positions: Float32Array, surface: number, { min, max }: Box3) {
     const groupSize = 4;
     const divisions = groupSize ** 2;
     const scale = (extent: number) => (divisions - 1e-6) / (extent || 1);
     const sx = scale(max.x - min.x), sy = scale(max.y - min.y), sz = scale(max.z - min.z);
     const cells: ({ bounds: Box3; offsets: number[] } | undefined)[] = new Array(divisions ** 3);
     const point = new Vector3();
-    for (let i = 0; i < positions.length; i += 3) {
-        const { x, y, z } = point.fromArray(positions, i);
-        const bx = Math.floor((x - min.x) * sx), by = Math.floor((y - min.y) * sy), bz = Math.floor((z - min.z) * sz);
-        const cell = cells[bx + divisions * (by + divisions * bz)] ??= { bounds: new Box3(), offsets: [] };
-        cell.bounds.expandByPoint(point);
-        cell.offsets.push(i);
+    for (let start = 0, end = surface; start < positions.length; start = end + 6, end += 12) {
+        for (let i = start; i < end; i += 3) {
+            const { x, y, z } = point.fromArray(positions, i);
+            const bx = Math.floor((x - min.x) * sx), by = Math.floor((y - min.y) * sy), bz = Math.floor((z - min.z) * sz);
+            const cell = cells[bx + divisions * (by + divisions * bz)] ??= { bounds: new Box3(), offsets: [] };
+            cell.bounds.expandByPoint(point);
+            cell.offsets.push(i);
+        }
     }
     const groups: (FitGroup | undefined)[] = new Array(groupSize ** 3);
     cells.forEach((cell, i) => {
@@ -111,33 +116,75 @@ export function refineFloorFitBounds(geometry: BufferGeometry, projected: Box3, 
     }
 }
 
-function rimEdges(batch: Region['batches'][number]): number[] {
+function rimEdges(batch: Region['batches'][number]): Uint32Array {
     const cached = rimsByBatch.get(batch);
     if (cached) return cached;
     const { positions, indices } = batch;
-    const count = positions.length / 3;
-    const edges = new Map<number, number>();
-    const mark = (a: number, b: number) => {
+    const capacity = 2 ** Math.ceil(Math.log2(Math.max(1, Math.ceil(1.5 * indices.length))));
+    const table = new Uint32Array(capacity);
+    const survives = new Uint8Array(indices.length);
+    const nextEdgeVertex = (edge: number) => edge % 3 === 2 ? edge - 2 : edge + 1;
+    let count = 0;
+    for (let edge = 0; edge < indices.length; edge++) {
+        const a = indices[edge], b = indices[nextEdgeVertex(edge)];
         const i = a * 3, j = b * 3;
         const dx = positions[i] - positions[j], dy = positions[i + 1] - positions[j + 1];
         const dz = positions[i + 2] - positions[j + 2];
         // Leave short navigation slivers alone. Only give the larger exposed edges a rim.
-        if (dx * dx + dy * dy + dz * dz < 1) return;
-        const key = Math.min(a, b) * count + Math.max(a, b);
-        edges.set(key, edges.has(key) ? -1 : a * count + b);
-    };
-    for (let i = 0; i < indices.length; i += 3) {
-        const a = indices[i], b = indices[i + 1], c = indices[i + 2];
-        mark(a, b);
-        mark(b, c);
-        mark(c, a);
+        if (dx * dx + dy * dy + dz * dz < 1) continue;
+        const lo = Math.min(a, b), hi = Math.max(a, b);
+        const hash = Math.imul(lo, 0x9e3779b1) ^ Math.imul(hi, 0x85ebca77);
+        let slot = (hash ^ (hash >>> 16)) & (capacity - 1);
+        while (table[slot]) {
+            const first = table[slot] - 1;
+            const a0 = indices[first], b0 = indices[nextEdgeVertex(first)];
+            if (Math.min(a0, b0) === lo && Math.max(a0, b0) === hi) {
+                count -= survives[first];
+                survives[first] = 0;
+                break;
+            }
+            slot = (slot + 1) & (capacity - 1);
+        }
+        if (!table[slot]) {
+            table[slot] = edge + 1;
+            survives[edge] = 1;
+            count++;
+        }
     }
-    const rims: number[] = [];
-    for (const edge of edges.values()) {
-        if (edge >= 0) rims.push(Math.floor(edge / count), edge % count);
+    const rims = new Uint32Array(count * 2);
+    let offset = 0;
+    for (let edge = 0; edge < survives.length; edge++) {
+        if (!survives[edge]) continue;
+        rims[offset++] = indices[edge];
+        rims[offset++] = indices[nextEdgeVertex(edge)];
     }
     rimsByBatch.set(batch, rims);
     return rims;
+}
+
+function indexedNormals(positions: Float32Array, indices: Uint16Array | Uint32Array) {
+    const normals = new Float32Array(positions.length);
+    for (let i = 0; i < indices.length; i += 3) {
+        const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+        const cbx = positions[c] - positions[b], cby = positions[c + 1] - positions[b + 1], cbz = positions[c + 2] - positions[b + 2];
+        const abx = positions[a] - positions[b], aby = positions[a + 1] - positions[b + 1], abz = positions[a + 2] - positions[b + 2];
+        const x = cby * abz - cbz * aby, y = cbz * abx - cbx * abz, z = cbx * aby - cby * abx;
+        // Three reads all three vertex normals before writing back the rounded sums.
+        const ax = normals[a] + x, ay = normals[a + 1] + y, az = normals[a + 2] + z;
+        const bx = normals[b] + x, by = normals[b + 1] + y, bz = normals[b + 2] + z;
+        const cx = normals[c] + x, cy = normals[c + 1] + y, cz = normals[c + 2] + z;
+        normals[a] = ax; normals[a + 1] = ay; normals[a + 2] = az;
+        normals[b] = bx; normals[b + 1] = by; normals[b + 2] = bz;
+        normals[c] = cx; normals[c + 1] = cy; normals[c + 2] = cz;
+    }
+    for (let i = 0; i < normals.length; i += 3) {
+        const x = normals[i], y = normals[i + 1], z = normals[i + 2];
+        const inverse = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+        normals[i] = x * inverse;
+        normals[i + 1] = y * inverse;
+        normals[i + 2] = z * inverse;
+    }
+    return normals;
 }
 
 export function createFloorGeometry(batch: Region['batches'][number], origin: Vector3, elevation: Region['elevation']): BufferGeometry {
@@ -158,7 +205,8 @@ export function createFloorGeometry(batch: Region['batches'][number], origin: Ve
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(positions, 3));
     geometry.setAttribute('color', new BufferAttribute(colors, 3));
-    const triangles = new Uint32Array(batch.indices.length + rims.length * 3);
+    const IndexArray = positions.length / 3 <= 0xffff ? Uint16Array : Uint32Array;
+    const triangles = new IndexArray(batch.indices.length + rims.length * 3);
     triangles.set(batch.indices);
     // Reflecting Z also reflects the triangle winding. Restore upward normals.
     for (let i = 0; i < batch.indices.length; i += 3) {
@@ -182,11 +230,11 @@ export function createFloorGeometry(batch: Region['batches'][number], origin: Ve
         triangles.set([vertex, vertex + 1, vertex + 2, vertex + 1, vertex + 3, vertex + 2], batch.indices.length + i * 3);
     }
     geometry.setIndex(new BufferAttribute(triangles, 1));
-    geometry.computeVertexNormals();
+    geometry.setAttribute('normal', new BufferAttribute(indexedNormals(positions, triangles), 3));
     geometry.computeBoundingBox();
     if (positions.length) {
-        fitPoints.set(geometry, Array.from(getFitIndices(batch, positions), (i) => new Vector3().fromArray(positions, i)));
-        cacheFitCells(geometry, positions, geometry.boundingBox!);
+        fitPoints.set(geometry, Array.from(getFitIndices(batch, positions, surface), (i) => new Vector3().fromArray(positions, i)));
+        cacheFitCells(geometry, positions, surface, geometry.boundingBox!);
     }
     return geometry;
 }

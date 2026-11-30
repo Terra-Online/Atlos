@@ -1,4 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Vector3 } from 'three';
+import { regionCatalog, regionManifests } from '../asset-version.mjs';
+import { createFloorGeometry } from '../src/floorMesh.ts';
 import { test, type TestContext } from 'node:test';
 import { packGeometry } from '../generate-world.mjs';
 import type { GeometrySize, Position } from '../src/region.ts';
@@ -116,4 +122,38 @@ test('world relief reads mixed widths after validating its manifest', async (t) 
         ['WL_11', { positions, indices: odd }],
         ['WL_12', { positions, indices: wide }],
     ]));
+});
+
+test('catalog revision follows the publication graph including portal-only destinations', (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'layers-catalog-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const write = (file: string, value: unknown) => writeFileSync(join(root, file), JSON.stringify(value));
+    write('index.json', { version: 2, regions: { WL_11: 'map02_lv011' } });
+    write('world.json', { version: 2, binary: 'world-000000000000.bin', regions: [{ subregion: 'WL_11', level: 'map02_lv011' }] });
+    write('map02_lv011.json', { version: 2, subregion: 'WL_11', level: 'map02_lv011', binary: 'map02_lv011-000000000000.bin',
+        portals: [{ subregion: 'WL_11', target: 'indie_dg001' }] });
+    const portal = { version: 2, subregion: 'WL_11', level: 'indie_dg001', binary: 'indie_dg001-000000000000.bin',
+        portals: [{ subregion: 'WL_11', target: 'map02_lv011' }] };
+    write('indie_dg001.json', portal);
+    assert.deepEqual(regionManifests(root).files, ['index.json', 'indie_dg001.json', 'map02_lv011.json', 'world.json']);
+    const { version } = regionCatalog('', root);
+    for (const local of [{ quests: [] }, { quests: ['new'] }]) {
+        write('quest-tree.json', local);
+        assert.equal(regionCatalog('', root).version, version);
+    }
+    write('indie_dg001.json', { ...portal, name: 'New portal label' });
+    assert.notEqual(regionCatalog('', root).version, version);
+});
+
+test('floor index width accounts for the expanded rim vertices at the restart boundary', () => {
+    for (const expanded of [65535, 65536]) {
+        const positions = new Float32Array((expanded - 12) * 3);
+        positions.set([0, 0, 0, 0, 0, 2, 2, 0, 0]);
+        const geometry = createFloorGeometry({ id: 1, positions, indices: new Uint16Array([0, 1, 2]) }, new Vector3(), [0, 2]);
+        assert.equal(geometry.getAttribute('position').count, expanded);
+        assert.ok(geometry.index!.array instanceof (expanded === 65535 ? Uint16Array : Uint32Array));
+        assert.deepEqual(Array.from(geometry.index!.array.slice(0, 3)), [0, 2, 1]);
+        assert.equal(geometry.index!.getX(19), expanded - 1);
+        geometry.dispose();
+    }
 });

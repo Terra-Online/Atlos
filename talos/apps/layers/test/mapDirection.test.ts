@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Box3, OrthographicCamera, Vector3 } from 'three';
+import { Box3, BufferGeometry, OrthographicCamera, Vector3 } from 'three';
 import { cameraDirection, createFloorGeometry, getFloorFitPoints, refineFloorFitBounds, worldZDirection } from '../src/floorMesh.ts';
 import { projectPortalArrow } from '../src/portalArrow.ts';
 
@@ -47,6 +47,28 @@ test('gives exposed deck edges depth without drawing a wall along the internal d
         assert(new Vector3().fromBufferAttribute(normals, edge).dot(outside) > 0);
     }
     geometry.dispose();
+});
+
+test('keeps ordered exposed rims and byte-exact normals for degenerate and non-manifold faces', () => {
+    const geometry = createFloorGeometry({
+        id: 1,
+        positions: new Float32Array([0, -0, 0, 1, 0, 0, 0, 0, 2, 0, 0, -2, 0.5, 0, 0, 3, 0, -0, 1, 0, -0]),
+        indices: new Uint32Array([0, 1, 2, 1, 0, 3, 0, 1, 4, 0, 0, 0, 0, 5, 6, 2, 5, 2]),
+    }, new Vector3(), [0, 20]);
+    const points = geometry.getAttribute('position');
+    const expected = [[1, 2], [2, 0], [0, 3], [3, 1], [0, 5], [5, 6], [6, 0]].flat();
+    assert.equal(points.count, 7 + 2 * expected.length);
+    for (let i = 0; i < expected.length; i++) {
+        const top = 7 + Math.floor(i / 2) * 4 + i % 2;
+        const original = new Vector3().fromBufferAttribute(points, expected[i]);
+        assert.deepEqual(new Vector3().fromBufferAttribute(points, top), original);
+    }
+    const reference = new BufferGeometry().setAttribute('position', points).setIndex(geometry.index);
+    reference.computeVertexNormals();
+    const bytes = (g: BufferGeometry) => Buffer.from(g.getAttribute('normal').array.buffer);
+    assert.deepEqual(bytes(geometry), bytes(reference));
+    geometry.dispose();
+    reference.dispose();
 });
 
 test('fits the complete terrain and rims from default and orbited camera angles', () => {

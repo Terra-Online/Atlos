@@ -6,7 +6,7 @@ import {
     joinCdnPath,
 } from '../../scripts/release-channel.js';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
-import { regionCatalog } from './asset-version.mjs';
+import { regionCatalog, regionManifests } from './asset-version.mjs';
 import { dialAssets, dialConfig } from './dial-release.mjs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -40,80 +40,36 @@ function releaseRegions(directory: string): string[] {
         return offset === bytes.length;
     }
 
-    const indexPath = resolve(directory, 'index.json');
-    if (!existsSync(indexPath))
-        throw new Error(
-            'Layers data is missing. Run pnpm --filter @atlos/layers data.',
-        );
-
-    const index = JSON.parse(readFileSync(indexPath, 'utf8'));
-    if (index.version !== 2 || !index.regions?.WL_11)
-        throw new Error(
-            'Layers data index is invalid. Regenerate the Layers data.',
-        );
-
-    const files = [indexPath];
+    const { files: metadata, manifests, world } = regionManifests(directory);
+    const files = metadata.map((file: string) => resolve(directory, file));
     const terrainSources = new Map<string, string>();
-    const visited = new Set<string>();
-    const pending = Object.entries<string>(index.regions);
-    for (const [subregion, level] of pending) {
-        if (
-            !/^(?:WL|VL|ES|DJ)_\d+$/.test(subregion) ||
-            !/^(?:map0[12]_lv|indie_dg|dung01_wrdg|base01_lv)\d{3}$/.test(level)
-        )
-            throw new Error(
-                `Invalid Layers destination: ${subregion}/${level}.`,
-            );
-        const destination = `${subregion}/${level}`;
-        if (visited.has(destination)) continue;
-        visited.add(destination);
-
-        const manifestPath = resolve(directory, `${level}.json`);
-        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-        if (
-            manifest.version !== 2 ||
-            manifest.level !== level ||
-            manifest.subregion !== subregion ||
-            !new RegExp(`^${level}-[a-f0-9]{12}\\.bin$`).test(manifest.binary)
-        )
-            throw new Error(`Layers data for ${level} is incompatible.`);
-
-        const binaryPath = resolve(directory, manifest.binary);
+    for (const { level, binary, batches, landmark } of manifests.values()) {
+        const binaryPath = resolve(directory, binary);
         const bytes = readFileSync(binaryPath);
         const hash = createHash('sha256')
             .update(bytes)
             .digest('hex')
             .slice(0, 12);
-        if (!matchesGeometry(bytes, manifest.batches) || manifest.binary !== `${level}-${hash}.bin`)
+        if (!matchesGeometry(bytes, batches) || binary !== `${level}-${hash}.bin`)
             throw new Error(
                 `Layers geometry for ${level} does not match its manifest.`,
             );
-        files.push(manifestPath, binaryPath);
-        terrainSources.set(level, JSON.stringify({ binary: manifest.binary, batches: manifest.batches, landmark: manifest.landmark }));
-        if (manifest.landmark) {
-            const { binary, rotors = [] } = manifest.landmark;
+        files.push(binaryPath);
+        terrainSources.set(level, JSON.stringify({ binary, batches, landmark }));
+        if (landmark) {
+            const { binary, rotors = [] } = landmark;
             if (!new RegExp(`^${level}-landmarks-[a-f0-9]{12}[.]bin$`).test(binary)) {
                 throw new Error(`Invalid landmark asset for ${level}.`);
             }
             const file = resolve(directory, binary);
             const mesh = readFileSync(file);
             const hash = createHash('sha256').update(mesh).digest('hex').slice(0, 12);
-            if (!matchesGeometry(mesh, [manifest.landmark, ...rotors]) || binary !== `${level}-landmarks-${hash}.bin`) {
+            if (!matchesGeometry(mesh, [landmark, ...rotors]) || binary !== `${level}-landmarks-${hash}.bin`) {
                 throw new Error(`Landmark geometry for ${level} does not match its manifest.`);
             }
             files.push(file);
         }
-        for (const portal of manifest.portals)
-            pending.push([portal.subregion, portal.target]);
     }
-    const worldPath = resolve(directory, 'world.json');
-    if (!existsSync(worldPath)) throw new Error('Layers overview data is missing. Regenerate the Layers data.');
-    const world = JSON.parse(readFileSync(worldPath, 'utf8'));
-    if (world.version !== 2 || !/^world-[a-f0-9]{12}\.bin$/.test(world.binary) ||
-        world.regions.length !== Object.keys(index.regions).length ||
-        new Set(world.regions.map(({ subregion }: { subregion: string }) => subregion)).size !== world.regions.length ||
-        world.regions.some(({ level, subregion }: { level: string; subregion: string }) => index.regions[subregion] !== level))
-        throw new Error('Layers overview does not match the region index.');
     for (const { level, terrain, landmark } of world.regions) {
         if (terrainSources.get(level) !== JSON.stringify({ ...terrain, landmark }))
             throw new Error(`Layers overview terrain for ${level} differs from the regional data.`);
@@ -124,7 +80,7 @@ function releaseRegions(directory: string): string[] {
     if (world.binary !== `world-${hash}.bin` ||
         !matchesGeometry(bytes, world.regions.map(({ relief }: { relief: Size }) => relief)))
         throw new Error('Layers overview geometry does not match its manifest.');
-    files.push(worldPath, worldMesh);
+    files.push(worldMesh);
     return files;
 }
 
