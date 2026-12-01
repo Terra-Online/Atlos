@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client';
+import type { ReactElement } from 'react';
 import './styles/global.scss';
 import MapPage from './pages/MapPage';
+import ReleaseBanner from './component/banner/releaseBanner';
 
 import { fontLoader } from './locale/fontLoader.ts';
 import { i18nInitPromise, preloadMapFonts } from '@/locale';
@@ -22,6 +24,15 @@ import { defaultDestination, indexedLayerDestination, isLayerLevel, loadRegion, 
 import { layerEntryScope } from '@/services/map/layerEntry';
 
 export async function bootstrapMap(defaultView: MapView = 'map') {
+    const rootElement = document.getElementById('root');
+    if (!rootElement) throw new Error('Root element #root was not found');
+    const root = import.meta.env.PROD ? createRoot(rootElement) : undefined;
+    const banner = root && <ReleaseBanner entry={defaultView === 'layers' ? '/layer/' : '/'} />;
+    root?.render(<>{banner}</>);
+    const renderMap = (page: ReactElement) => {
+        if (root) root.render(<>{banner}{page}</>);
+        else createRoot(rootElement).render(page);
+    };
     const params = new URLSearchParams(window.location.search);
     const pointToken = params.get('pt');
     if (pointToken !== null) {
@@ -59,9 +70,6 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
             : { regionKey: defaultDestination.regionKey, subregionKey: defaultDestination.subregion })
         : undefined;
     const liveLayerScope = layerScope && hasLayerPreview(layerScope.regionKey) ? layerScope : undefined;
-    const rootElement = document.getElementById('root');
-    if (!rootElement) throw new Error('Root element #root was not found');
-
     if (liveLayerScope) {
         const mode = liveLayerScope.pointId || (queryScope?.subregionKey && !saved) ? 'region' :
             resolveLayerMode(liveLayerScope.regionKey, liveLayerScope.layerMode);
@@ -95,7 +103,7 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         writeMapHistory('layers', destination);
         await i18nInitPromise;
         await Promise.allSettled([fontLoader(), preloadMapFonts(liveLayerScope.regionKey)]);
-        createRoot(rootElement).render(<MapPage initialLayerScope={destination} />);
+        renderMap(<MapPage initialLayerScope={destination} />);
         return;
     }
 
@@ -142,6 +150,6 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         writeMapHistory(supportedMapView(currentRegionKey, planarView),
             { regionKey: currentRegionKey, subregionKey: currentSubregionKey });
     }
-    createRoot(rootElement).render(<MapPage />);
+    renderMap(<MapPage />);
     loadDevTools();
 }

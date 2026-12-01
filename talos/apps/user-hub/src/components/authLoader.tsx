@@ -7,7 +7,7 @@ import {
 import { useTranslateUI } from '@hub/locale';
 import type AuthGate from './authGate';
 import { getAuthGate, loadAuthGate } from './authEntry';
-import { useRetryImport } from '@main/lib/dom/useRetryImport';
+import { useModuleImport } from '@main/lib/dom/useRetryImport';
 
 class LoadBoundary extends Component<
     { children: ReactNode; fallback: ReactNode },
@@ -24,8 +24,9 @@ class LoadBoundary extends Component<
 
 export default function AuthLoader(props: ComponentProps<typeof AuthGate>) {
     const t = useTranslateUI();
-    const loaded = useRetryImport(loadAuthGate, true);
-    const Gate = loaded ?? getAuthGate();
+    const cached = getAuthGate();
+    const { value, failed } = useModuleImport(loadAuthGate, !cached);
+    const Gate = value ?? cached;
     const fallback = (
         <div role='alert'>
             <p>{t('userHub.loadError')}</p>
@@ -39,7 +40,7 @@ export default function AuthLoader(props: ComponentProps<typeof AuthGate>) {
         <LoadBoundary fallback={fallback}>
             {Gate ? (
                 <Gate {...props} />
-            ) : (
+            ) : failed ? fallback : (
                 <p role='status'>{t('common.loading')}</p>
             )}
         </LoadBoundary>

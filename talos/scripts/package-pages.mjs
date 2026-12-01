@@ -118,25 +118,31 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
   // Rewrite to the app directory, keeping its assets ahead of the SPA fallback.
   // Unmatched main-site paths use Pages' built-in root SPA fallback.
   const apps = shouldSkipIntel ? ['me'] : ['me', 'intel'];
+  for (const app of apps) {
+    // Nested custom 404s keep missing app assets out of the SPA fallback.
+    await fs.writeFile(path.join(outputDir, app, 'assets/404.html'), '<!doctype html><title>Not found</title>Not found\n');
+  }
   const redirects = [
     '/layer /layer/ 302',
     ...(legacyRegionBase ? [`/layer/regions/* ${legacyRegionBase}/:splat 302`] : []),
     ...apps.flatMap((app) => [
-    `/${app} /${app}/ 302`,
-    `/${app}/assets/* /${app}/assets/:splat 200`,
-    `/${app}/* /${app}/ 200`,
+      `/${app} /${app}/ 302`,
+      `/${app}/assets/* /${app}/assets/:splat 200`,
+      `/${app}/* /${app}/ 200`,
     ]),
   ].join('\n') + '\n';
-  const intelHeaders = shouldSkipIntel
-    ? []
-    : [
-        '/intel/index.html',
-        '  Cache-Control: no-cache, no-store, must-revalidate',
-        '',
-        '/intel/assets/*',
-        '  Cache-Control: public, max-age=31536000, immutable',
-        '',
-      ];
+  const appHeaders = apps.flatMap((app) => [
+    `/${app}/index.html`,
+    '  Cache-Control: no-cache, no-store, must-revalidate',
+    '',
+    `/${app}/assets/*`,
+    '  Cache-Control: public, max-age=31536000, immutable',
+    '',
+    `/${app}/assets/404.html`,
+    '  ! Cache-Control',
+    '  Cache-Control: no-store',
+    '',
+  ]);
   await fs.writeFile(
     path.resolve(outputDir, '_redirects'),
     redirects,
@@ -152,7 +158,7 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
       '/*.html',
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',
-      ...intelHeaders,
+      ...appHeaders,
       '/layer/assets/*',
       '  Cache-Control: public, max-age=31536000, immutable',
       '',
@@ -161,12 +167,6 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
       '',
       '/*/',
       '  Cache-Control: no-cache, no-store, must-revalidate',
-      '',
-      '/me/index.html',
-      '  Cache-Control: no-cache, no-store, must-revalidate',
-      '',
-      '/me/assets/*',
-      '  Cache-Control: public, max-age=31536000, immutable',
       '',
       '/sitemap*.xml',
       '  Cache-Control: no-cache, no-store, must-revalidate',

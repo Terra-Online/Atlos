@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type Ref } from 'react';
-import { useRetryImport } from '@/lib/dom/useRetryImport';
+import { useModuleImport, withModuleRecovery } from '@/lib/dom/useRetryImport';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
+import { EntryButton } from '@/component/button/EntryButton';
 import { useDevice, useAppViewport } from '@/platform/device';
 import { useTranslateUI } from '@/locale';
 import {
@@ -28,7 +29,7 @@ import XIcon from '@/assets/images/UI/media/x.svg?react';
 import styles from '@/component/shared/siteShell/sideBar.module.scss';
 import mobileStyles from '@/component/shared/siteShell/sideBar.mobile.module.scss';
 
-const loadIDCard = () => import('@/component/shared/account/idcard');
+const loadIDCard = withModuleRecovery(() => import('@/component/shared/account/idcard'));
 
 interface SideBarFrameProps {
   children: ReactNode;
@@ -73,11 +74,14 @@ export const SidebarFooter = ({ mobile = false }: { mobile?: boolean }) => {
 };
 
 export const AccountCard = ({ mobile = false }: { mobile?: boolean }) => {
+  const t = useTranslateUI();
   const frameStyles = mobile ? mobileStyles : styles;
-  const IDCard = useRetryImport(loadIDCard, true)?.default;
+  const { value, failed } = useModuleImport(loadIDCard, true);
+  const IDCard = value?.default;
   return (
     <div className={frameStyles.idCardContainer}>
       {IDCard && <ErrorBoundary><IDCard /></ErrorBoundary>}
+      {failed && <EntryButton label={t('common.reloadPage')} onClick={() => window.location.reload()} />}
     </div>
   );
 };
