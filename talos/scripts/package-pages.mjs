@@ -118,7 +118,7 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
   // Rewrite to the app directory, keeping its assets ahead of the SPA fallback.
   // Unmatched main-site paths use Pages' built-in root SPA fallback.
   const apps = shouldSkipIntel ? ['me'] : ['me', 'intel'];
-  for (const app of apps) {
+  for (const app of [...apps, 'layer']) {
     // Nested custom 404s keep missing app assets out of the SPA fallback.
     await fs.writeFile(path.join(outputDir, app, 'assets/404.html'), '<!doctype html><title>Not found</title>Not found\n');
   }
@@ -136,6 +136,7 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
     '  Cache-Control: no-cache, no-store, must-revalidate',
     '',
     `/${app}/assets/*`,
+    '  Vary: Accept-Encoding',
     '  Cache-Control: public, max-age=31536000, immutable',
     '',
     `/${app}/assets/404.html`,
@@ -160,7 +161,12 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
       '',
       ...appHeaders,
       '/layer/assets/*',
+      '  Vary: Accept-Encoding',
       '  Cache-Control: public, max-age=31536000, immutable',
+      '',
+      '/layer/assets/404.html',
+      '  ! Cache-Control',
+      '  Cache-Control: no-store',
       '',
       '/layer/regions/*.json',
       '  Cache-Control: no-cache, no-store, must-revalidate',

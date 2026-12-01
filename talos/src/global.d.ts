@@ -1,7 +1,7 @@
 // Global type declarations
 declare global {
     const __ASSETS_HOST: string;
-    const __APP_VERSION__: string;
+    const __TILE_VERSIONS__: Readonly<Partial<Record<'clips' | 'satellite', Readonly<Record<string, string>>>>>;
     const __SEARCH_DOC_VERSIONS__: Readonly<Record<string, { file: string; revision: string }>>;
 
     interface Window {

@@ -1,3 +1,4 @@
+import { sharedAssetsPlugin } from '../../scripts/lib/shared-assets.mjs';
 import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
 import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
@@ -97,6 +98,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     base: '/intel/',
     plugins: [
       faviconPlugin(),
+      sharedAssetsPlugin(assetsHost),
       bundleReport('intel'), intelHtmlMetadataPlugin(), fontShardsPlugin('intel'), intelImportDebugPlugin(), react(), svgr(),
       // Compact before publishing so CDN whitespace optimization preserves the release fingerprint.
       createHtmlPlugin({

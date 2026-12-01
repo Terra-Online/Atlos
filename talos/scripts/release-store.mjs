@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolveDeployPrefix } from './release-channel.js';
+import { toPrefixedObjectKey } from './tile-index.js';
+import { expiredReleaseAssets } from './lib/release-retention.mjs';
 
 export const createReleaseStore = async (runner, options, target) => {
     const storage = target === 'org' ? 'r2' : 'oss';
@@ -23,14 +25,10 @@ export const createReleaseStore = async (runner, options, target) => {
         deployChannels: build.deployChannels,
         env: runner.env,
     });
-    const key =
-        `${prefix.replace(/^\/+|\/+$/g, '')}/_release/${target}-${options.channel}`.replace(
-            /^\//,
-            '',
-        );
-    let get, put;
+    const key = toPrefixedObjectKey(prefix, `_release/${target}-${options.channel}/state.json`);
+    let get, put, remove;
     if (storage === 'r2') {
-        const { S3Client, GetObjectCommand, PutObjectCommand } = await import(
+        const { S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectsCommand } = await import(
             '@aws-sdk/client-s3'
         );
         const client = new S3Client({
@@ -61,6 +59,13 @@ export const createReleaseStore = async (runner, options, target) => {
                 }),
                 { abortSignal: runner.signal },
             );
+        remove = async (names) => {
+            const result = await client.send(new DeleteObjectsCommand({
+                Bucket: settings.bucket,
+                Delete: { Objects: names.map((Key) => ({ Key })), Quiet: true },
+            }), { abortSignal: runner.signal });
+            if (result.Errors?.length) throw new Error('R2 reported failed asset deletions.');
+        };
     } else {
         const { default: OSS } = await import('ali-oss');
         const client = new OSS({
@@ -76,20 +81,42 @@ export const createReleaseStore = async (runner, options, target) => {
                     'Cache-Control': 'no-store',
                 },
             });
+        remove = async (names) => {
+            const { deleted } = await client.deleteMulti(names);
+            const confirmed = new Set(deleted.map(({ Key }) => Key));
+            if (names.some((name) => !confirmed.has(name)))
+                throw new Error('OSS did not confirm all asset deletions.');
+        };
     }
+    const read = async () => {
+        try {
+            return JSON.parse(await get(key));
+        } catch (error) {
+            if (error.status === 404 || error.$metadata?.httpStatusCode === 404) return null;
+            throw error;
+        }
+    };
+    const write = (state) => put(key, JSON.stringify(state));
     return {
-        async read() {
-            try {
-                return JSON.parse(await get(`${key}/state.json`));
-            } catch (error) {
-                if (
-                    error.status === 404 ||
-                    error.$metadata?.httpStatusCode === 404
-                )
-                    return null;
-                throw error;
+        read,
+        write,
+        async deleteAssets(id, files) {
+            const state = await read();
+            if (state?.status !== 'ready' || state.id !== id || !state.assets) return;
+            const expired = new Set(expiredReleaseAssets(state.assets, Date.now()));
+            const candidates = files.filter((file) => expired.has(file));
+            const retired = { ...state.assets.retired };
+            for (let i = 0; i < candidates.length; i += 1000) {
+                runner.signal?.throwIfAborted();
+                if ((await read())?.id !== id) return;
+                const batch = candidates.slice(i, i + 1000);
+                await remove(batch.map((file) => toPrefixedObjectKey(prefix, file)));
+                for (const file of batch) delete retired[file];
+            }
+            if (candidates.length && (await read())?.id === id) {
+                await write({ ...state, assets: { ...state.assets, retired } });
+                console.log(`[release] deleted ${candidates.length} retired main assets.`);
             }
         },
-        write: (state) => put(`${key}/state.json`, JSON.stringify(state)),
     };
 };

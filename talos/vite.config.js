@@ -1,3 +1,4 @@
+import { sharedAssetsPlugin } from './scripts/lib/shared-assets.mjs';
 import { bundleReport } from './scripts/lib/bundle-report.mjs';
 import { archiveImagesPlugin } from './scripts/lib/archive-images.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
@@ -10,11 +11,11 @@ import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { resolve } from 'path';
-import { execSync } from 'node:child_process';
 import fs, { existsSync } from 'fs';
 import Inspect from 'vite-plugin-inspect';
 import autoprefixer from 'autoprefixer';
 import { createHtmlPlugin } from 'vite-plugin-html';
+import { collectTileVersions } from './scripts/tile-index.js';
 import {
     getDeployChannel,
     joinCdnPath,
@@ -73,16 +74,6 @@ const isProd = process.env.NODE_ENV === 'production';
 // vite-plugin-inspect writes an inspection report on every build; opt in with
 // INSPECT=1 when analysing a build instead of paying that cost in production.
 const IS_INSPECT_ENABLED = process.env.INSPECT === '1';
-const getGitAssetVersion = () => {
-    try {
-        return execSync('git rev-parse --short=12 HEAD', {
-            stdio: ['ignore', 'pipe', 'ignore'],
-        }).toString().trim();
-    } catch {
-        return '';
-    }
-};
-const buildAssetVersion = process.env.BUILD_ASSET_VERSION || getGitAssetVersion() || Date.now().toString(36);
 const cdnHost = config.web.build.cdn || '';
 const assetsHost = isProd
     ? joinCdnPath(cdnHost, resolvedPrefix)
@@ -95,6 +86,9 @@ const scriptExts = new Set(['.py', '.sh', '.js', '.mjs', '.ts', '.bash', '.zsh']
 const historicalMarkerDataPattern = /src\/data\/marker\/data\/\d{8}\//;
 
 const isExcludedClipDir = (name) => excludedClipDirNames.has(name.toLowerCase());
+const tileVersions = isProd && process.env.ATLOS_SOURCE_ONLY !== '1'
+    ? await collectTileVersions(resolve(__dirname, 'public'), isExcludedClipDir)
+    : {};
 
 const stableFontAssetFamilies = new Set(['Fedra', 'Novecento', 'UD_ShinGo', 'Harmony']);
 const fontAssetExtPattern = /\.(?:woff2?|otf|ttf)$/i;
@@ -277,6 +271,7 @@ export default defineConfig({
             },
         },
         bundleReport('main'),
+        sharedAssetsPlugin(assetsHost),
         startupProbe(),
         fontShardsPlugin(),
         react(),
@@ -331,7 +326,7 @@ export default defineConfig({
     base: assetsHost,
     define: {
         __ASSETS_HOST: JSON.stringify(assetsHost),
-        __APP_VERSION__: JSON.stringify(buildAssetVersion),
+        __TILE_VERSIONS__: JSON.stringify(tileVersions),
         __SEARCH_DOC_VERSIONS__: JSON.stringify(searchDocVersions),
         'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
         'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(
@@ -422,15 +417,15 @@ export default defineConfig({
                 historicalMarkerDataPattern,
             ],
             output: {
-                entryFileNames: `assets/[name]-[hash]-${buildAssetVersion}.js`,
-                chunkFileNames: `assets/[name]-[hash]-${buildAssetVersion}.js`,
+                entryFileNames: 'assets/[name]-[hash:12].js',
+                chunkFileNames: 'assets/[name]-[hash:12].js',
                 assetFileNames(assetInfo) {
                     const stableFontFamily = getStableFontAssetFamily(assetInfo);
                     if (stableFontFamily) {
                         return `assets/fonts/${stableFontFamily}/[name]-[hash][extname]`;
                     }
 
-                    return `assets/[name]-[hash]-${buildAssetVersion}[extname]`;
+                    return 'assets/[name]-[hash:12][extname]';
                 },
                 manualChunks(id) {
                     if (!id.includes('/node_modules/')) return undefined;

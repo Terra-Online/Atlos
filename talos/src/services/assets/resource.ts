@@ -1,4 +1,4 @@
-/* global __ASSETS_HOST, __APP_VERSION__ */
+/* global __ASSETS_HOST, __TILE_VERSIONS__ */
 import { itemIconGroup } from './markerKeys.js';
 import { resolveFileContentLocale } from '@/lib/i18n/lang';
 
@@ -7,7 +7,6 @@ const prefix: string = (typeof __ASSETS_HOST !== 'undefined' && __ASSETS_HOST) ?
 
 /** CDN / static path prefix (empty in local dev). Exposed for non-resource URL composition (e.g. Detail HTML). */
 export const getAssetsHostPrefix = (): string => prefix;
-const version:string = (typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__) ? String(__APP_VERSION__) : '';
 
 // Replaced item art needs a fresh URL because existing URLs can be cached as immutable.
 const itemIconRevisions = new Map([
@@ -22,7 +21,13 @@ const itemIconRevisions = new Map([
  * @returns {string} - Assembled URL
  */
 export function getResourceUrl(property: string, key: string, ext: string = 'webp'): string {
-    if (property === 'tiles') return `${prefix}${key}${version ? `?v=${version}` : ''}`;
+    if (property === 'tiles') {
+        const [, source, region] = key.split('/');
+        const version = typeof __TILE_VERSIONS__ !== 'undefined' && (source === 'clips' || source === 'satellite')
+            ? __TILE_VERSIONS__[source]?.[region]
+            : undefined;
+        return `${prefix}${key}${typeof version === 'string' ? `?v=${version}` : ''}`;
+    }
 
     // Route per new convention:
     // - marker: all spot icons (地图点位底图) → /assets/images/marker

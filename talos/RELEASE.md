@@ -121,7 +121,12 @@ assets, then overlays the selected app into an isolated complete artifact under
 `dist/releases/`. Other applications, main-site resources, SEO and root files
 are preserved. Previous hashed app chunks are retained for open browser sessions;
 colliding immutable filenames with different bytes are rejected. Per-app source
-versions are recorded in the composed build receipt. Runtime shared images and
+versions are recorded in the composed build receipt. Vite-bundled raster art
+and fonts use the regional CDN's `assets/shared/<sha256-prefix>.<ext>` paths.
+App receipts record their full digests. Both storage publishers finish uploading
+these dependencies before the bundles and HTML that reference them. Entrypoint-only
+recovery verifies the shared bytes at the artifact's CDN first. The original
+app-local filenames remain available to historical pages. Runtime shared images and
 archive text must match the published baseline; changing those requires a full
 release. Pages receives the complete composed package. CN uploads the selected
 app's OSS resources first, then swaps the composed complete server directory.
@@ -217,9 +222,24 @@ Pages values live in `scripts/pages-config.mjs`. Storage prefixes reuse
 `web.build.deployChannels.{prod,beta}.{ossPrefix,r2Prefix}`. Existing
 `DEPLOY_PREFIX`, `DEPLOY_PROD_PREFIX` and `DEPLOY_BETA_PREFIX` overrides
 remain; command channels override `DEPLOY_CHANNEL`.
-Set `PUBLISH_VERBOSE_SKIPS=1` for per-file skip logs. Existing retention,
-clip reconciliation, `SEO_UPLOAD_POINT_ALIASES` and OG verification behavior
-remain in the upload scripts.
+Set `PUBLISH_VERBOSE_SKIPS=1` for per-file skip logs. Clip reconciliation,
+`SEO_UPLOAD_POINT_ALIASES` and OG verification run in the upload scripts.
+
+Main Vite URLs use content hashes. The release state records each full
+artifact's top-level hashed `assets/` files, then starts a 14-day retention
+window when a verified full release replaces them. Failed or partial releases
+protect all assets they could have exposed until the next verified full
+release. A rollback through the unified full publish command reuploads the
+artifact and resets retirement for the assets it reactivates. Perform rollbacks
+with the current publishing scripts and the archived build artifact.
+
+Cleanup runs after a verified full publish and only considers recorded
+retirements. Existing objects with unknown retirement times, app bundles,
+shared image directories and font shards remain available. The legacy
+`ASSET_PRUNE_RETENTION_DAYS` override has been removed. Map tile URLs use
+an 11-character base64url `v` query per source and region on the existing object
+paths, encoding the first 64 bits of the tile content digest.
+Replacing a tile in place still replaces the bytes available to an old URL.
 
 Server overrides remain `ATLOS_CN_SSH_HOST` and `ATLOS_CN_REMOTE_DIR`.
 The default remote path is `workspace/atlos-assets/_WORK_DIR/Atlos/talos`.

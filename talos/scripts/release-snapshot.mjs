@@ -8,6 +8,7 @@ import {
     verifyArtifact,
     resourceConfig,
 } from './release-artifact.mjs';
+import { isSharedAsset, matchesSharedDigest, sharedDirectory } from './lib/shared-assets.mjs';
 import { pagesConfig } from './pages-config.mjs';
 
 export const appReceipt = '.atlos-app.json';
@@ -121,6 +122,11 @@ export const siteUrl = async (runner, options, target) => {
 // Runtime-computed URLs are covered separately by the shared-resource comparison.
 export const verifyReferences = async (dir, info, origin) => {
     const files = await hashFiles(dir);
+    for (const [file, hash] of Object.entries(files)) {
+        if (file.startsWith(sharedDirectory + '/') &&
+            !matchesSharedDigest(file, hash))
+            throw new Error(`Invalid shared asset content: ${file}`);
+    }
     const host = new URL(
         `${info.resources.assetsHost.replace(/\/$/, '')}/`,
         origin,
@@ -216,6 +222,25 @@ export const verifyReferences = async (dir, info, origin) => {
     return files;
 };
 
+// Entrypoint-only recovery skips storage uploads. Check the regional CDN before
+// making a document that depends on new shared bytes visible.
+export async function verifyPublishedSharedAssets(runner, files, info, origin) {
+    const host = new URL(info.resources.assetsHost.replace(/\/?$/, '/'), origin);
+    const shared = Object.keys(files).filter(isSharedAsset);
+    for (let offset = 0; offset < shared.length; offset += 12) {
+        await Promise.all(shared.slice(offset, offset + 12).map(async (file) => {
+            const url = new URL(file, host);
+            const response = await runner.fetch(url, {
+                headers: { Origin: origin },
+                redirect: 'error',
+                signal: AbortSignal.timeout(20000),
+            });
+            if (!response.ok || sha256(Buffer.from(await response.arrayBuffer())) !== files[file])
+                throw new Error(`Missing or modified shared CDN asset: ${url}. Publish resources first.`);
+        }));
+    }
+}
+
 export const verifyLive = async (runner, dir, info, origin) => {
     const checked = new Set();
     for (const name of info.apps) {
@@ -297,6 +322,43 @@ export const verifyLive = async (runner, dir, info, origin) => {
         }
     }
 };
+
+// The app receipt names only this build's dependencies. A standalone output
+// directory may also contain shared files from earlier builds or other apps.
+async function copySharedAssets(source, destination, files) {
+    for (const [key, hash] of Object.entries(files)) {
+        if (!matchesSharedDigest(key, hash))
+            throw new Error(`Invalid shared asset key: ${key}`);
+        const original = path.join(source, key);
+        if (await hashFile(original) !== hash)
+            throw new Error(`Modified shared asset: ${key}`);
+        const output = path.join(destination, key);
+        await fs.mkdir(path.dirname(output), { recursive: true });
+        try {
+            await fs.copyFile(original, output, constants.COPYFILE_EXCL);
+        } catch (error) {
+            if (error.code !== 'EEXIST') throw error;
+            if (await hashFile(output) !== hash)
+                throw new Error(`Immutable shared asset collision: ${key}`);
+        }
+    }
+}
+
+export async function collectAppSharedAssets(dir, name) {
+    const appDir = path.join(dir, apps[name]);
+    const shared = path.join(appDir, sharedDirectory);
+    const files = {};
+    try {
+        for (const [file, hash] of Object.entries(await hashFiles(shared)))
+            files[`${sharedDirectory}/${file}`] = hash;
+    } catch (error) {
+        if (error.code === 'ENOENT' && error.path === shared) return files;
+        throw error;
+    }
+    await copySharedAssets(appDir, dir, files);
+    await fs.rm(shared, { recursive: true });
+    return files;
+}
 
 export const recordApp = async (dir, info, name) => {
     const appDir = path.join(dir, apps[name]);
@@ -406,6 +468,7 @@ export const composeApp = async (runner, options, target, source, state) => {
         mode: constants.COPYFILE_FICLONE,
     });
     await fs.rm(path.join(destination, appReceipt), { force: true });
+    await copySharedAssets(source, work, app.sharedAssets || {});
     const versions =
         info.appVersions ||
         Object.fromEntries(
@@ -422,6 +485,7 @@ export const composeApp = async (runner, options, target, source, state) => {
         source: app.source,
         sourceDirty: app.sourceDirty,
         builtAt: app.builtAt,
+        sharedAssets: Object.keys(app.sharedAssets || {}),
     };
     await writeJson(path.join(work, receipt), {
         ...info,

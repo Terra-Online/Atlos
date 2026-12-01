@@ -6,13 +6,16 @@ import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { createRunner, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
+import { expiredReleaseAssets, isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
 import {
     appReceipt,
     recordApp,
     composeApp,
+    collectAppSharedAssets,
     saveSnapshot,
     hashFiles,
     verifyReferences,
+    verifyPublishedSharedAssets,
     verifyLive,
     siteUrl,
 } from './release-snapshot.mjs';
@@ -337,8 +340,9 @@ const buildSite = async (runner, options, target) => {
                 ? { VITE_AUTH_BASE: runner.env.VITE_AUTH_BASE }
                 : {}),
         });
+        let sharedAssets;
         if (name !== 'main')
-            await runner.local(`compose shared font assets for ${name}`, async () => {
+            sharedAssets = await runner.local(`compose shared assets for ${name}`, async () => {
                 const source = path.join(dir, apps[name], 'assets/fonts/shards');
                 if (await fs.access(source).then(() => true, () => false)) {
                     await fs.cp(source, path.join(dir, 'assets/fonts/shards'), { recursive: true });
@@ -347,6 +351,7 @@ const buildSite = async (runner, options, target) => {
                     for (const file of Object.keys(await hashFiles(source)))
                         if (file.endsWith('.woff2')) await fs.rm(path.join(source, file));
                 }
+                return collectAppSharedAssets(dir, name);
             });
         if (options.app && name !== 'main')
             await runner.local(`record ${name} artifact`, async () => {
@@ -356,6 +361,7 @@ const buildSite = async (runner, options, target) => {
                         target,
                         channel: options.channel,
                         resources,
+                        sharedAssets,
                         source: execFileSync('git', ['rev-parse', 'HEAD'], {
                             cwd: runner.root,
                             encoding: 'utf8',
@@ -465,7 +471,7 @@ const verifyPublish = async (runner, options, target, dir) => {
 
 const publishTransports = async (runner, options, target) => {
     const dir = distPath(runner, options, target);
-    await runner.local(
+    const info = await runner.local(
         `verify ${target}/${options.channel} full-site artifact in ${dir}`,
         () => verifyPublish(runner, options, target, dir),
     );
@@ -473,6 +479,7 @@ const publishTransports = async (runner, options, target) => {
         ...targetEnv(options, target),
         DIST_DIR: dir,
         PUBLISH_APP_PATH: options.app ? apps[options.app] : '',
+        PUBLISH_SHARED_ASSETS: JSON.stringify(info?.appVersions?.[options.app]?.sharedAssets || []),
     };
     if (target === 'cn') {
         if (options.only === 'oss')
@@ -547,22 +554,27 @@ const publish = async (runner, options, target) => {
         options,
         target,
     );
+    const previous = await store.read();
     if (options.app)
         dir = await composeApp(
             runner,
             options,
             target,
             dir,
-            await store.read(),
+            previous,
         );
     const info = await verifyArtifact(dir, options, target);
     const origin = await siteUrl(runner, options, target);
-    await verifyReferences(dir, info, origin);
+    const files = await verifyReferences(dir, info, origin);
+    if (options.only === 'pages' || options.only === 'server')
+        await verifyPublishedSharedAssets(runner, files, info, origin);
+    const assets = Object.keys(files).filter(isManagedAsset);
+    const protectedAssets = protectReleaseAssets(previous?.assets, assets);
     const id = randomUUID();
     // Once any remote mutation starts, a failed or partial transport must not
     // leave the previous baseline eligible for another standalone app publish.
     runner.signal?.throwIfAborted();
-    await store.write({ status: 'publishing', id });
+    await store.write({ status: 'publishing', id, assets: protectedAssets });
     await publishTransports(runner, { ...options, distDir: dir }, target);
     if (options.only === 'all') {
         await verifyLive(runner, dir, info, origin);
@@ -575,10 +587,24 @@ const publish = async (runner, options, target) => {
             await hashFiles(dir),
         );
         runner.signal?.throwIfAborted();
+        const now = Date.now();
+        // Only a verified full-site publish can replace all the entrypoints
+        // that may have become visible during a failed or partial publish.
+        state.assets = options.app
+            ? protectedAssets
+            : retireReleaseAssets(protectedAssets, assets, now);
         await store.write(state);
+        const expired = options.app ? [] : expiredReleaseAssets(state.assets, now);
+        if (expired.length) {
+            try {
+                await store.deleteAssets(id, expired);
+            } catch (error) {
+                console.warn(`[release] asset cleanup did not complete: ${error.message}`);
+            }
+        }
     } else {
         runner.signal?.throwIfAborted();
-        await store.write({ status: 'partial', id });
+        await store.write({ status: 'partial', id, assets: protectedAssets });
     }
 };
 

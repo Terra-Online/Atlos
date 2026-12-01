@@ -44,6 +44,8 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     await assert.rejects(fs.stat(path.join(output, 'intel/assets/404.html')), { code: 'ENOENT' });
     assert.equal(await fs.readFile(path.join(output, 'layer/index.html'), 'utf8'), '<html>layers</html>');
     assert.ok(await fs.stat(path.join(output, 'layer/assets/main.js')));
+    assert.match(await fs.readFile(path.join(output, 'layer/assets/404.html'), 'utf8'), /<title>Not found<\/title>/);
+    assert.match(await fs.readFile(path.join(output, '_headers'), 'utf8'), /^\/layer\/assets\/\*\n {2}Vary: Accept-Encoding$/m);
     assert.deepEqual(await fs.readdir(path.join(output, 'layer/regions')), ['index.json']);
     await assert.rejects(fs.stat(path.join(output, 'layer/dial/fedcba9876543210')), { code: 'ENOENT' });
     assert.match(await fs.readFile(path.join(output, '_redirects'), 'utf8'), /^\/layer \/layer\/ 302$/m);

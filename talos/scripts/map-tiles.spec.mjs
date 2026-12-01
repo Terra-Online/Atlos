@@ -3,6 +3,38 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { blit, darken } from './seo/raster.mjs';
 import { selectTileZoom } from './seo/tiles.mjs';
+import { collectTileVersions } from './tile-index.js';
+
+test('tile URL versions follow the image bytes per source and region', async (t) => {
+    const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { dirname, join } = await import('node:path');
+    const dir = await mkdtemp(join(tmpdir(), 'atlos-tile-versions-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const write = async (key, contents) => {
+        const file = join(dir, key);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, contents);
+    };
+    await write('clips/Wuling/1/2_3.webp', 'one');
+    await write('clips/Jinlong/1/2_3.webp', 'excluded');
+    await write('clips/Valley/1/2_3.webp', 'two');
+    await write('satellite/Wuling/1/2_3.webp', 'three');
+    const versions = () => collectTileVersions(dir, (region) => region === 'Jinlong');
+    const original = await versions();
+    assert.match(original.clips.Wuling, /^[A-Za-z0-9_-]{11}$/);
+    assert.equal(original.clips.Jinlong, undefined);
+    await write('clips/Wuling/1/2_3.webp', 'one');
+    await write('clips/_index/manifest.v1.json', 'regenerated');
+    assert.deepEqual(await versions(), original);
+
+    // Same key and image size, different bytes.
+    await write('clips/Wuling/1/2_3.webp', 'new');
+    const changed = await versions();
+    assert.notEqual(changed.clips.Wuling, original.clips.Wuling);
+    assert.equal(changed.clips.Valley, original.clips.Valley);
+    assert.deepEqual(changed.satellite, original.satellite);
+});
 
 test('OG uses Dijiang native level three independently of its level-two coordinate basis', async () => {
     const regions = JSON.parse(await readFile(new URL('../src/data/map/region.json', import.meta.url), 'utf8'));

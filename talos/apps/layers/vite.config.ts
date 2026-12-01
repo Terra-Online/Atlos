@@ -1,3 +1,4 @@
+import { sharedAssetsPlugin } from '../../scripts/lib/shared-assets.mjs';
 import { resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -118,6 +119,7 @@ export default defineConfig(async ({ command }) => {
         plugins: [
             faviconPlugin(),
             bundleReport('layers'),
+            sharedAssetsPlugin(assetsHost),
             {
                 name: 'layers-html-metadata',
                 transformIndexHtml: {
