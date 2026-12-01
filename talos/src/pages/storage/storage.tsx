@@ -5,7 +5,7 @@ import parse from 'html-react-parser';
 import TreeMap from '@/pages/storage/treeMap/treeMap';
 import { SquareButton } from '@/component/button/button';
 import { clearAllStorage, clearStorageItem } from '@/services/storageInspector';
-import { exportMarkerData, importMarkerData } from '@/services/markerDataTransfer';
+import { exportMarkerData, importMarkerData, markerFileAccept } from '@/services/markerDataTransfer';
 import { useDevice } from '@/platform/device';
 import { useUserRecordStore } from '@/store/userRecord';
 import { replacePointProgressFromExternal } from '@/store/history';
@@ -123,36 +123,28 @@ export const StorageSection: React.FC = () => {
   const handleExport = useCallback(() => {
     const { activePoints, activeArchives } = useUserRecordStore.getState();
     const markerState = useMarkerStore.getState();
-    exportMarkerData(activePoints, markerState.filter, markerState.selectedPoints, activeArchives);
+    void exportMarkerData(activePoints, markerState.filter, markerState.selectedPoints, activeArchives);
   }, []);
 
   const handleImport = useCallback(() => {
     fileInputRef.current?.click();
   }, []);
 
-  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const content = event.target?.result as string;
-      const success = importMarkerData(content, {
-        replacePoints: replacePointProgressFromExternal,
-        setFilter: (filter: string[]) => useMarkerStore.getState().setFilter(filter),
-        setSelected: (id: string, value: boolean) => useMarkerStore.getState().setSelected(id, value),
-        getActivePoints: () => useUserRecordStore.getState().activePoints,
-        getFilter: () => useMarkerStore.getState().filter,
-      });
-
-      if (success && useUiPrefsStore.getState().prefsMarkerProgressEnabled && typeof window !== 'undefined') {
-        window.location.reload();
-      }
-    };
-    reader.readAsText(file);
-
     // Reset input to allow importing the same file again
     e.target.value = '';
+    const success = await importMarkerData(file, {
+      replacePoints: replacePointProgressFromExternal,
+      setFilter: useMarkerStore.getState().setFilter,
+      setSelected: useMarkerStore.getState().setSelected,
+      getActivePoints: () => useUserRecordStore.getState().activePoints,
+      getFilter: () => useMarkerStore.getState().filter,
+    });
+    if (success && useUiPrefsStore.getState().prefsMarkerProgressEnabled) {
+      window.location.reload();
+    }
   }, []);
 
   return (
@@ -197,8 +189,8 @@ export const StorageSection: React.FC = () => {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".json"
-          onChange={handleFileChange}
+          accept={markerFileAccept}
+          onChange={(e) => void handleFileChange(e)}
           style={{ display: 'none' }}
         />
       </div>

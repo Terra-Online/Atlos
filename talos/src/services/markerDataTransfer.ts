@@ -1,3 +1,5 @@
+export const markerFileAccept = '.oem,.json';
+
 export {
     exportMarkerData,
     importMarkerData,

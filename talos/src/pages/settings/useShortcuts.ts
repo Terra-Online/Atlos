@@ -16,7 +16,7 @@ import { replacePointProgressFromExternal, useHistoryStore } from '@/store/histo
 import { useMarkerStore } from '@/store/marker';
 import { useUserRecordStore } from '@/store/userRecord';
 import { useUiPrefsStore } from '@/store/uiPrefs';
-import { exportMarkerData, importMarkerData } from '@/services/markerDataTransfer';
+import { exportMarkerData, importMarkerData, markerFileAccept } from '@/services/markerDataTransfer';
 import type { ZoomMap } from '@/pages/scale/scale';
 /** Build a map of id → hotkey string from config (only entries with a hotkey) */
 function hotkeyFor(id: string): string {
@@ -73,7 +73,7 @@ export function useKeyboardShortcuts(
     const handleExport = useCallback(() => {
         const { activePoints, activeArchives } = useUserRecordStore.getState();
         const { filter, selectedPoints } = useMarkerStore.getState();
-        exportMarkerData(activePoints, filter, selectedPoints, activeArchives);
+        void exportMarkerData(activePoints, filter, selectedPoints, activeArchives);
     }, []);
 
     useHotkeys(hotkeyFor('exportData'), (e) => {
@@ -83,8 +83,7 @@ export function useKeyboardShortcuts(
 
     // ── Import ──
     const handleImportFile = useCallback(async (file: File) => {
-        const content = await file.text();
-        const success = importMarkerData(content, {
+        const success = await importMarkerData(file, {
             replacePoints: replacePointProgressFromExternal,
             setFilter: useMarkerStore.getState().setFilter,
             setSelected: useMarkerStore.getState().setSelected,
@@ -100,7 +99,7 @@ export function useKeyboardShortcuts(
     useEffect(() => {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.json';
+        input.accept = markerFileAccept;
         input.style.display = 'none';
         input.addEventListener('change', () => {
             const file = input.files?.[0];

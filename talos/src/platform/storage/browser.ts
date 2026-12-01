@@ -2,6 +2,7 @@
 // Supports: localStorage, sessionStorage, cookies, IndexedDB, Cache Storage
 
 import { StateStorage } from 'zustand/middleware';
+import { decodeRecord, encodeRecord } from './record';
 
 // ----- Zustand Storage Helpers -----
 
@@ -365,15 +366,14 @@ interface LegacyMarkerExportData {
   activeArchives?: string[];
 }
 
-const formatDateTime = (): string => {
-  const now = new Date();
+const formatDateTime = (now: Date): string => {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
   const hours = String(now.getHours()).padStart(2, '0');
   const minutes = String(now.getMinutes()).padStart(2, '0');
   const seconds = String(now.getSeconds()).padStart(2, '0');
-  return `${year}-${month}-${day}_${hours}-${minutes}-${seconds}`;
+  return `${year}${month}${day}T${hours}${minutes}${seconds}`;
 };
 
 export const isValidMarkerExportData = (data: unknown): data is MarkerExportData | LegacyMarkerExportData => {
@@ -389,33 +389,41 @@ export const isValidMarkerExportData = (data: unknown): data is MarkerExportData
   );
 };
 
-export const exportMarkerData = (
+export const exportMarkerData = async (
   activePoints: string[],
   filter: string[],
   selectedPoints: string[],
   activeArchives: string[],
-): void => {
+): Promise<void> => {
+  const now = new Date();
   const exportData: MarkerExportData = {
     version: 4,
-    timestamp: Date.now(),
+    timestamp: now.getTime(),
     activePoints: activePoints.map(id => String(id)),
     filter,
     selectedPoints: selectedPoints.map(id => String(id)),
     activeArchives,
   };
 
-  const json = JSON.stringify(exportData, null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
+  const blob = await encodeRecord(JSON.stringify(exportData));
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `oem-marker-data-${formatDateTime()}.json`;
+  a.download = `OEM-RECORD_${formatDateTime(now)}.oem`;
   a.click();
   URL.revokeObjectURL(url);
 };
 
-export const importMarkerData = (
-  content: string,
+// FileReader honors the UTF-16 BOM in OEM records and defaults to UTF-8 for legacy JSON.
+const readBackup = (file: Blob) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result as string);
+  reader.onerror = () => reject(reader.error ?? new Error('Cannot read backup'));
+  reader.readAsText(file);
+});
+
+export const importMarkerData = async (
+  source: Blob | string,
   callbacks: {
     replacePoints: (ids: string[], archiveIds?: string[]) => void;
     setFilter: (filter: string[]) => void;
@@ -423,9 +431,10 @@ export const importMarkerData = (
     getActivePoints?: () => string[];
     getFilter?: () => string[];
   }
-): boolean => {
+): Promise<boolean> => {
   try {
-    const data: unknown = JSON.parse(content);
+    const content = (typeof source === 'string' ? source : await readBackup(source)).trimStart();
+    const data: unknown = JSON.parse(content.startsWith('{') ? content : await decodeRecord(content));
     
     if (!isValidMarkerExportData(data)) {
       console.error('Invalid import file format');
