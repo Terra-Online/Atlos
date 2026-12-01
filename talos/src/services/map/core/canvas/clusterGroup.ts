@@ -2,6 +2,7 @@ import L from 'leaflet';
 import { ViewportMarker } from '@/services/map/core/canvas/markerViewport';
 import { canvasSurface } from '@/services/map/core/canvas/canvasMarkerSurface';
 import { SpatialClusterCache } from '@/services/map/core/canvas/spatialClusters';
+import { getMarkerState, setMarkerState } from '@/services/map/core/canvas/markerModel';
 
 export interface CanvasClusterOptions extends L.LayerOptions {
   expandOnClick?: boolean;
@@ -15,6 +16,15 @@ export class CanvasClusterMarker extends ViewportMarker {
     super(position, { keyboard: true, bubblingMouseEvents: false });
     this.options.icon = group.options.iconCreateFunction(this);
     this.on('click', () => group.expand(this));
+  }
+  override onAdd(map: L.Map): this {
+    // A cached zoom layout can return after its members' progress has changed.
+    this.syncCompletion();
+    return super.onAdd(map);
+  }
+  syncCompletion(): void {
+    const completed = this.children.every(child => getMarkerState(child).completed);
+    setMarkerState(this, { checked: completed, completed });
   }
   getChildCount(): number { return this.children.length; }
   getAllChildMarkers(): L.Marker[] { return [...this.children]; }
