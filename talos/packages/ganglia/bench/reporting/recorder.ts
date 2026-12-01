@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
-import { classify, type Verification } from '#@/bench/outcome.ts';
+import { classify } from '#@/bench/outcome.ts';
 import type { BenchmarkRun } from '#@/bench/reporting/run.ts';
 import type { Scenario } from '#@/bench/scenario.ts';
 import type { RouteResult, SolverSettings } from '#@/src/solver/contract.ts';
@@ -38,14 +38,13 @@ const inputDigests = (scenario: Scenario, dataRoot: string) =>
 
 function measuredAttempt(
   result: RouteResult,
-  verification: Verification['verification'],
   matchesExpectation?: boolean,
 ): CaseResult['attempts'][number] {
   const solveMs = 'solveWallMs' in result.diagnostics ? result.diagnostics.solveWallMs : undefined;
   if (typeof solveMs !== 'number' || !Number.isFinite(solveMs) || solveMs < 0)
     throw new Error('Worker result is missing a valid solve time');
   const status = classify(result);
-  const evidence = { solveMs, verification, matchesExpectation };
+  const evidence = { solveMs, matchesExpectation };
   if (status === 'success' && result.route.status === 'complete')
     return { ...evidence, status, routeCostSeconds: result.route.cost };
   if (status === 'success') throw new Error('Successful attempt is missing its complete route');
@@ -105,15 +104,8 @@ export function recordRun({ solverSettings, measurement, scenarios, ...identity 
       target.training = scenario.training.map(({ id, query }) => ({ caseId: id, query }));
       for (const item of scenario.cases) cases.get(item.id)!.query = item.query;
       return {
-        attempt(
-          item: { id: string },
-          result: RouteResult,
-          verification: Verification,
-          matchesExpectation?: boolean,
-        ) {
-          cases
-            .get(item.id)!
-            .attempts.push(measuredAttempt(result, verification.verification, matchesExpectation));
+        attempt(item: { id: string }, result: RouteResult, matchesExpectation?: boolean) {
+          cases.get(item.id)!.attempts.push(measuredAttempt(result, matchesExpectation));
         },
         finish() {
           target.inputChanged = !isDeepStrictEqual(fileDigests, inputDigests(scenario, dataRoot));

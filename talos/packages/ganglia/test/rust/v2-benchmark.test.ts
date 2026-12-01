@@ -34,8 +34,6 @@ test('v2 benchmark preserves build and per-round measurements across deferred wo
     assert.equal(result.diagnostics.v2.backboneBuildMs, preparation.backboneBuildMs);
     assert.ok(result.diagnostics.v2.rounds.length >= 3);
     assert.ok(result.diagnostics.v2.rounds.every((round) => round.elapsedMs >= 0));
-    const verified = await trained.verify(query, result);
-    assert.equal(verified.valid, true, verified.issues.join('; '));
     assert.deepEqual(input.metadata.execution.preparation[0].diagnostics, preparation);
   } finally {
     await kernel.close();

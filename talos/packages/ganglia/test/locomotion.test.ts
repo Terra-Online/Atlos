@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Vec3 } from '#@/src/geometry.ts';
+import { createLocomotionRules } from '#@/src/model/locomotion.ts';
 import type { Segment } from '#@/src/movement.ts';
 import { sampleJourney } from '#@/src/playback.ts';
 import type { Route } from '#@/src/route.ts';
@@ -43,6 +44,32 @@ const line = (length: number): Extract<Route, { status: 'complete' }> =>
   ]);
 const near = (actual: number, expected: number) =>
   assert.ok(Math.abs(actual - expected) < 1e-8, `${actual} != ${expected}`);
+
+test('shared locomotion executes chosen controls and carries stamina across blocks', () => {
+  const rules = createLocomotionRules({
+    speed: 5,
+    sprintSpeed: 8,
+    sprintAcceleration: 10,
+    stamina: {
+      capacity: 10,
+      initial: 10,
+      activationCost: 4,
+      sprintDrain: 1,
+      recoveryRate: 0,
+      recoveryDelay: 0,
+      reserve: 0,
+    },
+  });
+  const block = line(10).segments;
+  const run = rules.advance(block, rules.initial(), { allowSprint: false, allowDash: false })!;
+  const sprint = rules.advance(block, rules.initial(), { allowSprint: true, allowDash: false })!;
+  assert.equal(run.state.energy, 10);
+  assert.ok(sprint.state.energy < 6);
+  assert.ok(sprint.duration < run.duration);
+  const continuation = rules.advance(block, sprint.state, { allowSprint: true, allowDash: false })!;
+  assert.ok(continuation.state.energy < sprint.state.energy);
+  assert.ok(continuation.state.energy > sprint.state.energy - 4);
+});
 
 test('sprint timing integrates acceleration and supplies matching playback samples', () => {
   const result = retimeGroundRoute(line(13), options);

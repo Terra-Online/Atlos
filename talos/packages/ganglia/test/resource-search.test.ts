@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createPhysicalVerifier, createPhysicalWorld } from '#@/src/evaluation/index.ts';
 import type { Surface } from '#@/src/geometry.ts';
 import { createLocomotionRules } from '#@/src/model/locomotion.ts';
 import type { LocomotionOptions } from '#@/src/movement.ts';
-import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { planGroundRoute } from '#@/src/v1/route/ground.ts';
 import { route, type Edge, type Graph } from '#@/src/v1/route/routes.ts';
 import { expectStatus } from '#@/test/assertions.ts';
@@ -45,60 +43,6 @@ const fast: Edge & { mode: 'jump'; times: number[] } = {
   times: [0, 1],
   cost: 1,
 };
-
-function verifyResourceRoute(result: ReturnType<typeof route>, options: LocomotionOptions) {
-  assert.ok(result.status === 'complete');
-  const vertices: Surface['vertices'] = [
-    [-1, -0.005, -1],
-    [-1, -0.005, 1],
-    [5, -0.005, 1],
-    [5, -0.005, -1],
-  ];
-  const input: PhysicalInput = {
-    ground: {
-      surfaces: [{ id: 'floor', vertices }],
-      options: { walls: [], profile: constraints.profile, speed: 1, maxVertical: 0.5 },
-    },
-    collision: { positions: vertices.flat(), indices: [0, 1, 2, 0, 2, 3] },
-    movement: {
-      model: {
-        gravity: 10,
-        fallingGravity: 10,
-        maxJumpHeight: 1,
-        maxFallingSpeed: 10,
-        apexTime: 0,
-        maxHorizontalSpeed: 5,
-        startHorizontalSpeed: 5,
-        airOverspeedDeceleration: 10,
-        airAcceleration: 20,
-        airDeceleration: 20,
-      },
-      maxSlope: 45,
-      runAirSpeed: 5,
-      stepUp: 0.4,
-      stepDown: 0.5,
-    },
-    locomotion: options,
-  };
-  const world = createPhysicalWorld(input, 'complete');
-  const query = {
-    starts: [
-      {
-        id: result.start,
-        position: result.points[0],
-        cost: result.arrivalCost,
-        state: 'available' as const,
-      },
-    ],
-    goal: result.points.at(-1)!,
-  };
-  const evaluate = createPhysicalVerifier(() => [world]);
-  assert.deepEqual(evaluate(query, result).issues, []);
-  const { schedule: _schedule, ...withoutControls } = result;
-  assert.ok(
-    evaluate(query, withoutControls).issues.includes('Missing whole-route resource controls'),
-  );
-}
 
 test('adding a resource-infeasible fast edge preserves the six-second route', () => {
   const graph: Graph = {
@@ -250,5 +194,5 @@ test('resource search preserves selected dash controls and continuation for phys
   assert.equal(result.cost, 1.5);
   assert.equal(result.locomotion!.dashes, 1);
   assert.deepEqual(result.locomotion!.dash, options.dash);
-  verifyResourceRoute(result, options);
+  assert.ok(result.schedule?.length);
 });

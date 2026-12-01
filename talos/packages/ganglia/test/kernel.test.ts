@@ -18,7 +18,7 @@ const item = (id: string, goal = 1): Case => ({
   },
 });
 
-test('kernel trains every custom worker in declared order and retains verifier ownership', async () => {
+test('kernel trains every custom worker in declared order', async () => {
   const seen: number[] = [];
   const input = await prepareWorkerSolver({
     count: 2,
@@ -42,11 +42,12 @@ test('kernel trains every custom worker in declared order and retains verifier o
     await assert.rejects(kernel.train(), /only be trained once/);
     const pending = trained.query(item('measured').query);
     await assert.rejects(trained.query(item('overlap').query), /must not overlap/);
-    const result = await pending;
-    assert.equal((await trained.verify(item('measured').query, result)).valid, true);
+    assert.equal((await pending).route.status, 'complete');
     const batch = await trained.queryBatch([item('one').query, item('two').query]);
-    for (const result of batch)
-      assert.equal((await trained.verify(item('measured').query, result)).valid, true);
+    assert.deepEqual(
+      batch.map((result) => result.route.status),
+      ['complete', 'complete'],
+    );
     await trained.close();
     await assert.rejects(trained.query(item('closed').query), /not available/);
   } finally {

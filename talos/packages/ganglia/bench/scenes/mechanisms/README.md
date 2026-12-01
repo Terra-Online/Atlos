@@ -6,17 +6,15 @@ game assets, profiles and private config local.
 
 ## Choose the runner
 
-Use `pnpm benchmark:mechanisms --adapter ganglia-v1-ts` for service measurements.
-The runner opens one physical pack per selected scene, loads scenarios, trains/freezes their kernels,
-then scores routes and independently replays complete results. The beta replay
-result is reported separately and does not gate search completion or acceptance. The CLI defaults
-to Rust, so select TS explicitly. Before starting workers, the runner checks the
-required input paths for all selected scenarios and reports missing paths together.
+Use `pnpm benchmark:mechanisms --adapter ganglia-v1-ts` for v1 service
+measurements and `--adapter ganglia-v2` for v2. The runner checks all input
+paths before starting workers. It opens one physical pack per selected scene,
+prepares each scenario, and records search outcomes, solve times and modeled
+route costs.
 
-`bench/mechanism-run.ts --mode physical-diagnostic` is an optional older per-case
-TS diagnostic without service training or independent whole-route replay. Its
-reports have a different preparation/timing contract and cannot substitute for
-service acceptance.
+Use `bench/mechanism-run.ts --mode physical-diagnostic` to diagnose individual
+cases with the TypeScript solver. Use `benchmark:mechanisms` for service
+acceptance.
 
 `progress.json` and `progress.html` contain a mixed-revision historical census.
 

@@ -14,3 +14,4 @@ export { createLocomotionRules } from '#@/src/model/locomotion.ts';
 export type { LocomotionState } from '#@/src/model/locomotion.ts';
 export { validateMotion } from '#@/src/model/motion.ts';
 export type { LocomotionModel, JumpModel, InteractionGoal, Segment } from '#@/src/movement.ts';
+export { createPhysicalWorld, type PhysicalWorld, type Coverage } from '#@/src/model/world.ts';

@@ -267,7 +267,6 @@ if (values.help) {
         });
         const endToEndMs = performance.now();
         recorded.finish();
-        const solverLifecycleMs = endToEndMs - report.verificationWallMs;
         const holdoutCatalogs = prepared.catalogs();
         if ((await sourceHash(root, sourceDirectories, sourceFiles)) !== sourceSha256)
           throw new Error('Benchmark source changed during measurement; discard this run');
@@ -304,10 +303,10 @@ if (values.help) {
             runtimeWarmupMs: report.warmup.wallMs,
             catalogTrainingMs: catalogTraining?.wallMs ?? 0,
             endToEndMs,
-            solverLifecycleMs,
+            solverLifecycleMs: endToEndMs,
             successfulQueries: report.batch.successfulQueries,
             solverLifecycleSuccessfulQueriesPerSecond:
-              report.batch.successfulQueries / (solverLifecycleMs / 1000),
+              report.batch.successfulQueries / (endToEndMs / 1000),
             endToEndSuccessfulQueriesPerSecond:
               report.batch.successfulQueries / (endToEndMs / 1000),
             browserArtifacts: null,
@@ -334,7 +333,7 @@ if (values.help) {
               }
             : {}),
           policy:
-            'One run-level configuration is reused. Suite-declared catalog training runs identically in every worker and freezes before measurement. There is no runtime warmup; the first post-training query and every measured round count. Decoded input loading is separate from adapter/source validation, resource indexing and factory preparation. Repeatability compares measured rounds. Existing immutable preparation, geometry proofs and frozen catalog data are reused by the same solver; lazy work remains inside query time. Every dispatched query, including training, receives a cooperative cancellation request at the configured benchmark cutoff. The worker exits the query at its next checkpoint; no grace-period kill or replacement occurs. Cancellation tail time remains measured. Queueing and initial worker setup are outside that deadline; service, queue and response times are separate. Workers retain their trained state across query cancellation. End-to-end time starts at Node process time origin and ends after solver shutdown, including loading, preparation, training, all measured rounds and cooperative shutdown. Observed end-to-end time includes beta verification; solver lifecycle timing subtracts its non-overlapping wall intervals for comparisons. Final source re-verification and report formatting are excluded. Per-worker phase timers overlap and must not be summed into wall time. Memory peaks are sampled. Browser index transfer, restoration and browser execution are unmeasured. OS scheduling/JIT/GC uncontrolled.',
+            'One run-level configuration is reused. Suite-declared catalog training runs identically in every worker and freezes before measurement. There is no runtime warmup; the first post-training query and every measured round count. Decoded input loading is separate from adapter/source validation, resource indexing and factory preparation. Repeatability compares measured rounds. Existing immutable preparation, geometry proofs and frozen catalog data are reused by the same solver; lazy work remains inside query time. Every dispatched query, including training, receives a cooperative cancellation request at the configured benchmark cutoff. The worker exits the query at its next checkpoint; no grace-period kill or replacement occurs. Cancellation tail time remains measured. Queueing and initial worker setup are outside that deadline; service, queue and response times are separate. Workers retain their trained state across query cancellation. End-to-end time starts at Node process time origin and ends after solver shutdown, including loading, preparation, training, all measured rounds and cooperative shutdown. Final source digest check and report formatting are excluded. Per-worker phase timers overlap and must not be summed into wall time. Memory peaks are sampled. Browser index transfer, restoration and browser execution are unmeasured. OS scheduling/JIT/GC uncontrolled.',
           ...report,
           ...(comparison && referenceBytes
             ? {
@@ -355,7 +354,7 @@ if (values.help) {
                   referenceSolverLifecycleMs !== undefined &&
                   Number.isFinite(referenceSolverLifecycleMs) &&
                   referenceSolverLifecycleMs > 0
-                    ? { solverLifecycleSpeedup: referenceSolverLifecycleMs / solverLifecycleMs }
+                    ? { solverLifecycleSpeedup: referenceSolverLifecycleMs / endToEndMs }
                     : {
                         solverLifecycleSpeedupUnavailableReason:
                           timingUnavailableReason ??

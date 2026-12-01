@@ -9,7 +9,7 @@ import { retimeGroundRoute } from '#@/src/v1/resource/locomotion.ts';
 
 /** Navigation heights are a search representation. Construct actual capsule-foot
  * paths before assigning resource clocks, so slope correction cannot supply free
- * distance or airborne launch height. The verifier never performs this repair. */
+ * distance or airborne launch height. */
 export function executeRoute(route: Route, query: RouteQuery, snapshot: PhysicalWorld): Route {
   if (route.status !== 'complete') return route;
   const physical = snapshot.configured(route.placements);

@@ -15,17 +15,20 @@ const count = z.int().positive();
 const duration = z.number().nonnegative();
 const attempt = {
   solveMs: duration,
-  verification: z.enum(['valid', 'invalid', 'error', 'not-run']),
+  // Accept the field on saved reports, then discard it from the decoded attempt.
+  verification: z.enum(['valid', 'invalid', 'error', 'not-run']).optional(),
   matchesExpectation: z.boolean().optional(),
 };
-const attemptSchema = z.discriminatedUnion('status', [
-  z.strictObject({ ...attempt, status: z.literal('success'), routeCostSeconds: duration }),
-  z.strictObject({
-    ...attempt,
-    status: z.enum(['no-route', 'timeout', 'error']),
-    reason: z.string().optional(),
-  }),
-]);
+const attemptSchema = z
+  .discriminatedUnion('status', [
+    z.strictObject({ ...attempt, status: z.literal('success'), routeCostSeconds: duration }),
+    z.strictObject({
+      ...attempt,
+      status: z.enum(['no-route', 'timeout', 'error']),
+      reason: z.string().optional(),
+    }),
+  ])
+  .transform(({ verification: _legacy, ...result }) => result);
 const caseSchema = z.strictObject({
   caseId: id,
   query: routeQuerySchema.nullable(),

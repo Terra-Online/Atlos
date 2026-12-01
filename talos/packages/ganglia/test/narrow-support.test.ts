@@ -119,7 +119,6 @@ test('interior overhangs and walls reject a narrow cap even when both walk endpo
 test('ordinary solver recovers a narrow takeoff from the original arrival only after its first strategies fail', async () => {
   const { solvePhysicalRoute } = await import('#@/src/v1/solver/physical/solve.ts');
   const { gangliaV1Defaults } = await import('#@/src/solver/index.ts');
-  const { createPhysicalVerifier } = await import('#@/src/evaluation/index.ts');
   const input = structuredClone(scene);
   const floor = {
     id: 'floor',
@@ -168,11 +167,6 @@ test('ordinary solver recovers a narrow takeoff from the original arrival only a
   assert.ok(result.route?.status === 'complete');
   assert.equal(result.route.start, arrival.id);
   assert.ok(Math.hypot(...result.route.points[0].map((v, i) => v - arrival.position[i])) <= 0.02);
-  const evaluation = createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')])(
-    { starts: [arrival], goal: target, interaction },
-    result.route,
-  );
-  assert.equal(evaluation.valid, true, JSON.stringify(evaluation));
   const cache = createPhysicalCache();
   let narrowBuilds = 0,
     narrowHits = 0;

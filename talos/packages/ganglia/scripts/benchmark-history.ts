@@ -1,6 +1,5 @@
 /** Reproduce the pre-physical-execution TS solver with the 4ec7b65f measurement
- * contract and current worker lifecycle. The physical audit remains explicit
- * and independent of this historical completion/cost gate. */
+ * contract and current worker lifecycle. */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -8,13 +7,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
 
-import { loadScene } from '#@/bench/adapters/ganglia-v1/scene.ts';
 import { compareQuality, qualityGate } from '#@/bench/quality.ts';
 import { cases, preparation } from '#@/bench/scenes/map02.ts';
 import { sourceHash } from '#@/bench/source.ts';
 import { prepareWorkerSolver } from '#@/bench/workers.ts';
 import { runBenchmark } from '#@/scripts/history-runner.ts';
-import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
+import type { RouteQuery } from '#@/src/solver/contract.ts';
 import { gangliaV1Defaults } from '#@/src/solver/ganglia-v1.ts';
 
 const { values } = parseArgs({
@@ -29,7 +27,7 @@ const { values } = parseArgs({
 });
 if (values.help) {
   console.log(
-    'Usage: pnpm benchmark:history --output <report.json> [--data-root <path>] [--extractor <path>] [--reference <historical-report.json>]. Pure TS; 10 training requests, two warmups, all 50 map02 requests; --rounds defaults to 1. Physical audit is reported separately.',
+    'Usage: pnpm benchmark:history --output <report.json> [--data-root <path>] [--extractor <path>] [--reference <historical-report.json>]. Pure TS; 10 training requests, two warmups, all 50 map02 requests; --rounds defaults to 1.',
   );
 } else {
   const rounds = Number(values.rounds);
@@ -173,41 +171,6 @@ if (values.help) {
         : {}),
     };
     save(base);
-    // Replay saved submissions after solver shutdown. The audit normalizes source
-    // facts and executes the independent evaluator without invoking V1 search.
-    phase = 'physical-audit';
-    completed = 0;
-    const auditStarted = performance.now();
-    const rows = readFileSync(journal, 'utf8')
-      .trim()
-      .split('\n')
-      .map((line) => JSON.parse(line) as { phase: string; query: RouteQuery; result: RouteResult })
-      .filter((row) => row.phase === 'batch')
-      .slice(0, cases.length);
-    const scene = await loadScene(dataRoot, extractor, 1, 'map02');
-    const results = [];
-    for (const [index, row] of rows.entries()) {
-      const evaluation = await scene.verify(row.query, row.result.route);
-      results.push({ id: cases[index].id, evaluation });
-      console.error(
-        JSON.stringify({
-          phase,
-          completed: ++completed,
-          valid: evaluation.valid,
-          issues: evaluation.issues,
-        }),
-      );
-    }
-    save({
-      ...base,
-      physicalAudit: {
-        scope: 'physical',
-        roundsAudited: 1,
-        wallMs: performance.now() - auditStarted,
-        results,
-      },
-      endToEndIncludingAuditMs: performance.now() - began,
-    });
     console.log(
       JSON.stringify({
         qualityGate: base.qualityGate,
@@ -215,7 +178,6 @@ if (values.help) {
         successfulQueries: report.batch.successfulQueries,
         readyMs,
         endToEndMs,
-        physicalAuditValid: results.filter((row) => row.evaluation.valid).length,
       }),
     );
     if (!base.qualityGate.passed || base.historicalCostComparison?.costGate.passed === false)

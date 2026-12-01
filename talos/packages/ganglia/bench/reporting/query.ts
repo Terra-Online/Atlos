@@ -61,7 +61,6 @@ const schema = `
     status TEXT NOT NULL,
     solve_ms REAL NOT NULL,
     route_cost_seconds REAL,
-    verification TEXT NOT NULL,
     matches_expectation INTEGER,
     reason TEXT,
     PRIMARY KEY (run_id, scenario_id, case_id, round),
@@ -101,7 +100,7 @@ function importRun(db: DatabaseSync, runId: 'baseline' | 'candidate', report: un
     );
     const scenarioRow = db.prepare('INSERT INTO scenarios VALUES (?, ?, ?, ?, ?, ?, ?)');
     const caseRow = db.prepare('INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-    const attemptRow = db.prepare('INSERT INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+    const attemptRow = db.prepare('INSERT INTO attempts VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     for (const [position, scenario] of run.scenarios.entries()) {
       const { scenarioId } = scenario;
       scenarioRow.run(
@@ -134,7 +133,6 @@ function importRun(db: DatabaseSync, runId: 'baseline' | 'candidate', report: un
             attempt.status,
             attempt.solveMs,
             attempt.status === 'success' ? attempt.routeCostSeconds : null,
-            attempt.verification,
             attempt.matchesExpectation === undefined ? null : Number(attempt.matchesExpectation),
             attempt.status === 'success' ? null : (attempt.reason ?? null),
           );
@@ -195,10 +193,6 @@ const strictQuery = `
   SELECT b.scenario_id || ' / ' || b.case_id AS "Case",
     b.round AS "Round",
     b.status || ' → ' || c.status ||
-    (CASE WHEN b.verification IN ('invalid', 'error') OR c.verification IN ('invalid', 'error')
-        OR (b.status = 'success' AND c.status = 'success' AND b.verification <> c.verification)
-      THEN ' · verification: ' || b.verification || ' → ' || c.verification
-      ELSE '' END) ||
     (CASE WHEN b.matches_expectation = 0 OR c.matches_expectation = 0
       THEN ' · expectation missed (' ||
         CASE WHEN b.matches_expectation = 0 AND c.matches_expectation = 0 THEN 'both'

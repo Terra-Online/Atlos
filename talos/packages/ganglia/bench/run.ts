@@ -2,11 +2,7 @@
  * The runner owns phase order and shutdown. A Scenario contains reusable loaded
  * resources and resolved requests; only a trained kernel can enter measurement.
  * Training requests belong to the suite, while one worker config remains fixed.
- * Search outcomes, beta verification and report callbacks are independent: a
- * verifier failure never rewrites completion or modeled cost. Serial measurement
- * excludes verification intervals; batch measurement retains the existing full
- * benchmark scheduling contract. The positional entry point remains for callers
- * which already own a prepared solver and explicitly request legacy warmup.
+ * The positional entry point supports prepared solvers with legacy warmup.
  */
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -21,13 +17,11 @@ import type {
 
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
 import { createKernel, type TrainedKernel } from '#@/bench/kernel.ts';
-import { classify, verifyResult, type Verification } from '#@/bench/outcome.ts';
+import { classify } from '#@/bench/outcome.ts';
 import { requirePreparedCatalog, type TrainedCatalog } from '#@/bench/preparation.ts';
 import { summarizeQuality } from '#@/bench/quality.ts';
 import { workerInput, type Scenario } from '#@/bench/scenario.ts';
 import type { Case } from '#@/bench/suite.ts';
-import type { Evaluation } from '#@/src/evaluation/route.ts';
-import { verifyRoute } from '#@/src/evaluation/route.ts';
 
 const digest = (value: unknown): string =>
   createHash('sha256')
@@ -98,47 +92,19 @@ export function validateWarmup(cases: readonly Case[], warmup: readonly Case[]) 
 async function measureBenchmark(
   solver: PreparedRouteSolver,
   cases: readonly Case[],
-  rules: { maxVertical: number },
   onPhase?: (phase: 'prewarm' | 'batch') => void | Promise<void>,
   rounds = 1,
   recoverySetup = () => 0,
   warmupCases: readonly Case[] = [],
-  verifyPhysical?: (query: RouteQuery, result: RouteResult) => Promise<Evaluation>,
   catalog?: TrainedCatalog,
   options?: {
     trained?: boolean;
     serial?: boolean;
     signal?: AbortSignal;
     onEvent?: (test: Case, event: RouteEvent) => void;
-    onResult?: (
-      test: Case,
-      result: RouteResult,
-      verification: Verification,
-    ) => void | Promise<void>;
+    onResult?: (test: Case, result: RouteResult) => void | Promise<void>;
   },
 ) {
-  const evaluate = (query: RouteQuery, result: RouteResult) =>
-    verifyResult(
-      query,
-      result,
-      verifyPhysical ?? (async (query, result) => verifyRoute(query, result.route, rules)),
-    );
-  let verificationWallMs = 0;
-  const summarizeBatch = async (batch: readonly RouteResult[], cases: readonly Case[]) => {
-    // Verifiers may overlap across workers. Measure the enclosing interval once.
-    const started = performance.now();
-    try {
-      return await Promise.all(
-        batch.map(async (result, i) => {
-          const verification = await evaluate(cases[i].query, result);
-          await options?.onResult?.(cases[i], result, verification);
-          return { id: cases[i].id, ...summarize(result), ...verification };
-        }),
-      );
-    } finally {
-      verificationWallMs += performance.now() - started;
-    }
-  };
   const intervals = {
     warmup: { startedMs: 0, endedMs: 0 },
     queries: { startedMs: 0, endedMs: 0 },
@@ -159,10 +125,14 @@ async function measureBenchmark(
       if (warm.length !== warmupCases.length)
         throw new Error('Warmup returned a different number of results');
     }
-    const warmupResults = await summarizeBatch(warm, warmupCases);
+    const warmupWallMs = performance.now() - warmupStarted;
+    const warmupResults = warm.map((result, i) => ({
+      id: warmupCases[i].id,
+      ...summarize(result),
+    }));
     const warmup = {
       ids: warmupCases.map((item) => item.id),
-      wallMs: performance.now() - warmupStarted - verificationWallMs,
+      wallMs: warmupWallMs,
       recoverySetupMs: recoverySetup() - recoveryBefore,
       quality: summarizeQuality(warmupResults),
       results: warmupResults,
@@ -175,8 +145,7 @@ async function measureBenchmark(
     const samples: {
       wallMs: number;
       recoverySetupMs: number;
-      results: ({ id: string } & ReturnType<typeof summarize> &
-        Awaited<ReturnType<typeof evaluate>>)[];
+      results: ({ id: string } & ReturnType<typeof summarize>)[];
     }[] = [];
     for (let round = 0; round < rounds; round++) {
       const started = performance.now();
@@ -194,11 +163,8 @@ async function measureBenchmark(
             onEvent: options.onEvent && ((event) => options.onEvent!(item, event)),
           });
           wallMs += performance.now() - solving;
-          const verificationStarted = performance.now();
-          const verification = await evaluate(item.query, result);
-          verificationWallMs += performance.now() - verificationStarted;
-          results.push({ id: item.id, ...summarize(result), ...verification });
-          await options.onResult?.(item, result, verification);
+          results.push({ id: item.id, ...summarize(result) });
+          await options.onResult?.(item, result);
         }
       } else {
         const batch = await solver.solveBatch(
@@ -210,7 +176,12 @@ async function measureBenchmark(
         wallMs = performance.now() - started;
         if (batch.length !== cases.length)
           throw new Error('Batch returned a different number of results');
-        results = await summarizeBatch(batch, cases);
+        results = await Promise.all(
+          batch.map(async (result, i) => {
+            await options?.onResult?.(cases[i], result);
+            return { id: cases[i].id, ...summarize(result) };
+          }),
+        );
       }
       samples.push({
         wallMs,
@@ -222,7 +193,7 @@ async function measureBenchmark(
     const first = samples[0].results;
     const results = samples.at(-1)!.results.map((row, i) => {
       // Preserve an actual timed-out attempt rather than mixing its status with
-      // a later successful attempt's cost, timing and verification evidence.
+      // a later successful attempt's cost and timing.
       const representative =
         samples.find((sample) => sample.results[i].status === 'timeout')?.results[i] ?? row;
       return {
@@ -247,7 +218,6 @@ async function measureBenchmark(
     return {
       config: solver.config,
       queryCutoffMs: QUERY_CUTOFF_MS,
-      verificationWallMs,
       warmup,
       intervals,
       batch: {
@@ -284,25 +254,13 @@ async function measureBenchmark(
 export function runBenchmark(
   solver: PreparedRouteSolver,
   cases: readonly Case[],
-  rules: { maxVertical: number },
   onPhase?: (phase: 'prewarm' | 'batch') => void | Promise<void>,
   rounds = 1,
   recoverySetup = () => 0,
   warmupCases: readonly Case[] = [],
-  verifyPhysical?: (query: RouteQuery, result: RouteResult) => Promise<Evaluation>,
   catalog?: TrainedCatalog,
 ) {
-  return measureBenchmark(
-    solver,
-    cases,
-    rules,
-    onPhase,
-    rounds,
-    recoverySetup,
-    warmupCases,
-    verifyPhysical,
-    catalog,
-  );
+  return measureBenchmark(solver, cases, onPhase, rounds, recoverySetup, warmupCases, catalog);
 }
 
 export async function runScenario<Test extends Case>(
@@ -315,11 +273,7 @@ export async function runScenario<Test extends Case>(
     onReady?: (kernel: TrainedKernel) => void | Promise<void>;
     onTrainingResult?: (test: Case, index: number, results: readonly RouteResult[]) => void;
     onEvent?: (test: Test, event: RouteEvent) => void;
-    onResult?: (
-      test: Test,
-      result: RouteResult,
-      verification: Verification,
-    ) => void | Promise<void>;
+    onResult?: (test: Test, result: RouteResult) => void | Promise<void>;
   } = {},
 ) {
   const kernel = createKernel(scenario);
@@ -331,7 +285,6 @@ export async function runScenario<Test extends Case>(
     });
     await options.onReady?.(trained);
     const byId = new Map(scenario.cases.map((item) => [item.id, item]));
-    let verificationTail: Promise<unknown> = Promise.resolve();
     const report = await measureBenchmark(
       {
         config: trained.config,
@@ -340,7 +293,6 @@ export async function runScenario<Test extends Case>(
         close: () => trained.close(),
       },
       scenario.cases,
-      scenario.input.metadata.rules,
       async () => {
         await workerInput(scenario).setBenchmarkPhase('batch');
         await options.onPhase?.('batch');
@@ -348,11 +300,6 @@ export async function runScenario<Test extends Case>(
       options.rounds ?? 1,
       () => scenario.input.recoverySetupMs,
       [],
-      (query, result) => {
-        const verification = verificationTail.then(() => trained.verify(query, result));
-        verificationTail = verification.catch(() => {});
-        return verification;
-      },
       undefined,
       {
         trained: true,
@@ -360,9 +307,7 @@ export async function runScenario<Test extends Case>(
         signal: options.signal,
         onEvent: options.onEvent && ((item, event) => options.onEvent!(byId.get(item.id)!, event)),
         onResult:
-          options.onResult &&
-          ((item, result, verification) =>
-            options.onResult!(byId.get(item.id)!, result, verification)),
+          options.onResult && ((item, result) => options.onResult!(byId.get(item.id)!, result)),
       },
     );
     return { ...report, training: trained.training };

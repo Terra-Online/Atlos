@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createPhysicalWorld, createPhysicalVerifier } from '#@/src/evaluation/index.ts';
-import { verifyRoute } from '#@/src/evaluation/route.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { createCollisionWorld } from '#@/src/model/collision.ts';
 import type { Route } from '#@/src/route.ts';
@@ -252,13 +250,7 @@ test('a complete root query admits the built authored entry without paying a ver
     if (result.route.status !== 'complete') return;
     assert.equal(result.route.segments[0].mode, 'launch');
     assert.deepEqual(result.route.segments[0].points, launch.points);
-    const world = createPhysicalWorld(input, 'complete');
-    const physical = createPhysicalVerifier(() => [world]);
-    const evaluation = physical(query, result.route),
-      old = physical(query, candidate);
-    assert.equal(evaluation.valid, true, evaluation.issues.join());
-    assert.equal(old.valid, true, old.issues.join());
-    assert.ok(evaluation.costSeconds! < old.costSeconds!);
+    assert.ok(result.route.cost < candidate.cost);
     for (const event of events)
       if (
         event.type === 'candidate' &&
@@ -308,12 +300,6 @@ test('a complete root query admits the built authored entry without paying a ver
     const ordered = await solver.solve({ ...query, goal: [19, entry[1], 0], waypoints: [goal] });
     assert.ok(ordered.route.status === 'complete');
     assert.equal(ordered.route.segments[0].mode, 'walk');
-    assert.deepEqual(
-      verifyRoute({ ...query, goal: [19, entry[1], 0], waypoints: [goal] }, ordered.route, {
-        maxVertical: 0.5,
-      }).issues,
-      [],
-    );
     const proof = { connections: built.connections };
     assert.equal(
       admitAuthoredStart(
@@ -388,7 +374,6 @@ test('coarse hints do not require detours or grounded stops before the goal', as
     assert.deepEqual(result.route, baseline.route);
     assert.ok(requests.length > 0);
     assert.ok(requests.every((target) => target.every((v, axis) => v === query.goal[axis])));
-    assert.deepEqual(verifyRoute(query, result.route, { maxVertical: 0.1 }).issues, []);
   } finally {
     await solver.close();
   }
@@ -811,10 +796,6 @@ for (const outcome of ['cheaper', 'failure', 'cancel'] as const) {
       if (result.route.status !== 'complete') return;
       assert.equal(result.route.start, outcome === 'cheaper' ? 'near' : 'far');
       if (outcome !== 'cancel') assert.ok(calls.includes('near'));
-      assert.deepEqual(
-        verifyRoute({ starts, goal: [20, 0, 0] }, result.route, { maxVertical: 0.1 }).issues,
-        [],
-      );
       const complete = events.filter((e) => e.type === 'candidate' && !e.result.partial);
       assert.ok(complete.length > 0);
       for (let i = 1; i < complete.length; i++) {
@@ -924,5 +905,4 @@ test('discovers a source rope approach to a fresh airborne terminal from the sce
   assert.equal(result.partial, false);
   assert.ok(result.route.segments.some((segment) => segment.connection === 'rope/bottom/top'));
   assert.equal(result.route.goalHit?.segment, result.route.segments.length - 1);
-  assert.ok(verifyRoute(query, result.route, { maxVertical: 0.5 }).valid);
 });

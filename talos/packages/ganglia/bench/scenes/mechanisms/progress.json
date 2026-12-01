@@ -113,7 +113,7 @@
   "population": 266,
   "workloadRevision": 11,
   "scope": "Latest retained per-case solver evidence across frozen source revisions; not a complete current-source census or comparable latency acceptance",
-  "completion": "solver complete end-to-end, excluding partial approaches; no extra independent replay",
+  "completion": "solver complete end-to-end, excluding partial approaches",
   "complete": 222,
   "currentObserved": 92,
   "currentComplete": 53,

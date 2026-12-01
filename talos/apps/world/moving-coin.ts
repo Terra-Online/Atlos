@@ -7,7 +7,7 @@ import type {
     Surface,
     Vec3,
 } from '@opendfieldmap/ganglia';
-import { createPhysicalWorld } from '@opendfieldmap/ganglia/evaluation';
+import { createPhysicalWorld } from '@opendfieldmap/ganglia/model';
 import {
     createCollisionWorld,
     createGoalProjector,

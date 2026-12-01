@@ -34,9 +34,9 @@ try {
 
 The factory also accepts prepared physical or surface inputs. Configuration fields,
 units and policy constraints are defined in [GangliaV1Config](src/solver/ganglia-v1.ts).
-The same policy applies to every query and batch lane. Results distinguish complete,
-partial and unverified routes; bounded-search truncation does not prove that no route
-exists or that a returned route is optimal.
+The same policy applies to every query and batch lane. A result can contain a
+complete route or a partial approach. If the search reaches its budget, further
+search may find a route or improve the returned route.
 
 See [package exports](package.json) for supported entry points. Atlos consumes this
 editable workspace package; generated noclip source is maintained through Atlos's

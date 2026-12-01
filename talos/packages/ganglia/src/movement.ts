@@ -8,7 +8,7 @@ export interface BoostUse {
   duration: number;
 }
 
-/** Reproducible control input. Model values are checked against scene rules by the verifier. */
+/** Reproducible control input. */
 export interface Flight {
   kind: 'flight' | 'run-off';
   start: Vec3;

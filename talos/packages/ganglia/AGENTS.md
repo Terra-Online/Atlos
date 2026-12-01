@@ -42,16 +42,9 @@ Each request has one search status:
 
 When maintaining benchmark output types, use algebraic data types (ADTs) to
 express valid state combinations. Represent mutually exclusive states with a
-tagged union or an enum in a single field. Otherwise, prefer orthogonal fields
-for independently combinable dimensions, such as search outcome and verification,
-to keep the output model maintainable.
-
-Use search status to decide whether a request completed. Ignore the current
-independent whole-route verifier and its results in routine Ganglia work,
-including case triage, route-cost and timing comparisons, and merge acceptance.
-Investigate verifier output only when the task explicitly concerns the verifier.
-Keep solver action construction and physical feasibility checks active. Assess
-expected rejections and mechanism exercise separately from search status.
+tagged union or an enum in a single field. Use separate fields for dimensions
+that can vary independently. Assess expected rejections and mechanism exercise
+alongside the search status.
 
 ## Mechanism benchmark
 

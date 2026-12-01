@@ -65,7 +65,7 @@ after(() => {
   if (directory) rmSync(directory, { recursive: true, force: true });
 });
 
-test('strict reports pair rounds and highlight verification failures and lost routes', () => {
+test('strict reports pair rounds and highlight lost routes', () => {
   const candidate = structuredClone(baseline);
   const run = candidate.benchmarkRun;
   run.gitRevision = 'candidate-revision';
@@ -73,22 +73,23 @@ test('strict reports pair rounds and highlight verification failures and lost ro
   const testCase = run.scenarios[0].cases[0];
   const firstAttempt = testCase.attempts[0];
   assert(firstAttempt.status === 'success');
+  Object.assign(firstAttempt, { verification: 'invalid' });
   firstAttempt.solveMs /= 2;
   firstAttempt.routeCostSeconds = 2;
-  firstAttempt.verification = 'invalid';
-  testCase.attempts[1] = { status: 'timeout', solveMs: 20, verification: 'not-run' };
+  testCase.attempts[1] = { status: 'timeout', solveMs: 20 };
   const file = join(directory, 'candidate.json');
   writeFileSync(file, JSON.stringify(candidate));
 
   const result = cli(file);
   assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /verification/);
   assert.match(
     result.stdout,
     /^\| Case \| Round \| Result \| Solve \(ms\) \| Speedup \| Route cost \(s\) \|/,
   );
   assert.match(
     result.stdout,
-    /\| map02 \/ walk \| 1 \| success → success · verification: valid → invalid \| [\d.]+ → \*\*[\d.]+\*\* \| 2\.0× \| \*\*1\*\* → 2 \|/,
+    /\| map02 \/ walk \| 1 \| success → success \| [\d.]+ → \*\*[\d.]+\*\* \| 2\.0× \| \*\*1\*\* → 2 \|/,
   );
   assert.match(
     result.stdout,

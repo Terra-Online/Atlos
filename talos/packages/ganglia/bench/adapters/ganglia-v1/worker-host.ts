@@ -19,11 +19,11 @@ import { actionCatalogStats, setActionCatalogPhase } from '#@/src/v1/route/actio
 
 type WorkerScene = Pick<
   Awaited<ReturnType<typeof loadScene>>,
-  'inputLoadMs' | 'timings' | 'verifyInputs' | 'verify'
+  'inputLoadMs' | 'timings' | 'verifyInputs'
 > & {
   input: Parameters<typeof prepareRouteSolver>[1];
   metadata: SceneMetadata;
-  /** A second adapter can share IPC and verification without entering v1 search. */
+  /** A second adapter can share IPC without entering v1 search. */
   prepareSolver?(): Promise<PreparedRouteSolver>;
   nativeLibrary?: string;
   preparationStats?(): Record<string, unknown>;
@@ -134,18 +134,6 @@ export function serveWorker(
             memory: workerMemory(),
             preparationMs: preparationMs - before,
             preparation: scene.preparationStats?.(),
-          });
-        } catch (error) {
-          send({ type: 'error', id: message.id, error: String(error) });
-        }
-        return;
-      }
-      if (message.type === 'verify') {
-        try {
-          send({
-            type: 'verified',
-            id: message.id,
-            evaluation: await scene.verify(message.query, message.route),
           });
         } catch (error) {
           send({ type: 'error', id: message.id, error: String(error) });

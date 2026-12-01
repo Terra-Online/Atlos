@@ -1,7 +1,5 @@
 import { serveWorker } from '#@/bench/adapters/ganglia-v1/worker-host.ts';
 import { createTimings } from '#@/bench/timings.ts';
-import { createPhysicalVerifier } from '#@/src/evaluation/physical.ts';
-import { createPhysicalWorld } from '#@/src/model/world.ts';
 import {
   gangliaV2LibraryPath,
   prepareGangliaV2,
@@ -23,8 +21,6 @@ serveWorker(async (setup) => {
     },
     preparationStats: () => solver!.preparationStats(),
     verifyInputs() {},
-    verify: async (query, route) =>
-      createPhysicalVerifier(() => [createPhysicalWorld(physical, 'complete')])(query, route),
     metadata: {
       scene: 'flat-v2',
       source: {},

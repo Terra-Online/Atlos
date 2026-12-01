@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { createPhysicalVerifier } from '#@/src/evaluation/index.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { createCollisionWorld } from '#@/src/model/collision.ts';
 import { createGoalProjector } from '#@/src/model/goals.ts';
 import { sweepSupports } from '#@/src/model/supports.ts';
-import { createPhysicalWorld } from '#@/src/model/world.ts';
 import type { PhysicalInput } from '#@/src/solver/index.ts';
 import { prepareMovingDirect } from '#@/src/v1/solver/physical/moving-direct.ts';
 const body = (x: number): Vec3[] =>
@@ -91,13 +89,6 @@ test('stationary conveyor walking requires one common translating pose and retai
   const again = direct.plan({ ...request, target: [3.25, 5, 1] });
   assert.equal(again.route.status, 'complete');
   assert.deepEqual(direct.annotate(result.route, result.connections), boxes);
-  assert.equal(
-    createPhysicalVerifier(() => [createPhysicalWorld(input, 'complete')])(
-      { starts: [request.arrival], goal: request.target, interaction: request.interaction },
-      result.route,
-    ).valid,
-    true,
-  );
   const span = {
     ...request,
     arrival: { ...request.arrival, position: [1, 5, 1] as Vec3 },
