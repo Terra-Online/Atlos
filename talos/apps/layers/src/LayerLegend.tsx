@@ -6,8 +6,6 @@ import { useLocale, useTranslateGame } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
 import { RubyText } from '@/locale/RubyText';
 import { rubyFontText } from '@/lib/i18n/ruby.js';
-import { useDevice } from '@/platform/device';
-import { useMobileDrawerSnapIndex } from '@/store/uiPrefs';
 import { connectionKinds, localName, visibleConnections, type FacilityKind, type Region } from './region';
 import { worldElevation, type WorldMode, type WorldRegion } from './world';
 import { elevationGradient } from './elevation';
@@ -236,9 +234,9 @@ function ElevationTrack({ region, floor, cursor, slice, label, locale }: {
     </div>;
 }
 
-export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms, showLandmarks, onShowLandmarks,
+export function LayerLegend({ region, floor, compact, playingMechanisms, onPlayMechanisms, showLandmarks, onShowLandmarks,
     mode, onMode, pendingMode, onDialIntent, hidden, onToggleFacility, overview, elevationCursor }: {
-    region: Region; floor: number | null;
+    region: Region; floor: number | null; compact: boolean;
     playingMechanisms: boolean; onPlayMechanisms: (playing: boolean) => void;
     showLandmarks: boolean; onShowLandmarks: (show: boolean) => void;
     mode: PreviewMode; onMode: (mode: PreviewMode) => void; pendingMode?: PreviewMode;
@@ -252,8 +250,6 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
     };
 }) {
     const modeName = useId();
-    const { isMobile } = useDevice();
-    const drawerSnap = useMobileDrawerSnapIndex();
     const locale = useLocale();
     const tGame = useTranslateGame();
     const [elevationLabel, trackLabel, landmarkLabel, playLabel, waterLiftLabel, bridgeLabel, rainbowBridgeLabel] = legendLabels[locale];
@@ -302,9 +298,21 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
         ];
     }, [locale, connectionsText, labelText, areaName]));
 
-    if (isMobile && drawerSnap) return null;
-    return <div ref={fontOwner} className={classNames(styles.legendStack, isMobile && styles.mobileLegend)}
-        data-overview-open={mode !== 'region' || undefined}>
+    const modeControl = <div ref={compact ? fontOwner : undefined}
+        className={classNames(styles.modeControl, compact && styles.compactModeControl)}
+        data-layer-fit={compact || undefined} role="radiogroup" aria-label={modeLabel}
+        data-mode={mode} data-pending-mode={pendingMode} aria-busy={Boolean(pendingMode)}>
+        {previewModes.map((option) => <label key={option} className={styles.modeSegment}
+            onPointerEnter={option === 'dial' ? onDialIntent : undefined}>
+            <input type="radio" name={modeName} value={option} checked={mode === option} data-world-mode={option}
+                onChange={() => onMode(option)}
+                onClick={mode === option && pendingMode ? () => onMode(option) : undefined}
+                onFocus={option === 'dial' ? onDialIntent : undefined} />
+            <span>{modeLabels[option]}</span>
+        </label>)}
+    </div>;
+    if (compact) return modeControl;
+    return <div ref={fontOwner} className={styles.legendStack} data-layer-fit>
         <aside className={styles.legend}>
             {(legendItems.length > 0 || showMechanisms) && <ul>
                 {legendItems.map(({ kind, label }) => {
@@ -363,15 +371,6 @@ export function LayerLegend({ region, floor, playingMechanisms, onPlayMechanisms
                 <span data-label={normalizeLabel}>{normalizeLabel}</span>
             </label>
         </div>
-        <div className={styles.modeControl} role="radiogroup" aria-label={modeLabel} data-mode={mode} data-pending-mode={pendingMode} aria-busy={Boolean(pendingMode)}>
-            {previewModes.map((option) => <label key={option} className={styles.modeSegment}
-                onPointerEnter={option === 'dial' ? onDialIntent : undefined}>
-                <input type="radio" name={modeName} value={option} checked={mode === option} data-world-mode={option}
-                    onChange={() => onMode(option)}
-                    onClick={mode === option && pendingMode ? () => onMode(option) : undefined}
-                    onFocus={option === 'dial' ? onDialIntent : undefined} />
-                <span>{modeLabels[option]}</span>
-            </label>)}
-        </div>
+        {modeControl}
     </div>;
 }

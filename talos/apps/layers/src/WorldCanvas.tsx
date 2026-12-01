@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { SquareButton } from '@/component/button/button';
-import { useLocale, useTranslateUI } from '@/locale';
+import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
 import { PortalLabel } from './PortalButton';
 import { useFontRegion } from '@/locale/useFontRegion';
 import { rubyFontText } from '@/lib/i18n/ruby.js';
 import { useTheme } from '@/platform/useTheme';
 import useViewState, { type DialView, type LayerCamera, type WorldView } from '@/store/viewState';
-import { loadLandmark, loadTerrain, localName, type Landmark, type Terrain } from './region';
+import { loadLandmark, loadTerrain, localName, type Landmark, type Portal, type Terrain } from './region';
 import { getCachedWorldManifest, loadWorld, loadWorldRelief, type WorldMode, type WorldRegion } from './world';
 import type { DialScene } from './dialScene';
 import { createWorldScene, type WorldLabel, type WorldScene } from './worldScene';
 import { layoutWorldLabels, pickWorldLabel } from './worldLabelLayout';
 import { worldLabels } from './worldLabels';
+import { getSubregionName } from '@/services/map/subregionLabel';
+import { readFramingLayout } from './framingLayout';
 import styles from './layers.module.scss';
 
 export type OverviewScene = WorldScene | DialScene;
@@ -22,7 +24,7 @@ type AreaLabel = { element: HTMLElement; width: number; height: number; transfor
 type PickLabel = (x: number, y: number) => string | undefined;
 
 function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRegion, host, activeMode, entering,
-    enter, place, pick, onHover, terrain, returning, onReturnSettled }: {
+    enter, place, pick, onHover, terrain, returning, onReturnSettled, portalText, compactLayout }: {
     enabled: boolean;
     mode: WorldMode;
     regionKey: string;
@@ -39,6 +41,8 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
     terrain: RefObject<Map<string, Terrain>>;
     returning: RefObject<TerrainReturn | undefined>;
     onReturnSettled?: (signal: AbortSignal) => void;
+    portalText: RefObject<(portal: Portal) => string>;
+    compactLayout: RefObject<boolean>;
 }) {
     const [created, setCreated] = useState<{ regionKey: string; scene: OverviewScene }>();
     const scene = enabled && created?.regionKey === regionKey ? created.scene : undefined;
@@ -101,7 +105,8 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
                 }, hover, useViewState.getState().getDialView(regionKey), onViewChange, pickLabel);
             } else {
                 map = createWorldScene(container, regions, mode, regionKey, open, labels, hover,
-                    returning.current?.overview ?? useViewState.getState().getWorldView(regionKey), onViewChange, pickLabel);
+                    returning.current?.overview ?? useViewState.getState().getWorldView(regionKey), onViewChange, pickLabel,
+                    (region) => readFramingLayout(container, region, portalText.current, compactLayout.current));
                 const seed = returning.current;
                 if (seed && !seed.signal.aborted) {
                     let departed: ReturnType<WorldScene['leaveFrom']> = undefined;
@@ -128,7 +133,7 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
             flush();
             map?.dispose();
         };
-    }, [enabled, mode, regionKey, regions, host, activeMode, entering, enter, place, pick, onHover, terrain, returning, onReturnSettled, attempt]);
+    }, [enabled, mode, regionKey, regions, host, activeMode, entering, enter, place, pick, onHover, terrain, returning, onReturnSettled, portalText, compactLayout, attempt]);
 
     useLayoutEffect(() => {
         if (!manifest || !scene) return;
@@ -190,7 +195,8 @@ function useOverviewScene({ enabled, mode, regionKey, regions, manifest, startRe
     } };
 }
 
-export function WorldCanvas({ mode, regionKey, startRegion, returning, onReturnSettled, busy, error, onEnter, onScene, onRegions, onHover }: {
+export function WorldCanvas({ compact, mode, regionKey, startRegion, returning, onReturnSettled, busy, error, onEnter, onScene, onRegions, onHover }: {
+    compact: boolean;
     mode: WorldMode;
     regionKey: string;
     startRegion?: string;
@@ -222,6 +228,13 @@ export function WorldCanvas({ mode, regionKey, startRegion, returning, onReturnS
         onHover(subregion);
     }, [onHover]);
     const locale = useLocale();
+    const tGame = useTranslateGame();
+    const compactLayout = useRef(compact);
+    useLayoutEffect(() => { compactLayout.current = compact; }, [compact]);
+    const portalText = useRef((portal: Portal) => localName(portal.names, locale) || getSubregionName(portal.subregion, tGame));
+    useLayoutEffect(() => {
+        portalText.current = (portal) => localName(portal.names, locale) || getSubregionName(portal.subregion, tGame);
+    }, [locale, tGame]);
     const theme = useTheme();
     const tUI = useTranslateUI();
     const [, , terrainLabel, dioramaLabel, retry] = worldLabels[locale];
@@ -263,7 +276,7 @@ export function WorldCanvas({ mode, regionKey, startRegion, returning, onReturnS
     useLayoutEffect(() => { activeMode.current = mode; }, [mode]);
     useLayoutEffect(() => { entering.current = busy; }, [busy]);
     const options = { regionKey, regions, manifest, startRegion, activeMode, entering, enter,
-        place: placeLabels, pick: pickLabel, onHover: handleHover, terrain, returning: returnSeed, onReturnSettled };
+        place: placeLabels, pick: pickLabel, onHover: handleHover, terrain, returning: returnSeed, onReturnSettled, portalText, compactLayout };
     const mesh = useOverviewScene({ ...options, enabled: mode === 'mesh' || (sameRegion && visited.mesh), mode: 'mesh', host: meshHost });
     const dial = useOverviewScene({ ...options, enabled: mode === 'dial' || (sameRegion && visited.dial), mode: 'dial', host: dialHost });
     const selected = mode === 'mesh' ? mesh : dial;

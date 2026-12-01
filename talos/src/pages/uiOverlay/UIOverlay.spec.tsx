@@ -29,7 +29,9 @@ vi.mock('@/pages/announcement/announcement', () => ({ default: ({ open, onClose 
 vi.mock('@/pages/regSwitch/regSwitch', () => ({ RegionContainer: () => <div data-testid="region-control" /> }));
 vi.mock('@/pages/layerSwitch/layerSwitch', () => ({ LayerSwitch: () => null }));
 vi.mock('@/pages/locator', () => ({ LocatorButton: ({ variant }: { variant: string }) => <div data-testid={`locator-${variant}`} /> }));
-vi.mock('@/pages/detail/detail', () => ({ Detail: () => <div data-testid="desktop-detail" /> }));
+vi.mock('@/pages/detail/detail', () => ({ Detail: ({ suspended }: { suspended?: boolean }) => (
+    <div data-testid="desktop-detail" aria-hidden={suspended || undefined} inert={suspended || undefined} />
+) }));
 vi.mock('@/pages/filterList/filterList.desktop', () => ({ default: () => <div data-testid="desktop-filter-list" /> }));
 vi.mock('@/pages/scopeIndicator/ScopeIndicator', () => ({ default: () => null }));
 vi.mock('@/pages/scale/scale', () => ({ default: () => null }));
@@ -76,6 +78,29 @@ it('renders a mobile locator without duplicating the desktop detail and filter s
     state.mobile = true; render(<UIOverlay isSidebarOpen />);
     expect(screen.getByTestId('locator-mobile')).toBeTruthy(); expect(screen.queryByTestId('locator-desktop')).toBeNull();
     expect(screen.queryByTestId('desktop-detail')).toBeNull(); expect(screen.queryByTestId('desktop-filter-list')).toBeNull();
+});
+
+it.each([true, false])('offers one floating point detail in compact Layers (mobile breakpoint=%s)', (mobile) => {
+    state.mobile = mobile;
+    useUiPrefsStore.setState({ mobileDrawerSnapIndex: 2 });
+    const view = render(<UIOverlay isSidebarOpen={false} />);
+    if (mobile) expect(screen.getByTestId('region-control').closest('[data-snap="2"]')).toBeTruthy();
+    view.rerender(<UIOverlay isSidebarOpen compactLayers mapLegend={<div>Layers modes</div>} />);
+    expect(screen.getByTestId('region-control').closest('[data-snap]')).toBeNull();
+    const hud = screen.getByText('Layers modes').closest('[data-layer-mobile-hud]');
+    const detail = screen.getByTestId('desktop-detail');
+    expect(hud?.contains(detail)).toBe(true);
+    expect(screen.getByTestId('locator-mobile')).toBeTruthy();
+    expect(screen.queryByTestId('locator-desktop')).toBeNull();
+    expect(screen.queryByTestId('desktop-filter-list')).toBeNull();
+    view.rerender(<UIOverlay isSidebarOpen compactLayers layerOverview mapLegend={<div>Layers modes</div>} />);
+    expect(screen.getByTestId('desktop-detail')).toBe(detail);
+    expect(detail.getAttribute('aria-hidden')).toBe('true');
+    expect(detail.hasAttribute('inert')).toBe(true);
+    expect(hud?.contains(screen.getByText('Layers modes'))).toBe(true);
+    view.rerender(<UIOverlay isSidebarOpen compactLayers mapLegend={<div>Layers modes</div>} />);
+    expect(screen.getByTestId('desktop-detail')).toBe(detail);
+    expect(detail.hasAttribute('inert')).toBe(false);
 });
 
 it('reflects notification unread changes in the headbar while the panel is closed', () => {

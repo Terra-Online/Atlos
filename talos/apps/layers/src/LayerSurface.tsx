@@ -7,7 +7,8 @@ import { useMarkerStore } from '@/store/marker';
 import { LOCATOR_RETURN_CURRENT_EVENT, useLocatorStore, type LocatorConfirmation } from '@/store/locator';
 import { useAuthStore } from '@/store/auth';
 import { resolveLayerMode } from '@/store/layer';
-import useViewState, { type LayerCamera, type LayerView, type WorldView } from '@/store/viewState';
+import useViewState, { type LayerView, type WorldView } from '@/store/viewState';
+import { useUiPrefsStore } from '@/store/uiPrefs';
 import { LOCATOR_CONFIG_UPDATED_EVENT, readEFTrackerConf } from '@/services/endfield';
 import { hasLayerPreview, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
 import { findLayerPointLevel, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex, loadRegionLandmark,
@@ -22,6 +23,8 @@ import type { MapScene, RegionView } from './scene';
 import type { TrackerPreferences, TrackerSample, TrackerView } from './trackerCamera';
 import { confirmsOutdoorArrival, resolveLocatorTarget, resolveOutdoorLocatorTarget, resolvePlanarLocatorTarget, sameDestination, sharedOutdoorScene,
     type LocatorTarget } from './locatorTarget';
+import { elevationGap } from './layerCameraFrame.ts';
+import { resolveCameraFrame } from './floorMesh.ts';
 import styles from './layers.module.scss';
 
 const MemoizedMapControls = memo(MapControls);
@@ -31,8 +34,9 @@ const preloadDial = () => { void import('./dialScene').catch(() => {}); };
 const bindingKey = (config: ReturnType<typeof readEFTrackerConf>, owner: number) =>
     JSON.stringify([owner, config?.baseUrl, config?.roleId, config?.serverId]);
 
-type Handoff = { camera?: LayerCamera; remembered?: LayerView };
-type Request = Destination & { handoff?: Handoff; pointId?: string; rememberMode?: boolean; locator?: { exact: boolean } };
+type Request = Destination & { pointId?: string; rememberMode?: boolean; locator?: { exact: boolean };
+    fallbackLevel?: string };
+type RegionEntry = { scope: MapScope; replace?: boolean; returnToRegion?: boolean; returnLevel?: string };
 
 function writeLayerLocation(scope: MapScope, mode: PreviewMode, replace = true) {
     useRegion.setState({
@@ -52,6 +56,7 @@ export interface LayerChrome {
 
 interface Props {
     entryScope: MapScope;
+    compact: boolean;
     onSelectView: (view: MapView, scope: MapScope, replace?: boolean) => void;
     onChromeChange: (chrome: LayerChrome | undefined) => void;
     resolveRegionView?: (regionKey: string) => MapView;
@@ -59,14 +64,15 @@ interface Props {
     onRememberMode?: (regionKey: string, mode: PreviewMode) => void;
 }
 
-export default function LayerSurface({ entryScope, onSelectView, onChromeChange, resolveRegionView, onRememberMode, onSyncRegionScope }: Props) {
+export default function LayerSurface({ entryScope, compact, onSelectView, onChromeChange, resolveRegionView, onRememberMode, onSyncRegionScope }: Props) {
     const initialMode = entryScope.pointId ? 'region' : entryScope.layerMode ?? 'region';
     const index = useRef<RegionIndex>(undefined);
     const [availableIndex, setAvailableIndex] = useState<RegionIndex>();
-    const pendingRegion = useRef<{ scope: MapScope; replace: boolean } | undefined>(
+    const pendingRegion = useRef<RegionEntry | undefined>(
         initialMode === 'region' ? { scope: entryScope, replace: true } : undefined);
     const [request, setRequest] = useState<Request>();
-    const [current, setCurrent] = useState<{ region: Region; destination: Destination; pointId?: string; view?: RegionView; remembered?: LayerView; reveal?: boolean }>();
+    const [current, setCurrent] = useState<{ region: Region; destination: Destination; pointId?: string;
+        view?: RegionView; remembered?: LayerView; reveal?: boolean; locator?: boolean }>();
     const transition = useRef<AbortController>(undefined);
     const [pendingMode, setPendingMode] = useState<PreviewMode>();
     const [returning, setReturning] = useState<TerrainReturn>();
@@ -431,13 +437,22 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             preferences.current?.binding === binding ? preferences.current.view : undefined),
     }), [follow, centerOnPosition, returnId, viewMode, binding, region]);
 
-    const openRegion = useCallback((scope: MapScope, available: RegionIndex, replace = false, pointLevel?: string, handoff?: Handoff) => {
+    const openRegion = useCallback(({ scope, replace = false, returnToRegion, returnLevel }: RegionEntry,
+        available: RegionIndex, pointLevel?: string) => {
         transition.current?.abort();
-        const target = indexedLayerDestination(scope, available, REGION_DICT[scope.regionKey].subregions);
+        const views = useViewState.getState();
+        const recent = pointLevel || returnLevel ? undefined :
+            !scope.subregionKey ? views.getRegionLayerView(scope.regionKey) :
+                replace || returnToRegion ? views.getLayerView(scope.subregionKey) : undefined;
+        const recentSubregion = recent && available[recent.subregionKey] ? recent.subregionKey : null;
+        const target = indexedLayerDestination({ ...scope, subregionKey: scope.subregionKey ?? recentSubregion },
+            available, REGION_DICT[scope.regionKey].subregions);
         if (target) {
-            const saved = replace ? useViewState.getState().getLayerView(target.subregion) : undefined;
-            const level = pointLevel ?? (saved && isLayerLevel(saved.level) ? saved.level : target.level);
-            setRequest({ ...target, level, handoff, pointId: pointLevel ? scope.pointId : undefined, rememberMode: !replace });
+            const rememberedLevel = recent?.regionKey === target.regionKey && recent.subregionKey === target.subregion &&
+                isLayerLevel(recent.level) ? recent.level : undefined;
+            const level = pointLevel ?? returnLevel ?? rememberedLevel ?? target.level;
+            setRequest({ ...target, level, pointId: pointLevel ? scope.pointId : undefined,
+                rememberMode: !replace, fallbackLevel: !pointLevel && level !== target.level ? target.level : undefined });
             return;
         }
         onSelectView('map', scope, replace);
@@ -454,7 +469,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
                 const pointLevel = pending.scope.pointId ? await findLayerPointLevel(pending.scope, abort.signal) : undefined;
                 if (abort.signal.aborted || pendingRegion.current !== pending) return;
                 pendingRegion.current = undefined;
-                openRegion(pending.scope, loaded, pending.replace, pointLevel);
+                openRegion(pending, loaded, pointLevel);
             }
         }).catch((reason: Error) => {
             if (!abort.signal.aborted) setError(reason.message);
@@ -481,10 +496,14 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
         const abort = startTransition();
         setError(undefined);
         setNavigating(false);
+        const locatorArrival = () => request.locator ?? adoptedRequests.current.get(request);
+        if (sceneRef.current?.level === request.level && !worldRef.current && !request.pointId && !locatorArrival()) {
+            setRequest((pending) => pending === request ? undefined : pending);
+            return () => abort.abort();
+        }
         const markers = loadSubregionMarkers(request.subregion);
         void preloadMapFonts(request.regionKey).catch((reason: unknown) => console.warn('Layer map fonts unavailable:', reason));
         const prepared = worldRef.current?.readyTerrain(request.subregion);
-        const locatorArrival = () => request.locator ?? adoptedRequests.current.get(request);
         const canCommitLocator = () => {
             const { lastPosition: live, previousPosition, positionBinding } = useLocatorStore.getState();
             const source = locatorSource.current;
@@ -527,16 +546,21 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             let view: RegionView | undefined;
             let reveal = false;
             const crossScope = region.regionKey !== scopeRegion.current;
-            const saved = locator || activeScene || request.pointId ? undefined : useViewState.getState().getLayerView(region.subregion);
-            let remembered = request.handoff?.remembered ?? (saved?.level === region.level ? saved.view : undefined);
-            if (world && !locator && !crossScope) {
+            const saved = locator || request.pointId ? undefined : useViewState.getState().getLayerLevelView(region.level);
+            let remembered = saved?.regionKey === region.regionKey && saved.subregionKey === region.subregion &&
+                !saved.view.automatic ? resolveCameraFrame(region, saved.view) : undefined;
+            const frameVersion = elevationGap(region.level)?.cameraFrameVersion;
+            const targetCamera = remembered?.cameraFrameVersion === frameVersion ? remembered : undefined;
+            // World renders the indexed level only, even when another level shares this subregion.
+            if (world && !locator && !crossScope && index.current?.[region.subregion] === region.level) {
                 setNavigating(true);
                 if (world.mode === 'mesh') {
                     world.addTerrain(region.subregion, region, region.level);
                     const overview = world.snapshotView();
                     if (overview) overviews.current.set(region.regionKey, overview);
-                    const entered = await world.enter(region.subregion, abort.signal,
-                        { targetCamera: request.handoff?.camera ?? remembered });
+                    const entered = await world.enter(region.subregion, abort.signal, {
+                        targetCamera, region, arrival: request.arrival,
+                    });
                     if (abort.signal.aborted) return;
                     if (entered.status === 'aborted') {
                         setNavigating(false);
@@ -544,7 +568,6 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
                         return;
                     }
                     view = entered.view;
-                    if (remembered) remembered = { ...remembered, ...view };
                     reveal = true;
                 } else {
                     await world.enter(region.subregion, abort.signal);
@@ -556,13 +579,16 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
                     if (snapshot) useViewState.getState().saveLayerView(snapshot);
                 }
                 setNavigating(true);
-                view = await activeScene.navigate(region, request, abort.signal);
+                view = await activeScene.navigate(region, request, abort.signal, targetCamera);
                 if (abort.signal.aborted) return;
             }
             locator = locatorArrival();
             while (locator && !abort.signal.aborted && interacting() && canCommitLocator()) await awaitInteraction();
             if (discardInvalidLocator(locator)) return;
-            if (locator) remembered = undefined;
+            if (remembered && (locator || !useUiPrefsStore.getState().prefsViewStateEnabled)) {
+                remembered = undefined;
+                view = undefined;
+            }
             const tracking = useLocatorStore.getState().viewMode === 'tracking';
             const restoredFloor = !tracking && remembered
                 && region.floors.some(({ number }) => number === remembered.floor)
@@ -586,13 +612,14 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             setNavigating(false);
             setWorldRegionKey(undefined);
             setReturning(undefined);
-            setCurrent({ region, destination: request, pointId, view, reveal, remembered: remembered && { ...remembered, floor: restoredFloor } });
+            setCurrent({ region, destination: request, pointId, view, reveal, locator: Boolean(locator),
+                remembered: remembered && { ...remembered, floor: restoredFloor } });
         }).catch((reason: Error) => {
             if (!abort.signal.aborted) {
                 const locator = locatorArrival();
                 if (discardInvalidLocator(locator)) return;
-                const fallback = index.current?.[request.subregion];
-                if (!locator?.exact && !sceneRef.current && fallback && fallback !== request.level &&
+                const fallback = request.fallbackLevel ?? (!sceneRef.current ? index.current?.[request.subregion] : undefined);
+                if (!locator?.exact && fallback && fallback !== request.level &&
                     reason.message.startsWith('Layer map data returned HTTP 404')) {
                     setRequest({ ...request, level: fallback, pointId: undefined });
                     return;
@@ -642,9 +669,9 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             setWorldRegionKey(regionKey);
         } else if (index.current) {
             pendingRegion.current = undefined;
-            openRegion(scope, index.current);
+            openRegion({ scope }, index.current);
         } else {
-            pendingRegion.current = { scope, replace: false };
+            pendingRegion.current = { scope };
         }
     }, [detach, entryScope.regionKey, onSelectView, onRememberMode, openRegion, region?.regionKey,
         resolveRegionView, updateScope, worldRegionKey]);
@@ -679,9 +706,10 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
                 setNavigating(false);
                 return;
             }
-            if (index.current) openRegion(scope, index.current, false, undefined, current?.region.regionKey === regionKey
-                ? { camera: returning?.camera, remembered: current.remembered } : undefined);
-            else pendingRegion.current = { scope, replace: false };
+            const entry = { scope, returnToRegion: true,
+                returnLevel: current?.region.regionKey === regionKey ? current.region.level : undefined };
+            if (index.current) openRegion(entry, index.current);
+            else pendingRegion.current = entry;
             return;
         }
         const controller = startTransition();
@@ -701,11 +729,6 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             updateScope(scope, mode);
             useMarkerStore.setState({ visibleSubregionKey: null });
             setWorldMode(mode);
-            if (current && !worldOpen) {
-                const saved = snapshot ?? useViewState.getState().getLayerView(current.region.subregion);
-                const remembered = saved?.level === current.region.level ? saved.view : undefined;
-                setCurrent({ ...current, remembered });
-            }
             const seed = mode === 'mesh' && !worldOpen && region && camera ? {
                 subregion: region.subregion, level: region.level, terrain: region, camera, signal,
                 overview: overviews.current.get(regionKey) ?? useViewState.getState().getWorldView(regionKey),
@@ -724,7 +747,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
                 }
             });
         } else showOverview();
-    }, [detach, current, region, entryScope, onRememberMode, openRegion, returning, startTransition, updateScope, worldOpen, worldRegionKey]);
+    }, [detach, current, region, entryScope, onRememberMode, openRegion, startTransition, updateScope, worldOpen, worldRegionKey]);
 
     const onResetView = useCallback(() => {
         detach();
@@ -756,7 +779,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
     const overviewBusy = worldOpen && busy;
     const transitioningTo = pendingMode ?? (busy ? 'region' : undefined);
     const legend = useMemo(() => {
-        if (showLegend && legendRegion) return <LayerLegend region={legendRegion} floor={floor}
+        if (showLegend && legendRegion) return <LayerLegend region={legendRegion} floor={floor} compact={compact}
             playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms}
             showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} mode={mode} onMode={selectMode} pendingMode={transitioningTo}
             onDialIntent={mode === 'mesh' && !overviewBusy ? preloadDial : undefined}
@@ -764,7 +787,7 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
             hidden={hiddenFacilities} onToggleFacility={toggleFacility}
             overview={{ busy: overviewBusy, normalized, regions: overviewItems, hovered: hoveredArea, onNormalize: setNormalized }} />;
         return undefined;
-    }, [mode, selectMode, transitioningTo, overviewBusy, showLegend, legendRegion, floor, elevation, selectElevation, selectFloor,
+    }, [compact, mode, selectMode, transitioningTo, overviewBusy, showLegend, legendRegion, floor, elevation, selectElevation, selectFloor,
         playingMechanisms, showLandmarks, normalized, overviewItems, hoveredArea, hiddenFacilities, toggleFacility]);
 
     const zoom = worldOpen ? worldScene?.zoom : scene?.zoom;
@@ -774,11 +797,11 @@ export default function LayerSurface({ entryScope, onSelectView, onChromeChange,
     useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
 
     return <div className={styles.surface} ref={surface}>
-        {worldRegionKey ? <WorldCanvas key={worldRegionKey} mode={worldMode} regionKey={worldRegionKey}
+        {worldRegionKey ? <WorldCanvas key={worldRegionKey} compact={compact} mode={worldMode} regionKey={worldRegionKey}
             startRegion={current?.region.subregion ?? entryScope.subregionKey ?? undefined}
             returning={returning} onReturnSettled={finishTerrainReturn} busy={Boolean(request && !error)} error={error}
             onEnter={selectRegion} onScene={setActiveWorld} onRegions={setOverviewRegions} onHover={setHoveredArea} /> :
-        <LayersCanvas region={current?.region} arrival={current?.destination.arrival} pointId={current?.pointId}
+        <LayersCanvas compact={compact} region={current?.region} arrival={current?.destination.arrival} pointId={current?.pointId} locator={current?.locator}
             view={current?.view} remembered={current?.remembered} reveal={current?.reveal} navigating={navigating} floor={floor} floorExplicit={floorExplicit} onFloor={handleCanvasFloor}
             elevation={elevation} onElevation={selectElevation} onTravel={travel}
             trackerSample={trackerSample} trackerView={trackerView} onTrackerDetach={detach}

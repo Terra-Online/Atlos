@@ -10,6 +10,8 @@ import { boundsOf, terrainShards, unprotectedShards, vertexKey } from './terrain
 import { hideTerrainFace } from './terrain-overrides.mjs';
 import { collectMechanisms, isWaterLift, platformKind, presentRockModels, waterLiftStops } from './mechanisms.mjs';
 import { loadLandmarks } from './landmark-source.mjs';
+import { landmarkFitPoints } from './landmark-framing.mjs';
+import { heightScale } from './src/floorMesh.ts';
 import { labelHeight } from './label-height.mjs';
 import { packGeometry, writeWorld } from './generate-world.mjs';
 import { bridgeLinks, isBridgePlacement } from './bridge-links.mjs';
@@ -549,6 +551,7 @@ for (const level of levels.values()) {
         connections, ...(whiteMeshes ? { landmark: {
             binary: level.level + '-landmarks-' + landmarkHash + '.bin',
             ...landmarkBase,
+            fitPoints: landmarkFitPoints(level.level, whiteMeshes, minHeight, heightScale),
             ...(whiteMeshes.styles.length ? { styles: whiteMeshes.styles.map(({ start, count, style }) => ({ start, count, ...style })) } : {}),
             ...(landmarkRotors.length ? { rotors: landmarkRotors } : {}),
         } } : {}),

@@ -8,7 +8,8 @@ import { useLayerStore } from '@/store/layer';
 import useRegion from '@/store/region';
 import { readMapHistory, type MapScope, type MapView } from '@/services/routing/mapView';
 
-const scene = vi.hoisted(() => ({ map: null as L.Map | null, fail: false, desktop: true, mobile: false }));
+const scene = vi.hoisted(() => ({ map: null as L.Map | null, fail: false, desktop: true, mobile: false,
+    width: 1440, height: 900, touch: false, pip: false }));
 vi.mock('@/pages/map/Map', async () => {
     const { useEffect } = await import('react');
     return { default: function MapFixture({ onMapReady }: { onMapReady: (map: L.Map) => void }) {
@@ -46,8 +47,10 @@ vi.mock('@/pages/settings/useShortcuts', () => ({ useKeyboardShortcuts: vi.fn() 
 vi.mock('@/services/map/selection/useMapMultiSelect', () => ({ useMapMultiSelect: vi.fn() }));
 vi.mock('@/pages/map/useLocator', () => ({ useLocator: vi.fn() }));
 vi.mock('@/store/locator', () => ({ useLocatorStore: (select: (state: { authOpen: boolean }) => boolean) => select({ authOpen: false }) }));
-vi.mock('@/platform/device', () => ({ DESKTOPER_BREAKPOINT: 1280, DESKTOPEST_BREAKPOINT: 1600, useDevice: () => ({ isDesktop: scene.desktop, isMobile: scene.mobile }), useAppViewport: () => ({ isPipUiTooSmall: false, isPipCompact: false }) }));
-vi.mock('@/platform/platform', () => ({ isApplePlatform: () => false }));
+vi.mock('@/platform/device', () => ({ DESKTOPER_BREAKPOINT: 1280, DESKTOPEST_BREAKPOINT: 1600,
+    useDevice: () => ({ isDesktop: scene.desktop, isMobile: scene.mobile, isPictureInPicture: scene.pip, width: scene.width, height: scene.height }),
+    useAppViewport: () => ({ isPipUiTooSmall: false, isPipCompact: false }) }));
+vi.mock('@/platform/platform', () => ({ isApplePlatform: () => false, isTouchDevice: () => scene.touch }));
 vi.mock('@/platform/pictureInPicture', () => ({ getAppDocument: () => document, getAppViewport: () => ({ isPipCompact: false }), subscribePictureInPictureState: () => () => {} }));
 
 let host: HTMLDivElement;
@@ -60,13 +63,17 @@ beforeEach(() => {
     scene.fail = false;
     scene.desktop = true;
     scene.mobile = false;
-    useUiPrefsStore.setState({ sidebarOpen: false, sidebarWidth: 500, isUserGuideOpen: false });
+    scene.width = 1440;
+    scene.height = 900;
+    scene.touch = false;
+    scene.pip = false;
+    useUiPrefsStore.setState({ sidebarOpen: false, sidebarWidth: 500, mobileDrawerSnapIndex: 0, isUserGuideOpen: false });
     useUserGuideStore.setState({ stepCompleted: {} });
     useRegion.setState({ currentRegionKey: 'Valley_4', currentSubregionKey: 'VL_5', subregionSwitchRequest: null });
     useLayerStore.setState({ satellite: false, currentLayer: 'M', regionViews: {}, layerModes: {} });
     window.history.replaceState(null, '', '/');
 });
-afterEach(() => { cleanup(); useUserGuideStore.setState(guideState, true); scene.map?.remove(); host.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); useUserGuideStore.setState(guideState, true); scene.map?.remove(); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 it('pans desktop maps only on sidebar toggles without detaching camera constraints', () => {
     const map = scene.map!;
@@ -163,6 +170,49 @@ it('keeps the desktop welcome record on tablets and does not auto-open on a late
     await act(async () => { await vi.advanceTimersByTimeAsync(50); await vi.dynamicImportSettled(); });
     expect(screen.queryByText('Guide ready')).toBeNull();
     expect(screen.getByTestId('overlay').dataset.guideReady).toBe('true');
+});
+
+it('suspends the mobile drawer in Layers and restores its previous snap on return', async () => {
+    scene.desktop = false;
+    scene.mobile = true;
+    scene.width = 390;
+    scene.height = 844;
+    scene.touch = true;
+    useUiPrefsStore.setState({ mobileDrawerSnapIndex: 2 });
+    const view = render(<MapPage />);
+    expect(screen.getByTestId('sidebar')).toBeTruthy();
+
+    await act(async () => { fireEvent.click(screen.getByText('Open Layers')); await vi.dynamicImportSettled(); });
+    expect(screen.getByTestId('layers')).toBeTruthy();
+    expect(screen.queryByTestId('sidebar')).toBeNull();
+    expect(useUiPrefsStore.getState().mobileDrawerSnapIndex).toBe(2);
+
+    scene.mobile = false;
+    scene.width = 844;
+    scene.height = 390;
+    const media = { matches: true };
+    vi.stubGlobal('matchMedia', (query: string) => query === '(pointer: coarse) and (hover: none)' ? media : { matches: false });
+    view.rerender(<MapPage />);
+    expect(screen.queryByTestId('sidebar')).toBeNull();
+
+    media.matches = false;
+    view.rerender(<MapPage />);
+    expect(screen.getByTestId('sidebar')).toBeTruthy();
+    media.matches = true;
+    scene.pip = true;
+    view.rerender(<MapPage />);
+    expect(screen.getByTestId('sidebar')).toBeTruthy();
+
+    scene.pip = false;
+    scene.mobile = true;
+    scene.width = 390;
+    scene.height = 844;
+    view.rerender(<MapPage />);
+    expect(screen.queryByTestId('sidebar')).toBeNull();
+
+    fireEvent.click(screen.getByText('Open Dijiang'));
+    expect(screen.getByTestId('sidebar')).toBeTruthy();
+    expect(useUiPrefsStore.getState().mobileDrawerSnapIndex).toBe(2);
 });
 
 it('restores Diorama after leaving Layers and lets history and point preview override the scene', async () => {

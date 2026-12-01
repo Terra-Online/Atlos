@@ -16,6 +16,8 @@ import { MetaHelper } from '@/pages/MetaHelper';
 
 import { useSidebarOpen, useSidebarWidth } from '@/store/uiPrefs';
 import { useDevice } from '@/platform/device';
+import { getAppDocument } from '@/platform/pictureInPicture';
+import { isTouchDevice } from '@/platform/platform';
 import { useKeyboardShortcuts } from '@/pages/settings/useShortcuts';
 import { useMapMultiSelect } from '@/services/map/selection/useMapMultiSelect';
 import { useLocator } from '@/pages/map/useLocator';
@@ -40,6 +42,7 @@ const loadLayerSurface = () => import('../../apps/layers/src/LayerSurface');
 const LayerSurface = lazy(loadLayerSurface);
 const prepareLayers = () => { void loadLayerSurface().catch(() => undefined); };
 const pendingLayerControls = () => null;
+const LANDSCAPE_LAYERS_MAX_HEIGHT = 500;
 const resolveLayersRegionView = (regionKey: string) => resolveRegionView(regionKey, 'layers');
 function rememberLayerMode(regionKey: string, mode: PreviewMode) {
     const { setRegionView, setLayerMode } = useLayerStore.getState();
@@ -70,7 +73,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
     // Use persisted sidebar open state as the single source of truth
     const isSidebarOpen = useSidebarOpen();
     const sidebarWidth = useSidebarWidth();
-    const { isDesktop, isMobile } = useDevice();
+    const { isDesktop, isMobile, isPictureInPicture, width, height } = useDevice();
     const initialGuideMobile = useRef(isMobile).current;
     const [layerScope, setLayerScope] = useState(initialLayerScope);
     const [layerVisit, setLayerVisit] = useState(0);
@@ -79,6 +82,10 @@ function MapPage({ initialLayerScope }: MapPageProps) {
         undefined,
     );
     const isLayers = layerScope !== undefined;
+    const compactLayers = isLayers && (isMobile || (
+        !isPictureInPicture && width > height && height <= LANDSCAPE_LAYERS_MAX_HEIGHT && isTouchDevice() &&
+        Boolean(getAppDocument().defaultView?.matchMedia?.('(pointer: coarse) and (hover: none)').matches)
+    ));
     const activateView = useCallback((view: MapView, scope: MapScope, remember: boolean, syncLayerScope = false) => {
         if (view === 'layers') {
             const mode = scope.pointId ? 'region' : resolveLayerMode(scope.regionKey, scope.layerMode);
@@ -314,7 +321,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                 {/* Map layer - always fill the entire window */}
                 <ErrorBoundary key={isLayers ? 'layers' : 'map'}>
                     {layerScope ? <Suspense fallback={<LayerLoading />}>
-                        <LayerSurface key={layerVisit}
+                        <LayerSurface key={layerVisit} compact={compactLayers}
                             entryScope={layerScope} onSelectView={selectView} onChromeChange={setLayerChrome}
                             resolveRegionView={resolveLayersRegionView} onRememberMode={rememberLayerMode} onSyncRegionScope={syncRegionScope} />
                     </Suspense> : <Map onMapReady={handleMapReady} />}
@@ -329,20 +336,21 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                     userGuideReady={userGuideReady || (!isUserGuideOpen && !hasPendingWelcomeGuide)}
                     mapControls={isLayers ? layerChrome?.controls ?? pendingLayerControls : undefined}
                     mapLegend={isLayers ? layerChrome?.legend : undefined}
-                    showScopeIndicator={!isLayers || !layerChrome?.overview}
+                    compactLayers={compactLayers}
+                    layerOverview={isLayers && layerChrome?.overview}
                     onSelectView={selectView}
                     onPrepareLayers={prepareLayers}
                     zoom={isLayers ? layerChrome?.zoom : undefined}
                 />
                 {/* Sidebar layer - floats over the map */}
-                <SideBar
+                {!compactLayers && <SideBar
                     // map={mapInstance}
                     currentRegion={null}
                     onToggle={handleSidebarToggle}
                     visible={uiVisible}
                     clusterDisabled={isLayers}
                     onPreviewLayer={isLayers ? undefined : (scope) => selectView('layers', { ...scope, layerMode: 'region' })}
-                />
+                />}
             </div>
         </StrictMode>
     );

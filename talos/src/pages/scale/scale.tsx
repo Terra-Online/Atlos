@@ -12,10 +12,10 @@ export type ZoomMap = Pick<L.Map, 'getZoom' | 'getMinZoom' | 'getMaxZoom' | 'opt
     dragging: { enabled: () => boolean; enable: () => void; disable: () => void };
 };
 
-const Scale = ({ map, zoom = map }: { map?: L.Map; zoom?: ZoomMap }) => {
+const Scale = ({ map, zoom = map, mobile }: { map?: L.Map; zoom?: ZoomMap; mobile?: boolean }) => {
     const { isMobile } = useDevice();
     if (!zoom) return null;
-    return isMobile ? <ScaleMobile map={zoom} /> : <ScaleDesktop map={zoom} pipMap={map} />;
+    return (mobile ?? isMobile) ? <ScaleMobile map={zoom} /> : <ScaleDesktop map={zoom} pipMap={map} />;
 };
 
 export default Scale;

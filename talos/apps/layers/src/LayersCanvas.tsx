@@ -9,7 +9,6 @@ import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
 import { rubyFontText } from '@/lib/i18n/ruby.js';
 import { RubyText } from '@/locale/RubyText';
-import { useDevice } from '@/platform/device';
 import { useTheme } from '@/platform/useTheme';
 import { activateMarker, MARKER_ICON_DICT } from '@/services/map/core/marker/markerRenderer';
 import { MarkerPainter, type MarkerArt, type Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
@@ -29,18 +28,23 @@ import type { TrackerSample, TrackerView } from './trackerCamera';
 import { createSpatialBehaviorScene } from './behaviorScene';
 import { createMarkerOcclusion, markerBounds } from './annotationLayout';
 import { PortalButton } from './PortalButton';
-import { portalArrowSize } from './portalArrow';
+import { portalArrowSize, separatePortalLabels } from './portalArrow';
+import { readFramingHud, readFramingLayout, watchFramingLayout } from './framingLayout';
+import { regionComposition } from './regionComposition';
+import type { Rect } from './regionFraming';
 import styles from './layers.module.scss';
 import labelStyles from '@/pages/map/Label.module.scss';
 
 const previewPulseDuration = 3500;
 const markerArt = new Map<string, MarkerArt>();
 
-export function LayersCanvas({ region, arrival, pointId, view, remembered, reveal, navigating, floor, floorExplicit = true, onFloor, elevation, onElevation, onTravel,
+export function LayersCanvas({ compact, region, arrival, pointId, locator, view, remembered, reveal, navigating, floor, floorExplicit = true, onFloor, elevation, onElevation, onTravel,
     trackerSample, trackerView, onTrackerDetach, onSceneReady, error, retry }: {
+    compact: boolean;
     region?: Region;
     arrival?: Position;
     pointId?: string;
+    locator?: boolean;
     view?: RegionView;
     remembered?: LayerView;
     reveal?: boolean;
@@ -65,7 +69,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
     const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
     const visibilityMotions = useRef(new Map<string, Motion>());
     const graphics = useRef<ReturnType<typeof createRegionGraphics>>(undefined);
-    const activeScene = useRef<{ map: MapScene; dispose: () => void }>(undefined);
+    const activeScene = useRef<{ map: MapScene; refreshLayout: () => void; dispose: () => void }>(undefined);
     const theme = useTheme();
     const dark = theme === 'dark';
     const tracker = useRef({ dark, view: trackerView, sample: trackerSample });
@@ -76,19 +80,33 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
         onTrackerDetach();
         onFloor(next);
     }, [onFloor, onTrackerDetach]);
-    const entry = useMemo(() => ({ region, arrival, view, remembered, reveal, selectFloor, onSceneReady }),
-        [region, arrival, view, remembered, reveal, selectFloor, onSceneReady]);
+    const temporary = Boolean(locator || pointId);
+    const entry = useMemo(() => ({ region, arrival, view, remembered, reveal, temporary, selectFloor, onSceneReady }),
+        [region, arrival, view, remembered, reveal, temporary, selectFloor, onSceneReady]);
     const [mountedScene, setMountedScene] = useState<{ entry: typeof entry; map: MapScene }>();
     const scene = mountedScene?.entry === entry ? mountedScene.map : undefined;
     const previewScene = useRef<MapScene>(undefined);
     const previewPulse = useRef<{ pointId: string; until: number }>(undefined);
     const [graphicsError, setGraphicsError] = useState<string>();
-    const { isMobile } = useDevice();
-    const mobile = useRef(isMobile);
-    useLayoutEffect(() => { mobile.current = isMobile; }, [isMobile]);
+    const compactLayout = useRef(compact);
+    useLayoutEffect(() => {
+        if (compactLayout.current === compact) return;
+        compactLayout.current = compact;
+        const active = activeScene.current;
+        active?.refreshLayout();
+        active?.map.invalidate();
+    }, [compact]);
     const locale = useLocale();
     const tGame = useTranslateGame();
     const tUI = useTranslateUI();
+    const portalText = useCallback((portal: Portal) =>
+        localName(portal.names, locale) || getSubregionName(portal.subregion, tGame), [locale, tGame]);
+    const portalTextRef = useRef(portalText);
+    const portalHud = useRef<{ rects: Rect[] }>({ rects: [] });
+    useLayoutEffect(() => {
+        portalTextRef.current = portalText;
+        activeScene.current?.map.refitDefault();
+    }, [portalText]);
     const filter = useMarkerStore((s) => s.filter);
     const active = useMarkerStore((s) => s.currentActivePoint);
     const selectedPoints = useMarkerStore((s) => s.selectedPoints);
@@ -139,7 +157,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
     const markers = useMemo(() => extraMarker ? [extraMarker, ...eligible] : eligible, [eligible, extraMarker]);
 
     useLayoutEffect(() => {
-        const { region, arrival, view, remembered, reveal, selectFloor, onSceneReady } = entry;
+        const { region, arrival, view, remembered, reveal, temporary, selectFloor, onSceneReady } = entry;
         const departing = activeScene.current;
         activeScene.current = undefined;
         previewScene.current = previewPulse.current = undefined;
@@ -154,6 +172,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
         }
         let candidate: MapScene | undefined;
         let prepared: ReturnType<MapScene['takePreparedRegion']>;
+        let hudBottom = 0;
         try {
             graphics.current ??= createRegionGraphics(element);
             prepared = departing?.map.takePreparedRegion(region);
@@ -161,12 +180,13 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
                 if (element.closest('[data-map-ui-hidden="true"]')) return { left: 0, bottom: 0 };
                 const prefs = useUiPrefsStore.getState();
                 return {
-                    left: !mobile.current && prefs.sidebarOpen ? Math.min(prefs.sidebarWidth, element.clientWidth * 0.55) : 0,
-                    bottom: mobile.current ? element.clientHeight * ((prefs.mobileDrawerSnapIndex ?? 0) > 0 ? 0.55 : 0.09) : 0,
+                    left: !compactLayout.current && prefs.sidebarOpen ? Math.min(prefs.sidebarWidth, element.clientWidth * 0.55) : 0,
+                    bottom: compactLayout.current ? hudBottom : 0,
                 };
-            }, tracker.current.dark, graphics.current, prepared);
-            if (remembered) candidate.restore(remembered, { reveal });
+            }, tracker.current.dark, graphics.current, prepared, (area) => readFramingLayout(element, area, portalTextRef.current, compactLayout.current));
+            if (remembered) candidate.restore(remembered, { reveal, arrival });
             else if (view || arrival || reveal) candidate.open(arrival, view, { reveal });
+            if (temporary || !useUiPrefsStore.getState().prefsViewStateEnabled) candidate.deferRemembering();
             const initialTracker = tracker.current;
             candidate.setTrackerView(initialTracker.view);
             candidate.setTrackerSample(initialTracker.sample);
@@ -182,6 +202,23 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
             departing?.dispose();
         }
         const map = candidate;
+        const refreshLayout = (refit = true) => {
+            const hud = compactLayout.current
+                ? element.closest('.app')?.querySelector('[data-layer-mobile-hud]')?.getBoundingClientRect()
+                : undefined;
+            const bottom = hud?.height ? Math.max(0, element.getBoundingClientRect().bottom - hud.top) : 0;
+            if (hudBottom !== bottom) {
+                hudBottom = bottom;
+                map.invalidate();
+            }
+            if (region.portals.length) {
+                portalHud.current = { rects: compactLayout.current ? readFramingHud(element).occluders : [] };
+                map.invalidateMarkers();
+            }
+            if (refit) map.refitDefault();
+        };
+        refreshLayout(false);
+        const stopWatchingLayout = watchFramingLayout(element, refreshLayout);
         setGraphicsError(undefined);
         setMountedScene({ entry, map });
         onSceneReady(map);
@@ -196,8 +233,9 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
         });
         window.addEventListener('pagehide', saveView);
         saveView();
-        activeScene.current = { map, dispose() {
+        activeScene.current = { map, refreshLayout, dispose() {
             stopWatching();
+            stopWatchingLayout();
             window.removeEventListener('pagehide', saveView);
             clearTimeout(saveTimer);
             saveView();
@@ -259,7 +297,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
             useMarkerStore.getState().setFilterKeys([marker.type], true);
             openMapPoint(marker, target.content);
             onFloor(tier);
-            scene.focus(tier);
+            scene.focus(tier, undefined, true, !preview);
             if (preview) {
                 if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
                     previewPulse.current = { pointId: target.pointId, until: performance.now() + previewPulseDuration };
@@ -296,8 +334,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
     const floorLabels = useMemo(() => !region || !showLabels ? []
         : region.floors.filter((item) => Boolean(localName(item.names, locale))), [region, showLabels, locale]);
     const portals = useMemo(() => region?.portals ?? [], [region]);
-    const portalText = useCallback((portal: Portal) =>
-        localName(portal.names, locale) || getSubregionName(portal.subregion, tGame), [locale, tGame]);
+    const allowPortalEdgePlacement = Boolean(region && regionComposition(region.level)?.compactFill);
     const subregionCode = region && SUBREGION_DICT[region.subregion]?.name;
     const regionCode = mapRegionKeyToLocaleCode(region?.regionKey);
     const sitePath = subregionCode ? 'sub.' + subregionCode + '.site.' : 'sub.site.';
@@ -375,6 +412,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
             }];
         });
         type Drawable = (typeof drawables)[number];
+        const portalDrawables = drawables.filter(({ portal }) => portal !== undefined);
         const markerTargets = new Map(drawables.filter(({ entry }) => entry).map((item) => [item.el, item]));
         const labelButtons = new Map<HTMLElement, Drawable>();
         for (const item of drawables) {
@@ -400,6 +438,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
         let keyboardDirty = false;
         let settle: ReturnType<typeof setTimeout> | undefined;
         let projection = -1, markerVersion = -1, revision = 0;
+        let placedPortalHud = portalHud.current;
         let state = initial;
         let lastFloor = initial.floor;
         let lastSlice = initial.slice;
@@ -510,6 +549,42 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
                     item.alpha = item.edge && annotationVisible(item) ? item.edge : 0;
                 }
             }
+            const visiblePortals = portalDrawables.flatMap(({ portal, alpha, x, y, order }) => {
+                if (!portal || !alpha) return [];
+                const { matrix, height: arrowHeight } = scene.portalArrow(portal.bearing);
+                const arrowOffset = (arrowHeight - portalArrowSize.height) / 2;
+                // projectPortalArrow reuses its matrix on the next call.
+                return [{ portal, x, y, order, matrix: [...matrix], arrowHeight, arrowOffset }];
+            });
+            const shifts = new Map<NonNullable<Drawable['portal']>, { x: number; y: number }>();
+            if (compactLayout.current && visiblePortals.length) {
+                visiblePortals.sort((a, b) => a.y - b.y || a.x - b.x || a.order - b.order);
+                const bounds = visiblePortals.map(({ portal, x, y, matrix, arrowHeight, arrowOffset }) => {
+                    const half = portal.labelEl.offsetWidth / 2;
+                    const top = y + 16 + arrowOffset + Math.max(0, matrix[1]) * (reducedMotion?.matches ? 0 : 8);
+                    const arrowHalf = (Math.abs(matrix[0]) * portalArrowSize.width + Math.abs(matrix[2]) * portalArrowSize.height) / 2;
+                    return {
+                        label: { left: x - half, right: x + half, top, bottom: top + portal.labelEl.offsetHeight },
+                        arrow: { left: x - arrowHalf, right: x + arrowHalf, top: y - arrowHeight / 2, bottom: y + arrowHeight / 2 },
+                    };
+                });
+                const offsets = separatePortalLabels(bounds, portalHud.current.rects, width, height, allowPortalEdgePlacement);
+                visiblePortals.forEach(({ portal }, index) => shifts.set(portal, offsets[index]));
+            }
+            for (const { portal, matrix, arrowOffset } of visiblePortals) {
+                const arrowTransform = `matrix(${matrix.join(',')})`;
+                const shift = shifts.get(portal);
+                const offset = arrowOffset + (shift?.y ?? 0);
+                const labelTransform = `translate3d(${shift?.x ?? 0}px, calc(${offset}px + ${Math.max(0, matrix[1])} * var(--portal-arrow-travel)), 0)`;
+                if (portal.arrowTransform !== arrowTransform) {
+                    portal.arrowEl.style.transform = arrowTransform;
+                    portal.arrowTransform = arrowTransform;
+                }
+                if (portal.labelTransform !== labelTransform) {
+                    portal.labelEl.style.transform = labelTransform;
+                    portal.labelTransform = labelTransform;
+                }
+            }
             for (let i = 0; i < drawables.length; i += 1) {
                 const item = drawables[i];
                 const { el, entry, portal, alpha } = item;
@@ -530,21 +605,6 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
                 if (el.style.opacity !== opacity) el.style.opacity = opacity;
                 const zIndex = String((portal ? 2 : 1) * drawables.length + i + 1);
                 if (el.style.zIndex !== zIndex) el.style.zIndex = zIndex;
-                if (portal && alpha > 0 && (project || !portal.arrowTransform)) {
-                    const { matrix, height } = scene.portalArrow(portal.bearing);
-                    const arrowTransform = `matrix(${matrix.join(',')})`;
-                    const offset = (height - portalArrowSize.height) / 2;
-                    // Leave reduced-motion hover travel in CSS while updating the camera projection here.
-                    const labelTransform = `translate3d(0, calc(${offset}px + ${Math.max(0, matrix[1])} * var(--portal-arrow-travel)), 0)`;
-                    if (portal.arrowTransform !== arrowTransform) {
-                        portal.arrowEl.style.transform = arrowTransform;
-                        portal.arrowTransform = arrowTransform;
-                    }
-                    if (portal.labelTransform !== labelTransform) {
-                        portal.labelEl.style.transform = labelTransform;
-                        portal.labelTransform = labelTransform;
-                    }
-                }
             }
         };
 
@@ -573,7 +633,8 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
             now = time;
             const markerChanged = markerVersion !== frame.markers;
             const project = projection !== frame.projection;
-            let placementChanged = project;
+            let placementChanged = project || placedPortalHud !== portalHud.current;
+            placedPortalHud = portalHud.current;
             if (markerChanged) {
                 markerVersion = frame.markers;
                 state = markerState.current;
@@ -665,7 +726,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
             stop();
             for (const el of markerTargets.keys()) scene.releaseMarkerSprite(el);
         };
-    }, [scene, markers, labels, floorLabels, portals, tierById]);
+    }, [scene, markers, labels, floorLabels, portals, tierById, allowPortalEdgePlacement]);
 
     const markerTypes = useMemo(() => Array.from(new Set(markers.map(({ marker }) => marker.type))), [markers]);
     // Compare the translated catalog values so a late locale load updates the cached buttons.
@@ -711,7 +772,7 @@ export function LayersCanvas({ region, arrival, pointId, view, remembered, revea
     const problem = error ?? graphicsError;
     return <div id="map" ref={fontOwner} className={styles.map} inert={navigating} onContextMenu={(event) => event.preventDefault()}
         data-selected-floor={floor ?? ''} data-active-region={region?.subregion}
-        data-active-level={region?.level}>
+        data-active-level={region?.level} data-layer-compact={compact || undefined}>
         <div className={styles.viewport}>
             <div className={styles.stage}>
                 <div className={styles.canvas} ref={host} />

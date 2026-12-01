@@ -58,6 +58,47 @@ it('keeps the regional Layers snapshot scoped to the requested region', () => {
     expect(useViewState.getState().getRegionLayerView('Weekraid_1')).toBeUndefined();
 });
 
+it.each([
+    ['WL_2', 'map02_lv002', 'indie_dg005'],
+    ['WL_4', 'map02_lv004', 'indie_dg007'],
+])('migrates %s and retains both level cameras across visits', async (subregionKey, outdoorLevel, indoorLevel) => {
+    const interior = { ...saved, subregionKey, level: indoorLevel, view: { ...saved.view, floor: 1 } };
+    const exterior = { ...saved, subregionKey, level: outdoorLevel };
+    const other = { ...saved, subregionKey: 'WL_11', level: 'map02_lv011' };
+    localStorage.setItem(storageKey, JSON.stringify({ state: {
+        layerViews: { [subregionKey]: interior, WL_11: other }, lastLayerSubregion: subregionKey,
+    }, version: 0 }));
+    await useViewState.persist.rehydrate();
+    const { getLayerView, getLayerLevelView, getRegionLayerView, saveLayerView } = useViewState.getState();
+    expect(getLayerView()).toEqual(interior);
+    expect(getRegionLayerView('Wuling')).toEqual(interior);
+    saveLayerView(exterior);
+    await useViewState.persist.rehydrate();
+    expect(getLayerLevelView(indoorLevel)).toEqual(interior);
+    expect(getLayerLevelView(outdoorLevel)).toEqual(exterior);
+    expect(getLayerView(subregionKey)).toEqual(exterior);
+    saveLayerView(interior);
+    expect(getLayerView(subregionKey)).toEqual(interior);
+    expect(getLayerView()).toEqual(interior);
+    useUiPrefsStore.setState({ prefsViewStateEnabled: false });
+    saveLayerView({ ...exterior, view: { ...exterior.view, floor: 3 } });
+    expect(getLayerLevelView(outdoorLevel)).toBeUndefined();
+    expect(getRegionLayerView('Wuling')).toBeUndefined();
+    useUiPrefsStore.setState({ prefsViewStateEnabled: true });
+    expect(getLayerLevelView(outdoorLevel)).toEqual(exterior);
+});
+
+it.each([undefined, 1])('retains the tower frame version (%s) from level-keyed storage', async (cameraFrameVersion) => {
+    const tower = { ...saved, subregionKey: 'WL_4', level: 'indie_dg007',
+        view: { ...saved.view, floor: 1, cameraFrameVersion } };
+    localStorage.setItem(storageKey, JSON.stringify({ state: {
+        layerViews: { [tower.level]: tower, [saved.level]: saved }, lastLayerLevel: tower.level,
+    }, version: 0 }));
+    await useViewState.persist.rehydrate();
+    expect(useViewState.getState().getLayerView()).toEqual(tower);
+    expect(useViewState.getState().getLayerLevelView(saved.level)).toEqual(saved);
+});
+
 it('rehydrates distinct camera poses by region and overview mode and clears them together', async () => {
     const mesh = { target: camera.target, zoom: 1.2 };
     const dial = { center: [163, -89] as [number, number], size: 600, orbitPitch: -12, orbitYaw: 20 };

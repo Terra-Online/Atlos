@@ -72,6 +72,7 @@ type DetailTab = 'general' | 'comments';
 interface DetailProps {
     inline?: boolean;
     className?: string;
+    suspended?: boolean;
     onPreviewLayer?: (scope: MapScope) => void;
 }
 
@@ -114,7 +115,7 @@ const getTopRatedComment = (comments: UGCCommentNode[]): UGCComment | null => {
     ));
 };
 
-export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProps) => {
+export const Detail = ({ inline = false, className, suspended = false, onPreviewLayer }: DetailProps) => {
     const ownerDocument = useAppDocument();
     /**
      * @type {import('../mapContainer/store/marker.type').IMarkerData}
@@ -275,12 +276,12 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
     const [hasOpenedComments, setHasOpenedComments] = useState(false);
 
     useLayoutEffect(() => {
-        if (inline || !detailPresent) return;
+        if (inline || !detailPresent || suspended) return;
         const app = ref.current?.closest('.app');
         if (!app) return;
         app.setAttribute('data-map-point-detail-floating', 'true');
         return () => app.removeAttribute('data-map-point-detail-floating');
-    }, [inline, detailPresent, ownerDocument]);
+    }, [inline, detailPresent, suspended, ownerDocument]);
 
     const updateDetailHeight = useCallback(() => {
         const container = ref.current;
@@ -353,7 +354,11 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
     useLayoutEffect(() => {
         if (!detailPresent) return;
         updateDetailHeight();
-    }, [currentPointId, detailPresent, updateDetailHeight]);
+    }, [className, currentPointId, detailPresent, updateDetailHeight]);
+
+    useEffect(() => {
+        if (suspended) setTextModalOpen(false);
+    }, [suspended]);
 
     useEffect(() => {
         const view = ownerDocument?.defaultView;
@@ -521,6 +526,9 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
                 <div
                     data-state={detailPhase === 'open' ? 'open' : 'closed'}
                     data-map-point-detail={inline ? undefined : 'floating'}
+                    data-layer-destination-detail={suspended ? currentPoint.id : undefined}
+                    aria-hidden={suspended || undefined}
+                    inert={suspended || undefined}
                     data-font-region="detail"
                     data-drawer-drag-ignore="true"
                     className={classNames(
@@ -655,7 +663,7 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
                                     </div>
                                 </div>
                             </div>
-                            <Uploader point={currentPoint} pointName={pointName} active={detailPhase === 'open' && activeTab === 'general'} />
+                            <Uploader point={currentPoint} pointName={pointName} active={!suspended && detailPhase === 'open' && activeTab === 'general'} />
                             {highlightComment && (
                                 <>
                                     <div className={styles.detailDivider} data-label={tUI('detail.label.comments')}></div>
@@ -746,7 +754,7 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
                                     key={currentPoint.id}
                                     point={currentPoint}
                                     pointName={pointName}
-                                    active={detailPhase === 'open' && activeTab === 'comments'}
+                                    active={!suspended && detailPhase === 'open' && activeTab === 'comments'}
                                 />
                             )}
                         </div>
@@ -755,7 +763,7 @@ export const Detail = ({ inline = false, className, onPreviewLayer }: DetailProp
             )}
         {/* Full-text modal — rendered as a portal, independent of detail visibility */}
         <Modal
-            open={textModalOpen}
+            open={textModalOpen && !suspended}
             fontScope="background"
             fontRuns={[{ faces: ['h', 'r'], text: fullTextFontText }]}
             title={pointName}

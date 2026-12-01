@@ -4,7 +4,7 @@ import { getSubregionName } from '@/services/map/subregionLabel';
 import { RubyText } from '@/locale/RubyText';
 import styles from '@/pages/scopeIndicator/ScopeIndicator.module.scss';
 
-const ScopeIndicator = () => {
+const ScopeIndicator = ({ reserveSpace = false }: { reserveSpace?: boolean }) => {
     const tUI = useTranslateUI();
     const tGame = useTranslateGame();
     const visibleSubregionKey = useMarkerStore((state) => state.visibleSubregionKey);
@@ -16,7 +16,7 @@ const ScopeIndicator = () => {
     const clearScopeLabel = String(tUI('contextMenu.showAllSubregions'));
 
     return (
-        <div className={styles.indicator} role="status">
+        <div data-layer-fit={reserveSpace || undefined} className={styles.indicator} role="status">
             {prefix && <span>{prefix}</span>}
             <button
                 type="button"

@@ -46,7 +46,7 @@ $water-lift-night: palette.$primary-accent-3;
     &::before { transition-property: opacity; }
 }
 
-.map, .legendStack {
+.map, .legendStack, .compactModeControl {
     --map-ink: #253837;
     color: var(--map-ink);
 }
@@ -54,7 +54,7 @@ $water-lift-night: palette.$primary-accent-3;
 .map { z-index: 2; }
 
 :global([data-theme='dark']) {
-    .map, .legendStack { --map-ink: #e7eeea; }
+    .map, .legendStack, .compactModeControl { --map-ink: #e7eeea; }
 }
 
 .viewport { position: absolute; inset: 0; z-index: 2; }
@@ -136,6 +136,22 @@ $water-lift-night: palette.$primary-accent-3;
 .status { position: absolute; inset: 45% 10% auto; text-align: center; }
 .status button { display: block; margin: .7rem auto; }
 
+.legendStack, .compactModeControl {
+    --legend-hover: #{palette.$primary-accent-6};
+    --legend-hover-weight: 700;
+    --segment-track: #{rgba(palette.$white-0, .65)};
+    --segment-thumb: #{palette.$white-0};
+    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .16)};
+
+    box-sizing: border-box;
+    font-family: 'HMSans_EN', 'HMSans', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: .7rem;
+    font-weight: 500;
+    line-height: 1.25;
+    pointer-events: none;
+    user-select: none;
+}
+
 .legendStack {
     --legend-default-right: max(1rem, env(safe-area-inset-right));
     --legend-right: var(--legend-default-right);
@@ -143,11 +159,6 @@ $water-lift-night: palette.$primary-accent-3;
     --legend-border: #{rgba(palette.$white-0, .78)};
     --legend-background: #{rgba(palette.$white-1, .79)};
     --legend-shadow: 0 10px 28px #{rgba(palette.$black-0, .22)}, 0 2px 6px #{rgba(palette.$black-0, .12)};
-    --legend-hover: #{palette.$primary-accent-6};
-    --legend-hover-weight: 700;
-    --segment-track: #{rgba(palette.$white-0, .65)};
-    --segment-thumb: #{palette.$white-0};
-    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .16)};
 
     position: absolute;
     inset: auto var(--legend-default-right) max(1rem, env(safe-area-inset-bottom)) auto;
@@ -156,7 +167,6 @@ $water-lift-night: palette.$primary-accent-3;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: .4rem;
-    box-sizing: border-box;
     width: min(21rem, var(--legend-available-width));
     padding: .5rem .65rem;
     border: 1px solid var(--legend-border);
@@ -167,18 +177,15 @@ $water-lift-night: palette.$primary-accent-3;
     -webkit-backdrop-filter: blur(8px) saturate(.92);
     backdrop-filter: blur(8px) saturate(.92);
     contain: layout style;
-    font-family: 'HMSans_EN', 'HMSans', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
-    font-size: .7rem;
-    font-weight: 500;
-    line-height: 1.25;
-    pointer-events: none;
-    user-select: none;
 }
 
 :global([data-theme='dark']) .legendStack {
     --legend-border: #{rgba(palette.$white-2, .38)};
     --legend-background: #{rgba(palette.$black-1, .79)};
     --legend-shadow: 0 10px 28px #{rgba(palette.$black-0, .42)}, 0 2px 6px #{rgba(palette.$black-0, .24)};
+}
+
+:global([data-theme='dark']) :is(.legendStack, .compactModeControl) {
     --legend-hover: #{palette.$primary-accent-4};
     --segment-track: #{rgba(palette.$black-0, .44)};
     --segment-thumb: #{rgba(palette.$white-2, .20)};
@@ -193,10 +200,6 @@ $water-lift-night: palette.$primary-accent-3;
 
 @media (prefers-reduced-motion: reduce) {
     .legendStack, .labelAnchor .labelTarget { transition: none; }
-}
-
-.mobileLegend {
-    bottom: calc(4.5rem + env(safe-area-inset-bottom));
 }
 
 .legend ul {
@@ -375,10 +378,18 @@ $water-lift-night: palette.$primary-accent-3;
     .legendToggle span, .modeControl::before, .modeSegment, .modeSegment span { transition: none; }
 }
 
-@media (max-width: 680px) {
-    .mobileLegend[data-overview-open] { bottom: calc(5.75rem + env(safe-area-inset-bottom)); }
-    .mobileLegend .facilityToggle { min-height: 1.5rem; }
-    .mobileLegend .legendToggle, .mobileLegend .modeSegment { min-height: 2.25rem; }
+.compactModeControl {
+    justify-self: center;
+    width: min(16rem, 100%);
+    -webkit-backdrop-filter: blur(8px) saturate(.92);
+    backdrop-filter: blur(8px) saturate(.92);
+
+    // Keep the touch target larger than the visible segment.
+    input {
+        inset-block: 50% auto;
+        min-height: 44px;
+        translate: 0 -50%;
+    }
 }
 
 .legendSwatch {
@@ -939,7 +950,20 @@ $water-lift-night: palette.$primary-accent-3;
 }
 
 .legendStack:lang(ja),
+.compactModeControl:lang(ja),
 .elevationValue:lang(ja),
 .portalLabel > span:lang(ja) {
     font-family: 'UD_ShinGo Medium', sans-serif;
+}
+
+// With a staggered portal label, only its painted arrow and name should
+// intercept taps. The transparent column can overlap a neighboring link.
+.map[data-layer-compact] {
+    button.portalTarget {
+        pointer-events: none;
+    }
+
+    button.portalTarget > :is(.portalArrowSlot, .portalLabel) {
+        pointer-events: auto;
+    }
 }

@@ -11,7 +11,7 @@ import { Evented } from 'leaflet';
 import { getActiveThemeSwitch } from '@/platform/theme';
 import type { ZoomMap } from '@/pages/scale/scale';
 import type { LayerCamera, WorldView } from '@/store/viewState';
-import type { FacilityKind, Geometry, Position, Terrain } from './region';
+import type { FacilityKind, Geometry, Position, Region, Terrain } from './region';
 import { worldElevation, type WorldRegion } from './world';
 import { elevationColor } from './elevation';
 import { defaultCameraDirection, createWorldTerrainMaterial, heightScale, projectLayerPoint, unprojectLayerPoint,
@@ -21,6 +21,7 @@ import { createOrbitControls, createOrbitInterpolation } from './orbitControls';
 import { createThemeBlend } from './themeBlend';
 import { wheelOrientation, wheelPath } from './mechanismPath';
 import { createWorldTrigger } from './worldTrigger';
+import { fitRegionCamera, type FramingLayout } from './regionFraming.ts';
 import styles from './layers.module.scss';
 
 const padding = 200;
@@ -128,7 +129,7 @@ export interface WorldLabel {
 
 type Pose = { eye: Vector3; target: Vector3; zoom: number };
 type FlightStatus = 'finished' | 'aborted';
-type Entry = { status: 'finished'; view: LayerCamera } | { status: 'aborted' };
+type Entry = { status: 'finished'; view: LayerCamera & { automatic: boolean } } | { status: 'aborted' };
 const smooth = (progress: number) => progress * progress * (3 - 2 * progress);
 
 function createMechanismPaths(region: WorldRegion, world: (point: Position) => Vector3) {
@@ -148,7 +149,8 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     onEnter: (subregion: string) => void,
     onLabels: (positions: WorldLabel[], width: number, height: number) => void,
     onHover: (subregion?: string) => void,
-    initialView?: WorldView, onViewChange?: () => void, pickLabel?: (x: number, y: number) => string | undefined) {
+    initialView?: WorldView, onViewChange?: () => void, pickLabel?: (x: number, y: number) => string | undefined,
+    getFramingLayout?: (region: Region) => FramingLayout) {
     if (!regions.length || regions.some((region) => region.regionKey !== regionKey))
         throw new Error('The mesh overview requires a single region');
     const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -251,8 +253,8 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
         press = undefined;
         gesture = false;
     }
-    let flight: { from: Pose; to: Pose; start: number; duration: number; area?: string; leaving?: boolean;
-        done?: (status: FlightStatus) => void } | undefined;
+    type Transfer = { area: string; leaving?: boolean; finishPose?: () => Pose; done?: (status: FlightStatus) => void };
+    let flight: ({ from: Pose; to: Pose; start: number; duration: number } & Partial<Transfer>) | undefined;
     let hoverStart: number | undefined;
     let holdingEntry = false;
     let transferOverview: Pose | undefined;
@@ -426,7 +428,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     }
     const stopFlight = () => settleFlight('aborted');
 
-    function startFlight(to: Pose, duration: number, options?: { area: string; leaving?: boolean; done?: (status: FlightStatus) => void }) {
+    function startFlight(to: Pose, duration: number, options?: Transfer) {
         stopFlight();
         resetPointers();
         controls.clearDamping();
@@ -524,7 +526,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             const current = flight;
             const t = motion.matches ? 1 : Math.max(0, Math.min(1, (time - current.start) / current.duration));
             const p = smooth(t);
-            if (t === 1) apply(current.to, Boolean(current.area));
+            if (t === 1) apply(current.finishPose?.() ?? current.to, Boolean(current.area));
             else {
                 interpolateOrbit(animated.eye, animated.target, current.from, current.to, p);
                 animated.zoom = current.from.zoom * (current.to.zoom / current.from.zoom) ** p;
@@ -833,16 +835,22 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             highlight();
             startFlight(fit(allBounds), 350);
         },
-        enter(subregion: string, signal: AbortSignal, options?: { targetCamera?: LayerCamera }): Promise<Entry> {
+        enter(subregion: string, signal: AbortSignal, options?: { targetCamera?: LayerCamera; region?: Region; arrival?: Position }): Promise<Entry> {
             const area = byId.get(subregion);
             if (!area || signal.aborted || paused) return Promise.resolve({ status: 'aborted' });
             stopFlight();
             transferOverview ??= pose();
             highlight();
             const targetCamera = options?.targetCamera;
+            const region = options?.region;
+            const fitDestination = !targetCamera && region && region.level === area.region.level && getFramingLayout
+                ? () => {
+                    const framed = fitRegionCamera(region, getFramingLayout(region), area.world, options?.arrival);
+                    return { ...framed, zoom: extent / framed.height };
+                } : undefined;
             const to = targetCamera
                 ? { eye: area.world(targetCamera.eye), target: area.world(targetCamera.target), zoom: extent / targetCamera.height }
-                : fitRegionPose(area);
+                : fitDestination?.() ?? fitRegionPose(area);
             camera.far = Math.max(camera.far, to.eye.distanceTo(allBounds.getCenter(new Vector3())) + extent * 2);
             return new Promise((resolve) => {
                 const wasEnabled = controls.enabled;
@@ -850,13 +858,14 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
                 holdingEntry = true;
                 const abort = () => stopFlight();
                 signal.addEventListener('abort', abort, { once: true });
-                startFlight(to, 420, { area: subregion, done(status) {
+                // Layout can change during the flight, including a switch to compact controls.
+                startFlight(to, 420, { area: subregion, finishPose: motion.matches ? undefined : fitDestination, done(status) {
                     signal.removeEventListener('abort', abort);
                     controls.enabled = wasEnabled;
                     holdingEntry = status === 'finished';
                     resolve(status === 'finished' ? {
                         status, view: { eye: area.source(camera.position), target: area.source(controls.target),
-                            height: (camera.top - camera.bottom) / camera.zoom },
+                            height: (camera.top - camera.bottom) / camera.zoom, automatic: !targetCamera },
                     } : { status });
                 } });
             });

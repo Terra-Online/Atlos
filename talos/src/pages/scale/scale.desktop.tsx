@@ -130,7 +130,7 @@ const ScaleDesktop = ({ map, pipMap }: { map: ZoomMap; pipMap?: L.Map }) => {
         };
     }, [map, updateScalerUI]);
     return (
-        <div className={styles.scaleContainer}>
+        <div data-layer-fit className={styles.scaleContainer}>
             <div className={styles.buttonFrame}>
                 <button
                     className={`${styles.zoomButton} ${styles.in} ${limits.atMax ? styles.disabled : ''}`}

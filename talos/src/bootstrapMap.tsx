@@ -69,11 +69,17 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         void import('../apps/layers/src/LayerSurface').catch(() => undefined);
         void loadRegionIndex().then(async (available) => {
             if (liveLayerScope.pointId || mode !== 'region') return;
-            const target = indexedLayerDestination(liveLayerScope, available, REGION_DICT[liveLayerScope.regionKey].subregions);
+            const views = useViewState.getState();
+            const saved = liveLayerScope.subregionKey ? views.getLayerView(liveLayerScope.subregionKey) :
+                views.getRegionLayerView(liveLayerScope.regionKey);
+            const recentSubregion = saved && available[saved.subregionKey] ? saved.subregionKey : null;
+            const target = indexedLayerDestination({ ...liveLayerScope, subregionKey: liveLayerScope.subregionKey ?? recentSubregion },
+                available, REGION_DICT[liveLayerScope.regionKey].subregions);
             if (!target) return;
             // The live view must resolve remembered alternate scenes and point links.
-            const saved = useViewState.getState().getLayerView(target.subregion);
-            if (!saved || !isLayerLevel(saved.level) || saved.level === target.level) await loadRegion(target);
+            if (!saved || saved.subregionKey !== target.subregion || !isLayerLevel(saved.level) || saved.level === target.level) {
+                await loadRegion(target);
+            }
         }).catch(() => undefined);
         useLayerStore.getState().setRegionView(liveLayerScope.regionKey, 'layers',
             (!liveLayerScope.pointId && !saved) || regionViews[liveLayerScope.regionKey] === undefined);

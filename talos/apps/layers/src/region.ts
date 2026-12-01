@@ -104,7 +104,7 @@ interface Manifest {
     binary: string;
     elevation: [number, number];
     batches: (GeometrySize & { id: number })[];
-    landmark?: GeometrySize & { binary: string; styles?: LandmarkStyle[]; rotors?: (GeometrySize & Spin)[] };
+    landmark?: GeometrySize & { binary: string; fitPoints?: Position[]; styles?: LandmarkStyle[]; rotors?: (GeometrySize & Spin)[] };
     floors: Floor[];
     connections: Connection[];
     mechanisms?: Mechanism[];

@@ -42,11 +42,44 @@
     }
 }
 
-.overlayContent > .mapLegend {
+.layerHud { display: contents; }
+
+.mapLegend {
     position: absolute;
     inset: 0;
     z-index: 3;
     pointer-events: none;
+}
+
+.overlayContent > .mobileLayerHud {
+    position: absolute;
+    inset: auto max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+    display: grid;
+    justify-items: end;
+    gap: .5rem;
+    z-index: 1000;
+    pointer-events: none;
+
+    .mobileLayerDetail {
+        --detail-max-height: min(80dvh, calc(100dvh - 5.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+
+        position: relative;
+        bottom: auto;
+        right: auto;
+        width: min(100%, var(--map-detail-width));
+        pointer-events: auto;
+
+        &[data-layer-destination-detail] {
+            // Keep the regional card measurable above the mode switch without
+            // reserving space in the overview HUD or intercepting its input.
+            position: absolute;
+            bottom: calc(100% + .5rem);
+            right: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: none;
+        }
+    }
 }
 
 .shortcutTooltip {
@@ -103,4 +136,16 @@
    .switchArea {
         top: 25%;
    } 
+}
+
+@media (orientation: landscape) {
+    .compactLayerSwitchArea {
+        left: max(1rem, env(safe-area-inset-left));
+        flex-direction: row;
+        align-items: flex-start;
+
+        > :has([data-state='open']) {
+            z-index: 901;
+        }
+    }
 }

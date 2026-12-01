@@ -41,14 +41,15 @@ export function useKeyboardShortcuts(
 
     // ── Quick search ──
     useHotkeys(hotkeyFor('quickSearch'), (e) => {
+        const sidebar = shortcutDocument.querySelector<HTMLElement>('[data-sidebar-layout]');
+        if (!sidebar) return;
         e.preventDefault();
         showUI();
 
-        const sidebar = shortcutDocument.querySelector<HTMLElement>('[data-sidebar-layout]');
         const prefs = useUiPrefsStore.getState();
-        if (sidebar?.dataset.sidebarLayout === 'desktop' && !prefs.sidebarOpen) {
+        if (sidebar.dataset.sidebarLayout === 'desktop' && !prefs.sidebarOpen) {
             prefs.setSidebarOpen(true);
-        } else if (sidebar?.dataset.sidebarLayout === 'mobile') {
+        } else if (sidebar.dataset.sidebarLayout === 'mobile') {
             const snapIndex = prefs.mobileDrawerSnapIndex ?? 0;
             if (snapIndex < 1) prefs.setMobileDrawerSnapIndex(1);
         }

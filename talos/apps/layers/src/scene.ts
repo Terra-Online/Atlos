@@ -14,7 +14,7 @@ import { loadLandmark, type Destination, type FacilityKind, type Position, type 
 import { createLandmark } from './landmarkScene';
 import { createFacilityLayer } from './facilityScene';
 import { defaultCameraDirection, createFloorGeometry, createFloorMaterial, createFloorSliceMaterials, createFadingFloorMaterial,
-    createLayerFrame, getFloorFitPoints, heightScale, refineFloorFitBounds } from './floorMesh';
+    createLayerFrame, getFloorFitPoints, heightScale, refineFloorFitBounds, regionBounds } from './floorMesh';
 import type { ElevationSlice } from './elevationCursor';
 import { createMechanismLayer } from './mechanismScene';
 import { anchorClearance, createFloorQueries, createTerrainOcclusion, createTrackerQueryBudget, supportRay } from './terrainOcclusion';
@@ -26,6 +26,7 @@ import { createTrackerCamera, trackerZoom, type ManualChannels, type TrackerSamp
 import { createTrackerCursor, trackerIconScale } from './trackerCursor';
 import { createTrackerTerrain } from './trackerTerrain';
 import { createThemeBlend } from './themeBlend';
+import { fitRegionCamera, type FramingLayout } from './regionFraming.ts';
 import styles from './layers.module.scss';
 
 interface View {
@@ -38,6 +39,7 @@ export interface RegionView {
     eye?: Position;
     target: Position;
     height: number;
+    automatic?: boolean;
 }
 
 interface Navigation {
@@ -67,17 +69,6 @@ const blurFrameBudget = 7.5;
 const mutedOpacity = 0.13;
 const placeRadius = 60;
 const clickSlop = 6;
-const boundsCache = new WeakMap<Region, Box3>();
-
-function regionBounds(region: Region) {
-    let bounds = boundsCache.get(region);
-    if (!bounds) {
-        bounds = new Box3();
-        for (const { positions } of region.batches) bounds.union(new Box3().setFromArray(positions));
-        boundsCache.set(region, bounds);
-    }
-    return bounds;
-}
 
 export function createRegionGraphics(host: HTMLDivElement) {
     const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -100,7 +91,8 @@ export function createRegionGraphics(host: HTMLDivElement) {
 
 export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: number) => void,
     getInsets: () => { left: number; bottom: number }, initialDark = host.ownerDocument.documentElement.dataset.theme === 'dark',
-    sharedGraphics?: ReturnType<typeof createRegionGraphics>, prepared?: Map<number, BufferGeometry>) {
+    sharedGraphics?: ReturnType<typeof createRegionGraphics>, prepared?: Map<number, BufferGeometry>,
+    getFramingLayout?: (region: Region) => FramingLayout) {
     const graphics = sharedGraphics ?? createRegionGraphics(host);
     const { renderer } = graphics;
     renderer.shadowMap.enabled = true;
@@ -124,7 +116,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const lowestY = worldY(bounds.min.y);
     const elevationOrigin = gap ? undefined : origin.y;
     const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
-    const portalPoints = region.portals.map(({ position }) => world(position));
     let landmark: ReturnType<typeof createLandmark> | undefined;
     const landmarkMeshes: Mesh[] = [];
     let landmarkRequest: AbortController | undefined;
@@ -276,6 +267,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     controls.target.copy(overviewTarget);
     controls.update();
 
+    let defaultFraming = true;
+    let defaultArrival: Position | undefined;
     let activeFloor: number | null = null;
     let automaticFloorReset = false;
     let overview: View | undefined;
@@ -327,6 +320,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         syncFloorQueries();
     };
     const setElevationSlice = (slice: ElevationSlice | null) => {
+        if (slice) defaultFraming = false;
         if (disposed || slice === elevationSlice) return;
         elevationSlice = slice;
         if (base && slice?.sliceBase) {
@@ -406,10 +400,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         target: game(view.target),
         height: frameHeight / view.zoom,
     });
-    const restoreCamera = (view: LayerCamera, handoff = false): View => ({
+    const restoreCamera = (view: LayerCamera): View => ({
         eye: world(view.eye),
         target: world(view.target),
-        zoom: handoff ? frameHeight / view.height : Math.max(controls.minZoom, Math.min(manualMaxZoom, frameHeight / view.height)),
+        zoom: frameHeight / view.height,
     });
     let trackerView: TrackerView | undefined;
     let pendingTrackerView: TrackerView | undefined;
@@ -422,7 +416,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         if (cancelNavigation) return undefined;
         return {
             regionKey: region.regionKey, subregionKey: region.subregion, level: region.level,
-            view: { ...saveCamera(readView()), floor: activeFloor, overview: eligibleOverview && overview ? saveCamera(overview) : undefined },
+            view: { ...saveCamera(readView()), floor: activeFloor, automatic: defaultFraming || undefined,
+                overview: eligibleOverview && overview ? saveCamera(overview) : undefined,
+                ...(gap && { cameraFrameVersion: gap.cameraFrameVersion }) },
         };
     };
     const snapshotRememberedView = () => eligiblePose && !trackerView?.follow ? snapshotView() : lastEligibleView;
@@ -458,6 +454,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             }
             const becameEligible = source === 'manual' && !eligiblePose;
             if (source === 'manual') eligiblePose = true;
+            const previousZoom = camera.zoom;
             camera.position.copy(view.eye);
             controls.target.copy(view.target);
             const preserveZoom = source === 'tracker' || source === 'handoff';
@@ -466,7 +463,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             syncZoomCeiling();
             camera.updateProjectionMatrix();
             // The last step of a motion can be too small for a controls change event.
-            if (!controls.update() && becameEligible) viewChanged();
+            if (!controls.update() && (becameEligible || previousZoom !== camera.zoom)) viewChanged();
         } finally {
             suppressViewChange = wasSuppressed;
         }
@@ -612,7 +609,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 eye.lerpVectors(from.eye, to.eye, ease);
                 animatedView.zoom = from.zoom + (to.zoom - from.zoom) * ease;
             }
-            applyView(animatedView, t >= 1 && remember && !trackerView?.follow ? 'manual' : 'script');
+            applyView(animatedView, navigation ? 'handoff' : t >= 1 && remember && !trackerView?.follow ? 'manual' : 'script');
         } else if (tracked.pose) {
             const view = tracked.pose;
             if (view.zoom !== camera.zoom || view.eye.distanceToSquared(camera.position) > 1e-12 ||
@@ -725,8 +722,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             size: s,
         };
     };
-    const fit = (meshes: Iterable<Mesh<BufferGeometry>>, inset?: { left: number; bottom: number }, view = camera,
-        extraPoints?: Iterable<Vector3>) => {
+    const fit = (meshes: Iterable<Mesh<BufferGeometry>>, inset?: { left: number; bottom: number }, view = camera) => {
         const projectedBounds = new Box3();
         view.updateMatrixWorld();
         const inverse = new Matrix4();
@@ -751,37 +747,31 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             inverse.multiplyMatrices(view.matrixWorldInverse, mesh.matrixWorld);
             refineFloorFitBounds(mesh.geometry, projectedBounds, inverse);
         }
-        for (const extra of extraPoints ?? []) {
-            projectedBounds.expandByPoint(point.copy(extra).applyMatrix4(view.matrixWorldInverse));
-        }
         return fitProjectedBounds(projectedBounds, inset, view);
     };
     const tierMeshes = (tier: number) => [...floors].filter(([id]) => tierById.get(id) === tier).map(([, mesh]) => mesh);
+    const regionFit = (next: Region, project: typeof world, arrival?: Position): View => {
+        const layout = getFramingLayout?.(next) ?? {
+            width: Math.max(1, host.clientWidth), height: Math.max(1, host.clientHeight),
+            occluders: [], portals: new Map(),
+        };
+        const { eye, target, height } = fitRegionCamera(next, layout, project, arrival);
+        return { eye, target, zoom: frameHeight / height };
+    };
     const getStraightView = (tier: number | null, floor?: Mesh<BufferGeometry>): View => {
+        if (tier === null) return regionFit(region, world);
         const straight = camera.clone();
         straight.position.copy(overviewTarget).add(offset);
         straight.lookAt(overviewTarget);
-        const { target, zoom } = tier === null
-            ? fit(floors.values(), undefined, straight, portalPoints)
-            : fit(floor ? [floor] : tierMeshes(tier), getInsets(), straight);
+        const { target, zoom } = fit(floor ? [floor] : tierMeshes(tier), getInsets(), straight);
         return { eye: target.clone().add(offset), target, zoom };
     };
-    const getOverviewView = (meshes: Iterable<Mesh<BufferGeometry>>, center: Vector3, eyeOffset: Vector3,
-        entrance: Vector3 | undefined, extraPoints: Iterable<Vector3>): View => {
-        const view = camera.clone();
-        view.position.copy(center).add(eyeOffset);
-        view.lookAt(center);
-        const { target, zoom, size } = fit(meshes, undefined, view, extraPoints);
-        if (entrance) {
-            const p = entrance.clone().applyMatrix4(view.matrixWorldInverse);
-            target.applyMatrix4(view.matrixWorldInverse);
-            const marginX = ((view.right - view.left) / zoom - size.x) * 0.32;
-            const marginY = ((view.top - view.bottom) / zoom - size.y) * 0.32;
-            target.x += Math.max(-marginX, Math.min(marginX, p.x - target.x));
-            target.y += Math.max(-marginY, Math.min(marginY, p.y - target.y));
-            target.applyMatrix4(view.matrixWorld);
-        }
-        return { eye: target.clone().add(eyeOffset), target, zoom };
+    const refitDefault = () => {
+        if (disposed || !host.clientWidth || !host.clientHeight || !defaultFraming || activeFloor !== null ||
+            elevationSlice || trackerCamera.ownsCamera || cancelNavigation) return;
+        const next = regionFit(region, world, defaultArrival);
+        if (motion?.straight) motion.to = next;
+        else if (!motion) applyView(next, 'handoff');
     };
     let mounted = false;
     let canvasRect = canvas.getBoundingClientRect();
@@ -812,16 +802,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
         renderer.setSize(width, height, false);
         behavior.resize(ratio, Number.parseFloat(getComputedStyle(host.ownerDocument.documentElement).fontSize) || 16);
-        if (motion?.navigation) {
-            motion.to = motion.navigation.fit();
-        } else if (!mounted || (activeFloor !== null && !trackerCamera.ownsCamera)) {
-            const { target, zoom } = activeFloor === null
-                ? fit(floors.values(), undefined, camera, portalPoints)
-                : fit(tierMeshes(activeFloor), getInsets());
-            const next = { eye: camera.position.clone().sub(controls.target).add(target), target, zoom };
-            if (motion) motion.to = next;
-            else applyView(next);
-        }
+        if (motion?.navigation) motion.to = motion.navigation.fit();
+        else refitDefault();
         mounted = true;
         camera.updateProjectionMatrix();
         invalidate();
@@ -840,7 +822,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     window.addEventListener('scroll', cacheCanvasRect, { passive: true, capture: true });
     resize();
 
-    const focus = (id: number | null, floorId?: number, explicit = true) => {
+    const focus = (id: number | null, floorId?: number, explicit = true, remember = explicit) => {
         clearOrbitPivot();
         if (cancelNavigation) return;
         // An explicit All Floors selection can confirm a previous automatic reset.
@@ -849,8 +831,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             overview = readView();
             eligibleOverview = eligiblePose;
         }
+        if (explicit || id !== null) defaultFraming = false;
         const straight = motion?.straight;
-        if (!explicit || (!straight && id === null && !eligibleOverview)) markTemporaryPose();
+        if (!remember || (!straight && id === null && !eligibleOverview)) markTemporaryPose();
         automaticFloorReset = !explicit;
         activeFloor = id;
         updateFloorAppearance();
@@ -863,7 +846,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         }
         if (view) startMotion({
             from: readView(), to: view, start: performance.now(), straight,
-            remember: explicit && Boolean(straight || id !== null || eligibleOverview),
+            remember: remember && Boolean(straight || id !== null || eligibleOverview),
         });
         viewChanged();
     };
@@ -940,6 +923,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         invalidate();
     };
     const beginManual = (channels: ManualChannels) => {
+        defaultFraming = false;
         const temporary = trackerCamera.beginManual(channels, readView());
         if (temporary) markTemporaryPose();
         else detachTracker();
@@ -1204,14 +1188,15 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         },
     }) satisfies ZoomMap;
 
-    const moveTo = (target: Vector3, zoom: number) => {
+    const moveTo = (target: Vector3, zoom: number, remember = true) => {
         if (cancelNavigation) return;
+        defaultFraming = false;
         const from = readView();
         startMotion({
             from,
             to: { eye: from.eye.clone().sub(from.target).add(target), target, zoom },
             start: performance.now(),
-            remember: true,
+            remember,
         });
         invalidate();
     };
@@ -1256,7 +1241,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const arrowProjection = createPortalProjection();
     return {
         level: region.level,
-        focus, setElevationSlice, world, project, invalidate, invalidateMarkers,
+        focus, setElevationSlice, world, project, invalidate, invalidateMarkers, refitDefault,
         setTrackerSample(sample: TrackerSample | null): void {
             if (disposed) return;
             if (sample && sample.level !== region.level) return;
@@ -1371,12 +1356,15 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         resetView() {
             if (cancelNavigation) return;
             detachTracker();
+            setElevationSlice(null);
             focus(null);
+            defaultFraming = true;
+            defaultArrival = undefined;
             const to = getStraightView(null);
             startMotion({ from: readView(), to, start: performance.now(), straight: true, remember: true });
             invalidate();
         },
-        navigate(next: Region, destination: Destination, signal: AbortSignal) {
+        navigate(next: Region, destination: Destination, signal: AbortSignal, targetCamera?: LayerCamera) {
             if (disposed || signal.aborted || reducedMotion.matches) return Promise.resolve(undefined);
             cancelNavigation?.();
             const from = readView();
@@ -1396,11 +1384,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             const center = bounds.getCenter(new Vector3());
             const nextSize = bounds.getSize(new Vector3());
             const nextSpan = Math.max(nextSize.x, nextSize.y, nextSize.z);
-            const nextOffset = defaultCameraDirection(next.level).clone().multiplyScalar(nextSpan * 2);
             const nextWorld = (point: Position) => nextFrame.world(point).add(translation);
-            const entrance = destination.arrival && nextWorld(destination.arrival);
-            const nextPortalPoints = next.portals.map(({ position }) => nextWorld(position));
-            const fit = () => getOverviewView(previewFloors, center, nextOffset, entrance, nextPortalPoints);
+            const fit = targetCamera
+                ? () => ({ eye: nextWorld(targetCamera.eye), target: nextWorld(targetCamera.target), zoom: frameHeight / targetCamera.height })
+                : () => regionFit(next, nextWorld, destination.arrival);
             const to = fit();
             const crossing = from.target.distanceTo(to.target) / (frameHeight / from.zoom);
             const duration = 400 + 420 * Math.min(1, crossing / 2);
@@ -1422,7 +1409,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                         clearPreview();
                         fadeSource(1);
                         setFlightBlur();
-                        applyView(from);
+                        applyView(from, 'handoff');
                         if (revealStart === undefined) stopFloorWarmup = warmFloors();
                         invalidate();
                     }
@@ -1440,7 +1427,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                             resolve({
                                 eye: nextFrame.game(view.eye.clone().sub(translation)),
                                 target: nextFrame.game(view.target.clone().sub(translation)),
-                                height: frameHeight / view.zoom,
+                                height: frameHeight / view.zoom, automatic: !targetCamera,
                             });
                         },
                         blur: { fastFrames: 0 },
@@ -1457,26 +1444,39 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             return geometries;
         },
         open(position?: Position, view?: RegionView, options?: { reveal?: boolean }) {
+            defaultFraming = !view || Boolean(view.automatic);
+            defaultArrival = position;
             if (view) {
                 const target = world(view.target);
                 applyView({ eye: view.eye ? world(view.eye) : target.clone().add(offset), target, zoom: frameHeight / view.height },
                     view.eye ? 'handoff' : 'script');
             } else {
-                applyView(getOverviewView(floors.values(), overviewTarget, offset, position && world(position), portalPoints));
+                refitDefault();
             }
             reveal(options?.reveal);
             invalidate();
         },
-        restore(view: LayerView, options?: { reveal?: boolean }) {
+        restore(view: LayerView, options?: { reveal?: boolean; arrival?: Position }) {
+            // A different nonlinear frame can change both the angle and scale of a saved pose.
+            const refit = Boolean(gap && gap.cameraFrameVersion !== view.cameraFrameVersion);
+            defaultFraming = refit && view.floor === null;
+            defaultArrival = defaultFraming ? options?.arrival : undefined;
             activeFloor = view.floor;
             automaticFloorReset = false;
-            overview = view.overview ? restoreCamera(view.overview) : readView();
-            eligibleOverview = Boolean(view.overview) || eligiblePose;
+            overview = !refit && view.overview ? restoreCamera(view.overview) : view.floor !== null ? readView() : undefined;
+            eligibleOverview = Boolean(!refit && view.overview) || eligiblePose;
             updateFloorAppearance();
             updateConnections(activeFloor);
-            applyView(restoreCamera(view, options?.reveal), options?.reveal ? 'handoff' : 'script');
+            const pose = refit
+                ? view.floor === null ? regionFit(region, world, defaultArrival) : getStraightView(view.floor)
+                : restoreCamera(view);
+            applyView(pose, 'handoff');
             reveal(options?.reveal);
             invalidate();
+        },
+        deferRemembering() {
+            // Locator arrivals and shared point previews keep the previous manual snapshot in storage.
+            eligiblePose = eligibleOverview = false;
         },
         snapshotView, snapshotRememberedView,
         snapshotLiveCamera: () => saveCamera(readView()),
@@ -1505,7 +1505,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             // Frame the surroundings of a site without a separate floor mesh.
             const bounds = new Box3().setFromCenterAndSize(center, new Vector3(2 * radius, 2 * radius, 0));
             const { target, zoom } = fitProjectedBounds(bounds, getInsets(), camera, manualMaxZoom);
-            moveTo(target, zoom);
+            moveTo(target, zoom, !pushIn);
         },
         floorCenter: (id: number) => floors.get(id)?.geometry.boundingBox?.getCenter(new Vector3()),
         afterRender(callback: (time: number, state: AnnotationFrame) => void, pick: PickMarker) {

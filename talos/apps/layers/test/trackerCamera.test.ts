@@ -596,6 +596,27 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     };
 }
 
+test('only an automatic regional pose refits after a viewport change', async (t) => {
+    const { scene, resize, flush } = await sceneFixture(t);
+    const original = scene.snapshotLiveCamera().height;
+    resize(390);
+    const phone = scene.snapshotLiveCamera().height;
+    assert(phone > original);
+    assert.equal(scene.snapshotView()?.view.automatic, true);
+
+    scene.zoom.zoomIn(.2);
+    flush(60);
+    const manual = scene.snapshotLiveCamera().height;
+    resize(1000);
+    assert.equal(scene.snapshotLiveCamera().height, manual);
+    assert.equal(scene.snapshotView()?.view.automatic, undefined);
+
+    scene.resetView();
+    flush(60);
+    close(scene.snapshotLiveCamera().height, original, 1e-8, 'reset uses the current desktop viewport');
+    assert.equal(scene.snapshotView()?.view.automatic, true);
+});
+
 test('regional camera fits off-mesh portals on open, reset, and navigation, while floor focus fits terrain', async (t) => {
     const portal: Region['portals'][number] = {
         id: 'outside', position: [4200, 400, 0], floor: 1, target: 'map02_lv011',
@@ -609,7 +630,7 @@ test('regional camera fits off-mesh portals on open, reset, and navigation, whil
         const point = scene.world(position).project(camera);
         assert(point.toArray().every((value) => Math.abs(value) <= 1), JSON.stringify(point.toArray()));
     };
-    const special = new Vector3(-.25, .66, 1).normalize();
+    const special = new Vector3(-.3829, .7359, 1).normalize();
     flush(60);
     assertFraming(portal.position, special);
     scene.open(portal.position);
@@ -840,14 +861,21 @@ test('a drag started before centered tracking holds the first packet until relea
     pointer('pointermove', 480, 450, 1, 'mouse', pan);
     flush(120);
     const held = scene.snapshotView()!.view;
+    const assertHeldPose = () => {
+        const actual = scene.snapshotView()!.view;
+        for (const field of ['eye', 'target'] as const) {
+            actual[field].forEach((value, i) => close(value, held[field][i], 1e-9, 'held ' + field));
+        }
+        assert.deepEqual({ ...actual, eye: held.eye, target: held.target }, held);
+    };
     scene.setTrackerView({ ...view, follow: true });
     assert(scene.isGestureHeld);
     packet(0);
     flush(120);
-    assert.deepEqual(scene.snapshotView()!.view, held);
+    assertHeldPose();
     pointer('pointerup', 480, 450, 1, 'mouse', pan);
     flush(1);
-    assert.deepEqual(scene.snapshotView()!.view, held);
+    assertHeldPose();
     flush(360);
     assert(!scene.isGestureHeld);
     assert(controls.target.distanceTo(scene.world(held.target)) > 1);
@@ -883,25 +911,39 @@ test('Region floor BVH warmup waits for arrival reveals and aborted navigation',
 test('Region preview geometry has one owner, and its translated landing matches the adopted scene', async (t) => {
     const { scene, flush, host, createScene, builtFloor } = await sceneFixture(t);
     const destination = {
-        ...sceneRegion, level: 'other', scene: 'other-board',
+        ...sceneRegion, level: 'indie_dg007', scene: 'other-board',
         batches: sceneRegion.batches.map((batch) => ({ ...batch, positions: batch.positions.map((coordinate, i) =>
             coordinate + [2400, 300, -2700][i % 3]) })),
     };
     const arrival: Position = [2100, 300, -2900];
     const departure: Position = [20, 0, -10];
     const route = { ...destination, arrival, departure };
+    const saved = { eye: [2380, 520, -2380] as Position, target: [2220, 330, -2630] as Position,
+        height: 80, floor: 1, cameraFrameVersion: 1 };
+    const source = scene.snapshotRememberedView()!;
     const abort = new AbortController();
-    const pending = scene.navigate(destination, route, abort.signal);
+    const pending = scene.navigate(destination, route, abort.signal, saved);
     const abortedPreview = builtFloor.mock.calls.at(-1)!.result!;
     const disposeAborted = t.mock.method(abortedPreview, 'dispose');
     assert.equal(scene.takePreparedRegion(destination), undefined, 'a running flight still owns its preview');
+    flush(8);
+    assert.equal(scene.snapshotRememberedView(), undefined, 'in-flight frames cannot be saved as the source view');
     abort.abort();
     assert.equal(await pending, undefined);
+    const restored = scene.snapshotRememberedView()!;
+    const { eye: sourceEye, target: sourceTarget, height: sourceHeight, ...sourceView } = source.view;
+    const { eye, target, height, ...restoredView } = restored.view;
+    assert.deepEqual({ ...restored, view: restoredView }, { ...source, view: sourceView });
+    close(height, sourceHeight, 1e-8, 'source height after abort');
+    for (let i = 0; i < 3; i++) {
+        close(eye[i], sourceEye[i], 1e-8, 'source eye after abort');
+        close(target[i], sourceTarget[i], 1e-8, 'source target after abort');
+    }
     assert.equal(disposeAborted.mock.callCount(), 1);
 
     const replaced = scene.navigate(destination, route, new AbortController().signal);
     const disposeReplaced = t.mock.method(builtFloor.mock.calls.at(-1)!.result!, 'dispose');
-    const completed = scene.navigate(destination, route, new AbortController().signal);
+    const completed = scene.navigate(destination, route, new AbortController().signal, saved);
     assert.equal(await replaced, undefined);
     assert.equal(disposeReplaced.mock.callCount(), 1);
     const geometry = builtFloor.mock.calls.at(-1)!.result!;
@@ -909,6 +951,10 @@ test('Region preview geometry has one owner, and its translated landing matches 
     flush(60);
     const view = await completed;
     assert(view);
+    close(view.height, saved.height, 1e-8, 'saved landing height');
+    for (const key of ['eye', 'target'] as const) {
+        assert(view[key]!.every((value, i) => Math.abs(value - saved[key][i]) < 1e-8), `saved landing ${key}`);
+    }
     assert.equal(scene.takePreparedRegion({ ...destination, level: 'different' }), undefined);
     const prepared = scene.takePreparedRegion(destination);
     assert.equal(prepared?.get(destination.batches[0].id), geometry);
@@ -917,8 +963,9 @@ test('Region preview geometry has one owner, and its translated landing matches 
     const detail = createScene(host, destination, () => {}, () => ({ left: 0, bottom: 0 }), false, undefined, prepared);
     try {
         assert.equal(builtFloor.mock.callCount(), builds);
-        detail.open(arrival, view);
+        detail.restore(saved);
         detail.paint();
+        assert.equal(detail.snapshotRememberedView()?.view.floor, saved.floor);
         const landed = detail.snapshotLiveCamera();
         assert(Math.abs(landed.height - view.height) < 1e-8);
         for (const key of ['eye', 'target'] as const) {
@@ -930,6 +977,42 @@ test('Region preview geometry has one owner, and its translated landing matches 
         detail.dispose();
     }
     assert.equal(disposeAdopted.mock.callCount(), 1);
+});
+
+test('reduced motion skips the crossing and restores a saved floor and height', async (t) => {
+    const { scene, flush, host, createScene } = await sceneFixture(t, sceneRegion, true);
+    const next = { ...sceneRegion, level: 'indie_dg007' };
+    const saved = { eye: [380, 375, -380] as Position, target: [220, 30, -200] as Position,
+        height: 80, floor: 1, cameraFrameVersion: 1 };
+    const original = scene.snapshotRememberedView();
+    assert.equal(await scene.navigate(next, next, new AbortController().signal, saved), undefined);
+    assert.deepEqual(scene.snapshotRememberedView(), original);
+    const detail = createScene(host, next, () => {}, () => ({ left: 0, bottom: 0 }), false);
+    try {
+        detail.restore(saved);
+        flush(5);
+        const landed = detail.snapshotRememberedView()!.view;
+        assert.equal(landed.floor, saved.floor);
+        close(landed.height, saved.height, 1e-8, 'saved height beyond cold-start zoom ceiling');
+        for (const key of ['eye', 'target'] as const) {
+            assert(landed[key].every((value, i) => Math.abs(value - saved[key][i]) < 1e-8));
+        }
+    } finally {
+        detail.dispose();
+    }
+});
+
+test('a temporary preview remains ineligible for memory until an explicit reset', async (t) => {
+    const { scene, flush } = await sceneFixture(t);
+    scene.deferRemembering();
+    scene.focus(1, undefined, true, false);
+    scene.focusPlace([200, 0, 150], true);
+    flush(60);
+    assert.equal(scene.snapshotView()?.view.floor, 1);
+    assert.equal(scene.snapshotRememberedView(), undefined);
+    scene.resetView();
+    flush(60);
+    assert.equal(scene.snapshotRememberedView()?.view.floor, null);
 });
 
 test('portal flights into and out of the compressed tower land at the adopted render pose', async (t) => {
@@ -991,7 +1074,8 @@ test('portal flights into and out of the compressed tower land at the adopted re
 });
 
 function importLayersCanvas(t: TestContext, sceneModule: object,
-    saveLayerView: (snapshot: NonNullable<ReturnType<import('../src/scene').MapScene['snapshotView']>>) => void):
+    saveLayerView: (snapshot: NonNullable<ReturnType<import('../src/scene').MapScene['snapshotView']>>) => void,
+    sidebarOpen = false):
     Promise<typeof import('../src/LayersCanvas')> {
     const noop = () => {};
     return importModule(t,
@@ -1002,7 +1086,8 @@ function importLayersCanvas(t: TestContext, sceneModule: object,
             './behaviorScene': { createSpatialBehaviorScene: noop },
             './annotationLayout': { createMarkerOcclusion: () => ({ clear: noop }), markerBounds: noop },
             './PortalButton': { PortalButton: noop },
-            './portalArrow': { portalArrowSize: noop },
+            './portalArrow': { portalArrowSize: noop, separatePortalLabels: noop },
+            './regionComposition': { regionComposition: noop },
             './layers.module.scss': { default: {} },
             '@/pages/map/Label.module.scss': { default: {} },
             '@/component/button/button': { SquareButton: noop },
@@ -1011,10 +1096,10 @@ function importLayersCanvas(t: TestContext, sceneModule: object,
             '@/data/map': { SUBREGION_DICT: {} },
             '@/data/map/label/placeIndex': { mapRegionKeyToLocaleCode: noop },
             '@/locale': { useLocale: () => 'en', useTranslateGame: () => String, useTranslateUI: () => String },
+            './framingLayout': { readFramingHud: () => ({ occluders: [] }), readFramingLayout: () => undefined, watchFramingLayout: () => () => {} },
             '@/locale/useFontRegion': { useFontRegion: noop },
             '@/lib/i18n/ruby.js': { rubyFontText: String },
             '@/locale/RubyText': { RubyText: noop },
-            '@/platform/device': { useDevice: () => ({ isMobile: false }) },
             '@/platform/useTheme': { useTheme: () => 'light' },
             '@/services/map/core/marker/markerRenderer': { activateMarker: noop, MARKER_ICON_DICT: {} },
             '@/services/map/core/canvas/canvasMarkerPaint': { MarkerPainter: class { dispose() {} } },
@@ -1027,7 +1112,9 @@ function importLayersCanvas(t: TestContext, sceneModule: object,
             '@/store/marker': { useMarkerStore: (selector: (state: object) => unknown) =>
                 selector({ selectedPoints: [], temporarySelectedPoints: [] }) },
             '@/store/viewState': { default: { getState: () => ({ saveLayerView }) } },
-            '@/store/uiPrefs': { useUiPrefsStore: () => false, useHideCompletedMarkers: () => false, useTriggerlabelName: () => false },
+            '@/store/uiPrefs': { useUiPrefsStore: Object.assign(() => false, {
+                getState: () => ({ prefsViewStateEnabled: true, sidebarOpen, sidebarWidth: 500 }),
+            }), useHideCompletedMarkers: () => false, useTriggerlabelName: () => false },
         });
 }
 
@@ -1046,7 +1133,7 @@ test('the canvas keeps the last manual view on pagehide after stop and on unmoun
     const host = window.document.body.appendChild(window.document.createElement('div'));
     const root = createRoot(host);
     const render = (mode: 'tracking' | 'off' | 'detached', returnId: number) => act(() => root.render(createElement(LayersCanvas, {
-        region, navigating: false, floor: null, onFloor: noop, onTravel: noop, onSceneReady: noop, onTrackerDetach: noop, retry: noop,
+        compact: false, region, navigating: false, floor: null, onFloor: noop, onTravel: noop, onSceneReady: noop, onTrackerDetach: noop, retry: noop,
         trackerView: { follow: mode === 'tracking', mode, centerOnPosition: true, returnId, bindingKey: 'binding' },
         trackerSample: mode === 'tracking' ? { level: region.level, position: [0, 0, 0], sequence: returnId, receivedAtMs: performance.now() } : null,
     })));
@@ -1095,19 +1182,25 @@ test('LayersCanvas keeps graphics across Region switches and releases them when 
     const noop = () => {};
     setGlobal(t, 'document', window.document);
     setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
-    const host = window.document.body.appendChild(window.document.createElement('div'));
+    const app = window.document.body.appendChild(window.document.createElement('div'));
+    app.className = 'app';
+    const host = app.appendChild(window.document.createElement('div'));
+    const hud = app.appendChild(window.document.createElement('div'));
+    hud.dataset.layerMobileHud = '';
+    hud.getBoundingClientRect = () => new window.DOMRect(0, 728, 1000, 56);
     const root = createRoot(host);
     const createGraphics = t.mock.fn(createRegionGraphics);
     const mount = t.mock.fn((...args: Parameters<typeof createScene>) => {
         Object.defineProperties(args[0], { clientWidth: { value: 1000 }, clientHeight: { value: 800 } });
+        args[0].getBoundingClientRect = () => new window.DOMRect(0, 0, 1000, 800);
         return createScene(...args);
     });
     const { LayersCanvas } = await importLayersCanvas(t, {
         createRegionGraphics: createGraphics,
         createScene: mount,
-    }, noop);
-    const render = (region?: Region) => act(() => root.render(region ? createElement(LayersCanvas, {
-        region, navigating: false, floor: null, onFloor: noop, onTravel: noop, onSceneReady: noop, onTrackerDetach: noop, retry: noop,
+    }, noop, true);
+    const render = (region?: Region, compact = false) => act(() => root.render(region ? createElement(LayersCanvas, {
+        compact, region, navigating: false, floor: null, onFloor: noop, onTravel: noop, onSceneReady: noop, onTrackerDetach: noop, retry: noop,
         trackerView: { follow: false, returnId: 0 }, trackerSample: null,
     }) : createElement('canvas', { 'data-world-canvas': '' })));
     try {
@@ -1115,6 +1208,13 @@ test('LayersCanvas keeps graphics across Region switches and releases them when 
         await render(region);
         const canvas = host.querySelector('canvas[data-map-canvas]');
         assert(canvas);
+        const readInsets = mount.mock.calls[0].arguments[3];
+        assert.deepEqual(readInsets(), { left: 500, bottom: 0 });
+        await render(region, true);
+        assert.deepEqual(readInsets(), { left: 0, bottom: 72 });
+        await render(region);
+        assert.deepEqual(readInsets(), { left: 500, bottom: 0 });
+        assert.equal(mount.mock.callCount(), 1);
         const graphics = createGraphics.mock.calls[0].result!;
         const disposeRenderer = t.mock.method(graphics.renderer, 'dispose');
         const loseContext = t.mock.method(graphics.renderer, 'forceContextLoss');

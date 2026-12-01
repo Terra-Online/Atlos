@@ -14,12 +14,107 @@ import * as trackerCamera from '../src/trackerCamera.ts';
 import * as trackerCursor from '../src/trackerCursor.ts';
 import * as trackerTerrain from '../src/trackerTerrain.ts';
 import type { Position, Region } from '../src/region';
+import type { FramingLayout } from '../src/regionFraming.ts';
 import * as worldTrigger from '../src/worldTrigger.ts';
 import type { WorldLabel } from '../src/worldScene.ts';
 import { layoutWorldLabels, pickWorldLabel } from '../src/worldLabelLayout.ts';
 import type { DialView, WorldView } from '../../../src/store/viewState.ts';
 
 type PickLabel = (x: number, y: number) => string | undefined;
+
+function importFramingLayout(t: TestContext): Promise<typeof import('../src/framingLayout')> {
+    return importModule(t, new URL('../src/framingLayout.ts', import.meta.url), {
+        '@/lib/i18n/ruby.js': { rubyParts: () => [] },
+        './regionComposition': { defaultCameraDirection: floorMesh.defaultCameraDirection },
+        './portalArrow': { portalArrowSize: {}, projectPortalArrow: () => {} },
+        './layers.module.scss': { default: {} },
+        '@/component/shared/siteShell/headBar/headbar.module.scss': { default: { glassMaterial: 'headbar' } },
+    });
+}
+
+test('only reserves the suspended point detail for a destination that retains the open card', async (t) => {
+    const { window } = new JSDOM(`<main data-map-ui-hidden="false">
+        <div id="scene"></div>
+        <div id="overlay"><div data-map-point-detail="floating" data-layer-destination-detail="123"
+            data-state="open" aria-hidden="true" inert style="visibility: hidden"></div></div>
+    </main>`);
+    t.after(() => window.close());
+    setGlobal(t, 'getComputedStyle', window.getComputedStyle);
+    const { readFramingHud } = await importFramingLayout(t);
+    const host = window.document.getElementById('scene')!;
+    Object.defineProperties(host, { clientWidth: { value: 667 }, clientHeight: { value: 375 } });
+    host.getBoundingClientRect = () => new window.DOMRect(0, 0, 667, 375);
+    const detail = window.document.querySelector<HTMLElement>('[data-map-point-detail]')!;
+    detail.getBoundingClientRect = () => new window.DOMRect(243, 13, 408, 287);
+    const destination = { points: { '123': { position: [0, 0, 0] as Position, floor: 0 } } };
+    assert.deepEqual(readFramingHud(host).occluders, []);
+    assert.deepEqual(readFramingHud(host, { points: {} }).occluders, []);
+    assert.deepEqual(readFramingHud(host, destination).occluders, [{ left: 236, right: 658, top: 6, bottom: 307 }]);
+    detail.dataset.state = 'closed';
+    assert.deepEqual(readFramingHud(host, destination).occluders, []);
+    detail.dataset.state = 'open';
+    detail.parentElement!.setAttribute('aria-hidden', 'true');
+    assert.deepEqual(readFramingHud(host, destination).occluders, []);
+});
+
+test('sidebar-driven overlay changes leave regional framing alone while measured HUD still refits', async (t) => {
+    const { window } = new JSDOM(`<main data-map-ui-hidden="false">
+        <div id="scene"></div>
+        <aside></aside>
+        <div id="overlay"><div id="switches"></div><div data-layer-fit></div></div>
+    </main>`);
+    const { document } = window;
+    t.after(() => window.close());
+    const fonts = new window.EventTarget();
+    Object.defineProperty(document, 'fonts', { value: fonts });
+    setGlobal(t, 'getComputedStyle', window.getComputedStyle);
+    setGlobal(t, 'MutationObserver', window.MutationObserver);
+    setGlobal(t, 'ResizeObserver', class { observe() {} disconnect() {} });
+    let timer: (() => void) | undefined;
+    t.mock.method(window, 'setTimeout', (callback: () => void) => { timer = callback; return 1; });
+    t.mock.method(window, 'clearTimeout', () => { timer = undefined; });
+    const settleLayout = async () => {
+        await Promise.resolve();
+        const callback = timer;
+        timer = undefined;
+        callback?.();
+    };
+    const { readFramingHud, watchFramingLayout } = await importFramingLayout(t);
+    const host = document.getElementById('scene')!;
+    const sidebar = document.querySelector('aside')!;
+    const overlay = document.getElementById('overlay')!;
+    const switches = document.getElementById('switches')!;
+    const legend = document.querySelector<HTMLElement>('[data-layer-fit]')!;
+    Object.defineProperties(host, { clientWidth: { value: 1169 }, clientHeight: { value: 731 } });
+    host.getBoundingClientRect = () => new window.DOMRect(0, 0, 1169, 731);
+    legend.getBoundingClientRect = () => new window.DOMRect(817, 548, 336, 167);
+    sidebar.getBoundingClientRect = () => new window.DOMRect(0, 0, 560, 731);
+    switches.getBoundingClientRect = () => new window.DOMRect(576, 190, 50, 469);
+    const refit = t.mock.fn(() => readFramingHud(host));
+    const stop = watchFramingLayout(host, refit);
+    t.after(stop);
+    await settleLayout();
+    const initial = refit.mock.calls[0].result;
+    assert.deepEqual(initial, { width: 1169, height: 731, occluders: [{ left: 810, top: 541, right: 1160, bottom: 722 }] });
+
+    sidebar.classList.add('open');
+    overlay.classList.add('sidebar-open');
+    overlay.style.setProperty('--sidebar-width', '560px');
+    for (const element of [sidebar, overlay, switches]) {
+        element.dispatchEvent(new window.Event('transitionend', { bubbles: true }));
+    }
+    await settleLayout();
+    assert.equal(refit.mock.callCount(), 1);
+
+    fonts.dispatchEvent(new window.Event('loadingdone'));
+    await settleLayout();
+    assert.deepEqual(refit.mock.calls[1].result, initial);
+
+    legend.getBoundingClientRect = () => new window.DOMRect(737, 548, 336, 167);
+    legend.dispatchEvent(new window.Event('transitionend', { bubbles: true }));
+    await settleLayout();
+    assert.deepEqual(refit.mock.calls[2].result?.occluders, [{ left: 730, top: 541, right: 1080, bottom: 722 }]);
+});
 
 async function setupWorld(t: TestContext) {
     const { window } = new JSDOM('<div id="root"></div>');
@@ -90,7 +185,7 @@ async function setupWorld(t: TestContext) {
     const { WorldCanvas }: typeof import('../src/WorldCanvas') = await importModule(t,
         new URL('../src/WorldCanvas.tsx', import.meta.url), {
             '@/component/button/button': { SquareButton: 'button' },
-            '@/locale': { useLocale: () => 'en-US', useTranslateUI: () => (key: string) => key },
+            '@/locale': { useLocale: () => 'en-US', useTranslateGame: () => String, useTranslateUI: () => (key: string) => key },
             '@/locale/useFontRegion': { useFontRegion: () => undefined },
             '@/lib/i18n/ruby.js': { rubyFontText: (text: string) => text },
             '@/platform/useTheme': { useTheme: () => 'light' },
@@ -100,6 +195,8 @@ async function setupWorld(t: TestContext) {
                 saveWorldView,
             }) } },
             './PortalButton': portalButton,
+            '@/services/map/subregionLabel': { getSubregionName: String },
+            './framingLayout': { readFramingLayout: () => ({}) },
             './region': { loadLandmark, loadTerrain: terrain, localName: () => '' },
             './world': { getCachedWorldManifest: () => undefined, loadWorld: async () => ({ regions }), loadWorldRelief: relief },
             './worldScene': {
@@ -529,7 +626,7 @@ for (const reduced of [false, true]) {
     });
 }
 
-async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region) {
+async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region, layout?: () => FramingLayout) {
     const { ownerDocument } = host;
     setGlobal(t, 'matchMedia', ownerDocument.defaultView!.matchMedia);
     setGlobal(t, 'devicePixelRatio', 1);
@@ -567,7 +664,7 @@ async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region)
         './themeBlend': { createThemeBlend: () => ({ update: () => 0, dispose: noop }) },
         './layers.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
     });
-    return createScene(host, region, noop, () => ({ left: 0, bottom: 0 }));
+    return createScene(host, region, noop, () => ({ left: 0, bottom: 0 }), false, undefined, undefined, layout);
 }
 
 test('native orbit controls preserve Wuling-scale projections in both directions', async (t) => {
@@ -650,12 +747,92 @@ test('Mesh Overview entry uses the level direction and includes off-mesh portals
     const entry = await world.enter(region.subregion, new AbortController().signal);
     assert.equal(entry.status, 'finished');
     const { camera } = rendered();
-    const direction = new THREE.Vector3(-.25, .66, 1).normalize();
+    const direction = new THREE.Vector3(-.3829, .7359, 1).normalize();
     assert(camera.getWorldDirection(new THREE.Vector3()).negate().distanceTo(direction) < 1e-8);
     for (const portal of region.portals!) {
         const point = floorMesh.projectLayerPoint(portal, new THREE.Vector3()).project(camera);
         assert(point.toArray().every((value) => Math.abs(value) <= 1), JSON.stringify(point.toArray()));
     }
+});
+
+for (const reduced of [false, true]) {
+    test(`automatic Mesh handoff matches regional composition with reducedMotion=${reduced}`, async (t) => {
+        const { fixture, createWorldScene, host, window, advance, rendered } = await createTerrainFixture(t, reduced, true);
+        const bounds = { min: [-200, 0, -200], max: [200, 60, 200] };
+        const area = { scene: 'map02', regionKey: 'Wuling', subregion: 'WL_1', level: 'map02_lv001', bounds } as
+            import('../src/world').WorldRegion;
+        const region = {
+            ...area, floors: [{ number: 1, id: 0, names: {} }], elevation: [0, 60], connections: [], portals: [],
+            batches: [{ id: 0, positions: new Float32Array([...bounds.min, ...bounds.max, 200, 30, -200]),
+                indices: new Uint16Array([0, 1, 2]) }],
+        } as Region;
+        // Change policy during a normal flight. Reduced motion already uses the current desktop layout.
+        let compact = false;
+        const layout = () => ({ width: 800, height: 600, compact, portals: new Map(),
+            occluders: [{ top: 160, bottom: 480, left: 0, right: 260 }] });
+        const world = createWorldScene(host, [area], 'mesh', 'Wuling', () => {}, () => {}, () => {},
+            undefined, undefined, undefined, (loaded) => {
+                assert.equal(loaded, region);
+                return layout();
+            });
+        fixture.dispose = world.dispose;
+        const arrival: Position = [140, 30, -130];
+        const pending = world.enter(area.subregion, new AbortController().signal, { region, arrival });
+        if (!reduced) {
+            advance(210);
+            compact = true;
+            advance(210);
+        }
+        const entered = await pending;
+        assert.equal(entered.status, 'finished');
+        assert.equal(entered.view.automatic, true);
+        const end = rendered().camera;
+        const regionHost = window.document.createElement('div');
+        Object.defineProperties(regionHost, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
+        const detail = await mountRegion(t, regionHost, region, layout);
+        fixture.dispose = () => { detail.dispose(); world.dispose(); };
+        detail.open(arrival, entered.view, { reveal: true });
+        const point: Position = [100, 30, -100];
+        const projected = floorMesh.projectLayerPoint(point, new THREE.Vector3()).project(end);
+        const first = detail.project(detail.world(point));
+        assert(Math.hypot(first.x - projected.x, first.y - projected.y) < 1e-8);
+        detail.refitDefault();
+        const refitted = detail.project(detail.world(point));
+        assert(Math.hypot(first.x - refitted.x, first.y - refitted.y) < 1e-8);
+        assert(Math.abs(detail.snapshotLiveCamera().height - entered.view.height) < 1e-8);
+    });
+}
+
+test('the legacy Zenith pose refits its selected floor and stores the compressed camera frame', async (t) => {
+    const { fixture, host } = await createTerrainFixture(t, true, true);
+    const region = {
+        level: 'indie_dg007', regionKey: 'Wuling', subregion: 'WL_4', scene: 'indie_dg007', elevation: [0, 2170],
+        floors: [0, 1].map((id) => ({ number: id, id, names: {} })),
+        connections: [], portals: [],
+        batches: [0, 2170].map((y, id) => ({ id, positions: new Float32Array([0, y, 0, 200, y, 200, 200, y, -200]),
+            indices: new Uint16Array([0, 1, 2]) })),
+    } as Region;
+    const detail = await mountRegion(t, host, region);
+    fixture.dispose = detail.dispose;
+    const initial = detail.snapshotLiveCamera();
+    const legacy = { eye: [2000, 1900, 2000], target: [80, 1030, 10], height: 5000, floor: 1, cameraFrameVersion: 0,
+        overview: { eye: [2100, 1900, 2100], target: [85, 1030, 15], height: 5200 } } as
+        import('../../../src/store/viewState').LayerView;
+    detail.restore(legacy);
+    const migrated = detail.snapshotRememberedView()!;
+    assert.equal(migrated.level, region.level);
+    assert.equal(migrated.view.floor, 1);
+    assert.equal(migrated.view.cameraFrameVersion, 1);
+    assert(Math.abs(migrated.view.target[1] - 2170) < 1);
+    assert(migrated.view.height < initial.height);
+    assert.deepEqual(migrated.view.overview, initial);
+
+    const current = { ...migrated.view, height: 90 };
+    detail.restore(current);
+    assert(Math.abs(detail.snapshotLiveCamera().height - current.height) < 1e-8);
+    detail.restore({ ...legacy, floor: null });
+    assert.equal(detail.snapshotRememberedView()?.view.automatic, true);
+    assert.deepEqual(detail.snapshotLiveCamera(), initial);
 });
 
 test('legacy Terrain zoom preserves the old unscaled orthographic framing', async (t) => {

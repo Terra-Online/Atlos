@@ -2,11 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Box3, BufferGeometry, OrthographicCamera, Vector3 } from 'three';
 import { cameraDirection, createFloorGeometry, createLayerFrame, defaultCameraDirection, getFloorFitPoints,
-    projectLayerPoint, refineFloorFitBounds, worldZDirection } from '../src/floorMesh.ts';
+    heightScale, projectLayerPoint, refineFloorFitBounds, resolveCameraFrame, worldZDirection } from '../src/floorMesh.ts';
+import type { LayerView } from '../../../src/store/viewState.ts';
 import { projectPortalArrow } from '../src/portalArrow.ts';
 
-test('only map02_lv010 uses the Wuling camera override', () => {
-    assert.deepEqual(defaultCameraDirection('map02_lv010'), new Vector3(-.25, .66, 1).normalize());
+test('camera directions are scoped to the named outdoor levels', () => {
+    assert.deepEqual(defaultCameraDirection('map01_lv003'), new Vector3(.0241, .5, 1).normalize());
+    assert.deepEqual(defaultCameraDirection('map02_lv002'), new Vector3(.8814, .6245, 1).normalize());
+    assert.deepEqual(defaultCameraDirection('map02_lv010'), new Vector3(-.3829, .7359, 1).normalize());
+    assert.deepEqual(defaultCameraDirection('map02_lv004'), cameraDirection);
+    assert.deepEqual(defaultCameraDirection('indie_dg005'), cameraDirection);
+    assert.deepEqual(defaultCameraDirection('indie_dg007'), cameraDirection);
     assert.deepEqual(defaultCameraDirection('map02_lv011'), cameraDirection);
     assert.deepEqual(defaultCameraDirection(), cameraDirection);
 });
@@ -36,6 +42,31 @@ test('compresses only the first tower gap and round-trips game coordinates beyon
         assert.deepEqual(ordinary.world([...point]), projectLayerPoint([...point], bounds.getCenter(new Vector3())));
         assert.deepEqual(ordinary.game(ordinary.world([...point])), [...point]);
     }
+});
+
+test('distinguishes a legacy tower orbit from compressed and ambiguous saves using the terrain span', () => {
+    const bounds = new Box3(new Vector3(-101, -4, -282), new Vector3(207, 2200, 79));
+    const region = { level: 'indie_dg007', batches: [{
+        id: 0, positions: new Float32Array([...bounds.min, ...bounds.max]), indices: new Uint16Array(),
+    }] };
+    const display = createLayerFrame(bounds, region.level);
+    const { min, max } = bounds;
+    const span = display.worldY(max.y) - display.worldY(min.y);
+    const direction = new Vector3(.6, .3, -.74).normalize();
+    const target = new Vector3(115, 1060, -30);
+    const legacyEye = target.clone().multiply(new Vector3(1, heightScale, 1))
+        .addScaledVector(direction, (max.y - min.y) * heightScale * 2).divide(new Vector3(1, heightScale, 1)).toArray();
+    const manualTarget = display.world([160, 2150, -90]).add(new Vector3(35, 10, -37));
+    const manualEye = manualTarget.clone().addScaledVector(direction, span * 2.4);
+    const legacy: LayerView = { eye: legacyEye, target: target.toArray(), height: 900, floor: 4 };
+    const manual: LayerView = { eye: display.game(manualEye), target: display.game(manualTarget), height: 180, floor: 3 };
+    assert.deepEqual(resolveCameraFrame(region, legacy), { ...legacy, cameraFrameVersion: 0 });
+    assert.deepEqual(resolveCameraFrame(region, manual), { ...manual, cameraFrameVersion: 1 });
+    const ambiguous = { ...legacy, overview: manual };
+    assert.deepEqual(resolveCameraFrame(region, ambiguous), { ...ambiguous, cameraFrameVersion: 1 });
+    const tagged = { ...legacy, cameraFrameVersion: 1 };
+    assert.equal(resolveCameraFrame(region, tagged), tagged);
+    assert.equal(resolveCameraFrame({ ...region, level: 'indie_dg016' }, legacy), legacy);
 });
 
 test('keeps east to the right and north up while preserving upward mesh normals', () => {

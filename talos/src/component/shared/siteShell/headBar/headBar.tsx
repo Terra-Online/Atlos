@@ -133,7 +133,7 @@ const HeadBar = ({ children, compact = false }: { children: React.ReactNode; com
     return !performanceMode ? (
         <GlassSurface mobile={isMobile} compact={compact} expanded={actualExpanded}>{bar}</GlassSurface>
     ) : (
-        <div className={`${styles.headbarFallback} ${!isMobile && compact ? styles.compactFallback : ''}`}>
+        <div data-layer-fit className={`${styles.headbarFallback} ${!isMobile && compact ? styles.compactFallback : ''}`}>
             {bar}
         </div>
     );

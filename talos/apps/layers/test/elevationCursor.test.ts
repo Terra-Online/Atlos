@@ -178,8 +178,6 @@ async function mountLegend(t: TestContext, data = region,
         '@/locale/useFontRegion': { useFontRegion: () => undefined },
         '@/locale/RubyText': { RubyText: () => null },
         '@/lib/i18n/ruby.js': { rubyFontText: (value: string) => value },
-        '@/platform/device': { useDevice: () => ({ isMobile: false }) },
-        '@/store/uiPrefs': { useMobileDrawerSnapIndex: () => 0 },
         './region': regionModule, './world': { worldElevation: () => region.elevation }, './elevation': elevation,
         './elevationCursor': helpers, './facilityStyle': { facilityStyle }, './legendLabels': { legendLabels },
         './worldLabels': { worldLabels }, './layers.module.scss': { default: {} },
@@ -192,7 +190,7 @@ async function mountLegend(t: TestContext, data = region,
         const [floor, setFloor] = useState<number | null>(null);
         const [value, setValue] = useState<number | null>(null);
         return createElement(LayerLegend, {
-            region: data, floor, mode, hidden: new Set(), playingMechanisms: false, showLandmarks: false,
+            region: data, floor, mode, compact: false, hidden: new Set(), playingMechanisms: false, showLandmarks: false,
             onPlayMechanisms: noop, onShowLandmarks: noop, onMode: noop, onToggleFacility: noop,
             overview: { busy: false, regions: [], normalized: false, onNormalize: noop },
             elevationCursor: {

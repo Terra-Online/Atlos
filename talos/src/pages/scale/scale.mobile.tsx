@@ -128,7 +128,7 @@ const ScaleMobile = ({ map }: { map: ZoomMap }) => {
     }, [map, cancelPendingZoom]);
 
     return (
-        <div className={`${styles.scaleContainerMobile} ${dragging ? styles.dragging : ''}`}>
+        <div data-layer-fit className={`${styles.scaleContainerMobile} ${dragging ? styles.dragging : ''}`}>
             <div
                 className={styles.scalerWrapperMobile}
                 ref={wrapRef}

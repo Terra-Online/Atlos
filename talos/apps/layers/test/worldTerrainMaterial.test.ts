@@ -72,7 +72,7 @@ test('Terrain renders slope relief, sibling dimming and a depth-writing Bayer fa
             const { pathname } = new URL(route.request().url());
             if (pathname === '/') return route.fulfill({ contentType: 'text/html', body:
                 '<!doctype html><script type="importmap">{"imports":{"three":"/three/index.js"}}</script>' });
-            if (pathname === '/floorMesh.ts' || pathname === '/elevation.ts') {
+            if (['/floorMesh.ts', '/elevation.ts', '/layerCameraFrame.ts', '/regionComposition.ts'].includes(pathname)) {
                 const source = readFileSync(new URL('../src' + pathname, import.meta.url), 'utf8');
                 const { outputText } = ts.transpileModule(source, {
                     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext },

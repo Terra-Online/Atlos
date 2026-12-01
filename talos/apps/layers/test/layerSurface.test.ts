@@ -12,14 +12,19 @@ import type { MapScene } from '../src/scene';
 import type { LayerCamera, LayerSnapshot } from '../../../src/store/viewState';
 import { legendLabels } from '../src/legendLabels.ts';
 import { worldLabels } from '../src/worldLabels.ts';
+import type { MapScope } from '../../../src/services/routing/mapView';
 
-async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode, realInputs = false, coldManifest = false }: {
+async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode, scope, pointLevel,
+    realInputs = false, coldManifest = false, memoryEnabled = true }: {
     position?: LocatorPosition;
     saved?: LayerSnapshot;
     locatorSync?: boolean;
     layerMode?: 'mesh';
+    scope?: MapScope;
+    pointLevel?: string;
     realInputs?: boolean;
     coldManifest?: boolean;
+    memoryEnabled?: boolean;
 } = {}) {
     const { window } = new JSDOM('<div id="root"></div>');
     const locator = useLocatorStore.getState();
@@ -37,11 +42,13 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     setGlobal(t, 'CustomEvent', window.CustomEvent);
     setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
     const config = { enabled: true, locatorSync, centerOnPosition: true };
-    const index = { VL_5: 'map01_lv005', WL_2: 'map02_lv002', WL_11: 'map02_lv011', WL_12: 'map02_lv012' };
+    const index = { VL_5: 'map01_lv005', WL_2: 'map02_lv002', WL_4: 'map02_lv004', WL_11: 'map02_lv011', WL_12: 'map02_lv012' };
     const loadRegionLandmark = t.mock.fn(async (_target: Destination, _signal: AbortSignal) => undefined);
     type LoadedRegion = Destination & { floors: Floor[]; points: Record<string, never> };
     const loadRegion = t.mock.fn(async (target: Destination, _signal: AbortSignal): Promise<LoadedRegion> =>
-        ({ ...target, floors: [1, 2].map((id) => ({ id, number: id, names: {} })), points: {},
+        ({ ...target, floors: [1, 2].map((id) => ({ id, number: id, names: {} })),
+            points: scope?.pointId && target.level === pointLevel
+                ? { [scope.pointId]: { floor: 1, position: [0, 0, 0] } } as LoadedRegion['points'] : {},
             connections: [], elevation: [0, 100], binary: target.level + '.bin', batches: [] }));
     const resolveLocatorTarget = t.mock.fn(async ({ levelId }: { levelId: string }): Promise<LocatorTarget> => {
         if (levelId.startsWith('base01')) return { kind: 'planar', scope: { regionKey: 'Dijiang', subregionKey: null } };
@@ -54,8 +61,17 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     });
     const sameDestination = (a?: Destination, b?: Destination) =>
         a && b && a.level === b.level && a.subregion === b.subregion && a.regionKey === b.regionKey;
-    const saveLayerView = t.mock.fn((_snapshot: LayerSnapshot) => {});
-    const getLayerView = t.mock.fn((subregion: string) => saved?.subregionKey === subregion ? saved : undefined);
+    const snapshots = new Map(saved ? [[saved.level, saved]] : []);
+    const saveLayerView = t.mock.fn((snapshot: LayerSnapshot) => {
+        if (!memoryEnabled) return;
+        snapshots.delete(snapshot.level);
+        snapshots.set(snapshot.level, snapshot);
+    });
+    const getLayerView = t.mock.fn((subregion: string) => memoryEnabled
+        ? [...snapshots.values()].reverse().find((snapshot) => snapshot.subregionKey === subregion) : undefined);
+    const getLayerLevelView = t.mock.fn((level: string) => memoryEnabled ? snapshots.get(level) : undefined);
+    const getRegionLayerView = (region: string) => memoryEnabled
+        ? [...snapshots.values()].reverse().find((snapshot) => snapshot.regionKey === region) : undefined;
     const writeMapHistory = t.mock.fn<typeof import('../../../src/services/routing/mapView').writeMapHistory>();
     let manifestCached = !coldManifest;
     let finishManifest: (() => void) | undefined;
@@ -70,7 +86,6 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         '@/locale/useFontRegion': { useFontRegion: () => undefined },
         '@/locale/RubyText': { RubyText: ({ text }: { text: string }) => text },
         '@/lib/i18n/ruby.js': { rubyFontText: (text: string) => text },
-        '@/platform/device': { useDevice: () => ({ isMobile: false }) },
         '@/store/uiPrefs': { useMobileDrawerSnapIndex: () => 0 },
         './region': { connectionKinds, localName: () => '', visibleConnections },
         './world': { worldElevation: () => [0, 100] },
@@ -86,13 +101,16 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         new URL('../src/LayerSurface.tsx', import.meta.url), {
             '@/locale': { preloadMapFonts: async () => {} },
             '@/data/marker': { loadSubregionMarkers: async () => [] },
-            '@/data/map': { REGION_DICT: { Valley_4: { subregions: ['VL_5'] }, Wuling: { subregions: ['WL_2', 'WL_11', 'WL_12'] } } },
+            '@/data/map': { REGION_DICT: { Valley_4: { subregions: ['VL_5'] }, Wuling: { subregions: ['WL_2', 'WL_4', 'WL_11', 'WL_12'] } } },
             '@/store/layer': { resolveLayerMode: () => 'region' },
             '@/store/region': { default: { setState() {} } },
             '@/store/marker': { useMarkerStore: { setState() {} } },
             '@/store/auth': { useAuthStore: Object.assign(() => 0, { getState: () => ({ sessionOwnerVersion: 0 }) }) },
+            '@/store/uiPrefs': { useUiPrefsStore: { getState: () => ({ prefsViewStateEnabled: memoryEnabled }) } },
             '@/store/locator': { useLocatorStore, LOCATOR_RETURN_CURRENT_EVENT: 'locator:return-current' },
-            '@/store/viewState': { default: { getState: () => ({ getLayerView, getWorldView: () => undefined, saveLayerView }) } },
+            '@/store/viewState': { default: { getState: () => ({
+                getLayerView, getLayerLevelView, getRegionLayerView, getWorldView: () => undefined, saveLayerView,
+            }) } },
             '@/services/endfield': { readEFTrackerConf: () => config, LOCATOR_CONFIG_UPDATED_EVENT: 'fixture:config-updated' },
             '@/services/routing/mapView': { hasLayerPreview: () => true, writeMapHistory },
             './locatorTarget': {
@@ -106,7 +124,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
                     prior?.levelId === 'map02' && prior.subregionKey === to.subregion && prior.sequence + 1 === sequence,
             },
             './region': {
-                indexedLayerDestination, isLayerLevel, loadRegionLandmark, findLayerPointLevel: async () => undefined,
+                indexedLayerDestination, isLayerLevel, loadRegionLandmark, findLayerPointLevel: async () => pointLevel,
                 loadRegionIndex: async () => index,
                 loadRegion,
             },
@@ -137,7 +155,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         level: 'map02_lv011',
         get isGestureHeld() { return held; },
         onGestureChange(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); },
-        navigate: t.mock.fn(async () => undefined),
+        navigate: t.mock.fn<MapScene['navigate']>(async () => undefined),
         snapshotLiveCamera: t.mock.fn<() => LayerCamera>(() => ({ eye: [20, 20, 20], target: [0, 0, 0], height: 20 })),
         snapshotView: t.mock.fn<() => LayerSnapshot | undefined>(),
         snapshotRememberedView: t.mock.fn<() => LayerSnapshot | undefined>(),
@@ -155,7 +173,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         locator.setLastPosition(position);
     }
     await act(async () => surface.render(createElement(LayerSurface.default, {
-        entryScope: { regionKey: 'Wuling', subregionKey: 'WL_11', layerMode }, onSelectView, onSyncRegionScope,
+        entryScope: scope ?? { regionKey: 'Wuling', subregionKey: 'WL_11', layerMode }, compact: false, onSelectView, onSyncRegionScope,
         onChromeChange(next) { chrome = next; },
     })));
     const physical = async (type: 'pointerdown' | 'pointerup' | 'pointercancel') => {
@@ -179,7 +197,8 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         });
     };
     return { clickMode, pressArea, loadWorld, finishManifest: () => finishManifest?.(), loadRegionLandmark, loadRegion, resolveLocatorTarget, legend, chrome: () => chrome!, canvas: () => canvas,
-        onSelectView, onSyncRegionScope, world: () => world, gesture, physical, scene, getLayerView, saveLayerView, writeMapHistory };
+        onSelectView, onSyncRegionScope, world: () => world, gesture, physical, scene, getLayerLevelView, saveLayerView,
+        writeMapHistory };
 }
 
 test('switching regions with landmarks hidden skips the destination prefetch', async (t) => {
@@ -352,7 +371,7 @@ for (const source of ['scene', 'store'] as const) {
             mapId: 'map02', levelId: saved.level, sequence: 1, receivedAtMs: 100,
         };
         const sceneSnapshot: LayerSnapshot = { ...saved, view: { ...saved.view, target: [10, 0, 0], floor: 2 } };
-        const { canvas, chrome, legend, scene, getLayerView } =
+        const { canvas, chrome, legend, scene, getLayerLevelView } =
             await mountSurface(t, { saved, position: source === 'store' ? position : undefined });
         scene.snapshotRememberedView.mock.mockImplementation(() => source === 'scene' ? sceneSnapshot : undefined);
         await act(() => {
@@ -367,19 +386,22 @@ for (const source of ['scene', 'store'] as const) {
         assert.equal(canvas().trackerView.centerOnPosition, true);
         assert.equal(canvas().floor, null);
         assert.equal(canvas().floorExplicit, false);
-        getLayerView.mock.resetCalls();
+        getLayerLevelView.mock.resetCalls();
 
         await act(() => legend().props.onMode(source === 'scene' ? 'dial' : 'mesh'));
         assert.equal(chrome().overview, true);
         assert.equal(scene.snapshotRememberedView.mock.callCount(), 1);
-        assert.deepEqual(getLayerView.mock.calls.map(({ arguments: args }) => args),
-            source === 'store' ? [[saved.subregionKey]] : []);
-        await act(() => legend().props.onMode('region'));
+        assert.equal(getLayerLevelView.mock.callCount(), 0);
+        await act(() => {
+            canvas().onSceneReady(undefined);
+            legend().props.onMode('region');
+        });
 
         const expected = source === 'scene' ? sceneSnapshot.view : saved.view;
         assert.equal(chrome().overview, false);
         assert.equal(canvas().trackerView.follow, false);
         assert.deepEqual(canvas().remembered, expected);
+        assert.deepEqual(getLayerLevelView.mock.calls.map(({ arguments: args }) => args), [[saved.level]]);
         assert.equal(canvas().floor, expected.floor);
         assert.equal(canvas().floorExplicit, true);
     });
@@ -475,6 +497,170 @@ test('manual cross-level departure after detaching saves only the last eligible 
     assert.equal(scene.navigate.mock.callCount(), 1);
     assert.deepEqual(saveLayerView.mock.calls.map(({ arguments: args }) => args[0]), [saved]);
     assert.equal(scene.snapshotView.mock.callCount(), 0);
+});
+
+const exterior: LayerSnapshot = {
+    regionKey: 'Wuling', subregionKey: 'WL_2', level: 'map02_lv002',
+    view: { eye: [20, 35, 50], target: [10, 0, 0], height: 250, floor: 2 },
+};
+const interior: LayerSnapshot = {
+    ...exterior, level: 'indie_dg005', view: { ...exterior.view, height: 45, floor: 1 },
+};
+const destinationFor = ({ regionKey, subregionKey, level }: LayerSnapshot): Destination => ({
+    regionKey, subregion: subregionKey, level,
+});
+
+for (const memoryEnabled of [true, false]) {
+    test(`an immediate portal and Region Switch round trip honors memory=${memoryEnabled} by level`, async (t) => {
+        const { canvas, chrome, scene, loadRegion } = await mountSurface(t, {
+            saved: interior, memoryEnabled, scope: { regionKey: 'Wuling', subregionKey: null },
+        });
+        // Start from the named outdoor area even when the interior was most recently visited.
+        const select = () => (chrome().controls(false) as ReactElement<{
+            onSelectRegion(region: string, subregion: string): void;
+        }>).props.onSelectRegion('Wuling', 'WL_2');
+        await act(() => select());
+        assert.equal(canvas().region?.level, exterior.level);
+        scene.level = exterior.level;
+        scene.snapshotRememberedView.mock.mockImplementation(() => exterior);
+        await act(() => canvas().onSceneReady(scene as unknown as MapScene));
+        const outside = canvas().region;
+        const loads = loadRegion.mock.callCount();
+        await act(() => select());
+        assert.equal(loadRegion.mock.callCount(), loads);
+        assert.equal(canvas().region, outside);
+
+        // The departure snapshot is taken synchronously before flight, without waiting for a save timer.
+        await act(async () => canvas().onTravel({ ...destinationFor(interior), arrival: [4, 5, 6] }));
+        assert.equal(scene.navigate.mock.calls[0].arguments[3], memoryEnabled ? interior.view : undefined);
+        assert.deepEqual(canvas().remembered, memoryEnabled ? interior.view : undefined);
+        scene.level = interior.level;
+        scene.snapshotRememberedView.mock.mockImplementation(() => interior);
+
+        await act(async () => select());
+        assert.equal(scene.navigate.mock.calls[1].arguments[3], memoryEnabled ? exterior.view : undefined);
+        assert.deepEqual(canvas().remembered, memoryEnabled ? exterior.view : undefined);
+        assert.equal(canvas().floor, memoryEnabled ? exterior.view.floor : null);
+    });
+}
+
+test('an explicit shared point keeps its resolved level and skips the saved camera', async (t) => {
+    const { canvas } = await mountSurface(t, {
+        saved: interior, pointLevel: exterior.level,
+        scope: { regionKey: exterior.regionKey, subregionKey: exterior.subregionKey, pointId: 'shared' },
+    });
+    assert.equal(canvas().region?.level, exterior.level);
+    assert.equal(canvas().pointId, 'shared');
+    assert.equal(canvas().remembered, undefined);
+});
+
+test('an automatic snapshot remembers the visited level and recomputes default framing', async (t) => {
+    const { canvas } = await mountSurface(t, {
+        saved: { ...interior, view: { ...interior.view, floor: null, automatic: true } },
+        scope: { regionKey: 'Wuling', subregionKey: null },
+    });
+    assert.equal(canvas().region?.level, interior.level);
+    assert.equal(canvas().remembered, undefined);
+});
+
+test('a Mesh mode return keeps the exact interior level without flying the indexed exterior', async (t) => {
+    const { canvas, world, legend, scene } = await mountSurface(t, {
+        saved: interior, scope: { regionKey: 'Wuling', subregionKey: 'WL_2' },
+    });
+    scene.level = interior.level;
+    const enter = t.mock.fn();
+    await act(() => canvas().onSceneReady(scene as unknown as MapScene));
+    await act(() => legend().props.onMode('mesh'));
+    await act(() => {
+        canvas().onSceneReady(undefined);
+        world().onScene({
+            mode: 'mesh', setHiddenFacilities() {}, setNormalizedElevation() {}, readyTerrain: () => undefined, enter,
+        } as unknown as OverviewScene);
+    });
+    await act(() => legend().props.onMode('region'));
+    assert.equal(enter.mock.callCount(), 0);
+    assert.equal(canvas().region?.level, interior.level);
+    assert.deepEqual(canvas().remembered, interior.view);
+});
+
+for (const [saved, indexedLevel, memoryEnabled, areaClick] of [
+    [interior, exterior.level, true, false],
+    [{ ...interior, subregionKey: 'WL_4', level: 'indie_dg007',
+        view: { ...interior.view, cameraFrameVersion: 0 } }, 'map02_lv004', true, false],
+    [interior, exterior.level, false, false],
+    [interior, exterior.level, true, true],
+] as const) {
+    test(`Mesh reload resolves ${saved.level} with memory=${memoryEnabled} and areaClick=${areaClick}`, async (t) => {
+        const { canvas, world, legend } = await mountSurface(t, {
+            saved, memoryEnabled, scope: { regionKey: saved.regionKey, subregionKey: saved.subregionKey, layerMode: 'mesh' },
+        });
+        const enter = t.mock.fn(async () => ({ status: 'finished', view: { ...exterior.view, automatic: true } }));
+        await act(() => world().onScene({
+            mode: 'mesh', setHiddenFacilities() {}, setNormalizedElevation() {}, readyTerrain: () => undefined,
+            addTerrain() {}, snapshotView: () => undefined, enter,
+        } as unknown as OverviewScene));
+        if (areaClick) await act(() => world().onEnter(saved.regionKey, saved.subregionKey));
+        else await act(() => legend().props.onMode('region'));
+        const restoresInterior = memoryEnabled && !areaClick;
+        assert.equal(canvas().region?.level, restoresInterior ? saved.level : indexedLevel);
+        assert.equal(canvas().floor, restoresInterior ? saved.view.floor : null);
+        assert.equal(enter.mock.callCount(), restoresInterior ? 0 : 1);
+    });
+}
+
+for (const temporary of ['point', 'locator']) {
+    test(`a ${temporary} camera seeds the Mesh exit but the Region return uses an automatic fit`, async (t) => {
+        const scope = { regionKey: exterior.regionKey, subregionKey: exterior.subregionKey };
+        const { canvas, world, legend, scene, saveLayerView } = await mountSurface(t, temporary === 'point' ? {
+            scope: { ...scope, pointId: 'shared' }, pointLevel: exterior.level,
+        } : {
+            layerMode: 'mesh',
+            position: { lat: -500, lng: 680, gameX: 1, gameY: 2, gameZ: 3,
+                mapId: 'map02', levelId: exterior.level, sequence: 1, receivedAtMs: 100 },
+        });
+        assert.equal(temporary === 'point' ? canvas().pointId : canvas().locator, temporary === 'point' ? 'shared' : true);
+        assert.equal(canvas().region?.level, exterior.level);
+        scene.level = exterior.level;
+        await act(() => canvas().onSceneReady(scene as unknown as MapScene));
+        await act(() => legend().props.onMode('mesh'));
+        assert.deepEqual(world().returning?.camera, scene.snapshotLiveCamera());
+        assert.equal(saveLayerView.mock.callCount(), 0);
+        const automatic = { ...exterior.view, automatic: true };
+        const enter = t.mock.fn<Extract<OverviewScene, { mode: 'mesh' }>['enter']>(async () =>
+            ({ status: 'finished', view: automatic }));
+        const addTerrain = t.mock.fn();
+        await act(() => {
+            canvas().onSceneReady(undefined);
+            world().onScene({
+                mode: 'mesh', setHiddenFacilities() {}, setNormalizedElevation() {}, readyTerrain: () => undefined,
+                addTerrain, snapshotView: () => undefined, enter,
+            } as unknown as OverviewScene);
+        });
+        await act(() => legend().props.onMode('region'));
+        const options = enter.mock.calls[0].arguments[2];
+        assert.equal(options?.targetCamera, undefined);
+        assert.equal(options?.region, addTerrain.mock.calls[0].arguments[1]);
+        assert.equal(options?.region, canvas().region);
+        assert.equal(options?.arrival, canvas().arrival);
+        assert.equal(canvas().view, automatic);
+        assert.equal(canvas().remembered, undefined);
+    });
+}
+
+test('Mesh entry targets and restores the saved camera of the selected level', async (t) => {
+    const { canvas, world } = await mountSurface(t, { saved: exterior, layerMode: 'mesh' });
+    const enter = t.mock.fn(async (_subregion: string, _signal: AbortSignal, _options: { targetCamera?: LayerCamera }) => ({
+        status: 'finished', view: { ...exterior.view, height: 500 },
+    }));
+    await act(() => world().onScene({
+        mode: 'mesh', setHiddenFacilities() {}, setNormalizedElevation() {}, readyTerrain: () => undefined,
+        addTerrain() {}, snapshotView: () => undefined, enter,
+    } as unknown as OverviewScene));
+    await act(async () => world().onEnter(exterior.regionKey, exterior.subregionKey));
+    assert.deepEqual(enter.mock.calls[0].arguments[2].targetCamera, exterior.view);
+    assert.deepEqual(canvas().remembered, exterior.view, 'flight coordinates cannot overwrite the stored camera');
+    assert.equal(canvas().floor, exterior.view.floor);
+    assert.equal(canvas().reveal, true);
 });
 
 test('center-only navigation confirms batched stationary outdoor packets in order', async (t) => {
@@ -648,6 +834,8 @@ test('locator navigation rechecks the physical gate after the transition animati
 
 test('Terrain entry and segmented toggles abort and share one live camera handoff', async (t) => {
     const { canvas, world, clickMode, pressArea, scene } = await mountSurface(t, { realInputs: true });
+    const saved: LayerSnapshot = { ...exterior, subregionKey: 'WL_11', level: 'map02_lv011' };
+    scene.snapshotRememberedView.mock.mockImplementation(() => saved);
     await act(() => canvas().onSceneReady(scene as unknown as MapScene));
     await clickMode('mesh');
     const seed = world().returning!;
@@ -681,7 +869,7 @@ test('Terrain entry and segmented toggles abort and share one live camera handof
     await clickMode('region');
     assert.equal(entries[0].signal.aborted, true);
     assert.equal(entries[1].subregion, 'WL_11');
-    assert.deepEqual(entries[1].camera, seed.camera);
+    assert.deepEqual(entries[1].camera, saved.view);
     await clickMode('mesh');
     assert.equal(entries[1].signal.aborted, true, 'the checked Terrain radio cancels flight');
     await pressArea();

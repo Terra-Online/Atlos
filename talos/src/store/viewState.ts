@@ -19,6 +19,9 @@ export interface LayerCamera {
 export interface LayerView extends LayerCamera {
     floor: number | null;
     overview?: LayerCamera;
+    cameraFrameVersion?: number;
+    // Default framing records the visited level but is recomputed on reentry.
+    automatic?: boolean;
 }
 
 export interface LayerSnapshot {
@@ -57,6 +60,9 @@ const isLayerSnapshot = (snapshot: LayerSnapshot | undefined): snapshot is Layer
         REGION_DICT[snapshot.regionKey].subregions.includes(snapshot.subregionKey) &&
         typeof snapshot.level === 'string' && isLayerCamera(snapshot.view) &&
         (snapshot.view.floor === null || Number.isInteger(snapshot.view.floor)) &&
+        (snapshot.view.automatic === undefined || typeof snapshot.view.automatic === 'boolean') &&
+        (snapshot.view.cameraFrameVersion === undefined ||
+            (Number.isInteger(snapshot.view.cameraFrameVersion) && snapshot.view.cameraFrameVersion >= 0)) &&
         (snapshot.view.overview === undefined || isLayerCamera(snapshot.view.overview)));
 
 const isWorldView = (view: WorldView | undefined): view is WorldView =>
@@ -75,9 +81,10 @@ interface IViewStateStore {
     saveViewState: (region: string, map: L.Map) => void;
     getViewState: (region: string) => IMapView | undefined;
     layerViews: Record<string, LayerSnapshot>;
-    lastLayerSubregion?: string;
+    lastLayerLevel?: string;
     saveLayerView: (snapshot: LayerSnapshot | undefined) => void;
     getLayerView: (subregion?: string) => LayerSnapshot | undefined;
+    getLayerLevelView: (level: string) => LayerSnapshot | undefined;
     getRegionLayerView: (regionKey: string) => LayerSnapshot | undefined;
     worldViews: Record<string, WorldView>;
     dialViews: Record<string, DialView>;
@@ -115,28 +122,31 @@ const useViewState = create<IViewStateStore>()(
             },
 
             saveLayerView: (snapshot) => {
-                if (!snapshot || !useUiPrefsStore.getState().prefsViewStateEnabled) return;
-                const { layerViews, lastLayerSubregion } = get();
-                const key = snapshot.subregionKey;
-                if (lastLayerSubregion === key && JSON.stringify(layerViews[key]) === JSON.stringify(snapshot)) return;
+                if (!useUiPrefsStore.getState().prefsViewStateEnabled || !isLayerSnapshot(snapshot)) return;
+                const { layerViews, lastLayerLevel } = get();
+                const key = snapshot.level;
+                if (lastLayerLevel === key && JSON.stringify(layerViews[key]) === JSON.stringify(snapshot)) return;
                 const recentViews = { ...layerViews };
                 delete recentViews[key];
-                set({ layerViews: { ...recentViews, [key]: snapshot }, lastLayerSubregion: key });
+                set({ layerViews: { ...recentViews, [key]: snapshot }, lastLayerLevel: key });
             },
 
             getLayerView: (subregion) => {
                 if (!useUiPrefsStore.getState().prefsViewStateEnabled) return undefined;
-                const { layerViews, lastLayerSubregion } = get();
-                const key = subregion ?? lastLayerSubregion;
-                const snapshot = key ? layerViews[key] : undefined;
-                return isLayerSnapshot(snapshot) && snapshot.subregionKey === key ? snapshot : undefined;
+                const { layerViews, lastLayerLevel, getLayerLevelView } = get();
+                if (subregion === undefined) return lastLayerLevel ? getLayerLevelView(lastLayerLevel) : undefined;
+                return Object.values(layerViews).reverse().find((snapshot) => snapshot.subregionKey === subregion);
+            },
+
+            getLayerLevelView: (level) => {
+                if (!useUiPrefsStore.getState().prefsViewStateEnabled) return undefined;
+                const snapshot = get().layerViews[level];
+                return snapshot?.level === level ? snapshot : undefined;
             },
 
             getRegionLayerView: (regionKey) => {
-                const { getLayerView, layerViews } = get();
-                const last = getLayerView();
-                if (last?.regionKey === regionKey) return last;
-                return Object.keys(layerViews).reverse().map(getLayerView).find((snapshot) => snapshot?.regionKey === regionKey);
+                if (!useUiPrefsStore.getState().prefsViewStateEnabled) return undefined;
+                return Object.values(get().layerViews).reverse().find((snapshot) => snapshot.regionKey === regionKey);
             },
 
             saveWorldView: (regionKey, view) => {
@@ -167,7 +177,7 @@ const useViewState = create<IViewStateStore>()(
             },
 
             clearAllViewStates: () => {
-                set({ viewStates: {}, layerViews: {}, worldViews: {}, dialViews: {}, lastLayerSubregion: undefined });
+                set({ viewStates: {}, layerViews: {}, worldViews: {}, dialViews: {}, lastLayerLevel: undefined });
             },
         }),
         {
@@ -177,16 +187,28 @@ const useViewState = create<IViewStateStore>()(
                 () => useUiPrefsStore.getState().prefsViewStateEnabled,
             )),
             merge: (persistedState, currentState) => {
-                const persisted = persistedState as Partial<IViewStateStore> | null;
+                const persisted = persistedState as (Partial<IViewStateStore> & { lastLayerSubregion?: string }) | null;
                 // Only restore if preference is enabled
                 if (useUiPrefsStore.getState().prefsViewStateEnabled && persisted) {
+                    // Older storage kept only one snapshot per subregion. Retain each surviving level.
+                    const layerViews = Object.fromEntries(Object.entries(persisted.layerViews ?? {})
+                        .filter(([key, snapshot]) => isLayerSnapshot(snapshot) && (key === snapshot.level || key === snapshot.subregionKey))
+                        .map(([, snapshot]) => [snapshot.level, snapshot]));
+                    const legacy = persisted.lastLayerSubregion ? persisted.layerViews?.[persisted.lastLayerSubregion] : undefined;
+                    const lastLevel = persisted.lastLayerLevel ?? legacy?.level;
+                    const snapshots = Object.values(layerViews);
+                    const last = snapshots.find(({ level }) => level === lastLevel) ?? snapshots.pop();
+                    if (last) {
+                        delete layerViews[last.level];
+                        layerViews[last.level] = last;
+                    }
                     return {
                         ...currentState,
                         viewStates: persisted.viewStates ?? {},
-                        layerViews: persisted.layerViews ?? {},
+                        layerViews,
                         worldViews: persisted.worldViews ?? {},
                         dialViews: persisted.dialViews ?? {},
-                        lastLayerSubregion: persisted.lastLayerSubregion,
+                        lastLayerLevel: last?.level,
                     };
                 }
                 return currentState;

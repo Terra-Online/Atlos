@@ -1,19 +1,16 @@
 import { Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshDepthMaterial, MeshStandardMaterial, NoBlending, RGBADepthPacking, Vector2, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
 import { elevationColor } from './elevation.ts';
+import { elevationGap } from './layerCameraFrame.ts';
+import { defaultCameraDirection } from './regionComposition.ts';
 import type { Position, Region } from './region';
+import type { LayerCamera, LayerView } from '@/store/viewState';
 
 export const heightScale = 1.6;
 // The main map uses Unity +Z as north. Three.js looks down from +Z,
 // so display Unity +Z as -Z and keep Unity +X on the right.
 export const worldZDirection = -1;
-export const cameraDirection = new Vector3(0.73, 0.59, 1).normalize();
-const regionCameraDirections: Readonly<Record<string, Vector3>> = {
-    map02_lv010: new Vector3(-0.25, 0.66, 1).normalize(),
-};
-
-export function defaultCameraDirection(level?: string): Vector3 {
-    return (level && regionCameraDirections[level]) || cameraDirection;
-}
+export { defaultCameraDirection } from './regionComposition.ts';
+export const cameraDirection = defaultCameraDirection();
 
 export function projectLayerPoint([x, y, z]: Position, origin: Vector3) {
     return new Vector3(x - origin.x, (y - origin.y) * heightScale, (z - origin.z) * worldZDirection);
@@ -23,13 +20,8 @@ export function unprojectLayerPoint({ x, y, z }: Vector3, origin: Vector3): Posi
     return [x + origin.x, y / heightScale + origin.y, z / worldZDirection + origin.z];
 }
 
-type ElevationGap = { start: number; end: number; displayHeight: number };
-// This interval is clear of both the lower tower and Zenith's authored floor volume.
-const towerGap: Readonly<ElevationGap> = { start: 300, end: 2140, displayHeight: 100 };
-
-export function elevationGap(level: string) {
-    return level === 'indie_dg007' ? towerGap : undefined;
-}
+type ElevationGap = NonNullable<ReturnType<typeof elevationGap>>;
+export { elevationGap } from './layerCameraFrame.ts';
 
 function displayElevation(y: number, { start, end, displayHeight }: ElevationGap) {
     if (y <= start) return y;
@@ -64,6 +56,41 @@ export function createLayerFrame(bounds: Box3, level: string) {
         return result;
     };
     return { origin, gap, worldY, gameY, world, game };
+}
+
+type Terrain = Pick<Region, 'batches' | 'level'>;
+const boundsCache = new WeakMap<Terrain, Box3>();
+export function regionBounds(region: Terrain): Box3 {
+    let bounds = boundsCache.get(region);
+    if (!bounds) {
+        bounds = new Box3();
+        for (const { positions } of region.batches) bounds.union(new Box3().setFromArray(positions));
+        boundsCache.set(region, bounds);
+    }
+    return bounds;
+}
+
+export function resolveCameraFrame(region: Terrain, view: LayerView): LayerView {
+    const gap = elevationGap(region.level);
+    if (!gap || view.cameraFrameVersion !== undefined) return view;
+    const bounds = regionBounds(region);
+    const size = bounds.getSize(new Vector3());
+    const displayY = (y: number) => displayElevation(y, gap) * heightScale;
+    // Both versions framed the map at twice the scene span from the target.
+    // Allow for scripted views and handoffs that used a different orbit radius.
+    const legacyRadius = 2 * Math.max(size.x, size.z, size.y * heightScale);
+    const currentRadius = 2 * Math.max(size.x, size.z, displayY(bounds.max.y) - displayY(bounds.min.y));
+    const looksLegacy = ({ eye, target }: LayerCamera) => {
+        const dx = eye[0] - target[0], dz = eye[2] - target[2];
+        const currentDistance = Math.hypot(dx, displayY(eye[1]) - displayY(target[1]), dz);
+        const legacyDistance = Math.hypot(dx, (eye[1] - target[1]) * heightScale, dz);
+        return currentDistance > 2 * currentRadius &&
+            legacyDistance >= legacyRadius / 2 && legacyDistance <= 2 * legacyRadius;
+    };
+    // Rekeying alone left the original frame unknown. Keep the pose where the
+    // projections overlap or where the main camera and saved overview disagree.
+    const legacy = looksLegacy(view) && (!view.overview || looksLegacy(view.overview));
+    return { ...view, cameraFrameVersion: legacy ? 0 : gap.cameraFrameVersion };
 }
 
 const rimDepth = 1.25;
