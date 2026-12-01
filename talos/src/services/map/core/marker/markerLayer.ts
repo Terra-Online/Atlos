@@ -521,6 +521,7 @@ export class MarkerLayer {
                 }
             });
         });
+        this.clusterLayer.syncCompletion(changedIds);
     }
 
     // update changed selected points' visual state 

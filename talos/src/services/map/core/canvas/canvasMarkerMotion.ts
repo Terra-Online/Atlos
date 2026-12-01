@@ -85,8 +85,11 @@ export class MarkerMotion {
       | (+next.focus << 4) | (+next.pulsing << 5) | (+next.appearing << 6) | (+next.disappearing << 7);
     const previous = this.state;
     const duration = previous ? 150 : 0;
-    this.alpha.to(next.checked && !noFrame ? 0.3 : 1, now, duration, curves.easeIn);
-    this.imageAlpha.to(next.checked && noFrame ? 0.5 : 1, now, duration ? 300 : 0, curves.moderato);
+    // Dim a cluster and its count badge together. Standalone frameless points dim only their image.
+    const dimImageOnly = noFrame && !cluster;
+    const checkedAlpha = noFrame ? 0.5 : 0.3;
+    this.alpha.to(next.checked && !dimImageOnly ? checkedAlpha : 1, now, duration, curves.easeIn);
+    this.imageAlpha.to(next.checked && dimImageOnly ? checkedAlpha : 1, now, duration ? 300 : 0, curves.moderato);
     this.subAlpha.to(next.checked ? 0.5 : 1, now, duration, curves.easeIn);
     this.border.to(+next.selected, now, duration, curves.moderato);
     this.background.to(+next.checked, now, duration, curves.moderato);
@@ -116,8 +119,7 @@ export class MarkerMotion {
     if (this.sampledAt === now) return;
     this.sampledAt = now;
     const state = this.state;
-    // Fade the current pose, including its checked opacity. No-frame artwork
-    // dims its image separately, so a second hard-coded checked alpha jumps at rest.
+    // Fade from the current pose so checked artwork keeps its settled opacity at the boundary.
     const visibility = state?.disappearing ? 1 - ease((now - this.fadeStart) / 150, curves.easeIn)
       : state?.appearing ? ease((now - this.fadeStart) / 150, curves.easeOut) : 1;
     this.sampledOpacity = this.alpha.value(now) * visibility;
