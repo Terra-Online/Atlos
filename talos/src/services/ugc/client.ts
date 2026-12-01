@@ -279,52 +279,48 @@ export async function listUGCMyImages(markerId: string): Promise<UGCSubmissionIm
 
 export type PointImageLists = { images?: UGCImage[]; myImages?: UGCSubmissionImage[] };
 
-// Detail reads have zero private-result TTL, just like /images/mine. Public
-// results keep their existing TTL; a warm public list only needs the mine read.
+// A newly opened detail needs current eligibility. Share only in-flight detail reads.
 let pointImageAccount = { uid: '', pending: new Map<string, Promise<PointImageLists>>() };
 
-export function listUGCPointImages(markerId: string, userId: string): Promise<PointImageLists> {
-    if (pointImageAccount.uid !== userId) {
+export function listUGCPointImages(markerId: string, userId?: string): Promise<PointImageLists> {
+    const uid = userId ?? '';
+    if (pointImageAccount.uid !== uid) {
         imageCache.clear();
-        pointImageAccount = { uid: userId, pending: new Map() };
+        pointImageAccount = { uid, pending: new Map() };
     }
     const account = pointImageAccount;
     const pending = account.pending.get(markerId);
     if (pending) return pending;
-    const hadCachedImages = peekUGCImages(markerId) !== null;
-    const request = readPointImages(markerId).then((result) => {
-        if (account === pointImageAccount && !hadCachedImages && result.images && result.myImages) {
-            imageCache.set(markerId, {
-                images: result.images,
-                expiresAt: Date.now() + (result.images.length ? PRIVATE_IMAGE_CACHE_POSITIVE_TTL_MS : IMAGE_CACHE_EMPTY_TTL_MS),
-            });
-        }
-        return result;
-    }).finally(() => { account.pending.delete(markerId); });
+    const request = readPointImages(markerId, Boolean(userId)).finally(() => {
+        account.pending.delete(markerId);
+    });
     account.pending.set(markerId, request);
     return request;
 }
 
-async function readPointImages(markerId: string): Promise<PointImageLists> {
-    const cached = peekUGCImages(markerId);
-    if (cached) {
-        const myImages = await listUGCMyImages(markerId).catch(() => undefined);
-        return { images: cached, myImages };
-    }
+async function readPointImages(markerId: string, includeMine: boolean): Promise<PointImageLists> {
     const result: PointImageLists = {};
-    let anonymous = false;
+    let sessionExpired = false;
     await runUGCBatches([markerId], async () => {
         const scope = import.meta.env.DEV ? 'test' : 'prod';
-        const search = new URLSearchParams({ markerId, scope, limit: '6', includeMine: '1' });
-        const response = await fetch(`${UGC_API_BASE}/images?${search}`, {
-            credentials: 'include', headers: getAuthHeaders(),
-        });
-        // Expired/suspended sessions can still view the public section.
-        if (response.status === 401 || response.status === 403) {
-            anonymous = true;
+        const search = new URLSearchParams({ markerId, scope, limit: '6', view: 'detail' });
+        if (includeMine) search.set('includeMine', '1');
+        const response = await fetch(`${UGC_API_BASE}/images?${search}`, includeMine
+            ? { credentials: 'include', headers: getAuthHeaders() }
+            : { credentials: 'omit' });
+        if (includeMine && (response.status === 401 || response.status === 403)) {
+            sessionExpired = true;
             return;
         }
         if (!response.ok) throw await readUGCError(response);
+        if (!includeMine) {
+            const payload = await response.json() as MarkerBatchPayload<UGCImage>;
+            if (!failedBatchMarkers(payload, [markerId]).has(markerId)) {
+                result.images = payload.items.map(normalizeUGCImage);
+            }
+            result.myImages = [];
+            return;
+        }
         const payload = await response.json() as {
             images: MarkerBatchPayload<UGCImage> & { error?: unknown };
             mine: { items: UGCSubmissionImage[]; error?: unknown };
@@ -333,10 +329,8 @@ async function readPointImages(markerId: string): Promise<PointImageLists> {
             result.images = payload.images.items.map(normalizeUGCImage);
         }
         if (!payload.mine.error) result.myImages = payload.mine.items.map(normalizeUGCSubmissionImage);
-        // Completed private results stay in the mounted detail, never in the
-        // global public preview cache or a new cross-account result cache.
     });
-    if (anonymous) return { images: await listPublicUGCImages(markerId) };
+    if (sessionExpired) return { images: (await readPointImages(markerId, false)).images };
     return result;
 }
 

@@ -6,7 +6,7 @@ let fetcher: ReturnType<typeof vi.fn>;
 beforeEach(() => { vi.resetModules(); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher); });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 describe('combined detail client', () => {
-    it('deduplicates cold reads and only reads mine on warm public data', async () => {
+    it('shares in-flight reads and drops a removed image on the next detail visit', async () => {
         const { listUGCPointImages } = await import('./client');
         fetcher.mockResolvedValueOnce(Response.json({ images: { items: [image] }, mine: { items: [] } }));
         const first = listUGCPointImages('m', 'a');
@@ -14,12 +14,22 @@ describe('combined detail client', () => {
         expect((await first).images?.[0].id).toBe('i');
         expect(fetcher).toHaveBeenCalledTimes(1);
         expect(fetcher.mock.calls[0][0]).toContain('includeMine=1');
-        fetcher.mockResolvedValueOnce(Response.json({ items: [] }));
-        await listUGCPointImages('m', 'a');
-        expect(fetcher.mock.calls[1][0]).toContain('/images/mine?');
+        fetcher.mockResolvedValueOnce(Response.json({ images: { items: [] }, mine: { items: [] } }));
+        expect((await listUGCPointImages('m', 'a')).images).toEqual([]);
+        expect(fetcher.mock.calls[1][0]).toContain('includeMine=1');
+        expect(fetcher.mock.calls[1][0]).toContain('view=detail');
         fetcher.mockResolvedValueOnce(Response.json({ images: { items: [] }, mine: { items: [] } }));
         await listUGCPointImages('m', 'b');
         expect(fetcher.mock.calls[2][0]).toContain('includeMine=1');
+    });
+    it('checks anonymous detail eligibility again when the map preview still has the deleted image', async () => {
+        const client = await import('./client');
+        fetcher.mockResolvedValueOnce(Response.json({ items: [image] }));
+        expect(await client.listPublicUGCImages('m')).toHaveLength(1);
+        fetcher.mockResolvedValueOnce(Response.json({ items: [] }));
+        expect(await client.listUGCPointImages('m')).toEqual({ images: [], myImages: [] });
+        expect(String(fetcher.mock.calls[1][0])).toContain('view=detail');
+        expect(fetcher.mock.calls[1][1]).toEqual({ credentials: 'omit' });
     });
     it('retains pending images after public failure and retries rather than caching an empty public list', async () => {
         const { listUGCPointImages } = await import('./client');
@@ -36,7 +46,9 @@ describe('combined detail client', () => {
         fetcher.mockImplementation((url: string) => Promise.resolve(url.includes('includeMine=1')
             ? Response.json({}, { status: 401 }) : Response.json({ items: [] })));
         await Promise.all(Array.from({ length: 10 }, (_, i) => listUGCPointImages(`m${i}`, 'a')));
-        expect(fetcher.mock.calls.some(([url]) => String(url).includes('publicOnly=1'))).toBe(true);
+        const anonymousReads = fetcher.mock.calls.filter(([, init]) => (init as RequestInit).credentials === 'omit');
+        expect(anonymousReads).toHaveLength(10);
+        expect(anonymousReads.every(([url]) => !String(url).includes('includeMine'))).toBe(true);
     });
 });
 
