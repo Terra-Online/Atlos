@@ -174,6 +174,10 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
             iconScale={0.9}
             onClose={onClose}
             onPasteCapture={pasteImages}
+            fontRuns={[
+                { faces: ['h', 'r'], text: '', uiGroup: 'feedback' },
+                { faces: ['r', 'h'], text: images.map(({ file }) => file.name).join('') },
+            ]}
         >
             <form className={styles.form} onSubmit={(event) => void submit(event)} aria-busy={pending}>
                 <p className={modalStyles.modalCopy}>

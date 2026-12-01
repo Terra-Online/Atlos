@@ -1,9 +1,11 @@
 import type { Face, Region } from './fontShards';
 
 export type Parts = Partial<Record<Face, string[]>>;
+export type UiGroup = 'feedback' | 'language' | `detail.noclip.${'title' | 'layers' | 'open'}`;
 export interface Requirements {
     ui: Parts;
     shell: Parts;
+    groups: Partial<Record<UiGroup, Parts>>;
 }
 
 // The font plugin replaces these exports with build/dev resource metadata.

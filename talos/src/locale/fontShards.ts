@@ -1,5 +1,5 @@
 import type { FontRegion } from '@/lib/i18n/lang';
-import { manifests as manifestPaths } from './fontConfig';
+import { manifests as manifestPaths, type UiGroup } from './fontConfig';
 
 export const faceKeys = ['b', 'db', 'm', 'r', 'h'] as const;
 export type Face = (typeof faceKeys)[number];
@@ -124,6 +124,8 @@ export interface TextRun {
     text: string;
     /** Catalog text is replaced at language commit; persistent user content is not. */
     localized?: 'ui' | 'game';
+    /** Catalog group loaded only by the component that renders it. */
+    uiGroup?: UiGroup;
 }
 /** Follow the existing family order per glyph, including a missing JP Harmony face. */
 export const selectRuns = (

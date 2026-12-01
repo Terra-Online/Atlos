@@ -46,21 +46,19 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
   []);
   
   const groupId = useId();
-  const preloadedRegions = useRef(new Set<Exclude<ReturnType<typeof getFontRegionForLocale>, null>>());
   const preloadedLocales = useRef(new Set<string>());
 
   const warmLanguage = useCallback((lang: string) => {
     const region = getFontRegionForLocale(lang);
     if (preloadFonts) {
       preloadFonts(lang);
-    } else if (region && !preloadedRegions.current.has(region)) {
-      preloadedRegions.current.add(region);
+    } else if (region) {
       preloadFontRegion(region);
     }
+    preloadLocale(lang);
     if (!preloadedLocales.current.has(lang)) {
       preloadedLocales.current.add(lang);
-      preloadLocale(lang);
-      void Promise.resolve(prepareLocale?.(lang)).catch(() => undefined);
+      void Promise.resolve(prepareLocale?.(lang)).catch(() => preloadedLocales.current.delete(lang));
     }
   }, [preloadFonts, prepareLocale]);
 
@@ -88,11 +86,11 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
   const freezeTimerRef = useRef<number | null>(null);
 
   const pickRevision = useRef(0);
-  const pendingPick = useRef<string | null>(null);
+  const [pendingPick, setPendingPick] = useState<string | null>(null);
   const handlePick = useCallback(async (lang: string) => {
-    if (!lang || (lang === current && pendingPick.current === null)) return;
+    if (!lang || lang === pendingPick || (lang === current && pendingPick === null)) return;
     const revision = ++pickRevision.current;
-    pendingPick.current = lang;
+    setPendingPick(lang);
     // A direct click does not fire the row hover handler. Start the same
     // area-aware preparation immediately so setLocale can reuse its pending
     // FontFace batch instead of discovering it after the locale request.
@@ -100,7 +98,7 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
     if (targetRegion) preloadFontRegion(targetRegion);
     // record last-actived
     const prevKey = current;
-  const prevCurrentText = t('language.current');
+    const prevCurrentText = t('language.current');
     setFreeze({ from: prevKey, currentText: prevCurrentText });
     if (freezeTimerRef.current) {
       window.clearTimeout(freezeTimerRef.current);
@@ -115,10 +113,10 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
       const fonts = setLocale(
         lang,
         () => revision === pickRevision.current,
-        commitLocale && catalog
+        catalog
           ? async () => {
               const data = await catalog;
-              return () => commitLocale(lang, data);
+              return () => commitLocale?.(lang, data);
             }
           : undefined,
       );
@@ -126,14 +124,14 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
       if (revision !== pickRevision.current) return;
     } catch (error: unknown) {
       if (revision === pickRevision.current) {
-        pendingPick.current = null;
+        setPendingPick(null);
         setFreeze(null);
       }
       console.warn('Language preparation failed:', error);
       return;
     }
     if (revision !== pickRevision.current) return;
-    pendingPick.current = null;
+    setPendingPick(null);
     if (getCurrentLocale() !== lang) {
       setFreeze(null);
       return;
@@ -143,7 +141,7 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
       setFreeze(null);
       freezeTimerRef.current = null;
     }, FREEZE_MS);
-  }, [current, t, onSelected, prepareLocale, commitLocale]);
+  }, [current, pendingPick, t, onSelected, prepareLocale, commitLocale]);
   useEffect(() => () => {
     if (freezeTimerRef.current) window.clearTimeout(freezeTimerRef.current);
   }, []);
@@ -156,6 +154,7 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
       onClick={() => { void handlePick(it.key); }}
       role="radio"
       aria-checked={current === it.key}
+      aria-busy={pendingPick === it.key || undefined}
       aria-label={t(`language.names.${it.key}`) || (LANG_NATIVE_LABELS[it.key] || it.key)}
       onPointerDown={() => warmLanguage(it.key)}
       onPointerEnter={() => warmLanguage(it.key)}
@@ -191,7 +190,7 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
       // The modal inherits the shell's bold face. Registering a separate
       // Bold run here starts a large current-locale shard while the user is
       // opening the picker, which can compete with the next locale switch.
-      fontRuns={[{ faces: ['m'], text: '' }]}
+      fontRuns={[{ faces: ['db', 'm', 'h', 'r'], text: '', uiGroup: 'language' }]}
       icon={<I18nIcon aria-hidden="true" />}
       customHeight='65dvh'
     >

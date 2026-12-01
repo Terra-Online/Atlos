@@ -66,10 +66,12 @@ requests independently of application startup. Its metadata is a generated
 module dependency in dev and production, so it does not depend on Vite's client
 installing globals first. Initial locale setup waits for the shell before
 rendering the app.
-`requirements.mjs` resolves each app's own UI text to frozen shard IDs at build
-time; it never regenerates fonts. Shell faces are explicit per app. Map names and
-other apps' catalogs do not enlarge the startup shell. UI requirements include
-ICU literal branches. The main map preloads its target region's selector/binder
+`requirements.mjs` resolves each app's UI text to frozen shard IDs at build
+time. Shell faces are explicit per app. UI requirements include ICU literal
+branches. Feedback form and scene preview copy belong to UI groups that their
+mounted owners request. The feedback entry's title remains in the shell.
+Standalone apps keep the main catalog's language-picker copy in a UI group.
+The main map preloads its target region's selector/binder
 names and both zoom label sets through `preloadMapFonts(regionKey)`.
 
 `prepareFonts(selection, alias)` loads every selected face without registering
@@ -100,7 +102,9 @@ finish preparation before they insert new text. Map label panes own both site
 and subregion text, so normal pan/zoom does not discover additional glyphs.
 Mark catalog-derived runs with `localized: 'ui'` or `'game'`: target-language
 requirements come from build metadata, rather than downloading fonts for old
-translations that will be replaced. User text remains part of each target demand.
+translations that will be replaced. Use `uiGroup` on the faces that render a
+deferred catalog group so a mounted owner can prepare the target language's
+group before commit. User text remains part of each target demand.
 The fixed `Lang Origin` face remains outside the regional aliases and is warmed
 when the language component mounts, including while its dialog is closed.
 Standalone language dialogs prepare their app's catalog before changing shared

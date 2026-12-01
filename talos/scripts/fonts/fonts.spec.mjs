@@ -109,6 +109,36 @@ test('new catalog characters select existing packs and respect real cmap holes',
     assert.equal(JSON.stringify(manifest), before);
 });
 
+test('panel copy only contributes to its UI group and the standalone picker uses shared copy', async () => {
+    const { requirements } = await import('./requirements.mjs');
+    const manifest = {
+        maps: ['U+6DFB', 'U+64B0', 'U+5EAD', 'U+63D0', 'U+8A9E'],
+        faces: {
+            r: Object.fromEntries(['attach', 'draft', 'layer', 'title', 'language'].map(
+                (key, map) => [key, { map }],
+            )),
+        },
+    };
+    const main = await requirements({ CN: manifest, JP: manifest }, 'main');
+    for (const parts of [main.CN.shell, main.CN.ui]) {
+        assert.ok(parts.r.includes('title'));
+        assert.ok(!parts.r.includes('attach'));
+        assert.ok(!parts.r.includes('draft'));
+    }
+    assert.ok(main.CN.groups.feedback.r.includes('attach'));
+    assert.ok(main.CN.groups.feedback.r.includes('draft'));
+    assert.ok(!main.JP.shell.r.includes('layer'));
+    assert.ok(!main.JP.ui.r.includes('layer'));
+    assert.deepEqual(main.JP.groups['detail.noclip.layers'].r, ['layer']);
+    const intel = await requirements({ JP: manifest }, 'intel');
+    assert.ok(intel.JP.groups.language.r.includes('language'));
+    assert.ok(intel.JP.groups.feedback.r.includes('attach'));
+    assert.ok(!intel.JP.shell.r.includes('attach'));
+    const hub = await requirements({ JP: manifest }, 'user-hub');
+    assert.ok(hub.JP.groups.language.r.includes('language'));
+    assert.equal(hub.JP.groups.feedback, undefined);
+});
+
 test('inherited body stacks rebind at explicit owners without layout inspection', async () => {
     const result = await postcss([regionFontStyles()]).process(
         "body{margin:0;font-family:'Latin',HMSans,sans-serif}", { from: undefined },

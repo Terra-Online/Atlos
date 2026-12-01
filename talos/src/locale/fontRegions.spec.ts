@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Requirements } from './fontConfig';
 
+const presets = vi.hoisted(() => ({} as Partial<Record<'CN' | 'HK', Requirements>>));
 vi.mock('./fontConfig', () => ({
     manifests: { CN: '/CN.json', HK: '/HK.json' },
-    requirements: {},
+    requirements: presets,
 }));
 
 import { createFontRegions } from './fontRegions';
@@ -67,6 +69,8 @@ beforeEach(() => {
 
 afterEach(() => {
     controller.stop();
+    delete presets.CN;
+    delete presets.HK;
     vi.unstubAllGlobals();
     document.body.replaceChildren();
 });
@@ -161,5 +165,31 @@ describe('shared native font shards', () => {
         await retried;
         expect(fonts.size).toBe(1);
         warning.mockRestore();
+    });
+
+    it('waits for a mounted panel’s target catalog glyphs during language selection', async () => {
+        presets.CN = { ui: { r: ['base'] }, shell: { r: ['base'] }, groups: {} };
+        presets.HK = {
+            ...presets.CN,
+            groups: { feedback: { r: ['extra'] } },
+        };
+        const shell = controller.register(document.body);
+        await vi.waitFor(() => expect(pending).toHaveLength(1));
+        resolve(0);
+        await shell.ready;
+        const panel = document.createElement('div');
+        document.body.append(panel);
+        const area = controller.register(panel, [
+            { faces: ['r'], text: '一', localized: 'ui', uiGroup: 'feedback' },
+        ]);
+        await area.ready;
+        const before = panel.style.getPropertyValue('--font-r');
+        const switching = controller.setRegion('HK');
+        await vi.waitFor(() => expect(pending).toHaveLength(3));
+        resolve(1);
+        expect(panel.style.getPropertyValue('--font-r')).toBe(before);
+        resolve(2);
+        await switching;
+        expect(panel.style.getPropertyValue('--font-r')).toContain('-HK-r');
     });
 });

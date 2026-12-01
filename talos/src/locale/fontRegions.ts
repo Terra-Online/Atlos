@@ -136,12 +136,15 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
         };
     };
     type Lease = ReturnType<typeof leaseFonts>;
-    let warmRegion: Region | null = null;
-    let warmLeases: Lease[] = [];
+    interface Warmup {
+        region: Region;
+        leases: Lease[];
+        ready: Promise<void>;
+    }
+    let warm: Warmup | undefined;
     const releaseWarm = () => {
-        warmLeases.forEach((lease) => lease.release());
-        warmLeases = [];
-        warmRegion = null;
+        warm?.leases.forEach((lease) => lease.release());
+        warm = undefined;
     };
     interface Plan {
         revision: number;
@@ -182,14 +185,14 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
         changingLanguage = false,
     ) => {
         const preset = requirements[next];
-        const staticParts =
-            runs === null
-                ? preset?.shell || {}
-                : (Object.fromEntries(
-                      [...new Set(runs.flatMap((run) => run.faces))].map(
-                          (face) => [face, preset?.ui[face] || []],
-                      ),
-                  ) as Parts);
+        const staticParts: Parts = runs === null ? preset?.shell || {} : {};
+        for (const { faces, uiGroup } of runs || []) {
+            for (const face of faces) {
+                const keys = (staticParts[face] ??= [...(preset?.ui[face] || [])]);
+                for (const key of (uiGroup && preset?.groups?.[uiGroup]?.[face]) || [])
+                    if (!keys.includes(key)) keys.push(key);
+            }
+        }
         return [
             ...new Map(
                 [
@@ -407,21 +410,26 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
     };
     return {
         register,
-        async preload(next: Region) {
-            if (warmRegion === next && warmLeases.length) return;
+        preload(next: Region): Promise<void> {
+            if (warm?.region === next) return warm.ready;
             releaseWarm();
             const critical = [...areas].filter((area) => area.isCritical());
-            const results = await Promise.allSettled(
-                critical.map((area) => area.prepare(next)),
-            );
-            const leases = results.flatMap((result) =>
-                result.status === 'fulfilled' && result.value.lease
-                    ? [result.value.lease]
-                    : [],
-            );
-            if (!leases.length) return;
-            warmRegion = next;
-            warmLeases = leases;
+            const request: Warmup = {
+                region: next,
+                leases: [],
+                ready: Promise.allSettled(
+                    critical.map(async (area) => {
+                        const { lease } = await area.prepare(next);
+                        if (warm === request && lease) request.leases.push(lease);
+                        else lease?.release();
+                    }),
+                ).then((results) => {
+                    if (warm === request && results.some((result) => result.status === 'rejected'))
+                        releaseWarm();
+                }),
+            };
+            warm = request;
+            return request.ready;
         },
         /** Warm only the static shell; content regions remain demand-driven. */
         async preloadShell(next: Region) {

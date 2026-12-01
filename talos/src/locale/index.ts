@@ -157,14 +157,18 @@ async function loadAndSet(
     const current = beginRequest();
     const isCurrent = () => current() && valid();
     const fontRegion = getFontRegionForLocale(locale);
-    // Start catalog and font work together. The UI commit still waits for
-    // both, but a cold locale chunk must not delay the font manifest/request.
+    // The early font entry and language row warm the shell while catalogs load.
     const dataPromise = retryCatalog
         ? retryLoad(() => loadLocaleCached(locale), { onRetry: (error) => console.warn('Initial locale unavailable; retrying:', error) })
         : loadLocaleCached(locale);
+    const catalogPromise = Promise.all([
+        dataPromise,
+        Promise.resolve().then(beforeCommit),
+    ]);
     const hasCatalog = Object.keys(useI18nStore.getState().data.ui).length > 0;
-    const fontsPromise = hasCatalog
+    const mapFontsPromise = hasCatalog
         ? dataPromise.then(async (data) => {
+            if (!isCurrent()) return;
             // Keep old aliases while preparing the replacement region names.
             // A failed warmup must not leave target fonts with the old catalog.
             const { mapFontRuns } = await import('./mapFonts');
@@ -173,23 +177,26 @@ async function loadAndSet(
                 document,
                 fontRegion,
             );
-            if (isCurrent()) await switchFontRegion(fontRegion, isCurrent);
         })
+        : undefined;
+    // A standalone catalog can still fail after main copy and map fonts have
+    // loaded. Only switch active aliases once all replacement copy is ready.
+    const fontsPromise = hasCatalog
+        ? Promise.all([catalogPromise, mapFontsPromise]).then(() =>
+            isCurrent() ? switchFontRegion(fontRegion, isCurrent) : undefined)
         : switchFontRegion(fontRegion, isCurrent);
     const [dataResult, fontsResult] = await Promise.allSettled([
-        dataPromise,
+        catalogPromise,
         fontsPromise,
     ]);
     if (dataResult.status === 'rejected') throw dataResult.reason;
-    const data = dataResult.value;
+    const [data, commitBeforeMain] = dataResult.value;
     if (!isCurrent()) return false;
     if (fontsResult.status === 'rejected') {
         const error: unknown = fontsResult.reason;
         LOGGER.warn('Font switch failed:', error);
         if (Object.keys(useI18nStore.getState().data.ui).length) return false;
     }
-    if (!isCurrent()) return false;
-    const commitBeforeMain = await beforeCommit?.();
     if (!isCurrent()) return false;
     unstable_batchedUpdates(() => {
         commitBeforeMain?.();

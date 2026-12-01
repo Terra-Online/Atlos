@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslateUI } from '@/locale';
+import { useFontRegion } from '@/locale/useFontRegion';
 import { hasLayerPreview, layerPreviewUrl, type MapScope } from '@/services/routing/mapView';
 import { findLayerPointLevel } from '../../../apps/layers/src/region';
 import styles from './detail.module.scss';
@@ -12,6 +13,8 @@ export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen 
 }) {
     const t = useTranslateUI();
     const [available, setAvailable] = useState<string>();
+    const titleFont = useFontRegion([{ faces: ['b'], text: '', uiGroup: 'detail.noclip.title' }]);
+    const actionFont = useFontRegion([{ faces: ['h', 'r'], text: '', uiGroup: 'detail.noclip.layers' }]);
     useEffect(() => {
         if (!hasLayerPreview(regionKey)) return;
         const abort = new AbortController();
@@ -27,8 +30,8 @@ export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen 
     const scope = { regionKey, subregionKey, pointId };
     return (
         <>
-            <div className={styles.detailDivider} data-label={t('detail.noclip.title')} />
-            <div className={styles.detailAction} data-act="layer-preview">
+            <div ref={titleFont} className={styles.detailDivider} data-label={t('detail.noclip.title')} />
+            <div ref={actionFont} className={styles.detailAction} data-act="layer-preview">
                 <a href={layerPreviewUrl(scope, window.location).href} onClick={(event) => {
                     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                     event.preventDefault();

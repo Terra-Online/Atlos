@@ -41,6 +41,32 @@ export async function requirements(manifests, app) {
                 'utf8',
             ),
         );
+        const groups = {};
+        if (appRoot) {
+            // The standalone apps render the shared language dialog with the
+            // main catalog, but use their own catalog for the startup shell.
+            const shared = JSON.parse(
+                await fs.readFile(
+                    path.join(root, 'src/locale/data/ui', `${locale}.json`),
+                    'utf8',
+                ),
+            );
+            groups.language = [shared.language, shared.common.close];
+            if (app === 'intel') {
+                // Intel mounts the main sidebar footer and its feedback dialog.
+                const { title, ...form } = shared.feedback;
+                uiCatalog.feedback = { title };
+                groups.feedback = form;
+            }
+        } else {
+            const { title, ...form } = uiCatalog.feedback;
+            groups.feedback = form;
+            uiCatalog.feedback = { title };
+            const { noclip, ...detail } = uiCatalog.detail;
+            for (const key of ['title', 'layers', 'open'])
+                groups[`detail.noclip.${key}`] = noclip[key];
+            uiCatalog.detail = detail;
+        }
         // ICU identifiers do not describe visible glyphs. Extract each leaf so
         // plural/select branches retain all of their literal copy.
         const uiText = (value) =>
@@ -52,12 +78,14 @@ export async function requirements(manifests, app) {
         const characters =
             uiText(uiCatalog) +
             '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-        const uiParts = Object.fromEntries(
-            Object.keys(manifest.faces).map((face) => [
-                face,
-                partsForText(manifest, face, characters),
-            ]),
-        );
+        const parts = (text) =>
+            Object.fromEntries(
+                Object.keys(manifest.faces).map((face) => [
+                    face,
+                    partsForText(manifest, face, text),
+                ]),
+            );
+        const uiParts = parts(characters);
         // The main sidebar ID card uses Regular from its first render;
         // include it here instead of discovering it after auth loads.
         const shellFaces =
@@ -75,10 +103,19 @@ export async function requirements(manifests, app) {
                 .filter((face) => manifest.faces[face])
                 .map((face) => [
                     face,
-                    partsForText(manifest, face, characters),
+                    uiParts[face],
                 ]),
         );
-        result[region] = { ui: uiParts, shell };
+        result[region] = {
+            ui: uiParts,
+            shell,
+            groups: Object.fromEntries(
+                Object.entries(groups).map(([key, value]) => [
+                    key,
+                    parts(uiText(value)),
+                ]),
+            ),
+        };
     }
     return result;
 }
