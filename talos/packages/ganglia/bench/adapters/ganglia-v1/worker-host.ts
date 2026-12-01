@@ -13,8 +13,6 @@ import {
   type WorkerReply,
   type WorkerSetup,
 } from '#@/bench/workers.ts';
-import type { RustPreparedSolver } from '#@/src/solver/ganglia-v1-rust.ts';
-import { rustLibraryPath } from '#@/src/solver/ganglia-v1-rust.ts';
 import { actionCatalogStats, setActionCatalogPhase } from '#@/src/v1/route/action-catalog.ts';
 
 type WorkerScene = Pick<
@@ -61,15 +59,13 @@ export function serveWorker(
   process.once('message', async (message: WorkerRequest) => {
     if (message.type !== 'setup') throw new Error('Scene worker requires setup');
     const setup = message.setup;
-    const native = setup.config.algorithm === 'ganglia-v1-rust';
     let catalogPhase = setup.catalogPhase ?? 'disabled';
     let active: ({ id: number } & ReturnType<typeof requestControl>) | undefined;
     const checkpoint = () => active?.checkpoint();
     const scene = await load(setup, (files) => send({ type: 'region', files }), checkpoint);
     const custom = !!scene.prepareSolver;
-    if (!native && !custom) setActionCatalogPhase(catalogPhase);
+    if (!custom) setActionCatalogPhase(catalogPhase);
     let solver: PreparedRouteSolver | undefined;
-    let rustSolver: RustPreparedSolver | undefined;
     let initialization: Promise<void> | undefined;
     let preparationMs = scene.timings.preparationMs;
     const initialize = () => {
@@ -82,15 +78,13 @@ export function serveWorker(
                 setup.config as import('#@/src/solver/ganglia-v1.ts').GangliaV1Config,
                 scene.input,
               );
-          rustSolver = native ? (solver as RustPreparedSolver) : undefined;
-          if (rustSolver) rustSolver.setCatalogPhase(catalogPhase);
-          else if (!custom) setActionCatalogPhase(catalogPhase);
+          if (!custom) setActionCatalogPhase(catalogPhase);
           preparationMs += performance.now() - started;
         })();
       return initialization;
     };
     if (!setup.deferKernel) await initialize();
-    const nativePath = scene.nativeLibrary ?? (native ? rustLibraryPath() : undefined);
+    const nativePath = scene.nativeLibrary;
     const nativeBinary = nativePath
       ? {
           path: nativePath,
@@ -99,18 +93,7 @@ export function serveWorker(
             .digest('hex'),
         }
       : undefined;
-    const catalogStats = () => {
-      if (custom) return undefined;
-      const base = actionCatalogStats();
-      if (!rustSolver) return base;
-      const stats = rustSolver.catalogStats();
-      return {
-        ...base,
-        phase: catalogPhase,
-        scopes: Number(stats.banks),
-        added: Number(stats.actions),
-      };
-    };
+    const catalogStats = () => (custom ? undefined : actionCatalogStats());
     process.on('message', async (message: WorkerRequest) => {
       if (message.type === 'cancel') {
         if (active?.id === message.id) active.controller.abort();
@@ -143,8 +126,7 @@ export function serveWorker(
       if (message.type === 'catalog-phase' || message.type === 'benchmark-phase') {
         if (message.type === 'catalog-phase') {
           catalogPhase = message.phase;
-          if (rustSolver) rustSolver.setCatalogPhase(message.phase);
-          else if (!custom) setActionCatalogPhase(message.phase);
+          if (!custom) setActionCatalogPhase(message.phase);
         } else if (process.env.GANGLIA_PROFILE)
           console.error(JSON.stringify({ phase: message.phase, worker: setup.index }));
         send({

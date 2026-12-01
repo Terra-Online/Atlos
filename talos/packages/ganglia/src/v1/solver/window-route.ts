@@ -290,7 +290,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
           compactChecked = true;
           // A coarse detour can split an authored ride even when its real
           // endpoints fit one existing window. Provider facts select this
-          // opportunity; the ordinary native solver still admits every action.
+          // opportunity. The local solver checks each action before using it.
           const guide = windowBounds(candidates.length - 1);
           if (
             builder.physical &&
@@ -536,7 +536,6 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
           stage === 1 &&
           !failed &&
           !checkedPlain.has(key) &&
-          local.solverConfig?.algorithm !== 'ganglia-v1-rust' &&
           local.solverConfig
         ) {
           const bounded = {

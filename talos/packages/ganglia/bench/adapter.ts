@@ -15,12 +15,12 @@ export interface BenchmarkAdapter {
   preparation?: { scene: string; training: readonly Case[]; warmup: readonly Case[] };
 }
 export async function loadAdapter(path?: string): Promise<BenchmarkAdapter> {
-  const builtin = path === 'ganglia-v1-ts' || path === 'ganglia-v1-rust' ? path : undefined;
-  const url = builtin
-    ? new URL(`./adapters/${builtin}/index.ts`, import.meta.url)
-    : path
-      ? pathToFileURL(resolve(path))
-      : new URL('./adapters/ganglia-v1/index.ts', import.meta.url);
+  const url =
+    path === 'ganglia-v1-ts'
+      ? new URL('./adapters/ganglia-v1-ts/index.ts', import.meta.url)
+      : path
+        ? pathToFileURL(resolve(path))
+        : new URL('./adapters/ganglia-v1/index.ts', import.meta.url);
   const { adapter } = (await import(url.href)) as { adapter: BenchmarkAdapter };
   if (!adapter || !(adapter.entry instanceof URL) || !adapter.defaults?.algorithm)
     throw new Error('Invalid benchmark adapter');

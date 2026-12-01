@@ -6,8 +6,8 @@ game assets, profiles and private config local.
 
 ## Choose the runner
 
-Use `pnpm benchmark:mechanisms --adapter ganglia-v1-ts` for v1 service
-measurements and `--adapter ganglia-v2` for v2. The runner checks all input
+Use `pnpm benchmark:mechanisms` for v1 TypeScript service measurements.
+Select `--adapter ganglia-v2` for v2. The runner checks all input
 paths before starting workers. It opens one physical pack per selected scene,
 prepares each scenario, and records search outcomes, solve times and modeled
 route costs.

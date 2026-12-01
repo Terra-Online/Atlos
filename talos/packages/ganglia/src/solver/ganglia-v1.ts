@@ -9,11 +9,10 @@ import type { ServicePreparation } from '#@/src/solver/contract.ts';
  * belong to the implementation; this config does not describe an arbitrary pipeline.
  */
 export interface GangliaV1Config {
-  readonly algorithm: 'ganglia-v1' | 'ganglia-v1-ts' | 'ganglia-v1-rust';
+  readonly algorithm: 'ganglia-v1' | 'ganglia-v1-ts';
   /** Service startup trains reusable physical connections, freezes the catalog,
-   * then warms the same prepared solver. Native training discovers connections
-   * in one loaded window per request without requiring a complete scene route.
-   * Request populations belong to the host. */
+   * then warms the same prepared solver. The host selects training and warmup
+   * requests. */
   readonly preparation: ServicePreparation & {
     /** Discovery work per training window; defaults can spend more than a query. */
     readonly catalogCandidates?: number;
