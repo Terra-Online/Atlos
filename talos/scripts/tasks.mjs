@@ -395,7 +395,7 @@ const buildSite = async (runner, options, target) => {
                 ).trim();
                 await fs.writeFile(
                     path.join(dir, receipt),
-                    `${JSON.stringify({ target, channel: options.channel, source, sourceDirty, apps: appNames(options), resources, sourceOnly: !!options.sourceOnly, builtAt: new Date().toISOString() }, null, 2)}\n`,
+                    `${JSON.stringify({ target, channel: options.channel, source, sourceDirty, apps: appNames(options), resources, sourceOnly: !!options.sourceOnly, archiveWebp: !options.sourceOnly, builtAt: new Date().toISOString() }, null, 2)}\n`,
                 );
                 try {
                     await verifyArtifact(dir, options, target);

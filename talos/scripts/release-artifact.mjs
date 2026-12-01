@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { verifyArchiveImages } from './lib/archive-images.mjs';
 import { joinCdnPath, resolveDeployPrefix } from './release-channel.js';
 
 export const targets = { cn: 'oss', org: 'r2' };
@@ -156,5 +157,7 @@ export const verifyArtifact = async (dir, options, target) => {
     );
     if (!points.some((file) => /^[0-9A-Za-z]{7}\.html$/.test(file)))
         throw new Error(`No SEO point pages in ${dir}`);
+    // Recovery can publish complete artifacts built before archive illustrations were converted.
+    if (info.archiveWebp) await verifyArchiveImages(dir);
     return info;
 };

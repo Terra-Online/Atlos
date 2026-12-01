@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseTask, runTask } from './tasks.mjs';
 import { verifyArtifact, verifyOutput } from './release-artifact.mjs';
+import { archiveImages } from './lib/archive-images.mjs';
 import { hashFiles, verifyLive, verifyReferences } from './release-snapshot.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { createServer } from 'node:http';
@@ -96,6 +97,11 @@ const fixture = async (t, fail = () => false) => {
                 path.join(dir, `assets/${asset}.css`),
                 `body{opacity:1}`,
             );
+            if (!name && env.ATLOS_SOURCE_ONLY !== '1') {
+                const { default: sharp } = await import('sharp');
+                const webp = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'white' } }).webp().toBuffer();
+                for (const file of archiveImages) await write(path.join(dir, file), webp);
+            }
         }
         if (env.SEO_PUBLIC_OUT_DIR) {
             await write(path.join(env.SEO_PUBLIC_OUT_DIR, 'robots.txt'));
@@ -338,7 +344,22 @@ test('a failed site waits for its peer and prevents the shared Worker deployment
     );
 });
 
-test('publish-only refuses wrong channels, missing apps, stale partial rebuilds, and source-only artifacts', async (t) => {
+test('a full artifact from before WebP conversion can still be republished', async (t) => {
+    const f = await fixture(t);
+    await runTask(['build', '--target', 'cn', '--skip-subset'], f);
+    const dir = path.join(f.root, 'dist/oss');
+    const receipt = path.join(dir, '.atlos-build.json');
+    const info = JSON.parse(await fs.readFile(receipt, 'utf8'));
+    assert.equal(info.archiveWebp, true);
+    delete info.archiveWebp;
+    await fs.writeFile(receipt, JSON.stringify(info));
+    for (const file of archiveImages) await fs.rm(path.join(dir, file));
+
+    await runTask(['publish', '--target', 'cn', '--only', 'server'], f);
+    assert.ok(f.calls.some(({ args }) => args.includes('./scripts/deploy-cn-server.sh')));
+});
+
+test('publish-only refuses wrong channels, missing resources or apps, stale partial rebuilds, and source-only artifacts', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--target', 'cn', '--skip-subset'], f);
     const initial = f.calls.length;
@@ -349,6 +370,12 @@ test('publish-only refuses wrong channels, missing apps, stale partial rebuilds,
         ),
         /mismatch/,
     );
+    assert.equal(f.calls.length, initial);
+    const image = path.join(f.root, 'dist/oss', archiveImages[0]);
+    const webp = await fs.readFile(image);
+    await fs.rm(image);
+    await assert.rejects(runTask(['publish', '--target', 'cn', '--only', 'oss'], f), /Missing or invalid archive WebP/);
+    await fs.writeFile(image, webp);
     assert.equal(f.calls.length, initial);
     await fs.rm(path.join(f.root, 'dist/oss/me/index.html'));
     await assert.rejects(

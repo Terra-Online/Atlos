@@ -146,9 +146,10 @@ export const getLocaleContentCandidates = (locale: string): string[] => {
     return normalized.toLowerCase() === 'zh-hk' ? [normalized, 'zh-TW'] : [normalized];
 };
 
-export const resolveFileContentLocale = (locale: string): string => (
-    getLocaleContentCandidates(locale)[1] ?? canonicalizeLocaleAlias(locale)
-);
+export const resolveFileContentLocale = (locale: string): string => {
+    const [canonical, fileLocale = canonical] = getLocaleContentCandidates(locale);
+    return isUIOnly(canonical) ? 'en-US' : fileLocale;
+};
 
 export const getLangDisplayCode = (lang: string): string => {
     const lower = lang.toLowerCase().replace('_', '-');

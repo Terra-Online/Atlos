@@ -1,4 +1,5 @@
 import { bundleReport } from './scripts/lib/bundle-report.mjs';
+import { archiveImagesPlugin } from './scripts/lib/archive-images.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
 import { getSearchDocVersions } from './scripts/lib/search-doc-versions.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
@@ -294,6 +295,7 @@ export default defineConfig({
             },
         }),
         satelliteEntryPlugin(),
+        process.env.ATLOS_SOURCE_ONLY !== '1' && archiveImagesPlugin(),
         // 只复制存在的目录，避免构建失败
         viteStaticCopy({
             targets: [

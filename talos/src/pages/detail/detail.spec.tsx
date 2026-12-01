@@ -7,6 +7,8 @@ import { useAuthStore } from '@/store/auth';
 import { useHistoryStore } from '@/store/history';
 import useRegion from '@/store/region';
 import { MARKER_TYPE_DICT, type IMarkerData } from '@/data/marker';
+import { getFileContentUrl } from '@/services/assets/resource';
+import { UI_ONLY_LANGS } from '@/lib/i18n/lang';
 import type { UGCComment } from '@/services/ugc/client';
 import { installResizeObserver } from '../../../test-support/browser';
 import { deferred } from '../../../test-support/pages';
@@ -91,4 +93,13 @@ it('aborts stale archive reads and renders full text through the real modal/pars
     expect(screen.getByRole('dialog').querySelector('b')?.textContent).toBe('Visible archive');
     expect(screen.getByRole('dialog').querySelector('script,[onerror]')).toBeNull();
     expect(screen.getByRole('dialog').querySelector('img')?.getAttribute('src')).toContain('files/illustration.webp');
+});
+
+it('uses English archive files for UI-only locales and Taiwan archive files for Hong Kong', () => {
+    const file = 'nar_collection_map02_17028_1';
+    for (const locale of UI_ONLY_LANGS) {
+        expect(getFileContentUrl(locale, file)).toBe(getFileContentUrl('en-US', file));
+    }
+    expect(getFileContentUrl('zh-HK', file)).toContain(`/files/text/zh-TW/${file}.json`);
+    expect(getFileContentUrl('ja-JP', file)).toContain(`/files/text/ja-JP/${file}.json`);
 });
