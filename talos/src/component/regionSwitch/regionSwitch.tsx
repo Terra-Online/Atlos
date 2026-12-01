@@ -163,7 +163,7 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
     currentRegionKey: string;
     currentSubregionKey: string | null;
     isSidebarOpen: boolean;
-    preparing: string | null;
+    preparing?: string | null;
     onSelect: (region: string, subregion?: string) => void;
     onPreload?: (region: string) => void;
 }) => {

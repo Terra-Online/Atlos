@@ -59,7 +59,6 @@ export function createLandmark(data: Landmark, framePosition: Vector3, lowestY: 
         fade(value: number) {
             opacity = value;
             fadeMaterials(value);
-            // Keep the independent landmark toggle on the group.
             for (const child of group.children) child.visible = value > 0;
         },
         hasClipping: geometries.length > 0,

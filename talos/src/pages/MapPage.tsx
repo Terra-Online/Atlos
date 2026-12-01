@@ -33,6 +33,7 @@ import { useMarkerStore } from '@/store/marker';
 import { applyPlanarView, readMapView } from '@/services/routing/entry';
 import { readMapHistory, readMapScope, readQueryMapView, supportedMapView, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
 import { layerEntryScope } from '@/services/map/layerEntry';
+import { MapControls } from '../../apps/layers/src/MapControls';
 import type { LayerChrome } from '../../apps/layers/src/LayerSurface';
 import { useTranslateUI } from '@/locale';
 import mapStyles from '@/pages/map/Map.module.scss';
@@ -41,7 +42,6 @@ const loadUserGuide = () => import('@/pages/userGuide/UserGuide');
 const loadLayerSurface = () => import('../../apps/layers/src/LayerSurface');
 const LayerSurface = lazy(loadLayerSurface);
 const prepareLayers = () => { void loadLayerSurface().catch(() => undefined); };
-const pendingLayerControls = () => null;
 const LANDSCAPE_LAYERS_MAX_HEIGHT = 500;
 const resolveLayersRegionView = (regionKey: string) => resolveRegionView(regionKey, 'layers');
 function rememberLayerMode(regionKey: string, mode: PreviewMode) {
@@ -334,7 +334,13 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                     showVisibilityControl={showVisibilityControl}
                     onToggleUI={toggleUI}
                     userGuideReady={userGuideReady || (!isUserGuideOpen && !hasPendingWelcomeGuide)}
-                    mapControls={isLayers ? layerChrome?.controls ?? pendingLayerControls : undefined}
+                    mapControls={layerScope ? layerChrome?.controls ?? ((sidebarOpen) =>
+                        <MapControls sidebarOpen={sidebarOpen} currentRegionKey={layerScope.regionKey}
+                            subregion={layerScope.layerMode === 'mesh' || layerScope.layerMode === 'dial' ? null : layerScope.subregionKey}
+                            floor={null} onSelectView={selectView}
+                            onSelectRegion={(regionKey, subregion) => selectView(resolveLayersRegionView(regionKey), {
+                                regionKey, subregionKey: subregion ?? null, layerMode: subregion ? 'region' : undefined,
+                            })} />) : undefined}
                     mapLegend={isLayers ? layerChrome?.legend : undefined}
                     compactLayers={compactLayers}
                     layerOverview={isLayers && layerChrome?.overview}

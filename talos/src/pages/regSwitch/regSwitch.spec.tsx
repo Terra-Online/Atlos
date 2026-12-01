@@ -132,53 +132,44 @@ it('opens on touch activation, closes outside and preserves the guide override',
     view.unmount();
 });
 
-it('keeps the current map selected while destination data or fonts are pending and cancels a superseded choice', async () => {
-    let deliver: () => void = () => {};
-    vi.mocked(preloadMapFonts).mockImplementation(() => new Promise(resolve => { deliver = resolve; }));
+it('selects the new region immediately and ignores late preloads after another choice', async () => {
+    let deliver!: () => void;
+    const fonts = new Promise<void>((resolve) => { deliver = resolve; });
+    vi.mocked(preloadMapFonts).mockReturnValue(fonts);
     render(<RegionContainer isSidebarOpen={false} />);
     const wuling = screen.getByRole('button', { name: 'region.WL.main' });
+    const valley = screen.getByRole('button', { name: 'region.VL.main' });
     fireEvent.click(wuling);
-    expect(wuling.getAttribute('aria-busy')).toBe('true');
-    expect(useRegion.getState().currentRegionKey).toBe('Valley_4');
-    fireEvent.click(screen.getByRole('button', { name: 'region.VL.main' }));
-    await act(async () => { deliver(); await Promise.resolve(); });
-    expect(useRegion.getState().currentRegionKey).toBe('Valley_4');
+    expect(wuling.getAttribute('aria-pressed')).toBe('true');
     expect(wuling.getAttribute('aria-busy')).toBe('false');
+    expect(useRegion.getState().currentRegionKey).toBe('Wuling');
+    fireEvent.click(valley);
+    expect(valley.getAttribute('aria-pressed')).toBe('true');
+    await act(async () => { deliver(); await fonts; });
+    expect(useRegion.getState().currentRegionKey).toBe('Valley_4');
 });
 
-it('commits a prepared destination and allows retry after a failed preparation', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+it('keeps the selected destination if a background marker preload fails', async () => {
     vi.mocked(loadRegionMarkers).mockRejectedValueOnce(new Error('offline'));
     render(<RegionContainer isSidebarOpen={false} />);
     const wuling = screen.getByRole('button', { name: 'region.WL.main' });
-    try {
-        await act(async () => { fireEvent.click(wuling); await Promise.resolve(); });
-        expect(useRegion.getState().currentRegionKey).toBe('Valley_4');
-        expect(wuling.getAttribute('aria-busy')).toBe('false');
-        expect(warn).toHaveBeenCalledOnce();
-        await act(async () => { fireEvent.click(wuling); await Promise.resolve(); });
-        expect(useRegion.getState().currentRegionKey).toBe('Wuling');
-        expect(wuling.getAttribute('aria-busy')).toBe('false');
-    } finally { warn.mockRestore(); }
+    await act(async () => { fireEvent.click(wuling); });
+    expect(loadRegionMarkers).toHaveBeenCalledWith('Wuling');
+    expect(useRegion.getState().currentRegionKey).toBe('Wuling');
+    expect(wuling.getAttribute('aria-pressed')).toBe('true');
 });
 
-it('prepares a cross-region submenu choice before requesting its camera and lets a return cancel it', async () => {
-    let deliver!: () => void;
-    vi.mocked(preloadMapFonts).mockImplementation(() => new Promise(resolve => { deliver = resolve; }));
+it('selects a cross-region submenu destination before loading and clears its camera request on return', () => {
+    vi.mocked(preloadMapFonts).mockReturnValue(new Promise(() => {}));
     render(<RegionContainer isSidebarOpen={false} />);
     const wuling = screen.getByRole('button', { name: 'region.WL.main' });
     pointer(wuling, 'pointerover');
     fireEvent.click(subButton('Wuling')!);
+    expect(wuling.getAttribute('aria-pressed')).toBe('true');
+    expect(useRegion.getState().subregionSwitchRequest).toBe(REGION_DICT.Wuling.subregions[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'region.VL.main' }));
     expect(useRegion.getState().currentRegionKey).toBe('Valley_4');
     expect(useRegion.getState().subregionSwitchRequest).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'region.VL.main' }));
-    await act(async () => { deliver(); await Promise.resolve(); });
-    expect(useRegion.getState().subregionSwitchRequest).toBeNull();
-    pointer(wuling, 'pointerover');
-    fireEvent.click(subButton('Wuling')!);
-    await act(async () => { deliver(); await Promise.resolve(); });
-    expect(useRegion.getState().currentRegionKey).toBe('Wuling');
-    expect(useRegion.getState().subregionSwitchRequest).toBe(REGION_DICT.Wuling.subregions[0]);
 });
 
 it('lets the embedded host own region selection without main-site loading or persisted state writes', () => {

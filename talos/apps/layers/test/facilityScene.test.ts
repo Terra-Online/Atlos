@@ -55,6 +55,11 @@ test('rope and Lift platform lines and endpoints blend colors while fixed facili
             assert(stops.color.equals(expected), `${kind} endpoints at mix ${mix}`);
         }
     };
+    layer.fade(.6, new Map([['rope', .5]]));
+    assert.equal(materials[0].line.opacity, .3);
+    assert.equal(materials[0].stops.opacity, .3);
+    assert.equal(materials[0].stops.alphaTest, .15 * .3);
+    assert.equal(materials[1].line.opacity, .6);
     assertColors(0);
     layer.setThemeMix(.5);
     assertColors(.5);

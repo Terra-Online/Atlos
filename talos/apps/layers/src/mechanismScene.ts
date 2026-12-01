@@ -188,14 +188,25 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
             track.frame.visible = visible.has(track) && (track.item.kind !== 'wheel' || wheelLandmarksVisible);
         }
     };
-    const fadeMaterials = createMaterialFade([...Object.values(materials), line.material]);
+    const { wheel, ...platforms } = materials;
+    const fadePlatforms = createMaterialFade(Object.values(platforms));
+    const fadeWheel = createMaterialFade([wheel]);
+    const fadePaths = createMaterialFade([line.material]);
     let elapsed = 0;
     let previous: number | undefined;
     return {
         group,
-        fade(opacity: number) {
+        fade(opacity: number, wheelOpacity = 1, pathOpacity = 1) {
             group.visible = opacity > 0;
-            fadeMaterials(opacity);
+            fadePlatforms(opacity);
+            fadeWheel(opacity * wheelOpacity);
+            fadePaths(opacity * pathOpacity);
+            if (wheelLandmarksVisible !== (wheelOpacity > 0)) {
+                wheelLandmarksVisible = wheelOpacity > 0;
+                updateFrames();
+            }
+            pathsVisible = pathOpacity > 0;
+            updatePaths();
         },
         focus(floor: number | null, slice: ElevationSlice | null = null) {
             if (!slice) {
@@ -212,16 +223,6 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
                 line.geometry = sliced;
             }
             updateFrames();
-            updatePaths();
-        },
-        showWheelLandmarks(visible: boolean) {
-            if (!wheels.size || wheelLandmarksVisible === visible) return false;
-            wheelLandmarksVisible = visible;
-            updateFrames();
-            return true;
-        },
-        setPathsVisible(value: boolean) {
-            pathsVisible = value;
             updatePaths();
         },
         restart() {

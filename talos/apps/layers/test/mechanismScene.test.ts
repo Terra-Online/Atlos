@@ -44,15 +44,14 @@ test('boards share a shaded deck and keep playback, floor focus, slices and path
     assert.equal(mesh.receiveShadow, true);
     assert.equal(mesh.material.side, FrontSide);
     assert.equal(surface.material.side, DoubleSide);
-    assert.equal(layer.showWheelLandmarks(false), false);
 
     layer.focus(-1);
     assert.deepEqual(frames.map(({ visible }) => visible), [true, true, false]);
     assert.equal(line.geometry.getAttribute('instanceStart').count, 2);
-    layer.setPathsVisible(false);
+    layer.fade(1, 1, 0);
     assert.equal(line.visible, false);
     assert.equal(frames[0].visible, true);
-    layer.setPathsVisible(true);
+    layer.fade(1);
     assert.equal(line.visible, true);
 
     layer.fade(.4);

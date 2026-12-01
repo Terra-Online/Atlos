@@ -4,9 +4,10 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { elevationMatchesConnection, type ElevationSlice } from './elevationCursor';
 import { createBridgeLayer } from './bridgeScene';
+import type { VisibilityFade } from './visibilityFade';
 import { jumpArc } from './jumpArc';
 import { facilityStyle } from './facilityStyle';
-import { connectionKinds, visibleConnections, type Connection, type FacilityKind, type Position } from './region';
+import { connectionKinds, visibleConnections, type Connection, type Position } from './region';
 
 function endpointMask(shape: 'triangle' | 'circle') {
     const canvas = document.createElement('canvas');
@@ -135,14 +136,21 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
             return sliced.geometry;
         };
         group.add(lines, stops);
-        return { kind, dashed, lines, stops, dayColor, nightColor, empty, byFloor, clearSlice, selectGeometry };
+        return { kind, dashed, lines, stops, maskCutoff: stops.material.alphaTest, dayColor, nightColor, empty, byFloor, clearSlice, selectGeometry };
     });
-    let hidden: ReadonlySet<FacilityKind> = new Set();
+    let visibility: VisibilityFade['opacity'] | undefined;
     let opacity = 1;
     const syncVisibility = () => {
-        for (const { kind, layer } of bridges) layer.fade(hidden.has(kind) ? 0 : opacity);
-        for (const { kind, lines, stops, empty } of connections) {
-            const enabled = opacity > 0 && !hidden.has(kind);
+        for (const { kind, layer } of bridges) layer.fade(opacity * (visibility?.get(kind) ?? 1));
+        for (const { kind, lines, stops, maskCutoff, empty } of connections) {
+            const alpha = opacity * (visibility?.get(kind) ?? 1);
+            for (const material of [lines.material, stops.material]) {
+                material.depthWrite = alpha === 1;
+                material.opacity = alpha;
+            }
+            // Keep the endpoint silhouette as the entire sprite fades below its mask cutoff.
+            stops.material.alphaTest = alpha > 0 ? maskCutoff * alpha : maskCutoff;
+            const enabled = alpha > 0;
             lines.visible = enabled && lines.geometry !== empty.lines;
             stops.visible = enabled && stops.geometry !== empty.stops;
         }
@@ -160,19 +168,9 @@ export function createFacilityLayer(links: Connection[], world: (position: Posit
             }
             syncVisibility();
         },
-        fade(value: number) {
+        fade(value: number, factors: VisibilityFade['opacity']) {
             opacity = value;
-            for (const { lines, stops } of connections) {
-                for (const material of [lines.material, stops.material]) {
-                    // Keep facilities on the same shader variant throughout a flight.
-                    material.depthWrite = opacity === 1;
-                    material.opacity = opacity;
-                }
-            }
-            syncVisibility();
-        },
-        setHidden(value: ReadonlySet<FacilityKind>) {
-            hidden = value;
+            visibility = factors;
             syncVisibility();
         },
         setBridgeColor(color: ColorRepresentation) {

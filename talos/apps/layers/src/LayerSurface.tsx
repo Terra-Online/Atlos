@@ -647,8 +647,6 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             onSelectView(view, scope);
             return;
         }
-        const activeRegionKey = worldRegionKey ?? region?.regionKey ?? entryScope.regionKey;
-        if (!subregion && regionKey === activeRegionKey) return;
         transition.current?.abort();
         const mode = subregion ? 'region' : resolveLayerMode(regionKey);
         if (mode !== 'region') {
@@ -671,10 +669,10 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             pendingRegion.current = undefined;
             openRegion({ scope }, index.current);
         } else {
-            pendingRegion.current = { scope };
+            // The page can switch scope even before the level index is available.
+            onSelectView('layers', { ...scope, layerMode: mode });
         }
-    }, [detach, entryScope.regionKey, onSelectView, onRememberMode, openRegion, region?.regionKey,
-        resolveRegionView, updateScope, worldRegionKey]);
+    }, [detach, onSelectView, onRememberMode, openRegion, resolveRegionView, updateScope]);
 
     useLayoutEffect(() => scene?.playMechanisms(playingMechanisms), [scene, playingMechanisms]);
     useLayoutEffect(() => scene?.showLandmarks(showLandmarks), [scene, showLandmarks]);
@@ -761,16 +759,17 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
     }, [detach, worldRegionKey]);
 
     const busy = Boolean(request && request !== current?.destination && !error);
-    const controlRegionKey = worldRegionKey ?? region?.regionKey ?? request?.regionKey ?? entryScope.regionKey;
-    const controlSubregion = worldOpen ? null : region?.subregion ?? request?.subregion ?? entryScope.subregionKey;
-    const preparing = busy ? request?.regionKey ?? null : null;
-    const floors = worldOpen ? emptyFloors : region?.floors ?? emptyFloors;
-    const controlFloor = worldOpen ? null : floor;
+    const destinationControls = busy ? request : undefined;
+    const controlRegionKey = destinationControls?.regionKey ?? worldRegionKey ?? region?.regionKey ?? entryScope.regionKey;
+    const controlSubregion = destinationControls?.subregion ?? (worldOpen ? null : region?.subregion ?? entryScope.subregionKey);
+    const showFloors = !worldOpen && (!destinationControls || destinationControls.level === region?.level);
+    const floors = showFloors ? region?.floors ?? emptyFloors : emptyFloors;
+    const controlFloor = showFloors ? floor : null;
     const controls = useCallback((sidebarOpen: boolean) => <MemoizedMapControls sidebarOpen={sidebarOpen}
-        currentRegionKey={controlRegionKey} subregion={controlSubregion} preparing={preparing}
+        currentRegionKey={controlRegionKey} subregion={controlSubregion}
         floors={floors} floor={controlFloor} onFloor={selectFloor} onSelectRegion={selectRegion}
         onSelectView={onSelectView} onResetView={onResetView} />,
-    [controlRegionKey, controlSubregion, preparing, floors, controlFloor, selectFloor, selectRegion, onSelectView, onResetView]);
+    [controlRegionKey, controlSubregion, floors, controlFloor, selectFloor, selectRegion, onSelectView, onResetView]);
 
     const legendRegion = region ?? (worldOpen ? overviewLegendRegion : undefined);
     const showLegend = Boolean(legendRegion && (worldOpen || !error));

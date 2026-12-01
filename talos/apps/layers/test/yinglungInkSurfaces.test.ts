@@ -353,12 +353,12 @@ test('the facility layer themes, hides, focuses and disposes ribbons and stacked
         return disposed;
     };
     const disposed = byMaterial.flatMap(({ material, geometry }) => [observe(material), observe(geometry)]);
-    layer.setHidden(new Set(['bridge']));
+    layer.fade(1, new Map([['bridge', 0]]));
     assert.equal(surface.visible, false);
     assert.equal(conventional.visible, false);
     assert.equal(rainbowMesh.visible, true);
-    layer.setHidden(new Set());
-    layer.fade(0.4);
+    layer.fade(0.8, new Map([['bridge', 0.5]]));
+    assert.equal(rainbowMesh.material.uniforms.opacity.value, 0.8);
     assert.equal(surface.material.uniforms.opacity.value, 0.4);
     assert.equal(surface.visible, true);
     for (const color of ['#eee', new Color('#222').lerp(new Color('#eee'), .5), '#222']) {

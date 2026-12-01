@@ -879,6 +879,24 @@ test('Terrain entry and segmented toggles abort and share one live camera handof
     assert.equal(canvas().reveal, true);
 });
 
+test('the switch shows the requested region while geometry loads and a later click wins', async (t) => {
+    const { loadRegion, canvas, chrome } = await mountSurface(t);
+    const controls = () => (chrome().controls(false) as ReactElement<
+        Parameters<typeof import('../src/MapControls').MapControls>[0]>).props;
+    let finish!: () => void;
+    loadRegion.mock.mockImplementationOnce((target) => new Promise((resolve) => {
+        finish = () => resolve({ ...target, floors: [], points: {} });
+    }));
+    await act(() => controls().onSelectRegion('Valley_4', 'VL_5'));
+    assert.equal(controls().currentRegionKey, 'Valley_4');
+    assert.equal(controls().subregion, 'VL_5');
+    assert.equal(canvas().region?.subregion, 'WL_11');
+    await act(() => controls().onSelectRegion('Wuling', 'WL_12'));
+    await act(() => finish());
+    assert.equal(controls().subregion, 'WL_12');
+    assert.equal(canvas().region?.subregion, 'WL_12');
+});
+
 test('switching top-level regions syncs scope after the Region flight and pushes one history entry', async (t) => {
     const { canvas, chrome, onSyncRegionScope, onSelectView, scene, writeMapHistory } = await mountSurface(t);
     await act(() => canvas().onSceneReady(scene as unknown as MapScene));

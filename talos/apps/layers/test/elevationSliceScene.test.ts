@@ -32,14 +32,14 @@ const region: Region = {
 const elevationSlice = (elevation: number, ids: number[], sliceBase = true): ElevationSlice =>
     ({ elevation, halfBand: 12, min: elevation - 12, max: elevation + 12, activeBatchIds: new Set(ids), sliceBase });
 
-async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.Group) {
+async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.Group, reducedMotion = true) {
     const { window } = new JSDOM('<div id="map"></div>');
     const fixture: { dispose?: () => void } = {};
     t.after(() => { fixture.dispose?.(); window.close(); });
     const host = window.document.querySelector<HTMLDivElement>('#map')!;
     Object.defineProperties(host, { clientWidth: { value: 1000 }, clientHeight: { value: 800 } });
     setGlobal(t, 'window', window);
-    setGlobal(t, 'matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    setGlobal(t, 'matchMedia', () => ({ matches: reducedMotion, addEventListener() {}, removeEventListener() {} }));
     setGlobal(t, 'devicePixelRatio', 1);
     setGlobal(t, 'getComputedStyle', window.getComputedStyle);
     setGlobal(t, 'ResizeObserver', class { observe() {} disconnect() {} });
@@ -321,4 +321,30 @@ void test('landmark visibility updates camera sight while an elevation slice kee
     assert(floorQueries.sightVisibilityRevision > revision);
     assert.equal(floorQueries.sight(ray, 0, 20).next().value, undefined);
     assert.equal(hidesBelow(20), true);
+});
+
+void test('a loaded landmark fades from its current opacity when the toggle reverses', async (t) => {
+    const group = new Three.Group();
+    const data: Region = { ...region, landmark: { binary: 'fixture-landmarks.bin', positions: 0, indices: 0 } };
+    const { map, landmarkFade } = await mountScene(t, data, group, false);
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    const opacityAt = (time: number) => {
+        now = time;
+        map.paint();
+        return landmarkFade.mock.calls.at(-1)?.arguments[0];
+    };
+
+    map.showLandmarks(true);
+    await Promise.resolve();
+    assert.equal(opacityAt(110), .5);
+    assert.equal(opacityAt(220), 1);
+    map.showLandmarks(false);
+    assert.equal(opacityAt(270), .5);
+    map.showLandmarks(true);
+    assert.equal(opacityAt(320), .75);
+    assert.equal(opacityAt(370), 1);
+    map.showLandmarks(false);
+    assert.equal(opacityAt(470), 0);
+    assert.equal(group.visible, false);
 });

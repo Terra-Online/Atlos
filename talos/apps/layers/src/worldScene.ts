@@ -1,3 +1,4 @@
+import { VisibilityFade } from './visibilityFade.ts';
 import {
     Box3, BufferAttribute, BufferGeometry, Color, DirectionalLight,
     Group, HemisphereLight, Matrix4, Mesh, OrthographicCamera, Raycaster, Scene,
@@ -209,7 +210,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     const byId = new Map(areas.map((area) => [area.region.subregion, area]));
     const commonElevation = worldElevation(regions);
     let normalized = true;
-    let hiddenFacilities: ReadonlySet<FacilityKind> = new Set();
+    const visibility = new VisibilityFade();
     const allBounds = new Box3();
     for (const { box } of areas) allBounds.union(box);
     const worldSize = allBounds.getSize(new Vector3());
@@ -403,10 +404,15 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             area.surface.castShadow = opacity === 1;
             area.shading?.setOpacity(opacity);
         }
-        area.facilities.fade(opacity);
+        updateFacilityOpacity(area);
+    }
+    function updateFacilityOpacity(area: typeof areas[number]) {
+        area.facilities.fade(area.opacity, visibility.opacity);
         if (area.mechanismLine) {
-            area.mechanismLine.material.opacity = opacity;
-            area.mechanismLine.visible = opacity > 0 && !hiddenFacilities.has('mechanism');
+            const alpha = area.opacity * (visibility.opacity.get('mechanism') ?? 1);
+            area.mechanismLine.material.opacity = alpha;
+            area.mechanismLine.material.depthWrite = alpha === 1;
+            area.mechanismLine.visible = alpha > 0;
         }
     }
     function settleFlight(status: FlightStatus) {
@@ -520,6 +526,10 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     }
     function render(time: number) {
         frame = 0;
+        if (visibility.animating) {
+            visibility.update(time, motion.matches);
+            for (const area of areas) updateFacilityOpacity(area);
+        }
         const wasFlying = !!flight;
         let finished = false;
         if (flight) {
@@ -610,7 +620,7 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             zoomEndTimer = window.setTimeout(() => events.fire('zoomend'), 120);
             events.fire('zoom');
         }
-        if (flight || hoverStart !== undefined || themeBlend.animating) invalidate();
+        if (flight || hoverStart !== undefined || themeBlend.animating || visibility.animating) invalidate();
     }
     function paint() {
         if (paused || !width || !height) return;
@@ -771,11 +781,8 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
             invalidate();
         },
         setHiddenFacilities(hidden: ReadonlySet<FacilityKind>) {
-            hiddenFacilities = hidden;
-            for (const { facilities, mechanismLine, opacity } of areas) {
-                facilities.setHidden(hidden);
-                if (mechanismLine) mechanismLine.visible = opacity > 0 && !hidden.has('mechanism');
-            }
+            visibility.setHidden(hidden, motion.matches);
+            for (const area of areas) updateFacilityOpacity(area);
             invalidate();
         },
         setBridgeTheme(nextDark: boolean) {

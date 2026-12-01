@@ -1,3 +1,4 @@
+import { VisibilityFade, fadeProgress } from './visibilityFade.ts';
 import {
     Box3, BufferGeometry, Color, DirectionalLight, HemisphereLight,
     Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Plane,
@@ -285,8 +286,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     };
     let cancelNavigation: (() => void) | undefined;
     let outgoingOpacity = 1;
-    let detailOpacity = 1, landmarkOpacity = 1;
-    let revealStart: number | undefined, landmarkStart: number | undefined;
+    const visibility = new VisibilityFade();
+    let landmarksVisible: boolean | undefined;
+    let detailOpacity = 1;
+    let revealStart: number | undefined;
     const markerOpacity = () => outgoingOpacity * detailOpacity;
     const annotationFrame = { width: 0, height: 0, opacity: 1, projection: 0, markers: 0 };
     let hoverDirty = false;
@@ -346,10 +349,15 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     };
     const updateDetailOpacity = () => {
         const opacity = markerOpacity();
-        facilities.fade(opacity);
+        facilities.fade(opacity, visibility.opacity);
         behavior.fade(opacity);
-        mechanisms?.fade(opacity);
-        landmark?.fade(opacity * landmarkOpacity);
+        mechanisms?.fade(opacity, visibility.opacity.get('wheel'), visibility.opacity.get('mechanism'));
+        if (landmark) {
+            const alpha = opacity * (visibility.opacity.get('landmark') ?? 1);
+            landmark.group.visible = alpha > 0;
+            landmark.fade(alpha);
+            renderer.localClippingEnabled = alpha > 0 && landmark.hasClipping;
+        }
     };
     const reveal = (enabled?: boolean) => {
         if (!enabled || reducedMotion.matches) return;
@@ -357,10 +365,6 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         revealStart = performance.now();
         detailOpacity = 0;
         updateDetailOpacity();
-    };
-    const fadeProgress = (elapsed: number, duration: number) => {
-        const t = reducedMotion.matches ? 1 : Math.max(0, Math.min(1, elapsed / duration));
-        return t * t * (3 - 2 * t);
     };
     const setFlightBlur = (radius = 0) => {
         const filter = radius > 0 ? `blur(${radius}px)` : '';
@@ -503,18 +507,15 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const render = (time: number) => {
         cancelTrackerWork();
         const previousRevision = floorQueries.revision;
-        if (revealStart !== undefined || landmarkStart !== undefined) {
+        if (revealStart !== undefined || visibility.animating) {
             if (revealStart !== undefined) {
-                detailOpacity = fadeProgress(time - revealStart, 200);
+                detailOpacity = fadeProgress(time - revealStart, 200, reducedMotion.matches);
                 if (detailOpacity === 1) {
                     revealStart = undefined;
                     if (!cancelNavigation) stopFloorWarmup = warmFloors();
                 }
             }
-            if (landmarkStart !== undefined) {
-                landmarkOpacity = fadeProgress(time - landmarkStart, 220);
-                if (landmarkOpacity === 1) landmarkStart = undefined;
-            }
+            visibility.update(time, reducedMotion.matches);
             updateDetailOpacity();
         }
         const animatingLandmark = landmark?.update(time, mechanismPlayback && !cancelNavigation);
@@ -581,9 +582,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             if (navigation) {
                 const elapsed = t * duration;
                 fadeSource(1 - fadeProgress(elapsed - flightTiming.fadeDelay,
-                    Math.max(flightTiming.fadeDuration, duration * .58)));
+                    Math.max(flightTiming.fadeDuration, duration * .58), reducedMotion.matches));
                 if (previewMaterial) {
-                    const opacity = fadeProgress(elapsed, duration * .78);
+                    const opacity = fadeProgress(elapsed, duration * .78, reducedMotion.matches);
                     previewMaterial.setOpacity(opacity);
                     for (const mesh of previewFloors) {
                         mesh.visible = opacity > .001;
@@ -697,7 +698,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         const resumeFollow = !orbitPivot.isSettling && trackerCamera.finishOrbit(readView());
         notifyGesture();
         if (motion || orbitAnimating || animatingMechanisms || animatingLandmark || animatingBehavior || animatingTracker ||
-            resumeFollow || themeBlend.animating || revealStart !== undefined || landmarkStart !== undefined) invalidate();
+            resumeFollow || themeBlend.animating || revealStart !== undefined || visibility.animating) invalidate();
     };
     function invalidate() {
         if (!disposed && !frame) frame = requestAnimationFrame(render);
@@ -1274,22 +1275,27 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         },
         setHiddenFacilities(hidden: ReadonlySet<FacilityKind>) {
             if (disposed) return;
-            facilities.setHidden(hidden);
-            mechanisms?.setPathsVisible(!hidden.has('mechanism'));
+            visibility.setHidden(hidden, reducedMotion.matches);
+            updateDetailOpacity();
             invalidate();
         },
         showBehavior(next?: SpatialScene, animate = false) {
             if (!disposed && behavior.set(next, animate)) invalidate();
         },
         showLandmarks(visible: boolean) {
-            if (mechanisms?.showWheelLandmarks(visible)) invalidate();
+            if (disposed) return;
+            const initial = landmarksVisible === undefined;
+            const immediate = initial || reducedMotion.matches;
+            landmarksVisible = visible;
+            visibility.set('wheel', visible, immediate);
+            if (landmark) visibility.set('landmark', visible, immediate);
+            updateDetailOpacity();
+            invalidate();
             if (landmark) {
-                if (landmark.group.visible === visible) return;
-                landmark.group.visible = visible;
-                renderer.localClippingEnabled = visible && landmark.hasClipping;
-                syncFloorQueries();
-                invalidate();
-            } else if (!visible) {
+                if (immediate) syncFloorQueries();
+                return;
+            }
+            if (!visible) {
                 landmarkRequest?.abort();
                 landmarkRequest = undefined;
             } else if (region.landmark && !landmarkRequest) {
@@ -1298,16 +1304,13 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 void loadLandmark(region, request.signal).then((geometry) => {
                     if (!geometry || request.signal.aborted) return;
                     landmark = createLandmark(geometry, world([0, 0, 0]), lowestY);
-                    if (!reducedMotion.matches) {
-                        landmarkStart = performance.now();
-                        landmarkOpacity = 0;
-                    }
+                    visibility.set('landmark', false, true);
+                    visibility.set('landmark', true, reducedMotion.matches, initial ? 220 : undefined);
                     updateDetailOpacity();
                     scene.add(landmark.group);
                     landmark.group.traverse((object) => {
                         if (object instanceof Mesh) landmarkMeshes.push(object);
                     });
-                    renderer.localClippingEnabled = landmark.group.visible && landmark.hasClipping;
                     invalidate();
                 }).catch((error: unknown) => {
                     if (!request.signal.aborted) console.warn('Landmark geometry unavailable:', error);

@@ -1,15 +1,17 @@
+import type { ReactNode } from 'react';
 import L from 'leaflet';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MapPage from './MapPage';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { useUserGuideStore } from '@/store/userGuide';
 import { useLayerStore } from '@/store/layer';
+import { translateUI } from '@/locale';
 import useRegion from '@/store/region';
 import { readMapHistory, type MapScope, type MapView } from '@/services/routing/mapView';
 
 const scene = vi.hoisted(() => ({ map: null as L.Map | null, fail: false, desktop: true, mobile: false,
-    width: 1440, height: 900, touch: false, pip: false }));
+    width: 1440, height: 900, touch: false, pip: false, renderSwitches: false }));
 vi.mock('@/pages/map/Map', async () => {
     const { useEffect } = await import('react');
     return { default: function MapFixture({ onMapReady }: { onMapReady: (map: L.Map) => void }) {
@@ -18,10 +20,12 @@ vi.mock('@/pages/map/Map', async () => {
         return <div data-testid="map" />;
     } };
 });
-vi.mock('@/pages/uiOverlay/UIOverlay', () => ({ default: ({ visible, onToggleUI, userGuideReady, onSelectView }: {
+vi.mock('@/pages/uiOverlay/UIOverlay', () => ({ default: ({ visible, onToggleUI, userGuideReady, onSelectView, mapControls }: {
+    mapControls?: (open: boolean) => ReactNode;
     visible: boolean; onToggleUI: () => void; userGuideReady: boolean;
     onSelectView: (view: MapView, scope: MapScope) => void;
 }) => <div data-testid="overlay" data-visible={visible} data-guide-ready={userGuideReady}>
+    {scene.renderSwitches && <div data-testid="switches">{mapControls?.(false)}</div>}
     <button onClick={onToggleUI}>Toggle UI</button>
     <button onClick={() => onSelectView('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5', layerMode: 'region' })}>Preview point</button>
     <button onClick={() => onSelectView('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5' })}>Open Layers</button>
@@ -67,6 +71,7 @@ beforeEach(() => {
     scene.height = 900;
     scene.touch = false;
     scene.pip = false;
+    scene.renderSwitches = false;
     useUiPrefsStore.setState({ sidebarOpen: false, sidebarWidth: 500, mobileDrawerSnapIndex: 0, isUserGuideOpen: false });
     useUserGuideStore.setState({ stepCompleted: {} });
     useRegion.setState({ currentRegionKey: 'Valley_4', currentSubregionKey: 'VL_5', subregionSwitchRequest: null });
@@ -74,6 +79,15 @@ beforeEach(() => {
     window.history.replaceState(null, '', '/');
 });
 afterEach(() => { cleanup(); useUserGuideStore.setState(guideState, true); scene.map?.remove(); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+it('keeps the Layers switch selected and allows returning to the map before scene controls arrive', () => {
+    scene.renderSwitches = true;
+    render(<MapPage initialLayerScope={{ regionKey: 'Valley_4', subregionKey: 'VL_5', layerMode: 'region' }} />);
+    const switches = within(screen.getByTestId('switches'));
+    expect(switches.getByRole('button', { name: translateUI('mapControls.layerPreview'), pressed: true })).toBeTruthy();
+    fireEvent.click(switches.getByRole('button', { name: translateUI('mapControls.mainMap') }));
+    expect(screen.getByTestId('map')).toBeTruthy();
+});
 
 it('pans desktop maps only on sidebar toggles without detaching camera constraints', () => {
     const map = scene.map!;
