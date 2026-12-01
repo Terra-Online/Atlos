@@ -111,17 +111,20 @@ function resolveLabelText(regionBundle, regionCode, label) {
       ? scopedSub.name
       : scopedSub.site?.[label.site];
   }
-  return typeof value === 'string' ? normalize(plainRubyText(value)) : '';
+  return typeof value === 'string' ? normalize(value) : '';
 }
 
 export function resolveLabelTextWithFallback(regionBundle, fallbackBundle, regionCode, label) {
   return resolveLabelText(regionBundle, regionCode, label) || resolveLabelText(fallbackBundle, regionCode, label);
 }
 
-function labelsByRegion(labelData) {
+function labelsByRegion(labelData, regionBundle, fallbackBundle) {
   const result = new Map();
   for (const [regionCode, region] of Object.entries(labelData?.regions ?? {})) {
-    const labels = Object.values(region?.labels ?? {});
+    const labels = Object.values(region?.labels ?? {}).map(label => {
+      const text = resolveLabelTextWithFallback(regionBundle, fallbackBundle, regionCode, label);
+      return { ...label, text, plainText: plainRubyText(text) };
+    }).filter(label => label.text);
     result.set(regionCode, labels);
   }
   return result;
@@ -133,15 +136,13 @@ function distanceSquared(a, b) {
   return dx * dx + dy * dy;
 }
 
-function nearestTranslatedLabel(labels, regionBundle, fallbackBundle, regionCode, centerPixel, preferredType) {
+function nearestTranslatedLabel(labels, centerPixel, preferredType) {
   let best = null;
   for (const label of labels) {
     if (preferredType && label.type !== preferredType) continue;
-    const text = resolveLabelTextWithFallback(regionBundle, fallbackBundle, regionCode, label);
-    if (!text) continue;
     const distance = distanceSquared(centerPixel, label.point);
     if (!best || distance < best.distance) {
-      best = { text, distance };
+      best = { text: label.plainText, distance };
     }
   }
   return best?.text ?? '';
@@ -154,8 +155,8 @@ function resolvePointPlace(point, labelRegions, regionBundle, fallbackBundle) {
   const centerPixel = markerToPixel(point.marker, point.region);
   return {
     regionName: resolveRegionNameWithFallback(regionBundle, fallbackBundle, regionCode),
-    siteName: nearestTranslatedLabel(labels, regionBundle, fallbackBundle, regionCode, centerPixel, 'site'),
-    subName: nearestTranslatedLabel(labels, regionBundle, fallbackBundle, regionCode, centerPixel, 'sub'),
+    siteName: nearestTranslatedLabel(labels, centerPixel, 'site'),
+    subName: nearestTranslatedLabel(labels, centerPixel, 'sub'),
   };
 }
 
@@ -231,7 +232,7 @@ export async function loadPoints() {
     loadBodyTypes('en-US'),
   ]);
   const regionBySubregion = subregionRegionMap(regionMap);
-  const labelRegions = labelsByRegion(labelData);
+  const labelRegions = labelsByRegion(labelData, regionLocale, fallbackRegionLocale);
   const labels = localeLabels;
   const bodyTypes = new Set([...fallbackBodyTypes, ...localeBodyTypes]);
 

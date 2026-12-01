@@ -201,10 +201,13 @@ test('rejects invalid release arguments before any work and accepts pnpm separat
         parseTask(['build', '--target=org', '--channel=beta']).target,
         'org',
     );
+    assert.equal(parseTask(['og', '--compact']).compact, true);
     for (const command of ['build', 'deploy', 'publish', 'package', 'og'])
         assert.equal(parseTask([command]).target, 'org');
     for (const args of [
         ['build', '--deploy'],
+        ['og', '--action', 'refresh', '--compact'],
+        ['og', '--action', 'publish', '--compact'],
         ['build', '--target', 'typo'],
         ['deploy', '--target', 'all', '--channel', 'beta'],
         ['publish', '--target', 'org', '--only', 'server'],

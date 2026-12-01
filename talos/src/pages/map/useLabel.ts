@@ -10,14 +10,7 @@ import { selectLabelMapForRegion, useLabelStore } from '@/store/label';
 import { useTriggerlabelName } from '@/store/uiPrefs';
 import { registerFontRegion } from '@/locale/fontLoader';
 import { detectRegionStructure, resolveLabelText, labelFontRuns, type RegionStructure } from '@/locale/mapFonts';
-import { rubyParts } from '@/lib/i18n/ruby.js';
-
-const escapeHtml = (s: string): string => s
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+import { labelElement } from './labelElement';
 
 const ZOOM_THRESHOLD = 0.25;
 
@@ -65,18 +58,12 @@ const renderLabels = (
 
             const [x, y] = label.point;
             const latLng = map.unproject([x, y], coordZoom);
-            const text = rubyParts(resolveLabelText(t, regionCode, structure, label))
-                .map(({ text, reading }) => reading
-                    ? `<ruby>${escapeHtml(text)}<rt>${escapeHtml(reading)}</rt></ruby>`
-                    : escapeHtml(text))
-                .join('');
-
             const marker = L.marker(latLng, {
                 pane,
                 interactive: false,
                 icon: L.divIcon({
                     className: styles.label,
-                    html: `<div class="${label.type === 'site' ? styles.innerSite : styles.innerSub}">${text}</div>`,
+                    html: labelElement(label.type, resolveLabelText(t, regionCode, structure, label)),
                     iconSize: [0, 0],
                 }),
             });

@@ -32,7 +32,7 @@ const help = `Usage: pnpm <command> [options]
   deploy:cn / deploy:org [--channel prod|beta] [--app intel|user-hub]
   run publish [--target cn|org] [--only oss|r2|server|pages|resources] [--app intel|user-hub]
   package     [--target cn|org] [--format archive|pages] [--skip-build]
-  og          [--target cn|org|all] [--action build|publish|refresh]
+  og          [--target cn|org|all] [--action build|publish|refresh] [--compact]
   worker      search|relink check|deploy
   check [--build] / lint / lint:fix / type-check / test
   type-check [--app main|intel|user-hub|layers|world|relink|search]
@@ -90,7 +90,7 @@ const schemas = {
         'skip-subset-fonts',
         'skip-intel',
     ],
-    og: ['target', 'channel', 'action'],
+    og: ['target', 'channel', 'action', 'compact'],
     worker: [],
     check: ['source-only', 'build', 'skip-subset', 'skip-subset-fonts'],
     lint: [],
@@ -100,6 +100,7 @@ const schemas = {
     data: ['app', 'source-only'],
 };
 const flags = new Set([
+    'compact',
     'skip-subset',
     'skip-subset-fonts',
     'skip-og',
@@ -187,6 +188,7 @@ export const parseTask = (argv, env = process.env) => {
     if (command === 'package' && format === 'pages' && target !== 'org')
         throw new Error('Pages packaging requires --target org.');
     const action = values.action || 'build';
+    if (values.compact && action !== 'build') throw new Error('--compact applies to OG builds.');
     if (command === 'og' && !['build', 'publish', 'refresh'].includes(action))
         throw new Error(`Unknown OG action: ${action}`);
     if (
@@ -209,6 +211,7 @@ export const parseTask = (argv, env = process.env) => {
         only,
         format,
         action,
+        compact: !!values.compact,
         positionals,
         app: values.app,
         distDir: values['dist-dir'],
@@ -419,6 +422,7 @@ const og = async (runner, options, target) => {
         await runner.run('node', ['./scripts/build-seo-pages.mjs'], {
             ...env,
             SEO_IMAGE_ONLY: '1',
+            ...(options.compact ? { SEO_OG_COMPACT: '1' } : {}),
             SEO_OG_REFRESH_STATE_ONLY: options.action === 'refresh' ? '1' : '0',
         });
     }

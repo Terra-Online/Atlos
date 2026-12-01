@@ -8,13 +8,14 @@ import { safeReaddir } from './io.mjs';
 
 const fileFingerprintCache = new Map();
 
-export async function fileFingerprint(file) {
+export async function fileFingerprint(file, read = fs.readFile) {
   if (!file) return 'missing';
   if (!fileFingerprintCache.has(file)) {
     fileFingerprintCache.set(file, (async () => {
       const relativePath = path.relative(ROOT, file);
       try {
-        const contents = await fs.readFile(file);
+        const contents = await read(file);
+        if (contents === null) return `${relativePath}:missing`;
         const digest = crypto.createHash('sha256').update(contents).digest('hex');
         return `${relativePath}:sha256:${digest}`;
       } catch {
@@ -42,8 +43,8 @@ export function hashSignature(value) {
   return crypto.createHash('sha256').update(JSON.stringify(stableJson(value))).digest('hex');
 }
 
-export async function collectFingerprints(files) {
-  const entries = await Promise.all(files.map(async (file) => [path.relative(ROOT, file), await fileFingerprint(file)]));
+export async function collectFingerprints(files, read) {
+  const entries = await Promise.all(files.map(async (file) => [path.relative(ROOT, file), await fileFingerprint(file, read)]));
   return Object.fromEntries(entries);
 }
 

@@ -1,51 +1,39 @@
+import { isFrameless, markerImageKey } from '../../src/services/assets/markerKeys.js';
+import { renderBatches, share } from './frame-pool.mjs';
+import { readScaledTile } from './scaled-tiles.mjs';
+import { blit, darken } from './raster.mjs';
 import { selectTileZoom } from './tiles.mjs';
 import path from 'node:path';
+import { writeJpeg } from './jpeg.mjs';
+import { nativeRenderer } from './native.mjs';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import fsSync from 'node:fs';
-import { compile } from 'sass';
+import { getSprite, labelKey, markerKey, markerSignature, prepareArtwork } from './artwork.mjs';
 import {
-  useMarkerRasterCache, WORK_IMAGE_WIDTH, WORK_IMAGE_HEIGHT, HARMONY_FONT_DIR, ROOT,
+  WORK_IMAGE_WIDTH, WORK_IMAGE_HEIGHT, HARMONY_FONT_DIR, ROOT,
   LOCAL_FONT_DIR, sharpConcurrency, SAMPLE_IMAGE_WIDTH, TILE_IMAGE_SIZE, SAMPLE_IMAGE_HEIGHT,
-  ITEM_DIR, MARKER_ICON_DIR, OG_RENDER_SIGNATURE_VERSION, OG_RENDER_RECIPE, buildTarget,
-  defaultLocale, langKey, htmlLang, HARMONY_FONT_FILE, HARMONY_SC_FONT_FILE, HARMONY_TC_FONT_FILE,
-  IMAGE_WIDTH, IMAGE_HEIGHT, MARKER_RENDER_SCALE, MAP_PATTERN_FILE, OBSERVATOR_LOGO_FILE,
+  OG_RENDER_SIGNATURE_VERSION, OG_RENDER_RECIPE, buildTarget,
+  defaultLocale, langKey, htmlLang,
+  IMAGE_WIDTH, IMAGE_HEIGHT, OG_PIXEL_RATIO, MAP_PATTERN_FILE, OBSERVATOR_LOGO_FILE,
   COINBASE_DISPLAY_FONT_FILE, UDSHINGO_HK_DB_FONT_FILE, ZILLA_SLAB_HIGHLIGHT_FONT_FILE,
   NOVECENTO_SLAB_BOLD_FONT_FILE, LEAFLET_TILE_SIZE, SAMPLE_TO_WORK_SCALE, WORK_IMAGE_CROP_TOP,
-  CLIPS_DIR, useLegacyOgPipeline, seoOgConcurrency, SEO_STATE_VERSION, FILE_FINGERPRINT_VERSION,
-  shouldForceImages, shouldForceAllImages,
+  CLIPS_DIR, compactOg, useLegacyOgPipeline, seoOgConcurrency, SEO_STATE_VERSION, FILE_FINGERPRINT_VERSION,
+  shouldForceImages, shouldForceAllImages, shouldRefreshOgStateOnly,
 } from './config.mjs';
 import { pathExists } from './io.mjs';
-import { escapeXmlAttribute, normalize, html } from './text.mjs';
-import { resolveLabelTextWithFallback, markerToPixel } from './content.mjs';
-import { hashSignature, fileFingerprint, collectFingerprints } from './state.mjs';
+import { escapeXmlAttribute } from './text.mjs';
+import { markerToPixel } from './content.mjs';
+import { hashSignature, collectFingerprints } from './state.mjs';
 
 let sharp;
 const renderCache = new Map();
 const pathExistsCache = new Map();
-const iconPathCache = new Map();
-const badgePalette = Object.fromEntries(
-  [...compile(path.join(ROOT, 'src/services/map/core/canvas/canvasMarkerPalette.module.scss'), {
-    importers: [{ findFileUrl: (url) => url.startsWith('@/') ? pathToFileURL(path.join(ROOT, 'src', url.slice(2))) : null }],
-  }).css.matchAll(/^\s*(\w+): (.+);$/gm)].map(([, key, color]) => [key, color]),
-);
-
 // Store in-flight promises too: concurrent points share the same render work.
 function cachedRender(key, render) {
   if (!renderCache.has(key)) renderCache.set(key, render());
   return renderCache.get(key);
-}
-
-function markerIconInput(file, size, fit) {
-  return cachedRender(`icon:${file}:${size}:${fit}`, () =>
-    sharp(file).resize(size, size, { fit }).png().toBuffer());
-}
-
-function markerSvgInput(key, svg) {
-  if (!useMarkerRasterCache) return Buffer.from(svg);
-  return cachedRender(`marker-svg:${key}`, () =>
-    sharp(Buffer.from(svg)).png().toBuffer());
 }
 
 function cachedPathExists(file) {
@@ -125,10 +113,7 @@ function getOgTileOffsets() {
   const yCount = Math.ceil(SAMPLE_IMAGE_HEIGHT / TILE_IMAGE_SIZE) + 1;
   for (let y = 0; y < yCount; y += 1) {
     for (let x = 0; x < xCount; x += 1) {
-      offsets.push([
-        -SAMPLE_IMAGE_WIDTH / 2 + x * TILE_IMAGE_SIZE,
-        -SAMPLE_IMAGE_HEIGHT / 2 + y * TILE_IMAGE_SIZE,
-      ]);
+      offsets.push([x, y]);
     }
   }
   return offsets;
@@ -140,43 +125,56 @@ function tileSuffixForTier(tier) {
   return `_${rounded < 0 ? 'b' : 'l'}${Math.abs(rounded)}`;
 }
 
-async function resolveIconPath(typeInfo) {
-  const key = typeInfo.icon ?? typeInfo.key;
-  const cacheKey = `${key}:${typeInfo.key}`;
-  if (iconPathCache.has(cacheKey)) return iconPathCache.get(cacheKey);
-  const result = (async () => {
-    const candidates = [
-      path.resolve(ITEM_DIR, `${key}.webp`),
-      path.resolve(MARKER_ICON_DIR, `${key}.webp`),
-      path.resolve(ITEM_DIR, `${typeInfo.key}.webp`),
-      path.resolve(MARKER_ICON_DIR, `${typeInfo.key}.webp`),
-    ];
-    for (const candidate of candidates) {
-      if (await cachedPathExists(candidate)) return candidate;
-    }
-    return null;
-  })();
-  iconPathCache.set(cacheKey, result);
-  return result;
+// Signature calculation already reads the compressed WebPs. Keep these small
+// source buffers so workers render the exact bytes that were fingerprinted.
+const encodedTiles = new Map();
+function readTile(file) {
+  if (!encodedTiles.has(file)) {
+    encodedTiles.set(file, fs.readFile(file).then(share).catch(error => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }));
+  }
+  return encodedTiles.get(file);
+}
+
+const regionLabels = new WeakMap();
+const labelSignatures = new WeakMap();
+const windowSignatures = new WeakMap();
+// Several catalog types draw the same main image. Keep the original type in
+// document signatures, but bake just one sprite per appearance and tier.
+const appearances = new Map();
+function artworkPoint(point) {
+  const key = JSON.stringify([markerImageKey(point.typeInfo), isFrameless(point.typeInfo)]);
+  if (!appearances.has(key)) appearances.set(key, point.typeInfo);
+  const typeInfo = appearances.get(key);
+  return typeInfo === point.typeInfo ? point : { ...point, typeInfo };
+}
+
+function labelRows(point) {
+  if (!point.mapLabels) return [];
+  if (!regionLabels.has(point.mapLabels)) {
+    regionLabels.set(point.mapLabels, point.mapLabels.filter(label => label.type === 'site')
+      .map(({ point, text }) => ({ point, text })));
+  }
+  return regionLabels.get(point.mapLabels);
 }
 
 export async function buildOgSignature(point, sharedFingerprints) {
-  const iconPath = await resolveIconPath(point.typeInfo);
-  const tilePaths = buildTilePathsForPoint(point);
-  const labelRows = (point.mapLabels ?? [])
-    .filter((label) => label.type === 'site')
-    .map((label) => ({
-      type: label.type,
-      sub: label.sub,
-      site: label.site,
-      point: label.point,
-      text: resolveLabelTextWithFallback(point.regionLocale, point.fallbackRegionLocale, point.regionCode, label),
-    }))
-    .filter((label) => label.text);
-
+  const { window } = pointWindow(point);
+  if (!windowSignatures.has(window)) {
+    const paths = [...window.main, ...window.floor].map(tile => tile.input);
+    windowSignatures.set(window, collectFingerprints(paths, readTile).then(fingerprints => ({
+      files: Object.fromEntries(paths.entries()), fingerprints,
+    })));
+  }
+  const tileInputs = await windowSignatures.get(window);
+  const labels = labelRows(point);
+  if (!labelSignatures.has(labels)) labelSignatures.set(labels, hashSignature(labels));
   return hashSignature({
     version: OG_RENDER_SIGNATURE_VERSION,
     recipe: OG_RENDER_RECIPE,
+    legacy: useLegacyOgPipeline,
     target: buildTarget,
     locale: defaultLocale,
     langKey,
@@ -186,7 +184,7 @@ export async function buildOgSignature(point, sharedFingerprints) {
       token: point.token,
       markerId: point.marker.id,
       markerTier: point.marker.tier,
-      tierBadge: tierBadgeSignature(point.marker.tier),
+      position: point.marker.pos,
       markerType: point.marker.type,
       title: point.title,
       documentTitle: point.documentTitle,
@@ -197,25 +195,22 @@ export async function buildOgSignature(point, sharedFingerprints) {
       typeIcon: point.typeInfo.icon ?? null,
       noFrame: Boolean(point.typeInfo.noFrame),
       place: point.place,
-      labels: labelRows,
+      labels: labelSignatures.get(labels),
     },
-    tiles: tilePaths.reduce((acc, file, index) => {
-      acc[index] = file;
-      return acc;
-    }, {}),
+    tiles: tileInputs.files,
     fingerprints: {
       shared: sharedFingerprints,
-      icon: await fileFingerprint(iconPath),
-      tiles: await collectFingerprints(tilePaths),
+      artwork: await markerSignature(point),
+      tiles: tileInputs.fingerprints,
     },
   });
 }
 
 export async function buildFallbackOgSignature(point, sharedFingerprints) {
-  const iconPath = await resolveIconPath(point.typeInfo);
   return hashSignature({
     version: OG_RENDER_SIGNATURE_VERSION,
     recipe: OG_RENDER_RECIPE,
+    legacy: useLegacyOgPipeline,
     target: buildTarget,
     locale: defaultLocale,
     langKey,
@@ -225,7 +220,7 @@ export async function buildFallbackOgSignature(point, sharedFingerprints) {
       token: point.token,
       markerId: point.marker.id,
       markerTier: point.marker.tier,
-      tierBadge: tierBadgeSignature(point.marker.tier),
+      position: point.marker.pos,
       markerType: point.marker.type,
       title: point.title,
       documentTitle: point.documentTitle,
@@ -239,66 +234,9 @@ export async function buildFallbackOgSignature(point, sharedFingerprints) {
     },
     fingerprints: {
       shared: sharedFingerprints,
-      icon: await fileFingerprint(iconPath),
+      artwork: await markerSignature(point),
     },
   });
-}
-
-function markerTierLabel(tierValue) {
-  const tier = Math.trunc(tierValue);
-  if (tier === 0) return '';
-  return `${tier < 0 ? 'B' : 'L'}${Math.abs(tier)}`;
-}
-
-function markerTierBadgeStyle(tierLabel) {
-  return {
-    background: badgePalette[tierLabel.toLowerCase()] ?? 'transparent',
-    color: tierLabel === 'L6' || tierLabel.startsWith('B') ? badgePalette.lightText : badgePalette.darkText,
-  };
-}
-
-function tierBadgeSignature(tier) {
-  const label = markerTierLabel(tier);
-  return label ? { recipe: 'marker-pill-v1', ...markerTierBadgeStyle(label) } : undefined;
-}
-
-async function tierBadgeComposite(label, center, noFrame) {
-  const { background, color } = markerTierBadgeStyle(label);
-  const scale = MARKER_RENDER_SCALE;
-  const width = Math.max(16, label.length * 7 + 6);
-  const height = 16;
-  const inset = 7;
-  const x = noFrame ? -width / 2 : 23.2 - width;
-  const y = noFrame ? -25 : -23.2;
-  const svgWidth = width + 2 * inset;
-  const svgHeight = height + 2 * inset;
-  const input = await markerSvgInput(`tier-badge:${label}`, `
-    <svg width="${Math.round(svgWidth * scale)}" height="${Math.round(svgHeight * scale)}" viewBox="${-inset} ${-inset} ${svgWidth} ${svgHeight}" xmlns="http://www.w3.org/2000/svg">
-      <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
-        <feDropShadow dx="0" dy="1" stdDeviation="2" flood-color="#000000" flood-opacity="0.6"/>
-      </filter>
-      <rect width="${width}" height="${height}" rx="8" fill="${background}" filter="url(#shadow)"/>
-      <text x="${width / 2}" y="12" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="700" fill="${color}">${html(label)}</text>
-    </svg>
-  `);
-  return { input, left: Math.round(center.x + (x - inset) * scale), top: Math.round(center.y + (y - inset) * scale) };
-}
-
-function escapeSvgText(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
-function svgFontFace(name, file) {
-  return `@font-face{font-family:'${name}';src:url('${pathToFileURL(file).href}') format('truetype');font-weight:100 900;font-style:normal;}`;
-}
-
-function labelFontFamily() {
-  return langKey === 'zh'
-    ? "'HarmonyOS Sans SC','HarmonyOS Sans TC','HarmonyOS Sans',sans-serif"
-    : "'HarmonyOS Sans','HarmonyOS Sans SC','HarmonyOS Sans TC',sans-serif";
 }
 
 function svgFontFaceIfExists(name, file, weight = 400) {
@@ -306,259 +244,6 @@ function svgFontFaceIfExists(name, file, weight = 400) {
   const ext = path.extname(file).toLowerCase();
   const format = ext === '.otf' ? 'opentype' : 'truetype';
   return `@font-face{font-family:'${name}';src:url('${pathToFileURL(file).href}') format('${format}');font-weight:${weight};font-style:normal;}`;
-}
-
-function estimateLabelTextWidth(text, fontSize, letterSpacing) {
-  let width = 0;
-  for (const char of text) {
-    if (/\s/.test(char)) {
-      width += fontSize * 0.34;
-    } else if (/[\u2E80-\u9FFF]/.test(char)) {
-      width += fontSize * 1.06;
-    } else if (/[A-Z]/.test(char)) {
-      width += fontSize * 0.74;
-    } else if (/[a-z0-9]/.test(char)) {
-      width += fontSize * 0.62;
-    } else {
-      width += fontSize * 0.5;
-    }
-  }
-  return width + Math.max(0, text.length - 1) * letterSpacing;
-}
-
-function splitWordByWidth(word, maxWidth, fontSize, letterSpacing) {
-  if (estimateLabelTextWidth(word, fontSize, letterSpacing) <= maxWidth) return [word];
-
-  const segments = [];
-  let current = '';
-  for (const char of word) {
-    const next = current + char;
-    if (current && estimateLabelTextWidth(next, fontSize, letterSpacing) > maxWidth) {
-      segments.push(current);
-      current = char;
-    } else {
-      current = next;
-    }
-  }
-  if (current) segments.push(current);
-  return segments;
-}
-
-function labelTextLines(text, options) {
-  const {
-    fontSize,
-    letterSpacing,
-    maxTextWidth,
-    maxLines,
-  } = options;
-  const normalizedText = normalize(text);
-  if (estimateLabelTextWidth(normalizedText, fontSize, letterSpacing) <= maxTextWidth) {
-    return [normalizedText];
-  }
-
-  if (/\s/.test(normalizedText)) {
-    const lines = [];
-    let current = '';
-    for (const word of normalizedText.split(/\s+/)) {
-      for (const segment of splitWordByWidth(word, maxTextWidth, fontSize, letterSpacing)) {
-        const next = current ? `${current} ${segment}` : segment;
-        if (current && estimateLabelTextWidth(next, fontSize, letterSpacing) > maxTextWidth) {
-          lines.push(current);
-          current = segment;
-        } else {
-          current = next;
-        }
-      }
-    }
-    if (current) lines.push(current);
-    return lines.slice(0, maxLines);
-  }
-  return splitWordByWidth(normalizedText, maxTextWidth, fontSize, letterSpacing).slice(0, maxLines);
-}
-
-function labelSvg(text, labelType = 'site') {
-  const isSub = labelType === 'sub';
-  const baseFontSize = isSub ? 30 : 26;
-  const minFontSize = isSub ? 24 : 20;
-  const fontWeight = isSub ? 700 : 560;
-  const minWidth = isSub ? 250 : 236;
-  const maxWidth = isSub ? 380 : 430;
-  const horizontalPadding = isSub ? 64 : 76;
-  const verticalPadding = isSub ? 30 : 32;
-  const letterSpacing = isSub ? -0.2 : -0.5;
-  const rawText = isSub ? text : text.toUpperCase();
-  const maxLines = isSub ? 3 : 4;
-  let fontSize = baseFontSize;
-  let maxTextWidth = maxWidth - horizontalPadding;
-  let lines = labelTextLines(rawText, {
-    fontSize,
-    letterSpacing,
-    maxTextWidth,
-    maxLines,
-  });
-
-  while (
-    fontSize > minFontSize
-    && lines.some((line) => estimateLabelTextWidth(line, fontSize, letterSpacing) > maxTextWidth)
-  ) {
-    fontSize -= 1;
-    lines = labelTextLines(rawText, {
-      fontSize,
-      letterSpacing,
-      maxTextWidth,
-      maxLines,
-    });
-  }
-
-  const longestLineWidth = Math.max(
-    ...lines.map((line) => estimateLabelTextWidth(line, fontSize, letterSpacing)),
-    0,
-  );
-  const width = Math.min(maxWidth, Math.max(minWidth, Math.ceil(longestLineWidth + horizontalPadding)));
-  const lineHeight = Math.round(fontSize * 1.04);
-  const height = Math.max(70, lines.length * lineHeight + verticalPadding);
-  const yStart = (height - (lines.length - 1) * lineHeight) / 2 + fontSize * 0.34;
-  const tspans = lines.map((line, index) =>
-    `<tspan x="${width / 2}" y="${yStart + index * lineHeight}">${escapeSvgText(line)}</tspan>`,
-  ).join('');
-  return { width, height, input: Buffer.from(`
-    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-  <style>
-    ${svgFontFace('HarmonyOS Sans', HARMONY_FONT_FILE)}
-    ${svgFontFace('HarmonyOS Sans SC', HARMONY_SC_FONT_FILE)}
-    ${svgFontFace('HarmonyOS Sans TC', HARMONY_TC_FONT_FILE)}
-    ${svgFontFace('HMSans_EN', HARMONY_FONT_FILE)}
-    ${svgFontFace('HMSans', HARMONY_SC_FONT_FILE)}
-    text {
-      font-family: ${labelFontFamily()};
-      font-size: ${fontSize}px;
-      font-weight: ${fontWeight};
-      letter-spacing: ${letterSpacing}px;
-    }
-  </style>
-
-  <filter id="labelShadow" x="-80%" y="-80%" width="260%" height="260%">
-    <feDropShadow dx="1" dy="1" stdDeviation="1.2" flood-color="#000000" flood-opacity="0.9"/>
-    <feDropShadow dx="0" dy="0" stdDeviation="1.6" flood-color="#333333" flood-opacity="0.9"/>
-  </filter>
-</defs>
-
-<text
-  text-anchor="middle"
-  fill="rgb(242, 242, 235)"
-  stroke="rgb(45, 45, 45)"
-  stroke-width="2"
-  stroke-linejoin="round"
-  paint-order="stroke fill"
-  filter="url(#labelShadow)"
->
-  ${tspans}
-</text>
-    </svg>
-  `) };
-}
-
-async function markerCompositeInputs(point, iconPath) {
-  const framedMarker = !point.typeInfo.noFrame;
-  const tierLabel = markerTierLabel(point.marker.tier);
-  const markerCenter = point.overlayCenter ?? { x: IMAGE_WIDTH / 2, y: IMAGE_HEIGHT / 2 };
-  if (framedMarker) {
-    const scale = MARKER_RENDER_SCALE;
-    const size = Math.round(64 * scale);
-    const imageSize = 32 * scale;
-    const iconSize = 28 * scale;
-    const frameLeft = (size - imageSize) / 2;
-    const frameTop = (size - imageSize) / 2;
-    const circleLeft = frameLeft + (imageSize - iconSize) / 2;
-    const circleCenter = circleLeft + iconSize / 2;
-    const fillRadius = iconSize / 2;
-    const selectedGoldRadius = fillRadius + 3 * scale;
-    const selectedOuterRadius = fillRadius + 7 * scale;
-    const outlineWidth = 2 * scale;
-    const pointerHalf = 5 * scale;
-    const pointerHeight = 7 * scale;
-    const pointerTop = frameTop + imageSize + 4 * scale;
-    const framedMarkerCenter = {
-      x: markerCenter.x,
-      y: markerCenter.y - imageSize / 2,
-    };
-    const frameSvg = `
-      <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg">
-        <filter id="shadow" x="-50%" y="-50%" width="200%" height="200%">
-          <feDropShadow dx="0" dy="0" stdDeviation="${3.125 * scale}" flood-color="#000000" flood-opacity="0.85"/>
-        </filter>
-        <circle
-          cx="${circleCenter}"
-          cy="${circleCenter}"
-          r="${selectedOuterRadius}"
-          fill="none"
-          stroke="rgb(248,248,248)"
-          stroke-width="${outlineWidth}"
-        />
-        <circle
-          cx="${circleCenter}"
-          cy="${circleCenter}"
-          r="${selectedGoldRadius}"
-          fill="none"
-          stroke="rgb(255,196,40)"
-          stroke-width="${outlineWidth}"
-        />
-        <circle
-          cx="${circleCenter}"
-          cy="${circleCenter}"
-          r="${fillRadius}"
-          fill="rgb(248,248,248)"
-          filter="url(#shadow)"
-        />
-        <path
-          d="M ${circleCenter - pointerHalf} ${pointerTop} L ${circleCenter + pointerHalf} ${pointerTop} L ${circleCenter} ${pointerTop + pointerHeight} Z"
-          fill="rgb(255,196,40)"
-          filter="url(#shadow)"
-        />
-      </svg>
-    `;
-    const inputs = [{
-      input: await markerSvgInput(`frame:${tierLabel}`, frameSvg),
-      left: Math.round(framedMarkerCenter.x - size / 2),
-      top: Math.round(framedMarkerCenter.y - size / 2),
-    }];
-    if (iconPath) {
-      inputs.push({
-        input: await markerIconInput(iconPath, Math.round(imageSize), 'cover'),
-        left: Math.round(framedMarkerCenter.x - imageSize / 2),
-        top: Math.round(framedMarkerCenter.y - imageSize / 2),
-      });
-    }
-    if (tierLabel) {
-      inputs.push(await tierBadgeComposite(tierLabel, framedMarkerCenter, false));
-    }
-    return inputs;
-  }
-
-  const imageSize = Math.round(50 * MARKER_RENDER_SCALE);
-  const inputs = [];
-  if (iconPath) {
-    inputs.push({
-      input: await markerIconInput(iconPath, imageSize, 'contain'),
-      left: Math.round(markerCenter.x - imageSize / 2),
-      top: Math.round(markerCenter.y - imageSize / 2),
-    });
-  } else {
-    const fallbackSize = Math.round(18 * MARKER_RENDER_SCALE);
-    inputs.push({
-      input: await markerSvgInput(
-        `fallback:${fallbackSize}`,
-        `<svg width="${fallbackSize}" height="${fallbackSize}" viewBox="0 0 ${fallbackSize} ${fallbackSize}" xmlns="http://www.w3.org/2000/svg"><rect width="${fallbackSize}" height="${fallbackSize}" fill="rgb(248,248,248)"/></svg>`,
-      ),
-      left: Math.round(markerCenter.x - fallbackSize / 2),
-      top: Math.round(markerCenter.y - fallbackSize / 2),
-    });
-  }
-  if (tierLabel) {
-    inputs.push(await tierBadgeComposite(tierLabel, markerCenter, true));
-  }
-  return inputs;
 }
 
 function createMapPatternBackground() {
@@ -751,108 +436,112 @@ function markerToTileImagePixel(marker, region, tileZoom) {
   };
 }
 
-function coordZoomPixelToTileImagePixel(pixel, region, tileZoom) {
-  const leafletScale = 2 ** (region.coordZoom - tileZoom);
-  const tileImageScale = TILE_IMAGE_SIZE / LEAFLET_TILE_SIZE;
-  return {
-    x: (pixel[0] / leafletScale) * tileImageScale,
-    y: (pixel[1] / leafletScale) * tileImageScale,
-  };
-}
-
-function tileImagePixelToSamplePixel(pixel, centerPixel) {
-  return {
-    x: SAMPLE_IMAGE_WIDTH / 2 + pixel.x - centerPixel.x,
-    y: SAMPLE_IMAGE_HEIGHT / 2 + pixel.y - centerPixel.y,
-  };
-}
-
-function samplePixelToWorkPixel(pixel) {
-  return {
-    x: pixel.x * SAMPLE_TO_WORK_SCALE,
-    y: pixel.y * SAMPLE_TO_WORK_SCALE,
-  };
-}
-
-function tileImagePixelToWorkPixel(pixel, centerPixel) {
-  return samplePixelToWorkPixel(tileImagePixelToSamplePixel(pixel, centerPixel));
-}
-
-function workPixelToOgPixel(pixel) {
-  return {
-    x: pixel.x,
-    y: pixel.y - WORK_IMAGE_CROP_TOP,
-  };
-}
-
-function tileImagePixelToOgPixel(pixel, centerPixel) {
-  return workPixelToOgPixel(tileImagePixelToWorkPixel(pixel, centerPixel));
-}
-
 const tileCoverage = JSON.parse(await fs.readFile(new URL('../../src/data/map/tileCoverage.json', import.meta.url), 'utf8'));
 
+const tileZooms = new Map();
 function getOgTileZoom(point) {
-  return selectTileZoom({ zooms: tileCoverage.regions[point.regionKey] }, tileSuffixForTier(point.marker.tier));
+  const suffix = tileSuffixForTier(point.marker.tier);
+  const key = point.regionKey + ':' + suffix;
+  if (!tileZooms.has(key)) tileZooms.set(key, selectTileZoom({ zooms: tileCoverage.regions[point.regionKey] }, suffix));
+  return tileZooms.get(key);
 }
 
-async function addTileComposite(composites, regionKey, tileZoom, centerPixel, sourceTier, offsetX, offsetY, suffixOverride) {
-  const tileX = Math.floor((centerPixel.x + offsetX) / TILE_IMAGE_SIZE);
-  const tileY = Math.floor((centerPixel.y + offsetY) / TILE_IMAGE_SIZE);
-  const suffix = suffixOverride ?? tileSuffixForTier(sourceTier);
-  const tilePath = path.resolve(CLIPS_DIR, regionKey, String(tileZoom), `${tileX}_${tileY}${suffix}.webp`);
-  if (!(await cachedPathExists(tilePath))) return false;
-  const left = Math.round(SAMPLE_IMAGE_WIDTH / 2 + tileX * TILE_IMAGE_SIZE - centerPixel.x);
-  const top = Math.round(SAMPLE_IMAGE_HEIGHT / 2 + tileY * TILE_IMAGE_SIZE - centerPixel.y);
-  composites.push({ input: tilePath, left, top });
-  return true;
-}
-
-async function labelCompositeInputs(point, centerPixel, tileZoom) {
-  const inputs = [];
-  const labels = point.mapLabels ?? [];
-  for (const label of labels) {
-    if (label.type !== 'site') continue;
-    const text = resolveLabelTextWithFallback(point.regionLocale, point.fallbackRegionLocale, point.regionCode, label);
-    if (!text) continue;
-    const labelPixel = coordZoomPixelToTileImagePixel(label.point, point.region, tileZoom);
-    const { x, y } = tileImagePixelToOgPixel(labelPixel, centerPixel);
-    const { input, width, height } = await cachedRender(
-      `label:${label.type}:${text}`, () => labelSvg(text, label.type),
-    );
-    if (
-      x - width / 2 < 0
-      || x + width / 2 > IMAGE_WIDTH
-      || y + height / 2 < 0
-      || y - height / 2 > IMAGE_HEIGHT
-    ) {
-      continue;
-    }
-    inputs.push({
-      input,
-      left: Math.round(x - width / 2),
-      top: Math.round(y - height / 2),
+// Cache finished native tiles rather than decoding and resizing each whole
+// viewport. Even adjoining translucent tiles share the same integer edge.
+const scaledTiles = new Map();
+const outputTileSize = TILE_IMAGE_SIZE * SAMPLE_TO_WORK_SCALE;
+function scaledTile(file, dim) {
+  const key = dim ? file + ':dim' : file;
+  let pending = scaledTiles.get(key);
+  if (pending) scaledTiles.delete(key);
+  else if (dim) {
+    pending = scaledTile(file, false).then(tile => {
+      const input = Buffer.from(tile.input);
+      for (let i = 0; i < input.length; i += tile.raw.channels) {
+        input[i] >>= 1;
+        input[i + 1] >>= 1;
+        input[i + 2] >>= 1;
+      }
+      return { input, raw: tile.raw };
     });
+  } else pending = readScaledTile(file, outputTileSize, sharp);
+  scaledTiles.set(key, pending);
+  if (scaledTiles.size > 96) scaledTiles.delete(scaledTiles.keys().next().value);
+  return pending;
+}
+
+const tileOffsets = getOgTileOffsets();
+
+const windows = new Map();
+
+function pointWindow(point) {
+  const tileZoom = getOgTileZoom(point);
+  const centerPixel = markerToTileImagePixel(point.marker, point.region, tileZoom);
+  const x = Math.floor((centerPixel.x - SAMPLE_IMAGE_WIDTH / 2) / TILE_IMAGE_SIZE);
+  const y = Math.floor((centerPixel.y - SAMPLE_IMAGE_HEIGHT / 2) / TILE_IMAGE_SIZE);
+  const key = JSON.stringify([point.regionKey, tileZoom, point.marker.tier, x, y]);
+  if (!windows.has(key)) {
+    const directory = path.join(CLIPS_DIR, point.regionKey, String(tileZoom));
+    const tiles = suffix => tileOffsets.map(([dx, dy]) => ({
+      input: path.join(directory, (x + dx) + '_' + (y + dy) + suffix + '.webp'),
+      x: (x + dx) * TILE_IMAGE_SIZE, y: (y + dy) * TILE_IMAGE_SIZE,
+    }));
+    windows.set(key, { main: tiles(''), floor: point.marker.tier ? tiles(tileSuffixForTier(point.marker.tier)) : [] });
+  }
+  return { tileZoom, centerPixel, window: windows.get(key) };
+}
+
+function tileLayers(point) {
+  const { tileZoom, centerPixel, window } = pointWindow(point);
+  const place = tile => ({ input: tile.input,
+    left: Math.round(SAMPLE_IMAGE_WIDTH / 2 + tile.x - centerPixel.x),
+    top: Math.round(SAMPLE_IMAGE_HEIGHT / 2 + tile.y - centerPixel.y) });
+  return { tileZoom, centerPixel, main: window.main.map(place), floor: window.floor.map(place) };
+}
+
+async function existingTiles(tiles) {
+  const present = await Promise.all(tiles.map(tile => cachedPathExists(tile.input)));
+  return tiles.filter((_, index) => present[index]);
+}
+
+const decodedOverlays = new WeakMap();
+function decodeOverlay({input, left, top}) {
+  let layer = decodedOverlays.get(input);
+  if (!layer) {
+    layer = toRaw(sharp(input).ensureAlpha()).then(image => ({ input: image.data, raw: rawOptions(image) }));
+    decodedOverlays.set(input, layer);
+  }
+  return layer.then(data => ({ ...data, left, top }));
+}
+
+function overlays(point, centerPixel, tileZoom) {
+  const inputs = [];
+  function place(key, x, y) {
+    const { input, width, height } = getSprite(key);
+    const left = x - width / 2, top = y - height / 2;
+    if (left < IMAGE_WIDTH && top < IMAGE_HEIGHT && left + width > 0 && top + height > 0) {
+      inputs.push({ input, left, top });
+    }
+  }
+  place(markerKey(artworkPoint(point)), IMAGE_WIDTH / 2, IMAGE_HEIGHT / 2);
+  if (centerPixel) {
+    // The web map projects in subpixel space. Round only at the output raster.
+    const tileRatio = TILE_IMAGE_SIZE / LEAFLET_TILE_SIZE;
+    const zoomScale = 2 ** (tileZoom - point.region.coordZoom);
+    for (const { point: [x, y], text } of labelRows(point)) {
+      place(labelKey(text),
+        Math.round(IMAGE_WIDTH / 2 + OG_PIXEL_RATIO * (x * zoomScale - centerPixel.x / tileRatio)),
+        Math.round(IMAGE_HEIGHT / 2 + OG_PIXEL_RATIO * (y * zoomScale - centerPixel.y / tileRatio)));
+    }
   }
   return inputs;
 }
 
 async function generateLegacyOgImage(point) {
-  const region = point.region;
-  const tileZoom = getOgTileZoom(point);
-  const centerPixel = markerToTileImagePixel(point.marker, region, tileZoom);
-  const markerCenter = tileImagePixelToOgPixel(centerPixel, centerPixel);
-  const mainTileComposites = [];
-  const layerTileComposites = [];
-  const offsets = getOgTileOffsets();
-  const suffix = tileSuffixForTier(point.marker.tier);
-  for (const [x, y] of offsets) {
-    await addTileComposite(mainTileComposites, point.regionKey, tileZoom, centerPixel, 0, x, y, '');
-    if (suffix) {
-      await addTileComposite(layerTileComposites, point.regionKey, tileZoom, centerPixel, point.marker.tier, x, y);
-    }
-  }
+  const { tileZoom, centerPixel, main, floor } = tileLayers(point);
+  const [mainTileComposites, layerTileComposites] = await Promise.all([existingTiles(main), existingTiles(floor)]);
 
-  const mapTileComposites = suffix
+  const mapTileComposites = floor.length
     ? [{
         input: await sharp({
           create: {
@@ -879,13 +568,11 @@ async function generateLegacyOgImage(point) {
     .resize(WORK_IMAGE_WIDTH, WORK_IMAGE_HEIGHT, { fit: 'fill' })
     .jpeg({ quality: 90 })
     .toBuffer();
-  const iconPath = await resolveIconPath(point.typeInfo);
   const logoInput = await brandCompositeInput();
-  const labelInputs = await labelCompositeInputs(point, centerPixel, tileZoom);
-  const markerInputs = await markerCompositeInputs({ ...point, overlayCenter: markerCenter }, iconPath);
+  const inputs = overlays(point, centerPixel, tileZoom);
   const maskedWorkBuffer = await applyWorkMapMask(workBackgroundBuffer);
   const croppedBuffer = await sharp(maskedWorkBuffer)
-    .composite([...labelInputs, ...markerInputs])
+    .composite(inputs)
     .extract({
       left: 0,
       top: WORK_IMAGE_CROP_TOP,
@@ -894,20 +581,15 @@ async function generateLegacyOgImage(point) {
     })
     .jpeg({ quality: 90 })
     .toBuffer();
-  const outputBuffer = await sharp(croppedBuffer)
-    .composite(logoInput ? [logoInput] : [])
-    .jpeg({ quality: 80 })
-    .toBuffer();
-  await fs.writeFile(point.ogImagePath, outputBuffer);
+  return writeJpeg(sharp(croppedBuffer).composite(logoInput ? [logoInput] : []), point.ogImagePath, compactOg);
 }
 
 async function generateLegacyFallbackOgImage(point) {
-  const iconPath = await resolveIconPath(point.typeInfo);
   const logoInput = await brandCompositeInput();
-  const markerInputs = await markerCompositeInputs(point, iconPath);
+  const inputs = overlays(point);
   const maskedWorkBuffer = await applyWorkMapMask(await createMapPatternBackground());
   const croppedBackground = await sharp(maskedWorkBuffer)
-    .composite(markerInputs)
+    .composite(inputs)
     .extract({
       left: 0,
       top: WORK_IMAGE_CROP_TOP,
@@ -916,161 +598,191 @@ async function generateLegacyFallbackOgImage(point) {
     })
     .jpeg({ quality: 90 })
     .toBuffer();
-  const outputBuffer = await sharp(croppedBackground)
-    .composite(logoInput ? [logoInput] : [])
-    .jpeg({ quality: 80 })
-    .toBuffer();
-  await fs.writeFile(point.ogImagePath, outputBuffer);
+  return writeJpeg(sharp(croppedBackground).composite(logoInput ? [logoInput] : []), point.ogImagePath, compactOg);
 }
 
 export async function generateOgImage(point) {
-  if (useLegacyOgPipeline) return generateLegacyOgImage(point);
-
-  const region = point.region;
-  const tileZoom = getOgTileZoom(point);
-  const centerPixel = markerToTileImagePixel(point.marker, region, tileZoom);
-  const markerCenter = tileImagePixelToOgPixel(centerPixel, centerPixel);
-  const mainTileComposites = [];
-  const layerTileComposites = [];
-  const suffix = tileSuffixForTier(point.marker.tier);
-  for (const [x, y] of getOgTileOffsets()) {
-    await addTileComposite(mainTileComposites, point.regionKey, tileZoom, centerPixel, 0, x, y, '');
-    if (suffix) {
-      await addTileComposite(layerTileComposites, point.regionKey, tileZoom, centerPixel, point.marker.tier, x, y);
-    }
-  }
-
-  const mapTileComposites = suffix
-    ? [{
-        input: await sharp({
-          create: {
-            width: SAMPLE_IMAGE_WIDTH,
-            height: SAMPLE_IMAGE_HEIGHT,
-            channels: 4,
-            background: { r: 0, g: 0, b: 0, alpha: 0 },
-          },
-        })
-          .composite(mainTileComposites)
-          .modulate({ brightness: 0.5 })
-          .png()
-          .toBuffer(),
-        left: 0,
-        top: 0,
-      }, ...layerTileComposites]
-    : mainTileComposites;
-
-  const iconPath = await resolveIconPath(point.typeInfo);
-  const logoInput = await brandCompositeInput();
-  const labelInputs = await labelCompositeInputs(point, centerPixel, tileZoom);
-  const markerInputs = await markerCompositeInputs({ ...point, overlayCenter: markerCenter }, iconPath);
-  // Keep the tile stage lossless. The old pipeline encoded this intermediate
-  // as JPEG before resizing and masking, which compounded image loss.
-  const samplePattern = await createMapPatternSampleRaw();
-  const sampleBackground = await toRaw(sharpFromRaw(samplePattern)
-    .composite(mapTileComposites)
-  );
-  const workBackground = await toRaw(sharpFromRaw(sampleBackground)
-    .resize(WORK_IMAGE_WIDTH, WORK_IMAGE_HEIGHT, { fit: 'fill' }));
-  const maskedWork = await toRaw(sharpFromRaw(workBackground)
-    .composite([{ input: await workMapMaskInput(), left: 0, top: 0 }])
-  );
-  const cropped = await toRaw(sharpFromRaw(maskedWork)
-    .composite([...labelInputs, ...markerInputs])
-    .extract({
-      left: 0,
-      top: WORK_IMAGE_CROP_TOP,
-      width: IMAGE_WIDTH,
-      height: IMAGE_HEIGHT,
-    }));
-  let pipeline = sharpFromRaw(cropped);
-  if (logoInput) pipeline = pipeline.composite([logoInput]);
-  await fs.writeFile(point.ogImagePath, await pipeline.jpeg({ quality: 80 }).toBuffer());
+  await prepareArtwork([artworkPoint(point)], labelRows, sharp);
+  return renderOgImage(point);
 }
 
-export async function generateFallbackOgImage(point) {
+async function frameBackground() {
+  const crop = { left: 0, top: WORK_IMAGE_CROP_TOP, width: IMAGE_WIDTH, height: IMAGE_HEIGHT };
+  const background = await cachedRender('pattern:og', async () => toRaw(sharpFromRaw(await createMapPatternSampleRaw())
+    .removeAlpha().resize(WORK_IMAGE_WIDTH, WORK_IMAGE_HEIGHT, { fit: 'fill' }).extract(crop)));
+  const mask = await cachedRender('mask:cropped', async () =>
+    sharp(await workMapMaskInput()).extract(crop).extractChannel('alpha').raw().toBuffer());
+  return { background, mask };
+}
+
+async function frameLayers(point, withSources = false) {
+  const { tileZoom, centerPixel, main, floor } = tileLayers(point);
+  const tiles = await Promise.all([...main, ...floor].map(async (tile, index) => {
+    const left = Math.round(tile.left * SAMPLE_TO_WORK_SCALE);
+    const top = Math.round(tile.top * SAMPLE_TO_WORK_SCALE) - WORK_IMAGE_CROP_TOP;
+    if (left >= IMAGE_WIDTH || top >= IMAGE_HEIGHT || left + outputTileSize <= 0 || top + outputTileSize <= 0) return;
+    const source = withSources ? await readTile(tile.input) : undefined;
+    if (withSources ? !source : !await cachedPathExists(tile.input)) return;
+    return { file: tile.input, source, dim: floor.length > 0 && index < main.length, left, top };
+  }));
+  const inputs = overlays(point, centerPixel, tileZoom);
+  const logo = await brandCompositeInput();
+  if (logo) inputs.push(logo);
+  return { tiles: tiles.filter(Boolean), overlays: inputs };
+}
+
+const freeFrames = [];
+
+async function renderOgImage(point, artworkReady) {
+  await artworkReady;
+  if (useLegacyOgPipeline) return generateLegacyOgImage(point);
+  const { background, mask } = await frameBackground();
+  const scene = await frameLayers(point);
+  const tiles = await Promise.all(scene.tiles.map(async tile => ({ ...tile, ...await scaledTile(tile.file, tile.dim) })));
+  const top = await Promise.all(scene.overlays.map(decodeOverlay));
+  const frame = freeFrames.pop() ?? Buffer.allocUnsafe(background.data.length);
+  background.data.copy(frame);
+  for (const tile of tiles) if (tile) blit(frame, IMAGE_WIDTH, IMAGE_HEIGHT, tile);
+  darken(frame, mask);
+  for (const overlay of top) {
+    blit(frame, IMAGE_WIDTH, IMAGE_HEIGHT, overlay);
+  }
+  try {
+    return await writeJpeg(sharp(frame, { raw: rawOptions(background) }), point.ogImagePath, compactOg);
+  } finally {
+    if (freeFrames.length < seoOgConcurrency) freeFrames.push(frame);
+  }
+}
+
+const noLabels = [];
+export function generateFallbackOgImage(point) {
+  return renderFallbackOgImage(point, prepareArtwork([artworkPoint(point)], () => noLabels, sharp));
+}
+
+async function renderFallbackOgImage(point, artworkReady) {
+  await artworkReady;
   if (useLegacyOgPipeline) return generateLegacyFallbackOgImage(point);
 
-  const iconPath = await resolveIconPath(point.typeInfo);
   const logoInput = await brandCompositeInput();
-  const markerInputs = await markerCompositeInputs(point, iconPath);
+  const inputs = overlays(point);
   const workPattern = await createMapPatternRaw();
   const maskedWork = await toRaw(sharpFromRaw(workPattern)
     .composite([{ input: await workMapMaskInput(), left: 0, top: 0 }])
   );
-  const cropped = await toRaw(sharpFromRaw(maskedWork)
-    .composite(markerInputs)
-    .extract({
-      left: 0,
-      top: WORK_IMAGE_CROP_TOP,
-      width: IMAGE_WIDTH,
-      height: IMAGE_HEIGHT,
-    }));
-  let pipeline = sharpFromRaw(cropped);
-  if (logoInput) pipeline = pipeline.composite([logoInput]);
-  await fs.writeFile(point.ogImagePath, await pipeline.jpeg({ quality: 80 }).toBuffer());
+  const pipeline = sharpFromRaw(maskedWork)
+    .extract({ left: 0, top: WORK_IMAGE_CROP_TOP, width: IMAGE_WIDTH, height: IMAGE_HEIGHT })
+    .composite(logoInput ? [...inputs, logoInput] : inputs);
+  return writeJpeg(pipeline, point.ogImagePath, compactOg);
 }
 
-function buildTilePathsForPoint(point) {
-  const region = point.region;
-  const tileZoom = getOgTileZoom(point);
-  const centerPixel = markerToTileImagePixel(point.marker, region, tileZoom);
-  const suffix = tileSuffixForTier(point.marker.tier);
-  const offsets = getOgTileOffsets();
-  return offsets.flatMap(([x, y]) => {
-    const tileX = Math.floor((centerPixel.x + x) / TILE_IMAGE_SIZE);
-    const tileY = Math.floor((centerPixel.y + y) / TILE_IMAGE_SIZE);
-    const main = path.resolve(CLIPS_DIR, point.regionKey, String(tileZoom), `${tileX}_${tileY}.webp`);
-    if (!suffix) return [main];
-    const layer = path.resolve(CLIPS_DIR, point.regionKey, String(tileZoom), `${tileX}_${tileY}${suffix}.webp`);
-    return [main, layer];
-  });
+const useFrameWorkers = (points, fallback) => points.length >= 128 && !fallback && !useLegacyOgPipeline;
+
+export async function prepareOgBatch(points, fallback = false) {
+  const [, nativePath] = await Promise.all([
+    prepareArtwork(points.map(artworkPoint), fallback ? () => noLabels : labelRows, sharp),
+    useFrameWorkers(points, fallback) ? nativeRenderer() : null,
+  ]);
+  return { nativePath };
 }
 
-export async function generateOgImagesInParallel(points, onGenerated) {
+export async function generateOgImagesInParallel(points, onGenerated, { fallback = false, prepared, repack } = {}) {
   if (points.length === 0) return;
 
+  const total = points.length;
+  let completed = 0;
+  const generated = async (point, digest) => {
+    const count = ++completed;
+    if (count === total || count % 250 === 0) console.log(`[seo] generated ${count}/${total} point images`);
+    await onGenerated?.(point, count, digest);
+  };
+  if (repack?.size) {
+    const nativePath = await nativeRenderer();
+    if (nativePath) {
+      const retries = await renderBatches(points.filter(point => repack.has(point.token)), seoOgConcurrency, {
+        nativePath, repack: true, width: IMAGE_WIDTH, height: IMAGE_HEIGHT,
+      }, point => ({ file: point.ogImagePath, digest: repack.get(point.token) }), generated);
+      points = [...points.filter(point => !repack.has(point.token)), ...retries];
+      if (!points.length) return;
+    }
+  }
+  // Group nearby tiles across floors. Reuse surface and dimmed pixels while the
+  // small spatial block stays in a worker's cache.
+  const ordered = fallback ? points : points.map(point => {
+    const scale = 2 ** getOgTileZoom(point) / (4 * LEAFLET_TILE_SIZE);
+    return { point, row: Math.floor(-point.marker.pos[0] * scale), col: Math.floor(point.marker.pos[1] * scale) };
+  }).sort((a, b) => a.point.regionKey.localeCompare(b.point.regionKey)
+    || a.row - b.row || a.col - b.col || a.point.marker.tier - b.point.marker.tier
+    || a.point.marker.pos[1] - b.point.marker.pos[1]).map(entry => entry.point);
   const workerCount = Math.min(seoOgConcurrency, points.length);
   let nextIndex = 0;
-  let completed = 0;
 
   console.log(`[seo] generating point images in parallel: concurrency=${workerCount}`);
 
+  const artworkReady = prepared ?? prepareOgBatch(points, fallback);
+  const render = fallback ? renderFallbackOgImage : renderOgImage;
+  if (useFrameWorkers(points, fallback)) {
+    const [{ background, mask }, { nativePath }] = await Promise.all([frameBackground(), artworkReady]);
+    console.log('[seo] frame encoder:', nativePath ? 'native' : 'Sharp', compactOg ? '(compact)' : '(fast)');
+    return renderBatches(ordered, workerCount, {
+      background: share(background.data), mask: share(mask), width: IMAGE_WIDTH, height: IMAGE_HEIGHT,
+      nativePath, tileSize: outputTileSize, compact: compactOg, sharpConcurrency,
+    }, async point => {
+      const scene = await frameLayers(point, true);
+      const overlays = await Promise.all(scene.overlays.map(async entry => {
+        const layer = await decodeOverlay(entry);
+        return { ...layer, input: share(layer.input) };
+      }));
+      return { file: point.ogImagePath, tiles: scene.tiles, overlays };
+    }, generated);
+  }
   const workers = Array.from({ length: workerCount }, async () => {
     while (nextIndex < points.length) {
-      const point = points[nextIndex];
+      const point = ordered[nextIndex];
       nextIndex += 1;
-      await generateOgImage(point);
-      completed += 1;
-      const completedCount = completed;
-      if (completedCount === points.length || completedCount % 250 === 0) {
-        console.log(`[seo] generated ${completedCount}/${points.length} point images`);
-      }
-      await onGenerated?.(point, completedCount);
+      const digest = await render(point, artworkReady);
+      await generated(point, digest);
     }
   });
 
-  await Promise.all(workers);
+  await Promise.all([artworkReady, ...workers]);
+}
+
+export function reusableJpeg(previous, signature) {
+  return compactOg && !shouldForceImages && !shouldForceAllImages &&
+    previous?.signature === signature && !previous.compact ? previous.jpegDigest : undefined;
 }
 
 export async function buildOgWorklist(points, sharedOgFingerprints, previousOgState) {
   const worklist = [];
+  const repack = new Map();
   const nextState = {
     version: SEO_STATE_VERSION,
     fingerprintVersion: FILE_FINGERPRINT_VERSION,
     renderVersion: OG_RENDER_SIGNATURE_VERSION,
     entries: {},
   };
-  for (const point of points) {
-    const signature = await buildOgSignature(point, sharedOgFingerprints);
-    nextState.entries[point.token] = { signature };
-    if (
-      shouldForceImages
-      || shouldForceAllImages
-      || previousOgState.entries?.[point.token]?.signature !== signature
-      || !(await pathExists(point.ogImagePath))
-    ) {
-      worklist.push(point);
+  // Bound open files while allowing independent fingerprints to overlap.
+  for (let i = 0; i < points.length; i += 32) {
+    const batch = points.slice(i, i + 32);
+    const entries = await Promise.all(batch.map(async point => {
+      const signature = await buildOgSignature(point, sharedOgFingerprints);
+      const previous = previousOgState.entries?.[point.token];
+      const fresh = previous?.signature === signature;
+      const digest = reusableJpeg(previous, signature);
+      if (digest) repack.set(point.token, digest);
+      const render = shouldForceImages || shouldForceAllImages || !fresh ||
+        (compactOg && !previous?.compact) || !await pathExists(point.ogImagePath);
+      // Refresh only records what is already on disk; it never upgrades a JPEG's encoding.
+      const keepCompact = fresh && previous?.compact;
+      const compact = render && !shouldRefreshOgStateOnly ? compactOg : keepCompact;
+      const entry = compact ? { signature, compact: true } : { signature };
+      if (fresh && (!render || shouldRefreshOgStateOnly) && previous.jpegDigest) entry.jpegDigest = previous.jpegDigest;
+      return { point, render, entry };
+    }));
+    for (const { point, entry, render } of entries) {
+      nextState.entries[point.token] = entry;
+      if (render) worklist.push(point);
     }
   }
-  return { worklist, nextState };
+  return { worklist, nextState, repack };
 }

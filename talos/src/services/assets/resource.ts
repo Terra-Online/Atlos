@@ -1,4 +1,5 @@
 /* global __ASSETS_HOST, __APP_VERSION__ */
+import { itemIconGroup } from './markerKeys.js';
 import { resolveFileContentLocale } from '@/lib/i18n/lang';
 
 // Access global objects or environment variables to avoid direct references to potentially undefined variables
@@ -49,10 +50,7 @@ export const getTileResourceUrl = (path: string, source: TileSource = 'clips') =
 // remove get MarkerIconUrl - use getItemIconUrl with _spot suffix instead
 export const getItemIconUrl = (key:string, ext = 'webp') => {
     if (!key) return '';
-    if (key.endsWith('_spot')) {
-        return getResourceUrl('marker', key, ext);
-    }
-    return getResourceUrl('item', key, ext);
+    return getResourceUrl(itemIconGroup(key), key, ext);
 };
 export const getCtgrIconUrl = (key:string, ext = 'svg') =>
     getResourceUrl('category', key, ext);
