@@ -82,7 +82,7 @@ const ScaleDesktop = ({ map, pipMap }: { map: ZoomMap; pipMap?: L.Map }) => {
         const handleZoomStart = () => {
             isZoomingRef.current = true;
         };
-        const handleZoomAnim = (e: L.LeafletEvent) => {
+        const handleZoomAnim = (e: { zoom?: number }) => {
             if (isZoomingRef.current && 'zoom' in e && typeof e.zoom === 'number') {
                 const currentZoom = e.zoom;
                 const scale = calculateScale(

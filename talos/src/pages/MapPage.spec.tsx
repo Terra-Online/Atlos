@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MapPage from './MapPage';
+import * as planar from './map/planar';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { useUserGuideStore } from '@/store/userGuide';
 import { useLayerStore } from '@/store/layer';
@@ -50,7 +51,6 @@ vi.mock('@/pages/userGuide/UserGuide', async () => {
 vi.mock('@/pages/settings/useShortcuts', () => ({ useKeyboardShortcuts: vi.fn() }));
 vi.mock('@/services/map/selection/useMapMultiSelect', () => ({ useMapMultiSelect: vi.fn() }));
 vi.mock('@/pages/map/useLocator', () => ({ useLocator: vi.fn() }));
-vi.mock('@/store/locator', () => ({ useLocatorStore: (select: (state: { authOpen: boolean }) => boolean) => select({ authOpen: false }) }));
 vi.mock('@/platform/device', () => ({ DESKTOPER_BREAKPOINT: 1280, DESKTOPEST_BREAKPOINT: 1600,
     useDevice: () => ({ isDesktop: scene.desktop, isMobile: scene.mobile, isPictureInPicture: scene.pip, width: scene.width, height: scene.height }),
     useAppViewport: () => ({ isPipUiTooSmall: false, isPipCompact: false }) }));
@@ -80,12 +80,35 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useUserGuideStore.setState(guideState, true); scene.map?.remove(); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
-it('keeps the Layers switch selected and allows returning to the map before scene controls arrive', () => {
+it('keeps the Layers switch selected and allows returning to the map before scene controls arrive', async () => {
     scene.renderSwitches = true;
     render(<MapPage initialLayerScope={{ regionKey: 'Valley_4', subregionKey: 'VL_5', layerMode: 'region' }} />);
     const switches = within(screen.getByTestId('switches'));
     expect(switches.getByRole('button', { name: translateUI('mapControls.layerPreview'), pressed: true })).toBeTruthy();
-    fireEvent.click(switches.getByRole('button', { name: translateUI('mapControls.mainMap') }));
+    await act(async () => {
+        fireEvent.click(switches.getByRole('button', { name: translateUI('mapControls.mainMap') }));
+        await vi.dynamicImportSettled();
+    });
+    expect(screen.getByTestId('map')).toBeTruthy();
+});
+
+it.each(['map', 'satellite'] as const)('starts only the selected %s subregion tiles on a direct click', async (view) => {
+    scene.renderSwitches = true;
+    const tiles: HTMLImageElement[] = [];
+    const requests = vi.spyOn(HTMLImageElement.prototype, 'src', 'set').mockImplementation(function (this: HTMLImageElement) {
+        tiles.push(this);
+    });
+    render(<MapPage initialLayerScope={{ regionKey: 'Valley_4', subregionKey: 'VL_1', layerMode: 'region' }} />);
+    expect(requests).not.toHaveBeenCalled();
+    const label = view === 'map' ? 'mapControls.mainMap' : 'mapControls.satellite';
+    await act(async () => {
+        fireEvent.click(within(screen.getByTestId('switches')).getByRole('button', { name: translateUI(label) }));
+        const source = view === 'map' ? 'clips' : 'satellite';
+        expect(requests.mock.calls.map(([url]) => new URL(url, location.href).pathname)).toEqual(
+            ['4_6', '3_6', '4_5', '3_5'].map(tile => `/${source}/Valley_4/1/${tile}.webp`));
+        expect(tiles.every(image => image.fetchPriority === 'high')).toBe(true);
+        await vi.dynamicImportSettled();
+    });
     expect(screen.getByTestId('map')).toBeTruthy();
 });
 
@@ -93,7 +116,7 @@ it('pans desktop maps only on sidebar toggles without detaching camera constrain
     const map = scene.map!;
     const pan = vi.spyOn(map, 'panBy').mockReturnValue(map);
     const setBounds = vi.spyOn(map, 'setMaxBounds');
-    render(<MapPage />);
+    render(<MapPage initialPlanar={planar} />);
     expect(pan).not.toHaveBeenCalled();
     act(() => useUiPrefsStore.getState().setSidebarOpen(true));
     expect(pan).toHaveBeenLastCalledWith([-250, 0], expect.objectContaining({ animate: true }));
@@ -111,14 +134,14 @@ it.each([false, true])('does not pan a mobile map or a wide view (desktop=%s)', 
     scene.mobile = !desktop;
     if (desktop) scene.map!.setZoom(1);
     const pan = vi.spyOn(scene.map!, 'panBy');
-    render(<MapPage />);
+    render(<MapPage initialPlanar={planar} />);
     act(() => useUiPrefsStore.getState().setSidebarOpen(true));
     expect(pan).not.toHaveBeenCalled();
 });
 
 it('coordinates UI visibility and guide readiness without unmounting the map', async () => {
     vi.useFakeTimers();
-    render(<MapPage />);
+    render(<MapPage initialPlanar={planar} />);
     const map = screen.getByTestId('map');
     fireEvent.click(screen.getByRole('button', { name: 'Toggle UI' }));
     expect(screen.getByTestId('overlay').dataset.visible).toBe('false');
@@ -135,7 +158,7 @@ it('coordinates UI visibility and guide readiness without unmounting the map', a
 it('contains map render errors while keeping the sidebar and UI available', () => {
     scene.fail = true;
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-    render(<MapPage />);
+    render(<MapPage initialPlanar={planar} />);
     expect(screen.queryByTestId('map')).toBeNull();
     expect(screen.getByTestId('sidebar')).toBeTruthy();
     expect(screen.getByTestId('overlay')).toBeTruthy();
@@ -143,7 +166,7 @@ it('contains map render errors while keeping the sidebar and UI available', () =
 });
 
 it('owns global Safari gesture prevention and releases it on unmount', () => {
-    const view = render(<MapPage />);
+    const view = render(<MapPage initialPlanar={planar} />);
     const gesture = new Event('gesturestart', { bubbles: true, cancelable: true });
     fireEvent(document.body, gesture);
     expect(gesture.defaultPrevented).toBe(true);
@@ -163,7 +186,7 @@ it.each([true, false])('skips mounting UserGuide on startup when welcome is alre
     scene.desktop = desktop;
     scene.mobile = !desktop;
     useUserGuideStore.setState({ stepCompleted: { [desktop ? 'STEP-0_welcome' : 'MSTEP-0_welcome']: true } });
-    render(<MapPage />);
+    render(<MapPage initialPlanar={planar} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(50); await vi.dynamicImportSettled(); });
     expect(screen.queryByText('Guide ready')).toBeNull();
     expect(screen.getByTestId('overlay').dataset.guideReady).toBe('true');
@@ -176,11 +199,11 @@ it.each([true, false])('skips mounting UserGuide on startup when welcome is alre
 it('keeps the desktop welcome record on tablets and does not auto-open on a later mobile resize', async () => {
     scene.desktop = false;
     useUserGuideStore.setState({ stepCompleted: { 'STEP-0_welcome': true } });
-    const page = render(<MapPage />);
+    const page = render(<MapPage initialPlanar={planar} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(50); await vi.dynamicImportSettled(); });
     expect(screen.queryByText('Guide ready')).toBeNull();
     scene.mobile = true;
-    page.rerender(<MapPage />);
+    page.rerender(<MapPage initialPlanar={planar} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(50); await vi.dynamicImportSettled(); });
     expect(screen.queryByText('Guide ready')).toBeNull();
     expect(screen.getByTestId('overlay').dataset.guideReady).toBe('true');
@@ -193,7 +216,7 @@ it('suspends the mobile drawer in Layers and restores its previous snap on retur
     scene.height = 844;
     scene.touch = true;
     useUiPrefsStore.setState({ mobileDrawerSnapIndex: 2 });
-    const view = render(<MapPage />);
+    const view = render(<MapPage initialPlanar={planar} />);
     expect(screen.getByTestId('sidebar')).toBeTruthy();
 
     await act(async () => { fireEvent.click(screen.getByText('Open Layers')); await vi.dynamicImportSettled(); });
@@ -206,22 +229,22 @@ it('suspends the mobile drawer in Layers and restores its previous snap on retur
     scene.height = 390;
     const media = { matches: true };
     vi.stubGlobal('matchMedia', (query: string) => query === '(pointer: coarse) and (hover: none)' ? media : { matches: false });
-    view.rerender(<MapPage />);
+    view.rerender(<MapPage initialPlanar={planar} />);
     expect(screen.queryByTestId('sidebar')).toBeNull();
 
     media.matches = false;
-    view.rerender(<MapPage />);
+    view.rerender(<MapPage initialPlanar={planar} />);
     expect(screen.getByTestId('sidebar')).toBeTruthy();
     media.matches = true;
     scene.pip = true;
-    view.rerender(<MapPage />);
+    view.rerender(<MapPage initialPlanar={planar} />);
     expect(screen.getByTestId('sidebar')).toBeTruthy();
 
     scene.pip = false;
     scene.mobile = true;
     scene.width = 390;
     scene.height = 844;
-    view.rerender(<MapPage />);
+    view.rerender(<MapPage initialPlanar={planar} />);
     expect(screen.queryByTestId('sidebar')).toBeNull();
 
     fireEvent.click(screen.getByText('Open Dijiang'));
@@ -231,7 +254,7 @@ it('suspends the mobile drawer in Layers and restores its previous snap on retur
 
 it('restores Diorama after leaving Layers and lets history and point preview override the scene', async () => {
     useLayerStore.setState({ regionViews: { Valley_4: 'layers' }, layerModes: { Valley_4: 'dial' } });
-    render(<MapPage />);
+    render(<MapPage initialPlanar={planar} />);
     await act(async () => { fireEvent.click(screen.getByText('Open Layers')); await vi.dynamicImportSettled(); });
     expect(screen.getByTestId('layers').dataset.mode).toBe('dial');
     const overview = window.history.state;
@@ -255,7 +278,7 @@ it('restores Diorama after leaving Layers and lets history and point preview ove
 it('keeps a programmatic planar region jump separate from the target’s saved Layers view', () => {
     useLayerStore.setState({ satellite: true, regionViews: { Valley_4: 'satellite', Wuling: 'layers' },
         layerModes: { Wuling: 'mesh' } });
-    render(<MapPage />);
+    render(<MapPage initialPlanar={planar} />);
     act(() => useRegion.getState().setCurrentRegion('Wuling'));
     expect(screen.getByTestId('map')).toBeTruthy();
     expect(readMapHistory(window.history.state)).toEqual({
@@ -268,7 +291,7 @@ it('keeps a programmatic planar region jump separate from the target’s saved L
 
 it('updates the top-level scope on the mounted Layers surface and still handles popstate', async () => {
     useLayerStore.setState({ layerModes: { Valley_4: 'dial' } });
-    render(<MapPage />);
+    render(<MapPage initialPlanar={planar} />);
     await act(async () => { fireEvent.click(screen.getByText('Open Layers')); await vi.dynamicImportSettled(); });
     const mounted = screen.getByTestId('layers');
     const prior = window.history.state as Parameters<typeof readMapHistory>[0];

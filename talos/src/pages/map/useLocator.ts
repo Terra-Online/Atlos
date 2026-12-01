@@ -1,13 +1,9 @@
-import { ensureMapPane } from '@/services/map/panes';
 import { useEffect, useRef, useState } from 'react';
-import L from 'leaflet';
+import type L from 'leaflet';
+import type { bindPlanarLocator } from './planarLocator';
 import { useAuthStore } from '@/store/auth';
-import useRegion from '@/store/region';
-import { REGION_DICT } from '@/data/map';
-import { createTrackerMarker, setTrackerBearing } from '@/services/map/locatorMarker';
-import { LOCATOR_RETURN_CURRENT_EVENT, locatorMovement, useLocatorStore, type LocatorConfirmation,
+import { locatorMovement, useLocatorStore, type LocatorConfirmation,
     type LocatorPosition } from '@/store/locator';
-import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import {
     EFBackendError,
     getEFPosition,
@@ -15,13 +11,12 @@ import {
     type EFPositionSocketMessage,
 } from '@/services/endfield';
 import type { PositionResponse } from '@/services/endfield';
-import { convertEFPosition, type EFLocatorPosition } from '@/services/endfield';
+import { convertEFPosition } from '@/services/endfield';
 import {
     LOCATOR_CONFIG_UPDATED_EVENT,
     readEFTrackerConf,
     saveEFTrackerConf,
 } from '@/services/endfield';
-import styles from '@/services/map/locatorMarker.module.scss';
 import { selectLocatorRecovery } from '@/pages/map/locatorRecovery';
 
 type TrackerConfig = {
@@ -34,55 +29,11 @@ type TrackerConfig = {
     intervalMs?: number;
 };
 
-const ensureTrackerPane = (map: L.Map) => ensureMapPane(map, 'locator');
-
-
 const parseTrackerConfig = (): TrackerConfig | null => {
     const parsed = readEFTrackerConf();
     if (!parsed || !parsed.enabled) return null;
     return parsed;
 };
-
-const convertGamePosition = (
-    locator: EFLocatorPosition,
-): { latLng: L.LatLng; mapX: number; mapZ: number; mode: string } => {
-    return {
-        latLng: L.latLng(locator.mapZ, locator.mapX),
-        mapX: locator.mapX,
-        mapZ: locator.mapZ,
-        mode: locator.mode,
-    };
-};
-
-const stopTrackerPulse = (marker: L.Marker): void => {
-    marker.getElement()
-        ?.querySelector(`.${styles.pulsing}`)
-        ?.classList.remove(styles.pulsing);
-};
-
-const calculateTrackerBearing = (map: L.Map, from: L.LatLng, to: L.LatLng): number | null => {
-    const fromPoint = map.latLngToLayerPoint(from);
-    const toPoint = map.latLngToLayerPoint(to);
-    const dx = toPoint.x - fromPoint.x;
-    const dy = toPoint.y - fromPoint.y;
-    if ((dx * dx + dy * dy) < 0.25) return null;
-
-    return Math.atan2(dy, dx) * (180 / Math.PI) + 90;
-};
-
-const lerp = (from: number, to: number, alpha: number): number => from + (to - from) * alpha;
-
-type AnimationState = {
-    rafId: number | null;
-    running: boolean;
-    from: L.LatLng | null;
-    to: L.LatLng | null;
-    startTime: number;
-    keepCentered: boolean;
-};
-
-const getPositionSceneKey = ({ mapId, levelId }: Pick<LocatorPosition, 'mapId' | 'levelId'>): string =>
-    `${mapId}\n${levelId}`;
 
 let positionSequence = 0;
 
@@ -92,10 +43,6 @@ const startTrackingIfOff = () => {
 };
 
 const DEFAULT_LOCATOR_INTERVAL_MS = 1000;
-const LOCATOR_TARGET_ZOOM = 3;
-const LOCATOR_FOLLOW_CENTER_RATIO = 0.25;
-const LOCATOR_MOVE_ANIMATION_MS = 900;
-const LOCATOR_POSITION_EPSILON = 0.0001;
 const POSITION_UNAVAILABLE_RETRY_MS = 5000;
 const EXPIRED_CREDENTIAL_RETRY_MS = 1000;
 const LOCATOR_SOCKET_RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
@@ -151,11 +98,6 @@ const errKind = (error: EFBackendError): UpKind | null => {
         : null;
 };
 
-const hasLocatorPositionChanged = (from: L.LatLng, to: L.LatLng): boolean => (
-    Math.abs(from.lat - to.lat) > LOCATOR_POSITION_EPSILON
-    || Math.abs(from.lng - to.lng) > LOCATOR_POSITION_EPSILON
-);
-
 const showErr = (error: EFBackendError): void => {
     const code = errCode(error);
     if (code === null) {
@@ -170,7 +112,7 @@ const showErr = (error: EFBackendError): void => {
     }
 };
 
-export function useLocator(planarMap: L.Map | undefined, positionOnly = false): void {
+export function useLocator(planarMap: L.Map | undefined, positionOnly = false, bindPlanar?: typeof bindPlanarLocator): void {
     const map = positionOnly ? undefined : planarMap;
     const [configVersion, setConfigVersion] = useState(0);
     const ownerVersion = useAuthStore((state) => state.sessionOwnerVersion);
@@ -183,26 +125,8 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
     const socketReconnectAttemptRef = useRef(0);
     const sessionGenerationRef = useRef(0);
     const initialConnectionBannerShownRef = useRef(false);
-    const trackerLayerRef = useRef<L.LayerGroup | null>(null);
-    const markerRef = useRef<L.Marker | null>(null);
-    const lastSyncedRegionRef = useRef<string | null>(null);
-    const lastSyncedSubregionRef = useRef<string | null>(null);
-    const lastSceneKeyRef = useRef<string | null>(null);
+    const synced = useRef<{ region: string | null; subregion: string | null }>({ region: null, subregion: null });
     const requestedConfirmations = useRef(new WeakSet<LocatorPosition>());
-    const pendingLocatorFocusRef = useRef<L.LatLng | null>(null);
-    const currentLocatorRegionRef = useRef<string | null>(null);
-    const programmaticViewChangeRef = useRef(false);
-    const programmaticViewTimeoutRef = useRef<number | null>(null);
-    const hasCenteredOnFirstUpdateRef = useRef(false);
-    const animationRef = useRef<AnimationState>({
-        rafId: null,
-        running: false,
-        from: null,
-        to: null,
-        startTime: 0,
-        keepCentered: false,
-    });
-
     useEffect(() => {
         const onConfigUpdated = () => {
             sessionGenerationRef.current += 1;
@@ -259,15 +183,6 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
         const updateSocketTicket = (ticket: string | null | undefined) => {
             socketTicketRef.current = ticket ?? null;
             socketTicketIssuedAtRef.current = ticket ? Date.now() : 0;
-        };
-
-        const cleanupAnimation = () => {
-            const state = animationRef.current;
-            if (state.rafId !== null) {
-                cancelAnimationFrame(state.rafId);
-                state.rafId = null;
-            }
-            state.running = false;
         };
 
         const cleanupPolling = (reason = 'locator stopped') => {
@@ -332,247 +247,8 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
             return false;
         };
 
-        const isLocatorRegionVisible = (regionKey = currentLocatorRegionRef.current): boolean => {
-            if (!regionKey) return true;
-            return useRegion.getState().currentRegionKey === regionKey;
-        };
-
-        const syncTrackerLayerVisibility = (regionKey = currentLocatorRegionRef.current) => {
-            const layer = trackerLayerRef.current;
-            if (!map || !layer) return;
-            if (isLocatorRegionVisible(regionKey)) {
-                if (!map.hasLayer(layer)) {
-                    layer.addTo(map);
-                }
-                return;
-            }
-            if (map.hasLayer(layer)) {
-                layer.remove();
-            }
-        };
-
-        const releaseProgrammaticViewChange = () => {
-            programmaticViewChangeRef.current = false;
-            map?.off('moveend', releaseProgrammaticViewChange);
-            if (programmaticViewTimeoutRef.current !== null) {
-                window.clearTimeout(programmaticViewTimeoutRef.current);
-                programmaticViewTimeoutRef.current = null;
-            }
-        };
-
-        const focusLocatorPosition = (target: L.LatLng) => {
-            if (!map) return;
-            releaseProgrammaticViewChange();
-            programmaticViewChangeRef.current = true;
-            const targetZoom = Math.min(LOCATOR_TARGET_ZOOM, map.getMaxZoom());
-            map.once('moveend', releaseProgrammaticViewChange);
-            programmaticViewTimeoutRef.current = window.setTimeout(releaseProgrammaticViewChange, 1500);
-            map.flyTo(target, targetZoom, {
-                animate: true,
-                duration: 0.9,
-            });
-        };
-
-        const panLocatorIntoCenterBand = (target: L.LatLng) => {
-            if (!map) return;
-            if (useLocatorStore.getState().viewMode !== 'tracking') return;
-            if (!isLocatorRegionVisible()) return;
-
-            const size = map.getSize();
-            if (!size.x || !size.y) return;
-
-            const point = map.latLngToContainerPoint(target);
-            const center = size.divideBy(2);
-            const dx = point.x - center.x;
-            const dy = point.y - center.y;
-            const limitX = size.x * LOCATOR_FOLLOW_CENTER_RATIO;
-            const limitY = size.y * LOCATOR_FOLLOW_CENTER_RATIO;
-
-            if (Math.abs(dx) <= limitX && Math.abs(dy) <= limitY) return;
-
-            releaseProgrammaticViewChange();
-            programmaticViewChangeRef.current = true;
-            map.once('moveend', releaseProgrammaticViewChange);
-            programmaticViewTimeoutRef.current = window.setTimeout(releaseProgrammaticViewChange, 1200);
-            map.panTo(target, {
-                animate: true,
-                duration: 0.65,
-            });
-        };
-
-        const keepLocatorAtCenter = (target: L.LatLng) => {
-            if (!map) return;
-            if (useLocatorStore.getState().viewMode !== 'tracking') return;
-            if (!isLocatorRegionVisible()) return;
-
-            releaseProgrammaticViewChange();
-            programmaticViewChangeRef.current = true;
-            map.once('moveend', releaseProgrammaticViewChange);
-            programmaticViewTimeoutRef.current = window.setTimeout(releaseProgrammaticViewChange, 1200);
-            map.panTo(target, {
-                animate: true,
-                duration: 0.45,
-            });
-        };
-
-        const consumePendingLocatorFocus = () => {
-            const target = pendingLocatorFocusRef.current;
-            if (!target) return;
-            pendingLocatorFocusRef.current = null;
-            if (useLocatorStore.getState().viewMode === 'tracking') focusLocatorPosition(target);
-        };
-
-        const consumePlanarFocus = (appliedSubregion?: string) => {
-            const store = useLocatorStore.getState();
-            const target = store.pendingPlanarFocus;
-            if (!map || !target || isRegionSwitching(map)) return;
-            const { currentRegionKey, currentSubregionKey, subregionSwitchRequest } = useRegion.getState();
-            if (currentRegionKey !== target.regionKey ||
-                (target.subregionKey && (currentSubregionKey !== target.subregionKey ||
-                    (subregionSwitchRequest && appliedSubregion !== target.subregionKey)))) return;
-
-            store.setPendingPlanarFocus(null);
-            const latLng = L.latLng(target.lat, target.lng);
-            currentLocatorRegionRef.current = target.regionKey;
-            syncTrackerLayerVisibility();
-            const layer = trackerLayerRef.current;
-            if (layer && !markerRef.current) markerRef.current = createTrackerMarker(ensureTrackerPane(map), latLng).addTo(layer);
-            if (store.lastPosition?.regionKey === target.regionKey) {
-                lastSceneKeyRef.current = getPositionSceneKey(store.lastPosition);
-            }
-            hasCenteredOnFirstUpdateRef.current = true;
-            focusLocatorPosition(latLng);
-        };
-
-        const onRegionSwitched = () => {
-            syncTrackerLayerVisibility();
-            lastSyncedRegionRef.current = null;
-            if (isLocatorRegionVisible() && !useRegion.getState().subregionSwitchRequest) {
-                consumePendingLocatorFocus();
-            }
-            consumePlanarFocus();
-        };
-
-        const markDetachedByUserViewChange = (event: L.LeafletEvent) => {
-            if (!map || config.centerOnPosition || programmaticViewChangeRef.current || !trackerRunningRef.current) return;
-            const store = useLocatorStore.getState();
-            // Leaflet also emits zoomstart during a region or subregion change requested by the locator.
-            if (event.type === 'zoomstart' && (pendingLocatorFocusRef.current || store.pendingPlanarFocus) &&
-                (isRegionSwitching(map) || useRegion.getState().subregionSwitchRequest)) return;
-            if (store.viewMode === 'tracking') store.setViewMode('detached');
-        };
-
-        const returnToCurrentPosition = () => {
-            const lastPosition = useLocatorStore.getState().lastPosition;
-            if (!lastPosition) return;
-            const target = L.latLng(lastPosition.lat, lastPosition.lng);
-            const regionKey = lastPosition.regionKey;
-            const subregionKey = lastPosition.subregionKey;
-            currentLocatorRegionRef.current = regionKey ?? null;
-            pendingLocatorFocusRef.current = target;
-
-            if (subregionKey) {
-                useRegion.getState().requestSubregionSwitch(subregionKey);
-                return;
-            }
-
-            if (regionKey && REGION_DICT[regionKey] && regionKey !== useRegion.getState().currentRegionKey) {
-                useRegion.getState().setCurrentRegion(regionKey);
-                return;
-            }
-
-            pendingLocatorFocusRef.current = null;
-            syncTrackerLayerVisibility(regionKey ?? null);
-            focusLocatorPosition(target);
-        };
-
-        const onSubregionSwitched = (event: L.LeafletEvent & { subregionId?: string }) => {
-            consumePendingLocatorFocus();
-            consumePlanarFocus(event.subregionId);
-        };
-
-        const setTargetPosition = (target: L.LatLng, options?: { keepCentered?: boolean }) => {
-            const marker = markerRef.current;
-            if (!map || !marker) return;
-
-            const keepCentered = Boolean(options?.keepCentered);
-            const state = animationRef.current;
-            const current = marker.getLatLng();
-            const positionChanged = hasLocatorPositionChanged(current, target);
-            if (!positionChanged) {
-                marker.setLatLng(target);
-                return;
-            }
-
-            const bearing = calculateTrackerBearing(map, current, target);
-            if (bearing !== null) {
-                setTrackerBearing(marker, bearing);
-                stopTrackerPulse(marker);
-            }
-
-            state.from = current;
-            state.to = target;
-            state.startTime = performance.now();
-            state.keepCentered = keepCentered;
-
-            if (keepCentered) {
-                releaseProgrammaticViewChange();
-                programmaticViewChangeRef.current = true;
-                programmaticViewTimeoutRef.current = window.setTimeout(
-                    releaseProgrammaticViewChange,
-                    LOCATOR_MOVE_ANIMATION_MS + 300,
-                );
-                if (isLocatorRegionVisible()) {
-                    map.once('moveend', releaseProgrammaticViewChange);
-                    map.panTo(target, {
-                        animate: true,
-                        duration: LOCATOR_MOVE_ANIMATION_MS / 1000,
-                    });
-                }
-            }
-
-            if (state.running) return;
-
-            state.running = true;
-            const animate = (now: number) => {
-                if (disposed) return;
-                const marker = markerRef.current;
-                const anim = animationRef.current;
-                if (!marker || !anim.from || !anim.to) {
-                    anim.running = false;
-                    anim.rafId = null;
-                    return;
-                }
-
-                const durationMs = LOCATOR_MOVE_ANIMATION_MS;
-                const t = Math.min(1, (now - anim.startTime) / durationMs);
-                const eased = 1 - (1 - t) ** 3;
-                const next = L.latLng(
-                    lerp(anim.from.lat, anim.to.lat, eased),
-                    lerp(anim.from.lng, anim.to.lng, eased),
-                );
-                marker.setLatLng(next);
-
-                if (t >= 1) {
-                    if (anim.keepCentered && !isLocatorRegionVisible()) {
-                        releaseProgrammaticViewChange();
-                    }
-                    anim.running = false;
-                    anim.rafId = null;
-                    return;
-                }
-
-                anim.rafId = requestAnimationFrame(animate);
-            };
-
-            state.rafId = requestAnimationFrame(animate);
-        };
-
+        const planar = map && bindPlanar?.(map, config, synced.current, () => trackerRunningRef.current);
         const boot = () => {
-            const pane = map ? ensureTrackerPane(map) : null;
-            const trackerLayer = map ? L.layerGroup().addTo(map) : null;
-            trackerLayerRef.current = trackerLayer;
-
             if (disposed) return;
 
             const applyPositionUpdate = (payload: PositionResponse['data']) => {
@@ -589,11 +265,10 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
                 const mapId = typeof payload.mapId === 'string' ? payload.mapId.trim().toLowerCase() : '';
                 const levelId = typeof payload.levelId === 'string' ? payload.levelId.trim().toLowerCase() : '';
                 const locator = convertEFPosition({ ...payload, mapId, levelId });
-                const converted = convertGamePosition(locator);
-                if (!Number.isFinite(converted.latLng.lat) || !Number.isFinite(converted.latLng.lng)) return;
+                if (!Number.isFinite(locator.mapZ) || !Number.isFinite(locator.mapX)) return;
                 const position: LocatorPosition = {
-                    lat: converted.latLng.lat,
-                    lng: converted.latLng.lng,
+                    lat: locator.mapZ,
+                    lng: locator.mapX,
                     gameX: pos.x,
                     gameY: pos.y,
                     gameZ: pos.z,
@@ -610,90 +285,13 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
                     (position.levelId || position.mapId) !== (detachAnchor.levelId || detachAnchor.mapId);
                 const changedDestination = detachAnchor && lastPosition && position.subregionKey &&
                     position.subregionKey !== detachAnchor.subregionKey && position.subregionKey === lastPosition.subregionKey &&
-                    getPositionSceneKey(position) === getPositionSceneKey(lastPosition);
+                    position.mapId === lastPosition.mapId && position.levelId === lastPosition.levelId;
                 const resume = viewMode === 'detached' && config.centerOnPosition &&
                     ((!positionOnly && map) || changedScene || changedDestination ||
                         (detachAnchor && locatorMovement(detachAnchor, position)));
                 const mode = resume ? 'tracking' : viewMode;
                 useLocatorStore.getState().setLastPosition(position, mode);
-                if (!map || !pane || !trackerLayer) return;
-                currentLocatorRegionRef.current = locator.regionKey;
-                syncTrackerLayerVisibility(locator.regionKey);
-                let marker = markerRef.current;
-                let shouldDeferFocus = false;
-                const sceneKey = getPositionSceneKey(position);
-                const isFirstScene = lastSceneKeyRef.current === null;
-                const sceneChanged = isFirstScene || sceneKey !== lastSceneKeyRef.current;
-
-                if (!marker) {
-                    marker = createTrackerMarker(pane, converted.latLng).addTo(trackerLayer);
-                    markerRef.current = marker;
-                }
-
-                const mappedRegion = locator.regionKey;
-                const tracking = mode === 'tracking';
-                const syncScene = config.locatorSync && tracking && sceneChanged;
-                const shouldFocusScene = Boolean(syncScene
-                    && mappedRegion
-                    && REGION_DICT[mappedRegion]);
-
-                if (syncScene && mappedRegion && REGION_DICT[mappedRegion]) {
-                    const store = useRegion.getState();
-                    const targetRegion = mappedRegion;
-                    if (
-                        targetRegion !== store.currentRegionKey
-                        && targetRegion !== lastSyncedRegionRef.current
-                    ) {
-                        pendingLocatorFocusRef.current = converted.latLng;
-                        marker.setLatLng(converted.latLng);
-                        store.setCurrentRegion(targetRegion);
-                        lastSyncedRegionRef.current = targetRegion;
-                        shouldDeferFocus = true;
-                    }
-                }
-
-                if (
-                    syncScene
-                    && locator.subregionKey
-                    && locator.subregionKey !== lastSyncedSubregionRef.current
-                ) {
-                    pendingLocatorFocusRef.current = converted.latLng;
-                    useRegion.getState().requestSubregionSwitch(locator.subregionKey);
-                    lastSyncedSubregionRef.current = locator.subregionKey;
-                    shouldDeferFocus = true;
-                }
-
-                lastSceneKeyRef.current = sceneKey;
-
-                if (shouldDeferFocus) {
-                    marker.setLatLng(converted.latLng);
-                    hasCenteredOnFirstUpdateRef.current = true;
-                    return;
-                }
-
-                if (shouldFocusScene) {
-                    hasCenteredOnFirstUpdateRef.current = true;
-                    marker.setLatLng(converted.latLng);
-                    focusLocatorPosition(converted.latLng);
-                    return;
-                }
-
-                if (!hasCenteredOnFirstUpdateRef.current) {
-                    hasCenteredOnFirstUpdateRef.current = true;
-                    marker.setLatLng(converted.latLng);
-                    if (config.centerOnPosition) {
-                        keepLocatorAtCenter(converted.latLng);
-                    }
-                    return;
-                }
-
-                if (config.centerOnPosition && tracking) {
-                    setTargetPosition(converted.latLng, { keepCentered: true });
-                    return;
-                }
-
-                setTargetPosition(converted.latLng);
-                panLocatorIntoCenterBand(converted.latLng);
+                planar?.update(position, mode);
             };
 
             if (positionOnly) {
@@ -878,16 +476,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
                 });
             };
 
-            if (map) {
-                map.on('talos:regionSwitched', onRegionSwitched);
-                map.on('talos:subregionSwitched', onSubregionSwitched);
-                map.on('dragstart', markDetachedByUserViewChange);
-                map.on('zoomstart', markDetachedByUserViewChange);
-                window.addEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnToCurrentPosition);
-            }
-
             trackerRunningRef.current = true;
-            consumePlanarFocus();
             showInitialConnectionBanner();
             void getEFPosition({ includeBinding: true, includeSocketTicket: true })
                 .then((response) => {
@@ -926,35 +515,9 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false): 
             }
             window.removeEventListener('pagehide', onPageHide);
             window.removeEventListener('pageshow', onPageShow);
-            cleanupAnimation();
+            planar?.dispose();
             stopConfirmation?.();
             cleanupPolling(parseTrackerConfig() ? 'locator disposed' : 'locator stopped');
-
-            map?.off('talos:regionSwitched', onRegionSwitched);
-            map?.off('talos:subregionSwitched', onSubregionSwitched);
-            map?.off('dragstart', markDetachedByUserViewChange);
-            map?.off('zoomstart', markDetachedByUserViewChange);
-            window.removeEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnToCurrentPosition);
-
-            if (markerRef.current) {
-                markerRef.current.remove();
-                markerRef.current = null;
-            }
-
-            if (trackerLayerRef.current) {
-                trackerLayerRef.current.remove();
-                trackerLayerRef.current = null;
-            }
-
-            hasCenteredOnFirstUpdateRef.current = false;
-            lastSceneKeyRef.current = null;
-            pendingLocatorFocusRef.current = null;
-            currentLocatorRegionRef.current = null;
-            programmaticViewChangeRef.current = false;
-            if (programmaticViewTimeoutRef.current !== null) {
-                window.clearTimeout(programmaticViewTimeoutRef.current);
-                programmaticViewTimeoutRef.current = null;
-            }
         };
-    }, [map, configVersion, positionOnly, ownerVersion]);
+    }, [map, configVersion, positionOnly, ownerVersion, bindPlanar]);
 }

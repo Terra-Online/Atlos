@@ -4,7 +4,7 @@ import {
     Matrix4, Mesh, MeshStandardMaterial, OrthographicCamera, Plane,
     Raycaster, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
-import { Evented } from 'leaflet';
+import { ZoomEvents } from './zoomEvents.ts';
 import { getActiveThemeSwitch } from '@/platform/theme';
 import type { ZoomMap } from '@/pages/scale/scale';
 import { useUiPrefsStore } from '@/store/uiPrefs';
@@ -60,7 +60,6 @@ interface Motion {
     navigation?: Navigation;
 }
 
-class ZoomEvents extends Evented {}
 type PickMarker = (x: number, y: number) => HTMLElement | undefined;
 type DrawMarker = (key: HTMLElement, sprite: Sprite, x: number, y: number, alpha: number, depth: number) => void;
 type AnnotationFrame = Readonly<{ width: number; height: number; opacity: number; projection: number; markers: number }>;

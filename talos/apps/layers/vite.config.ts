@@ -1,3 +1,4 @@
+import { planarAssetsPlugin } from '../../scripts/lib/planar-assets.mjs';
 import { sharedAssetsPlugin } from '../../scripts/lib/shared-assets.mjs';
 import { resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
@@ -119,6 +120,7 @@ export default defineConfig(async ({ command }) => {
         plugins: [
             faviconPlugin(),
             bundleReport('layers'),
+            planarAssetsPlugin(base),
             sharedAssetsPlugin(assetsHost),
             {
                 name: 'layers-html-metadata',

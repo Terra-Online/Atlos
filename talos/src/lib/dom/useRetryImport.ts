@@ -7,15 +7,17 @@ const isStylesheetFailure = (error: unknown): error is Error =>
 /** Vite remembers stylesheet preload URLs, so a failed stylesheet needs a fresh document. */
 export function withModuleRecovery<T>(load: () => Promise<T>): () => Promise<T> {
     let stylesheetError: Error | undefined;
+    let pending: Promise<T> | undefined;
     return async () => {
         if (stylesheetError) throw stylesheetError;
         if (navigator.onLine === false) throw new Error('Offline');
-        try {
-            return await load();
-        } catch (error) {
+        // Vite marks CSS as seen before it has loaded. Concurrent consumers
+        // must share the first import, including its stylesheet result.
+        pending ??= load().catch((error: unknown) => {
             if (isStylesheetFailure(error)) stylesheetError = error;
             throw error;
-        }
+        }).finally(() => { pending = undefined; });
+        return pending;
     };
 }
 

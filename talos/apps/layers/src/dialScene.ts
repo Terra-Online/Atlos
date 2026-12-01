@@ -1,11 +1,10 @@
-import { Evented } from 'leaflet';
+import { ZoomEvents } from './zoomEvents.ts';
 import { createDialRuntime, type DialRuntime } from '@dial-runtime';
 import type { Geometry, Landmark, Terrain } from './region';
 import type { WorldRegion } from './world';
 import type { WorldLabel } from './worldScene';
 import type { DialView } from '@/store/viewState';
 
-class ZoomEvents extends Evented {}
 const defaultSize = 750;
 const minSize = 200;
 

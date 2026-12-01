@@ -8,7 +8,7 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
-import { Evented } from 'leaflet';
+import { ZoomEvents } from './zoomEvents.ts';
 import { getActiveThemeSwitch } from '@/platform/theme';
 import type { ZoomMap } from '@/pages/scale/scale';
 import type { LayerCamera, WorldView } from '@/store/viewState';
@@ -31,7 +31,6 @@ const gap = 145;
 // in map02 coordinates, taken from the overview's directional map cue.
 const suimingCenter: Position = [575, 250, -900];
 const eyeDirection = new Vector3(.1, 1.13, .83).normalize();
-class ZoomEvents extends Evented {}
 
 function arrange(regions: WorldRegion[]) {
     const boxes = new Map<string, { bounds: Box3; regions: WorldRegion[] }>();

@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import type { ReactElement } from 'react';
 import './styles/global.scss';
+import { loadPlanar } from './pages/map/loadPlanar';
 import MapPage from './pages/MapPage';
 import ReleaseBanner from './component/banner/releaseBanner';
 
@@ -11,6 +12,7 @@ import { applyUrlParams, resolveInitialRegion, parseUrlState } from '@/services/
 import { decodePointIdToken } from '@/services/routing/pointToken';
 import { findMarkerById, loadRegionMarkers } from '@/data/marker';
 import { preloadMapTiles } from '@/services/map/preload';
+import { getSubregionView } from '@/services/map/subregionArea';
 import { REGION_DICT } from '@/data/map';
 import { getInitialNavigationView, prepareInitialNavigation } from '@/services/map/navigation';
 import { applyMapEntry, applyPlanarView, readMapView } from '@/services/routing/entry';
@@ -107,6 +109,7 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         return;
     }
 
+    const planar = loadPlanar().catch(() => undefined);
     const planarView = requestedView === 'layers' ? 'map' : requestedView;
     if (layerScope || scope || queryView) applyPlanarView(planarView, layerScope ?? scope, false);
     else if (planarHome || saved || regionViews[regionKey] || urlView !== 'map') {
@@ -123,7 +126,7 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         if (!state.pointId && !state.pointToken && !state.typeKey) {
             preloadMapTiles(regionId, state.coordinate && state.regionKey === regionId
                 ? { lat: state.coordinate[0], lng: state.coordinate[1], zoom: state.zoom ?? REGION_DICT[regionId].initialZoom }
-                : undefined);
+                : getSubregionView(regionId, useRegion.getState().subregionSwitchRequest));
         }
         return regionId;
     });
@@ -150,6 +153,6 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         writeMapHistory(supportedMapView(currentRegionKey, planarView),
             { regionKey: currentRegionKey, subregionKey: currentSubregionKey });
     }
-    renderMap(<MapPage />);
+    renderMap(<MapPage initialPlanar={await planar} />);
     loadDevTools();
 }

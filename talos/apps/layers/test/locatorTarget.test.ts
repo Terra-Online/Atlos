@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { JSDOM } from 'jsdom';
-import { importModule, setGlobal } from './importModule.ts';
+import { importModule } from './importModule.ts';
 import { isLayerLevel, type RegionIndex } from '../src/region.ts';
-import { containsSubregionPixel } from '../../../src/services/map/subregionGeometry.ts';
+import * as geometry from '../../../src/services/map/subregionGeometry.ts';
 
 const REGION_DICT = JSON.parse(readFileSync(new URL('../../../src/data/map/region.json', import.meta.url), 'utf8'));
 const index: RegionIndex = {
@@ -21,11 +20,6 @@ const manifest = (level: string, subregion: string, portals: ReturnType<typeof e
     ({ version: 2, level, subregion, regionKey: 'Wuling', portals });
 
 test('locator destinations use indexed levels, portal metadata, and the shared scene polygons', async (t) => {
-    const { window } = new JSDOM('');
-    setGlobal(t, 'window', window);
-    setGlobal(t, 'document', window.document);
-    t.after(() => window.close());
-    const L = (await import('leaflet')).default;
     const square = (id: string, left: number) => ({ id, polygon: [[[left, 0], [left + 80, 0], [left + 80, 80], [left, 80]]] });
     const SUBREGION_DICT = {
         WL_2: square('WL_2', 0),
@@ -34,7 +28,7 @@ test('locator destinations use indexed levels, portal metadata, and the shared s
     };
     const area = await importModule(t, new URL('../../../src/services/map/subregionArea.ts', import.meta.url), {
         '@/data/map': { REGION_DICT, SUBREGION_DICT },
-        './subregionGeometry': { containsSubregionPixel },
+        './subregionGeometry': geometry,
     });
     const entries = {
         'map02_lv002.json': manifest('map02_lv002', 'WL_2', [edge('indie_dg002', 'WL_2'), edge('indie_dg007', 'WL_4')]),
@@ -51,7 +45,6 @@ test('locator destinations use indexed levels, portal metadata, and the shared s
     });
     const module: typeof import('../src/locatorTarget') = await importModule(t,
         new URL('../src/locatorTarget.ts', import.meta.url), {
-            leaflet: { default: L },
             '@/data/map': { REGION_DICT },
             '@/services/map/subregionArea': area,
             './region': { isLayerLevel, readAsset },

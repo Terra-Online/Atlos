@@ -1,4 +1,3 @@
-import L from 'leaflet';
 import { REGION_DICT } from '@/data/map';
 import { resolveSubregionAtLocation } from '@/services/map/subregionArea';
 import type { MapScope } from '@/services/routing/mapView';
@@ -27,10 +26,6 @@ const regionBySubregion = new Map(
 );
 const indexedLevels = new WeakMap<RegionIndex, Map<string, Destination>>();
 const portalEntries = new Map<string, PortalEntry>();
-const projector = {
-    project: (location: L.LatLngExpression, zoom = 0) => L.CRS.Simple.latLngToPoint(L.latLng(location), zoom),
-};
-
 export const sharedOutdoorScene = (mapId: string, levelId: string): 'map01' | 'map02' | undefined => {
     const scene = levelId || mapId;
     return (scene === 'map01' || scene === 'map02') && (!mapId || mapId === scene) ? scene : undefined;
@@ -81,7 +76,7 @@ export function resolveOutdoorLocatorTarget(location: Location, index: RegionInd
             ? destination : undefined;
     };
     const destination = outdoorDestination(subregionKey)
-        ?? outdoorDestination(resolveSubregionAtLocation(projector, regionKey, [lat, lng]));
+        ?? outdoorDestination(resolveSubregionAtLocation(undefined, regionKey, [lat, lng]));
     return destination ? layerTarget(destination, false) : unresolved;
 }
 

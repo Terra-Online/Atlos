@@ -410,7 +410,6 @@ async function createTerrainFixture(t: TestContext, reduced = false, native = fa
             },
         },
         'three-mesh-bvh': { acceleratedRaycast: rawRaycast, MeshBVH },
-        leaflet: { Evented: class { fire() {} } },
         '@/platform/theme': { getActiveThemeSwitch: () => undefined },
         './world': { worldElevation: () => [0, 2] },
         './elevation': { elevationColor: (_: number, color: THREE.Color) => color },
@@ -643,7 +642,6 @@ async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region,
             dispose() {}
             forceContextLoss() {}
         } },
-        leaflet: { Evented: class { fire() {} } },
         '@/platform/theme': { getActiveThemeSwitch: () => undefined },
         '@/store/uiPrefs': { useUiPrefsStore: { subscribe: () => noop } },
         '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },

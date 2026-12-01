@@ -15,6 +15,7 @@ import { useDevice } from '@/platform/device';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
 import { useSwitchMenu } from '@/pages/regSwitch/useSwitchMenu';
+import { preparePlanar } from '@/pages/map/loadPlanar';
 import { usePresence } from '@/lib/dom/usePresence';
 const getContainerStyle = (selectedIndex: number, isMobile: boolean) => {
     if (selectedIndex < 0) return {};
@@ -106,6 +107,7 @@ export const LayerSwitch: React.FC<{
             {modes.filter(({ supported }) => supported).map(({ view, label, Icon }) => {
                 const opensFloors = hasSubmenu && view === floorMenuView;
                 const selected = activeView === view;
+                const planarIntent = layerPreview && view !== 'layers';
                 const prepare = view === 'layers' && !layerPreview ? onPrepareLayers : undefined;
                 return <PopoverTooltip key={view} content={label} placement="left" disabled={isMobile || !isSidebarOpen}>
                     <div
@@ -114,7 +116,13 @@ export const LayerSwitch: React.FC<{
                     >
                         <IconButton className={styles.mainAction} data-guide={opensFloors ? 'layer-main-toggle' : undefined}
                             label={label} pressed={selected} aria-expanded={opensFloors ? open : undefined}
-                            onPointerEnter={prepare} onFocus={prepare}
+                            onPointerEnter={planarIntent ? (event) => {
+                                if (event.pointerType !== 'touch' && event.buttons === 0 &&
+                                    window.matchMedia('(any-hover: hover)').matches) preparePlanar();
+                            } : prepare}
+                            onFocus={planarIntent ? (event) => {
+                                if (event.currentTarget.matches(':focus-visible')) preparePlanar();
+                            } : prepare}
                             onClick={() => switchView(view)}>
                             <div className={styles.icon}><Icon /></div>
                         </IconButton>

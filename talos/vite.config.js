@@ -1,6 +1,7 @@
 import { sharedAssetsPlugin } from './scripts/lib/shared-assets.mjs';
 import { bundleReport } from './scripts/lib/bundle-report.mjs';
 import { archiveImagesPlugin } from './scripts/lib/archive-images.mjs';
+import { planarAssetsPlugin } from './scripts/lib/planar-assets.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
 import { getSearchDocVersions } from './scripts/lib/search-doc-versions.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
@@ -212,6 +213,7 @@ const cleanDistClipsPlugin = () => {
 const satelliteEntryPlugin = () => ({
     name: 'satellite-entry',
     enforce: 'post',
+    apply: 'build',
     generateBundle(_options, bundle) {
         const entry = bundle['index.html'];
         if (entry?.type === 'asset') {
@@ -289,6 +291,7 @@ export default defineConfig({
                 },
             },
         }),
+        planarAssetsPlugin(assetsHost, siteUrl),
         satelliteEntryPlugin(),
         process.env.ATLOS_SOURCE_ONLY !== '1' && archiveImagesPlugin(),
         // 只复制存在的目录，避免构建失败

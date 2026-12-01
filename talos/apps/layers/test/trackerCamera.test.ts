@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
@@ -516,7 +515,6 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     const { createRegionGraphics, createScene }: typeof import('../src/scene.ts') = await importModule(t,
         new URL('../src/scene.ts', import.meta.url), {
             three: { ...Three, WebGLRenderer: Renderer },
-            leaflet: { Evented: class extends EventEmitter { fire(name: string) { this.emit(name); } } },
             '@/platform/theme': { getActiveThemeSwitch: () => activeSwitch },
             '@/store/uiPrefs': { useUiPrefsStore: {
                 subscribe(listener: (next: object, prev: object) => void) {
@@ -1091,7 +1089,7 @@ function importLayersCanvas(t: TestContext, sceneModule: object,
             './layers.module.scss': { default: {} },
             '@/pages/map/Label.module.scss': { default: {} },
             '@/component/button/button': { SquareButton: noop },
-            '@/data/marker': { getLoadedSubregionMarkers: () => [] },
+            '@/data/marker': { MARKER_TYPE_DICT: {}, getLoadedSubregionMarkers: () => [] },
             '@/data/marker/behavior': { findBehaviorForMarker: noop },
             '@/data/map': { SUBREGION_DICT: {} },
             '@/data/map/label/placeIndex': { mapRegionKeyToLocaleCode: noop },
@@ -1101,7 +1099,8 @@ function importLayersCanvas(t: TestContext, sceneModule: object,
             '@/lib/i18n/ruby.js': { rubyFontText: String },
             '@/locale/RubyText': { RubyText: noop },
             '@/platform/useTheme': { useTheme: () => 'light' },
-            '@/services/map/core/marker/markerRenderer': { activateMarker: noop, MARKER_ICON_DICT: {} },
+            '@/services/map/selection/activateMarker': { activateMarker: noop },
+            '@/services/map/markerArt': { createMarkerArt: noop },
             '@/services/map/core/canvas/canvasMarkerPaint': { MarkerPainter: class { dispose() {} } },
             '@/services/map/core/canvas/canvasMarkerMotion': { MarkerMotionPool: class {}, Motion: class {} },
             '@/services/map/core/canvas/canvasMarkerStyle': { readMarkerStyles: noop },
@@ -2184,14 +2183,14 @@ test('Region reveal keeps the incoming camera and eases details and late landmar
     camera.eye.forEach((coordinate, i) => close(coordinate, view.eye[i], 1e-8, 'incoming eye'));
     assert.deepEqual(camera.target, view.target);
     close(camera.height, view.height, 1e-8, 'incoming height');
-    assert.deepEqual(facilityFade.mock.calls.at(-1)?.arguments, [0]);
+    assert.deepEqual(facilityFade.mock.calls.at(-1)?.arguments, [0, new Map()]);
     flush(1, undefined, 100);
-    assert.deepEqual(facilityFade.mock.calls.at(-1)?.arguments, [.5]);
+    assert.deepEqual(facilityFade.mock.calls.at(-1)?.arguments, [.5, new Map()]);
     scene.showLandmarks(true);
     await Promise.resolve();
     assert.deepEqual(landmarkFade.mock.calls.at(-1)?.arguments, [0]);
     flush(1, undefined, 110);
-    assert.deepEqual(facilityFade.mock.calls.at(-1)?.arguments, [1]);
+    assert.deepEqual(facilityFade.mock.calls.at(-1)?.arguments, [1, new Map([['wheel', 1], ['landmark', .5]])]);
     assert.deepEqual(landmarkFade.mock.calls.at(-1)?.arguments, [.5]);
     flush(1, undefined, 110);
     assert.deepEqual(landmarkFade.mock.calls.at(-1)?.arguments, [1]);

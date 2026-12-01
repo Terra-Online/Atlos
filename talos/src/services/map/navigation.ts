@@ -1,6 +1,6 @@
 import { getLayerByTier, useLayerStore } from '@/store/layer';
 import type { MapCore } from '@/services/map/core/map';
-import L, { type Map as LeafletMap } from 'leaflet';
+import type { Map as LeafletMap } from 'leaflet';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
 import { findMarkerById, type IMarkerData } from '@/data/marker';
@@ -152,7 +152,7 @@ const navigateToLocation = async (target: SharedLocationTarget, isCurrent: () =>
     const regionApplied = await mapCore.switchRegion(target.regionKey);
     if (regionApplied === false || !isCurrent()) return;
 
-    const center = L.latLng(target.center[0], target.center[1]);
+    const { center } = target;
     const region = REGION_DICT[target.regionKey];
     const requestedZoom = target.zoom ?? region?.initialZoom ?? mapCore.map.getZoom();
     const zoom = Math.min(

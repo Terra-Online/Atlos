@@ -7,8 +7,8 @@ export type ZoomMap = Pick<L.Map, 'getZoom' | 'getMinZoom' | 'getMaxZoom' | 'opt
     setZoom: (zoom: number, options?: L.ZoomPanOptions) => void;
     zoomIn: (delta: number) => void;
     zoomOut: (delta: number) => void;
-    on: (event: string, listener: L.LeafletEventHandlerFn) => void;
-    off: (event: string, listener: L.LeafletEventHandlerFn) => void;
+    on: (event: string, listener: (event: { type: string; zoom?: number }) => void) => void;
+    off: (event: string, listener: (event: { type: string; zoom?: number }) => void) => void;
     dragging: { enabled: () => boolean; enable: () => void; disable: () => void };
 };
 

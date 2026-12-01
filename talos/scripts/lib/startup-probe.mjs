@@ -26,7 +26,7 @@ export function startupProbe() {
             ]) source = replace(source, anchor, `${mark(stage + ':start')}\n    ${anchor}\n    ${mark(stage + ':end')}`);
             source = replace(source, "await preloadMapFonts(await resources).catch((error: unknown) => console.warn('Initial map fonts unavailable:', error));",
                 `${mark('region-wait:start')}\n    const probeRegion = await resources;\n    ${mark('region-wait:end')}\n    ${mark('map-fonts:start')}\n    await preloadMapFonts(probeRegion).catch((error: unknown) => console.warn('Initial map fonts unavailable:', error));\n    ${mark('map-fonts:end')}`);
-            source = replace(source, 'createRoot(rootElement).render(<MapPage />);', `createRoot(rootElement).render(<MapPage />);\n    ${mark('render-request')}`);
+            source = replace(source, 'renderMap(<MapPage initialPlanar={await planar} />);', `renderMap(<MapPage initialPlanar={await planar} />);\n    ${mark('render-request')}`);
             return source;
         },
     };

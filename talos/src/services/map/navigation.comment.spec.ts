@@ -92,9 +92,9 @@ it('waits for the region and centers a valid shared location with clamped zoom',
         zoom: 9,
     });
 
-    await waitFor(() => expect(flyTo).toHaveBeenCalledWith(
-        L.latLng(10, 20),
-        3,
-        { animate: true, duration: 0.9 },
-    ));
+    await waitFor(() => expect(flyTo).toHaveBeenCalledTimes(1));
+    const [center, zoom, options] = flyTo.mock.calls[0];
+    expect(L.latLng(center)).toEqual(L.latLng(10, 20));
+    expect(zoom).toBe(3);
+    expect(options).toEqual({ animate: true, duration: 0.9 });
 });

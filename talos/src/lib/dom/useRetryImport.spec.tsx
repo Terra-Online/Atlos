@@ -45,6 +45,18 @@ it('keeps failed Vite stylesheet imports in the recovery state after reopening',
     expect(result.current.failed).toBe(true);
     expect(importModule).toHaveBeenCalledOnce();
 });
+
+it('makes concurrent activations wait for the same stylesheet and preserves its failure', async () => {
+    const stylesheet = deferred<string>();
+    const importer = vi.fn().mockReturnValueOnce(stylesheet.promise).mockResolvedValue('unstyled');
+    const load = withModuleRecovery(importer);
+    const requests = Promise.allSettled([load(), load()]);
+    const reason = new Error('Unable to preload CSS for /planar.css');
+    stylesheet.reject(reason);
+    expect(await requests).toEqual(Array(2).fill({ status: 'rejected', reason }));
+    await expect(load()).rejects.toBe(reason);
+    expect(importer).toHaveBeenCalledOnce();
+});
 const settle = async (update: () => void = () => {}) => {
     await act(async () => { update(); for (let i = 0; i < 4; i++) await Promise.resolve(); });
 };

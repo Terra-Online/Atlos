@@ -1,10 +1,8 @@
 import { lazy, Suspense, useCallback, useState, useEffect, useRef, StrictMode, type CSSProperties } from 'react';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
-import { useRetryImport } from '@/lib/dom/useRetryImport';
-import L from 'leaflet';
-
-
-import Map from '@/pages/map/Map';
+import { useModuleImport, useRetryImport } from '@/lib/dom/useRetryImport';
+import type L from 'leaflet';
+import { loadPlanar } from '@/pages/map/loadPlanar';
 import UIOverlay from '@/pages/uiOverlay/UIOverlay';
 import SideBar from '@/pages/sideBar/sideBar';
 import DomainBanner from '@/pages/domain/domain';
@@ -19,7 +17,6 @@ import { useDevice } from '@/platform/device';
 import { getAppDocument } from '@/platform/pictureInPicture';
 import { isTouchDevice } from '@/platform/platform';
 import { useKeyboardShortcuts } from '@/pages/settings/useShortcuts';
-import { useMapMultiSelect } from '@/services/map/selection/useMapMultiSelect';
 import { useLocator } from '@/pages/map/useLocator';
 import { useIsUserGuideOpen } from '@/store/uiPrefs';
 import { useHasPendingWelcomeGuide } from '@/store/userGuide';
@@ -33,6 +30,8 @@ import { useMarkerStore } from '@/store/marker';
 import { applyPlanarView, readMapView } from '@/services/routing/entry';
 import { readMapHistory, readMapScope, readQueryMapView, supportedMapView, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
 import { layerEntryScope } from '@/services/map/layerEntry';
+import { getSubregionView } from '@/services/map/subregionArea';
+import { preloadMapTiles } from '@/services/map/preload';
 import { MapControls } from '../../apps/layers/src/MapControls';
 import type { LayerChrome } from '../../apps/layers/src/LayerSurface';
 import { useTranslateUI } from '@/locale';
@@ -50,9 +49,11 @@ function rememberLayerMode(regionKey: string, mode: PreviewMode) {
     setLayerMode(regionKey, mode);
 }
 
-function LayerLoading() {
+function SurfaceLoading({ failed = false }: { failed?: boolean }) {
     const t = useTranslateUI();
-    return <div role="status" className={mapStyles.surfaceLoading}>{t('common.loading')}</div>;
+    return <div role="status" className={mapStyles.surfaceLoading}>{failed
+        ? <button type="button" onClick={() => window.location.reload()}>{t('common.reloadPage')}</button>
+        : t('common.loading')}</div>;
 }
 
 declare global {
@@ -66,9 +67,10 @@ declare global {
 
 interface MapPageProps {
     initialLayerScope?: MapScope;
+    initialPlanar?: Awaited<ReturnType<typeof loadPlanar>>;
 }
 
-function MapPage({ initialLayerScope }: MapPageProps) {
+function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
     useEffect(() => observeProgressStorage(() => useHistoryStore.getState().clear()), []);
     // Use persisted sidebar open state as the single source of truth
     const isSidebarOpen = useSidebarOpen();
@@ -82,11 +84,17 @@ function MapPage({ initialLayerScope }: MapPageProps) {
         undefined,
     );
     const isLayers = layerScope !== undefined;
+    const { value: loadedPlanar, failed } = useModuleImport(loadPlanar, !isLayers && !initialPlanar);
+    const planar = initialPlanar ?? loadedPlanar;
+    const cancelTileWarmup = useRef<() => void>(undefined);
+    useEffect(() => () => cancelTileWarmup.current?.(), []);
     const compactLayers = isLayers && (isMobile || (
         !isPictureInPicture && width > height && height <= LANDSCAPE_LAYERS_MAX_HEIGHT && isTouchDevice() &&
         Boolean(getAppDocument().defaultView?.matchMedia?.('(pointer: coarse) and (hover: none)').matches)
     ));
     const activateView = useCallback((view: MapView, scope: MapScope, remember: boolean, syncLayerScope = false) => {
+        cancelTileWarmup.current?.();
+        cancelTileWarmup.current = undefined;
         if (view === 'layers') {
             const mode = scope.pointId ? 'region' : resolveLayerMode(scope.regionKey, scope.layerMode);
             useLayerStore.getState().setRegionView(scope.regionKey, view, remember);
@@ -113,9 +121,16 @@ function MapPage({ initialLayerScope }: MapPageProps) {
             const sameScope = currentRegionKey === scope.regionKey &&
                 (currentSubregionKey ?? visibleSubregionKey) === scope.subregionKey;
             applyPlanarView(view, !isLayers && sameScope ? undefined : scope, remember);
+            if (isLayers) {
+                if (!planar) void loadPlanar().catch(() => undefined);
+                const camera = getSubregionView(scope.regionKey, scope.subregionKey);
+                if (camera && !scope.pointId && useLocatorStore.getState().viewMode === 'off') {
+                    cancelTileWarmup.current = preloadMapTiles(scope.regionKey, camera, 'high');
+                }
+            }
             setLayerScope(undefined);
         }
-    }, [isLayers]);
+    }, [isLayers, planar]);
     const syncRegionScope = useCallback((scope: MapScope) => {
         activateView('layers', scope, false, true);
     }, [activateView]);
@@ -197,8 +212,7 @@ function MapPage({ initialLayerScope }: MapPageProps) {
 
     // Keyboard shortcuts & map multi-select
     useKeyboardShortcuts(mapInstance ?? layerChrome?.zoom, shortcutDocument, { showUI });
-    useMapMultiSelect(mapInstance);
-    useLocator(mapInstance, isLayers);
+    useLocator(mapInstance, isLayers, planar?.bindPlanarLocator);
 
     useEffect(() => {
         // Safari gestures can start on floating UI and body-level portals, not
@@ -286,6 +300,8 @@ function MapPage({ initialLayerScope }: MapPageProps) {
     };
 
     const handleMapReady = useCallback((map: L.Map) => {
+        // Leaflet now owns demand and cancellation for the visible tiles.
+        cancelTileWarmup.current = undefined;
         setMapInstance(map);
 
         if (import.meta.env.DEV) {
@@ -320,11 +336,11 @@ function MapPage({ initialLayerScope }: MapPageProps) {
                 )}
                 {/* Map layer - always fill the entire window */}
                 <ErrorBoundary key={isLayers ? 'layers' : 'map'}>
-                    {layerScope ? <Suspense fallback={<LayerLoading />}>
+                    {layerScope ? <Suspense fallback={<SurfaceLoading />}>
                         <LayerSurface key={layerVisit} compact={compactLayers}
                             entryScope={layerScope} onSelectView={selectView} onChromeChange={setLayerChrome}
                             resolveRegionView={resolveLayersRegionView} onRememberMode={rememberLayerMode} onSyncRegionScope={syncRegionScope} />
-                    </Suspense> : <Map onMapReady={handleMapReady} />}
+                    </Suspense> : planar ? <planar.Map onMapReady={handleMapReady} /> : <SurfaceLoading failed={failed} />}
                 </ErrorBoundary>
                 {/* UI layer - floats over the map */}
                 <UIOverlay

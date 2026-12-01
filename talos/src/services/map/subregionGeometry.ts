@@ -1,5 +1,12 @@
 import type { IMapSubregionAreaData } from '@/data/map';
 
+/** Leaflet CRS.Simple pixel coordinates at the authored zoom (north is negative Y). */
+export const projectMapLocation = (location: { lat: number; lng: number } | [number, number, number?], zoom: number) => {
+    const [lat, lng] = Array.isArray(location) ? location : [location.lat, location.lng];
+    const scale = 2 ** zoom;
+    return { x: lng * scale, y: -lat * scale };
+};
+
 const ringContains = (ring: number[][], point: { x: number; y: number }): boolean => {
     let inside = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {

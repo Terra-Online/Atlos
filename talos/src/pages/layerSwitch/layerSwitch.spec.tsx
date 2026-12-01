@@ -31,6 +31,43 @@ it('prepares Layers on intent and hands the current scope to the page for a mode
     expect(onSelectView).toHaveBeenCalledWith('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5' });
 });
 
+it('warms only planar bytes on Layers intent and retries a failed hint independently of selection', async () => {
+    const meta = document.createElement('meta');
+    meta.name = 'atlos-planar-assets';
+    meta.content = '/test-planar.js /test-planar.css';
+    document.head.append(meta);
+    const fetchAsset = vi.fn<(url: string) => Promise<Response>>()
+        .mockImplementationOnce(() => Promise.reject(new Error('interrupted')))
+        .mockImplementation(() => Promise.resolve(new Response('asset')));
+    const onSelectView = vi.fn();
+    vi.stubGlobal('fetch', fetchAsset);
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    try {
+        render(<LayerSwitch layerPreview isSidebarOpen={false} onSelectView={onSelectView} />);
+        const main = screen.getByRole('button', { name: 'mapControls.mainMap' });
+        const satellite = screen.getByRole('button', { name: 'mapControls.satellite' });
+        const enter = (button: HTMLElement, type: string) => {
+            const event = new MouseEvent('pointerover', { bubbles: true });
+            Object.defineProperty(event, 'pointerType', { value: type });
+            fireEvent(button, event);
+        };
+        enter(main, 'touch');
+        expect(fetchAsset).not.toHaveBeenCalled();
+        enter(satellite, 'mouse');
+        enter(main, 'mouse');
+        expect(fetchAsset.mock.calls.flat()).toEqual(['/test-planar.js', '/test-planar.css']);
+        await act(() => Promise.resolve());
+        enter(main, 'mouse');
+        expect(fetchAsset.mock.calls.flat()).toEqual(['/test-planar.js', '/test-planar.css', '/test-planar.js']);
+        expect(onSelectView).not.toHaveBeenCalled();
+        fireEvent.click(satellite);
+        expect(onSelectView).toHaveBeenCalledWith('satellite', expect.objectContaining({ regionKey: 'Valley_4' }));
+    } finally {
+        meta.remove();
+        vi.unstubAllGlobals();
+    }
+});
+
 it('uses the supplied layer choices and keeps the selected layer when opening the menu', () => {
     useLayerStore.setState({ currentLayer: 'B1', satellite: true });
     const select = vi.fn();

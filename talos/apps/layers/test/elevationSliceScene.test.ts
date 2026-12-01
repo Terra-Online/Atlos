@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import { JSDOM } from 'jsdom';
 import * as Three from 'three';
@@ -73,7 +72,6 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
     let floorQueries!: terrainOcclusion.FloorQueries;
     const { createScene } = await importModule(t, new URL('../src/scene.ts', import.meta.url), {
         three: { ...Three, WebGLRenderer: Renderer },
-        leaflet: { Evented: class extends EventEmitter { fire(name: string) { this.emit(name); } } },
         '@/platform/theme': { getActiveThemeSwitch: () => null },
         '@/store/uiPrefs': { useUiPrefsStore: { subscribe: () => noop } },
         '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },

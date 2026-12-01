@@ -1,4 +1,4 @@
-import L from 'leaflet';
+import type L from 'leaflet';
 import { REGION_DICT } from '@/data/map';
 import { hasLayerPreview, type MapScope } from '@/services/routing/mapView';
 import useViewState from '@/store/viewState';
@@ -12,9 +12,8 @@ export function layerEntryScope(scope: MapScope, map?: Pick<L.Map, 'getCenter' |
 
     const center = map && Number.isFinite(map.getZoom()) ? map.getCenter()
         : useViewState.getState().getViewState(scope.regionKey) ?? REGION_DICT[scope.regionKey].initialCenter;
-    const projector = map ?? { project: (location: L.LatLngExpression, zoom = 0) => L.CRS.Simple.latLngToPoint(L.latLng(location), zoom) };
     return {
         ...scope,
-        subregionKey: resolveSubregionAtLocation(projector, scope.regionKey, center) ?? scope.subregionKey,
+        subregionKey: resolveSubregionAtLocation(map, scope.regionKey, center) ?? scope.subregionKey,
     };
 }

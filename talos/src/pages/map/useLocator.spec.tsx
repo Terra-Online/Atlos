@@ -7,6 +7,7 @@ import useRegion from '@/store/region';
 import { EFBackendError, readEFTrackerConf, saveEFTrackerConf, type PositionResponse } from '@/services/endfield';
 import { setRegionSwitching } from '@/services/map/regionLifecycle';
 import { deferred } from '../../../test-support/pages';
+import { bindPlanarLocator } from './planarLocator';
 import { useLocator } from './useLocator';
 
 const api = vi.hoisted(() => ({ getPosition: vi.fn(), openSocket: vi.fn() }));
@@ -131,7 +132,7 @@ it('resumes 2D tracking when centering is enabled and follows walking updates af
     api.getPosition.mockResolvedValue({ data: base });
     const map = L.map(document.createElement('div'), { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 3);
     const panTo = vi.spyOn(map, 'panTo');
-    const { unmount } = renderHook(() => useLocator(map));
+    const { unmount } = renderHook(() => useLocator(map, false, bindPlanarLocator));
     try {
         await act(() => Promise.resolve());
         act(() => {
@@ -166,7 +167,7 @@ it.each([true, false])('follows a 2D teleport through region and subregion camer
     api.getPosition.mockResolvedValue({ data: { ...packet, mapId: 'base01', levelId: 'base01_lv001' } });
     const map = L.map(document.createElement('div'), { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 3);
     const flyTo = vi.spyOn(map, 'flyTo');
-    const { unmount } = renderHook(() => useLocator(map));
+    const { unmount } = renderHook(() => useLocator(map, false, bindPlanarLocator));
     try {
         await act(() => Promise.resolve());
         act(() => { map.fire('moveend'); });
@@ -207,7 +208,7 @@ it('consumes a pending Layers return after the planar region is ready while the 
     const map = L.map(host, { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 0);
     const flyTo = vi.spyOn(map, 'flyTo').mockReturnValue(map);
     const { rerender, unmount } = renderHook(({ positionOnly }: { positionOnly: boolean }) =>
-        useLocator(positionOnly ? undefined : map, positionOnly), { initialProps: { positionOnly: true } });
+        useLocator(positionOnly ? undefined : map, positionOnly, bindPlanarLocator), { initialProps: { positionOnly: true } });
     try {
         await act(() => Promise.resolve());
         const { lat, lng } = useLocatorStore.getState().lastPosition!;

@@ -1,9 +1,20 @@
 import type L from 'leaflet';
 import { REGION_DICT, SUBREGION_DICT, type IMapSubregionAreaData } from '@/data/map';
 
-import { containsSubregionPixel } from './subregionGeometry';
+import { containsSubregionPixel, projectMapLocation } from './subregionGeometry';
 
 export { containsSubregionPixel } from './subregionGeometry';
+
+/** Subregion selection frames the midpoint of the authored CRS.Simple bounds. */
+export function getSubregionView(regionId: string, subregionId: string | null) {
+    const region = REGION_DICT[regionId];
+    if (!subregionId || !region?.subregions.includes(subregionId)) return undefined;
+    const bounds = SUBREGION_DICT[subregionId]?.bounds;
+    if (!bounds || bounds.length < 2) return undefined;
+    const [[x1, y1], [x2, y2]] = bounds;
+    const scale = 2 ** region.coordZoom;
+    return { lat: -(y1 + y2) / (2 * scale), lng: (x1 + x2) / (2 * scale), zoom: 1 };
+}
 
 const boundaryClearance = (area: IMapSubregionAreaData, point: { x: number; y: number }): number => {
     const rings = area.polygon?.length ? area.polygon : [];
@@ -26,13 +37,13 @@ const boundaryClearance = (area: IMapSubregionAreaData, point: { x: number; y: n
 };
 
 export const resolveSubregionAtLocation = (
-    map: Pick<L.Map, 'project'>,
+    map: Pick<L.Map, 'project'> | undefined,
     regionId: string,
     location: L.LatLngExpression,
 ): string | null => {
     const region = REGION_DICT[regionId];
     if (!region) return null;
-    const pixel = map.project(location, region.coordZoom);
+    const pixel = map ? map.project(location, region.coordZoom) : projectMapLocation(location, region.coordZoom);
     const areas = region.subregions.map((id) => SUBREGION_DICT[id]).filter(Boolean);
     const polygons = areas.filter((area) => area.polygon?.length);
     // Do not fall back to bounding boxes when precise geometry exists but misses.

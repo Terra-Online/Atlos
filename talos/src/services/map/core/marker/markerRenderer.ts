@@ -12,16 +12,14 @@ import {
 
 import { useMarkerStore } from '@/store/marker';
 import { getDisplayedPointProgress } from '@/store/guideProgress';
-import { getActivePoints } from '@/store/userRecord';
-import { useUiPrefsStore } from '@/store/uiPrefs';
-import { commitPointProgress } from '@/store/history';
-import { batchCheckSelectedPoints, isLassoSelected } from '@/services/map/selection/useMapMultiSelect';
+import { activateMarker, hasId } from '@/services/map/selection/activateMarker';
+export { activateMarker } from '@/services/map/selection/activateMarker';
 import { getLayerByTier, getLayerTier, useLayerStore, type LayerType } from '@/store/layer';
 import { getAvailableLayers } from '@/services/map/tileCoverage';
 import useRegion from '@/store/region';
 
 interface MarkerStateHandlers {
-    beforeCheck?: (markerData: IMarkerData, context: { filterWasActive: boolean }) => boolean;
+    beforeCheck?: Parameters<typeof activateMarker>[1];
     onContextMenu?: (markerData: IMarkerData, originalEvent: MouseEvent) => void;
 }
 
@@ -31,22 +29,6 @@ export const MARKER_ICON_DICT = Object.values(MARKER_TYPE_DICT).reduce<Record<st
         return icons;
     }, {},
 );
-
-// Store arrays are immutable snapshots. Cache membership once per snapshot,
-// avoiding an O(markers × selected/collected) scan when layers are attached.
-const membership = new WeakMap<readonly string[], ReadonlySet<string>>();
-const hasId = (ids: readonly string[], id: string): boolean => {
-    if (ids.length < 32) return ids.includes(id);
-    let index = membership.get(ids);
-    if (!index) { index = new Set(ids); membership.set(ids, index); }
-    return index.has(id);
-};
-
-const ensureMarkerTypeFilterSelected = (typeKey: string): void => {
-    const markerStore = useMarkerStore.getState();
-    if (markerStore.filter.includes(typeKey)) return;
-    markerStore.setFilter([...markerStore.filter, typeKey]);
-};
 
 const getMarkerTierLabel = (tier: number): string | null => {
     const normalizedTier = Math.trunc(tier);
@@ -92,44 +74,6 @@ const syncMarkerState = (layer: L.Marker, markerId: string): void => {
     const checked = hasId(getDisplayedPointProgress(), markerId);
     setMarkerState(layer, { selected, checked, completed: checked });
 };
-
-const checkSingleMarker = (id: string): void => {
-    commitPointProgress(`Collect ${id}`, { collect: [id] });
-    useMarkerStore.getState().setSelected(id, false);
-    useMarkerStore.getState().setTemporarySelected(id, false);
-};
-
-/** Advance the point's selection and collection state for either map surface. */
-export function activateMarker(markerData: IMarkerData, beforeCheck?: MarkerStateHandlers['beforeCheck']): boolean | undefined {
-    const filterWasActive = useMarkerStore.getState().filter.includes(markerData.type);
-    ensureMarkerTypeFilterSelected(markerData.type);
-
-    const markerStore = useMarkerStore.getState();
-    const selectedNow = hasId(markerStore.selectedPoints, markerData.id)
-        || hasId(markerStore.temporarySelectedPoints, markerData.id);
-    const checkedNow = hasId(getActivePoints(), markerData.id);
-
-    if (!selectedNow && !checkedNow) {
-        useMarkerStore.getState().setSelected(markerData.id, true);
-    } else if (selectedNow && !checkedNow) {
-        const keepVisibleAfterCheck = beforeCheck?.(markerData, { filterWasActive }) ?? false;
-        const allSelected = useMarkerStore.getState().selectedPoints;
-        if (isLassoSelected(markerData.id) && allSelected.length > 1 && batchCheckSelectedPoints(allSelected)) {
-            // batch check handled
-        } else {
-            checkSingleMarker(markerData.id);
-        }
-
-        const shouldHideCompleted = useUiPrefsStore.getState().prefsHideCompletedMarkers;
-        return shouldHideCompleted && !keepVisibleAfterCheck;
-    } else {
-        const id = markerData.id;
-        commitPointProgress(`Uncollect ${id}`, { uncollect: [id] });
-        useMarkerStore.getState().setSelected(id, false);
-        useMarkerStore.getState().setTemporarySelected(id, false);
-    }
-    return undefined;
-}
 
 const emitPreviewEnter = (markerData: IMarkerData): void => {
     if (typeof window === 'undefined') return;

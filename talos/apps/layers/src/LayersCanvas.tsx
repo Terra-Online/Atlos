@@ -1,7 +1,7 @@
 import { cloneElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import classNames from 'classnames';
 import { SquareButton } from '@/component/button/button';
-import { getLoadedSubregionMarkers } from '@/data/marker';
+import { getLoadedSubregionMarkers, MARKER_TYPE_DICT } from '@/data/marker';
 import { findBehaviorForMarker } from '@/data/marker/behavior';
 import { SUBREGION_DICT } from '@/data/map';
 import { mapRegionKeyToLocaleCode } from '@/data/map/label/placeIndex';
@@ -10,7 +10,8 @@ import { useFontRegion } from '@/locale/useFontRegion';
 import { rubyFontText } from '@/lib/i18n/ruby.js';
 import { RubyText } from '@/locale/RubyText';
 import { useTheme } from '@/platform/useTheme';
-import { activateMarker, MARKER_ICON_DICT } from '@/services/map/core/marker/markerRenderer';
+import { activateMarker } from '@/services/map/selection/activateMarker';
+import { createMarkerArt } from '@/services/map/markerArt';
 import { MarkerPainter, type MarkerArt, type Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { MarkerMotionPool, Motion, type MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
@@ -132,14 +133,14 @@ export function LayersCanvas({ compact, region, arrival, pointId, locator, view,
     const mappedMarkers = useMemo(() => {
         if (!region) return [];
         return getLoadedSubregionMarkers(region.subregion).flatMap((marker) => {
-            const icon = MARKER_ICON_DICT[marker.type];
+            const type = MARKER_TYPE_DICT[marker.type];
             const mapped = region.points[marker.id];
-            if (!icon || !mapped) return [];
+            if (!type || !mapped) return [];
             const tier = tierById.get(mapped.floor) ?? 0;
             const key = `${marker.type}:${tier}`;
             let art = markerArt.get(key);
             if (!art) {
-                art = { ...icon.art, tier: tier ? getLayerByTier(tier) ?? '' : '' };
+                art = { ...createMarkerArt(type), tier: tier ? getLayerByTier(tier) ?? '' : '' };
                 markerArt.set(key, art);
             }
             return [{ marker, ...mapped, tier, art }];
