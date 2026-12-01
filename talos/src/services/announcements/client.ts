@@ -224,35 +224,31 @@ export const getAnnouncementDebugMode = (): AnnouncementDebugMode => {
     return null;
 };
 
-const toAbsoluteBlogAssetUrl = (path: string): string => {
-    if (!path) return path;
-    if (/^https?:\/\//i.test(path) || path.startsWith('//')) return path;
-    if (!path.startsWith('/')) return path;
-    return `${BLOG_ASSET_BASE}${path}`;
-};
-
-const normalizeAnnouncementContent = (content: string): string => {
+const normalizeAnnouncementContent = (content: string, apiBase: string): string => {
     if (!content) return '';
 
-    // Markdown image syntax: ![alt](/blogs/...)
-    const normalizedMd = content.replace(/!\[([^\]]*)\]\((\/blogs\/[^)\s]+)\)/g, (_m, alt: string, src: string) => {
-        return `![${alt}](${toAbsoluteBlogAssetUrl(src)})`;
-    });
+    const localFeed = import.meta.env.DEV && apiBase === LOCAL_BASE;
+    const assetUrl = (src: string): string => {
+        // The local Blog API serves the generated production snapshot.
+        if (localFeed && src.startsWith(`${REMOTE_BASE}/blogs/`)) {
+            return `${apiBase}${src.slice(REMOTE_BASE.length)}`;
+        }
+        return src.startsWith('/blogs/') ? `${BLOG_ASSET_BASE}${src}` : src;
+    };
 
-    // HTML image tags: <img src="/blogs/...">
-    return normalizedMd.replace(/src=(['"])(\/blogs\/[^'"]+)\1/g, (_m, quote: string, src: string) => {
-        return `src=${quote}${toAbsoluteBlogAssetUrl(src)}${quote}`;
-    });
+    return content
+        .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt: string, src: string) => `![${alt}](${assetUrl(src)})`)
+        .replace(/src=(['"])([^'"]+)\1/g, (_m, quote: string, src: string) => `src=${quote}${assetUrl(src)}${quote}`);
 };
 
-const normalizeAnnouncementItem = (raw: unknown): AnnouncementApiItem | null => {
+const normalizeAnnouncementItem = (raw: unknown, apiBase: string): AnnouncementApiItem | null => {
     if (!isRecord(raw)) return null;
 
     const id = typeof raw.id === 'string' ? raw.id : '';
     const title = typeof raw.title === 'string' ? raw.title : '';
     const description = typeof raw.description === 'string' ? raw.description : '';
     const contentRaw = typeof raw.content === 'string' ? raw.content : '';
-    const content = normalizeAnnouncementContent(contentRaw);
+    const content = normalizeAnnouncementContent(contentRaw, apiBase);
 
     if (!id || !title) return null;
 
@@ -354,7 +350,7 @@ export const fetchAnnouncements = async (
                     continue;
                 }
 
-                const items = json.map(normalizeAnnouncementItem)
+                const items = json.map((item) => normalizeAnnouncementItem(item, base))
                     .filter((item): item is AnnouncementApiItem => item !== null);
                 if (items.length > 0) {
                     return items;

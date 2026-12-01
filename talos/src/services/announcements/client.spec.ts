@@ -53,6 +53,23 @@ it('uses the development server only in development when configured', async () =
 });
 
 it.each([
+    [true, local],
+    [false, remote],
+])('uses the correct image origin when DEV is %s', async (isDev, imageBase) => {
+    vi.stubEnv('DEV', isDev);
+    vi.stubEnv('VITE_ANNOUNCEMENT_API_BASE', local);
+    const image = '/blogs/announcements/26Nov/fig1.webp';
+    const external = '![External](https://example.org/blogs/figure.webp)';
+    const article = `[Read on the Blog](${remote}/blogs/announcements/update)`;
+    const content = `![Figure](${remote}${image})\n<img src='${remote}${image}'>\n${external}\n${article}`;
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json([{ id: 'latest', title: 'Update', content }]))));
+
+    await expect(fetchAnnouncements('en-US')).resolves.toMatchObject([{
+        content: `![Figure](${imageBase}${image})\n<img src='${imageBase}${image}'>\n${external}\n${article}`,
+    }]);
+});
+
+it.each([
     ['an error object', { error: 'Service unavailable' }],
     ['a malformed list shape', { announcements: null }],
     ['a non-empty list with no usable items', [null, { id: 'missing-title' }]],

@@ -9,6 +9,7 @@ import TabView from '@/component/tabView/TabView';
 import Feed from '@/component/feed/Feed';
 import { FloatingActionBar } from '@/component/actionBar/ActionBar';
 import LocationBinding from '@/pages/locator/LocationBinding';
+import AnnModal from '@/pages/announcement/announcement';
 import '@/component/shared/account/access/access.module.scss';
 import type { UGCImage } from '@/services/ugc/client';
 import first from './first.svg?url';
@@ -17,6 +18,11 @@ import second from './second.svg?url';
 const images: UGCImage[] = [
     { id: 'first', markerId: 'fixture', url: first, content: 'First fixture image', createdAt: '2026-05-21T03:28:31Z', author: { nickname: 'First author', publicUid: 'F-001' }, upvoteCount: 3 },
     { id: 'second', markerId: 'fixture', url: second, content: 'Second fixture image', createdAt: '2026-05-22T03:28:31Z', author: { nickname: 'Second author', publicUid: 'F-002' }, upvoteCount: 7 },
+];
+
+const announcements = [
+    { id: 'long', title: 'Long release', description: '', content: 'Release details.\n\n'.repeat(80) },
+    { id: 'short', title: 'Short release', description: '', content: 'One change.' },
 ];
 
 function FeedRows() {
@@ -32,6 +38,7 @@ function FeedRows() {
 export default function Components() {
     const [open, setOpen] = useState(false);
     const [binding, setBinding] = useState(false);
+    const [announcement, setAnnouncement] = useState(false);
     const [viewer, setViewer] = useState(false);
     const [selected, setSelected] = useState('first');
     const [closed, setClosed] = useState(0);
@@ -52,6 +59,8 @@ export default function Components() {
         <h1>Browser behavior fixture</h1>
         <p>Real components, styles, layout and browser APIs. External service writes are excluded.</p>
         <button onClick={() => setOpen(true)}>Open fixture modal</button>
+        <button onClick={() => setAnnouncement(true)}>Open announcement</button>
+        {announcement && <AnnModal open announcements={announcements} onClose={() => setAnnouncement(false)} />}
         <button onClick={() => setBinding(true)}>Open binding form</button>
         <LocationBinding open={binding} onClose={() => setBinding(false)} modalSize="full" />
         <output data-result="closed">{closed}</output>

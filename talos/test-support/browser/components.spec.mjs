@@ -126,6 +126,42 @@ test('TEST-BROWSER-POPOVER-001 tooltip and context menu use native positioning, 
     await expect(menuTrigger).toBeFocused();
 });
 
+test('the second row of announcement links scrolls into view in both directions', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Open announcement' }).click();
+    const dialog = page.getByRole('dialog');
+    const panel = dialog.getByRole('tabpanel');
+    const first = dialog.getByRole('link', { name: /Discord$/ });
+    const second = dialog.getByRole('link', { name: /Bluesky$/ });
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    await expect(second).not.toBeInViewport({ ratio: 0.03 });
+    const rowHeight = (await first.boundingBox()).height;
+    const scrollFromEnd = (distance) => panel.evaluate((el, px) => {
+        el.scrollTo({ top: el.scrollHeight - el.clientHeight - px, behavior: 'instant' });
+    }, distance);
+    for (const fraction of [0.5, 1, 0.5, 0]) {
+        await scrollFromEnd(rowHeight * (1 - fraction));
+        await expect(first).toBeInViewport({ ratio: 0.99 });
+        if (fraction > 0) await expect(second).toBeInViewport({ ratio: fraction - 0.03 });
+        if (fraction < 1) await expect(second).not.toBeInViewport({ ratio: fraction + 0.03 });
+    }
+
+    await dialog.getByRole('tab', { name: 'Short release' }).click();
+    await expect(second).toBeInViewport({ ratio: 0.99 });
+    expect(await panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+    await dialog.getByRole('tab', { name: 'Long release' }).click();
+    expect(await panel.evaluate((el) => el.scrollTop)).toBe(0);
+    await expect(second).not.toBeInViewport({ ratio: 0.03 });
+    await first.press('Tab');
+    await second.focus();
+    await expect(second).toBeFocused();
+    await expect(second).toBeInViewport({ ratio: 0.99 });
+    await dialog.getByRole('tab', { name: 'Long release' }).focus();
+    await page.setViewportSize({ width: 768, height: 844 });
+    await expect(second).toBeInViewport({ ratio: 0.99 });
+    expect(Math.abs((await first.boundingBox()).y - (await second.boundingBox()).y)).toBeLessThan(1);
+});
+
 test('TEST-BROWSER-LAYOUT-001 ResizeObserver keeps tab geometry and scroll masks in sync', async ({ page }, testInfo) => {
     const tabs = page.locator('[data-fixture="tabs"]');
     await tabs.getByRole('tab', { name: 'Second longer tab', exact: true }).click();

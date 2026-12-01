@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AnnModal, { type AnnItem } from './announcement';
 import { installResizeObserver } from '../../../test-support/browser';
@@ -30,6 +30,32 @@ it('marks only a visible nonempty release list as read, preserving the latest id
     view.rerender(<AnnModal open announcements={[announcements[0]]} onHasUnread={unread} />);
     expect(screen.getByRole('tab', { name: 'New release' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByRole('link', { name: 'Documentation' })).toBeNull();
+});
+
+it('keeps the contact footer across releases and replaces the old contact directory in the article', () => {
+    const legacy = {
+        ...announcements[1],
+        content: announcements[1].content + '\n\n* [Discord](https://discord.gg/BFMAKZSUG7)\n* [Email](mailto:support@opendfieldmap.org)\n',
+    };
+    render(<AnnModal open announcements={[announcements[0], legacy]} />);
+
+    const footer = screen.getByRole('navigation', { name: 'notification.support' });
+    expect(within(footer).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+        'https://discord.gg/BFMAKZSUG7',
+        'https://github.com/Terra-Online/Atlos',
+        'https://space.bilibili.com/9667080',
+        'https://x.com/OpenEndfieldMap',
+        'https://bsky.app/profile/opendfieldmap.bsky.social',
+        'https://qm.qq.com/q/JHOUzDFnus',
+    ]);
+    expect(footer.textContent?.trim()).toBe('');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Earlier release' }));
+    expect(screen.getByRole('navigation', { name: 'notification.support' })).toBe(footer);
+    const article = within(screen.getByRole('tabpanel'));
+    expect(article.getByRole('link', { name: 'Documentation' })).toBeTruthy();
+    expect(article.queryByRole('link', { name: 'Email' })).toBeNull();
+    expect(article.queryByRole('link', { name: 'Discord' })).toBeNull();
 });
 
 it('keeps the forced-unread debug mode unread and renders an empty list without a read acknowledgement', () => {

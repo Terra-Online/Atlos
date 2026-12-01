@@ -353,91 +353,6 @@
         height: 1px;
         pointer-events: none;
     }
-    /* Footer */
-    .supportDivider {
-        position: relative;
-        z-index: 3;
-        height: var(--support-divider-height);
-        min-height: var(--support-divider-height);
-        max-height: var(--support-divider-height);
-        width: calc(100% - 2rem);
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        flex: 0 0 auto;
-        transform: translateX(1rem);
-        margin: 0 0 0.75rem;
-        background: transparent;
-
-        &::before, &::after {
-            content: '';
-            height: var(--support-divider-height);
-            flex: 1 1 0;
-        }
-
-        &::before {
-            background: linear-gradient(90deg, transparent 0%, var(--notify-text) 100%);
-        }
-
-        &::after {
-            background: linear-gradient(90deg, var(--notify-text) 0%, transparent 100%);
-        }
-        span {
-            flex: 0 0 auto;
-            color: var(--notify-text);
-            font-family: Raleway, 'UD_ShinGo Regular', sans-serif;
-            font-size: 0.875rem;
-            font-weight: 700;
-            line-height: 1;
-            text-transform: uppercase;
-        }
-    }
-    .socialLinks {
-        flex: 0 0 auto;
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        align-items: center;
-        gap: clamp(0.4rem, 2vw, 1.25rem);
-        padding: 0 1rem;
-
-        a {
-            --social-icon-scale: 1;
-
-            min-width: 0;
-            height: 2.5rem;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: var(--notify-text);
-            transition:
-                opacity 0.16s ease,
-                transform 0.16s $moderato-curve;
-
-            &[data-platform='github'] {
-                --social-icon-scale: 0.8;
-            }
-            &[data-platform='skland'] {
-                --social-icon-scale: 0.95;
-            }
-            &[data-platform='skport'] {
-                --social-icon-scale: 1.06;
-            }
-            &:hover, &:focus-visible {
-                opacity: 0.72;
-                transform: translateY(-2px);
-                outline: none;
-            }
-        }
-        svg {
-            display: block;
-            width: 100%;
-            max-width: 7rem;
-            max-height: 100%;
-            fill: currentcolor;
-            color: currentcolor;
-            transform: scale(var(--social-icon-scale));
-        }
-    }
 }
 
 @media (max-width: $smallmobile-bp) {
@@ -453,13 +368,6 @@
     .notifyRoot {
         .notificationCard .cardTime {
             white-space: normal;
-        }
-
-        .socialLinks {
-            grid-template-columns: repeat(2, minmax(0, 1fr));
-            column-gap: 0.35rem;
-            row-gap: 0.1rem;
-            padding-inline: 0.5rem;
         }
     }
 }

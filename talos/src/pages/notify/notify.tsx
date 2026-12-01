@@ -1,6 +1,7 @@
 import { EntryButton } from '@/component/button/EntryButton';
 import { useFontRegion } from '@/locale/useFontRegion';
 import Feed from '@/component/feed/Feed';
+import { ContactSupport } from '@/component/shared/contact/ContactSupport';
 import React, {
     useCallback,
     useEffect,
@@ -46,10 +47,6 @@ import NotificationIcon from '@/assets/logos/group.svg?react';
 import CheckAllIcon from '@/assets/logos/collectall.svg?react';
 import CommunityIcon from '@/assets/logos/reply.svg?react';
 import ModerationIcon from '@/assets/logos/moderator.svg?react';
-import GitHubLogo from '@/assets/images/UI/media/github.svg?react';
-import DiscordLogo from '@/assets/images/UI/media/discord.svg?react';
-import SklandLogo from '@/assets/images/UI/media/SklandLogo';
-import SkportLogo from '@/assets/images/UI/media/skport.svg?react';
 import {
     formatNotificationMessage,
     type NotificationSubjectKind,
@@ -85,13 +82,6 @@ interface PendingPage {
     changes: (NotificationReadUpdate | NotificationLiveUpdate)[];
 }
 
-interface SocialLink {
-    icon: React.FC<React.SVGProps<SVGSVGElement>>;
-    url: string;
-    name: string;
-    platform: 'discord' | 'github' | 'skland' | 'skport';
-}
-
 const EMPTY_UNREAD: NotificationUnreadCounts = {
     system: 0,
     community: 0,
@@ -105,33 +95,6 @@ const emptyFeed = (): CategoryFeed => ({
     loadingMore: false,
     error: false,
 });
-
-const SOCIAL_LINKS: SocialLink[] = [
-    {
-        icon: DiscordLogo,
-        url: 'https://discord.gg/BFMAKZSUG7',
-        name: 'Discord',
-        platform: 'discord',
-    },
-    {
-        icon: GitHubLogo,
-        url: 'https://github.com/Terra-Online/Atlos',
-        name: 'GitHub',
-        platform: 'github',
-    },
-    {
-        icon: SklandLogo,
-        url: 'https://www.skland.com/profile?id=2730585909766',
-        name: 'Skland',
-        platform: 'skland',
-    },
-    {
-        icon: SkportLogo,
-        url: 'https://www.skport.com/profile?id=3182563593139&cate=2',
-        name: 'Skport',
-        platform: 'skport',
-    },
-];
 
 const NotificationEmptyState = ({
     children,
@@ -1039,29 +1002,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
                     )}
                 </Feed>
 
-                <div className={styles.supportDivider}>
-                    <span>{t('notification.support')}</span>
-                </div>
-                <nav
-                    className={styles.socialLinks}
-                    aria-label={t('notification.support')}
-                >
-                    {SOCIAL_LINKS.map((link) => {
-                        const Icon = link.icon;
-                        return (
-                            <a
-                                key={link.name}
-                                href={link.url}
-                                target='_blank'
-                                rel='noopener noreferrer'
-                                aria-label={`${t('notification.visit')} ${link.name}`}
-                                data-platform={link.platform}
-                            >
-                                <Icon aria-hidden='true' />
-                            </a>
-                        );
-                    })}
-                </nav>
+                <ContactSupport />
             </div>
         </Modal>
     );
