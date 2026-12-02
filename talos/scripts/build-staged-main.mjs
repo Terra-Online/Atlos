@@ -2,10 +2,37 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isMainThread, Worker, workerData } from 'node:worker_threads';
 
+// The staged output is empty. Most releases have tens of thousands of
+// regular files; keep four copy operations in flight on the libuv I/O pool.
+async function copyPublic(source, output) {
+    const entries = fs.readdirSync(source, { recursive: true, withFileTypes: true });
+    const mode = fs.constants.COPYFILE_FICLONE;
+    if (entries.some((entry) => !entry.isFile() && !entry.isDirectory())) {
+        return fs.promises.cp(source, output, { recursive: true, dereference: true, mode });
+    }
+    const files = [];
+    const directories = [];
+    for (const entry of entries) {
+        const from = path.join(entry.parentPath, entry.name);
+        const to = path.join(output, path.relative(source, from));
+        if (entry.isDirectory()) {
+            fs.mkdirSync(to, { recursive: true });
+            directories.push([to, fs.statSync(from).mode]);
+        } else {
+            files.push([from, to]);
+        }
+    }
+    const pending = files.values();
+    const copyFiles = async () => {
+        for (const [from, to] of pending) await fs.promises.copyFile(from, to, mode);
+    };
+    await Promise.all(Array.from({ length: 4 }, copyFiles));
+    // Restore read-only directory modes after their children are in place.
+    for (const [dir, permissions] of directories.reverse()) fs.chmodSync(dir, permissions);
+}
+
 if (!isMainThread) {
-    fs.cpSync(workerData.source, workerData.output, {
-        recursive: true, dereference: true, mode: fs.constants.COPYFILE_FICLONE,
-    });
+    await copyPublic(workerData.source, workerData.output);
 } else {
     const { build } = await import('vite');
     const output = process.argv[2];

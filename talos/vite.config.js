@@ -7,7 +7,7 @@ import { getSearchDocVersions } from './scripts/lib/search-doc-versions.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
 import { regionCatalog } from './apps/layers/scripts/release/asset-version.mjs';
 import { dialConfig } from './apps/layers/scripts/release/dial-release.mjs';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
@@ -130,34 +130,6 @@ if (isProd) {
     );
 }
 
-const getMapClipTargets = (source = 'clips') => {
-    const clipsDir = resolve(__dirname, 'public', source);
-    if (!existsSync(clipsDir)) return [];
-
-    const targets = [];
-    const mapDirs = fs.readdirSync(clipsDir);
-
-    for (const mapName of mapDirs) {
-        if (isExcludedClipDir(mapName)) continue;
-
-        const mapPath = resolve(clipsDir, mapName);
-        if (!fs.statSync(mapPath).isDirectory()) continue;
-
-        const items = fs.readdirSync(mapPath);
-        for (const item of items) {
-            const itemPath = resolve(mapPath, item);
-            // Only copy directories (e.g. 0, 1, 2, 3)
-            if (fs.statSync(itemPath).isDirectory()) {
-                targets.push({
-                    src: `public/${source}/${mapName}/${item}`,
-                    dest: `${source}/${mapName}`,
-                });
-            }
-        }
-    }
-    return targets;
-};
-
 const cleanDistClipsPlugin = () => {
     let distDir = resolve(__dirname, 'dist');
 
@@ -180,6 +152,7 @@ const cleanDistClipsPlugin = () => {
 
     return {
         name: 'clean-dist-clips',
+        apply: 'build',
         configResolved(resolvedConfig) {
             distDir = resolve(resolvedConfig.root, resolvedConfig.build.outDir);
         },
@@ -314,7 +287,8 @@ export default defineConfig({
                 },
             ]
                 .filter((target) => existsSync(target.src))
-                .concat(getMapClipTargets(), getMapClipTargets('satellite'),
+                // Vite serves and copies both tile trees directly from public/.
+                .concat(
                     !isProd && existsSync('apps/layers/public/regions')
                         ? [{ src: 'apps/layers/public/regions', dest: 'layer' }] : [],
                     !isProd && dial.ready ? [{ src: 'apps/layers/public/dial/assets', dest: 'layer/dial' }] : []),
@@ -366,11 +340,19 @@ export default defineConfig({
         },
     },
     css: {
+        preprocessorMaxWorkers: 2,
         postcss: {
             plugins: [autoprefixer()],
         },
     },
     server: {
+        warmup: { clientFiles: ['./src/main.tsx', './src/pages/MapPage.tsx', './src/pages/map/planar.ts'] },
+        // A release or workflow test can generate thousands of point pages
+        // beside the dev server. Only source HTML should trigger a reload.
+        watch: {
+            ignored: ['dist', '.pages-dist', '.release-work', '.cache/workflow-test-*', '.cache/archive-build-*']
+                .map((dir) => normalizePath(resolve(__dirname, dir)) + '/**'),
+        },
         proxy: {
             '/intel': {
                 target: 'http://127.0.0.1:5174',

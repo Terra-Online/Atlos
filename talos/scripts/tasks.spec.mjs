@@ -19,6 +19,34 @@ import { createProductionServer, readProductionArtifact } from './lib/production
 import { buildMarkerLookup } from './build-marker-lookup.mjs';
 import { buildClipIndex } from './tile-index.js';
 import { localBuildCache } from './lib/local-build-cache.mjs';
+import { Worker } from 'node:worker_threads';
+
+test('staged public copies keep independent files and materialize linked directories', async (t) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-public-copy-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const source = path.join(root, 'public');
+    const directory = path.join(source, 'images');
+    const file = path.join(directory, 'icon.txt');
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(file, 'v1');
+    async function copy(name) {
+        const output = path.join(root, name);
+        await fs.mkdir(output);
+        const worker = new Worker(new URL('./build-staged-main.mjs', import.meta.url), {
+            workerData: { source, output },
+        });
+        const [status] = await once(worker, 'exit');
+        assert.equal(status, 0);
+        return output;
+    }
+    const regular = await copy('regular');
+    await fs.writeFile(file, 'v2');
+    assert.equal(await fs.readFile(path.join(regular, 'images/icon.txt'), 'utf8'), 'v1');
+    await fs.symlink(directory, path.join(source, 'linked'), 'junction');
+    const linked = await copy('with-link');
+    assert.ok((await fs.lstat(path.join(linked, 'linked'))).isDirectory());
+    assert.equal(await fs.readFile(path.join(linked, 'linked/icon.txt'), 'utf8'), 'v2');
+});
 
 test('point lookup indexes source shards separately from moved positions and archive uniqueness', () => {
     const markers = [
