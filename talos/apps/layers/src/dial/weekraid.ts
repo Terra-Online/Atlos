@@ -1,6 +1,7 @@
 import type { BuiltScene, MaterialFactory } from './runtimeTypes';
 import type { WorldRegion } from '../model/world';
 import * as THREE from 'three';
+import styles from '../styles/tokens.module.scss';
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 const modelScale = 15;
@@ -234,7 +235,7 @@ function aberration({ frame, outside, heights, resolution }: ReturnType<typeof f
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setIndex(indices);
     return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-        color: 0xd34752, transparent: true, opacity: .72, depthWrite: false, side: THREE.DoubleSide,
+        color: styles.weekraidParticle, transparent: true, opacity: .72, depthWrite: false, side: THREE.DoubleSide,
     }));
 }
 

@@ -8,7 +8,6 @@ import { MeshBVH } from 'three-mesh-bvh';
 import { createTrackerCursor as createCursor } from '../src/scene/tracker/trackerCursor.ts';
 import { createFloorQueries } from '../src/scene/region/terrainOcclusion.ts';
 import { createLayerFrame } from '../src/scene/region/floorMesh.ts';
-import styles from '../src/styles/tokens.module.scss';
 
 function createTrackerCursor(meshes: Mesh[], scale: number, dark: boolean, gameY?: (y: number) => number) {
     const floors = createFloorQueries(meshes);
@@ -121,20 +120,20 @@ test('updates all tracker colors and emissive intensities in place while hidden'
     const meshes = [icon, rim, shadow, ring, stem];
     const resources = meshes.map(({ material, geometry }) => ({ material, geometry }));
     const mix = .4;
-    const between = (day: string, night: string) => new Color().lerpColors(new Color(day), new Color(night), mix);
+    const between = (day: number, night: number) => new Color().lerpColors(new Color(day), new Color(night), mix);
 
     rig.setThemeMix(mix);
 
     assert.equal(rig.group.visible, false);
-    assert(core.color.equals(between(styles.trackerCoreDay, styles.trackerCoreNight)));
-    assert(core.emissive.equals(between(styles.trackerCoreNight, styles.trackerCoreEmissiveNight)));
+    assert(core.color.equals(between(0xfafaf8, 0xffffff)));
+    assert(core.emissive.equals(between(0xffffff, 0xf2f2ee)));
     assert(Math.abs(core.emissiveIntensity - .22) < 1e-12);
-    assert(frame.color.equals(between(styles.trackerFrameDay, styles.trackerFrameNight)));
-    assert(frame.emissive.equals(between(styles.trackerFrameEmissiveDay, styles.trackerFrameEmissiveNight)));
+    assert(frame.color.equals(between(0x2f2f2d, 0x454543)));
+    assert(frame.emissive.equals(between(0x000000, 0x242422)));
     assert(Math.abs(frame.emissiveIntensity - .096) < 1e-12);
-    assert(rim.material.color.equals(between(styles.trackerFrameDay, styles.trackerRimNight)));
-    assert(shadow.material.color.equals(between(styles.trackerShadowDay, styles.trackerShadowNight)));
-    assert(ring.material.color.equals(between(styles.trackerRingDay, styles.trackerRingNight)));
+    assert(rim.material.color.equals(between(0x333330, 0xfff0a0)));
+    assert(shadow.material.color.equals(between(0x101927, 0x000914)));
+    assert(ring.material.color.equals(between(0xc49506, 0xf5d442)));
     assert(stem.material.color.equals(ring.material.color));
     meshes.forEach(({ material, geometry }, index) => {
         assert.equal(material, resources[index].material);

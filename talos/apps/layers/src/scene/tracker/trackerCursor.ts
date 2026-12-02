@@ -15,7 +15,7 @@ const cursorColors = {
     coreEmissive: [new Color(styles.trackerCoreNight), new Color(styles.trackerCoreEmissiveNight)],
     frame: [new Color(styles.trackerFrameDay), new Color(styles.trackerFrameNight)],
     frameEmissive: [new Color(styles.trackerFrameEmissiveDay), new Color(styles.trackerFrameEmissiveNight)],
-    rim: [new Color(styles.trackerFrameDay), new Color(styles.trackerRimNight)],
+    rim: [new Color(styles.trackerRimDay), new Color(styles.trackerRimNight)],
     shadow: [new Color(styles.trackerShadowDay), new Color(styles.trackerShadowNight)],
     ring: [new Color(styles.trackerRingDay), new Color(styles.trackerRingNight)],
 } as const;

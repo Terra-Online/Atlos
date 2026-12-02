@@ -1,4 +1,3 @@
-@use 'sass:color';
 @use '@/styles/curves.scss' as curves;
 @use '@/styles/palette.scss' as palette;
 @use '../../styles/tokens.module.scss' as tokens;
@@ -352,22 +351,12 @@
     }
 
     &::before {
-        background: linear-gradient(90deg,
-            color.mix(palette.$primary-accent-6, palette.$secondary-accent-2, $weight: 62%),
-            color.mix(palette.$grey-2, palette.$primary-accent-4, $weight: 64%),
-            color.mix(tokens.blue-green(40%), palette.$grey-2, $weight: 32%),
-            color.mix(palette.$secondary-accent-3, palette.$primary-accent-3, $weight: 77%),
-            color.mix(palette.$secondary-accent-1, palette.$primary-accent-7, $weight: 65%));
+        background: linear-gradient(90deg, #a86c82, #9e8a52, #5a947a, #6082a6, #876ea6);
         opacity: 1;
     }
 
     &::after {
-        background: linear-gradient(90deg,
-            color.mix(palette.$white-0, palette.$primary-accent-7, $weight: 75%),
-            color.mix(palette.$white-2, palette.$primary-accent-4, $weight: 73%),
-            color.mix(tokens.blue-green(34%), palette.$white-2, $weight: 47%),
-            color.mix(palette.$light-1, palette.$secondary-accent-1, $weight: 60%),
-            color.mix(palette.$white-0, palette.$secondary-accent-6, $weight: 75%));
+        background: linear-gradient(90deg, #ebbecf, #e8ddb0, #b3e3cc, #b8d6ed, #d5bff0);
         opacity: 0;
     }
 }
@@ -408,8 +397,8 @@
     --free-cursor-height: 17px;
     --ramp-height: 18px;
     --cursor-base: 13px;
-    --cursor-fill: #{color.mix(palette.$white-0, palette.$light-2, $weight: 75%)};
-    --cursor-edge: #{palette.$grey-1};
+    --cursor-fill: #{tokens.$cursor-fill};
+    --cursor-edge: #{tokens.$cursor-edge};
     --cursor-accent: #{tokens.$cursor-accent};
 
     position: relative;

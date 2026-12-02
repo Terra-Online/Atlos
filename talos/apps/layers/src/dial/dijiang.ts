@@ -6,7 +6,8 @@ const { lerp, smoothstep } = THREE.MathUtils;
 
 function linearRgb(color: string) {
     const channels = new THREE.Color(color).toArray();
-    return `vec3(${channels.map((channel) => channel.toFixed(6)).join(', ')})`;
+    // Keep the hull's authored shader precision when sharing the region lights.
+    return `vec3(${channels.map((channel) => channel.toFixed(4)).join(', ')})`;
 }
 
 export function mountDijiang(built: BuiltScene, materials: Record<string, unknown>, createMaterial: MaterialFactory, signal: AbortSignal) {
