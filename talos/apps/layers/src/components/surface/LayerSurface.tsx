@@ -168,15 +168,16 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
         const element = surface.current;
         if (!element) return;
         const owner = element.ownerDocument.defaultView ?? window;
+        const pointers = activePointers.current;
         const press = (event: PointerEvent) => {
-            activePointers.current.add(event.pointerId);
+            pointers.add(event.pointerId);
             notifyInteraction();
         };
         const release = (event: PointerEvent) => {
-            if (activePointers.current.delete(event.pointerId)) queueMicrotask(notifyInteraction);
+            if (pointers.delete(event.pointerId)) queueMicrotask(notifyInteraction);
         };
         const reset = () => {
-            activePointers.current.clear();
+            pointers.clear();
             clearTimeout(wheelQuiet.current);
             wheelQuiet.current = undefined;
             queueMicrotask(notifyInteraction);
@@ -203,7 +204,7 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             owner.removeEventListener('pointerup', release, true);
             owner.removeEventListener('pointercancel', release, true);
             owner.removeEventListener('blur', reset);
-            activePointers.current.clear();
+            pointers.clear();
             clearTimeout(wheelQuiet.current);
             wheelQuiet.current = undefined;
         };
@@ -433,9 +434,9 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
     const returnId = trackerConfig?.enabled && !changedBinding ? activeReturnId : 0;
     const trackerView = useMemo<TrackerView>(() => ({
         follow, centerOnPosition, returnId, mode: viewMode, bindingKey: binding,
-        preferences: (sceneRef.current?.trackerBinding === binding ? sceneRef.current.trackerPreferences :
+        preferences: (scene?.trackerBinding === binding ? scene.trackerPreferences :
             preferences.current?.binding === binding ? preferences.current.view : undefined),
-    }), [follow, centerOnPosition, returnId, viewMode, binding, region]);
+    }), [follow, centerOnPosition, returnId, viewMode, binding, scene]);
 
     const openRegion = useCallback(({ scope, replace = false, returnToRegion, returnLevel }: RegionEntry,
         available: RegionIndex, pointLevel?: string) => {
