@@ -18,6 +18,7 @@ import { distribution, writeProductionReport } from './report-production.mjs';
 import { createProductionServer, readProductionArtifact } from './lib/production-server.mjs';
 import { buildMarkerLookup } from './build-marker-lookup.mjs';
 import { buildClipIndex } from './tile-index.js';
+import { localBuildCache } from './lib/local-build-cache.mjs';
 
 test('point lookup indexes source shards separately from moved positions and archive uniqueness', () => {
     const markers = [
@@ -72,8 +73,9 @@ const fixture = async (t, fail = () => false) => {
         const call = { command, args, env, cwd };
         calls.push(call);
         if (fail(call)) throw new Error('injected failure');
-        if (args.includes('vite') && args.includes('build')) {
-            const dir = args[args.indexOf('--outDir') + 1];
+        const stagedMain = args.includes('./scripts/build-staged-main.mjs');
+        if (stagedMain || (args.includes('vite') && args.includes('build'))) {
+            const dir = stagedMain ? args[1] : args[args.indexOf('--outDir') + 1];
             await fs.rm(dir, { recursive: true, force: true });
             const name = args.includes('@atlos/intel')
                 ? 'intel'
@@ -470,6 +472,82 @@ test('ci-build prepares map data once and stops before building when type checki
     assert.equal(typeChecks.length, 7);
     assert.ok(typeChecks.some(({ args }) => args.includes('apps/layers')));
     assert.equal(f.calls.some(({ args }) => args.includes('vite')), false);
+});
+
+test('local builds reuse only matching source, installed dependencies, environment and artifact', async (t) => {
+    const f = await fixture(t);
+    const dist = path.join(f.root, 'dist/r2');
+    const source = path.join(f.root, 'src/main.tsx');
+    const dependency = path.join(f.root, 'node_modules/example/index.js');
+    const output = path.join(dist, 'index.html');
+    const runner = { root: f.root, env: {} };
+    const inspect = () => localBuildCache(runner, { command: 'build', channel: 'prod' }, 'org', dist)();
+    await f.write(source, 'abc');
+    await f.write(dependency, 'foo');
+    await f.write(output, 'old');
+    await (await inspect()).record(dist);
+    assert.equal((await inspect()).matches, true);
+    const prior = await fs.stat(source);
+    await f.write(source, 'xyz');
+    await fs.utimes(source, prior.atime, prior.mtime);
+    assert.equal((await inspect()).matches, false);
+    await (await inspect()).record(dist);
+    await f.write(output, 'new');
+    assert.equal((await inspect()).matches, false);
+    await (await inspect()).record(dist);
+    await f.write(dependency, 'bar');
+    assert.equal((await inspect()).matches, false);
+    await (await inspect()).record(dist);
+    await f.write(path.join(f.root, '.cache/seo/pages-r2-en-US.json'), '{"entries":{}}');
+    assert.equal((await inspect()).matches, false);
+    await (await inspect()).record(dist);
+    const pending = await inspect();
+    await f.write(path.join(f.root, 'src/new.ts'), 'edited while compiling');
+    await assert.rejects(pending.record(dist), /inputs changed/);
+    await (await inspect()).record(dist);
+    runner.env.VITE_AUTH_BASE = 'https://other.invalid';
+    assert.equal((await inspect()).matches, false);
+});
+
+test('failed local rebuild preserves the verified site and corrupt receipts rebuild normally', async (t) => {
+    let fail = false;
+    const f = await fixture(t, ({ args }) => fail && args.includes('@atlos/layers'));
+    await f.write(path.join(f.root, 'node_modules/example/package.json'), '{}');
+    const dist = path.join(f.root, 'dist/r2');
+    const build = () => runTask(['build'], f);
+    const html = () => fs.readFile(path.join(dist, 'index.html'), 'utf8');
+    await build();
+    const first = await html();
+    await build();
+    assert.equal(await html(), first);
+    const receipts = path.join(f.root, '.cache/local-builds');
+    const [filename] = await fs.readdir(receipts);
+    await f.write(path.join(receipts, filename), '{broken');
+    await build();
+    const second = await html();
+    assert.notEqual(second, first);
+    fail = true;
+    await f.write(path.join(f.root, 'public/favicon.svg'), '<svg/>');
+    await assert.rejects(build(), /build failed/);
+    assert.equal(await html(), second);
+    await verifyArtifact(dist, { channel: 'prod' }, 'org');
+    fail = false;
+    await build();
+    assert.notEqual(await html(), second);
+});
+
+test('overlapping local builds install complete sites in a shared output', async (t) => {
+    const f = await fixture(t);
+    await f.write(path.join(f.root, 'node_modules/example/package.json'), '{}');
+    const dist = path.join(f.root, 'dist/r2');
+    await Promise.all(['prod', 'beta'].map((channel) => runTask(['build', '--channel', channel], f)));
+    const info = JSON.parse(await fs.readFile(path.join(dist, '.atlos-build.json'), 'utf8'));
+    await verifyArtifact(dist, { channel: info.channel }, 'org');
+    for (const app of ['', 'intel', 'layer', 'me']) {
+        const html = await fs.readFile(path.join(dist, app, 'index.html'), 'utf8');
+        for (const [, file] of html.matchAll(/assets\/(app-\d+\.(?:js|css))/g))
+            await fs.access(path.join(dist, app, 'assets', file));
+    }
 });
 
 test('data prepare reuses complete search and relink outputs, checks edited inputs and repairs missing shards', async (t) => {

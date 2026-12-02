@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { createRunner, finishTasks, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
+import { localBuildCache } from './lib/local-build-cache.mjs';
 import { expiredReleaseAssets, isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
 import {
     appReceipt,
@@ -292,20 +293,74 @@ const prepare = async (runner, options) => {
     ]);
 };
 
-const buildSite = async (runner, options, target) => {
+const buildSite = async (runner, options, target, inspect) => {
     await verifyBuildOutput(runner, options, target);
     const dir = distPath(runner, options, target);
-    const env = targetEnv(options, target);
     const resources = await runner.local(
         `resolve ${target}/${options.channel} resources`,
         () => resourceConfig(runner.root, runner.env, options, target),
     );
+    const cached = await inspect?.();
+    if (cached?.matches) {
+        await verifyArtifact(dir, options, target);
+        console.log(`[build] reused verified ${target}/${options.channel} artifact`);
+        return;
+    }
+    if (!cached) return buildSiteAt(runner, options, target, dir, resources);
+
+    // Stage on the destination filesystem. A failed rebuild preserves the
+    // previous verified site, and simultaneous builds never share Vite outputs.
+    const destination = await fs.realpath(dir).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        return dir;
+    });
+    await fs.mkdir(path.dirname(destination), { recursive: true });
+    const work = await fs.mkdtemp(path.join(path.dirname(destination), '.atlos-build-'));
+    const site = path.join(work, 'site');
+    let keepBackup = false;
+    try {
+        await buildSiteAt(runner, options, target, site, resources, work);
+        await cached.record(site);
+        // Overlapping builders can both finish. If another complete site won
+        // the rename race, verify its destination again before replacing it.
+        for (let attempt = 0; ; attempt++) {
+            await verifyBuildOutput(runner, options, target);
+            runner.signal?.throwIfAborted();
+            const previous = path.join(work, 'previous-' + attempt);
+            let moved = false;
+            try {
+                await fs.rename(destination, previous);
+                moved = true;
+            } catch (error) { if (error.code !== 'ENOENT') throw error; }
+            try {
+                await fs.rename(site, destination);
+                break;
+            } catch (error) {
+                if (['EEXIST', 'ENOTEMPTY'].includes(error.code)) continue;
+                if (moved) {
+                    try { await fs.rename(previous, destination); }
+                    catch (restore) {
+                        keepBackup = true;
+                        throw new AggregateError([error, restore], `Could not restore site. Previous artifact: ${previous}`);
+                    }
+                }
+                throw error;
+            }
+        }
+    } finally {
+        if (!keepBackup) await fs.rm(work, { recursive: true, force: true });
+    }
+};
+
+const buildSiteAt = async (runner, options, target, dir, resources, work) => {
+    const env = targetEnv(options, target);
     // Standalone apps build outside the complete artifact. Main-only builds
     // still invalidate the full-site receipt because Vite empties that root.
     await runner.local(`invalidate ${path.join(dir, receipt)}`, () =>
         fs.rm(path.join(dir, receipt), { force: true }),
     );
     const buildApp = async (name) => {
+        const appDir = path.join(work || dir, apps[name]);
         if (options.app && name !== 'main')
             await runner.local(`invalidate ${name} app receipt`, () =>
                 fs.rm(path.join(dir, apps[name], appReceipt), { force: true }),
@@ -330,9 +385,10 @@ const buildSite = async (runner, options, target) => {
                       '--logLevel',
                       'info',
                       '--outDir',
-                      path.join(dir, apps[name]),
+                      appDir,
                   ];
-        await runner.run('pnpm', args, {
+        const stagedMain = work && name === 'main';
+        await runner.run(stagedMain ? 'node' : 'pnpm', stagedMain ? ['./scripts/build-staged-main.mjs', dir] : args, {
             ...env,
             NODE_ENV: 'production',
             BUILD_OUT_DIR: dir,
@@ -344,18 +400,26 @@ const buildSite = async (runner, options, target) => {
     const names = appNames(options);
     const standalone = names.filter((name) => name !== 'main');
     if (names.includes('main')) {
-        // The main Vite build empties the site root before writing to it.
-        await buildApp('main');
-        await finishTasks([
-            ...standalone.map(buildApp),
-            runner.run('node', ['./scripts/build-seo-pages.mjs'], {
-                ...env,
-                SEO_PUBLIC_OUT_DIR: dir,
-                SEO_WRITE_ALL_POINT_FILES: '1',
-                SEO_FORCE_POINT_FILES: '1',
-                SEO_SKIP_IMAGES: '1',
-            }),
-        ]);
+        const seo = () => runner.run('node', ['./scripts/build-seo-pages.mjs'], {
+            ...env,
+            SEO_PUBLIC_OUT_DIR: dir,
+            SEO_WRITE_ALL_POINT_FILES: '1',
+            SEO_FORCE_POINT_FILES: '1',
+            SEO_SKIP_IMAGES: '1',
+        });
+        if (work) {
+            // Main empties its root. Build siblings beside it until all Vite
+            // processes have exited, then install their complete directories.
+            await finishTasks([buildApp('main').then(seo), ...standalone.map(buildApp)]);
+            for (const name of standalone) {
+                const output = path.join(dir, apps[name]);
+                await fs.rm(output, { recursive: true, force: true });
+                await fs.rename(path.join(work, apps[name]), output);
+            }
+        } else {
+            await buildApp('main');
+            await finishTasks([...standalone.map(buildApp), seo()]);
+        }
     } else {
         await buildApp(standalone[0]);
     }
@@ -674,14 +738,17 @@ const executeTask = async (argv, dependencies = {}) => {
     }
     switch (options.command) {
         case 'build':
-        case 'deploy':
+        case 'deploy': {
+            const caches = new Map(targetNames(options).map((target) => [
+                target, localBuildCache(runner, options, target, distPath(runner, options, target)),
+            ]));
             await prepare(runner, options);
             if (options.command === 'deploy' && !options.skipOg) {
                 for (const target of targetNames(options))
                     await og(runner, { ...options, action: 'build' }, target);
             }
             await sitePipelines(options, async (target) => {
-                await buildSite(runner, options, target);
+                await buildSite(runner, options, target, caches.get(target));
                 if (options.command === 'deploy')
                     await publish(runner, options, target);
             });
@@ -697,6 +764,7 @@ const executeTask = async (argv, dependencies = {}) => {
                     'deploy',
                 ]);
             break;
+        }
         case 'publish':
             await publish(runner, options, options.target);
             break;
