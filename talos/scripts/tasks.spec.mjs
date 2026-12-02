@@ -21,7 +21,7 @@ import { buildClipIndex } from './tile-index.js';
 import { localBuildCache } from './lib/local-build-cache.mjs';
 import { Worker } from 'node:worker_threads';
 
-test('staged public copies keep independent files and materialize linked directories', async (t) => {
+test('staged public copies select regional pages, keep independent files and materialize links', async (t) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-public-copy-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const source = path.join(root, 'public');
@@ -29,17 +29,25 @@ test('staged public copies keep independent files and materialize linked directo
     const file = path.join(directory, 'icon.txt');
     await fs.mkdir(directory, { recursive: true });
     await fs.writeFile(file, 'v1');
-    async function copy(name) {
+    for (const target of ['oss', 'r2']) {
+        const pages = path.join(source, 'seo/points', target);
+        await fs.mkdir(pages, { recursive: true });
+        await fs.writeFile(path.join(pages, '1234567.html'), target);
+    }
+    async function copy(name, target) {
         const output = path.join(root, name);
         await fs.mkdir(output);
         const worker = new Worker(new URL('./build-staged-main.mjs', import.meta.url), {
-            workerData: { source, output },
+            workerData: { source, output, target },
         });
         const [status] = await once(worker, 'exit');
         assert.equal(status, 0);
         return output;
     }
-    const regular = await copy('regular');
+    const regular = await copy('regular', 'r2');
+    assert.deepEqual(await fs.readdir(path.join(regular, 'seo/points')), ['r2']);
+    const cn = await copy('cn', 'oss');
+    assert.deepEqual(await fs.readdir(path.join(cn, 'seo/points')), ['oss']);
     await fs.writeFile(file, 'v2');
     assert.equal(await fs.readFile(path.join(regular, 'images/icon.txt'), 'utf8'), 'v1');
     await fs.symlink(directory, path.join(source, 'linked'), 'junction');
