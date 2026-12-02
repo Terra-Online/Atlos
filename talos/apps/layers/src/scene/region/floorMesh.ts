@@ -1,11 +1,11 @@
 import { Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshDepthMaterial, MeshStandardMaterial, NoBlending, RGBADepthPacking, Vector2, Vector3, type WebGLProgramParametersWithUniforms } from 'three';
 import { elevationColor } from '../../model/elevation.ts';
-import { elevationGap } from './layerCameraFrame.ts';
+import { elevationGap, heightScale } from './layerCameraFrame.ts';
 import { defaultCameraDirection } from './regionComposition.ts';
 import type { Position, Region } from '../../model/region';
 import type { LayerCamera, LayerView } from '@/store/viewState';
 
-export const heightScale = 1.6;
+export { heightScale } from './layerCameraFrame.ts';
 // The main map uses Unity +Z as north. Three.js looks down from +Z,
 // so display Unity +Z as -Z and keep Unity +X on the right.
 export const worldZDirection = -1;

@@ -1,7 +1,13 @@
 import type { BuiltScene, MaterialFactory } from './runtimeTypes';
 import * as THREE from 'three';
+import styles from '../styles/tokens.module.scss';
 
 const { lerp, smoothstep } = THREE.MathUtils;
+
+function linearRgb(color: string) {
+    const channels = new THREE.Color(color).toArray();
+    return `vec3(${channels.map((channel) => channel.toFixed(6)).join(', ')})`;
+}
 
 export function mountDijiang(built: BuiltScene, materials: Record<string, unknown>, createMaterial: MaterialFactory, signal: AbortSignal) {
     const zoom = built.stats.byName.get('ZoomRoot')?.[0];
@@ -55,10 +61,10 @@ void main() {
     vec3 n = normalize(mix(smoothN, faceN, 0.35 + 0.65 * crease));
 
     // Linear RGB values of the region sky, ground, key and fill.
-    vec3 hemi = mix(vec3(0.2705, 0.2542, 0.2423), vec3(0.9131, 0.9387, 1.0), 0.5 + 0.5 * n.y);
+    vec3 hemi = mix(${linearRgb(styles.groundDay)}, ${linearRgb(styles.skyDay)}, 0.5 + 0.5 * n.y);
     vec3 irradiance = 0.94 * hemi
-        + 2.36 * vec3(1.0, 0.9387, 0.8469) * max(dot(n, normalize(vec3(-550., 670., 460.))), 0.0)
-        + 0.43 * vec3(0.7913, 0.8714, 1.0) * max(dot(n, normalize(vec3(450., 260., -540.))), 0.0);
+        + 2.36 * ${linearRgb(styles.keyDay)} * max(dot(n, normalize(vec3(-550., 670., 460.))), 0.0)
+        + 0.43 * ${linearRgb(styles.regionFill)} * max(dot(n, normalize(vec3(450., 260., -540.))), 0.0);
     // The dial FXAA pass copies display values. Fit diffuse light into its headroom.
     vec3 shade = 0.84 * sqrt(irradiance / 3.14159265);
     float facing = clamp(dot(normalize(uWorldNormalMat * n), normalize(uViewDir)), 0.0, 1.0);

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { MeshStandardMaterial, NoBlending, ShaderLib, UniformsUtils, type WebGLRenderer } from 'three';
 import { createFadingFloorMaterial, createFloorSliceMaterials, createWorldTerrainMaterial } from '../src/scene/region/floorMesh.ts';
 import { launchWebGLChromium } from './chromium.ts';
+import { styleTokensModule } from './styleTokens.ts';
 import ts from 'typescript';
 
 function compile(material: MeshStandardMaterial) {
@@ -72,6 +73,9 @@ test('Terrain renders slope relief, sibling dimming and a depth-writing Bayer fa
             const { pathname } = new URL(route.request().url());
             if (pathname === '/') return route.fulfill({ contentType: 'text/html', body:
                 '<!doctype html><script type="importmap">{"imports":{"three":"/three/index.js"}}</script>' });
+            if (pathname === '/styles/tokens.module.scss') return route.fulfill({
+                body: styleTokensModule(), contentType: 'text/javascript',
+            });
             if (['/scene/region/floorMesh.ts', '/model/elevation.ts', '/scene/region/layerCameraFrame.ts', '/scene/region/regionComposition.ts'].includes(pathname)) {
                 const source = readFileSync(new URL('../src' + pathname, import.meta.url), 'utf8');
                 const { outputText } = ts.transpileModule(source, {

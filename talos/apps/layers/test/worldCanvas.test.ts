@@ -425,7 +425,6 @@ async function createTerrainFixture(t: TestContext, reduced = false, native = fa
         '../elements/facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus() {}, fade() {}, scaleDashes() {}, setBridgeColor() {}, setThemeMix() {}, dispose() {} }) },
         '../region/orbitControls': { ...orbitControls, createOrbitControls: native ? orbitControls.createOrbitControls : () => ({ target: new THREE.Vector3(), enabled: true, clearDamping() {}, update() {}, addEventListener() {}, dispose() {} }) },
         '../shared/themeBlend': { createThemeBlend: () => ({ update: () => 0, dispose() {} }) },
-        '../../styles/tokens.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
     });
     const host = window.document.getElementById('world') as HTMLDivElement;
     Object.defineProperties(host, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
@@ -660,7 +659,6 @@ async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region,
         '../tracker/trackerCamera': trackerCamera,
         '../tracker/trackerCursor': trackerCursor,
         '../shared/themeBlend': { createThemeBlend: () => ({ update: () => 0, dispose: noop }) },
-        '../../styles/tokens.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
     });
     return createScene(host, region, noop, () => ({ left: 0, bottom: 0 }), false, undefined, undefined, layout);
 }

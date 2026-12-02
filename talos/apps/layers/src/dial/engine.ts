@@ -6,6 +6,7 @@ import { MapParallax, MapPicking } from '../../.dial-runtime/interact.js';
 import { buildScene, loadAssets } from '../../.dial-runtime/loader.js';
 import { createMaterials } from '../../.dial-runtime/materials.js';
 import { bindNavigation } from './navigation.ts';
+import styles from '../styles/tokens.module.scss';
 
 function isMesh(object: THREE.Object3D): object is THREE.Mesh {
     return object instanceof THREE.Mesh;
@@ -22,7 +23,7 @@ function meshMaterials(mesh: THREE.Mesh): THREE.Material[] {
 export function createEngine(canvas: HTMLCanvasElement, assetUrl: (file: string) => string, regionKey: string) {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
     // Three interprets the encoded clear color as sRGB.
-    renderer.setClearColor(0x2c3337);
+    renderer.setClearColor(styles.dialBackground);
     const fxaa = new RegionMapFXAA(renderer);
     const scene = new THREE.Scene();
     const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 30000);

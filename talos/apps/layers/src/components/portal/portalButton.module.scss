@@ -1,3 +1,4 @@
+@use 'sass:color';
 @use '@/styles/curves.scss' as curves;
 @use '@/styles/palette.scss' as palette;
 
@@ -10,8 +11,8 @@
 
     &:focus, &:focus-visible { outline: none; }
 
-    --portal-corner: #252f34;
-    --portal-ink: #232a2c;
+    --portal-corner: #{color.mix(palette.$black-1, palette.$secondary-accent-1, $weight: 90%)};
+    --portal-ink: #{color.mix(palette.$black-1, palette.$dim-1, $weight: 90%)};
     --portal-highlight: #{palette.$secondary-accent-4};
     --portal-arrow-highlight-1: #{palette.$secondary-accent-5};
     --portal-arrow-highlight-2: #{palette.$secondary-accent-4};
@@ -46,8 +47,8 @@
 
 :global([data-theme='dark']) .portalTarget,
 [id='map'][data-layer-world='dial'] .portalTarget {
-    --portal-corner: #eee;
-    --portal-ink: #eee;
+    --portal-corner: #{color.mix(palette.$white-1, palette.$white-2)};
+    --portal-ink: var(--portal-corner);
     --portal-highlight: #{palette.$primary-accent-4};
     --portal-arrow-highlight-1: #{palette.$primary-accent-4};
     --portal-arrow-highlight-2: #{palette.$primary-accent-3};
@@ -76,20 +77,20 @@
         flex: 0 0 13.5px;
         height: 15.6px;
         clip-path: polygon(0 0, 100% 50%, 0 100%);
-        background-color: #8c9196;
+        background-color: color.mix(palette.$dim-2, palette.$grey-2, $weight: 85%);
         transition: transform 300ms, background-color 300ms;
         transition-delay: 160ms;
     }
 
     > i:nth-child(2) {
         --portal-arrow-highlight: var(--portal-arrow-highlight-2);
-        background-color: #b6b9bc;
+        background-color: color.mix(palette.$mid, palette.$dim-2, $weight: 65%);
         transition-delay: 80ms;
     }
 
     > i:nth-child(3) {
         --portal-arrow-highlight: var(--portal-arrow-highlight-3);
-        background-color: #f6f4f4;
+        background-color: palette.$white-1;
         transition-delay: 0ms;
     }
 }
@@ -110,7 +111,7 @@
     background-color: var(--portal-label-bg, var(--sidebar-bg));
     -webkit-backdrop-filter: blur(3px);
     backdrop-filter: blur(3px);
-    box-shadow: 0 2px 6px rgb(12 20 27 / 24%);
+    box-shadow: 0 2px 6px rgba(color.mix(palette.$black-0, palette.$secondary-accent-1, $weight: 89%), .24);
 
     > span {
         display: block;

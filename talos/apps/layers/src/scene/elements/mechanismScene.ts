@@ -12,9 +12,10 @@ import { createLandmarkMaterial } from './landmarkMaterial';
 import { createMaterialFade } from '../shared/materialFade.ts';
 import { wheelOrientation, wheelPath } from './mechanismPath';
 import type { Mechanism, Position, Region } from '../../model/region';
+import styles from '../../styles/tokens.module.scss';
 
 const turn = Math.PI * 2;
-const colors = { rock: '#c2b4a5', lotus: '#83e2ca', board: '#b7cad6' };
+const colors = { rock: styles.mechanismRock, lotus: styles.mechanismLotus, board: styles.mechanismBoard };
 type Platform = Exclude<Mechanism, { kind: 'wheel' }>;
 
 function wheelGeometry(radius: number, halfWidth: number) {
@@ -159,7 +160,7 @@ export function createMechanismLayer(region: Region, world: (point: Position) =>
     });
     const empty = new LineSegmentsGeometry();
     const line = new LineSegments2(empty,
-        new LineMaterial({ color: '#a3f2ef', linewidth: 1.5, dashed: true, dashSize: 4, gapSize: 2 }));
+        new LineMaterial({ color: styles.mechanismPath, linewidth: 1.5, dashed: true, dashSize: 4, gapSize: 2 }));
     const byFloor = new Map<number | null, LineSegmentsGeometry>();
     const buildPaths = (visible: typeof tracks) => {
         const paths: number[] = [];

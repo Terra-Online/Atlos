@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "type-check": "tsc --noEmit",
-    "test": "node --test test/*.test.ts",
+    "test": "node --import ./test/styleTokens.ts --test test/*.test.ts",
     "data": "node scripts/region/generate-region.mjs",
     "dial:prepare": "node scripts/dial/prepare-dial.mjs"
   },

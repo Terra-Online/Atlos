@@ -118,7 +118,6 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
         '../tracker/trackerCursor': trackerCursor,
         '../tracker/trackerTerrain': trackerTerrain,
         '../shared/themeBlend': themeBlend,
-        '../../styles/tokens.module.scss': { default: { bridgeDay: '#333333', bridgeNight: '#e4e4e4' } },
     }) as typeof import('../src/scene/region/scene.ts');
     const onFloor = t.mock.fn<(tier: number) => void>();
     const map = createScene(host, data, onFloor, () => ({ left: 0, bottom: 0 }));

@@ -483,8 +483,6 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     const renderedBridge = new Three.Color();
     let facilityMix: number;
     let renderedFacilityMix: number | undefined;
-    const bridgeDay = '#333333';
-    const bridgeNight = '#e4e4e4';
     let activeSwitch: ReturnType<typeof import('../../../src/platform/theme').getActiveThemeSwitch> = null;
     let controls: ReturnType<typeof orbitControls.createOrbitControls>;
     class Renderer {
@@ -553,7 +551,6 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
             '../tracker/trackerCamera': trackerCamera,
             '../tracker/trackerCursor': trackerCursor,
             '../shared/themeBlend': themeBlend,
-            '../../styles/tokens.module.scss': { default: { bridgeDay, bridgeNight } },
         });
     const onFloor = t.mock.fn();
     const scene = createScene(host, region, onFloor, () => insets);

@@ -6,9 +6,22 @@ $rope-day: palette.$primary-accent-5;
 $rope-night: palette.$primary-accent-2;
 $water-lift-day: palette.$primary-accent-7;
 $water-lift-night: palette.$primary-accent-3;
+$bridge-day: palette.$grey-1;
+$bridge-night: palette.$white-2;
+
+// The palette has no green. Interpolate the hue through green and cyan.
+@function blue-green($blue-weight) {
+    $value: color.mix(palette.$secondary-accent-1, palette.$primary-accent-1,
+        $weight: $blue-weight, $method: oklch decreasing hue);
+
+    @return color.to-gamut($value, $space: rgb, $method: local-minde);
+}
+
+$mechanism-swatch: color.mix(blue-green(48%), palette.$grey-3);
+$cursor-accent: color.mix(palette.$primary-accent-4, palette.$light-2, $weight: 80%);
 
 // Three.js expects integer channels when reading an rgb() color.
-@function facility-rgb($value) {
+@function rgb-channels($value) {
     @return rgb(math.round(color.channel($value, 'red', $space: rgb)),
         math.round(color.channel($value, 'green', $space: rgb)),
         math.round(color.channel($value, 'blue', $space: rgb)));
@@ -17,23 +30,59 @@ $water-lift-night: palette.$primary-accent-3;
 :export {
     ropeColor: $rope-night;
     ropeDayColor: $rope-day;
-    liftColor: facility-rgb(color.mix(palette.$primary-accent-4, palette.$primary-accent-5, $weight: 40%));
+    liftColor: rgb-channels(color.mix(palette.$primary-accent-4, palette.$primary-accent-5, $weight: 40%));
     waterLiftColor: $water-lift-night;
     waterLiftDayColor: $water-lift-day;
-    mushroomColor: facility-rgb(color.mix(palette.$white-1, palette.$secondary-accent-6, $weight: 58%));
+    mushroomColor: rgb-channels(color.mix(palette.$white-1, palette.$secondary-accent-6, $weight: 58%));
     jumpColor: palette.$primary-accent-6;
     ziplineColor: palette.$primary-accent-4;
-    bridgeDay: palette.$grey-1;
-    bridgeNight: palette.$white-2;
+    bridgeDay: $bridge-day;
+    bridgeNight: $bridge-night;
     butterflyRouteColor: palette.$primary-accent-4;
     auryleneRouteColor: palette.$primary-accent-3;
     behaviorRelationColor: palette.$primary-accent-2;
     auryleneFlowColor: palette.$primary-accent-7;
+
+    elevationLow: rgb-channels(color.mix(palette.$primary-accent-7, palette.$secondary-accent-1, $weight: 35%));
+    elevationMiddle: rgb-channels(color.mix(palette.$secondary-accent-2, palette.$dim-1, $weight: 65%));
+    elevationHigh: rgb-channels(color.mix(palette.$primary-accent-1, palette.$primary-accent-7, $weight: 62%));
+
+    mechanismRock: rgb-channels(color.mix(palette.$primary-accent-1, palette.$secondary-accent-6, $weight: 67%));
+    mechanismLotus: rgb-channels(color.mix(blue-green(40%), palette.$light-1, $weight: 68%));
+    mechanismBoard: rgb-channels(color.mix(palette.$white-3, palette.$secondary-accent-2, $weight: 78%));
+    mechanismPath: rgb-channels(color.mix(blue-green(48%), palette.$white-0));
+
+    skyDay: rgb-channels(color.mix(palette.$white-0, palette.$secondary-accent-2, $weight: 95%));
+    groundDay: rgb-channels(color.mix(palette.$grey-2, palette.$light-2, $weight: 73%));
+    keyDay: rgb-channels(color.mix(palette.$white-0, palette.$primary-accent-4, $weight: 91%));
+    regionFill: rgb-channels(color.mix(palette.$white-0, palette.$secondary-accent-1, $weight: 84%));
+    overviewFillDay: rgb-channels(color.mix(palette.$white-0, palette.$secondary-accent-1, $weight: 73%));
+    skyNight: rgb-channels(color.mix(palette.$secondary-accent-1, palette.$light-1, $weight: 72%));
+    groundNight: rgb-channels(color.mix(palette.$black-1, palette.$secondary-accent-1, $weight: 71%));
+    keyNight: rgb-channels(color.mix(palette.$white-0, palette.$secondary-accent-1, $weight: 55%));
+    overviewFillNight: rgb-channels(color.mix(palette.$secondary-accent-1, palette.$light-2, $weight: 80%));
+
+    trackerCoreDay: palette.$white-1;
+    trackerCoreNight: palette.$white-0;
+    trackerCoreEmissiveNight: palette.$light-1;
+    trackerFrameDay: palette.$grey-1;
+    trackerFrameNight: rgb-channels(color.mix(palette.$grey-1-5, palette.$grey-1, $weight: 70%));
+    trackerFrameEmissiveDay: palette.$black-0;
+    trackerFrameEmissiveNight: palette.$black-1;
+    trackerRimNight: rgb-channels(color.mix(palette.$white-0, palette.$primary-accent-3, $weight: 56%));
+    trackerShadowDay: rgb-channels(color.mix(palette.$black-0, palette.$secondary-accent-1, $weight: 85%));
+    trackerShadowNight: rgb-channels(color.mix(palette.$black-0, palette.$secondary-accent-4, $weight: 90%));
+    trackerRingDay: rgb-channels(color.mix(palette.$primary-accent-4, palette.$black-0, $weight: 66%, $method: srgb-linear));
+    trackerRingNight: rgb-channels(color.mix(palette.$primary-accent-2, palette.$primary-accent-7, $weight: 82%));
+
+    dialBackground: rgb-channels(color.mix(palette.$black-1, palette.$dim-1, $weight: 76%));
 }
 
 @mixin map-ink {
-    --map-ink: #253837;
+    --map-ink: #{color.mix(palette.$black-1, $mechanism-swatch, $weight: 85%)};
     color: var(--map-ink);
 
-    :global([data-theme='dark']) & { --map-ink: #e7eeea; }
+    :global([data-theme='dark']) & {
+        --map-ink: #{color.mix(palette.$white-1, $mechanism-swatch, $weight: 87%)};
+    }
 }

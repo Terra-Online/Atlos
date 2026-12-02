@@ -4,18 +4,20 @@ import {
 } from 'three';
 import { Spring } from '../shared/motion.ts';
 import { supportRay, supportTolerance, type FloorQueries } from '../region/terrainOcclusion.ts';
+import styles from '../../styles/tokens.module.scss';
 
 const groundInterval = 100;
 const iconPixels = 30;
 const pulseDuration = 1200;
+
 const cursorColors = {
-    core: [new Color(0xfafaf8), new Color(0xffffff)],
-    coreEmissive: [new Color(0xffffff), new Color(0xf2f2ee)],
-    frame: [new Color(0x2f2f2d), new Color(0x454543)],
-    frameEmissive: [new Color(0x000000), new Color(0x242422)],
-    rim: [new Color(0x333330), new Color(0xfff0a0)],
-    shadow: [new Color(0x101927), new Color(0x000914)],
-    ring: [new Color(0xc49506), new Color(0xf5d442)],
+    core: [new Color(styles.trackerCoreDay), new Color(styles.trackerCoreNight)],
+    coreEmissive: [new Color(styles.trackerCoreNight), new Color(styles.trackerCoreEmissiveNight)],
+    frame: [new Color(styles.trackerFrameDay), new Color(styles.trackerFrameNight)],
+    frameEmissive: [new Color(styles.trackerFrameEmissiveDay), new Color(styles.trackerFrameEmissiveNight)],
+    rim: [new Color(styles.trackerFrameDay), new Color(styles.trackerRimNight)],
+    shadow: [new Color(styles.trackerShadowDay), new Color(styles.trackerShadowNight)],
+    ring: [new Color(styles.trackerRingDay), new Color(styles.trackerRingNight)],
 } as const;
 
 function insetPolygon(ring: readonly [number, number][], distance: number): [number, number][] {

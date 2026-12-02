@@ -1,3 +1,4 @@
+@use 'sass:color';
 @use '@/styles/curves.scss' as curves;
 @use '@/styles/palette.scss' as palette;
 @use '../../styles/tokens.module.scss' as tokens;
@@ -270,7 +271,7 @@
     height: .6rem;
 }
 
-.mechanismSwatch { --facility-color: #79c5c2; }
+.mechanismSwatch { --facility-color: #{tokens.$mechanism-swatch}; }
 
 .legend li[data-kind='rope'] { --facility-color: #{tokens.$rope-day}; }
 .legend li[data-kind='waterLift'] { --facility-color: #{tokens.$water-lift-day}; }
@@ -312,7 +313,7 @@
 .legendSwatch [data-shape='circle'] { border-radius: 50%; }
 
 .bridgeSwatch {
-    --bridge-ink: #{palette.$grey-1};
+    --bridge-ink: #{tokens.$bridge-day};
     --bridge-hatch: repeating-linear-gradient(135deg, #000 0 1px, var(--bridge-hatch-gap, transparent) 1px 2.5px);
 
     position: relative;
@@ -331,7 +332,7 @@
     }
 }
 
-:global([data-theme='dark']) .bridgeSwatch { --bridge-ink: #{palette.$white-2}; }
+:global([data-theme='dark']) .bridgeSwatch { --bridge-ink: #{tokens.$bridge-night}; }
 
 .rainbowSwatch {
     --bridge-hatch-gap: rgb(0 0 0 / 15%);
@@ -351,12 +352,22 @@
     }
 
     &::before {
-        background: linear-gradient(90deg, #a86c82, #9e8a52, #5a947a, #6082a6, #876ea6);
+        background: linear-gradient(90deg,
+            color.mix(palette.$primary-accent-6, palette.$secondary-accent-2, $weight: 62%),
+            color.mix(palette.$grey-2, palette.$primary-accent-4, $weight: 64%),
+            color.mix(tokens.blue-green(40%), palette.$grey-2, $weight: 32%),
+            color.mix(palette.$secondary-accent-3, palette.$primary-accent-3, $weight: 77%),
+            color.mix(palette.$secondary-accent-1, palette.$primary-accent-7, $weight: 65%));
         opacity: 1;
     }
 
     &::after {
-        background: linear-gradient(90deg, #ebbecf, #e8ddb0, #b3e3cc, #b8d6ed, #d5bff0);
+        background: linear-gradient(90deg,
+            color.mix(palette.$white-0, palette.$primary-accent-7, $weight: 75%),
+            color.mix(palette.$white-2, palette.$primary-accent-4, $weight: 73%),
+            color.mix(tokens.blue-green(34%), palette.$white-2, $weight: 47%),
+            color.mix(palette.$light-1, palette.$secondary-accent-1, $weight: 60%),
+            color.mix(palette.$white-0, palette.$secondary-accent-6, $weight: 75%));
         opacity: 0;
     }
 }
@@ -397,9 +408,9 @@
     --free-cursor-height: 17px;
     --ramp-height: 18px;
     --cursor-base: 13px;
-    --cursor-fill: #fffdf8;
-    --cursor-edge: #303036;
-    --cursor-accent: #ffcb4c;
+    --cursor-fill: #{color.mix(palette.$white-0, palette.$light-2, $weight: 75%)};
+    --cursor-edge: #{palette.$grey-1};
+    --cursor-accent: #{tokens.$cursor-accent};
 
     position: relative;
     height: calc(var(--cursor-base) + var(--free-cursor-height) + 2px);

@@ -1,9 +1,9 @@
 import { Color } from 'three';
+import styles from '../styles/tokens.module.scss';
 
-
-const low = new Color('#9b72ac');
-const middle = new Color('#567fba');
-const high = new Color('#dfad65');
+const low = new Color(styles.elevationLow);
+const middle = new Color(styles.elevationMiddle);
+const high = new Color(styles.elevationHigh);
 const middlePosition = 0.52;
 
 export function elevationColor(value: number, target: Color): Color {

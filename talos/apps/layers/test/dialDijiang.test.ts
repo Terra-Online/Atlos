@@ -11,6 +11,7 @@ import { dialConfig } from '../scripts/release/dial-release.mjs';
 import { hideTerrainFace } from '../scripts/region/terrain-overrides.mjs';
 import * as THREE from 'three';
 import { importModule, setGlobal } from './importModule.ts';
+import { styleTokensModule } from './styleTokens.ts';
 
 const assets = new URL('../public/dial/assets/', import.meta.url);
 const catalogFile = new URL('atlos-dijiang.json', assets);
@@ -246,6 +247,9 @@ test('Dijiang renders its mounted hull material with WebGL', { skip: missingDiji
                 return route.fulfill({ contentType: 'text/html', body:
                     '<!doctype html><script type="importmap">{"imports":{"three":"/three/index.js"}}</script>' });
             }
+            if (pathname === '/styles/tokens.module.scss') return route.fulfill({
+                body: styleTokensModule(), contentType: 'text/javascript',
+            });
             const module = modules.get(pathname);
             if (module?.pathname.endsWith('.ts')) return route.fulfill({ body: stripTypeScriptTypes(readFileSync(module, 'utf8')), contentType: 'text/javascript' });
             if (module) return route.fulfill({ path: fileURLToPath(module), contentType: 'text/javascript' });

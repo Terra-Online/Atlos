@@ -103,10 +103,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     canvas.style.filter = '';
 
     const scene = new Scene();
-    const sky = new HemisphereLight('#f5f8ff', '#8e8a87', 0.94);
-    const key = new DirectionalLight('#fff8ed', 2.36);
+    const sky = new HemisphereLight(styles.skyDay, styles.groundDay, 0.94);
+    const key = new DirectionalLight(styles.keyDay, 2.36);
     key.position.set(-550, 670, 460);
-    const fill = new DirectionalLight('#e6f0ff', 0.43);
+    const fill = new DirectionalLight(styles.regionFill, 0.43);
     fill.position.set(450, 260, -540);
     scene.add(sky, key, fill);
 

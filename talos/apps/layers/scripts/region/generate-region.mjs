@@ -11,7 +11,7 @@ import { hideTerrainFace } from './terrain-overrides.mjs';
 import { collectMechanisms, isWaterLift, platformKind, presentRockModels, waterLiftStops } from './mechanisms.mjs';
 import { loadLandmarks } from './landmark-source.mjs';
 import { landmarkFitPoints } from './landmark-framing.mjs';
-import { heightScale } from '../../src/scene/region/floorMesh.ts';
+import { heightScale } from '../../src/scene/region/layerCameraFrame.ts';
 import { labelHeight } from './label-height.mjs';
 import { packGeometry, writeWorld } from './generate-world.mjs';
 import { bridgeLinks, isBridgePlacement } from './bridge-links.mjs';

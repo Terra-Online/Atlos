@@ -140,7 +140,7 @@ function createMechanismPaths(region: WorldRegion, world: (point: Position) => V
     }
     if (!segments.length) return;
     const line = new LineSegments2(new LineSegmentsGeometry().setPositions(segments),
-        new LineMaterial({ color: '#a3f2ef', linewidth: 1.5, dashed: true, dashSize: 4, gapSize: 2, transparent: true }));
+        new LineMaterial({ color: styles.mechanismPath, linewidth: 1.5, dashed: true, dashSize: 4, gapSize: 2, transparent: true }));
     line.computeLineDistances();
     return line;
 }
@@ -163,9 +163,11 @@ export function createWorldScene(host: HTMLDivElement, regions: WorldRegion[], m
     const sky = new HemisphereLight();
     const key = new DirectionalLight();
     const fill = new DirectionalLight();
-    const palette = (day: string, night: string) => [new Color(day), new Color(night)] as const;
-    const skyColors = palette('#f5f8ff', '#95b7ed'), groundColors = palette('#8e8a87', '#36455f');
-    const keyColors = palette('#fff8ed', '#c0d4fa'), fillColors = palette('#d6e8ff', '#8caaf1');
+    const themeColors = (day: string, night: string) => [new Color(day), new Color(night)] as const;
+    const skyColors = themeColors(styles.skyDay, styles.skyNight);
+    const groundColors = themeColors(styles.groundDay, styles.groundNight);
+    const keyColors = themeColors(styles.keyDay, styles.keyNight);
+    const fillColors = themeColors(styles.overviewFillDay, styles.overviewFillNight);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.bias = -.00015;
