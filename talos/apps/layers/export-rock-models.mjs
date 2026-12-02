@@ -1,13 +1,14 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { Matrix3, Matrix4, Vector3 } from 'three';
 import { withContext } from '../../.cache/noclip/packages/extractor/src/context.ts';
 import { loadMesh } from '../../.cache/noclip/packages/extractor/src/game/assets/asset-decode.ts';
 import { PrefabRoots } from '../../.cache/noclip/packages/extractor/src/game/prefabs/prefab-root.ts';
 import { readPrefabRenderers } from '../../.cache/noclip/packages/extractor/src/game/prefabs/prefab.ts';
 import { MeshTopology } from '../../.cache/noclip/packages/formats/src/unity/mesh.ts';
+import { layersDataFile, requireLayersPath } from './local-sources.mjs';
 
-const config = process.argv[2];
-if (!config) throw new Error('Usage: node export-rock-models.mjs <local game config>');
+const config = requireLayersPath('gameConfig', { cli: process.argv[2] });
 // The noclip readers cache shared prefab data with this API on newer Node versions.
 for (const Collection of [Map, WeakMap]) {
     Collection.prototype.getOrInsertComputed ??= function (key, create) {
@@ -60,5 +61,7 @@ await withContext(config, async (context) => {
         models[type] = { vertices, normals, indices };
     }
     const source = { buildGuid: guid, contentHash };
-    await writeFile(new URL('./rock-models.json', import.meta.url), JSON.stringify({ source, models }) + '\n');
+    const output = layersDataFile('rock-models.json');
+    await mkdir(dirname(output), { recursive: true });
+    await writeFile(output, JSON.stringify({ source, models }) + '\n');
 });

@@ -20,16 +20,12 @@ import { ziplineLinks } from './zipline-links.mjs';
 import { stringifyRegionJson } from './region-json.mjs';
 import { regionTerrain } from './region-terrain.mjs';
 import { separateTerrain } from './terrain-seams.mjs';
+import { requireLayersPath } from './local-sources.mjs';
 
 const repo = resolve(import.meta.dirname, '../../..');
-function requireEnvPath(name) {
-    const value = process.env[name];
-    if (!value) throw new Error(`Missing required environment variable ${name}`);
-    return resolve(value);
-}
-const data = requireEnvPath('LAYERS_SOURCE_DATA');
-const exportsDir = requireEnvPath('LAYERS_EXPORTS');
-const releaseDir = requireEnvPath('LAYERS_POINT_RELEASE');
+const data = requireLayersPath('sourceData');
+const exportsDir = requireLayersPath('exports');
+const releaseDir = requireLayersPath('pointRelease');
 const output = resolve(process.env.LAYERS_OUTPUT ?? join(import.meta.dirname, 'public/regions'));
 const read = async (path) => JSON.parse(await readFile(path, 'utf8'));
 const readGame = (path) => read(join(data, 'Json', path + '.json'));

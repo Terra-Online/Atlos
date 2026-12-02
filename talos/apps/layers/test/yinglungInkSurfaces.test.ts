@@ -8,6 +8,7 @@ import type { ElevationSlice } from '../src/elevationCursor.ts';
 import * as bridgeScene from '../src/bridgeScene.ts';
 import * as jumpArc from '../src/jumpArc.ts';
 import * as motion from '../../../src/services/map/core/canvas/canvasMarkerMotion.ts';
+import { layersDataFile } from '../local-sources.mjs';
 import { importModule, setGlobal } from './importModule.ts';
 
 const { createBridgeLayer } = bridgeScene;
@@ -25,10 +26,10 @@ type Sidecar = {
     source: { buildGuid: string; contentHash: string };
     records: Record[];
 };
-const inkSidecarUrl = new URL('../yinglung-ink-surfaces.json', import.meta.url);
-const paintingSidecarUrl = new URL('../painting-bridge-surfaces.json', import.meta.url);
-const hasInkSidecar = existsSync(inkSidecarUrl);
-const hasPaintingSidecar = existsSync(paintingSidecarUrl);
+const inkSidecarPath = layersDataFile('yinglung-ink-surfaces.json');
+const paintingSidecarPath = layersDataFile('painting-bridge-surfaces.json');
+const hasInkSidecar = existsSync(inkSidecarPath);
+const hasPaintingSidecar = existsSync(paintingSidecarPath);
 const sampleSidecar: Sidecar = {
     scene: 'map02',
     level: 'map02_lv007',
@@ -122,7 +123,7 @@ test('requires matching packed generation and disposes the open package on rejec
 });
 
 test('retains every authored bridge and room, including the seven Yinglung Pass witnesses', { skip: !hasInkSidecar }, async (t) => {
-    const sidecar = JSON.parse(readFileSync(inkSidecarUrl, 'utf8')) as Sidecar;
+    const sidecar = JSON.parse(readFileSync(inkSidecarPath, 'utf8')) as Sidecar;
     const { records } = sidecar;
     const byId = new Map(records.map((record) => [record.id, record]));
     const { loadYinglungInkSurfaces } = await loadInkModule(t, () => ({
@@ -158,7 +159,7 @@ test('retains every authored bridge and room, including the seven Yinglung Pass 
 });
 
 test('renders all restored painting bridges and ink roads as LV010 decks', { skip: !hasPaintingSidecar }, async (t) => {
-    const painting = JSON.parse(readFileSync(paintingSidecarUrl, 'utf8')) as Pick<Sidecar, 'generation' | 'source'> & {
+    const painting = JSON.parse(readFileSync(paintingSidecarPath, 'utf8')) as Pick<Sidecar, 'generation' | 'source'> & {
         records: { id: string; deckType: string }[];
     };
     const { loadPaintingBridgeSurfaces } = await loadInkModule(t, () => ({

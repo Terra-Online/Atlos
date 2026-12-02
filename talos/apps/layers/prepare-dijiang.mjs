@@ -1,15 +1,14 @@
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BufferAttribute, BufferGeometry } from 'three';
 import selection from './dijiang-exterior.json' with { type: 'json' };
 import { loadSelectedAssembly } from './landmark-source.mjs';
+import { requireLayersPath } from './local-sources.mjs';
 
 const extractor = createRequire(new URL('../../.cache/noclip/packages/extractor/package.json', import.meta.url));
-const release = process.env.LAYERS_POINT_RELEASE ? resolve(process.env.LAYERS_POINT_RELEASE) : null;
 
 export async function prepareDijiangHull() {
-    if (!release) throw new Error('Missing required environment variable LAYERS_POINT_RELEASE');
+    const release = requireLayersPath('pointRelease');
     const { MeshoptSimplifier } = await import(pathToFileURL(extractor.resolve('meshoptimizer/simplifier')).href);
     await MeshoptSimplifier.ready;
     const source = await loadSelectedAssembly(release, selection);

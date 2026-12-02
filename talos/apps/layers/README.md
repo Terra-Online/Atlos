@@ -23,25 +23,38 @@
 
 ## 数据和入口来源
 
-`pnpm --filter @atlos/layers data` 使用 `LAYERS_SOURCE_DATA`、`LAYERS_EXPORTS` 和 `LAYERS_POINT_RELEASE` 指定的输入。分别对应解包游戏数据、导航网格与设施导出，以及点位发布目录。区域清单和二进制网格默认写入 Git 忽略的 `public/regions`，可通过 `LAYERS_OUTPUT` 将生成结果写入单独目录。
+本机解包输入配置与生成的辅助几何侧车统一存放在 Git 忽略的 `data/` 目录（仅追踪模板 `data/sources.template.json`，可通过 `LAYERS_DATA_DIR` 覆盖目录位置）。首次在本机运行数据或提取脚本前，复制 `data/sources.template.json` 为 `data/sources.json` 并填入本机路径（相对路径基于 `data/` 解析，`~/` 展开为用户主目录）；路径解析优先级统一为 `CLI 参数 > 环境变量 > data/sources.json`：
+
+- `sourceData` / `LAYERS_SOURCE_DATA`：解包游戏数据目录
+- `exports` / `LAYERS_EXPORTS`：导航网格与设施导出目录
+- `pointRelease` / `LAYERS_POINT_RELEASE`：点位发布目录
+- `dialSource` / `LAYERS_DIAL_SOURCE`：授权的 `webmap3d` 输入目录
+- `valleySource` / `LAYERS_VALLEY_SOURCE`（可选）：四号谷地原生导出目录
+- `wulingSource` / `LAYERS_WULING_SOURCE`（可选）：武陵原生导出目录
+- `gameConfig` / `LAYERS_GAME_CONFIG`：本地游戏配置文件（用于 `extract-*` / `export-*`）
+- `extractor` / `LAYERS_EXTRACTOR`（可选）：外部 noclip 提取器工作区目录（默认使用 `talos/.cache/noclip`）
+
+生成的辅助几何侧车 `data/rock-models.json`、`data/yinglung-ink-surfaces.json` 与 `data/painting-bridge-surfaces.json` 同样存放在 `data/` 下且被 Git 忽略。
+
+`pnpm --filter @atlos/layers data` 从 `sourceData`（`LAYERS_SOURCE_DATA`）、`exports`（`LAYERS_EXPORTS`）和 `pointRelease`（`LAYERS_POINT_RELEASE`）读取输入。区域清单和二进制网格默认写入 Git 忽略的 `public/regions`，可通过 `LAYERS_OUTPUT` 将生成结果写入单独目录。
 
 首墩内部（`indie_dg007`）仅在 Layers 地形导出中移除经源数据哈希校验的 1,640 个独立碰撞板面。分区视图把 300–2140 米之间的空段压缩至 100 显示米。海拔尺仍为 0–2200 米，切片、地形着色和标记数据均使用游戏海拔。分区相机快照以游戏坐标保存相机和目标位置，以渲染单位保存正交视口高度。
 
 同一命令生成 `world.json` 和表盘补充地形包。网格模式引用当前大区各子区的网格资产与设施轨迹。每个子区使用区域索引的默认场景，详细点位和机关模型在进入区域后加载。已经加载的完整网格可直接交给区域视图。
 
-游戏数据更新后，可在 `talos` 运行 `node scripts/prepare-butterfly-spatial.mjs <game data directory>`，将引导蝶样条和散点槽位的 XYZ 附到现有行为 sidecar。默认使用分层图的 `LAYERS_SOURCE_DATA` 输入。
+游戏数据更新后，可在 `talos` 运行 `node scripts/prepare-butterfly-spatial.mjs [game data directory]`，将引导蝶样条和散点槽位的 XYZ 附到现有行为 sidecar；省略参数时读取分层图的 `sourceData`（或 `LAYERS_SOURCE_DATA`）。
 
-运行 `pnpm --filter @atlos/layers dial:prepare` 准备授权的 `webmap3d`。通过 `LAYERS_DIAL_SOURCE` 指向授权输入目录。准备过程在 `.dial-runtime` 生成 Vite 构建所需的模块，并将打包后的二进制网格、清单与无损 WebP 纹理写入 `public/dial/assets`。主图和分层图按需加载同一套白模运行时，在页面内创建 Canvas 并复用各自的 Three.js。生产构建从对应地区的资源 CDN 加载带内容哈希的白模资产。更新原始输入或准备脚本后，重新运行准备命令。
+运行 `pnpm --filter @atlos/layers dial:prepare` 准备授权的 `webmap3d`，读取 `dialSource`（或 `LAYERS_DIAL_SOURCE`）指定的输入目录。准备过程在 `.dial-runtime` 生成 Vite 构建所需的模块，并将打包后的二进制网格、清单与无损 WebP 纹理写入 `public/dial/assets`。主图和分层图按需加载同一套白模运行时，在页面内创建 Canvas 并复用各自的 Three.js。生产构建从对应地区的资源 CDN 加载带内容哈希的白模资产。更新原始输入或准备脚本后，重新运行准备命令。
 
 总览在首次选择地形或白模预览时才加载对应资产并初始化渲染器。同一大区内切换模式时，已访问的场景会保留并在隐藏时暂停。返回地区、切换大区或退出分层图时会释放已创建的总览 WebGL 上下文。
 
-四号谷地白模预览使用原生 `Region01` 场景和六组 `map01_lvXXX` 建筑、底座预制件，包括原版山体的菲涅尔着色与彩色等高线、侵蚀点云、底座描边、建筑辉光和悬停动画。准备脚本保留网格的原始 UV 数据，并按 Unity 的纹理色彩空间、寻址方式和材质混合状态渲染。`LAYERS_VALLEY_SOURCE` 可指定包含 `scene.json`、`index.json`、`materials.json`、`textures.json` 以及 `meshes/`、`textures/` 的导出目录。未设置该环境变量时，预览使用分层地形和地标。
+四号谷地白模预览使用原生 `Region01` 场景和六组 `map01_lvXXX` 建筑、底座预制件，包括原版山体的菲涅尔着色与彩色等高线、侵蚀点云、底座描边、建筑辉光和悬停动画。准备脚本保留网格的原始 UV 数据，并按 Unity 的纹理色彩空间、寻址方式和材质混合状态渲染。`valleySource`（或 `LAYERS_VALLEY_SOURCE`）可指定包含 `scene.json`、`index.json`、`materials.json`、`textures.json` 以及 `meshes/`、`textures/` 的导出目录。未配置该来源时，预览使用分层地形和地标。
 
 武陵白模预览从游戏 VFS 加载 `Region02` 的山体、等高线、河流和长城，以及 `map02_lv001` 至 `map02_lv011` 和遂明 `indie_dg016` 的原生建筑与底座。遂明的预制件只有建筑，标签和拾取使用原生建筑网格。底座和辉光使用预制件指定的遮罩纹理，悬停过渡使用游戏的 `regionmap3d_map_hover` 曲线。准备过程将武陵纹理单独写入 `textures/region02/`，并验证 PNG 转为无损 WebP 后的 RGBA 数据。
 
-在 Layers 目录运行 `node export-region02-full.mjs --config <game-config> --out <output-dir>` 导出武陵（也可通过 `LAYERS_GAME_CONFIG`、`LAYERS_WULING_SOURCE` 与 `LAYERS_DIAL_SOURCE` 指定路径），提取旧水坝需要包含 `map02_lv011` 白模预制件的本地 VFS 资源。导出目录包含资源差异报告及独立的帝江号 `Spaceship` 装饰预制件。帝江号是独立地图资源，武陵区域清单没有对应的子区域入口。
+在 Layers 目录运行 `node export-region02-full.mjs [--config <game-config>] [--out <output-dir>]` 导出武陵（默认从 `data/sources.json` 或 `LAYERS_GAME_CONFIG`、`LAYERS_WULING_SOURCE`、`LAYERS_DIAL_SOURCE`、`LAYERS_EXTRACTOR` 读取），提取旧水坝需要包含 `map02_lv011` 白模预制件的本地 VFS 资源。导出目录包含资源差异报告及独立的帝江号 `Spaceship` 装饰预制件。帝江号是独立地图资源，武陵区域清单没有对应的子区域入口。
 
-重新运行 `pnpm --dir talos/apps/layers dial:prepare` 生成 `atlos-wuling.json` 和带哈希的 `region02-*.bin`。`LAYERS_WULING_SOURCE` 可指定武陵导出目录，目录格式与四号谷地相同。未设置该环境变量时，使用授权 `webmap3d` 的武陵资产，缺失的子区域由分层地形和地标补齐。
+重新运行 `pnpm --dir talos/apps/layers dial:prepare` 生成 `atlos-wuling.json` 和带哈希的 `region02-*.bin`。`wulingSource`（或 `LAYERS_WULING_SOURCE`）可指定武陵导出目录，目录格式与四号谷地相同。未配置该来源时，使用授权 `webmap3d` 的武陵资产，缺失的子区域由分层地形和地标补齐。
 
 四号谷地与武陵大地图分别使用 `map01-ground-all.json` 和 `map02-ground-all.json`。独立场景使用各自的导航网格导出，例如蚀像寻遗使用 `dung01_wrdg001-navmesh.json`，由 noclip 的 `navmesh` 命令读取本机游戏数据生成。在本机使用的是同一 build GUID、不同内容哈希的导航网格快照。每份区域清单记录自己的几何来源，点位和地图配置使用 1.7.2。大地图的设施来自同构建的现有导出。
 
@@ -49,15 +62,15 @@
 
 帝江号白模预览使用 `base01_lv001` 的完整外部舰体，以及 VFS 中 `Spaceship` 的纹理和十字装饰。舰体沿用飞白峰舰船的白模光照，点击舰体或舰名进入帝江号分区。准备脚本生成独立的 `atlos-dijiang.json` 和舰体网格包，并为横屏和竖屏调整取景。在分层目录包含 `DJ_1` 时，定位器可直接进入该场景。旧目录缺少此条目时使用平面地图。
 
-应龙关的分区预览和全局预览使用「桥梁」图例控制墨桥、墨墙和墨房的斜纹网格。墨桥保留原始桥面轮廓，沿外缘向下添加与普通桥梁同样厚度的侧壁和底面。分区预览的海拔游标按选中高度裁切这些网格。更新本地 Git 忽略的 `yinglung-ink-surfaces.json` 后运行 `pnpm data`，同步生成两种视图的清单。
+应龙关的分区预览和全局预览使用「桥梁」图例控制墨桥、墨墙和墨房的斜纹网格。墨桥保留原始桥面轮廓，沿外缘向下添加与普通桥梁同样厚度的侧壁和底面。分区预览的海拔游标按选中高度裁切这些网格。运行 `node extract-yinglung-ink.mjs [game-config] [point-release-dir] [--write]` 更新本地 Git 忽略的 `data/yinglung-ink-surfaces.json`（省略路径参数时读取 `data/sources.json`）后运行 `pnpm data`，同步生成两种视图的清单。
 
-祀的画（`map02_lv010`）的 8 组画卷桥体和 22 条墨路也使用「桥梁」图例。本地 Git 忽略的 `painting-bridge-surfaces.json` 记录画卷完成态的桥面碰撞三角形、原始资产及对应的场景包版本。在 Layers 目录运行 `node extract-painting-bridges.mjs <game-config> <point-release-dir> <source-data-dir> <traversal-export>` 可复核侧车数据，添加 `--write` 可重新提取。遍历导出需含配套 VFS 的画卷完成态 prefab 和变换。运行 `pnpm data` 后桥面进入分区和全局清单。
+祀的画（`map02_lv010`）的 8 组画卷桥体和 22 条墨路也使用「桥梁」图例。本地 Git 忽略的 `data/painting-bridge-surfaces.json` 记录画卷完成态的桥面碰撞三角形、原始资产及对应的场景包版本。在 Layers 目录运行 `node extract-painting-bridges.mjs [game-config] [point-release-dir] [source-data-dir] [traversal-export]`（省略参数时读取 `data/sources.json`）可复核侧车数据，添加 `--write` 可重新提取。遍历导出需含配套 VFS 的画卷完成态 prefab 和变换。运行 `pnpm data` 后桥面进入分区和全局清单。
 
 生成器在划分楼层前，按原始顶点和导航网格的跨格连接判断地面的连通性。成组的浮空小碎片只有在连到有效地形、点位或设施时才互相提供支撑。相邻台阶和跨区边缘受到保护。另有少量已核对的碎片按对应导出版本的源面编号过滤。入口高度和海拔色带基于场景的有效地面。
 
 同一室外场景的地面先按主地图区域边界裁切，再核对各片网格的连续性。相邻区域之间的原生导航接缝用于判断无锚点的孤立网格应接在哪一侧。因平面裁切移入邻区、同时缺少该区支撑的独立网格沿用原始归属。主地图边界重叠时优先采用重叠区内的游戏格归属，其余按区域 ID 选定唯一归属。平面边界留空的部分沿用游戏格归属。切面保留原有坡度，分区预览与全局预览读取同一份分区数据。传送入口的高度沿用原始游戏分区的地面。
 
-浮石和武陵的方形浮板使用游戏预制体的主体网格和法线，保留原比例，顶面随地图的高度倍率定位。需要更新本地 Git 忽略的 `rock-models.json` 模型时，在 Layers 目录运行 `node export-rock-models.mjs <local game config>`。荷叶及未匹配原版模型的浮石和浮板使用通行导出的支撑网格。自动移动平台的轨迹从同一关卡的 Bézier 样条取样，手动浮石使用配置的停靠点。示意水车轮体使用白模地标样式、实际轴心、半径和旋转周期，环形轨迹可通过机关轨迹图例单独切换。勾选图例里的「播放运动」可播放预览。缺失或依赖曲线控制的时序使用简化的预览速度，轨迹仍来自关卡数据。
+浮石和武陵的方形浮板使用游戏预制体的主体网格和法线，保留原比例，顶面随地图的高度倍率定位。需要更新本地 Git 忽略的 `data/rock-models.json` 模型时，在 Layers 目录运行 `node export-rock-models.mjs [local game config]`（省略参数时读取 `data/sources.json` 或 `LAYERS_GAME_CONFIG`）。荷叶及未匹配原版模型的浮石和浮板使用通行导出的支撑网格。自动移动平台的轨迹从同一关卡的 Bézier 样条取样，手动浮石使用配置的停靠点。示意水车轮体使用白模地标样式、实际轴心、半径和旋转周期，环形轨迹可通过机关轨迹图例单独切换。勾选图例里的「播放运动」可播放预览。缺失或依赖曲线控制的时序使用简化的预览速度，轨迹仍来自关卡数据。
 
 生成器按 `landmarks.json` 指定的 3D 包 generation 和实例行提取白色地标，优先使用现有中低 LOD。导出的白模按当前场景导航地形的实际最低海拔裁切。地标网格单独加载，图例下方的「地标」可切换显示。供能高地当前的白模清单为空。清波寨水车从实例自转配置或烘焙动画提取轮身和叶片，按原始轴向和转速播放。轮体保留原比例，轴心随地形高度倍率定位。枢纽基地电站风车使用原始旋转曲线，武陵城总桩办公室附近的龙像由五件原始实体网格组成。试验园区树冠的透明混合材质按原始实例单独选入白模。总桩办公室的沙盘取自原场景的台座、武陵地形与建筑投影，侵蚀标记采用场景包默认的任务完成状态。
 

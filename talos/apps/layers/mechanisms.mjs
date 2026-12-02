@@ -1,7 +1,8 @@
 import { bezierPoint, readLevelSplines, splineCurves } from '../../.cache/noclip/packages/formats/src/endfield/level-splines.ts';
 import { existsSync, readFileSync } from 'node:fs';
+import { layersDataFile } from './local-sources.mjs';
 
-const rockModelsPath = new URL('./rock-models.json', import.meta.url);
+const rockModelsPath = layersDataFile('rock-models.json');
 const defaultRockModels = existsSync(rockModelsPath)
     ? JSON.parse(readFileSync(rockModelsPath, 'utf8'))
     : null;

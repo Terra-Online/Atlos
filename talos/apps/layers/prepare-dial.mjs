@@ -6,9 +6,9 @@ import sharp from 'sharp';
 import { stringifyDialJson } from './dial-json.mjs';
 import { dialAssets, runtimeDir } from './dial-release.mjs';
 import { float32ToHalfBits, halfBitsToFloat32Bits } from './half-float.mjs';
+import { optionalLayersPath, requireLayersPath } from './local-sources.mjs';
 
-if (!process.env.LAYERS_DIAL_SOURCE) throw new Error('Missing required environment variable LAYERS_DIAL_SOURCE');
-const source = resolve(process.env.LAYERS_DIAL_SOURCE);
+const source = requireLayersPath('dialSource');
 // Refuse to generate a partially patched runtime if the source bundle changes.
 function patchModule(name, source, patches) {
     for (const [before, after] of patches) {
@@ -988,11 +988,11 @@ try {
     await prepareTextures(join(sourceAssets, 'textures'), stagedTextures, written, rootTextures, previousRoot);
 
     let dijiang = null;
-    for (const [name, prefix, input] of [
-        ['valley', 'region01', process.env.LAYERS_VALLEY_SOURCE],
-        ['wuling', 'region02', process.env.LAYERS_WULING_SOURCE],
+    for (const [name, prefix, key] of [
+        ['valley', 'region01', 'valleySource'],
+        ['wuling', 'region02', 'wulingSource'],
     ]) {
-        const directory = input ? resolve(input) : null;
+        const directory = optionalLayersPath(key);
         const isWuling = name === 'wuling';
         const native = directory ? await readNative(directory, false, isWuling) : null;
         let catalog = null;

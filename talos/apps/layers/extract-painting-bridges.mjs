@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { Matrix4 } from 'three';
 import { withContext } from '../../.cache/noclip/packages/extractor/src/context.ts';
 import { readColliderGeometry } from '../../.cache/noclip/packages/extractor/src/game/collision-inputs.ts';
@@ -13,12 +13,20 @@ import { PackedPackage } from '../../.cache/noclip/packages/extractor/src/pack/r
 import { UnityClass } from '../../.cache/noclip/packages/formats/src/unity/serialized-file.ts';
 import { multiplyMatrices, transformPoint, trsMatrix, unityEulerQuaternion } from '../../.cache/noclip/packages/formats/src/unity/transform.ts';
 import { arrayField, objectField, pptrField } from '../../.cache/noclip/packages/formats/src/unity/values.ts';
+import { paintingSidecar } from './ink-surfaces.mjs';
+import { requireLayersPath } from './local-sources.mjs';
 import { vertexKey } from './terrain-shards.mjs';
 
-const [config, releaseDir, sourceData, traversalFile, option, ...extra] = process.argv.slice(2);
-if (!config || !releaseDir || !sourceData || !traversalFile || (option && option !== '--write') || extra.length) {
-    throw new Error('Usage: node extract-painting-bridges.mjs <game config> <point release dir> <source data dir> <traversal export> [--write]');
+const args = process.argv.slice(2);
+const write = args.includes('--write');
+const positional = args.filter((arg) => arg !== '--write');
+if (positional.some((arg) => arg.startsWith('-')) || positional.length > 4) {
+    throw new Error('Usage: node extract-painting-bridges.mjs [game config] [point release dir] [source data dir] [traversal export] [--write]');
 }
+const config = requireLayersPath('gameConfig', { cli: positional[0] });
+const releaseDir = requireLayersPath('pointRelease', { cli: positional[1] });
+const sourceData = requireLayersPath('sourceData', { cli: positional[2] });
+const traversalFile = positional[3] ? resolve(positional[3]) : join(requireLayersPath('exports'), 'map02-traversal-devices.json');
 
 // The noclip readers use the cache insertion API available in Node 26.
 for (const Collection of [Map, WeakMap]) {
@@ -30,7 +38,7 @@ for (const Collection of [Map, WeakMap]) {
 
 const scene = 'map02';
 const level = 'map02_lv010';
-const output = new URL('./painting-bridge-surfaces.json', import.meta.url);
+const output = paintingSidecar;
 const bridgeCollider = /^P_.*bridge\+1.*_COL1$/i;
 const roadCollider = /^P_road_.*_COL1$/i;
 const ecsColliderClass = 135183052;
@@ -165,8 +173,9 @@ const { assetSource, records } = await withContext(config, async (ctx) => {
 });
 
 const metadata = { scene, level, generation, source, assetSource };
-if (option === '--write') {
+if (write) {
     const header = JSON.stringify(metadata, null, 4).slice(0, -2);
+    await mkdir(dirname(output), { recursive: true });
     await writeFile(output, header + ',\n    "records": [\n' +
         records.map((record) => '        ' + JSON.stringify(record)).join(',\n') + '\n    ]\n}\n');
 } else {

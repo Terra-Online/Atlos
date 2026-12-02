@@ -1,11 +1,10 @@
 import { readFile, readdir, rename, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { bezierPoint, readLevelSplines, splineCurves } from '../.cache/noclip/packages/formats/src/endfield/level-splines.ts';
 import { butterflySegments, segmentPositions } from '../src/data/marker/behavior/butterfly.ts';
+import { requireLayersPath } from '../apps/layers/local-sources.mjs';
 
-const sourceArg = process.argv[2] ?? process.env.LAYERS_SOURCE_DATA;
-if (!sourceArg) throw new Error('Usage: node scripts/prepare-butterfly-spatial.mjs <game-data-dir> (or set LAYERS_SOURCE_DATA)');
-const source = resolve(sourceArg);
+const source = requireLayersPath('sourceData', { cli: process.argv[2] });
 const directory = join(import.meta.dirname, '../src/data/marker/behavior/data');
 const read = async (file) => JSON.parse(await readFile(file, 'utf8'));
 const files = await read(join(directory, 'index.json'));

@@ -1,20 +1,26 @@
 // Run from the Layers package with the noclip toolchain's Node 26:
-// node extract-yinglung-ink.mjs <noclip-local-config> <point-release-dir> [--write]
-// Without --write, verifies the checked-in sidecar against the package and VFS.
+// node extract-yinglung-ink.mjs [noclip-local-config] [point-release-dir] [--write]
+// Without --write, verifies the sidecar under data/ against the package and VFS.
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { withContext } from '../../.cache/noclip/packages/extractor/src/context.ts';
 import { resolveObjectArg } from '../../.cache/noclip/packages/extractor/src/cli/commands/inspect/shared.ts';
 import { loadMesh } from '../../.cache/noclip/packages/extractor/src/game/assets/asset-decode.ts';
 import { walkPrefab } from '../../.cache/noclip/packages/extractor/src/game/prefabs/prefab-walk.ts';
 import { inkSidecar, openInkPackage, readInkSidecar, sameInkSource } from './ink-surfaces.mjs';
+import { requireLayersPath } from './local-sources.mjs';
 
-const [config, releaseDir, option, ...extra] = process.argv.slice(2);
-if (!config || !releaseDir || (option && option !== '--write') || extra.length) {
-    throw new Error('Usage: node extract-yinglung-ink.mjs <noclip-local-config> <point-release-dir> [--write]');
+const args = process.argv.slice(2);
+const write = args.includes('--write');
+const positional = args.filter((arg) => arg !== '--write');
+if (positional.some((arg) => arg.startsWith('-')) || positional.length > 2) {
+    throw new Error('Usage: node extract-yinglung-ink.mjs [noclip-local-config] [point-release-dir] [--write]');
 }
+const config = requireLayersPath('gameConfig', { cli: positional[0] });
+const releaseDir = requireLayersPath('pointRelease', { cli: positional[1] });
 
 // Resolve the formats and package-format exports from the noclip workspace.
 const noclip = createRequire(new URL('../../.cache/noclip/packages/extractor/package.json', import.meta.url));
@@ -117,9 +123,10 @@ const records = await withContext(config, async (ctx) => {
     }
     return records;
 });
-if (option === '--write') {
+if (write) {
     const { records: _, ...metadata } = sidecar;
     const header = JSON.stringify(metadata, null, 4).slice(0, -2);
+    await mkdir(dirname(inkSidecar), { recursive: true });
     await writeFile(inkSidecar, header + ',\n    "records": [\n' +
         records.map((record) => '        ' + JSON.stringify(record)).join(',\n') + '\n    ]\n}\n');
 } else {

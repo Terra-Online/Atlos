@@ -5,18 +5,14 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual, parseArgs } from 'node:util';
+import { optionalLayersPath, requireLayersPath } from './local-sources.mjs';
 
 const atlos = resolve(import.meta.dirname, '../../..');
-const extractor = resolve(process.env.LAYERS_EXTRACTOR ?? join(atlos, 'talos/.cache/noclip'));
+const extractor = optionalLayersPath('extractor', { fallback: join(atlos, 'talos/.cache/noclip') });
 const { values } = parseArgs({ options: { config: { type: 'string' }, out: { type: 'string' } } });
-const configArg = values.config ?? process.env.LAYERS_GAME_CONFIG;
-if (!configArg) throw new Error('Usage: node export-region02-full.mjs --config <game-config> [--out <output-dir>] (or set LAYERS_GAME_CONFIG)');
-const config = resolve(configArg);
-const destinationArg = values.out ?? process.env.LAYERS_WULING_SOURCE;
-if (!destinationArg) throw new Error('Missing output directory: pass --out <output-dir> or set LAYERS_WULING_SOURCE');
-const destination = resolve(destinationArg);
-if (!process.env.LAYERS_DIAL_SOURCE) throw new Error('Missing required environment variable LAYERS_DIAL_SOURCE');
-const reference = resolve(process.env.LAYERS_DIAL_SOURCE);
+const config = requireLayersPath('gameConfig', { cli: values.config });
+const destination = requireLayersPath('wulingSource', { cli: values.out });
+const reference = requireLayersPath('dialSource');
 const webpDirectory = join(atlos, 'talos/apps/layers/public/dial/assets/textures');
 const prefabDirectory = 'Assets/Beyond/DynamicAssets/Gameplay/UI/Prefabs/Map/';
 const monoScriptClassId = 115;

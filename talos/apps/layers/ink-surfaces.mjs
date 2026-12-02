@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PackedPackage } from '../../.cache/noclip/packages/extractor/src/pack/read-package.ts';
+import { layersDataFile } from './local-sources.mjs';
 
-export const inkSidecar = new URL('./yinglung-ink-surfaces.json', import.meta.url);
-const paintingSidecar = new URL('./painting-bridge-surfaces.json', import.meta.url);
+export const inkSidecar = layersDataFile('yinglung-ink-surfaces.json');
+export const paintingSidecar = layersDataFile('painting-bridge-surfaces.json');
 export const readInkSidecar = async () => JSON.parse(await readFile(inkSidecar, 'utf8'));
 export const sameInkSource = (a, b) => a?.buildGuid === b.buildGuid && a?.contentHash === b.contentHash;
 
