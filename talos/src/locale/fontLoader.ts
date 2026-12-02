@@ -78,6 +78,8 @@ export function fontLoader(
     const regions = createFontRegions(doc, initialRegion);
     regions.register(doc.body);
     const language = new MutationObserver(() => {
+        // An interactive locale commit can update lang while its explicit
+        // switch is still pending. setRegion joins that transition.
         void regions
             .setRegion(detectLanguage(doc))
             .catch((error: unknown) =>
@@ -103,6 +105,15 @@ export const switchFontRegion = (
         ),
     ).then(() => undefined);
 };
+
+export const retryPendingFontRegion = (): Promise<void> =>
+    Promise.all(
+        [...documents.values()].map((state) =>
+            state.regions.retryPendingRegion()?.catch((error: unknown) =>
+                console.warn('Font language switch failed:', error),
+            ),
+        ),
+    ).then(() => undefined);
 
 /** Prepare the same native faces later used by a concrete content owner. */
 export async function preloadFontRuns(
@@ -130,32 +141,73 @@ const owners = new Set<() => void>();
 /** Register actual component data, including interpolation and pseudo-element text. */
 export function registerFontRegion(
     element: HTMLElement,
-    initialRuns: import('./fontShards').TextRun[],
+    initialRuns: TextRun[],
     options?: FontRegionOptions,
 ) {
     let runs = initialRuns;
     let doc = element.ownerDocument;
     void fontLoader(doc);
     let area = documents.get(doc)?.regions.register(element, runs, options);
+    let ready = Promise.resolve();
+    let settleReady: (() => void) | undefined;
+    let generation = 0;
+    let stopped = false;
+    let watched: Promise<void> | undefined;
+
+    const ensureDeferred = () => {
+        if (settleReady) return;
+        ready = new Promise<void>((resolve) => {
+            settleReady = resolve;
+        });
+    };
+    const finishReady = () => {
+        settleReady?.();
+        settleReady = undefined;
+    };
+    const track = (target: typeof area) => {
+        if (!target) {
+            finishReady();
+            return;
+        }
+        const pending = target.ready;
+        if (pending === watched) return;
+        const current = ++generation;
+        watched = pending;
+        ensureDeferred();
+        void pending.finally(() => {
+            if (!stopped && current === generation) finishReady();
+        });
+    };
+    track(area);
     const migrate = () => {
-        if (doc === element.ownerDocument) return;
+        if (stopped || doc === element.ownerDocument) return;
+        // Stopping the old area settles its local readiness. Captured owner
+        // promises must instead follow the registration in the new document.
+        generation++;
         area?.stop();
         doc = element.ownerDocument;
         void fontLoader(doc);
         area = documents.get(doc)?.regions.register(element, runs, options);
+        track(area);
     };
     owners.add(migrate);
     return {
         get ready() {
-            return area?.ready ?? Promise.resolve();
+            if (!stopped) track(area);
+            return ready;
         },
-        update(next: import('./fontShards').TextRun[]) {
+        update(next: TextRun[]) {
+            if (stopped) return;
             runs = next;
             migrate();
             area?.update(runs);
+            track(area);
         },
         stop() {
+            stopped = true;
+            generation++;
             area?.stop();
+            finishReady();
             owners.delete(migrate);
         },
     };

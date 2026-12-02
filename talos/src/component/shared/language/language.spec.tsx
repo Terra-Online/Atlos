@@ -1,14 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import LanguageModal from './language';
+import type { FontRegion } from '@/lib/i18n/lang';
 import { getCurrentLocale, i18nInitPromise, setLocale, SUPPORTED_LANGS } from '@/locale';
 import { deferred, translate as t } from '../testFixtures';
 import { installResizeObserver } from '../../../../test-support/browser';
 
-const fonts = vi.hoisted(() => ({ region: vi.fn(), manifests: vi.fn(), switch: vi.fn().mockResolvedValue(undefined), runs: vi.fn().mockResolvedValue(undefined) }));
+const fonts = vi.hoisted(() => ({ region: vi.fn(), manifests: vi.fn(), switch: vi.fn<(region: FontRegion, guard: () => boolean) => Promise<void>>().mockResolvedValue(undefined), retry: vi.fn().mockResolvedValue(undefined), runs: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('@/locale/fontLoader', () => ({
     preloadFontRegion: fonts.region, preloadFontManifests: fonts.manifests,
-    preloadFontRuns: fonts.runs, switchFontRegion: fonts.switch,
+    preloadFontRuns: fonts.runs, switchFontRegion: fonts.switch, retryPendingFontRegion: fonts.retry,
     registerFontRegion: () => ({ update: () => {}, stop: () => {} }),
 }));
 vi.mock('@/platform/pictureInPicture', async () => (await import('../testFixtures')).pipFixture);
@@ -58,6 +59,8 @@ it('lists every supported locale as a radio and warms intent without changing th
 
 it('commits shared and app catalogs together and calls onSelected only for the winning choice', async () => {
     const japanese = deferred<{ language: string }>();
+    const pendingFonts = deferred<void>();
+    fonts.switch.mockReturnValue(pendingFonts.promise);
     const chinese = deferred<{ language: string }>();
     const prepare = vi.fn((lang: string) => lang === 'ja-JP' ? japanese.promise : lang === 'zh-CN' ? chinese.promise : Promise.resolve({ language: lang }));
     const commit = vi.fn();
@@ -73,7 +76,9 @@ it('commits shared and app catalogs together and calls onSelected only for the w
     expect(chineseRow.getAttribute('aria-busy')).toBe('true');
     expect(getCurrentLocale()).toBe('en-US');
     expect(commit).not.toHaveBeenCalled();
-    expect(fonts.switch).not.toHaveBeenCalled();
+    expect(fonts.switch).toHaveBeenNthCalledWith(1, 'JP', expect.any(Function));
+    expect(fonts.switch).toHaveBeenNthCalledWith(2, 'CN', expect.any(Function));
+    expect(fonts.switch.mock.calls[0][1]()).toBe(false);
     await act(async () => { chinese.resolve({ language: 'zh-CN' }); await chinese.promise; });
     await waitFor(() => expect(getCurrentLocale()).toBe('zh-CN'));
     expect(commit).toHaveBeenCalledOnce();
@@ -85,6 +90,8 @@ it('commits shared and app catalogs together and calls onSelected only for the w
     expect(getCurrentLocale()).toBe('zh-CN');
     expect(selected).toHaveBeenCalledOnce();
     expect(commit).toHaveBeenCalledOnce();
+    expect(fonts.switch.mock.calls[1][1]()).toBe(true);
+    pendingFonts.resolve();
 });
 
 it('keeps the old language after preparation fails and allows retrying the same row', async () => {
@@ -97,7 +104,8 @@ it('keeps the old language after preparation fails and allows retrying the same 
     await act(async () => {});
     await waitFor(() => expect(console.warn).toHaveBeenCalled());
     expect(getCurrentLocale()).toBe('en-US');
-    expect(fonts.switch).not.toHaveBeenCalled();
+    expect(fonts.switch).toHaveBeenNthCalledWith(1, 'JP', expect.any(Function));
+    expect(fonts.switch).toHaveBeenNthCalledWith(2, null, expect.any(Function));
     expect(screen.getByRole('radio', { name: t('language.names.ja-JP') }).hasAttribute('aria-busy')).toBe(false);
     expect(selected).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('radio', { name: t('language.names.ja-JP') }));
@@ -105,10 +113,11 @@ it('keeps the old language after preparation fails and allows retrying the same 
     expect(selected).toHaveBeenCalledWith('ja-JP');
 });
 
-it('does not switch when the already selected locale is clicked', () => {
+it('retries pending font recovery without re-switching when the already selected locale is clicked', () => {
     const selected = vi.fn();
     render(<LanguageModal open onClose={vi.fn()} onSelected={selected} />);
     fireEvent.click(screen.getByRole('radio', { checked: true }));
+    expect(fonts.retry).toHaveBeenCalledOnce();
     expect(fonts.switch).not.toHaveBeenCalled();
     expect(selected).not.toHaveBeenCalled();
 });

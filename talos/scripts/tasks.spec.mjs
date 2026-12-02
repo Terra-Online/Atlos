@@ -237,7 +237,7 @@ test('rejects invalid release arguments before any work and accepts pnpm separat
         assert.throws(() => parseTask(args, {}));
 });
 
-test('full build validates frozen fonts once without generating or publishing', async (t) => {
+test('full build delegates font sync once to the catalog without publishing', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--target', 'all'], {
         ...f,
@@ -482,7 +482,7 @@ const assertRetiredCleanup = async (store, deletes) => {
     const old = Date.now() - 15 * 24 * 60 * 60 * 1000;
     const expired = 'assets/main-0123abCDEF45.js';
     const active = 'assets/rollback-0123abCDEF45.js';
-    const shared = 'assets/fonts/shards/v1/shared-0123abCDEF45.woff2';
+    const shared = 'assets/fonts/shards/v1/HK-db-base-0123456789abcdef0123.woff2';
     const state = { status: 'ready', id: 'current', assets: {
         active: [active], retired: { [expired]: old, [active]: old, [shared]: old },
     } };
@@ -818,6 +818,34 @@ test('standalone releases verify and upload only the selected shared content bef
         live.set(key, bytes);
         await runTask(entrypoints, f);
     }
+});
+
+test('an app artifact with a new shared font shard requires a full publish', async (t) => {
+    const f = await fixture(t);
+    await runTask(['deploy', '--skip-og'], f);
+    const execute = f.execute;
+    f.execute = async (command, args, options) => {
+        await execute(command, args, options);
+        if (!args.includes('vite')) return;
+        const output = args[args.indexOf('--outDir') + 1];
+        const bytes = 'new font glyph coverage';
+        const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 20);
+        const file = `HK-db-base-${hash}.woff2`;
+        const directory = path.join(output, 'assets/fonts/shards/v1');
+        await f.write(path.join(directory, file), bytes);
+        // The app build hoists WOFF2s to the shared root and keeps the regional
+        // manifest as the app-local dependency contract.
+        const manifest = JSON.stringify({ region: 'HK', faces: { db: { base: { file } } } });
+        const manifestHash = createHash('sha256').update(manifest).digest('hex').slice(0, 20);
+        await f.write(path.join(directory, `HK-${manifestHash}.json`), manifest);
+    };
+    await runTask(['build', '--app', 'intel'], f);
+    const before = f.calls.length;
+    await assert.rejects(
+        runTask(['publish', '--app', 'intel'], f),
+        /Shared font changed: .*Complete a full publish first/,
+    );
+    assert.equal(f.calls.length, before);
 });
 
 test('app publish refuses missing, stale, tampered and wrong-channel baselines without uploads', async (t) => {

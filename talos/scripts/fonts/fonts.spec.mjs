@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import postcss from 'postcss';
-import { literalText } from './catalog.mjs';
-import { regionFontStyles } from './vite-plugin.mjs';
+import { checkBaseCoverage, literalText, syncFonts, tierCharacters, uiCharacters } from './catalog.mjs';
+import { partsForText, requirements } from './requirements.mjs';
+import { checkFonts, regionFontStyles } from './vite-plugin.mjs';
 
 test('ICU extraction collects literal branches without argument/selector identifiers', () => {
     const text = literalText(
@@ -38,12 +47,7 @@ test('region variables preserve family precedence and face definitions', async (
     );
 });
 
-test('build validation rejects modified immutable resources and partial diagnostics', async (t) => {
-    const fs = await import('node:fs/promises');
-    const os = await import('node:os');
-    const path = await import('node:path');
-    const { createHash } = await import('node:crypto');
-    const { checkFonts } = await import('./vite-plugin.mjs');
+test('checkFonts ignores the tier snapshot and rejects corrupted shards and incomplete manifests', async (t) => {
     const directory = await fs.mkdtemp(
         path.join(os.tmpdir(), 'atlos-font-contract-'),
     );
@@ -51,7 +55,7 @@ test('build validation rejects modified immutable resources and partial diagnost
     const output = path.join(directory, '.cache/font-shards/v1');
     await fs.mkdir(output, { recursive: true });
     const write = async (stem, ext, content) => {
-        const name = `${stem}-${createHash('sha256').update(content).digest('hex').slice(0, 20)}.${ext}`;
+        const name = `${stem}-${hash20(content)}.${ext}`;
         await fs.writeFile(path.join(output, name), content);
         return name;
     };
@@ -82,7 +86,9 @@ test('build validation rejects modified immutable resources and partial diagnost
             ),
         );
     await fs.writeFile(path.join(output, 'index.json'), JSON.stringify(index));
-    await checkFonts(directory);
+    await fs.writeFile(path.join(output, '.tiers.json'), '{}');
+    const checked = await checkFonts(directory);
+    assert.equal(checked.files.has('.tiers.json'), false);
     await fs.writeFile(path.join(output, shard), 'corrupted');
     await assert.rejects(
         checkFonts(directory),
@@ -93,12 +99,11 @@ test('build validation rejects modified immutable resources and partial diagnost
     await fs.writeFile(path.join(output, 'index.json'), JSON.stringify(index));
     await assert.rejects(
         checkFonts(directory),
-        /Incomplete frozen font manifest/,
+        /Incomplete font manifest/,
     );
 });
 
-test('new catalog characters select existing packs and respect real cmap holes', async () => {
-    const { partsForText } = await import('./requirements.mjs');
+test('new catalog characters select existing packs and respect real cmap holes', () => {
     const manifest = { maps: ['U+4E00', 'U+4E8C,U+9F98'], faces: { r: {
         base: { map: 0 }, remainder: { map: 1 },
     } } };
@@ -109,34 +114,181 @@ test('new catalog characters select existing packs and respect real cmap holes',
     assert.equal(JSON.stringify(manifest), before);
 });
 
-test('panel copy only contributes to its UI group and the standalone picker uses shared copy', async () => {
-    const { requirements } = await import('./requirements.mjs');
-    const manifest = {
-        maps: ['U+6DFB', 'U+64B0', 'U+5EAD', 'U+63D0', 'U+8A9E'],
-        faces: {
-            r: Object.fromEntries(['attach', 'draft', 'layer', 'title', 'language'].map(
-                (key, map) => [key, { map }],
-            )),
-        },
-    };
-    const main = await requirements({ CN: manifest, JP: manifest }, 'main');
-    for (const parts of [main.CN.shell, main.CN.ui]) {
-        assert.ok(parts.r.includes('title'));
-        assert.ok(!parts.r.includes('attach'));
-        assert.ok(!parts.r.includes('draft'));
+test('current catalogs provide disjoint tiers and every app selects only base for UI', async () => {
+    const tiers = await tierCharacters();
+    assert.deepEqual(tiers.base, await uiCharacters());
+    assert.match(tiers.base.CN, /添/);
+    assert.match(tiers.base.JP, /庭/);
+    const manifests = {};
+    for (const region of ['CN', 'HK', 'JP']) {
+        const tierSets = Object.values(tiers).map((values) => [...values[region]]);
+        assert.equal(new Set(tierSets.flat()).size, tierSets.flat().length);
+        const maps = tierSets.map((chars) => chars.map((char) =>
+            `U+${char.codePointAt(0).toString(16)}`,
+        ).join(','));
+        const faces = region === 'JP' ? ['b', 'db', 'm', 'r'] : ['b', 'db', 'm', 'r', 'h'];
+        manifests[region] = { maps, faces: Object.fromEntries(faces.map((face) => [
+            face, { base: { map: 0 }, labels: { map: 1 }, reading: { map: 2 } },
+        ])) };
     }
-    assert.ok(main.CN.groups.feedback.r.includes('attach'));
-    assert.ok(main.CN.groups.feedback.r.includes('draft'));
-    assert.ok(!main.JP.shell.r.includes('layer'));
-    assert.ok(!main.JP.ui.r.includes('layer'));
-    assert.deepEqual(main.JP.groups['detail.noclip.layers'].r, ['layer']);
-    const intel = await requirements({ JP: manifest }, 'intel');
-    assert.ok(intel.JP.groups.language.r.includes('language'));
-    assert.ok(intel.JP.groups.feedback.r.includes('attach'));
-    assert.ok(!intel.JP.shell.r.includes('attach'));
-    const hub = await requirements({ JP: manifest }, 'user-hub');
-    assert.ok(hub.JP.groups.language.r.includes('language'));
-    assert.equal(hub.JP.groups.feedback, undefined);
+    checkBaseCoverage(manifests, tiers.base);
+    for (const app of ['main', 'intel', 'user-hub']) {
+        const presets = await requirements(manifests, app);
+        for (const preset of Object.values(presets)) {
+            assert.deepEqual(Object.keys(preset).sort(), ['shell', 'ui']);
+            for (const parts of [preset.ui, preset.shell])
+                for (const keys of Object.values(parts)) assert.deepEqual(keys, ['base']);
+        }
+    }
+    manifests.CN.maps.push('U+6DFB');
+    manifests.CN.faces.r.full7 = { map: 3 };
+    assert.throws(() => checkBaseCoverage(manifests, tiers.base), /CN\/r: UI glyphs outside base in full7/);
+});
+
+const execFileAsync = promisify(execFile);
+
+const hash20 = (content) => createHash('sha256').update(content).digest('hex').slice(0, 20);
+
+async function fontSyncFixture(t) {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-font-sync-'));
+    t.after(() => fs.rm(dir, { recursive: true, force: true }));
+
+    const write = async (rel, content) => {
+        const target = path.join(dir, rel);
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.writeFile(target, content);
+        return target;
+    };
+    const chars = { CN: '一', HK: '一', JP: '一' };
+    for (const locale of ['zh-CN', 'zh-HK', 'ja-JP']) {
+        await write(`src/locale/data/ui/${locale}.json`, JSON.stringify({ ok: '一' }));
+        await write(`apps/intel/src/locale/data/ui/${locale}.json`, '{}');
+        await write(`apps/user-hub/src/locale/data/ui/${locale}.json`, '{}');
+    }
+    for (const locale of ['zh-CN', 'zh-TW', 'ja-JP']) {
+        await write(`src/locale/data/game/${locale}.json`, '{}');
+        await write(`src/locale/data/region/${locale}.json`, '{}');
+        await write(`apps/intel/src/locale/data/game/${locale}.json`, '{}');
+        await write(`public/files/text/${locale}/doc.json`, '""');
+    }
+    await write('scripts/fonts/layout-v1.json', JSON.stringify({ version: 'v1', reading: chars }));
+    await write('scripts/fonts/generate.py', '# generator v1\n');
+    await write('src/assets/fonts_original/source.ttf', 'font-bytes-v1');
+
+    const buildFixture = async ({ directory, indexOutFile }) => {
+        const bytes = 'fixture-font';
+        const shardName = `font-${hash20(bytes)}.woff2`;
+        await fs.writeFile(path.join(directory, shardName), bytes);
+        const index = {};
+        for (const region of ['CN', 'HK', 'JP']) {
+            const faces = region === 'JP' ? ['b', 'db', 'm', 'r'] : ['b', 'db', 'm', 'r', 'h'];
+            const manifestBytes = JSON.stringify({
+                version: 'v1',
+                region,
+                packing: { target: 1024, minimum: 512, maximum: 1536 },
+                maps: ['U+20-7E,U+4E00'],
+                faces: Object.fromEntries(
+                    faces.map((face) => [face, { base: { file: shardName, map: 0, bytes: bytes.length } }]),
+                ),
+            });
+            const name = `${region}-${hash20(manifestBytes)}.json`;
+            await fs.writeFile(path.join(directory, name), manifestBytes);
+            index[region] = name;
+        }
+        const rawIndex = JSON.stringify(index, null, 2) + '\n';
+        await fs.writeFile(path.join(directory, 'index.json'), rawIndex);
+        await fs.writeFile(indexOutFile, rawIndex);
+        return shardName;
+    };
+    const options = { projectRoot: dir, toolchain: '4.60.1 1.0.9' };
+    const directory = path.join(dir, '.cache/font-shards/v1');
+    return { dir, directory, options, write, buildFixture };
+}
+
+test('syncFonts skips warm generation, invalidates changed inputs, and heals missing shards', async (t) => {
+    const { options, directory, write, buildFixture } = await fontSyncFixture(t);
+    let shard;
+    let calls = 0;
+    const runGenerate = async (args) => {
+        calls++;
+        shard = await buildFixture(args);
+    };
+    const sync = (toolchain = options.toolchain) => syncFonts({ ...options, toolchain, runGenerate });
+
+    assert.equal((await sync()).regenerated, true);
+    assert.equal((await sync()).regenerated, false);
+    assert.equal(calls, 1);
+
+    await write('scripts/fonts/generate.py', '# generator v2\n');
+    assert.equal((await sync()).regenerated, true);
+    const newToolchain = '4.61.0 1.0.9';
+    assert.equal((await sync(newToolchain)).regenerated, true);
+
+    const shardPath = path.join(directory, shard);
+    await fs.unlink(shardPath);
+    assert.equal((await sync(newToolchain)).regenerated, true);
+    assert.equal(await fs.readFile(shardPath, 'utf8'), 'fixture-font');
+    assert.equal(calls, 4);
+
+    await fs.writeFile(shardPath, 'corrupted-bytes');
+    await assert.rejects(sync(newToolchain), /Modified immutable font resource/);
+    assert.equal(calls, 4);
+});
+
+test('syncFonts rejects a generator index mismatch before writing the tier snapshot', async (t) => {
+    const { options, directory, buildFixture } = await fontSyncFixture(t);
+    await assert.rejects(syncFonts({
+        ...options,
+        runGenerate: async (args) => {
+            await buildFixture(args);
+            await fs.writeFile(args.indexOutFile, '{}');
+        },
+    }), /Font index changed during validation/);
+    await assert.rejects(fs.access(path.join(directory, '.tiers.json')), { code: 'ENOENT' });
+});
+
+test('concurrent syncFonts calls generate once', async (t) => {
+    const { options, buildFixture } = await fontSyncFixture(t);
+    let calls = 0;
+    const sync = () => syncFonts({
+        ...options,
+        runGenerate: async (args) => {
+            calls++;
+            await delay(100);
+            await buildFixture(args);
+        },
+    });
+    const results = await Promise.all([sync(), sync()]);
+    assert.equal(calls, 1);
+    assert.deepEqual(results.map(({ regenerated }) => regenerated).sort(), [false, true]);
+});
+
+test('catalog tier printing and the default generator use the supplied project root', async (t) => {
+    const { dir, directory, options, write, buildFixture } = await fontSyncFixture(t);
+    const catalog = fileURLToPath(new URL('./catalog.mjs', import.meta.url));
+    const { stdout } = await execFileAsync(process.execPath, [catalog, '--print-tiers', '--root', dir]);
+    assert.deepEqual(JSON.parse(stdout), await tierCharacters(dir));
+
+    await fs.mkdir(directory, { recursive: true });
+    await buildFixture({ directory, indexOutFile: path.join(directory, 'fixture-index.json') });
+    await write('scripts/fonts/generate.py', `
+import json
+import shutil
+import sys
+from pathlib import Path
+
+args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+root = Path.cwd()
+assert root == Path(${JSON.stringify(await fs.realpath(dir))})
+assert Path(args['--root']).resolve() == root
+assert Path(args['--layout']).resolve() == root / 'scripts/fonts/layout-v1.json'
+output = Path(args['--output'])
+assert output.resolve() == root / '.cache/font-shards/v1'
+assert json.loads(Path(args['--tiers']).read_text())['base']['CN'].endswith('一')
+shutil.copyfile(output / 'fixture-index.json', args['--index-out'])
+`);
+    assert.equal((await syncFonts(options)).regenerated, true);
+    assert.equal((await syncFonts(options)).regenerated, false);
 });
 
 test('inherited body stacks rebind at explicit owners without layout inspection', async () => {

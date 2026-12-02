@@ -274,13 +274,8 @@ const verifyBuildOutput = async (runner, options, target) => {
     });
 };
 
-// Daily builds validate frozen artifacts; only `data fonts` regenerates them.
 const fonts = async (runner) => {
     await runner.run('node', ['./scripts/fonts/catalog.mjs']);
-};
-const generateFonts = async (runner) => {
-    await runner.run('python3', ['./scripts/fonts/generate.py']);
-    await fonts(runner);
 };
 
 const prepare = async (runner, options) => {
@@ -731,7 +726,7 @@ const executeTask = async (argv, dependencies = {}) => {
             break;
         case 'data':
             if (options.positionals[0] === 'fonts')
-                await generateFonts(runner);
+                await fonts(runner);
             else await dataTask(runner, options.positionals[0]);
             break;
         case 'check':

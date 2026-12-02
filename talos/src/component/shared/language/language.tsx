@@ -16,7 +16,7 @@ import {
   type Lang,
 } from '@/locale';
 import { useTranslateUI } from '@/locale';
-import { preloadFontManifests, preloadFontRegion } from '@/locale/fontLoader';
+import { preloadFontManifests, preloadFontRegion, retryPendingFontRegion } from '@/locale/fontLoader';
 import parse from 'html-react-parser';
 
 export interface LanguageProps {
@@ -88,7 +88,11 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
   const pickRevision = useRef(0);
   const [pendingPick, setPendingPick] = useState<string | null>(null);
   const handlePick = useCallback(async (lang: string) => {
-    if (!lang || lang === pendingPick || (lang === current && pendingPick === null)) return;
+    if (!lang || lang === pendingPick) return;
+    if (lang === current && pendingPick === null) {
+      void retryPendingFontRegion();
+      return;
+    }
     const revision = ++pickRevision.current;
     setPendingPick(lang);
     // A direct click does not fire the row hover handler. Start the same
@@ -105,12 +109,9 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
       freezeTimerRef.current = null;
     }
     try {
-      // Start the standalone catalog and shared font transaction together.
-      // Waiting for the catalog first leaves the font manifest behind several
-      // locale chunks on a cold cache, which makes a language switch appear
-      // much slower than the old loader.
+      // Shared and standalone copy commit together as soon as their catalogs are ready.
       const catalog = prepareLocale?.(lang);
-      const fonts = setLocale(
+      await setLocale(
         lang,
         () => revision === pickRevision.current,
         catalog
@@ -120,8 +121,6 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
             }
           : undefined,
       );
-      await Promise.all([catalog, fonts]);
-      if (revision !== pickRevision.current) return;
     } catch (error: unknown) {
       if (revision === pickRevision.current) {
         setPendingPick(null);
@@ -190,7 +189,7 @@ const LanguageModal: React.FC<LanguageProps> = ({ open, onClose, onChange, onSel
       // The modal inherits the shell's bold face. Registering a separate
       // Bold run here starts a large current-locale shard while the user is
       // opening the picker, which can compete with the next locale switch.
-      fontRuns={[{ faces: ['db', 'm', 'h', 'r'], text: '', uiGroup: 'language' }]}
+      fontRuns={[{ faces: ['db', 'm', 'h', 'r'], text: '' }]}
       icon={<I18nIcon aria-hidden="true" />}
       customHeight='65dvh'
     >

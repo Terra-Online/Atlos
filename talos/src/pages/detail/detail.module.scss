@@ -432,12 +432,8 @@
     }
 
     .detailAction {
-        font-family: 'HMSans_EN', HMSans, sans-serif;
+        font-family: 'HMSans_EN', HMSans, 'UD_ShinGo Regular', sans-serif;
         font-weight: 400;
-
-        &[data-act='layer-preview'], &[data-act='preview'] {
-            font-family: 'HMSans_EN', HMSans, 'UD_ShinGo Regular', sans-serif;
-        }
 
         > a, > * > a {
             display: inline-block;

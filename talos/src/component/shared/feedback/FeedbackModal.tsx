@@ -175,7 +175,6 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
             onClose={onClose}
             onPasteCapture={pasteImages}
             fontRuns={[
-                { faces: ['h', 'r'], text: '', uiGroup: 'feedback' },
                 { faces: ['r', 'h'], text: images.map(({ file }) => file.name).join('') },
             ]}
         >

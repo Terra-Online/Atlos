@@ -8,16 +8,15 @@ const points = (range) =>
         return [parseInt(start, 16), parseInt(end, 16)];
     });
 export const partsForText = (manifest, face, text) => {
-    const chars = [...new Set([...text, ...text.normalize('NFC')])].map(
+    const chars = new Set([...text, ...text.normalize('NFC')].map(
         (char) => char.codePointAt(0),
-    );
+    ));
     return Object.entries(manifest.faces[face] || {})
-        .filter(([, part]) => {
-            const spans = points(manifest.maps[part.map]);
-            return chars.some((code) =>
-                spans.some(([start, end]) => code >= start && code <= end),
-            );
-        })
+        .filter(([, part]) => points(manifest.maps[part.map]).some(([start, end]) => {
+            for (let point = start; point <= end; point++)
+                if (chars.has(point)) return true;
+            return false;
+        }))
         .map(([key]) => key);
 };
 
@@ -41,31 +40,18 @@ export async function requirements(manifests, app) {
                 'utf8',
             ),
         );
-        const groups = {};
         if (appRoot) {
-            // The standalone apps render the shared language dialog with the
-            // main catalog, but use their own catalog for the startup shell.
             const shared = JSON.parse(
                 await fs.readFile(
                     path.join(root, 'src/locale/data/ui', `${locale}.json`),
                     'utf8',
                 ),
             );
-            groups.language = [shared.language, shared.common.close];
-            if (app === 'intel') {
-                // Intel mounts the main sidebar footer and its feedback dialog.
-                const { title, ...form } = shared.feedback;
-                uiCatalog.feedback = { title };
-                groups.feedback = form;
-            }
-        } else {
-            const { title, ...form } = uiCatalog.feedback;
-            groups.feedback = form;
-            uiCatalog.feedback = { title };
-            const { noclip, ...detail } = uiCatalog.detail;
-            for (const key of ['title', 'layers', 'open'])
-                groups[`detail.noclip.${key}`] = noclip[key];
-            uiCatalog.detail = detail;
+            uiCatalog.shared = {
+                language: shared.language,
+                close: shared.common.close,
+                ...(app === 'intel' ? { feedback: shared.feedback } : {}),
+            };
         }
         // ICU identifiers do not describe visible glyphs. Extract each leaf so
         // plural/select branches retain all of their literal copy.
@@ -106,16 +92,7 @@ export async function requirements(manifests, app) {
                     uiParts[face],
                 ]),
         );
-        result[region] = {
-            ui: uiParts,
-            shell,
-            groups: Object.fromEntries(
-                Object.entries(groups).map(([key, value]) => [
-                    key,
-                    parts(uiText(value)),
-                ]),
-            ),
-        };
+        result[region] = { ui: uiParts, shell };
     }
     return result;
 }

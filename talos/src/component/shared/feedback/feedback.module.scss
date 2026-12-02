@@ -1,6 +1,6 @@
 .form {
     --upload-error-color: var(--modal-copy-text);
-    --comment-placeholder-font: 'Fedra Sans Pro', var(--font-r), 'Noto Sans SC', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    --comment-placeholder-font: 'Fedra Sans Pro', var(--font-r, "OEM-pending-r"), 'Noto Sans SC', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     display: flex;
     flex-direction: column;
     gap: 1.25rem;

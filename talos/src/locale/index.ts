@@ -161,42 +161,25 @@ async function loadAndSet(
     const dataPromise = retryCatalog
         ? retryLoad(() => loadLocaleCached(locale), { onRetry: (error) => console.warn('Initial locale unavailable; retrying:', error) })
         : loadLocaleCached(locale);
+    const { locale: previousLocale, data: previousData } = useI18nStore.getState();
+    const hasCatalog = Object.keys(previousData.ui).length > 0;
     const catalogPromise = Promise.all([
         dataPromise,
         Promise.resolve().then(beforeCommit),
-    ]);
-    const hasCatalog = Object.keys(useI18nStore.getState().data.ui).length > 0;
-    const mapFontsPromise = hasCatalog
-        ? dataPromise.then(async (data) => {
-            if (!isCurrent()) return;
-            // Keep old aliases while preparing the replacement region names.
-            // A failed warmup must not leave target fonts with the old catalog.
-            const { mapFontRuns } = await import('./mapFonts');
-            await preloadFontRuns(
-                mapFontRuns(useRegion.getState().currentRegionKey, <T = string>(key: string) => deepGet(data, key) as T),
-                document,
-                fontRegion,
-            );
-        })
-        : undefined;
-    // A standalone catalog can still fail after main copy and map fonts have
-    // loaded. Only switch active aliases once all replacement copy is ready.
-    const fontsPromise = hasCatalog
-        ? Promise.all([catalogPromise, mapFontsPromise]).then(() =>
-            isCurrent() ? switchFontRegion(fontRegion, isCurrent) : undefined)
-        : switchFontRegion(fontRegion, isCurrent);
-    const [dataResult, fontsResult] = await Promise.allSettled([
-        catalogPromise,
-        fontsPromise,
-    ]);
-    if (dataResult.status === 'rejected') throw dataResult.reason;
-    const [data, commitBeforeMain] = dataResult.value;
-    if (!isCurrent()) return false;
-    if (fontsResult.status === 'rejected') {
-        const error: unknown = fontsResult.reason;
-        LOGGER.warn('Font switch failed:', error);
-        if (Object.keys(useI18nStore.getState().data.ui).length) return false;
-    }
+    ]).catch((error: unknown) => {
+        // A failed catalog leaves the active language unchanged. Cancel any
+        // pending target fonts or restore the current region if they won first.
+        if (hasCatalog && isCurrent())
+            void switchFontRegion(getFontRegionForLocale(previousLocale), isCurrent)
+                .catch((failure: unknown) => LOGGER.warn('Font restore failed:', failure));
+        throw error;
+    });
+    const fontsPromise = switchFontRegion(fontRegion, isCurrent).catch(
+        (error: unknown) => LOGGER.warn('Font switch failed:', error),
+    );
+    const [data, commitBeforeMain] = hasCatalog
+        ? await catalogPromise
+        : (await Promise.all([catalogPromise, fontsPromise]))[0];
     if (!isCurrent()) return false;
     unstable_batchedUpdates(() => {
         commitBeforeMain?.();
@@ -212,6 +195,16 @@ async function loadAndSet(
             // ignore envs without document
         }
     });
+    if (hasCatalog) {
+        void import('./mapFonts').then(({ mapFontRuns }) => {
+            if (!isCurrent()) return;
+            return preloadFontRuns(
+                mapFontRuns(useRegion.getState().currentRegionKey, <T = string>(key: string) => deepGet(data, key) as T),
+                document,
+                fontRegion,
+            );
+        }).catch((error: unknown) => LOGGER.warn('Map font preload failed:', error));
+    }
     return true;
 }
 

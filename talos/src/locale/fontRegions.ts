@@ -159,9 +159,12 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
         readonly ready: Promise<void>;
         /** Visible shell/UI owners keep the language transaction atomic. */
         isCritical(): boolean;
-        /** The body shell receives a second pass for deferred labels. */
-        isShell(): boolean;
-        prepare(next: FontRegion): Promise<Plan>;
+        hasLocalizedText(): boolean;
+        prepare(next: FontRegion, isCurrent?: () => boolean): Promise<Plan>;
+        deferInit(): void;
+        markDeferred(): void;
+        settlePending(): void;
+        refresh(): void;
         retry(): void;
         commit(plan: Plan): boolean;
         notify(): void;
@@ -170,7 +173,15 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
     let region = initialRegion;
     let requested = initialRegion;
     let generation = 0;
+    let transition: {
+        generation: number;
+        isCurrent: () => boolean;
+        ready: Promise<void>;
+    } | undefined;
+    let regionFailed = false;
     let stopped = false;
+    const pendingSwitch = () =>
+        requested !== region && (Boolean(transition) || regionFailed);
     const areas = new Set<Owner>();
     const known = new Map<Region, Awaited<ReturnType<typeof loadManifest>>>();
     const source = async (next: Region) => {
@@ -186,13 +197,8 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
     ) => {
         const preset = requirements[next];
         const staticParts: Parts = runs === null ? preset?.shell || {} : {};
-        for (const { faces, uiGroup } of runs || []) {
-            for (const face of faces) {
-                const keys = (staticParts[face] ??= [...(preset?.ui[face] || [])]);
-                for (const key of (uiGroup && preset?.groups?.[uiGroup]?.[face]) || [])
-                    if (!keys.includes(key)) keys.push(key);
-            }
-        }
+        for (const { faces } of runs || [])
+            for (const face of faces) staticParts[face] = preset?.ui[face] || [];
         return [
             ...new Map(
                 [
@@ -218,7 +224,6 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
         options: FontRegionOptions = {},
     ) => {
         const isCritical = () => options.scope !== 'background';
-        const isShell = () => initialRuns === null;
         const originalOwner = element.getAttribute('data-font-owner');
         element.setAttribute('data-font-owner', '');
         let runs = initialRuns;
@@ -228,8 +233,20 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
         let signature = JSON.stringify(runs);
         let active: Plan | undefined;
         let ready = Promise.resolve();
+        let settleReady: (() => void) | undefined;
         let inFallback = false;
         let failed = false;
+        let deferredUpdate = false;
+        const deferReady = () => {
+            if (settleReady) return;
+            ready = new Promise<void>((resolve) => {
+                settleReady = resolve;
+            });
+        };
+        const finishReady = () => {
+            settleReady?.();
+            settleReady = undefined;
+        };
         const original = faceKeys.map((face) =>
             element.style.getPropertyValue(`--font-${face}`),
         );
@@ -244,18 +261,18 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
             element.dispatchEvent(
                 new Event('fontregionchange', { bubbles: true }),
             );
-        const prepare = async (next: FontRegion): Promise<Plan> => {
+        const prepare = async (
+            next: FontRegion,
+            isCurrent = () => true,
+        ): Promise<Plan> => {
             const snapshot = runs;
             const version = revision;
             const changingLanguage = next !== region;
+            const manifest =
+                next && manifests[next] ? await source(next) : undefined;
             const selection =
-                next && manifests[next]
-                    ? select(
-                          next,
-                          await source(next),
-                          snapshot,
-                          changingLanguage,
-                      )
+                next && manifest && isCurrent()
+                    ? select(next, manifest, snapshot, changingLanguage)
                     : [];
             const plan: Plan = {
                 revision: version,
@@ -296,26 +313,39 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
                 plan.lease?.release();
                 return false;
             }
-            work++;
-            if (
+            const unchanged =
                 !inFallback &&
                 active?.key === plan.key &&
-                active.region === plan.region
-            ) {
+                active.region === plan.region;
+            if (!unchanged && plan.prepared) {
+                try {
+                    plan.lease?.activate(plan.prepared);
+                } catch (error) {
+                    plan.lease?.release();
+                    throw error;
+                }
+            }
+            deferredUpdate = false;
+            work++;
+            if (unchanged) {
                 plan.lease?.release();
+                finishReady();
                 return false;
             }
-            if (plan.prepared) plan.lease?.activate(plan.prepared);
             bind(plan);
             const previous = active;
             active = plan;
             previous?.lease?.release();
+            finishReady();
             return true;
         };
         const refresh = () => {
+            deferredUpdate = false;
             failed = false;
             const request = ++work;
             const target = region;
+            const isCurrent = () =>
+                request === work && target === region && target === requested;
             const cached = target ? known.get(target) : undefined;
             const selection =
                 target && cached ? select(target, cached, runs) : [];
@@ -329,37 +359,43 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
                         existing.has(`${part.face}:${part.url}`),
                     )
                 ) {
-                    ready = Promise.resolve();
+                    if (!settleReady) ready = Promise.resolve();
                     if (inFallback) {
                         bind(active);
                         changed();
                     }
+                    finishReady();
                     return;
                 }
             }
             // Keep the previous complete collection while new text is prepared.
             // Dropping its aliases here makes every existing glyph flash fallback.
-            if (!active) fallback();
-            ready = prepare(target)
+            if (!active) {
+                // Initial waiters follow the owner across superseded loads.
+                deferReady();
+                fallback();
+            }
+            const run = prepare(target, isCurrent)
                 .then((plan) => {
-                    if (
-                        disposed ||
-                        stopped ||
-                        request !== work ||
-                        target !== region
-                    ) {
+                    if (!isCurrent()) {
+                        if (request === work) deferredUpdate = true;
                         plan.lease?.release();
                         return;
                     }
                     if (commit(plan)) changed();
                 })
                 .catch((error: unknown) => {
-                    if (!disposed && request === work) {
-                        failed = true;
-                        signature = '';
-                        console.warn('Font region preparation failed:', error);
+                    if (request !== work) return;
+                    if (target !== region || target !== requested) {
+                        deferredUpdate = true;
+                        return;
                     }
+                    failed = true;
+                    signature = '';
+                    finishReady();
+                    console.warn('Font region preparation failed:', error);
                 });
+            if (!settleReady) ready = run;
         };
         const area = {
             get revision() {
@@ -369,26 +405,53 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
                 return ready;
             },
             isCritical,
-            isShell,
+            hasLocalizedText: () => runs?.some((run) => run.localized) ?? false,
             prepare,
+            deferInit() {
+                if (active) return;
+                work++;
+                deferredUpdate = true;
+                deferReady();
+            },
+            markDeferred() {
+                deferredUpdate = true;
+            },
+            settlePending() {
+                // Let callers use fallback while keeping the update for retry.
+                if (deferredUpdate) finishReady();
+            },
+            refresh,
             retry() {
-                if (failed) refresh();
+                if (failed || deferredUpdate || (active && active.region !== region))
+                    refresh();
             },
             commit,
             notify: changed,
             update(next: TextRun[]) {
                 const nextSignature = JSON.stringify(next);
-                if (signature === nextSignature) return;
+                if (signature === nextSignature) {
+                    if (pendingSwitch() && !transition && regionFailed)
+                        triggerPendingRetry();
+                    return;
+                }
                 signature = nextSignature;
                 runs = next;
                 revision++;
-                refresh();
+                if (pendingSwitch()) {
+                    // Keep active aliases (or fallback while initializing) and let
+                    // the target region prepare the revised runs without loading old-region glyphs.
+                    work++;
+                    deferredUpdate = true;
+                    if (!active) fallback();
+                    if (!transition && regionFailed) triggerPendingRetry();
+                } else refresh();
             },
             stop() {
                 if (disposed) return;
                 disposed = true;
                 revision++;
                 work++;
+                finishReady();
                 active?.lease?.release();
                 faceKeys.forEach((face, index) => {
                     if (original[index])
@@ -405,8 +468,153 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
             },
         };
         areas.add(area);
-        refresh();
+        if (pendingSwitch()) {
+            // Join the pending or failed target region instead of requesting
+            // old-region shards for new-locale text.
+            area.deferInit();
+            fallback();
+            if (!transition && regionFailed) triggerPendingRetry();
+        } else refresh();
         return area;
+    };
+    const changeRegion = async (
+        next: FontRegion,
+        request: number,
+        isCurrent: () => boolean,
+    ) => {
+        if (next === region) {
+            for (const area of areas) area.retry();
+            await Promise.all(
+                [...areas].filter((area) => area.isCritical()).map((area) => area.ready),
+            );
+            return;
+        }
+        while (!stopped && request === generation && isCurrent()) {
+            const snapshot = [...areas].filter((area) => area.isCritical());
+            const versions = snapshot.map((area) => area.revision);
+            // Keep old aliases and native faces until the entire language
+            // transaction is ready. A failed request leaves them intact.
+            const results = await Promise.allSettled(
+                snapshot.map((area) => area.prepare(next)),
+            );
+            const plans = results.flatMap((result) =>
+                result.status === 'fulfilled' ? [result.value] : [],
+            );
+            const release = () =>
+                plans.forEach((plan) => plan.lease?.release());
+            if (stopped || request !== generation || !isCurrent()) {
+                release();
+                return;
+            }
+            const currentCritical = [...areas].filter((area) =>
+                area.isCritical(),
+            );
+            if (
+                snapshot.length !== currentCritical.length ||
+                snapshot.some(
+                    (area, index) =>
+                        !currentCritical.includes(area) ||
+                        area.revision !== versions[index],
+                )
+            ) {
+                release();
+                continue;
+            }
+            const failed = results.find(
+                (result) => result.status === 'rejected',
+            );
+            if (failed?.status === 'rejected') {
+                release();
+                throw failed.reason;
+            }
+            try {
+                for (const plan of plans)
+                    if (plan.prepared) plan.lease?.activate(plan.prepared);
+            } catch (error) {
+                release();
+                throw error;
+            }
+            region = next;
+            const changed = snapshot.filter((area, index) =>
+                area.commit(plans[index]),
+            );
+            // A newer region request can cancel the post-commit task. Keep
+            // its work available if that request returns to this region.
+            for (const area of areas)
+                if (!area.isCritical() || area.hasLocalizedText()) area.markDeferred();
+            for (const area of changed) area.notify();
+
+            // Reconcile localized runs in the new region once the
+            // critical aliases are active. Background owners use the
+            // latest runs when this task starts.
+            setTimeout(() => {
+                if (stopped || request !== generation) return;
+                for (const area of areas)
+                    if (!area.isCritical() || area.hasLocalizedText()) area.refresh();
+                    else area.retry();
+            }, 0);
+            return;
+        }
+    };
+    const startRegion = (next: FontRegion, isCurrent?: () => boolean) => {
+        if (requested !== next) {
+            requested = next;
+            generation++;
+            regionFailed = false;
+        }
+        const existing = transition;
+        if (existing?.generation === generation) {
+            // A lang attribute notification joins without replacing the
+            // explicit locale request's guard.
+            if (isCurrent) existing.isCurrent = isCurrent;
+            return existing.ready;
+        }
+        regionFailed = false;
+        const request = generation;
+        const work = {
+            generation: request,
+            isCurrent: isCurrent ?? (() => true),
+            ready: Promise.resolve(),
+        };
+        transition = work;
+        if (next !== region)
+            for (const area of areas) area.deferInit();
+        let failedTransition = false;
+        work.ready = changeRegion(next, request, () => work.isCurrent())
+            .catch((error: unknown) => {
+                failedTransition = true;
+                throw error;
+            })
+            .finally(() => {
+                if (transition !== work) return;
+                transition = undefined;
+                if (next !== region) {
+                    if (
+                        failedTransition &&
+                        !stopped &&
+                        request === generation &&
+                        work.isCurrent()
+                    ) {
+                        regionFailed = true;
+                        for (const area of areas) area.settlePending();
+                    } else {
+                        if (!stopped && request === generation)
+                            requested = region;
+                        for (const area of areas) area.retry();
+                    }
+                }
+            });
+        return work.ready;
+    };
+    const retryPendingRegion = () => {
+        if (stopped || transition || !regionFailed || requested === region)
+            return undefined;
+        return startRegion(requested);
+    };
+    const triggerPendingRetry = () => {
+        void retryPendingRegion()?.catch((error: unknown) =>
+            console.warn('Font language switch failed:', error),
+        );
     };
     return {
         register,
@@ -455,124 +663,12 @@ export const createFontRegions = (doc: Document, initialRegion: FontRegion) => {
                 lease.release();
             }
         },
-        async setRegion(next: FontRegion, isCurrent = () => true) {
-            if (requested !== next) {
-                requested = next;
-                generation++;
-            }
-            const request = generation;
-            if (next === region) {
-                for (const area of areas) area.retry();
-                await Promise.all([...areas].map((area) => area.ready));
-                return;
-            }
-            while (!stopped && request === generation && isCurrent()) {
-                // The language picker masks the page while this transaction
-                // runs. Only visible shell/UI owners must be ready before the
-                // first commit; detail and remote text can catch up behind it.
-                const snapshot = [...areas].filter((area) => area.isCritical());
-                const versions = snapshot.map((area) => area.revision);
-                // Keep old aliases and native faces until the entire language
-                // transaction is ready. A failed request leaves them intact.
-                const results = await Promise.allSettled(
-                    snapshot.map((area) => area.prepare(next)),
-                );
-                const plans = results.flatMap((result) =>
-                    result.status === 'fulfilled' ? [result.value] : [],
-                );
-                const release = () =>
-                    plans.forEach((plan) => plan.lease?.release());
-                if (stopped || request !== generation || !isCurrent()) {
-                    release();
-                    return;
-                }
-                const failed = results.find(
-                    (result) => result.status === 'rejected',
-                );
-                if (failed?.status === 'rejected') {
-                    release();
-                    throw failed.reason;
-                }
-                const currentCritical = [...areas].filter((area) =>
-                    area.isCritical(),
-                );
-                if (
-                    snapshot.length !== currentCritical.length ||
-                    snapshot.some(
-                        (area, index) =>
-                            !currentCritical.includes(area) ||
-                            area.revision !== versions[index],
-                    )
-                ) {
-                    release();
-                    continue;
-                }
-                try {
-                    for (const plan of plans)
-                        if (plan.prepared) plan.lease?.activate(plan.prepared);
-                } catch (error) {
-                    release();
-                    throw error;
-                }
-                region = next;
-                const changed = snapshot.filter((area, index) =>
-                    area.commit(plans[index]),
-                );
-                for (const area of changed) area.notify();
-
-                // Content owners use the new region after the visible commit.
-                // Their work is intentionally detached from the language
-                // picker so a long list or a large prose pack cannot extend
-                // the masked UI switch. Generation checks prevent a stale
-                // background result from changing a newer language.
-                const background = [
-                    ...new Set([
-                        ...[...areas].filter(
-                            (area) => !snapshot.includes(area),
-                        ),
-                        ...[...areas].filter((area) => area.isShell()),
-                    ]),
-                ];
-                // Let the locale commit and the next paint happen first. This
-                // prevents labels/content from competing with the faces needed
-                // to complete the visible language switch.
-                setTimeout(() => {
-                    void Promise.all(
-                        background.map(async (area) => {
-                            const version = area.revision;
-                            try {
-                                const plan = await area.prepare(next);
-                                if (
-                                    stopped ||
-                                    request !== generation ||
-                                    !isCurrent() ||
-                                    !areas.has(area) ||
-                                    area.revision !== version
-                                ) {
-                                    plan.lease?.release();
-                                    return;
-                                }
-                                if (area.commit(plan)) area.notify();
-                            } catch (error) {
-                                if (
-                                    !stopped &&
-                                    request === generation &&
-                                    isCurrent()
-                                )
-                                    console.warn(
-                                        'Background font region preparation failed:',
-                                        error,
-                                    );
-                            }
-                        }),
-                    );
-                }, 0);
-                return;
-            }
-        },
+        setRegion: startRegion,
+        retryPendingRegion,
         stop() {
             stopped = true;
             generation++;
+            regionFailed = false;
             releaseWarm();
             for (const area of [...areas]) area.stop();
             for (const entry of parts.values())
