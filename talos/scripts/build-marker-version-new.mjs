@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEffectiveMarkers } from './marker-data.mjs';
+import { writeGeneratedText } from './lib/generated-text.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -91,9 +92,10 @@ const readMarkerDirectory = (dir) => {
   return markers;
 };
 
-const writeJson = (filePath, data) => {
+const writeJson = async (filePath, data) => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`);
+  const changed = await writeGeneratedText(filePath, `${JSON.stringify(data, null, 2)}\n`);
+  console.log(`[marker-version-new] ${changed ? 'wrote' : 'verified'} ${path.relative(root, filePath)}`);
 };
 
 const loadSnapshotFile = (filePath) => {
@@ -138,19 +140,17 @@ const loadRef = (ref) => {
   throw new Error(`Cannot resolve marker snapshot "${ref}"`);
 };
 
-const ensureSnapshot = ({ version, source }) => {
+const ensureSnapshot = async ({ version, source }) => {
   const markers = loadRef(source);
   const snapshotPath = snapshotPathFor(version);
-  writeJson(snapshotPath, markerMapToSnapshot(version, source, markers));
-  console.log(`[marker-version-new] wrote ${path.relative(root, snapshotPath)}`);
-  return markers;
+  await writeJson(snapshotPath, markerMapToSnapshot(version, source, markers));
 };
 
 const typeDict = readJson(typePath);
 const effectiveMarkerMap = new Map((await loadEffectiveMarkers({ typeMap: typeDict }))
   .map(({ id, type }) => [id, type]));
 if (VERSION_NEW_BUILD_CONFIG.snapshot) {
-  ensureSnapshot(VERSION_NEW_BUILD_CONFIG.snapshot);
+  await ensureSnapshot(VERSION_NEW_BUILD_CONFIG.snapshot);
 }
 const from = String(VERSION_NEW_BUILD_CONFIG.from);
 const to = String(VERSION_NEW_BUILD_CONFIG.to);
@@ -160,8 +160,7 @@ const before = loadRef(from);
 const after = loadRef(to);
 if (VERSION_NEW_BUILD_CONFIG.snapshot?.version !== toLabel) {
   const nextSnapshotPath = snapshotPathFor(toLabel);
-  writeJson(nextSnapshotPath, markerMapToSnapshot(toLabel, to, after));
-  console.log(`[marker-version-new] wrote ${path.relative(root, nextSnapshotPath)}`);
+  await writeJson(nextSnapshotPath, markerMapToSnapshot(toLabel, to, after));
 }
 
 const markerIdsByType = new Map();
@@ -178,9 +177,8 @@ const rows = Array.from(markerIdsByType.entries())
   .map(([type, ids]) => [type, ...ids.sort((a, b) => a.localeCompare(b)), ids.length])
   .sort(([a], [b]) => String(a).localeCompare(String(b)));
 
-writeJson(outputPath, {
+await writeJson(outputPath, {
   from: [from, before.size],
   to: [toLabel, after.size],
   types: rows,
 });
-console.log(`[marker-version-new] wrote ${path.relative(root, outputPath)}`);

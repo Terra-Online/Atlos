@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadEffectiveMarkers, loadMarkerShards, readManualOverrides } from './marker-data.mjs';
+import { writeGeneratedText } from './lib/generated-text.mjs';
 import { deduplicateMarkersByPositionAndType } from '../src/data/marker/deduplication.js';
 import { decodeLookup, encodeLookup } from '../src/data/marker/lookupCodec.mjs';
 
@@ -59,14 +60,15 @@ export const generateMarkerLookup = async (checkOnly = false) => {
     const markers = await loadEffectiveMarkers();
     const result = buildMarkerLookup(markers, sourceById, typeMap);
     const serialized = `${JSON.stringify(encodeLookup(result))}\n`;
+    let description = 'verified';
     if (checkOnly) {
         const current = await fs.readFile(output, 'utf8');
         if (current !== serialized)
             throw new Error('Marker lookup is stale. Run pnpm data marker-lookup.');
         if (JSON.stringify(decodeLookup(JSON.parse(current))) !== JSON.stringify(result))
             throw new Error('Marker lookup did not round-trip losslessly.');
-    } else await fs.writeFile(output, serialized);
-    console.log(`[marker-lookup] ${checkOnly ? 'verified' : 'wrote'} ${Object.keys(result.points).length} point pointers`);
+    } else if (await writeGeneratedText(output, serialized)) description = 'wrote';
+    console.log(`[marker-lookup] ${description} ${Object.keys(result.points).length} point pointers`);
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href)

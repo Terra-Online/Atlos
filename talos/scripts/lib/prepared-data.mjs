@@ -16,7 +16,7 @@ const sharedInputs = [
 ];
 const tasks = {
     'search-index': {
-        inputs: ['scripts/build-search-index.mjs', 'src/pages/search/docFields.mjs'],
+        inputs: ['scripts/build-search-index.mjs', 'scripts/lib/generated-text.mjs', 'src/pages/search/docFields.mjs'],
         outputs: ['public/search/docs/index.json', 'public/search/docs/v2/'],
     },
     'relink-preview': {
