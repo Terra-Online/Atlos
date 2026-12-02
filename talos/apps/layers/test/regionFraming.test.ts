@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
-import { landmarkFitPoints } from '../landmark-framing.mjs';
-import { separatePortalLabels } from '../src/portalArrow.ts';
-import { fitRegionCamera, type FramingLayout, type Rect } from '../src/regionFraming.ts';
-import { regionCameraAxes } from '../src/regionComposition.ts';
-import type { Position, Region } from '../src/region.ts';
+import { landmarkFitPoints } from '../scripts/region/landmark-framing.mjs';
+import { separatePortalLabels } from '../src/components/portal/portalArrow.ts';
+import { fitRegionCamera, type FramingLayout, type Rect } from '../src/scene/region/regionFraming.ts';
+import { regionCameraAxes } from '../src/scene/region/regionComposition.ts';
+import type { Position, Region } from '../src/model/region.ts';
 
 const world = ([x, y, z]: Position) => new Vector3(x, y * 1.6, -z);
 const makeRegion = (level: string, points: Position[], landmark: Position[] = [], portal?: Position): Region => ({

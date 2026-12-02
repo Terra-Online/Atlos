@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { Color, DoubleSide, FrontSide, Vector3, type BufferGeometry, type Mesh, type ShaderMaterial } from 'three';
-import * as region from '../src/region.ts';
-import type { Connection, Position } from '../src/region.ts';
-import type { ElevationSlice } from '../src/elevationCursor.ts';
-import * as bridgeScene from '../src/bridgeScene.ts';
-import * as jumpArc from '../src/jumpArc.ts';
+import * as region from '../src/model/region.ts';
+import type { Connection, Position } from '../src/model/region.ts';
+import type { ElevationSlice } from '../src/model/elevationCursor.ts';
+import * as bridgeScene from '../src/scene/elements/bridgeScene.ts';
+import * as jumpArc from '../src/scene/elements/jumpArc.ts';
 import * as motion from '../../../src/services/map/core/canvas/canvasMarkerMotion.ts';
-import { layersDataFile } from '../local-sources.mjs';
+import { layersDataFile } from '../scripts/config/local-sources.mjs';
 import { importModule, setGlobal } from './importModule.ts';
 
 const { createBridgeLayer } = bridgeScene;
@@ -55,16 +55,16 @@ const band = (elevation: number, halfBand = 8): ElevationSlice => ({
 });
 
 async function loadElevation(t: TestContext) {
-    return await importModule(t, new URL('../src/elevationCursor.ts', import.meta.url), {
+    return await importModule(t, new URL('../src/model/elevationCursor.ts', import.meta.url), {
         '@/store/layer': { getLayerByTier: () => undefined },
         '@/services/map/core/canvas/canvasMarkerMotion': motion,
-    }) as typeof import('../src/elevationCursor.ts');
+    }) as typeof import('../src/model/elevationCursor.ts');
 }
 
 async function loadInkModule(t: TestContext, open: () => unknown) {
-    return await importModule(t, new URL('../ink-surfaces.mjs', import.meta.url), {
-        '../../.cache/noclip/packages/extractor/src/pack/read-package.ts': { PackedPackage: { open } },
-    }) as typeof import('../ink-surfaces.mjs');
+    return await importModule(t, new URL('../scripts/region/ink-surfaces.mjs', import.meta.url), {
+        '../../../../.cache/noclip/packages/extractor/src/pack/read-package.ts': { PackedPackage: { open } },
+    }) as typeof import('../scripts/region/ink-surfaces.mjs');
 }
 
 test('validates Yinglung ink records before opening the packed placements', async (t) => {
@@ -324,10 +324,10 @@ test('bridge geometry and legend agree on slice boundary contact and zero-area f
 
 test('the facility layer themes, hides, focuses and disposes ribbons and stacked ink rooms together', async (t) => {
     const elevationCursor = await loadElevation(t);
-    const { createFacilityLayer } = await importModule(t, new URL('../src/facilityScene.ts', import.meta.url), {
-        './bridgeScene': bridgeScene, './region': region, './elevationCursor': elevationCursor,
-        './facilityStyle': { facilityStyle: {} }, './jumpArc': jumpArc,
-    }) as typeof import('../src/facilityScene.ts');
+    const { createFacilityLayer } = await importModule(t, new URL('../src/scene/elements/facilityScene.ts', import.meta.url), {
+        './bridgeScene': bridgeScene, '../../model/region': region, '../../model/elevationCursor': elevationCursor,
+        '../../model/facilityStyle': { facilityStyle: {} }, './jumpArc': jumpArc,
+    }) as typeof import('../src/scene/elements/facilityScene.ts');
     const noop = () => {};
     setGlobal(t, 'document', {
         createElement: () => ({ getContext: () => ({ beginPath: noop, moveTo: noop, lineTo: noop,

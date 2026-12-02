@@ -31,7 +31,7 @@ vi.mock('@/pages/uiOverlay/UIOverlay', () => ({ default: ({ visible, onToggleUI,
     <button onClick={() => onSelectView('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5', layerMode: 'region' })}>Preview point</button>
     <button onClick={() => onSelectView('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5' })}>Open Layers</button>
 </div> }));
-vi.mock('../../apps/layers/src/LayerSurface', () => ({ default: ({ entryScope, onSelectView, onSyncRegionScope }: {
+vi.mock('../../apps/layers/src/components/surface/LayerSurface', () => ({ default: ({ entryScope, onSelectView, onSyncRegionScope }: {
     onSyncRegionScope: (scope: MapScope) => void;
     entryScope: MapScope; onSelectView: (view: MapView, scope: MapScope) => void;
 }) => <div data-testid="layers" data-mode={entryScope.layerMode}>

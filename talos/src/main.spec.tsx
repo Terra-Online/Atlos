@@ -29,9 +29,9 @@ vi.mock('@/services/routing', () => ({
 }));
 vi.mock('@/data/marker', () => ({ findMarkerById: startup.point, loadRegionMarkers: startup.markers, MARKER_TYPE_DICT: { tp_point: {} } }));
 vi.mock('@/services/map/preload', () => ({ preloadMapTiles: startup.tiles }));
-vi.mock('@/data/map', () => ({ REGION_DICT: {
+vi.mock('@/data/map', () => ({ SUBREGION_DICT: { WL_11: { bounds: [[0, 0], [64, 128]] } }, REGION_DICT: {
     Valley_4: { initialZoom: 2, subregions: ['VL_5'] },
-    Wuling: { initialZoom: 2, subregions: ['WL_11'] },
+    Wuling: { coordZoom: 2, initialZoom: 2, subregions: ['WL_11'] },
 } }));
 vi.mock('@/services/map/navigation', () => ({ prepareInitialNavigation: startup.prepare, getInitialNavigationView: () => startup.initial }));
 

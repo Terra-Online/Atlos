@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { labelHeight } from '../label-height.mjs';
+import { labelHeight } from '../scripts/region/label-height.mjs';
 
 const lower = { positions: [0, 5, 0, 10, 5, 0, 0, 5, 10], indices: [0, 1, 2] };
 const upper = { positions: [0, 20, 0, 10, 30, 0, 0, 20, 10], indices: [0, 1, 2] };

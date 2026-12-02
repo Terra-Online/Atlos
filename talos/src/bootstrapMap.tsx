@@ -22,7 +22,7 @@ import useRegion from '@/store/region';
 import { resolveLayerMode, resolveRegionView, useLayerStore } from '@/store/layer';
 import { useMarkerStore } from '@/store/marker';
 import useViewState from '@/store/viewState';
-import { defaultDestination, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex } from '../apps/layers/src/region';
+import { defaultDestination, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex } from '../apps/layers/src/model/region';
 import { layerEntryScope } from '@/services/map/layerEntry';
 
 export async function bootstrapMap(defaultView: MapView = 'map') {
@@ -76,7 +76,7 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         const mode = liveLayerScope.pointId || (queryScope?.subregionKey && !saved) ? 'region' :
             resolveLayerMode(liveLayerScope.regionKey, liveLayerScope.layerMode);
         const destination = { ...liveLayerScope, ...(mode !== 'region' || liveLayerScope.layerMode ? { layerMode: mode } : {}) };
-        void import('../apps/layers/src/LayerSurface').catch(() => undefined);
+        void import('../apps/layers/src/components/surface/LayerSurface').catch(() => undefined);
         void loadRegionIndex().then(async (available) => {
             if (liveLayerScope.pointId || mode !== 'region') return;
             const views = useViewState.getState();

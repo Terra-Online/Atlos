@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DoubleSide, FrontSide, Group, Mesh, Vector3 } from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import * as floorMesh from '../src/floorMesh.ts';
-import * as landmarkMaterial from '../src/landmarkMaterial.ts';
-import * as mechanismPath from '../src/mechanismPath.ts';
-import type { Mechanism, Position, Region } from '../src/region.ts';
+import * as floorMesh from '../src/scene/region/floorMesh.ts';
+import * as landmarkMaterial from '../src/scene/elements/landmarkMaterial.ts';
+import * as mechanismPath from '../src/scene/elements/mechanismPath.ts';
+import type { Mechanism, Position, Region } from '../src/model/region.ts';
 const boardModel = {
     vertices: [0, 0, 0, 1, 0, 0, 1, 0.5, 1, 0, 0.5, 1],
     normals: [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0],
@@ -14,14 +14,14 @@ const boardModel = {
 import { importModule } from './importModule.ts';
 
 test('boards share a shaded deck and keep playback, floor focus, slices and paths independent', async (t) => {
-    const elevation = await importModule(t, new URL('../src/elevationCursor.ts', import.meta.url), {
+    const elevation = await importModule(t, new URL('../src/model/elevationCursor.ts', import.meta.url), {
         '@/store/layer': { getLayerByTier: () => undefined },
         '@/services/map/core/canvas/canvasMarkerMotion': { curves: {} },
     });
-    const { createMechanismLayer } = await importModule(t, new URL('../src/mechanismScene.ts', import.meta.url), {
-        './elevationCursor': elevation, './floorMesh': floorMesh, './landmarkMaterial': landmarkMaterial,
+    const { createMechanismLayer } = await importModule(t, new URL('../src/scene/elements/mechanismScene.ts', import.meta.url), {
+        '../../model/elevationCursor': elevation, '../region/floorMesh': floorMesh, './landmarkMaterial': landmarkMaterial,
         './mechanismPath': mechanismPath,
-    }) as typeof import('../src/mechanismScene.ts');
+    }) as typeof import('../src/scene/elements/mechanismScene.ts');
     const board = {
         id: 'board', kind: 'board', path: [[0, 20, 0], [10, 20, 0]], floors: [31], rate: 5, mode: 'return',
         body: { model: 'board', scale: [1, 2, 1], rotation: [0, 90, 0] },

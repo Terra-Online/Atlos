@@ -4,14 +4,14 @@ import { JSDOM } from 'jsdom';
 import { act, createElement, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { importModule, setGlobal } from './importModule.ts';
-import { indexedLayerDestination, isLayerLevel, connectionKinds, visibleConnections, type Destination, type Floor } from '../src/region.ts';
+import { indexedLayerDestination, isLayerLevel, connectionKinds, visibleConnections, type Destination, type Floor } from '../src/model/region.ts';
 import { locatorMovement, requestLocatorReturnCurrent, useLocatorStore, type LocatorPosition } from '../../../src/store/locator.ts';
-import type { LocatorTarget } from '../src/locatorTarget';
-import type { OverviewScene, WorldCanvas } from '../src/WorldCanvas';
-import type { MapScene } from '../src/scene';
+import type { LocatorTarget } from '../src/components/surface/locatorTarget';
+import type { OverviewScene, WorldCanvas } from '../src/components/worldCanvas/WorldCanvas';
+import type { MapScene } from '../src/scene/region/scene';
 import type { LayerCamera, LayerSnapshot } from '../../../src/store/viewState';
-import { legendLabels } from '../src/legendLabels.ts';
-import { worldLabels } from '../src/worldLabels.ts';
+import { legendLabels } from '../src/components/legend/legendLabels.ts';
+import { worldLabels } from '../src/components/worldCanvas/worldLabels.ts';
 import type { MapScope } from '../../../src/services/routing/mapView';
 
 async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode, scope, pointLevel,
@@ -81,24 +81,24 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             resolve({});
         };
     }));
-    const legendModule = realInputs ? await importModule(t, new URL('../src/LayerLegend.tsx', import.meta.url), {
+    const legendModule = realInputs ? await importModule(t, new URL('../src/components/legend/LayerLegend.tsx', import.meta.url), {
         '@/locale': { useLocale: () => 'en-US', useTranslateGame: () => (key: string) => key },
         '@/locale/useFontRegion': { useFontRegion: () => undefined },
         '@/locale/RubyText': { RubyText: ({ text }: { text: string }) => text },
         '@/lib/i18n/ruby.js': { rubyFontText: (text: string) => text },
         '@/store/uiPrefs': { useMobileDrawerSnapIndex: () => 0 },
-        './region': { connectionKinds, localName: () => '', visibleConnections },
-        './world': { worldElevation: () => [0, 100] },
-        './elevation': { elevationGradient: () => '' },
-        './elevationCursor': { computeElevationPresets: () => [],
+        '../../model/region': { connectionKinds, localName: () => '', visibleConnections },
+        '../../model/world': { worldElevation: () => [0, 100] },
+        '../../model/elevation': { elevationGradient: () => '' },
+        '../../model/elevationCursor': { computeElevationPresets: () => [],
             elevationMatchesConnection: () => true, elevationMatchesMechanism: () => true, resolveElevationSlice: () => null },
-        './facilityStyle': { facilityStyle: {} },
+        '../../model/facilityStyle': { facilityStyle: {} },
         './legendLabels': { legendLabels },
-        './worldLabels': { worldLabels },
-        './layers.module.scss': { default: {} },
+        '../worldCanvas/worldLabels': { worldLabels },
+        './layerLegend.module.scss': { default: {} },
     }) : { LayerLegend: () => null };
-    const LayerSurface: typeof import('../src/LayerSurface') = await importModule(t,
-        new URL('../src/LayerSurface.tsx', import.meta.url), {
+    const LayerSurface: typeof import('../src/components/surface/LayerSurface') = await importModule(t,
+        new URL('../src/components/surface/LayerSurface.tsx', import.meta.url), {
             '@/locale': { preloadMapFonts: async () => {} },
             '@/data/marker': { loadSubregionMarkers: async () => [] },
             '@/data/map': { REGION_DICT: { Valley_4: { subregions: ['VL_5'] }, Wuling: { subregions: ['WL_2', 'WL_4', 'WL_11', 'WL_12'] } } },
@@ -123,25 +123,25 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
                 confirmsOutdoorArrival: (prior: LocatorPosition | null, to: Destination, sequence: number) =>
                     prior?.levelId === 'map02' && prior.subregionKey === to.subregion && prior.sequence + 1 === sequence,
             },
-            './region': {
+            '../../model/region': {
                 indexedLayerDestination, isLayerLevel, loadRegionLandmark, findLayerPointLevel: async () => pointLevel,
                 loadRegionIndex: async () => index,
                 loadRegion,
             },
-            './LayersCanvas': { LayersCanvas: (props: typeof canvas) => { canvas = props; return null; } },
-            './MapControls': { MapControls: () => null },
-            './LayerLegend': legendModule,
-            './world': { getCachedWorldManifest: () => manifestCached ? {} : undefined, loadWorld },
-            './WorldCanvas': { WorldCanvas: (props: typeof world) => {
+            '../regionCanvas/LayersCanvas': { LayersCanvas: (props: typeof canvas) => { canvas = props; return null; } },
+            '../controls/MapControls': { MapControls: () => null },
+            '../legend/LayerLegend': legendModule,
+            '../../model/world': { getCachedWorldManifest: () => manifestCached ? {} : undefined, loadWorld },
+            '../worldCanvas/WorldCanvas': { WorldCanvas: (props: typeof world) => {
                 world = props;
                 return realInputs ? createElement('canvas', { 'data-test-world': '', onPointerUp: () => props.onEnter('Wuling', 'WL_12') }) : null;
             } },
-            './layers.module.scss': { default: {} },
+            './layerSurface.module.scss': { default: {} },
         });
     const surface = root = createRoot(window.document.getElementById('root')!);
-    let canvas: Parameters<typeof import('../src/LayersCanvas').LayersCanvas>[0];
+    let canvas: Parameters<typeof import('../src/components/regionCanvas/LayersCanvas').LayersCanvas>[0];
     let world: Parameters<typeof WorldCanvas>[0];
-    let chrome: typeof import('../src/LayerSurface').LayerChrome | undefined;
+    let chrome: typeof import('../src/components/surface/LayerSurface').LayerChrome | undefined;
     const legend = () => chrome!.legend as ReactElement<{
         onShowLandmarks(visible: boolean): void;
         onMode(mode: 'mesh' | 'dial' | 'region'): void;
@@ -882,7 +882,7 @@ test('Terrain entry and segmented toggles abort and share one live camera handof
 test('the switch shows the requested region while geometry loads and a later click wins', async (t) => {
     const { loadRegion, canvas, chrome } = await mountSurface(t);
     const controls = () => (chrome().controls(false) as ReactElement<
-        Parameters<typeof import('../src/MapControls').MapControls>[0]>).props;
+        Parameters<typeof import('../src/components/controls/MapControls').MapControls>[0]>).props;
     let finish!: () => void;
     loadRegion.mock.mockImplementationOnce((target) => new Promise((resolve) => {
         finish = () => resolve({ ...target, floors: [], points: {} });

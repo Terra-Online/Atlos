@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { stringifyRegionJson } from '../region-json.mjs';
+import { stringifyRegionJson } from '../scripts/region/region-json.mjs';
 import { importModule, setGlobal } from './importModule.ts';
 
 const target = { regionKey: 'Wuling', subregion: 'WL_11', level: 'map02_lv011' };
@@ -27,7 +27,7 @@ async function setup(t: TestContext, respond: (file: string, signal: AbortSignal
         requests.push({ file, signal });
         return respond(file, signal);
     });
-    const region: typeof import('../src/region.ts') = await importModule(t, new URL('../src/region.ts', import.meta.url));
+    const region: typeof import('../src/model/region.ts') = await importModule(t, new URL('../src/model/region.ts', import.meta.url));
     return { ...region, requests, files: () => requests.map(({ file }) => file) };
 }
 
@@ -81,8 +81,8 @@ test('region and world loaders validate bridge surfaces and world portal positio
         assert.equal(file, target.level + '.json');
         return Response.json({ ...manifest, connections });
     });
-    const { loadWorld } = await importModule(t, new URL('../src/world.ts', import.meta.url), { './region': layers }) as
-        typeof import('../src/world.ts');
+    const { loadWorld } = await importModule(t, new URL('../src/model/world.ts', import.meta.url), { './region': layers }) as
+        typeof import('../src/model/world.ts');
     const { signal } = new AbortController();
     for (const invalid of [
         { ...bridge, surface: { indices: [0, 1] } },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { VisibilityFade } from '../src/visibilityFade.ts';
+import { VisibilityFade } from '../src/scene/shared/visibilityFade.ts';
 
 test('restores initial filters immediately and reverses an active fade from its displayed opacity', (t) => {
     let now = 0;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { importModule } from './importModule.ts';
-import { isLayerLevel, type RegionIndex } from '../src/region.ts';
+import { isLayerLevel, type RegionIndex } from '../src/model/region.ts';
 import * as geometry from '../../../src/services/map/subregionGeometry.ts';
 
 const REGION_DICT = JSON.parse(readFileSync(new URL('../../../src/data/map/region.json', import.meta.url), 'utf8'));
@@ -43,11 +43,11 @@ test('locator destinations use indexed levels, portal metadata, and the shared s
         if (!entries[file]) throw new Error('Layer map data returned HTTP 404 · ' + file);
         return Response.json(entries[file]);
     });
-    const module: typeof import('../src/locatorTarget') = await importModule(t,
-        new URL('../src/locatorTarget.ts', import.meta.url), {
+    const module: typeof import('../src/components/surface/locatorTarget') = await importModule(t,
+        new URL('../src/components/surface/locatorTarget.ts', import.meta.url), {
             '@/data/map': { REGION_DICT },
             '@/services/map/subregionArea': area,
-            './region': { isLayerLevel, readAsset },
+            '../../model/region': { isLayerLevel, readAsset },
         });
     const { resolveLocatorTarget, resolvePlanarLocatorTarget, confirmsInferredDestination, confirmsOutdoorArrival } = module;
     const resolve = (mapId: string, levelId: string, options: { subregionKey?: string; lat?: number; lng?: number } = {},

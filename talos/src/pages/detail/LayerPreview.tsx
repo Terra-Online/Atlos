@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslateUI } from '@/locale';
 import { hasLayerPreview, layerPreviewUrl, type MapScope } from '@/services/routing/mapView';
-import { findLayerPointLevel } from '../../../apps/layers/src/region';
+import { findLayerPointLevel } from '../../../apps/layers/src/model/region';
 import styles from './detail.module.scss';
 
 export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen }: {

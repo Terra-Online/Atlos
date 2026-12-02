@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MeshStandardMaterial, NoBlending, ShaderLib, UniformsUtils, type WebGLRenderer } from 'three';
-import { createFadingFloorMaterial, createFloorSliceMaterials, createWorldTerrainMaterial } from '../src/floorMesh.ts';
+import { createFadingFloorMaterial, createFloorSliceMaterials, createWorldTerrainMaterial } from '../src/scene/region/floorMesh.ts';
 import { launchWebGLChromium } from './chromium.ts';
 import ts from 'typescript';
 
@@ -72,7 +72,7 @@ test('Terrain renders slope relief, sibling dimming and a depth-writing Bayer fa
             const { pathname } = new URL(route.request().url());
             if (pathname === '/') return route.fulfill({ contentType: 'text/html', body:
                 '<!doctype html><script type="importmap">{"imports":{"three":"/three/index.js"}}</script>' });
-            if (['/floorMesh.ts', '/elevation.ts', '/layerCameraFrame.ts', '/regionComposition.ts'].includes(pathname)) {
+            if (['/scene/region/floorMesh.ts', '/model/elevation.ts', '/scene/region/layerCameraFrame.ts', '/scene/region/regionComposition.ts'].includes(pathname)) {
                 const source = readFileSync(new URL('../src' + pathname, import.meta.url), 'utf8');
                 const { outputText } = ts.transpileModule(source, {
                     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext },
@@ -89,7 +89,7 @@ test('Terrain renders slope relief, sibling dimming and a depth-writing Bayer fa
         const result = await page.evaluate(async () => {
             const THREE = await import(location.origin + '/three/index.js') as typeof import('three');
             const { createFloorMaterial, createFadingFloorMaterial, createFloorSliceMaterials, createWorldTerrainMaterial, heightScale } =
-                await import(location.origin + '/floorMesh.ts') as typeof import('../src/floorMesh');
+                await import(location.origin + '/scene/region/floorMesh.ts') as typeof import('../src/scene/region/floorMesh');
             const renderer = new THREE.WebGLRenderer();
             renderer.setSize(64, 64);
             const target = new THREE.WebGLRenderTarget(64, 64);

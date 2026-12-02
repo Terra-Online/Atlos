@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ziplineLinks } from '../zipline-links.mjs';
+import { ziplineLinks } from '../scripts/region/zipline-links.mjs';
 
 test('exports each reciprocal zipline pair once from the authored target lists', () => {
     const pole = (levelLogicId: number, targets: number[]) => ({

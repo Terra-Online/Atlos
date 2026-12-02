@@ -6,28 +6,28 @@ import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { importModule, setGlobal } from './importModule.ts';
-import * as mechanismPath from '../src/mechanismPath.ts';
-import * as floorMesh from '../src/floorMesh.ts';
-import * as orbitControls from '../src/orbitControls.ts';
-import * as terrainOcclusion from '../src/terrainOcclusion.ts';
-import * as trackerCamera from '../src/trackerCamera.ts';
-import * as trackerCursor from '../src/trackerCursor.ts';
-import * as trackerTerrain from '../src/trackerTerrain.ts';
-import type { Position, Region } from '../src/region';
-import type { FramingLayout } from '../src/regionFraming.ts';
-import * as worldTrigger from '../src/worldTrigger.ts';
-import type { WorldLabel } from '../src/worldScene.ts';
-import { layoutWorldLabels, pickWorldLabel } from '../src/worldLabelLayout.ts';
+import * as mechanismPath from '../src/scene/elements/mechanismPath.ts';
+import * as floorMesh from '../src/scene/region/floorMesh.ts';
+import * as orbitControls from '../src/scene/region/orbitControls.ts';
+import * as terrainOcclusion from '../src/scene/region/terrainOcclusion.ts';
+import * as trackerCamera from '../src/scene/tracker/trackerCamera.ts';
+import * as trackerCursor from '../src/scene/tracker/trackerCursor.ts';
+import * as trackerTerrain from '../src/scene/tracker/trackerTerrain.ts';
+import type { Position, Region } from '../src/model/region';
+import type { FramingLayout } from '../src/scene/region/regionFraming.ts';
+import * as worldTrigger from '../src/scene/world/worldTrigger.ts';
+import type { WorldLabel } from '../src/scene/world/worldScene.ts';
+import { layoutWorldLabels, pickWorldLabel } from '../src/components/worldCanvas/worldLabelLayout.ts';
 import type { DialView, WorldView } from '../../../src/store/viewState.ts';
 
 type PickLabel = (x: number, y: number) => string | undefined;
 
-function importFramingLayout(t: TestContext): Promise<typeof import('../src/framingLayout')> {
-    return importModule(t, new URL('../src/framingLayout.ts', import.meta.url), {
+function importFramingLayout(t: TestContext): Promise<typeof import('../src/scene/region/framingLayout')> {
+    return importModule(t, new URL('../src/scene/region/framingLayout.ts', import.meta.url), {
         '@/lib/i18n/ruby.js': { rubyParts: () => [] },
         './regionComposition': { defaultCameraDirection: floorMesh.defaultCameraDirection },
-        './portalArrow': { portalArrowSize: {}, projectPortalArrow: () => {} },
-        './layers.module.scss': { default: {} },
+        '../../components/portal/portalArrow': { portalArrowSize: {}, projectPortalArrow: () => {} },
+        '../../components/portal/portalButton.module.scss': { default: {} },
         '@/component/shared/siteShell/headBar/headbar.module.scss': { default: { glassMaterial: 'headbar' } },
     });
 }
@@ -177,13 +177,13 @@ async function setupWorld(t: TestContext) {
         };
     };
     const styles = { default: { annotations: 'annotations', portalTarget: 'portalTarget', worldArea: 'worldArea' } };
-    const portalButton = await importModule(t, new URL('../src/PortalButton.tsx', import.meta.url), {
+    const portalButton = await importModule(t, new URL('../src/components/portal/PortalButton.tsx', import.meta.url), {
         '@/locale/RubyText': { RubyText: ({ text }: { text: string }) => text },
         './portalArrow': { portalArrowSize: {} },
-        './layers.module.scss': styles,
+        './portalButton.module.scss': styles,
     });
-    const { WorldCanvas }: typeof import('../src/WorldCanvas') = await importModule(t,
-        new URL('../src/WorldCanvas.tsx', import.meta.url), {
+    const { WorldCanvas }: typeof import('../src/components/worldCanvas/WorldCanvas') = await importModule(t,
+        new URL('../src/components/worldCanvas/WorldCanvas.tsx', import.meta.url), {
             '@/component/button/button': { SquareButton: 'button' },
             '@/locale': { useLocale: () => 'en-US', useTranslateGame: () => String, useTranslateUI: () => (key: string) => key },
             '@/locale/useFontRegion': { useFontRegion: () => undefined },
@@ -194,12 +194,12 @@ async function setupWorld(t: TestContext) {
                 getDialView: (region: string) => poses.get(region + ':dial'),
                 saveWorldView,
             }) } },
-            './PortalButton': portalButton,
+            '../portal/PortalButton': portalButton,
             '@/services/map/subregionLabel': { getSubregionName: String },
-            './framingLayout': { readFramingLayout: () => ({}) },
-            './region': { loadLandmark, loadTerrain: terrain, localName: () => '' },
-            './world': { getCachedWorldManifest: () => undefined, loadWorld: async () => ({ regions }), loadWorldRelief: relief },
-            './worldScene': {
+            '../../scene/region/framingLayout': { readFramingLayout: () => ({}) },
+            '../../model/region': { loadLandmark, loadTerrain: terrain, localName: () => '' },
+            '../../model/world': { getCachedWorldManifest: () => undefined, loadWorld: async () => ({ regions }), loadWorldRelief: relief },
+            '../../scene/world/worldScene': {
                 createWorldScene: (host: HTMLDivElement, _regions: unknown, mode: string, regionKey: string,
                     _enter: unknown, onLabels: Parameters<typeof scene>[3], onHover: (subregion?: string) => void,
                     initial: WorldView | undefined, onViewChange: () => void, pickLabel: PickLabel) => {
@@ -209,7 +209,7 @@ async function setupWorld(t: TestContext) {
                     return scene(host, mode, regionKey, onLabels, initial, onViewChange);
                 },
             },
-            './dialScene': {
+            '../../dial/dialScene': {
                 createDialScene: (host: HTMLDivElement, _regions: unknown, regionKey: string,
                     _enter: unknown, onLabels: Parameters<typeof scene>[3], _readyTerrain: unknown,
                     onHover: (subregion?: string) => void, initial: DialView | undefined, onViewChange: () => void,
@@ -222,7 +222,7 @@ async function setupWorld(t: TestContext) {
             },
             './worldLabelLayout': { layoutWorldLabels, pickWorldLabel },
             './worldLabels': { worldLabels: { 'en-US': ['', '', 'Terrain', 'Diorama', 'Retry'] } },
-            './layers.module.scss': styles,
+            '../regionCanvas/layersCanvas.module.scss': styles, './worldCanvas.module.scss': styles,
         });
     const host = window.document.getElementById('root')!;
     const root = createRoot(host);
@@ -384,7 +384,7 @@ async function createTerrainFixture(t: TestContext, reduced = false, native = fa
     let trigger: ReturnType<typeof worldTrigger.createWorldTrigger>;
     const rawRaycast = t.mock.fn(acceleratedRaycast);
     let terrain: THREE.BufferGeometry | undefined;
-    const { createWorldScene }: typeof import('../src/worldScene') = await importModule(t, new URL('../src/worldScene.ts', import.meta.url), {
+    const { createWorldScene }: typeof import('../src/scene/world/worldScene') = await importModule(t, new URL('../src/scene/world/worldScene.ts', import.meta.url), {
         three: {
             ...THREE,
             WebGLRenderer: class {
@@ -411,9 +411,9 @@ async function createTerrainFixture(t: TestContext, reduced = false, native = fa
         },
         'three-mesh-bvh': { acceleratedRaycast: rawRaycast, MeshBVH },
         '@/platform/theme': { getActiveThemeSwitch: () => undefined },
-        './world': { worldElevation: () => [0, 2] },
-        './elevation': { elevationColor: (_: number, color: THREE.Color) => color },
-        './floorMesh': { ...floorMesh, createWorldTerrainMaterial(origin: number) {
+        '../../model/world': { worldElevation: () => [0, 2] },
+        '../../model/elevation': { elevationColor: (_: number, color: THREE.Color) => color },
+        '../region/floorMesh': { ...floorMesh, createWorldTerrainMaterial(origin: number) {
             const handle = floorMesh.createWorldTerrainMaterial(origin);
             shading.push(handle);
             return handle;
@@ -421,11 +421,11 @@ async function createTerrainFixture(t: TestContext, reduced = false, native = fa
         './worldTrigger': {
             createWorldTrigger: (onRebuild: () => void) => trigger = worldTrigger.createWorldTrigger(onRebuild),
         },
-        './mechanismPath': mechanismPath,
-        './facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus() {}, fade() {}, scaleDashes() {}, setBridgeColor() {}, setThemeMix() {}, dispose() {} }) },
-        './orbitControls': { ...orbitControls, createOrbitControls: native ? orbitControls.createOrbitControls : () => ({ target: new THREE.Vector3(), enabled: true, clearDamping() {}, update() {}, addEventListener() {}, dispose() {} }) },
-        './themeBlend': { createThemeBlend: () => ({ update: () => 0, dispose() {} }) },
-        './layers.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
+        '../elements/mechanismPath': mechanismPath,
+        '../elements/facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus() {}, fade() {}, scaleDashes() {}, setBridgeColor() {}, setThemeMix() {}, dispose() {} }) },
+        '../region/orbitControls': { ...orbitControls, createOrbitControls: native ? orbitControls.createOrbitControls : () => ({ target: new THREE.Vector3(), enabled: true, clearDamping() {}, update() {}, addEventListener() {}, dispose() {} }) },
+        '../shared/themeBlend': { createThemeBlend: () => ({ update: () => 0, dispose() {} }) },
+        '../../styles/tokens.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
     });
     const host = window.document.getElementById('world') as HTMLDivElement;
     Object.defineProperties(host, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
@@ -436,7 +436,7 @@ async function createTerrainFixture(t: TestContext, reduced = false, native = fa
 test('Terrain restores shadows on the next active frame or after resuming a paused scene', async (t) => {
     const { fixture, createWorldScene, host, window, advance, shadowUpdates } = await createTerrainFixture(t);
     const area = { scene: 'base', subregion: 'WL_11', regionKey: 'Wuling', bounds: { min: [0, 0, 0], max: [80, 20, 80] } } as
-        import('../src/world').WorldRegion;
+        import('../src/model/world').WorldRegion;
     const world = createWorldScene(host, [area], 'mesh', 'Wuling', () => {}, () => {}, () => {});
     fixture.dispose = world.dispose;
     const canvas = host.querySelector('canvas')!;
@@ -465,7 +465,7 @@ test('Terrain batches shadows and defers raw BVHs, then picks via the trigger un
     const regions = [0, 1, 2].map((i) => ({
         scene: 'base', subregion: 'area' + i, regionKey: 'Wuling',
         bounds: { min: [100 * i, 0, 0], max: [100 * i + 80, 0, 80] },
-    })) as import('../src/world').WorldRegion[];
+    })) as import('../src/model/world').WorldRegion[];
     const hovered = t.mock.fn();
     const world = createWorldScene(host, regions, 'mesh', 'Wuling', () => {}, () => {}, hovered);
     fixture.dispose = world.dispose;
@@ -533,7 +533,7 @@ test('Terrain batches shadows and defers raw BVHs, then picks via the trigger un
 test('World terrain uses the combined vertex count for index width and offsets reflected triangles', async (t) => {
     const { createWorldScene, host, terrain: readTerrain } = await createTerrainFixture(t);
     const area = { scene: 'base', subregion: 'WL_11', regionKey: 'Wuling', bounds: { min: [0, 0, 0], max: [2, 2, 2] } } as
-        import('../src/world').WorldRegion;
+        import('../src/model/world').WorldRegion;
     for (const count of [65535, 65536]) {
         const scene = createWorldScene(host, [area], 'mesh', 'Wuling', () => {}, () => {}, () => {});
         try {
@@ -559,7 +559,7 @@ for (const reduced of [false, true]) {
         const regions = [0, 1].map((i) => ({
             scene: 'base', subregion: 'area' + i, regionKey: 'Wuling',
             bounds: { min: [i * 100, 0, 0], max: [80 + i * 100, 20, 80] },
-        })) as import('../src/world').WorldRegion[];
+        })) as import('../src/model/world').WorldRegion[];
         let pickLabel: string | undefined = 'area0';
         let labelOpacity = 1;
         const scene = createWorldScene(host, regions, 'mesh', 'Wuling', () => {}, (labels) => {
@@ -631,7 +631,7 @@ async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region,
     setGlobal(t, 'devicePixelRatio', 1);
     setGlobal(t, 'getComputedStyle', ownerDocument.defaultView!.getComputedStyle);
     const noop = () => {};
-    const { createScene }: typeof import('../src/scene') = await importModule(t, new URL('../src/scene.ts', import.meta.url), {
+    const { createScene }: typeof import('../src/scene/region/scene') = await importModule(t, new URL('../src/scene/region/scene.ts', import.meta.url), {
         three: { ...THREE, WebGLRenderer: class {
             domElement = ownerDocument.createElement('canvas');
             shadowMap = {};
@@ -645,22 +645,22 @@ async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region,
         '@/platform/theme': { getActiveThemeSwitch: () => undefined },
         '@/store/uiPrefs': { useUiPrefsStore: { subscribe: () => noop } },
         '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
-        './region': { loadLandmark: noop },
-        './landmarkScene': { createLandmark: noop },
-        './facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus: noop,
+        '../../model/region': { loadLandmark: noop },
+        '../elements/landmarkScene': { createLandmark: noop },
+        '../elements/facilityScene': { createFacilityLayer: () => ({ group: new THREE.Group(), focus: noop,
             fade: noop, scaleDashes: noop, setThemeMix: noop, dispose: noop }) },
         './floorMesh': floorMesh,
-        './mechanismScene': { createMechanismLayer: noop },
+        '../elements/mechanismScene': { createMechanismLayer: noop },
         './terrainOcclusion': terrainOcclusion,
-        './trackerTerrain': trackerTerrain,
-        './portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
+        '../tracker/trackerTerrain': trackerTerrain,
+        '../../components/portal/portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
         './orbitControls': orbitControls,
-        './behaviorLayer': { createBehaviorLayer: () => ({ group: new THREE.Group(), resize: noop, fade: noop,
+        '../elements/behaviorLayer': { createBehaviorLayer: () => ({ group: new THREE.Group(), resize: noop, fade: noop,
             set: () => false, update: () => false, dispose: noop }) },
-        './trackerCamera': trackerCamera,
-        './trackerCursor': trackerCursor,
-        './themeBlend': { createThemeBlend: () => ({ update: () => 0, dispose: noop }) },
-        './layers.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
+        '../tracker/trackerCamera': trackerCamera,
+        '../tracker/trackerCursor': trackerCursor,
+        '../shared/themeBlend': { createThemeBlend: () => ({ update: () => 0, dispose: noop }) },
+        '../../styles/tokens.module.scss': { default: { bridgeDay: '#fff', bridgeNight: '#000' } },
     });
     return createScene(host, region, noop, () => ({ left: 0, bottom: 0 }), false, undefined, undefined, layout);
 }
@@ -668,8 +668,8 @@ async function mountRegion(t: TestContext, host: HTMLDivElement, region: Region,
 test('native orbit controls preserve Wuling-scale projections in both directions', async (t) => {
     const { fixture, createWorldScene, host, window, advance, rendered } = await createTerrainFixture(t, false, true);
     const bounds = { min: [-2600, -200, -1800], max: [2600, 560, 1800] } satisfies
-        import('../src/world').WorldRegion['bounds'];
-    const region = { scene: 'map02', subregion: 'WL_1', regionKey: 'Wuling', bounds } as import('../src/world').WorldRegion;
+        import('../src/model/world').WorldRegion['bounds'];
+    const region = { scene: 'map02', subregion: 'WL_1', regionKey: 'Wuling', bounds } as import('../src/model/world').WorldRegion;
     let clicked: string | undefined;
     const world = createWorldScene(host, [region], 'mesh', 'Wuling', (subregion) => { clicked = subregion; }, () => {},
         () => {}, undefined, undefined, () => 'WL_1');
@@ -739,7 +739,7 @@ test('Mesh Overview entry uses the level direction and includes off-mesh portals
     const region = {
         scene: 'map02', regionKey: 'Wuling', subregion: 'WL_10', level: 'map02_lv010',
         bounds: { min: [-200, 0, -200], max: [200, 60, 200] }, portals: [[725, 125, -330], [-600, 0, 500]],
-    } as import('../src/world').WorldRegion;
+    } as import('../src/model/world').WorldRegion;
     const world = createWorldScene(host, [region], 'mesh', 'Wuling', () => {}, () => {}, () => {});
     fixture.dispose = world.dispose;
     const entry = await world.enter(region.subregion, new AbortController().signal);
@@ -758,7 +758,7 @@ for (const reduced of [false, true]) {
         const { fixture, createWorldScene, host, window, advance, rendered } = await createTerrainFixture(t, reduced, true);
         const bounds = { min: [-200, 0, -200], max: [200, 60, 200] };
         const area = { scene: 'map02', regionKey: 'Wuling', subregion: 'WL_1', level: 'map02_lv001', bounds } as
-            import('../src/world').WorldRegion;
+            import('../src/model/world').WorldRegion;
         const region = {
             ...area, floors: [{ number: 1, id: 0, names: {} }], elevation: [0, 60], connections: [], portals: [],
             batches: [{ id: 0, positions: new Float32Array([...bounds.min, ...bounds.max, 200, 30, -200]),
@@ -836,7 +836,7 @@ test('the legacy Zenith pose refits its selected floor and stores the compressed
 test('legacy Terrain zoom preserves the old unscaled orthographic framing', async (t) => {
     const { fixture, createWorldScene, host, rendered } = await createTerrainFixture(t, true, true);
     const box = { min: [-100, 0, -200], max: [100, 360, 200] };
-    const region = { scene: 'base', subregion: 'WL_1', regionKey: 'Wuling', bounds: box } as import('../src/world').WorldRegion;
+    const region = { scene: 'base', subregion: 'WL_1', regionKey: 'Wuling', bounds: box } as import('../src/model/world').WorldRegion;
     const world = createWorldScene(host, [region], 'mesh', 'Wuling', () => {}, () => {}, () => {},
         { target: [0, 120, 0], zoom: 2 });
     fixture.dispose = world.dispose;
@@ -851,7 +851,7 @@ test('legacy Terrain zoom preserves the old unscaled orthographic framing', asyn
 test('a pointer released outside during a Terrain flight cannot block later area taps', async (t) => {
     const { fixture, createWorldScene, host, window } = await createTerrainFixture(t);
     const region = { scene: 'base', subregion: 'WL_1', regionKey: 'Wuling',
-        bounds: { min: [0, 0, 0], max: [100, 10, 100] } } as import('../src/world').WorldRegion;
+        bounds: { min: [0, 0, 0], max: [100, 10, 100] } } as import('../src/model/world').WorldRegion;
     const selected: string[] = [];
     const world = createWorldScene(host, [region], 'mesh', 'Wuling', (area) => selected.push(area), () => {}, () => {},
         undefined, undefined, () => 'WL_1');

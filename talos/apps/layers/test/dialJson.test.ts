@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { stringifyDialJson } from '../dial-json.mjs';
+import { stringifyDialJson } from '../scripts/dial/dial-json.mjs';
 
 test('Dial JSON rounds long fractions and exponent notation and normalizes negative zero', () => {
     const values = [1.1234567, -1.1234567, 9e-7, 4e-7, -4e-7, -0];

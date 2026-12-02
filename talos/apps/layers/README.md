@@ -52,7 +52,7 @@
 
 武陵白模预览从游戏 VFS 加载 `Region02` 的山体、等高线、河流和长城，以及 `map02_lv001` 至 `map02_lv011` 和遂明 `indie_dg016` 的原生建筑与底座。遂明的预制件只有建筑，标签和拾取使用原生建筑网格。底座和辉光使用预制件指定的遮罩纹理，悬停过渡使用游戏的 `regionmap3d_map_hover` 曲线。准备过程将武陵纹理单独写入 `textures/region02/`，并验证 PNG 转为无损 WebP 后的 RGBA 数据。
 
-在 Layers 目录运行 `node export-region02-full.mjs [--config <game-config>] [--out <output-dir>]` 导出武陵（默认从 `data/sources.json` 或 `LAYERS_GAME_CONFIG`、`LAYERS_WULING_SOURCE`、`LAYERS_DIAL_SOURCE`、`LAYERS_EXTRACTOR` 读取），提取旧水坝需要包含 `map02_lv011` 白模预制件的本地 VFS 资源。导出目录包含资源差异报告及独立的帝江号 `Spaceship` 装饰预制件。帝江号是独立地图资源，武陵区域清单没有对应的子区域入口。
+在 Layers 目录运行 `node scripts/extract/export-region02-full.mjs [--config <game-config>] [--out <output-dir>]` 导出武陵（默认从 `data/sources.json` 或 `LAYERS_GAME_CONFIG`、`LAYERS_WULING_SOURCE`、`LAYERS_DIAL_SOURCE`、`LAYERS_EXTRACTOR` 读取），提取旧水坝需要包含 `map02_lv011` 白模预制件的本地 VFS 资源。导出目录包含资源差异报告及独立的帝江号 `Spaceship` 装饰预制件。帝江号是独立地图资源，武陵区域清单没有对应的子区域入口。
 
 重新运行 `pnpm --dir talos/apps/layers dial:prepare` 生成 `atlos-wuling.json` 和带哈希的 `region02-*.bin`。`wulingSource`（或 `LAYERS_WULING_SOURCE`）可指定武陵导出目录，目录格式与四号谷地相同。未配置该来源时，使用授权 `webmap3d` 的武陵资产，缺失的子区域由分层地形和地标补齐。
 
@@ -62,17 +62,17 @@
 
 帝江号白模预览使用 `base01_lv001` 的完整外部舰体，以及 VFS 中 `Spaceship` 的纹理和十字装饰。舰体沿用飞白峰舰船的白模光照，点击舰体或舰名进入帝江号分区。准备脚本生成独立的 `atlos-dijiang.json` 和舰体网格包，并为横屏和竖屏调整取景。在分层目录包含 `DJ_1` 时，定位器可直接进入该场景。旧目录缺少此条目时使用平面地图。
 
-应龙关的分区预览和全局预览使用「桥梁」图例控制墨桥、墨墙和墨房的斜纹网格。墨桥保留原始桥面轮廓，沿外缘向下添加与普通桥梁同样厚度的侧壁和底面。分区预览的海拔游标按选中高度裁切这些网格。运行 `node extract-yinglung-ink.mjs [game-config] [point-release-dir] [--write]` 更新本地 Git 忽略的 `data/yinglung-ink-surfaces.json`（省略路径参数时读取 `data/sources.json`）后运行 `pnpm data`，同步生成两种视图的清单。
+应龙关的分区预览和全局预览使用「桥梁」图例控制墨桥、墨墙和墨房的斜纹网格。墨桥保留原始桥面轮廓，沿外缘向下添加与普通桥梁同样厚度的侧壁和底面。分区预览的海拔游标按选中高度裁切这些网格。运行 `node scripts/extract/extract-yinglung-ink.mjs [game-config] [point-release-dir] [--write]` 更新本地 Git 忽略的 `data/yinglung-ink-surfaces.json`（省略路径参数时读取 `data/sources.json`）后运行 `pnpm data`，同步生成两种视图的清单。
 
-祀的画（`map02_lv010`）的 8 组画卷桥体和 22 条墨路也使用「桥梁」图例。本地 Git 忽略的 `data/painting-bridge-surfaces.json` 记录画卷完成态的桥面碰撞三角形、原始资产及对应的场景包版本。在 Layers 目录运行 `node extract-painting-bridges.mjs [game-config] [point-release-dir] [source-data-dir] [traversal-export]`（省略参数时读取 `data/sources.json`）可复核侧车数据，添加 `--write` 可重新提取。遍历导出需含配套 VFS 的画卷完成态 prefab 和变换。运行 `pnpm data` 后桥面进入分区和全局清单。
+祀的画（`map02_lv010`）的 8 组画卷桥体和 22 条墨路也使用「桥梁」图例。本地 Git 忽略的 `data/painting-bridge-surfaces.json` 记录画卷完成态的桥面碰撞三角形、原始资产及对应的场景包版本。在 Layers 目录运行 `node scripts/extract/extract-painting-bridges.mjs [game-config] [point-release-dir] [source-data-dir] [traversal-export]`（省略参数时读取 `data/sources.json`）可复核侧车数据，添加 `--write` 可重新提取。遍历导出需含配套 VFS 的画卷完成态 prefab 和变换。运行 `pnpm data` 后桥面进入分区和全局清单。
 
 生成器在划分楼层前，按原始顶点和导航网格的跨格连接判断地面的连通性。成组的浮空小碎片只有在连到有效地形、点位或设施时才互相提供支撑。相邻台阶和跨区边缘受到保护。另有少量已核对的碎片按对应导出版本的源面编号过滤。入口高度和海拔色带基于场景的有效地面。
 
 同一室外场景的地面先按主地图区域边界裁切，再核对各片网格的连续性。相邻区域之间的原生导航接缝用于判断无锚点的孤立网格应接在哪一侧。因平面裁切移入邻区、同时缺少该区支撑的独立网格沿用原始归属。主地图边界重叠时优先采用重叠区内的游戏格归属，其余按区域 ID 选定唯一归属。平面边界留空的部分沿用游戏格归属。切面保留原有坡度，分区预览与全局预览读取同一份分区数据。传送入口的高度沿用原始游戏分区的地面。
 
-浮石和武陵的方形浮板使用游戏预制体的主体网格和法线，保留原比例，顶面随地图的高度倍率定位。需要更新本地 Git 忽略的 `data/rock-models.json` 模型时，在 Layers 目录运行 `node export-rock-models.mjs [local game config]`（省略参数时读取 `data/sources.json` 或 `LAYERS_GAME_CONFIG`）。荷叶及未匹配原版模型的浮石和浮板使用通行导出的支撑网格。自动移动平台的轨迹从同一关卡的 Bézier 样条取样，手动浮石使用配置的停靠点。示意水车轮体使用白模地标样式、实际轴心、半径和旋转周期，环形轨迹可通过机关轨迹图例单独切换。勾选图例里的「播放运动」可播放预览。缺失或依赖曲线控制的时序使用简化的预览速度，轨迹仍来自关卡数据。
+浮石和武陵的方形浮板使用游戏预制体的主体网格和法线，保留原比例，顶面随地图的高度倍率定位。需要更新本地 Git 忽略的 `data/rock-models.json` 模型时，在 Layers 目录运行 `node scripts/extract/export-rock-models.mjs [local game config]`（省略参数时读取 `data/sources.json` 或 `LAYERS_GAME_CONFIG`）。荷叶及未匹配原版模型的浮石和浮板使用通行导出的支撑网格。自动移动平台的轨迹从同一关卡的 Bézier 样条取样，手动浮石使用配置的停靠点。示意水车轮体使用白模地标样式、实际轴心、半径和旋转周期，环形轨迹可通过机关轨迹图例单独切换。勾选图例里的「播放运动」可播放预览。缺失或依赖曲线控制的时序使用简化的预览速度，轨迹仍来自关卡数据。
 
-生成器按 `landmarks.json` 指定的 3D 包 generation 和实例行提取白色地标，优先使用现有中低 LOD。导出的白模按当前场景导航地形的实际最低海拔裁切。地标网格单独加载，图例下方的「地标」可切换显示。供能高地当前的白模清单为空。清波寨水车从实例自转配置或烘焙动画提取轮身和叶片，按原始轴向和转速播放。轮体保留原比例，轴心随地形高度倍率定位。枢纽基地电站风车使用原始旋转曲线，武陵城总桩办公室附近的龙像由五件原始实体网格组成。试验园区树冠的透明混合材质按原始实例单独选入白模。总桩办公室的沙盘取自原场景的台座、武陵地形与建筑投影，侵蚀标记采用场景包默认的任务完成状态。
+生成器按 `scripts/region/landmarks.json` 指定的 3D 包 generation 和实例行提取白色地标，优先使用现有中低 LOD。导出的白模按当前场景导航地形的实际最低海拔裁切。地标网格单独加载，图例下方的「地标」可切换显示。供能高地当前的白模清单为空。清波寨水车从实例自转配置或烘焙动画提取轮身和叶片，按原始轴向和转速播放。轮体保留原比例，轴心随地形高度倍率定位。枢纽基地电站风车使用原始旋转曲线，武陵城总桩办公室附近的龙像由五件原始实体网格组成。试验园区树冠的透明混合材质按原始实例单独选入白模。总桩办公室的沙盘取自原场景的台座、武陵地形与建筑投影，侵蚀标记采用场景包默认的任务完成状态。
 
 首墩与应龙关选入息壤堰的原始墙体和支撑网格。应龙关禁门两翼按原始尺寸使用 LOD2，以保留墙面细节。武陵城保留原始天师桩阵列，在界石坪和息流行道显示球体和水坝构件。球体用原场景模型的静止姿态。总桩塔架淡化，龙雕按原材质的青绿色轻微染色。旧水坝的地标只保留蘑菇与菌柄。飞白峰上方的帝江号使用祀的画中的原始舰体实例，整艘舰体以飞白峰为锚点等比缩小。
 

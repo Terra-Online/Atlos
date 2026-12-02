@@ -5,7 +5,7 @@ import { test, type TestContext } from 'node:test';
 import { DataUtils, DoubleSide, Group, Matrix3, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, TextureLoader,
     Vector2, Vector3 } from 'three';
 import { importModule, setGlobal } from './importModule.ts';
-import { float32ToHalfBits, halfBitsToFloat32Bits } from '../half-float.mjs';
+import { float32ToHalfBits, halfBitsToFloat32Bits } from '../scripts/dial/half-float.mjs';
 
 const loaderUrl = new URL('../.dial-runtime/loader.js', import.meta.url);
 const missingRuntime = existsSync(loaderUrl) ? false : 'Run dial:prepare to generate the licensed runtime modules';
@@ -132,8 +132,8 @@ async function setup(t: TestContext, response: Response) {
     });
     const fits: Array<(aspect: number) => void> = [];
     const state = { size: 750, maxSize: 750, center: new Vector2(140, 303.5) };
-    const { createDialRuntime } = await importModule(t, new URL('../dial/bridge.js', import.meta.url), {
-        './engine.js': {
+    const { createDialRuntime } = await importModule(t, new URL('../src/dial/bridge.ts', import.meta.url), {
+        './engine.ts': {
             createEngine(_canvas: unknown, assetUrl: (file: string) => string, regionKey: string) {
                 const { signal } = lifetime;
                 return {
@@ -252,8 +252,8 @@ test('the Wuling VFS pack supplies native areas, labels and pointer navigation t
         let fit: (aspect: number) => void;
         let buildings: Group;
         let picking: { hover(pointer: Vector2): string | null; update(dt: number): void };
-        const { createDialRuntime } = await importModule(t, new URL('../dial/bridge.js', import.meta.url), {
-            './engine.js': {
+        const { createDialRuntime } = await importModule(t, new URL('../src/dial/bridge.ts', import.meta.url), {
+            './engine.ts': {
                 createEngine(_canvas: unknown, assetUrl: (file: string) => string, region: string) {
                     return {
                         ready: loadAssets(assetUrl, lifetime.signal, region).then((assets: Awaited<ReturnType<typeof loadAssets>>) => {
@@ -381,8 +381,8 @@ test('Diorama picks a passive label before the terrain and keeps mesh hover outs
         getBoundingClientRect() { return { left: 65, top: 40, width: 800, height: 800 }; },
     });
     const state = { size: 750, maxSize: 750, center: new Vector2(140, 303.5), drag: false, rotate: false, orbitPitch: 0, orbitYaw: 0 };
-    const { createDialRuntime } = await importModule(t, new URL('../dial/bridge.js', import.meta.url), {
-        './engine.js': {
+    const { createDialRuntime } = await importModule(t, new URL('../src/dial/bridge.ts', import.meta.url), {
+        './engine.ts': {
             createEngine: () => ({
                 ready: Promise.resolve({
                     built: { panel, buildings, grounds, nativeRegion: 'Wuling', stats: { terrainMats: [

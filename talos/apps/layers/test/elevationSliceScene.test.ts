@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { JSDOM } from 'jsdom';
 import * as Three from 'three';
-import type { ElevationSlice } from '../src/elevationCursor.ts';
-import type { Region } from '../src/region.ts';
-import * as floorMesh from '../src/floorMesh.ts';
-import * as orbitControls from '../src/orbitControls.ts';
-import * as terrainOcclusion from '../src/terrainOcclusion.ts';
-import * as trackerCamera from '../src/trackerCamera.ts';
-import * as trackerCursor from '../src/trackerCursor.ts';
-import * as trackerTerrain from '../src/trackerTerrain.ts';
-import * as themeBlend from '../src/themeBlend.ts';
+import type { ElevationSlice } from '../src/model/elevationCursor.ts';
+import type { Region } from '../src/model/region.ts';
+import * as floorMesh from '../src/scene/region/floorMesh.ts';
+import * as orbitControls from '../src/scene/region/orbitControls.ts';
+import * as terrainOcclusion from '../src/scene/region/terrainOcclusion.ts';
+import * as trackerCamera from '../src/scene/tracker/trackerCamera.ts';
+import * as trackerCursor from '../src/scene/tracker/trackerCursor.ts';
+import * as trackerTerrain from '../src/scene/tracker/trackerTerrain.ts';
+import * as themeBlend from '../src/scene/shared/themeBlend.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
 function batch(id: number, x: number, heights: number[]): Region['batches'][number] {
@@ -70,18 +70,18 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
     const occluders = t.mock.fn<(geometry: Three.BufferGeometry[]) => void>();
     let opaqueGeometries: Three.BufferGeometry[] = [];
     let floorQueries!: terrainOcclusion.FloorQueries;
-    const { createScene } = await importModule(t, new URL('../src/scene.ts', import.meta.url), {
+    const { createScene } = await importModule(t, new URL('../src/scene/region/scene.ts', import.meta.url), {
         three: { ...Three, WebGLRenderer: Renderer },
         '@/platform/theme': { getActiveThemeSwitch: () => null },
         '@/store/uiPrefs': { useUiPrefsStore: { subscribe: () => noop } },
         '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
-        './region': { loadLandmark: async () => landmarkGroup },
-        './landmarkScene': { createLandmark: () => ({ group: landmarkGroup, hasClipping: true, fade: landmarkFade, update: noop, dispose: noop }) },
-        './facilityScene': { createFacilityLayer: () => ({
+        '../../model/region': { loadLandmark: async () => landmarkGroup },
+        '../elements/landmarkScene': { createLandmark: () => ({ group: landmarkGroup, hasClipping: true, fade: landmarkFade, update: noop, dispose: noop }) },
+        '../elements/facilityScene': { createFacilityLayer: () => ({
             group: new Three.Group(), focus: facilities, fade: noop, scaleDashes: noop, setBridgeColor: noop, setThemeMix: noop, dispose: noop,
         }) },
         './floorMesh': floorMesh,
-        './mechanismScene': { createMechanismLayer: noop },
+        '../elements/mechanismScene': { createMechanismLayer: noop },
         './terrainOcclusion': {
             ...terrainOcclusion,
             createFloorQueries(floors: readonly Three.Mesh[]) {
@@ -109,17 +109,17 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
                 };
             },
         },
-        './portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
+        '../../components/portal/portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
         './orbitControls': orbitControls,
-        './behaviorLayer': { createBehaviorLayer: () => ({
+        '../elements/behaviorLayer': { createBehaviorLayer: () => ({
             group: new Three.Group(), resize: noop, fade: noop, update: () => false, dispose: noop,
         }) },
-        './trackerCamera': trackerCamera,
-        './trackerCursor': trackerCursor,
-        './trackerTerrain': trackerTerrain,
-        './themeBlend': themeBlend,
-        './layers.module.scss': { default: { bridgeDay: '#333333', bridgeNight: '#e4e4e4' } },
-    }) as typeof import('../src/scene.ts');
+        '../tracker/trackerCamera': trackerCamera,
+        '../tracker/trackerCursor': trackerCursor,
+        '../tracker/trackerTerrain': trackerTerrain,
+        '../shared/themeBlend': themeBlend,
+        '../../styles/tokens.module.scss': { default: { bridgeDay: '#333333', bridgeNight: '#e4e4e4' } },
+    }) as typeof import('../src/scene/region/scene.ts');
     const onFloor = t.mock.fn<(tier: number) => void>();
     const map = createScene(host, data, onFloor, () => ({ left: 0, bottom: 0 }));
     const canvas = host.querySelector<HTMLCanvasElement>('canvas')!;

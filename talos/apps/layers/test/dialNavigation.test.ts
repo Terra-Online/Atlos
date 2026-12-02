@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { bindNavigation } from '../dial/navigation.js';
+import { bindNavigation } from '../src/dial/navigation.ts';
 
 function setup(t: TestContext, reducedMotion = false, limit = (_: { center: { x: number; y: number } }) => {}) {
     const { window } = new JSDOM('<canvas></canvas><aside></aside>');

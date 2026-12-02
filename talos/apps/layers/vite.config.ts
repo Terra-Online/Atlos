@@ -8,8 +8,8 @@ import {
     joinCdnPath,
 } from '../../scripts/release-channel.js';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
-import { regionCatalog, regionManifests } from './asset-version.mjs';
-import { dialAssets, dialConfig } from './dial-release.mjs';
+import { regionCatalog, regionManifests } from './scripts/release/asset-version.mjs';
+import { dialAssets, dialConfig } from './scripts/release/dial-release.mjs';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { createHtmlPlugin } from 'vite-plugin-html';
@@ -189,7 +189,7 @@ export default defineConfig(async ({ command }) => {
             alias: { '@': resolve(talos, 'src'), '@dial-runtime': dial.entry },
             dedupe: ['react', 'react-dom'],
         },
-        optimizeDeps: { entries: ['index.html', 'src/LayerSurface.tsx'] },
+        optimizeDeps: { entries: ['index.html', 'src/components/surface/LayerSurface.tsx'] },
         define: {
             __ASSETS_HOST: JSON.stringify(assetsHost),
             'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),

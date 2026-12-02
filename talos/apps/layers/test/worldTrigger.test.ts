@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BufferGeometry, Float32BufferAttribute, Matrix4, Raycaster, Vector3 } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { createWorldTrigger } from '../src/worldTrigger.ts';
+import { createWorldTrigger } from '../src/scene/world/worldTrigger.ts';
 import { setGlobal } from './importModule.ts';
 
 function rectangles(rects: [number, number, number, number][], height?: number) {

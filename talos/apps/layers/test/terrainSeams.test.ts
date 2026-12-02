@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { separateTerrain } from '../terrain-seams.mjs';
+import { separateTerrain } from '../scripts/region/terrain-seams.mjs';
 
 const face = (id: string, native: string, level: string, x: number, y: number, width: number) => ({
     id, native, level, vertices: [[x, y, 0], [x + width, y, 0], [x, y, width]],

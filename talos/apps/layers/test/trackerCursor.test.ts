@@ -5,9 +5,9 @@ import {
     PlaneGeometry, Vector3,
 } from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { createTrackerCursor as createCursor } from '../src/trackerCursor.ts';
-import { createFloorQueries } from '../src/terrainOcclusion.ts';
-import { createLayerFrame } from '../src/floorMesh.ts';
+import { createTrackerCursor as createCursor } from '../src/scene/tracker/trackerCursor.ts';
+import { createFloorQueries } from '../src/scene/region/terrainOcclusion.ts';
+import { createLayerFrame } from '../src/scene/region/floorMesh.ts';
 
 function createTrackerCursor(meshes: Mesh[], scale: number, dark: boolean, gameY?: (y: number) => number) {
     const floors = createFloorQueries(meshes);

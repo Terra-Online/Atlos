@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildWorldRelief } from '../src/worldRelief.ts';
+import { buildWorldRelief } from '../src/scene/world/worldRelief.ts';
 
 test('models the upper surface of stacked terrain and preserves broad gaps', () => {
     const top = buildWorldRelief({

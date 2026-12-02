@@ -3,12 +3,12 @@ import { test, type TestContext } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { act, createElement, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Anchor, Connection, Mechanism, Region } from '../src/region.ts';
-import * as regionModule from '../src/region.ts';
-import * as elevation from '../src/elevation.ts';
+import type { Anchor, Connection, Mechanism, Region } from '../src/model/region.ts';
+import * as regionModule from '../src/model/region.ts';
+import * as elevation from '../src/model/elevation.ts';
 import * as canvasMarkerMotion from '../../../src/services/map/core/canvas/canvasMarkerMotion.ts';
-import { legendLabels } from '../src/legendLabels.ts';
-import { worldLabels } from '../src/worldLabels.ts';
+import { legendLabels } from '../src/components/legend/legendLabels.ts';
+import { worldLabels } from '../src/components/worldCanvas/worldLabels.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
 const batch = (id: number, ...heights: number[]): Region['batches'][number] =>
@@ -29,10 +29,10 @@ const region: Region = {
 };
 
 async function loadHelpers(t: TestContext) {
-    return await importModule(t, new URL('../src/elevationCursor.ts', import.meta.url), {
+    return await importModule(t, new URL('../src/model/elevationCursor.ts', import.meta.url), {
         '@/store/layer': { getLayerByTier: (tier: number) => (tier < 0 ? 'B' : 'L') + Math.abs(tier) },
         '@/services/map/core/canvas/canvasMarkerMotion': canvasMarkerMotion,
-    }) as typeof import('../src/elevationCursor.ts');
+    }) as typeof import('../src/model/elevationCursor.ts');
 }
 
 void test('groups distinct nonzero tiers by weighted batch median and clamps preset positions', async (t) => {
@@ -165,7 +165,7 @@ void test('marker height visibility fades smoothly with standard timing and snap
 });
 
 async function mountLegend(t: TestContext, data = region,
-    facilityStyle: Partial<typeof import('../src/facilityStyle.ts').facilityStyle> = {}) {
+    facilityStyle: Partial<typeof import('../src/model/facilityStyle.ts').facilityStyle> = {}) {
     const { window } = new JSDOM('<div id="root"></div>');
     const fixture: { root?: ReturnType<typeof createRoot> } = {};
     t.after(() => { act(() => fixture.root?.unmount()); window.close(); });
@@ -173,15 +173,15 @@ async function mountLegend(t: TestContext, data = region,
     setGlobal(t, 'document', window.document);
     setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
     const helpers = await loadHelpers(t);
-    const { LayerLegend } = await importModule(t, new URL('../src/LayerLegend.tsx', import.meta.url), {
+    const { LayerLegend } = await importModule(t, new URL('../src/components/legend/LayerLegend.tsx', import.meta.url), {
         '@/locale': { useLocale: () => 'en-US', useTranslateGame: () => (key: string) => key },
         '@/locale/useFontRegion': { useFontRegion: () => undefined },
         '@/locale/RubyText': { RubyText: () => null },
         '@/lib/i18n/ruby.js': { rubyFontText: (value: string) => value },
-        './region': regionModule, './world': { worldElevation: () => region.elevation }, './elevation': elevation,
-        './elevationCursor': helpers, './facilityStyle': { facilityStyle }, './legendLabels': { legendLabels },
-        './worldLabels': { worldLabels }, './layers.module.scss': { default: {} },
-    }) as typeof import('../src/LayerLegend.tsx');
+        '../../model/region': regionModule, '../../model/world': { worldElevation: () => region.elevation }, '../../model/elevation': elevation,
+        '../../model/elevationCursor': helpers, '../../model/facilityStyle': { facilityStyle }, './legendLabels': { legendLabels },
+        '../worldCanvas/worldLabels': { worldLabels }, './layerLegend.module.scss': { default: {} },
+    }) as typeof import('../src/components/legend/LayerLegend.tsx');
     const mounted = fixture.root = createRoot(window.document.getElementById('root')!);
     const changed = t.mock.fn<(value: number | null) => void>();
     const selected = t.mock.fn<(tier: number | null) => void>();
@@ -222,9 +222,9 @@ async function mountLegend(t: TestContext, data = region,
 void test('legend uses CSS theme colors for rope and Lift platforms and inline colors for other facilities', async (t) => {
     const palette = { ropeColor: '#fffc51', ropeDayColor: '#3427bc', waterLiftColor: '#ffe524', waterLiftDayColor: '#bd1d20',
         liftColor: '#eaba28', jumpColor: '#775025' };
-    const { facilityStyle } = await importModule(t, new URL('../src/facilityStyle.ts', import.meta.url), {
-        './layers.module.scss': { default: palette },
-    }) as typeof import('../src/facilityStyle.ts');
+    const { facilityStyle } = await importModule(t, new URL('../src/model/facilityStyle.ts', import.meta.url), {
+        '../styles/tokens.module.scss': { default: palette },
+    }) as typeof import('../src/model/facilityStyle.ts');
     const kinds = ['rope', 'waterLift', 'lift', 'jumpMachine'] as const;
     const connections = kinds.map((kind): Connection => ({ id: kind, kind, floors: [0], positions: [[0, 0, 0], [1, 1, 0]] }));
     const { doc } = await mountLegend(t, { ...region, connections }, facilityStyle);

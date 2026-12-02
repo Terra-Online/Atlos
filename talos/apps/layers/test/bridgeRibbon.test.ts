@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
-import { createBridgeGeometry, createBridgeLayer } from '../src/bridgeScene.ts';
-import type { Connection, Position } from '../src/region.ts';
+import { createBridgeGeometry, createBridgeLayer } from '../src/scene/elements/bridgeScene.ts';
+import type { Connection, Position } from '../src/model/region.ts';
 
 test('keeps the deck flat across its width and continuous through a sloped bend', () => {
     const points = [new Vector3(0, 2, 0), new Vector3(8, 4, 0), new Vector3(8, 4, 8)];

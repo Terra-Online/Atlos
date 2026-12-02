@@ -4,10 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { stripTypeScriptTypes } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { launchWebGLChromium } from './chromium.ts';
-import { dialConfig } from '../dial-release.mjs';
-import { hideTerrainFace } from '../terrain-overrides.mjs';
+import { dialConfig } from '../scripts/release/dial-release.mjs';
+import { hideTerrainFace } from '../scripts/region/terrain-overrides.mjs';
 import * as THREE from 'three';
 import { importModule, setGlobal } from './importModule.ts';
 
@@ -228,7 +229,7 @@ test('Dijiang renders its mounted hull material with WebGL', { skip: missingDiji
     const threeEntry = new URL(import.meta.resolve('three'));
     const modules = new Map([
         ['/three/index.js', threeEntry],
-        ['/dial/dijiang.js', new URL('../dial/dijiang.js', import.meta.url)],
+        ['/dial/dijiang.js', new URL('../src/dial/dijiang.ts', import.meta.url)],
         ...['loader.js', 'materials.js', 'shaders.js'].map((file): [string, URL] =>
             [`/.dial-runtime/${file}`, new URL(file, runtime)]),
     ]);
@@ -246,6 +247,7 @@ test('Dijiang renders its mounted hull material with WebGL', { skip: missingDiji
                     '<!doctype html><script type="importmap">{"imports":{"three":"/three/index.js"}}</script>' });
             }
             const module = modules.get(pathname);
+            if (module?.pathname.endsWith('.ts')) return route.fulfill({ body: stripTypeScriptTypes(readFileSync(module, 'utf8')), contentType: 'text/javascript' });
             if (module) return route.fulfill({ path: fileURLToPath(module), contentType: 'text/javascript' });
             if (pathname.startsWith('/three/')) {
                 const dependency = new URL('.' + pathname.slice('/three'.length), threeEntry);
@@ -426,7 +428,7 @@ async function setup(t: TestContext, compile = () => Promise.resolve()) {
     let camera!: THREE.OrthographicCamera;
     const rendererDispose = t.mock.fn();
     const fxaaDispose = t.mock.fn();
-    const { createEngine } = await importModule(t, new URL('../dial/engine.js', import.meta.url), {
+    const { createEngine } = await importModule(t, new URL('../src/dial/engine.ts', import.meta.url), {
         three: {
             ...THREE,
             OrthographicCamera: class extends THREE.OrthographicCamera {
@@ -447,12 +449,12 @@ async function setup(t: TestContext, compile = () => Promise.resolve()) {
                 forceContextLoss() {}
             },
         },
-        '../.dial-runtime/fxaa.js': { RegionMapFXAA: class {
+        '../../.dial-runtime/fxaa.js': { RegionMapFXAA: class {
             setSize() {}
             render() {}
             dispose = fxaaDispose;
         } },
-        '../.dial-runtime/loader.js': {
+        '../../.dial-runtime/loader.js': {
             ...(await import(new URL('loader.js', runtime).href)),
             buildScene(...args: Parameters<typeof buildScene>) {
                 const built = buildScene(...args);
@@ -460,11 +462,11 @@ async function setup(t: TestContext, compile = () => Promise.resolve()) {
                 return built;
             },
         },
-        './navigation.js': { bindNavigation: () => ({
+        './navigation.ts': { bindNavigation: () => ({
             cancel() {}, update: () => false, isSettled: () => true, isSingleOrbit: () => true,
         }) },
     });
-    const { createDialRuntime } = await importModule(t, new URL('../dial/bridge.js', import.meta.url), { './engine.js': { createEngine } });
+    const { createDialRuntime } = await importModule(t, new URL('../src/dial/bridge.ts', import.meta.url), { './engine.ts': { createEngine } });
     const handle = createDialRuntime(canvas, '/dial/', 'Dijiang');
     t.after(handle.dispose);
     const overview = await handle.ready;

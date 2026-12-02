@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bridgeLinks } from '../bridge-links.mjs';
+import { bridgeLinks } from '../scripts/region/bridge-links.mjs';
 import { transformPoint, trsMatrix, unityEulerQuaternion } from '../../../.cache/noclip/packages/formats/src/unity/transform.ts';
 
 const level = 'map02_lv011';

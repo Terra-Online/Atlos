@@ -13,7 +13,7 @@ export default defineConfig({
     resolve: {
         alias: {
             '@': fileURLToPath(new URL('./src', import.meta.url)),
-            '@dial-runtime': fileURLToPath(new URL('./apps/layers/src/dialRuntimeStub.ts', import.meta.url)),
+            '@dial-runtime': fileURLToPath(new URL('./apps/layers/src/dial/dialRuntimeStub.ts', import.meta.url)),
         },
     },
     test: {

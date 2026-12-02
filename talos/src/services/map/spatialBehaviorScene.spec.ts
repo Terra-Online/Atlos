@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Connection } from '../../../apps/layers/src/region';
+import type { Connection } from '../../../apps/layers/src/model/region';
 import { behaviorGeometry, findBehaviorForMarker, type GamePoint } from '@/data/marker/behavior';
-import { createSpatialBehaviorScene, type Route } from '../../../apps/layers/src/behaviorScene';
+import { createSpatialBehaviorScene, type Route } from '../../../apps/layers/src/scene/elements/behaviorScene';
 
 const subregion = 'WL_2';
 const level = 'map02_lv002';

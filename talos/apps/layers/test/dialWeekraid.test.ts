@@ -70,7 +70,7 @@ async function setup(t: TestContext) {
     };
     let camera!: THREE.OrthographicCamera;
     // Keep the real engine's frame, resize and disposal paths. Stub the WebGL driver and the asset loader.
-    const { createEngine } = await importModule(t, new URL('../dial/engine.js', import.meta.url), {
+    const { createEngine } = await importModule(t, new URL('../src/dial/engine.ts', import.meta.url), {
         three: { ...THREE, WebGLRenderer: class {
             domElement = canvas;
             setClearColor() {}
@@ -82,12 +82,12 @@ async function setup(t: TestContext) {
             dispose() {}
             forceContextLoss() {}
         } },
-        '../.dial-runtime/fxaa.js': { RegionMapFXAA: class {
+        '../../.dial-runtime/fxaa.js': { RegionMapFXAA: class {
             setSize() {}
             render() {}
             dispose() {}
         } },
-        '../.dial-runtime/interact.js': {
+        '../../.dial-runtime/interact.js': {
             MapParallax: class {
                 setPointer() { return false; }
                 setManualOrbit() {}
@@ -103,15 +103,15 @@ async function setup(t: TestContext) {
                 isSettled() { return true; }
             },
         },
-        '../.dial-runtime/loader.js': {
+        '../../.dial-runtime/loader.js': {
             loadAssets: () => ({ materials: definitions }), buildScene: () => ({ panel, buildings, grounds, stats }),
         },
-        '../.dial-runtime/materials.js': {
+        '../../.dial-runtime/materials.js': {
             createMaterials: () => ({ shared, createMaterial, texturesReady: () => Promise.resolve() }),
         },
-        './navigation.js': { bindNavigation: () => ({ cancel() {}, update() { return false; }, isSettled() { return true; }, isSingleOrbit() { return true; } }) },
+        './navigation.ts': { bindNavigation: () => ({ cancel() {}, update() { return false; }, isSettled() { return true; }, isSingleOrbit() { return true; } }) },
     });
-    const { createDialRuntime } = await importModule(t, new URL('../dial/bridge.js', import.meta.url), { './engine.js': { createEngine } });
+    const { createDialRuntime } = await importModule(t, new URL('../src/dial/bridge.ts', import.meta.url), { './engine.ts': { createEngine } });
     const runtime = createDialRuntime(canvas, '/dial/', 'Weekraid_1');
     dispose = runtime.dispose;
     const overview = await runtime.ready;

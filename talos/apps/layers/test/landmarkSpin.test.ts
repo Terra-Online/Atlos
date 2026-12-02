@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Mesh, Vector3, type MeshStandardMaterial } from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import { heightScale, worldZDirection } from '../src/floorMesh.ts';
-import { createLandmark } from '../src/landmarkScene.ts';
+import { heightScale, worldZDirection } from '../src/scene/region/floorMesh.ts';
+import { createLandmark } from '../src/scene/elements/landmarkScene.ts';
 import { importModule } from './importModule.ts';
-import * as mechanismPath from '../src/mechanismPath.ts';
-import * as floorMesh from '../src/floorMesh.ts';
-import * as landmarkMaterial from '../src/landmarkMaterial.ts';
-import type { Region, Landmark } from '../src/region';
+import * as mechanismPath from '../src/scene/elements/mechanismPath.ts';
+import * as floorMesh from '../src/scene/region/floorMesh.ts';
+import * as landmarkMaterial from '../src/scene/elements/landmarkMaterial.ts';
+import type { Region, Landmark } from '../src/model/region';
 
 test('rotates the landmark about its scaled map pivot without stretching the wheel', () => {
     const mesh = {
@@ -88,12 +88,12 @@ test('follows the authored vertical rotor angles across the wrap and keeps the b
 });
 
 test('mechanism fade preserves path and wheel toggles, focused floors and authored depth writes', async (t) => {
-    const { createMechanismLayer }: typeof import('../src/mechanismScene.ts') = await importModule(t,
-        new URL('../src/mechanismScene.ts', import.meta.url), {
-            './floorMesh': floorMesh,
+    const { createMechanismLayer }: typeof import('../src/scene/elements/mechanismScene.ts') = await importModule(t,
+        new URL('../src/scene/elements/mechanismScene.ts', import.meta.url), {
+            '../region/floorMesh': floorMesh,
             './mechanismPath': mechanismPath,
             './landmarkMaterial': landmarkMaterial,
-            './elevationCursor': { elevationMatchesMechanism: () => true },
+            '../../model/elevationCursor': { elevationMatchesMechanism: () => true },
         });
     const data = { mechanisms: [
         { id: 'rock', kind: 'rock', floors: [1], path: [[0, 0, 0], [50, 0, 0]], rate: 10, mode: 'loop',

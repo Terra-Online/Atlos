@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { collectMechanisms, platformKind, presentRockModels } from '../mechanisms.mjs';
+import { collectMechanisms, platformKind, presentRockModels } from '../scripts/region/mechanisms.mjs';
 const rockModels = {
     source: { buildGuid: 'test-build' },
     models: {

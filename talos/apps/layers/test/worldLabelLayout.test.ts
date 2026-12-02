@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { layoutWorldLabels, pickWorldLabel } from '../src/worldLabelLayout.ts';
+import { layoutWorldLabels, pickWorldLabel } from '../src/components/worldCanvas/worldLabelLayout.ts';
 
 const label = (subregion: string, x: number, priority: number) =>
     ({ subregion, x, y: 100, priority, opacity: 1, inDepthRange: true, visible: true });

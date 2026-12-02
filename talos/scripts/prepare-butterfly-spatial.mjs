@@ -2,7 +2,7 @@ import { readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bezierPoint, readLevelSplines, splineCurves } from '../.cache/noclip/packages/formats/src/endfield/level-splines.ts';
 import { butterflySegments, segmentPositions } from '../src/data/marker/behavior/butterfly.ts';
-import { requireLayersPath } from '../apps/layers/local-sources.mjs';
+import { requireLayersPath } from '../apps/layers/scripts/config/local-sources.mjs';
 
 const source = requireLayersPath('sourceData', { cli: process.argv[2] });
 const directory = join(import.meta.dirname, '../src/data/marker/behavior/data');

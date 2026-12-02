@@ -19,14 +19,14 @@ test('the office building projection emits one surface for its explicitly select
     transforms.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], instance.row * 12);
     const vertices = new Float32Array([0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 1]);
     const indices = new Uint16Array([0, 1, 2]);
-    const { loadLandmarks }: typeof import('../landmark-source.mjs') = await importModule(t,
-        new URL('../landmark-source.mjs', import.meta.url), {
+    const { loadLandmarks }: typeof import('../scripts/region/landmark-source.mjs') = await importModule(t,
+        new URL('../scripts/region/landmark-source.mjs', import.meta.url), {
             'node:fs/promises': {
                 readFile: async () => JSON.stringify({
                     [scene]: { generation, levels: { [scene]: [{ ...instance, blendedMaterials }] } },
                 }),
             },
-            '../../.cache/noclip/packages/extractor/src/pack/read-package.ts': {
+            '../../../../.cache/noclip/packages/extractor/src/pack/read-package.ts': {
                 PackedPackage: {
                     open: async () => ({
                         manifest: { generation },
@@ -42,10 +42,10 @@ test('the office building projection emits one surface for its explicitly select
                     }),
                 },
             },
-            '../../.cache/noclip/packages/package-format/src/instances.ts': {
+            '../../../../.cache/noclip/packages/package-format/src/instances.ts': {
                 DrawRole: { Lit: 0 }, SPIN_FLOATS: 7,
             },
-            '../../.cache/noclip/packages/package-format/src/geometry.ts': {
+            '../../../../.cache/noclip/packages/package-format/src/geometry.ts': {
                 decodeGeometryBlob: () => ({
                     vertexCount: 3, indexCount: 3, flags: 0,
                     streams: [{ attribute: 0, format: 0, flags: 0, data: new Uint8Array(vertices.buffer) }],
@@ -58,7 +58,7 @@ test('the office building projection emits one surface for its explicitly select
                 GeometryVertexFormat: { Float32x4: 0, Unorm16x4: 1 },
                 VertexAttribute: { Position: 0 },
             },
-            '../../.cache/noclip/packages/extractor/node_modules/meshoptimizer/meshopt_decoder.mjs': {
+            '../../../../.cache/noclip/packages/extractor/node_modules/meshoptimizer/meshopt_decoder.mjs': {
                 MeshoptDecoder: {
                     ready: Promise.resolve(),
                     decodeVertexBuffer: (target: Uint8Array, _count: number, _size: number, data: Uint8Array) =>

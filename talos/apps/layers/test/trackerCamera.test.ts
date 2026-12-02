@@ -5,14 +5,14 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Three from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import type { Position, Region } from '../src/region.ts';
-import * as floorMesh from '../src/floorMesh.ts';
-import * as orbitControls from '../src/orbitControls.ts';
-import * as trackerCamera from '../src/trackerCamera.ts';
-import * as trackerCursor from '../src/trackerCursor.ts';
-import * as terrainOcclusion from '../src/terrainOcclusion.ts';
-import * as trackerTerrain from '../src/trackerTerrain.ts';
-import * as themeBlend from '../src/themeBlend.ts';
+import type { Position, Region } from '../src/model/region.ts';
+import * as floorMesh from '../src/scene/region/floorMesh.ts';
+import * as orbitControls from '../src/scene/region/orbitControls.ts';
+import * as trackerCamera from '../src/scene/tracker/trackerCamera.ts';
+import * as trackerCursor from '../src/scene/tracker/trackerCursor.ts';
+import * as terrainOcclusion from '../src/scene/region/terrainOcclusion.ts';
+import * as trackerTerrain from '../src/scene/tracker/trackerTerrain.ts';
+import * as themeBlend from '../src/scene/shared/themeBlend.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
 const { MathUtils, OrthographicCamera, Vector3 } = Three;
@@ -512,8 +512,8 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
     const insets = { left: 120, bottom: 130 };
     let notifyInsets = noop;
     const builtFloor = t.mock.fn(floorMesh.createFloorGeometry);
-    const { createRegionGraphics, createScene }: typeof import('../src/scene.ts') = await importModule(t,
-        new URL('../src/scene.ts', import.meta.url), {
+    const { createRegionGraphics, createScene }: typeof import('../src/scene/region/scene.ts') = await importModule(t,
+        new URL('../src/scene/region/scene.ts', import.meta.url), {
             three: { ...Three, WebGLRenderer: Renderer },
             '@/platform/theme': { getActiveThemeSwitch: () => activeSwitch },
             '@/store/uiPrefs': { useUiPrefsStore: {
@@ -523,15 +523,15 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
                 },
             } },
             '@/services/map/core/canvas/canvasSpriteBatch': { CanvasSpriteBatch: {} },
-            './region': { loadLandmark: async () => landmarkGroup },
-            './landmarkScene': { createLandmark: () => ({
+            '../../model/region': { loadLandmark: async () => landmarkGroup },
+            '../elements/landmarkScene': { createLandmark: () => ({
                 group: landmarkGroup, hasClipping: false, fade: landmarkFade, restart: noop, dispose: noop,
                 update(_time: number, playing: boolean) {
                     if (playing) landmarkGroup!.children[1].rotation.y += 0.1;
                     return playing;
                 },
             }) },
-            './facilityScene': { createFacilityLayer: (_links: unknown, _world: unknown, _tiers: unknown, _height: number,
+            '../elements/facilityScene': { createFacilityLayer: (_links: unknown, _world: unknown, _tiers: unknown, _height: number,
                 color: Three.ColorRepresentation, mix: number) => {
                 bridgeColor.set(color);
                 facilityMix = mix;
@@ -540,20 +540,20 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
                     setThemeMix: (nextMix: number) => { facilityMix = nextMix; }, dispose: noop };
             } },
             './floorMesh': { ...floorMesh, createFloorGeometry: builtFloor },
-            './mechanismScene': { createMechanismLayer: noop },
+            '../elements/mechanismScene': { createMechanismLayer: noop },
             './terrainOcclusion': terrainOcclusion,
-            './trackerTerrain': trackerTerrain,
-            './portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
+            '../tracker/trackerTerrain': trackerTerrain,
+            '../../components/portal/portalArrow': { createPortalProjection: noop, projectPortalArrow: noop },
             './orbitControls': { ...orbitControls, createOrbitControls(...args: Parameters<typeof orbitControls.createOrbitControls>) {
                 return controls = orbitControls.createOrbitControls(...args);
             } },
-            './behaviorLayer': { createBehaviorLayer: () => ({
+            '../elements/behaviorLayer': { createBehaviorLayer: () => ({
                 group: new Three.Group(), resize: noop, fade: noop, set: () => false, update: () => false, dispose: noop,
             }) },
-            './trackerCamera': trackerCamera,
-            './trackerCursor': trackerCursor,
-            './themeBlend': themeBlend,
-            './layers.module.scss': { default: { bridgeDay, bridgeNight } },
+            '../tracker/trackerCamera': trackerCamera,
+            '../tracker/trackerCursor': trackerCursor,
+            '../shared/themeBlend': themeBlend,
+            '../../styles/tokens.module.scss': { default: { bridgeDay, bridgeNight } },
         });
     const onFloor = t.mock.fn();
     const scene = createScene(host, region, onFloor, () => insets);
@@ -1072,21 +1072,21 @@ test('portal flights into and out of the compressed tower land at the adopted re
 });
 
 function importLayersCanvas(t: TestContext, sceneModule: object,
-    saveLayerView: (snapshot: NonNullable<ReturnType<import('../src/scene').MapScene['snapshotView']>>) => void,
+    saveLayerView: (snapshot: NonNullable<ReturnType<import('../src/scene/region/scene').MapScene['snapshotView']>>) => void,
     sidebarOpen = false):
-    Promise<typeof import('../src/LayersCanvas')> {
+    Promise<typeof import('../src/components/regionCanvas/LayersCanvas')> {
     const noop = () => {};
     return importModule(t,
-        new URL('../src/LayersCanvas.tsx', import.meta.url), {
-            './scene': sceneModule,
-            './region': { localName: () => '' },
-            './elevationCursor': { elevationMatchesAnchor: noop, markerMatchesHeight: noop, resolveElevationSlice: noop, syncMarkerVisibility: noop },
-            './behaviorScene': { createSpatialBehaviorScene: noop },
+        new URL('../src/components/regionCanvas/LayersCanvas.tsx', import.meta.url), {
+            '../../scene/region/scene': sceneModule,
+            '../../model/region': { localName: () => '' },
+            '../../model/elevationCursor': { elevationMatchesAnchor: noop, markerMatchesHeight: noop, resolveElevationSlice: noop, syncMarkerVisibility: noop },
+            '../../scene/elements/behaviorScene': { createSpatialBehaviorScene: noop },
             './annotationLayout': { createMarkerOcclusion: () => ({ clear: noop }), markerBounds: noop },
-            './PortalButton': { PortalButton: noop },
-            './portalArrow': { portalArrowSize: noop, separatePortalLabels: noop },
-            './regionComposition': { regionComposition: noop },
-            './layers.module.scss': { default: {} },
+            '../portal/PortalButton': { PortalButton: noop },
+            '../portal/portalArrow': { portalArrowSize: noop, separatePortalLabels: noop },
+            '../../scene/region/regionComposition': { regionComposition: noop },
+            '../portal/portalButton.module.scss': { default: {} }, './layersCanvas.module.scss': { default: {} },
             '@/pages/map/Label.module.scss': { default: {} },
             '@/component/button/button': { SquareButton: noop },
             '@/data/marker': { MARKER_TYPE_DICT: {}, getLoadedSubregionMarkers: () => [] },
@@ -1094,7 +1094,7 @@ function importLayersCanvas(t: TestContext, sceneModule: object,
             '@/data/map': { SUBREGION_DICT: {} },
             '@/data/map/label/placeIndex': { mapRegionKeyToLocaleCode: noop },
             '@/locale': { useLocale: () => 'en', useTranslateGame: () => String, useTranslateUI: () => String },
-            './framingLayout': { readFramingHud: () => ({ occluders: [] }), readFramingLayout: () => undefined, watchFramingLayout: () => () => {} },
+            '../../scene/region/framingLayout': { readFramingHud: () => ({ occluders: [] }), readFramingLayout: () => undefined, watchFramingLayout: () => () => {} },
             '@/locale/useFontRegion': { useFontRegion: noop },
             '@/lib/i18n/ruby.js': { rubyFontText: String },
             '@/locale/RubyText': { RubyText: noop },

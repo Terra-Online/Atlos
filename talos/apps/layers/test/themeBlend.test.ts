@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createThemeBlend } from '../src/themeBlend.ts';
+import { createThemeBlend } from '../src/scene/shared/themeBlend.ts';
 
 const switchTo = (target: 'light' | 'dark', id: number, startedAt: number) =>
     ({ target, id, startedAt, startMix: target === 'dark' ? 0 : 1, durationMs: 200,

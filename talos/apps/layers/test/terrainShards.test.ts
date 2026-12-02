@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { terrainShards, unprotectedShards } from '../terrain-shards.mjs';
+import { terrainShards, unprotectedShards } from '../scripts/region/terrain-shards.mjs';
 
 function triangle(x: number, y: number, z: number, width = 0.4) {
     return [[x, y, z], [x + width, y, z], [x, y, z + width]];

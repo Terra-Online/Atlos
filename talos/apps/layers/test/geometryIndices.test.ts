@@ -3,11 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Vector3 } from 'three';
-import { regionCatalog, regionManifests } from '../asset-version.mjs';
-import { createFloorGeometry } from '../src/floorMesh.ts';
+import { regionCatalog, regionManifests } from '../scripts/release/asset-version.mjs';
+import { createFloorGeometry } from '../src/scene/region/floorMesh.ts';
 import { test, type TestContext } from 'node:test';
-import { packGeometry } from '../generate-world.mjs';
-import type { GeometrySize, Position } from '../src/region.ts';
+import { packGeometry } from '../scripts/region/generate-world.mjs';
+import type { GeometrySize, Position } from '../src/model/region.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
 const positions = new Float32Array([0, -0, 1.25, 2, 1, 1, 0, 1, 2]);
@@ -29,7 +29,7 @@ const wideBlock = Buffer.concat([bytesOf(positions), bytesOf(wide)]);
 async function setup(t: TestContext, respond: (file: string) => Response) {
     setGlobal(t, 'location', { origin: 'https://layers.example' });
     t.mock.method(globalThis, 'fetch', (url: URL) => respond(url.pathname.split('/').pop()!));
-    const region: typeof import('../src/region.ts') = await importModule(t, new URL('../src/region.ts', import.meta.url));
+    const region: typeof import('../src/model/region.ts') = await importModule(t, new URL('../src/model/region.ts', import.meta.url));
     return region;
 }
 
@@ -111,7 +111,7 @@ test('world relief reads mixed widths after validating its manifest', async (t) 
         assert.equal(file, manifest.binary);
         return new Response(Buffer.concat([oddBlock, wideBlock]));
     });
-    const world: typeof import('../src/world.ts') = await importModule(t, new URL('../src/world.ts', import.meta.url), {
+    const world: typeof import('../src/model/world.ts') = await importModule(t, new URL('../src/model/world.ts', import.meta.url), {
         './region': region,
     });
     const { signal } = new AbortController();

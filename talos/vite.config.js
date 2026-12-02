@@ -5,8 +5,8 @@ import { planarAssetsPlugin } from './scripts/lib/planar-assets.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
 import { getSearchDocVersions } from './scripts/lib/search-doc-versions.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
-import { regionCatalog } from './apps/layers/asset-version.mjs';
-import { dialConfig } from './apps/layers/dial-release.mjs';
+import { regionCatalog } from './apps/layers/scripts/release/asset-version.mjs';
+import { dialConfig } from './apps/layers/scripts/release/dial-release.mjs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
@@ -357,7 +357,7 @@ export default defineConfig({
     },
     optimizeDeps: {
         // Archived SEO builds under dist/ are outputs, never dependency entries.
-        entries: ['index.html', 'apps/layers/src/LayerSurface.tsx'],
+        entries: ['index.html', 'apps/layers/src/components/surface/LayerSurface.tsx'],
         esbuildOptions: {
             loader: {
                 '.js': 'jsx',

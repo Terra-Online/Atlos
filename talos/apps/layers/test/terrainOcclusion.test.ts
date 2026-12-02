@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Box3, BoxGeometry, DoubleSide, Group, MathUtils, Mesh, MeshBasicMaterial, OrthographicCamera, Plane, PlaneGeometry, Ray, Vector3 } from 'three';
-import { createFloorQueries, createTerrainOcclusion, createTrackerQueryBudget, supportRay, type FloorRay } from '../src/terrainOcclusion.ts';
-import { createTrackerTerrain } from '../src/trackerTerrain.ts';
+import { createFloorQueries, createTerrainOcclusion, createTrackerQueryBudget, supportRay, type FloorRay } from '../src/scene/region/terrainOcclusion.ts';
+import { createTrackerTerrain } from '../src/scene/tracker/trackerTerrain.ts';
 import { MeshBVH } from 'three-mesh-bvh';
 
 test('hides anchors behind an opaque deck and reveals them after orbiting or fading the deck', () => {

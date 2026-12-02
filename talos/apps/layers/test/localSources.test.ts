@@ -9,7 +9,7 @@ import {
     optionalLayersPath,
     readLayersSources,
     requireLayersPath,
-} from '../local-sources.mjs';
+} from '../scripts/config/local-sources.mjs';
 
 test('LAYERS_DATA_DIR overrides default data directory and resolves tilde', () => {
     const defaultDir = layersDataDir({});

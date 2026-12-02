@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Color, Points, PointsMaterial, Vector3 } from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
-import * as bridgeScene from '../src/bridgeScene.ts';
-import * as jumpArc from '../src/jumpArc.ts';
-import * as region from '../src/region.ts';
-import type { Connection } from '../src/region.ts';
+import * as bridgeScene from '../src/scene/elements/bridgeScene.ts';
+import * as jumpArc from '../src/scene/elements/jumpArc.ts';
+import * as region from '../src/model/region.ts';
+import type { Connection } from '../src/model/region.ts';
 import { importModule, setGlobal } from './importModule.ts';
 
 test('rope and Lift platform lines and endpoints blend colors while fixed facility colors stay constant', async (t) => {
@@ -14,13 +14,13 @@ test('rope and Lift platform lines and endpoints blend colors while fixed facili
         waterLiftDayColor: '#bd1d20', waterLiftColor: '#ffe524',
         liftColor: '#eaba28', ziplineColor: '#ffcb4c',
     };
-    const styles = await importModule(t, new URL('../src/facilityStyle.ts', import.meta.url), {
-        './layers.module.scss': { default: palette },
+    const styles = await importModule(t, new URL('../src/model/facilityStyle.ts', import.meta.url), {
+        '../styles/tokens.module.scss': { default: palette },
     });
-    const { createFacilityLayer } = await importModule(t, new URL('../src/facilityScene.ts', import.meta.url), {
-        './bridgeScene': bridgeScene, './facilityStyle': styles, './jumpArc': jumpArc, './region': region,
-        './elevationCursor': { elevationMatchesConnection: () => true },
-    }) as typeof import('../src/facilityScene.ts');
+    const { createFacilityLayer } = await importModule(t, new URL('../src/scene/elements/facilityScene.ts', import.meta.url), {
+        './bridgeScene': bridgeScene, '../../model/facilityStyle': styles, './jumpArc': jumpArc, '../../model/region': region,
+        '../../model/elevationCursor': { elevationMatchesConnection: () => true },
+    }) as typeof import('../src/scene/elements/facilityScene.ts');
     const noop = () => {};
     setGlobal(t, 'document', {
         createElement: () => ({ getContext: () => ({ beginPath: noop, moveTo: noop, lineTo: noop,

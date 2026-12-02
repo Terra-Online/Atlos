@@ -32,13 +32,13 @@ import { readMapHistory, readMapScope, readQueryMapView, supportedMapView, write
 import { layerEntryScope } from '@/services/map/layerEntry';
 import { getSubregionView } from '@/services/map/subregionArea';
 import { preloadMapTiles } from '@/services/map/preload';
-import { MapControls } from '../../apps/layers/src/MapControls';
-import type { LayerChrome } from '../../apps/layers/src/LayerSurface';
+import { MapControls } from '../../apps/layers/src/components/controls/MapControls';
+import type { LayerChrome } from '../../apps/layers/src/components/surface/LayerSurface';
 import { useTranslateUI } from '@/locale';
 import mapStyles from '@/pages/map/Map.module.scss';
 
 const loadUserGuide = () => import('@/pages/userGuide/UserGuide');
-const loadLayerSurface = () => import('../../apps/layers/src/LayerSurface');
+const loadLayerSurface = () => import('../../apps/layers/src/components/surface/LayerSurface');
 const LayerSurface = lazy(loadLayerSurface);
 const prepareLayers = () => { void loadLayerSurface().catch(() => undefined); };
 const LANDSCAPE_LAYERS_MAX_HEIGHT = 500;

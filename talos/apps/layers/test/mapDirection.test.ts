@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Box3, BufferGeometry, OrthographicCamera, Vector3 } from 'three';
 import { cameraDirection, createFloorGeometry, createLayerFrame, defaultCameraDirection, getFloorFitPoints,
-    heightScale, projectLayerPoint, refineFloorFitBounds, resolveCameraFrame, worldZDirection } from '../src/floorMesh.ts';
+    heightScale, projectLayerPoint, refineFloorFitBounds, resolveCameraFrame, worldZDirection } from '../src/scene/region/floorMesh.ts';
 import type { LayerView } from '../../../src/store/viewState.ts';
-import { projectPortalArrow } from '../src/portalArrow.ts';
+import { projectPortalArrow } from '../src/components/portal/portalArrow.ts';
 
 test('camera directions are scoped to the named outdoor levels', () => {
     assert.deepEqual(defaultCameraDirection('map01_lv003'), new Vector3(.0241, .5, 1).normalize());

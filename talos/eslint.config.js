@@ -8,7 +8,7 @@ import eslintConfigPrettier from 'eslint-config-prettier/flat';
 const tsFiles = ['**/*.{ts,tsx,mts,cts}'];
 const browserFiles = [
   'src/**/*.{js,jsx,mjs,ts,tsx}', 'apps/*/src/**/*.{js,jsx,mjs,ts,tsx}',
-  'apps/layers/dial/**/*.js', 'test-support/browser/**/*.{js,jsx,mjs,ts,tsx}',
+  'test-support/browser/**/*.{js,jsx,mjs,ts,tsx}',
 ];
 
 export default [
@@ -50,7 +50,7 @@ export default [
     },
   },
   {
-    files: ['scripts/**/*.{js,mjs,cjs}', 'apps/layers/*.mjs', '**/*.config.{js,mjs,cjs,ts,mts,cts}'],
+    files: ['scripts/**/*.{js,mjs,cjs}', 'apps/layers/scripts/**/*.mjs', '**/*.config.{js,mjs,cjs,ts,mts,cts}'],
     languageOptions: {
       globals: globals.node,
     },
@@ -101,10 +101,13 @@ export default [
       }],
     },
   },
+  // Espree in ESLint 9.22 lacks explicit resource management syntax.
+  { files: ['apps/layers/scripts/{extract,region}/*.mjs'], languageOptions: { parser: tseslint.parser } },
   ...['intel', 'user-hub', 'world'].map((app) => ({
     files: [`apps/${app}/**/*.{ts,tsx,mts,cts}`],
     languageOptions: { parserOptions: { project: [`./apps/${app}/${app === 'world' ? 'tsconfig.eslint' : 'tsconfig'}.json`] } },
   })),
+  { files: ['apps/layers/src/**/*.{ts,tsx}'], languageOptions: { parserOptions: { project: ['./apps/layers/tsconfig.json'] } } },
   { files: ['apps/world/server/**/*.{ts,mjs}'], languageOptions: { globals: globals.node } },
   ...['oem-relink', 'oem-search'].map((worker) => ({
     files: [`${worker}/src/**/*.{ts,tsx}`],

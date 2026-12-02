@@ -1,0 +1,39 @@
+@use 'sass:color';
+@use 'sass:math';
+@use '@/styles/palette.scss' as palette;
+
+$rope-day: palette.$primary-accent-5;
+$rope-night: palette.$primary-accent-2;
+$water-lift-day: palette.$primary-accent-7;
+$water-lift-night: palette.$primary-accent-3;
+
+// Three.js expects integer channels when reading an rgb() color.
+@function facility-rgb($value) {
+    @return rgb(math.round(color.channel($value, 'red', $space: rgb)),
+        math.round(color.channel($value, 'green', $space: rgb)),
+        math.round(color.channel($value, 'blue', $space: rgb)));
+}
+
+:export {
+    ropeColor: $rope-night;
+    ropeDayColor: $rope-day;
+    liftColor: facility-rgb(color.mix(palette.$primary-accent-4, palette.$primary-accent-5, $weight: 40%));
+    waterLiftColor: $water-lift-night;
+    waterLiftDayColor: $water-lift-day;
+    mushroomColor: facility-rgb(color.mix(palette.$white-1, palette.$secondary-accent-6, $weight: 58%));
+    jumpColor: palette.$primary-accent-6;
+    ziplineColor: palette.$primary-accent-4;
+    bridgeDay: palette.$grey-1;
+    bridgeNight: palette.$white-2;
+    butterflyRouteColor: palette.$primary-accent-4;
+    auryleneRouteColor: palette.$primary-accent-3;
+    behaviorRelationColor: palette.$primary-accent-2;
+    auryleneFlowColor: palette.$primary-accent-7;
+}
+
+@mixin map-ink {
+    --map-ink: #253837;
+    color: var(--map-ink);
+
+    :global([data-theme='dark']) & { --map-ink: #e7eeea; }
+}

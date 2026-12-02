@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createMarkerOcclusion, markerBounds } from '../src/annotationLayout.ts';
+import { createMarkerOcclusion, markerBounds } from '../src/components/regionCanvas/annotationLayout.ts';
 
 test('dims only substantially covered markers and restores full opacity as they separate', () => {
     const behind = (distance: number, pinned = false) => {

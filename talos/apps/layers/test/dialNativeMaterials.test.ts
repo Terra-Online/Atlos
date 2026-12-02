@@ -369,9 +369,9 @@ test('Wuling FXAA render target picks the highest common MSAA count up to 4 acro
                 dispose() {}
                 forceContextLoss() {}
             }
-            const { createEngine } = await importModule(t, new URL('../dial/engine.js', import.meta.url), {
+            const { createEngine } = await importModule(t, new URL('../src/dial/engine.ts', import.meta.url), {
                 three: { ...THREE, WebGLRenderer: FakeRenderer },
-                '../.dial-runtime/fxaa.js': {
+                '../../.dial-runtime/fxaa.js': {
                     RegionMapFXAA: class {
                         rt = { texture: { type: THREE.UnsignedByteType }, samples: 4 };
                         constructor() { capturedRt = this.rt; }
@@ -380,17 +380,17 @@ test('Wuling FXAA render target picks the highest common MSAA count up to 4 acro
                         dispose() {}
                     },
                 },
-                '../.dial-runtime/interact.js': {
+                '../../.dial-runtime/interact.js': {
                     MapParallax: class { setPointer() {} setManualOrbit() {} update() {} isSettled() { return true; } },
                     MapPicking: class { buildGroups() { return new Map(); } update() {} isSettled() { return true; } },
                 },
-                '../.dial-runtime/loader.js': {
+                '../../.dial-runtime/loader.js': {
                     loadAssets: async () => ({ textures: {} }),
                     buildScene: () => ({
                         panel: new THREE.Group(), vfsWuling: true, hoverTracks: [], stats: { terrainMats: [] },
                     }),
                 },
-                '../.dial-runtime/materials.js': {
+                '../../.dial-runtime/materials.js': {
                     createMaterials: () => ({
                         shared: {
                             uTime: { value: 0 }, uResolution: { value: new THREE.Vector2() },
@@ -400,7 +400,7 @@ test('Wuling FXAA render target picks the highest common MSAA count up to 4 acro
                         texturesReady: async () => {},
                     }),
                 },
-                './navigation.js': {
+                './navigation.ts': {
                     bindNavigation: () => ({
                         cancel() {}, update() { return false; }, isSettled() { return true; }, wheelZooming: false,
                     }),

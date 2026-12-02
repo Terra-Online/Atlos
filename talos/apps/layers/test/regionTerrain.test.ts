@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { regionTerrain } from '../region-terrain.mjs';
+import { regionTerrain } from '../scripts/region/region-terrain.mjs';
 
 const transform = { scaleX: 1, scaleZ: 1, offsetX: 0, offsetZ: 0 };
 const area = (id: string, left: number, right: number) => ({
