@@ -151,7 +151,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
             }),
             fontShardsPlugin(),
             react(),
-            svgr(),
+            svgr({ esbuildOptions: { sourcemap: false } }),
             ...(catalog
                 ? [
                       viteStaticCopy({

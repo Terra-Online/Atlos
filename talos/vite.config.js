@@ -251,7 +251,8 @@ export default defineConfig({
         startupProbe(),
         fontShardsPlugin(),
         react(),
-        svgr(),
+        // SVGR returns map: null even when its esbuild transform produces a map.
+        svgr({ esbuildOptions: { sourcemap: false } }),
         createHtmlPlugin({
             minify: true,
             inject: {
