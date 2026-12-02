@@ -19,7 +19,7 @@ import {
     verifyLive,
     siteUrl,
 } from './release-snapshot.mjs';
-import { check, dataTask, lint, test, typeCheck } from './checks.mjs';
+import { check, checkDataAndTypes, dataTask, lint, test, typeCheck } from './checks.mjs';
 import { pagesConfig } from './pages-config.mjs';
 import {
     targets,
@@ -38,6 +38,7 @@ const help = `Usage: pnpm <command> [options]
   og          [--target cn|org|all] [--action build|publish|refresh] [--compact]
   worker      search|relink check|deploy
   check [--build] / lint / lint:fix / type-check / test
+  node scripts/tasks.mjs ci-build --source-only  (CI runs lint and tests in separate jobs)
   type-check [--app main|intel|user-hub|layers|world|relink|search]
   run test    [--app main|intel|user-hub|layers|world|relink|scripts]
   data        prepare|check|overrides|intel|locale|tile-coverage|marker-stats|marker-lookup|marker-diff|search-index|relink-preview|seo
@@ -96,6 +97,7 @@ const schemas = {
     og: ['target', 'channel', 'action', 'compact'],
     worker: [],
     check: ['source-only', 'build', 'skip-subset', 'skip-subset-fonts'],
+    'ci-build': ['source-only'],
     lint: [],
     'lint:fix': [],
     'type-check': ['app'],
@@ -621,6 +623,13 @@ const sitePipelines = async (options, action) => {
         );
 };
 
+const buildCheckedSites = async (runner, options) => {
+    await fonts(runner);
+    await sitePipelines({ ...options, target: 'all' }, (target) =>
+        buildSite(runner, options, target),
+    );
+};
+
 const executeTask = async (argv, dependencies = {}) => {
     const options = parseTask(argv, dependencies.env);
     if (options.command === 'help') {
@@ -729,15 +738,15 @@ const executeTask = async (argv, dependencies = {}) => {
                 await fonts(runner);
             else await dataTask(runner, options.positionals[0]);
             break;
+        case 'ci-build':
+            await dataTask(runner, 'prepare');
+            await checkDataAndTypes(runner, true);
+            await buildCheckedSites(runner, options);
+            break;
         case 'check':
             if (options.build) await dataTask(runner, 'prepare');
             await check(runner, options.build);
-            if (options.build) {
-                await fonts(runner);
-                await sitePipelines({ ...options, target: 'all' }, (target) =>
-                    buildSite(runner, options, target),
-                );
-            }
+            if (options.build) await buildCheckedSites(runner, options);
             break;
         case 'type-check':
             await typeCheck(runner, options.app);

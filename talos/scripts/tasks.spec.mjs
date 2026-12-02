@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import { createRunner, ROOT } from './task-runner.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -31,7 +31,7 @@ test('point lookup indexes source shards separately from moved positions and arc
     assert.deepEqual(index.subregions, ['A', 'B']);
     // An untyped source row remains addressable without becoming a guide target.
     assert.deepEqual(index.points, { 1: 0, 2: 1, 3: 0, 4: 0 });
-    assert.deepEqual(index.moved, { 1: 'B' });
+    assert.deepEqual(Object.entries(index.moved), [['1', 'B']]);
     assert.deepEqual(index.archives, { archive: '1', common: null });
     assert.deepEqual(index.firstTypes, { archive: '1', common: '2' });
     assert.deepEqual(index.representatives, { archive: ['1'], common: ['2', '3'] });
@@ -459,6 +459,17 @@ test('CI check builds all targets after preparing types only once and covers sta
         ),
     );
     assert.equal(f.calls.some(isRemote), false);
+});
+
+test('ci-build prepares map data once and stops before building when type checking fails', async (t) => {
+    const f = await fixture(t, ({ args }) => args.includes('tsc') && args.includes('oem-relink'));
+    await assert.rejects(runTask(['ci-build', '--source-only'], f), /injected failure/);
+    assert.equal(countScript(f.calls, 'build-marker-version-new.mjs'), 1);
+    assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
+    const typeChecks = f.calls.filter(({ args }) => args.includes('tsc'));
+    assert.equal(typeChecks.length, 7);
+    assert.ok(typeChecks.some(({ args }) => args.includes('apps/layers')));
+    assert.equal(f.calls.some(({ args }) => args.includes('vite')), false);
 });
 
 test('dry-run performs no commands, writes, packaging, or network publication', async (t) => {
@@ -1331,46 +1342,48 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     );
 }
 
-test(
-    'cancellation kills unresponsive command trees within the shutdown deadline',
-    { timeout: 15000, skip: process.platform === 'win32' },
-    (t) => interruptCommands(t, 'SIGTERM', true),
-);
+describe('CLI shutdown deadlines', { concurrency: true }, () => {
+    test(
+        'cancellation kills unresponsive command trees within the shutdown deadline',
+        { timeout: 15000, skip: process.platform === 'win32' },
+        (t) => interruptCommands(t, 'SIGTERM', true),
+    );
 
-test(
-    'an uncancellable network operation cannot hold the CLI after cancellation',
-    { timeout: 15000, skip: process.platform === 'win32' },
-    async (t) => {
-        const f = await fixture(t);
-        const harness = path.join(f.root, 'blocked-sdk.mjs');
-        await f.write(
-            harness,
-            `
-        import { runCli } from ${JSON.stringify(new URL('./task-runner.mjs', import.meta.url).href)};
-        runCli(async () => {
-            setInterval(() => {}, 1000);
-            console.log('READY');
-            await new Promise(() => {});
-        });
-    `,
-        );
-        const cli = spawn(process.execPath, [harness], {
-            stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        const closed = once(cli, 'close');
-        t.after(() => cli.kill('SIGKILL'));
-        let output = '';
-        cli.stderr.on('data', (data) => {
-            output += data;
-        });
-        await once(cli.stdout, 'data');
-        cli.kill('SIGTERM');
-        const [code, signal] = await closed;
-        assert.equal(signal, null);
-        assert.equal(code, 143, output);
-        assert.match(output, /Interrupted \(SIGTERM\)/);
-    },
-);
+    test(
+        'an uncancellable network operation cannot hold the CLI after cancellation',
+        { timeout: 15000, skip: process.platform === 'win32' },
+        async (t) => {
+            const f = await fixture(t);
+            const harness = path.join(f.root, 'blocked-sdk.mjs');
+            await f.write(
+                harness,
+                `
+            import { runCli } from ${JSON.stringify(new URL('./task-runner.mjs', import.meta.url).href)};
+            runCli(async () => {
+                setInterval(() => {}, 1000);
+                console.log('READY');
+                await new Promise(() => {});
+            });
+        `,
+            );
+            const cli = spawn(process.execPath, [harness], {
+                stdio: ['ignore', 'pipe', 'pipe'],
+            });
+            const closed = once(cli, 'close');
+            t.after(() => cli.kill('SIGKILL'));
+            let output = '';
+            cli.stderr.on('data', (data) => {
+                output += data;
+            });
+            await once(cli.stdout, 'data');
+            cli.kill('SIGTERM');
+            const [code, signal] = await closed;
+            assert.equal(signal, null);
+            assert.equal(code, 143, output);
+            assert.match(output, /Interrupted \(SIGTERM\)/);
+        },
+    );
+});
 
 
 test('frozen production preview preserves app routes, rejects missing assets and confines resource paths', async (t) => {

@@ -1,6 +1,6 @@
 import L from 'leaflet';
 import { createCanvasAwareClusterGroup } from '@/services/map/core/canvas/canvasMarkerCluster';
-import type { CanvasClusterGroup } from '@/services/map/core/canvas/clusterGroup';
+import { CanvasClusterMarker, type CanvasClusterGroup } from '@/services/map/core/canvas/clusterGroup';
 import { IMarkerData, IMarkerType } from '@/data/marker';
 import { SceneIcon, setMarkerState } from '@/services/map/core/canvas/markerModel';
 import { clusterMaxZoom, clusterRadius, createClusterArt } from '@/services/map/core/marker/markerIcon';
@@ -201,6 +201,20 @@ export class ClusterLayer {
 
     isTypeManaged(typeKey: string) {
         return Boolean(this.clusterGroupsByType[typeKey]);
+    }
+
+    syncCompletion(markerIds: readonly string[]) {
+        if (!this.enabled || !markerIds.length) return;
+        const markers = this.deps.getMarkerDict();
+        const data = this.deps.getMarkerDataDict();
+        const clusters = new Set<CanvasClusterMarker>();
+        for (const id of markerIds) {
+            const marker = markers[id];
+            if (!(marker instanceof L.Marker)) continue;
+            const parent = this.clusterGroupsByType[data[id].type]?.getVisibleParent(marker);
+            if (parent instanceof CanvasClusterMarker) clusters.add(parent);
+        }
+        for (const cluster of clusters) cluster.syncCompletion();
     }
 
     async showMarker(markerId: string): Promise<boolean> {

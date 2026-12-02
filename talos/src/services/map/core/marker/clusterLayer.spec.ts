@@ -1,10 +1,12 @@
 import L from 'leaflet';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ClusterLayer } from './clusterLayer';
+import { MarkerLayer } from './markerLayer';
 import { CanvasClusterGroup, CanvasClusterMarker } from '../canvas/clusterGroup';
 import { ViewportMarker } from '../canvas/markerViewport';
 import { MarkerMotion } from '../canvas/canvasMarkerMotion';
 import type { IMarkerData, IMarkerType } from '@/data/marker';
+import { REGION_DICT } from '@/data/map';
 import { SceneIcon, getMarkerState, setMarkerState } from '../canvas/markerModel';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import * as records from '@/store/userRecord';
@@ -15,7 +17,7 @@ afterEach(() => {
   vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
 });
 
-function fixture() {
+function mapFixture() {
   const frames = new Map<number, FrameRequestCallback>();
   let frame = 0;
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.set(++frame, callback); return frame; });
@@ -28,6 +30,11 @@ function fixture() {
   const host = document.createElement('div'); document.body.append(host);
   Object.defineProperties(host, { clientWidth: { value: 800 }, clientHeight: { value: 600 } });
   const map = L.map(host, { crs: L.CRS.Simple, zoomAnimation: false }).setView([0, 0], 0);
+  return { map, host, flush };
+}
+
+function fixture() {
+  const { map, host, flush } = mapFixture();
   const parents: Record<string, L.LayerGroup> = { fixture: L.layerGroup().addTo(map) };
   const markers: Record<string, L.Marker> = {}, data: Record<string, IMarkerData> = {}, types: Record<string, string[]> = {};
   const layer = new ClusterLayer({ map, getMarkerDict: () => markers, getMarkerDataDict: () => data,
@@ -49,6 +56,48 @@ function fixture() {
   };
   return { layer, add, visible, map, flush, markers, parents };
 }
+
+it('dims a cluster only when all its visible members are checked and follows progress changes at the current zoom', () => {
+  const { map, host } = mapFixture();
+  const layer = new MarkerLayer(map);
+  cleanup.push(() => { layer.destroy(); map.remove(); host.remove(); });
+  const progress = vi.spyOn(records, 'getActivePoints').mockReturnValue([]);
+  const updateProgress = (ids: string[]) => {
+    progress.mockReturnValue(ids);
+    layer.updateCollectedPoints(ids);
+  };
+  const subregId = REGION_DICT.Valley_4.subregions[0];
+  const ids = ['first-crate', 'second-crate'];
+  const points: IMarkerData[] = ids.map((id, x) => ({
+    id, type: 'crate_ii', subregId, pos: [0, x], x, y: 0, z: 0, tier: 0,
+  }));
+  const displayedCluster = () => {
+    const clusters: CanvasClusterMarker[] = [];
+    map.eachLayer(candidate => { if (candidate instanceof CanvasClusterMarker) clusters.push(candidate); });
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0].getChildCount()).toBe(2);
+    return clusters[0];
+  };
+
+  map.setZoom(2);
+  layer.setVisibleSubregion('Valley_4', subregId);
+  layer.enableClustering();
+  layer.filterMarker(['crate_ii']);
+  layer.importMarker(points);
+  updateProgress(ids);
+  map.setZoom(0);
+  expect(getMarkerState(displayedCluster()).checked).toBe(true);
+
+  updateProgress([ids[0]]);
+  expect(getMarkerState(displayedCluster()).checked).toBe(false);
+  updateProgress(ids);
+  expect(getMarkerState(displayedCluster()).checked).toBe(true);
+
+  map.setZoom(2);
+  updateProgress([]);
+  map.setZoom(0);
+  expect(getMarkerState(displayedCluster()).checked).toBe(false);
+});
 
 it('starts new filter clusters at zero opacity on their first canvas paint', () => {
   const { layer, add, visible, map } = fixture();

@@ -1,0 +1,46 @@
+name: Prepare source CI workspace
+description: Set up Node.js and pnpm, generate configs, and install the pinned workspace.
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "26"
+
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        version: 10.5.0
+
+    - name: Get pnpm store directory
+      shell: bash
+      run: |
+        echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+
+    - name: Setup pnpm cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ env.STORE_PATH }}
+        key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+        restore-keys: |
+          ${{ runner.os }}-pnpm-store-
+
+    - name: Generate build configs
+      shell: bash
+      run: |
+        cp config/config.template.json config/config.json
+        cp config/config.r2.template.json config/config.r2.json
+      working-directory: ./talos
+
+    # These workspace packages are generated from the pinned archive and patches.
+    # They must exist before pnpm discovers and links workspace dependencies.
+    - name: Prepare pinned noclip workspace
+      shell: bash
+      run: node scripts/noclip.mjs prepare
+      working-directory: ./talos
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+      working-directory: ./talos
