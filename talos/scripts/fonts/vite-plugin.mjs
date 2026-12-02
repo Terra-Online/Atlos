@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { requirements } from './requirements.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -165,6 +166,7 @@ export const fontShardsPlugin = (app = 'main') => {
     let fonts;
     let base;
     let building;
+    let sharedBinaries = false;
     let scriptBase;
     let metadata = { manifests: {}, requirements: {}, shellFiles: {} };
     const preloadEntry = '/@atlos-font-preload';
@@ -174,6 +176,11 @@ export const fontShardsPlugin = (app = 'main') => {
         configResolved(config) {
             building = config.command === 'build';
             scriptBase = config.base;
+            // A sibling's public directory may overlap generated shards. Keep
+            // Vite's overwrite order if it contains its own shard tree.
+            sharedBinaries = building && process.env.ATLOS_SITE_FONT_OWNER === 'main' &&
+                Boolean(process.env.BUILD_OUT_DIR) && path.resolve(config.root) !== path.resolve(root) &&
+                !(config.publicDir && config.build.copyPublicDir && existsSync(path.join(config.publicDir, shardPath)));
         },
         buildStart() {
             if (fonts && building)
@@ -322,12 +329,16 @@ export const fontShardsPlugin = (app = 'main') => {
         },
         async generateBundle() {
             if (!fonts) return;
-            for (const file of fonts.files)
-                this.emitFile({
-                    type: 'asset',
-                    fileName: `${shardPath}/${file}`,
-                    source: await readVerifiedFile(fonts.directory, file),
-                });
+            // In a staged full build the main app verifies and emits the entire
+            // catalog. Each sibling only publishes its local manifest copies.
+            const files = [...fonts.files].filter((file) => !sharedBinaries || !file.endsWith('.woff2'));
+            for (let i = 0; i < files.length; i += 32) {
+                const batch = files.slice(i, i + 32);
+                const bytes = await Promise.all(batch.map((file) => readVerifiedFile(fonts.directory, file)));
+                batch.forEach((file, index) => this.emitFile({
+                    type: 'asset', fileName: `${shardPath}/${file}`, source: bytes[index],
+                }));
+            }
         },
     };
 };

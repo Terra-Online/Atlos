@@ -102,14 +102,16 @@ const fixture = async (t, fail = () => false) => {
         calls.push(call);
         if (fail(call)) throw new Error('injected failure');
         const stagedMain = args.includes('./scripts/build-staged-main.mjs');
-        if (stagedMain || (args.includes('vite') && args.includes('build'))) {
+        const directApp = path.basename(args[0] || '') === 'vite.js';
+        if (stagedMain || ((directApp || args.includes('vite')) && args.includes('build'))) {
             const dir = stagedMain ? args[1] : args[args.indexOf('--outDir') + 1];
             await fs.rm(dir, { recursive: true, force: true });
-            const name = args.includes('@atlos/intel')
+            const app = directApp ? `@atlos/${path.basename(cwd)}` : args.find((arg) => arg.startsWith('@atlos/'));
+            const name = app === '@atlos/intel'
                 ? 'intel'
-                : args.includes('@atlos/user-hub')
+                : app === '@atlos/user-hub'
                   ? 'me'
-                  : args.includes('@atlos/layers')
+                  : app === '@atlos/layers'
                     ? 'layer'
                     : '';
             if (name === 'layer') await write(path.join(dir, 'regions/index.json'), '{}');
@@ -539,7 +541,8 @@ test('local builds reuse only matching source, installed dependencies, environme
 
 test('failed local rebuild preserves the verified site and corrupt receipts rebuild normally', async (t) => {
     let fail = false;
-    const f = await fixture(t, ({ args }) => fail && args.includes('@atlos/layers'));
+    const f = await fixture(t, ({ args, cwd }) =>
+        fail && path.basename(args[0] || '') === 'vite.js' && path.basename(cwd) === 'layers');
     await f.write(path.join(f.root, 'node_modules/example/package.json'), '{}');
     const dist = path.join(f.root, 'dist/r2');
     const build = () => runTask(['build'], f);

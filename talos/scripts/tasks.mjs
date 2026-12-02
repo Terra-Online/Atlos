@@ -365,37 +365,23 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
             await runner.local(`invalidate ${name} app receipt`, () =>
                 fs.rm(path.join(dir, apps[name], appReceipt), { force: true }),
             );
-        const args =
-            name === 'main'
-                ? [
-                      'exec',
-                      'vite',
-                      'build',
-                      '--logLevel',
-                      'info',
-                      '--outDir',
-                      dir,
-                  ]
-                : [
-                      '--filter',
-                      `@atlos/${name}`,
-                      'exec',
-                      'vite',
-                      'build',
-                      '--logLevel',
-                      'info',
-                      '--outDir',
-                      appDir,
-                  ];
-        const stagedMain = work && name === 'main';
-        await runner.run(stagedMain ? 'node' : 'pnpm', stagedMain ? ['./scripts/build-staged-main.mjs', dir] : args, {
+        const buildEnv = {
             ...env,
             NODE_ENV: 'production',
             BUILD_OUT_DIR: dir,
+            ATLOS_SITE_FONT_OWNER: work && name !== 'main' ? 'main' : '',
             ...(name === 'user-hub' && runner.env.VITE_AUTH_BASE
                 ? { VITE_AUTH_BASE: runner.env.VITE_AUTH_BASE }
                 : {}),
-        });
+        };
+        if (work && name === 'main')
+            return runner.run('node', ['./scripts/build-staged-main.mjs', dir], buildEnv);
+        const args = ['build', '--logLevel', 'info', '--outDir', name === 'main' ? dir : appDir];
+        if (work)
+            return runner.run('node', [path.join(runner.root, 'node_modules/vite/bin/vite.js'), ...args],
+                buildEnv, path.join(runner.root, 'apps', name));
+        const filter = name === 'main' ? [] : ['--filter', `@atlos/${name}`];
+        await runner.run('pnpm', [...filter, 'exec', 'vite', ...args], buildEnv);
     };
     const names = appNames(options);
     const standalone = names.filter((name) => name !== 'main');
