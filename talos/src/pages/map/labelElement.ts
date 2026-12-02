@@ -1,6 +1,6 @@
 import { rubyParts } from '@/lib/i18n/ruby.js';
 import type { AnyLabel } from '@/data/map/label/types';
-import styles from './Label.module.scss';
+import styles from '@/services/map/label.module.scss';
 
 export function labelElement(type: AnyLabel['type'], value: string): HTMLDivElement {
     const label = document.createElement('div');

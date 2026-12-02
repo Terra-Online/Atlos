@@ -27,7 +27,7 @@ vi.mock('@/pages/notify/notify', () => ({ default: ({ open, onClose, onUnreadCha
 vi.mock('@/pages/settings/settings', () => ({ default: ({ open, onClose }: PanelProps) => open ? <section role="dialog" aria-label="Settings"><button onClick={onClose}>Close settings</button></section> : null }));
 vi.mock('@/pages/announcement/announcement', () => ({ default: ({ open, onClose }: PanelProps) => open ? <section role="dialog" aria-label="Announcements"><button onClick={onClose}>Close announcements</button></section> : null }));
 vi.mock('@/pages/regSwitch/regSwitch', () => ({ RegionContainer: () => <div data-testid="region-control" /> }));
-vi.mock('@/pages/layerSwitch/layerSwitch', () => ({ LayerSwitch: () => null }));
+vi.mock('@/component/layerSwitch/layerSwitch', () => ({ LayerSwitch: () => null }));
 vi.mock('@/pages/locator', () => ({ LocatorButton: ({ variant }: { variant: string }) => <div data-testid={`locator-${variant}`} /> }));
 vi.mock('@/pages/detail/detail', () => ({ Detail: ({ suspended }: { suspended?: boolean }) => (
     <div data-testid="desktop-detail" aria-hidden={suspended || undefined} inert={suspended || undefined} />

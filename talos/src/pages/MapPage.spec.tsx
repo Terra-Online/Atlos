@@ -257,7 +257,7 @@ it('restores Diorama after leaving Layers and lets history and point preview ove
     render(<MapPage initialPlanar={planar} />);
     await act(async () => { fireEvent.click(screen.getByText('Open Layers')); await vi.dynamicImportSettled(); });
     expect(screen.getByTestId('layers').dataset.mode).toBe('dial');
-    const overview = window.history.state;
+    const overview: unknown = window.history.state;
     expect(useRegion.getState()).toMatchObject({ currentRegionKey: 'Valley_4', currentSubregionKey: null });
     fireEvent.click(screen.getByText('Open Dijiang'));
     expect(screen.getByTestId('map')).toBeTruthy();

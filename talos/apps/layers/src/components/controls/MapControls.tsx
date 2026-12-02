@@ -1,5 +1,5 @@
 import { RegionMenu } from '@/component/regionSwitch/regionSwitch';
-import { LayerSwitch } from '@/pages/layerSwitch/layerSwitch';
+import { LayerSwitch } from '@/component/layerSwitch/layerSwitch';
 import { LAYER_ORDER } from '@/data/map/tiles';
 import { getLayerByTier, getLayerTier } from '@/store/layer';
 import type { Floor } from '../../model/region';

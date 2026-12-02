@@ -17,8 +17,8 @@ const tower = {
 };
 
 async function setup(t: TestContext) {
-    let dispose: (() => void) | undefined;
-    t.after(() => dispose?.());
+    const cleanup: { dispose?: () => void } = {};
+    t.after(() => cleanup.dispose?.());
     const window = Object.assign(new EventTarget(), {
         location: { origin: 'https://layers.example' },
         matchMedia: () => Object.assign(new EventTarget(), { matches: true }),
@@ -113,7 +113,7 @@ async function setup(t: TestContext) {
     });
     const { createDialRuntime } = await importModule(t, new URL('../src/dial/bridge.ts', import.meta.url), { './engine.ts': { createEngine } });
     const runtime = createDialRuntime(canvas, '/dial/', 'Weekraid_1');
-    dispose = runtime.dispose;
+    cleanup.dispose = runtime.dispose;
     const overview = await runtime.ready;
     const hovered = t.mock.fn();
     const entered = t.mock.fn();

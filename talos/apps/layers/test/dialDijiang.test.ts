@@ -429,7 +429,7 @@ async function setup(t: TestContext, compile = () => Promise.resolve()) {
         return texture;
     });
     let panel!: THREE.Group;
-    let camera!: THREE.OrthographicCamera;
+    const cameras: THREE.OrthographicCamera[] = [];
     const rendererDispose = t.mock.fn();
     const fxaaDispose = t.mock.fn();
     const { createEngine } = await importModule(t, new URL('../src/dial/engine.ts', import.meta.url), {
@@ -438,7 +438,7 @@ async function setup(t: TestContext, compile = () => Promise.resolve()) {
             OrthographicCamera: class extends THREE.OrthographicCamera {
                 constructor(...args: ConstructorParameters<typeof THREE.OrthographicCamera>) {
                     super(...args);
-                    camera = this;
+                    cameras.push(this);
                 }
             },
             WebGLRenderer: class {
@@ -474,7 +474,7 @@ async function setup(t: TestContext, compile = () => Promise.resolve()) {
     const handle = createDialRuntime(canvas, '/dial/', 'Dijiang');
     t.after(handle.dispose);
     const overview = await handle.ready;
-    return { canvas, window, draw, panel, camera, handle, overview, requests, textureLoads, rendererDispose, fxaaDispose };
+    return { canvas, window, draw, panel, camera: cameras[0], handle, overview, requests, textureLoads, rendererDispose, fxaaDispose };
 }
 
 function trackDisposals(t: TestContext, panel: THREE.Group) {

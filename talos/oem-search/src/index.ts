@@ -158,8 +158,11 @@ const resolveAliasUrl = async (docsUrl: string, locale: string): Promise<string 
     if (!response.ok) return;
     const manifest = await response.json<{ locales?: unknown }>();
     if (!Array.isArray(manifest?.locales)) return;
-    const entry = manifest.locales.find((item) => item?.locale === locale);
-    if (entry?.version !== 2 || entry.format !== 'columnar' ||
+    const locales: unknown[] = manifest.locales;
+    const entry = locales.find((item) =>
+      item !== null && typeof item === 'object' && 'locale' in item && item.locale === locale);
+    if (!entry || typeof entry !== 'object' || !('version' in entry) || entry.version !== 2 ||
+        !('format' in entry) || entry.format !== 'columnar' || !('file' in entry) ||
         typeof entry.file !== 'string' || !/^v2\/[a-z]{2,3}-[A-Z]{2}\.json$/.test(entry.file)) return;
     const alias = new URL(entry.file, indexUrl);
     if (alias.pathname !== url.pathname) return alias.href;

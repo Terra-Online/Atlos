@@ -33,7 +33,7 @@ export function createMarkerOcclusion() {
         let coverage = 0;
         for (let row = Math.floor(top / cellSize); row <= Math.floor(bottom / cellSize); row += 1) {
             let columns = rows.get(row);
-            if (!columns) rows.set(row, columns = new Map());
+            if (!columns) rows.set(row, columns = new Map<number, Occluder[]>());
             for (let column = firstColumn; column <= lastColumn; column += 1) {
                 let bucket = columns.get(column);
                 if (!bucket) columns.set(column, bucket = []);

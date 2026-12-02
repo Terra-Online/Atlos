@@ -145,7 +145,7 @@ function cacheFitCells(geometry: BufferGeometry, positions: Float32Array, surfac
     const divisions = groupSize ** 2;
     const scale = (extent: number) => (divisions - 1e-6) / (extent || 1);
     const sx = scale(max.x - min.x), sy = scale(max.y - min.y), sz = scale(max.z - min.z);
-    const cells: ({ bounds: Box3; offsets: number[] } | undefined)[] = new Array(divisions ** 3);
+    const cells = new Array<{ bounds: Box3; offsets: number[] } | undefined>(divisions ** 3);
     const point = new Vector3();
     for (let start = 0, end = surface; start < positions.length; start = end + 6, end += 12) {
         for (let i = start; i < end; i += 3) {
@@ -156,7 +156,7 @@ function cacheFitCells(geometry: BufferGeometry, positions: Float32Array, surfac
             cell.offsets.push(i);
         }
     }
-    const groups: (FitGroup | undefined)[] = new Array(groupSize ** 3);
+    const groups = new Array<FitGroup | undefined>(groupSize ** 3);
     cells.forEach((cell, i) => {
         if (!cell) return;
         const x = Math.floor(i % divisions / groupSize);

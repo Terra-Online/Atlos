@@ -22,7 +22,8 @@ it('round-trips exact ID spelling, lookup order and archive ambiguity through JS
     expect(encoded.pointDeltas).toEqual([[7, 19999999995], [20000000000, 10], []]);
     expect(encoded.otherPoints).toEqual({ '007': 0, '9007199254740993': 0, ['__proto__']: 1 });
     expect(encoded.representatives.ore).toEqual([0, 2, 1]);
-    expect(JSON.stringify(decodeLookup(JSON.parse(JSON.stringify(encoded))))).toBe(JSON.stringify(lookup));
+    const roundTrip = JSON.parse(JSON.stringify(encoded)) as typeof encoded;
+    expect(JSON.stringify(decodeLookup(roundTrip))).toBe(JSON.stringify(lookup));
 });
 
 it('preserves safe-integer points separated by more than one safe-integer delta', () => {

@@ -106,7 +106,10 @@ const records = await withContext(config, async (ctx) => {
     }
     const resolver = await ctx.resolver();
     const records = [];
-    for (const { positions, surface, ...binding } of sidecar.records) {
+    for (const record of sidecar.records) {
+        const binding = { ...record };
+        delete binding.positions;
+        delete binding.surface;
         const { id, blob, row, bundle, pathId, prefab, mesh, indexCountBySubmesh } = binding;
         if (!blocks.has(blob)) blocks.set(blob, await pack.readInstanceBlock(blob));
         const block = blocks.get(blob);
@@ -124,7 +127,8 @@ const records = await withContext(config, async (ctx) => {
     return records;
 });
 if (write) {
-    const { records: _, ...metadata } = sidecar;
+    const metadata = { ...sidecar };
+    delete metadata.records;
     const header = JSON.stringify(metadata, null, 4).slice(0, -2);
     await mkdir(dirname(inkSidecar), { recursive: true });
     await writeFile(inkSidecar, header + ',\n    "records": [\n' +

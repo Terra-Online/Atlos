@@ -107,7 +107,11 @@ export default [
     files: [`apps/${app}/**/*.{ts,tsx,mts,cts}`],
     languageOptions: { parserOptions: { project: [`./apps/${app}/${app === 'world' ? 'tsconfig.eslint' : 'tsconfig'}.json`] } },
   })),
-  { files: ['apps/layers/src/**/*.{ts,tsx}'], languageOptions: { parserOptions: { project: ['./apps/layers/tsconfig.json'] } } },
+  { files: ['apps/layers/src/**/*.{ts,tsx}', 'apps/layers/vite.config.ts'], languageOptions: { parserOptions: { project: ['./apps/layers/tsconfig.json'] } } },
+  // The Node harness loads browser modules through runtime stubs outside the app's TS project.
+  { ...tseslint.configs.disableTypeChecked, files: ['apps/layers/test/**/*.ts'], languageOptions: {
+    ...tseslint.configs.disableTypeChecked.languageOptions, globals: globals.node,
+  } },
   { files: ['apps/world/server/**/*.{ts,mjs}'], languageOptions: { globals: globals.node } },
   ...['oem-relink', 'oem-search'].map((worker) => ({
     files: [`${worker}/src/**/*.{ts,tsx}`],

@@ -11,7 +11,7 @@ import { resourceConfig } from '../../scripts/release-artifact.mjs';
 import { regionCatalog, regionManifests } from './scripts/release/asset-version.mjs';
 import { dialAssets, dialConfig } from './scripts/release/dial-release.mjs';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type UserConfig } from 'vite';
 import { createHtmlPlugin } from 'vite-plugin-html';
 import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
@@ -20,14 +20,15 @@ import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
 import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import enUI from '../../src/locale/data/ui/en-US.json';
 import zhUI from '../../src/locale/data/ui/zh-CN.json';
+import type { GeometrySize, LandmarkSource, TerrainSource } from './src/model/region';
+import type { WorldRegion } from './src/model/world';
 
 const talos = resolve(import.meta.dirname, '../..');
 
 // Keep the release asset set tied to the index and all reachable portals.
 function releaseRegions(directory: string): string[] {
-    type Size = { positions: number; indices: number; indexType?: 'u16' | 'u32' };
     const validCount = (count: number) => Number.isSafeInteger(count) && count >= 0 && count % 3 === 0;
-    function matchesGeometry(bytes: Buffer, parts: Size[]): boolean {
+    function matchesGeometry(bytes: Buffer, parts: GeometrySize[]): boolean {
         let offset = 0;
         for (const { positions, indices, indexType } of parts) {
             if (!validCount(positions) || !validCount(indices) ||
@@ -42,8 +43,12 @@ function releaseRegions(directory: string): string[] {
         return offset === bytes.length;
     }
 
-    const { files: metadata, manifests, world } = regionManifests(directory);
-    const files = metadata.map((file: string) => resolve(directory, file));
+    const { files: metadata, manifests, world } = regionManifests(directory) as {
+        files: string[];
+        manifests: Map<string, TerrainSource & LandmarkSource>;
+        world: { binary: string; regions: WorldRegion[] };
+    };
+    const files = metadata.map((file) => resolve(directory, file));
     const terrainSources = new Map<string, string>();
     for (const { level, binary, batches, landmark } of manifests.values()) {
         const binaryPath = resolve(directory, binary);
@@ -80,13 +85,13 @@ function releaseRegions(directory: string): string[] {
     const bytes = readFileSync(worldMesh);
     const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 12);
     if (world.binary !== `world-${hash}.bin` ||
-        !matchesGeometry(bytes, world.regions.map(({ relief }: { relief: Size }) => relief)))
+        !matchesGeometry(bytes, world.regions.map(({ relief }) => relief)))
         throw new Error('Layers overview geometry does not match its manifest.');
     files.push(worldMesh);
     return files;
 }
 
-export default defineConfig(async ({ command }) => {
+export default defineConfig(async ({ command }): Promise<UserConfig> => {
     const building = command === 'build';
     const org = process.env.BUILD_TARGET === 'r2';
     const titleUI = org ? enUI : zhUI;

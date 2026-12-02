@@ -10,7 +10,7 @@ import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js
 import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { ZoomEvents } from '../region/zoomEvents.ts';
 import { getActiveThemeSwitch } from '@/platform/theme';
-import type { ZoomMap } from '@/pages/scale/scale';
+import type { ZoomMap } from '@/services/map/types';
 import type { LayerCamera, WorldView } from '@/store/viewState';
 import type { FacilityKind, Geometry, Position, Region, Terrain } from '../../model/region';
 import { worldElevation, type WorldRegion } from '../../model/world';

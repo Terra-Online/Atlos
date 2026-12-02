@@ -74,7 +74,7 @@ it.each([
     ['a malformed list shape', { announcements: null }],
     ['a non-empty list with no usable items', [null, { id: 'missing-title' }]],
 ])('treats %s as unavailable for strict callers', async (_name, body) => {
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)));
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json(body))));
 
     await expect(fetchAnnouncements('en-US', undefined, { throwOnUnavailable: true }))
         .rejects.toThrow('Announcement list unavailable');
@@ -82,7 +82,7 @@ it.each([
 });
 
 it('accepts a valid empty array even if a fallback response is malformed', async () => {
-    const fetch = vi.fn()
+    const fetch = vi.fn<(url: string) => Promise<Response>>()
         .mockResolvedValueOnce(Response.json([]))
         .mockResolvedValueOnce(Response.json({ error: 'Service unavailable' }));
     vi.stubGlobal('fetch', fetch);
@@ -96,7 +96,7 @@ it('accepts a valid empty array even if a fallback response is malformed', async
 
 it('falls back from a malformed localized list and keeps usable English items', async () => {
     const item = { id: 'latest', title: 'Update' };
-    const fetch = vi.fn()
+    const fetch = vi.fn<(url: string) => Promise<Response>>()
         .mockResolvedValueOnce(Response.json([{ title: 'Missing ID' }]))
         .mockResolvedValueOnce(Response.json([null, item]));
     vi.stubGlobal('fetch', fetch);

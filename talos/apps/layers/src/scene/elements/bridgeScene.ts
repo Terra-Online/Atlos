@@ -209,9 +209,10 @@ export function createBridgeLayer(connections: Connection[], world: (position: P
     const surfacesByFloor = new Map(floors.flatMap((floor) => surfaces.length ? [[floor,
         createSurfaceGeometry(visibleConnections(surfaces, floor, tierById), world, heightScale),
     ] as const] : []));
+    const ink = new Color(color);
     const material = new ShaderMaterial({
         uniforms: {
-            ink: { value: new Color(color) }, opacity: { value: 1 }, deckWidth: { value: width },
+            ink: { value: ink }, opacity: { value: 1 }, deckWidth: { value: width },
             rainbow: { value: kind === 'rainbowBridge' ? 1 : 0 },
         },
         transparent: true, depthWrite: false,
@@ -279,14 +280,14 @@ export function createBridgeLayer(connections: Connection[], world: (position: P
             }
         `,
     });
-    const mesh = new Mesh(byFloor.get(null)!, material);
+    const mesh = new Mesh(byFloor.get(null), material);
     const surfaceMaterial = surfaces.length ? material.clone() : undefined;
     if (surfaceMaterial) {
         surfaceMaterial.uniforms = material.uniforms;
         surfaceMaterial.side = DoubleSide;
         surfaceMaterial.forceSinglePass = true;
     }
-    const surfaceMesh = surfaceMaterial && new Mesh(surfacesByFloor.get(null)!, surfaceMaterial);
+    const surfaceMesh = surfaceMaterial && new Mesh(surfacesByFloor.get(null), surfaceMaterial);
     let active: BufferGeometry | undefined = mesh.geometry;
     let activeSurface = surfaceMesh?.geometry;
     let sliced: { links: Connection[]; geometry: BufferGeometry } | undefined;
@@ -333,7 +334,7 @@ export function createBridgeLayer(connections: Connection[], world: (position: P
             updateVisibility();
         },
         setColor(color: ColorRepresentation) {
-            material.uniforms.ink.value.set(color);
+            ink.set(color);
         },
         dispose() {
             clearSlice();

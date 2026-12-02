@@ -19,7 +19,6 @@ function createTrackerCursor(meshes: Mesh[], scale: number, dark: boolean, gameY
 }
 
 const heightScale = 1.6;
-const fromAbove = new Vector3(0, -1, 0);
 const floor = (y: number, width = 40) => {
     const plane = new Mesh(new PlaneGeometry(width, width).rotateX(-Math.PI / 2),
         new MeshBasicMaterial({ side: DoubleSide }));

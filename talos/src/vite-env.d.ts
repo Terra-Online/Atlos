@@ -2,6 +2,8 @@
 
 interface ImportMetaEnv {
     readonly VITE_LAYERS_DIAL_ASSETS: string;
+    readonly VITE_LAYERS_MANIFEST_BASE?: string;
+    readonly VITE_LAYERS_GEOMETRY_BASE?: string;
 }
 
 declare module '*.svg?react' {

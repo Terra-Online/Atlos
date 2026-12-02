@@ -1,10 +1,10 @@
-/// <reference types="vitest/jsdom" />
-
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { MapScope } from '@/services/routing/mapView';
 import { encodePointIdToken } from '@/services/routing/pointToken';
+
+declare const jsdom: { reconfigure(options: { url: string }): void };
 
 const startup = vi.hoisted(() => {
     const resolved = () => Promise.resolve();

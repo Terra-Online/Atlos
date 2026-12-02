@@ -35,7 +35,7 @@ import { readFramingHud, readFramingLayout, watchFramingLayout } from '../../sce
 import { regionComposition } from '../../scene/region/regionComposition';
 import type { Rect } from '../../scene/region/regionFraming';
 import styles from './layersCanvas.module.scss';
-import labelStyles from '@/pages/map/Label.module.scss';
+import labelStyles from '@/services/map/label.module.scss';
 
 const previewPulseDuration = 3500;
 const markerArt = new Map<string, MarkerArt>();
@@ -734,7 +734,7 @@ export function LayersCanvas({ compact, region, arrival, pointId, locator, view,
     // Compare the translated catalog values so a late locale load updates the cached buttons.
     const markerLabels = JSON.stringify(markerTypes.map((type) => tGame('markerType.key.' + type) || type));
     const markerButtons = useMemo(() => {
-        const names: string[] = JSON.parse(markerLabels);
+        const names = JSON.parse(markerLabels) as string[];
         const labelByType = new Map(markerTypes.map((type, i) => [type, names[i]]));
         return markers.map(({ marker, art }) =>
             <button type="button" key={marker.id} data-anchor={'point-' + marker.id}

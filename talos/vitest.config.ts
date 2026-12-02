@@ -20,6 +20,8 @@ export default defineConfig({
         environment: 'jsdom',
         include: tests,
         setupFiles: ['./vitest.setup.ts'],
+        // These CSS Module exports are read as colors by Three.js during map startup.
+        css: { include: /apps\/layers\/src\/styles\/tokens\.module\.scss$/ },
         // Opt-in via `vitest run --coverage`; the default test task stays fast.
         coverage: {
             provider: 'v8',

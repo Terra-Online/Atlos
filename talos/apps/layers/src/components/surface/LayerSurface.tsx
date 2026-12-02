@@ -13,7 +13,7 @@ import { LOCATOR_CONFIG_UPDATED_EVENT, readEFTrackerConf } from '@/services/endf
 import { hasLayerPreview, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
 import { findLayerPointLevel, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex, loadRegionLandmark,
     type Destination, type FacilityKind, type Floor, type Region, type RegionIndex } from '../../model/region';
-import type { ZoomMap } from '@/pages/scale/scale';
+import type { ZoomMap } from '@/services/map/types';
 import { LayersCanvas } from '../regionCanvas/LayersCanvas';
 import { MapControls } from '../controls/MapControls';
 import { LayerLegend } from '../legend/LayerLegend';

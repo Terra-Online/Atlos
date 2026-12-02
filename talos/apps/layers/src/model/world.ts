@@ -33,8 +33,8 @@ export const getCachedWorldManifest = () => cache;
 export async function loadWorld(signal: AbortSignal): Promise<Manifest> {
     signal.throwIfAborted();
     if (cache) return cache;
-    const [manifest, index]: [Manifest, Awaited<ReturnType<typeof loadRegionIndex>>] = await Promise.all([
-        readAsset('world.json', signal).then((response) => response.json()), loadRegionIndex(signal),
+    const [manifest, index] = await Promise.all([
+        readAsset('world.json', signal).then((response) => response.json() as Promise<Manifest>), loadRegionIndex(signal),
     ]);
     const validSize = (size: GeometrySize) => isGeometrySize(size) && size.positions > 0 && size.indices > 0;
     if (manifest.version !== 2 || !/^world-[a-f0-9]{12}\.bin$/.test(manifest.binary) ||

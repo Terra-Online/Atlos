@@ -32,8 +32,11 @@ export function resolveLayerMode(regionKey: string, override?: PreviewMode): Pre
 }
 
 function readModes<T extends string>(value: unknown, modes: readonly T[]): Record<string, T> {
-    return Object.fromEntries(Object.entries(value && typeof value === 'object' ? value : {})
-        .filter(([key, mode]) => key !== '__proto__' && modes.includes(mode)));
+    const entries: [string, unknown][] = Object.entries(value && typeof value === 'object' ? value : {});
+    return Object.fromEntries(entries.filter((entry): entry is [string, T] => {
+        const [key, mode] = entry;
+        return key !== '__proto__' && modes.some((allowed) => allowed === mode);
+    }));
 }
 
 export const useLayerStore = create<LayerState>()(

@@ -153,7 +153,7 @@ it('keeps the selected destination if a background marker preload fails', async 
     vi.mocked(loadRegionMarkers).mockRejectedValueOnce(new Error('offline'));
     render(<RegionContainer isSidebarOpen={false} />);
     const wuling = screen.getByRole('button', { name: 'region.WL.main' });
-    await act(async () => { fireEvent.click(wuling); });
+    await act(() => Promise.resolve(fireEvent.click(wuling)));
     expect(loadRegionMarkers).toHaveBeenCalledWith('Wuling');
     expect(useRegion.getState().currentRegionKey).toBe('Wuling');
     expect(wuling.getAttribute('aria-pressed')).toBe('true');

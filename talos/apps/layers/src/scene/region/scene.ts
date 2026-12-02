@@ -6,7 +6,7 @@ import {
 } from 'three';
 import { ZoomEvents } from './zoomEvents.ts';
 import { getActiveThemeSwitch } from '@/platform/theme';
-import type { ZoomMap } from '@/pages/scale/scale';
+import type { ZoomMap } from '@/services/map/types';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import type { LayerCamera, LayerSnapshot, LayerView } from '@/store/viewState';
 import type { Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
@@ -1308,7 +1308,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                     updateDetailOpacity();
                     scene.add(landmark.group);
                     landmark.group.traverse((object) => {
-                        if (object instanceof Mesh) landmarkMeshes.push(object);
+                        if (object instanceof Mesh && object.geometry instanceof BufferGeometry) {
+                            landmarkMeshes.push(object as Mesh);
+                        }
                     });
                     invalidate();
                 }).catch((error: unknown) => {

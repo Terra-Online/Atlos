@@ -42,7 +42,7 @@ export function createTrackerQueryBudget() {
             frameCalls = 0;
             while (calls.length && time - calls[0] >= 1000) calls.shift();
         },
-        take() {
+        take(this: void) {
             if (frameCalls >= 8 || calls.length >= 96) return false;
             frameCalls++;
             calls.push(time);
@@ -187,7 +187,7 @@ export function createFloorQueries(floors: readonly Mesh[]) {
                 .sort((a, b) => a.distance - b.distance)
                 .find((hit) => {
                     if (normalMatrix) {
-                        const count = entry.mesh.userData.trackerSupportIndexCount;
+                        const count: unknown = entry.mesh.userData.trackerSupportIndexCount;
                         if (!hit.face || (typeof count === 'number' && (hit.faceIndex ?? Infinity) * 3 >= count) ||
                             hit.face.normal.applyNormalMatrix(normalMatrix).y < 0.5) return false;
                     }
@@ -213,7 +213,7 @@ export function createFloorQueries(floors: readonly Mesh[]) {
         get sightVisibilityRevision() { return sightVisibilityRevision; },
         sync,
         sight: ((ray, near, far, take = unlimited) => cast(ray, near, far, 'sight', take)) satisfies FloorRay,
-        captureSight() {
+        captureSight(this: void) {
             const source = entries;
             const visibility = sightVisibilityRevision;
             const revision = sightRevision;

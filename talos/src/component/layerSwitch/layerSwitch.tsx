@@ -14,8 +14,8 @@ import { hasLayerPreview, type MapScope, type MapView } from '@/services/routing
 import { useDevice } from '@/platform/device';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
-import { useSwitchMenu } from '@/pages/regSwitch/useSwitchMenu';
-import { preparePlanar } from '@/pages/map/loadPlanar';
+import { useSwitchMenu } from '@/component/regionSwitch/useSwitchMenu';
+import { preparePlanar } from '@/services/map/preparePlanar';
 import { usePresence } from '@/lib/dom/usePresence';
 const getContainerStyle = (selectedIndex: number, isMobile: boolean) => {
     if (selectedIndex < 0) return {};

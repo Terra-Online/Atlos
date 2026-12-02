@@ -33,7 +33,7 @@ function wheelGeometry(radius: number, halfWidth: number) {
             .translate(radius, 0, 0).rotateZ(angle);
         parts.push(strut, paddle);
     }
-    const geometry = mergeGeometries(parts)!;
+    const geometry = mergeGeometries(parts);
     for (const part of parts) part.dispose();
     return geometry;
 }
@@ -70,7 +70,7 @@ function platformTrack(item: Platform, world: (point: Position) => Vector3,
         mesh.position.y = deck.y * (heightScale - 1);
         mesh.receiveShadow = true;
     }
-    return { path, mesh, sample(elapsed: number) {
+    return { path, mesh, sample(this: void, elapsed: number) {
         let distance = elapsed * item.rate;
         if (item.mode === 'loop') distance %= length;
         const backwards = item.mode === 'return' && distance % (length * 2) > length;
@@ -104,7 +104,7 @@ function wheelTrack(item: Extract<Mechanism, { kind: 'wheel' }>, world: (point: 
     const path = wheelPath(frame.position, carrier.quaternion, item.radius);
     const mesh = new Mesh(geometry, material);
     carrier.add(mesh);
-    return { path, mesh, sample(elapsed: number) {
+    return { path, mesh, sample(this: void, elapsed: number) {
         mesh.rotation.z = (elapsed % item.period) * turn / item.period * item.sign;
         return true;
     } };

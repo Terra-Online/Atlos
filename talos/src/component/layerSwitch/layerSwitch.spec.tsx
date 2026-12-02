@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLayerStore } from '@/store/layer';
-import { LayerSwitch } from '@/pages/layerSwitch/layerSwitch';
+import { LayerSwitch } from '@/component/layerSwitch/layerSwitch';
 import useRegion from '@/store/region';
 
 vi.mock('@/platform/device', async (original) => ({

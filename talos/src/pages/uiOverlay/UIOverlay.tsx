@@ -12,7 +12,7 @@ import SettingsModal from '@/pages/settings/settings';
 import Scale, { type ZoomMap } from '@/pages/scale/scale';
 import { HeadBar, HeadItem } from '@/component/shared/siteShell/headBar/headBar';
 import { RegionContainer } from '@/pages/regSwitch/regSwitch';
-import { LayerSwitch } from '@/pages/layerSwitch/layerSwitch';
+import { LayerSwitch } from '@/component/layerSwitch/layerSwitch';
 import { LocatorButton } from '@/pages/locator';
 import { Detail } from '@/pages/detail/detail';
 import FilterListDesktop from '@/pages/filterList/filterList.desktop';

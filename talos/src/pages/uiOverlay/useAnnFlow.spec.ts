@@ -16,7 +16,7 @@ const next = { ...first, id: 'B', date: '2026-11-30', title: 'Next update' };
 const metadata = (latestId: string) => Response.json({ latestId, version: latestId });
 
 const serveAnnouncements = (latestId: string, body: unknown) => {
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => (
+    vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(
         new URL(url).pathname.endsWith('/latest') ? metadata(latestId) : Response.json(body)
     )));
 };

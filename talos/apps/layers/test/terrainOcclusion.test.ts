@@ -431,6 +431,7 @@ test('a pitch-only winner survives clear observations and cooldown limits the ne
     for (const sign of [1, -1]) {
         const offset = MathUtils.degToRad(sign * 12);
         let clearDirection = Math.sin(sample.elevation + offset);
+        // eslint-disable-next-line require-yield -- This fixture always finishes the query on its first step.
         const terrain = createTrackerTerrain(function* (ray) {
             if (Math.abs(ray.direction.y - clearDirection) > 1e-6) {
                 return { object: mesh, point: ray.at(1, new Vector3()), distance: 1 };
@@ -521,7 +522,9 @@ test('a forward-only blocker and intermittent center hits never start a challeng
     const mesh = new Mesh();
     const hit = (ray: Ray) => ({ object: mesh, point: ray.at(1, new Vector3()), distance: 1 });
     let blockCenter = false;
+    // eslint-disable-next-line require-yield -- The fake ground query always returns immediately.
     const ground = function* (ray: Ray) { return hit(ray); };
+    // eslint-disable-next-line require-yield -- The fake sight query always returns immediately.
     const query = function* (ray: Ray) {
         if (ray.origin.z >= 4 || (blockCenter && Math.abs(ray.origin.x) < 0.2)) return hit(ray);
     };

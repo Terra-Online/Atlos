@@ -5,7 +5,7 @@ import L from 'leaflet';
 import type { AnyLabel } from '@/data/map/label/types';
 import { useTranslate, useLocale } from '@/locale';
 import { mapRegionKeyToLocaleCode } from '@/data/map/label/placeIndex';
-import styles from '@/pages/map/Label.module.scss';
+import styles from '@/services/map/label.module.scss';
 import { selectLabelMapForRegion, useLabelStore } from '@/store/label';
 import { useTriggerlabelName } from '@/store/uiPrefs';
 import { registerFontRegion } from '@/locale/fontLoader';

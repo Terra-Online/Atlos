@@ -61,7 +61,7 @@ it('retains the Layers destination in history while dropping its launch paramete
         writeMapHistory('layers', target);
         expect(window.location.search).toBe('');
         expect(readMapHistory(window.history.state)).toEqual({ view: 'layers', scope: target });
-        expect(window.history.state.extra).toBe(true);
+        expect(window.history.state).toMatchObject({ extra: true });
     } finally {
         window.history.replaceState(null, '', '/');
     }

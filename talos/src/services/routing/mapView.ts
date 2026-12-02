@@ -59,8 +59,11 @@ export function layerPreviewUrl(scope: MapScope, location: Pick<Location, 'href'
     return url;
 }
 
-export function readMapHistory(state: { atlosMap?: MapEntry } | null): MapEntry | undefined {
-    return state?.atlosMap;
+export function readMapHistory(state: unknown): MapEntry | undefined {
+    if (state && typeof state === 'object' && 'atlosMap' in state) {
+        return state.atlosMap as MapEntry | undefined;
+    }
+    return undefined;
 }
 
 /** Keep navigation context on this history entry so the visible URL stays shareable as a view. */

@@ -274,7 +274,7 @@ export async function loadRegionIndex(signal?: AbortSignal): Promise<RegionIndex
     signal?.throwIfAborted();
     if (regionIndex) return regionIndex;
     return shareLoad(pendingIndex, 'index.json', signal, async (shared) => {
-        const index: { version: number; regions: RegionIndex } = await (await readAsset('index.json', shared)).json();
+        const index = await (await readAsset('index.json', shared)).json() as { version: number; regions: RegionIndex };
         if (index.version !== 2 || !index.regions?.[defaultDestination.subregion] ||
             Object.entries(index.regions).some(([id, level]) => !/^(?:WL|VL|ES|DJ)_\d+$/.test(id) || !isLayerLevel(level))) {
             throw new Error('Unsupported layer map region index');
@@ -288,8 +288,8 @@ async function loadManifest(target: Destination, signal: AbortSignal): Promise<M
     signal.throwIfAborted();
     if (!isLayerLevel(target.level)) throw new Error('Invalid layer map level');
     const { level } = target;
-    const manifest = manifests.get(level) ?? await shareLoad(pendingManifests, level, signal, async (shared) => {
-        const data: Manifest = await (await readAsset(level + '.json', shared)).json();
+    const manifest = manifests.get(level) ?? await shareLoad<Manifest>(pendingManifests, level, signal, async (shared) => {
+        const data = await (await readAsset(level + '.json', shared)).json() as Manifest;
         if (data.version !== 2 || data.level !== level || !new RegExp('^' + level + '-[a-f0-9]{12}\\.bin$').test(data.binary) ||
             !validConnectionSurfaces(data.connections)) {
             throw new Error('Unsupported layer map region data');
@@ -311,11 +311,11 @@ export async function findLayerPointLevel(scope: MapScope, signal: AbortSignal):
     if (!subregion || !pointId) return;
     const first = (await loadRegionIndex(signal))[subregion];
     if (!first) return;
-    const pending = new Set([first]);
+    const pending = new Set<string>([first]);
     for (const level of pending) {
         signal.throwIfAborted();
         const cached = recentRegions.get(level);
-        const manifest = cached?.regionKey === regionKey && cached.subregion === subregion
+        const manifest: Pick<Manifest, 'points' | 'portals'> = cached?.regionKey === regionKey && cached.subregion === subregion
             ? cached : await loadManifest({ regionKey, subregion, level }, signal);
         if (Object.prototype.hasOwnProperty.call(manifest.points, pointId)) return level;
         for (const portal of manifest.portals) {
