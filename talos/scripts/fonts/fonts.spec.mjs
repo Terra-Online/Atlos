@@ -205,7 +205,7 @@ async function fontSyncFixture(t) {
     return { dir, directory, options, write, buildFixture };
 }
 
-test('syncFonts skips warm generation, invalidates changed inputs, and heals missing shards', async (t) => {
+test('syncFonts skips warm generation, invalidates changed inputs, and heals missing or corrupt shards', async (t) => {
     const { options, directory, write, buildFixture } = await fontSyncFixture(t);
     let shard;
     let calls = 0;
@@ -231,8 +231,9 @@ test('syncFonts skips warm generation, invalidates changed inputs, and heals mis
     assert.equal(calls, 4);
 
     await fs.writeFile(shardPath, 'corrupted-bytes');
-    await assert.rejects(sync(newToolchain), /Modified immutable font resource/);
-    assert.equal(calls, 4);
+    assert.equal((await sync(newToolchain)).regenerated, true);
+    assert.equal(await fs.readFile(shardPath, 'utf8'), 'fixture-font');
+    assert.equal(calls, 5);
 });
 
 test('syncFonts rejects a generator index mismatch before writing the tier snapshot', async (t) => {
@@ -263,7 +264,7 @@ test('concurrent syncFonts calls generate once', async (t) => {
     assert.deepEqual(results.map(({ regenerated }) => regenerated).sort(), [false, true]);
 });
 
-test('catalog tier printing and the default generator use the supplied project root', async (t) => {
+test('catalog tier printing and the default generator use the supplied project root and matching private seed', async (t) => {
     const { dir, directory, options, write, buildFixture } = await fontSyncFixture(t);
     const catalog = fileURLToPath(new URL('./catalog.mjs', import.meta.url));
     const { stdout } = await execFileAsync(process.execPath, [catalog, '--print-tiers', '--root', dir]);
@@ -285,10 +286,26 @@ assert Path(args['--layout']).resolve() == root / 'scripts/fonts/layout-v1.json'
 output = Path(args['--output'])
 assert output.resolve() == root / '.cache/font-shards/v1'
 assert json.loads(Path(args['--tiers']).read_text())['base']['CN'].endswith('一')
+seed = args.get('--seed')
+if seed:
+    assert Path(seed).resolve() == root / 'originData/font-shard-seeds/v1/4.60.1_1.0.9'
+    assert (Path(seed) / '.CN-b.json').read_text() == 'seed-index'
+(output / 'seed-used').write_text(seed or '')
 shutil.copyfile(output / 'fixture-index.json', args['--index-out'])
 `);
+    const seed = await write('originData/font-shard-seeds/v1/4.60.1_1.0.9/.CN-b.json', 'seed-index');
     assert.equal((await syncFonts(options)).regenerated, true);
+    assert.equal(await fs.readFile(path.join(directory, 'seed-used'), 'utf8'), path.dirname(seed));
+
+    await fs.writeFile(seed, 'changed-private-seed');
     assert.equal((await syncFonts(options)).regenerated, false);
+    assert.equal((await syncFonts({ ...options, toolchain: '4.56.0 1.1.0' })).regenerated, true);
+    assert.equal(await fs.readFile(path.join(directory, 'seed-used'), 'utf8'), '');
+
+    await fs.rm(path.join(dir, 'src/assets/fonts_original'), { recursive: true });
+    assert.equal((await syncFonts(options)).regenerated, false);
+    await fs.rm(directory, { recursive: true });
+    await assert.rejects(syncFonts(options), /Font shards are missing/);
 });
 
 test('inherited body stacks rebind at explicit owners without layout inspection', async () => {

@@ -175,7 +175,8 @@ export async function syncFonts({
             try {
                 return { regenerated: false, ...await verify(!verifyOnBuild) };
             } catch (error) {
-                if (error.code !== 'ENOENT') throw error;
+                if (error.code !== 'ENOENT' && !/^Modified (font manifest|immutable font resource):/.test(error.message))
+                    throw error;
             }
         }
 
@@ -191,6 +192,10 @@ export async function syncFonts({
                 indexOutFile: generatedIndexFile,
             });
         } else {
+            const seedVersion = toolchainVersion.replace(' ', '_');
+            const seed = path.join(projectRoot, 'originData/font-shard-seeds/v1', seedVersion);
+            const hasSeed = /^[\w.+!-]+_[\w.+!-]+$/.test(seedVersion)
+                && (await fs.stat(seed).catch(() => null))?.isDirectory();
             const { stdout, stderr } = await execFileAsync(
                 'python3',
                 [
@@ -200,6 +205,7 @@ export async function syncFonts({
                     '--output', directory,
                     '--tiers', inputFile,
                     '--index-out', generatedIndexFile,
+                    ...(hasSeed ? ['--seed', seed] : []),
                 ],
                 { cwd: projectRoot },
             );
