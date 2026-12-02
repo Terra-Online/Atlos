@@ -35,8 +35,8 @@ declare module '*/.dial-runtime/interact.js' {
 declare module '*/.dial-runtime/materials.js' {
     import type { IUniform, Matrix4, MeshBasicMaterial, ShaderMaterial, Vector2, Vector3 } from 'three';
     export function createMaterials(url: (file: string) => string, textures: unknown): {
-        createMaterial(name: string, definition: unknown, options: { nativeRegion?: boolean }): ShaderMaterial | MeshBasicMaterial;
-        texturesReady(): Promise<unknown>;
+        createMaterial: (name: string, definition: unknown, options: { nativeRegion?: boolean }) => ShaderMaterial | MeshBasicMaterial;
+        texturesReady: () => Promise<unknown>;
         shared: Record<string, IUniform> & {
             uTime: IUniform<number>;
             uResolution: IUniform<Vector2>;

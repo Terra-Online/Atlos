@@ -1,12 +1,15 @@
-import type { BuiltScene, Assets } from './runtimeTypes';
+import type { BuiltScene } from './runtimeTypes';
 import type { Listen, Pose } from './navigation';
 import * as THREE from 'three';
 import { RegionMapFXAA } from '../../.dial-runtime/fxaa.js';
 import { MapParallax, MapPicking } from '../../.dial-runtime/interact.js';
-import { buildScene, loadAssets } from '../../.dial-runtime/loader.js';
+import { buildScene, loadAssets as loadRuntimeAssets } from '../../.dial-runtime/loader.js';
 import { createMaterials } from '../../.dial-runtime/materials.js';
 import { bindNavigation } from './navigation.ts';
 import styles from '../styles/tokens.module.scss';
+
+// Use the declared loader contract even when generated JS is present locally.
+const loadAssets: typeof import('*/.dial-runtime/loader.js').loadAssets = loadRuntimeAssets;
 
 function isMesh(object: THREE.Object3D): object is THREE.Mesh {
     return object instanceof THREE.Mesh;
@@ -202,7 +205,7 @@ export function createEngine(canvas: HTMLCanvasElement, assetUrl: (file: string)
     }
 
     const ready = (async () => {
-        const assets = await loadAssets(assetUrl, signal, regionKey) as Assets;
+        const assets = await loadAssets(assetUrl, signal, regionKey);
         signal.throwIfAborted();
         const materials = createMaterials(assetUrl, assets.textures);
         ({ shared, texturesReady } = materials);
