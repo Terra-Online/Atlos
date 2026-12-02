@@ -1,5 +1,6 @@
 import { sharedAssetsPlugin } from './scripts/lib/shared-assets.mjs';
 import { bundleReport } from './scripts/lib/bundle-report.mjs';
+import { buildSourcemaps } from './scripts/lib/build-sourcemaps.mjs';
 import { archiveImagesPlugin } from './scripts/lib/archive-images.mjs';
 import { planarAssetsPlugin } from './scripts/lib/planar-assets.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
@@ -245,6 +246,7 @@ export default defineConfig({
             },
         },
         bundleReport('main'),
+        buildSourcemaps(),
         sharedAssetsPlugin(assetsHost),
         startupProbe(),
         fontShardsPlugin(),

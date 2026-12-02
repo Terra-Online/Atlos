@@ -1,5 +1,6 @@
 import { sharedAssetsPlugin } from '../../scripts/lib/shared-assets.mjs';
 import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
+import { buildSourcemaps } from '../../scripts/lib/build-sourcemaps.mjs';
 import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import react from '@vitejs/plugin-react';
@@ -56,6 +57,7 @@ export default defineConfig(async ({ command }) => {
         plugins: [
             faviconPlugin(),
             bundleReport('user-hub'),
+            buildSourcemaps(),
             sharedAssetsPlugin(assetsHost),
             htmlMetadataPlugin(),
             fontShardsPlugin('user-hub'),
