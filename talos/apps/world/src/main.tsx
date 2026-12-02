@@ -4,17 +4,17 @@ import { ViewerApp, PanelProvider } from '@endfield-noclip/viewer/host';
 import '@endfield-noclip/viewer/style.css';
 import '@/styles/global.scss';
 import './style.scss';
-import './preview.css';
+import './components/preview/preview.css';
 import { i18nInitPromise } from '@/locale';
 import { startFaviconSystemFollow } from '@/platform/theme';
-import { Panel } from './panel';
-import { Preview } from './preview';
-import { readLaunch } from './route';
+import { Panel } from './components/panel/panel';
+import { Preview } from './components/preview/preview';
+import { readLaunch } from './routing/route';
 
 startFaviconSystemFollow();
 const routePreview = new URL(location.href).searchParams.get('routePreview');
 const RouteInspection = import.meta.env.DEV
-    ? lazy(() => import('./route-inspection'))
+    ? lazy(() => import('./components/routeInspection/route-inspection'))
     : null;
 
 const root = createRoot(document.getElementById('root')!);

@@ -105,7 +105,7 @@ export default [
     files: [`apps/${app}/**/*.{ts,tsx,mts,cts}`],
     languageOptions: { parserOptions: { project: [`./apps/${app}/${app === 'world' ? 'tsconfig.eslint' : 'tsconfig'}.json`] } },
   })),
-  { files: ['apps/world/*.ts'], languageOptions: { globals: globals.node } },
+  { files: ['apps/world/server/**/*.{ts,mjs}'], languageOptions: { globals: globals.node } },
   ...['oem-relink', 'oem-search'].map((worker) => ({
     files: [`${worker}/src/**/*.{ts,tsx}`],
     languageOptions: {

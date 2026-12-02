@@ -11,8 +11,8 @@ beforeAll(async () => {
         options: { speed:5,maxVertical:0.1,walls:[],profile:{radius:0.1,height:1.8} } }));
 });
 afterAll(async () => { await rm(directory, { recursive: true, force: true }); });
-import { createWindowRoute } from '../window-route';
-import type { RouteRequest } from '../physical-route-builder';
+import { createWindowRoute } from './window-route';
+import type { RouteRequest } from './physical-route-builder';
 const request: RouteRequest = { scene: 'map02', source: { buildGuid: 'b', contentHash: 'c' },
     arrival: { id: 'a', position: [0, 0, 0], cost: 0, state: 'available' }, target: [200, 0, 0], walls: [] };
 const settings = { maxTiles: 8, margin: 4, locomotion: { speed: 5, sprintSpeed: 5, sprintAcceleration: 1 } };

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { expect, test } from 'vitest';
-import { physicalRouteBuilder, routeAttempts, physicalMargins } from '../physical-route-builder';
+import { physicalRouteBuilder, routeAttempts, physicalMargins } from './physical-route-builder';
 
 test('publishes walking progress and resumes an interrupted provisional cache', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'world-route-progress-'));

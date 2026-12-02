@@ -203,7 +203,7 @@ export async function main(argv = process.argv.slice(2)) {
     // to this experiment and prevents accidental reuse of prior evidence.
     await mkdir(directory);
     const profiler = createStageProfiler();
-    const candidatePath = values.command === 'candidate-worker' ? resolve(import.meta.dirname, '../apps/world/candidate-worker.ts') : undefined;
+    const candidatePath = values.command === 'candidate-worker' ? resolve(import.meta.dirname, '../apps/world/server/candidate-worker.ts') : undefined;
     const hooks = installStageHooks(profiler, { candidatePath, instrument: !values.baseline });
     const setupStart = performance.now();
     let run, cache;

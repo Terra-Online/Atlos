@@ -8,11 +8,11 @@ import {
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Viewer } from '@endfield-noclip/viewer/host';
 import type { PhotoFilter } from '@endfield-noclip/package-format/photo-filters';
-import { PanelProvider } from '../../../.cache/noclip/packages/viewer/src/ui/panel';
-import { PhotoFiltersPanel } from '../../../.cache/noclip/packages/viewer/src/ui/photo-filters';
-import { SettingsPanel } from '../../../.cache/noclip/packages/viewer/src/ui/settings-panel';
-import { DEFAULT_OPTIONS } from '../../../.cache/noclip/packages/viewer/src/viewer/options';
-import { Panel } from './panel';
+import { PanelProvider } from '../../../../../.cache/noclip/packages/viewer/src/ui/panel';
+import { PhotoFiltersPanel } from '../../../../../.cache/noclip/packages/viewer/src/ui/photo-filters';
+import { SettingsPanel } from '../../../../../.cache/noclip/packages/viewer/src/ui/settings-panel';
+import { DEFAULT_OPTIONS } from '../../../../../.cache/noclip/packages/viewer/src/viewer/options';
+import { Panel } from '../panel/panel';
 
 vi.mock('@/locale/fontLoader', () => ({
     registerFontRegion: () => ({ update() {}, stop() {} }),

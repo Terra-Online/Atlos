@@ -11,7 +11,7 @@ import {
     destinationKey,
     rebasePosition,
     type Destination,
-} from './navigation';
+} from '../../routing/navigation';
 import { pointPath } from '@/services/noclip/route';
 import {
     isCatalog,
@@ -35,17 +35,17 @@ import { createPortal } from 'react-dom';
 
 import { httpSource, type Viewer } from '@endfield-noclip/viewer/host';
 
-import { createMinimap, type Sample } from './minimap';
+import { createMinimap, type Sample } from '../../minimap/minimap';
 import { Regions } from './regions';
 import { REGION_DICT } from '@/data/map';
-import { connectWorld } from './bridge';
-import type { Launch } from './route';
+import { connectWorld } from '../../host/bridge';
+import type { Launch } from '../../routing/route';
 import { PointConditions } from './point-conditions.tsx';
 import { TargetMarker } from './target-marker.tsx';
-import { readView, writeView, displayOptions } from './view-storage';
+import { readView, writeView, displayOptions } from '../../host/view-storage';
 
 const NearestRoute = import.meta.env.DEV
-    ? lazy(() => import('./nearest-route'))
+    ? lazy(() => import('../routeInspection/nearest-route'))
     : null;
 
 type Request =

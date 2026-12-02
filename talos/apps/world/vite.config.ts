@@ -5,7 +5,7 @@ import svgr from 'vite-plugin-svgr';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
-import { routeServer } from './dev-route-server';
+import { routeServer } from './server/dev-route-server';
 import worldPackage from './package.json';
 import { getDeployChannel } from '../../scripts/release-channel.js';
 

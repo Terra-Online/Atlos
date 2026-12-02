@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createGfxDevice } from '../../../.cache/noclip/packages/viewer/src/gfx/device';
+import { createGfxDevice } from '../../../../.cache/noclip/packages/viewer/src/gfx/device';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -30,7 +30,7 @@ it('does not retry or hide a device allocation failure', async () => {
 });
 
 it('limits outstanding GPU frames and releases capacity after completion or loss', async () => {
-    const { FrameQueue } = await import('../../../.cache/noclip/packages/viewer/src/viewer/frame-queue');
+    const { FrameQueue } = await import('../../../../.cache/noclip/packages/viewer/src/viewer/frame-queue');
     const frames = new FrameQueue();
     let complete!: () => void, fail!: (reason: Error) => void;
     const first = new Promise<void>(resolve => { complete = resolve; });

@@ -6,7 +6,7 @@ import { selectTerminal, joinTerminal, type Terminal, type Catalog as TerminalCa
 import { resolve } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import { supportBoxes, type SupportBox } from './src/moving-bounds.ts';
+import { supportBoxes, type SupportBox } from '../src/routing/moving-bounds.ts';
 import {
     type GroundArrival,
     type GroundOptions,

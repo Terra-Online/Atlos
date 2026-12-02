@@ -3,9 +3,9 @@ import { Panel, type Viewer } from '@endfield-noclip/viewer/host';
 import { createPortal } from 'react-dom';
 import { sampleJourney, type Route, type Vec3 } from '@opendfieldmap/ganglia';
 import './route-inspection.css';
-import { createRouteLines } from './route-lines-renderer';
-import { routeStyle } from './route-lines';
-import { boxSegments, supportBoxes, type SupportBox } from './moving-bounds';
+import { createRouteLines } from '../../routing/route-lines-renderer';
+import { routeStyle } from '../../routing/route-lines';
+import { boxSegments, supportBoxes, type SupportBox } from '../../routing/moving-bounds';
 
 export type Candidate = {
     version: 1;

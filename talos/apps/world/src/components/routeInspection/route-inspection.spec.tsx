@@ -2,16 +2,16 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Viewer, OverlayFrame } from '@endfield-noclip/viewer/host';
 import RouteInspection, { type Candidate } from './route-inspection';
-import { createRouteLines } from './route-lines-renderer';
+import { createRouteLines } from '../../routing/route-lines-renderer';
 
 vi.mock('@endfield-noclip/viewer/host', async () => {
     const { Panel } = await import(
-        '../../../.cache/noclip/packages/viewer/src/ui/panel'
+        '../../../../../.cache/noclip/packages/viewer/src/ui/panel'
     );
     return { Panel };
 });
 
-vi.mock('./route-lines-renderer', () => ({
+vi.mock('../../routing/route-lines-renderer', () => ({
     createRouteLines: vi.fn(() => ({ encode: vi.fn(), destroy: vi.fn() })),
 }));
 

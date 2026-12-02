@@ -19,7 +19,7 @@ import {
     setTrackerBearing,
     stopTrackerPulse,
 } from '@/services/map/locatorMarker';
-import { mapPosition } from './navigation';
+import { mapPosition } from '../routing/navigation';
 import {
     getLayerByTier,
     getLayerTileSuffix,
