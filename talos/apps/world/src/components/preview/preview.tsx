@@ -567,7 +567,20 @@ export const Preview = ({
         const scheduleSave = () => {
             if (saveTimer === undefined) saveTimer = setTimeout(save, 500);
         };
-        const stopSettings = viewer.subscribe('state', scheduleSave);
+        // The pinned viewer reports all changes to a single listener. Newer
+        // viewer builds can subscribe to state alone.
+        const subscribe = viewer.subscribe.bind(viewer) as (
+            topicOrListener: 'state' | (() => void), listener?: () => void,
+        ) => () => void;
+        let settingsRevision = viewer.stateRevision;
+        const settingsChanged = () => {
+            if (settingsRevision === viewer.stateRevision) return;
+            settingsRevision = viewer.stateRevision;
+            scheduleSave();
+        };
+        const stopSettings = subscribe.length === 1
+            ? subscribe(settingsChanged)
+            : subscribe('state', settingsChanged);
         window.addEventListener('pagehide', save, { signal: abort.signal });
         document.addEventListener(
             'visibilitychange',

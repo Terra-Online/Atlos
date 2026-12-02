@@ -36,8 +36,9 @@ it('puts game looks in Filters and keeps renderer controls in Display with the h
         get stateRevision() {
             return revision;
         },
-        subscribe: (topic: Parameters<Viewer['subscribe']>[0], listener: () => void) => {
-            if (topic !== 'state') return () => {};
+        subscribe: (topicOrListener: 'state' | (() => void), onState?: () => void) => {
+            const listener = typeof topicOrListener === 'function' ? topicOrListener : onState;
+            if (!listener) return () => {};
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
