@@ -127,6 +127,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       fs: { allow: [talos] },
     },
     build: {
+      reportCompressedSize: false,
       outDir: resolve(import.meta.dirname, `../../dist/apps/${target === 'r2' ? 'org' : 'cn'}-${channel}/intel`),
       emptyOutDir: true,
       assetsDir: 'assets',

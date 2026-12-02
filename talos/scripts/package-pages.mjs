@@ -86,12 +86,12 @@ const copySeoPointAliases = async () => {
     .filter((file) => tokenPattern.test(file))
     .sort();
 
-  for (const file of files) {
-    const token = path.basename(file, '.html');
-    await fs.copy(
-      path.resolve(seoPointsDir, file),
-      path.resolve(outputDir, token, 'index.html'),
-    );
+  for (let index = 0; index < files.length; index += 32) {
+    await Promise.all(files.slice(index, index + 32).map(async (file) => {
+      const destination = path.resolve(outputDir, path.basename(file, '.html'));
+      await fs.ensureDir(destination);
+      await fs.copyFile(path.resolve(seoPointsDir, file), path.join(destination, 'index.html'));
+    }));
   }
 
   return files.length;

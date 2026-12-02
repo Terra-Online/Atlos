@@ -472,6 +472,43 @@ test('ci-build prepares map data once and stops before building when type checki
     assert.equal(f.calls.some(({ args }) => args.includes('vite')), false);
 });
 
+test('data prepare reuses complete search and relink outputs, checks edited inputs and repairs missing shards', async (t) => {
+    const f = await fixture(t);
+    const search = 'public/search/docs/v2/en-US.json';
+    const write = (file, content) => f.write(path.join(f.root, file), content);
+    await write('src/data/marker/data/WL_1.json', '[]');
+    await write('src/data/marker/type.json', '{}');
+    await write('src/data/map/region.json', '{}');
+    await write('src/locale/data/game/en-US.json', '{}');
+    const inputs = {
+        ...f,
+        async execute(command, args, options) {
+            await f.execute(command, args, options);
+            if (args.includes('./scripts/build-search-index.mjs')) {
+                await write('public/search/docs/index.json', '{}');
+                await write(search, '{}');
+            }
+            if (args.includes('./scripts/build-relink-preview.mjs'))
+                await write('oem-relink/src/seo-preview.generated.ts', 'export {};');
+        },
+    };
+    const prepare = () => runTask(['data', 'prepare'], inputs);
+    await prepare();
+    await prepare();
+    assert.equal(countScript(f.calls, 'build-search-index.mjs'), 1);
+    assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
+
+    await fs.unlink(path.join(f.root, search));
+    await prepare();
+    assert.equal(countScript(f.calls, 'build-search-index.mjs'), 2);
+    assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
+
+    await write('src/locale/data/game/en-US.json', '{"markerType":{}}');
+    await prepare();
+    assert.equal(countScript(f.calls, 'build-search-index.mjs'), 3);
+    assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 2);
+});
+
 test('dry-run performs no commands, writes, packaging, or network publication', async (t) => {
     const f = await fixture(t);
     await runTask(['deploy', '--dry-run'], {

@@ -13,7 +13,6 @@ import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { resolve } from 'path';
 import fs, { existsSync } from 'fs';
-import Inspect from 'vite-plugin-inspect';
 import autoprefixer from 'autoprefixer';
 import { createHtmlPlugin } from 'vite-plugin-html';
 import { collectTileVersions } from './scripts/tile-index.js';
@@ -324,7 +323,7 @@ export default defineConfig({
         cleanDistSeoPointsPlugin(),
         // Only useful while inspecting a dev or analysis build; it slows down
         // and adds noise to production output.
-        ...(IS_INSPECT_ENABLED ? [Inspect()] : []),
+        ...(IS_INSPECT_ENABLED ? [(await import('vite-plugin-inspect')).default()] : []),
     ],
     base: assetsHost,
     define: {
@@ -412,6 +411,7 @@ export default defineConfig({
         },
     },
     build: {
+        reportCompressedSize: false,
         outDir: buildOutDir,
         emptyOutDir: true,
         rollupOptions: {

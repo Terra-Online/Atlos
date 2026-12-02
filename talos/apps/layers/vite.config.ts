@@ -121,7 +121,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     return {
         base: building ? base : '/',
         publicDir: building ? false : undefined,
-        build: { emptyOutDir: true },
+        build: { emptyOutDir: true, reportCompressedSize: false },
         plugins: [
             faviconPlugin(),
             bundleReport('layers'),

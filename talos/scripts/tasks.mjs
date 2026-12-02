@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { createRunner, runCli } from './task-runner.mjs';
+import { createRunner, finishTasks, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { expiredReleaseAssets, isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
 import {
@@ -276,17 +276,20 @@ const verifyBuildOutput = async (runner, options, target) => {
     });
 };
 
-const fonts = async (runner) => {
-    await runner.run('node', ['./scripts/fonts/catalog.mjs']);
+const fonts = async (runner, building = false) => {
+    await runner.run('node', ['./scripts/fonts/catalog.mjs', ...(building ? ['--verify-on-build'] : [])]);
 };
 
 const prepare = async (runner, options) => {
     for (const target of targetNames(options)) {
         await verifyBuildOutput(runner, options, target);
     }
-    if (appNames(options).includes('main')) await dataTask(runner, 'prepare');
-    if (appNames(options).includes('intel')) await dataTask(runner, 'intel');
-    await fonts(runner);
+    const names = appNames(options);
+    await finishTasks([
+        ...(names.includes('main') ? [dataTask(runner, 'prepare')] : []),
+        ...(names.includes('intel') ? [dataTask(runner, 'intel')] : []),
+        fonts(runner, true),
+    ]);
 };
 
 const buildSite = async (runner, options, target) => {
@@ -302,7 +305,7 @@ const buildSite = async (runner, options, target) => {
     await runner.local(`invalidate ${path.join(dir, receipt)}`, () =>
         fs.rm(path.join(dir, receipt), { force: true }),
     );
-    for (const name of appNames(options)) {
+    const buildApp = async (name) => {
         if (options.app && name !== 'main')
             await runner.local(`invalidate ${name} app receipt`, () =>
                 fs.rm(path.join(dir, apps[name], appReceipt), { force: true }),
@@ -337,20 +340,39 @@ const buildSite = async (runner, options, target) => {
                 ? { VITE_AUTH_BASE: runner.env.VITE_AUTH_BASE }
                 : {}),
         });
-        let sharedAssets;
-        if (name !== 'main')
-            sharedAssets = await runner.local(`compose shared assets for ${name}`, async () => {
-                const source = path.join(dir, apps[name], 'assets/fonts/shards');
-                if (await fs.access(source).then(() => true, () => false)) {
-                    await fs.cp(source, path.join(dir, 'assets/fonts/shards'), { recursive: true });
-                    // Binaries are served once from the shared root. App-local
-                    // manifests retain the dependency contract for app publishes.
-                    for (const file of Object.keys(await hashFiles(source)))
-                        if (file.endsWith('.woff2')) await fs.rm(path.join(source, file));
-                }
-                return collectAppSharedAssets(dir, name);
-            });
-        if (options.app && name !== 'main')
+    };
+    const names = appNames(options);
+    const standalone = names.filter((name) => name !== 'main');
+    if (names.includes('main')) {
+        // The main Vite build empties the site root before writing to it.
+        await buildApp('main');
+        await finishTasks([
+            ...standalone.map(buildApp),
+            runner.run('node', ['./scripts/build-seo-pages.mjs'], {
+                ...env,
+                SEO_PUBLIC_OUT_DIR: dir,
+                SEO_WRITE_ALL_POINT_FILES: '1',
+                SEO_FORCE_POINT_FILES: '1',
+                SEO_SKIP_IMAGES: '1',
+            }),
+        ]);
+    } else {
+        await buildApp(standalone[0]);
+    }
+    // Assemble shared font paths in order after the parallel app builds finish.
+    for (const name of standalone) {
+        const sharedAssets = await runner.local(`compose shared assets for ${name}`, async () => {
+            const source = path.join(dir, apps[name], 'assets/fonts/shards');
+            if (await fs.access(source).then(() => true, () => false)) {
+                await fs.cp(source, path.join(dir, 'assets/fonts/shards'), { recursive: true });
+                // Binaries are served once from the shared root. App-local
+                // manifests retain the dependency contract for app publishes.
+                for (const file of Object.keys(await hashFiles(source)))
+                    if (file.endsWith('.woff2')) await fs.rm(path.join(source, file));
+            }
+            return collectAppSharedAssets(dir, name);
+        });
+        if (options.app)
             await runner.local(`record ${name} artifact`, async () => {
                 await recordApp(
                     dir,
@@ -373,14 +395,6 @@ const buildSite = async (runner, options, target) => {
                     },
                     name,
                 );
-            });
-        if (name === 'main')
-            await runner.run('node', ['./scripts/build-seo-pages.mjs'], {
-                ...env,
-                SEO_PUBLIC_OUT_DIR: dir,
-                SEO_WRITE_ALL_POINT_FILES: '1',
-                SEO_FORCE_POINT_FILES: '1',
-                SEO_SKIP_IMAGES: '1',
             });
     }
     if (!options.app)
@@ -624,7 +638,7 @@ const sitePipelines = async (options, action) => {
 };
 
 const buildCheckedSites = async (runner, options) => {
-    await fonts(runner);
+    await fonts(runner, true);
     await sitePipelines({ ...options, target: 'all' }, (target) =>
         buildSite(runner, options, target),
     );

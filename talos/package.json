@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "predev": "node ./scripts/tasks.mjs data tile-coverage",
+    "predev": "node ./scripts/generate-tile-coverage.mjs",
     "dev": "vite --mode dev",
     "dev:intel": "node ./scripts/dev-app.mjs intel",
     "dev:user-hub": "node ./scripts/dev-app.mjs user-hub",
