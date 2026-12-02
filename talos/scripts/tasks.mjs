@@ -6,13 +6,16 @@ import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { createRunner, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
+import { expiredReleaseAssets, isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
 import {
     appReceipt,
     recordApp,
     composeApp,
+    collectAppSharedAssets,
     saveSnapshot,
     hashFiles,
     verifyReferences,
+    verifyPublishedSharedAssets,
     verifyLive,
     siteUrl,
 } from './release-snapshot.mjs';
@@ -27,17 +30,17 @@ import {
     verifyOutput,
 } from './release-artifact.mjs';
 const help = `Usage: pnpm <command> [options]
-  build       [--target cn|org|all] [--app main|intel|user-hub|world]
+  build       [--target cn|org|all] [--app main|intel|user-hub|layers|world]
   deploy:all  [--skip-og] [--skip-subset]
   deploy:cn / deploy:org [--channel prod|beta] [--app intel|user-hub]
   run publish [--target cn|org] [--only oss|r2|server|pages|resources] [--app intel|user-hub]
   package     [--target cn|org] [--format archive|pages] [--skip-build]
-  og          [--target cn|org|all] [--action build|publish|refresh]
+  og          [--target cn|org|all] [--action build|publish|refresh] [--compact]
   worker      search|relink check|deploy
   check [--build] / lint / lint:fix / type-check / test
   node scripts/tasks.mjs ci-build --source-only  (CI runs lint and tests in separate jobs)
-  type-check [--app main|intel|user-hub|world|relink|search]
-  run test    [--app main|intel|user-hub|world|relink|scripts]
+  type-check [--app main|intel|user-hub|layers|world|relink|search]
+  run test    [--app main|intel|user-hub|layers|world|relink|scripts]
   data        prepare|check|overrides|intel|locale|tile-coverage|marker-stats|marker-lookup|marker-diff|search-index|relink-preview|seo
   data fonts  (generate shared immutable shards for all apps)
 Common: --channel prod|beta, --dry-run, --help
@@ -91,7 +94,7 @@ const schemas = {
         'skip-subset-fonts',
         'skip-intel',
     ],
-    og: ['target', 'channel', 'action'],
+    og: ['target', 'channel', 'action', 'compact'],
     worker: [],
     check: ['source-only', 'build', 'skip-subset', 'skip-subset-fonts'],
     'ci-build': ['source-only'],
@@ -102,6 +105,7 @@ const schemas = {
     data: ['app', 'source-only'],
 };
 const flags = new Set([
+    'compact',
     'skip-subset',
     'skip-subset-fonts',
     'skip-og',
@@ -189,6 +193,7 @@ export const parseTask = (argv, env = process.env) => {
     if (command === 'package' && format === 'pages' && target !== 'org')
         throw new Error('Pages packaging requires --target org.');
     const action = values.action || 'build';
+    if (values.compact && action !== 'build') throw new Error('--compact applies to OG builds.');
     if (command === 'og' && !['build', 'publish', 'refresh'].includes(action))
         throw new Error(`Unknown OG action: ${action}`);
     if (
@@ -211,6 +216,7 @@ export const parseTask = (argv, env = process.env) => {
         only,
         format,
         action,
+        compact: !!values.compact,
         positionals,
         app: values.app,
         distDir: values['dist-dir'],
@@ -270,13 +276,8 @@ const verifyBuildOutput = async (runner, options, target) => {
     });
 };
 
-// Daily builds validate frozen artifacts; only `data fonts` regenerates them.
 const fonts = async (runner) => {
     await runner.run('node', ['./scripts/fonts/catalog.mjs']);
-};
-const generateFonts = async (runner) => {
-    await runner.run('python3', ['./scripts/fonts/generate.py']);
-    await fonts(runner);
 };
 
 const prepare = async (runner, options) => {
@@ -336,8 +337,9 @@ const buildSite = async (runner, options, target) => {
                 ? { VITE_AUTH_BASE: runner.env.VITE_AUTH_BASE }
                 : {}),
         });
+        let sharedAssets;
         if (name !== 'main')
-            await runner.local(`compose shared font assets for ${name}`, async () => {
+            sharedAssets = await runner.local(`compose shared assets for ${name}`, async () => {
                 const source = path.join(dir, apps[name], 'assets/fonts/shards');
                 if (await fs.access(source).then(() => true, () => false)) {
                     await fs.cp(source, path.join(dir, 'assets/fonts/shards'), { recursive: true });
@@ -346,6 +348,7 @@ const buildSite = async (runner, options, target) => {
                     for (const file of Object.keys(await hashFiles(source)))
                         if (file.endsWith('.woff2')) await fs.rm(path.join(source, file));
                 }
+                return collectAppSharedAssets(dir, name);
             });
         if (options.app && name !== 'main')
             await runner.local(`record ${name} artifact`, async () => {
@@ -355,6 +358,7 @@ const buildSite = async (runner, options, target) => {
                         target,
                         channel: options.channel,
                         resources,
+                        sharedAssets,
                         source: execFileSync('git', ['rev-parse', 'HEAD'], {
                             cwd: runner.root,
                             encoding: 'utf8',
@@ -394,7 +398,7 @@ const buildSite = async (runner, options, target) => {
                 ).trim();
                 await fs.writeFile(
                     path.join(dir, receipt),
-                    `${JSON.stringify({ target, channel: options.channel, source, sourceDirty, apps: appNames(options), resources, sourceOnly: !!options.sourceOnly, builtAt: new Date().toISOString() }, null, 2)}\n`,
+                    `${JSON.stringify({ target, channel: options.channel, source, sourceDirty, apps: appNames(options), resources, sourceOnly: !!options.sourceOnly, archiveWebp: !options.sourceOnly, builtAt: new Date().toISOString() }, null, 2)}\n`,
                 );
                 try {
                     await verifyArtifact(dir, options, target);
@@ -421,6 +425,7 @@ const og = async (runner, options, target) => {
         await runner.run('node', ['./scripts/build-seo-pages.mjs'], {
             ...env,
             SEO_IMAGE_ONLY: '1',
+            ...(options.compact ? { SEO_OG_COMPACT: '1' } : {}),
             SEO_OG_REFRESH_STATE_ONLY: options.action === 'refresh' ? '1' : '0',
         });
     }
@@ -463,7 +468,7 @@ const verifyPublish = async (runner, options, target, dir) => {
 
 const publishTransports = async (runner, options, target) => {
     const dir = distPath(runner, options, target);
-    await runner.local(
+    const info = await runner.local(
         `verify ${target}/${options.channel} full-site artifact in ${dir}`,
         () => verifyPublish(runner, options, target, dir),
     );
@@ -471,6 +476,7 @@ const publishTransports = async (runner, options, target) => {
         ...targetEnv(options, target),
         DIST_DIR: dir,
         PUBLISH_APP_PATH: options.app ? apps[options.app] : '',
+        PUBLISH_SHARED_ASSETS: JSON.stringify(info?.appVersions?.[options.app]?.sharedAssets || []),
     };
     if (target === 'cn') {
         if (options.only === 'oss')
@@ -545,22 +551,27 @@ const publish = async (runner, options, target) => {
         options,
         target,
     );
+    const previous = await store.read();
     if (options.app)
         dir = await composeApp(
             runner,
             options,
             target,
             dir,
-            await store.read(),
+            previous,
         );
     const info = await verifyArtifact(dir, options, target);
     const origin = await siteUrl(runner, options, target);
-    await verifyReferences(dir, info, origin);
+    const files = await verifyReferences(dir, info, origin);
+    if (options.only === 'pages' || options.only === 'server')
+        await verifyPublishedSharedAssets(runner, files, info, origin);
+    const assets = Object.keys(files).filter(isManagedAsset);
+    const protectedAssets = protectReleaseAssets(previous?.assets, assets);
     const id = randomUUID();
     // Once any remote mutation starts, a failed or partial transport must not
     // leave the previous baseline eligible for another standalone app publish.
     runner.signal?.throwIfAborted();
-    await store.write({ status: 'publishing', id });
+    await store.write({ status: 'publishing', id, assets: protectedAssets });
     await publishTransports(runner, { ...options, distDir: dir }, target);
     if (options.only === 'all') {
         await verifyLive(runner, dir, info, origin);
@@ -573,10 +584,24 @@ const publish = async (runner, options, target) => {
             await hashFiles(dir),
         );
         runner.signal?.throwIfAborted();
+        const now = Date.now();
+        // Only a verified full-site publish can replace all the entrypoints
+        // that may have become visible during a failed or partial publish.
+        state.assets = options.app
+            ? protectedAssets
+            : retireReleaseAssets(protectedAssets, assets, now);
         await store.write(state);
+        const expired = options.app ? [] : expiredReleaseAssets(state.assets, now);
+        if (expired.length) {
+            try {
+                await store.deleteAssets(id, expired);
+            } catch (error) {
+                console.warn(`[release] asset cleanup did not complete: ${error.message}`);
+            }
+        }
     } else {
         runner.signal?.throwIfAborted();
-        await store.write({ status: 'partial', id });
+        await store.write({ status: 'partial', id, assets: protectedAssets });
     }
 };
 
@@ -710,7 +735,7 @@ const executeTask = async (argv, dependencies = {}) => {
             break;
         case 'data':
             if (options.positionals[0] === 'fonts')
-                await generateFonts(runner);
+                await fonts(runner);
             else await dataTask(runner, options.positionals[0]);
             break;
         case 'ci-build':

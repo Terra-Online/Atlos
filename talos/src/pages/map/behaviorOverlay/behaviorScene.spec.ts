@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emptyBehaviorScene, renderRecord } from '@/pages/map/behaviorOverlay/behaviorScene';
+import { emptyBehaviorScene, renderRecord } from '@/services/map/behaviorScene';
 
 describe('behavior scene timeline', () => {
     it('reveals unlock helpers concurrently', () => {

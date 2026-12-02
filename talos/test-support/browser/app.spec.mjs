@@ -8,6 +8,42 @@ async function mainReady(page) {
     await expect(page.locator('[data-search-input="true"]')).toBeVisible();
 }
 
+test('TEST-BROWSER-MAIN-FOOTER-001 the narrow sidebar keeps social links above both footer actions', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('talos:locale', 'ja-JP'));
+    await mainReady(page);
+
+    const sidebar = page.locator('[data-sidebar-layout="desktop"]');
+    const discord = sidebar.getByRole('link', { name: 'Discord', exact: true });
+    const actions = sidebar.getByRole('button', { name: 'ご提案', exact: true }).locator('..');
+    const footer = actions.locator('..');
+    const socialDivider = footer.locator(':scope > span');
+    const actionDivider = actions.locator(':scope > span');
+    const drawer = sidebar.locator('[data-drawer="tools"]');
+
+    await expect(footer).toHaveCSS('flex-direction', 'row');
+    await expect(socialDivider).toBeVisible();
+    await page.locator('.app').evaluate((element) => element.style.setProperty('--sidebar-width', '300px'));
+    await expect(footer).toHaveCSS('flex-direction', 'column');
+    await expect(socialDivider).toBeHidden();
+    await expect(actionDivider).toBeVisible();
+
+    await discord.hover();
+    await expect.poll(() => discord.evaluate((element) => getComputedStyle(element, '::after').maxWidth))
+        .toBe('49px');
+    await expect.poll(async () => {
+        const [icon, row, bar, tools] = await Promise.all([
+            discord.boundingBox(), actions.boundingBox(), footer.boundingBox(), drawer.boundingBox(),
+        ]);
+        return Boolean(icon && row && bar && tools
+            && icon.y + icon.height <= row.y + 1
+            && row.x >= bar.x && row.x + row.width <= bar.x + bar.width
+            && tools.y + tools.height <= bar.y + 1);
+    }).toBe(true);
+
+    await actions.getByRole('button', { name: 'ご提案', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'ご提案', exact: true })).toBeVisible();
+});
+
 async function shot(page, testInfo, name) {
     await testInfo.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
 }

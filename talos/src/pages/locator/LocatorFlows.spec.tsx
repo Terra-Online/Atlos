@@ -17,7 +17,10 @@ const api = vi.hoisted(() => ({ exchange: vi.fn(), bind: vi.fn(), status: vi.fn(
     cacheHit: false, cachedBinding: null as EFBindingSummary | null, t: (key: string) => key, config: null as EFTrackerConf | null }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: api.mobile }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: api.mobile }),
+}));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document, getOpenerDocument: () => document }));
 vi.mock('@/component/effects/AdaptiveLinearBlur', () => ({ default: () => null }));
 vi.mock('@/store/auth', async () => {
@@ -179,6 +182,22 @@ it('persists tracking options without losing the binding and keeps scope actions
     expect(close).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'locator.binding.unlink' })); await Promise.resolve(); });
     expect(api.disable).toHaveBeenCalledOnce(); expect(close).toHaveBeenCalledOnce();
+});
+
+it.each(['detached', 'off'] as const)('enabling centering handles the %s view mode', async (mode) => {
+    api.config = { ...api.config!, enabled: true, centerOnPosition: false };
+    const store = useLocatorStore.getState();
+    if (mode === 'detached') {
+        store.setLastPosition({ lat: 0, lng: 0, gameX: 1, gameY: 2, gameZ: 3,
+            mapId: 'map02', levelId: 'map02_lv010', sequence: 1, receivedAtMs: 100 });
+    }
+    store.setViewMode(mode);
+    if (mode === 'detached') expect(useLocatorStore.getState().detachAnchor?.sequence).toBe(1);
+    render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole('button', { name: 'locator.config.centerOnPosition' }));
+    expect(api.config?.centerOnPosition).toBe(true);
+    expect(useLocatorStore.getState()).toMatchObject({ viewMode: mode === 'detached' ? 'tracking' : 'off', detachAnchor: null });
 });
 
 it('dismisses the locator banner outside without clearing it on an inside pointer and removes its listener', () => {

@@ -9,10 +9,10 @@ import { UIOverlayLayer } from '@/component/shared/uiOverlay/UIOverlayLayer';
 import LanguageModal from '@/component/shared/language/language';
 import NotifyModal from '@/pages/notify/notify';
 import SettingsModal from '@/pages/settings/settings';
-import Scale from '@/pages/scale/scale';
+import Scale, { type ZoomMap } from '@/pages/scale/scale';
 import { HeadBar, HeadItem } from '@/component/shared/siteShell/headBar/headBar';
 import { RegionContainer } from '@/pages/regSwitch/regSwitch';
-import { LayerSwitch } from '@/pages/layerSwitch/layerSwitch';
+import { LayerSwitch } from '@/component/layerSwitch/layerSwitch';
 import { LocatorButton } from '@/pages/locator';
 import { Detail } from '@/pages/detail/detail';
 import FilterListDesktop from '@/pages/filterList/filterList.desktop';
@@ -46,6 +46,7 @@ import AnnouncementIcon from '@/assets/logos/announce.svg?react';
 import { useAnnouncementFlow } from '@/pages/uiOverlay/useAnnFlow';
 import { shouldSuppressInitialAutoOverlays } from '@/services/routing';
 import ScopeIndicator from '@/pages/scopeIndicator/ScopeIndicator';
+import type { MapScope, MapView } from '@/services/routing/mapView';
 
 const loadAnnouncement = () => import('@/pages/announcement/announcement');
 
@@ -54,8 +55,15 @@ interface UIOverlayProps {
     isSidebarOpen: boolean;
     visible?: boolean;
     showVisibilityControl?: boolean;
+    layerOverview?: boolean;
     onToggleUI?: () => void;
     userGuideReady?: boolean;
+    mapControls?: (sidebarOpen: boolean) => React.ReactNode;
+    mapLegend?: React.ReactNode;
+    compactLayers?: boolean;
+    onSelectView?: (view: MapView, scope: MapScope) => void;
+    onPrepareLayers?: () => void;
+    zoom?: ZoomMap;
 }
 
 const UIOverlay: React.FC<UIOverlayProps> = ({
@@ -63,8 +71,15 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     isSidebarOpen,
     visible = true,
     showVisibilityControl = true,
+    layerOverview = false,
     onToggleUI,
     userGuideReady = false,
+    mapControls,
+    mapLegend,
+    compactLayers = false,
+    onSelectView,
+    onPrepareLayers,
+    zoom,
 }) => {
     const t = useTranslateUI();
     const locale = useLocale();
@@ -81,6 +96,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
         announcementChecked,
     } = useAnnouncementFlow(locale);
     const { isMobile } = useDevice();
+    const mobileLayout = isMobile || compactLayers;
     const sessionUser = useAuthStore((state) => state.sessionUser);
     const [notificationUnread, setNotificationUnread] = useState<NotificationUnreadCounts>({
         system: 0,
@@ -142,7 +158,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     const handleHelp = () => setIsUserGuideOpen(true);
     const handleSettings = () => setSettingsOpen(true);
     const handleAnnouncement = () => setAnnouncementOpen(true);
-    const layoutSidebarOpen = !isMobile && isSidebarOpen;
+    const layoutSidebarOpen = !mobileLayout && isSidebarOpen;
     const fullModalActionsDisabled = pictureInPicture.active;
     const hideUIShortcutKeys = [
         { label: modKey(), variant: 'mod' as const },
@@ -178,7 +194,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     }, [visible]);
 
     return (
-        <UIOverlayLayer mobile={isMobile} sidebarOpen={layoutSidebarOpen}>
+        <UIOverlayLayer mobile={mobileLayout} sidebarOpen={layoutSidebarOpen}>
             {/* Headbar */}
             {(visible || showVisibilityControl) && (
                 <div className={styles.headbarHost}>
@@ -248,30 +264,42 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                 inert={!visible}
             >
                 {/* Scale Component */}
-                {map && <Scale map={map} />}
+                {(map || zoom) && <Scale map={map} zoom={zoom} mobile={mobileLayout} />}
+                <div className={compactLayers ? styles.mobileLayerHud : styles.layerHud}
+                    data-layer-mobile-hud={compactLayers ? '' : undefined}>
+                    {/* The mobile planar map renders Detail inside SideBarMobile. */}
+                    {(!mobileLayout || compactLayers) && <Detail
+                        className={compactLayers ? styles.mobileLayerDetail : undefined}
+                        suspended={compactLayers && layerOverview}
+                        onPreviewLayer={!mobileLayout && !mapControls && onSelectView
+                            ? (scope) => onSelectView('layers', { ...scope, layerMode: 'region' }) : undefined} />}
+                    {compactLayers ? mapLegend : mapLegend && <div className={styles.mapLegend}>{mapLegend}</div>}
+                </div>
 
                 {/* Switch Area: wrap both Region and Layer switches */}
-                {!isMobile && (
+                {!mobileLayout && (
                     <div className={styles.switchArea}>
-                        <RegionContainer isSidebarOpen={layoutSidebarOpen} />
-                        <LayerSwitch isSidebarOpen={layoutSidebarOpen} />
+                        {mapControls ? mapControls(layoutSidebarOpen) : <>
+                            <RegionContainer isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} />
+                            <LayerSwitch isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
+                        </>}
                         <LocatorButton variant="desktop" isSidebarOpen={layoutSidebarOpen} />
                     </div>
                 )}
-                {isMobile && (
-                    <div className={styles.switchArea} data-snap={mobileDrawerSnapIndex ?? 0}>
-                        <RegionContainer isSidebarOpen={false} />
-                        <LayerSwitch isSidebarOpen={false} />
+                {mobileLayout && (
+                    <div data-layer-fit className={compactLayers ? `${styles.switchArea} ${styles.compactLayerSwitchArea}` : styles.switchArea}
+                        data-snap={compactLayers ? undefined : mobileDrawerSnapIndex ?? 0}>
+                        {mapControls ? mapControls(false) : <>
+                            <RegionContainer isSidebarOpen={false} onSelectView={onSelectView} />
+                            <LayerSwitch isSidebarOpen={false} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
+                        </>}
                     </div>
                 )}
-                {isMobile && <LocatorButton variant="mobile" />}
-
-                {/* Detail Panel: hide on mobile (rendered inside SideBarMobile) */}
-                {!isMobile && <Detail />}
+                {mobileLayout && <LocatorButton variant="mobile" />}
 
                 {/* Filter List: hide on mobile (rendered inside SideBarMobile) */}
-                {!isMobile && <FilterListDesktop isSidebarOpen={isSidebarOpen} />}
-                <ScopeIndicator />
+                {!mobileLayout && <FilterListDesktop isSidebarOpen={isSidebarOpen} />}
+                {!layerOverview && <ScopeIndicator reserveSpace={mobileLayout} />}
             </div>
 
             {/* Language Modal */}

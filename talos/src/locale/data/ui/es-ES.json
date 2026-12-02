@@ -12,6 +12,8 @@
     "settings": "Ajustes"
   },
   "mapControls": {
+    "mainMap": "Mapa principal",
+    "layerPreview": "Vista previa por capas",
     "satellite": "Modo satélite",
     "layerSelect": "Selección de capa",
     "locationTracking": "Sincronización de ubicación"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Vista previa en 3D",
       "title": "Vista previa de la escena",
       "open": "Ver ubicación en la escena 3D"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Sugerencias",
+    "body": "Escribe tu sugerencia",
+    "disclosure": "Tu sugerencia se publicará en el <a href=\"{link}\">foro de Discord</a> de OEM.<br><br>Si has iniciado sesión, la publicación también mostrará tu ID de OEM y tu apodo.",
+    "attachImage": "Adjuntar una imagen",
+    "attachmentCount": "Puedes adjuntar hasta 10 imágenes.",
+    "attachmentTotal": "El tamaño total de las imágenes no debe superar los 24 MiB.",
+    "submit": "Enviar sugerencia",
+    "sending": "Enviando a Discord…",
+    "sent": "Se ha publicado tu sugerencia. ¡Gracias!",
+    "unconfirmed": "No se ha confirmado la publicación. Consulta el foro de Discord. Tu borrador sigue aquí.",
+    "failed": "No se ha podido publicar tu sugerencia. Tu borrador sigue aquí. Inténtalo más tarde.",
+    "rateLimited": "Has enviado demasiadas sugerencias en poco tiempo. Inténtalo más tarde."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Soportado por Observator 6"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Tu sugerencia <ticketTag>{ticket}</ticketTag> tiene una <replyLink>nueva respuesta</replyLink> <authorTag>de {author}</authorTag>"
+    },
     "title": "Notificaciones",
     "tabs": {
       "community": "Interacciones",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "Consejo de la guía",
     "welcome": "Te damos la bienvenida a <span class=\"keyword\">Open Endfield Map</span>.<br>Es la primera vez que utilizas este mapa. Si encuentras algún problema, haz clic en el botón <span class=\"keyword\">Ayuda</span> de la esquina superior derecha y te ofreceremos una guía detallada de sus funciones.</p>",
-    "sidebarToggle": "Haga clic para expandir la <span class=\"keyword\">barra lateral</span>.<br>La barra lateral incluye sus filtros de marcadores más utilizados, así como interruptores estrechamente relacionados con la visualización de marcadores.",
+    "sidebarToggle": "Use este botón para mostrar u ocultar la <span class=\"keyword\">barra lateral</span>.<br>La barra lateral incluye sus filtros de marcadores más utilizados, así como interruptores estrechamente relacionados con la visualización de marcadores.",
     "search": "Puede buscar marcadores para ver utilizando <span class=\"keyword\">idiomas admitidos por el juego</span> y seleccionarlos en los resultados de búsqueda.",
     "filterContainer": "Los marcadores del mismo tipo se agrupan en un <span class=\"keyword\">filtro</span>.<br>Haga clic para expandir la lista de marcadores de ese tipo.",
     "filterSort": "Mantenga presionado el ÍCONO a la izquierda del filtro para ingresar al <span class=\"keyword\">modo de arrastre</span>.<br>Puede ordenar los filtros importantes para usted según sus necesidades.",
@@ -507,6 +527,9 @@
     "confirm": "Confirmar",
     "confirmAgain": "Haz clic de nuevo para confirmar",
     "loading": "Cargando...",
+    "releaseAvailable": "Hay una nueva versión disponible.",
+    "reload": "Recargar",
+    "reloadPage": "Recargar la página",
     "enable": "Habilitar",
     "disable": "Deshabilitar",
     "expand": "Expandir",

@@ -1,6 +1,6 @@
 # Stable font shards
 
-All three apps use one immutable CJK font layout and canonical resource URLs:
+All three apps use shared CJK font shards at immutable resource URLs:
 `<assetsHost>/assets/fonts/shards/v1/<content-hashed file>`. App builds contain
 a copy of these resources; the task runner also composes them into the
 artifact's shared root. App-only publication requires a full published baseline
@@ -16,45 +16,47 @@ node scripts/fonts/catalog.mjs
 ```
 
 Generation requires `fonttools`, `brotli`, and the private originals under
-`src/assets/fonts_original`. The generated resources and reports live in
-`.cache/font-shards/v1/`; they are not committed. Normal builds verify these
-resources and current UI coverage, without regenerating fonts. Source-only CI
-builds omit private fonts and retain fallback rendering.
+`src/assets/fonts_original`. The catalog command synchronizes and verifies
+`.cache/font-shards/v1/` during `pnpm data fonts` and build preparation. It skips
+shard generation when the tiers, generator inputs, and generated index match
+the last verified snapshot.
+With existing artifacts and no originals, it still verifies the file hashes
+and UI coverage. Source-only CI builds omit private fonts and use fallbacks.
 
-`layout-v1.json` freezes three initial semantic sets per region: UI literals,
-map/region/Intel names, and archive text ordered by document co-occurrence. It
-also pins the original-font digests and the packing profile. ICU extraction uses
-literal branches, without argument names/selectors. Daily text changes and new
-apps never change this snapshot.
+The current catalogs determine the four tiers in each region.
 
-The UI base remains one pack. All current map/region/Intel names beyond the UI
-base fit into one terms pack (about 700–800 characters per region). Reading
-characters form the prose pack: Harmony is the preferred pack for CN/HK and UD
-faces provide the prose pack for JP. CN/HK UD faces keep those glyphs in the
-residual packs, so custom text can still use every glyph from the original cmap
-without downloading a second semantic pack. The residual cmap is packed by
-**actual character count**, targeting 1,024 characters, merging/rebalancing
-tails below 512, with a 1,536-glyph ceiling. Unicode interval width is not a
-size criterion. The four UD weights share partition boundaries where their
-semantic policy is the same; Harmony packs its actual cmap separately. This
-avoids tiny fragments from sparse CJK extensions, compatibility characters and
-private-use blocks.
+1. `base` is one shard per face containing printable ASCII and the ICU literal
+   UI characters from the main, Intel, and User Hub catalogs. All in-cmap UI
+   glyphs must be in this shard. ICU argument names and selectors are excluded.
+2. `labels` contains the remaining NFC-normalized game and region names from
+   the main and Intel catalogs.
+3. `reading` contains the remaining archive text glyphs, ordered by document
+   frequency and co-occurrence. Partial checkouts without an archive locale
+   directory use the corresponding checked-in reading seed. Harmony supplies
+   this tier in CN/HK, and UD supplies it in JP.
+4. `full*` covers the remaining cmap, including reading glyphs in CN/HK UD
+   faces. Bucket boundaries come from the original UD weight union or Harmony
+   cmap, before removing semantic glyphs. Packing targets 1,024 glyphs with a
+   512-glyph minimum and 1,536-glyph ceiling before subtraction. Empty buckets
+   disappear and small residual buckets keep their IDs.
 
-Generation retains normal script shaping and the numeric/case features used by
-app CSS. Unused optional alternates are excluded so layout closure does not pull
-thousands of additional glyphs into small UI packs. Unicode partitions and font
-family/weight selection stay unchanged. The retained feature policy participates
-in generation's cache identity; regenerated outputs get new content hashes and
-published resources are never overwritten.
+`layout-v1.json` pins the font source SHA-256 digests, version, packing
+parameters, and archive fallback seed. A source font change requires a
+deliberate layout/version update. Generation never writes the tracked layout.
+For diagnostics, use `python3 scripts/fonts/generate.py --output <directory>`
+with optional `--face` and `--limit`. The generator computes current tiers by
+default or accepts them as JSON via `--tiers`.
 
-Manifest parts use one interned coverage map for both selection and
-`unicode-range`. Older beta manifests may still contain the redundant `range`
-field and remain readable; newly generated manifests omit it.
-
-A source font change requires a deliberate layout/version update; do not edit
-the published v1 partition to accommodate new UI text. Re-running generation
-checks cached file hashes, leaves unchanged bytes untouched and retains old
-hashed outputs. Diagnostic partial generation requires a temporary output path.
+Each shard cache entry includes the source digest, generator digest and
+subsetting configuration, fontTools and Brotli versions, and sorted codepoints.
+Cached WOFF2 bytes are verified and unchanged shards keep their URLs. Adding a
+UI character from fixed `full*` buckets changes only `base` and its donor
+`full*` bucket for each affected face. Promotions from `labels` or `reading`
+can also repack those semantic shards. Older hashed files remain available for
+historical releases. The build emits only the current manifest and referenced
+shards.
+Manifest parts share one interned coverage map for both selection and
+`unicode-range`. Older manifests with a redundant `range` field remain readable.
 
 ## Runtime contract
 
@@ -66,10 +68,9 @@ requests independently of application startup. Its metadata is a generated
 module dependency in dev and production, so it does not depend on Vite's client
 installing globals first. Initial locale setup waits for the shell before
 rendering the app.
-`requirements.mjs` resolves each app's own UI text to frozen shard IDs at build
-time; it never regenerates fonts. Shell faces are explicit per app. Map names and
-other apps' catalogs do not enlarge the startup shell. UI requirements include
-ICU literal branches. The main map preloads its target region's selector/binder
+`requirements.mjs` derives each app's base shard requirements from its full UI
+catalog and its shared copy. Shell faces are explicit per app.
+The main map preloads its target region's selector/binder
 names and both zoom label sets through `preloadMapFonts(regionKey)`.
 
 `prepareFonts(selection, alias)` loads every selected face without registering
@@ -78,12 +79,15 @@ task. Each document shares one reference-counted native face per locale, face
 and immutable shard, including pending loads. Overlapping owner selections do
 not decode the same WOFF2 twice, and a small owner does not wait for unrelated
 parts of a larger selection. Up to 24 idle shards stay warm for repeat visits.
-Updating text or language invalidates pending work. Text updates keep the
-previous complete aliases until the new selection is ready. Language changes retain
-the previous complete collection while preparing every mounted owner, and only
-commit if the locale request and owner revisions are still current. Failed
-language changes retain the previous fonts and catalog. Initial or new-content
-failures retain fallback until a later update or visit.
+Text updates keep the previous complete aliases until the new selection is
+ready. Interactive language changes commit as soon as the catalogs are ready,
+while target fonts load in parallel. The document language observer joins an
+existing transition to the same region. The critical owners switch aliases
+together after their new shards load, then background owners and localized
+content reconcile against the new region. Superseded requests cannot install
+their aliases. Font failures retain the previous aliases or system fallback
+and leave the selected catalog active, retrying the pending target on later
+owner updates, mounts, or explicit language re-selection.
 Fonts load directly from immutable URLs through the browser's
 font pipeline and resource cache, without retaining source buffers in JavaScript.
 
@@ -103,8 +107,8 @@ requirements come from build metadata, rather than downloading fonts for old
 translations that will be replaced. User text remains part of each target demand.
 The fixed `Lang Origin` face remains outside the regional aliases and is warmed
 when the language component mounts, including while its dialog is closed.
-Standalone language dialogs prepare their app's catalog before changing shared
-fonts; catalogs and locale stores remain independent.
+Standalone language dialogs commit their app catalog with the shared catalog.
+The locale stores remain independent.
 
 There is no DOM text traversal, computed-style/geometry inspection or scroll,
 image-load or animation listener in the font loader. A single attribute observer
@@ -129,6 +133,7 @@ and records results to `.cache/font-browser/results.json`. It checks delayed
 responses, failure/retry, language races, explicit mount demand without scroll scanning and cleanup.
 The UI check uses the actual app and Chromium's platform-font inspection to
 verify SC/HK/JP sidebar faces, Medium labels, and unchanged `Lang Origin` glyphs.
-It also checks slow and superseded language requests and absence of reloads or
-fallback frames during a language switch. Both harnesses isolate their Vite
+It records first-frame catalog and native font upgrade timings at 10 Mbps and
+70 ms latency with delayed HK/JP font responses. It checks superseded requests,
+page reloads, and frames containing pending font aliases. Both harnesses isolate their Vite
 dependency caches from the development server; outputs remain under `.cache`.

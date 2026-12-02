@@ -9,22 +9,26 @@ import { fileURLToPath } from 'node:url';
 
 const exec = promisify(execFile);
 const script = fileURLToPath(new URL('./package-pages.mjs', import.meta.url));
-const fixture = async (t) => {
+const fixture = async (t, { channel = 'prod', intel = false } = {}) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-satellite-pages-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const source = path.join(root, 'source'), output = path.join(root, 'pages');
     const files = {
-        '.atlos-build.json': JSON.stringify({ target: 'org', channel: 'prod', apps: ['main', 'user-hub'] }),
+        '.atlos-build.json': JSON.stringify({ target: 'org', channel, apps: ['main', 'user-hub', 'layers', ...(intel ? ['intel'] : [])] }),
         'index.html': '<html>map entry</html>', 'assets/main.js': 'main',
         'satellite/index.html': '<html>map entry</html>', 'satellite/Dijiang/1/1_1.webp': 'tile',
+        'layer/index.html': '<html>layers</html>', 'layer/assets/main.js': 'layers',
+        'layer/regions/index.json': '{}', 'layer/regions/map02_lv002-bab0fd1a4339.bin': 'mesh',
+        'layer/dial/fedcba9876543210/assets/scene.json': '{}',
         'me/index.html': '<html>user hub</html>', 'me/assets/main.js': 'hub',
+        ...(intel ? { 'intel/index.html': '<html>intel</html>', 'intel/assets/main.js': 'intel' } : {}),
         'sitemap.xml': 'sitemap', 'robots.txt': 'robots', 'seo/points/r2/Ab12345.html': 'point',
     };
     for (const [file, contents] of Object.entries(files)) {
         await fs.mkdir(path.dirname(path.join(source, file)), { recursive: true });
         await fs.writeFile(path.join(source, file), contents);
     }
-    return { source, output, run: () => exec(process.execPath, [script, '--skip-intel', '--dist-dir', source, '--output-dir', output]) };
+    return { source, output, run: () => exec(process.execPath, [script, '--channel', channel, ...(intel ? [] : ['--skip-intel']), '--dist-dir', source, '--output-dir', output]) };
 };
 
 test('packages the satellite SPA entry without bringing tile resources into Pages', async (t) => {
@@ -34,7 +38,60 @@ test('packages the satellite SPA entry without bringing tile resources into Page
         await fs.readFile(path.join(output, 'index.html'), 'utf8'));
     assert.deepEqual(await fs.readdir(path.join(output, 'satellite')), ['index.html']);
     assert.ok(await fs.stat(path.join(output, 'me/index.html')));
+    assert.match(await fs.readFile(path.join(output, 'me/assets/404.html'), 'utf8'), /<title>Not found<\/title>/);
+    assert.match(await fs.readFile(path.join(output, '_headers'), 'utf8'), /^\/me\/assets\/404\.html\n(?:[^\n]+\n)*? {2}Cache-Control: no-store$/m);
+    await assert.rejects(fs.stat(path.join(output, '404.html')), { code: 'ENOENT' });
+    await assert.rejects(fs.stat(path.join(output, 'intel/assets/404.html')), { code: 'ENOENT' });
+    assert.equal(await fs.readFile(path.join(output, 'layer/index.html'), 'utf8'), '<html>layers</html>');
+    assert.ok(await fs.stat(path.join(output, 'layer/assets/main.js')));
+    assert.match(await fs.readFile(path.join(output, 'layer/assets/404.html'), 'utf8'), /<title>Not found<\/title>/);
+    assert.match(await fs.readFile(path.join(output, '_headers'), 'utf8'), /^\/layer\/assets\/\*\n {2}Vary: Accept-Encoding$/m);
+    assert.deepEqual(await fs.readdir(path.join(output, 'layer/regions')), ['index.json']);
+    await assert.rejects(fs.stat(path.join(output, 'layer/dial/fedcba9876543210')), { code: 'ENOENT' });
+    assert.match(await fs.readFile(path.join(output, '_redirects'), 'utf8'), /^\/layer \/layer\/ 302$/m);
+});
 
+test('packages app asset 404s and app navigation independently on beta', async (t) => {
+    const { output, run } = await fixture(t, { channel: 'beta', intel: true });
+    await run();
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(output, '.atlos-pages.json'), 'utf8')), { target: 'org', channel: 'beta' });
+    const redirects = await fs.readFile(path.join(output, '_redirects'), 'utf8');
+    assert.match(redirects, /^\/intel\/assets\/\* \/intel\/assets\/:splat 200\n\/intel\/\* \/intel\/ 200$/m);
+    assert.equal(await fs.readFile(path.join(output, 'intel/assets/main.js'), 'utf8'), 'intel');
+    assert.match(await fs.readFile(path.join(output, 'intel/assets/404.html'), 'utf8'), /<title>Not found<\/title>/);
+});
+
+test('rejects an unversioned packed catalog before publishing over legacy manifests', async (t) => {
+    const { source, run } = await fixture(t);
+    await fs.writeFile(path.join(source, 'layer/regions/level.json'), JSON.stringify({ batches: [{ indexType: 'u16' }] }));
+    await assert.rejects(run(), /Unversioned Layers manifest contains Uint16/);
+});
+
+test('routes legacy clients to the retained R2 catalog when JS pins a new catalog', async (t) => {
+    const { source, output, run } = await fixture(t);
+    const cdn = 'https://cdn.example.test/channel';
+    const receipt = path.join(source, '.atlos-build.json');
+    const info = JSON.parse(await fs.readFile(receipt, 'utf8'));
+    await fs.writeFile(receipt, JSON.stringify({ ...info, resources: { assetsHost: cdn } }));
+    const regions = path.join(source, 'layer/regions');
+    const version = path.join(regions, 'ab0123456789cdef');
+    await fs.mkdir(version);
+    await fs.rename(path.join(regions, 'index.json'), path.join(version, 'index.json'));
+    await run();
+    assert.equal((await fs.readFile(path.join(output, '_redirects'), 'utf8')).split('\n')
+        .includes(`/layer/regions/* ${cdn}/layer/regions/:splat 302`), true);
+    await assert.rejects(fs.stat(path.join(output, 'layer/regions')), { code: 'ENOENT' });
+});
+
+test('keeps the same-origin Diorama document and runtime when repackaging an older release', async (t) => {
+    const { source, output, run } = await fixture(t);
+    const directory = 'layer/dial/0123456789abcdef';
+    await fs.mkdir(path.join(source, directory, 'js'), { recursive: true });
+    await fs.writeFile(path.join(source, directory, 'index.html'), '<script src="./js/atlos.js"></script>');
+    await fs.writeFile(path.join(source, directory, 'js/atlos.js'), '// runtime');
+    await run();
+    assert.ok(await fs.stat(path.join(output, directory, 'index.html')));
+    assert.ok(await fs.stat(path.join(output, directory, 'js/atlos.js')));
 });
 
 test('rejects a missing satellite entry before replacing an existing package', async (t) => {

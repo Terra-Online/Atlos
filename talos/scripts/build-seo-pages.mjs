@@ -2,8 +2,8 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import { enqueueSeoOgPublishChanges } from './seo-og-publish-queue.js';
 import {
-  configureSharpFonts, buildOgWorklist, generateOgImagesInParallel, buildOgSignature,
-  buildFallbackOgSignature, generateOgImage, generateFallbackOgImage,
+  configureSharpFonts, prepareOgBatch, buildOgWorklist, generateOgImagesInParallel, buildOgSignature,
+  buildFallbackOgSignature, reusableJpeg,
 } from './seo/og.mjs';
 import {
   collectFingerprints, loadBuildState, removeLegacyFlatPointFiles, mergeScopedBuildState,
@@ -16,7 +16,7 @@ import {
   SEO_PAGE_STATE_FILE, SEO_OG_STATE_FILE, shouldBuildPreviewOnly, buildTarget, defaultLocale,
   siteUrl, ROOT, workerPreviewFile, shouldBuildImagesOnly, SEO_OUT_DIR, SEO_POINTS_OUT_DIR,
   shouldBuildPointImages, seoOgOutputDir, shouldRefreshOgStateOnly, SEO_STATE_VERSION,
-  FILE_FINGERPRINT_VERSION, OG_RENDER_SIGNATURE_VERSION, shouldWritePointFiles,
+  compactOg, FILE_FINGERPRINT_VERSION, OG_RENDER_SIGNATURE_VERSION, shouldWritePointFiles,
   shouldForcePointFiles, shouldForceImages, shouldForceAllImages, SITEMAP_LIMIT, PUBLIC_OUT_DIR,
   shouldWriteWorkerPreview,
 } from './seo/config.mjs';
@@ -58,12 +58,19 @@ async function build() {
     await removeLegacyFlatPointFiles();
     await fs.mkdir(SEO_POINTS_OUT_DIR, { recursive: true });
   }
-  if (shouldBuildPointImages) {
+  if (shouldBuildPointImages || shouldForceImages || shouldForceAllImages) {
     await fs.mkdir(seoOgOutputDir, { recursive: true });
   }
 
   if (shouldBuildImagesOnly) {
-    const { worklist, nextState: scopedNextState } = await buildOgWorklist(markers, sharedOgFingerprints, previousOgState);
+    // With an empty state (or a forced rebuild) the whole batch is already
+    // known. Bake its artwork while the incremental signatures are computed.
+    const allNeeded = !shouldRefreshOgStateOnly && (shouldForceImages || shouldForceAllImages ||
+      markers.every(point => !previousOgState.entries?.[point.token]));
+    const [{ worklist, nextState: scopedNextState, repack }, prepared] = await Promise.all([
+      buildOgWorklist(markers, sharedOgFingerprints, previousOgState),
+      allNeeded && markers.length ? prepareOgBatch(markers) : undefined,
+    ]);
     const nextState = mergeScopedBuildState(previousOgState, scopedNextState, allMarkerTokens);
     const activeTokens = allMarkerTokens;
     const staleTokens = Object.keys(previousOgState.entries ?? {})
@@ -93,7 +100,8 @@ async function build() {
     };
     let checkpointWrite = Promise.resolve();
     const pendingUploadTokens = [];
-    await generateOgImagesInParallel(worklist, (point, completed) => {
+    await generateOgImagesInParallel(worklist, (point, completed, digest) => {
+      if (digest) nextState.entries[point.token].jpegDigest = digest;
       checkpointState.entries[point.token] = nextState.entries[point.token];
       pendingUploadTokens.push(point.token);
       if (completed % 250 !== 0) return undefined;
@@ -108,7 +116,7 @@ async function build() {
         await writeBuildState(SEO_OG_STATE_FILE, snapshot);
       });
       return checkpointWrite;
-    });
+    }, { prepared, repack });
     await checkpointWrite;
     await enqueueSeoOgPublishChanges(seoOgOutputDir, {
       uploadTokens: pendingUploadTokens,
@@ -130,7 +138,8 @@ async function build() {
     renderVersion: OG_RENDER_SIGNATURE_VERSION,
     entries: {},
   };
-  const generatedOgTokens = [];
+  const imageWorklist = [];
+  const repack = new Map();
   for (let index = 0; index < markers.length; index += 1) {
     const point = markers[index];
     if (shouldWritePointFiles) {
@@ -144,20 +153,21 @@ async function build() {
         const ogSignature = shouldBuildPointImages
           ? await buildOgSignature(point, sharedOgFingerprints)
           : await buildFallbackOgSignature(point, sharedOgFingerprints);
-        nextOgState.entries[point.token] = { signature: ogSignature };
-        const previousSignature = previousOgState.entries?.[point.token]?.signature;
+        const previous = previousOgState.entries?.[point.token];
+        const previousSignature = previous?.signature;
         if (
           shouldForceImages
           || shouldForceAllImages
+          || (compactOg && !previous?.compact)
           || previousSignature !== ogSignature
           || !(await pathExists(point.ogImagePath))
         ) {
-          if (shouldBuildPointImages) {
-            await generateOgImage(point);
-          } else {
-            await generateFallbackOgImage(point);
-          }
-          generatedOgTokens.push(point.token);
+          imageWorklist.push(point);
+          const digest = reusableJpeg(previous, ogSignature);
+          if (digest) repack.set(point.token, digest);
+          nextOgState.entries[point.token] = compactOg ? { signature: ogSignature, compact: true } : { signature: ogSignature };
+        } else {
+          nextOgState.entries[point.token] = previous;
         }
       }
     }
@@ -174,6 +184,9 @@ async function build() {
     }
   }
 
+  await generateOgImagesInParallel(imageWorklist, (point, _count, digest) => {
+    if (digest) nextOgState.entries[point.token].jpegDigest = digest;
+  }, { fallback: !shouldBuildPointImages, repack });
   if (shouldWritePointFiles) {
     const pageState = mergeScopedBuildState(previousPageState, nextPageState, allMarkerTokens);
     await writeBuildState(SEO_PAGE_STATE_FILE, pageState);
@@ -184,7 +197,7 @@ async function build() {
     const staleTokens = Object.keys(previousOgState.entries ?? {})
       .filter((token) => !activeTokens.has(token));
     await enqueueSeoOgPublishChanges(seoOgOutputDir, {
-      uploadTokens: generatedOgTokens,
+      uploadTokens: imageWorklist.map(point => point.token),
       deleteTokens: staleTokens,
     });
     const ogState = mergeScopedBuildState(previousOgState, nextOgState, activeTokens);

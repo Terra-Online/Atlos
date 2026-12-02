@@ -12,6 +12,8 @@
     "settings": "Preferencje"
   },
   "mapControls": {
+    "mainMap": "Mapa główna",
+    "layerPreview": "Podgląd warstw",
     "satellite": "Tryb satelitarny",
     "layerSelect": "Wybór warstwy",
     "locationTracking": "Synchronizacja pozycji"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Podgląd 3D",
       "title": "Podgląd sceny",
       "open": "Zobacz lokalizację w scenie 3D"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Sugestie",
+    "body": "Napisz swoją sugestię",
+    "disclosure": "Twoja sugestia zostanie opublikowana na <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jeśli jesteś zalogowany, we wpisie pojawią się również Twój identyfikator OEM i Twój pseudonim.",
+    "attachImage": "Dołącz obraz",
+    "attachmentCount": "Możesz dołączyć maksymalnie 10 obrazów.",
+    "attachmentTotal": "Łączny rozmiar obrazów nie może przekraczać 24 MiB.",
+    "submit": "Wyślij sugestię",
+    "sending": "Wysyłanie na Discorda…",
+    "sent": "Twoja sugestia została opublikowana. Dziękujemy!",
+    "unconfirmed": "Publikacja nie została potwierdzona. Sprawdź forum Discord. Twoja wersja robocza jest zachowana.",
+    "failed": "Nie udało się opublikować sugestii. Twoja wersja robocza jest zachowana. Spróbuj ponownie później.",
+    "rateLimited": "Zbyt wiele zgłoszeń w krótkim czasie. Spróbuj ponownie później."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Wspierane przez Observator 6"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Twoja sugestia <ticketTag>{ticket}</ticketTag> otrzymała <replyLink>nową odpowiedź</replyLink> <authorTag>od {author}</authorTag>"
+    },
     "title": "Powiadomienia",
     "tabs": {
       "community": "Interakcje",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "Wskazówka przewodnika",
     "welcome": "Witaj w <span class=\"keyword\">Open Endfield Map</span>.<br>Korzystasz z tej mapy po raz pierwszy. Jeśli napotkasz problem, kliknij przycisk <span class=\"keyword\">Pomoc</span> w prawym górnym rogu, a otrzymasz szczegółowy przewodnik po funkcjach.</p>",
-    "sidebarToggle": "Kliknij, aby rozwinąć <span class=\"keyword\">panel boczny</span>.<br>Panel boczny zawiera najczęściej używane filtry znaczników i przełączniki powiązane z ich wyświetlaniem.",
+    "sidebarToggle": "Użyj tego przycisku, aby pokazać lub ukryć <span class=\"keyword\">panel boczny</span>.<br>Panel boczny zawiera najczęściej używane filtry znaczników i przełączniki powiązane z ich wyświetlaniem.",
     "search": "Możesz wyszukiwać znaczniki, używając <span class=\"keyword\">języków obsługiwanych przez grę</span>, a następnie wybierać je w wynikach wyszukiwania.",
     "filterContainer": "Znaczniki tego samego typu są zgrupowane w <span class=\"keyword\">filtrze</span>.<br>Kliknij, aby rozwinąć listę znaczników tego typu.",
     "filterSort": "Przytrzymaj ikonę po lewej stronie filtra, aby wejść w <span class=\"keyword\">tryb przeciągania</span>.<br>Możesz uporządkować filtry według swoich potrzeb.",
@@ -507,6 +527,9 @@
     "confirm": "Potwierdź",
     "confirmAgain": "Kliknij ponownie, aby potwierdzić",
     "loading": "Ładowanie...",
+    "releaseAvailable": "Dostępna jest nowa wersja.",
+    "reload": "Odśwież",
+    "reloadPage": "Odśwież stronę",
     "enable": "Włącz",
     "disable": "Wyłącz",
     "expand": "Rozwiń",

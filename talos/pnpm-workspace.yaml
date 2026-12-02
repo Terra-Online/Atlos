@@ -2,6 +2,7 @@ packages:
   - apps/intel
   - apps/user-hub
   - apps/world
+  - apps/layers
   - oem-search
   - oem-relink
   - .cache/noclip/packages/viewer

@@ -2,6 +2,7 @@
 @use '@/styles/palette.scss' as *;
 @use '@/styles/curves.scss' as *;
 @use '@/styles/size.scss' as *;
+@use './sidebarFooter' as footer;
 
 $desktop-headbar-height: 5.5rem;
 $toggle-btn-size: 5.5rem;
@@ -80,7 +81,10 @@ $transition-speed: 0.3s;
     }
 
     .sidebar {
-        --drawer-bottom: 3.25rem; // copyright (1.5rem) + socialBar (1.75rem)
+        --footer-row-height: 1.75rem;
+        --social-bar-height: var(--footer-row-height);
+        --copyright-height: 1.5rem;
+        --drawer-bottom: calc(var(--copyright-height) + var(--social-bar-height));
         position: relative;
         overflow: hidden;
         height: 100%;
@@ -110,7 +114,7 @@ $transition-speed: 0.3s;
         .sidebarContent {
             height: 100%;
             padding: 15px;
-            padding-bottom: calc(3rem + 15px + 20vh); // bottom UI + origin padding + extra scroll space
+            padding-bottom: calc(var(--drawer-bottom) - 0.25rem + 15px + 20vh);
             flex: 1;
             overflow-y: auto;
             > .filters {
@@ -136,6 +140,8 @@ $transition-speed: 0.3s;
             width: 100%;
             bottom: 0;
             background-color: var(--sidebar-footer);
+            -webkit-backdrop-filter: blur(0.5rem);
+            backdrop-filter: blur(0.5rem);
             box-shadow: 0 -2px 3px rgba($black-0, 0.25);
             height: 1.5rem;
             max-height: 1.5rem;
@@ -157,21 +163,15 @@ $transition-speed: 0.3s;
                     transition: font-weight 0.2s;
                 }
             }
-            &::after {
-                content: '';
-                position: absolute;
-                backdrop-filter: blur(0.5rem);
-                width: 100%;
-                height: inherit;
-                z-index: -1;
-            }
         }
         .socialBar {
             bottom: 1.5rem;
-            height: 1.75rem;
-            max-height: 1.75rem;
+            height: var(--social-bar-height);
+            max-height: var(--social-bar-height);
             z-index: 101;
-            > .divide {
+            @include footer.groups;
+
+            .divide {
                 display: flex;
                 width: 2px;
                 height: 1rem;
@@ -309,6 +309,14 @@ $transition-speed: 0.3s;
                 }
             }
         }
+
+        @container sidebar (max-width: #{footer.$stack-width}) {
+            --social-bar-height: calc(2 * var(--footer-row-height));
+
+            .socialBar {
+                @include footer.stacked;
+            }
+        }
     }
 
     .resizeHandle {
@@ -430,6 +438,7 @@ $transition-speed: 0.3s;
     transform: translate3d(0, 0, 0);
     contain: layout paint style;
 }
+
 html:not(:lang(zh-CN), :lang(zh-HK)) {
     .sidebar > .copyright {
         transform: translateY(1.5rem);
@@ -439,15 +448,15 @@ html:not(:lang(zh-CN), :lang(zh-HK)) {
     }
     .sidebar > .socialBar {
         transform: translateY(1.5rem);
-        > .socialLink[data-platform="qq"] {
+        .socialLink[data-platform="qq"] {
             max-width: 0%;
             margin-right: 0;
         }
     }
     .sidebarContent {
-        padding-bottom: calc(1.5rem + 15px + 40vh);
+        padding-bottom: calc(var(--drawer-bottom) - 0.25rem + 15px + 40vh);
     }
     .sidebar {
-        --drawer-bottom: 1.75rem;
+        --copyright-height: 0rem;
     }
 }

@@ -1,5 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import lookup from './lookup.json';
+import encodedLookup from './lookup.json';
+import { decodeLookup } from './lookupCodec.mjs';
+
+const lookup = decodeLookup(encodedLookup);
 
 beforeEach(() => vi.resetModules());
 
@@ -14,7 +17,7 @@ it('loads only the owning source shard for a shared point and reuses that result
 
 it('rejects missing points and ambiguous archive types without loading map data', async () => {
     const markers = await import('./index');
-    const ambiguous = Object.keys(lookup.archives).find((key) => (lookup.archives as Record<string, string | null>)[key] === null);
+    const ambiguous = Object.keys(lookup.archives).find((key) => lookup.archives[key] === null);
     expect(await markers.findMarkerById('not-a-point')).toBeNull();
     expect(await markers.findMarkerById('__proto__')).toBeNull();
     expect(await markers.findUniqueArchiveMarkerByType(ambiguous ?? '__proto__')).toBeNull();
@@ -39,7 +42,7 @@ it('keeps legacy storage IDs without exposing unregistered rows as user points',
 
 it('resolves a unique archive and a demonstration type without requesting the world', async () => {
     const markers = await import('./index');
-    const type = Object.keys(lookup.archives).find((key) => (lookup.archives as Record<string, string | null>)[key] !== null)!;
+    const type = Object.keys(lookup.archives).find((key) => lookup.archives[key] !== null)!;
     const point = await markers.findUniqueArchiveMarkerByType(type);
     expect(point?.type).toBe(type);
     expect(await markers.findFirstMarkerByType(type)).toBe(point);

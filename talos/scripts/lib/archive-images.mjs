@@ -1,0 +1,37 @@
+import { join } from 'node:path';
+
+export const archiveImages = Array.from({ length: 6 }, (_, index) =>
+    `files/images/reading_sm2l11m1_pic0${index + 1}.webp`,
+);
+
+export function archiveImagesPlugin() {
+    let publicDir;
+    return {
+        name: 'archive-images',
+        apply: 'build',
+        configResolved(config) {
+            publicDir = config.publicDir;
+        },
+        async generateBundle() {
+            const { default: sharp } = await import('sharp');
+            for (const fileName of archiveImages) {
+                const input = join(publicDir, fileName.slice(0, -'.webp'.length));
+                // Already-open archive pages resolve these PNG references to .webp.
+                const source = await sharp(input).webp({ lossless: true }).toBuffer();
+                this.emitFile({ type: 'asset', fileName, source });
+            }
+        },
+    };
+}
+
+export async function verifyArchiveImages(dir) {
+    const { default: sharp } = await import('sharp');
+    for (const file of archiveImages) {
+        try {
+            const { format } = await sharp(join(dir, file)).metadata();
+            if (format !== 'webp') throw new Error(`Expected WebP, got ${format}`);
+        } catch (error) {
+            throw new Error(`Missing or invalid archive WebP: ${file}. Rebuild the full site first.`, { cause: error });
+        }
+    }
+}

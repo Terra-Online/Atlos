@@ -33,7 +33,13 @@ export async function createProductionServer({ dist, port = 0, handleRequest }) 
         try {
             if (handleRequest && await handleRequest(request, response, artifact)) return;
             if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405); response.end(); return; }
+            if (artifact.info.apps.includes('layers') && url.pathname === '/layer') {
+                response.writeHead(302, { location: '/layer/' + url.search });
+                response.end();
+                return;
+            }
             let relative = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+            if (relative === 'layer/') relative = 'layer/index.html';
             if (!path.posix.extname(relative)) relative = relative.startsWith('me/') || relative === 'me' ? 'me/index.html'
                 : relative === 'intel' || relative.startsWith('intel/') ? 'intel/index.html' : relative === '' ? 'index.html' : relative;
             const candidate = path.resolve(root, relative);

@@ -1,8 +1,8 @@
 import L from 'leaflet';
 import { isRegionSwitching } from '@/services/map/regionLifecycle';
-import { MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
+import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { MarkerPainter, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
-import { markerClasses as classes } from '@/services/map/core/canvas/canvasMarkerStyle';
+import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
 import { canvasPadding } from '@/services/map/core/canvas/canvasViewport';
 import { SceneIcon, getMarkerState, setMarkerState } from '@/services/map/core/canvas/markerModel';
@@ -185,22 +185,7 @@ export class CanvasMarkerSurface {
     this.changed.add(entry); this.request();
   }
   private readOfficialStyles(loadFonts = true): void {
-    // A short-lived probe reads official typography and decoration styles once.
-    const probe = document.createElement('div'), sub = document.createElement('div');
-    probe.className = classes.markerInner; probe.dataset.tier = 'L1';
-    probe.style.cssText = 'position:absolute;visibility:hidden;width:32px;height:32px;pointer-events:none';
-    sub.className = classes.subIconContainer; probe.append(sub); this.map.getPane('markerPane')!.append(probe);
-    // Official canvas typography is slightly smaller; retain our centered line box.
-    // Read individual fields because the shorthand is empty with OpenType features.
-    const font = (style: CSSStyleDeclaration, scale: number) => `${style.fontStyle} ${style.fontWeight} ${parseFloat(style.fontSize) * scale}px ${style.fontFamily}`;
-    this.painter.font = font(getComputedStyle(probe, '::after'), 10.5 / 11);
-    const count = document.createElement('span'); count.className = classes.clusterCount;
-    probe.classList.add(classes.clusterMarker); probe.append(count);
-    this.painter.countFont = font(getComputedStyle(count), 11.5 / 12);
-    const url = (pseudo: string) => getComputedStyle(sub, pseudo).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1] ?? '';
-    this.painter.hoverDecoration = url('::before'); this.painter.selectedDecoration = url('::after');
-    probe.remove();
-    this.painter.preload(this.painter.hoverDecoration); this.painter.preload(this.painter.selectedDecoration);
+    readMarkerStyles(this.painter, this.map.getPane('markerPane')!);
     if (loadFonts && document.fonts) void Promise.all([
       document.fonts.load(this.painter.font, '0123456789BL'),
       document.fonts.load(this.painter.countFont, '0123456789'),
@@ -407,7 +392,8 @@ export class CanvasMarkerSurface {
     if (isRegionSwitching(this.map)) { this.full = true; return; }
     this.painter.beginFrame(now);
     for (const entry of this.pendingMotion) {
-      entry.offsetX?.to(0, now, 320); entry.offsetY?.to(0, now, 320); entry.reveal?.to(1, now, 160); entry.clusterUntil = now + 320;
+      entry.offsetX?.to(0, now, clusterTiming.move); entry.offsetY?.to(0, now, clusterTiming.move);
+      entry.reveal?.to(1, now, clusterTiming.reveal); entry.clusterUntil = now + clusterTiming.move;
     }
     this.pendingMotion.clear();
     for (const entry of this.changed) this.read(entry, now);
@@ -415,7 +401,7 @@ export class CanvasMarkerSurface {
     for (const ghost of this.ghosts.values()) if (!Number.isFinite(ghost.start)) ghost.start = now;
     if (this.ghosts.size) {
       this.full = true;
-      for (const [marker, ghost] of this.ghosts) if (now >= ghost.start + 320) {
+      for (const [marker, ghost] of this.ghosts) if (now >= ghost.start + clusterTiming.move) {
         this.batch?.release(ghost); this.ghosts.delete(marker);
       }
     }
@@ -545,7 +531,7 @@ export class CanvasMarkerSurface {
       if (this.ghosts.size) {
         const origin = this.map.getPixelOrigin().add(offset), scale = this.map.getZoomScale(this.map.getZoom(), 0);
         for (const ghost of this.ghosts.values()) {
-          const progress = ease((now - ghost.start) / 320, [0.6, 0, 0, 1]);
+          const progress = ease((now - ghost.start) / clusterTiming.move, curves.presto);
           const x = (ghost.base.x + (ghost.target.x - ghost.base.x) * progress) * scale - origin.x;
           const y = (ghost.base.y + (ghost.target.y - ghost.base.y) * progress) * scale - origin.y;
           ctx.globalAlpha = ghost.alpha * (1 - progress);
@@ -616,7 +602,7 @@ export class CanvasMarkerSurface {
     }
     const origin = this.map.getPixelOrigin().add(this.canvasOffset ?? L.point(0, 0)), scale = this.map.getZoomScale(this.map.getZoom(), 0);
     for (const ghost of this.ghosts.values()) {
-      const progress = ease((now - ghost.start) / 320, [0.6, 0, 0, 1]);
+      const progress = ease((now - ghost.start) / clusterTiming.move, curves.presto);
       batch.add(ghost, ghost.sprite, (ghost.base.x + (ghost.target.x - ghost.base.x) * progress) * scale - origin.x,
         (ghost.base.y + (ghost.target.y - ghost.base.y) * progress) * scale - origin.y, ghost.alpha * (1 - progress));
     }

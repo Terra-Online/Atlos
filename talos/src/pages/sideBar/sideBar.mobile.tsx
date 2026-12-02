@@ -12,6 +12,7 @@ import { Trigger } from '@/component/trigger/trigger';
 import { SidebarWindow } from './sidebarWindow';
 import { SidebarFilters, categoryCount } from './sidebarFilters';
 import Detail from '@/pages/detail/detail';
+import type { MapScope } from '@/services/routing/mapView';
 
 import { MARKER_TYPE_DICT } from '@/data/marker';
 import { useTranslateUI } from '@/locale';
@@ -25,13 +26,15 @@ interface SideBarProps {
   currentRegion: null;
   onToggle: (isOpen: boolean) => void;
   visible?: boolean;
+  clusterDisabled?: boolean;
+  onPreviewLayer?: (scope: MapScope) => void;
 }
 
 const SNAP0_FALLBACK = 64; // px
 const SNAP0_COLLAPSED_EXTRA = 16; // px
 const TOP_ROW_MIN_SEARCH_PX = 48;
 
-const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true }) => {
+const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true, clusterDisabled, onPreviewLayer }) => {
   const t = useTranslateUI();
   const { height: vh } = useAppViewport();
   const filterList = useFilter();
@@ -275,7 +278,7 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true }) => 
                 controls live outside the masked viewport so alpha masking cannot fade them. */}
             <div aria-hidden="true" style={{ height: topRowHeight || '3rem', flexShrink: 0 }} />
 
-            <Detail inline className={mobileStyles.mobileDetail} />
+            <Detail inline className={mobileStyles.mobileDetail} onPreviewLayer={onPreviewLayer} />
 
             {preparedCount > 0 && <div className={mobileStyles.filters}>
               <SidebarFilters preparedCount={preparedCount} mobile />
@@ -283,7 +286,7 @@ const SideBarMobile: React.FC<SideBarProps> = ({ onToggle, visible = true }) => 
             <AccountCard mobile />
           </div>
           <div className={mobileStyles.mobileTriggerBar}>
-            <Trigger isActive={trigCluster} onToggle={(v) => setTrigCluster(v)} label={t('trigger.clusterMode')} />
+            <Trigger isActive={trigCluster} onToggle={setTrigCluster} label={t('trigger.clusterMode')} disabled={clusterDisabled} />
             <Trigger isActive={trigBoundary} onToggle={(v) => setTrigBoundary(v)} label={t('trigger.boundaryMode')} />
             <Trigger isActive={trigOptimal} onToggle={(v) => setTrigOptimal(v)} label={t('trigger.labelName')} />
           </div>

@@ -182,7 +182,7 @@
       },
       "TA": {
         "name": "Область испытаний",
-        "short": "TA",
+        "short": "ОИ",
         "site": {
           "test_area_entrance": "Вход в область испытаний",
           "type_c_auxiliary_pillar_area_1": "Зона 1 вспомогательного столба типа C",
@@ -208,7 +208,7 @@
       },
       "SV": {
         "name": "Долина Залежи Клинков",
-        "short": "SV",
+        "short": "ДК",
         "site": {
           "leeward_trail": "Подветренная тропа",
           "west_gorge_path": "Путь западного ущелья",

@@ -6,6 +6,7 @@ import { REGION_DICT, SUBREGION_DICT } from '@/data/map';
 import { loadAllMarkers, type IMarkerData } from '@/data/marker';
 import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
 import { formatAbsoluteTime, formatRelativeTime, parseTimestamp } from '@/lib/format/time';
+import { plainRubyText } from '@/lib/i18n/ruby.js';
 import ConflictIcon from '@/assets/logos/conflict.svg?react';
 import styles from '@/component/shared/sync/conflict.module.scss';
 
@@ -80,8 +81,7 @@ const getSubregionLabel = (
         sub = fallback[subregionId] ? tGame(fallback[subregionId]) : undefined;
     }
 
-    const subText = typeof sub === 'string' && sub.trim() ? sub : subregionId;
-    return `${subText}`;
+    return typeof sub === 'string' && sub.trim() ? plainRubyText(sub) : subregionId;
 };
 
 const sourceLabel = (source: SyncConflictSource, t: (key: string) => string): string => {

@@ -32,8 +32,21 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); popover.restore(); useAuthStore.setState(auth, true); useMarkerStore.setState(markers, true); if (scrollTo) Object.defineProperty(HTMLElement.prototype, 'scrollTo', scrollTo); else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo'); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const type = async (text: string) => {
-    const editor = await screen.findByRole('textbox'); act(() => { editor.focus(); }); fireEvent.paste(editor, { clipboardData: { getData: () => text } });
-    await waitFor(() => expect(editor.textContent).toBe(text)); return editor;
+    const editor = await screen.findByRole('textbox');
+    await act(() => {
+        editor.focus();
+        return Promise.resolve();
+    });
+    const range = document.createRange();
+    range.selectNodeContents(editor.querySelector('p') ?? editor);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    fireEvent(document, new Event('selectionchange'));
+    fireEvent.paste(editor, { clipboardData: { getData: () => text } });
+    await waitFor(() => expect(editor.textContent).toBe(text));
+    return editor;
 };
 
 it('requires authentication for submission, then shows optimistic content and removes it with an actionable failure', async () => {

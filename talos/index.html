@@ -57,14 +57,14 @@
         "keywords": "<%= keywords %>"
       }
     </script>
-    <!-- Font preconnects for faster handshake -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <% if (cdnHost) { %>
-    <link rel="preconnect" href="<%= cdnHost %>" crossorigin />
+    <% if (cdnOrigin) { %>
+    <link rel="preconnect" href="<%= cdnOrigin %>" crossorigin />
     <% } %>
 
-    <!-- Load external font styles/scripts (migrated from SCSS @import) -->
+    <% if (preconnectGoogleFonts) { %>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <% } %>
     <link 
       rel="preload"
       href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@300..900&family=Noto+Sans+SC:wght@400..900&family=Noto+Sans+Thai:wght@300..900&family=Raleway:ital,wght@0,400;0,700;1,300;1,500&family=Roboto+Slab:wght@400;700&display=swap"

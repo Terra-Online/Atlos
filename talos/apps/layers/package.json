@@ -1,0 +1,20 @@
+{
+  "name": "@atlos/layers",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "type-check": "tsc --noEmit",
+    "test": "node --import ./test/styleTokens.ts --test test/*.test.ts",
+    "data": "node scripts/region/generate-region.mjs",
+    "dial:prepare": "node scripts/dial/prepare-dial.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "three-mesh-bvh": "0.9.18"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0"
+  }
+}

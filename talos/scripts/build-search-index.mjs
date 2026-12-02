@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { loadEffectiveMarkers } from './marker-data.mjs'
+import { DOC_FIELDS } from '../src/pages/search/docFields.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -41,22 +42,8 @@ const ALIAS_LOCALE_MAP = {
   'zh-HK': 'zh-TW',
 }
 
-const DOC_VERSION = 5
-const DOC_FIELDS = [
-  'docId',
-  'pointId',
-  'typeKey',
-  'typeMain',
-  'title',
-  'aliases',
-  'binderTokens',
-  'binderDisplay',
-  'regionKey',
-  'subregionId',
-  'body',
-  'cjk',
-]
-
+const MANIFEST_VERSION = 6
+const LOCALE_JSON = /^[a-z]{2,3}-[A-Z]{2}\.json$/
 const normalizeBinderKey = (s) =>
   String(s ?? '')
     .toLowerCase()
@@ -94,6 +81,17 @@ const makeCjkField = (...inputs) => {
 async function readJson(file) {
   const raw = await fs.readFile(file, 'utf8')
   return JSON.parse(raw)
+}
+
+async function writeAtomic(file, bytes) {
+  const temporary = `${file}.${randomUUID()}.tmp`
+  try {
+    await fs.writeFile(temporary, bytes, 'utf8')
+    await fs.rename(temporary, file)
+  } catch (error) {
+    await fs.rm(temporary, { force: true })
+    throw error
+  }
 }
 
 async function safeReadDir(dir) {
@@ -222,8 +220,19 @@ function getBodyForType(typeId, localeBodyMap, enBodyMap) {
   return ''
 }
 
-function compactDoc(doc) {
-  return DOC_FIELDS.map((field) => doc[field] ?? '')
+function columnarDocs(docs) {
+  const c = DOC_FIELDS.map((field) => {
+    const values = docs.map((doc) => doc[field] ?? '')
+    const dictionary = new Map()
+    const i = values.map((value) => {
+      if (!dictionary.has(value)) dictionary.set(value, dictionary.size)
+      return dictionary.get(value)
+    })
+    const raw = JSON.stringify(values)
+    const encoded = JSON.stringify({ d: [...dictionary.keys()], i })
+    return Buffer.byteLength(encoded) < Buffer.byteLength(raw) ? encoded : raw
+  })
+  return `{"v":2,"n":${docs.length},"c":[${c.join(',')}]}`
 }
 
 function buildMarkerDocs(markers, typeMap, alias, enAlias, localeBodyMap, enBodyMap, subregionRegionMap) {
@@ -319,7 +328,7 @@ function buildMarkerDocs(markers, typeMap, alias, enAlias, localeBodyMap, enBody
 }
 
 async function build() {
-  await fs.mkdir(OUT_DIR, { recursive: true })
+  await fs.mkdir(path.resolve(OUT_DIR, 'v2'), { recursive: true })
 
   const typeMap = await loadTypeMap()
   const subregionRegionMap = await loadSubregionRegionMap()
@@ -337,12 +346,15 @@ async function build() {
   }
 
   const indexManifest = {
-    version: DOC_VERSION,
+    version: MANIFEST_VERSION,
     locales: [],
     builtAt: new Date().toISOString(),
   }
 
-  for (const locale of LANGS) {
+  const v2ByDigest = new Map()
+  const v2Files = new Set()
+  // Prefer zh-TW as the canonical file when its payload is shared with zh-HK.
+  for (const locale of [...LANGS.filter((locale) => locale !== 'zh-HK'), 'zh-HK']) {
     const alias = allAlias.get(locale) ?? {}
     const localeBody = localizedBodyMap.get(locale) ?? new Map()
     const { docs, stats } = buildMarkerDocs(
@@ -355,16 +367,21 @@ async function build() {
       subregionRegionMap,
     )
 
-    const file = path.resolve(OUT_DIR, `${locale}.json`)
-    const serializedDocs = JSON.stringify(docs.map(compactDoc))
-    const revision = createHash('sha256').update(serializedDocs).digest('hex').slice(0, 16)
-    await fs.writeFile(file, serializedDocs, 'utf8')
-
+    const columnar = columnarDocs(docs)
+    const digest = createHash('sha256').update(columnar).digest('hex')
+    let file = v2ByDigest.get(digest)
+    if (!file) {
+      file = `v2/${locale}.json`
+      await writeAtomic(path.resolve(OUT_DIR, file), columnar)
+      v2ByDigest.set(digest, file)
+      v2Files.add(file)
+    }
     indexManifest.locales.push({
       locale,
-      file: `${locale}.json`,
-      revision,
-      format: 'array',
+      file,
+      revision: digest.slice(0, 16),
+      format: 'columnar',
+      version: 2,
       fields: DOC_FIELDS,
       stats,
     })
@@ -374,8 +391,18 @@ async function build() {
     )
   }
 
-  await fs.writeFile(path.resolve(OUT_DIR, 'index.json'), JSON.stringify(indexManifest), 'utf8')
-  console.log(`[search-index] wrote ${LANGS.length} locale files to public/search/docs`) 
+  indexManifest.locales.sort((a, b) => LANGS.indexOf(a.locale) - LANGS.indexOf(b.locale))
+  await writeAtomic(path.resolve(OUT_DIR, 'index.json'), JSON.stringify(indexManifest))
+  for (const file of await fs.readdir(OUT_DIR, { withFileTypes: true })) {
+    if (file.isFile() && LOCALE_JSON.test(file.name)) await fs.rm(path.resolve(OUT_DIR, file.name), { force: true })
+  }
+  for (const file of await fs.readdir(path.resolve(OUT_DIR, 'v2'), { withFileTypes: true })) {
+    const shard = `v2/${file.name}`
+    if (file.isFile() && LOCALE_JSON.test(file.name) && !v2Files.has(shard)) {
+      await fs.rm(path.resolve(OUT_DIR, shard), { force: true })
+    }
+  }
+  console.log(`[search-index] wrote ${v2Files.size} columnar shards for ${LANGS.length} locales to public/search/docs`)
 }
 
 build().catch((err) => {

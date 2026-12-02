@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import SideBar from './sideBar';
-import { useUiPrefsStore } from '@/store/uiPrefs';
+import { getDefaultSidebarWidth, useUiPrefsStore } from '@/store/uiPrefs';
 import { useMarkerStore } from '@/store/marker';
 import { installPointerCapture, installResizeObserver } from '../../../test-support/browser';
 import desktopStyles from '@/component/shared/siteShell/sideBar.module.scss';
@@ -24,7 +24,7 @@ beforeEach(() => { installResizeObserver(); restorePointer = installPointerCaptu
 afterEach(() => { cleanup(); restorePointer(); useUiPrefsStore.setState(prefs, true); useMarkerStore.setState(markers, true); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('prepares controls on intent, opens from the shared preference and notifies a desktop toggle once', async () => {
-    const toggle = vi.fn(); render(<SideBar currentRegion={null} onToggle={toggle} />);
+    const toggle = vi.fn(); const view = render(<SideBar currentRegion={null} onToggle={toggle} />);
     expect(screen.queryByLabelText('desktop-search')).toBeNull();
     const expand = screen.getByRole('button', { name: 'common.expand' }); fireEvent.focus(expand);
     await waitFor(() => expect(Number(screen.getByTestId('filters').getAttribute('data-count'))).toBeGreaterThan(0));
@@ -32,6 +32,12 @@ it('prepares controls on intent, opens from the shared preference and notifies a
     expect(screen.getByTestId('filters').getAttribute('data-count')).toBe('3');
     const trigger = screen.getByRole('button', { name: 'trigger.clusterMode' }); const before = trigger.getAttribute('aria-pressed'); fireEvent.click(trigger);
     expect(trigger.getAttribute('aria-pressed')).not.toBe(before);
+    const saved = useUiPrefsStore.getState().triggerCluster;
+    view.rerender(<SideBar currentRegion={null} onToggle={toggle} clusterDisabled />);
+    expect(trigger).toHaveProperty('disabled', true);
+    expect(trigger.getAttribute('aria-pressed')).toBe(String(saved));
+    fireEvent.click(trigger);
+    expect(useUiPrefsStore.getState().triggerCluster).toBe(saved);
     fireEvent.click(screen.getByRole('button', { name: 'common.collapse' })); expect(toggle).toHaveBeenLastCalledWith(false);
 });
 
@@ -45,9 +51,34 @@ it('resizes the desktop sidebar within viewport bounds and recomputes columns af
     expect(handle.hasPointerCapture(1)).toBe(false);
 });
 
+it.each([1440, 1920, 2560])('prepares three columns on first render at the default width for viewport %i', (viewport) => {
+    state.width = viewport;
+    useUiPrefsStore.setState({ sidebarOpen: true, sidebarWidth: getDefaultSidebarWidth(viewport) });
+
+    render(<SideBar currentRegion={null} onToggle={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'common.collapse' })).toBeTruthy();
+    const filters = screen.getByTestId('filters');
+    expect(filters.getAttribute('data-count')).toBe('3');
+    expect(filters.getAttribute('data-columns')).toBe('3');
+});
+
+it('switches to four columns when the sidebar reaches 700px', () => {
+    state.width = 2560;
+    useUiPrefsStore.setState({ sidebarOpen: true, sidebarWidth: 699 });
+    render(<SideBar currentRegion={null} onToggle={vi.fn()} />);
+    const filters = screen.getByTestId('filters');
+
+    expect(filters.getAttribute('data-columns')).toBe('3');
+    act(() => useUiPrefsStore.getState().setSidebarWidth(700, 800));
+    expect(filters.getAttribute('data-columns')).toBe('4');
+});
+
 it('raises the mobile drawer for a new query, preserves an already expanded drawer and hides the filter divider during search', async () => {
     expect(useUiPrefsStore.persist.hasHydrated()).toBe(true);
+    useUiPrefsStore.setState({ sidebarOpen: true });
     state.mobile = true; const view = render(<SideBar currentRegion={null} onToggle={vi.fn()} />);
+    expect(useUiPrefsStore.getState().mobileDrawerSnapIndex).toBe(0);
     expect(screen.getByTestId('detail').getAttribute('data-inline')).toBe('true');
     act(() => { useMarkerStore.getState().setSearchString('ore'); });
     expect(useUiPrefsStore.getState().mobileDrawerSnapIndex).toBe(1);

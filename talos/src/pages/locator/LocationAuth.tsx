@@ -6,7 +6,7 @@ import profileStyles from '@/component/shared/account/profile/profile.module.scs
 import { useTranslateUI } from '@/locale';
 import { agreePolicy } from '@/services/endfield';
 import { readEFTrackerConf, saveEFTrackerConf } from '@/services/endfield';
-import SklandIcon from '@/assets/images/UI/media/sklandicon.svg?react';
+import SklandIcon from '@/assets/images/UI/media/SklandIcon';
 import SkportIcon from '@/assets/images/UI/media/skporticon.svg?react';
 import { currentMode, disableSession } from '@/pages/locator/session';
 import { useLocatorStore } from '@/store/locator';

@@ -55,7 +55,8 @@ export class MarkerPainter {
   font = '700 10.5px sans-serif';
   countFont = '700 11.5px sans-serif';
   fontVersion = 0;
-  constructor(public ratio: number, private invalidate: (url: string) => void, private require2D?: () => void) {
+  constructor(public ratio: number, private invalidate: (url: string) => void, private require2D?: () => void,
+    private requireTextureAccess = Boolean(require2D)) {
     if (typeof WeakRef !== 'undefined') this.shared = new Map();
   }
   setRatio(ratio: number): void {
@@ -88,7 +89,7 @@ export class MarkerPainter {
       const image = new Image();
       image.decoding = 'async';
       image.fetchPriority = priority;
-      if (this.require2D) image.crossOrigin = 'anonymous';
+      if (this.requireTextureAccess) image.crossOrigin = 'anonymous';
       asset = { image, ready: false, used: 0 };
       this.assets.set(url, asset);
       const markReady = () => {

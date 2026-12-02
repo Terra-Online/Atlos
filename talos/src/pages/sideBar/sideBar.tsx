@@ -4,14 +4,17 @@ import { useIncrementLayoutVersion } from '@/store/uiPrefs';
 import { useLayoutEffect, useRef } from 'react';
 import Desktop from '@/pages/sideBar/sideBar.desktop';
 import Mobile from '@/pages/sideBar/sideBar.mobile';
+import type { MapScope } from '@/services/routing/mapView';
 
 interface SideBarProps {
     currentRegion: null;
     onToggle: (isOpen: boolean) => void;
     visible?: boolean;
+    clusterDisabled?: boolean;
+    onPreviewLayer?: (scope: MapScope) => void;
 }
 
-const SideBar = ({ currentRegion, onToggle, visible = true }: SideBarProps) => {
+const SideBar = ({ currentRegion, onToggle, visible = true, clusterDisabled, onPreviewLayer }: SideBarProps) => {
     const { isMobile } = useDevice();
     const ownerDocument = useAppDocument();
     const incrementLayoutVersion = useIncrementLayoutVersion();
@@ -44,9 +47,10 @@ const SideBar = ({ currentRegion, onToggle, visible = true }: SideBarProps) => {
     }, [incrementLayoutVersion, ownerDocument]);
 
     return isMobile ? (
-        <Mobile currentRegion={currentRegion} onToggle={onToggle} visible={visible} />
+        <Mobile currentRegion={currentRegion} onToggle={onToggle} visible={visible}
+            clusterDisabled={clusterDisabled} onPreviewLayer={onPreviewLayer} />
     ) : (
-        <Desktop currentRegion={currentRegion} onToggle={onToggle} visible={visible} />
+        <Desktop currentRegion={currentRegion} onToggle={onToggle} visible={visible} clusterDisabled={clusterDisabled} />
     );
 };
 

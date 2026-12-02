@@ -1,0 +1,68 @@
+import { expect, it } from 'vitest';
+import { layerPreviewUrl, mapViewUrl, readMapHistory, readMapScope, supportedMapView, writeMapHistory } from './mapView';
+import { readMapView } from './entry';
+
+const scope = { regionKey: 'Valley_4', subregionKey: 'VL_5' };
+
+it.each([
+    'https://opendfieldmap.cn/',
+    'https://opendfieldmap.org/layer/',
+    'https://satellite.opendfieldmap.org/satellite/',
+    'http://localhost:5173/',
+    'http://127.0.0.1:5177/',
+])('uses clean paths for each view when switching from %s', (source) => {
+    for (const [view, path] of [['map', '/'], ['satellite', '/satellite/'], ['layers', '/layer/']] as const) {
+        const url = mapViewUrl(view, { href: source });
+        expect(url.href).toBe(new URL(path, source).href);
+    }
+});
+
+it('keeps unrelated parameters and removes the previous view and point scope', () => {
+    const url = mapViewUrl('map', {
+        href: 'https://opendfieldmap.org/layer/?view=layers&r=VL&s=VL_5&x=abcdefg&auth_code=code',
+    });
+    expect(url.href).toBe('https://opendfieldmap.org/?auth_code=code');
+    expect(mapViewUrl('map', { href: 'https://layer.opendfieldmap.org/layer/' }).pathname).toBe('/layer/');
+});
+
+it('opens the Layers entry or its standalone dev entry without an explicit view', () => {
+    expect(readMapView(new URL('https://opendfieldmap.org/layer/'))).toBe('layers');
+    expect(readMapView(new URL('http://127.0.0.1:5177/'), 'layers')).toBe('layers');
+});
+
+it.each(['layer.opendfieldmap.cn', 'layer.opendfieldmap.org'])('opens Layers from %s without a redirect', (host) => {
+    expect(readMapView(new URL(`https://${host}/?r=WL`))).toBe('layers');
+    expect(readMapView(new URL(`https://${host}/?view=map&r=WL`))).toBe('map');
+    expect(readMapView(new URL(`https://${host}/?view=satellite&r=WL`))).toBe('satellite');
+    expect(readMapView(new URL(`https://${host}.example.com/`))).toBe('map');
+});
+
+it('restores the point with its exact subregion when opening a diorama preview', () => {
+    const target = { regionKey: 'Wuling', subregionKey: 'WL_4', pointId: '200100000001' };
+    const entry = layerPreviewUrl(target, { href: 'https://opendfieldmap.cn/satellite/?p=21' });
+    expect(entry.pathname).toBe('/layer/');
+    expect(entry.search).toBe('?s=WL_4&p=200100000001');
+    expect(readMapScope(entry.searchParams)).toEqual(target);
+    expect(readMapView(entry)).toBe('layers');
+    expect(mapViewUrl('satellite', entry).search).toBe('');
+});
+
+it('opens Layers for the Dijiang main deck', () => {
+    const target = { regionKey: 'Dijiang', subregionKey: 'DJ_1' };
+    const entry = layerPreviewUrl(target, { href: 'https://opendfieldmap.cn/' });
+    expect(readMapScope(entry.searchParams)).toEqual(target);
+    expect(supportedMapView(target.regionKey, readMapView(entry))).toBe('layers');
+});
+
+it('retains the Layers destination in history while dropping its launch parameters', () => {
+    window.history.replaceState({ extra: true }, '', '/layer/?r=VL&s=VL_5&p=3400010026');
+    try {
+        const target = { ...scope, pointId: '3400010026' };
+        writeMapHistory('layers', target);
+        expect(window.location.search).toBe('');
+        expect(readMapHistory(window.history.state)).toEqual({ view: 'layers', scope: target });
+        expect(window.history.state).toMatchObject({ extra: true });
+    } finally {
+        window.history.replaceState(null, '', '/');
+    }
+});

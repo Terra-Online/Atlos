@@ -5,6 +5,7 @@ export const curves = {
   moderato: [0.8, 0.2, 0.35, 0.7], standard: [0.4, 0, 0.2, 1],
   easeIn: [0.42, 0, 1, 1], easeOut: [0, 0, 0.58, 1],
 } satisfies Record<string, Curve>;
+export const clusterTiming = { move: 320, reveal: 160 };
 export function ease(t: number, [x1, y1, x2, y2]: Curve): number {
   if (t <= 0 || t >= 1) return Math.max(0, Math.min(1, t));
   const sample = (u: number, a: number, b: number) => 3 * (1 - u) ** 2 * u * a + 3 * (1 - u) * u * u * b + u ** 3;
@@ -16,11 +17,12 @@ export function ease(t: number, [x1, y1, x2, y2]: Curve): number {
   return sample((lo + hi) / 2, y1, y2);
 }
 export class Motion {
+  target: number;
   private from: number;
   private start = 0;
   private duration = 0;
   private curve: Curve = curves.presto;
-  constructor(public target: number) { this.from = target; }
+  constructor(target: number) { this.from = this.target = target; }
   copyTo(target: Motion): void {
     target.from = this.from; target.target = this.target; target.start = this.start;
     target.duration = this.duration; target.curve = this.curve;

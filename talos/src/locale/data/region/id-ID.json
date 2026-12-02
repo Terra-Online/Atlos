@@ -116,7 +116,7 @@
     "sub": {
       "WL": {
         "name": "Kota Wuling",
-        "short": "WL",
+        "short": "KW",
         "site": {
           "bugui_grove": "Belukar Bugui",
           "agricultural_test_site": "Lokasi Uji Agrikultur",
@@ -151,8 +151,8 @@
         }
       },
       "JY": {
-        "name": "Jingyu Valley",
-        "short": "JY",
+        "name": "Lembah Jingyu",
+        "short": "LJ",
         "site": {
           "treadway": "Jalur Jalan",
           "ecological_research_station": "Stasiun Penelitian Ekologi",
@@ -171,7 +171,7 @@
       },
       "QB": {
         "name": "Kampung Benteng Qingbo",
-        "short": "QB",
+        "short": "KB",
         "site": {
           "skyhold_ridge": "Punggungan Topang Langit",
           "ancestral_spring": "Mata Air Leluhur",
@@ -223,7 +223,7 @@
       },
       "YL": {
         "name": "Terusan Yinglung",
-        "short": "YL",
+        "short": "TY",
         "site": {
           "pass_side_canal": "Kanal Sisi Terusan",
           "odd_pine_ridge": "Bukit Pinus Aneh",

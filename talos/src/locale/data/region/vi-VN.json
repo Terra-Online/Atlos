@@ -4,7 +4,7 @@
     "sub": {
       "PL": {
         "name": "Cao Nguyên Năng Lượng",
-        "short": "PL",
+        "short": "NL",
         "site": {
           "old_dorms": "KTX Cũ",
           "originium_power_plant": "Nhà Máy Năng Lượng Originium",
@@ -21,7 +21,7 @@
       },
       "OL": {
         "name": "Khởi Nguồn Lodespring",
-        "short": "OL",
+        "short": "KN",
         "site": {
           "originium_passage": "Lối Đi Originium",
           "cradle_of_the_ages": "Chiếc Nôi Cổ Đại",
@@ -41,7 +41,7 @@
       },
       "OP": {
         "name": "Công Viên Khoa Học Originium",
-        "short": "OP",
+        "short": "CV",
         "site": {
           "control_center": "Trung Tâm Điều Khiển",
           "route_5": "Tuyến 5",
@@ -58,7 +58,7 @@
       },
       "AQ": {
         "name": "Mỏ Đá Aburrey",
-        "short": "AQ",
+        "short": "MĐ",
         "site": {
           "quarry_entrance": "Cổng Vào Mỏ Đá",
           "refuse_stockpile": "Khu Xử Lý Phế Liệu",
@@ -74,7 +74,7 @@
       },
       "VP": {
         "name": "Đèo Thung Lũng",
-        "short": "VP",
+        "short": "TL",
         "site": {
           "valley_fort": "Pháo Đài Thung Lũng",
           "arsenal": "Kho Vũ Khí",
@@ -86,7 +86,7 @@
       },
       "HB": {
         "name": "Trung Tâm",
-        "short": "HB",
+        "short": "TT",
         "site": {
           "logistics_platform": "Cảng Vận Chuyển",
           "rockhill_passage": "Lối Đi Đồi Đá",
@@ -116,7 +116,7 @@
     "sub": {
       "WL": {
         "name": "Thành Phố Võ Lăng",
-        "short": "WL",
+        "short": "VL",
         "site": {
           "bugui_grove": "Rừng Bất Quy",
           "agricultural_test_site": "Khu Thử Nghiệm Nông Nghiệp",
@@ -151,8 +151,8 @@
         }
       },
       "JY": {
-        "name": "Jingyu Valley",
-        "short": "JY",
+        "name": "Cảnh Ngọc Cốc",
+        "short": "CN",
         "site": {
           "treadway": "Lối Mòn",
           "ecological_research_station": "Trạm Nghiên Cứu Sinh Thái",
@@ -171,7 +171,7 @@
       },
       "QB": {
         "name": "Trại Thanh Ba",
-        "short": "QB",
+        "short": "TB",
         "site": {
           "skyhold_ridge": "Xà Chống Trời",
           "ancestral_spring": "Suối Tiền Nhân",
@@ -182,7 +182,7 @@
       },
       "TA": {
         "name": "Khu Thử Nghiệm",
-        "short": "TA",
+        "short": "TN",
         "site": {
           "test_area_entrance": "Lối Vào Khu Thử Nghiệm",
           "type_c_auxiliary_pillar_area_1": "Cột Phụ Loại C Khu 1",
@@ -208,7 +208,7 @@
       },
       "SV": {
         "name": "Cốc Tàng Kiếm",
-        "short": "SV",
+        "short": "TK",
         "site": {
           "leeward_trail": "Đường Mòn Khuất Gió",
           "west_gorge_path": "Lối Hẻm Núi Phía Tây",
@@ -223,7 +223,7 @@
       },
       "YL": {
         "name": "Đèo Yinglung",
-        "short": "YL",
+        "short": "ĐY",
         "site": {
           "pass_side_canal": "Kênh Dẫn Bên Sườn Đèo",
           "odd_pine_ridge": "Đồi Thông Kỳ Dị",

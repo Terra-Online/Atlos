@@ -1,5 +1,6 @@
 import fs from 'fs-extra';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 const TILE_FILE_RE = /^(-?\d+)_(-?\d+)(_[a-z0-9]+)?\.webp$/i;
 
@@ -23,6 +24,27 @@ export const collectClipFiles = async (clipsDir) => {
   return rawClipFiles
     .filter((relativePath) => relativePath !== 'index.html' && !relativePath.startsWith('_index/'))
     .sort((a, b) => a.localeCompare(b));
+};
+
+/** Use the tile keys and bytes that the build publishes for each source and region. */
+export const collectTileVersions = async (publicDir, isExcludedRegion) => {
+  const versions = {};
+  for (const source of ['clips', 'satellite']) {
+    const directory = path.join(publicDir, source);
+    if (!(await fs.pathExists(directory))) continue;
+    const hashes = new Map();
+    for (const file of (await collectClipFiles(directory)).sort()) {
+      const [region, zoom, filename, rest] = file.split('/');
+      if (rest || !/^\d+$/.test(zoom) || !TILE_FILE_RE.test(filename) || isExcludedRegion(region)) continue;
+      if (!hashes.has(region)) hashes.set(region, createHash('sha256'));
+      const bytes = await fs.readFile(path.join(directory, file));
+      hashes.get(region).update(`${file}\0`).update(createHash('sha256').update(bytes).digest());
+    }
+    versions[source] = Object.fromEntries(
+      [...hashes].map(([region, hash]) => [region, hash.digest().subarray(0, 8).toString('base64url')]),
+    );
+  }
+  return versions;
 };
 
 const toRanges = (values) => {

@@ -1,4 +1,6 @@
+import { sharedAssetsPlugin } from '../../scripts/lib/shared-assets.mjs';
 import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
+import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
@@ -52,13 +54,23 @@ export default defineConfig(async ({ command }) => {
         base: '/me/',
         envDir,
         plugins: [
+            faviconPlugin(),
             bundleReport('user-hub'),
+            sharedAssetsPlugin(assetsHost),
             htmlMetadataPlugin(),
             fontShardsPlugin('user-hub'),
             react(),
             svgr(),
             // Compact before publishing so CDN whitespace optimization preserves the release fingerprint.
-            ...(command === 'build' ? [createHtmlPlugin({ minify: true })] : []),
+            createHtmlPlugin({
+                minify: command === 'build',
+                inject: {
+                    data: {
+                        cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
+                        preconnectGoogleFonts: command === 'serve' || target === 'r2',
+                    },
+                },
+            }),
             ...(command === 'serve'
                 ? [
                       viteStaticCopy({

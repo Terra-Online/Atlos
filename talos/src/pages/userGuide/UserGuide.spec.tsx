@@ -23,7 +23,11 @@ vi.mock('react-joyride', async (original) => {
     } };
 });
 vi.mock('@/locale', () => ({ useTranslateUI: () => driver.t, i18nInitPromise: Promise.resolve() }));
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: driver.mobile }), useAppViewport: () => ({ width: 800, height: 600 }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: driver.mobile }),
+    useAppViewport: () => ({ width: 800, height: 600 }),
+}));
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(), findFirstMarkerByType: driver.target, loadAllMarkers: driver.markers }));
 const prefs = useUiPrefsStore.getState(), guide = useUserGuideStore.getState(), records = useUserRecordStore.getState();
 beforeEach(() => { vi.useFakeTimers(); driver.mobile = false; driver.props = null; driver.mounts = 0; driver.target.mockReset(); driver.target.mockResolvedValue(null); driver.markers.mockReset(); driver.markers.mockResolvedValue([]); useUiPrefsStore.setState({ isUserGuideOpen: false, forceHeadbarExpanded: null }); useUserGuideStore.setState({ stepCompleted: {} }); });

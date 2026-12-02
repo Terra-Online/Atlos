@@ -12,6 +12,8 @@
     "settings": "偏好设置"
   },
   "mapControls": {
+    "mainMap": "主图",
+    "layerPreview": "分层演示",
     "satellite": "卫星模式",
     "layerSelect": "图层选择",
     "locationTracking": "启用位置同步"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "箱庭预览",
       "title": "场景预览",
       "open": "在3D场景中查看位置"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "提出建议",
+    "body": "撰写建议正文",
+    "disclosure": "建议将发布于 OEM 的 <a href=\"{link}\"> Discord#suggestions</a>。<br><br>若您已登录，帖子也会显示您的 OEM UID 和昵称。",
+    "attachImage": "添加图片附件",
+    "attachmentCount": "最多可添加 10 张图片。",
+    "attachmentTotal": "图片总大小不能超过 24 MiB。",
+    "submit": "提交建议",
+    "sending": "正在发送到 Discord…",
+    "sent": "发布成功，感谢您的建议。",
+    "unconfirmed": "暂不能确认发帖是否成功。请查看 Discord 论坛，草稿已保留。",
+    "failed": "发送失败，草稿已保留，请稍后重试。",
+    "rateLimited": "提交过于频繁，请稍后再试。"
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "由 Observator 6 提供支持"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "你的提议<ticketTag>{ticket}</ticketTag>有<replyLink>新回复</replyLink> <authorTag>by {author}</authorTag>"
+    },
     "title": "消息通知",
     "tabs": {
       "community": "互动消息",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "指引提示",
     "welcome": "欢迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>这是您首次使用本地图，若您遇到任何问题，请点击右上角的<span class=\"keyword\">帮助</span>按钮，我们将为您提供详细的功能引导。</p>",
-    "sidebarToggle": "点击以展开<span class=\"keyword\">侧边栏</span>。<br>侧边栏包括您最常用的点位筛选器，以及与点位显示密切相关的开关。",
+    "sidebarToggle": "点击此按钮可显示或隐藏<span class=\"keyword\">侧边栏</span>。<br>侧边栏包括您最常用的点位筛选器，以及与点位显示密切相关的开关。",
     "search": "您可以用<span class=\"keyword\">游戏本体支持的语言</span>搜索需要检视的点位，并且在搜索结果中选中它们。",
     "filterContainer": "同类型的点位会归类在同一个<span class=\"keyword\">筛选器</span>中。<br>点击以展开对应类型的点位列表。",
     "filterSort": "按住筛选器左侧的ICON，其将进入<span class=\"keyword\">拖拽状态</span>。<br>您可以根据自己的需要排序对您重要的筛选器。",
@@ -507,6 +527,9 @@
     "confirm": "确认",
     "confirmAgain": "再次点击确认",
     "loading": "加载中⋯",
+    "releaseAvailable": "新版本已发布。",
+    "reload": "刷新",
+    "reloadPage": "刷新页面",
     "enable": "启用",
     "disable": "禁用",
     "expand": "展开",

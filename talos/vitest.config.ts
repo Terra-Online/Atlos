@@ -13,12 +13,15 @@ export default defineConfig({
     resolve: {
         alias: {
             '@': fileURLToPath(new URL('./src', import.meta.url)),
+            '@dial-runtime': fileURLToPath(new URL('./apps/layers/src/dial/dialRuntimeStub.ts', import.meta.url)),
         },
     },
     test: {
         environment: 'jsdom',
         include: tests,
         setupFiles: ['./vitest.setup.ts'],
+        // These CSS Module exports are read as colors by Three.js during map startup.
+        css: { include: /apps\/layers\/src\/styles\/tokens\.module\.scss$/ },
         // Opt-in via `vitest run --coverage`; the default test task stays fast.
         coverage: {
             provider: 'v8',

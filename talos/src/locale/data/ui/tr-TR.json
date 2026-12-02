@@ -12,6 +12,8 @@
     "settings": "Tercihler"
   },
   "mapControls": {
+    "mainMap": "Ana harita",
+    "layerPreview": "Katmanlı önizleme",
     "satellite": "Uydu modu",
     "layerSelect": "Katman seçimi",
     "locationTracking": "Konum Senkronizasyonu"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D önizleme",
       "title": "Sahne önizlemesi",
       "open": "Konumu 3D sahnede görüntüle"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Öneriler",
+    "body": "Önerinizi yazın",
+    "disclosure": "Öneriniz OEM’in <a href=\"{link}\">Discord forumunda</a> yayımlanacak.<br><br>Oturum açtıysanız gönderide OEM kimliğiniz ve takma adınız da görünecek.",
+    "attachImage": "Görsel ekle",
+    "attachmentCount": "En fazla 10 görsel ekleyebilirsiniz.",
+    "attachmentTotal": "Görsellerin toplam boyutu 24 MiB’ı aşmamalıdır.",
+    "submit": "Öneriyi gönder",
+    "sending": "Discord’a gönderiliyor…",
+    "sent": "Öneriniz yayımlandı. Teşekkürler!",
+    "unconfirmed": "Yayımlama doğrulanamadı. Discord forumunu kontrol edin. Taslağınız duruyor.",
+    "failed": "Öneriniz yayımlanamadı. Taslağınız duruyor. Lütfen daha sonra tekrar deneyin.",
+    "rateLimited": "Kısa sürede çok fazla gönderim yaptınız. Lütfen daha sonra tekrar deneyin."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Observator 6 tarafından desteklenmektedir"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Önerinize <ticketTag>{ticket}</ticketTag> <authorTag>{author} tarafından</authorTag> <replyLink>yeni bir yanıt</replyLink> verildi"
+    },
     "title": "Bildirimler",
     "tabs": {
       "community": "Etkileşimler",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "Rehber İpucu",
     "welcome": "<span class=\"keyword\">Open Endfield Map</span>'e hoş geldiniz.<br>Bu haritayı ilk kez kullanıyorsunuz. Herhangi bir sorunla karşılaşırsanız sağ üst köşedeki <span class=\"keyword\">Yardım</span> düğmesine tıklayın; size özellikler hakkında ayrıntılı bir rehber sunacağız.</p>",
-    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> genişletmek için tıklayın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
+    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> göstermek veya gizlemek için bu düğmeyi kullanın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
     "search": "Oyunda desteklenen dilleri kullanarak arama yapabilirsiniz.",
     "filterContainer": "Aynı türdeki işaretçiler bir <span class=\"keyword\">filtrede</span> gruplandırılır.",
     "filterSort": "<span class=\"keyword\">Sürükle modu</span> için filtrenin solundaki SİMGE'ye basılı tutun.",
@@ -507,6 +527,9 @@
     "confirm": "Onayla",
     "confirmAgain": "Onaylamak için tekrar tıklayın",
     "loading": "Yükleniyor...",
+    "releaseAvailable": "Yeni bir sürüm mevcut.",
+    "reload": "Yenile",
+    "reloadPage": "Sayfayı yenile",
     "enable": "Etkinleştir",
     "disable": "Devre Dışı Bırak",
     "expand": "Genişlet",

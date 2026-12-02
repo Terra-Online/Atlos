@@ -32,12 +32,14 @@ interface UserGuideProps {
     map?: L.Map;
     visible?: boolean;
     onReady?: () => void;
+    keepRegion?: boolean;
+    initialMobile?: boolean;
 }
 
-const UserGuide = ({ map, visible = true, onReady }: UserGuideProps) => {
+const UserGuide = ({ map, visible = true, onReady, keepRegion = false, initialMobile }: UserGuideProps) => {
     const { isMobile } = useDevice();
     const { width: viewportWidth, height: viewportHeight } = useAppViewport();
-    const initialGuideDeviceRef = useRef<'mobile' | 'desktop'>(isMobile ? 'mobile' : 'desktop');
+    const initialGuideMobile = useRef(initialMobile ?? isMobile).current;
     const isUserGuideOpen = useIsUserGuideOpen();
     const setIsUserGuideOpen = useSetIsUserGuideOpen();
     const setForceRegionSubOpen = useSetForceRegionSubOpen();
@@ -51,12 +53,12 @@ const UserGuide = ({ map, visible = true, onReady }: UserGuideProps) => {
     const replaceUserGuideStepCompleted = useReplaceUserGuideStepCompleted();
 
     useEffect(() => {
-        if (!isUserGuideOpen) return;
+        if (!isUserGuideOpen || keepRegion) return;
         const regionState = useRegion.getState();
         if (regionState.currentRegionKey !== DEFAULT_REGION) {
             regionState.setCurrentRegion(DEFAULT_REGION);
         }
-    }, [isUserGuideOpen]);
+    }, [isUserGuideOpen, keepRegion]);
 
     const [showIntro, setShowIntro] = useState(true);
     const guideEpoch = useRef(0);
@@ -165,7 +167,7 @@ const UserGuide = ({ map, visible = true, onReady }: UserGuideProps) => {
 
     const didAutoOpenRef = useRef(false);
     const wasOpenRef = useRef(false);
-    const deviceMatchesInitialGuide = initialGuideDeviceRef.current === (isMobile ? 'mobile' : 'desktop');
+    const deviceMatchesInitialGuide = initialGuideMobile === isMobile;
 
     const firstIncompleteIndex = useCallback((candidateSteps = detailSteps): number => {
         for (let i = 0; i < candidateSteps.length; i++) {

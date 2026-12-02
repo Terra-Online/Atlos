@@ -7,7 +7,7 @@ import useRegion from '@/store/region';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { loadMapSupplements, type Wall } from '@/data/marker/supplements';
 import { useMapSupplements } from '@/pages/map/behaviorOverlay/useMapSupplements';
-import { wallScene, wallStroke, wallScreenSegment, type BehaviorScene } from '@/pages/map/behaviorOverlay/behaviorScene';
+import { wallScene, wallStroke, wallScreenSegment, type BehaviorScene } from '@/services/map/behaviorScene';
 
 vi.mock('@/data/marker/supplements', () => ({ loadMapSupplements: vi.fn() }));
 

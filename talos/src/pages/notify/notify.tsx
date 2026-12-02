@@ -1,6 +1,7 @@
 import { EntryButton } from '@/component/button/EntryButton';
 import { useFontRegion } from '@/locale/useFontRegion';
 import Feed from '@/component/feed/Feed';
+import { ContactSupport } from '@/component/shared/contact/ContactSupport';
 import React, {
     useCallback,
     useEffect,
@@ -11,6 +12,7 @@ import React, {
 } from 'react';
 import Modal from '@/component/modal/modal';
 import { TabView, type TabViewItem } from '@/component/tabView';
+import { formatIcuMessage } from '@/locale/messageFormat';
 import { useAuthStore } from '@/store/auth';
 import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
 import {
@@ -20,6 +22,7 @@ import {
 } from '@/data/marker';
 import { SUBREGION_DICT } from '@/data/map';
 import { formatRelativeTime, parseTimestamp } from '@/lib/format/time';
+import { plainRubyText } from '@/lib/i18n/ruby.js';
 import { navigateToMarkerId, type MarkerContentTarget } from '@/services/map';
 import { useDevice } from '@/platform/device';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
@@ -30,9 +33,11 @@ import {
     markNotificationsRead,
     NOTIFICATION_CATEGORIES,
     notificationCategoryForType,
+    readFeedbackReply,
     type NotificationCategory,
     type NotificationItem,
     subscribeNotificationLive,
+    syncNotifications,
     applyNotificationRead,
     type NotificationReadUpdate,
     type NotificationLiveUpdate,
@@ -42,10 +47,6 @@ import NotificationIcon from '@/assets/logos/group.svg?react';
 import CheckAllIcon from '@/assets/logos/collectall.svg?react';
 import CommunityIcon from '@/assets/logos/reply.svg?react';
 import ModerationIcon from '@/assets/logos/moderator.svg?react';
-import GitHubLogo from '@/assets/images/UI/media/github.svg?react';
-import DiscordLogo from '@/assets/images/UI/media/discord.svg?react';
-import SklandLogo from '@/assets/images/UI/media/skland.svg?react';
-import SkportLogo from '@/assets/images/UI/media/skport.svg?react';
 import {
     formatNotificationMessage,
     type NotificationSubjectKind,
@@ -54,8 +55,10 @@ import {
 import {
     createNotificationReadBatcher,
     createNotificationVisibilityObserver,
+    NOTIFICATION_READ_BATCH_SIZE,
     type NotificationReadBatcher,
 } from '@/pages/notify/notificationRead';
+import { notificationCards, type CardItem } from '@/pages/notify/notificationCards';
 import styles from '@/pages/notify/notify.module.scss';
 import { useNearViewport } from '@/lib/dom/useNearViewport';
 import { retryLoad } from '@/lib/async/retryLoad';
@@ -79,13 +82,6 @@ interface PendingPage {
     changes: (NotificationReadUpdate | NotificationLiveUpdate)[];
 }
 
-interface SocialLink {
-    icon: React.FC<React.SVGProps<SVGSVGElement>>;
-    url: string;
-    name: string;
-    platform: 'discord' | 'github' | 'skland' | 'skport';
-}
-
 const EMPTY_UNREAD: NotificationUnreadCounts = {
     system: 0,
     community: 0,
@@ -99,33 +95,6 @@ const emptyFeed = (): CategoryFeed => ({
     loadingMore: false,
     error: false,
 });
-
-const SOCIAL_LINKS: SocialLink[] = [
-    {
-        icon: DiscordLogo,
-        url: 'https://discord.gg/BFMAKZSUG7',
-        name: 'Discord',
-        platform: 'discord',
-    },
-    {
-        icon: GitHubLogo,
-        url: 'https://github.com/Terra-Online/Atlos',
-        name: 'GitHub',
-        platform: 'github',
-    },
-    {
-        icon: SklandLogo,
-        url: 'https://www.skland.com/profile?id=2730585909766',
-        name: 'Skland',
-        platform: 'skland',
-    },
-    {
-        icon: SkportLogo,
-        url: 'https://www.skport.com/profile?id=3182563593139&cate=2',
-        name: 'Skport',
-        platform: 'skport',
-    },
-];
 
 const NotificationEmptyState = ({
     children,
@@ -159,49 +128,41 @@ const interpolateSimpleNodes = (
 
 const updateItemReadState = (
     items: NotificationItem[],
-    id: string,
+    ids: Set<string>,
 ): NotificationItem[] => {
     const readAt = new Date().toISOString();
     return items.map((item) => {
-        if (item.id === id) {
-            return {
-                ...item,
-                readAt: item.readAt ?? readAt,
-                messages: item.messages.map((message) => ({
-                    ...message,
-                    readAt: message.readAt ?? readAt,
-                })),
-            };
-        }
+        if (!ids.has(item.id)) return item;
         return {
             ...item,
-            messages:
-                item.messages.length > 0
-                    ? updateItemReadState(item.messages, id)
-                    : item.messages,
+            readAt: item.readAt ?? readAt,
+            messages: item.messages.map((message) => ({
+                ...message,
+                readAt: message.readAt ?? readAt,
+            })),
         };
     });
 };
+
+const notificationCreatedAtMs = (item: NotificationItem): number =>
+    parseTimestamp(item.createdAt)?.getTime() ?? 0;
+
+const newestFirst = (left: NotificationItem, right: NotificationItem): number =>
+    notificationCreatedAtMs(right) - notificationCreatedAtMs(left);
 
 const mergeItems = (
     current: NotificationItem[],
     incoming: NotificationItem[],
 ): NotificationItem[] => {
     const ids = new Set(current.map((item) => item.id));
-    return [...current, ...incoming.filter((item) => !ids.has(item.id))];
+    return [...current, ...incoming.filter((item) => !ids.has(item.id))].sort(newestFirst);
 };
-
-const notificationCreatedAtMs = (item: NotificationItem): number =>
-    parseTimestamp(item.createdAt)?.getTime() ?? 0;
 
 const upsertItem = (
     items: NotificationItem[],
     incoming: NotificationItem,
 ): NotificationItem[] =>
-    [incoming, ...items.filter((item) => item.id !== incoming.id)].sort(
-        (left, right) =>
-            notificationCreatedAtMs(right) - notificationCreatedAtMs(left),
-    );
+    [incoming, ...items.filter((item) => item.id !== incoming.id)].sort(newestFirst);
 
 const markerPromiseCache = new Map<string, Promise<IMarkerData | null>>();
 
@@ -243,6 +204,10 @@ const NotificationMessage = ({
     const t = useTranslateUI();
     const tGame = useTranslateGame();
     const locale = useLocale();
+    const feedbackReply = item.type === 'community.feedback.reply'
+        ? readFeedbackReply(item.payload.feedbackReply)
+        : null;
+    const feedbackTitle = feedbackReply ? t('notification.feedbackReply.title') : '';
     const markerId = item.target.markerId;
     const [marker, setMarker] = useState<IMarkerData | null>(null);
     const kind = item.payload.kind;
@@ -285,14 +250,17 @@ const NotificationMessage = ({
     const translatedSubregionName = subregionKey ? tGame(subregionKey) : '';
     const subregionName =
         translatedSubregionName && translatedSubregionName !== subregionKey
-            ? translatedSubregionName
+            ? plainRubyText(translatedSubregionName)
             : '';
     const pointLabel = pointName
         ? formatPointName(pointName, subregionName, locale)
         : '';
     const fontRef = useFontRegion([
-        { faces: ['h', 'm'], text: translatedSubject, localized: 'ui' },
-        { faces: ['m'], text: pointLabel, localized: 'game' },
+        { faces: ['h', 'm'], text: feedbackReply ? feedbackTitle : translatedSubject, localized: 'ui' },
+        feedbackReply
+            ? { faces: ['m'], text: feedbackReply.authorName }
+            : { faces: ['m'], text: pointLabel, localized: 'game' },
+        { faces: ['r'], text: feedbackReply?.body ?? '' },
     ], { scope: 'background' });
     const countValue = Number(item.payload.messageCount);
     const count =
@@ -314,6 +282,29 @@ const NotificationMessage = ({
         });
         return () => { controller.abort(); };
     }, [active, markerId]);
+
+    if (feedbackReply) {
+        const { ticket, guildId, threadId, messageId, authorName, body } = feedbackReply;
+        const displayedTicket = `[${ticket.startsWith('#') ? ticket : `#${ticket}`}]`;
+        const href = `https://discord.com/channels/${guildId}/${threadId}/${messageId}`;
+        const title = formatIcuMessage<React.ReactNode>(feedbackTitle, locale, {
+            ticket: displayedTicket,
+            author: <bdi>{authorName}</bdi>,
+            ticketTag: (parts) => <bdi className={styles.replyTicket} dir="ltr">{parts}</bdi>,
+            replyLink: (parts) => (
+                <a className={styles.keyword} href={href} target="_blank" rel="noopener noreferrer">
+                    {parts}
+                </a>
+            ),
+            authorTag: (parts) => <span className={styles.replyAuthor}>{parts}</span>,
+        });
+        return (
+            <div ref={fontRef} className={`${styles.messageText} ${styles.feedbackReply}`}>
+                <div className={styles.replyTitle}>{React.Children.toArray(title)}</div>
+                {body && <span className={styles.replyBody}>{body}</span>}
+            </div>
+        );
+    }
 
     const canNavigate = Boolean(markerId) && !item.isMultiMsg;
     const renderSubject = (parts: React.ReactNode[]) =>
@@ -353,12 +344,12 @@ const NotificationMessage = ({
 };
 
 interface NotificationCardProps {
-    item: NotificationItem;
+    item: CardItem;
     active: boolean;
     expanded: boolean;
-    onToggle: (item: NotificationItem) => void;
-    onRead: (item: NotificationItem) => void;
-    onNavigate: (item: NotificationItem, readItem?: NotificationItem) => void;
+    onToggle: (item: CardItem) => void;
+    onRead: (item: CardItem) => void;
+    onNavigate: (item: NotificationItem, readItem?: CardItem) => void;
 }
 
 const NotificationCard = ({
@@ -495,6 +486,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
     const [markingAll, setMarkingAll] = useState(false);
     const [syncVersion, setSyncVersion] = useState(0);
     const handledSyncVersionRef = useRef(0);
+    const inboxSyncRef = useRef<{ done: Promise<void>; canceled: boolean } | null>(null);
     // Only the latest request in each category can update its feed.
     const pendingPages = useRef<Record<NotificationCategory, PendingPage | null>>({
         community: null,
@@ -542,6 +534,13 @@ const NotifyModal: React.FC<NotifyProps> = ({
                 },
             }));
             try {
+                const sync = inboxSyncRef.current;
+                if (sync) {
+                    await sync.done;
+                    if (sync.canceled ||
+                        !isCurrentSession(startSessionRevision, sessionVersion) ||
+                        pendingPages.current[category] !== page) return;
+                }
                 const result = await listNotifications(category, {
                     cursor,
                     limit: 20,
@@ -637,9 +636,26 @@ const NotifyModal: React.FC<NotifyProps> = ({
             publishUnread(EMPTY_UNREAD);
             return;
         }
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 5_000);
+        const sync = {
+            canceled: false,
+            // Older workers have no /sync route. Keep loading their inbox on failure.
+            done: syncNotifications(controller.signal).catch(() => undefined).finally(() => {
+                window.clearTimeout(timeout);
+                if (inboxSyncRef.current === sync) inboxSyncRef.current = null;
+            }),
+        };
+        inboxSyncRef.current = sync;
         void Promise.all(
             NOTIFICATION_CATEGORIES.map((category) => loadCategory(category)),
         );
+        return () => {
+            sync.canceled = true;
+            if (inboxSyncRef.current === sync) inboxSyncRef.current = null;
+            window.clearTimeout(timeout);
+            controller.abort();
+        };
         // Initial loads do not consume a cursor from the captured feed state.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, sessionUid, sessionVersion]);
@@ -688,16 +704,18 @@ const NotifyModal: React.FC<NotifyProps> = ({
     }, [loadCategory, open, syncVersion]);
 
     const handleRead = useCallback(
-        (item: NotificationItem) => {
+        (item: CardItem) => {
             if (
                 item.readAt ||
                 !sessionUser ||
                 markingAll ||
-                readIdsRef.current.has(item.id)
-                || !isCurrentSession(sessionRevisionRef.current, sessionVersion)
+                !isCurrentSession(sessionRevisionRef.current, sessionVersion)
             )
                 return;
-            readIdsRef.current.add(item.id);
+            const ids = (item.memberIds ?? [item.id]).filter((id) => !readIdsRef.current.has(id));
+            if (ids.length === 0) return;
+            for (const id of ids) readIdsRef.current.add(id);
+            const readIds = new Set(ids);
             const category = notificationCategoryForType(item.type);
             setFeeds((current) => ({
                 ...current,
@@ -705,27 +723,30 @@ const NotifyModal: React.FC<NotifyProps> = ({
                     ...current[category],
                     items: updateItemReadState(
                         current[category].items,
-                        item.id,
+                        readIds,
                     ),
                 },
             }));
             const batcher = readBatcherRef.current;
-            if (batcher) batcher.enqueue(category, item.id);
-            else {
+            if (batcher) {
+                for (const id of ids) batcher.enqueue(category, id);
+            } else {
                 const sessionRevision = sessionRevisionRef.current;
                 const revision = liveRevisionRef.current;
-                void markNotificationsRead(category, [item.id])
-                    .then((nextUnread) => {
+                void (async () => {
+                    for (let offset = 0; offset < ids.length; offset += NOTIFICATION_READ_BATCH_SIZE) {
+                        if (!isCurrentSession(sessionRevision, sessionVersion)) return;
+                        const nextUnread = await markNotificationsRead(category, ids.slice(offset, offset + NOTIFICATION_READ_BATCH_SIZE));
                         if (isCurrentSession(sessionRevision, sessionVersion) && revision === liveRevisionRef.current) publishUnread(nextUnread);
-                    })
-                    .catch(() => undefined);
+                    }
+                })().catch(() => undefined);
             }
         },
         [isCurrentSession, markingAll, publishUnread, sessionUser, sessionVersion],
     );
 
     const handleToggle = useCallback(
-        (item: NotificationItem) => {
+        (item: CardItem) => {
             handleRead(item);
             setExpandedIds((current) => {
                 const next = new Set(current);
@@ -738,7 +759,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
     );
 
     const handleNavigate = useCallback(
-        (item: NotificationItem, readItem = item) => {
+        (item: NotificationItem, readItem: CardItem = item) => {
             const markerId = item.target.markerId;
             if (!markerId) return;
             const submissionId = item.target.submissionId?.trim();
@@ -827,7 +848,8 @@ const NotifyModal: React.FC<NotifyProps> = ({
         [t, unread.community, unread.system],
     );
     const activeFeed = feeds[activeCategory];
-    const hasMessages = activeFeed.items.length > 0;
+    const cards = useMemo(() => notificationCards(activeFeed.items), [activeFeed.items]);
+    const hasMessages = cards.length > 0;
     useNearViewport({
         rootRef: notificationListRef,
         targetRef: loadMoreRef,
@@ -849,7 +871,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
             return undefined;
 
         const unreadItems = new Map(
-            activeFeed.items
+            cards
                 .filter((item) => !item.readAt)
                 .map((item) => [item.id, item]),
         );
@@ -871,7 +893,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
         return () => visibilityObserver.disconnect();
     }, [
         activeCategory,
-        activeFeed.items,
+        cards,
         activeFeed.loading,
         handleRead,
         markingAll,
@@ -947,7 +969,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
                         </NotificationEmptyState>
                     ) : (
                         <>
-                            {activeFeed.items.map((item) => (
+                            {cards.map((item) => (
                                 <NotificationCard
                                     key={item.id}
                                     item={item}
@@ -980,29 +1002,7 @@ const NotifyModal: React.FC<NotifyProps> = ({
                     )}
                 </Feed>
 
-                <div className={styles.supportDivider}>
-                    <span>{t('notification.support')}</span>
-                </div>
-                <nav
-                    className={styles.socialLinks}
-                    aria-label={t('notification.support')}
-                >
-                    {SOCIAL_LINKS.map((link) => {
-                        const Icon = link.icon;
-                        return (
-                            <a
-                                key={link.name}
-                                href={link.url}
-                                target='_blank'
-                                rel='noopener noreferrer'
-                                aria-label={`${t('notification.visit')} ${link.name}`}
-                                data-platform={link.platform}
-                            >
-                                <Icon aria-hidden='true' />
-                            </a>
-                        );
-                    })}
-                </nav>
+                <ContactSupport />
             </div>
         </Modal>
     );

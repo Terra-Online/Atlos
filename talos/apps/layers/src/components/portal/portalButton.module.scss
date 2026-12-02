@@ -1,0 +1,154 @@
+@use '@/styles/curves.scss' as curves;
+@use '@/styles/palette.scss' as palette;
+@use '../../styles/tokens.module.scss' as tokens;
+
+.portalTarget {
+    outline: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    touch-action: none;
+
+    &:focus, &:focus-visible { outline: none; }
+
+    --portal-corner: #{tokens.$portal-corner-day};
+    --portal-ink: #{tokens.$portal-ink-day};
+    --portal-highlight: #{palette.$secondary-accent-4};
+    --portal-arrow-highlight-1: #{palette.$secondary-accent-5};
+    --portal-arrow-highlight-2: #{palette.$secondary-accent-4};
+    --portal-arrow-highlight-3: #{palette.$secondary-accent-3};
+    --portal-arrow-travel: 8px;
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform: translate3d(-50%, -12px, 0);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: max-content;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--portal-ink);
+    font: 12px / 18px sans-serif;
+    pointer-events: auto;
+    cursor: pointer;
+    transition: color 180ms curves.$standard-curve;
+
+    &:hover, &:focus-visible, &[data-hovered='true'] {
+        color: var(--portal-highlight);
+
+        .portalArrow > i {
+            transform: translateX(var(--portal-arrow-travel));
+            background-color: var(--portal-arrow-highlight);
+        }
+    }
+}
+
+:global([data-theme='dark']) .portalTarget,
+[id='map'][data-layer-world='dial'] .portalTarget {
+    --portal-corner: #{tokens.$portal-ink-night};
+    --portal-ink: #{tokens.$portal-ink-night};
+    --portal-highlight: #{palette.$primary-accent-4};
+    --portal-arrow-highlight-1: #{palette.$primary-accent-4};
+    --portal-arrow-highlight-2: #{palette.$primary-accent-3};
+    --portal-arrow-highlight-3: #{palette.$primary-accent-2};
+}
+
+[id='map'][data-layer-world='dial'] .portalTarget {
+    --portal-label-bg: #{rgba(palette.$black-1, .82)};
+}
+
+.portalArrowSlot {
+    display: grid;
+    place-items: center;
+    height: 24px;
+    margin-bottom: 4px;
+    filter: drop-shadow(0 1px 1.5px rgba(palette.$black-0, .35));
+}
+
+.portalArrow {
+    display: flex;
+    align-items: center;
+    padding-inline: 3px;
+
+    > i {
+        --portal-arrow-highlight: var(--portal-arrow-highlight-1);
+        flex: 0 0 13.5px;
+        height: 15.6px;
+        clip-path: polygon(0 0, 100% 50%, 0 100%);
+        background-color: tokens.$portal-arrow-first;
+        transition: transform 300ms, background-color 300ms;
+        transition-delay: 160ms;
+    }
+
+    > i:nth-child(2) {
+        --portal-arrow-highlight: var(--portal-arrow-highlight-2);
+        background-color: tokens.$portal-arrow-second;
+        transition-delay: 80ms;
+    }
+
+    > i:nth-child(3) {
+        --portal-arrow-highlight: var(--portal-arrow-highlight-3);
+        background-color: tokens.$portal-arrow-third;
+        transition-delay: 0ms;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .portalTarget {
+        --portal-arrow-travel: 0px;
+        transition: none;
+    }
+
+    .portalArrow > i { transition: none; }
+}
+
+.portalLabel {
+    position: relative;
+    padding: 3px 16px;
+    white-space: nowrap;
+    background-color: var(--portal-label-bg, var(--sidebar-bg));
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+    box-shadow: 0 2px 6px rgba(tokens.$portal-shadow, .24);
+
+    > span {
+        display: block;
+        font-family: 'HMSans_EN', 'HMSans', sans-serif;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 14.3px;
+        color: inherit;
+    }
+
+    &::before, &::after {
+        content: '';
+        position: absolute;
+        top: -2px;
+        bottom: -2px;
+        width: 2px;
+        background-color: var(--portal-corner);
+        mask-image: linear-gradient(#000 2px, transparent 2px,
+            transparent calc(100% - 2px), #000 calc(100% - 2px));
+    }
+
+    &::before { left: -2px; }
+    &::after { right: -2px; }
+}
+
+.portalLabel > span:lang(ja) {
+    font-family: 'UD_ShinGo Medium', sans-serif;
+}
+
+// With a staggered portal label, only its painted arrow and name should
+// intercept taps. The transparent column can overlap a neighboring link.
+[id='map'][data-layer-compact] {
+    button.portalTarget {
+        pointer-events: none;
+    }
+
+    button.portalTarget > :is(.portalArrowSlot, .portalLabel) {
+        pointer-events: auto;
+    }
+}

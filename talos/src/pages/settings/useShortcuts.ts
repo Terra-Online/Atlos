@@ -16,8 +16,8 @@ import { replacePointProgressFromExternal, useHistoryStore } from '@/store/histo
 import { useMarkerStore } from '@/store/marker';
 import { useUserRecordStore } from '@/store/userRecord';
 import { useUiPrefsStore } from '@/store/uiPrefs';
-import { exportMarkerData, importMarkerData } from '@/services/markerDataTransfer';
-import L from 'leaflet';
+import { exportMarkerData, importMarkerData, markerFileAccept } from '@/services/markerDataTransfer';
+import type { ZoomMap } from '@/pages/scale/scale';
 /** Build a map of id → hotkey string from config (only entries with a hotkey) */
 function hotkeyFor(id: string): string {
     const cfg = getShortcutConfig().find((s) => s.id === id);
@@ -29,7 +29,7 @@ interface UIShortcutActions {
 }
 
 export function useKeyboardShortcuts(
-    mapInstance: L.Map | undefined,
+    mapInstance: Pick<ZoomMap, 'zoomIn' | 'zoomOut'> | undefined,
     shortcutDocument: Document,
     { showUI }: UIShortcutActions,
 ) {
@@ -41,14 +41,15 @@ export function useKeyboardShortcuts(
 
     // ── Quick search ──
     useHotkeys(hotkeyFor('quickSearch'), (e) => {
+        const sidebar = shortcutDocument.querySelector<HTMLElement>('[data-sidebar-layout]');
+        if (!sidebar) return;
         e.preventDefault();
         showUI();
 
-        const sidebar = shortcutDocument.querySelector<HTMLElement>('[data-sidebar-layout]');
         const prefs = useUiPrefsStore.getState();
-        if (sidebar?.dataset.sidebarLayout === 'desktop' && !prefs.sidebarOpen) {
+        if (sidebar.dataset.sidebarLayout === 'desktop' && !prefs.sidebarOpen) {
             prefs.setSidebarOpen(true);
-        } else if (sidebar?.dataset.sidebarLayout === 'mobile') {
+        } else if (sidebar.dataset.sidebarLayout === 'mobile') {
             const snapIndex = prefs.mobileDrawerSnapIndex ?? 0;
             if (snapIndex < 1) prefs.setMobileDrawerSnapIndex(1);
         }
@@ -72,7 +73,7 @@ export function useKeyboardShortcuts(
     const handleExport = useCallback(() => {
         const { activePoints, activeArchives } = useUserRecordStore.getState();
         const { filter, selectedPoints } = useMarkerStore.getState();
-        exportMarkerData(activePoints, filter, selectedPoints, activeArchives);
+        void exportMarkerData(activePoints, filter, selectedPoints, activeArchives);
     }, []);
 
     useHotkeys(hotkeyFor('exportData'), (e) => {
@@ -82,8 +83,7 @@ export function useKeyboardShortcuts(
 
     // ── Import ──
     const handleImportFile = useCallback(async (file: File) => {
-        const content = await file.text();
-        const success = importMarkerData(content, {
+        const success = await importMarkerData(file, {
             replacePoints: replacePointProgressFromExternal,
             setFilter: useMarkerStore.getState().setFilter,
             setSelected: useMarkerStore.getState().setSelected,
@@ -99,7 +99,7 @@ export function useKeyboardShortcuts(
     useEffect(() => {
         const input = document.createElement('input');
         input.type = 'file';
-        input.accept = '.json';
+        input.accept = markerFileAccept;
         input.style.display = 'none';
         input.addEventListener('change', () => {
             const file = input.files?.[0];

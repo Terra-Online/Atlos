@@ -1,17 +1,22 @@
+import { sharedAssetsPlugin } from './scripts/lib/shared-assets.mjs';
 import { bundleReport } from './scripts/lib/bundle-report.mjs';
+import { archiveImagesPlugin } from './scripts/lib/archive-images.mjs';
+import { planarAssetsPlugin } from './scripts/lib/planar-assets.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
+import { getSearchDocVersions } from './scripts/lib/search-doc-versions.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
+import { regionCatalog } from './apps/layers/scripts/release/asset-version.mjs';
+import { dialConfig } from './apps/layers/scripts/release/dial-release.mjs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { resolve } from 'path';
-import { execSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs, { existsSync } from 'fs';
 import Inspect from 'vite-plugin-inspect';
 import autoprefixer from 'autoprefixer';
 import { createHtmlPlugin } from 'vite-plugin-html';
+import { collectTileVersions } from './scripts/tile-index.js';
 import {
     getDeployChannel,
     joinCdnPath,
@@ -70,53 +75,21 @@ const isProd = process.env.NODE_ENV === 'production';
 // vite-plugin-inspect writes an inspection report on every build; opt in with
 // INSPECT=1 when analysing a build instead of paying that cost in production.
 const IS_INSPECT_ENABLED = process.env.INSPECT === '1';
-const getGitAssetVersion = () => {
-    try {
-        return execSync('git rev-parse --short=12 HEAD', {
-            stdio: ['ignore', 'pipe', 'ignore'],
-        }).toString().trim();
-    } catch {
-        return '';
-    }
-};
-const buildAssetVersion = process.env.BUILD_ASSET_VERSION || getGitAssetVersion() || Date.now().toString(36);
+const cdnHost = config.web.build.cdn || '';
 const assetsHost = isProd
-    ? joinCdnPath(config?.web?.build?.cdn, resolvedPrefix)
+    ? joinCdnPath(cdnHost, resolvedPrefix)
     : '';
+const dial = dialConfig({ building: isProd, sourceOnly: process.env.ATLOS_SOURCE_ONLY === '1', assetsHost });
 
-const getSearchDocVersions = () => {
-    const docsDir = resolve(__dirname, 'public/search/docs');
-    const manifestPath = resolve(docsDir, 'index.json');
-    let manifest = {};
-
-    try {
-        manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    } catch {
-        // Fall back to hashing locale files directly below.
-    }
-
-    const versions = {};
-    const locales = Array.isArray(manifest?.locales) ? manifest.locales : [];
-    for (const entry of locales) {
-        if (!entry || typeof entry.locale !== 'string' || typeof entry.file !== 'string') continue;
-        try {
-            const content = fs.readFileSync(resolve(docsDir, entry.file));
-            versions[entry.locale] = createHash('sha256').update(content).digest('hex').slice(0, 16);
-        } catch {
-            if (typeof entry.revision === 'string' && entry.revision) {
-                versions[entry.locale] = entry.revision;
-            }
-        }
-    }
-    return versions;
-};
-
-const searchDocVersions = getSearchDocVersions();
+const searchDocVersions = getSearchDocVersions(resolve(__dirname, 'public/search/docs'));
 const excludedClipDirNames = new Set(['jinlong']);
 const scriptExts = new Set(['.py', '.sh', '.js', '.mjs', '.ts', '.bash', '.zsh']);
 const historicalMarkerDataPattern = /src\/data\/marker\/data\/\d{8}\//;
 
 const isExcludedClipDir = (name) => excludedClipDirNames.has(name.toLowerCase());
+const tileVersions = isProd && process.env.ATLOS_SOURCE_ONLY !== '1'
+    ? await collectTileVersions(resolve(__dirname, 'public'), isExcludedClipDir)
+    : {};
 
 const stableFontAssetFamilies = new Set(['Fedra', 'Novecento', 'UD_ShinGo', 'Harmony']);
 const fontAssetExtPattern = /\.(?:woff2?|otf|ttf)$/i;
@@ -240,6 +213,7 @@ const cleanDistClipsPlugin = () => {
 const satelliteEntryPlugin = () => ({
     name: 'satellite-entry',
     enforce: 'post',
+    apply: 'build',
     generateBundle(_options, bundle) {
         const entry = bundle['index.html'];
         if (entry?.type === 'asset') {
@@ -290,12 +264,16 @@ export default defineConfig({
             transform(code, id) {
                 if (!/\/src\/locale\/data\/ui\/[^/]+\.json$/.test(id)) return null;
                 const data = JSON.parse(code);
-                // Preserve the source translations for the preview's eventual release.
-                if (data.detail) delete data.detail.noclip;
+                if (data.detail?.noclip) {
+                    // The diorama action is public. Keep other preview labels in development.
+                    const { title, layers } = data.detail.noclip;
+                    data.detail.noclip = { title, layers };
+                }
                 return { code: JSON.stringify(data), map: null };
             },
         },
         bundleReport('main'),
+        sharedAssetsPlugin(assetsHost),
         startupProbe(),
         fontShardsPlugin(),
         react(),
@@ -308,11 +286,14 @@ export default defineConfig({
                     description: metaInfo.description,
                     ogUrl: metaInfo.ogUrl,
                     keywords: metaInfo.keywords,
-                    cdnHost: config.web.build.cdn || '',
+                    cdnOrigin: URL.canParse(cdnHost) ? new URL(cdnHost).origin : '',
+                    preconnectGoogleFonts: !isProd || buildTarget === 'r2',
                 },
             },
         }),
+        planarAssetsPlugin(assetsHost, siteUrl),
         satelliteEntryPlugin(),
+        process.env.ATLOS_SOURCE_ONLY !== '1' && archiveImagesPlugin(),
         // 只复制存在的目录，避免构建失败
         viteStaticCopy({
             targets: [
@@ -334,7 +315,10 @@ export default defineConfig({
                 },
             ]
                 .filter((target) => existsSync(target.src))
-                .concat(getMapClipTargets(), getMapClipTargets('satellite')), // 只包含存在的源路径
+                .concat(getMapClipTargets(), getMapClipTargets('satellite'),
+                    !isProd && existsSync('apps/layers/public/regions')
+                        ? [{ src: 'apps/layers/public/regions', dest: 'layer' }] : [],
+                    !isProd && dial.ready ? [{ src: 'apps/layers/public/dial/assets', dest: 'layer/dial' }] : []),
         }),
         cleanDistClipsPlugin(),
         cleanDistSeoPointsPlugin(),
@@ -345,12 +329,20 @@ export default defineConfig({
     base: assetsHost,
     define: {
         __ASSETS_HOST: JSON.stringify(assetsHost),
-        __APP_VERSION__: JSON.stringify(buildAssetVersion),
+        __TILE_VERSIONS__: JSON.stringify(tileVersions),
         __SEARCH_DOC_VERSIONS__: JSON.stringify(searchDocVersions),
+        'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
+        'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(
+            isProd && process.env.ATLOS_SOURCE_ONLY !== '1' ? regionCatalog(assetsHost).base : '/layer/regions/',
+        ),
+        'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
+            isProd ? joinCdnPath(assetsHost, 'layer/regions') + '/' : '',
+        ),
     },
     resolve: {
         alias: {
             '@': resolve(__dirname, 'src'),
+            '@dial-runtime': dial.entry,
             '@/components': resolve(__dirname, 'src/component'),
             '@/data': resolve(__dirname, 'src/data'),
             '@/assets': resolve(__dirname, 'src/assets'),
@@ -365,7 +357,7 @@ export default defineConfig({
     },
     optimizeDeps: {
         // Archived SEO builds under dist/ are outputs, never dependency entries.
-        entries: ['index.html'],
+        entries: ['index.html', 'apps/layers/src/components/surface/LayerSurface.tsx'],
         esbuildOptions: {
             loader: {
                 '.js': 'jsx',
@@ -428,15 +420,15 @@ export default defineConfig({
                 historicalMarkerDataPattern,
             ],
             output: {
-                entryFileNames: `assets/[name]-[hash]-${buildAssetVersion}.js`,
-                chunkFileNames: `assets/[name]-[hash]-${buildAssetVersion}.js`,
+                entryFileNames: 'assets/[name]-[hash:12].js',
+                chunkFileNames: 'assets/[name]-[hash:12].js',
                 assetFileNames(assetInfo) {
                     const stableFontFamily = getStableFontAssetFamily(assetInfo);
                     if (stableFontFamily) {
                         return `assets/fonts/${stableFontFamily}/[name]-[hash][extname]`;
                     }
 
-                    return `assets/[name]-[hash]-${buildAssetVersion}[extname]`;
+                    return 'assets/[name]-[hash:12][extname]';
                 },
                 manualChunks(id) {
                     if (!id.includes('/node_modules/')) return undefined;

@@ -307,7 +307,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
                     ref={mobileShellRef}
                     className={styles.mobileLocatorShell}
                     data-expanded={mobileExpanded ? 'true' : 'false'}
-                    data-guide="mobile-locator-shell"
+                    data-guide="mobile-locator-shell" data-layer-fit
                 >
                     <button
                         ref={mobilePrimaryButtonRef}

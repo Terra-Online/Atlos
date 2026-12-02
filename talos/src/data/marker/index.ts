@@ -4,6 +4,7 @@ import filesData from '../files.json';
 import { REGION_DICT } from '@/data/map';
 import manualOverrides from './manual/overrides.json';
 import { applyMarkerOverrides } from './overrides.js';
+import { decodeLookup, type Lookup } from './lookupCodec.mjs';
 
 export interface IMarkerData {
     id: string;
@@ -167,16 +168,8 @@ export const getLoadedSubregionMarkers = (subregionId: string): IMarkerData[] =>
 export const getLoadedWorldMarkers = (): IMarkerData[] =>
     Object.values(loadedSubregionMarksMap).flat();
 
-interface Lookup {
-    subregions: string[];
-    points: Record<string, number>;
-    firstTypes: Record<string, string>;
-    archives: Record<string, string | null>;
-    moved: Record<string, string>;
-    representatives: Record<string, string[]>;
-}
 let lookupPromise: Promise<Lookup> | undefined;
-const loadLookup = (): Promise<Lookup> => lookupPromise ??= import('./lookup.json').then((module) => module.default).catch((error: unknown) => {
+const loadLookup = (): Promise<Lookup> => lookupPromise ??= import('./lookup.json').then((module) => decodeLookup(module.default)).catch((error: unknown) => {
     lookupPromise = undefined;
     throw error;
 });
@@ -198,7 +191,9 @@ export const getMarkerSubregion = async (pointId: string): Promise<string | null
     const lookup = await loadLookup();
     const id = String(pointId);
     if (!Object.prototype.hasOwnProperty.call(lookup.points, id)) return null;
-    return lookup.moved[id] ?? lookup.subregions[lookup.points[id]];
+    return Object.prototype.hasOwnProperty.call(lookup.moved, id)
+        ? lookup.moved[id]
+        : lookup.subregions[lookup.points[id]];
 };
 
 export const getUniqueArchivePointId = async (typeKey: string): Promise<string | null> => {

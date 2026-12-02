@@ -5,6 +5,7 @@ import type { AnyLabel } from '@/data/map/label/types';
 import { mapRegionKeyToLocaleCode } from '@/data/map/label/placeIndex';
 import { useLabelStore, selectLabelMapForRegion } from '@/store/label';
 import type { TextRun } from './fontShards';
+import { rubyFontText } from '@/lib/i18n/ruby.js';
 
 type Translate = <T = string>(key: string) => T;
 export type RegionStructure = { kind: 'nested' | 'flat' };
@@ -55,7 +56,7 @@ export function labelFontRuns(
             faces: ['db'],
             text: labels
                 .filter((label) => label.type === 'sub')
-                .map((label) => resolveLabelText(t, code, structure, label))
+                .map((label) => rubyFontText(resolveLabelText(t, code, structure, label)))
                 .join(''),
             localized: 'game',
         },
@@ -63,7 +64,7 @@ export function labelFontRuns(
             faces: ['h', 'r'],
             text: labels
                 .filter((label) => label.type === 'site')
-                .map((label) => resolveLabelText(t, code, structure, label))
+                .map((label) => rubyFontText(resolveLabelText(t, code, structure, label)))
                 .join(''),
             localized: 'game',
         },
@@ -82,8 +83,8 @@ export function regionFontRuns(t: Translate): TextRun[] {
             return region.subregions.length > 1 && sub ? [
                 t<string>(`game.region.${code}.sub.${sub}.short`),
                 t<string>(`game.region.${code}.sub.${sub}.name`),
-            ] : [];
-        })].filter(value => typeof value === 'string').join('');
+            ] : [t<string>(`game.region.${code}.sub.name`)];
+        })].filter(value => typeof value === 'string').map(rubyFontText).join('');
     }).join('');
     return [{ faces: ['db', 'r'], text: navigation, localized: 'game' }];
 }

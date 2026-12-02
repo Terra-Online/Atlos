@@ -12,6 +12,8 @@
     "settings": "Einstellungen"
   },
   "mapControls": {
+    "mainMap": "Hauptkarte",
+    "layerPreview": "Ebenenvorschau",
     "satellite": "Satellitenmodus",
     "layerSelect": "Ebenenauswahl",
     "locationTracking": "Positionssync"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D-Vorschau",
       "title": "Szenenvorschau",
       "open": "Position in der 3D-Szene ansehen"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Vorschläge",
+    "body": "Schreiben Sie Ihren Vorschlag",
+    "disclosure": "Ihr Vorschlag wird im <a href=\"{link}\">Discord-Forum</a> von OEM veröffentlicht.<br><br>Wenn Sie angemeldet sind, zeigt der Beitrag auch Ihre OEM-ID und Ihren Spitznamen an.",
+    "attachImage": "Bild anhängen",
+    "attachmentCount": "Sie können bis zu 10 Bilder anhängen.",
+    "attachmentTotal": "Die Bilder dürfen zusammen höchstens 24 MiB groß sein.",
+    "submit": "Vorschlag senden",
+    "sending": "Wird an Discord gesendet…",
+    "sent": "Ihr Vorschlag wurde veröffentlicht. Vielen Dank!",
+    "unconfirmed": "Die Veröffentlichung wurde noch nicht bestätigt. Prüfen Sie das Discord-Forum. Ihr Entwurf bleibt erhalten.",
+    "failed": "Ihr Vorschlag konnte nicht veröffentlicht werden. Ihr Entwurf bleibt erhalten. Bitte versuchen Sie es später erneut.",
+    "rateLimited": "Zu viele Vorschläge in kurzer Zeit. Bitte versuchen Sie es später erneut."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Unterstützt von Observator 6"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Zu Ihrem Vorschlag <ticketTag>{ticket}</ticketTag> gibt es eine <replyLink>neue Antwort</replyLink> <authorTag>von {author}</authorTag>"
+    },
     "title": "Benachrichtigungen",
     "tabs": {
       "community": "Interaktionen",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "Hinweis zur Anleitung",
     "welcome": "Willkommen bei <span class=\"keyword\">Open Endfield Map</span>.<br>Sie verwenden diese Karte zum ersten Mal. Falls Sie auf ein Problem stoßen, klicken Sie bitte oben rechts auf die Schaltfläche <span class=\"keyword\">Hilfe</span>. Dort erhalten Sie eine ausführliche Einführung in die Funktionen.</p>",
-    "sidebarToggle": "Klicken Sie, um die <span class=\"keyword\">Seitenleiste</span> zu erweitern.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
+    "sidebarToggle": "Mit dieser Schaltfläche können Sie die <span class=\"keyword\">Seitenleiste</span> ein- und ausblenden.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
     "search": "Sie können nach Markierungen suchen, die angezeigt werden sollen, indem Sie <span class=\"keyword\">vom Spiel unterstützte Sprachen</span> verwenden, und diese in den Suchergebnissen auswählen.",
     "filterContainer": "Markierungen desselben Typs sind in einem <span class=\"keyword\">Filter</span> gruppiert.<br>Klicken Sie, um die Liste der Markierungen dieses Typs zu erweitern.",
     "filterSort": "Halten Sie das SYMBOL links neben dem Filter gedrückt, um in den <span class=\"keyword\">Ziehmodus</span> zu gelangen.<br>Sie können die für Sie wichtigen Filter nach Ihren Bedürfnissen sortieren.",
@@ -507,6 +527,9 @@
     "confirm": "Bestätigen",
     "confirmAgain": "Erneut klicken zum Bestätigen",
     "loading": "Lädt...",
+    "releaseAvailable": "Eine neue Version ist verfügbar.",
+    "reload": "Neu laden",
+    "reloadPage": "Seite neu laden",
     "enable": "Aktivieren",
     "disable": "Deaktivieren",
     "expand": "Erweitern",

@@ -1,9 +1,9 @@
 import { getLayerByTier, useLayerStore } from '@/store/layer';
 import type { MapCore } from '@/services/map/core/map';
-import L, { type Map as LeafletMap } from 'leaflet';
+import type { Map as LeafletMap } from 'leaflet';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
-import { findMarkerById } from '@/data/marker';
+import { findMarkerById, type IMarkerData } from '@/data/marker';
 import { REGION_DICT } from '@/data/map';
 import type { IMapView } from './types';
 import { getAvailableLayers } from './tileCoverage';
@@ -34,6 +34,7 @@ type PendingNavigation =
 const TARGET_ZOOM = 3.0;
 
 let mapCoreRef: MapCore | null = null;
+let surfacePointNavigation: ((target: SharedPointTarget) => void) | null = null;
 let pendingNavigation: PendingNavigation | null = null;
 let finishCameraMove: (() => void) | null = null;
 let navigationVersion = 0;
@@ -63,6 +64,20 @@ const normalizeTarget = (target: SharedPointTarget): SharedPointTarget => ({
     pointId: String(target.pointId),
     content: target.content,
 });
+
+export function openMapPoint(point: IMarkerData, content?: MarkerContentTarget): void {
+    const markerStore = useMarkerStore.getState();
+    markerStore.setCurrentActivePoint(point);
+    if (content?.kind === 'image') markerStore.openMarkerImage(point.id, content.id);
+    if (content?.kind === 'comment') markerStore.openMarkerComment(point.id, content.id);
+}
+
+export function registerSurfacePointNavigation(navigate: (target: SharedPointTarget) => void): () => void {
+    surfacePointNavigation = navigate;
+    return () => {
+        if (surfacePointNavigation === navigate) surfacePointNavigation = null;
+    };
+}
 
 const navigateToPoint = async (target: SharedPointTarget, isCurrent: () => boolean, animate = true): Promise<void> => {
     const regionStore = useRegion.getState();
@@ -105,12 +120,7 @@ const navigateToPoint = async (target: SharedPointTarget, isCurrent: () => boole
     if (!isCurrent()) return;
 
     // Ensure detail panel has the focused target.
-    useMarkerStore.getState().setCurrentActivePoint(markerData);
-    if (target.content?.kind === 'image') {
-        useMarkerStore.getState().openMarkerImage(markerData.id, target.content.id);
-    } else if (target.content?.kind === 'comment') {
-        useMarkerStore.getState().openMarkerComment(markerData.id, target.content.id);
-    }
+    openMapPoint(markerData, target.content);
 
     const targetZoom = Math.min(TARGET_ZOOM, mapCore.map.getMaxZoom());
     const [lat, lng] = markerData.pos;
@@ -142,7 +152,7 @@ const navigateToLocation = async (target: SharedLocationTarget, isCurrent: () =>
     const regionApplied = await mapCore.switchRegion(target.regionKey);
     if (regionApplied === false || !isCurrent()) return;
 
-    const center = L.latLng(target.center[0], target.center[1]);
+    const { center } = target;
     const region = REGION_DICT[target.regionKey];
     const requestedZoom = target.zoom ?? region?.initialZoom ?? mapCore.map.getZoom();
     const zoom = Math.min(
@@ -219,6 +229,10 @@ export const getSharedPointMapCore = (): MapCore | null => mapCoreRef;
 export const navigateToSharedPoint = (target: SharedPointTarget): void => {
     beginNavigation();
     const normalizedTarget = normalizeTarget(target);
+    if (surfacePointNavigation) {
+        surfacePointNavigation(normalizedTarget);
+        return;
+    }
     const regionStore = useRegion.getState();
     if (regionStore.currentRegionKey !== normalizedTarget.regionKey) {
         regionStore.setCurrentRegion(normalizedTarget.regionKey);

@@ -2,6 +2,11 @@
 @use '@/styles/curves.scss' as *;
 @use 'sass:color';
 
+:root {
+    --map-detail-right: 1rem;
+    --map-detail-width: 25.5rem;
+}
+
 :root, :root[data-theme='light'] {
     --detail-bg: #{$light-1};
     --detail-header-bg: #{$secondary-accent-4};
@@ -39,8 +44,8 @@
 
     position: absolute;
     bottom: 1rem;
-    right: 1rem;
-    width: 25.5rem;
+    right: var(--map-detail-right);
+    width: var(--map-detail-width);
     height: var(--detail-panel-height);
     max-height: var(--detail-max-height, min(80dvh, calc(100dvh - 2rem)));
     background-color: var(--detail-bg);
@@ -55,7 +60,7 @@
     transition:
         height 0.28s $standard-curve,
         transform 0.3s $standard-curve;
-    will-change: height, transform;
+    will-change: transform;
     user-select: none;
 
     &[data-state='open'] {
@@ -427,7 +432,7 @@
     }
 
     .detailAction {
-        font-family: 'HMSans_EN', HMSans, sans-serif;
+        font-family: 'HMSans_EN', HMSans, 'UD_ShinGo Regular', sans-serif;
         font-weight: 400;
 
         > a, > * > a {

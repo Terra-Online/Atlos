@@ -1,0 +1,91 @@
+@use 'sass:color';
+@use 'sass:math';
+@use '@/styles/palette.scss' as palette;
+
+$rope-day: palette.$primary-accent-5;
+$rope-night: palette.$primary-accent-2;
+$water-lift-day: palette.$primary-accent-7;
+$water-lift-night: palette.$primary-accent-3;
+$bridge-day: palette.$grey-1;
+$bridge-night: palette.$white-2;
+
+$map-ink-day: #253837;
+$map-ink-night: #e7eeea;
+$portal-corner-day: #252f34;
+$portal-ink-day: #232a2c;
+$portal-ink-night: color.mix(palette.$white-1, palette.$white-2);
+$portal-arrow-first: #8c9196;
+$portal-arrow-second: #b6b9bc;
+$portal-arrow-third: #f6f4f4;
+$portal-shadow: #0c141b;
+$mechanism-swatch: #79c5c2;
+$cursor-fill: #fffdf8;
+$cursor-edge: #303036;
+$cursor-accent: #ffcb4c;
+
+// Three.js expects integer channels when reading an rgb() color.
+@function facility-rgb($value) {
+    @return rgb(math.round(color.channel($value, 'red', $space: rgb)),
+        math.round(color.channel($value, 'green', $space: rgb)),
+        math.round(color.channel($value, 'blue', $space: rgb)));
+}
+
+:export {
+    ropeColor: $rope-night;
+    ropeDayColor: $rope-day;
+    liftColor: facility-rgb(color.mix(palette.$primary-accent-4, palette.$primary-accent-5, $weight: 40%));
+    waterLiftColor: $water-lift-night;
+    waterLiftDayColor: $water-lift-day;
+    mushroomColor: facility-rgb(color.mix(palette.$white-1, palette.$secondary-accent-6, $weight: 58%));
+    jumpColor: palette.$primary-accent-6;
+    ziplineColor: palette.$primary-accent-4;
+    bridgeDay: $bridge-day;
+    bridgeNight: $bridge-night;
+    butterflyRouteColor: palette.$primary-accent-4;
+    auryleneRouteColor: palette.$primary-accent-3;
+    behaviorRelationColor: palette.$primary-accent-2;
+    auryleneFlowColor: palette.$primary-accent-7;
+
+    elevationLow: #9b72ac;
+    elevationMiddle: #567fba;
+    elevationHigh: #dfad65;
+
+    mechanismRock: #c2b4a5;
+    mechanismLotus: #83e2ca;
+    mechanismBoard: #b7cad6;
+    mechanismPath: #a3f2ef;
+
+    skyDay: #f5f8ff;
+    groundDay: #8e8a87;
+    keyDay: #fff8ed;
+    regionFill: #e6f0ff;
+    overviewFillDay: #d6e8ff;
+    skyNight: #95b7ed;
+    groundNight: #36455f;
+    keyNight: #c0d4fa;
+    overviewFillNight: #8caaf1;
+
+    trackerCoreDay: #fafaf8;
+    trackerCoreNight: palette.$white-0;
+    trackerCoreEmissiveNight: #f2f2ee;
+    trackerFrameDay: #2f2f2d;
+    trackerFrameNight: #454543;
+    trackerFrameEmissiveDay: palette.$black-0;
+    trackerFrameEmissiveNight: #242422;
+    trackerRimDay: #333330;
+    trackerRimNight: #fff0a0;
+    trackerShadowDay: #101927;
+    trackerShadowNight: #000914;
+    trackerRingDay: #c49506;
+    trackerRingNight: #f5d442;
+
+    dialBackground: #2c3337;
+    weekraidParticle: #d34752;
+}
+
+@mixin map-ink {
+    --map-ink: #{$map-ink-day};
+    color: var(--map-ink);
+
+    :global([data-theme='dark']) & { --map-ink: #{$map-ink-night}; }
+}

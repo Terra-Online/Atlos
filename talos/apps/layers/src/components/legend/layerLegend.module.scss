@@ -1,0 +1,686 @@
+@use '@/styles/curves.scss' as curves;
+@use '@/styles/palette.scss' as palette;
+@use '../../styles/tokens.module.scss' as tokens;
+
+.legendStack, .compactModeControl {
+    @include tokens.map-ink;
+    --legend-hover: #{palette.$primary-accent-6};
+    --legend-hover-weight: 700;
+    --segment-track: #{rgba(palette.$white-0, .65)};
+    --segment-thumb: #{palette.$white-0};
+    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .16)};
+
+    box-sizing: border-box;
+    font-family: 'HMSans_EN', 'HMSans', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: .7rem;
+    font-weight: 500;
+    line-height: 1.25;
+    pointer-events: none;
+    user-select: none;
+}
+
+.legendStack {
+    --legend-default-right: max(1rem, env(safe-area-inset-right));
+    --legend-right: var(--legend-default-right);
+    --legend-available-width: calc(100% - var(--legend-right) - 1rem);
+    --legend-border: #{rgba(palette.$white-0, .78)};
+    --legend-background: #{rgba(palette.$white-1, .79)};
+    --legend-shadow: 0 10px 28px #{rgba(palette.$black-0, .22)}, 0 2px 6px #{rgba(palette.$black-0, .12)};
+
+    position: absolute;
+    inset: auto var(--legend-default-right) max(1rem, env(safe-area-inset-bottom)) auto;
+    translate: calc(var(--legend-default-right) - var(--legend-right)) 0;
+    transition: translate 0.24s curves.$standard-curve;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .4rem;
+    width: min(21rem, var(--legend-available-width));
+    padding: .5rem .65rem;
+    border: 1px solid var(--legend-border);
+    border-radius: 6px;
+    background-image: linear-gradient(155deg, rgb(255 255 255 / 6%), transparent 60%);
+    background-color: var(--legend-background);
+    box-shadow: var(--legend-shadow);
+    -webkit-backdrop-filter: blur(8px) saturate(.92);
+    backdrop-filter: blur(8px) saturate(.92);
+    contain: layout style;
+}
+
+:global([data-theme='dark']) .legendStack {
+    --legend-border: #{rgba(palette.$white-2, .38)};
+    --legend-background: #{rgba(palette.$black-1, .79)};
+    --legend-shadow: 0 10px 28px #{rgba(palette.$black-0, .42)}, 0 2px 6px #{rgba(palette.$black-0, .24)};
+}
+
+:global([data-theme='dark']) :is(.legendStack, .compactModeControl) {
+    --legend-hover: #{palette.$primary-accent-4};
+    --segment-track: #{rgba(palette.$black-0, .44)};
+    --segment-thumb: #{rgba(palette.$white-2, .20)};
+    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .32)};
+}
+
+// The floating detail shares the legend's corner through its exit animation.
+:global(.app[data-map-point-detail-floating='true']) .legendStack {
+    --legend-right: calc(var(--map-detail-right) + var(--map-detail-width) + .75rem);
+    overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .legendStack { transition: none; }
+}
+
+.legend ul {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: .35rem .65rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.legend li {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.facilityToggle {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: center;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: opacity .16s curves.$standard-curve;
+
+    &[aria-pressed='false'], &:disabled { opacity: .42; }
+    &:disabled { cursor: default; }
+    &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 3px;
+    }
+}
+
+.legendToggles {
+    display: flex;
+    justify-content: space-around;
+    gap: .15rem;
+    padding-top: .3rem;
+    border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.legendToggle, .modeSegment {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: 1.75rem;
+    padding: .2rem .35rem;
+    border-radius: 4px;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: opacity .18s curves.$standard-curve;
+
+    span { transition: color .18s curves.$standard-curve, font-weight .18s curves.$standard-curve; }
+
+    &:hover > input:enabled + span {
+        color: var(--legend-hover);
+        font-weight: var(--legend-hover-weight);
+    }
+
+    &:has(input:disabled) {
+        opacity: .48;
+        cursor: default;
+    }
+
+    &:has(input:focus-visible) {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+    }
+}
+
+.legendToggle {
+    gap: .42rem;
+
+    // Reserve the bold label's width so the checkbox row stays still on hover.
+    span::after {
+        display: block;
+        block-size: 0;
+        overflow: hidden;
+        visibility: hidden;
+        font-weight: var(--legend-hover-weight);
+        content: attr(data-label);
+    }
+
+    input {
+        position: relative;
+        flex: none;
+        width: .75rem;
+        height: .75rem;
+        margin: 0;
+        appearance: none;
+        border: 1px solid color-mix(in srgb, currentColor 52%, transparent);
+        border-radius: 3px;
+        background: color-mix(in srgb, currentColor 5%, transparent);
+        color: inherit;
+        cursor: inherit;
+        transform: rotate(45deg);
+        transition: border-color .18s curves.$standard-curve, background-color .18s curves.$standard-curve;
+
+        &::before {
+            content: '';
+            position: absolute;
+            inset: 2px;
+            border-radius: 1px;
+            background: palette.$primary-accent-5;
+            transform: scale(0);
+            transition: transform .18s curves.$standard-curve;
+        }
+
+        &:checked {
+            border-color: palette.$primary-accent-5;
+            background-color: rgba(palette.$primary-accent-5, .16);
+        }
+
+        &:checked::before { transform: scale(1); }
+        &:focus-visible { outline: none; }
+    }
+}
+
+.modeControl {
+    --segment-padding: .15rem;
+    --segment-width: calc((100% - 2 * var(--segment-padding)) / 3);
+    --segment-index: 0;
+
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: var(--segment-padding);
+    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    border-radius: 6px;
+    background: var(--segment-track);
+
+    &[data-mode='mesh'] { --segment-index: 1; }
+    &[data-mode='dial'] { --segment-index: 2; }
+
+    &::before {
+        content: '';
+        position: absolute;
+        inset-block: var(--segment-padding);
+        inset-inline-start: calc(var(--segment-padding) + var(--segment-index) * var(--segment-width));
+        inline-size: var(--segment-width);
+        border-radius: 4px;
+        background: var(--segment-thumb);
+        box-shadow: var(--segment-shadow);
+        transition: inset-inline-start .24s curves.$standard-curve;
+    }
+}
+
+.modeSegment {
+    position: relative;
+    justify-content: center;
+    color: color-mix(in srgb, var(--map-ink) 76%, transparent);
+    text-align: center;
+
+    input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        opacity: 0;
+        cursor: inherit;
+    }
+
+    input:checked + span { color: var(--map-ink); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .facilityToggle, .legendToggle, .legendToggle input, .legendToggle input::before,
+    .legendToggle span, .modeControl::before, .modeSegment, .modeSegment span { transition: none; }
+}
+
+.compactModeControl {
+    justify-self: center;
+    width: min(16rem, 100%);
+    -webkit-backdrop-filter: blur(8px) saturate(.92);
+    backdrop-filter: blur(8px) saturate(.92);
+
+    // Keep the touch target larger than the visible segment.
+    input {
+        inset-block: 50% auto;
+        min-height: 44px;
+        translate: 0 -50%;
+    }
+}
+
+.legendSwatch {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 1.08rem;
+    height: .6rem;
+}
+
+.mechanismSwatch { --facility-color: #{tokens.$mechanism-swatch}; }
+
+.legend li[data-kind='rope'] { --facility-color: #{tokens.$rope-day}; }
+.legend li[data-kind='waterLift'] { --facility-color: #{tokens.$water-lift-day}; }
+
+:global([data-theme='dark']) .legend {
+    li[data-kind='rope'] { --facility-color: #{tokens.$rope-night}; }
+    li[data-kind='waterLift'] { --facility-color: #{tokens.$water-lift-night}; }
+}
+
+.legendSwatch::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    margin-block: auto;
+    height: 2px;
+    background-color: var(--facility-color);
+}
+
+.legendSwatch[data-point-only='true']::before {
+    display: none;
+}
+
+.legendSwatch[data-dashed='true']::before {
+    background: repeating-linear-gradient(90deg, var(--facility-color) 0 3px, transparent 3px 5px);
+}
+
+.legendSwatch i {
+    position: relative;
+    display: block;
+    width: .43rem;
+    height: .43rem;
+    background-color: var(--facility-color);
+}
+
+.legendSwatch [data-shape='triangle'] {
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.legendSwatch [data-shape='circle'] { border-radius: 50%; }
+
+.bridgeSwatch {
+    --bridge-ink: #{tokens.$bridge-day};
+    --bridge-hatch: repeating-linear-gradient(135deg, #000 0 1px, var(--bridge-hatch-gap, transparent) 1px 2.5px);
+
+    position: relative;
+    flex: 0 0 1.08rem;
+    box-sizing: border-box;
+    height: .45rem;
+    border: 1px solid var(--bridge-ink);
+    background-color: color-mix(in srgb, var(--bridge-ink) 15%, transparent);
+
+    &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-color: var(--bridge-ink);
+        mask-image: var(--bridge-hatch);
+    }
+}
+
+:global([data-theme='dark']) .bridgeSwatch { --bridge-ink: #{tokens.$bridge-night}; }
+
+.rainbowSwatch {
+    --bridge-hatch-gap: rgb(0 0 0 / 15%);
+
+    border-color: transparent;
+    background-color: transparent;
+
+    &::before, &::after {
+        content: '';
+        position: absolute;
+        inset: -1px;
+        border: 1px solid transparent;
+        // Exclude the padding box from the opaque perimeter, then add the hatches inside it.
+        mask: var(--bridge-hatch) padding-box, linear-gradient(#000 0 0) border-box,
+            linear-gradient(#000 0 0) padding-box;
+        mask-composite: add, exclude;
+    }
+
+    &::before {
+        background: linear-gradient(90deg, #a86c82, #9e8a52, #5a947a, #6082a6, #876ea6);
+        opacity: 1;
+    }
+
+    &::after {
+        background: linear-gradient(90deg, #ebbecf, #e8ddb0, #b3e3cc, #b8d6ed, #d5bff0);
+        opacity: 0;
+    }
+}
+
+:global([data-theme='dark']) .rainbowSwatch {
+    &::before { opacity: 0; }
+    &::after { opacity: 1; }
+}
+
+:global(:root[data-theme-switching] .theme-transition-scope) .rainbowSwatch {
+    // The shared scope supplies the timing and reduced-motion override.
+    &::before, &::after { transition-property: opacity !important; }
+}
+
+.elevationKey {
+    display: grid;
+    gap: .2rem;
+}
+
+.legend ul + .elevationKey {
+    margin-top: .5rem;
+}
+
+.elevationRamp {
+    height: .32rem;
+    border-radius: .17rem;
+}
+
+.elevationKey[data-interactive] {
+    gap: .05rem;
+    pointer-events: auto;
+    user-select: none;
+}
+
+.elevationControl {
+    --cursor-width: 10px;
+    --cursor-height: 15px;
+    --free-cursor-height: 17px;
+    --ramp-height: 18px;
+    --cursor-base: 13px;
+    --cursor-fill: #{tokens.$cursor-fill};
+    --cursor-edge: #{tokens.$cursor-edge};
+    --cursor-accent: #{tokens.$cursor-accent};
+
+    position: relative;
+    height: calc(var(--cursor-base) + var(--free-cursor-height) + 2px);
+    margin-inline: 5px;
+    cursor: pointer;
+    touch-action: none;
+    direction: ltr;
+
+    &::before {
+        content: '';
+        position: absolute;
+        inset: -6px -12px -6px;
+    }
+
+    &:hover .elevationBar,
+    &[data-scrubbing] .elevationBar {
+        transform: translateY(-50%) scaleY(1.26);
+        filter: brightness(1.06);
+    }
+}
+
+.elevationControl .elevationRamp {
+    position: absolute;
+    inset: auto 0 0;
+    height: var(--ramp-height);
+    cursor: inherit;
+    touch-action: none;
+    outline: none;
+
+    &:focus, &:focus-visible {
+        outline: none;
+    }
+}
+
+.elevationBar {
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: .34rem;
+    border-radius: 999px;
+    transform: translateY(-50%);
+    box-shadow: inset 0 0 0 .5px rgb(0 0 0 / 12%);
+    pointer-events: none;
+    transition: transform 0.2s curves.$standard-curve, filter 0.2s curves.$standard-curve;
+}
+
+.elevationBand, .elevationBandExit {
+    position: absolute;
+    top: 50%;
+    height: .4rem;
+    transform: translateY(-50%);
+    transform-origin: center;
+    box-sizing: border-box;
+    border: 1px solid var(--cursor-edge);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--cursor-accent) 82%, transparent);
+    pointer-events: none;
+}
+
+.elevationBand {
+    transition: left 0.2s curves.$standard-curve, right 0.2s curves.$standard-curve,
+        transform 0.2s curves.$standard-curve, box-shadow 0.2s curves.$standard-curve;
+    animation: elevationBandIn 0.2s curves.$standard-curve backwards;
+}
+
+.elevationBandExit {
+    animation: elevationBandOut 0.2s curves.$standard-curve forwards;
+}
+
+.elevationPreset, .elevationCursor, .elevationCursorExit {
+    position: absolute;
+    display: block;
+    bottom: var(--cursor-base);
+    width: var(--cursor-width);
+    height: var(--cursor-height);
+    padding: 0;
+    border: 0;
+    background: none;
+    translate: -50% 0;
+    touch-action: none;
+
+    > svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        fill: var(--cursor-fill);
+        stroke: var(--cursor-edge);
+        stroke-width: 1.3;
+        stroke-linejoin: miter;
+        transform-origin: 50% 100%;
+        filter: drop-shadow(0 1px 1.2px rgb(0 0 0 / 34%));
+        pointer-events: none;
+        transition: transform 0.2s curves.$standard-curve, fill 0.2s curves.$standard-curve,
+            filter 0.2s curves.$standard-curve;
+    }
+}
+
+.elevationPreset, .elevationCursor {
+    cursor: pointer;
+    outline: none;
+
+    &:focus, &:focus-visible {
+        outline: none;
+    }
+}
+
+.elevationPreset {
+    &::before {
+        content: '';
+        position: absolute;
+        inset: -7px -2px -1px;
+    }
+
+    &:hover > svg {
+        transform: translateY(-2.5px);
+        filter: drop-shadow(0 3px 5px rgb(0 0 0 / 32%));
+    }
+
+    &[aria-pressed='true'] {
+        --cursor-fill: var(--cursor-accent);
+
+        > svg {
+            transform: translateY(2px);
+            filter: drop-shadow(0 2px 4px rgb(0 0 0 / 30%));
+        }
+
+        &:hover > svg {
+            transform: translateY(2px);
+            filter: drop-shadow(0 4px 6px rgb(0 0 0 / 34%));
+        }
+    }
+}
+
+.elevationCursor, .elevationCursorExit {
+    --cursor-fill: var(--cursor-accent);
+    height: var(--free-cursor-height);
+}
+
+.elevationCursor {
+    cursor: grab;
+    transition: left 0.2s curves.$standard-curve;
+
+    &::before {
+        content: '';
+        position: absolute;
+        inset: -8px -7px -3px;
+    }
+
+    > svg {
+        animation: elevationCursorIn 0.2s curves.$standard-curve backwards;
+    }
+
+    &:hover > svg {
+        transform: translateY(-2.5px);
+        filter: drop-shadow(0 3.5px 6px rgb(0 0 0 / 34%));
+    }
+}
+
+.elevationCursorExit {
+    pointer-events: none;
+
+    > svg {
+        animation: elevationCursorOut 0.2s curves.$standard-curve forwards;
+    }
+}
+
+.elevationControl[data-scrubbing] {
+    cursor: grabbing;
+
+    .elevationPreset { pointer-events: none; }
+    .elevationCursor, .elevationBand { transition: none; }
+
+    .elevationCursor {
+        cursor: inherit;
+
+        > svg {
+            transform: translateY(-3px);
+            filter: drop-shadow(0 5px 9px rgb(0 0 0 / 38%));
+        }
+    }
+
+    .elevationBand {
+        transform: translateY(-50%) scaleY(1.2);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--cursor-accent) 45%, transparent);
+    }
+}
+
+.elevationReadout {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    animation: elevationReadoutIn 0.2s curves.$standard-curve backwards;
+}
+
+@keyframes elevationCursorIn {
+    from {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes elevationCursorOut {
+    from {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(-6px);
+    }
+}
+
+@keyframes elevationBandIn {
+    from {
+        opacity: 0;
+        transform: translateY(-50%) scaleX(.6);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(-50%) scaleX(1);
+    }
+}
+
+@keyframes elevationBandOut {
+    from {
+        opacity: 1;
+        transform: translateY(-50%) scaleX(1);
+    }
+    to {
+        opacity: 0;
+        transform: translateY(-50%) scaleX(.6);
+    }
+}
+
+@keyframes elevationReadoutIn {
+    from {
+        opacity: 0;
+        transform: translateY(2px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .elevationBar, .elevationPreset > svg, .elevationCursor, .elevationCursor > svg,
+    .elevationCursorExit > svg, .elevationBand, .elevationBandExit, .elevationReadout {
+        transition: none;
+        animation: none;
+    }
+}
+
+.elevationRange {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: .35rem;
+    font-size: .63rem;
+}
+
+.elevationRange > :nth-child(2) {
+    max-width: 11rem;
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.elevationValue {
+    font-family: 'Novecento Medium', 'HMSans_EN', sans-serif;
+    opacity: .82;
+    font-variant-numeric: tabular-nums;
+}
+
+.elevationValue:last-child { text-align: end; }
+
+.legendStack:lang(ja),
+.compactModeControl:lang(ja),
+.elevationValue:lang(ja) {
+    font-family: 'UD_ShinGo Medium', sans-serif;
+}

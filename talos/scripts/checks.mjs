@@ -68,6 +68,7 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
         main: '.',
         intel: 'apps/intel',
         'user-hub': 'apps/user-hub',
+        layers: 'apps/layers',
         world: 'apps/world',
         search: 'oem-search',
         relink: 'oem-relink',
@@ -90,11 +91,11 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
 
 export const test = async (runner, app = 'all') => {
     if (
-        !['all', 'main', 'intel', 'user-hub', 'scripts', 'relink', 'world'].includes(app)
+        !['all', 'main', 'intel', 'user-hub', 'scripts', 'relink', 'world', 'layers'].includes(app)
     )
         throw new Error(`Unknown test app: ${app}`);
     if (app === 'all' || app === 'scripts')
-        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/map-tiles.spec.mjs', './scripts/noclip.test.mjs']);
+        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/lib/cdn-object-policy.spec.mjs', './scripts/lib/shared-assets.spec.mjs', './scripts/map-tiles.spec.mjs', './scripts/noclip.test.mjs']);
     if (app === 'all' || app === 'main' || app === 'relink') {
         await runner.run('pnpm', [
             'exec',
@@ -108,6 +109,8 @@ export const test = async (runner, app = 'all') => {
         ]);
     }
     if (app === 'all' || app === 'world') await runner.run('pnpm', ['exec', 'vitest', 'run', '--config', 'apps/world/vitest.config.ts']);
+    if (app === 'all' || app === 'layers')
+        await runner.run('pnpm', ['--filter', '@atlos/layers', 'test']);
     if (app === 'all' || app === 'intel')
         await runner.run('pnpm', [
             'exec',

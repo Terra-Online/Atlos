@@ -8,6 +8,8 @@ interface AdaptiveLinearBlurProps {
     targetRef: RefObject<HTMLElement | null>;
     visible?: boolean;
     strength: number;
+    /** Blend the blurred content into an adjoining solid surface. */
+    surfaceColor?: string;
     falloffPercentage?: number;
     className?: string;
 }
@@ -23,6 +25,7 @@ const AdaptiveLinearBlur = ({
     targetRef,
     visible = true,
     strength,
+    surfaceColor,
     falloffPercentage,
     className,
 }: AdaptiveLinearBlurProps) => {
@@ -35,7 +38,7 @@ const AdaptiveLinearBlur = ({
     useEffect(() => {
         const target = targetRef.current;
         const fade = fadeRef.current;
-        if (!mask || !target || !fade) return;
+        if (!mask || surfaceColor || !target || !fade) return;
         const property = `--scroll-fade-${side}`;
         let animation: Animation | undefined;
         const stopAnimation = () => {
@@ -99,12 +102,41 @@ const AdaptiveLinearBlur = ({
             target.style.removeProperty(property);
             updateClass();
         };
-    }, [mask, targetRef, side, falloffPercentage]);
+    }, [mask, surfaceColor, targetRef, side, falloffPercentage]);
 
     useEffect(() => {
         visibleRef.current = visible;
         updateRef.current?.();
     }, [visible]);
+
+    if (surfaceColor) {
+        // Constrain the stronger filters to the edge itself. A full-height
+        // backdrop can leave a sharp seam over high-contrast images.
+        const steps = 8;
+        return (
+            <div aria-hidden="true" className={className}>
+                {/* A solid surface only needs the tint in performance mode.
+                    Masking the viewport would also fade its sticky controls. */}
+                {!mask && Array.from({ length: steps }, (_, index) => {
+                    const coverage = steps - index;
+                    const radius = strength * ((index + 1) / steps) ** 2;
+                    const filter = `blur(${radius}px)`;
+                    return (
+                        <span key={index} className={styles.edgeLayer} style={{
+                            [side]: 0,
+                            height: `${coverage / steps * 100}%`,
+                            backdropFilter: filter,
+                            WebkitBackdropFilter: filter,
+                            maskImage: `linear-gradient(to ${side}, transparent, black ${100 / coverage}%)`,
+                        }} />
+                    );
+                })}
+                <span className={styles.edgeTint} style={{
+                    backgroundImage: `linear-gradient(to ${side}, transparent, ${surfaceColor})`,
+                }} />
+            </div>
+        );
+    }
 
     if (!mask) {
         return (

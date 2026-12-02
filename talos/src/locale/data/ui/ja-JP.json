@@ -12,6 +12,8 @@
     "settings": "環境設定"
   },
   "mapControls": {
+    "mainMap": "メインマップ",
+    "layerPreview": "レイヤープレビュー",
     "satellite": "衛星モード",
     "layerSelect": "レイヤー選択",
     "locationTracking": "位置同期"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "箱庭プレビュー",
       "title": "シーンプレビュー",
       "open": "3Dシーンで位置を確認"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "ご提案",
+    "body": "ご提案の内容を入力してください",
+    "disclosure": "ご提案は OEM の <a href=\"{link}\">Discord フォーラム</a>に投稿されます。<br><br>ログインしている場合は、投稿に OEM ID とニックネームも表示されます。",
+    "attachImage": "画像を添付",
+    "attachmentCount": "画像は10枚まで添付できます。",
+    "attachmentTotal": "画像の合計サイズは24 MiB以下にしてください。",
+    "submit": "提案を送信",
+    "sending": "Discord に送信中…",
+    "sent": "投稿しました。ご提案ありがとうございます！",
+    "unconfirmed": "投稿できたか確認できませんでした。Discord フォーラムをご確認ください。下書きは残っています。",
+    "failed": "投稿できませんでした。下書きは残っています。しばらくしてからもう一度お試しください。",
+    "rateLimited": "短時間に送信できる回数を超えました。しばらくしてからもう一度お試しください。"
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Observator 6 によって提供"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "ご提案<ticketTag>{ticket}</ticketTag>に<replyLink>新しい返信</replyLink>がありました <authorTag>{author} より</authorTag>"
+    },
     "title": "お知らせ",
     "tabs": {
       "community": "リアクション",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "ガイドのヒント",
     "welcome": "<span class=\"keyword\">Open Endfield Map</span>へようこそ。<br>このマップを初めてご利用になる方へ。問題が発生した場合は、右上の<span class=\"keyword\">ヘルプ</span>ボタンをクリックしてください。各機能について詳しくご案内します。</p>",
-    "sidebarToggle": "クリックすると<span class=\"keyword\">サイドバー</span>が開きます。<br>よく使うマーカーの絞り込みや、マーカー表示に関する設定がまとまっています。",
+    "sidebarToggle": "このボタンで<span class=\"keyword\">サイドバー</span>の表示と非表示を切り替えられます。<br>よく使うマーカーの絞り込みや、マーカー表示に関する設定がまとまっています。",
     "search": "<span class=\"keyword\">ゲームが対応している言語</span>でマーカーを検索し、検索結果から選択できます。",
     "filterContainer": "同じ種類のマーカーは、1つの<span class=\"keyword\">フィルター</span>にまとめられています。<br>クリックすると、その種類のマーカー一覧が開きます。",
     "filterSort": "フィルター左側のアイコンを長押しすると、<span class=\"keyword\">ドラッグ</span>できるようになります。<br>よく使う順に並べ替えてください。",
@@ -507,6 +527,9 @@
     "confirm": "確認",
     "confirmAgain": "もう一度クリックして確定",
     "loading": "読み込み中…",
+    "releaseAvailable": "新しいバージョンが公開されました。",
+    "reload": "再読み込み",
+    "reloadPage": "ページを再読み込み",
     "enable": "有効",
     "disable": "無効",
     "expand": "展開",

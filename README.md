@@ -48,7 +48,7 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) for:
 <summary>Click to see repository layout</summary>
 
 Top-level folders you’ll most likely interact with:
-- `docs/` - the documentation files
+- `docs/assets/` - project branding and interface images
 - `talos/` – the web app
   - `src/` – application source
     - `assets/` - icons and logos

@@ -12,6 +12,8 @@
     "settings": "설정"
   },
   "mapControls": {
+    "mainMap": "기본 지도",
+    "layerPreview": "레이어 미리보기",
     "satellite": "위성 모드",
     "layerSelect": "레이어 선택",
     "locationTracking": "위치 동기화"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D 미리보기",
       "title": "장면 미리보기",
       "open": "3D 장면에서 위치 보기"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "제안",
+    "body": "제안 내용을 작성해 주세요",
+    "disclosure": "제안은 OEM의 <a href=\"{link}\">Discord 포럼</a>에 게시됩니다.<br><br>로그인한 경우 게시물에 OEM ID와 닉네임도 표시됩니다.",
+    "attachImage": "이미지 첨부",
+    "attachmentCount": "이미지는 최대 10장까지 첨부할 수 있습니다.",
+    "attachmentTotal": "이미지의 총 용량은 24 MiB 이하여야 합니다.",
+    "submit": "제안 보내기",
+    "sending": "Discord로 보내는 중…",
+    "sent": "제안이 게시되었습니다. 감사합니다!",
+    "unconfirmed": "게시 여부를 확인할 수 없습니다. Discord 포럼을 확인해 주세요. 작성 중인 내용은 남아 있습니다.",
+    "failed": "제안을 게시하지 못했습니다. 작성 중인 내용은 남아 있습니다. 잠시 후 다시 시도해 주세요.",
+    "rateLimited": "짧은 시간에 너무 많이 제출했습니다. 잠시 후 다시 시도해 주세요."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Observator 6에서 제공"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "제안<ticketTag>{ticket}</ticketTag>에 <replyLink>새 답변</replyLink>이 달렸습니다 <authorTag>작성자 {author}</authorTag>"
+    },
     "title": "알림",
     "tabs": {
       "community": "상호작용",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "가이드 팁",
     "welcome": "<span class=\"keyword\">Open Endfield Map</span>에 오신 것을 환영합니다.<br>이 지도를 처음 사용하시는군요. 문제가 발생하면 오른쪽 상단의 <span class=\"keyword\">도움말</span> 버튼을 클릭해 주세요. 자세한 기능 안내를 제공해 드립니다.</p>",
-    "sidebarToggle": "클릭하여 <span class=\"keyword\">사이드바</span>를 펼칩니다.<br>사이드바에는 가장 자주 사용하는 마커 필터와 마커 표시와 밀접하게 관련된 스위치가 포함되어 있습니다.",
+    "sidebarToggle": "이 버튼으로 <span class=\"keyword\">사이드바</span>를 표시하거나 숨길 수 있습니다.<br>사이드바에는 가장 자주 사용하는 마커 필터와 마커 표시와 밀접하게 관련된 스위치가 포함되어 있습니다.",
     "search": "<span class=\"keyword\">게임에서 지원하는 언어</span>로 검토할 마커를 검색하고 검색 결과에서 선택할 수 있습니다.",
     "filterContainer": "동일한 유형의 마커는 하나의 <span class=\"keyword\">필터</span>에 그룹화됩니다.<br>클릭하여 해당 유형의 마커 목록을 펼칩니다.",
     "filterSort": "필터 왼쪽의 아이콘을 길게 누르면 <span class=\"keyword\">드래그 상태</span>가 됩니다.<br>필요에 따라 중요한 필터를 정렬할 수 있습니다.",
@@ -507,6 +527,9 @@
     "confirm": "확인",
     "confirmAgain": "다시 클릭하여 확인",
     "loading": "로딩 중…",
+    "releaseAvailable": "새 버전을 사용할 수 있습니다.",
+    "reload": "새로고침",
+    "reloadPage": "페이지 새로고침",
     "enable": "활성화",
     "disable": "비활성화",
     "expand": "펼치기",

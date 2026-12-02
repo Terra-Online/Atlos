@@ -1,17 +1,17 @@
 import { DOCS_LOCALES, docsLocale, type DocsLocale } from '@/lib/i18n/docsLink';
 
-export const getAnnouncementApiBase = (): string => {
-    const envBase = (import.meta.env.VITE_ANNOUNCEMENT_API_BASE as string | undefined)?.trim();
-    if (envBase) return envBase.replace(/\/$/, '');
+const REMOTE_BASE = 'https://blog.opendfieldmap.org';
+const LOCAL_BASE = 'http://localhost:3000';
 
-    if (typeof window !== 'undefined') {
-        const host = window.location.hostname;
-        if (host === 'localhost') {
-            return 'http://localhost:3000';
-        }
+export const getAnnouncementApiBase = (): string => {
+    const envBase = (import.meta.env.VITE_ANNOUNCEMENT_API_BASE as string | undefined)?.trim().replace(/\/$/, '');
+    if (envBase && (import.meta.env.DEV || envBase !== LOCAL_BASE)) return envBase;
+
+    if (import.meta.env.DEV && typeof window !== 'undefined' && window.location.hostname === 'localhost') {
+        return LOCAL_BASE;
     }
 
-    return 'https://blog.opendfieldmap.org';
+    return REMOTE_BASE;
 };
 
 export interface AnnouncementApiItem {
@@ -30,8 +30,6 @@ export interface AnnouncementLatestMeta {
     locale?: string;
 }
 
-const REMOTE_BASE = 'https://blog.opendfieldmap.org';
-const LOCAL_BASE = 'http://localhost:3000';
 const BLOG_ASSET_BASE = ((import.meta.env.VITE_ANNOUNCEMENT_ASSET_BASE as string | undefined)?.trim() || REMOTE_BASE).replace(/\/$/, '');
 const ANNOUNCEMENT_STORAGE_KEY = 'announcementState';
 const OLD_ANNOUNCEMENT_LATEST_ID_KEY_PREFIX = 'announcement_latest_id';
@@ -226,35 +224,31 @@ export const getAnnouncementDebugMode = (): AnnouncementDebugMode => {
     return null;
 };
 
-const toAbsoluteBlogAssetUrl = (path: string): string => {
-    if (!path) return path;
-    if (/^https?:\/\//i.test(path) || path.startsWith('//')) return path;
-    if (!path.startsWith('/')) return path;
-    return `${BLOG_ASSET_BASE}${path}`;
-};
-
-const normalizeAnnouncementContent = (content: string): string => {
+const normalizeAnnouncementContent = (content: string, apiBase: string): string => {
     if (!content) return '';
 
-    // Markdown image syntax: ![alt](/blogs/...)
-    const normalizedMd = content.replace(/!\[([^\]]*)\]\((\/blogs\/[^)\s]+)\)/g, (_m, alt: string, src: string) => {
-        return `![${alt}](${toAbsoluteBlogAssetUrl(src)})`;
-    });
+    const localFeed = import.meta.env.DEV && apiBase === LOCAL_BASE;
+    const assetUrl = (src: string): string => {
+        // The local Blog API serves the generated production snapshot.
+        if (localFeed && src.startsWith(`${REMOTE_BASE}/blogs/`)) {
+            return `${apiBase}${src.slice(REMOTE_BASE.length)}`;
+        }
+        return src.startsWith('/blogs/') ? `${BLOG_ASSET_BASE}${src}` : src;
+    };
 
-    // HTML image tags: <img src="/blogs/...">
-    return normalizedMd.replace(/src=(['"])(\/blogs\/[^'"]+)\1/g, (_m, quote: string, src: string) => {
-        return `src=${quote}${toAbsoluteBlogAssetUrl(src)}${quote}`;
-    });
+    return content
+        .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt: string, src: string) => `![${alt}](${assetUrl(src)})`)
+        .replace(/src=(['"])([^'"]+)\1/g, (_m, quote: string, src: string) => `src=${quote}${assetUrl(src)}${quote}`);
 };
 
-const normalizeAnnouncementItem = (raw: unknown): AnnouncementApiItem | null => {
+const normalizeAnnouncementItem = (raw: unknown, apiBase: string): AnnouncementApiItem | null => {
     if (!isRecord(raw)) return null;
 
     const id = typeof raw.id === 'string' ? raw.id : '';
     const title = typeof raw.title === 'string' ? raw.title : '';
     const description = typeof raw.description === 'string' ? raw.description : '';
     const contentRaw = typeof raw.content === 'string' ? raw.content : '';
-    const content = normalizeAnnouncementContent(contentRaw);
+    const content = normalizeAnnouncementContent(contentRaw, apiBase);
 
     if (!id || !title) return null;
 
@@ -271,17 +265,8 @@ const normalizeAnnouncementItem = (raw: unknown): AnnouncementApiItem | null => 
 
 const getAnnouncementApiBases = (): string[] => {
     const preferred = getAnnouncementApiBase();
-    const bases = [preferred];
-
-    if (preferred === LOCAL_BASE) {
-        bases.push(REMOTE_BASE);
-    } else if (preferred === REMOTE_BASE) {
-        bases.push(LOCAL_BASE);
-    } else {
-        bases.push(REMOTE_BASE);
-    }
-
-    return Array.from(new Set(bases));
+    if (preferred !== REMOTE_BASE) return [preferred, REMOTE_BASE];
+    return import.meta.env.DEV ? [REMOTE_BASE, LOCAL_BASE] : [REMOTE_BASE];
 };
 
 const toApiUrl = (base: string, locale: ApiLocale, version?: string): string => {
@@ -294,10 +279,6 @@ const toApiUrl = (base: string, locale: ApiLocale, version?: string): string => 
 
 const toLatestApiUrl = (base: string, locale: ApiLocale): string => {
     return `${base.replace(/\/$/, '')}/api/${locale}/announcements/latest`;
-};
-
-const isAnnouncementArray = (value: unknown): value is AnnouncementApiItem[] => {
-    return Array.isArray(value);
 };
 
 const normalizeAnnouncementLatestMeta = (raw: unknown): AnnouncementLatestMeta | null => {
@@ -343,11 +324,15 @@ export const fetchAnnouncementLatestMeta = async (locale?: string): Promise<Anno
     return null;
 };
 
-export const fetchAnnouncements = async (locale?: string, version?: string): Promise<AnnouncementApiItem[]> => {
+export const fetchAnnouncements = async (
+    locale?: string,
+    version?: string,
+    options?: { throwOnUnavailable?: boolean },
+): Promise<AnnouncementApiItem[]> => {
     const currentLocale = docsLocale(locale);
     const localeCandidates: ApiLocale[] = currentLocale === 'en' ? ['en'] : [currentLocale, 'en'];
     const bases = getAnnouncementApiBases();
-    let firstEmpty: AnnouncementApiItem[] | null = null;
+    let sawEmptyList = false;
 
     for (const base of bases) {
         for (const targetLocale of localeCandidates) {
@@ -359,16 +344,16 @@ export const fetchAnnouncements = async (locale?: string, version?: string): Pro
                 if (!response.ok) continue;
 
                 const json: unknown = await response.json();
-                const rawItems = isAnnouncementArray(json) ? json : [];
-                const items = rawItems
-                    .map((item) => normalizeAnnouncementItem(item))
-                    .filter((item): item is AnnouncementApiItem => item !== null);
+                if (!Array.isArray(json)) continue;
+                if (json.length === 0) {
+                    sawEmptyList = true;
+                    continue;
+                }
 
+                const items = json.map((item) => normalizeAnnouncementItem(item, base))
+                    .filter((item): item is AnnouncementApiItem => item !== null);
                 if (items.length > 0) {
                     return items;
-                }
-                if (firstEmpty === null) {
-                    firstEmpty = items;
                 }
             } catch {
                 // Try next candidate.
@@ -376,5 +361,8 @@ export const fetchAnnouncements = async (locale?: string, version?: string): Pro
         }
     }
 
-    return firstEmpty ?? [];
+    if (!sawEmptyList && options?.throwOnUnavailable) {
+        throw new Error('Announcement list unavailable');
+    }
+    return [];
 };

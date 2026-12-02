@@ -12,6 +12,8 @@
     "settings": "Paramètres"
   },
   "mapControls": {
+    "mainMap": "Carte principale",
+    "layerPreview": "Aperçu par couches",
     "satellite": "Mode satellite",
     "layerSelect": "Sélection de couche",
     "locationTracking": "Synchro position"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Aperçu 3D",
       "title": "Aperçu de la scène",
       "open": "Voir la position dans la scène 3D"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Suggestions",
+    "body": "Rédigez votre suggestion",
+    "disclosure": "Votre suggestion sera publiée sur le <a href=\"{link}\">forum Discord</a> d’OEM.<br><br>Si vous êtes connecté, la publication affichera aussi votre identifiant OEM et votre pseudo.",
+    "attachImage": "Joindre une image",
+    "attachmentCount": "Vous pouvez joindre jusqu’à 10 images.",
+    "attachmentTotal": "La taille totale des images ne doit pas dépasser 24 Mio.",
+    "submit": "Envoyer la suggestion",
+    "sending": "Envoi vers Discord…",
+    "sent": "Votre suggestion a été publiée. Merci !",
+    "unconfirmed": "La publication n’a pas été confirmée. Consultez le forum Discord. Votre brouillon est conservé.",
+    "failed": "Impossible de publier votre suggestion. Votre brouillon est conservé. Veuillez réessayer plus tard.",
+    "rateLimited": "Trop d’envois en peu de temps. Veuillez réessayer plus tard."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Pris en charge par Observator 6"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Votre suggestion <ticketTag>{ticket}</ticketTag> a reçu une <replyLink>nouvelle réponse</replyLink> <authorTag>de {author}</authorTag>"
+    },
     "title": "Notifications",
     "tabs": {
       "community": "Interactions",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "Conseil du guide",
     "welcome": "Bienvenue sur <span class=\"keyword\">Open Endfield Map</span>.<br>C'est la première fois que vous utilisez cette carte. Si vous rencontrez un problème, cliquez sur le bouton <span class=\"keyword\">Aide</span> en haut à droite : nous vous proposerons un guide détaillé des fonctionnalités.</p>",
-    "sidebarToggle": "Cliquez pour développer la <span class=\"keyword\">barre latérale</span>.<br>La barre latérale comprend vos filtres de marqueurs les plus utilisés, ainsi que des commutateurs étroitement liés à l'affichage des marqueurs.",
+    "sidebarToggle": "Ce bouton permet d’afficher ou de masquer la <span class=\"keyword\">barre latérale</span>.<br>La barre latérale comprend vos filtres de marqueurs les plus utilisés, ainsi que des commutateurs étroitement liés à l'affichage des marqueurs.",
     "search": "Vous pouvez rechercher des marqueurs à afficher en utilisant <span class=\"keyword\">les langues prises en charge par le jeu</span> et les sélectionner dans les résultats de recherche.",
     "filterContainer": "Les marqueurs du même type sont regroupés dans un <span class=\"keyword\">filtre</span>.<br>Cliquez pour développer la liste des marqueurs de ce type.",
     "filterSort": "Maintenez l'ICÔNE à gauche du filtre pour entrer en <span class=\"keyword\">mode glisser</span>.<br>Vous pouvez trier les filtres importants pour vous selon vos besoins.",
@@ -507,6 +527,9 @@
     "confirm": "Confirmer",
     "confirmAgain": "Cliquez à nouveau pour confirmer",
     "loading": "Chargement...",
+    "releaseAvailable": "Une nouvelle version est disponible.",
+    "reload": "Recharger",
+    "reloadPage": "Recharger la page",
     "enable": "Activer",
     "disable": "Désactiver",
     "expand": "Développer",

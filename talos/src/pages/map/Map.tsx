@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import 'leaflet/dist/leaflet.css';
 import styles from '@/pages/map/Map.module.scss';
 import { useMap } from '@/pages/map/useMap';
-import L from 'leaflet';
+import { useMapMultiSelect } from '@/services/map/selection/useMapMultiSelect';
+import type L from 'leaflet';
 import { useLabel } from '@/pages/map/useLabel';
 import { useLink } from '@/pages/map/useLink';
 import { UsePreview } from '@/pages/map/usePreview';
@@ -19,7 +20,7 @@ interface MapProps {
 
 const Map: React.FC<MapProps> = ({ onMapReady }) => {
     const mapElementRef = useRef<HTMLDivElement>(null);
-    const { map, currentRegion } = useMap(mapElementRef.current);
+    const { map, currentRegion } = useMap(mapElementRef);
     const [isOverdrag, setIsOverdrag] = useState(false);
 
     const isOverdragRef = useRef(false);
@@ -34,6 +35,7 @@ const Map: React.FC<MapProps> = ({ onMapReady }) => {
     const coordZoom =
         (currentRegion ? REGION_DICT[currentRegion]?.coordZoom : undefined) ??
         REGION_DICT[DEFAULT_REGION].coordZoom;
+    useMapMultiSelect(map ?? undefined);
     useLabel(map, currentRegion, coordZoom);
     const { linkTooltipElement } = useLink(map, currentRegion, coordZoom);
     const { PreviewElement } = UsePreview(map);

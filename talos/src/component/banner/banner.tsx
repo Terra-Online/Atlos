@@ -7,14 +7,14 @@ import { useTranslateUI } from '@/locale';
 
 const BANNER_EXIT_DURATION_MS = 200;
 
-interface BannerProps {
+type BannerProps = {
     content: React.ReactNode;
-    onClose: () => void;
+    closeLabel?: string;
     schema?: 'light' | 'dark';
     open?: boolean;
-}
+} & ({ action: React.ReactElement; onClose?: never } | { action?: never; onClose: () => void });
 
-const Banner: React.FC<BannerProps> = ({ content, onClose, schema = 'light', open = true }) => {
+const Banner: React.FC<BannerProps> = ({ content, action, onClose, closeLabel, schema = 'light', open = true }) => {
     const t = useTranslateUI();
     const ownerDocument = useAppDocument();
     const [dismissed, setDismissed] = useState(false);
@@ -27,7 +27,7 @@ const Banner: React.FC<BannerProps> = ({ content, onClose, schema = 'light', ope
         onAfterClose: () => {
             if (closeRequested.current) {
                 closeRequested.current = false;
-                onClose();
+                onClose?.();
             }
         },
     });
@@ -51,13 +51,13 @@ const Banner: React.FC<BannerProps> = ({ content, onClose, schema = 'light', ope
                 <div className={styles.bannerContent}>
                     <span className={styles.bannerText}>{renderedContent}</span>
                 </div>
-                <RoundIconButton
-                    label={t('common.close')}
+                {action ?? <RoundIconButton
+                    label={closeLabel ?? t('common.close')}
                     icon='close'
                     schema={schema}
                     size='1.2rem'
                     onClick={() => { closeRequested.current = true; setDismissed(true); }}
-                />
+                />}
             </div>
         </div>
     );

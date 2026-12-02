@@ -97,7 +97,7 @@ const SettingsModal: React.FC<SettingsProps> = ({ open, onClose, onChange }) => 
     const handleThemeChange = useCallback((mode: ThemeMode) => {
         setThemePreference(mode);
         if (mode === 'auto') {
-            startSystemFollow(true);
+            startSystemFollow(true, true);
         } else {
             applyTheme(mode, true);
         }

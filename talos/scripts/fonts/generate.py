@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
-"""Build immutable full-coverage WOFF2 shards from a frozen UI layout.
-
-Normal builds never run this command. Originals stay in fonts_original;
-outputs are private generated resources, just like the previous subsets.
-"""
+"""Build immutable full-coverage WOFF2 shards from current catalog tiers."""
 import argparse
 import hashlib
 import io
 import json
 import gzip
+import subprocess
+import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import fontTools
@@ -54,25 +53,49 @@ def encode_ranges(points):
     return ','.join(f'U+{a:X}' if a == b else f'U+{a:X}-{b:X}' for a, b in ranges)
 
 
+def write_atomic(target, data):
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as file:
+        temporary = Path(file.name)
+    try:
+        temporary.write_bytes(data)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def write_immutable(directory, stem, extension, data):
     name = f'{stem}-{digest(data)}.{extension}'
     target = directory / name
     if not target.exists():
-        target.write_bytes(data)
+        write_atomic(target, data)
     elif target.read_bytes() != data:
         raise RuntimeError(f'Immutable resource collision: {target}')
     return name
 
 
-def source_path(region, face):
+def source_path(region, face, project_root=ROOT):
     if face == 'h':
-        return ROOT / 'src/assets/fonts_original/Harmony' / f'HMSans_{"SC" if region == "CN" else "TC"}.ttf'
+        return project_root / 'src/assets/fonts_original/Harmony' / f'HMSans_{"SC" if region == "CN" else "TC"}.ttf'
     suffix = 'ttf' if region == 'HK' else 'otf'
-    return ROOT / 'src/assets/fonts_original/UD_ShinGo' / f'UDShinGo_{region}_{FACES[face]}.{suffix}'
+    return project_root / 'src/assets/fonts_original/UD_ShinGo' / f'UDShinGo_{region}_{FACES[face]}.{suffix}'
+
+
+def buckets(points, packing):
+    if len(points) <= packing['maximum']:
+        return [points]
+    target = packing['target']
+    chunks = [points[i:i + target] for i in range(0, len(points), target)]
+    if len(chunks[-1]) < packing['minimum']:
+        tail = chunks[-2] + chunks[-1]
+        if len(tail) <= packing['maximum']:
+            chunks[-2:] = [tail]
+        else:
+            split = len(tail) // 2
+            chunks[-2:] = [tail[:split], tail[split:]]
+    return chunks
 
 
 def partition(coverage, layout, region, face=None):
-    """Frozen semantic seeds followed by character-count packs, never sparse ranges."""
     groups = {}
     remaining = set(coverage)
     for key in ('base', 'labels', 'reading'):
@@ -82,82 +105,43 @@ def partition(coverage, layout, region, face=None):
         points = list(dict.fromkeys(ord(char) for char in layout.get(key, {}).get(region, '')))
         points = [point for point in points if point in remaining]
         remaining.difference_update(points)
-        if points:
-            groups[key] = points
-    groups['full'] = sorted(remaining)
-    target = layout['packing']['target']
-    minimum = layout['packing']['minimum']
-    maximum = layout['packing']['maximum']
-    # Fold a small semantic tail into its neighbour. The UI base remains intact.
-    keys = [key for key in groups if key != 'base']
-    for i, key in enumerate(keys):
-        if groups[key] and len(groups[key]) < minimum:
-            neighbour = keys[i + 1] if i + 1 < len(keys) else keys[i - 1] if i else None
-            if neighbour:
-                groups[neighbour] = groups[key] + groups[neighbour]
-                groups[key] = []
-    result = {'base': set(groups.pop('base', []))}
-    for key, points in groups.items():
-        if not points:
-            continue
-        if len(points) <= maximum:
-            result[key] = set(points)
-            continue
-        chunks = [points[i:i + target] for i in range(0, len(points), target)]
-        if len(chunks[-1]) < minimum:
-            tail = chunks[-2] + chunks.pop()
-            if len(tail) <= maximum:
-                chunks[-1] = tail
-            else:
-                split = len(tail) // 2
-                chunks[-1:] = [tail[:split], tail[split:]]
+        chunks = [points] if key == 'base' else buckets(points, layout['packing'])
         for i, chunk in enumerate(chunks):
-            result[f'{key}{i}'] = set(chunk)
-    return result
+            if chunk:
+                groups[key if len(chunks) == 1 else f'{key}{i}'] = set(chunk)
+
+    # Fix bucket boundaries before subtracting semantic tiers. Residual holes,
+    # including empty and undersized buckets, must never renumber later packs.
+    for i, chunk in enumerate(buckets(sorted(coverage), layout['packing'])):
+        residual = remaining.intersection(chunk)
+        if residual:
+            groups[f'full{i}'] = residual
+    return groups
 
 
-def build_face(job):
+def subset_config():
+    return {
+        'flavor': 'woff2',
+        'desubroutinize': True,
+        'layout_features': LAYOUT_FEATURES,
+        'recalc_timestamp': False,
+    }
+
+
+def build_face(job, project_root=ROOT):
     region, face, layout, output, limit, *shared = job
     output = Path(output)
-    source = source_path(region, face).read_bytes()
+    file = source_path(region, face) if project_root == ROOT else source_path(region, face, project_root)
+    source = file.read_bytes()
+    source_hash = hashlib.sha256(source).hexdigest()
     expected = layout.get('sources', {}).get(f'{region}-{face}')
-    if expected and hashlib.sha256(source).hexdigest() != expected:
+    if expected and source_hash != expected:
         raise RuntimeError(f'Original font changed: {region}/{face}. Freeze a new layout version.')
-    signature = digest(
-        source
-        + b'cohort-packs-2'
-        + json.dumps(
-            {
-                k: v
-                for k, v in layout.items()
-                if k != 'sources'
-            },
-            sort_keys=True,
-        ).encode()
-        + json.dumps(
-            {
-                'face': face,
-                'layoutFeatures': LAYOUT_FEATURES,
-                'semanticFacePolicy': {
-                    group: {
-                        region: sorted(faces)
-                        for region, faces in regions.items()
-                    }
-                    for group, regions in SEMANTIC_FACE_POLICY.items()
-                },
-            },
-            sort_keys=True,
-        ).encode()
-        + f'{fontTools.__version__}:{brotli.__version__}'.encode()
-    )
+    config = subset_config()
+    generator_hash = hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+    toolchain = (source_hash, generator_hash, config, fontTools.__version__, brotli.__version__)
     cache = output / f'.{region}-{face}.json'
-    if not limit and cache.exists():
-        saved = json.loads(cache.read_text())
-        if saved['signature'] == signature and all(
-            (output / part['file']).exists() and digest((output / part['file']).read_bytes()) == part['file'].split('-')[-1].split('.')[0]
-            for part in saved['parts'].values()
-        ):
-            return region, face, saved['parts']
+    saved = json.loads(cache.read_text()).get('shards', {}) if not limit and cache.exists() else {}
     original = TTFont(io.BytesIO(source), recalcTimestamp=False)
     coverage = set(original.getBestCmap())
     original.close()
@@ -167,48 +151,69 @@ def build_face(job):
         else partition(coverage, layout, region, face)
     )
     parts = {}
+    current = {}
     for i, (key, points) in enumerate(groups.items()):
         points = set(points) & coverage
         if not points:
             continue
         if limit and i >= limit:
             break
-        options = subset.Options()
-        options.flavor = 'woff2'
-        options.desubroutinize = True
-        options.layout_features = LAYOUT_FEATURES
-        options.recalc_timestamp = False
-        font = TTFont(io.BytesIO(source), recalcTimestamp=False)
+        codepoints = sorted(points)
+        signature = digest(json.dumps([toolchain, codepoints]).encode())
+        cached = saved.get(key)
+        if cached and cached['signature'] == signature:
+            part = cached['part']
+            file = output / part['file']
+            if file.is_file() and file.stem.endswith('-' + digest(file.read_bytes())):
+                parts[key] = part
+                current[key] = cached
+                continue
+
+        options = subset.Options(**config)
+        font = TTFont(io.BytesIO(source), recalcTimestamp=config['recalc_timestamp'])
         subsetter = subset.Subsetter(options=options)
-        subsetter.populate(unicodes=sorted(points))
+        subsetter.populate(unicodes=codepoints)
         subsetter.subset(font)
-        # Effective coverage must reflect actual output, including any shaping closure.
-        actual = set(font.getBestCmap()) & points
-        font.flavor = 'woff2'
+        if set(font.getBestCmap()) != points:
+            raise RuntimeError(f'Subset cmap differs from its partition: {region}/{face}/{key}')
+        font.flavor = config['flavor']
         buffer = io.BytesIO()
         font.save(buffer)
         font.close()
         data = buffer.getvalue()
         parts[key] = {
             'file': write_immutable(output, f'{region}-{face}-{key}', 'woff2', data),
-            'coverage': encode_ranges(actual),
+            'coverage': encode_ranges(points),
             'bytes': len(data),
-            'characters': len(actual),
+            'characters': len(points),
         }
+        current[key] = {'signature': signature, 'part': parts[key]}
     if not limit:
-        cache.write_text(json.dumps({'signature': signature, 'parts': parts}))
-    print(f'{region}/{face}: {len(parts)} shards, base {parts["base"]["bytes"] / 1024:.1f} KiB', flush=True)
+        covered = set()
+        for points in groups.values():
+            points = points & coverage
+            if covered & points:
+                raise RuntimeError(f'Overlapping coverage: {region}/{face}')
+            covered.update(points)
+        if covered != coverage:
+            raise RuntimeError(f'Incomplete coverage: {region}/{face}')
+        if current != saved:
+            write_atomic(cache, json.dumps({'shards': current}).encode())
+    print(f'{region}/{face}: {len(parts)} shards, {sum(saved.get(key) == value for key, value in current.items())} cached', flush=True)
     return region, face, parts
 
 
-def generate(output, workers=4, limit=0, only=None):
-    layout = json.loads(LAYOUT.read_text())
+def generate(output, tiers, workers=4, limit=0, only=None, index_out=None, project_root=ROOT, layout_path=None):
+    if layout_path is None:
+        layout_path = LAYOUT if project_root == ROOT else project_root / 'scripts/fonts/layout-v1.json'
+    layout = json.loads(layout_path.read_text())
+    layout.update({key: tiers[key] for key in ('base', 'labels', 'reading')})
     output.mkdir(parents=True, exist_ok=True)
     shared = {}
     for region in layout['base']:
         union = set()
         for face in FACES:
-            file = source_path(region, face)
+            file = source_path(region, face) if project_root == ROOT else source_path(region, face, project_root)
             if hashlib.sha256(file.read_bytes()).hexdigest() != layout['sources'][f'{region}-{face}']:
                 raise RuntimeError(f'Original font changed: {region}/{face}. Freeze a new layout version.')
             font = TTFont(file, lazy=True)
@@ -219,7 +224,7 @@ def generate(output, workers=4, limit=0, only=None):
             for region in layout['base'] for face in [*FACES, *(['h'] if region != 'JP' else [])]
             if not only or f'{region}-{face}' in only]
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        faces = list(pool.map(build_face, jobs))
+        faces = list(pool.map(partial(build_face, project_root=project_root), jobs))
     index = {}
     report = {}
     for region in layout['base']:
@@ -253,21 +258,36 @@ def generate(output, workers=4, limit=0, only=None):
             'faceShards': {face: len(parts) for face, parts in region_faces.items()},
             'charactersPerShard': {face: [p['characters'] for p in parts.values()] for face, parts in region_faces.items()},
         }
-    (output / 'index.json').write_text(json.dumps(index, indent=2) + '\n')
-    (output / 'report.json').write_text(json.dumps(report, indent=2) + '\n')
+    write_atomic(output / 'report.json', (json.dumps(report, indent=2) + '\n').encode())
+    index_bytes = (json.dumps(index, indent=2) + '\n').encode()
+    write_atomic(output / 'index.json', index_bytes)
+    if index_out is not None:
+        index_out.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(index_out, index_bytes)
     print(json.dumps(report, indent=2))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT / '.cache/font-shards/v1')
+    parser.add_argument('--root', type=Path, default=ROOT, help='Project root for font originals and catalogs.')
+    parser.add_argument('--layout', type=Path, help='Layout JSON (defaults to scripts/fonts/layout-v1.json under the project root).')
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--tiers', type=Path, help='Tier JSON from catalog.mjs (computed automatically when omitted).')
+    parser.add_argument('--index-out', type=Path, help='Optional atomic copy of the generated index JSON.')
     parser.add_argument('-j', '--workers', type=int, default=4)
     parser.add_argument('--limit', type=int, default=0, help='Diagnostic: only generate first N shards per face.')
     parser.add_argument('--face', action='append', help='Diagnostic: CN-r, HK-r, JP-r or CN-h.')
     args = parser.parse_args()
-    if (args.limit or args.face) and args.output == ROOT / '.cache/font-shards/v1':
+    project_root = args.root.resolve()
+    default_output = project_root / '.cache/font-shards/v1'
+    output = args.output or default_output
+    if (args.limit or args.face) and output.resolve() == default_output:
         parser.error('Diagnostic face/limit selections require a temporary --output directory.')
-    generate(args.output, max(1, args.workers), args.limit, args.face)
+    tiers = json.loads(args.tiers.read_text() if args.tiers else subprocess.check_output(
+        ['node', 'scripts/fonts/catalog.mjs', '--print-tiers', '--root', str(project_root)], cwd=project_root,
+    ))
+    generate(output, tiers, max(1, args.workers), args.limit, args.face, args.index_out,
+             project_root=project_root, layout_path=args.layout)
 
 
 if __name__ == '__main__':

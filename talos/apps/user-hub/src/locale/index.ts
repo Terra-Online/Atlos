@@ -64,22 +64,22 @@ const loadLocale = (locale: Lang): Promise<Bundle> => {
 const beginRequest = createRequestGuard();
 const loadAndSet = async (locale: Lang, retryCatalog = false) => {
     const isCurrent = beginRequest();
-    const dataPromise = retryCatalog
+    const previous = useI18nStore.getState();
+    const hasCatalog = Object.keys(previous.ui).length > 0;
+    const catalogPromise = retryCatalog
         ? retryLoad(() => loadLocale(locale), { onRetry: (error) => console.warn('Initial user-hub locale unavailable; retrying:', error) })
         : loadLocale(locale);
-    const fontsPromise = switchFontRegion(getFontRegionForLocale(locale), isCurrent);
-    const [dataResult, fontsResult] = await Promise.allSettled([
-        dataPromise,
-        fontsPromise,
-    ]);
-    if (dataResult.status === 'rejected') throw dataResult.reason;
-    const data = dataResult.value;
-    if (!isCurrent()) return false;
-    if (fontsResult.status === 'rejected') {
-        const error: unknown = fontsResult.reason;
-        console.warn('Font switch failed:', error);
-        if (Object.keys(useI18nStore.getState().ui).length) return false;
-    }
+    const dataPromise = catalogPromise.catch((error: unknown) => {
+        if (hasCatalog && isCurrent())
+            void switchFontRegion(getFontRegionForLocale(previous.locale), isCurrent)
+                .catch((failure: unknown) => console.warn('Font restore failed:', failure));
+        throw error;
+    });
+    const fontsPromise = switchFontRegion(getFontRegionForLocale(locale), isCurrent)
+        .catch((error: unknown) => console.warn('Font switch failed:', error));
+    const data = hasCatalog
+        ? await dataPromise
+        : (await Promise.all([dataPromise, fontsPromise]))[0];
     if (!isCurrent()) return false;
     useI18nStore.setState({ locale, ...data });
     document.documentElement.lang = toBCP47(locale);
@@ -110,7 +110,7 @@ export const setLocale = async (locale: string) => {
     if (await loadAndSet(normalized)) persistLocale(normalized);
 };
 
-/** Apply the app catalog after the shared language modal commits fonts. */
+/** Apply the app catalog after a shared locale selection. */
 export const setLocaleData = async (locale: string) => {
     const normalized = normalizeLang(locale);
     const isCurrent = beginRequest();

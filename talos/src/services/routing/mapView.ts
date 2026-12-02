@@ -1,0 +1,75 @@
+import { REGION_DICT } from '@/data/map';
+import { hasSatelliteTiles } from '@/services/map/tileCoverage';
+import { MAP_URL_PARAMS, PARAM_MAP_VIEW, PARAM_POINT, PARAM_REGION, PARAM_SUBREGION, REGION_CODE_MAP, REGION_CODE_REVERSE, SUBREGION_TO_REGION_MAP } from './protocol';
+
+export type MapView = 'map' | 'satellite' | 'layers';
+export type PreviewMode = 'region' | 'mesh' | 'dial';
+export type MapScope = { regionKey: string; subregionKey: string | null; pointId?: string; layerMode?: PreviewMode };
+type MapEntry = { view: MapView; scope: MapScope };
+
+export const isLayersHost = (hostname: string): boolean =>
+    /^layer\.opendfieldmap\.(?:cn|org)\.?$/i.test(hostname);
+
+export const hasLayerPreview = (regionKey: string): boolean =>
+    regionKey === 'Valley_4' || regionKey === 'Wuling' || regionKey === 'Weekraid_1' || regionKey === 'Dijiang';
+
+export function supportedMapView(regionKey: string, view: MapView): MapView {
+    if (view === 'layers' && !hasLayerPreview(regionKey) ||
+        view === 'satellite' && !hasSatelliteTiles(regionKey)) return 'map';
+    return view;
+}
+
+export function readQueryMapView(params: URLSearchParams): MapView | undefined {
+    const view = params.get(PARAM_MAP_VIEW) ?? params.get('mv');
+    return view === 'map' || view === 'satellite' || view === 'layers' ? view : undefined;
+}
+
+export function readMapScope(params: URLSearchParams): MapScope | undefined {
+    const region = params.get(PARAM_REGION);
+    const subregion = params.get(PARAM_SUBREGION);
+    const regionKey = region
+        ? REGION_CODE_REVERSE[region] ?? region
+        : subregion && SUBREGION_TO_REGION_MAP[subregion];
+    if (!regionKey || !Object.prototype.hasOwnProperty.call(REGION_DICT, regionKey)) return;
+    const subregionKey = subregion && SUBREGION_TO_REGION_MAP[subregion] === regionKey ? subregion : null;
+    const pointId = subregionKey && params.get(PARAM_POINT);
+    return { regionKey, subregionKey, ...(pointId ? { pointId } : {}) };
+}
+
+export function mapViewUrl(view: MapView, location: Pick<Location, 'href'>): URL {
+    const url = new URL(location.href);
+    MAP_URL_PARAMS.forEach((param) => url.searchParams.delete(param));
+    url.searchParams.delete('mv');
+    url.searchParams.delete('pt');
+    if (view === 'layers') url.pathname = '/layer/';
+    else if (view === 'satellite') url.pathname = '/satellite/';
+    // Keep view switches on the dedicated Layers entry.
+    else url.pathname = isLayersHost(url.hostname) ? '/layer/' : '/';
+    return url;
+}
+
+export function layerPreviewUrl(scope: MapScope, location: Pick<Location, 'href'>): URL {
+    const url = mapViewUrl('layers', location);
+    if (scope.subregionKey && SUBREGION_TO_REGION_MAP[scope.subregionKey] === scope.regionKey) {
+        url.searchParams.set(PARAM_SUBREGION, scope.subregionKey);
+        if (scope.pointId) url.searchParams.set(PARAM_POINT, scope.pointId);
+    } else {
+        url.searchParams.set(PARAM_REGION, REGION_CODE_MAP[scope.regionKey] ?? scope.regionKey);
+    }
+    return url;
+}
+
+export function readMapHistory(state: unknown): MapEntry | undefined {
+    if (state && typeof state === 'object' && 'atlosMap' in state) {
+        return state.atlosMap as MapEntry | undefined;
+    }
+    return undefined;
+}
+
+/** Keep navigation context on this history entry so the visible URL stays shareable as a view. */
+export function writeMapHistory(view: MapView, scope: MapScope, replace = true): void {
+    const url = mapViewUrl(view, window.location);
+    const atlosMap = { view, scope };
+    if (replace) window.history.replaceState({ ...window.history.state, atlosMap }, '', url);
+    else window.history.pushState({ atlosMap }, '', url);
+}

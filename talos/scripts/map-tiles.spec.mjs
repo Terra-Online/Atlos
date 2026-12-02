@@ -1,7 +1,40 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { blit, darken } from './seo/raster.mjs';
 import { selectTileZoom } from './seo/tiles.mjs';
+import { collectTileVersions } from './tile-index.js';
+
+test('tile URL versions follow the image bytes per source and region', async (t) => {
+    const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { dirname, join } = await import('node:path');
+    const dir = await mkdtemp(join(tmpdir(), 'atlos-tile-versions-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const write = async (key, contents) => {
+        const file = join(dir, key);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, contents);
+    };
+    await write('clips/Wuling/1/2_3.webp', 'one');
+    await write('clips/Jinlong/1/2_3.webp', 'excluded');
+    await write('clips/Valley/1/2_3.webp', 'two');
+    await write('satellite/Wuling/1/2_3.webp', 'three');
+    const versions = () => collectTileVersions(dir, (region) => region === 'Jinlong');
+    const original = await versions();
+    assert.match(original.clips.Wuling, /^[A-Za-z0-9_-]{11}$/);
+    assert.equal(original.clips.Jinlong, undefined);
+    await write('clips/Wuling/1/2_3.webp', 'one');
+    await write('clips/_index/manifest.v1.json', 'regenerated');
+    assert.deepEqual(await versions(), original);
+
+    // Same key and image size, different bytes.
+    await write('clips/Wuling/1/2_3.webp', 'new');
+    const changed = await versions();
+    assert.notEqual(changed.clips.Wuling, original.clips.Wuling);
+    assert.equal(changed.clips.Valley, original.clips.Valley);
+    assert.deepEqual(changed.satellite, original.satellite);
+});
 
 test('OG uses Dijiang native level three independently of its level-two coordinate basis', async () => {
     const regions = JSON.parse(await readFile(new URL('../src/data/map/region.json', import.meta.url), 'utf8'));
@@ -21,4 +54,75 @@ test('OG chooses a populated common surface/floor level without inventing a capp
     assert.equal(selectTileZoom(coverage), 2);
     assert.throws(() => selectTileZoom({ zooms: { '0': { '': rows }, '1': { _b1: rows } } }, '_b1'),
         /No common OG tile level/);
+});
+
+
+test('OG clips RGB tiles and blends RGBA artwork onto the masked map', () => {
+    const frame = Buffer.alloc(3 * 2 * 3, 200);
+    blit(frame, 3, 2, {
+        input: Buffer.from([1, 2, 3, 100, 50, 0, 0, 50, 100]),
+        raw: { width: 3, height: 1, channels: 3 }, left: -1, top: 1,
+    });
+    darken(frame, Buffer.from([0, 0, 0, 0, 102, 255]));
+    blit(frame, 3, 2, {
+        input: Buffer.from([255, 255, 255, 0, 255, 0, 255, 128, 20, 30, 40, 255]),
+        raw: { width: 3, height: 1, channels: 4 }, left: 1, top: 1,
+    });
+    assert.deepEqual([...frame], [200, 200, 200, 200, 200, 200, 200, 200, 200,
+        100, 50, 0, 0, 30, 60, 128, 0, 128]);
+});
+
+test('worker frames preserve clipped, shaded RGBA pixels in fast and compact JPEGs', async t => {
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const path = await import('node:path');
+    const { default: sharp } = await import('sharp');
+    const { renderBatches, share } = await import('./seo/frame-pool.mjs');
+    const { nativeRenderer } = await import('./seo/native.mjs');
+    const dir = await mkdtemp(path.join(tmpdir(), 'og-worker-test-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const width = 58, height = 43, tileSize = 48;
+    const background = Buffer.alloc(width * height * 3, 139);
+    const mask = Buffer.from(Array.from({ length: width * height }, (_, i) => (i % width) + Math.floor(i / width)));
+    const rgba = Buffer.from(Array.from({ length: 64 * 64 * 4 }, (_, i) => (i * 19 + Math.floor(i / 29)) % 256));
+    const source = await sharp(rgba, { raw: { width: 64, height: 64, channels: 4 } }).webp().toBuffer();
+    const scaled = await sharp(source).resize(tileSize, tileSize).raw().toBuffer();
+    const tile = { input: Buffer.from(scaled), raw: { width: tileSize, height: tileSize, channels: 4 }, left: -5, top: 2 };
+    for (let i = 0; i < tile.input.length; i++) if (i % 4 !== 3) tile.input[i] >>= 1;
+    const sprite = { input: rgba, raw: { width: 64, height: 64, channels: 4 }, left: 31, top: -11 };
+    const frame = Buffer.from(background);
+    blit(frame, width, height, tile);
+    blit(frame, width, height, { ...tile, input: scaled, left: 9, top: -27 });
+    darken(frame, mask);
+    blit(frame, width, height, sprite);
+    const reference = await sharp(frame, { raw: { width, height, channels: 3 } }).jpeg({ quality: 80 }).toBuffer();
+    const decoded = await sharp(reference).raw().toBuffer();
+    for (const nativePath of new Set([null, await nativeRenderer()])) {
+        for (const compact of [false, true]) {
+            const file = path.join(dir, 'point.jpg');
+            const options = { width, height, tileSize, nativePath, background: share(background), mask: share(mask), compact };
+            const job = { file, tiles: [{ file: 'tile.webp', source: share(source), dim: true, left: -5, top: 2 },
+                { file: 'tile.webp', source: share(source), dim: false, left: 9, top: -27 }],
+                overlays: [{ ...sprite, input: share(sprite.input) }] };
+            let completed = 0, digest;
+            await renderBatches([job], 1, options, point => point, (_point, hash) => { completed++; digest = hash; });
+            assert.equal(completed, 1);
+            const bytes = await readFile(file);
+            assert.ok(bytes.length <= reference.length);
+            assert.deepEqual(await sharp(bytes).raw().toBuffer(), decoded);
+            if (!compact) {
+                const { createHash } = await import('node:crypto');
+                assert.equal(digest, createHash('sha256').update(bytes).digest('hex'));
+                if (nativePath) {
+                    const stale = { file, digest: 'stale' };
+                    const good = { file, digest };
+                    const retry = await renderBatches([stale, good], 1, { width, height, nativePath, repack: true },
+                        point => point, point => assert.equal(point, good));
+                    assert.deepEqual(retry, [stale]);
+                    assert.deepEqual(await sharp(file).raw().toBuffer(), decoded);
+                    assert.ok((await readFile(file)).length <= bytes.length);
+                }
+            }
+        }
+    }
 });

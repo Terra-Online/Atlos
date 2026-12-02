@@ -1,6 +1,7 @@
 import { useAuthStore } from '@/store/auth';
 import { createMarkerQueue, failedBatchMarkers, listByMarkerIds, runUGCBatches, type MarkerBatchPayload } from './batch';
-import { UGCClientError } from './error';
+import { readUGCError, UGCClientError } from './error';
+import { HEIC_EXT_RE, MAX_UPLOAD_BYTES, validateUploadImage } from './imageUpload';
 import { ReadCache } from './readCache';
 export { UGCClientError } from './error';
 import { getAuthBase, getAuthHeaders } from '@/services/http/authRuntime';
@@ -155,19 +156,9 @@ const IMAGE_CACHE_EMPTY_TTL_MS = 10 * 1000;
 const COMMENT_CACHE_POSITIVE_TTL_MS = 30 * 1000;
 const COMMENT_CACHE_EMPTY_TTL_MS = 10 * 1000;
 const SUBMISSION_CACHE_TTL_MS = 0;
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const CLIENT_WEBP_MAX_BYTES = 4 * 1024 * 1024;
 const CLIENT_WEBP_MAX_EDGE = 2160;
 const CLIENT_WEBP_QUALITY = 0.8;
-const SUPPORTED_UPLOAD_MIME_TYPES = new Set([
-    'image/jpeg',
-    'image/png',
-    'image/webp',
-    'image/avif',
-    'image/heic',
-    'image/heif',
-]);
-const HEIC_EXT_RE = /\.(heic|heif)$/i;
 const UGC_UPLOADABLE_CATEGORIES = new Set<UGCUploadableCategory>([
     'collection',
     'archives',
@@ -626,17 +617,6 @@ function isUGCUploadableCategory(value: unknown): value is UGCUploadableCategory
     return typeof value === 'string' && UGC_UPLOADABLE_CATEGORIES.has(value as UGCUploadableCategory);
 }
 
-function validateUploadImage(file: File): void {
-    const normalizedType = file.type.toLowerCase();
-    if (!SUPPORTED_UPLOAD_MIME_TYPES.has(normalizedType) && !HEIC_EXT_RE.test(file.name)) {
-        throw new UGCClientError('Unsupported image type.', 'unsupportedType');
-    }
-
-    if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
-        throw new UGCClientError('Image is too large.', 'fileTooLarge');
-    }
-}
-
 async function prepareClientUploadImage(
     file: File,
     onProgress?: (progress: number) => void,
@@ -837,37 +817,6 @@ async function postJson<T>(url: string, body?: unknown, includeCredentials = tru
         },
         readUGCError,
     );
-}
-
-async function readUGCError(response: Response): Promise<UGCClientError> {
-    try {
-        const payload = await response.json() as {
-            code?: string;
-            message?: string;
-            error?: {
-                code?: string;
-                message?: string;
-            };
-        };
-        const rawCode = payload.code || payload.error?.code || `HTTP_${response.status}`;
-        const code = normalizeUGCErrorCode(rawCode, response.status);
-        const message = payload.message || payload.error?.message || code;
-        return new UGCClientError(message, code, response.status);
-    } catch {
-        return new UGCClientError(
-            `HTTP ${response.status}`,
-            normalizeUGCErrorCode(`HTTP_${response.status}`, response.status),
-            response.status,
-        );
-    }
-}
-
-function normalizeUGCErrorCode(code: string, status?: number): string {
-    if (status === 429 || code === 'RATE_LIMITED') return 'rateLimited';
-    if (code === 'MIME_NOT_ALLOWED') return 'unsupportedType';
-    if (code === 'UPLOAD_SIZE_INVALID') return 'fileTooLarge';
-    if (code === 'IMAGE_PROCESSING_FAILED') return 'imageDecodeFailed';
-    return code;
 }
 
 function uploadFormData<T>(

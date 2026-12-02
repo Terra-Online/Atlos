@@ -8,8 +8,13 @@
         />
         <meta name="theme-color" content="#f2f2eb" />
         <meta name="description" content="%HUB_PAGE_DESCRIPTION%" />
+        <% if (cdnOrigin) { %>
+        <link rel="preconnect" href="<%= cdnOrigin %>" crossorigin />
+        <% } %>
+        <% if (preconnectGoogleFonts) { %>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <% } %>
         <link
             rel="preload"
             href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@300..900&family=Noto+Sans+Thai:wght@300..900&display=swap"

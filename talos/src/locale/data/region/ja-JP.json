@@ -115,69 +115,69 @@
     "main": "武陵",
     "sub": {
       "WL": {
-        "name": "武陵城",
+        "name": "<ruby>武陵城<rt>ぶりょうじょう</rt></ruby>",
         "short": "武",
         "site": {
-          "bugui_grove": "不帰林",
+          "bugui_grove": "<ruby>不帰林<rt>ふきりん</rt></ruby>",
           "agricultural_test_site": "実験栽培試行区",
           "technological_production_office": "技術生産室",
           "core_aic_area": "集成工業エリア",
-          "chenshan_way": "沈山道",
-          "bureau_of_swordmancers": "選剣局",
+          "chenshan_way": "<ruby>沈山道<rt>ちんざんどう</rt></ruby>",
+          "bureau_of_swordmancers": "<ruby>選剣局<rt>せんけんきょく</rt></ruby>",
           "residential_area": "居住区",
           "monitoring_center": "観測所",
-          "marker_stone_flats": "界石広場",
-          "xiranflow_channel": "息流道路",
-          "fangxing_avenue": "方興街",
-          "tianshi_pillar_array": "天師杭陣",
+          "marker_stone_flats": "<ruby>界石広場<rt>かいせきひろば</rt></ruby>",
+          "xiranflow_channel": "<ruby>息流<rt>そくりゅう</rt></ruby>道路",
+          "fangxing_avenue": "<ruby>方興街<rt>ほうこうがい</rt></ruby>",
+          "tianshi_pillar_array": "<ruby>天師杭陣<rt>てんしこうじん</rt></ruby>",
           "maintenance_zone": "修繕工事区",
           "institute_of_materials_science": "材料研究所",
           "tianshi_bureau_academy": "天師府学院",
           "bureau_of_applied_technologies": "技術開発局",
           "citizen_square": "市民広場",
-          "qijian_dais": "放剣台",
-          "long_pavilion": "長亭",
+          "qijian_dais": "<ruby>放剣台<rt>ほうけんだい</rt></ruby>",
+          "long_pavilion": "<ruby>長亭<rt>ちょうてい</rt></ruby>",
           "wuling_north": "武陵北",
           "main_pillar_office": "総杭執務室",
           "restricted_area": "警戒区",
-          "tianjing_courtyard": "観天院",
+          "tianjing_courtyard": "<ruby>観天院<rt>かんてんいん</rt></ruby>",
           "riverbank_grotto": "岸辺の洞窟",
-          "sanku_ridge": "三窟丘",
+          "sanku_ridge": "<ruby>三窟丘<rt>さんくつきゅう</rt></ruby>",
           "outskirt_barrens": "城外荒地",
-          "lingshui_way": "陵水道",
-          "guhou_marsh": "孤喉沢",
+          "lingshui_way": "<ruby>陵水道<rt>りょうすいどう</rt></ruby>",
+          "guhou_marsh": "<ruby>孤喉沢<rt>ここうたく</rt></ruby>",
           "field_logistics_depot": "備蓄施設",
-          "hulu_cave": "瓢箪洞"
+          "hulu_cave": "<ruby>瓢箪洞<rt>ひょうたんどう</rt></ruby>"
         }
       },
       "JY": {
-        "name": "景玉谷",
+        "name": "<ruby>景玉谷<rt>けいぎょくこく</rt></ruby>",
         "short": "玉",
         "site": {
           "treadway": "ぬかるんだ道",
           "ecological_research_station": "生態研究所",
-          "qingbo_bailey": "清波砦外郭",
-          "treasure_grotto": "集宝洞",
-          "sky_king_flats": "天王原",
-          "stragglers_ford": "迷踪津",
-          "burdosnout_hill": "駄鼻山",
-          "stragglers_grove": "迷踪林",
-          "zhailing_islet": "菱摘島",
-          "gloomvale": "幽谷",
-          "south_hill": "南山",
-          "sword_quenching_marsh": "淬剣湖",
-          "everwater_brook": "水沢谷"
+          "qingbo_bailey": "<ruby>清波砦外郭<rt>せいはとりでがいかく</rt></ruby>",
+          "treasure_grotto": "<ruby>集宝洞<rt>しゅほうどう</rt></ruby>",
+          "sky_king_flats": "<ruby>天王原<rt>てんのうばら</rt></ruby>",
+          "stragglers_ford": "<ruby>迷踪津<rt>めいそうつ</rt></ruby>",
+          "burdosnout_hill": "<ruby>駄鼻山<rt>だびさん</rt></ruby>",
+          "stragglers_grove": "<ruby>迷踪林<rt>めいそうりん</rt></ruby>",
+          "zhailing_islet": "<ruby>菱摘島<rt>りょうてきとう</rt></ruby>",
+          "gloomvale": "<ruby>幽谷<rt>ゆうこく</rt></ruby>",
+          "south_hill": "<ruby>南山<rt>なんざん</rt></ruby>",
+          "sword_quenching_marsh": "<ruby>淬剣湖<rt>さいけんこ</rt></ruby>",
+          "everwater_brook": "<ruby>水沢谷<rt>すいたくこく</rt></ruby>"
         }
       },
       "QB": {
-        "name": "清波寨",
+        "name": "<ruby>清波寨<rt>せいはとりで</rt></ruby>",
         "short": "清",
         "site": {
-          "skyhold_ridge": "頂天梁",
-          "ancestral_spring": "祖泉",
-          "causeway_trail": "陸橋道",
-          "main_fort": "主郭",
-          "bladewoods": "青鋒林"
+          "skyhold_ridge": "<ruby>頂天梁<rt>ちょうてんりょう</rt></ruby>",
+          "ancestral_spring": "<ruby>祖泉<rt>そせん</rt></ruby>",
+          "causeway_trail": "<ruby>陸橋道<rt>りっきょうどう</rt></ruby>",
+          "main_fort": "<ruby>主郭<rt>しゅかく</rt></ruby>",
+          "bladewoods": "<ruby>青鋒林<rt>せいほうりん</rt></ruby>"
         }
       },
       "TA": {
@@ -195,19 +195,19 @@
         }
       },
       "MS": {
-        "name": "首礎",
+        "name": "<ruby>首礎<rt>しゅそ</rt></ruby>",
         "short": "首",
         "site": {
           "watchtower_reservoir_station": "貯水施設",
           "restricted_area": "制御区",
-          "cloudrest_woods": "栖雲林",
-          "lake_islet": "河岸台",
+          "cloudrest_woods": "<ruby>栖雲林<rt>せいうんりん</rt></ruby>",
+          "lake_islet": "<ruby>河岸台<rt>かがんだい</rt></ruby>",
           "urban_development_hall": "都市建設館",
-          "serenity_garden": "安思園"
+          "serenity_garden": "<ruby>安思園<rt>あんしえん</rt></ruby>"
         }
       },
       "SV": {
-        "name": "蔵剣谷",
+        "name": "<ruby>蔵剣谷<rt>ぞうけんこく</rt></ruby>",
         "short": "剣",
         "site": {
           "leeward_trail": "山の小道",
@@ -216,30 +216,30 @@
           "east_gorge_ruins": "谷東の遺跡",
           "shadow_tunnel": "密かな洞窟",
           "north_gorge_crag": "谷北の浮崖",
-          "deep_gorge_vault": "谷底の秘庫",
-          "old_blade_precipice": "古剣崖",
-          "gorge_overhang": "懸谷台"
+          "deep_gorge_vault": "谷底の<ruby>秘庫<rt>ひこ</rt></ruby>",
+          "old_blade_precipice": "<ruby>古剣崖<rt>こけんがい</rt></ruby>",
+          "gorge_overhang": "<ruby>懸谷台<rt>けんこくだい</rt></ruby>"
         }
       },
       "YL": {
-        "name": "応龍関",
+        "name": "<ruby>応龍関<rt>おうりゅうせき</rt></ruby>",
         "short": "龍",
         "site": {
-          "pass_side_canal": "臨関水路",
+          "pass_side_canal": "<ruby>臨関<rt>りんかん</rt></ruby>水路",
           "odd_pine_ridge": "怪松山脈",
-          "stonepond_cliff": "石谷崖",
-          "cloudscraper_flats": "探雲台",
-          "balepyre_dais": "烽火台",
+          "stonepond_cliff": "<ruby>石谷崖<rt>せきこくがい</rt></ruby>",
+          "cloudscraper_flats": "<ruby>探雲台<rt>たんうんだい</rt></ruby>",
+          "balepyre_dais": "<ruby>烽火台<rt>ほうかだい</rt></ruby>",
           "exclusion_gate": "封門",
           "ystf_main_camp": "応龍本陣",
           "detention_facility": "幽閉牢獄",
-          "xiranflow_cloudseeder_station": "満天台建設基地",
+          "xiranflow_cloudseeder_station": "<ruby>満天台<rt>まんてんだい</rt></ruby>建設基地",
           "abandoned_side_building": "廃別棟",
           "ystf_filing_room": "応龍資料室",
-          "xunlung_ford": "尋龍桟橋",
-          "yinglung_pass_raft_station": "応龍関の渡し場",
-          "xiranflow_cloudseeder": "満天台",
-          "device_pavilion": "納器館"
+          "xunlung_ford": "<ruby>尋龍桟橋<rt>じんりゅうさんばし</rt></ruby>",
+          "yinglung_pass_raft_station": "<ruby>応龍関<rt>おうりゅうせき</rt></ruby>の渡し場",
+          "xiranflow_cloudseeder": "<ruby>満天台<rt>まんてんだい</rt></ruby>",
+          "device_pavilion": "<ruby>納器館<rt>のうきかん</rt></ruby>"
         }
       },
       "EZ": {
@@ -247,33 +247,33 @@
         "short": "鎖",
         "site": {
           "sentry_base": "前進拠点",
-          "tanjian_hall": "談剣堂",
-          "xiranite_research_labs": "息壌研究所",
-          "celestial_column": "天柱",
+          "tanjian_hall": "<ruby>談剣堂<rt>だんけんどう</rt></ruby>",
+          "xiranite_research_labs": "<ruby>息壌<rt>そくじょう</rt></ruby>研究所",
+          "celestial_column": "<ruby>天柱<rt>てんちゅう</rt></ruby>",
           "designated_urban_area": "都市建設エリア",
-          "quelltide_levee": "平波堤",
+          "quelltide_levee": "<ruby>平波堤<rt>へいはてい</rt></ruby>",
           "prep_zone": "整備場",
           "observation_deck_1": "1号観測台",
           "tianshi_pillar_rd_center": "天師杭研究本部",
-          "pillars_brace": "封杭台",
+          "pillars_brace": "<ruby>封杭台<rt>ふうこうだい</rt></ruby>",
           "cliffside_courtyard": "断崖野草園",
           "waterworks_hub": "水管理施設",
-          "ghost_mesa_test_site": "幽台実験場",
+          "ghost_mesa_test_site": "<ruby>幽台<rt>ゆうだい</rt></ruby>実験場",
           "building_supplies_factory": "建設支援工場",
-          "miasmas_end": "絶霧通路",
+          "miasmas_end": "<ruby>絶霧<rt>ぜつむ</rt></ruby>通路",
           "wuling_vlr_upper_area": "巨大な裂け目上層",
           "bureau_arsenal": "選剣局器具庫",
           "rust_mound": "廃材集積場"
         }
       },
       "SF": {
-        "name": "雪松林",
+        "name": "<ruby>雪松林<rt>せつしょうりん</rt></ruby>",
         "short": "雪",
         "site": {
-          "snowy_trail": "雪見山道",
-          "hoarfrost_woods": "寒霧松林",
-          "snowpriestess_cabin": "雪祭司の小屋",
-          "hoarfrost_dale": "樹氷谷",
+          "snowy_trail": "<ruby>雪見山道<rt>ゆきみさんどう</rt></ruby>",
+          "hoarfrost_woods": "<ruby>寒霧松林<rt>かんむしょうりん</rt></ruby>",
+          "snowpriestess_cabin": "<ruby>雪祭司<rt>ゆきさいし</rt></ruby>の<ruby>小屋<rt>こや</rt></ruby>",
+          "hoarfrost_dale": "<ruby>樹氷谷<rt>じゅひょうだに</rt></ruby>",
           "ritual_shrine": "儀式祭壇",
           "old_resting_point": "古い休憩所"
         }
@@ -282,27 +282,27 @@
         "name": "スーの絵",
         "short": "絵",
         "site": {
-          "linglong_grotto": "玲瓏窟",
-          "drybrush_peak": "渇筆峰",
-          "cormorants_rest": "落雁洲",
-          "inkrise_peak": "潤筆峰",
-          "flying_white_peak": "飛白峰",
-          "pinesmoke_basin": "松煙湖",
-          "yuanyuan_manor": "縁縁荘",
-          "cleansing_pool": "浄清池",
-          "pearlveiled_brook": "垂玉峡",
-          "xiaohe_manor": "小稲村",
-          "raintap_grotto": "雨音洞",
-          "meandering_hike": "盤山道",
-          "pavilion_of_parting": "断捨亭"
+          "linglong_grotto": "<ruby>玲瓏窟<rt>れいろうくつ</rt></ruby>",
+          "drybrush_peak": "<ruby>渇筆峰<rt>かっぴつほう</rt></ruby>",
+          "cormorants_rest": "<ruby>落雁洲<rt>らくがんす</rt></ruby>",
+          "inkrise_peak": "<ruby>潤筆峰<rt>じゅんぴつほう</rt></ruby>",
+          "flying_white_peak": "<ruby>飛白峰<rt>ひはくほう</rt></ruby>",
+          "pinesmoke_basin": "<ruby>松煙湖<rt>しょうえんこ</rt></ruby>",
+          "yuanyuan_manor": "<ruby>縁縁荘<rt>えにしそう</rt></ruby>",
+          "cleansing_pool": "<ruby>浄清池<rt>じょうせいいけ</rt></ruby>",
+          "pearlveiled_brook": "<ruby>垂玉峡<rt>すいぎょくきょう</rt></ruby>",
+          "xiaohe_manor": "<ruby>小稲村<rt>しょうとうむら</rt></ruby>",
+          "raintap_grotto": "<ruby>雨音洞<rt>うおんどう</rt></ruby>",
+          "meandering_hike": "<ruby>盤山道<rt>ばんざんどう</rt></ruby>",
+          "pavilion_of_parting": "<ruby>断捨亭<rt>だんしゃてい</rt></ruby>"
         }
       },
       "SM": {
-        "name": "遂明",
+        "name": "<ruby>遂明<rt>すいめい</rt></ruby>",
         "short": "遂",
         "site": {
-          "suiming_city_suburbs": "遂明城郊外",
-          "suiming_city_center": "遂明城中心部",
+          "suiming_city_suburbs": "<ruby>遂明城<rt>すいめいじょう</rt></ruby>郊外",
+          "suiming_city_center": "<ruby>遂明城<rt>すいめいじょう</rt></ruby>中心部",
           "tianshi_pillar_records_hall": "天師杭資料館",
           "tianshi_pillar_research_labs": "天師杭研究所",
           "physical_training_field": "トレーニング場",
@@ -347,14 +347,14 @@
   "ES": {
     "main": "蝕像探索",
     "sub": {
-      "name": "谷地の<p=\"ひずみ\" padding=0>歪</p>",
+      "name": "谷地の<ruby>歪<rt>ひずみ</rt></ruby>",
       "site": {
-        "area_1": "歪エリア1",
-        "area_2": "歪エリア2",
-        "area_3": "歪エリア3",
-        "area_4": "歪エリア4",
-        "area_5": "歪エリア5",
-        "area_6": "歪エリア6"
+        "area_1": "<ruby>歪<rt>ひずみ</rt></ruby>エリア1",
+        "area_2": "<ruby>歪<rt>ひずみ</rt></ruby>エリア2",
+        "area_3": "<ruby>歪<rt>ひずみ</rt></ruby>エリア3",
+        "area_4": "<ruby>歪<rt>ひずみ</rt></ruby>エリア4",
+        "area_5": "<ruby>歪<rt>ひずみ</rt></ruby>エリア5",
+        "area_6": "<ruby>歪<rt>ひずみ</rt></ruby>エリア6"
       }
     }
   }

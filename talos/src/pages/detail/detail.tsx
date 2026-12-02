@@ -49,11 +49,9 @@ import { commitPointProgress } from '@/store/history';
 import { resolveMarkerBulkTargets } from '@/services/map/markerBulkActions';
 import classNames from 'classnames';
 import { useTranslateGame, useTranslateUI, useLocale } from '@/locale';
-
-// Keep the unreleased preview available locally without emitting its production chunk.
-const NoclipPreview = import.meta.env.DEV
-    ? React.lazy(() => import('@/pages/detail/NoclipPreview'))
-    : null;
+import { SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
+import type { MapScope } from '@/services/routing/mapView';
+import LayerPreview from './LayerPreview';
 
 // Category icon mapping
 const CATEGORY_ICON_MAP: Record<string, React.FC<React.SVGProps<SVGSVGElement>>> = {
@@ -74,6 +72,8 @@ type DetailTab = 'general' | 'comments';
 interface DetailProps {
     inline?: boolean;
     className?: string;
+    suspended?: boolean;
+    onPreviewLayer?: (scope: MapScope) => void;
 }
 
 const DETAIL_EXIT_DURATION_MS = 300;
@@ -115,7 +115,7 @@ const getTopRatedComment = (comments: UGCCommentNode[]): UGCComment | null => {
     ));
 };
 
-export const Detail = ({ inline = false, className }: DetailProps) => {
+export const Detail = ({ inline = false, className, suspended = false, onPreviewLayer }: DetailProps) => {
     const ownerDocument = useAppDocument();
     /**
      * @type {import('../mapContainer/store/marker.type').IMarkerData}
@@ -256,6 +256,7 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
     const [detailOpen, setDetailOpen] = useState(false);
     const presence = usePresence({ open: detailOpen && Boolean(currentPoint), exitDuration: DETAIL_EXIT_DURATION_MS, ownerDocument });
     const detailPhase = presence.phase === 'unmounted' ? 'hidden' : presence.phase;
+    const detailPresent = presence.present && Boolean(currentPoint);
     const ref = useRef<HTMLDivElement | null>(null);
     const fontRef = useFontRegion([
         { faces: ['db'], text: pointName, localized: 'game' },
@@ -273,6 +274,15 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
     const generalPanelRef = useRef<HTMLDivElement | null>(null);
     const commentsPanelRef = useRef<HTMLDivElement | null>(null);
     const [hasOpenedComments, setHasOpenedComments] = useState(false);
+
+    useLayoutEffect(() => {
+        if (inline || !detailPresent || suspended) return;
+        const app = ref.current?.closest('.app');
+        if (!app) return;
+        app.setAttribute('data-map-point-detail-floating', 'true');
+        return () => app.removeAttribute('data-map-point-detail-floating');
+    }, [inline, detailPresent, suspended, ownerDocument]);
+
     const updateDetailHeight = useCallback(() => {
         const container = ref.current;
         const header = headerRef.current;
@@ -307,8 +317,15 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
         const naturalHeight = headerHeight + tabsHeight + activePanelHeight;
         const maxHeight = Math.max(0, Math.min(view.innerHeight * 0.8, getElementMaxHeight(container)));
         const nextHeight = Math.ceil(Math.min(naturalHeight, maxHeight));
-        container.style.setProperty('--detail-panel-height', `${nextHeight}px`);
-        container.style.setProperty('--detail-content-height', `${Math.max(0, nextHeight - headerHeight - tabsHeight)}px`);
+        const panelHeight = `${nextHeight}px`;
+        const contentHeight = `${Math.max(0, nextHeight - headerHeight - tabsHeight)}px`;
+        // Inline values cache the last measurement for this particular mounted panel.
+        if (container.style.getPropertyValue('--detail-panel-height') !== panelHeight) {
+            container.style.setProperty('--detail-panel-height', panelHeight);
+        }
+        if (container.style.getPropertyValue('--detail-content-height') !== contentHeight) {
+            container.style.setProperty('--detail-content-height', contentHeight);
+        }
     }, [activeTab, ownerDocument]);
     
     // 当 currentPoint 更新时，显示 detail
@@ -335,69 +352,51 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
     );
 
     useLayoutEffect(() => {
-        if (!currentPoint || detailPhase === 'hidden') return;
+        if (!detailPresent) return;
         updateDetailHeight();
-    }, [
-        currentPoint,
-        detailPhase,
-        activeTab,
-        hasFullText,
-        highlightComment,
-        pointName,
-        statItems,
-        updateDetailHeight,
-    ]);
+    }, [className, currentPointId, detailPresent, updateDetailHeight]);
 
     useEffect(() => {
-        if (detailPhase === 'hidden' || typeof ResizeObserver === 'undefined') return undefined;
-        const resizeObserver = new ResizeObserver(() => updateDetailHeight());
-        if (headerRef.current) resizeObserver.observe(headerRef.current);
-        if (tabsRef.current) resizeObserver.observe(tabsRef.current);
-        if (generalPanelRef.current) resizeObserver.observe(generalPanelRef.current);
-        if (commentsPanelRef.current) resizeObserver.observe(commentsPanelRef.current);
-        return () => resizeObserver.disconnect();
-    }, [detailPhase, updateDetailHeight]);
+        if (suspended) setTextModalOpen(false);
+    }, [suspended]);
 
     useEffect(() => {
         const view = ownerDocument?.defaultView;
-        if (detailPhase === 'hidden' || !view || typeof MutationObserver === 'undefined') return undefined;
+        if (!detailPresent || !view) return;
         let frameId: number | undefined;
         const scheduleUpdate = () => {
-            if (frameId) view.cancelAnimationFrame(frameId);
+            if (frameId !== undefined) return;
             frameId = view.requestAnimationFrame(() => {
                 frameId = undefined;
                 updateDetailHeight();
             });
         };
-        const mutationObserver = new MutationObserver(scheduleUpdate);
-        if (generalPanelRef.current) {
-            mutationObserver.observe(generalPanelRef.current, {
-                attributes: true,
-                childList: true,
-                characterData: true,
-                subtree: true,
-            });
-        }
-        if (commentsPanelRef.current) {
-            mutationObserver.observe(commentsPanelRef.current, {
-                attributes: true,
-                childList: true,
-                characterData: true,
-                subtree: true,
-            });
-        }
-        return () => {
-            if (frameId) view.cancelAnimationFrame(frameId);
-            mutationObserver.disconnect();
-        };
-    }, [detailPhase, updateDetailHeight, ownerDocument]);
+        const resizeObserver = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(scheduleUpdate);
+        if (headerRef.current) resizeObserver?.observe(headerRef.current);
+        if (tabsRef.current) resizeObserver?.observe(tabsRef.current);
+        const activePanel = activeTab === 'comments' ? commentsPanelRef.current : generalPanelRef.current;
+        // The comments viewport uses our measured height. Observe its composer instead.
+        const naturalBox = activeTab === 'comments'
+            ? activePanel?.querySelector('[data-comment-input="true"]')
+            : activePanel;
+        if (naturalBox) resizeObserver?.observe(naturalBox);
 
-    useEffect(() => {
-        if (detailPhase === 'hidden') return undefined;
-        const view = ownerDocument?.defaultView;
-        view?.addEventListener('resize', updateDetailHeight);
-        return () => view?.removeEventListener('resize', updateDetailHeight);
-    }, [detailPhase, updateDetailHeight, ownerDocument]);
+        const mutationObserver = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(scheduleUpdate);
+        if (activePanel) {
+            mutationObserver?.observe(activePanel, {
+                childList: true,
+                characterData: true,
+                subtree: true,
+            });
+        }
+        view.addEventListener('resize', scheduleUpdate);
+        return () => {
+            if (frameId !== undefined) view.cancelAnimationFrame(frameId);
+            resizeObserver?.disconnect();
+            mutationObserver?.disconnect();
+            view.removeEventListener('resize', scheduleUpdate);
+        };
+    }, [activeTab, currentPointId, detailPresent, hasOpenedComments, updateDetailHeight, ownerDocument]);
 
     useEffect(() => {
         contentRef.current?.scrollTo({ top: 0 });
@@ -526,6 +525,10 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
             {detailPhase !== 'hidden' && currentPoint && (
                 <div
                     data-state={detailPhase === 'open' ? 'open' : 'closed'}
+                    data-map-point-detail={inline ? undefined : 'floating'}
+                    data-layer-destination-detail={suspended ? currentPoint.id : undefined}
+                    aria-hidden={suspended || undefined}
+                    inert={suspended || undefined}
                     data-font-region="detail"
                     data-drawer-drag-ignore="true"
                     className={classNames(
@@ -660,7 +663,7 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
                                     </div>
                                 </div>
                             </div>
-                            <Uploader point={currentPoint} pointName={pointName} active={detailPhase === 'open' && activeTab === 'general'} />
+                            <Uploader point={currentPoint} pointName={pointName} active={!suspended && detailPhase === 'open' && activeTab === 'general'} />
                             {highlightComment && (
                                 <>
                                     <div className={styles.detailDivider} data-label={tUI('detail.label.comments')}></div>
@@ -689,10 +692,10 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
                                     </div>
                                 </>
                             )}
-                            {NoclipPreview && (
-                                <React.Suspense fallback={null}>
-                                    <NoclipPreview pointId={currentPoint.id} />
-                                </React.Suspense>
+                            {onPreviewLayer && (
+                                <LayerPreview key={currentPoint.id} pointId={currentPoint.id}
+                                    subregionKey={currentPoint.subregId} regionKey={SUBREGION_TO_REGION_MAP[currentPoint.subregId]}
+                                    onOpen={onPreviewLayer} />
                             )}
                             <div className={styles.detailDivider} data-label={tUI('detail.label.url')}></div>
                             <div className={styles.detailAction} data-act="share">
@@ -751,7 +754,7 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
                                     key={currentPoint.id}
                                     point={currentPoint}
                                     pointName={pointName}
-                                    active={detailPhase === 'open' && activeTab === 'comments'}
+                                    active={!suspended && detailPhase === 'open' && activeTab === 'comments'}
                                 />
                             )}
                         </div>
@@ -760,7 +763,7 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
             )}
         {/* Full-text modal — rendered as a portal, independent of detail visibility */}
         <Modal
-            open={textModalOpen}
+            open={textModalOpen && !suspended}
             fontScope="background"
             fontRuns={[{ faces: ['h', 'r'], text: fullTextFontText }]}
             title={pointName}

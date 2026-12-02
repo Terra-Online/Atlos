@@ -53,6 +53,10 @@ const SUBDOMAIN_WHITELIST: Record<string, HostRule> = {
         description: 'blog always redirects to org',
         preserveSubdomain: true,
     },
+    layer: {
+        mode: 'geo',
+        description: 'layer map entry uses geo redirect',
+    },
     satellite: {
         mode: 'geo',
         description: 'satellite map entry uses geo redirect',

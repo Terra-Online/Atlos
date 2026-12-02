@@ -12,6 +12,8 @@
     "settings": "Cài đặt"
   },
   "mapControls": {
+    "mainMap": "Bản đồ chính",
+    "layerPreview": "Xem trước theo lớp",
     "satellite": "Chế độ vệ tinh",
     "layerSelect": "Chọn lớp",
     "locationTracking": "Đồng bộ vị trí"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Xem trước 3D",
       "title": "Xem trước cảnh",
       "open": "Xem vị trí trong cảnh 3D"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Góp ý",
+    "body": "Nhập góp ý của bạn",
+    "disclosure": "Góp ý của bạn sẽ được đăng trên <a href=\"{link}\">diễn đàn Discord</a> của OEM.<br><br>Nếu bạn đã đăng nhập, bài đăng cũng sẽ hiển thị ID OEM và biệt danh của bạn.",
+    "attachImage": "Đính kèm ảnh",
+    "attachmentCount": "Bạn có thể đính kèm tối đa 10 ảnh.",
+    "attachmentTotal": "Tổng dung lượng ảnh không được vượt quá 24 MiB.",
+    "submit": "Gửi góp ý",
+    "sending": "Đang gửi lên Discord…",
+    "sent": "Đã đăng góp ý của bạn. Cảm ơn bạn!",
+    "unconfirmed": "Chưa xác nhận được bài đăng. Hãy kiểm tra diễn đàn Discord. Bản nháp của bạn vẫn còn.",
+    "failed": "Không thể đăng góp ý. Bản nháp của bạn vẫn còn. Vui lòng thử lại sau.",
+    "rateLimited": "Bạn đã gửi quá nhiều góp ý trong thời gian ngắn. Vui lòng thử lại sau."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "được hỗ trợ bởi Observator 6"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Góp ý của bạn <ticketTag>{ticket}</ticketTag> có <replyLink>phản hồi mới</replyLink> <authorTag>từ {author}</authorTag>"
+    },
     "title": "Thông báo",
     "tabs": {
       "community": "Tương tác",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "Mẹo hướng dẫn",
     "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.</p>",
-    "sidebarToggle": "Nhấp để mở rộng <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
+    "sidebarToggle": "Dùng nút này để hiện hoặc ẩn <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
     "search": "Bạn có thể tìm kiếm các điểm cần xem bằng <span class=\"keyword\">ngôn ngữ được trò chơi hỗ trợ</span> và chọn chúng trong kết quả tìm kiếm.",
     "filterContainer": "Các điểm cùng loại được nhóm trong một <span class=\"keyword\">bộ lọc</span>.<br>Nhấp để mở rộng danh sách điểm thuộc loại đó.",
     "filterSort": "Giữ BIỂU TƯỢNG bên trái bộ lọc để vào <span class=\"keyword\">chế độ kéo</span>.<br>Bạn có thể sắp xếp các bộ lọc quan trọng với mình theo nhu cầu.",
@@ -507,6 +527,9 @@
     "confirm": "Xác nhận",
     "confirmAgain": "Nhấp lại để xác nhận",
     "loading": "Đang tải...",
+    "releaseAvailable": "Đã có phiên bản mới.",
+    "reload": "Tải lại",
+    "reloadPage": "Tải lại trang",
     "enable": "Bật",
     "disable": "Tắt",
     "expand": "Mở rộng",

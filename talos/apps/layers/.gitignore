@@ -1,0 +1,6 @@
+/public/regions/
+/public/dial/
+/.dial-runtime/
+/dist/
+/data/*
+!/data/sources.template.json

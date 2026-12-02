@@ -17,7 +17,10 @@ vi.mock('@/locale/useFontRegion', async () => {
     return { useFontRegion: () => fontRef };
 });
 vi.mock('@/platform/pictureInPicture', async () => (await import('../../testFixtures')).pipFixture);
-vi.mock('@/platform/device', () => ({ useDevice: () => ({ isMobile: api.mobile }) }));
+vi.mock('@/platform/device', async (original) => ({
+    ...await original<typeof import('@/platform/device')>(),
+    useDevice: () => ({ isMobile: api.mobile }),
+}));
 vi.mock('@/component/shared/sync/ProgressSyncHost', () => ({ default: () => null }));
 vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(), getEFBindingStatus: api.status, loadOfficialMarksSnapshot: api.snapshot, applyOfficialMarks: api.apply }));
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(), loadAllMarkers: api.markers }));

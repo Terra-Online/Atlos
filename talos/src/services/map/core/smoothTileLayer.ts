@@ -18,6 +18,11 @@ interface GridLayerInternals {
     _isValidTile(this: L.GridLayer, coords: L.Coords): boolean;
 }
 
+interface MoveEvent extends L.LeafletEvent {
+    pinch?: boolean;
+    flyTo?: boolean;
+}
+
 const isLeafletValidTile = (layer: L.GridLayer, coords: L.Coords) => {
     // Leaflet does not expose this method in its public typings, but calls it
     // before creating a tile element and therefore before starting a request.
@@ -45,6 +50,28 @@ export class SmoothTileLayer extends L.TileLayer {
         super(urlTemplate, options);
         this.coverage = coverage;
         this.suffix = suffix;
+    }
+
+    override getEvents() {
+        const events = super.getEvents!();
+        if (!events.move) return events;
+
+        let continuousZoom = false;
+        let panEvent: MoveEvent;
+        const updateOnPan = L.Util.throttle(() => {
+            // A queued pan update can run after a continuous zoom has started.
+            if (!continuousZoom) events.moveend.call(this, panEvent);
+        }, this.options.updateInterval ?? 0, this);
+
+        events.move = (event: MoveEvent) => {
+            // GridLayer's zoom listener still loads each new tile level.
+            continuousZoom = !!(event.pinch || event.flyTo);
+            if (!continuousZoom) {
+                panEvent = event;
+                updateOnPan();
+            }
+        };
+        return events;
     }
 
     override createTile(coords: L.Coords, done: L.DoneCallback): HTMLImageElement {

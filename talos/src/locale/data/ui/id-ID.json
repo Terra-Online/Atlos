@@ -12,6 +12,8 @@
     "settings": "Preferensi"
   },
   "mapControls": {
+    "mainMap": "Peta utama",
+    "layerPreview": "Pratinjau berlapis",
     "satellite": "Mode satelit",
     "layerSelect": "Pilihan lapisan",
     "locationTracking": "Sinkron Lokasi"
@@ -35,6 +37,7 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Pratinjau 3D",
       "title": "Pratinjau adegan",
       "open": "Lihat lokasi dalam adegan 3D"
     },
@@ -115,6 +118,20 @@
   "footer": {
     "icp": "沪ICP备2026013897号-2"
   },
+  "feedback": {
+    "title": "Saran",
+    "body": "Tulis saran Anda",
+    "disclosure": "Saran Anda akan dipublikasikan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika sudah masuk, postingan juga akan menampilkan ID OEM dan nama panggilan Anda.",
+    "attachImage": "Lampirkan gambar",
+    "attachmentCount": "Anda dapat melampirkan hingga 10 gambar.",
+    "attachmentTotal": "Ukuran total gambar tidak boleh melebihi 24 MiB.",
+    "submit": "Kirim saran",
+    "sending": "Mengirim ke Discord…",
+    "sent": "Saran Anda telah dipublikasikan. Terima kasih!",
+    "unconfirmed": "Publikasi belum terkonfirmasi. Periksa forum Discord. Draf Anda masih tersimpan.",
+    "failed": "Saran Anda tidak dapat dipublikasikan. Draf Anda masih tersimpan. Silakan coba lagi nanti.",
+    "rateLimited": "Terlalu banyak pengiriman dalam waktu singkat. Silakan coba lagi nanti."
+  },
   "sidebar": {
     "alt": {
       "supportedBy": "Didukung oleh Observator 6"
@@ -156,6 +173,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Saran Anda <ticketTag>{ticket}</ticketTag> mendapat <replyLink>balasan baru</replyLink> <authorTag>dari {author}</authorTag>"
+    },
     "title": "Notifikasi",
     "tabs": {
       "community": "Interaksi",
@@ -236,7 +256,7 @@
   "guide": {
     "tip": "Tips Panduan",
     "welcome": "Selamat datang di <span class=\"keyword\">Open Endfield Map</span>.<br>Ini adalah pertama kalinya Anda menggunakan peta ini. Jika Anda mengalami masalah, silakan klik tombol <span class=\"keyword\">Bantuan</span> di sudut kanan atas. Kami akan memberikan panduan fitur yang terperinci.</p>",
-    "sidebarToggle": "Klik untuk memperluas <span class=\"keyword\">bilah sisi</span>.<br>Bilah sisi mencakup filter penanda yang paling sering Anda gunakan, serta sakelar yang terkait erat dengan tampilan penanda.",
+    "sidebarToggle": "Gunakan tombol ini untuk menampilkan atau menyembunyikan <span class=\"keyword\">bilah sisi</span>.<br>Bilah sisi mencakup filter penanda yang paling sering Anda gunakan, serta sakelar yang terkait erat dengan tampilan penanda.",
     "search": "Anda dapat mencari penanda untuk dilihat menggunakan <span class=\"keyword\">bahasa yang didukung oleh game</span> dan memilihnya di hasil pencarian.",
     "filterContainer": "Penanda dengan jenis yang sama dikelompokkan dalam <span class=\"keyword\">filter</span>.<br>Klik untuk memperluas daftar penanda jenis itu.",
     "filterSort": "Tahan IKON di sebelah kiri filter untuk masuk ke <span class=\"keyword\">mode seret</span>.<br>Anda dapat mengurutkan filter yang penting bagi Anda sesuai dengan kebutuhan Anda.",
@@ -507,6 +527,9 @@
     "confirm": "Konfirmasi",
     "confirmAgain": "Klik lagi untuk mengonfirmasi",
     "loading": "Memuat...",
+    "releaseAvailable": "Versi baru tersedia.",
+    "reload": "Muat ulang",
+    "reloadPage": "Muat ulang halaman",
     "enable": "Aktifkan",
     "disable": "Nonaktifkan",
     "expand": "Perluas",

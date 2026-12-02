@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +9,7 @@ export const regions = { CN: 'zh-CN', HK: 'zh-HK', JP: 'ja-JP' };
 
 // Only literals contribute glyphs; argument names and ICU selectors do not.
 export const literalText = (message, locale) => {
+    if (!/[{}']/.test(message)) return message.normalize('NFC');
     const walk = (nodes) =>
         nodes
             .flatMap((node) => [
@@ -36,7 +38,7 @@ const strings = (value) =>
           ? Object.values(value).flatMap(strings)
           : [];
 
-export const uiCharacters = async () => {
+export const uiCharacters = async (projectRoot = root) => {
     const result = {};
     for (const [region, locale] of Object.entries(regions)) {
         const characters = new Set(
@@ -46,7 +48,7 @@ export const uiCharacters = async () => {
             const data = JSON.parse(
                 await fs.readFile(
                     path.join(
-                        root,
+                        projectRoot,
                         app,
                         'src/locale/data/ui',
                         `${locale}.json`,
@@ -64,3 +66,80 @@ export const uiCharacters = async () => {
     }
     return result;
 };
+
+const contentLocales = { CN: 'zh-CN', HK: 'zh-TW', JP: 'ja-JP' };
+const readJson = async (projectRoot, file) =>
+    JSON.parse(await fs.readFile(path.join(projectRoot, file), 'utf8'));
+const codepointOrder = (a, b) => a.codePointAt(0) - b.codePointAt(0);
+function contentCharacters(data, excluded) {
+    const characters = new Set();
+    for (const text of strings(data))
+        for (const char of text.normalize('NFC'))
+            if (!excluded.has(char)) characters.add(char);
+    return characters;
+}
+
+async function readingCharacters(projectRoot, locale, excluded, fallback) {
+    const directory = `public/files/text/${locale}`;
+    const files = await fs.readdir(path.join(projectRoot, directory)).catch((error) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+    });
+    if (!files) return [...fallback].filter((char) => !excluded.has(char)).join('');
+
+    const documents = files.filter((file) => file.endsWith('.json')).sort().map((file) => {
+        const data = JSON.parse(readFileSync(path.join(projectRoot, directory, file), 'utf8'));
+        return contentCharacters(data, excluded);
+    });
+    const containing = new Map();
+    for (const document of documents)
+        for (const char of document) {
+            if (!containing.has(char)) containing.set(char, []);
+            containing.get(char).push(document);
+        }
+
+    // Start with the most widely used glyphs and keep their document neighbors
+    // close together so a prose owner can reuse a small number of packs.
+    const frequency = (a, b) =>
+        containing.get(b).length - containing.get(a).length || codepointOrder(a, b);
+    const ordered = new Set();
+    for (const anchor of [...containing.keys()].sort(frequency)) {
+        if (ordered.has(anchor)) continue;
+        ordered.add(anchor);
+        const neighbors = new Map();
+        for (const document of containing.get(anchor))
+            for (const char of document)
+                if (!ordered.has(char))
+                    neighbors.set(char, (neighbors.get(char) || 0) + 1);
+        for (const char of [...neighbors.keys()].sort((a, b) =>
+            neighbors.get(b) - neighbors.get(a) || frequency(a, b),
+        )) ordered.add(char);
+    }
+    return [...ordered].join('');
+}
+
+export async function tierCharacters(projectRoot = root) {
+    const [base, layout] = await Promise.all([
+        uiCharacters(projectRoot),
+        readJson(projectRoot, 'scripts/fonts/layout-v1.json'),
+    ]);
+    const labels = {};
+    const reading = {};
+    await Promise.all(Object.entries(contentLocales).map(async ([region, locale]) => {
+        const catalogs = await Promise.all([
+            'src/locale/data/game',
+            'src/locale/data/region',
+            'apps/intel/src/locale/data/game',
+        ].map((directory) => readJson(projectRoot, `${directory}/${locale}.json`)));
+        const excluded = new Set(base[region]);
+        labels[region] = [...contentCharacters(catalogs, excluded)]
+            .sort(codepointOrder)
+            .join('');
+        for (const char of labels[region]) excluded.add(char);
+        reading[region] = await readingCharacters(projectRoot, locale, excluded, layout.reading[region]);
+    }));
+    // Parallel reads must not affect the serialized cache identity.
+    const ordered = (values) =>
+        Object.fromEntries(Object.keys(regions).map((region) => [region, values[region]]));
+    return { base, labels: ordered(labels), reading: ordered(reading) };
+}

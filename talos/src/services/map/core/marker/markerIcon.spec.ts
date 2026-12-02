@@ -41,4 +41,10 @@ describe('Marker artwork', () => {
         expect(gathering.art.image).toBe('/assets/images/marker/ferrium_spot.webp');
         expect(gathering.art.subImage).toBe('/assets/images/marker/sub/mine_spot.webp');
     });
+
+    it('loads the resized Boing Mushroom through a fresh framed artwork URL', () => {
+        const art = MARKER_ICON_DICT.boing_mushroom.art;
+        expect(art.image).toBe('/assets/images/item/boing_mushroom.webp?v=460ea91d9b2c');
+        expect(art.noFrame).toBe(false);
+    });
 });

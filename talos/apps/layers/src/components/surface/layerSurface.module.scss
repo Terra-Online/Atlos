@@ -1,0 +1,10 @@
+@use '@/styles/mapSurface.scss' as surface;
+.surface {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    @include surface.map-surface;
+
+    &::before { transition-property: opacity; }
+}

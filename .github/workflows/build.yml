@@ -75,6 +75,9 @@ jobs:
       - name: World tests
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: pnpm test --app world
+      - name: Layers tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: pnpm test --app layers
       - name: Intel tests
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: pnpm test --app intel

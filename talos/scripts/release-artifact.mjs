@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { verifyArchiveImages } from './lib/archive-images.mjs';
 import { joinCdnPath, resolveDeployPrefix } from './release-channel.js';
 
 export const targets = { cn: 'oss', org: 'r2' };
-export const apps = { main: '', intel: 'intel', 'user-hub': 'me' };
+export const apps = { main: '', intel: 'intel', 'user-hub': 'me', layers: 'layer' };
 export const receipt = '.atlos-build.json';
 
 const isWithin = (parent, child) => {
@@ -135,6 +136,20 @@ export const verifyArtifact = async (dir, options, target) => {
         const assets = await fs.readdir(path.join(dir, apps[name], 'assets'));
         if (!assets.length) throw new Error(`Empty ${name} assets in ${dir}`);
     }
+    if (!info.sourceOnly) {
+        const regionDir = path.join(dir, 'layer/regions');
+        const entries = await fs.readdir(regionDir, { withFileTypes: true });
+        const versions = entries.filter((entry) => entry.isDirectory() && /^[a-f0-9]{16}$/.test(entry.name));
+        // Old bundles infer Uint32 unconditionally when reading the unversioned URLs.
+        for (const entry of entries.filter((entry) => entry.isFile() && entry.name.endsWith('.json'))) {
+            const json = await fs.readFile(path.join(regionDir, entry.name), 'utf8');
+            if (/"indexType"\s*:\s*"u16"/.test(json))
+                throw new Error('Unversioned Layers manifest contains Uint16 indices. Rebuild before publishing.');
+        }
+        if (versions.length) {
+            for (const entry of versions) await fs.access(path.join(regionDir, entry.name, 'index.json'));
+        } else await fs.access(path.join(regionDir, 'index.json'));
+    }
     await fs.access(path.join(dir, 'sitemap.xml'));
     await fs.access(path.join(dir, 'robots.txt'));
     const points = await fs.readdir(
@@ -142,5 +157,7 @@ export const verifyArtifact = async (dir, options, target) => {
     );
     if (!points.some((file) => /^[0-9A-Za-z]{7}\.html$/.test(file)))
         throw new Error(`No SEO point pages in ${dir}`);
+    // Recovery can publish complete artifacts built before archive illustrations were converted.
+    if (info.archiveWebp) await verifyArchiveImages(dir);
     return info;
 };

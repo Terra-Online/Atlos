@@ -116,7 +116,7 @@
     "sub": {
       "WL": {
         "name": "Ville de Wuling",
-        "short": "WL",
+        "short": "VW",
         "site": {
           "bugui_grove": "Bois de Bugui",
           "agricultural_test_site": "Site d'essais agricoles",
@@ -151,8 +151,8 @@
         }
       },
       "JY": {
-        "name": "Jingyu Valley",
-        "short": "JY",
+        "name": "Vallée de Jingyu",
+        "short": "VJ",
         "site": {
           "treadway": "Marchemin",
           "ecological_research_station": "Station de recherche écologique",
@@ -171,7 +171,7 @@
       },
       "QB": {
         "name": "Palanque de Qingbo",
-        "short": "QB",
+        "short": "PQ",
         "site": {
           "skyhold_ridge": "Crête céleste",
           "ancestral_spring": "Source ancestrale",
@@ -223,7 +223,7 @@
       },
       "YL": {
         "name": "Col de Yinglung",
-        "short": "YL",
+        "short": "CY",
         "site": {
           "pass_side_canal": "Canal près du col",
           "odd_pine_ridge": "Crête des pins insolites",

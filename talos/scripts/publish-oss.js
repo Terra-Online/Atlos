@@ -2,13 +2,18 @@ import OSS from 'ali-oss';
 import { execFileSync } from 'node:child_process';
 import fs from "fs-extra";
 import path from "path";
-import crypto from "crypto";
+import { isSharedAsset } from './lib/shared-assets.mjs';
+import { calculateFileMd5, getCacheControl, needsCacheControlCheck, prepareUploadPayload } from './lib/cdn-object-policy.mjs';
 import { getDeployChannel, resolveDeployPrefix } from "./release-channel.js";
 import { buildClipIndex, normalizeObjectKey, toPrefixedObjectKey } from './tile-index.js';
 
 const distDir = path.resolve(process.cwd(), process.env.DIST_DIR || 'dist/oss');
 const appPath = process.env.PUBLISH_APP_PATH || '';
 if (appPath && !['intel', 'me'].includes(appPath)) throw new Error('Invalid PUBLISH_APP_PATH');
+// The task runner supplies the app receipt's exact dependencies. Older direct
+// invocations with only PUBLISH_APP_PATH must also upload shared objects first.
+const appSharedAssets = process.env.PUBLISH_SHARED_ASSETS
+  ? new Set(JSON.parse(process.env.PUBLISH_SHARED_ASSETS)) : null;
 const publishStartedAt = Date.now();
 
 const config = JSON.parse(fs.readFileSync('./config/config.json', 'utf-8'));
@@ -35,21 +40,6 @@ const client = new OSS({
   timeout: 120000, // 2 minutes
   agent: undefined, // 禁用连接池,避免callback twice
 });
-
-/**
- * Cache-Control strategy:
- * - assets/**  (hashed filenames)  → immutable, 1 year
- * - files/**   (archive HTML)      → public, 1 week
- * - *.html     (app shell)         → no-store, always revalidate
- * - everything else                → public, 1 hour
- */
-const getCacheControl = (relativePath) => {
-  const p = relativePath.replace(/\\/g, '/');
-  if (p.startsWith('assets/')) return 'public, max-age=31536000, immutable';
-  if (p.startsWith('files/'))  return 'public, max-age=604800';
-  if (p.endsWith('.html'))     return 'no-cache, no-store, must-revalidate';
-  return 'public, max-age=3600';
-};
 
 function getAllFiles(dirPath, arrayOfFiles) {
   const files = fs.readdirSync(dirPath);
@@ -98,7 +88,6 @@ const fetchRemoteObjects = async (prefixToList) => {
       if (item?.name) {
         remoteObjects.push({
           key: item.name,
-          lastModified: item.lastModified,
           etag: String(item.etag ?? '').replace(/^"|"$/g, '').toLowerCase(),
           size: Number.parseInt(item.size, 10) || 0,
         });
@@ -140,17 +129,11 @@ const seoPointAliasConcurrency = Number.parseInt(process.env.SEO_POINT_ALIAS_CON
 const seoPointTarget = 'oss';
 const targetSeoPointPrefix = `seo/points/${seoPointTarget}/`;
 const targetSeoPointHtmlPattern = new RegExp(`^${targetSeoPointPrefix}[0-9a-zA-Z]{7}\\.html$`);
-const assetPruneRetentionDaysRaw = Number.parseInt(process.env.ASSET_PRUNE_RETENTION_DAYS || '14', 10);
-const assetPruneRetentionDays = Number.isFinite(assetPruneRetentionDaysRaw)
-  ? Math.max(0, assetPruneRetentionDaysRaw)
-  : 14;
-const assetPruneRetentionMs = assetPruneRetentionDays * 24 * 60 * 60 * 1000;
-
-console.log(`[publish-oss] assetPruneRetentionDays=${assetPruneRetentionDays}`);
 
 const shouldUploadLocalFile = (relativePath) => {
   const normalizedPath = relativePath.replace(/\\/g, '/');
-  if (appPath) return normalizedPath.startsWith(`${appPath}/`);
+  if (appPath) return normalizedPath.startsWith(`${appPath}/`) ||
+    (isSharedAsset(normalizedPath) && (!appSharedAssets || appSharedAssets.has(normalizedPath)));
   if (normalizedPath.startsWith('seo/points/') && !normalizedPath.startsWith(targetSeoPointPrefix)) {
     return false;
   }
@@ -160,22 +143,17 @@ const shouldUploadLocalFile = (relativePath) => {
 const normalizeEtag = (etag) =>
   String(etag ?? '').replace(/^"|"$/g, '').toLowerCase();
 
-const calculateFileMd5 = (filePath) =>
-  new Promise((resolve, reject) => {
-    const hash = crypto.createHash('md5');
-    const stream = fs.createReadStream(filePath);
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('error', reject);
-    stream.on('end', () => resolve(hash.digest('hex')));
-  });
-
-const getRemoteObjectInfo = async (objectKey) => {
+const getRemoteObjectInfo = async (objectKey, includeCacheControl = false) => {
   try {
-    const result = await client.getObjectMeta(objectKey);
+    // GetObjectMeta reports stored size. Full HeadObject also exposes Cache-Control.
+    const result = includeCacheControl
+      ? await client.head(objectKey, { headers: { 'Accept-Encoding': 'identity' } })
+      : await client.getObjectMeta(objectKey);
     const headers = result?.res?.headers ?? {};
     return {
       etag: normalizeEtag(headers.etag),
       size: Number.parseInt(headers['content-length'], 10) || 0,
+      cacheControl: headers['cache-control'],
     };
   } catch (e) {
     if (e?.status === 404 || e?.code === 'NoSuchKey' || e?.code === 'NoSuchObject') {
@@ -189,7 +167,7 @@ const shouldSkipUpload = async (
   relativePath,
   objectKey,
   localPath,
-  fileSize,
+  payload,
   remoteObjectInfoIndex,
 ) => {
   const remote = remoteObjectInfoIndex
@@ -198,22 +176,29 @@ const shouldSkipUpload = async (
 
   if (!remote) return false;
 
-  if (remote.size !== fileSize) {
+  if (remote.size !== payload.size) {
     console.log(
-      `${relativePath} changed, uploading (remote size=${remote.size}; local size=${fileSize})`
+      `${relativePath} changed, uploading (remote size=${remote.size}; local size=${payload.size})`
     );
     return false;
   }
 
-  const localEtag = await calculateFileMd5(localPath);
+  const localEtag = payload.md5 ?? await calculateFileMd5(localPath);
 
   if (remote.etag === localEtag) {
+    if (needsCacheControlCheck(relativePath)) {
+      const metadata = await getRemoteObjectInfo(objectKey, true);
+      if (metadata?.etag !== localEtag || metadata.cacheControl !== getCacheControl(relativePath)) {
+        console.log(`${relativePath} changed, uploading (object metadata differs)`);
+        return false;
+      }
+    }
     if (verboseSkips) console.log(`${relativePath} skipped (same ETag ${localEtag})`);
     return true;
   }
 
   console.log(
-    `${relativePath} changed, uploading (remote size=${remote.size}, etag=${remote.etag || '-'}; local size=${fileSize}, etag=${localEtag})`
+    `${relativePath} changed, uploading (remote size=${remote.size}, etag=${remote.etag || '-'}; local size=${payload.size}, etag=${localEtag})`
   );
   return false;
 };
@@ -232,31 +217,35 @@ const upload = async (relativePath, retryCount = 0, remoteObjectInfoIndex) => {
   };
 
   try {
-    const stats = fs.statSync(localPath);
-    const fileSize = stats.size;
+    const payload = await prepareUploadPayload(relativePath, localPath, fs.statSync(localPath).size);
 
     if (await shouldSkipUpload(
       relativePath,
       objectKey,
       localPath,
-      fileSize,
+      payload,
       remoteObjectInfoIndex,
     )) {
       return;
     }
-    
-    // huge file upload
-    if (fileSize > MULTIPART_THRESHOLD) {
-      await client.multipartUpload(objectKey, localPath, {
+
+    // OSS infers MIME types from the file path for raw uploads. A Buffer needs explicit metadata.
+    if (payload.compressed) {
+      headers['Content-Type'] = payload.contentType;
+      headers['Content-Encoding'] = payload.contentEncoding;
+    }
+    const body = payload.compressed ? payload.body : localPath;
+
+    if (payload.size > MULTIPART_THRESHOLD) {
+      await client.multipartUpload(objectKey, body, {
         headers,
         partSize: 2 * 1024 * 1024, // 2MB per part (reduce part quantity)
         parallel: 100, // 100 parts upload concurrency
       });
-      console.log(`${relativePath} uploaded (multipart, ${(fileSize / 1024 / 1024).toFixed(2)}MB)`);
+      console.log(`${relativePath} uploaded (multipart, ${(payload.size / 1024 / 1024).toFixed(2)}MB)`);
     } else {
-      // small file upload
-      await client.put(objectKey, localPath, { headers });
-      console.log(`${relativePath} uploaded (${(fileSize / 1024).toFixed(2)}KB)`);
+      await client.put(objectKey, body, { headers });
+      console.log(`${relativePath} uploaded (${(payload.size / 1024).toFixed(2)}KB)`);
     }
   } catch (e) {
     // retry logic
@@ -285,13 +274,12 @@ const uploadAlias = async (sourceRelativePath, aliasRelativePath, retryCount = 0
   };
 
   try {
-    const stats = fs.statSync(localPath);
-    const fileSize = stats.size;
-    if (await shouldSkipUpload(aliasRelativePath, objectKey, localPath, fileSize)) {
+    const payload = await prepareUploadPayload(aliasRelativePath, localPath, fs.statSync(localPath).size);
+    if (await shouldSkipUpload(aliasRelativePath, objectKey, localPath, payload)) {
       return;
     }
     await client.put(objectKey, localPath, { headers });
-    console.log(`${sourceRelativePath} aliased as ${aliasRelativePath} (${(fileSize / 1024).toFixed(2)}KB)`);
+    console.log(`${sourceRelativePath} aliased as ${aliasRelativePath} (${(payload.size / 1024).toFixed(2)}KB)`);
   } catch (e) {
     if (retryCount < MAX_RETRIES) {
       const waitTime = 2000 * Math.pow(2, retryCount);
@@ -378,51 +366,6 @@ const reconcileClipObjects = async (expectedClipFiles, source = 'clips') => {
   console.log(`[publish-oss] deleted ${staleKeys.length} stale ${source} objects.`);
 };
 
-const reconcileAssetObjects = async (localFiles) => {
-  if (appPath) return;
-  if (!(await fs.pathExists(path.resolve(distDir, 'assets')))) {
-    console.log('[publish-oss] assets directory skipped: assets does not exist in dist.');
-    return;
-  }
-
-  const assetPrefix = toPrefixedObjectKey(prefix, 'assets/');
-  const remoteAssetObjects = await listRemoteObjects(assetPrefix);
-
-  const expectedSet = new Set(
-    localFiles
-      .filter((relativePath) => relativePath.replace(/\\/g, '/').startsWith('assets/'))
-      .map((relativePath) => toPrefixedObjectKey(prefix, relativePath))
-  );
-
-  const staleObjects = remoteAssetObjects.filter((object) => !/(?:^|\/)assets\/fonts\/shards\//.test(normalizeObjectKey(object.key)) && !expectedSet.has(normalizeObjectKey(object.key)));
-
-  if (!staleObjects.length) {
-    console.log('[publish-oss] assets directory already consistent with local dist.');
-    return;
-  }
-
-  const cutoffMs = Date.now() - assetPruneRetentionMs;
-  const staleKeysToDelete = staleObjects
-    .filter((object) => {
-      if (assetPruneRetentionMs === 0) return true;
-      const lastModifiedMs = new Date(object.lastModified).getTime();
-      return Number.isFinite(lastModifiedMs) && lastModifiedMs <= cutoffMs;
-    })
-    .map((object) => object.key);
-
-  if (!staleKeysToDelete.length) {
-    console.log(
-      `[publish-oss] retained ${staleObjects.length} stale assets younger than ${assetPruneRetentionDays} days.`
-    );
-    return;
-  }
-
-  await deleteRemoteObjectKeys(staleKeysToDelete);
-  console.log(
-    `[publish-oss] deleted ${staleKeysToDelete.length} stale assets objects, retained ${staleObjects.length - staleKeysToDelete.length}.`
-  );
-};
-
 const uploadExternalSeoOgImages = async () => {
   if (process.env.SEO_SKIP_OG_UPLOAD === '1') {
     console.log('[publish-oss] SEO OG image upload skipped by SEO_SKIP_OG_UPLOAD=1.');
@@ -471,13 +414,12 @@ const run = async () => {
   const resourceFiles = localFiles.filter((file) => !htmlFiles.includes(file));
   const remoteObjectInfoIndex = await buildRemoteObjectInfoIndex(localFiles);
 
-  await uploadFiles(resourceFiles, remoteObjectInfoIndex);
+  await uploadFiles(resourceFiles.filter(isSharedAsset), remoteObjectInfoIndex);
+  await uploadFiles(resourceFiles.filter(file => !isSharedAsset(file)), remoteObjectInfoIndex);
 
   for (const { source, index } of tileIndexes) {
     if (index.generated) await reconcileClipObjects(index.expectedClipFiles, source);
   }
-
-  await reconcileAssetObjects(localFiles);
 
   await uploadExternalSeoOgImages();
 

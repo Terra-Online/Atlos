@@ -151,8 +151,8 @@
         }
       },
       "JY": {
-        "name": "Jingyu Valley",
-        "short": "JY",
+        "name": "Jingyu-Tal",
+        "short": "JT",
         "site": {
           "treadway": "Weg",
           "ecological_research_station": "Ökologische Forschungsstation",
@@ -171,7 +171,7 @@
       },
       "QB": {
         "name": "Qingbo-Palisade",
-        "short": "QB",
+        "short": "QP",
         "site": {
           "skyhold_ridge": "Himmelsfestungs-kamm",
           "ancestral_spring": "Ahnenquelle",
@@ -223,7 +223,7 @@
       },
       "YL": {
         "name": "Yinglung-Pass",
-        "short": "YL",
+        "short": "YP",
         "site": {
           "pass_side_canal": "Passseitiger Kanal",
           "odd_pine_ridge": "Seltsamer Kieferkamm",

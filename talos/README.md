@@ -43,14 +43,32 @@ All apps process fonts in parallel; Intel and user-hub emit WOFF2 only.
 Run `python3 scripts/subset_fonts_test.py` for font cache regression checks
 (requires fonttools and brotli).
 Vite reports emitted asset sizes and gzip sizes for each app.
-OG rendering keeps map intermediates lossless in memory; use
-`SEO_OG_PIPELINE=legacy` only to compare against the previous JPEG pipeline.
-OG generation defaults to 16 point workers with one libvips worker per task to
-avoid CPU oversubscription; override with `SEO_OG_CONCURRENCY` or
-`SEO_SHARP_CONCURRENCY` when benchmarking another host. The renderer caches the
-rasterized map mask and only submits tiles that can intersect the OG window.
-Marker SVGs are rasterized once and reused; set `SEO_MARKER_RASTER_CACHE=0`
-only when comparing the uncached path.
+Point-share OG builds use the web map's label styles and marker painter. Run
+`pnpm exec playwright install chromium` once before generating new artwork.
+Chromium draws each distinct label or icon at 108% around its map anchor.
+OGs show the normally colored main icon and its floor badge.
+
+Large OG batches distribute nearby points to CPU workers. Workers reuse the
+fingerprinted WebP sources and browser artwork. Native workers share decoded
+tiles in recyclable buffers and shade floor layers as they draw them. On macOS and Linux, a C++17 compiler and development headers for
+Node, libjpeg-turbo and libwebp enable the local Node-API accelerator. It builds
+on demand from `scripts/seo/native/frame.cc` into `.cache/seo/native`. Hosts
+without that toolchain use Sharp workers. Set `SEO_OG_NATIVE=0` to exercise that
+path. Small batches also reuse resized tiles from `.cache/seo/tiles`.
+
+`pnpm og --target org` prioritizes generation speed. Add `--compact` to try
+progressive layouts with the same JPEG quality-80 quantization. Each image
+keeps the smallest candidate, including the original sequential encoding.
+After a fast build, the persisted SHA-256 digest also lets the native backend
+compact the existing JPEG directly. Missing digests, modified files and
+unsupported JPEGs fall back to rendering from source.
+An ordinary build reuses an up-to-date compact image. To explicitly rewrite
+all outputs in fast mode, use `SEO_FORCE_IMAGES=1 pnpm og --target org`.
+
+`SEO_MARKER_RASTER_CACHE=0` bypasses the on-disk marker sprite cache.
+`SEO_OG_PIPELINE=legacy` selects the older JPEG compositing path.
+`SEO_OG_CONCURRENCY` limits parallel point work; large batches additionally
+limit worker threads by available CPU cores and tile memory.
 Builds never publish. Main-only builds invalidate the full-site build receipt.
 Intel and user-hub builds use isolated `dist/apps/<target>-<channel>/`
 directories. After a full successful release establishes the baseline, use

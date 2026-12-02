@@ -1,0 +1,11 @@
+@use '@/styles/palette.scss' as *;
+
+.uploadHint {
+    color: var(--upload-error-color, #{$grey-1});
+    font-family: Raleway, 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: .875rem;
+    letter-spacing: -0.5px;
+    text-transform: uppercase;
+    text-align: center;
+    line-height: 1.125;
+}

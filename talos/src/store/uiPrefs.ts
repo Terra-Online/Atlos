@@ -6,9 +6,11 @@ import { DESKTOPER_BREAKPOINT, DESKTOPEST_BREAKPOINT } from '@/platform/device';
 type ThemeMode = 'light' | 'dark' | 'auto';
 
 export const SIDEBAR_MIN_WIDTH = 300;
-export const SIDEBAR_DEFAULT_WIDTH = 500;
 export const INTEL_SIDEBAR_WIDTH = 300;
 export const SIDEBAR_THREE_COLUMN_MIN_WIDTH = 400;
+export const SIDEBAR_FOUR_COLUMN_MIN_WIDTH = 700;
+export const SIDEBAR_THREE_COLUMN_MAX_WIDTH = SIDEBAR_FOUR_COLUMN_MIN_WIDTH - 1;
+export const SIDEBAR_DEFAULT_WIDTH = SIDEBAR_THREE_COLUMN_MAX_WIDTH;
 export const SIDEBAR_DESKTOP_MAX_WIDTH = 500;
 export const SIDEBAR_DESKTOPER_MAX_WIDTH = 600;
 export const SIDEBAR_DESKTOPEST_MAX_WIDTH = 800;
@@ -22,6 +24,9 @@ export const getSidebarMaxWidth = (viewportWidth: number = typeof window === 'un
 
 export const clampSidebarWidth = (value: number, maxWidth: number = getSidebarMaxWidth()): number =>
   Math.round(Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxWidth, value)));
+
+export const getDefaultSidebarWidth = (viewportWidth?: number): number =>
+  clampSidebarWidth(SIDEBAR_DEFAULT_WIDTH, getSidebarMaxWidth(viewportWidth));
 
 interface IUiPrefsStore {
   sidebarOpen: boolean;
@@ -112,7 +117,7 @@ const migrateSidebarWidthV2 = (state: UiPrefsPersistedState): UiPrefsPersistedSt
   const nextWidth =
     typeof state.sidebarWidth === 'number' && state.sidebarWidth >= SIDEBAR_THREE_COLUMN_MIN_WIDTH
       ? state.sidebarWidth
-      : SIDEBAR_DEFAULT_WIDTH;
+      : SIDEBAR_DESKTOP_MAX_WIDTH; // Keep the 500px fallback for legacy widths.
 
   const { sidebarWidth, ...nextState } = state;
   void sidebarWidth;
@@ -126,10 +131,10 @@ const migrateSidebarWidthV2 = (state: UiPrefsPersistedState): UiPrefsPersistedSt
 export const useUiPrefsStore = create<IUiPrefsStore>()(
   persist(
     (set, get) => ({
-      sidebarOpen: false,
+      sidebarOpen: true,
       setSidebarOpen: (value) => set({ sidebarOpen: value }),
 
-      sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+      sidebarWidth: getDefaultSidebarWidth(),
       setSidebarWidth: (value, maxWidth) => set({ sidebarWidth: clampSidebarWidth(value, maxWidth) }),
 
       intelSidebarWidth: INTEL_SIDEBAR_WIDTH,

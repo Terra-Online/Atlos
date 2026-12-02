@@ -1,7 +1,7 @@
 import { createElement, createRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import CommentEditor, { type CommentEditorHandle } from '@/pages/detail/comment/commentEditor';
+import CommentEditor, { type CommentEditorHandle } from '@/component/shared/comments/commentEditor';
 import { installPopover } from '../../../../test-support/browser';
 
 let popover: ReturnType<typeof installPopover> | undefined;

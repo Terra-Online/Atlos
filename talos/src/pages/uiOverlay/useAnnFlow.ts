@@ -1,16 +1,32 @@
 import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
 import {
     type AnnouncementApiItem,
+    type AnnouncementDebugMode,
     fetchAnnouncementLatestMeta,
     fetchAnnouncements,
     getAnnouncementDebugMode,
     getAnnouncementLastRead,
     getAnnouncementLocaleCache,
+    setAnnouncementLastRead,
     setAnnouncementLocaleCache,
 } from '@/services/announcements/client';
 
-const getHasUnreadAnnouncement = (latestId: string | null, latestDate?: string): boolean => {
+const getHasUnreadAnnouncement = (
+    latestId: string | null,
+    latestItem: AnnouncementApiItem | undefined,
+    debugMode: AnnouncementDebugMode,
+): boolean => {
+    if (debugMode === 'force-unread') return true;
+
     const lastRead = getAnnouncementLastRead();
+    if (!lastRead.id && !lastRead.date) {
+        if (latestItem) {
+            setAnnouncementLastRead({ id: latestItem.id, date: latestItem.date });
+        }
+        return false;
+    }
+
+    const latestDate = latestItem?.date;
     const lastReadId = lastRead.id;
     if (latestId) {
         if (lastReadId) {
@@ -53,6 +69,8 @@ export const useAnnouncementFlow = (locale?: string): UseAnnouncementFlowResult 
 
             try {
                 const latestMeta = await fetchAnnouncementLatestMeta(locale);
+                if (cancelled) return;
+
                 const remoteLatestId = latestMeta?.latestId ?? null;
                 const remoteVersion = latestMeta?.version ?? '';
                 const localLatestId = cache.latestId ?? null;
@@ -65,34 +83,27 @@ export const useAnnouncementFlow = (locale?: string): UseAnnouncementFlowResult 
 
                 let data = cachedAnnouncements;
                 if (!canUseCachedBody) {
-                    data = await fetchAnnouncements(locale, remoteVersion);
+                    data = await fetchAnnouncements(locale, remoteVersion, { throwOnUnavailable: true });
+                    if (cancelled) return;
 
-                    const fetchedLatestId = data[0]?.id ?? remoteLatestId;
                     setAnnouncementLocaleCache(locale, {
                         body: data,
-                        latestId: fetchedLatestId ?? null,
-                        version: remoteVersion,
-                    });
-                } else {
-                    setAnnouncementLocaleCache(locale, {
-                        latestId: remoteLatestId,
+                        latestId: data[0]?.id ?? remoteLatestId,
                         version: remoteVersion,
                     });
                 }
 
-                if (!cancelled) {
-                    setAnnouncements(data);
-                    const effectiveLatestId = remoteLatestId ?? data[0]?.id ?? null;
-                    const hasUnread = getHasUnreadAnnouncement(effectiveLatestId, data[0]?.date);
-                    setHasUnreadAnnouncement(debugMode === 'force-unread' || hasUnread);
-                }
+                setAnnouncements(data);
+                const latestItem = data[0];
+                const effectiveLatestId = remoteLatestId ?? latestItem?.id ?? null;
+                setHasUnreadAnnouncement(getHasUnreadAnnouncement(effectiveLatestId, latestItem, debugMode));
             } catch (error) {
-                if (!cancelled) {
-                    setAnnouncements(cachedAnnouncements);
-                    const cachedLatestId = cachedAnnouncements[0]?.id ?? cache.latestId ?? null;
-                    const hasUnread = getHasUnreadAnnouncement(cachedLatestId, cachedAnnouncements[0]?.date);
-                    setHasUnreadAnnouncement(debugMode === 'force-unread' || hasUnread);
-                }
+                if (cancelled) return;
+
+                setAnnouncements(cachedAnnouncements);
+                const latestItem = cachedAnnouncements[0];
+                const cachedLatestId = latestItem?.id ?? cache.latestId ?? null;
+                setHasUnreadAnnouncement(getHasUnreadAnnouncement(cachedLatestId, latestItem, debugMode));
                 console.error('Failed to check announcements:', error);
             } finally {
                 if (!cancelled) {

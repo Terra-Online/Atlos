@@ -1,5 +1,6 @@
 @use '@/styles/palette.scss' as *;
 @use '@/styles/curves.scss' as *;
+@use './sidebarFooter' as footer;
 
 .sidebarContainer {
     position: absolute;
@@ -66,7 +67,10 @@
     }
         .socialBar {
             bottom: 0;
-            z-index: 101;       
+            z-index: 101;
+            --footer-row-height: 1.5rem;
+            @include footer.groups;
+
             .socialLink {
                 position: relative;
                 display: flex;
@@ -203,6 +207,12 @@
                 margin-right: .5rem;
                 transform: translateX(-3px);
             }
+            @container sidebar (max-width: #{footer.$stack-width}) {
+                height: calc(2 * var(--footer-row-height));
+                max-height: calc(2 * var(--footer-row-height));
+                flex-shrink: 0;
+                @include footer.stacked;
+            }
         }
         
         .idCardContainer {
@@ -235,6 +245,7 @@ html:not(:lang(zh-CN), :lang(zh-HK)) {
     --divider-bg: #{rgba($light-2, 0.5)};
 }
 .contentWrapper {
+    container: sidebar / inline-size;
     display: flex;
     flex-direction: column;
     padding: 0 1rem 2rem;

@@ -55,6 +55,11 @@
     }
 }
 
+:global(.app[data-map-renderer='layers']) .popoverTooltip {
+    background: rgba($black-1, .94);
+    backdrop-filter: none;
+}
+
 .txtInner {
     :global(.highlight) {
         color: $primary-accent-4;
