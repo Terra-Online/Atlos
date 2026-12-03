@@ -30,6 +30,14 @@
     "distributeAt": "Verteilt in"
   },
   "markFilter": {
+    "index": {
+      "label": "Gruppieren nach",
+      "drop": "Beute",
+      "tier": "Rang",
+      "faction": "Fraktion",
+      "ctgr": "Typ",
+      "rsch": "Forschung"
+    },
     "title": "Filter",
     "archiveHub": "OEM Archivzentrum",
     "emptyTitle": "Kein passender Filter",
@@ -450,9 +458,24 @@
       "heatmap": "Heatmap",
       "configNote": "Durch Aktivieren dieser Funktion akzeptieren Sie unsere <a href=\"{data}\">Checkliste zur Datenerfassung</a> und weitere Bedingungen."
     },
+    "roles": {
+      "title": "Spielfigur wechseln",
+      "current": "Aktuelle Spielfigur",
+      "needsReauth": "Erneute Autorisierung erforderlich",
+      "refresh": "Figurenliste aktualisieren",
+      "authorize": "Erneut autorisieren oder anderes Konto verknüpfen",
+      "back": "Zurück zu den Einstellungen",
+      "empty": "Keine gespeicherten Spielfiguren.",
+      "refreshFailed": "Die Figurenliste konnte nicht aktualisiert werden. Versuche es später erneut.",
+      "partialRefresh": "Einige Konten konnten nicht aktualisiert werden. Ihre gespeicherten Spielfiguren sind weiterhin verfügbar.",
+      "switchFailed": "Die Spielfigur konnte nicht gewechselt werden. Versuche es erneut.",
+      "changed": "Die Figurenliste oder die aktive Verknüpfung hat sich geändert. Wähle erneut eine Spielfigur.",
+      "unlinkAll": "Alle Kontoverknüpfungen lösen"
+    },
     "errors": {
       "10000": "Standortsync-Sitzung abgelaufen. Bitte erneut binden.",
-      "10002": "Die Spielanmeldung ist abgelaufen. Bitte die Endfield-Bindung lösen und erneut binden.",
+      "10002": "Deine Spielanmeldung ist abgelaufen. Autorisiere dieses Konto erneut.",
+      "officialMarksBindingChanged": "Die aktive Verknüpfung hat sich geändert. Importiere die offiziellen Markierungen erneut.",
       "19001": "Position nicht verfügbar. Bitte im Spiel anmelden.",
       "19002": "Standortsync benötigt Autorisierung, bevor er starten kann.",
       "noRole": "Keine Endfield-Rollen für dieses Konto gefunden.",

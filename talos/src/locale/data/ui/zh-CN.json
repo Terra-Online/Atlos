@@ -30,6 +30,14 @@
     "distributeAt": "分布于"
   },
   "markFilter": {
+    "index": {
+      "label": "分组方式",
+      "drop": "掉落物",
+      "tier": "敌人级别",
+      "faction": "阵营",
+      "ctgr": "档案类型",
+      "rsch": "研究课题"
+    },
     "title": "筛选项",
     "archiveHub": "收集专题",
     "emptyTitle": "无满足条件的筛选项。",
@@ -79,6 +87,7 @@
       "emojiPicker": "选择表情",
       "spoilerHidden": "点击以查看剧透内容",
       "spoilerRevealed": "你知道的太多了",
+      "goToHost": "前往 {host}",
       "placeholder": "说些什么吧！",
       "submit": "发布评论",
       "actions": "留言操作",
@@ -450,9 +459,24 @@
       "heatmap": "热力图",
       "configNote": "启用此功能表明您已接受我们的 <a href=\"{data}\">信息收集清单</a> 与其他条款。"
     },
+    "roles": {
+      "title": "切换角色",
+      "current": "当前使用",
+      "needsReauth": "需重新授权",
+      "refresh": "刷新角色列表",
+      "authorize": "前往重新授权或绑定其他账号",
+      "back": "返回配置",
+      "empty": "暂无已保存的角色。",
+      "refreshFailed": "暂时无法刷新角色列表，请稍后重试。",
+      "partialRefresh": "部分账号未能刷新，已保留其角色列表。",
+      "switchFailed": "未能切换角色，请重试。",
+      "changed": "角色列表或当前绑定已更改，请重新选择。",
+      "unlinkAll": "解除全部绑定"
+    },
     "errors": {
       "10000": "位置同步会话已过期，请重新绑定。",
-      "10002": "游戏登录已过期，请解除终末地绑定后重新绑定。",
+      "10002": "游戏登录已过期，请重新授权此账号。",
+      "officialMarksBindingChanged": "当前绑定已更改，请重新导入官方标记。",
       "19001": "无法获取当前位置，请确保已登录游戏。",
       "19002": "位置同步需要授权后才能开始。",
       "noRole": "未找到此账号下的终末地角色。",
@@ -516,6 +540,23 @@
     "undo": "撤销",
     "redo": "重做",
     "scopeLabel": "当前显示:{region}"
+  },
+  "heatmap": {
+    "title": "社区热力图",
+    "contribute": "匿名参与社区热力图",
+    "hide": "隐藏热力图",
+    "area": "热力图区域",
+    "mainPillarOffice": "总桩办公室",
+    "markerStoneInteriors": "首墩内部",
+    "timeRange": "热力图时间范围",
+    "90d": "过去90天",
+    "all": "至今",
+    "unavailable": "选择区域或楼层后查看热力图。",
+    "empty": "此时段暂无活动数据。",
+    "error": "无法加载热力图。",
+    "preferenceError": "无法读取参与设置。",
+    "saveError": "无法保存参与设置。",
+    "preferenceChanged": "参与设置已在其他位置更改，请重试。"
   },
   "common": {
     "close": "关闭",

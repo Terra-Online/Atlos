@@ -2,38 +2,46 @@ import { useEffect, useRef, useState } from 'react';
 import type L from 'leaflet';
 import type { bindPlanarLocator } from './planarLocator';
 import { useAuthStore } from '@/store/auth';
+import { openOemAuthModal } from '@/component/shared/account/authEvents';
+import { getBindingSummaryKey, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import { locatorMovement, useLocatorStore, type LocatorConfirmation,
     type LocatorPosition } from '@/store/locator';
 import {
+    captureBindingProjection,
     EFBackendError,
+    getEFBindingStatusFresh,
     getEFPosition,
+    getEFTrackerBindingKey,
+    invalidateBindingStatusMemoryCache,
+    isBindingVersion,
+    isEFSessionError,
+    isOlderBindingVersion,
+    isVersionedEFBinding,
     openEFPositionSocket,
+    seedBindingStatusMemoryCache,
+    type EFBindingSummary,
+    type EFPositionEnvelope,
     type EFPositionSocketMessage,
+    type EFTrackerConf,
 } from '@/services/endfield';
 import type { PositionResponse } from '@/services/endfield';
 import { convertEFPosition } from '@/services/endfield';
 import {
-    LOCATOR_CONFIG_UPDATED_EVENT,
     readEFTrackerConf,
-    saveEFTrackerConf,
+    subscribeEFTrackerConf,
 } from '@/services/endfield';
 import { selectLocatorRecovery } from '@/pages/map/locatorRecovery';
+import { disableSession, syncTrackerConfBinding } from '@/pages/locator/session';
 
-type TrackerConfig = {
-    enabled: boolean;
-    baseUrl: string;
-    roleId: string;
-    serverId: number;
-    locatorSync: boolean;
-    centerOnPosition?: boolean;
-    intervalMs?: number;
+type BindingProgress = {
+    identity: string;
+    verified: boolean;
+    retriedMismatch: boolean;
 };
 
-const parseTrackerConfig = (): TrackerConfig | null => {
-    const parsed = readEFTrackerConf();
-    if (!parsed || !parsed.enabled) return null;
-    return parsed;
-};
+const matchesBinding = (config: EFTrackerConf, binding: EFBindingSummary): boolean =>
+    binding.bound && binding.enabled && binding.provider === config.baseUrl && binding.roleId === config.roleId &&
+    binding.serverId === config.serverId && binding.bindingVersion === config.bindingVersion;
 
 let positionSequence = 0;
 
@@ -55,18 +63,6 @@ const UP_KIND: Partial<Record<number, UpKind>> = {
     10002: 'expired',
     19001: 'notInGame',
     19002: 'policy',
-};
-
-const disableLocatorSync = (): void => {
-    const current = readEFTrackerConf();
-    if (current) {
-        saveEFTrackerConf({
-            ...current,
-            enabled: false,
-            locatorSync: false,
-        });
-    }
-    useLocatorStore.getState().setViewMode('off');
 };
 
 const errInfo = (error: EFBackendError): {
@@ -116,58 +112,117 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
     const map = positionOnly ? undefined : planarMap;
     const [configVersion, setConfigVersion] = useState(0);
     const ownerVersion = useAuthStore((state) => state.sessionOwnerVersion);
-    const bindingRef = useRef<string>(undefined);
+    const uid = useAuthStore((state) => state.sessionUser?.uid);
+    const progressRef = useRef<BindingProgress | null>(null);
+    const handoffRef = useRef<{ identity: string; response: EFPositionEnvelope } | null>(null);
+    const stopSessionRef = useRef<(() => void) | null>(null);
     const trackerRunningRef = useRef(false);
-    const pollTimerRef = useRef<number | null>(null);
-    const socketRef = useRef<WebSocket | null>(null);
-    const socketTicketRef = useRef<string | null>(null);
-    const socketTicketIssuedAtRef = useRef(0);
-    const socketReconnectAttemptRef = useRef(0);
     const sessionGenerationRef = useRef(0);
     const initialConnectionBannerShownRef = useRef(false);
     const synced = useRef<{ region: string | null; subregion: string | null }>({ region: null, subregion: null });
     const requestedConfirmations = useRef(new WeakSet<LocatorPosition>());
     useEffect(() => {
-        const onConfigUpdated = () => {
+        const onConfigUpdated = (ownerChanged = false) => {
             sessionGenerationRef.current += 1;
+            stopSessionRef.current?.();
+            const config = readEFTrackerConf();
+            const { sessionUser, sessionOwnerVersion } = useAuthStore.getState();
+            const binding = config?.enabled && sessionUser && (!config.bindingUid || config.bindingUid === sessionUser.uid)
+                ? getEFTrackerBindingKey(config, sessionOwnerVersion) : null;
+            const store = useLocatorStore.getState();
+            const next = store.suspension?.binding === binding ? null : binding;
+            if (ownerChanged || store.positionBinding !== next) {
+                store.resetForBindingSwitch(next);
+                store.closeAuth();
+                synced.current = { region: null, subregion: null };
+            }
+            if (ownerChanged || progressRef.current?.identity !== next) progressRef.current = null;
+            if (ownerChanged || handoffRef.current?.identity !== next) handoffRef.current = null;
             setConfigVersion((v) => v + 1);
         };
-
-        window.addEventListener(LOCATOR_CONFIG_UPDATED_EVENT, onConfigUpdated as EventListener);
+        const unsubscribeAuth = useAuthStore.subscribe((state, previous) => {
+            if (state.sessionOwnerVersion !== previous.sessionOwnerVersion || state.sessionUser?.uid !== previous.sessionUser?.uid) {
+                onConfigUpdated(true);
+            }
+        });
+        const unsubscribeSuspension = useLocatorStore.subscribe((state, previous) => {
+            const before = previous.suspension?.binding;
+            const after = state.suspension?.binding;
+            if (before === after) return;
+            const config = readEFTrackerConf();
+            if (!config?.enabled) return;
+            const binding = getEFTrackerBindingKey(config, useAuthStore.getState().sessionOwnerVersion);
+            if (binding === before || binding === after) onConfigUpdated();
+        });
+        const unsubscribeConfig = subscribeEFTrackerConf(() => onConfigUpdated());
         return () => {
-            window.removeEventListener(LOCATOR_CONFIG_UPDATED_EVENT, onConfigUpdated as EventListener);
+            unsubscribeAuth();
+            unsubscribeSuspension();
+            unsubscribeConfig();
         };
     }, []);
 
     useEffect(() => () => useLocatorStore.getState().setLastPosition(null), []);
 
     useEffect(() => {
-        const config = parseTrackerConfig();
-        if (!config) {
-            bindingRef.current = undefined;
+        const config = readEFTrackerConf();
+        if (!uid || !config?.enabled || (config.bindingUid && config.bindingUid !== uid)) {
+            progressRef.current = null;
+            handoffRef.current = null;
             initialConnectionBannerShownRef.current = false;
             const store = useLocatorStore.getState();
+            if (store.positionBinding !== null) store.resetForBindingSwitch(null);
             if (store.bannerKey === 'locator.status.connecting') store.clearBanner();
             store.setViewMode('off');
             return;
         }
-        const binding = JSON.stringify([ownerVersion, config.baseUrl, config.roleId, config.serverId]);
-        const positionBinding = useLocatorStore.getState().positionBinding;
-        if ((bindingRef.current !== undefined && bindingRef.current !== binding) ||
-            (positionBinding !== null && positionBinding !== binding)) {
-            useLocatorStore.getState().setLastPosition(null);
-            useLocatorStore.setState({ detachAnchor: null });
-        }
-        useLocatorStore.setState({ positionBinding: binding });
-        bindingRef.current = binding;
-        if (!map && !positionOnly) return;
+        const binding = getEFTrackerBindingKey(config, ownerVersion);
+        const store = useLocatorStore.getState();
+        if (store.suspension?.binding === binding) return;
+        if (store.positionBinding !== binding) store.resetForBindingSwitch(binding);
+        if ((!map && !positionOnly) || store.authOpen) return;
 
         let disposed = false;
         const sessionGeneration = ++sessionGenerationRef.current;
+        const progress = progressRef.current?.identity === binding
+            ? progressRef.current : { identity: binding, verified: false, retriedMismatch: false };
+        progressRef.current = progress;
+        let controller = new AbortController();
+        let pollTimer: number | undefined;
+        let socket: WebSocket | null = null;
+        let socketTicket: string | null = null;
+        let socketTicketIssuedAt = 0;
+        let socketReconnectAttempt = 0;
         let pausedForPagehide = false;
+        let reconcilingSuperseded = false;
         let stopConfirmation: (() => void) | undefined;
+        const matchesLiveCache = (cached: EFBindingSummary | null): boolean => {
+            if (!cached) return true;
+            if (!cached.bound) return false;
+            if (isBindingVersion(cached.bindingVersion) && isOlderBindingVersion(cached.bindingVersion, config.bindingVersion)) return true;
+            if (!cached.enabled) return false;
+            return (
+                cached.provider === config.baseUrl &&
+                cached.roleId === config.roleId &&
+                cached.serverId === config.serverId &&
+                (config.bindingVersion === undefined || cached.bindingVersion === config.bindingVersion)
+            );
+        };
+        const isLiveBindingCurrent = (): boolean => {
+            const live = readEFTrackerConf();
+            if (!live?.enabled || (live.bindingUid && live.bindingUid !== uid)) return false;
+            if (getEFTrackerBindingKey(live, ownerVersion) !== binding) return false;
+            return matchesLiveCache(getCachedBinding(uid).value);
+        };
         const isCurrentSession = () => !disposed && sessionGenerationRef.current === sessionGeneration
-            && useAuthStore.getState().sessionOwnerVersion === ownerVersion;
+            && useAuthStore.getState().sessionOwnerVersion === ownerVersion && useAuthStore.getState().sessionUser?.uid === uid
+            && useLocatorStore.getState().suspension?.binding !== binding;
+        const isCurrentRequest = (signal: AbortSignal) => !signal.aborted && isCurrentSession();
+        const rememberBinding = (next: EFBindingSummary): boolean => {
+            if (!setCachedBinding(uid, next)) return false;
+            seedBindingStatusMemoryCache(next);
+            return true;
+        };
 
         const showInitialConnectionBanner = () => {
             if (initialConnectionBannerShownRef.current) return;
@@ -181,24 +236,22 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
         };
 
         const updateSocketTicket = (ticket: string | null | undefined) => {
-            socketTicketRef.current = ticket ?? null;
-            socketTicketIssuedAtRef.current = ticket ? Date.now() : 0;
+            socketTicket = ticket ?? null;
+            socketTicketIssuedAt = ticket ? Date.now() : 0;
         };
 
         const cleanupPolling = (reason = 'locator stopped') => {
             trackerRunningRef.current = false;
-            if (useLocatorStore.getState().confirmation) useLocatorStore.setState({ confirmation: null });
-            if (pollTimerRef.current !== null) {
-                window.clearTimeout(pollTimerRef.current);
-                pollTimerRef.current = null;
-            }
-            if (socketRef.current) {
-                socketRef.current.close(1000, reason);
-                socketRef.current = null;
-            }
+            controller.abort();
+            window.clearTimeout(pollTimer);
+            pollTimer = undefined;
+            const previousSocket = socket;
+            socket = null;
             updateSocketTicket(null);
-            socketReconnectAttemptRef.current = 0;
+            socketReconnectAttempt = 0;
+            previousSocket?.close(1000, reason);
         };
+        stopSessionRef.current = cleanupPolling;
 
         const onPageHide = () => {
             pausedForPagehide = true;
@@ -219,32 +272,10 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
             startTrackingIfOff();
         };
 
-        const onPolicy = (error: EFBackendError) => {
-            pauseForErr(error);
-            useLocatorStore.getState().openAuth();
-        };
-
         const onNotInGame = (error: EFBackendError) => {
             showErr(error);
             cleanupPolling();
-            disableLocatorSync();
-        };
-
-        const onUpstream = (error: EFBackendError, onExpired?: (error: EFBackendError) => void): boolean => {
-            const kind = errKind(error);
-            if (kind === 'expired') {
-                onExpired?.(error);
-                return true;
-            }
-            if (kind === 'policy') {
-                onPolicy(error);
-                return true;
-            }
-            if (kind === 'notInGame') {
-                onNotInGame(error);
-                return true;
-            }
-            return false;
+            disableSession();
         };
 
         const planar = map && bindPlanar?.(map, config, synced.current, () => trackerRunningRef.current);
@@ -252,11 +283,13 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
             if (disposed) return;
 
             const applyPositionUpdate = (payload: PositionResponse['data']) => {
-                if (useLocatorStore.getState().confirmation) useLocatorStore.setState({ confirmation: null });
+                if (!isCurrentSession()) return;
                 if (payload?.isOnline === false) {
                     clearInitialConnectionBanner();
+                    useLocatorStore.getState().setLastPosition(null);
                     return;
                 }
+                if (useLocatorStore.getState().confirmation) useLocatorStore.setState({ confirmation: null });
 
                 const pos = payload?.pos;
                 if (!pos || ![pos.x, pos.y, pos.z].every(Number.isFinite)) return;
@@ -294,6 +327,230 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 planar?.update(position, mode);
             };
 
+            const stopForBinding = (next: EFBindingSummary | null) => {
+                cleanupPolling();
+                invalidateBindingStatusMemoryCache();
+                if (setCachedBinding(uid, next)) syncTrackerConfBinding(next ?? { bound: false, enabled: false });
+                else disableSession();
+                useLocatorStore.getState().reqBind();
+            };
+
+            const stopForSiteSession = (error: unknown): boolean => {
+                if (!isEFSessionError(error)) return false;
+                cleanupPolling();
+                disableSession();
+                useLocatorStore.getState().clearBanner();
+                openOemAuthModal('login');
+                return true;
+            };
+
+            const disableAfterMismatch = () => {
+                cleanupPolling();
+                invalidateBindingStatusMemoryCache();
+                setCachedBinding(uid, null);
+                disableSession();
+                clearInitialConnectionBanner();
+            };
+
+            const reconcileBinding = (next: EFBindingSummary, response?: EFPositionEnvelope): boolean => {
+                if (!isVersionedEFBinding(next) || !rememberBinding(next)) return false;
+                const { provider, roleId, serverId, bindingVersion } = next;
+                const identity = getEFTrackerBindingKey({ baseUrl: provider, roleId, serverId, bindingVersion }, ownerVersion);
+                // Keep the recovery budget through the config event and let the new identity own the packet.
+                progressRef.current = { identity, verified: true, retriedMismatch: progress.retriedMismatch };
+                if (response) handoffRef.current = { identity, response };
+                if (syncTrackerConfBinding(next)) return true;
+                progressRef.current = progress;
+                handoffRef.current = null;
+                return false;
+            };
+
+            const applyFreshReconciliation = (next: EFBindingSummary, isProjectionCurrent: () => boolean) => {
+                if (isProjectionCurrent()) {
+                    if (!next.bound || !next.enabled) {
+                        invalidateBindingStatusMemoryCache();
+                        setCachedBinding(uid, next);
+                        syncTrackerConfBinding(next);
+                    } else if (isVersionedEFBinding(next)) {
+                        rememberBinding(next);
+                        syncTrackerConfBinding(next);
+                    }
+                } else if (getBindingSummaryKey(getCachedBinding(uid).value) === getBindingSummaryKey(next)) {
+                    syncTrackerConfBinding(next);
+                }
+                setConfigVersion((version) => version + 1);
+            };
+
+            const reconcileFailedRestart = () => {
+                const live = readEFTrackerConf();
+                if (!live?.enabled || (live.bindingUid && live.bindingUid !== uid) || getEFTrackerBindingKey(live, ownerVersion) !== binding) {
+                    setConfigVersion((version) => version + 1);
+                    return;
+                }
+                clearInitialConnectionBanner();
+                useLocatorStore.getState().setViewMode('off');
+            };
+
+            const reconcileSuperseded = async (): Promise<void> => {
+                if (reconcilingSuperseded || !isCurrentSession()) return;
+                reconcilingSuperseded = true;
+                cleanupPolling('locator binding superseded');
+                useLocatorStore.getState().setLastPosition(null);
+                controller = new AbortController();
+                const { signal } = controller;
+                const isProjectionCurrent = captureBindingProjection(uid);
+                try {
+                    const { binding: next } = await getEFBindingStatusFresh(signal);
+                    if (!isCurrentRequest(signal)) return;
+                    applyFreshReconciliation(next, isProjectionCurrent);
+                } catch (error) {
+                    if (isCurrentRequest(signal) && !stopForSiteSession(error)) {
+                        reconcileFailedRestart();
+                    }
+                } finally {
+                    reconcilingSuperseded = false;
+                }
+            };
+
+            const recoverMismatch = async (): Promise<void> => {
+                if (!isLiveBindingCurrent()) {
+                    void reconcileSuperseded();
+                    return;
+                }
+                if (progress.retriedMismatch) {
+                    disableAfterMismatch();
+                    return;
+                }
+                progress.retriedMismatch = true;
+                cleanupPolling('locator binding changed');
+                useLocatorStore.getState().setLastPosition(null);
+                controller = new AbortController();
+                const { signal } = controller;
+                const isProjectionCurrent = captureBindingProjection(uid);
+                try {
+                    const { binding: next } = await getEFBindingStatusFresh(signal);
+                    if (!isCurrentRequest(signal)) return;
+                    if (!isProjectionCurrent()) {
+                        applyFreshReconciliation(next, isProjectionCurrent);
+                    } else if (!next.bound || !next.enabled) {
+                        stopForBinding(next);
+                    } else if (matchesBinding(config, next) && rememberBinding(next)) {
+                        progress.verified = true;
+                        trackerRunningRef.current = true;
+                        void pollOnce();
+                    } else if (!reconcileBinding(next)) {
+                        disableAfterMismatch();
+                    }
+                } catch (error) {
+                    if (isCurrentRequest(signal) && !stopForSiteSession(error)) {
+                        if (isLiveBindingCurrent()) disableAfterMismatch();
+                        else reconcileFailedRestart();
+                    }
+                }
+            };
+
+            const onBindingError = (error: unknown): boolean => {
+                if (stopForSiteSession(error)) return true;
+                if (!(error instanceof EFBackendError)) return false;
+                if (
+                    error.code !== 'ENDFIELD_BINDING_NOT_FOUND'
+                    && error.code !== 'ENDFIELD_BINDING_DISABLED'
+                    && error.code !== 'ENDFIELD_BINDING_MISMATCH'
+                ) return false;
+                if (!isLiveBindingCurrent()) {
+                    void reconcileSuperseded();
+                    return true;
+                }
+                switch (error.code) {
+                    case 'ENDFIELD_BINDING_NOT_FOUND':
+                        stopForBinding({ bound: false, enabled: false });
+                        return true;
+                    case 'ENDFIELD_BINDING_DISABLED':
+                        stopForBinding(null);
+                        return true;
+                    case 'ENDFIELD_BINDING_MISMATCH':
+                        void recoverMismatch();
+                        return true;
+                    default:
+                        return false;
+                }
+            };
+
+            const acceptSnapshot = (response: EFPositionEnvelope, allowReconcile = false): boolean => {
+                if (!isLiveBindingCurrent()) {
+                    void reconcileSuperseded();
+                    return false;
+                }
+                const next = response.binding;
+                if (next && (!next.bound || !next.enabled)) {
+                    stopForBinding(next);
+                    return false;
+                }
+                if (!next || !matchesBinding(config, next)) {
+                    if (!next || !allowReconcile || !reconcileBinding(next, response)) void recoverMismatch();
+                    return false;
+                }
+                if (!progress.verified && !rememberBinding(next)) {
+                    void recoverMismatch();
+                    return false;
+                }
+                progress.verified = true;
+                return true;
+            };
+
+            const onPolicy = async (error: EFBackendError) => {
+                if (!isLiveBindingCurrent()) {
+                    void reconcileSuperseded();
+                    return;
+                }
+                pauseForErr(error);
+                if (!progress.verified) {
+                    controller = new AbortController();
+                    const { signal } = controller;
+                    const isProjectionCurrent = captureBindingProjection(uid);
+                    try {
+                        const { binding: next } = await getEFBindingStatusFresh(signal);
+                        if (!isCurrentRequest(signal)) return;
+                        if (!isProjectionCurrent()) {
+                            applyFreshReconciliation(next, isProjectionCurrent);
+                            return;
+                        }
+                        if (!next.bound || !next.enabled) {
+                            stopForBinding(next);
+                            return;
+                        }
+                        if (!reconcileBinding(next)) {
+                            disableAfterMismatch();
+                            return;
+                        }
+                    } catch (statusError) {
+                        if (isCurrentRequest(signal) && !onBindingError(statusError)) {
+                            if (isLiveBindingCurrent()) disableAfterMismatch();
+                            else reconcileFailedRestart();
+                        }
+                        return;
+                    }
+                }
+                useLocatorStore.getState().openAuth();
+            };
+
+            const onUpstream = (error: EFBackendError): boolean => {
+                switch (errKind(error)) {
+                    case 'expired': retryExpiredCredentials(error); return true;
+                    case 'policy': void onPolicy(error); return true;
+                    case 'notInGame': onNotInGame(error); return true;
+                    default: return false;
+                }
+            };
+
+            const positionRequest = (signal: AbortSignal, includeSocketTicket: boolean, unpinned = false): Promise<EFPositionEnvelope> =>
+                getEFPosition({
+                    includeBinding: true,
+                    ...(includeSocketTicket ? { includeSocketTicket: true } : {}),
+                    ...(unpinned ? {} : { expectedBindingVersion: config.bindingVersion }),
+                    signal,
+                });
+
             if (positionOnly) {
                 let timer: ReturnType<typeof setTimeout> | undefined;
                 const schedule = (intent: LocatorConfirmation | null) => {
@@ -307,13 +564,21 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                     const read = async (attempt: number) => {
                         if (!live()) return;
                         requestedConfirmations.current.add(packet);
+                        const { signal } = controller;
                         try {
-                            const response = await getEFPosition();
-                            if (live()) applyPositionUpdate(response.data);
+                            const response = await positionRequest(signal, false);
+                            if (isCurrentRequest(signal) && live() && acceptSnapshot(response)) applyPositionUpdate(response.data);
                         } catch (error) {
+                            if (!isCurrentRequest(signal) || !live()) return;
+                            if (!isLiveBindingCurrent()) {
+                                void reconcileSuperseded();
+                                return;
+                            }
+                            if (onBindingError(error)) return;
+                            if (error instanceof EFBackendError && onUpstream(error)) return;
                             const transient = !(error instanceof EFBackendError) || error.status >= 500 ||
                                 error.code === 'ENDFIELD_POSITION_UNAVAILABLE';
-                            if (transient && live() && attempt < 3) {
+                            if (transient && attempt < 3) {
                                 timer = setTimeout(() => void read(attempt + 1), 1000 * 2 ** attempt);
                             }
                         }
@@ -329,24 +594,18 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
 
             const scheduleNextPoll = (delayMs: number) => {
                 if (!trackerRunningRef.current || !isCurrentSession()) return;
-                if (pollTimerRef.current !== null) {
-                    window.clearTimeout(pollTimerRef.current);
-                }
-                pollTimerRef.current = window.setTimeout(() => {
-                    pollTimerRef.current = null;
-                    if (!trackerRunningRef.current || !isCurrentSession()) return;
+                window.clearTimeout(pollTimer);
+                pollTimer = window.setTimeout(() => {
+                    pollTimer = undefined;
                     void pollOnce();
                 }, delayMs);
             };
 
             const scheduleSocketReconnect = (delayMs: number) => {
                 if (!trackerRunningRef.current || !isCurrentSession()) return;
-                if (pollTimerRef.current !== null) {
-                    window.clearTimeout(pollTimerRef.current);
-                }
-                pollTimerRef.current = window.setTimeout(() => {
-                    pollTimerRef.current = null;
-                    if (!trackerRunningRef.current || !isCurrentSession()) return;
+                window.clearTimeout(pollTimer);
+                pollTimer = window.setTimeout(() => {
+                    pollTimer = undefined;
                     startPositionSocket();
                 }, delayMs);
             };
@@ -356,75 +615,89 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 cleanupPolling();
                 useLocatorStore.getState().setLastPosition(null);
                 if (errCode(error) === 10002) {
-                    disableLocatorSync();
+                    disableSession();
                     return;
                 }
+                controller = new AbortController();
                 trackerRunningRef.current = true;
                 scheduleNextPoll(EXPIRED_CREDENTIAL_RETRY_MS);
             };
 
-            const pollOnce = async () => {
+            const pollOnce = async (initial = false, handoff?: EFPositionEnvelope): Promise<void> => {
                 if (!trackerRunningRef.current || !isCurrentSession()) return;
-
+                const { signal } = controller;
+                const unpinned = initial && !progress.verified && !progress.retriedMismatch;
                 try {
-                    const response = await getEFPosition({ includeSocketTicket: true });
-                    if (!isCurrentSession() || !trackerRunningRef.current) return;
+                    const response = handoff ?? await positionRequest(signal, true, unpinned);
+                    if (!isCurrentRequest(signal) || !acceptSnapshot(response, unpinned)) return;
                     updateSocketTicket(response.socketTicket);
+                    startTrackingIfOff();
                     applyPositionUpdate(response.data);
-                    if (response.data.isOnline === false) {
+                    if (response.data.isOnline === false && !initial) {
                         scheduleNextPoll((config.intervalMs ?? DEFAULT_LOCATOR_INTERVAL_MS) * 3);
                         return;
                     }
                     startPositionSocket();
-                    if (!socketRef.current) {
-                        scheduleNextPoll(config.intervalMs ?? DEFAULT_LOCATOR_INTERVAL_MS);
-                    }
                 } catch (error) {
-                    if (!isCurrentSession() || !trackerRunningRef.current) return;
-                    if (!(error instanceof EFBackendError)) {
-                        disableLocatorSync();
+                    if (!isCurrentRequest(signal)) return;
+                    if (!isLiveBindingCurrent()) {
+                        void reconcileSuperseded();
                         return;
                     }
-                    if (onUpstream(error, retryExpiredCredentials)) {
+                    if (onBindingError(error)) return;
+                    if (error instanceof EFBackendError && onUpstream(error)) return;
+                    if (error instanceof EFBackendError && error.status < 500 && error.code !== 'ENDFIELD_POSITION_UNAVAILABLE') {
+                        cleanupPolling();
+                        disableSession();
                         return;
                     }
-                    if (error.code !== 'ENDFIELD_POSITION_UNAVAILABLE') {
-                        disableLocatorSync();
-                        return;
-                    }
+                    startTrackingIfOff();
                     scheduleNextPoll(POSITION_UNAVAILABLE_RETRY_MS);
                 }
             };
 
             const startPositionSocket = () => {
-                if (!isCurrentSession() || !trackerRunningRef.current || socketRef.current) return;
-                if (typeof WebSocket === 'undefined') {
+                if (!isCurrentSession() || !trackerRunningRef.current || socket) return;
+                if (typeof WebSocket === 'undefined' || !socketTicket) {
                     scheduleNextPoll(config.intervalMs ?? DEFAULT_LOCATOR_INTERVAL_MS);
                     return;
                 }
 
                 let sawPosition = false;
                 let ticketRejected = false;
-                const socket = openEFPositionSocket({
-                    socketTicket: socketTicketRef.current,
-                });
-                socketRef.current = socket;
+                let opened = false;
+                const connection = openEFPositionSocket({ includeBinding: true, socketTicket });
+                socket = connection;
+                connection.addEventListener('open', () => { opened = true; });
 
-                socket.addEventListener('message', (event) => {
-                    if (!isCurrentSession() || socketRef.current !== socket) return;
+                connection.addEventListener('message', (event) => {
+                    if (!isCurrentSession() || socket !== connection) return;
                     try {
                         const message = JSON.parse(String(event.data)) as EFPositionSocketMessage;
                         if (message.type === 'status') {
                             return;
                         }
                         if (message.type === 'position') {
+                            if (!isLiveBindingCurrent()) {
+                                void reconcileSuperseded();
+                                return;
+                            }
+                            if (message.binding && !matchesBinding(config, message.binding)) {
+                                void recoverMismatch();
+                                return;
+                            }
+                            if (message.binding) progress.retriedMismatch = false;
                             sawPosition = true;
-                            socketReconnectAttemptRef.current = 0;
+                            socketReconnectAttempt = 0;
                             applyPositionUpdate(message.data);
                             return;
                         }
 
                         if (message.type === 'error') {
+                            if (!isLiveBindingCurrent()) {
+                                void reconcileSuperseded();
+                                return;
+                            }
                             const error = new EFBackendError(message.error.message || message.error.code || 'Locator stream error.', {
                                 status: message.error.status ?? 500,
                                 code: message.error.code ?? 'LOCATOR_STREAM_ERROR',
@@ -433,36 +706,34 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                             if (error.code === 'LOCATOR_SOCKET_TICKET_INVALID') {
                                 ticketRejected = true;
                                 updateSocketTicket(null);
-                                socket.close(1000, 'locator ticket refresh');
+                                connection.close(1000, 'locator ticket refresh');
                                 return;
                             }
-                            if (onUpstream(error, retryExpiredCredentials)) {
-                                socket.close(1000, 'locator upstream state changed');
-                            }
+                            if (onBindingError(error)) return;
+                            onUpstream(error);
                         }
                     } catch {
                         // Ignore malformed stream frames; the next valid frame will recover state.
                     }
                 });
 
-                socket.addEventListener('close', (event) => {
-                    if (socketRef.current !== socket) return;
-                    socketRef.current = null;
+                connection.addEventListener('close', (event) => {
+                    if (socket !== connection) return;
+                    socket = null;
                     if (!isCurrentSession() || !trackerRunningRef.current) return;
                     if (event.code === 1008) {
                         ticketRejected = true;
                         updateSocketTicket(null);
                     }
-                    if (sawPosition) socketReconnectAttemptRef.current = 0;
+                    if (sawPosition) socketReconnectAttempt = 0;
 
-                    const attempt = socketReconnectAttemptRef.current;
-                    socketReconnectAttemptRef.current += 1;
+                    const attempt = socketReconnectAttempt++;
                     const delay = attempt < LOCATOR_SOCKET_RETRY_DELAYS_MS.length
                         ? LOCATOR_SOCKET_RETRY_DELAYS_MS[attempt]
                         : LOCATOR_SOCKET_STEADY_RETRY_MS;
                     if (selectLocatorRecovery({
-                        ticket: socketTicketRef.current,
-                        ticketIssuedAt: socketTicketIssuedAtRef.current,
+                        ticket: socketTicket,
+                        ticketIssuedAt: socketTicketIssuedAt,
                         ticketRejected,
                     }) === 'socket') {
                         scheduleSocketReconnect(delay);
@@ -471,37 +742,22 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                     scheduleNextPoll(delay);
                 });
 
-                socket.addEventListener('error', () => {
-                    socket.close();
+                connection.addEventListener('error', () => {
+                    if (!isCurrentSession() || socket !== connection) return;
+                    // A failed upgrade cannot deliver a ticket error frame.
+                    if (!opened && !sawPosition) {
+                        ticketRejected = true;
+                        updateSocketTicket(null);
+                    }
+                    connection.close();
                 });
             };
 
             trackerRunningRef.current = true;
             showInitialConnectionBanner();
-            void getEFPosition({ includeBinding: true, includeSocketTicket: true })
-                .then((response) => {
-                    if (!isCurrentSession() || !trackerRunningRef.current) return;
-                    updateSocketTicket(response.socketTicket);
-                    startTrackingIfOff();
-                    applyPositionUpdate(response.data);
-                    startPositionSocket();
-                })
-                .catch((error: unknown) => {
-                    if (!isCurrentSession() || !trackerRunningRef.current) return;
-                    if (error instanceof EFBackendError) {
-                        if (onUpstream(error, retryExpiredCredentials)) {
-                            return;
-                        }
-                        if (error.code !== 'ENDFIELD_POSITION_UNAVAILABLE') {
-                            disableLocatorSync();
-                            return;
-                        }
-                        startTrackingIfOff();
-                        scheduleNextPoll(POSITION_UNAVAILABLE_RETRY_MS);
-                        return;
-                    }
-                    disableLocatorSync();
-                });
+            const handoff = handoffRef.current;
+            handoffRef.current = null;
+            void pollOnce(true, handoff?.identity === binding ? handoff.response : undefined);
         };
 
         window.addEventListener('pagehide', onPageHide);
@@ -513,11 +769,12 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
             if (sessionGenerationRef.current === sessionGeneration) {
                 sessionGenerationRef.current += 1;
             }
+            if (stopSessionRef.current === cleanupPolling) stopSessionRef.current = null;
             window.removeEventListener('pagehide', onPageHide);
             window.removeEventListener('pageshow', onPageShow);
             planar?.dispose();
             stopConfirmation?.();
-            cleanupPolling(parseTrackerConfig() ? 'locator disposed' : 'locator stopped');
+            cleanupPolling('locator disposed');
         };
-    }, [map, configVersion, positionOnly, ownerVersion, bindPlanar]);
+    }, [map, configVersion, positionOnly, uid, ownerVersion, bindPlanar]);
 }

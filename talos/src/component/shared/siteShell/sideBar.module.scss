@@ -412,15 +412,15 @@ $transition-speed: 0.3s;
     }
 }
 .binderSection {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.6rem;
+    align-items: start;
     padding-top: 1px;
     padding-bottom: 0.75rem;
     width: 100%;
-    align-items: flex-start;
 }
 .binderColumn {
-    flex: 1;
     min-width: 0;
 }
 .remainingSection {

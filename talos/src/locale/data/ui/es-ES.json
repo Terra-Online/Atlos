@@ -30,6 +30,14 @@
     "distributeAt": "Distribuido en"
   },
   "markFilter": {
+    "index": {
+      "label": "Agrupar por",
+      "drop": "Botín",
+      "tier": "Rango",
+      "faction": "Facción",
+      "ctgr": "Tipo",
+      "rsch": "Investigación"
+    },
     "title": "Filtros",
     "archiveHub": "Centro de Archivos",
     "emptyTitle": "Ningún filtro apropiado.",
@@ -450,9 +458,24 @@
       "heatmap": "Mapa de calor",
       "configNote": "Al habilitar esta función aceptas nuestras <a href=\"{data}\">Lista de recopilación de datos</a> y otros términos."
     },
+    "roles": {
+      "title": "Cambiar de personaje",
+      "current": "Personaje actual",
+      "needsReauth": "Hay que volver a autorizar",
+      "refresh": "Actualizar lista de personajes",
+      "authorize": "Volver a autorizar o vincular otra cuenta",
+      "back": "Volver a la configuración",
+      "empty": "No hay personajes guardados.",
+      "refreshFailed": "No se ha podido actualizar la lista de personajes. Inténtalo de nuevo más tarde.",
+      "partialRefresh": "No se han podido actualizar algunas cuentas. Sus personajes guardados siguen disponibles.",
+      "switchFailed": "No se ha podido cambiar de personaje. Inténtalo de nuevo.",
+      "changed": "La lista de personajes o la vinculación activa ha cambiado. Elige un personaje de nuevo.",
+      "unlinkAll": "Desvincular todas las cuentas"
+    },
     "errors": {
       "10000": "La sesión de sincronización de ubicación caducó. Vincula de nuevo.",
-      "10002": "La sesión del juego caducó. Desvincula Endfield y vuelve a vincularlo.",
+      "10002": "Tu sesión del juego ha caducado. Vuelve a autorizar esta cuenta.",
+      "officialMarksBindingChanged": "La vinculación activa ha cambiado. Vuelve a importar los marcadores oficiales.",
       "19001": "Posición no disponible. Inicia sesión en el juego.",
       "19002": "La sincronización de ubicación requiere autorización antes de iniciar.",
       "noRole": "No se encontraron roles de Endfield en esta cuenta.",

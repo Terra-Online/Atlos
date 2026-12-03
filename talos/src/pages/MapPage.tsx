@@ -109,7 +109,10 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
             setMapInstance(undefined);
             if (import.meta.env.DEV) delete window.__TALOS_DEV__?.map;
             setLayerScope({ ...scope, layerMode: mode });
-            if (!syncLayerScope) setLayerVisit((visit) => visit + 1);
+            if (!syncLayerScope) {
+                setLayerChrome(undefined);
+                setLayerVisit((visit) => visit + 1);
+            }
         } else {
             const { currentRegionKey, currentSubregionKey } = useRegion.getState();
             const { currentActivePoint: point, visibleSubregionKey } = useMarkerStore.getState();

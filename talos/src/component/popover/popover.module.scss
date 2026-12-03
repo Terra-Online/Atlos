@@ -75,3 +75,10 @@
     white-space: normal;
     line-height: 0;
 }
+
+.wrap {
+    box-sizing: border-box;
+    max-width: min(32rem, calc(100vw - 8px));
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

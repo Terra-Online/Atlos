@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties,
+import { useEffect, useMemo, useRef, useState, type CSSProperties,
     type KeyboardEvent, type PointerEvent } from 'react';
 import { MathUtils } from 'three';
 import classNames from 'classnames';
+import SegmentedControl from '@/component/segmentedControl/SegmentedControl';
 import { useLocale, useTranslateGame } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
 import { RubyText } from '@/locale/RubyText';
@@ -249,7 +250,6 @@ export function LayerLegend({ region, floor, compact, playingMechanisms, onPlayM
         hovered?: string; onNormalize: (value: boolean) => void;
     };
 }) {
-    const modeName = useId();
     const locale = useLocale();
     const tGame = useTranslateGame();
     const [elevationLabel, trackLabel, landmarkLabel, playLabel, waterLiftLabel, bridgeLabel, rainbowBridgeLabel] = legendLabels[locale];
@@ -298,19 +298,15 @@ export function LayerLegend({ region, floor, compact, playingMechanisms, onPlayM
         ];
     }, [locale, connectionsText, labelText, areaName]));
 
-    const modeControl = <div ref={compact ? fontOwner : undefined}
-        className={classNames(styles.modeControl, compact && styles.compactModeControl)}
-        data-layer-fit={compact || undefined} role="radiogroup" aria-label={modeLabel}
-        data-mode={mode} data-pending-mode={pendingMode} aria-busy={Boolean(pendingMode)}>
-        {previewModes.map((option) => <label key={option} className={styles.modeSegment}
-            onPointerEnter={option === 'dial' ? onDialIntent : undefined}>
-            <input type="radio" name={modeName} value={option} checked={mode === option} data-world-mode={option}
-                onChange={() => onMode(option)}
-                onClick={mode === option && pendingMode ? () => onMode(option) : undefined}
-                onFocus={option === 'dial' ? onDialIntent : undefined} />
-            <span>{modeLabels[option]}</span>
-        </label>)}
-    </div>;
+    const modeControl = <SegmentedControl ref={compact ? fontOwner : undefined}
+        className={compact ? styles.compactModeControl : undefined}
+        data-layer-fit={compact || undefined} aria-label={modeLabel}
+        data-mode={mode} data-pending-mode={pendingMode} aria-busy={Boolean(pendingMode)}
+        value={mode} onChange={onMode} onReselect={pendingMode ? onMode : undefined}
+        options={previewModes.map((value) => ({
+            value, label: modeLabels[value], inputData: { 'data-world-mode': value },
+            onIntent: value === 'dial' ? onDialIntent : undefined,
+        }))} />;
     if (compact) return modeControl;
     return <div ref={fontOwner} className={styles.legendStack} data-layer-fit>
         <aside className={styles.legend}>

@@ -1,0 +1,86 @@
+@use '@/styles/curves.scss' as curves;
+@use '@/styles/palette.scss' as palette;
+
+.control {
+    --segment-default-ink: #{palette.$black-1};
+    --segment-hover: #{palette.$primary-accent-6};
+    --segment-track: #{rgba(palette.$white-0, .65)};
+    --segment-thumb: #{palette.$white-0};
+    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .16)};
+    --segment-padding: .15rem;
+    --segment-width: calc((100% - 2 * var(--segment-padding)) / var(--segment-count));
+
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(var(--segment-count), minmax(0, 1fr));
+    padding: var(--segment-padding);
+    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    border-radius: 6px;
+    background: var(--segment-track);
+    color: var(--segment-ink, var(--segment-default-ink));
+    user-select: none;
+
+    &:has(input:checked)::before {
+        content: '';
+        position: absolute;
+        inset-block: var(--segment-padding);
+        inset-inline-start: calc(var(--segment-padding) + var(--segment-index) * var(--segment-width));
+        inline-size: var(--segment-width);
+        border-radius: 4px;
+        background: var(--segment-thumb);
+        box-shadow: var(--segment-shadow);
+        transition: inset-inline-start .24s curves.$standard-curve;
+    }
+}
+
+:global([data-theme='dark']) .control {
+    --segment-default-ink: #{palette.$light-1};
+    --segment-hover: #{palette.$primary-accent-4};
+    --segment-track: #{rgba(palette.$black-0, .44)};
+    --segment-thumb: #{rgba(palette.$white-2, .20)};
+    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .32)};
+}
+
+.segment {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 1.75rem;
+    padding: .2rem .35rem;
+    border-radius: 4px;
+    color: color-mix(in srgb, var(--segment-ink, var(--segment-default-ink)) 76%, transparent);
+    text-align: center;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    pointer-events: auto;
+
+    input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        opacity: 0;
+        cursor: inherit;
+    }
+
+    span { transition: color .18s curves.$standard-curve, font-weight .18s curves.$standard-curve; }
+
+    input:checked + span { color: var(--segment-ink, var(--segment-default-ink)); }
+
+    &:hover > input:enabled + span {
+        color: var(--segment-hover);
+        font-weight: 700;
+    }
+
+    &:has(input:focus-visible) {
+        outline: 2px solid currentColor;
+        outline-offset: -2px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .control:has(input:checked)::before, .segment span { transition: none; }
+}

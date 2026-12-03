@@ -4,6 +4,7 @@ import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import Modal from '@/component/modal/modal';
 import { useTranslateUI } from '@/locale';
 import { useDevice } from '@/platform/device';
+import { syncTrackerConfBinding } from './session';
 import {
     ENDFIELD_BINDING_REQUEST_EVENT,
     type EndfieldBindingRequestDetail,
@@ -46,7 +47,8 @@ const EndfieldBindingHost: React.FC = () => {
                 modalSize={isMobile ? 'full' : 'l'}
                 enableLocatorOnBound={requestRef.current.enableLocator ?? false}
                 onClose={() => setOpen(false)}
-                onBound={() => {
+                onBound={(binding) => {
+                    if (!requestRef.current.enableLocator) syncTrackerConfBinding(binding);
                     setOpen(false);
                     void requestRef.current.onBound?.();
                 }}

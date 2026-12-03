@@ -1,95 +1,45 @@
-import type { BinderGroup } from '@/data/marker/binder';
+import type { BinderItem, SelectorItem } from './model';
 
-/**
- * Distributes binder groups into two columns using a greedy height-balancing algorithm.
- *
- * Phase 1 – non-1:1 binders (renderableCount > 1): sort by estimated height desc,
- * then assign each to the shorter column.
- * Phase 2 – 1:1 binders (renderableCount ≤ 1): apply the same greedy rule.
- *
- * Height units: header = 1, each extra child type ≈ 1 (proportional approximation).
- * Invisible binders (renderableCount = 0, totalTotal = 0) are assigned height 0
- * so they don't skew the balance while still being tracked per-column.
- */
-export function computeBinderColumns(
-    groups: BinderGroup[],
-    binderTypeCountMap: Map<string, { collected: number; total: number }>,
-    typeVisiblePredicate?: (typeKey: string) => boolean,
-): { left: BinderGroup[]; right: BinderGroup[] } {
-    const sharedKeyRank = (group: BinderGroup): number => {
-        if (group.sharedKey === 'rsch') return 0;
-        if (group.sharedKey === 'ctgr') return 1;
-        return 2;
-    };
+interface Section {
+    item: BinderItem;
+    rows: SelectorItem[];
+    continuation?: boolean;
+}
 
-    const isTypeVisible = typeVisiblePredicate ?? (() => true);
+// Estimate in rem using the compact selector row, group header, padding and margin.
+// The continuation has its own padding and margin but no header.
+const rowHeight = 3.2;
+const headerHeight = 2.5;
+const groupSpacing = 1.25;
+const childrenPadding = 0.3;
 
-    const withMeta = groups.map((group) => {
-        const renderableCount = group.types.reduce(
-            (sum, typeInfo) => {
-                const hasTotal = (binderTypeCountMap.get(typeInfo.key)?.total ?? 0) > 0;
-                return sum + (hasTotal && isTypeVisible(typeInfo.key) ? 1 : 0);
-            },
-            0,
-        );
-        // height = 0 for invisible, 1 for 1:1 header-only, 1+n for multi-type
-        const estimatedHeight = renderableCount === 0 ? 0 : renderableCount <= 1 ? 1 : 1 + renderableCount;
-        return { group, renderableCount, estimatedHeight };
-    });
+function height(item: BinderItem): number {
+    return headerHeight + groupSpacing + (item.collapseChildren ? 0 : childrenPadding + item.children.length * rowHeight);
+}
 
-    const multiGroups = withMeta
-        .filter((g) => g.renderableCount > 1)
-        .sort((a, b) => {
-            if (b.estimatedHeight !== a.estimatedHeight) {
-                return b.estimatedHeight - a.estimatedHeight;
-            }
-            return sharedKeyRank(a.group) - sharedKeyRank(b.group);
-        });
-    const oneToOneGroups = withMeta
-        .filter((g) => g.renderableCount <= 1)
-        .sort((a, b) => {
-            if (b.estimatedHeight !== a.estimatedHeight) {
-                return b.estimatedHeight - a.estimatedHeight;
-            }
-            return sharedKeyRank(a.group) - sharedKeyRank(b.group);
-        });
-
-    const left: BinderGroup[] = [];
-    const right: BinderGroup[] = [];
-    let leftHeight = 0;
-    let rightHeight = 0;
-
-    for (const item of multiGroups) {
-        if (leftHeight <= rightHeight) {
-            left.push(item.group);
-            leftHeight += item.estimatedHeight;
-        } else {
-            right.push(item.group);
-            rightHeight += item.estimatedHeight;
-        }
+export function computeBinderColumns(items: readonly BinderItem[]): Section[][] {
+    const largestFirst = items.filter(item => item.visible).sort((a, b) => height(b) - height(a));
+    const columns: Section[][] = [[], []];
+    const heights = [0, 0];
+    for (const item of largestFirst) {
+        const column = heights[0] <= heights[1] ? 0 : 1;
+        columns[column].push({ item, rows: item.children });
+        heights[column] += height(item);
     }
 
-    for (const item of oneToOneGroups) {
-        if (leftHeight <= rightHeight) {
-            left.push(item.group);
-            leftHeight += item.estimatedHeight;
-        } else {
-            right.push(item.group);
-            rightHeight += item.estimatedHeight;
-        }
-    }
+    // Pack whole groups first. Only their residual height difference needs
+    // balancing, so the tail goes below the complete groups in the other column.
+    const taller = heights[0] >= heights[1] ? 0 : 1;
+    const shorter = 1 - taller;
+    const longest = columns[taller][0];
+    if (!longest || longest.item.collapseChildren) return columns;
+    const difference = heights[taller] - heights[shorter];
+    const tailSize = Math.min(longest.rows.length - 1,
+        Math.round((difference - groupSpacing - childrenPadding) / (2 * rowHeight)));
+    if (tailSize < 1) return columns;
 
-    const reorderWithinColumn = (column: BinderGroup[]): BinderGroup[] => {
-        return [...column].sort((a, b) => sharedKeyRank(a) - sharedKeyRank(b));
-    };
-
-    const orderedLeft = reorderWithinColumn(left);
-    const orderedRight = reorderWithinColumn(right);
-
-    // Keep left column height >= right column height when both layouts are close.
-    if (leftHeight < rightHeight) {
-        return { left: orderedRight, right: orderedLeft };
-    }
-
-    return { left: orderedLeft, right: orderedRight };
+    const tail = longest.rows.slice(-tailSize);
+    longest.rows = longest.rows.slice(0, -tailSize);
+    columns[shorter].push({ item: longest.item, rows: tail, continuation: true });
+    return [columns[taller], columns[shorter]];
 }

@@ -13,12 +13,14 @@ import { useBehaviorOverlay } from '@/pages/map/behaviorOverlay/useBehaviorOverl
 import MapContextMenu from '@/pages/map/MapContextMenu';
 import SupplementTooltip from '@/pages/map/behaviorOverlay/SupplementTooltip';
 import { useMapSupplements } from '@/pages/map/behaviorOverlay/useMapSupplements';
+import { usePlanarHeatmap, type PlanarHeatmap } from '@/pages/map/usePlanarHeatmap';
 
 interface MapProps {
     onMapReady?: (mapInstance: L.Map) => void;
+    heatmap?: PlanarHeatmap;
 }
 
-const Map: React.FC<MapProps> = ({ onMapReady }) => {
+const Map: React.FC<MapProps> = ({ onMapReady, heatmap }) => {
     const mapElementRef = useRef<HTMLDivElement>(null);
     const { map, currentRegion } = useMap(mapElementRef);
     const [isOverdrag, setIsOverdrag] = useState(false);
@@ -40,6 +42,7 @@ const Map: React.FC<MapProps> = ({ onMapReady }) => {
     const { linkTooltipElement } = useLink(map, currentRegion, coordZoom);
     const { PreviewElement } = UsePreview(map);
     useBehaviorOverlay(map);
+    usePlanarHeatmap(map, currentRegion, heatmap);
     const supplementHover = useMapSupplements(map);
 
     useEffect(() => {

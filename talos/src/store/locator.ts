@@ -41,6 +41,7 @@ interface LocatorState {
     previousPosition: LocatorPosition | null;
     detachAnchor: LocatorPosition | null;
     positionBinding: string | null;
+    suspension: { binding: string } | null;
     confirmation: LocatorConfirmation | null;
     pendingPlanarFocus: PlanarFocus | null;
     bannerKey: string | null;
@@ -48,27 +49,34 @@ interface LocatorState {
     authOpen: boolean;
     setViewMode: (mode: LocatorViewMode) => void;
     setLastPosition: (position: LocatorPosition | null, mode?: LocatorViewMode) => void;
+    resetForBindingSwitch: (binding: string | null) => void;
     setPendingPlanarFocus: (focus: PlanarFocus | null) => void;
     showBanner: (key: string) => void;
     clearBanner: () => void;
     reqBind: () => void;
+    consumeBindReq: () => boolean;
     openAuth: () => void;
     closeAuth: () => void;
 }
 
-export const useLocatorStore = create<LocatorState>((set) => ({
-    viewMode: 'off',
+const clearedPosition = {
     lastPosition: null,
     previousPosition: null,
     detachAnchor: null,
-    positionBinding: null,
     confirmation: null,
     pendingPlanarFocus: null,
+};
+
+export const useLocatorStore = create<LocatorState>((set, get) => ({
+    viewMode: 'off',
+    ...clearedPosition,
+    positionBinding: null,
+    suspension: null,
     bannerKey: null,
     bindReq: 0,
     authOpen: false,
     setViewMode: (viewMode) => set((state) => viewMode === 'off'
-        ? { viewMode, lastPosition: null, previousPosition: null, detachAnchor: null, confirmation: null, pendingPlanarFocus: null }
+        ? { viewMode, ...clearedPosition }
         : { viewMode, detachAnchor: viewMode === 'detached' ? state.lastPosition : null }),
     setLastPosition: (lastPosition, mode) => set((state) => lastPosition && state.lastPosition &&
         lastPosition.sequence <= state.lastPosition.sequence ? state : lastPosition ? {
@@ -77,11 +85,17 @@ export const useLocatorStore = create<LocatorState>((set) => ({
         confirmation: null,
         viewMode: mode ?? state.viewMode,
         detachAnchor: (mode ?? state.viewMode) === 'detached' ? state.detachAnchor ?? lastPosition : null,
-    } : { lastPosition, previousPosition: null, confirmation: null, pendingPlanarFocus: null }),
+    } : clearedPosition),
+    resetForBindingSwitch: (positionBinding) => set({ positionBinding, ...clearedPosition }),
     setPendingPlanarFocus: (pendingPlanarFocus) => set({ pendingPlanarFocus }),
     showBanner: (bannerKey) => set({ bannerKey }),
     clearBanner: () => set({ bannerKey: null }),
     reqBind: () => set((state) => ({ bindReq: state.bindReq + 1 })),
+    consumeBindReq: () => {
+        if (get().bindReq === 0) return false;
+        set({ bindReq: 0 });
+        return true;
+    },
     openAuth: () => set({ authOpen: true }),
     closeAuth: () => set({ authOpen: false }),
 }));

@@ -24,7 +24,7 @@
         overscroll-behavior: auto;
     }
     margin-bottom: .625rem;
-    padding: 6px 12px 4px 12px;
+    padding: 6px 12px 4px;
     position: relative;
     will-change: box-shadow, transform, background-color;
     border-radius: 0 0 2px 2px;
@@ -66,7 +66,8 @@
             background-color 0.35s $moderato-curve;
         z-index: -1;
     }
-    &:hover {
+    &:hover,
+    [data-binder-columns]:has([data-binder-split]:hover) &[data-binder-split] {
         box-shadow: 1px 3px 5px rgba($black-0, 0.2);
         transform: translateY(-1px);
     }
@@ -128,6 +129,12 @@
     position: relative;
     z-index: 1;
     transform: translateX(-5px);
+}
+
+.textHeader {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'name stat';
+    transform: none;
 }
 
 .binderIcon {
@@ -224,12 +231,4 @@
 .binderChildren > div > *,
 .binderChildren :global([data-sidebar-rows]) > div > * {
     margin-bottom: 0;
-}
-
-.mobileChildren {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 0.75rem;
-
-    > * { min-width: 0; }
 }

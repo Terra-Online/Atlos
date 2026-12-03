@@ -1,4 +1,4 @@
-import { test, expect, browserUser } from './fixtures.mjs';
+import { test, expect, browserUser, expectRankBinderColumns } from './fixtures.mjs';
 import { seedContributions } from './services.mjs';
 import { expectContributionViewport } from './hub.mjs';
 
@@ -32,6 +32,34 @@ test('TEST-BROWSER-MOBILE-MAP-001 search expands the drawer and Enter preserves 
     const width = await page.evaluate(() => ({ layout: document.documentElement.scrollWidth, viewport: innerWidth }));
     expect(width.layout).toBeLessThanOrEqual(width.viewport + 1);
     await attachment(page, testInfo, 'mobile-map-detail');
+});
+
+test('TEST-BROWSER-MOBILE-BINDER-001 switching to Rank by touch keeps the drawer expanded and continues the group across two columns', async ({ page }) => {
+    await page.addInitScript(() => {
+        localStorage.setItem('talos:locale', 'zh-CN');
+        localStorage.setItem('ui-prefs', JSON.stringify({ state: { theme: 'dark', sidebarOpen: true, prefsSidebarEnabled: true }, version: 1 }));
+    });
+    await page.goto('/?r=VL');
+    const sidebar = page.locator('[data-sidebar-layout="mobile"]');
+    const drawer = sidebar.locator('[data-font-region="drawer"]').first();
+    const handle = drawer.getByRole('button', { name: 'Drawer drag handle' });
+    await handle.tap();
+    await expect(drawer).toHaveAttribute('data-snap', '1');
+    await handle.tap();
+    await expect(drawer).toHaveAttribute('data-snap', '2');
+    const category = sidebar.locator('[data-category="mob"]');
+    await category.locator('[data-filter-header]').tap();
+    const faction = category.getByRole('radio', { name: '阵营' });
+    await faction.tap();
+    await expect(faction).toBeChecked();
+    await expect(drawer).toHaveAttribute('data-snap', '2');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(category.locator('[data-binder-column]')).toHaveCount(2);
+    const rank = category.getByRole('radio', { name: '敌人级别' });
+    await rank.tap();
+    await expect(rank).toBeChecked();
+    await expect(drawer).toHaveAttribute('data-snap', '2');
+    await expectRankBinderColumns(category);
 });
 
 test('TEST-BROWSER-MOBILE-SIDEBAR-001 cards reflow into full columns when the drawer narrows', async ({ page }, testInfo) => {

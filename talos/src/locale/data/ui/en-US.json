@@ -30,6 +30,14 @@
     "distributeAt": "Distributed at"
   },
   "markFilter": {
+    "index": {
+      "label": "Group by",
+      "drop": "Drops",
+      "tier": "Rank",
+      "faction": "Faction",
+      "ctgr": "Type",
+      "rsch": "Research"
+    },
     "title": "Filter Options",
     "archiveHub": "OEM Intel Hub",
     "emptyTitle": "No filter options match.",
@@ -79,6 +87,7 @@
       "emojiPicker": "Choose an emoji",
       "spoilerHidden": "Click to reveal spoiler content",
       "spoilerRevealed": "You can't handle the truth!",
+      "goToHost": "Go to {host}",
       "placeholder": "Type something?",
       "submit": "Submit",
       "actions": "Comment actions",
@@ -450,9 +459,24 @@
       "heatmap": "Heatmap",
       "configNote": "Enabling this feature means you accept our <a href=\"{data}\">Data Collection Checklist</a> and other terms."
     },
+    "roles": {
+      "title": "Switch role",
+      "current": "Current role",
+      "needsReauth": "Reauthorization required",
+      "refresh": "Refresh role list",
+      "authorize": "Reauthorize or bind another account",
+      "back": "Back to settings",
+      "empty": "No saved roles.",
+      "refreshFailed": "Couldn’t refresh the role list. Try again later.",
+      "partialRefresh": "Some accounts couldn’t be refreshed. Their saved roles are still available.",
+      "switchFailed": "Couldn’t switch roles. Try again.",
+      "changed": "The role list or active binding changed. Choose a role again.",
+      "unlinkAll": "Unlink all accounts"
+    },
     "errors": {
       "10000": "Location sync session expired. Please bind again.",
-      "10002": "Game login expired. Unlink your Endfield binding and bind it again.",
+      "10002": "Your game login expired. Reauthorize this account.",
+      "officialMarksBindingChanged": "The active binding changed. Import official marks again.",
       "19001": "Position unavailable. Please sign in the game.",
       "19002": "Location sync requires authorization before it can start.",
       "noRole": "No Endfield roles found on this account.",
@@ -516,6 +540,23 @@
     "undo": "Undo",
     "redo": "Redo",
     "scopeLabel": "Showing only: {region}"
+  },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Close",

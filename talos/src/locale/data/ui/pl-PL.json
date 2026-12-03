@@ -30,6 +30,14 @@
     "distributeAt": "Rozprowadzane w"
   },
   "markFilter": {
+    "index": {
+      "label": "Grupuj według",
+      "drop": "Łupy",
+      "tier": "Ranga",
+      "faction": "Frakcja",
+      "ctgr": "Typ",
+      "rsch": "Badania"
+    },
     "title": "Opcje filtrowania",
     "archiveHub": "Centrum Archiwów",
     "emptyTitle": "Brak pasujących opcji filtrowania.",
@@ -450,9 +458,24 @@
       "heatmap": "Mapa cieplna",
       "configNote": "Włączenie tej funkcji oznacza akceptację <a href=\"{data}\">Lista zbierania danych</a> oraz innych warunków."
     },
+    "roles": {
+      "title": "Zmień postać",
+      "current": "Obecna postać",
+      "needsReauth": "Wymagana ponowna autoryzacja",
+      "refresh": "Odśwież listę postaci",
+      "authorize": "Autoryzuj ponownie lub połącz inne konto",
+      "back": "Wróć do ustawień",
+      "empty": "Brak zapisanych postaci.",
+      "refreshFailed": "Nie udało się odświeżyć listy postaci. Spróbuj ponownie później.",
+      "partialRefresh": "Nie udało się odświeżyć niektórych kont. Zapisane na nich postacie są nadal dostępne.",
+      "switchFailed": "Nie udało się zmienić postaci. Spróbuj ponownie.",
+      "changed": "Lista postaci lub aktywne powiązanie uległy zmianie. Wybierz postać ponownie.",
+      "unlinkAll": "Odłącz wszystkie konta"
+    },
     "errors": {
       "10000": "Sesja synchronizacji lokalizacji wygasła. Powiąż ponownie.",
-      "10002": "Logowanie do gry wygasło. Odłącz Endfield i połącz ponownie.",
+      "10002": "Twoja sesja w grze wygasła. Autoryzuj ponownie to konto.",
+      "officialMarksBindingChanged": "Aktywne powiązanie uległo zmianie. Zaimportuj oficjalne znaczniki ponownie.",
       "19001": "Pozycja niedostępna. Zaloguj się do gry.",
       "19002": "Synchronizacja lokalizacji wymaga autoryzacji przed startem.",
       "noRole": "Brak ról Endfield na tym koncie.",

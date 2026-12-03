@@ -30,6 +30,14 @@
     "distributeAt": "Didistribusikan di"
   },
   "markFilter": {
+    "index": {
+      "label": "Kumpulkan mengikut",
+      "drop": "Rampasan",
+      "tier": "Pangkat",
+      "faction": "Puak",
+      "ctgr": "Jenis",
+      "rsch": "Penyelidikan"
+    },
     "title": "Pilihan Tapis",
     "archiveHub": "Pusat Arkib",
     "emptyTitle": "Tiada pilihan tapis yang sepadan.",
@@ -450,9 +458,24 @@
       "heatmap": "Peta haba",
       "configNote": "Mengaktifkan ciri ini bermaksud anda menerima <a href=\"{data}\">Senarai semak pengumpulan data</a> dan terma lain."
     },
+    "roles": {
+      "title": "Tukar watak",
+      "current": "Watak semasa",
+      "needsReauth": "Kebenaran semula diperlukan",
+      "refresh": "Muat semula senarai watak",
+      "authorize": "Berikan kebenaran semula atau pautkan akaun lain",
+      "back": "Kembali ke tetapan",
+      "empty": "Tiada watak yang disimpan.",
+      "refreshFailed": "Senarai watak tidak dapat dimuat semula. Cuba lagi nanti.",
+      "partialRefresh": "Sesetengah akaun tidak dapat dimuat semula. Watak yang disimpan pada akaun tersebut masih tersedia.",
+      "switchFailed": "Watak tidak dapat ditukar. Cuba lagi.",
+      "changed": "Senarai watak atau pautan aktif telah berubah. Pilih watak sekali lagi.",
+      "unlinkAll": "Nyahpaut semua akaun"
+    },
     "errors": {
       "10000": "Sesi segerak lokasi tamat. Sila paut semula.",
-      "10002": "Log masuk permainan tamat tempoh. Nyahpaut Endfield dan paut semula.",
+      "10002": "Sesi log masuk permainan anda telah tamat. Berikan kebenaran semula untuk akaun ini.",
+      "officialMarksBindingChanged": "Pautan aktif telah berubah. Import semula penanda rasmi.",
       "19001": "Lokasi tidak tersedia. Sila log masuk ke permainan.",
       "19002": "Segerak lokasi memerlukan kebenaran sebelum bermula.",
       "noRole": "Tiada peranan Endfield ditemui pada akaun ini.",

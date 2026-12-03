@@ -250,6 +250,10 @@ ol.bindStep {
     opacity: 0.85;
 }
 
+.switchStatus:empty {
+    display: none;
+}
+
 .bindingError {
     max-width: 100%;
     @include prts.prts-text-effect(center, center, 0%);
@@ -459,6 +463,15 @@ ol.bindStep {
     font-weight: 900;
     line-height: 1;
     overflow-wrap: anywhere;
+}
+
+.roleCardButton {
+    border: 0;
+    text-align: start;
+
+    &:not(:disabled) {
+        cursor: pointer;
+    }
 }
 
 .configActions {

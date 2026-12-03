@@ -236,6 +236,8 @@ export const registerSharedPointMapCore = (mapCore: MapCore): (() => void) => {
  */
 export const getSharedPointMapCore = (): MapCore | null => mapCoreRef;
 
+export const hasPointNavigation = (): boolean => Boolean(mapCoreRef || surfacePointNavigation);
+
 export const navigateToPlanarPoint = (target: SharedPointTarget): void => {
     beginNavigation();
     const regionStore = useRegion.getState();
@@ -274,15 +276,24 @@ export const navigateToSharedLocation = (target: SharedLocationTarget): void => 
     void flushPendingNavigation();
 };
 
-export const navigateToMarkerId = async (pointId: string, options: MarkerNavigationOptions = {}): Promise<boolean> => {
+export const navigateToMarkerId = async (
+    pointId: string,
+    options: MarkerNavigationOptions & { onUnavailable?: () => void } = {},
+): Promise<boolean> => {
     const version = beginNavigation();
-    const point = await findMarkerById(String(pointId));
-    if (!point || version !== navigationVersion) return false;
+    const point = await findMarkerById(String(pointId)).catch((error: unknown) => {
+        if (!options.onUnavailable) throw error;
+        return null;
+    });
+    if (version !== navigationVersion) return false;
 
-    const regionKey = Object.entries(REGION_DICT).find(([, region]) => (
+    const regionKey = point && Object.entries(REGION_DICT).find(([, region]) => (
         region.subregions.includes(point.subregId)
     ))?.[0];
-    if (!regionKey) return false;
+    if (!point || !regionKey) {
+        options.onUnavailable?.();
+        return false;
+    }
 
     navigateToSharedPoint({
         regionKey,

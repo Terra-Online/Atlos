@@ -1,17 +1,27 @@
 import { useAuthStore } from '@/store/auth';
-import { type EFRoleOption } from '@/services/endfield';
 import {
+    captureBindingProjection,
+    getEFTrackerBindingKey,
+    isBindingVersion,
+    isOlderBindingVersion,
+    isVersionedEFBinding,
     readEFTrackerConf,
+    readEFTrackerPreferences,
     saveEFTrackerConf,
+    type EFBindingSummary,
+    type EFRoleOption,
     type EFTrackerConf,
 } from '@/services/endfield';
-import { setCachedBinding } from '@/services/cache/backend';
+import { getBindingSummaryKey, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
+import { syncTrackerConfBinding, trackerConfForBinding } from '@/services/endfield/trackerBinding';
 import {
     inferLocatorAccountModeFromBaseUrl,
     type LocatorAccountMode,
 } from '@/pages/locator/endfieldHosts';
 import { useLocatorStore } from '@/store/locator';
 import { loadBindingStatus } from './bindingStatus';
+
+export { syncTrackerConfBinding };
 
 export const extractToken = (raw: string): string => {
     const trimmed = raw.trim();
@@ -64,72 +74,100 @@ export const applyRole = (
     accountMode: LocatorAccountMode,
     role: EFRoleOption,
 ): void => {
-    const current = readEFTrackerConf();
+    const bindingUid = useAuthStore.getState().sessionUser?.uid;
+    const prefs = readEFTrackerPreferences();
+    const cached = getCachedBinding(bindingUid).value;
+    const bindingVersion = cached?.provider === accountMode && cached.serverId === role.serverId && cached.roleId === role.roleId &&
+        isBindingVersion(cached.bindingVersion)
+        ? cached.bindingVersion
+        : undefined;
     const next: EFTrackerConf = {
         enabled: true,
         locatorSync: true,
         baseUrl: accountMode,
         roleId: role.roleId,
         serverId: role.serverId,
-        scope: current?.scope?.length ? current.scope : ['balanced'],
-        trackPoints: current?.trackPoints ?? true,
-        centerOnPosition: current?.centerOnPosition ?? false,
-        intervalMs: current?.intervalMs,
+        bindingUid,
+        bindingVersion,
+        ...prefs,
+        scope: prefs.scope?.length ? prefs.scope : ['balanced'],
     };
     saveEFTrackerConf(next);
     useLocatorStore.getState().setViewMode('tracking');
+};
+
+export const matchesSharedBindingStatus = (
+    uid: string | undefined,
+    cachedBefore: EFBindingSummary | null,
+    binding: EFBindingSummary,
+): boolean => {
+    const latest = getBindingSummaryKey(getCachedBinding(uid).value);
+    if (latest === getBindingSummaryKey(cachedBefore) || latest !== getBindingSummaryKey(binding)) return false;
+    const tracker = readEFTrackerConf();
+    const expected = binding.enabled && !isVersionedEFBinding(binding)
+        ? tracker
+        : trackerConfForBinding(binding, tracker, uid);
+    return getEFTrackerBindingKey(tracker, 0) === getEFTrackerBindingKey(expected, 0);
 };
 
 let activation = 0;
 let activationController: AbortController | null = null;
 
 export const enableSession = async (isOwnerCurrent: () => boolean = () => true, signal?: AbortSignal): Promise<boolean | undefined> => {
-    if (!isOwnerCurrent()) return undefined;
-    const version = useAuthStore.getState().sessionVersion;
+    if (signal?.aborted || !isOwnerCurrent()) return undefined;
+    const { sessionUser, sessionOwnerVersion } = useAuthStore.getState();
+    const uid = sessionUser?.uid;
     const request = ++activation;
-    const isCurrent = () => request === activation && useAuthStore.getState().sessionVersion === version && isOwnerCurrent();
     activationController?.abort();
     const controller = new AbortController();
     activationController = controller;
+    const isSessionCurrent = () => {
+        const state = useAuthStore.getState();
+        return state.sessionOwnerVersion === sessionOwnerVersion && state.sessionUser?.uid === uid;
+    };
+    const isCurrent = () => !controller.signal.aborted && request === activation && isSessionCurrent() && isOwnerCurrent();
     const abort = () => { controller.abort(); };
     signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) abort();
-    const unsubscribe = useAuthStore.subscribe((state) => {
-        if (state.sessionVersion !== version) abort();
+    const unsubscribe = useAuthStore.subscribe(() => {
+        if (!isSessionCurrent()) abort();
     });
-    const status = await loadBindingStatus(controller.signal).catch((error: unknown) => {
-        if (controller.signal.aborted || !isCurrent()) return null;
+    try {
+        const cached = getCachedBinding(uid);
+        const current = readEFTrackerConf();
+        const ownedVersion = current?.bindingUid === uid ? current?.bindingVersion : undefined;
+        let binding: EFBindingSummary;
+        if (cached.hit && isVersionedEFBinding(cached.value) && !isOlderBindingVersion(cached.value.bindingVersion, ownedVersion)) {
+            binding = cached.value;
+        } else {
+            const isProjectionCurrent = captureBindingProjection(uid);
+            ({ binding } = await loadBindingStatus(controller.signal));
+            if (!isCurrent()) return undefined;
+            if (isProjectionCurrent()) {
+                if (uid && !setCachedBinding(uid, binding)) return undefined;
+            } else if (!matchesSharedBindingStatus(uid, cached.value, binding)) {
+                return undefined;
+            }
+        }
+
+        if (!isCurrent()) return undefined;
+        if (!binding.enabled) {
+            syncTrackerConfBinding(binding);
+            return false;
+        }
+        const next = trackerConfForBinding(binding, readEFTrackerConf(), uid);
+        if (!next) return false;
+        saveEFTrackerConf({ ...next, enabled: true, locatorSync: true });
+        useLocatorStore.getState().setViewMode('tracking');
+        return true;
+    } catch (error) {
+        // Cancellation must not open the binding flow as an unbound result would.
+        if (!isCurrent()) return undefined;
         throw error;
-    }).finally(() => {
+    } finally {
         unsubscribe();
         signal?.removeEventListener('abort', abort);
         if (activationController === controller) activationController = null;
-    });
-    // Cancellation is distinct from an unbound account; callers must not open
-    // the binding flow after a cancelled activation finishes.
-    if (!status || !isCurrent()) return undefined;
-    const current = readEFTrackerConf();
-    const sessionUser = useAuthStore.getState().sessionUser;
-    if (sessionUser?.uid) {
-        setCachedBinding(sessionUser.uid, status.binding);
     }
-    if (!status.binding.bound || !status.binding.enabled || !status.binding.roleId || status.binding.serverId === undefined) {
-        return false;
-    }
-
-    saveEFTrackerConf({
-        ...(current ?? {}),
-        enabled: true,
-        locatorSync: true,
-        baseUrl: status.binding.provider ?? current?.baseUrl ?? 'skport',
-        roleId: status.binding.roleId,
-        serverId: status.binding.serverId,
-        scope: current?.scope?.length ? current.scope : ['balanced'],
-        trackPoints: current?.trackPoints ?? true,
-        centerOnPosition: current?.centerOnPosition ?? false,
-    });
-    useLocatorStore.getState().setViewMode('tracking');
-    return true;
 };
 
 export const disableSession = (): void => {
@@ -145,6 +183,22 @@ export const disableSession = (): void => {
         });
     }
     useLocatorStore.getState().setViewMode('off');
+};
+
+export const suspendSessionForSwitch = (): ((resume: boolean) => void) => {
+    const { sessionUser, sessionOwnerVersion } = useAuthStore.getState();
+    const config = readEFTrackerConf();
+    const identity = getEFTrackerBindingKey(config, sessionOwnerVersion);
+    const suspension = { binding: identity };
+    useLocatorStore.setState({ suspension });
+    return (resume) => {
+        if (useLocatorStore.getState().suspension !== suspension) return;
+        const state = useAuthStore.getState();
+        const current = readEFTrackerConf();
+        if (!resume && current?.enabled && state.sessionUser?.uid === sessionUser?.uid &&
+            getEFTrackerBindingKey(current, state.sessionOwnerVersion) === identity) disableSession();
+        useLocatorStore.setState({ suspension: null });
+    };
 };
 
 export const currentMode = (): LocatorAccountMode =>

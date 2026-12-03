@@ -30,6 +30,14 @@
     "distributeAt": "Distribuito in"
   },
   "markFilter": {
+    "index": {
+      "label": "Raggruppa per",
+      "drop": "Bottino",
+      "tier": "Grado",
+      "faction": "Fazione",
+      "ctgr": "Tipo",
+      "rsch": "Ricerca"
+    },
     "title": "Opzioni Filtro",
     "archiveHub": "Centro Archivi",
     "emptyTitle": "Nessuna opzione di filtro corrisponde.",
@@ -450,9 +458,24 @@
       "heatmap": "Mappa di calore",
       "configNote": "Abilitando questa funzione accetti i nostri <a href=\"{data}\">Checklist raccolta dati</a> e altri termini."
     },
+    "roles": {
+      "title": "Cambia personaggio",
+      "current": "Personaggio attuale",
+      "needsReauth": "È richiesta una nuova autorizzazione",
+      "refresh": "Aggiorna l’elenco dei personaggi",
+      "authorize": "Autorizza di nuovo o collega un altro account",
+      "back": "Torna alle impostazioni",
+      "empty": "Nessun personaggio salvato.",
+      "refreshFailed": "Impossibile aggiornare l’elenco dei personaggi. Riprova più tardi.",
+      "partialRefresh": "Non è stato possibile aggiornare alcuni account. I loro personaggi salvati sono ancora disponibili.",
+      "switchFailed": "Impossibile cambiare personaggio. Riprova.",
+      "changed": "L’elenco dei personaggi o il collegamento attivo è cambiato. Scegli di nuovo un personaggio.",
+      "unlinkAll": "Scollega tutti gli account"
+    },
     "errors": {
       "10000": "Sessione di sincronizzazione scaduta. Collega di nuovo.",
-      "10002": "L'accesso al gioco è scaduto. Scollega Endfield e collegalo di nuovo.",
+      "10002": "La sessione di gioco è scaduta. Autorizza di nuovo questo account.",
+      "officialMarksBindingChanged": "Il collegamento attivo è cambiato. Importa di nuovo i marcatori ufficiali.",
       "19001": "Posizione non disponibile. Accedi al gioco.",
       "19002": "La sincronizzazione posizione richiede autorizzazione prima di iniziare.",
       "noRole": "Nessun ruolo Endfield trovato in questo account.",

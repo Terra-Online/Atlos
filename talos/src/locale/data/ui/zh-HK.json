@@ -30,6 +30,14 @@
     "distributeAt": "分佈於"
   },
   "markFilter": {
+    "index": {
+      "label": "分組方式",
+      "drop": "掉落物",
+      "tier": "敵人級別",
+      "faction": "陣營",
+      "ctgr": "檔案類型",
+      "rsch": "研究課題"
+    },
     "title": "篩選項目",
     "archiveHub": "收集專題",
     "emptyTitle": "沒有符合條件的篩選項目。",
@@ -79,6 +87,7 @@
       "emojiPicker": "選擇表情符號",
       "spoilerHidden": "點擊詳閱劇透內容",
       "spoilerRevealed": "你知道的太多了",
+      "goToHost": "前往 {host}",
       "placeholder": "傾兩句？",
       "submit": "發布留言",
       "actions": "留言操作",
@@ -450,9 +459,24 @@
       "heatmap": "熱力圖",
       "configNote": "啟用此功能代表你已接受我們的 <a href=\"{data}\">資料收集清單</a> 及其他條款。"
     },
+    "roles": {
+      "title": "切換角色",
+      "current": "目前使用",
+      "needsReauth": "需要重新授權",
+      "refresh": "更新角色列表",
+      "authorize": "前往重新授權或綁定其他帳戶",
+      "back": "返回設定",
+      "empty": "暫無已儲存的角色。",
+      "refreshFailed": "暫時無法更新角色列表，請稍後再試。",
+      "partialRefresh": "部分帳戶未能更新，已保留其角色列表。",
+      "switchFailed": "未能切換角色，請再試一次。",
+      "changed": "角色列表或目前綁定已更改，請重新選擇。",
+      "unlinkAll": "解除所有綁定"
+    },
     "errors": {
       "10000": "位置同步工作階段已過期，請重新綁定。",
-      "10002": "遊戲登入已過期，請解除綁定後重新綁定。",
+      "10002": "遊戲登入已過期，請重新授權此帳戶。",
+      "officialMarksBindingChanged": "目前綁定已更改，請重新匯入官方標記。",
       "19001": "無法取得位置，請確認已登入遊戲。",
       "19002": "位置同步需要授權後才能開始。",
       "noRole": "此帳戶下未找到終末地角色。",

@@ -14,9 +14,12 @@ import { legendLabels } from '../src/components/legend/legendLabels.ts';
 import { worldLabels } from '../src/components/worldCanvas/worldLabels.ts';
 import type { SharedPointTarget } from '../../../src/services/map/navigation';
 import type { MapScope } from '../../../src/services/routing/mapView';
+import { getEFTrackerBindingKey, LOCATOR_CONFIG_KEY, subscribeEFTrackerConf, type EFTrackerConf } from '../../../src/services/endfield/config.ts';
+import type { Raster } from '../../../src/services/heatmap/client';
+import { getHeatmapScene } from '../../../src/services/heatmap/scenes.ts';
 
 async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode, scope, pointLevel,
-    realInputs = false, coldManifest = false, memoryEnabled = true }: {
+    realInputs = false, coldManifest = false, memoryEnabled = true, heatmapRaster }: {
     position?: LocatorPosition;
     saved?: LayerSnapshot;
     locatorSync?: boolean;
@@ -26,6 +29,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     realInputs?: boolean;
     coldManifest?: boolean;
     memoryEnabled?: boolean;
+    heatmapRaster?: Raster;
 } = {}) {
     const { window } = new JSDOM('<div id="root"></div>');
     const locator = useLocatorStore.getState();
@@ -42,7 +46,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     setGlobal(t, 'document', window.document);
     setGlobal(t, 'CustomEvent', window.CustomEvent);
     setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
-    const config = { enabled: true, locatorSync, centerOnPosition: true };
+    let config: EFTrackerConf = { enabled: true, locatorSync, centerOnPosition: true, baseUrl: 'skport', roleId: 'fixture', serverId: 1 };
     const index = { VL_5: 'map01_lv005', WL_2: 'map02_lv002', WL_4: 'map02_lv004', WL_11: 'map02_lv011', WL_12: 'map02_lv012' };
     const loadRegionLandmark = t.mock.fn(async (_target: Destination, _signal: AbortSignal) => undefined);
     type LoadedRegion = Destination & { floors: Floor[]; points: Record<string, never> };
@@ -82,7 +86,12 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             resolve({});
         };
     }));
+    const segmentedControl = realInputs ? await importModule(t,
+        new URL('../../../src/component/segmentedControl/SegmentedControl.tsx', import.meta.url), {
+            './segmentedControl.module.scss': { default: {} },
+        }) : {};
     const legendModule = realInputs ? await importModule(t, new URL('../src/components/legend/LayerLegend.tsx', import.meta.url), {
+        '@/component/segmentedControl/SegmentedControl': segmentedControl,
         '@/locale': { useLocale: () => 'en-US', useTranslateGame: () => (key: string) => key },
         '@/locale/useFontRegion': { useFontRegion: () => undefined },
         '@/locale/RubyText': { RubyText: ({ text }: { text: string }) => text },
@@ -118,7 +127,8 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             '@/store/viewState': { default: { getState: () => ({
                 getLayerView, getLayerLevelView, getRegionLayerView, getWorldView: () => undefined, saveLayerView,
             }) } },
-            '@/services/endfield': { readEFTrackerConf: () => config, LOCATOR_CONFIG_UPDATED_EVENT: 'fixture:config-updated' },
+            '@/services/endfield': { readEFTrackerConf: () => config, getEFTrackerBindingKey, subscribeEFTrackerConf },
+            '@/services/heatmap/scenes': { getHeatmapScene },
             '@/services/routing/mapView': { hasLayerPreview: () => true, writeMapHistory },
             './locatorTarget': {
                 resolveLocatorTarget, sameDestination, sharedOutdoorScene: (_map: string, level: string) => level === 'map02',
@@ -166,6 +176,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         snapshotLiveCamera: t.mock.fn<() => LayerCamera>(() => ({ eye: [20, 20, 20], target: [0, 0, 0], height: 20 })),
         snapshotView: t.mock.fn<() => LayerSnapshot | undefined>(),
         snapshotRememberedView: t.mock.fn<() => LayerSnapshot | undefined>(),
+        setHeatmap: t.mock.fn<MapScene['setHeatmap']>(),
         playMechanisms() {}, showLandmarks() {}, setHiddenFacilities() {},
     };
     const gesture = async (next: boolean) => {
@@ -181,7 +192,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     }
     await act(async () => surface.render(createElement(LayerSurface.default, {
         entryScope: scope ?? { regionKey: 'Wuling', subregionKey: 'WL_11', layerMode }, compact: false, onSelectView, onSyncRegionScope,
-        onChromeChange(next) { chrome = next; },
+        heatmapRaster, onChromeChange(next) { chrome = next; },
     })));
     const physical = async (type: 'pointerdown' | 'pointerup' | 'pointercancel') => {
         const event = Object.assign(new window.Event(type, { bubbles: true }), { pointerId: 42 });
@@ -189,10 +200,16 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             window.document.querySelector('#root > div')!.dispatchEvent(event);
         });
     };
-    const clickMode = async (mode: 'region' | 'mesh' | 'dial') => {
+    const renderModeControl = async () => {
         legendRoot ??= createRoot(legendHost);
         await act(() => legendRoot!.render(legend()));
-        const button = legendHost.querySelector<HTMLInputElement>(`[data-world-mode=${mode}]`);
+        const control = legendHost.querySelector('[role=radiogroup]');
+        assert(control);
+        return control;
+    };
+    const clickMode = async (mode: 'region' | 'mesh' | 'dial') => {
+        const control = await renderModeControl();
+        const button = control.querySelector<HTMLInputElement>(`[data-world-mode=${mode}]`);
         assert(button);
         await act(async () => { button.click(); });
     };
@@ -203,9 +220,13 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             canvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true }));
         });
     };
-    return { clickMode, pressArea, loadWorld, finishManifest: () => finishManifest?.(), loadRegionLandmark, loadRegion, resolveLocatorTarget, legend, chrome: () => chrome!, canvas: () => canvas,
+    return { clickMode, renderModeControl, pressArea, loadWorld, finishManifest: () => finishManifest?.(), loadRegionLandmark, loadRegion, resolveLocatorTarget, legend, chrome: () => chrome!, canvas: () => canvas,
         onSelectView, onSyncRegionScope, world: () => world, gesture, physical, scene, getLayerLevelView, saveLayerView,
-        writeMapHistory, navigatePoint: (target: SharedPointTarget) => navigatePoint(target), navigateToPlanarPoint, findLayerPointLevel };
+        writeMapHistory, navigatePoint: (target: SharedPointTarget) => navigatePoint(target), navigateToPlanarPoint, findLayerPointLevel,
+        updateBindingVersion: (bindingVersion: number) => {
+            config = { ...config, bindingVersion };
+            window.dispatchEvent(new window.StorageEvent('storage', { key: LOCATOR_CONFIG_KEY }));
+        } };
 }
 
 test('switching regions with landmarks hidden skips the destination prefetch', async (t) => {
@@ -224,6 +245,21 @@ test('switching regions with landmarks hidden skips the destination prefetch', a
     await act(async () => legend().props.onShowLandmarks(true));
     assert.equal(loadRegionLandmark.mock.callCount(), 2);
     assert.equal(loadRegionLandmark.mock.calls[1].arguments[0].subregion, 'WL_12');
+});
+
+test('publishes the active heatmap floor and clears the old raster when the floor changes', async (t) => {
+    const base = getHeatmapScene('map02_lv011', 0)!;
+    const heatmapRaster: Raster = { scene: base, bounds: [-1936, -1936, -1934, -1934],
+        width: 1, height: 1, pixels: Uint8Array.of(255, 128, 32, 195) };
+    const { canvas, chrome, scene } = await mountSurface(t, { heatmapRaster });
+    assert.equal(chrome().heatmapScene, undefined);
+    await act(() => canvas().onSceneReady(scene as unknown as MapScene));
+    assert.equal(chrome().heatmapScene, base);
+    assert.deepEqual(scene.setHeatmap.mock.calls.map((call) => call.arguments), [[heatmapRaster]]);
+
+    await act(() => canvas().onFloor(1));
+    assert.equal(chrome().heatmapScene?.id, 'map02_lv011.f1');
+    assert.deepEqual(scene.setHeatmap.mock.calls.map((call) => call.arguments), [[heatmapRaster], [undefined]]);
 });
 
 test('an obsolete locator load cannot publish a region and a missing exact level has no default fallback', async (t) => {
@@ -435,6 +471,28 @@ test('compatible target resolution keeps only the last verified cursor sample', 
     assert.deepEqual(canvas().trackerSample?.position, [30, 2, 3]);
     await act(() => tracker.setLastPosition(null));
     assert.equal(canvas().trackerSample, null);
+});
+
+test('accepts versioned locator samples and clears a prior version on a storage update', async (t) => {
+    const { canvas, updateBindingVersion } = await mountSurface(t);
+    const tracker = useLocatorStore.getState();
+    const packet: LocatorPosition = {
+        lat: -500, lng: 680, gameX: 1, gameY: 2, gameZ: 3,
+        mapId: 'map02', levelId: 'map02_lv011', sequence: 1, receivedAtMs: 100,
+    };
+    await act(() => {
+        updateBindingVersion(1);
+        tracker.resetForBindingSwitch(JSON.stringify([0, 'skport', 'fixture', 1, 1]));
+        tracker.setLastPosition(packet, 'tracking');
+    });
+    assert.deepEqual(canvas().trackerSample?.position, [1, 2, 3]);
+    await act(() => updateBindingVersion(2));
+    assert.equal(canvas().trackerSample, null);
+    await act(() => {
+        tracker.resetForBindingSwitch(JSON.stringify([0, 'skport', 'fixture', 1, 2]));
+        tracker.setLastPosition({ ...packet, sequence: 2, gameX: 9 });
+    });
+    assert.deepEqual(canvas().trackerSample?.position, [9, 2, 3]);
 });
 
 test('held centered gesture defers automatic travel and uses the latest locator target on release', async (t) => {
@@ -943,15 +1001,22 @@ test('switching top-level regions syncs scope after the Region flight and pushes
 });
 
 test('checked Region cancels a cold manifest request and a later swap captures the latest camera', async (t) => {
-    const { canvas, clickMode, finishManifest, loadWorld, scene, world } =
+    const { canvas, clickMode, renderModeControl, finishManifest, loadWorld, scene, world } =
         await mountSurface(t, { realInputs: true, coldManifest: true });
     await act(() => canvas().onSceneReady(scene as unknown as MapScene));
     await clickMode('mesh');
     const signal = loadWorld.mock.calls[0].arguments[0];
     assert.equal(signal.aborted, false);
+    const control = await renderModeControl();
+    assert.equal(control.getAttribute('aria-busy'), 'true');
+    assert.equal(control.getAttribute('data-pending-mode'), 'mesh');
+    assert.equal(control.querySelector('input:checked')?.getAttribute('data-world-mode'), 'region');
     assert.equal(scene.snapshotLiveCamera.mock.callCount(), 0, 'no stale camera is captured before the manifest is ready');
     await clickMode('region');
     assert.equal(signal.aborted, true);
+    await renderModeControl();
+    assert.equal(control.getAttribute('aria-busy'), 'false');
+    assert.equal(control.hasAttribute('data-pending-mode'), false);
     await act(async () => { finishManifest(); });
     assert.equal(world(), undefined);
     await clickMode('mesh');

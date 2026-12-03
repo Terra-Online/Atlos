@@ -30,6 +30,14 @@
     "distributeAt": "Dağıldığı yer"
   },
   "markFilter": {
+    "index": {
+      "label": "Gruplama ölçütü",
+      "drop": "Ganimet",
+      "tier": "Rütbe",
+      "faction": "Taraf",
+      "ctgr": "Tür",
+      "rsch": "Araştırma"
+    },
     "title": "Filtre Seçenekleri",
     "archiveHub": "Arşiv Merkezi",
     "emptyTitle": "Eşleşen filtre yok.",
@@ -450,9 +458,24 @@
       "heatmap": "Isı haritası",
       "configNote": "Bu özelliği etkinleştirmek, şunları kabul ettiğiniz anlamına gelir: <a href=\"{data}\">Veri Toplama Kontrol Listesi</a> ve diğer şartlar."
     },
+    "roles": {
+      "title": "Karakter değiştir",
+      "current": "Geçerli karakter",
+      "needsReauth": "Yeniden yetkilendirme gerekiyor",
+      "refresh": "Karakter listesini yenile",
+      "authorize": "Yeniden yetkilendir veya başka bir hesap bağla",
+      "back": "Ayarlara dön",
+      "empty": "Kayıtlı karakter yok.",
+      "refreshFailed": "Karakter listesi yenilenemedi. Daha sonra tekrar deneyin.",
+      "partialRefresh": "Bazı hesaplar yenilenemedi. Bu hesapların kayıtlı karakterleri hâlâ kullanılabilir.",
+      "switchFailed": "Karakter değiştirilemedi. Tekrar deneyin.",
+      "changed": "Karakter listesi veya etkin bağlantı değişti. Yeniden bir karakter seçin.",
+      "unlinkAll": "Tüm hesapların bağlantısını kaldır"
+    },
     "errors": {
       "10000": "Konum senkronizasyon oturumu sona erdi. Lütfen tekrar bağlayın.",
-      "10002": "Oyun girişinin süresi doldu. Endfield bağlantısını kaldırıp yeniden bağlayın.",
+      "10002": "Oyun oturumunuzun süresi doldu. Bu hesabı yeniden yetkilendirin.",
+      "officialMarksBindingChanged": "Etkin bağlantı değişti. Resmî işaretleri yeniden içe aktarın.",
       "19001": "Konum kullanılamıyor. Lütfen oyuna giriş yapın.",
       "19002": "Konum senkronizasyonunun başlamadan önce yetkilendirmeye ihtiyacı var.",
       "noRole": "Bu hesapta hiçbir Endfield rolü bulunamadı.",

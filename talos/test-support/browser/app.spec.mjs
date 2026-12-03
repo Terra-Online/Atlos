@@ -1,5 +1,5 @@
 import { contributionRoute } from './hub.mjs';
-import { test, expect, browserUser, deferred } from './fixtures.mjs';
+import { test, expect, browserUser, deferred, expectRankBinderColumns } from './fixtures.mjs';
 import { contribution } from './services.mjs';
 
 async function mainReady(page) {
@@ -61,6 +61,27 @@ async function pointState(page) {
         const { default: useRegion } = await import(loaded('/src/store/region.ts'));
         const state = useMarkerStore.getState();
         return { query: state.searchString, filters: state.filter, point: state.currentActivePoint?.id, region: useRegion.getState().currentRegionKey };
+    });
+}
+
+for (const width of [500, 320]) {
+    test(`TEST-BROWSER-MAIN-BINDER-001 Rank keeps the continuation below the shorter groups in a ${width}px sidebar`, async ({ page }) => {
+        await page.addInitScript(width => {
+            localStorage.setItem('ui-prefs', JSON.stringify({ state: { sidebarOpen: true, sidebarWidthV2: width, prefsSidebarEnabled: true }, version: 1 }));
+        }, width);
+        await page.goto('/?r=VL');
+        const sidebar = page.locator('[data-sidebar-layout="desktop"]');
+        await expect(sidebar).toHaveCSS('width', `${width}px`);
+        const category = sidebar.locator('[data-category="mob"]');
+        await category.locator('[data-filter-header]').click();
+        const drops = category.getByRole('radio', { name: 'Drops', exact: true });
+        await expect(drops).toBeChecked();
+        const filterBefore = (await pointState(page)).filters;
+        await category.getByRole('radio', { name: 'Rank', exact: true }).check();
+        await expectRankBinderColumns(category);
+        expect((await pointState(page)).filters).toEqual(filterBefore);
+        await drops.check();
+        expect((await pointState(page)).filters).toEqual(filterBefore);
     });
 }
 

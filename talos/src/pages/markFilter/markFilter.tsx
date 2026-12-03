@@ -9,6 +9,7 @@ import { useMarkFilterDragContext } from '@/pages/markFilter/reorderCore';
 import { commitMarkerFilter } from '@/store/history';
 import { useSidebarWindow } from '@/pages/sideBar/windowStore';
 import ContextMenu, { type ContextMenuGroup } from '@/component/contextMenu/ContextMenu';
+import type { BinderIndex } from '@/data/marker/binder';
 
 type FilterContextMenuTarget = {
     ownerDocument: Document;
@@ -27,7 +28,7 @@ interface MarkFilterProps {
     // optional data attribute for visual styling
     dataCategory?: string;
     columns?: 2 | 3 | 4;
-    binderMode?: boolean;
+    binderIndex?: BinderIndex;
     // Pre-computed from parent so initial render has the correct empty state (prevents CLS)
     initialEmpty?: boolean;
     itemCount: number;
@@ -45,7 +46,7 @@ const MarkFilter = ({
     idKey,
     dataCategory,
     columns = 2,
-    binderMode = false,
+    binderIndex,
     initialEmpty = false,
     itemCount,
     variant,
@@ -197,7 +198,7 @@ const MarkFilter = ({
     };
 
     const scale = isDragging && !isSelfDragging ? 0.98 : 1;
-    const contentColumnsStyle = binderMode
+    const contentColumnsStyle = binderIndex
         ? undefined
         : { gridTemplateColumns: `var(--mark-filter-columns, repeat(${columns}, minmax(0, 1fr)))` };
     const containerClassName = [
@@ -215,7 +216,7 @@ const MarkFilter = ({
             className={containerClassName}
             layout
             onLayoutAnimationComplete={() => windowStore?.measure(true)}
-            layoutDependency={`${effectiveExpanded}:${isEmpty}:${itemCount}:${orderIndex}:${columns}:${binderMode}:${reorderable}:${variant}:${title}:${layoutVersion}`}
+            layoutDependency={`${effectiveExpanded}:${isEmpty}:${itemCount}:${orderIndex}:${columns}:${binderIndex}:${reorderable}:${variant}:${title}:${layoutVersion}`}
             style={{ y, zIndex: isSelfDragging ? 1000 : 1, order: reorderable ? (isEmpty ? 1001 : 1) + orderIndex : -1, touchAction: 'pan-y' }}
             drag={isMounted && reorderable ? "y" : false}
             dragControls={isMounted && reorderable ? dragControls : undefined}
@@ -280,9 +281,10 @@ const MarkFilter = ({
                 className={`${styles.filterContent} ${effectiveExpanded ? styles.expanded : ''}`}
                 data-filter-content="true"
                 data-expanded={effectiveExpanded ? 'true' : 'false'}
+                inert={!effectiveExpanded}
             >
                 <div
-                    className={`${styles.contentInner} ${effectiveExpanded ? styles.visible : ''} ${binderMode ? styles.binderLayout : ''}`}
+                    className={`${styles.contentInner} ${effectiveExpanded ? styles.visible : ''} ${binderIndex ? styles.binderLayout : ''}`}
                     style={contentColumnsStyle}
                 >
                     {shouldRenderChildren && (

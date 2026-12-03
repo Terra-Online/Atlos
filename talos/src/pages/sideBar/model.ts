@@ -1,5 +1,5 @@
 import type { IMarkerType } from '@/data/marker';
-import type { BinderGroup } from '@/data/marker/binder';
+import { BINDER_INDEXES_BY_SUB, binderIndexKey, binderTitleKey, type BinderGroup } from '@/data/marker/binder';
 
 export type Count = { total: number; collected: number };
 export type Translate = (key: string) => string | number | null | undefined;
@@ -18,22 +18,24 @@ export interface BinderItem {
     collapseChildren: boolean;
 }
 
-const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/(^_|_$)/g, '');
-
 export function selectorItem(typeInfo: IMarkerType, count: Count, search: string, translate: Translate): SelectorItem {
     const name = String(translate(`markerType.key.${typeInfo.key}`) ?? '');
+    if (!search || count.total <= 0) return { typeInfo, name, count, visible: count.total > 0 };
+
     const query = search.toLowerCase();
-    const source = typeInfo as IMarkerType & { ctgr?: string; rsch?: string; drop?: string };
-    const tokens = [typeInfo.key, name];
-    for (const [field, prefix] of [['ctgr', 'FileCtgr'], ['rsch', 'researchId'], ['drop', 'drop']] as const) {
-        const raw = source[field]?.trim() ?? '', key = normalize(raw);
-        if (raw) tokens.push(raw, key, String(translate(`markerType.${prefix}.${key}`) ?? ''));
-    }
-    return { typeInfo, name, count, visible: count.total > 0 && (!query || tokens.some(token => token.toLowerCase().includes(query))) };
+    const matches = (token: string) => token.toLowerCase().includes(query);
+    const indexes = BINDER_INDEXES_BY_SUB.get(typeInfo.category.sub) ?? [];
+    const visible = matches(typeInfo.key) || matches(name) || indexes.some(({ sharedKey }) => {
+        const raw = typeInfo[sharedKey]?.trim();
+        if (!raw) return false;
+        const key = binderIndexKey(raw);
+        return matches(raw) || matches(key) || matches(String(translate(binderTitleKey(sharedKey, key)) ?? ''));
+    });
+    return { typeInfo, name, count, visible };
 }
 
 export function binderItem(group: BinderGroup, items: ReadonlyMap<string, SelectorItem>, search: string, translate: Translate, mobile: boolean): BinderItem {
-    const title = translate(`${group.titleKeyPrefix ?? 'markerType.drop'}.${group.dropKey}`);
+    const title = translate(binderTitleKey(group.sharedKey, group.dropKey));
     const name = typeof title === 'string' && title.trim() ? title : group.dropName;
     const rendered = group.types.map(type => items.get(type.key)).filter((item): item is SelectorItem => !!item?.visible);
     const count = rendered.reduce((sum, item) => ({ total: sum.total + item.count.total, collected: sum.collected + item.count.collected }), { total: 0, collected: 0 });

@@ -30,6 +30,14 @@
     "distributeAt": "Distribuído em"
   },
   "markFilter": {
+    "index": {
+      "label": "Agrupar por",
+      "drop": "Espólios",
+      "tier": "Classe",
+      "faction": "Facção",
+      "ctgr": "Tipo",
+      "rsch": "Pesquisa"
+    },
     "title": "Opções de Filtro",
     "archiveHub": "Centro de Arquivos",
     "emptyTitle": "Nenhuma opção de filtro correspondente.",
@@ -450,9 +458,24 @@
       "heatmap": "Mapa de calor",
       "configNote": "Ao ativar este recurso, você aceita nossos <a href=\"{data}\">Checklist de coleta de dados</a> e outros termos."
     },
+    "roles": {
+      "title": "Trocar de personagem",
+      "current": "Personagem atual",
+      "needsReauth": "Nova autorização necessária",
+      "refresh": "Atualizar lista de personagens",
+      "authorize": "Autorizar novamente ou vincular outra conta",
+      "back": "Voltar às configurações",
+      "empty": "Nenhum personagem salvo.",
+      "refreshFailed": "Não foi possível atualizar a lista de personagens. Tente novamente mais tarde.",
+      "partialRefresh": "Não foi possível atualizar algumas contas. Os personagens salvos delas continuam disponíveis.",
+      "switchFailed": "Não foi possível trocar de personagem. Tente novamente.",
+      "changed": "A lista de personagens ou o vínculo ativo mudou. Escolha um personagem novamente.",
+      "unlinkAll": "Desvincular todas as contas"
+    },
     "errors": {
       "10000": "Sessão de sincronização expirada. Vincule novamente.",
-      "10002": "O login do jogo expirou. Desvincule o Endfield e vincule novamente.",
+      "10002": "Sua sessão no jogo expirou. Autorize esta conta novamente.",
+      "officialMarksBindingChanged": "O vínculo ativo mudou. Importe os marcadores oficiais novamente.",
       "19001": "Posição indisponível. Faça login no jogo.",
       "19002": "A sincronização de localização precisa de autorização para iniciar.",
       "noRole": "Nenhum papel de Endfield encontrado nesta conta.",

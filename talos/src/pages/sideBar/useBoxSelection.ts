@@ -29,6 +29,7 @@ export const useBoxSelection = (
         canStart: (target) => !(
             target.closest('button')
             || target.closest('input')
+            || target.closest('[role="radiogroup"]')
             || target.closest('[data-drag-handle]')
             || target.closest('[data-filter-header="true"]')
             || target.closest('[data-key]')
