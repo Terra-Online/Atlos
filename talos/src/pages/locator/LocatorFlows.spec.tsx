@@ -23,6 +23,7 @@ import styles from './Locator.module.scss';
 const api = vi.hoisted(() => ({ exchange: vi.fn(), bind: vi.fn(), status: vi.fn(), freshStatus: vi.fn(), agree: vi.fn(), unlink: vi.fn(),
     cache: vi.fn<(uid: string, binding: EFBindingSummary | null) => void>(), apply: vi.fn(), disable: vi.fn(),
     roles: vi.fn(), refresh: vi.fn(), switchRole: vi.fn(),
+    heatmapPreference: vi.fn(), saveHeatmapPreference: vi.fn(),
     position: vi.fn<typeof import('@/services/endfield').getEFPosition>(), openSocket: vi.fn(), mobile: false, t: (key: string) => key }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
@@ -45,6 +46,7 @@ vi.mock('@/services/cache/backend', async (original) => {
 vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(),
     exchangeEFToken: api.exchange, bindEFRole: api.bind, getEFBindingStatus: api.status, getEFBindingStatusFresh: api.freshStatus,
     agreePolicy: api.agree, unlinkEFBinding: api.unlink, getEFRoles: api.roles, refreshEFRoles: api.refresh, switchEFRole: api.switchRole,
+    getHeatmapPreference: api.heatmapPreference, setHeatmapPreference: api.saveHeatmapPreference,
     getEFPosition: api.position, openEFPositionSocket: api.openSocket }));
 vi.mock('./session', async (original) => ({ ...await original<typeof import('./session')>(), applyRole: api.apply, disableSession: api.disable }));
 const role = (id: string, isDefault = false): EFRoleOption => ({ roleId: id, serverId: 2, nickname: `Role ${id}`, serverName: 'Europe', serverType: 'official', level: 20, isDefault });
@@ -64,6 +66,8 @@ beforeEach(() => {
     api.status.mockResolvedValue({ binding }); api.freshStatus.mockResolvedValue({ binding });
     api.agree.mockResolvedValue({ ok: true, binding }); api.unlink.mockResolvedValue({ binding: { bound: false, enabled: false } });
     api.roles.mockReset().mockResolvedValue(roleList); api.refresh.mockReset(); api.switchRole.mockReset();
+    api.heatmapPreference.mockReset().mockResolvedValue({ enabled: true, revision: 0, noticeVersion: 'heatmap-v1' });
+    api.saveHeatmapPreference.mockReset();
     api.position.mockReset(); api.openSocket.mockReset();
     api.bind.mockResolvedValue({ binding }); api.exchange.mockResolvedValue({ flowId: 'flow', roles: [role('role-a'), role('role-b', true)] });
     useLocatorStore.setState({ authOpen: false, bannerKey: null, lastPosition: null });
@@ -71,6 +75,31 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); useLocatorStore.setState(initialLocator, true); useUiPrefsStore.setState(initialPrefs, true); useAuthStore.setState(initialAuth, true); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const advanceCountdown = () => act(() => { vi.advanceTimersByTime(5000); });
 const inputToken = () => fireEvent.change(screen.getByRole('textbox'), { target: { value: '{"code":0,"data":{"content":"account-token"}}' } });
+
+it('reconciles the account heatmap revision and saves opt-out from locator settings', async () => {
+    const buttonName = 'heatmap.contribute';
+    const preference = { enabled: true, revision: 2, noticeVersion: 'heatmap-v1' };
+    api.saveHeatmapPreference.mockRejectedValueOnce(new EFBackendError('Changed elsewhere', {
+        status: 409, code: 'HEATMAP_PREFERENCE_CONFLICT', details: preference,
+    })).mockResolvedValueOnce({ ...preference, enabled: false, revision: 3 });
+    const view = render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
+    await act(async () => {});
+    const toggle = screen.getByRole('button', { name: buttonName, pressed: true });
+    await act(async () => { fireEvent.click(toggle); await Promise.resolve(); });
+    expect(screen.getByText('heatmap.preferenceChanged')).toBeTruthy();
+    expect(api.saveHeatmapPreference).toHaveBeenNthCalledWith(1, false, 0);
+    await act(async () => { fireEvent.click(toggle); await Promise.resolve(); });
+    expect(api.saveHeatmapPreference).toHaveBeenNthCalledWith(2, false, 2);
+    expect(screen.getByRole('button', { name: buttonName, pressed: false })).toBe(toggle);
+
+    api.heatmapPreference.mockResolvedValueOnce({ ...preference, enabled: false, revision: 3 });
+    view.rerender(<LocationConfig open={false} onClose={vi.fn()} onChangeBinding={vi.fn()} />);
+    view.rerender(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: buttonName, pressed: false })).toBeTruthy();
+    act(() => { useAuthStore.setState({ sessionUser: null, sessionOwnerVersion: 1 }); });
+    expect(screen.queryByRole('button', { name: buttonName })).toBeNull();
+});
 
 it('enforces the countdown, extracts a token, selects the default role, and binds only after role confirmation', async () => {
     const close = vi.fn(), bound = vi.fn();

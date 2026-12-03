@@ -613,6 +613,21 @@ ol.bindStep {
     gap: 0.5rem;
 }
 
+.heatmapPreferenceStatus {
+    color: var(--auth-text);
+    font-size: .75rem;
+
+    button {
+        margin-inline-start: .3rem;
+        border: 0;
+        background: none;
+        color: var(--ack-link);
+        font: inherit;
+        text-decoration: underline;
+        cursor: pointer;
+    }
+}
+
 .featureNote {
     color: var(--auth-text);
     font-family: 'HMSans_EN', HMSans, 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;

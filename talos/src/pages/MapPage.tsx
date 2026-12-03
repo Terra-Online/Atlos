@@ -18,6 +18,8 @@ import { getAppDocument } from '@/platform/pictureInPicture';
 import { isTouchDevice } from '@/platform/platform';
 import { useKeyboardShortcuts } from '@/pages/settings/useShortcuts';
 import { useLocator } from '@/pages/map/useLocator';
+import { useHeatmap } from '@/pages/heatmap/useHeatmap';
+import { noScenes, type Scene } from '@/services/heatmap/scenes';
 import { useIsUserGuideOpen } from '@/store/uiPrefs';
 import { useHasPendingWelcomeGuide } from '@/store/userGuide';
 import { useLocatorStore } from '@/store/locator';
@@ -84,6 +86,13 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
         undefined,
     );
     const isLayers = layerScope !== undefined;
+    const [showHeatmap, setShowHeatmap] = useState(false);
+    const [planarHeatmapScenes, setPlanarHeatmapScenes] = useState<readonly Scene[]>(noScenes);
+    const [heatmapLevel, setHeatmapLevel] = useState<string>();
+    const layerHeatmapScene = layerChrome?.heatmapScene;
+    const heatmapScenes = isLayers ? (layerHeatmapScene ? [layerHeatmapScene] : noScenes) : planarHeatmapScenes;
+    const heatmapScene = heatmapScenes.find(({ levelId }) => levelId === heatmapLevel) ?? heatmapScenes[0];
+    const heatmap = useHeatmap(showHeatmap ? heatmapScene : undefined);
     const { value: loadedPlanar, failed } = useModuleImport(loadPlanar, !isLayers && !initialPlanar);
     const planar = initialPlanar ?? loadedPlanar;
     const cancelTileWarmup = useRef<() => void>(undefined);
@@ -109,7 +118,10 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
             setMapInstance(undefined);
             if (import.meta.env.DEV) delete window.__TALOS_DEV__?.map;
             setLayerScope({ ...scope, layerMode: mode });
-            if (!syncLayerScope) setLayerVisit((visit) => visit + 1);
+            if (!syncLayerScope) {
+                setLayerChrome(undefined);
+                setLayerVisit((visit) => visit + 1);
+            }
         } else {
             const { currentRegionKey, currentSubregionKey } = useRegion.getState();
             const { currentActivePoint: point, visibleSubregionKey } = useMarkerStore.getState();
@@ -339,8 +351,10 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
                     {layerScope ? <Suspense fallback={<SurfaceLoading />}>
                         <LayerSurface key={layerVisit} compact={compactLayers}
                             entryScope={layerScope} onSelectView={selectView} onChromeChange={setLayerChrome}
-                            resolveRegionView={resolveLayersRegionView} onRememberMode={rememberLayerMode} onSyncRegionScope={syncRegionScope} />
-                    </Suspense> : planar ? <planar.Map onMapReady={handleMapReady} /> : <SurfaceLoading failed={failed} />}
+                            resolveRegionView={resolveLayersRegionView} onRememberMode={rememberLayerMode} onSyncRegionScope={syncRegionScope}
+                            heatmapRaster={heatmap.raster} />
+                    </Suspense> : planar ? <planar.Map onMapReady={handleMapReady}
+                        heatmap={{ enabled: showHeatmap, onScenes: setPlanarHeatmapScenes, raster: heatmap.raster }} /> : <SurfaceLoading failed={failed} />}
                 </ErrorBoundary>
                 {/* UI layer - floats over the map */}
                 <UIOverlay
@@ -363,6 +377,8 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
                     onSelectView={selectView}
                     onPrepareLayers={prepareLayers}
                     zoom={isLayers ? layerChrome?.zoom : undefined}
+                    heatmapControls={{ enabled: showHeatmap, scenes: heatmapScenes, scene: heatmapScene,
+                        onSelectScene: setHeatmapLevel, onToggle: setShowHeatmap, heatmap }}
                 />
                 {/* Sidebar layer - floats over the map */}
                 {!compactLayers && <SideBar

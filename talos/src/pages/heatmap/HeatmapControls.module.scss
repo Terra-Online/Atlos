@@ -1,0 +1,91 @@
+@use '@/styles/palette.scss' as *;
+
+.trigger,
+.panel {
+    background: rgba($grey-1, .95);
+    color: $white-1;
+    box-shadow: 0 3px 12px rgba($black-0, .25);
+    border: 1px solid rgba($white-1, .2);
+    border-radius: .5rem;
+    font-size: .8125rem;
+}
+
+.trigger {
+    align-self: flex-start;
+    min-block-size: 44px;
+    max-inline-size: 9rem;
+    padding: .35rem .6rem;
+    font-weight: 650;
+    cursor: pointer;
+
+    &[data-enabled='true'] {
+        border-color: $primary-accent-4;
+        color: $primary-accent-4;
+    }
+}
+
+.panel {
+    position: absolute;
+    z-index: 1;
+    top: calc(100% + .4rem);
+    left: 0;
+    display: grid;
+    gap: .5rem;
+    inline-size: min(21rem, calc(100vw - 2rem - var(--controls-offset, 0px)));
+    max-block-size: min(55dvh, 21rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: .65rem;
+    color-scheme: dark;
+
+    button,
+    select {
+        font: inherit;
+        color: inherit;
+        min-inline-size: 0;
+        border: 1px solid rgba($white-1, .2);
+        background: rgba($white-1, .06);
+        border-radius: .25rem;
+        min-block-size: 36px;
+        padding: .2rem .35rem;
+        cursor: pointer;
+    }
+}
+
+.trigger:focus-visible,
+.panel :is(button, select):focus-visible {
+    outline: 2px solid $primary-accent-4;
+    outline-offset: 1px;
+}
+
+.header,
+.status {
+    display: flex;
+    gap: .5rem;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.header button {
+    margin-inline-start: auto;
+}
+
+.area {
+    font-weight: 650;
+}
+
+.presets {
+    display: grid;
+    gap: .25rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    button {
+        min-block-size: 44px;
+    }
+}
+
+.panel button[aria-pressed='true'] {
+    background: rgba($primary-accent-4, .18);
+    border-color: $primary-accent-4;
+    color: $primary-accent-1;
+}

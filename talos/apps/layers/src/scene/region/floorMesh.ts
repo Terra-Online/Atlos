@@ -387,7 +387,8 @@ function addDitherFade(shader: WebGLProgramParametersWithUniforms, opacity: { va
 }
 
 export function createFloorMaterial(originY: number | undefined, transparent = false,
-    slice?: { band: Vector2; keepOutside?: boolean }, fade?: { value: number }): MeshStandardMaterial {
+    slice?: { band: Vector2; keepOutside?: boolean }, fade?: { value: number },
+    heatmap?: { key: string; shade: (shader: WebGLProgramParametersWithUniforms) => void }): MeshStandardMaterial {
     const material = new MeshStandardMaterial({
         // Open decks and steep slopes can expose backs to the camera and key light.
         vertexColors: true, side: DoubleSide, roughness: 0.86, metalness: 0, forceSinglePass: true,
@@ -397,19 +398,22 @@ export function createFloorMaterial(originY: number | undefined, transparent = f
     // the shader that honors opacity, while keeping the opaque render queue and depth writes.
     if (!transparent) material.blending = NoBlending;
     const variant = !slice ? 'layers-floor-contours' : slice.keepOutside ? 'layers-floor-slice-outside' : 'layers-floor-slice-inside';
-    material.customProgramCacheKey = () => variant + (fade ? '-fade' : '') + (originY === undefined ? '-game-elevation' : '');
+    material.customProgramCacheKey = () => variant + (fade ? '-fade' : '') + (originY === undefined ? '-game-elevation' : '')
+        + (heatmap ? `-${heatmap.key}` : '');
     material.onBeforeCompile = (shader) => {
         addElevation(shader, originY);
         if (slice) clipElevation(shader, slice.band, slice.keepOutside);
         if (fade) addDitherFade(shader, fade);
         addContours(shader, 'diffuseColor.rgb *= 1.0 - 0.30 * elevationContour(12.0);');
+        heatmap?.shade(shader);
     };
     return material;
 }
 
-export function createFadingFloorMaterial(originY: number | undefined, opacity = 1, band?: Vector2) {
+export function createFadingFloorMaterial(originY: number | undefined, opacity = 1, band?: Vector2,
+    heatmap?: Parameters<typeof createFloorMaterial>[4]) {
     const fadeOpacity = { value: opacity };
-    const material = createFloorMaterial(originY, false, band && { band }, fadeOpacity);
+    const material = createFloorMaterial(originY, false, band && { band }, fadeOpacity, heatmap);
     return { material, setOpacity: (opacity: number) => { fadeOpacity.value = opacity; } };
 }
 

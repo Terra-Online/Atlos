@@ -10,6 +10,8 @@ import { resolveLayerMode } from '@/store/layer';
 import useViewState, { type LayerView, type WorldView } from '@/store/viewState';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { getEFTrackerBindingKey, readEFTrackerConf, subscribeEFTrackerConf } from '@/services/endfield';
+import type { Raster } from '@/services/heatmap/client';
+import { getHeatmapScene, type Scene } from '@/services/heatmap/scenes';
 import { hasLayerPreview, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
 import { findLayerPointLevel, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex, loadRegionLandmark,
     type Destination, type FacilityKind, type Floor, type Region, type RegionIndex } from '../../model/region';
@@ -55,6 +57,7 @@ export interface LayerChrome {
     zoom?: ZoomMap;
     legend?: ReactNode;
     overview?: boolean;
+    heatmapScene?: Scene;
     controls: (sidebarOpen: boolean) => ReactNode;
 }
 
@@ -66,9 +69,10 @@ interface Props {
     resolveRegionView?: (regionKey: string) => MapView;
     onSyncRegionScope?: (scope: MapScope) => void;
     onRememberMode?: (regionKey: string, mode: PreviewMode) => void;
+    heatmapRaster?: Raster;
 }
 
-export default function LayerSurface({ entryScope, compact, onSelectView, onChromeChange, resolveRegionView, onRememberMode, onSyncRegionScope }: Props) {
+export default function LayerSurface({ entryScope, compact, onSelectView, onChromeChange, resolveRegionView, onRememberMode, onSyncRegionScope, heatmapRaster }: Props) {
     const initialMode = entryScope.pointId ? 'region' : entryScope.layerMode ?? 'region';
     const index = useRef<RegionIndex>(undefined);
     const [availableIndex, setAvailableIndex] = useState<RegionIndex>();
@@ -837,9 +841,16 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
         playingMechanisms, showLandmarks, normalized, overviewItems, hoveredArea, hiddenFacilities, toggleFacility]);
 
     const zoom = worldOpen ? worldScene?.zoom : scene?.zoom;
+    const heatmapScene = !worldOpen && !busy && !error && region && scene?.level === region.level && elevation === null
+        ? getHeatmapScene(region.level, floor ?? 0) : undefined;
     useLayoutEffect(() => {
-        onChromeChange({ overview: worldOpen, zoom, legend, controls });
-    }, [onChromeChange, worldOpen, zoom, legend, controls]);
+        if (!scene || !heatmapScene || heatmapRaster?.scene !== heatmapScene) return;
+        scene.setHeatmap(heatmapRaster);
+        return () => scene.setHeatmap(undefined);
+    }, [scene, heatmapScene, heatmapRaster]);
+    useLayoutEffect(() => {
+        onChromeChange({ overview: worldOpen, zoom, legend, controls, heatmapScene });
+    }, [onChromeChange, worldOpen, zoom, legend, controls, heatmapScene]);
     useLayoutEffect(() => () => onChromeChange(undefined), [onChromeChange]);
 
     return <div className={styles.surface} ref={surface}>

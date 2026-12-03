@@ -35,6 +35,7 @@ import styles from '@/pages/locator/Locator.module.scss';
 import { useRequestOwner } from './useRequestOwner';
 import { isBindingUnauthorized, loadBindingStatus } from './bindingStatus';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
+import { HeatmapContribution } from './HeatmapContribution';
 
 const SCOPES: EFTrackerScope[] = LOCATOR_REMINDER_SCOPE_OPTIONS;
 
@@ -529,12 +530,7 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
                             label={t('locator.config.centerOnPosition')}
                             className={styles.featureTrigger}
                         />
-                        <Trigger
-                            isActive={false}
-                            label={t('locator.config.heatmap')}
-                            disabled
-                            className={styles.featureTrigger}
-                        />
+                        {open && uid && <HeatmapContribution key={uid} />}
                     </div>
                     <div className={styles.featureNote}>
                         {featureNote}

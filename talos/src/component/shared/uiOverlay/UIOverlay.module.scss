@@ -113,6 +113,10 @@
     pointer-events: auto;
     transition: translate 0.3s $standard-curve, transform 0.35s cubic-bezier(0.4, 0.0, 0.2, 1);
     z-index: 500;
+
+    &:has(> [data-heatmap-trigger][aria-expanded='true']) {
+        z-index: 1001;
+    }
     
     /* Mobile drawer snap states */
     /* Snap 0: initial position (bottom: 1rem) */

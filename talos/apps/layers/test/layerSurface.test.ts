@@ -15,9 +15,11 @@ import { worldLabels } from '../src/components/worldCanvas/worldLabels.ts';
 import type { SharedPointTarget } from '../../../src/services/map/navigation';
 import type { MapScope } from '../../../src/services/routing/mapView';
 import { getEFTrackerBindingKey, LOCATOR_CONFIG_KEY, subscribeEFTrackerConf, type EFTrackerConf } from '../../../src/services/endfield/config.ts';
+import type { Raster } from '../../../src/services/heatmap/client';
+import { getHeatmapScene } from '../../../src/services/heatmap/scenes.ts';
 
 async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode, scope, pointLevel,
-    realInputs = false, coldManifest = false, memoryEnabled = true }: {
+    realInputs = false, coldManifest = false, memoryEnabled = true, heatmapRaster }: {
     position?: LocatorPosition;
     saved?: LayerSnapshot;
     locatorSync?: boolean;
@@ -27,6 +29,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     realInputs?: boolean;
     coldManifest?: boolean;
     memoryEnabled?: boolean;
+    heatmapRaster?: Raster;
 } = {}) {
     const { window } = new JSDOM('<div id="root"></div>');
     const locator = useLocatorStore.getState();
@@ -125,6 +128,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
                 getLayerView, getLayerLevelView, getRegionLayerView, getWorldView: () => undefined, saveLayerView,
             }) } },
             '@/services/endfield': { readEFTrackerConf: () => config, getEFTrackerBindingKey, subscribeEFTrackerConf },
+            '@/services/heatmap/scenes': { getHeatmapScene },
             '@/services/routing/mapView': { hasLayerPreview: () => true, writeMapHistory },
             './locatorTarget': {
                 resolveLocatorTarget, sameDestination, sharedOutdoorScene: (_map: string, level: string) => level === 'map02',
@@ -172,6 +176,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         snapshotLiveCamera: t.mock.fn<() => LayerCamera>(() => ({ eye: [20, 20, 20], target: [0, 0, 0], height: 20 })),
         snapshotView: t.mock.fn<() => LayerSnapshot | undefined>(),
         snapshotRememberedView: t.mock.fn<() => LayerSnapshot | undefined>(),
+        setHeatmap: t.mock.fn<MapScene['setHeatmap']>(),
         playMechanisms() {}, showLandmarks() {}, setHiddenFacilities() {},
     };
     const gesture = async (next: boolean) => {
@@ -187,7 +192,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     }
     await act(async () => surface.render(createElement(LayerSurface.default, {
         entryScope: scope ?? { regionKey: 'Wuling', subregionKey: 'WL_11', layerMode }, compact: false, onSelectView, onSyncRegionScope,
-        onChromeChange(next) { chrome = next; },
+        heatmapRaster, onChromeChange(next) { chrome = next; },
     })));
     const physical = async (type: 'pointerdown' | 'pointerup' | 'pointercancel') => {
         const event = Object.assign(new window.Event(type, { bubbles: true }), { pointerId: 42 });
@@ -240,6 +245,21 @@ test('switching regions with landmarks hidden skips the destination prefetch', a
     await act(async () => legend().props.onShowLandmarks(true));
     assert.equal(loadRegionLandmark.mock.callCount(), 2);
     assert.equal(loadRegionLandmark.mock.calls[1].arguments[0].subregion, 'WL_12');
+});
+
+test('publishes the active heatmap floor and clears the old raster when the floor changes', async (t) => {
+    const base = getHeatmapScene('map02_lv011', 0)!;
+    const heatmapRaster: Raster = { scene: base, bounds: [-1936, -1936, -1920, -1920],
+        width: 1, height: 1, pixels: Uint8Array.of(255, 128, 32, 195) };
+    const { canvas, chrome, scene } = await mountSurface(t, { heatmapRaster });
+    assert.equal(chrome().heatmapScene, undefined);
+    await act(() => canvas().onSceneReady(scene as unknown as MapScene));
+    assert.equal(chrome().heatmapScene, base);
+    assert.deepEqual(scene.setHeatmap.mock.calls.map((call) => call.arguments), [[heatmapRaster]]);
+
+    await act(() => canvas().onFloor(1));
+    assert.equal(chrome().heatmapScene?.id, 'map02_lv011.f1');
+    assert.deepEqual(scene.setHeatmap.mock.calls.map((call) => call.arguments), [[heatmapRaster], [undefined]]);
 });
 
 test('an obsolete locator load cannot publish a region and a missing exact level has no default fallback', async (t) => {

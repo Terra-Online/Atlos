@@ -7,6 +7,7 @@ import {
 import { ZoomEvents } from './zoomEvents.ts';
 import { getActiveThemeSwitch } from '@/platform/theme';
 import type { ZoomMap } from '@/services/map/types';
+import type { Raster } from '@/services/heatmap/client';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import type { LayerCamera, LayerSnapshot, LayerView } from '@/store/viewState';
 import type { Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
@@ -17,6 +18,7 @@ import { createFacilityLayer } from '../elements/facilityScene';
 import { defaultCameraDirection, createFloorGeometry, createFloorMaterial, createFloorSliceMaterials, createFadingFloorMaterial,
     createLayerFrame, getFloorFitPoints, heightScale, refineFloorFitBounds, regionBounds } from './floorMesh';
 import type { ElevationSlice } from '../../model/elevationCursor';
+import { createFloorHeatmap } from './floorHeatmap.ts';
 import { createMechanismLayer } from '../elements/mechanismScene';
 import { anchorClearance, createFloorQueries, createTerrainOcclusion, createTrackerQueryBudget, supportRay } from './terrainOcclusion';
 import { createPortalProjection, projectPortalArrow } from '../../components/portal/portalArrow';
@@ -125,6 +127,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const worldBounds = new Box3();
     const floors = new Map<number, Mesh<BufferGeometry, MeshStandardMaterial>>();
     const solidFloor = createFadingFloorMaterial(elevationOrigin);
+    const heatmap = createFloorHeatmap(origin, region.level);
+    let heatmapRaster: Raster | undefined;
+    let heatmapFloor: ReturnType<typeof createFadingFloorMaterial> | undefined;
     const mutedFloor = createFloorMaterial(elevationOrigin, true);
     mutedFloor.opacity = mutedOpacity;
     for (const batch of region.batches) {
@@ -296,6 +301,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         const opaque = outgoingOpacity === 1;
         mutedFloor.opacity = mutedOpacity * outgoingOpacity;
         solidFloor.setOpacity(outgoingOpacity);
+        heatmapFloor?.setOpacity(outgoingOpacity);
         const slice = basePass && elevationSlice?.sliceBase ? basePass : undefined;
         if (basePass) basePass.overlay.visible = Boolean(slice && outgoingOpacity > 0);
         if (base && basePass) base.customDepthMaterial = slice?.materials.shadow;
@@ -306,6 +312,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         let batchIndex = 0;
         for (const [id, mesh] of floors) {
             const sliced = mesh === base && slice;
+            const tier = tierById.get(id) ?? 0;
+            const heated = !elevationSlice && tier === (activeFloor ?? 0) && tier === heatmapRaster?.scene.floor;
             const muted = elevationSlice ? !sliced && !elevationSlice.activeBatchIds.has(id) :
                 activeFloor !== null && activeFloor !== tierById.get(id);
             const castsShadow = !muted && opaque;
@@ -314,7 +322,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             mesh.receiveShadow = !muted;
             const wroteDepth = mesh.visible && mesh.material.depthWrite;
             mesh.visible = outgoingOpacity > .001;
-            mesh.material = sliced ? sliced.materials.opaque : muted ? mutedFloor : solidFloor.material;
+            mesh.material = sliced ? sliced.materials.opaque : muted ? mutedFloor :
+                (heated ? heatmapFloor?.material : undefined) ?? solidFloor.material;
             batchIndex++;
             mesh.renderOrder = muted ? 0 : -1 / batchIndex;
             occludersDirty ||= wroteDepth !== (mesh.visible && mesh.material.depthWrite);
@@ -1512,6 +1521,14 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             moveTo(target, zoom, !pushIn);
         },
         floorCenter: (id: number) => floors.get(id)?.geometry.boundingBox?.getCenter(new Vector3()),
+        setHeatmap(raster: Raster | undefined) {
+            if (disposed || (raster && raster.scene.levelId !== region.level) || raster === heatmapRaster) return;
+            heatmapRaster = raster;
+            heatmap.setRaster(raster);
+            if (raster) heatmapFloor ??= createFadingFloorMaterial(elevationOrigin, outgoingOpacity, undefined, heatmap);
+            updateFloorAppearance();
+            invalidate();
+        },
         afterRender(callback: (time: number, state: AnnotationFrame) => void, pick: PickMarker) {
             if (!disposed) {
                 onRender = callback;
@@ -1578,6 +1595,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             }
             for (const mesh of floors.values()) mesh.geometry.dispose();
             solidFloor.material.dispose();
+            heatmap.setRaster(undefined);
+            heatmapFloor?.material.dispose();
             mutedFloor.dispose();
             for (const key of spriteKeys) graphics.sprites?.release(key);
             spriteKeys.clear();

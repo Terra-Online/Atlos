@@ -70,6 +70,20 @@ export const matchesEFBindingSelection = (candidate: Partial<EFBindingSelection>
 
 export type AgreeRes = { ok: true; binding: EFBindingSummary };
 
+export type HeatmapPreference = {
+    enabled: boolean;
+    revision: number;
+    noticeVersion: string;
+    changedAt?: string;
+};
+
+export const isHeatmapPreference = (value: unknown): value is HeatmapPreference => {
+    if (!value || typeof value !== 'object') return false;
+    const preference = value as Partial<HeatmapPreference>;
+    return typeof preference.enabled === 'boolean' && typeof preference.revision === 'number' &&
+        Number.isSafeInteger(preference.revision) && preference.revision >= 0 && typeof preference.noticeVersion === 'string';
+};
+
 export type EFPositionEnvelope = {
     data: PositionResponse['data'];
     binding?: EFBindingSummary;
@@ -295,6 +309,14 @@ export const agreePolicy = (role?: { roleId?: string; serverId?: number | string
             ...role,
             serverId: role?.serverId === undefined ? undefined : String(role.serverId),
         }),
+    });
+
+export const getHeatmapPreference = (signal?: AbortSignal): Promise<HeatmapPreference> =>
+    requestJson(LOCATOR_API_BASE, '/heatmap-preference', { signal, cache: 'no-store' });
+
+export const setHeatmapPreference = (enabled: boolean, revision: number): Promise<HeatmapPreference> =>
+    requestJson(LOCATOR_API_BASE, '/heatmap-preference', {
+        method: 'PUT', body: JSON.stringify({ enabled, revision }), keepalive: true,
     });
 
 export const getEFPosition = (options: {
