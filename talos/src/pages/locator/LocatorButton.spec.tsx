@@ -16,9 +16,10 @@ vi.mock('@/store/auth', async () => {
     return { useAuthStore: create<{ sessionUser: { uid: string; nickname: string } | null; sessionVersion: number }>(() => ({ sessionUser: { uid: 'test', nickname: 'Test' }, sessionVersion: 0 })) };
 });
 vi.mock('@/component/shared/account/authEvents', () => ({ OEM_AUTH_DISMISS_EVENT: 'oem:auth-dismiss', openOemAuthModal: vi.fn() }));
-vi.mock('@/services/cache/backend', () => ({ getCachedBinding: () => ({ hit: api.cachedBinding !== null, value: api.cachedBinding }), setCachedBinding: api.cache }));
+vi.mock('@/services/cache/backend', async (original) => ({ ...await original<typeof import('@/services/cache/backend')>(),
+    getCachedBinding: () => ({ hit: api.cachedBinding !== null, value: api.cachedBinding }), setCachedBinding: api.cache }));
 vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(), getEFBindingStatus: api.status }));
-vi.mock('@/pages/locator/session', () => ({ disableSession: vi.fn(), enableSession: api.enable }));
+vi.mock('@/pages/locator/session', () => ({ disableSession: vi.fn(), enableSession: api.enable, syncTrackerConfBinding: vi.fn() }));
 vi.mock('@/assets/images/UI/config.svg?react', () => ({ default: () => null }));
 vi.mock('@/assets/images/UI/locateclose.svg?react', () => ({ default: () => null }));
 vi.mock('@/assets/images/UI/locateopen.svg?react', () => ({ default: () => null }));
@@ -28,6 +29,7 @@ const locator = useLocatorStore.getState();
 beforeEach(() => {
     installResizeObserver();
     api.status.mockReset(); api.cache.mockClear(); api.enable.mockReset(); api.cachedBinding = { bound: true, enabled: true }; vi.mocked(openOemAuthModal).mockClear();
+    api.cache.mockReturnValue(true);
     api.status.mockResolvedValue({ binding: { bound: true } }); api.enable.mockResolvedValue(true);
     useAuthStore.setState({ sessionUser: { uid: 'test', nickname: 'Test' }, sessionVersion: 0 });
     useLocatorStore.setState({ viewMode: 'off', bindReq: 0 });

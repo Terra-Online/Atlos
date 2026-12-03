@@ -349,6 +349,46 @@ it('backs off transient confirmation failures and clears the position and anchor
     }
 });
 
+it('disables tracking and shows the upstream 10002 banner from a current quiet confirmation', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const outdoor = { ...packet, levelId: 'map02' };
+    api.getPosition.mockResolvedValueOnce(snapshot(outdoor)).mockRejectedValueOnce(new EFBackendError('Official credentials expired', {
+        status: 401, code: 'ENDFIELD_CREDENTIAL_REJECTED', details: { upstreamCode: 10002 },
+    }));
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    const { lastPosition, positionBinding } = useLocatorStore.getState();
+    expect(lastPosition).not.toBeNull();
+    act(() => useLocatorStore.setState({
+        confirmation: { binding: positionBinding!, sequence: lastPosition!.sequence, isLive: () => true },
+    }));
+    await act(() => vi.advanceTimersByTimeAsync(2750));
+    expect(api.getPosition).toHaveBeenCalledTimes(2);
+    const socket = api.openSocket.mock.results[0].value as Socket;
+    expect(socket.close).toHaveBeenCalledOnce();
+    expect(readEFTrackerConf()).toMatchObject({ enabled: false, locatorSync: false });
+    expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, confirmation: null, viewMode: 'off', bannerKey: 'locator.errors.10002' });
+});
+
+it('waits for OEM ownership before automatically opening one position request and socket', async () => {
+    useAuthStore.setState({ sessionUser: null });
+    api.getPosition.mockResolvedValue(snapshot());
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    expect(api.getPosition).not.toHaveBeenCalled();
+    expect(api.openSocket).not.toHaveBeenCalled();
+    expect(readEFTrackerConf()?.enabled).toBe(true);
+
+    await act(() => {
+        useAuthStore.getState().updateSessionUser({ uid: 'fixture', nickname: 'Fixture' });
+        return Promise.resolve();
+    });
+    expect(api.getPosition).toHaveBeenCalledOnce();
+    expect(lastPositionRequest()).toEqual({ includeBinding: true, includeSocketTicket: true });
+    expect(api.openSocket).toHaveBeenCalledOnce();
+    expect(api.freshStatus).not.toHaveBeenCalled();
+});
+
 it('starts a returning user with one unpinned position and one binding-aware socket without status', async () => {
     setCachedBinding('fixture', active);
     saveEFTrackerConf({ ...config, enabled: false, locatorSync: false });
@@ -384,16 +424,36 @@ it('hands a newer first position to the verified binding without applying it und
     }
 });
 
-it.each([[404, 'ENDFIELD_BINDING_NOT_FOUND', false], [409, 'ENDFIELD_BINDING_DISABLED', true]] as const)('tears down an unavailable binding once for %s %s', async (status, code, bound) => {
+it.each([[404, 'ENDFIELD_BINDING_NOT_FOUND', { bound: false, enabled: false }], [409, 'ENDFIELD_BINDING_DISABLED', null]] as const)('tears down an unavailable binding once for %s %s without preserving a stale role', async (status, code, cached) => {
     setCachedBinding('fixture', active);
     api.getPosition.mockRejectedValue(new EFBackendError(code, { status, code }));
     renderHook(() => useLocator(undefined, true));
     await act(async () => {});
-    expect(getCachedBinding('fixture').value).toMatchObject({ bound, enabled: false });
-    expect(readEFTrackerConf()).toMatchObject({ enabled: false, locatorSync: false });
+    expect(getCachedBinding('fixture').value).toEqual(cached);
+    expect(readEFTrackerConf()).toBeNull();
     expect(useLocatorStore.getState()).toMatchObject({ bindReq: 1, viewMode: 'off', lastPosition: null, detachAnchor: null });
     expect(api.getPosition).toHaveBeenCalledOnce();
     expect(api.openSocket).not.toHaveBeenCalled();
+});
+
+it.each(['unbound', 'disabled', 'signed out'] as const)('routes first-snapshot policy to the proper flow when fresh status is %s', async (status) => {
+    api.getPosition.mockRejectedValueOnce(new EFBackendError('policy required', { status: 403, code: 'ENDFIELD_UPSTREAM_REJECTED', details: { upstreamCode: 19002 } }));
+    const next = status === 'unbound' ? { bound: false, enabled: false } : { ...other, enabled: false };
+    if (status === 'signed out') api.freshStatus.mockRejectedValueOnce(new EFBackendError('signed out', { status: 401, code: 'SESSION_REQUIRED' }));
+    else api.freshStatus.mockResolvedValueOnce({ binding: next });
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    expect(api.getPosition).toHaveBeenCalledOnce();
+    expect(api.freshStatus).toHaveBeenCalledOnce();
+    expect(useLocatorStore.getState().authOpen).toBe(false);
+    if (status === 'signed out') {
+        expect(openOemAuthModal).toHaveBeenCalledExactlyOnceWith('login');
+        expect(useLocatorStore.getState().bindReq).toBe(0);
+    } else {
+        expect(openOemAuthModal).not.toHaveBeenCalled();
+        expect(useLocatorStore.getState().bindReq).toBe(1);
+        expect(getCachedBinding('fixture').value).toEqual(next);
+    }
 });
 
 it.each(['SESSION_REQUIRED', 'TOKEN_EXPIRED'])('opens site login for %s and does not request official reauthorization', async (code) => {
@@ -431,6 +491,37 @@ it('stops after a second mismatch across a switch triggered by fresh status', as
     expect(api.freshStatus).toHaveBeenCalledOnce();
     expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, positionBinding: null, viewMode: 'off' });
     expect(readEFTrackerConf()?.enabled).toBe(false);
+});
+
+it.each([false, true])('bounds WebSocket admission mismatch recovery across successful HTTP snapshots (healthy frame %s)', async (healthy) => {
+    vi.useFakeTimers();
+    api.getPosition.mockResolvedValue(snapshot());
+    api.freshStatus.mockResolvedValue({ binding: active });
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    const sockets = () => api.openSocket.mock.results.map((result) => result.value as Socket);
+    const fail = (socket: Socket) => act(() => {
+        socket.fail({ status: 409, code: 'ENDFIELD_BINDING_MISMATCH' });
+        return Promise.resolve();
+    });
+
+    await fail(sockets()[0]);
+    expect(api.getPosition).toHaveBeenCalledTimes(2);
+    expect(api.freshStatus).toHaveBeenCalledOnce();
+    expect(api.openSocket).toHaveBeenCalledTimes(2);
+    if (healthy) {
+        act(() => sockets()[1].position(packet, active));
+        await fail(sockets()[1]);
+        expect(api.freshStatus).toHaveBeenCalledTimes(2);
+        expect(api.openSocket).toHaveBeenCalledTimes(3);
+    }
+    await fail(sockets().at(-1)!);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.freshStatus).toHaveBeenCalledTimes(healthy ? 2 : 1);
+    expect(api.getPosition).toHaveBeenCalledTimes(healthy ? 3 : 2);
+    expect(api.openSocket).toHaveBeenCalledTimes(healthy ? 3 : 2);
+    expect(sockets().every((socket) => socket.close.mock.calls.length === 1)).toBe(true);
+    expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, viewMode: 'off' });
 });
 
 it('handles an unbound status during mismatch recovery and lets only the verified owner request binding', async () => {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { deferred } from '../../../test-support/pages';
-import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
+import { BACKEND_CACHE_KEY, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
+import { LOCATOR_CONFIG_KEY, saveEFTrackerConf } from './config';
 
 let client: typeof import('./backendClient');
 let auth: typeof import('@/store/auth').useAuthStore;
@@ -8,7 +9,7 @@ const network = vi.fn<typeof fetch>();
 const response = (roleId: string) => Response.json({ binding: { bound: true, enabled: true, roleId, serverId: 1 } });
 
 beforeEach(async () => {
-    vi.resetModules(); vi.useFakeTimers({ toFake: ['Date'] }); network.mockReset();
+    vi.resetModules(); vi.useFakeTimers({ toFake: ['Date'] }); network.mockReset(); localStorage.clear();
     network.mockImplementation(() => Promise.resolve(response('latest')));
     vi.stubGlobal('fetch', network);
     ({ useAuthStore: auth } = await import('@/store/auth'));
@@ -143,22 +144,29 @@ it('sends versioned tracker, policy, official marks and role requests with their
     await client.getEFPosition({ includeBinding: true, includeSocketTicket: true, expectedBindingVersion: 5, signal });
     await client.getEFOfficialMarks({ expectedVersion: 5, signal });
     await client.getEFRoles(signal);
-    await client.agreePolicy({ provider: 'skland', roleId: 'r', serverId: 2, bindingVersion: 5 });
+    const selection = { provider: 'skland', roleId: 'r', serverId: 2, bindingVersion: 5 } as const;
+    const binding = { ...selection, bound: true, enabled: true };
+    network.mockResolvedValueOnce(Response.json({ ok: true, binding }));
+    const result = await client.agreePolicy(selection);
+    expect(result.ok).toBe(true);
+    expect(result.binding).toEqual(binding);
     await client.refreshEFRoles();
     const paths = network.mock.calls.map(([url]) => typeof url === 'string' ? url : null);
     expect(paths[0]).toContain('/locator/position?binding=1&socket_ticket=1&expectedBindingVersion=5');
     expect(paths[1]).toContain('/sync/v1/official?expectedVersion=5');
     expect(paths[2]).toContain('/binding/v1/endfield/roles');
     for (const [, options] of network.mock.calls.slice(0, 3)) expect(options?.signal).toBe(signal);
-    expect(network.mock.calls[3][1]?.body).toBe(JSON.stringify({ provider: 'skland', roleId: 'r', serverId: '2', bindingVersion: 5 }));
+    expect(paths[3]).toContain('/locator/agree-policy');
+    expect(network.mock.calls[3][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ ...selection, serverId: '2' }) });
     expect(network.mock.calls[4][1]?.body).toBe('{}');
 });
 
 it('rejects malformed or future binding cache timestamps without changing the time of a read', () => {
-    const key = 'talos:backendCache';
+    const key = BACKEND_CACHE_KEY;
     try {
+        vi.setSystemTime(new Date('2026-12-03T01:00:00Z'));
         const now = Date.now();
-        for (const ts of ['123', null, now + 60_001, now - 7 * 24 * 60 * 60 * 1000 - 1]) {
+        for (const ts of ['123', null, now + 1, now - 7 * 24 * 60 * 60 * 1000 - 1]) {
             localStorage.setItem(key, JSON.stringify({ ver: 1, binding: { ts, uid: 'a', value: { bound: true, enabled: true } } }));
             expect(getCachedBinding('a').hit).toBe(false);
         }
@@ -171,6 +179,25 @@ it('rejects malformed or future binding cache timestamps without changing the ti
     } finally {
         localStorage.removeItem(key);
     }
+});
+
+it('keeps a newer binding projection for the same UID while accepting a current unbound result', () => {
+    const active = { bound: true, enabled: true, provider: 'skport', serverId: 1, roleId: 'new', bindingVersion: 5 } as const;
+    expect(setCachedBinding('a', active)).toBe(true);
+    const serialized = localStorage.getItem(BACKEND_CACHE_KEY);
+    const older = { ...active, roleId: 'old', bindingVersion: 4 };
+    expect(setCachedBinding('a', older)).toBe(false);
+    expect(localStorage.getItem(BACKEND_CACHE_KEY)).toBe(serialized);
+    expect(getCachedBinding('a').value).toEqual(active);
+
+    const unbound = { bound: false, enabled: false };
+    expect(setCachedBinding('a', unbound)).toBe(true);
+    expect(getCachedBinding('a').value).toEqual(unbound);
+    saveEFTrackerConf({ baseUrl: 'skport', enabled: true, locatorSync: true, roleId: 'new', serverId: 1, bindingVersion: 5, bindingUid: 'a' });
+    expect(localStorage.getItem(LOCATOR_CONFIG_KEY)).toBeTruthy();
+    expect(setCachedBinding('a', older)).toBe(false);
+    expect(setCachedBinding('b', older)).toBe(true);
+    expect(getCachedBinding('b').value).toEqual(older);
 });
 
 it('treats inaccessible local storage as a miss and tolerates a write', () => {

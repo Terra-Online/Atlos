@@ -1,7 +1,9 @@
 import type { SessionUser } from '@/services/auth';
 import type { EFBindingSummary } from '@/services/endfield/backendClient';
+import { isOlderBindingVersion, readEFTrackerConf } from '@/services/endfield/config';
 
-const CACHE_KEY = 'talos:backendCache';
+export const BACKEND_CACHE_KEY = 'talos:backendCache';
+export const CACHED_BINDING_UPDATED_EVENT = 'endfield:cached-binding-updated';
 const CACHE_VER = 1;
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -32,12 +34,12 @@ let sessionMemoryHit = false;
 
 const isFresh = (ts: number): boolean => {
     const now = Date.now();
-    return Number.isFinite(ts) && ts <= now + 60_000 && now - ts <= CACHE_TTL_MS;
+    return Number.isFinite(ts) && ts <= now && now - ts <= CACHE_TTL_MS;
 };
 
 const readCache = (): BackendCache => {
     try {
-        const raw = typeof window !== 'undefined' ? window.localStorage.getItem(CACHE_KEY) : null;
+        const raw = typeof window !== 'undefined' ? window.localStorage.getItem(BACKEND_CACHE_KEY) : null;
         if (!raw) return { ver: CACHE_VER };
         const parsed = JSON.parse(raw) as Partial<BackendCache>;
         if (parsed.ver !== CACHE_VER) {
@@ -55,7 +57,7 @@ const readCache = (): BackendCache => {
 
 const writeCache = (cache: BackendCache): void => {
     try {
-        if (typeof window !== 'undefined') window.localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+        if (typeof window !== 'undefined') window.localStorage.setItem(BACKEND_CACHE_KEY, JSON.stringify(cache));
     } catch {
         // A disabled or full local store only prevents reuse on the next read.
     }
@@ -78,8 +80,18 @@ export const getCachedBinding = (uid?: string | null): CacheHit<EFBindingSummary
     return { hit: true, value: cache.binding.value };
 };
 
-export const setCachedBinding = (uid: string, value: EFBindingSummary | null): void => {
+export const getBindingSummaryKey = (value: EFBindingSummary | null | undefined): string | null =>
+    value ? JSON.stringify([value.bound, value.enabled, value.provider, value.serverId, value.roleId, value.bindingVersion]) : null;
+
+export const setCachedBinding = (uid: string, value: EFBindingSummary | null): boolean => {
     const cache = readCache();
+    const previous = cache.binding?.uid === uid && isFresh(cache.binding.ts) ? cache.binding : undefined;
+    if (value?.bound) {
+        const tracker = readEFTrackerConf();
+        if (isOlderBindingVersion(value.bindingVersion, previous?.value?.bindingVersion) ||
+            (tracker?.bindingUid === uid &&
+                isOlderBindingVersion(value.bindingVersion, tracker.bindingVersion))) return false;
+    }
     writeCache({
         ...cache,
         binding: {
@@ -88,4 +100,8 @@ export const setCachedBinding = (uid: string, value: EFBindingSummary | null): v
             value,
         },
     });
+    if (typeof window !== 'undefined' && (!previous || getBindingSummaryKey(previous.value) !== getBindingSummaryKey(value))) {
+        window.dispatchEvent(new Event(CACHED_BINDING_UPDATED_EVENT));
+    }
+    return true;
 };

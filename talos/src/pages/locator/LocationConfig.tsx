@@ -11,6 +11,7 @@ import { useLocale, useTranslateUI } from '@/locale';
 import { docsLink, linksTpl } from '@/lib/i18n/docsLink';
 import {
     EFBackendError,
+    captureBindingProjection,
     getEFRoles,
     refreshEFRoles,
     switchEFRole,
@@ -19,11 +20,12 @@ import {
     type EFBindingSummary,
     type EFProvider,
     readEFTrackerConf,
-    saveEFTrackerConf,
-    type EFTrackerConf,
+    readEFTrackerPreferences,
+    saveEFTrackerPreferences,
+    subscribeBindingChanges,
     type EFTrackerScope,
 } from '@/services/endfield';
-import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
+import { getBindingSummaryKey, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import ConfigIcon from '@/assets/images/UI/config.svg?react';
 import { LOCATOR_REMINDER_SCOPE_OPTIONS } from '@/pages/locator/proximityConfig';
 import { disableSession, syncTrackerConfBinding } from '@/pages/locator/session';
@@ -43,107 +45,33 @@ interface LocationConfigProps {
 }
 
 const tagFor = (serverName?: string, provider?: EFProvider): string => {
+    if (!provider) return '-';
     if (provider === 'skland') return 'CN';
     const name = serverName?.toLowerCase() ?? '';
-    if (/europe|america/.test(name)) return 'EU/AMER';
-    if (/asia|apac|\b(?:tw|hk|mo|jp|kr)\b/.test(name)) return 'APAC';
-    return provider === 'skport' ? 'GLOBAL' : 'CN';
+    if (/europe|amer|\b(?:na|us)\b/.test(name)) return 'EU/AMER';
+    if (/asia|apac|\b(?:tw|hk|mo|jp|kr|sea)\b/.test(name)) return 'APAC';
+    if (/china|官服|b服|国服|\bcn\b/.test(name)) return 'CN';
+    return 'GLOBAL';
 };
 
 const roleKey = ({ provider, serverId, roleId }: EFBindingSummary | EFBindingRoleSummary): string =>
     `${provider}:${serverId}:${roleId}`;
 
 const readScope = (): EFTrackerScope[] => {
-    const scope = readEFTrackerConf()?.scope;
+    const scope = readEFTrackerPreferences().scope;
     return scope && scope.length ? scope : ['balanced'];
 };
 
-const saveScope = (scope: EFTrackerScope[], binding: EFBindingSummary | null): void => {
-    const current = readEFTrackerConf();
-    if (current) {
-        saveEFTrackerConf({
-            ...current,
-            scope,
-        });
-        return;
-    }
-
-    if (!binding?.roleId || binding.serverId === undefined) return;
-
-    const next: EFTrackerConf = {
-        enabled: false,
-        locatorSync: false,
-        baseUrl: binding.provider ?? 'skport',
-        roleId: binding.roleId,
-        serverId: binding.serverId,
-        bindingVersion: binding.bindingVersion,
-        scope,
-        trackPoints: true,
-        centerOnPosition: true,
-    };
-    saveEFTrackerConf(next);
-};
-
 const readTrackPoints = (): boolean =>
-    readEFTrackerConf()?.trackPoints ?? true;
-
-const saveTrackPoints = (trackPoints: boolean, binding: EFBindingSummary | null): void => {
-    const current = readEFTrackerConf();
-    if (current) {
-        saveEFTrackerConf({
-            ...current,
-            trackPoints,
-        });
-        return;
-    }
-
-    if (!binding?.roleId || binding.serverId === undefined) return;
-
-    const next: EFTrackerConf = {
-        enabled: false,
-        locatorSync: false,
-        baseUrl: binding.provider ?? 'skport',
-        roleId: binding.roleId,
-        serverId: binding.serverId,
-        bindingVersion: binding.bindingVersion,
-        scope: ['balanced'],
-        trackPoints,
-        centerOnPosition: true,
-    };
-    saveEFTrackerConf(next);
-};
+    readEFTrackerPreferences().trackPoints ?? true;
 
 const readCenterOnPosition = (): boolean =>
-    readEFTrackerConf()?.centerOnPosition ?? false;
+    readEFTrackerPreferences().centerOnPosition ?? false;
 
-const saveCenterOnPosition = (centerOnPosition: boolean, binding: EFBindingSummary | null): void => {
-    const current = readEFTrackerConf();
-    if (current) {
-        saveEFTrackerConf({
-            ...current,
-            centerOnPosition,
-        });
-        if (centerOnPosition && !current.centerOnPosition && current.enabled) {
-            const locator = useLocatorStore.getState();
-            if (locator.viewMode === 'detached') locator.setViewMode('tracking');
-        }
-        return;
-    }
-
-    if (!binding?.roleId || binding.serverId === undefined) return;
-
-    const next: EFTrackerConf = {
-        enabled: false,
-        locatorSync: false,
-        baseUrl: binding.provider ?? 'skport',
-        roleId: binding.roleId,
-        serverId: binding.serverId,
-        bindingVersion: binding.bindingVersion,
-        scope: ['balanced'],
-        trackPoints: true,
-        centerOnPosition,
-    };
-    saveEFTrackerConf(next);
+type SwitchOwner = { uid: string; sessionVersion: number };
+const isSwitchOwnerCurrent = (owner: SwitchOwner): boolean => {
+    const state = useAuthStore.getState();
+    return state.sessionUser?.uid === owner.uid && state.sessionVersion === owner.sessionVersion;
 };
 
 const LocationConfig: React.FC<LocationConfigProps> = ({
@@ -167,54 +95,76 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
     const [switchingKey, setSwitchingKey] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
     const [switchNotice, setSwitchNotice] = useState('');
-    const requestEpisode = useRef<AbortController | null>(null);
+    const requestEpisode = useRef<{ controller: AbortController; read?: 'status' | 'roles' } | null>(null);
+    const switchRequest = useRef<SwitchOwner | null>(null);
     const [scope, setScope] = useState<EFTrackerScope[]>(() => readScope());
     const [trackPoints, setTrackPoints] = useState(() => readTrackPoints());
     const [centerOnPosition, setCenterOnPosition] = useState(() => readCenterOnPosition());
     const errorText = error ?? '';
+    const switchNoticeText = switchNotice && t(switchNotice);
     const shouldShowError = open && Boolean(errorText);
     const isErrorRemoved = !shouldShowError;
 
     const cancelRequest = useCallback(() => {
-        requestEpisode.current?.abort();
+        requestEpisode.current?.controller.abort();
         requestEpisode.current = null;
     }, []);
 
-    const beginRequest = useCallback(() => {
+    const beginRequest = useCallback((read?: 'status' | 'roles') => {
         cancelRequest();
         const isOwnerCurrent = captureOwner();
         const controller = new AbortController();
-        requestEpisode.current = controller;
-        const isCurrent = () => requestEpisode.current === controller && !controller.signal.aborted && isOwnerCurrent();
-        return { signal: controller.signal, isCurrent };
+        const request = { controller, read };
+        requestEpisode.current = request;
+        const isCurrent = () => requestEpisode.current === request && !controller.signal.aborted && isOwnerCurrent();
+        const finish = () => { if (requestEpisode.current === request) requestEpisode.current = null; };
+        return { signal: controller.signal, isCurrent, finish };
     }, [cancelRequest, captureOwner]);
+
+    const isSwitchPending = useCallback(() => switchRequest.current !== null && isSwitchOwnerCurrent(switchRequest.current), []);
 
     const resetSwitcher = useCallback(() => {
         setMode('config');
         setRoles([]);
         setRolesState('idle');
-        setSwitchingKey(null);
         setRefreshing(false);
         setSwitchNotice('');
     }, []);
 
+    const commitBinding = useCallback((next: EFBindingSummary, updateUI: boolean, notify = false): boolean => {
+        const previous = getCachedBinding(uid).value;
+        if (uid && !setCachedBinding(uid, next)) return false;
+        if (!syncTrackerConfBinding(next)) return false;
+        if (updateUI) {
+            setBinding(next);
+            setLoading(false);
+        }
+        if (notify || getBindingSummaryKey(previous) !== getBindingSummaryKey(next)) onBindingSwitched?.(next);
+        return true;
+    }, [onBindingSwitched, uid]);
+
     const readStatus = useCallback(() => {
         if (!uid) return;
-        const { signal, isCurrent } = beginRequest();
+        const { signal, isCurrent, finish } = beginRequest('status');
+        const isProjectionCurrent = captureBindingProjection(uid);
         void loadBindingStatus(signal)
             .then((status) => {
                 if (!isCurrent()) return;
-                setCachedBinding(uid, status.binding);
-                setBinding(status.binding);
-                setLoading(false);
+                finish();
+                if (!isProjectionCurrent() || !commitBinding(status.binding, true)) {
+                    setBinding(getCachedBinding(uid).value);
+                    setLoading(false);
+                }
             })
             .catch((error: unknown) => {
-                if (isCurrent() && isBindingUnauthorized(error)) openOemAuthModal('login');
-            });
-    }, [beginRequest, uid]);
+                if (isCurrent() && isProjectionCurrent() && isBindingUnauthorized(error)) openOemAuthModal('login');
+            })
+            .finally(finish);
+    }, [beginRequest, commitBinding, uid]);
 
     useEffect(() => {
         resetSwitcher();
+        if (!isSwitchPending()) setSwitchingKey(null);
         setSaving(false);
         setError('');
         if (!open) return;
@@ -224,29 +174,43 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
         setScope(readScope());
         setTrackPoints(readTrackPoints());
         setCenterOnPosition(readCenterOnPosition());
-        readStatus();
-        return cancelRequest;
-    }, [cancelRequest, open, readStatus, resetSwitcher, uid]);
+        const unsubscribe = subscribeBindingChanges(() => {
+            const read = requestEpisode.current?.read;
+            if (read) cancelRequest();
+            if (read === 'roles') {
+                setRolesState('idle');
+                setSwitchNotice('locator.roles.changed');
+            }
+            const updated = getCachedBinding(uid);
+            if (updated.hit || read === 'status') {
+                setBinding(updated.value);
+                setLoading(false);
+            }
+        });
+        if (!isSwitchPending()) readStatus();
+        return () => { unsubscribe(); cancelRequest(); };
+    }, [cancelRequest, isSwitchPending, open, readStatus, resetSwitcher, uid]);
 
     const toggleScope = useCallback((item: EFTrackerScope) => {
-        setScope((current) => {
-            const next = current.includes(item)
-                ? current.filter((value) => value !== item)
-                : [...current, item];
-            saveScope(next, binding);
-            return next;
-        });
-    }, [binding]);
+        const next = scope.includes(item) ? scope.filter((value) => value !== item) : [...scope, item];
+        setScope(next);
+        saveEFTrackerPreferences({ scope: next });
+    }, [scope]);
 
     const toggleTrackPoints = useCallback((active: boolean) => {
         setTrackPoints(active);
-        saveTrackPoints(active, binding);
-    }, [binding]);
+        saveEFTrackerPreferences({ trackPoints: active });
+    }, []);
 
     const toggleCenterOnPosition = useCallback((active: boolean) => {
         setCenterOnPosition(active);
-        saveCenterOnPosition(active, binding);
-    }, [binding]);
+        const current = readEFTrackerConf();
+        saveEFTrackerPreferences({ centerOnPosition: active });
+        if (active && !current?.centerOnPosition && current?.enabled) {
+            const locator = useLocatorStore.getState();
+            if (locator.viewMode === 'detached') locator.setViewMode('tracking');
+        }
+    }, []);
 
     const handleUnlink = useCallback(async () => {
         if (saving) return;
@@ -257,7 +221,7 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
         try {
             const result = await unlinkEFBinding();
             if (!isCurrent()) return;
-            if (uid) setCachedBinding(uid, result.binding);
+            commitBinding(result.binding, true);
             disableSession();
             onBindingRemoved?.();
             onClose();
@@ -267,65 +231,72 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
         } finally {
             if (isCurrent()) setSaving(false);
         }
-    }, [beginRequest, onBindingRemoved, onClose, saving, t, uid]);
-
-    const commitBinding = (next: EFBindingSummary, notify = false) => {
-        if (uid) setCachedBinding(uid, next);
-        syncTrackerConfBinding(next);
-        setBinding(next);
-        setLoading(false);
-        const changed = !binding || binding.bound !== next.bound || binding.enabled !== next.enabled ||
-            roleKey(binding) !== roleKey(next) || binding.bindingVersion !== next.bindingVersion;
-        if (!next.bound && readEFTrackerConf()?.enabled) disableSession();
-        if (notify || changed) onBindingSwitched?.(next);
-    };
+    }, [beginRequest, commitBinding, onBindingRemoved, onClose, saving, t]);
 
     const loadRoles = async (notice = '') => {
-        const { signal, isCurrent } = beginRequest();
+        if (isSwitchPending()) return;
+        const { signal, isCurrent, finish } = beginRequest('roles');
+        const isProjectionCurrent = captureBindingProjection(uid);
         setMode('switch');
         setRolesState('loading');
-        setSwitchingKey(null);
         setSwitchNotice(notice);
         try {
             const result = await getEFRoles(signal);
             if (!isCurrent()) return;
-            commitBinding(result.binding);
+            finish();
+            if (!isProjectionCurrent() || !commitBinding(result.binding, true)) {
+                setBinding(getCachedBinding(uid).value);
+                setRolesState(roles.length ? 'ready' : 'idle');
+                setSwitchNotice('locator.roles.changed');
+                return;
+            }
             setRoles(result.roles);
             setRolesState('ready');
         } catch (error) {
             if (!isCurrent()) return;
             if (isBindingUnauthorized(error)) openOemAuthModal('login');
             setRolesState('error');
+        } finally {
+            finish();
         }
     };
 
     const refreshRoles = async () => {
-        const { signal, isCurrent } = beginRequest();
+        const { signal, isCurrent, finish } = beginRequest();
         setRefreshing(true);
         setSwitchNotice('');
         try {
             const result = await refreshEFRoles({}, signal);
             if (!isCurrent()) return;
-            commitBinding(result.binding);
+            if (!commitBinding(result.binding, true)) {
+                setSwitchNotice('locator.roles.changed');
+                return;
+            }
             setRoles(result.roles);
             setRolesState('ready');
             if (result.results.some(({ status }) => status === 'unavailable')) {
                 const allUnavailable = result.results.every(({ status }) => status === 'unavailable');
-                setSwitchNotice(t(allUnavailable ? 'locator.roles.refreshFailed' : 'locator.roles.partialRefresh'));
+                setSwitchNotice(allUnavailable ? 'locator.roles.refreshFailed' : 'locator.roles.partialRefresh');
             } else if (result.needsReauth) {
-                setSwitchNotice(t('locator.roles.needsReauth'));
+                setSwitchNotice('locator.roles.needsReauth');
             }
         } catch (error) {
             if (!isCurrent()) return;
             if (isBindingUnauthorized(error)) openOemAuthModal('login');
-            setSwitchNotice(t('locator.roles.refreshFailed'));
+            setSwitchNotice('locator.roles.refreshFailed');
         } finally {
             if (isCurrent()) setRefreshing(false);
+            finish();
         }
     };
 
     const switchRole = async (role: EFBindingRoleSummary) => {
-        const { signal, isCurrent } = beginRequest();
+        if (!uid || role.needsReauth || isSwitchPending()) return;
+        const owner = { uid, sessionVersion: useAuthStore.getState().sessionVersion };
+        const isUICurrent = captureOwner();
+        if (!isUICurrent() || !isSwitchOwnerCurrent(owner)) return;
+        cancelRequest();
+        switchRequest.current = owner;
         setSwitchingKey(roleKey(role));
         setSwitchNotice('');
         try {
@@ -334,38 +305,51 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
                 serverId: role.serverId,
                 roleId: role.roleId,
                 expectedVersion: binding?.bindingVersion,
-            }, signal);
-            if (!isCurrent()) return;
-            commitBinding(result.binding, true);
+            });
+            // The server can commit after this dialog unmounts. The owner still
+            // needs the confirmed selection so the old tracker closes its socket.
+            if (!isSwitchOwnerCurrent(owner)) return;
+            const committed = commitBinding(result.binding, isUICurrent(), true);
+            if (!isUICurrent()) return;
+            if (!committed) {
+                setSwitchNotice('locator.roles.changed');
+                return;
+            }
             setRoles(result.roles);
             setMode('config');
         } catch (error) {
-            if (!isCurrent()) return;
+            if (!isUICurrent()) return;
             if (error instanceof EFBackendError) {
                 if (error.code === 'ENDFIELD_BINDING_VERSION_CONFLICT' || error.code === 'ENDFIELD_ROLE_NOT_FOUND') {
-                    void loadRoles(t('locator.roles.changed'));
+                    switchRequest.current = null;
+                    setSwitchingKey(null);
+                    void loadRoles('locator.roles.changed');
                     return;
                 }
                 if (error.code === 'ENDFIELD_ACCOUNT_REAUTH_REQUIRED') {
                     setRoles((saved) => saved.map((item) => item.accountId === role.accountId ? { ...item, needsReauth: true } : item));
-                    setSwitchNotice(t('locator.roles.needsReauth'));
+                    setSwitchNotice('locator.roles.needsReauth');
                     return;
                 }
             }
             if (isBindingUnauthorized(error)) openOemAuthModal('login');
-            setSwitchNotice(t('locator.roles.switchFailed'));
+            setSwitchNotice('locator.roles.switchFailed');
         } finally {
-            if (isCurrent()) setSwitchingKey(null);
+            if (switchRequest.current === owner) {
+                switchRequest.current = null;
+                if (isUICurrent()) setSwitchingKey(null);
+            }
         }
     };
 
     const back = () => {
+        if (isSwitchPending()) return;
         cancelRequest();
         resetSwitcher();
-        if (loading || switchingKey || refreshing) readStatus();
+        if (loading || refreshing) readStatus();
     };
 
-    const tag = tagFor(binding?.serverName, binding?.provider);
+    const tag = binding?.bound ? tagFor(binding.serverName, binding.provider) : '-';
     const server = binding?.serverName
         || (binding?.serverId !== undefined ? `${t('locator.config.server')} ${binding.serverId}` : '-');
     const name = binding?.nickname || binding?.roleId || '-';
@@ -379,7 +363,10 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
         <Modal
             open={open}
             size="m"
-            onClose={() => { cancelRequest(); onClose(); }}
+            showClose={switchingKey === null}
+            maskClosable={switchingKey === null}
+            closeOnEsc={switchingKey === null}
+            onClose={() => { if (!isSwitchPending()) { cancelRequest(); onClose(); } }}
             title={t(mode === 'switch' ? 'locator.roles.title' : 'locator.config.title')}
             icon={<ConfigIcon />}
             iconScale={0.8}
@@ -398,6 +385,7 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
                                 const active = Boolean(binding?.bound && key === roleKey(binding));
                                 const canReenable = active && binding?.enabled === false;
                                 const meta = [
+                                    tagFor(role.serverName, role.provider),
                                     role.provider.toUpperCase(),
                                     role.serverName || `${t('locator.config.server')} ${role.serverId}`,
                                     role.level > 0 ? `Lv.${role.level}` : '',
@@ -409,7 +397,7 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
                                         type="button"
                                         className={classNames(styles.roleOption, active && styles.roleOptionActive)}
                                         aria-current={active ? 'true' : undefined}
-                                        disabled={refreshing || switchingKey !== null || (active && !canReenable) || (role.needsReauth && !canReenable)}
+                                        disabled={refreshing || switchingKey !== null || (active && !canReenable) || role.needsReauth}
                                         onClick={() => { void switchRole(role); }}
                                     >
                                         <span className={styles.savedRoleName}>
@@ -424,15 +412,16 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
                             })}
                         </div>
                     )}
-                    <div className={styles.bindingError} data-removed={!switchNotice} data-text={switchNotice} aria-live="polite">
-                        {switchNotice}
+                    <div className={styles.bindingError} data-removed={!switchNoticeText} data-text={switchNoticeText} aria-live="polite">
+                        {switchNoticeText}
                     </div>
                     <div className={classNames(profileStyles.profileActions, styles.configActions)}>
                         <EntryButton onClick={() => { void refreshRoles(); }} disabled={rolesState === 'loading' || refreshing || switchingKey !== null}
                             label={t(refreshing ? 'common.loading' : 'locator.roles.refresh')} />
-                        <EntryButton onClick={back} label={t('locator.roles.back')} />
+                        <EntryButton onClick={back} disabled={switchingKey !== null} label={t('locator.roles.back')} />
                         <EntryButton className={profileStyles.profileActionWide}
-                            onClick={() => { cancelRequest(); onChangeBinding(); }} label={t('locator.roles.authorize')} />
+                            onClick={() => { if (!isSwitchPending()) { cancelRequest(); onChangeBinding(); } }}
+                            disabled={switchingKey !== null} label={t('locator.roles.authorize')} />
                     </div>
                 </>) : (<>
                     <div className={styles.roleCard}>

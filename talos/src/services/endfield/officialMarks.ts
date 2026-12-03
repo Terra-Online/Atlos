@@ -2,7 +2,11 @@ import { useMarkerStore } from '@/store/marker';
 import { useUserRecordStore } from '@/store/userRecord';
 import { replacePointProgressFromExternal } from '@/store/history';
 import { useAuthStore } from '@/store/auth';
-import { EFBackendError, getEFBindingStatusFresh, getEFOfficialMarks, isVersionedEFBinding, type EFBindingSelection } from './backendClient';
+import { getBindingSummaryKey, getCachedBinding } from '@/services/cache/backend';
+import { EFBackendError, getEFBindingStatusFresh, getEFOfficialMarks, isVersionedEFBinding, matchesEFBindingSelection,
+    type EFBindingSelection } from './backendClient';
+import { getBindingMutationRevision } from './bindingState';
+import { readEFTrackerConf } from './config';
 
 export type OfficialMarksImportResult = {
     imported: number;
@@ -13,6 +17,8 @@ export type OfficialMarksImportResult = {
 export type OfficialMarksSnapshot = {
     binding: EFBindingSelection;
     owner: { uid: string | null; sessionVersion: number };
+    localBindingRevision: number;
+    cachedBindingKey: string | null;
     localPointIds: string[];
     officialPointIds: string[];
     localUpdatedAt: number;
@@ -36,8 +42,26 @@ export const isOfficialMarksOwnerCurrent = (owner: OfficialMarksSnapshot['owner'
     return current.uid === owner.uid && current.sessionVersion === owner.sessionVersion;
 };
 
+export const isOfficialMarksSnapshotLocalCurrent = (snapshot: OfficialMarksSnapshot): boolean => {
+    if (!isOfficialMarksOwnerCurrent(snapshot.owner) || getBindingMutationRevision() !== snapshot.localBindingRevision) return false;
+    const { uid } = snapshot.owner;
+    if (!uid) return true;
+    const cached = getCachedBinding(uid).value;
+    if (snapshot.cachedBindingKey !== getBindingSummaryKey(cached)) return false;
+    if (cached && (!isVersionedEFBinding(cached) || !matchesEFBindingSelection(cached, snapshot.binding))) return false;
+
+    const config = readEFTrackerConf();
+    if (!config || (config.bindingUid && config.bindingUid !== uid)) return true;
+    // Legacy tracker configs have the role tuple but may predate bindingVersion.
+    return config.baseUrl === snapshot.binding.provider && config.serverId === snapshot.binding.serverId &&
+        config.roleId === snapshot.binding.roleId &&
+        (config.bindingVersion === undefined || config.bindingVersion === snapshot.binding.bindingVersion);
+};
+
 export const loadOfficialMarksSnapshot = async (options: { expectedVersion?: number; signal?: AbortSignal } = {}): Promise<OfficialMarksSnapshot> => {
     const owner = getOfficialMarksOwner();
+    const localBindingRevision = getBindingMutationRevision();
+    const cachedBindingKey = getBindingSummaryKey(getCachedBinding(owner.uid).value);
     const { signal, expectedVersion } = options;
     const response = await getEFOfficialMarks(options);
     signal?.throwIfAborted();
@@ -47,6 +71,8 @@ export const loadOfficialMarksSnapshot = async (options: { expectedVersion?: num
     return {
         binding: { provider, serverId, roleId, bindingVersion },
         owner,
+        localBindingRevision,
+        cachedBindingKey,
         localPointIds: [...useUserRecordStore.getState().activePoints],
         officialPointIds: [...new Set(response.pointIds.map((id) => String(id)).filter(Boolean))],
         localUpdatedAt: useUserRecordStore.getState().updatedAt,
@@ -59,11 +85,10 @@ export const verifyOfficialMarksSnapshotCurrent = async (snapshot: OfficialMarks
     if (signal?.aborted || !isOfficialMarksOwnerCurrent(snapshot.owner)) return false;
     try {
         const { binding } = await getEFBindingStatusFresh(signal);
-        return !signal?.aborted && isOfficialMarksOwnerCurrent(snapshot.owner) && isVersionedEFBinding(binding) &&
-            binding.provider === snapshot.binding.provider && binding.serverId === snapshot.binding.serverId &&
-            binding.roleId === snapshot.binding.roleId && binding.bindingVersion === snapshot.binding.bindingVersion;
+        return !signal?.aborted && isVersionedEFBinding(binding) && matchesEFBindingSelection(binding, snapshot.binding) &&
+            isOfficialMarksSnapshotLocalCurrent(snapshot);
     } catch (error) {
-        if (signal?.aborted || !isOfficialMarksOwnerCurrent(snapshot.owner) || isOfficialMarksBindingChanged(error) ||
+        if (signal?.aborted || !isOfficialMarksSnapshotLocalCurrent(snapshot) || isOfficialMarksBindingChanged(error) ||
             (error instanceof EFBackendError && error.code === 'ENDFIELD_BINDING_NOT_FOUND')) return false;
         throw error;
     }
@@ -103,6 +128,6 @@ export const importOfficial = async (signal?: AbortSignal): Promise<OfficialMark
     if (!isOfficialMarksOwnerCurrent(owner) || !isVersionedEFBinding(binding)) throw bindingChanged();
     const snapshot = await loadOfficialMarksSnapshot({ expectedVersion: binding.bindingVersion, signal });
     if (!await verifyOfficialMarksSnapshotCurrent(snapshot, signal) || signal?.aborted ||
-        !isOfficialMarksOwnerCurrent(owner)) throw bindingChanged();
+        !isOfficialMarksSnapshotLocalCurrent(snapshot)) throw bindingChanged();
     return applyOfficialMarks(snapshot.officialPointIds, snapshot.unresolved);
 };

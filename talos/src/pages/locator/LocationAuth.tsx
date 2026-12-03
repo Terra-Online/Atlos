@@ -4,10 +4,16 @@ import classNames from 'classnames';
 import Modal from '@/component/modal/modal';
 import profileStyles from '@/component/shared/account/profile/profile.module.scss';
 import { useTranslateUI } from '@/locale';
-import { agreePolicy, EFBackendError, readEFTrackerConf, saveEFTrackerConf, type EFTrackerConf } from '@/services/endfield';
+import {
+    agreePolicy, EFBackendError, getBindingMutationRevision, getEFBindingStatusFresh, isEFSessionError,
+    isVersionedEFBinding, matchesEFBindingSelection, readEFTrackerConf, readEFTrackerPreferences, saveEFTrackerConf,
+    type EFBindingSelection, type EFTrackerConf,
+} from '@/services/endfield';
+import { setCachedBinding } from '@/services/cache/backend';
+import { openOemAuthModal } from '@/component/shared/account/authEvents';
 import SklandIcon from '@/assets/images/UI/media/SklandIcon';
 import SkportIcon from '@/assets/images/UI/media/skporticon.svg?react';
-import { currentMode, disableSession } from '@/pages/locator/session';
+import { currentMode, disableSession, syncTrackerConfBinding } from '@/pages/locator/session';
 import { useLocatorStore } from '@/store/locator';
 import { useAuthStore } from '@/store/auth';
 import styles from '@/pages/locator/Locator.module.scss';
@@ -73,38 +79,72 @@ const LocationAuth: React.FC = () => {
             return;
         }
         const config = opened.config;
+        const uid = useAuthStore.getState().sessionUser?.uid;
+        const revision = getBindingMutationRevision();
+        const isTargetCurrent = () => revision === getBindingMutationRevision() && sameTarget(config, readEFTrackerConf());
         setError('');
         setLoading(true);
 
         try {
-            await agreePolicy(config
-                ? {
+            let selection: EFBindingSelection;
+            if (config?.bindingVersion !== undefined) {
+                selection = {
                     provider: inferLocatorAccountModeFromBaseUrl(config.baseUrl),
                     roleId: config.roleId,
                     serverId: config.serverId,
                     bindingVersion: config.bindingVersion,
+                };
+            } else {
+                const { binding } = await getEFBindingStatusFresh();
+                if (!isCurrent()) return;
+                if (!isTargetCurrent()) {
+                    setError(t('locator.roles.changed'));
+                    return;
                 }
-                : undefined);
+                if (!binding.bound || !binding.enabled) {
+                    if (!uid || setCachedBinding(uid, binding)) syncTrackerConfBinding(binding);
+                    clearBanner();
+                    closeAuth();
+                    useLocatorStore.getState().reqBind();
+                    return;
+                }
+                if (!isVersionedEFBinding(binding)) {
+                    setError(t('locator.roles.changed'));
+                    return;
+                }
+                const { provider, roleId, serverId, bindingVersion } = binding;
+                selection = { provider, roleId, serverId, bindingVersion };
+            }
+            const { binding } = await agreePolicy(selection);
             if (!isCurrent()) return;
-            const current = readEFTrackerConf();
-            if (!sameTarget(config, current)) {
+            if (!isTargetCurrent() || !isVersionedEFBinding(binding) || !matchesEFBindingSelection(binding, selection) ||
+                (uid && !setCachedBinding(uid, binding))) {
                 setError(t('locator.roles.changed'));
                 return;
             }
 
-            if (current) {
-                saveEFTrackerConf({
-                    ...current,
-                    enabled: true,
-                    locatorSync: true,
-                });
-                useLocatorStore.getState().setViewMode('tracking');
-            }
-
             clearBanner();
             closeAuth();
+            saveEFTrackerConf({
+                ...readEFTrackerPreferences(),
+                enabled: true,
+                locatorSync: true,
+                baseUrl: selection.provider,
+                roleId: selection.roleId,
+                serverId: selection.serverId,
+                bindingVersion: selection.bindingVersion,
+                bindingUid: uid,
+            });
+            useLocatorStore.getState().setViewMode('tracking');
         } catch (err) {
             if (!isCurrent()) return;
+            if (isEFSessionError(err)) {
+                closeAuth();
+                clearBanner();
+                disableSession();
+                openOemAuthModal('login');
+                return;
+            }
             setError(err instanceof EFBackendError && err.code === 'ENDFIELD_BINDING_MISMATCH'
                 ? t('locator.roles.changed')
                 : err instanceof Error ? err.message : t('locator.errors.authorizationFailed'));

@@ -3,6 +3,7 @@ import { requestJson as requestHttpJson } from '@/services/http/request';
 import type { PositionResponse } from './types';
 import { useAuthStore } from '@/store/auth';
 import { isBindingVersion } from './config';
+import { advanceBindingMutationRevision, getBindingMutationRevision } from './bindingState';
 
 export type EFProvider = 'skland' | 'skport';
 
@@ -63,12 +64,11 @@ export const isVersionedEFBinding = (binding: EFBindingSummary | null | undefine
         && typeof binding.serverId === 'number' && binding.serverId > 0 && Number.isSafeInteger(binding.serverId)
         && isBindingVersion(binding.bindingVersion));
 
-export type AgreeRes = {
-    ok?: true;
-    code?: number;
-    message?: string;
-    timestamp?: string;
-};
+export const matchesEFBindingSelection = (candidate: Partial<EFBindingSelection>, binding: EFBindingSelection): boolean =>
+    candidate.provider === binding.provider && candidate.serverId === binding.serverId &&
+    candidate.roleId === binding.roleId && candidate.bindingVersion === binding.bindingVersion;
+
+export type AgreeRes = { ok: true; binding: EFBindingSummary };
 
 export type EFPositionEnvelope = {
     data: PositionResponse['data'];
@@ -135,16 +135,17 @@ let bindingStatusMemoryCache: {
     expiresAt: number;
     value: EFBindingStatusResponse;
 } | null = null;
-let bindingRevision = 0;
+let bindingMutationSequence = 0;
 
 // Cookie-authenticated reads are reusable only within this identity, session
 // and binding revision. UID alone misses logout/login and A → B → A changes.
 const currentScope = (): Scope => {
     const state = useAuthStore.getState();
-    return { uid: state.sessionUser?.uid ?? null, version: state.sessionVersion, revision: bindingRevision };
+    return { uid: state.sessionUser?.uid ?? null, version: state.sessionVersion, revision: getBindingMutationRevision() };
 };
+const sameSession = (left: Scope, right: Scope): boolean => left.uid === right.uid && left.version === right.version;
 const sameScope = (left: Scope, right: Scope): boolean =>
-    left.uid === right.uid && left.version === right.version && left.revision === right.revision;
+    sameSession(left, right) && left.revision === right.revision;
 const isCurrent = (scope: Scope): boolean => sameScope(scope, currentScope());
 
 export class EFBackendError extends Error {
@@ -160,6 +161,9 @@ export class EFBackendError extends Error {
         this.details = options.details;
     }
 }
+
+export const isEFSessionError = (error: unknown): boolean =>
+    error instanceof EFBackendError && error.status === 401 && (error.code === 'SESSION_REQUIRED' || error.code === 'TOKEN_EXPIRED');
 
 const readApiError = async (response: Response): Promise<EFBackendError> => {
     try {
@@ -195,9 +199,9 @@ export const getEFBindingStatusFresh = (signal?: AbortSignal): Promise<EFBinding
     requestJson(BINDING_API_BASE, '/status', { signal, cache: 'no-store' });
 
 const clearBindingStatusMemoryCache = (): Scope => {
-    bindingRevision += 1;
     bindingStatusMemoryCache = null;
     bindingStatusInFlight = null;
+    advanceBindingMutationRevision();
     return currentScope();
 };
 
@@ -227,8 +231,7 @@ function getEFBindingStatusCached(): Promise<EFBindingStatusResponse> {
         .then((value) => {
             if (isCurrent(scope) && bindingStatusInFlight === pending) {
                 bindingStatusMemoryCache = { scope, expiresAt: Date.now() + BINDING_STATUS_MEMORY_TTL_MS, value };
-            } else if (bindingStatusMemoryCache && bindingStatusMemoryCache.scope.uid === scope.uid
-                && bindingStatusMemoryCache.scope.version === scope.version && isCurrent(bindingStatusMemoryCache.scope)) {
+            } else if (bindingStatusMemoryCache && sameSession(bindingStatusMemoryCache.scope, scope) && isCurrent(bindingStatusMemoryCache.scope)) {
                 // A verified position or mutation superseded this status read while it was in flight.
                 return bindingStatusMemoryCache.value;
             }
@@ -245,11 +248,16 @@ function getEFBindingStatusCached(): Promise<EFBindingStatusResponse> {
 export const getEFRoles = (signal?: AbortSignal): Promise<EFRolesResponse> =>
     requestJson(BINDING_API_BASE, '/roles', { signal, cache: 'no-store' });
 
-const mutateBinding = async <T extends EFBindingStatusResponse>(path: string, body: object, signal?: AbortSignal): Promise<T> => {
+const mutateBinding = async <T extends EFBindingStatusResponse>(path: string, body: object, signal?: AbortSignal, seedStatus = true): Promise<T> => {
+    const mutation = ++bindingMutationSequence;
     const scope = clearBindingStatusMemoryCache();
     try {
         const result = await requestJson<T>(BINDING_API_BASE, path, { method: 'POST', body: JSON.stringify(body), signal });
-        if (isCurrent(scope)) seedBindingStatusMemoryCache(result.binding);
+        const current = currentScope();
+        if (mutation === bindingMutationSequence && sameSession(scope, current)) {
+            clearBindingStatusMemoryCache();
+            if (seedStatus && sameScope(scope, current)) seedBindingStatusMemoryCache(result.binding);
+        }
         return result;
     } catch (error) {
         if (isCurrent(scope)) clearBindingStatusMemoryCache();
@@ -269,39 +277,14 @@ export const exchangeEFToken = (provider: EFProvider, token: string): Promise<{ 
         body: JSON.stringify({ provider, token }),
     });
 
-export const bindEFRole = async (flowId: string, role: { serverId: number; roleId: string }): Promise<{ ok: true; binding: EFBindingSummary }> => {
-    const scope = clearBindingStatusMemoryCache();
-    const result = await requestJson<{ ok: true; binding: EFBindingSummary }>(BINDING_API_BASE, '/bind-role', {
-        method: 'POST',
-        body: JSON.stringify({
-            flowId,
-            serverId: role.serverId,
-            roleId: role.roleId,
-        }),
-    });
-    if (isCurrent(scope)) clearBindingStatusMemoryCache();
-    return result;
-};
+type BindingMutationResponse = { ok: true; binding: EFBindingSummary };
 
-export const disableEFBinding = async (): Promise<{ ok: true; binding: EFBindingSummary }> => {
-    const scope = clearBindingStatusMemoryCache();
-    const result = await requestJson<{ ok: true; binding: EFBindingSummary }>(BINDING_API_BASE, '/disable', {
-        method: 'POST',
-        body: '{}',
-    });
-    if (isCurrent(scope)) clearBindingStatusMemoryCache();
-    return result;
-};
+export const bindEFRole = (flowId: string, role: { serverId: number; roleId: string }): Promise<BindingMutationResponse> =>
+    mutateBinding('/bind-role', { flowId, serverId: role.serverId, roleId: role.roleId }, undefined, false);
 
-export const unlinkEFBinding = async (): Promise<{ ok: true; binding: EFBindingSummary }> => {
-    const scope = clearBindingStatusMemoryCache();
-    const result = await requestJson<{ ok: true; binding: EFBindingSummary }>(BINDING_API_BASE, '/unlink', {
-        method: 'POST',
-        body: '{}',
-    });
-    if (isCurrent(scope)) clearBindingStatusMemoryCache();
-    return result;
-};
+export const disableEFBinding = (): Promise<BindingMutationResponse> => mutateBinding('/disable', {}, undefined, false);
+
+export const unlinkEFBinding = (): Promise<BindingMutationResponse> => mutateBinding('/unlink', {}, undefined, false);
 
 export const agreePolicy = (role?: { roleId?: string; serverId?: number | string; provider?: EFProvider; bindingVersion?: number }): Promise<AgreeRes> =>
     requestJson(LOCATOR_API_BASE, '/agree-policy', {

@@ -1,8 +1,12 @@
 import { useAuthStore } from '@/store/auth';
 import {
+    clearEFTrackerBinding,
+    captureBindingProjection,
     isBindingVersion,
+    isOlderBindingVersion,
     isVersionedEFBinding,
     readEFTrackerConf,
+    readEFTrackerPreferences,
     saveEFTrackerConf,
     type EFBindingSummary,
     type EFRoleOption,
@@ -67,8 +71,9 @@ export const applyRole = (
     accountMode: LocatorAccountMode,
     role: EFRoleOption,
 ): void => {
-    const current = readEFTrackerConf();
-    const cached = getCachedBinding(useAuthStore.getState().sessionUser?.uid).value;
+    const bindingUid = useAuthStore.getState().sessionUser?.uid;
+    const prefs = readEFTrackerPreferences();
+    const cached = getCachedBinding(bindingUid).value;
     const bindingVersion = cached?.provider === accountMode && cached.serverId === role.serverId && cached.roleId === role.roleId &&
         isBindingVersion(cached.bindingVersion)
         ? cached.bindingVersion
@@ -79,33 +84,51 @@ export const applyRole = (
         baseUrl: accountMode,
         roleId: role.roleId,
         serverId: role.serverId,
+        bindingUid,
         bindingVersion,
-        scope: current?.scope?.length ? current.scope : ['balanced'],
-        trackPoints: current?.trackPoints ?? true,
-        centerOnPosition: current?.centerOnPosition ?? false,
-        intervalMs: current?.intervalMs,
+        ...prefs,
+        scope: prefs.scope?.length ? prefs.scope : ['balanced'],
     };
     saveEFTrackerConf(next);
     useLocatorStore.getState().setViewMode('tracking');
 };
 
-const bindingConfig = (binding: EFBindingSummary, current: EFTrackerConf | null): EFTrackerConf | null => {
+const configForOwner = (config: EFTrackerConf | null, uid?: string): EFTrackerConf | null =>
+    config && (!config.bindingUid || config.bindingUid === uid) ? config : null;
+
+const bindingConfig = (binding: EFBindingSummary, current: EFTrackerConf | null, bindingUid?: string): EFTrackerConf | null => {
     if (!binding.bound || !binding.roleId || binding.serverId === undefined) return null;
+    const prefs = current ?? readEFTrackerPreferences();
     return {
-        ...(current ?? { enabled: false, locatorSync: false, scope: ['balanced'], trackPoints: true, centerOnPosition: false }),
+        ...prefs,
+        scope: prefs.scope ?? ['balanced'],
+        enabled: binding.enabled && (current?.enabled ?? false),
+        locatorSync: binding.enabled && (current?.locatorSync ?? false),
         baseUrl: binding.provider ?? current?.baseUrl ?? 'skport',
         roleId: binding.roleId,
         serverId: binding.serverId,
+        bindingUid,
         bindingVersion: isBindingVersion(binding.bindingVersion) ? binding.bindingVersion : undefined,
     };
 };
 
-export const syncTrackerConfBinding = (binding: EFBindingSummary): void => {
+export const syncTrackerConfBinding = (binding: EFBindingSummary): boolean => {
+    const uid = useAuthStore.getState().sessionUser?.uid;
     const current = readEFTrackerConf();
-    const next = bindingConfig(binding, current);
-    if (!next || (current?.baseUrl === next.baseUrl && current.roleId === next.roleId &&
-        current.serverId === next.serverId && current.bindingVersion === next.bindingVersion)) return;
-    saveEFTrackerConf(next);
+    const owned = configForOwner(current, uid);
+    // Legacy tracker tuples have no OEM UID. Their versions cannot order a different user's binding.
+    const ownedVersion = current?.bindingUid === uid ? current?.bindingVersion : undefined;
+    if (binding.bound && (isOlderBindingVersion(binding.bindingVersion, ownedVersion) ||
+        isOlderBindingVersion(binding.bindingVersion, getCachedBinding(uid).value?.bindingVersion))) return false;
+    if (!binding.bound) clearEFTrackerBinding();
+    else {
+        const next = bindingConfig(binding, owned, uid);
+        if (next && !(current?.baseUrl === next.baseUrl && current.roleId === next.roleId &&
+            current.serverId === next.serverId && current.bindingUid === next.bindingUid && current.bindingVersion === next.bindingVersion &&
+            current.enabled === next.enabled && current.locatorSync === next.locatorSync)) saveEFTrackerConf(next);
+    }
+    if (!binding.enabled) useLocatorStore.getState().setViewMode('off');
+    return true;
 };
 
 let activation = 0;
@@ -131,18 +154,24 @@ export const enableSession = async (isOwnerCurrent: () => boolean = () => true, 
     });
     try {
         const cached = getCachedBinding(uid);
+        const current = readEFTrackerConf();
+        const ownedVersion = current?.bindingUid === uid ? current?.bindingVersion : undefined;
         let binding: EFBindingSummary;
-        if (cached.hit && isVersionedEFBinding(cached.value)) {
+        if (cached.hit && isVersionedEFBinding(cached.value) && !isOlderBindingVersion(cached.value.bindingVersion, ownedVersion)) {
             binding = cached.value;
         } else {
+            const isProjectionCurrent = captureBindingProjection(uid);
             ({ binding } = await loadBindingStatus(controller.signal));
-            if (!isCurrent()) return undefined;
-            if (uid) setCachedBinding(uid, binding);
+            if (!isCurrent() || !isProjectionCurrent() || (uid && !setCachedBinding(uid, binding))) return undefined;
         }
 
         if (!isCurrent()) return undefined;
-        const next = bindingConfig(binding, readEFTrackerConf());
-        if (!binding.enabled || !next) return false;
+        if (!binding.enabled) {
+            syncTrackerConfBinding(binding);
+            return false;
+        }
+        const next = bindingConfig(binding, configForOwner(readEFTrackerConf(), uid), uid);
+        if (!next) return false;
         saveEFTrackerConf({ ...next, enabled: true, locatorSync: true });
         useLocatorStore.getState().setViewMode('tracking');
         return true;

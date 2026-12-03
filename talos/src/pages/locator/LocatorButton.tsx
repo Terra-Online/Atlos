@@ -8,7 +8,7 @@ import { OEM_AUTH_DISMISS_EVENT, openOemAuthModal } from '@/component/shared/acc
 import { useAuthStore } from '@/store/auth';
 import { useTranslateUI } from '@/locale';
 import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
-import { isVersionedEFBinding, type EFBindingSummary } from '@/services/endfield';
+import { captureBindingProjection, isVersionedEFBinding, type EFBindingSummary } from '@/services/endfield';
 import { SubregionSwitch } from '@/pages/regSwitch/regSwitch';
 import { useSwitchMenu } from '@/pages/regSwitch/useSwitchMenu';
 import PopoverTooltip from '@/component/popover/popover';
@@ -18,7 +18,7 @@ import LocateCloseIcon from '@/assets/images/UI/locateclose.svg?react';
 import LocateOpenIcon from '@/assets/images/UI/locateopen.svg?react';
 import LocateCurrentIcon from '@/assets/images/UI/locatecurrent.svg?react';
 import ConfigIcon from '@/assets/images/UI/config.svg?react';
-import { disableSession, enableSession } from '@/pages/locator/session';
+import { disableSession, enableSession, syncTrackerConfBinding } from '@/pages/locator/session';
 import { useRequestOwner } from './useRequestOwner';
 import { isBindingUnauthorized, loadBindingStatus } from './bindingStatus';
 import {
@@ -54,7 +54,6 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     const mobileController = useRef<AbortController | null>(null);
     const activationController = useRef<AbortController | null>(null);
     const loginRequested = useRef<number | null>(null);
-    const handledBindReq = useRef(0);
     const uid = sessionUser?.uid;
     const viewMode = useLocatorStore((state) => state.viewMode);
     const bindReq = useLocatorStore((state) => state.bindReq);
@@ -124,12 +123,15 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
         statusController.current = controller;
         const ownerCurrent = captureOwner();
         const request = ++statusRequest.current;
-        const isCurrent = () => !controller.signal.aborted && ownerCurrent() && statusRequest.current === request;
+        const isProjectionCurrent = captureBindingProjection(sessionUser.uid);
+        const isCurrent = () => !controller.signal.aborted && ownerCurrent() && statusRequest.current === request &&
+            isProjectionCurrent();
         if (!isCurrent()) return;
         void loadBindingStatus(controller.signal)
             .then((status) => {
                 if (!isCurrent()) return;
-                setCachedBinding(sessionUser.uid, status.binding);
+                if (!setCachedBinding(sessionUser.uid, status.binding)) return;
+                if (!status.binding.enabled || isVersionedEFBinding(status.binding)) syncTrackerConfBinding(status.binding);
                 setBound(Boolean(status.binding.bound));
             })
             .catch((error: unknown) => {
@@ -177,8 +179,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     }, [mobileExpanded, resetMobileShellScroll]);
 
     useEffect(() => {
-        if (bindReq <= 0 || bindReq === handledBindReq.current) return;
-        handledBindReq.current = bindReq;
+        if (bindReq <= 0 || !useLocatorStore.getState().consumeBindReq()) return;
         setBound(Boolean(getCachedBinding(uid).value?.bound));
         setBindingOpen(true);
         setConfigOpen(false);
@@ -272,12 +273,13 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
         mobileController.current = controller;
         const ownerCurrent = captureOwner();
         const isCurrent = () => !controller.signal.aborted && ownerCurrent();
+        const isProjectionCurrent = captureBindingProjection(sessionUser.uid);
         if (!isCurrent()) return;
         setActionPending(true);
         void loadBindingStatus(controller.signal)
             .then((status) => {
-                if (!isCurrent()) return;
-                setCachedBinding(sessionUser.uid, status.binding);
+                if (!isCurrent() || !isProjectionCurrent() || !setCachedBinding(sessionUser.uid, status.binding)) return;
+                if (!status.binding.enabled || isVersionedEFBinding(status.binding)) syncTrackerConfBinding(status.binding);
                 const isBound = Boolean(status.binding.bound);
                 setBound(isBound);
                 if (isBound) {

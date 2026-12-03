@@ -5,9 +5,15 @@ import ProfileModal from './profile';
 import { cardProfile, deferred, translate as t } from '../../testFixtures';
 import { useProgressSyncStore } from '@/store/progressSync';
 import { useUserRecordStore } from '@/store/userRecord';
+import { useMarkerStore } from '@/store/marker';
+import { useAuthStore } from '@/store/auth';
+import * as history from '@/store/history';
 import { ENDFIELD_BINDING_REQUEST_EVENT, type EndfieldBindingRequestDetail } from '@/store/locator';
 import { setProgressSyncRequestHandler } from '@/component/shared/sync/progressSyncController';
-import { EFBackendError, type OfficialMarksSnapshot } from '@/services/endfield';
+import { EFBackendError, getBindingMutationRevision, getOfficialMarksOwner, saveEFTrackerConf, type OfficialMarksSnapshot } from '@/services/endfield';
+import { setCachedBinding } from '@/services/cache/backend';
+import { getEFBindingStatusFresh, switchEFRole } from '@/services/endfield/backendClient';
+import { applyOfficialMarks, loadOfficialMarksSnapshot, verifyOfficialMarksSnapshotCurrent } from '@/services/endfield/officialMarks';
 import { installResizeObserver } from '../../../../../test-support/browser';
 
 const api = vi.hoisted(() => ({ status: vi.fn(), snapshot: vi.fn<typeof import('@/services/endfield').loadOfficialMarksSnapshot>(),
@@ -28,21 +34,25 @@ vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof i
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(), loadAllMarkers: api.markers }));
 
 const binding = { bound: true, enabled: true, provider: 'skport', serverId: 1, roleId: 'a', bindingVersion: 4 } as const;
-const snapshot: OfficialMarksSnapshot = { binding, owner: { uid: null, sessionVersion: 0 }, localPointIds: ['local', 'both'],
-    officialPointIds: ['official', 'both'], localUpdatedAt: 1000, officialUpdatedAt: null, unresolved: 2 };
+const auth = useAuthStore.getState();
+let snapshot: OfficialMarksSnapshot;
 beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
+    localStorage.clear();
     installResizeObserver();
     useProgressSyncStore.setState(useProgressSyncStore.getInitialState(), true);
     useUserRecordStore.setState(useUserRecordStore.getInitialState(), true);
     api.mobile = false;
-    api.status.mockResolvedValue({ binding });
+    snapshot = { binding, owner: getOfficialMarksOwner(), localBindingRevision: getBindingMutationRevision(), cachedBindingKey: null,
+        localPointIds: ['local', 'both'], officialPointIds: ['official', 'both'], localUpdatedAt: 1000, officialUpdatedAt: null, unresolved: 2 };
+    api.status.mockReset().mockResolvedValue({ binding });
     api.verify.mockReset().mockResolvedValue(true);
-    api.snapshot.mockResolvedValue(snapshot);
+    api.snapshot.mockReset().mockResolvedValue(snapshot);
+    api.apply.mockReset();
     api.markers.mockResolvedValue([]);
 });
-afterEach(() => { cleanup(); setProgressSyncRequestHandler(null); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); useAuthStore.setState(auth, true); setProgressSyncRequestHandler(null); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 function mount(overrides: Partial<ComponentProps<typeof ProfileModal>> = {}) {
@@ -142,7 +152,7 @@ it('imports equal snapshots directly and prevents duplicate requests while an im
     expect(closed).not.toHaveBeenCalled();
 });
 
-it('requests binding with a resumable import and leaves progress untouched until the account is bound', async () => {
+it.each(['equal', 'conflicting'] as const)('resumes an import with %s points after binding and after the profile has closed', async (points) => {
     api.status.mockResolvedValueOnce({ binding: { bound: false, enabled: false } });
     const requests: EndfieldBindingRequestDetail[] = [];
     const listener = (event: Event) => requests.push((event as CustomEvent<EndfieldBindingRequestDetail>).detail);
@@ -155,12 +165,86 @@ it('requests binding with a resumable import and leaves progress untouched until
         expect(requests).toHaveLength(1);
         expect(requests[0].enableLocator).toBe(false);
         expect(api.snapshot).not.toHaveBeenCalled();
-        api.snapshot.mockResolvedValue({ ...snapshot, officialPointIds: snapshot.localPointIds });
+        await tick(325);
+        expect(screen.queryByRole('dialog')).toBeNull();
+        if (points === 'equal') api.snapshot.mockResolvedValue({ ...snapshot, officialPointIds: snapshot.localPointIds });
         await act(async () => requests[0].onBound?.());
-        expect(api.apply).toHaveBeenCalledWith(snapshot.localPointIds, 2);
+        expect(api.verify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ binding }), expect.any(AbortSignal));
+        if (points === 'conflicting') {
+            expect(screen.getByRole('dialog', { name: t('sync.conflict.title') })).toBeTruthy();
+            expect(api.apply).not.toHaveBeenCalled();
+            expect(closed).toHaveBeenCalledOnce();
+        } else {
+            expect(api.apply).toHaveBeenCalledWith(snapshot.localPointIds, 2);
+        }
     } finally {
         window.removeEventListener(ENDFIELD_BINDING_REQUEST_EVENT, listener);
     }
+});
+
+it.each(['direct', 'conflict choice'] as const)('blocks %s apply when a role switch completes before the final status reply', async (entry) => {
+    useAuthStore.getState().setSessionUser({ uid: 'viewer', nickname: 'Viewer' });
+    setCachedBinding('viewer', binding);
+    const config = { enabled: false, locatorSync: false, baseUrl: binding.provider, roleId: binding.roleId,
+        serverId: binding.serverId, bindingVersion: binding.bindingVersion, bindingUid: 'viewer' };
+    saveEFTrackerConf(config);
+    useUserRecordStore.setState({ activePoints: ['local'] });
+    const pointIds = entry === 'direct' ? ['local'] : ['official'];
+    const next = { ...binding, roleId: 'b', bindingVersion: 5 } as const;
+    const final = deferred<Response>();
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    fetch.mockResolvedValueOnce(Response.json({ binding }))
+        .mockResolvedValueOnce(Response.json({ binding, pointIds, markedIds: pointIds, markers: [] }));
+    if (entry === 'conflict choice') fetch.mockResolvedValueOnce(Response.json({ binding }));
+    fetch.mockReturnValueOnce(final.promise).mockResolvedValueOnce(Response.json({ ok: true, binding: next, roles: [] }));
+    vi.stubGlobal('fetch', fetch);
+    api.status.mockImplementation(getEFBindingStatusFresh);
+    api.snapshot.mockImplementation(loadOfficialMarksSnapshot);
+    api.verify.mockImplementation(verifyOfficialMarksSnapshotCurrent);
+    api.apply.mockImplementation(applyOfficialMarks);
+    const replace = vi.spyOn(history, 'replacePointProgressFromExternal');
+    const select = vi.spyOn(useMarkerStore.getState(), 'setSelected');
+
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: t('idcard.profile.importOfficial') }));
+    await act(async () => {});
+    if (entry === 'conflict choice') {
+        await tick(325);
+        const dialog = screen.getByRole('dialog', { name: t('sync.conflict.title') });
+        const label = t('sync.conflict.keepB').replace('{label}', t('sync.conflict.remote'));
+        await act(() => { fireEvent.click(within(dialog).getByRole('button', { name: label })); return Promise.resolve(); });
+    }
+    expect(fetch).toHaveBeenCalledTimes(entry === 'direct' ? 3 : 4);
+    expect(fetch.mock.lastCall?.[0]).toContain('/binding/v1/endfield/status');
+
+    await act(async () => {
+        const switched = await switchEFRole({ provider: next.provider, roleId: next.roleId, serverId: next.serverId, expectedVersion: 4 });
+        expect(switched.binding).toEqual(next);
+        setCachedBinding('viewer', switched.binding);
+        saveEFTrackerConf({ ...config, roleId: next.roleId, bindingVersion: next.bindingVersion });
+    });
+    await act(() => { final.resolve(Response.json({ binding })); return final.promise; });
+
+    expect(api.apply).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(select).not.toHaveBeenCalled();
+    expect(useUserRecordStore.getState().activePoints).toEqual(['local']);
+    expect(screen.getByText(t('locator.errors.officialMarksBindingChanged'))).toBeTruthy();
+});
+
+it('rechecks the local revision when the binding changes after successful server verification', async () => {
+    api.snapshot.mockResolvedValue({ ...snapshot, officialPointIds: snapshot.localPointIds });
+    api.verify.mockImplementationOnce(() => {
+        queueMicrotask(() => saveEFTrackerConf({ baseUrl: 'skland', roleId: 'b', serverId: 2,
+            bindingVersion: 5, enabled: false, locatorSync: false }));
+        return Promise.resolve(true);
+    });
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: t('idcard.profile.importOfficial') }));
+    await act(async () => {});
+    expect(api.verify).toHaveBeenCalledOnce();
+    expect(api.apply).not.toHaveBeenCalled();
+    expect(screen.getByText(t('locator.errors.officialMarksBindingChanged'))).toBeTruthy();
 });
 
 it('keeps local progress unchanged and makes import retryable after a backend failure', async () => {
