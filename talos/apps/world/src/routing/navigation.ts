@@ -17,7 +17,7 @@ export const mapPosition = (context: Context, position: readonly number[]) =>
         levelId: context.level,
         pos: { x: position[0], y: position[1], z: position[2] },
         isOnline: true,
-    });
+    }, 'scene');
 
 /** Keep shared-map position when switching coordinate frames; y remains the authored Unity height. */
 export function rebasePosition(
@@ -32,6 +32,7 @@ export function rebasePosition(
         { x: p.mapX, y: position[1], z: p.mapZ },
         to.region,
         profile,
+        'scene',
     );
     return [q.x, q.y, q.z];
 }

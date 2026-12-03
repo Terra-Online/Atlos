@@ -51,21 +51,26 @@ describe('Wuling locator calibration', () => {
     });
 });
 
-it('rotates Dijiang world coordinates onto the existing OEM floor plan and inverts that rotation', () => {
+it.each([
+    ['locator', -50, 0],
+    ['scene', 0, -50],
+] as const)('places the Dijiang bridge teleporter from %s coordinates and recovers its position', (space, x, z) => {
     const p = convertEFPosition({
         mapId: 'base01_lv001',
         levelId: 'base01_lv001',
-        pos: { x: 0, y: 2.41, z: -50 },
+        pos: { x, y: 2.41, z },
         isOnline: true,
-    });
+    }, space);
     expect(p.mapX).toBeCloseTo(340.2204, 3);
     expect(p.mapZ).toBeCloseTo(-528.2047, 3);
     const world = convertMapMarkerToEFGamePosition(
         { x: 340.2204, y: 2.41, z: -528.2047, subregId: 'DJ_1' },
         'Dijiang',
+        undefined,
+        space,
     );
-    expect(world.x).toBeCloseTo(0, 4);
-    expect(world.z).toBeCloseTo(-50, 4);
+    expect(world.x).toBeCloseTo(x, 4);
+    expect(world.z).toBeCloseTo(z, 4);
     expect(world.y).toBe(2.41);
 });
 

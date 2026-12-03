@@ -21,8 +21,10 @@ type RegionTransform = {
     scaleZ: number;
     offsetX: number;
     offsetZ: number;
-    rotateClockwise90?: boolean;
 };
+
+// Dijiang's live locator axes align with the floor plan. Its authored scene is a quarter turn away.
+type CoordinateSpace = 'locator' | 'scene';
 
 export type RegionProfile = 'VL' | 'WL' | 'WL10' | 'WL2' | 'WL3' | 'WL4' | 'DJ' | 'ES' | 'default';
 
@@ -57,7 +59,6 @@ const REGION_TRANSFORMS: Record<RegionProfile, RegionTransform> = {
         scaleZ: 2.8369668977222067,
         offsetX: 481.07581876506237,
         offsetZ: -528.2046998395613,
-        rotateClockwise90: true,
     },
     ES: {
         scaleX: 2.1236893194106514,
@@ -193,23 +194,20 @@ const resolveSubregionKey = (mapId: string, levelId: string): string | null => {
     return null;
 };
 
-export const convertEFPosition = (payload: PositionResponse['data']): EFLocatorPosition => {
+export const convertEFPosition = (
+    payload: PositionResponse['data'],
+    space: CoordinateSpace = 'locator',
+): EFLocatorPosition => {
     const mapId = normalizeSceneId(payload.mapId);
     const levelId = normalizeSceneId(payload.levelId);
     const profileKey = resolveProfileKey(mapId, levelId);
     const transform = REGION_TRANSFORMS[profileKey] ?? REGION_TRANSFORMS.default;
-    let x = payload.pos.x;
-    let z = payload.pos.z;
-
-    if (transform.rotateClockwise90) {
-        const originalX = x;
-        x = z;
-        z = -originalX;
-    }
+    const { x, z } = payload.pos;
+    const rotate = profileKey === 'DJ' && space === 'scene';
 
     return {
-        mapX: x * transform.scaleX + transform.offsetX,
-        mapZ: z * transform.scaleZ + transform.offsetZ,
+        mapX: (rotate ? z : x) * transform.scaleX + transform.offsetX,
+        mapZ: (rotate ? -x : z) * transform.scaleZ + transform.offsetZ,
         mode: profileKey,
         regionKey: (!mapId && !levelId)
             ? null
@@ -235,6 +233,7 @@ export const convertMapMarkerToEFGamePosition = (
     marker: { id?: string | number; x: number; y: number; z: number; subregId?: string },
     regionKey: string | null | undefined,
     profileOverride?: RegionProfile | null,
+    space: CoordinateSpace = 'locator',
 ): EFGamePosition => {
     let profile = profileOverride ?? resolveLocatorProfile(regionKey, marker.subregId);
     if (marker.subregId === 'WL_9') {
@@ -244,7 +243,7 @@ export const convertMapMarkerToEFGamePosition = (
 
     const x = (marker.x - transform.offsetX) / transform.scaleX;
     const z = (marker.z - transform.offsetZ) / transform.scaleZ;
-    return transform.rotateClockwise90
+    return profile === 'DJ' && space === 'scene'
         ? { x: -z, y: marker.y, z: x }
         : { x, y: marker.y, z };
 };

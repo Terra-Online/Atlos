@@ -128,13 +128,16 @@ it('preserves detachment across renewed HTTP boots and clears telemetry on disab
 
 it('resumes 2D tracking when centering is enabled and follows walking updates after a drag', async () => {
     useRegion.setState({ currentRegionKey: 'Dijiang', currentSubregionKey: null });
-    const base = { ...packet, mapId: 'base01', levelId: 'base01_lv001' };
+    const base = { ...packet, mapId: 'base01', levelId: 'base01_lv001', pos: { x: -50, y: 2.41, z: 0 } };
     api.getPosition.mockResolvedValue({ data: base });
     const map = L.map(document.createElement('div'), { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 3);
     const panTo = vi.spyOn(map, 'panTo');
     const { unmount } = renderHook(() => useLocator(map, false, bindPlanarLocator));
     try {
         await act(() => Promise.resolve());
+        const bridge = useLocatorStore.getState().lastPosition!;
+        expect(bridge.lat).toBeCloseTo(-528.2047, 3);
+        expect(bridge.lng).toBeCloseTo(340.2204, 3);
         act(() => {
             map.fire('moveend');
             map.fire('dragstart');
