@@ -1,55 +1,45 @@
-import type { BinderItem } from './model';
+import type { BinderItem, SelectorItem } from './model';
 
-type Row = { key: string; columns: BinderItem[][] } | { key: string; split: BinderItem };
-
-// Eight compact rows are already over 25rem tall before the header.
-const MIN_SPLIT_ROWS = 8;
-const visibleRows = (item: BinderItem) => item.collapseChildren ? 0 : item.children.length;
-const sharedKeyRank = ({ group }: BinderItem) => group.sharedKey === 'rsch' ? 0 : group.sharedKey === 'ctgr' ? 1 : 2;
-
-function balanceColumns(items: BinderItem[]): BinderItem[][] {
-    const left: BinderItem[] = [];
-    const right: BinderItem[] = [];
-    let leftHeight = 0;
-    let rightHeight = 0;
-    items.sort((a, b) => visibleRows(b) - visibleRows(a) || sharedKeyRank(a) - sharedKeyRank(b));
-
-    for (const item of items) {
-        const height = 1 + visibleRows(item);
-        if (leftHeight <= rightHeight) {
-            left.push(item);
-            leftHeight += height;
-        } else {
-            right.push(item);
-            rightHeight += height;
-        }
-    }
-
-    left.sort((a, b) => sharedKeyRank(a) - sharedKeyRank(b));
-    right.sort((a, b) => sharedKeyRank(a) - sharedKeyRank(b));
-    return leftHeight >= rightHeight ? [left, right] : [right, left];
+interface Section {
+    item: BinderItem;
+    rows: SelectorItem[];
+    continuation?: boolean;
 }
 
-export function computeBinderRows(items: readonly BinderItem[], singleColumn: boolean): Row[] {
-    const visible = items.filter(item => item.visible);
-    if (singleColumn) return [{ key: 'leading', columns: [visible] }];
+// Estimate in rem using the compact selector row, group header, padding and margin.
+// The continuation has its own padding and margin but no header.
+const rowHeight = 3.2;
+const headerHeight = 2.5;
+const groupSpacing = 1.25;
+const childrenPadding = 0.3;
 
-    const rows: Row[] = [];
-    let shortGroups: BinderItem[] = [];
-    let key = 'leading';
-    for (const item of visible) {
-        if (visibleRows(item) < MIN_SPLIT_ROWS) {
-            shortGroups.push(item);
-            continue;
-        }
+function height(item: BinderItem): number {
+    return headerHeight + groupSpacing + (item.collapseChildren ? 0 : childrenPadding + item.children.length * rowHeight);
+}
 
-        // Keep adjacent short groups balanced, then start both halves of a
-        // long group together before filling the next pair of columns.
-        if (shortGroups.length) rows.push({ key, columns: balanceColumns(shortGroups) });
-        rows.push({ key: item.group.id, split: item });
-        shortGroups = [];
-        key = `after:${item.group.id}`;
+export function computeBinderColumns(items: readonly BinderItem[]): Section[][] {
+    const largestFirst = items.filter(item => item.visible).sort((a, b) => height(b) - height(a));
+    const columns: Section[][] = [[], []];
+    const heights = [0, 0];
+    for (const item of largestFirst) {
+        const column = heights[0] <= heights[1] ? 0 : 1;
+        columns[column].push({ item, rows: item.children });
+        heights[column] += height(item);
     }
-    if (shortGroups.length) rows.push({ key, columns: balanceColumns(shortGroups) });
-    return rows;
+
+    // Pack whole groups first. Only their residual height difference needs
+    // balancing, so the tail goes below the complete groups in the other column.
+    const taller = heights[0] >= heights[1] ? 0 : 1;
+    const shorter = 1 - taller;
+    const longest = columns[taller][0];
+    if (!longest || longest.item.collapseChildren) return columns;
+    const difference = heights[taller] - heights[shorter];
+    const tailSize = Math.min(longest.rows.length - 1,
+        Math.round((difference - groupSpacing - childrenPadding) / (2 * rowHeight)));
+    if (tailSize < 1) return columns;
+
+    const tail = longest.rows.slice(-tailSize);
+    longest.rows = longest.rows.slice(0, -tailSize);
+    columns[shorter].push({ item: longest.item, rows: tail, continuation: true });
+    return [columns[taller], columns[shorter]];
 }

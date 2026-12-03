@@ -87,7 +87,7 @@ export const SidebarFilters = memo(function SidebarFilters({ preparedCount, colu
                         <SegmentedControl options={options} value={binderData.sharedKey} aria-label={`${indexLabel} (${title})`}
                             onChange={value => setSelectedIndexes(previous => ({ ...previous, [category]: value }))} />
                     </div>
-                    {binders.length > 0 && <BinderColumns items={binders} mobile={mobile} singleColumn={columns < 3} />}
+                    {binders.length > 0 && <BinderColumns items={binders} />}
                     {items.length > 0 && <div className={styles.remainingSection} style={{ gridTemplateColumns: `var(--mark-filter-columns, repeat(${columns}, minmax(0, 1fr)))` }}>
                         {renderRows(items)}
                     </div>}

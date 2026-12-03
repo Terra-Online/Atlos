@@ -12,24 +12,18 @@ import useRegion from '@/store/region';
 
 interface MarkBinderProps {
     item: BinderItem;
-    mobile?: boolean;
-    splitChildren?: boolean;
+    rows?: SelectorItem[];
+    continuation?: boolean;
 }
 
 type StyleVars = CSSProperties & {
     '--progress-percentage'?: string;
 };
 
-const MarkBinder = ({ item, mobile = false, splitChildren = false }: MarkBinderProps) => {
+const MarkBinder = ({ item, rows = item.children, continuation = false }: MarkBinderProps) => {
     const { group, name: displayName, count: { total, collected }, children, collapseChildren, visible } = item;
     const layoutVersion = useLayoutVersion();
     const currentRegion = useRegion(state => state.currentRegionKey);
-    const childColumns = useMemo(() => {
-        if (!splitChildren) return [children];
-        // The leading column uses its first row for the group header.
-        const midpoint = Math.floor(children.length / 2);
-        return [children.slice(0, midpoint), children.slice(midpoint)];
-    }, [children, splitChildren]);
     const typeKeys = useMemo(() => children.map(child => child.typeInfo.key), [children]);
     const allActive = useMarkerStore(state => typeKeys.length > 0 && typeKeys.every(key => state.filter.includes(key)));
     const renderedSignature = typeKeys.join(',');
@@ -63,16 +57,19 @@ const MarkBinder = ({ item, mobile = false, splitChildren = false }: MarkBinderP
     const progressPct = total > 0 ? Math.round((collected / total) * 100) : 0;
 
     return (
-        // All visual effects + click handler on the entire wrap
         <div
-            className={`${styles.binderWrap} ${splitChildren ? styles.split : ''} ${allActive ? styles.active : ''} ${isComplete ? styles.completed : ''}`}
+            className={`${styles.binderWrap} ${allActive ? styles.active : ''} ${isComplete ? styles.completed : ''}`}
             style={{ '--progress-percentage': `${progressPct}%` } as StyleVars}
             onClick={handleToggleAll}
+            role="group"
+            aria-label={displayName}
             data-binder-wrap="true"
+            data-binder-id={group.id}
+            data-binder-split={rows.length < children.length || undefined}
+            data-binder-continuation={continuation || undefined}
             data-active={allActive ? 'true' : 'false'}
         >
-            {/* Header: layout only, click bubbles up to wrap */}
-            <div
+            {!continuation && <div
                 className={`${styles.binderItem} ${iconKey ? '' : styles.textHeader}`}
                 data-binder-keys={renderedSignature}
             >
@@ -90,13 +87,13 @@ const MarkBinder = ({ item, mobile = false, splitChildren = false }: MarkBinderP
                 </span>}
                 <span className={styles.binderName}>{displayName}</span>
                 <span className={styles.binderStat}>{collected}/{total}</span>
-            </div>
+            </div>}
             {/* Children: stop propagation so child selector clicks don't also trigger wrap */}
-            {!collapseChildren && childColumns.map((column, index) => (
-                <div key={index} className={`${styles.binderChildren} ${mobile ? styles.mobileChildren : ''}`} onClick={(e) => e.stopPropagation()}>
-                    <SelectorRows items={column} columns={mobile ? 2 : 1} compact renderItem={renderChild} />
+            {!collapseChildren && (
+                <div className={styles.binderChildren} onClick={(e) => e.stopPropagation()}>
+                    <SelectorRows items={rows} columns={1} compact renderItem={renderChild} />
                 </div>
-            ))}
+            )}
         </div>
     );
 };

@@ -1,4 +1,4 @@
-import { test, expect, browserUser } from './fixtures.mjs';
+import { test, expect, browserUser, expectRankBinderColumns } from './fixtures.mjs';
 import { seedContributions } from './services.mjs';
 import { expectContributionViewport } from './hub.mjs';
 
@@ -34,7 +34,7 @@ test('TEST-BROWSER-MOBILE-MAP-001 search expands the drawer and Enter preserves 
     await attachment(page, testInfo, 'mobile-map-detail');
 });
 
-test('TEST-BROWSER-MOBILE-BINDER-001 switching enemy groups by touch keeps the drawer expanded and groups in a single column', async ({ page }) => {
+test('TEST-BROWSER-MOBILE-BINDER-001 switching to Rank by touch keeps the drawer expanded and continues the group across two columns', async ({ page }) => {
     await page.addInitScript(() => {
         localStorage.setItem('talos:locale', 'zh-CN');
         localStorage.setItem('ui-prefs', JSON.stringify({ state: { theme: 'dark', sidebarOpen: true, prefsSidebarEnabled: true }, version: 1 }));
@@ -54,9 +54,12 @@ test('TEST-BROWSER-MOBILE-BINDER-001 switching enemy groups by touch keeps the d
     await expect(faction).toBeChecked();
     await expect(drawer).toHaveAttribute('data-snap', '2');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await expect(category.locator('[data-binder-keys]').first()).toBeVisible();
-    expect(await category.locator('[data-binder-wrap]').evaluateAll(groups =>
-        groups.every(group => group.querySelectorAll('[data-sidebar-rows]').length <= 1))).toBe(true);
+    await expect(category.locator('[data-binder-column]')).toHaveCount(2);
+    const rank = category.getByRole('radio', { name: '敌人级别' });
+    await rank.tap();
+    await expect(rank).toBeChecked();
+    await expect(drawer).toHaveAttribute('data-snap', '2');
+    await expectRankBinderColumns(category);
 });
 
 test('TEST-BROWSER-MOBILE-SIDEBAR-001 cards reflow into full columns when the drawer narrows', async ({ page }, testInfo) => {
