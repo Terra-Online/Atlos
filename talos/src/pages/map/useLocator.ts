@@ -13,6 +13,7 @@ import {
     getEFPosition,
     getEFTrackerBindingKey,
     invalidateBindingStatusMemoryCache,
+    isBindingVersion,
     isEFSessionError,
     isOlderBindingVersion,
     isVersionedEFBinding,
@@ -197,8 +198,9 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
         let stopConfirmation: (() => void) | undefined;
         const matchesLiveCache = (cached: EFBindingSummary | null): boolean => {
             if (!cached) return true;
-            if (!cached.bound || !cached.enabled) return false;
-            if (isOlderBindingVersion(cached.bindingVersion, config.bindingVersion)) return true;
+            if (!cached.bound) return false;
+            if (isBindingVersion(cached.bindingVersion) && isOlderBindingVersion(cached.bindingVersion, config.bindingVersion)) return true;
+            if (!cached.enabled) return false;
             return (
                 cached.provider === config.baseUrl &&
                 cached.roleId === config.roleId &&
@@ -378,6 +380,15 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 setConfigVersion((version) => version + 1);
             };
 
+            const reconcileFailedRestart = () => {
+                const live = readEFTrackerConf();
+                if (!live?.enabled || (live.bindingUid && live.bindingUid !== uid) || getEFTrackerBindingKey(live, ownerVersion) !== binding) {
+                    setConfigVersion((version) => version + 1);
+                    return;
+                }
+                useLocatorStore.getState().setViewMode('off');
+            };
+
             const reconcileSuperseded = async (): Promise<void> => {
                 if (reconcilingSuperseded || !isCurrentSession()) return;
                 reconcilingSuperseded = true;
@@ -392,7 +403,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                     applyFreshReconciliation(next, isProjectionCurrent);
                 } catch (error) {
                     if (isCurrentRequest(signal) && !stopForSiteSession(error)) {
-                        setConfigVersion((version) => version + 1);
+                        reconcileFailedRestart();
                     }
                 } finally {
                     reconcilingSuperseded = false;
@@ -431,7 +442,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 } catch (error) {
                     if (isCurrentRequest(signal) && !stopForSiteSession(error)) {
                         if (isLiveBindingCurrent()) disableAfterMismatch();
-                        else setConfigVersion((version) => version + 1);
+                        else reconcileFailedRestart();
                     }
                 }
             };
@@ -513,7 +524,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                     } catch (statusError) {
                         if (isCurrentRequest(signal) && !onBindingError(statusError)) {
                             if (isLiveBindingCurrent()) disableAfterMismatch();
-                            else setConfigVersion((version) => version + 1);
+                            else reconcileFailedRestart();
                         }
                         return;
                     }

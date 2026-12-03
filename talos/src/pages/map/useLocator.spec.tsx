@@ -680,3 +680,37 @@ it('reconciles a delayed ENDFIELD_BINDING_NOT_FOUND against a newer cross-tab sw
     expect(getCachedBinding('fixture').value).toEqual(switched);
     expect(readEFTrackerConf()).toMatchObject({ baseUrl: 'skland', roleId: 'b', bindingVersion: 4 });
 });
+
+it('ignores a strictly older disabled cache entry when enabled tracking holds a newer version', async () => {
+    const olderDisabled: EFBindingSummary = { ...other, enabled: false, bindingVersion: 2 };
+    const newerActive: EFBindingSummary = { ...active, bindingVersion: 3 };
+    const pendingStatus = deferred<{ binding: EFBindingSummary }>();
+    setCachedBinding('fixture', olderDisabled);
+    saveEFTrackerConf({ ...config, bindingVersion: 3, bindingUid: 'fixture' });
+    api.getPosition.mockResolvedValueOnce(snapshot(packet, newerActive, 'ticket-a3'));
+    api.freshStatus.mockReturnValueOnce(pendingStatus.promise);
+
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+
+    expect(api.freshStatus).not.toHaveBeenCalled();
+    expect(api.getPosition).toHaveBeenCalledOnce();
+    expect(useLocatorStore.getState().lastPosition).toMatchObject({ gameX: 12 });
+    expect(getCachedBinding('fixture').value).toEqual(newerActive);
+});
+
+it('stops without looping when superseded fresh status fails and tracker config is unchanged', async () => {
+    const sameVersionDisabled: EFBindingSummary = { ...active, enabled: false };
+    setCachedBinding('fixture', sameVersionDisabled);
+    saveEFTrackerConf({ ...config, bindingUid: 'fixture' });
+    api.getPosition.mockResolvedValueOnce(snapshot());
+    api.freshStatus.mockRejectedValueOnce(new EFBackendError('unavailable', { status: 503, code: 'ENDFIELD_POSITION_UPSTREAM_UNAVAILABLE' }));
+
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+
+    expect(api.getPosition).toHaveBeenCalledOnce();
+    expect(api.freshStatus).toHaveBeenCalledOnce();
+    expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, viewMode: 'off' });
+    expect(getCachedBinding('fixture').value).toEqual(sameVersionDisabled);
+});
