@@ -269,6 +269,7 @@ def plan_faces(layout, output, limit, only, project_root, config, seed):
     for region in layout['base']:
         originals = {}
         shared = set()
+        coverage_by_cmap = {}
         for face in [*FACES, *(['h'] if region != 'JP' else [])]:
             selected = not only or f'{region}-{face}' in only
             if face == 'h' and not selected:
@@ -279,7 +280,17 @@ def plan_faces(layout, output, limit, only, project_root, config, seed):
             expected = sources[key] if face in FACES else sources.get(key)
             source_hash = verify_source(source, expected, region, face)
             with TTFont(io.BytesIO(source), lazy=True) as font:
-                coverage = set(font.getBestCmap())
+                # Weights with identical cmap tables share coverage, even
+                # though each original has its own digest and shard signatures.
+                cmap = font.getTableData('cmap')
+                coverage = coverage_by_cmap.get(cmap)
+                if coverage is None:
+                    # Only the cmap keys matter here. Synthetic names avoid
+                    # reading the CFF or post glyph names to get those keys.
+                    names = [f'glyph{gid:05d}' for gid in range(1, font['maxp'].numGlyphs)]
+                    font.setGlyphOrder(['.notdef', *names])
+                    coverage = frozenset(font.getBestCmap())
+                    coverage_by_cmap[cmap] = coverage
             if face in FACES:
                 shared.update(coverage)
             if selected:

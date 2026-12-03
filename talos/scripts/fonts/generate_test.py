@@ -174,6 +174,38 @@ class ShardGenerationTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Original font changed'):
                 generate_cn(directory, output, layout)
 
+    def test_coverage_planning_checks_each_original_with_a_shared_cmap(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sources = write_cn_originals(root)
+            regular = generate.source_path('CN', 'r', root)
+            with TTFont(regular) as font:
+                # Give Regular a different best cmap with a supplementary
+                # character. The other weights still have their shared map.
+                FontBuilder(font=font).setupCharacterMap({65: 'A', 0x20000: 'custom_one'})
+                font.save(regular)
+            sources['CN-r'] = hashlib.sha256(regular.read_bytes()).hexdigest()
+            layout = {
+                'version': 'v1',
+                'packing': {'target': 1024, 'minimum': 512, 'maximum': 1536},
+                'base': {'CN': 'A一𠀀'},
+                'sources': sources,
+            }
+            output = root / 'out'
+            parts = generate_cn(root, output, layout)
+            with TTFont(output / parts['base']['file']) as font:
+                self.assertEqual(set(font.getBestCmap()), {65, 0x20000})
+
+            bold = generate.source_path('CN', 'b', root)
+            demi = generate.source_path('CN', 'db', root)
+            with TTFont(demi) as font:
+                font['head'].fontRevision += 1
+                font.save(demi)
+            with TTFont(bold) as first, TTFont(demi) as second:
+                self.assertEqual(first.getTableData('cmap'), second.getTableData('cmap'))
+            with self.assertRaisesRegex(RuntimeError, 'Original font changed: CN/db'):
+                generate_cn(root, output, layout)
+
     def test_index_out_writes_exact_generated_index(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
