@@ -1,0 +1,74 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { isMainThread, Worker, workerData } from 'node:worker_threads';
+
+// The staged output is empty. Most releases have tens of thousands of
+// regular files; keep four copy operations in flight on the libuv I/O pool.
+async function copyPublic(source, output, target) {
+    const entries = fs.readdirSync(source, { recursive: true, withFileTypes: true });
+    const mode = fs.constants.COPYFILE_FICLONE;
+    if (entries.some((entry) => !entry.isFile() && !entry.isDirectory())) {
+        return fs.promises.cp(source, output, { recursive: true, dereference: true, mode });
+    }
+    const files = [];
+    const directories = [];
+    // Vite removes the other site's point-page directory in writeBundle.
+    const excluded = path.join(source, 'seo', 'points', target === 'r2' ? 'oss' : 'r2');
+    const prefix = excluded + path.sep;
+    for (const entry of entries) {
+        const from = path.join(entry.parentPath, entry.name);
+        if (from.startsWith(prefix) || (from === excluded && entry.isDirectory())) continue;
+        const to = path.join(output, path.relative(source, from));
+        if (entry.isDirectory()) {
+            fs.mkdirSync(to, { recursive: true });
+            directories.push([to, fs.statSync(from).mode]);
+        } else {
+            files.push([from, to]);
+        }
+    }
+    const pending = files.values();
+    const copyFiles = async () => {
+        for (const [from, to] of pending) await fs.promises.copyFile(from, to, mode);
+    };
+    await Promise.all(Array.from({ length: 4 }, copyFiles));
+    // Restore read-only directory modes after their children are in place.
+    for (const [dir, permissions] of directories.reverse()) fs.chmodSync(dir, permissions);
+}
+
+if (!isMainThread) {
+    await copyPublic(workerData.source, workerData.output, workerData.target);
+} else {
+    const { build } = await import('vite');
+    const output = process.argv[2];
+    // The caller owns a new staging directory. Never overlay a previous site.
+    fs.mkdirSync(output);
+    let copy;
+    try {
+        await build({
+            build: { outDir: output },
+            plugins: [{
+                name: 'atlos-staged-public',
+                enforce: 'post',
+                config(config) {
+                    if (config.publicDir === false || config.build?.copyPublicDir === false) return;
+                    const source = path.resolve(config.root || process.cwd(), config.publicDir || 'public');
+                    if (!fs.existsSync(source)) return;
+                    // Rollup can transform sources while the complete public tree
+                    // is copied. Its generated assets still win any name collisions.
+                    const worker = new Worker(new URL(import.meta.url), {
+                        workerData: { source, output, target: process.env.BUILD_TARGET },
+                    });
+                    copy = new Promise((resolve, reject) => {
+                        worker.once('error', reject);
+                        worker.once('exit', (code) => code ? reject(new Error('Public directory copy failed')) : resolve());
+                    });
+                    copy.catch(() => {}); // Observed by both generateBundle and finally.
+                    return { build: { emptyOutDir: false, copyPublicDir: false } };
+                },
+                generateBundle() { return copy; },
+            }],
+        });
+    } finally {
+        await copy;
+    }
+}

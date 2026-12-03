@@ -74,6 +74,13 @@ export function openMapPoint(point: IMarkerData, content?: MarkerContentTarget):
 
 export function registerSurfacePointNavigation(navigate: (target: SharedPointTarget) => void): () => void {
     surfacePointNavigation = navigate;
+    // The sidebar can submit a search while the Layers chunk is still loading.
+    const pending = pendingNavigation;
+    if (pending?.kind === 'point') queueMicrotask(() => {
+        if (surfacePointNavigation !== navigate || pendingNavigation !== pending) return;
+        pendingNavigation = null;
+        navigate(pending.target);
+    });
     return () => {
         if (surfacePointNavigation === navigate) surfacePointNavigation = null;
     };
@@ -210,7 +217,10 @@ const flushPendingNavigation = async (): Promise<void> => {
 export const registerSharedPointMapCore = (mapCore: MapCore): (() => void) => {
     finishCameraMove?.();
     mapCoreRef = mapCore;
-    void flushPendingNavigation();
+    // A StrictMode mount can replace the first core before its region load completes.
+    if (pendingNavigation) queueMicrotask(() => {
+        if (mapCoreRef === mapCore) void flushPendingNavigation();
+    });
     return () => {
         if (mapCoreRef !== mapCore) return;
         mapCoreRef = null;
@@ -226,19 +236,24 @@ export const registerSharedPointMapCore = (mapCore: MapCore): (() => void) => {
  */
 export const getSharedPointMapCore = (): MapCore | null => mapCoreRef;
 
-export const navigateToSharedPoint = (target: SharedPointTarget): void => {
+export const navigateToPlanarPoint = (target: SharedPointTarget): void => {
     beginNavigation();
-    const normalizedTarget = normalizeTarget(target);
-    if (surfacePointNavigation) {
-        surfacePointNavigation(normalizedTarget);
-        return;
-    }
     const regionStore = useRegion.getState();
-    if (regionStore.currentRegionKey !== normalizedTarget.regionKey) {
-        regionStore.setCurrentRegion(normalizedTarget.regionKey);
+    if (regionStore.currentRegionKey !== target.regionKey) {
+        regionStore.setCurrentRegion(target.regionKey);
     }
-    pendingNavigation = { kind: 'point', target: normalizedTarget };
+    pendingNavigation = { kind: 'point', target };
     void flushPendingNavigation();
+};
+
+export const navigateToSharedPoint = (target: SharedPointTarget): void => {
+    const normalized = normalizeTarget(target);
+    if (surfacePointNavigation) {
+        beginNavigation();
+        surfacePointNavigation(normalized);
+    } else {
+        navigateToPlanarPoint(normalized);
+    }
 };
 
 export const navigateToSharedLocation = (target: SharedLocationTarget): void => {

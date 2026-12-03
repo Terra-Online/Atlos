@@ -36,8 +36,12 @@ for (const source of ['clips', 'satellite']) {
   }
   const payload = { version: 1, regions: Object.fromEntries(regions.map((region) => [region, allCoverage[region]])) };
   const serialized = `${JSON.stringify(payload)}\n`;
-  if (checkOnly) {
-    if (await fs.readFile(outputPath, 'utf8') !== serialized) {
+  const current = await fs.readFile(outputPath, 'utf8').catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (checkOnly || current === serialized) {
+    if (current !== serialized) {
       throw new Error(`${source} coverage snapshot is stale. Run pnpm data tile-coverage.`);
     }
     console.log(`[tile-coverage] ${source} snapshot is current (${files.length} files scanned).`);

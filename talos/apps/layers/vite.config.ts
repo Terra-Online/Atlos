@@ -17,6 +17,7 @@ import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
+import { buildSourcemaps } from '../../scripts/lib/build-sourcemaps.mjs';
 import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import enUI from '../../src/locale/data/ui/en-US.json';
 import zhUI from '../../src/locale/data/ui/zh-CN.json';
@@ -121,10 +122,13 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     return {
         base: building ? base : '/',
         publicDir: building ? false : undefined,
-        build: { emptyOutDir: true },
+        build: { emptyOutDir: true, reportCompressedSize: false },
+        // Keep Sass compilation off the thread running Rollup's module graph.
+        css: building ? { preprocessorMaxWorkers: 2 } : undefined,
         plugins: [
             faviconPlugin(),
             bundleReport('layers'),
+            buildSourcemaps(),
             planarAssetsPlugin(base),
             sharedAssetsPlugin(assetsHost),
             {
@@ -147,7 +151,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
             }),
             fontShardsPlugin(),
             react(),
-            svgr(),
+            svgr({ esbuildOptions: { sourcemap: false } }),
             ...(catalog
                 ? [
                       viteStaticCopy({

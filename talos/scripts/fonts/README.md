@@ -45,9 +45,11 @@ parameters, and archive fallback seed. A source font change requires a
 deliberate layout/version update. Generation never writes the tracked layout.
 For diagnostics, use `python3 scripts/fonts/generate.py --output <directory>`
 with optional `--face` and `--limit`. The generator computes current tiers by
-default or accepts them as JSON via `--tiers`.
+default or accepts them as JSON via `--tiers`. It schedules missing shards in
+small batches, using up to 12 workers based on the available CPUs. Use `-j 1`
+for serial generation or `-j N` to set a different worker limit.
 
-Each shard cache entry includes the source digest, generator digest and
+Each shard cache entry includes the source digest, encoder digest and
 subsetting configuration, fontTools and Brotli versions, and sorted codepoints.
 Cached WOFF2 bytes are verified and unchanged shards keep their URLs. Adding a
 UI character from fixed `full*` buckets changes only `base` and its donor
@@ -57,6 +59,29 @@ historical releases. The build emits only the current manifest and referenced
 shards.
 Manifest parts share one interned coverage map for both selection and
 `unicode-range`. Older manifests with a redundant `range` field remain readable.
+
+## Private seed
+
+`pnpm data fonts` and `pnpm build` automatically look for a seed under
+`originData/font-shard-seeds/v1/<fontTools>_<Brotli>/` when generating shards.
+The generator checks the local cache first, then validates each seed shard
+against the current original font, glyphs, encoder, and content hash. Missing,
+damaged, or outdated shards fall back to encoding. Seed recovery requires the
+original fonts and the Python toolchain.
+
+To prepare a seed from a machine with private assets, run from `talos` with
+the same `python3` the build uses.
+
+```sh
+toolchain=$(python3 -c 'import fontTools, brotli; print(fontTools.__version__, brotli.__version__, sep="_")')
+python3 scripts/fonts/generate.py --seed .cache/font-shards/v1 \
+  --output "originData/font-shard-seeds/v1/$toolchain"
+```
+
+Distribute `originData/font-shard-seeds/` with the private assets and copy it
+to the same location on the new checkout. Include the hidden `.<region>-<face>.json`
+files and their WOFF2 files. Git ignores the seed directory. Build output is
+assembled from the current verified manifests in `.cache/font-shards/v1/`.
 
 ## Runtime contract
 

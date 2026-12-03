@@ -1,3 +1,6 @@
+import { finishTasks } from './task-runner.mjs';
+import { prepareDerivedData } from './lib/prepared-data.mjs';
+
 const scripts = {
     overrides: 'validate-marker-overrides.mjs',
     intel: 'validate-intel-data.mjs',
@@ -13,17 +16,15 @@ const scripts = {
 
 export const dataTask = async (runner, name = 'check') => {
     if (name === 'prepare') {
-        for (const task of [
-            'overrides',
-            'tile-coverage',
-            'marker-stats',
-            'marker-lookup',
-            'marker-diff',
-            'search-index',
-            'relink-preview',
-        ]) {
-            await dataTask(runner, task);
-        }
+        const validated = dataTask(runner, 'overrides');
+        const generate = async (task) => {
+            await validated;
+            return dataTask(runner, task);
+        };
+        await finishTasks([
+            ...['tile-coverage', 'marker-stats', 'marker-lookup', 'marker-diff'].map(generate),
+            prepareDerivedData(runner, generate),
+        ]);
     } else if (name === 'check') {
         for (const task of ['overrides', 'intel', 'locale'])
             await dataTask(runner, task);
@@ -140,7 +141,10 @@ export const checkDataAndTypes = async (runner, prepared = false) => {
 };
 
 export const check = async (runner, prepared = false) => {
-    await checkDataAndTypes(runner, prepared);
-    await lint(runner);
-    await test(runner);
+    if (!prepared) await prepareTypes(runner);
+    await finishTasks([
+        checkDataAndTypes(runner, true),
+        lint(runner),
+        test(runner),
+    ]);
 };

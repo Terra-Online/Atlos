@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEffectiveMarkers } from './marker-data.mjs';
+import { writeGeneratedText } from './lib/generated-text.mjs';
 import { deduplicateMarkersByPositionAndType } from '../src/data/marker/deduplication.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -71,5 +72,5 @@ for (const [regionKey, regionConfig] of Object.entries(regions)) {
   stats.region[regionKey] = regionCounts;
 }
 
-fs.writeFileSync(outputPath, `${JSON.stringify(stats, null, 2)}\n`);
-console.log(`[marker-stats] wrote ${path.relative(root, outputPath)}`);
+const changed = await writeGeneratedText(outputPath, `${JSON.stringify(stats, null, 2)}\n`);
+console.log(`[marker-stats] ${changed ? 'wrote' : 'verified'} ${path.relative(root, outputPath)}`);

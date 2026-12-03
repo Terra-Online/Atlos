@@ -28,6 +28,14 @@ import {
 import { pathExists } from './seo/io.mjs';
 
 async function build() {
+  if (shouldBuildPreviewOnly) {
+    const { markers } = await loadPoints();
+    await writePreviewFile(markers);
+    console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);
+    console.log(`[seo] wrote point previews=${markers.length} to ${path.relative(ROOT, workerPreviewFile)}`);
+    return;
+  }
+
   await configureSharpFonts();
   const sharedOgFingerprints = await collectFingerprints([
     MAP_PATTERN_FILE,
@@ -45,13 +53,6 @@ async function build() {
   const previousOgState = await loadBuildState(SEO_OG_STATE_FILE);
 
   const { markers, allMarkerTokens } = await loadPoints();
-
-  if (shouldBuildPreviewOnly) {
-    await writePreviewFile(markers);
-    console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);
-    console.log(`[seo] wrote point previews=${markers.length} to ${path.relative(ROOT, workerPreviewFile)}`);
-    return;
-  }
 
   if (!shouldBuildImagesOnly) {
     await fs.mkdir(SEO_OUT_DIR, { recursive: true });

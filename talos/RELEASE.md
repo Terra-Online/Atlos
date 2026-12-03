@@ -19,16 +19,20 @@ pnpm deploy:org --channel beta
 pnpm deploy:all --dry-run
 ```
 
-`deploy:all` prepares data and each app's fonts once, generates OG by default,
+`deploy:all` prepares data and fonts once, generates OG by default,
 then builds/publishes both complete sites in parallel. CN publishes OSS and
 replaces the server's `dist/`. ORG publishes R2 and packages/deploys Pages.
 Only after both sites succeed does it deploy relink. Single-site deployment
 does not deploy shared Workers; search Worker publishing remains explicit.
 
 `--skip-og` (alias `--skip-seo-og`) disables both generation and upload,
-including old OG output. `--skip-subset` (alias `--skip-subset-fonts`) skips
-all font pipelines. `--skip-intel` explicitly omits Intel and its Pages routes;
-the main site and user hub remain required.
+including old OG output. `--skip-subset` and `--skip-subset-fonts` are legacy
+no-ops. Builds verify the fonts they emit. `--skip-intel` explicitly omits
+Intel and its Pages routes. The main site and user hub remain required.
+
+Release preparation reuses the generated search index and relink previews
+when their inputs and output files match. Use `pnpm data search-index` or
+`pnpm data relink-preview` to regenerate either output directly.
 
 Deployment checks data and complete artifacts. Types, lint and tests run
 through `pnpm check` and CI. Each parallel site reports its result; a successful

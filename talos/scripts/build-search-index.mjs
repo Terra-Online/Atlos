@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { loadEffectiveMarkers } from './marker-data.mjs'
+import { writeGeneratedText } from './lib/generated-text.mjs'
 import { DOC_FIELDS } from '../src/pages/search/docFields.mjs'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -81,17 +82,6 @@ const makeCjkField = (...inputs) => {
 async function readJson(file) {
   const raw = await fs.readFile(file, 'utf8')
   return JSON.parse(raw)
-}
-
-async function writeAtomic(file, bytes) {
-  const temporary = `${file}.${randomUUID()}.tmp`
-  try {
-    await fs.writeFile(temporary, bytes, 'utf8')
-    await fs.rename(temporary, file)
-  } catch (error) {
-    await fs.rm(temporary, { force: true })
-    throw error
-  }
 }
 
 async function safeReadDir(dir) {
@@ -372,7 +362,7 @@ async function build() {
     let file = v2ByDigest.get(digest)
     if (!file) {
       file = `v2/${locale}.json`
-      await writeAtomic(path.resolve(OUT_DIR, file), columnar)
+      await writeGeneratedText(path.resolve(OUT_DIR, file), columnar)
       v2ByDigest.set(digest, file)
       v2Files.add(file)
     }
@@ -392,7 +382,7 @@ async function build() {
   }
 
   indexManifest.locales.sort((a, b) => LANGS.indexOf(a.locale) - LANGS.indexOf(b.locale))
-  await writeAtomic(path.resolve(OUT_DIR, 'index.json'), JSON.stringify(indexManifest))
+  await writeGeneratedText(path.resolve(OUT_DIR, 'index.json'), JSON.stringify(indexManifest))
   for (const file of await fs.readdir(OUT_DIR, { withFileTypes: true })) {
     if (file.isFile() && LOCALE_JSON.test(file.name)) await fs.rm(path.resolve(OUT_DIR, file.name), { force: true })
   }

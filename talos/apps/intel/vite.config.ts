@@ -1,5 +1,6 @@
 import { sharedAssetsPlugin } from '../../scripts/lib/shared-assets.mjs';
 import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
+import { buildSourcemaps } from '../../scripts/lib/build-sourcemaps.mjs';
 import { faviconPlugin } from '../../scripts/lib/favicon.mjs';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import react from '@vitejs/plugin-react';
@@ -98,6 +99,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     base: '/intel/',
     plugins: [
       faviconPlugin(),
+      buildSourcemaps(),
       sharedAssetsPlugin(assetsHost),
       bundleReport('intel'), intelHtmlMetadataPlugin(), fontShardsPlugin('intel'), intelImportDebugPlugin(), react(), svgr(),
       // Compact before publishing so CDN whitespace optimization preserves the release fingerprint.
@@ -127,6 +129,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       fs: { allow: [talos] },
     },
     build: {
+      reportCompressedSize: false,
       outDir: resolve(import.meta.dirname, `../../dist/apps/${target === 'r2' ? 'org' : 'cn'}-${channel}/intel`),
       emptyOutDir: true,
       assetsDir: 'assets',

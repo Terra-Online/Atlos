@@ -115,9 +115,10 @@ export async function syncFonts({
     runGenerate,
     toolchain,
     lockTimeoutMs = 120_000,
+    verifyOnBuild = false,
 } = {}) {
     projectRoot = path.resolve(projectRoot);
-    const { checkFonts } = await import('./vite-plugin.mjs');
+    const { checkFonts, readFonts } = await import('./vite-plugin.mjs');
     const directory = path.join(projectRoot, '.cache/font-shards/v1');
     const marker = path.join(directory, '.tiers.json');
     const indexFile = path.join(directory, 'index.json');
@@ -155,12 +156,14 @@ export async function syncFonts({
             index: currentIndex,
         });
 
-    const verify = async () => {
-        const checked = await checkFonts(projectRoot);
+    const verify = async (checkBytes = true) => {
+        const checked = await (checkBytes ? checkFonts(projectRoot) : readFonts(projectRoot));
+        if (!checkBytes)
+            await Promise.all([...checked.files].map((file) => fs.access(path.join(directory, file))));
         checkBaseCoverage(checked.manifests, tiers.base);
         return checked;
     };
-    if (!hasOriginals) return { regenerated: false, ...await verify() };
+    if (!hasOriginals) return { regenerated: false, ...await verify(!verifyOnBuild) };
 
     await fs.mkdir(directory, { recursive: true });
     return withSyncLock(path.join(directory, '.sync.lock'), async (lockDir) => {
@@ -170,9 +173,10 @@ export async function syncFonts({
         ]);
         if (index && saved === snapshot(index)) {
             try {
-                return { regenerated: false, ...await verify() };
+                return { regenerated: false, ...await verify(!verifyOnBuild) };
             } catch (error) {
-                if (error.code !== 'ENOENT') throw error;
+                if (error.code !== 'ENOENT' && !/^Modified (font manifest|immutable font resource):/.test(error.message))
+                    throw error;
             }
         }
 
@@ -188,6 +192,10 @@ export async function syncFonts({
                 indexOutFile: generatedIndexFile,
             });
         } else {
+            const seedVersion = toolchainVersion.replace(' ', '_');
+            const seed = path.join(projectRoot, 'originData/font-shard-seeds/v1', seedVersion);
+            const hasSeed = /^[\w.+!-]+_[\w.+!-]+$/.test(seedVersion)
+                && (await fs.stat(seed).catch(() => null))?.isDirectory();
             const { stdout, stderr } = await execFileAsync(
                 'python3',
                 [
@@ -197,6 +205,7 @@ export async function syncFonts({
                     '--output', directory,
                     '--tiers', inputFile,
                     '--index-out', generatedIndexFile,
+                    ...(hasSeed ? ['--seed', seed] : []),
                 ],
                 { cwd: projectRoot },
             );
@@ -224,15 +233,20 @@ export async function syncFonts({
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const { values } = parseArgs({
-        options: { 'print-tiers': { type: 'boolean' }, root: { type: 'string' } },
+        options: {
+            'print-tiers': { type: 'boolean' },
+            'verify-on-build': { type: 'boolean' },
+            root: { type: 'string' },
+        },
     });
     const projectRoot = values.root ? path.resolve(values.root) : root;
     if (values['print-tiers'])
         console.log(JSON.stringify(await tierCharacters(projectRoot)));
     else if (process.env.ATLOS_SOURCE_ONLY !== '1') {
-        const { regenerated } = await syncFonts({ projectRoot });
+        const verifyOnBuild = !!values['verify-on-build'];
+        const { regenerated } = await syncFonts({ projectRoot, verifyOnBuild });
         console.log(
-            `Font shards verified; ${regenerated ? 'catalog tiers synchronized' : 'generation skipped'} (CN/HK/JP UI in base).`,
+            `${verifyOnBuild ? 'Font manifests verified' : 'Font shards verified'}; ${regenerated ? 'catalog tiers synchronized' : 'generation skipped'} (CN/HK/JP UI in base).`,
         );
     }
 }

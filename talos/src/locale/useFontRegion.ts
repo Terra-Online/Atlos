@@ -11,16 +11,14 @@ export function useFontRegion(
     const scope = options?.scope;
     const owner = useRef<ReturnType<typeof registerFontRegion>>(undefined);
     const latest = useRef(runs);
-    const latestOptions = useRef<FontRegionOptions | undefined>(options);
     useLayoutEffect(() => {
         latest.current = runs;
-        latestOptions.current = scope ? { scope } : undefined;
         owner.current?.update(runs);
-    }, [runs, scope]);
+    }, [runs]);
     return useCallback((element: HTMLElement | null) => {
         owner.current?.stop();
         owner.current = element
-            ? registerFontRegion(element, latest.current, latestOptions.current)
+            ? registerFontRegion(element, latest.current, scope ? { scope } : undefined)
             : undefined;
     }, [scope]);
 }

@@ -17,7 +17,7 @@ import { MarkerPainter, type MarkerArt, type Sprite } from '@/services/map/core/
 import { MarkerMotionPool, Motion, type MarkerMotion } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { getLayerByTier } from '@/store/layer';
-import { openMapPoint, registerSurfacePointNavigation, type SharedPointTarget } from '@/services/map/navigation';
+import { openMapPoint, type SharedPointTarget } from '@/services/map/navigation';
 import { getSubregionName } from '@/services/map/subregionLabel';
 import { useDisplayedPointProgress } from '@/store/guideProgress';
 import { useMarkerStore } from '@/store/marker';
@@ -40,12 +40,13 @@ import labelStyles from '@/services/map/label.module.scss';
 const previewPulseDuration = 3500;
 const markerArt = new Map<string, MarkerArt>();
 
-export function LayersCanvas({ compact, region, arrival, pointId, locator, view, remembered, reveal, navigating, floor, floorExplicit = true, onFloor, elevation, onElevation, onTravel,
+export function LayersCanvas({ compact, region, arrival, pointId, navigation, locator, view, remembered, reveal, navigating, floor, floorExplicit = true, onFloor, elevation, onElevation, onTravel,
     trackerSample, trackerView, onTrackerDetach, onSceneReady, error, retry }: {
     compact: boolean;
     region?: Region;
     arrival?: Position;
     pointId?: string;
+    navigation?: SharedPointTarget;
     locator?: boolean;
     view?: RegionView;
     remembered?: LayerView;
@@ -288,34 +289,27 @@ export function LayersCanvas({ compact, region, arrival, pointId, locator, view,
     }, [scene]);
     useEffect(() => {
         if (!scene || !region) return;
-        const navigate = (target: SharedPointTarget, preview = false) => {
-            if (target.regionKey !== region.regionKey || (target.subregionKey && target.subregionKey !== region.subregion)) return;
-            const marker = getLoadedSubregionMarkers(region.subregion).find(({ id }) => id === target.pointId);
-            const point = region.points[target.pointId];
-            if (!marker || !point) return;
-            if (preview && tracker.current.view.follow) return;
-            if (!preview) onTrackerDetach();
-            const tier = tierById.get(point.floor) || null;
-            useMarkerStore.getState().setFilterKeys([marker.type], true);
-            openMapPoint(marker, target.content);
-            onFloor(tier);
-            scene.focus(tier, undefined, true, !preview);
-            if (preview) {
-                if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                    previewPulse.current = { pointId: target.pointId, until: performance.now() + previewPulseDuration };
-                }
-                scene.focusPlace(point.position, true);
-            } else {
-                scene.locate(point.position);
+        const id = navigation?.pointId ?? pointId;
+        if (!id) return;
+        if (!navigation && (previewScene.current === scene || tracker.current.view.follow)) return;
+        const marker = getLoadedSubregionMarkers(region.subregion).find((item) => item.id === id);
+        const point = region.points[id];
+        if (!marker || !point) return;
+        previewScene.current = scene;
+        const tier = tierById.get(point.floor) || null;
+        useMarkerStore.getState().setFilterKeys([marker.type], true);
+        openMapPoint(marker, navigation?.content);
+        onFloor(tier);
+        scene.focus(tier, undefined, true, Boolean(navigation));
+        if (navigation) {
+            scene.locate(point.position);
+        } else {
+            if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                previewPulse.current = { pointId: id, until: performance.now() + previewPulseDuration };
             }
-        };
-        const unregister = registerSurfacePointNavigation(navigate);
-        if (pointId && previewScene.current !== scene) {
-            previewScene.current = scene;
-            navigate({ regionKey: region.regionKey, subregionKey: region.subregion, pointId }, true);
+            scene.focusPlace(point.position, true);
         }
-        return unregister;
-    }, [scene, region, tierById, onFloor, onTrackerDetach, pointId]);
+    }, [scene, region, tierById, onFloor, pointId, navigation]);
 
     useEffect(() => {
         if (!scene) return;

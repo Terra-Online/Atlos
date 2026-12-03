@@ -4,8 +4,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { createRunner, runCli } from './task-runner.mjs';
+import { createRunner, finishTasks, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
+import { localBuildCache } from './lib/local-build-cache.mjs';
 import { expiredReleaseAssets, isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
 import {
     appReceipt,
@@ -276,81 +277,152 @@ const verifyBuildOutput = async (runner, options, target) => {
     });
 };
 
-const fonts = async (runner) => {
-    await runner.run('node', ['./scripts/fonts/catalog.mjs']);
+const fonts = async (runner, building = false) => {
+    await runner.run('node', ['./scripts/fonts/catalog.mjs', ...(building ? ['--verify-on-build'] : [])]);
 };
 
 const prepare = async (runner, options) => {
     for (const target of targetNames(options)) {
         await verifyBuildOutput(runner, options, target);
     }
-    if (appNames(options).includes('main')) await dataTask(runner, 'prepare');
-    if (appNames(options).includes('intel')) await dataTask(runner, 'intel');
-    await fonts(runner);
+    const names = appNames(options);
+    await finishTasks([
+        ...(names.includes('main') ? [dataTask(runner, 'prepare')] : []),
+        ...(names.includes('intel') ? [dataTask(runner, 'intel')] : []),
+        fonts(runner, true),
+    ]);
 };
 
-const buildSite = async (runner, options, target) => {
+const buildSite = async (runner, options, target, inspect) => {
     await verifyBuildOutput(runner, options, target);
     const dir = distPath(runner, options, target);
-    const env = targetEnv(options, target);
     const resources = await runner.local(
         `resolve ${target}/${options.channel} resources`,
         () => resourceConfig(runner.root, runner.env, options, target),
     );
+    const cached = await inspect?.();
+    if (cached?.matches) {
+        await verifyArtifact(dir, options, target);
+        console.log(`[build] reused verified ${target}/${options.channel} artifact`);
+        return;
+    }
+    if (!cached) return buildSiteAt(runner, options, target, dir, resources);
+
+    // Stage on the destination filesystem. A failed rebuild preserves the
+    // previous verified site, and simultaneous builds never share Vite outputs.
+    const destination = await fs.realpath(dir).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        return dir;
+    });
+    await fs.mkdir(path.dirname(destination), { recursive: true });
+    const work = await fs.mkdtemp(path.join(path.dirname(destination), '.atlos-build-'));
+    const site = path.join(work, 'site');
+    let keepBackup = false;
+    try {
+        await buildSiteAt(runner, options, target, site, resources, work);
+        await cached.record(site);
+        // Overlapping builders can both finish. If another complete site won
+        // the rename race, verify its destination again before replacing it.
+        for (let attempt = 0; ; attempt++) {
+            await verifyBuildOutput(runner, options, target);
+            runner.signal?.throwIfAborted();
+            const previous = path.join(work, 'previous-' + attempt);
+            let moved = false;
+            try {
+                await fs.rename(destination, previous);
+                moved = true;
+            } catch (error) { if (error.code !== 'ENOENT') throw error; }
+            try {
+                await fs.rename(site, destination);
+                break;
+            } catch (error) {
+                if (['EEXIST', 'ENOTEMPTY'].includes(error.code)) continue;
+                if (moved) {
+                    try { await fs.rename(previous, destination); }
+                    catch (restore) {
+                        keepBackup = true;
+                        throw new AggregateError([error, restore], `Could not restore site. Previous artifact: ${previous}`);
+                    }
+                }
+                throw error;
+            }
+        }
+    } finally {
+        if (!keepBackup) await fs.rm(work, { recursive: true, force: true });
+    }
+};
+
+const buildSiteAt = async (runner, options, target, dir, resources, work) => {
+    const env = targetEnv(options, target);
     // Standalone apps build outside the complete artifact. Main-only builds
     // still invalidate the full-site receipt because Vite empties that root.
     await runner.local(`invalidate ${path.join(dir, receipt)}`, () =>
         fs.rm(path.join(dir, receipt), { force: true }),
     );
-    for (const name of appNames(options)) {
+    const buildApp = async (name) => {
+        const appDir = path.join(work || dir, apps[name]);
         if (options.app && name !== 'main')
             await runner.local(`invalidate ${name} app receipt`, () =>
                 fs.rm(path.join(dir, apps[name], appReceipt), { force: true }),
             );
-        const args =
-            name === 'main'
-                ? [
-                      'exec',
-                      'vite',
-                      'build',
-                      '--logLevel',
-                      'info',
-                      '--outDir',
-                      dir,
-                  ]
-                : [
-                      '--filter',
-                      `@atlos/${name}`,
-                      'exec',
-                      'vite',
-                      'build',
-                      '--logLevel',
-                      'info',
-                      '--outDir',
-                      path.join(dir, apps[name]),
-                  ];
-        await runner.run('pnpm', args, {
+        const buildEnv = {
             ...env,
             NODE_ENV: 'production',
             BUILD_OUT_DIR: dir,
+            ATLOS_SITE_FONT_OWNER: work && name !== 'main' ? 'main' : '',
             ...(name === 'user-hub' && runner.env.VITE_AUTH_BASE
                 ? { VITE_AUTH_BASE: runner.env.VITE_AUTH_BASE }
                 : {}),
+        };
+        if (work && name === 'main')
+            return runner.run('node', ['./scripts/build-staged-main.mjs', dir], buildEnv);
+        const args = ['build', '--logLevel', 'info', '--outDir', name === 'main' ? dir : appDir];
+        if (work)
+            return runner.run('node', [path.join(runner.root, 'node_modules/vite/bin/vite.js'), ...args],
+                buildEnv, path.join(runner.root, 'apps', name));
+        const filter = name === 'main' ? [] : ['--filter', `@atlos/${name}`];
+        await runner.run('pnpm', [...filter, 'exec', 'vite', ...args], buildEnv);
+    };
+    const names = appNames(options);
+    const standalone = names.filter((name) => name !== 'main');
+    if (names.includes('main')) {
+        const seo = () => runner.run('node', ['./scripts/build-seo-pages.mjs'], {
+            ...env,
+            SEO_PUBLIC_OUT_DIR: dir,
+            SEO_WRITE_ALL_POINT_FILES: '1',
+            SEO_FORCE_POINT_FILES: '1',
+            SEO_SKIP_IMAGES: '1',
         });
-        let sharedAssets;
-        if (name !== 'main')
-            sharedAssets = await runner.local(`compose shared assets for ${name}`, async () => {
-                const source = path.join(dir, apps[name], 'assets/fonts/shards');
-                if (await fs.access(source).then(() => true, () => false)) {
-                    await fs.cp(source, path.join(dir, 'assets/fonts/shards'), { recursive: true });
-                    // Binaries are served once from the shared root. App-local
-                    // manifests retain the dependency contract for app publishes.
-                    for (const file of Object.keys(await hashFiles(source)))
-                        if (file.endsWith('.woff2')) await fs.rm(path.join(source, file));
-                }
-                return collectAppSharedAssets(dir, name);
-            });
-        if (options.app && name !== 'main')
+        if (work) {
+            // Main empties its root. Build siblings beside it until all Vite
+            // processes have exited, then install their complete directories.
+            await finishTasks([buildApp('main').then(seo), ...standalone.map(buildApp)]);
+            for (const name of standalone) {
+                const output = path.join(dir, apps[name]);
+                await fs.rm(output, { recursive: true, force: true });
+                await fs.rename(path.join(work, apps[name]), output);
+            }
+        } else {
+            await buildApp('main');
+            await finishTasks([...standalone.map(buildApp), seo()]);
+        }
+    } else {
+        await buildApp(standalone[0]);
+    }
+    // Assemble shared font paths in order after the parallel app builds finish.
+    for (const name of standalone) {
+        const sharedAssets = await runner.local(`compose shared assets for ${name}`, async () => {
+            const source = path.join(dir, apps[name], 'assets/fonts/shards');
+            if (await fs.access(source).then(() => true, () => false)) {
+                await fs.cp(source, path.join(dir, 'assets/fonts/shards'), { recursive: true });
+                // Binaries are served once from the shared root. App-local
+                // manifests retain the dependency contract for app publishes.
+                for (const file of Object.keys(await hashFiles(source)))
+                    if (file.endsWith('.woff2')) await fs.rm(path.join(source, file));
+            }
+            return collectAppSharedAssets(dir, name);
+        });
+        if (options.app)
             await runner.local(`record ${name} artifact`, async () => {
                 await recordApp(
                     dir,
@@ -373,14 +445,6 @@ const buildSite = async (runner, options, target) => {
                     },
                     name,
                 );
-            });
-        if (name === 'main')
-            await runner.run('node', ['./scripts/build-seo-pages.mjs'], {
-                ...env,
-                SEO_PUBLIC_OUT_DIR: dir,
-                SEO_WRITE_ALL_POINT_FILES: '1',
-                SEO_FORCE_POINT_FILES: '1',
-                SEO_SKIP_IMAGES: '1',
             });
     }
     if (!options.app)
@@ -624,7 +688,7 @@ const sitePipelines = async (options, action) => {
 };
 
 const buildCheckedSites = async (runner, options) => {
-    await fonts(runner);
+    await fonts(runner, true);
     await sitePipelines({ ...options, target: 'all' }, (target) =>
         buildSite(runner, options, target),
     );
@@ -660,14 +724,17 @@ const executeTask = async (argv, dependencies = {}) => {
     }
     switch (options.command) {
         case 'build':
-        case 'deploy':
+        case 'deploy': {
+            const caches = new Map(targetNames(options).map((target) => [
+                target, localBuildCache(runner, options, target, distPath(runner, options, target)),
+            ]));
             await prepare(runner, options);
             if (options.command === 'deploy' && !options.skipOg) {
                 for (const target of targetNames(options))
                     await og(runner, { ...options, action: 'build' }, target);
             }
             await sitePipelines(options, async (target) => {
-                await buildSite(runner, options, target);
+                await buildSite(runner, options, target, caches.get(target));
                 if (options.command === 'deploy')
                     await publish(runner, options, target);
             });
@@ -683,6 +750,7 @@ const executeTask = async (argv, dependencies = {}) => {
                     'deploy',
                 ]);
             break;
+        }
         case 'publish':
             await publish(runner, options, options.target);
             break;

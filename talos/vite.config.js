@@ -1,5 +1,6 @@
 import { sharedAssetsPlugin } from './scripts/lib/shared-assets.mjs';
 import { bundleReport } from './scripts/lib/bundle-report.mjs';
+import { buildSourcemaps } from './scripts/lib/build-sourcemaps.mjs';
 import { archiveImagesPlugin } from './scripts/lib/archive-images.mjs';
 import { planarAssetsPlugin } from './scripts/lib/planar-assets.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
@@ -7,13 +8,12 @@ import { getSearchDocVersions } from './scripts/lib/search-doc-versions.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
 import { regionCatalog } from './apps/layers/scripts/release/asset-version.mjs';
 import { dialConfig } from './apps/layers/scripts/release/dial-release.mjs';
-import { defineConfig } from 'vite';
+import { defineConfig, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { resolve } from 'path';
 import fs, { existsSync } from 'fs';
-import Inspect from 'vite-plugin-inspect';
 import autoprefixer from 'autoprefixer';
 import { createHtmlPlugin } from 'vite-plugin-html';
 import { collectTileVersions } from './scripts/tile-index.js';
@@ -88,8 +88,10 @@ const historicalMarkerDataPattern = /src\/data\/marker\/data\/\d{8}\//;
 
 const isExcludedClipDir = (name) => excludedClipDirNames.has(name.toLowerCase());
 const tileVersions = isProd && process.env.ATLOS_SOURCE_ONLY !== '1'
-    ? await collectTileVersions(resolve(__dirname, 'public'), isExcludedClipDir)
-    : {};
+    ? collectTileVersions(resolve(__dirname, 'public'), isExcludedClipDir)
+    : undefined;
+// Vite can fail before it reaches the hook that awaits the original promise.
+tileVersions?.catch(() => {});
 
 const stableFontAssetFamilies = new Set(['Fedra', 'Novecento', 'UD_ShinGo', 'Harmony']);
 const fontAssetExtPattern = /\.(?:woff2?|otf|ttf)$/i;
@@ -131,34 +133,6 @@ if (isProd) {
     );
 }
 
-const getMapClipTargets = (source = 'clips') => {
-    const clipsDir = resolve(__dirname, 'public', source);
-    if (!existsSync(clipsDir)) return [];
-
-    const targets = [];
-    const mapDirs = fs.readdirSync(clipsDir);
-
-    for (const mapName of mapDirs) {
-        if (isExcludedClipDir(mapName)) continue;
-
-        const mapPath = resolve(clipsDir, mapName);
-        if (!fs.statSync(mapPath).isDirectory()) continue;
-
-        const items = fs.readdirSync(mapPath);
-        for (const item of items) {
-            const itemPath = resolve(mapPath, item);
-            // Only copy directories (e.g. 0, 1, 2, 3)
-            if (fs.statSync(itemPath).isDirectory()) {
-                targets.push({
-                    src: `public/${source}/${mapName}/${item}`,
-                    dest: `${source}/${mapName}`,
-                });
-            }
-        }
-    }
-    return targets;
-};
-
 const cleanDistClipsPlugin = () => {
     let distDir = resolve(__dirname, 'dist');
 
@@ -181,6 +155,7 @@ const cleanDistClipsPlugin = () => {
 
     return {
         name: 'clean-dist-clips',
+        apply: 'build',
         configResolved(resolvedConfig) {
             distDir = resolve(resolvedConfig.root, resolvedConfig.build.outDir);
         },
@@ -273,11 +248,27 @@ export default defineConfig({
             },
         },
         bundleReport('main'),
+        buildSourcemaps(),
         sharedAssetsPlugin(assetsHost),
         startupProbe(),
         fontShardsPlugin(),
+        tileVersions && {
+            name: 'atlos-tile-versions',
+            config: {
+                order: 'post',
+                async handler(config) {
+                    // Hash while other config hooks load fonts and start staged copying.
+                    // Fill the default before Vite applies environment-level defines.
+                    const versions = await tileVersions;
+                    if (config.define?.__TILE_VERSIONS__ === undefined) {
+                        return { define: { __TILE_VERSIONS__: JSON.stringify(versions) } };
+                    }
+                },
+            },
+        },
         react(),
-        svgr(),
+        // SVGR returns map: null even when its esbuild transform produces a map.
+        svgr({ esbuildOptions: { sourcemap: false } }),
         createHtmlPlugin({
             minify: true,
             inject: {
@@ -315,7 +306,8 @@ export default defineConfig({
                 },
             ]
                 .filter((target) => existsSync(target.src))
-                .concat(getMapClipTargets(), getMapClipTargets('satellite'),
+                // Vite serves and copies both tile trees directly from public/.
+                .concat(
                     !isProd && existsSync('apps/layers/public/regions')
                         ? [{ src: 'apps/layers/public/regions', dest: 'layer' }] : [],
                     !isProd && dial.ready ? [{ src: 'apps/layers/public/dial/assets', dest: 'layer/dial' }] : []),
@@ -324,12 +316,12 @@ export default defineConfig({
         cleanDistSeoPointsPlugin(),
         // Only useful while inspecting a dev or analysis build; it slows down
         // and adds noise to production output.
-        ...(IS_INSPECT_ENABLED ? [Inspect()] : []),
+        ...(IS_INSPECT_ENABLED ? [(await import('vite-plugin-inspect')).default()] : []),
     ],
     base: assetsHost,
     define: {
         __ASSETS_HOST: JSON.stringify(assetsHost),
-        __TILE_VERSIONS__: JSON.stringify(tileVersions),
+        __TILE_VERSIONS__: tileVersions ? undefined : '{}',
         __SEARCH_DOC_VERSIONS__: JSON.stringify(searchDocVersions),
         'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
         'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(
@@ -367,11 +359,19 @@ export default defineConfig({
         },
     },
     css: {
+        preprocessorMaxWorkers: 2,
         postcss: {
             plugins: [autoprefixer()],
         },
     },
     server: {
+        warmup: { clientFiles: ['./src/main.tsx', './src/pages/MapPage.tsx', './src/pages/map/planar.ts'] },
+        // A release or workflow test can generate thousands of point pages
+        // beside the dev server. Only source HTML should trigger a reload.
+        watch: {
+            ignored: ['dist', '.pages-dist', '.release-work', '.cache/workflow-test-*', '.cache/archive-build-*']
+                .map((dir) => normalizePath(resolve(__dirname, dir)) + '/**'),
+        },
         proxy: {
             '/intel': {
                 target: 'http://127.0.0.1:5174',
@@ -412,6 +412,7 @@ export default defineConfig({
         },
     },
     build: {
+        reportCompressedSize: false,
         outDir: buildOutDir,
         emptyOutDir: true,
         rollupOptions: {

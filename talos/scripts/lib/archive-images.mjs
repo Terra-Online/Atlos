@@ -14,12 +14,13 @@ export function archiveImagesPlugin() {
         },
         async generateBundle() {
             const { default: sharp } = await import('sharp');
-            for (const fileName of archiveImages) {
+            const files = await Promise.all(archiveImages.map(async (fileName) => {
                 const input = join(publicDir, fileName.slice(0, -'.webp'.length));
                 // Already-open archive pages resolve these PNG references to .webp.
                 const source = await sharp(input).webp({ lossless: true }).toBuffer();
-                this.emitFile({ type: 'asset', fileName, source });
-            }
+                return { type: 'asset', fileName, source };
+            }));
+            for (const file of files) this.emitFile(file);
         },
     };
 }

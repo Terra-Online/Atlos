@@ -33,12 +33,20 @@ export const collectTileVersions = async (publicDir, isExcludedRegion) => {
     const directory = path.join(publicDir, source);
     if (!(await fs.pathExists(directory))) continue;
     const hashes = new Map();
-    for (const file of (await collectClipFiles(directory)).sort()) {
+    const tiles = (await collectClipFiles(directory)).sort().flatMap((file) => {
       const [region, zoom, filename, rest] = file.split('/');
-      if (rest || !/^\d+$/.test(zoom) || !TILE_FILE_RE.test(filename) || isExcludedRegion(region)) continue;
-      if (!hashes.has(region)) hashes.set(region, createHash('sha256'));
-      const bytes = await fs.readFile(path.join(directory, file));
-      hashes.get(region).update(`${file}\0`).update(createHash('sha256').update(bytes).digest());
+      return !rest && /^\d+$/.test(zoom) && TILE_FILE_RE.test(filename) && !isExcludedRegion(region)
+        ? [{ file, region }] : [];
+    });
+    // Read in parallel, but fold the digests in filename order to keep existing revisions.
+    for (let start = 0; start < tiles.length; start += 64) {
+      const digests = await Promise.all(tiles.slice(start, start + 64).map(async ({ file, region }) => ({
+        file, region, digest: createHash('sha256').update(await fs.readFile(path.join(directory, file))).digest(),
+      })));
+      for (const { file, region, digest } of digests) {
+        if (!hashes.has(region)) hashes.set(region, createHash('sha256'));
+        hashes.get(region).update(`${file}\0`).update(digest);
+      }
     }
     versions[source] = Object.fromEntries(
       [...hashes].map(([region, hash]) => [region, hash.digest().subarray(0, 8).toString('base64url')]),

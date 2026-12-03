@@ -8,6 +8,9 @@ patchedDependencies:
   liquid-glass-react-positioning@1.1.1:
     hash: 1956fe56906925d88822b1ce628f862f3baa59589eba19e79f8b8f72693db190
     path: patches/liquid-glass-react-positioning@1.1.1.patch
+  rollup@4.35.0:
+    hash: 9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b
+    path: patches/rollup@4.35.0.patch
 
 importers:
 
@@ -102,7 +105,7 @@ importers:
         version: 0.1.1
       vite-plugin-svgr:
         specifier: ^4.3.0
-        version: 4.3.0(rollup@4.35.0)(typescript@5.8.3)(vite@6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1))
+        version: 4.3.0(rollup@4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b))(typescript@5.8.3)(vite@6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1))
       zustand:
         specifier: ^5.0.3
         version: 5.0.3(@types/react@19.0.10)(react@19.0.0)
@@ -7671,13 +7674,13 @@ snapshots:
       estree-walker: 2.0.2
       picomatch: 2.3.1
 
-  '@rollup/pluginutils@5.1.4(rollup@4.35.0)':
+  '@rollup/pluginutils@5.1.4(rollup@4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b))':
     dependencies:
       '@types/estree': 1.0.6
       estree-walker: 2.0.2
       picomatch: 4.0.2
     optionalDependencies:
-      rollup: 4.35.0
+      rollup: 4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b)
 
   '@rollup/rollup-android-arm-eabi@4.35.0':
     optional: true
@@ -11040,7 +11043,7 @@ snapshots:
       '@rolldown/binding-win32-arm64-msvc': 1.2.16
       '@rolldown/binding-win32-x64-msvc': 1.2.16
 
-  rollup@4.35.0:
+  rollup@4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b):
     dependencies:
       '@types/estree': 1.0.6
     optionalDependencies:
@@ -11733,9 +11736,9 @@ snapshots:
       picocolors: 1.1.1
       vite: 6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1)
 
-  vite-plugin-svgr@4.3.0(rollup@4.35.0)(typescript@5.8.3)(vite@6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1)):
+  vite-plugin-svgr@4.3.0(rollup@4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b))(typescript@5.8.3)(vite@6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1)):
     dependencies:
-      '@rollup/pluginutils': 5.1.4(rollup@4.35.0)
+      '@rollup/pluginutils': 5.1.4(rollup@4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b))
       '@svgr/core': 8.1.0(typescript@5.8.3)
       '@svgr/plugin-jsx': 8.1.0(@svgr/core@8.1.0(typescript@5.8.3))
       vite: 6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1)
@@ -11748,7 +11751,7 @@ snapshots:
     dependencies:
       esbuild: 0.25.0
       postcss: 8.5.6
-      rollup: 4.35.0
+      rollup: 4.35.0(patch_hash=9885bd33f097e4d064772738f5d0918e6fbe04789126284570946dbef810115b)
     optionalDependencies:
       '@types/node': 22.16.5
       fsevents: 2.3.3
