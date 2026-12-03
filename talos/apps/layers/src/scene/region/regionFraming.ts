@@ -160,7 +160,10 @@ export function fitRegionCamera(region: Region, layout: FramingLayout, world: Pr
         top: Math.min(bounds.top, reference.top), bottom: Math.max(bounds.bottom, reference.bottom),
     };
     const [widthFill, heightFill] = compact ? composition?.compactFill ?? [.88, .88] : composition?.desktopFill ?? [.82, .82];
-    const zoom = Math.min(width * widthFill / Math.max(1, full.right - full.left), height * heightFill / Math.max(1, full.bottom - full.top));
+    // Give compact framing 25% more room on either side so peripheral terrain can crop.
+    const fitWidth = compact ? width * 1.5 : width;
+    const zoom = Math.min(fitWidth * widthFill / Math.max(1, full.right - full.left),
+        height * heightFill / Math.max(1, full.bottom - full.top));
     const bias = compact ? undefined : composition?.offset;
     const pivot = center(bias ? reference : full);
     if (arrival && !bias && !compact) {

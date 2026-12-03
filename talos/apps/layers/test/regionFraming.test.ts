@@ -105,8 +105,31 @@ test('nearby phone portals keep their own target and use a different label row',
     assert.deepEqual(shifts[2], { x: 0, y: 0 }, 'a clear label stays beside its arrow');
 });
 
-test('compact layout keeps ordinary scale and center near peripheral controls in both orientations', () => {
-    const area = makeRegion('fixture', [[-210, 0, 100], [210, 120, -100], [-170, 0, -70], [120, 50, 120]]);
+test('compact framing expands the horizontal fit while retaining the vertical limit', () => {
+    const level = 'fixture';
+    const { right, down } = regionCameraAxes(level);
+    const point = (x: number, y: number): Position => {
+        const vector = right.clone().multiplyScalar(x).addScaledVector(down, y);
+        return [vector.x, vector.y / 1.6, -vector.z];
+    };
+    const view = { ...layout(400, 900), compact: true };
+    const wide = makeRegion(level, [point(-400, -20), point(400, -20), point(400, 20), point(-400, 20)]);
+    const wideFit = fitRegionCamera(wide, view, world);
+    const left = project(wide, view, wideFit, point(-400, 0)).x;
+    const rightEdge = project(wide, view, wideFit, point(400, 0)).x;
+    assert(Math.abs(rightEdge - left - view.width * .88 * 1.5) < 1e-4);
+    assert(Math.abs(left + rightEdge - view.width) < 1e-4);
+
+    const tall = makeRegion(level, [point(-20, -400), point(20, -400), point(20, 400), point(-20, 400)]);
+    const tallFit = fitRegionCamera(tall, view, world);
+    const top = project(tall, view, tallFit, point(0, -400)).y;
+    const bottom = project(tall, view, tallFit, point(0, 400)).y;
+    assert(Math.abs(bottom - top - view.height * .88) < 1e-4);
+});
+
+test('compact layout keeps its scale and center near peripheral controls in both orientations', () => {
+    // Keep the right edge on screen so a small shift can uncover the map beside the card.
+    const area = makeRegion('fixture', [[-120, -225, 0], [120, -225, 0], [120, 225, 0], [-120, 225, 0]]);
     for (const [width, height] of [[390, 844], [844, 390]]) {
         const compact = { ...layout(width, height), compact: true };
         const bare = fitRegionCamera(area, compact, world);
