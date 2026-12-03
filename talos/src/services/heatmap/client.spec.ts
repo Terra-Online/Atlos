@@ -6,20 +6,20 @@ vi.mock('@/services/http/authRuntime', () => ({ getAuthBase: () => 'https://heat
 afterEach(() => vi.unstubAllGlobals());
 
 const scene = getHeatmapScene('base01_lv001', 0)!;
-const path = '/locator/heatmap/v1/v1/base01_lv001/p/90d/498984';
+const path = '/locator/heatmap/v1/v2/base01_lv001/p/90d/498984';
 const from = '2026-12-01T00:00:00.000Z';
 const to = '2026-12-03T00:00:00.000Z';
 const manifest: Manifest = {
-    v: 1, policyEpoch: 'v1', gridVersion: 1, scene: scene.id, mapId: scene.mapId, levelId: scene.levelId,
-    floor: 0, cellSize: 16, tileSize: 32, lods: [0], from, to, publishedThrough: to, detailFrom: from,
+    v: 1, policyEpoch: 'v2', gridVersion: 2, scene: scene.id, mapId: scene.mapId, levelId: scene.levelId,
+    floor: 0, cellSize: 2, tileSize: 256, lods: [0], from, to, publishedThrough: to, detailFrom: from,
     blocks: [{ from, to, tileUrl: `${path}/{lod}/{tx}/{tz}.hm` }],
 };
 
 function tile(width: 4 | 8, cells: ReadonlyArray<readonly [number, bigint]>) {
-    const buffer = new ArrayBuffer(8 + 32 * 32 * width);
+    const buffer = new ArrayBuffer(8 + 256 * 256 * width);
     const view = new DataView(buffer);
     view.setUint32(0, 0x31304d48, true);
-    view.setUint8(4, 1);
+    view.setUint8(4, 2);
     view.setUint8(5, width);
     for (const [index, count] of cells) {
         if (width === 4) view.setUint32(8 + width * index, Number(count), true);
@@ -29,8 +29,11 @@ function tile(width: 4 | 8, cells: ReadonlyArray<readonly [number, bigint]>) {
 }
 
 it('keeps unsigned tile counts exact and rejects malformed payloads', () => {
-    expect(decodeTile(tile(4, [[31, 0xffff_ffffn]]))[31]).toBe(0xffff_ffffn);
-    expect(decodeTile(tile(8, [[1023, 0xffff_ffff_ffff_ffffn]]))[1023]).toBe(0xffff_ffff_ffff_ffffn);
+    expect(decodeTile(tile(4, [[31, 0xffff_ffffn]]))(31)).toBe(0xffff_ffff);
+    expect(decodeTile(tile(8, [[65535, 0xffff_ffff_ffff_ffffn]]))(65535)).toBe(0xffff_ffff_ffff_ffffn);
+    const legacy = tile(4, []);
+    new DataView(legacy).setUint8(4, 1);
+    expect(() => decodeTile(legacy)).toThrow('header');
     const invalid = tile(8, []);
     new DataView(invalid).setUint16(6, 1, true);
     expect(() => decodeTile(invalid)).toThrow('header');
@@ -45,7 +48,7 @@ it('loads a 90-day snapshot anonymously and places its negative tiles on the cel
             return Promise.resolve(Response.json(manifest));
         }
         if (url.pathname.endsWith('/0/-1/-1.hm')) {
-            return Promise.resolve(new Response(tile(8, [[0, 100n], [1023, 0xffff_ffff_ffff_ffffn]])));
+            return Promise.resolve(new Response(tile(8, [[0, 100n], [65535, 0xffff_ffff_ffff_ffffn]])));
         }
         return Promise.resolve(new Response(null, { status: 204 }));
     });
@@ -53,12 +56,12 @@ it('loads a 90-day snapshot anonymously and places its negative tiles on the cel
     const signal = new AbortController().signal;
     const response = await readManifest(scene, '90d', signal);
     const result = await readRaster(scene, response, signal);
-    expect(result).toMatchObject({ scene, bounds: [-512, -512, 512, 512], width: 64, height: 64 });
+    expect(result).toMatchObject({ scene, bounds: [-512, -512, 512, 512], width: 512, height: 512 });
     const pixels = result!.pixels;
-    expect(pixels[(31 * 64 + 31) * 4 + 3]).toBe(212);
+    expect(pixels[(255 * 512 + 255) * 4 + 3]).toBe(212);
     expect(pixels[3]).toBeLessThan(212);
-    expect(pixels[(31 * 64 + 32) * 4 + 3]).toBeGreaterThan(0);
-    expect(pixels[(48 * 64 + 48) * 4 + 3]).toBe(0);
+    expect(pixels[(255 * 512 + 256) * 4 + 3]).toBeGreaterThan(0);
+    expect(pixels[(384 * 512 + 384) * 4 + 3]).toBe(0);
     expect(fetch).toHaveBeenCalledTimes(5);
 });
 

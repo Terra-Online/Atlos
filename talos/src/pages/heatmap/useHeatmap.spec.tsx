@@ -14,10 +14,10 @@ const second = getHeatmapScene('base01_lv001', 0)!;
 const from = '2026-12-01T00:00:00.000Z';
 const to = '2026-12-03T00:00:00.000Z';
 const manifest = (scene: Scene): Manifest => ({
-    v: 1, gridVersion: 1, policyEpoch: 'v1', scene: scene.id, mapId: scene.mapId, levelId: scene.levelId, floor: scene.floor,
-    cellSize: 16, tileSize: 32, lods: [0], from, to, publishedThrough: to, detailFrom: from, blocks: [],
+    v: 1, gridVersion: 2, policyEpoch: 'v2', scene: scene.id, mapId: scene.mapId, levelId: scene.levelId, floor: scene.floor,
+    cellSize: 2, tileSize: 256, lods: [0], from, to, publishedThrough: to, detailFrom: from, blocks: [],
 });
-const raster = (scene: Scene): Raster => ({ scene, bounds: [0, 0, 16, 16], width: 1, height: 1, pixels: Uint8Array.of(255, 128, 32, 195) });
+const raster = (scene: Scene): Raster => ({ scene, bounds: [0, 0, 2, 2], width: 1, height: 1, pixels: Uint8Array.of(255, 128, 32, 195) });
 
 beforeEach(() => {
     vi.mocked(readManifest).mockReset().mockImplementation((scene) => Promise.resolve(manifest(scene)));

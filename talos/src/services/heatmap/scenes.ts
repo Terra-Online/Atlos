@@ -1,5 +1,6 @@
-export const cellSize = 16;
-export const tileSize = 32;
+export const gridVersion = 2;
+export const cellSize = 2;
+export const tileSize = 256;
 export const tileSpan = cellSize * tileSize;
 
 type TileBounds = readonly [minX: number, minZ: number, maxX: number, maxZ: number];

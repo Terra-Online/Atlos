@@ -249,7 +249,7 @@ test('switching regions with landmarks hidden skips the destination prefetch', a
 
 test('publishes the active heatmap floor and clears the old raster when the floor changes', async (t) => {
     const base = getHeatmapScene('map02_lv011', 0)!;
-    const heatmapRaster: Raster = { scene: base, bounds: [-1936, -1936, -1920, -1920],
+    const heatmapRaster: Raster = { scene: base, bounds: [-1936, -1936, -1934, -1934],
         width: 1, height: 1, pixels: Uint8Array.of(255, 128, 32, 195) };
     const { canvas, chrome, scene } = await mountSurface(t, { heatmapRaster });
     assert.equal(chrome().heatmapScene, undefined);

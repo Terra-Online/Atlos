@@ -1,5 +1,5 @@
 import { getAuthBase } from '@/services/http/authRuntime';
-import { cellSize, tileSize, tileSpan, type Scene } from './scenes';
+import { cellSize, gridVersion, tileSize, tileSpan, type Scene } from './scenes';
 
 export const heatmapWindows = ['90d', 'all'] as const;
 export type HeatmapWindow = typeof heatmapWindows[number];
@@ -55,7 +55,7 @@ export async function readManifest(scene: Scene, window: HeatmapWindow, signal: 
     const query = new URLSearchParams({ scene: scene.id, window });
     const response = await readPublic(`${heatmapPath}?${query}`, signal, cache);
     const manifest = await response.json() as Manifest;
-    if (manifest?.v !== 1 || manifest.gridVersion !== 1 || manifest.scene !== scene.id ||
+    if (manifest?.v !== 1 || manifest.gridVersion !== gridVersion || manifest.scene !== scene.id ||
         manifest.levelId !== scene.levelId || manifest.mapId !== scene.mapId || manifest.floor !== scene.floor ||
         manifest.cellSize !== cellSize || manifest.tileSize !== tileSize ||
         manifest.lods?.length !== 1 || manifest.lods[0] !== 0 || !Array.isArray(manifest.blocks) ||
@@ -65,20 +65,19 @@ export async function readManifest(scene: Scene, window: HeatmapWindow, signal: 
     return manifest;
 }
 
-export function decodeTile(buffer: ArrayBuffer): bigint[] {
+export function decodeTile(buffer: ArrayBuffer): (index: number) => number | bigint {
     const view = new DataView(buffer);
     const size = tileSize * tileSize;
-    if (view.byteLength < 8 || view.getUint32(0, true) !== 0x31304d48 || view.getUint8(4) !== 1 || view.getUint16(6, true) !== 0) {
+    if (view.byteLength < 8 || view.getUint32(0, true) !== 0x31304d48 || view.getUint8(4) !== gridVersion || view.getUint16(6, true) !== 0) {
         throw new Error('Invalid heatmap tile header');
     }
     const countWidth = view.getUint8(5);
     if ((countWidth !== 4 && countWidth !== 8) || view.byteLength !== 8 + size * countWidth) {
         throw new Error('Invalid heatmap tile length');
     }
-    return Array.from({ length: size }, (_, index) => {
-        const offset = 8 + index * countWidth;
-        return countWidth === 4 ? BigInt(view.getUint32(offset, true)) : view.getBigUint64(offset, true);
-    });
+    return countWidth === 4
+        ? (index) => view.getUint32(8 + index * 4, true)
+        : (index) => view.getBigUint64(8 + index * 8, true);
 }
 
 export async function readRaster(scene: Scene, manifest: Manifest, signal: AbortSignal, cache?: RequestCache): Promise<Raster | null> {
@@ -90,7 +89,8 @@ export async function readRaster(scene: Scene, manifest: Manifest, signal: Abort
     const width = columns * tileSize;
     const height = rows * tileSize;
     const tiles = columns * rows;
-    const logDensity = new Float64Array(width * height);
+    const logDensity = new Float32Array(width * height);
+    let peak = 0;
     let next = 0;
     let failed = false;
     const worker = async () => {
@@ -103,11 +103,15 @@ export async function readRaster(scene: Scene, manifest: Manifest, signal: Abort
                 const url = block.tileUrl.replace('{lod}', '0').replace('{tx}', String(minX + column)).replace('{tz}', String(minZ + row));
                 const response = await readPublic(url, signal, cache);
                 if (response.status === 204) continue;
-                const values = decodeTile(await response.arrayBuffer());
+                const countAt = decodeTile(await response.arrayBuffer());
                 for (let localZ = 0; localZ < tileSize; localZ++) {
                     const start = (row * tileSize + localZ) * width + column * tileSize;
                     for (let localX = 0; localX < tileSize; localX++) {
-                        logDensity[start + localX] = Math.log1p(Number(values[localZ * tileSize + localX]));
+                        const count = countAt(localZ * tileSize + localX);
+                        if (!count) continue;
+                        const density = Math.fround(Math.log1p(Number(count)));
+                        logDensity[start + localX] = density;
+                        peak = Math.max(peak, density);
                     }
                 }
             }
@@ -118,7 +122,6 @@ export async function readRaster(scene: Scene, manifest: Manifest, signal: Abort
     };
     await Promise.all(Array.from({ length: Math.min(8, tiles) }, worker));
     signal.throwIfAborted();
-    const peak = Math.max(...logDensity);
     if (!peak) return null;
 
     // A small blur joins adjacent cells across tile seams.
