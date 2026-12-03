@@ -9,7 +9,11 @@ import { useLocale, useTranslateUI } from '@/locale';
 import { docsLinks as makeDocsLinks, linksTpl } from '@/lib/i18n/docsLink';
 import {
     bindEFRole,
+    captureBindingProjection,
+    captureBindingSelection,
     exchangeEFToken,
+    getEFBindingStatusFresh,
+    seedBindingStatusMemoryCache,
     type EFBindingSummary,
     type EFRoleOption,
 } from '@/services/endfield';
@@ -25,6 +29,7 @@ import {
     applyRole,
     cleanToken,
     extractToken,
+    syncTrackerConfBinding,
 } from '@/pages/locator/session';
 import styles from '@/pages/locator/Locator.module.scss';
 
@@ -107,16 +112,41 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
     }, [open]);
 
     const finishBind = useCallback((mode: LocatorAccountMode, role: EFRoleOption, binding: EFBindingSummary) => {
-        if (sessionUser?.uid) {
-            setCachedBinding(sessionUser.uid, binding);
-        }
         if (enableLocatorOnBound) {
             applyRole(mode, role);
         }
         onBound?.(binding);
         reset();
         onClose();
-    }, [reset, onClose, enableLocatorOnBound, onBound, sessionUser?.uid]);
+    }, [reset, onClose, enableLocatorOnBound, onBound]);
+
+    const submitRole = useCallback(async (
+        nextFlowId: string,
+        role: EFRoleOption,
+        mode: LocatorAccountMode,
+        isCurrent: () => boolean,
+    ) => {
+        const uid = sessionUser?.uid;
+        const isSelectionCurrent = captureBindingSelection(uid);
+        const { binding } = await bindEFRole(nextFlowId, role);
+        if (!isCurrent()) return;
+        if (isSelectionCurrent() && (!uid || setCachedBinding(uid, binding))) {
+            finishBind(mode, role, binding);
+            return;
+        }
+
+        // A different tab changed the binding while the request was in flight.
+        // Reconcile server state without starting tracking or invoking a pending import.
+        const isProjectionCurrent = captureBindingProjection(uid);
+        const fresh = await getEFBindingStatusFresh().catch(() => null);
+        if (!isCurrent()) return;
+        if (fresh && isProjectionCurrent() && uid && setCachedBinding(uid, fresh.binding)) {
+            syncTrackerConfBinding(fresh.binding);
+            seedBindingStatusMemoryCache(fresh.binding);
+        }
+        reset();
+        setError(t('locator.roles.changed'));
+    }, [finishBind, reset, sessionUser?.uid, t]);
 
     const loadRoles = useCallback(async (
         nextFlowId: string,
@@ -130,9 +160,7 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
         }
 
         if (roles.length === 1) {
-            const result = await bindEFRole(nextFlowId, roles[0]);
-            if (!isCurrent()) return;
-            finishBind(mode, roles[0], result.binding);
+            await submitRole(nextFlowId, roles[0], mode, isCurrent);
             return;
         }
 
@@ -142,7 +170,7 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
         setFlowId(nextFlowId);
         setAccountMode(mode);
         setStep('role');
-    }, [finishBind, t]);
+    }, [submitRole, t]);
 
     const bindByToken = useCallback(async (isCurrent: () => boolean) => {
         const accountToken = extractToken(tokenInput);
@@ -162,10 +190,8 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
 
             return;
         }
-        const result = await bindEFRole(flowId, role);
-        if (!isCurrent()) return;
-        finishBind(accountMode, role, result.binding);
-    }, [accountMode, finishBind, flowId, t, roleOptions, selectedRoleKey]);
+        await submitRole(flowId, role, accountMode, isCurrent);
+    }, [accountMode, submitRole, flowId, t, roleOptions, selectedRoleKey]);
 
     const handleBind = useCallback(async () => {
         if (loading || countdown > 0) return;

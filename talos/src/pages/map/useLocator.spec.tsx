@@ -711,6 +711,6 @@ it('stops without looping when superseded fresh status fails and tracker config 
 
     expect(api.getPosition).toHaveBeenCalledOnce();
     expect(api.freshStatus).toHaveBeenCalledOnce();
-    expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, viewMode: 'off' });
+    expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, viewMode: 'off', bannerKey: null });
     expect(getCachedBinding('fixture').value).toEqual(sameVersionDisabled);
 });

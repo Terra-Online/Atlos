@@ -349,6 +349,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 invalidateBindingStatusMemoryCache();
                 setCachedBinding(uid, null);
                 disableSession();
+                clearInitialConnectionBanner();
             };
 
             const reconcileBinding = (next: EFBindingSummary, response?: EFPositionEnvelope): boolean => {
@@ -386,6 +387,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                     setConfigVersion((version) => version + 1);
                     return;
                 }
+                clearInitialConnectionBanner();
                 useLocatorStore.getState().setViewMode('off');
             };
 

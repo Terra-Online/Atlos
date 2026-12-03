@@ -277,6 +277,54 @@ it.each(['unmount', 'relogin', 'account-roundtrip'])('ignores a pending bind com
     expect(api.apply).not.toHaveBeenCalled(); expect(api.cache).not.toHaveBeenCalled(); expect(bound).not.toHaveBeenCalled(); expect(close).not.toHaveBeenCalled();
 });
 
+it.each(['switch', 'unlink'] as const)('does not enable an obsolete role after a cross-tab %s', async (transition) => {
+    primeCachedBinding({ ...binding, bindingVersion: 2 });
+    const pending = deferred<{ binding: EFBindingSummary }>();
+    api.bind.mockReturnValueOnce(pending.promise);
+    if (transition === 'unlink') api.exchange.mockResolvedValueOnce({ flowId: 'single', roles: [role('role-b')] });
+    const close = vi.fn();
+    const bound = vi.fn();
+    render(<LocationBinding open onClose={close} onBound={bound} />);
+    advanceCountdown();
+    inputToken();
+    const submit = () => act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'locator.binding.bind' }));
+        await Promise.resolve();
+    });
+    await submit();
+    if (transition === 'switch') {
+        await submit();
+    }
+    expect(api.bind).toHaveBeenCalledOnce();
+
+    const next = transition === 'switch' ? nextBinding : unbound;
+    const config = transition === 'switch'
+        ? { ...readEFTrackerConf(), baseUrl: nextBinding.provider, roleId: nextBinding.roleId,
+            serverId: nextBinding.serverId, bindingUid: fixtureUid, bindingVersion: 4 }
+        : { scope: ['balanced'], trackPoints: true, centerOnPosition: false };
+    localStorage.setItem(BACKEND_CACHE_KEY, JSON.stringify({
+        ver: 1, binding: { ts: Date.now(), uid: fixtureUid, value: next },
+    }));
+    localStorage.setItem(LOCATOR_CONFIG_KEY, JSON.stringify(config));
+    api.freshStatus.mockResolvedValueOnce({ binding: next });
+    await act(() => {
+        pending.resolve({ binding });
+        return pending.promise;
+    });
+
+    expect(api.freshStatus).toHaveBeenCalledOnce();
+    expect(api.apply).not.toHaveBeenCalled();
+    expect(bound).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(getCachedBinding(fixtureUid).value).toEqual(next);
+    if (transition === 'switch') {
+        expect(readEFTrackerConf()).toMatchObject({ enabled: false, roleId: nextBinding.roleId, bindingVersion: 4 });
+    } else {
+        expect(readEFTrackerConf()).toBeNull();
+    }
+    expect(screen.getByText('locator.roles.changed')).toBeTruthy();
+});
+
 it('does not apply a previous session status after configuration changes account', async () => {
     const oldStatus = deferred<{ binding: EFBindingSummary }>();
     api.status.mockReturnValueOnce(oldStatus.promise);
