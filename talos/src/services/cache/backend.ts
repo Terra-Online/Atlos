@@ -37,9 +37,16 @@ const isFresh = (ts: number): boolean => {
     return Number.isFinite(ts) && ts <= now && now - ts <= CACHE_TTL_MS;
 };
 
-const readCache = (): BackendCache => {
+const readRawCache = (): string | null => {
     try {
-        const raw = typeof window !== 'undefined' ? window.localStorage.getItem(BACKEND_CACHE_KEY) : null;
+        return typeof window !== 'undefined' ? window.localStorage.getItem(BACKEND_CACHE_KEY) : null;
+    } catch {
+        return null;
+    }
+};
+
+const readCache = (raw = readRawCache()): BackendCache => {
+    try {
         if (!raw) return { ver: CACHE_VER };
         const parsed = JSON.parse(raw) as Partial<BackendCache>;
         if (parsed.ver !== CACHE_VER) {
@@ -82,6 +89,11 @@ export const getCachedBinding = (uid?: string | null): CacheHit<EFBindingSummary
 
 export const getBindingSummaryKey = (value: EFBindingSummary | null | undefined): string | null =>
     value ? JSON.stringify([value.bound, value.enabled, value.provider, value.serverId, value.roleId, value.bindingVersion]) : null;
+
+export const getStoredBindingKey = (raw?: string | null): string | null => {
+    const { binding } = readCache(raw);
+    return binding ? JSON.stringify([binding.uid, getBindingSummaryKey(binding.value)]) : null;
+};
 
 export const setCachedBinding = (uid: string, value: EFBindingSummary | null): boolean => {
     const cache = readCache();

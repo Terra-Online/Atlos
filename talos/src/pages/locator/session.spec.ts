@@ -6,8 +6,9 @@ import { deferred } from '../../../test-support/pages';
 import { applyRole, enableSession, disableSession, syncTrackerConfBinding } from './session';
 
 const api = vi.hoisted(() => ({ status: vi.fn(), cache: vi.fn(), save: vi.fn(), config: null as EFTrackerConf | null, cached: null as EFBindingSummary | null }));
-vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(),
-    getEFBindingStatus: api.status, readEFTrackerConf: () => api.config, saveEFTrackerConf: api.save }));
+vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(), getEFBindingStatus: api.status }));
+vi.mock('@/services/endfield/config', async (original) => ({ ...await original<typeof import('@/services/endfield/config')>(),
+    readEFTrackerConf: () => api.config, saveEFTrackerConf: api.save }));
 vi.mock('@/services/cache/backend', async (original) => ({ ...await original<typeof import('@/services/cache/backend')>(),
     getCachedSession: () => ({ hit: false, value: null }), setCachedSession: vi.fn(),
     getCachedBinding: () => ({ hit: api.cached !== null, value: api.cached }), setCachedBinding: api.cache }));

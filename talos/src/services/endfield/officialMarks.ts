@@ -2,11 +2,12 @@ import { useMarkerStore } from '@/store/marker';
 import { useUserRecordStore } from '@/store/userRecord';
 import { replacePointProgressFromExternal } from '@/store/history';
 import { useAuthStore } from '@/store/auth';
-import { getBindingSummaryKey, getCachedBinding } from '@/services/cache/backend';
+import { getBindingSummaryKey, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import { EFBackendError, getEFBindingStatusFresh, getEFOfficialMarks, isVersionedEFBinding, matchesEFBindingSelection,
     type EFBindingSelection } from './backendClient';
-import { getBindingMutationRevision } from './bindingState';
+import { captureBindingProjection, getBindingMutationRevision } from './bindingState';
 import { readEFTrackerConf } from './config';
+import { syncTrackerConfBinding } from './trackerBinding';
 
 export type OfficialMarksImportResult = {
     imported: number;
@@ -40,6 +41,21 @@ export const getOfficialMarksOwner = (): OfficialMarksSnapshot['owner'] => {
 export const isOfficialMarksOwnerCurrent = (owner: OfficialMarksSnapshot['owner']): boolean => {
     const current = getOfficialMarksOwner();
     return current.uid === owner.uid && current.sessionVersion === owner.sessionVersion;
+};
+
+export const getOfficialMarksBinding = async (signal?: AbortSignal) => {
+    const owner = getOfficialMarksOwner();
+    const isProjectionCurrent = captureBindingProjection(owner.uid);
+    const { binding } = await getEFBindingStatusFresh(signal);
+    signal?.throwIfAborted();
+    if (!isOfficialMarksOwnerCurrent(owner) || !isProjectionCurrent()) throw bindingChanged();
+    if (owner.uid && isVersionedEFBinding(binding)) {
+        // A fresh status may be the first notice of a switch on another device.
+        if (!setCachedBinding(owner.uid, binding) || !isOfficialMarksOwnerCurrent(owner) ||
+            getBindingSummaryKey(getCachedBinding(owner.uid).value) !== getBindingSummaryKey(binding) ||
+            !syncTrackerConfBinding(binding)) throw bindingChanged();
+    }
+    return binding;
 };
 
 export const isOfficialMarksSnapshotLocalCurrent = (snapshot: OfficialMarksSnapshot): boolean => {
@@ -102,32 +118,30 @@ export const hasOfficialMarksConflict = (snapshot: OfficialMarksSnapshot): boole
 };
 
 export const applyOfficialMarks = (
-    pointIds: string[],
-    unresolved = 0,
+    snapshot: OfficialMarksSnapshot,
+    pointIds = snapshot.officialPointIds,
 ): OfficialMarksImportResult => {
     const normalized = [...new Set(pointIds.map((id) => String(id)).filter(Boolean))];
     const existing = new Set(useUserRecordStore.getState().activePoints);
     const importedPointIds = normalized.filter((id) => !existing.has(id));
-    const markerStore = useMarkerStore.getState();
-
+    if (!isOfficialMarksSnapshotLocalCurrent(snapshot)) throw bindingChanged();
     replacePointProgressFromExternal(normalized);
-    normalized.forEach((id) => {
-        markerStore.setSelected(id, true);
-    });
+    if (!isOfficialMarksSnapshotLocalCurrent(snapshot)) throw bindingChanged();
+    useMarkerStore.getState().setSelectedBatch(normalized, true);
 
     return {
         imported: importedPointIds.length,
         alreadyImported: normalized.length - importedPointIds.length,
-        unresolved,
+        unresolved: snapshot.unresolved,
     };
 };
 
 export const importOfficial = async (signal?: AbortSignal): Promise<OfficialMarksImportResult> => {
     const owner = getOfficialMarksOwner();
-    const { binding } = await getEFBindingStatusFresh(signal);
+    const binding = await getOfficialMarksBinding(signal);
     if (!isOfficialMarksOwnerCurrent(owner) || !isVersionedEFBinding(binding)) throw bindingChanged();
     const snapshot = await loadOfficialMarksSnapshot({ expectedVersion: binding.bindingVersion, signal });
     if (!await verifyOfficialMarksSnapshotCurrent(snapshot, signal) || signal?.aborted ||
         !isOfficialMarksSnapshotLocalCurrent(snapshot)) throw bindingChanged();
-    return applyOfficialMarks(snapshot.officialPointIds, snapshot.unresolved);
+    return applyOfficialMarks(snapshot);
 };

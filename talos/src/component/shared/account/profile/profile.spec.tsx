@@ -12,8 +12,8 @@ import { ENDFIELD_BINDING_REQUEST_EVENT, type EndfieldBindingRequestDetail } fro
 import { setProgressSyncRequestHandler } from '@/component/shared/sync/progressSyncController';
 import { EFBackendError, getBindingMutationRevision, getOfficialMarksOwner, saveEFTrackerConf, type OfficialMarksSnapshot } from '@/services/endfield';
 import { setCachedBinding } from '@/services/cache/backend';
-import { getEFBindingStatusFresh, switchEFRole } from '@/services/endfield/backendClient';
-import { applyOfficialMarks, loadOfficialMarksSnapshot, verifyOfficialMarksSnapshotCurrent } from '@/services/endfield/officialMarks';
+import { switchEFRole } from '@/services/endfield/backendClient';
+import { applyOfficialMarks, getOfficialMarksBinding, loadOfficialMarksSnapshot, verifyOfficialMarksSnapshotCurrent } from '@/services/endfield/officialMarks';
 import { installResizeObserver } from '../../../../../test-support/browser';
 
 const api = vi.hoisted(() => ({ status: vi.fn(), snapshot: vi.fn<typeof import('@/services/endfield').loadOfficialMarksSnapshot>(),
@@ -30,7 +30,7 @@ vi.mock('@/platform/device', async (original) => ({
 }));
 vi.mock('@/component/shared/sync/ProgressSyncHost', () => ({ default: () => null }));
 vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(),
-    getEFBindingStatusFresh: api.status, loadOfficialMarksSnapshot: api.snapshot, verifyOfficialMarksSnapshotCurrent: api.verify, applyOfficialMarks: api.apply }));
+    getOfficialMarksBinding: api.status, loadOfficialMarksSnapshot: api.snapshot, verifyOfficialMarksSnapshotCurrent: api.verify, applyOfficialMarks: api.apply }));
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(), loadAllMarkers: api.markers }));
 
 const binding = { bound: true, enabled: true, provider: 'skport', serverId: 1, roleId: 'a', bindingVersion: 4 } as const;
@@ -46,7 +46,7 @@ beforeEach(() => {
     api.mobile = false;
     snapshot = { binding, owner: getOfficialMarksOwner(), localBindingRevision: getBindingMutationRevision(), cachedBindingKey: null,
         localPointIds: ['local', 'both'], officialPointIds: ['official', 'both'], localUpdatedAt: 1000, officialUpdatedAt: null, unresolved: 2 };
-    api.status.mockReset().mockResolvedValue({ binding });
+    api.status.mockReset().mockResolvedValue(binding);
     api.verify.mockReset().mockResolvedValue(true);
     api.snapshot.mockReset().mockResolvedValue(snapshot);
     api.apply.mockReset();
@@ -131,29 +131,29 @@ it.each([
     const label = choice === 'merge' ? t('sync.conflict.merge').replace('{count}', '3') : t(choice === 'a' ? 'sync.conflict.keepA' : 'sync.conflict.keepB').replace('{label}', t(choice === 'a' ? 'sync.conflict.local' : 'sync.conflict.remote'));
     await act(() => { fireEvent.click(within(dialog).getByRole('button', { name: label })); return Promise.resolve(); });
     expect(api.apply).toHaveBeenCalledOnce();
-    expect(api.apply).toHaveBeenCalledWith([...ids], 2);
+    expect(api.apply).toHaveBeenCalledWith(snapshot, [...ids]);
     await tick(325);
     expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('imports equal snapshots directly and prevents duplicate requests while an import is pending', async () => {
-    const pending = deferred<{ binding: typeof binding }>();
+    const pending = deferred<typeof binding>();
     api.status.mockReturnValue(pending.promise);
     api.snapshot.mockResolvedValue({ ...snapshot, officialPointIds: snapshot.localPointIds });
     const { closed } = mount();
     fireEvent.click(screen.getByRole('button', { name: t('idcard.profile.importOfficial') }));
     fireEvent.click(screen.getByRole('button', { name: t('common.loading') }));
     expect(api.status).toHaveBeenCalledOnce();
-    await act(async () => { pending.resolve({ binding }); await pending.promise; });
+    await act(async () => { pending.resolve(binding); await pending.promise; });
     expect(api.snapshot).toHaveBeenCalledOnce();
     expect(api.snapshot.mock.lastCall?.[0]).toMatchObject({ expectedVersion: 4 });
     expect(api.snapshot.mock.lastCall?.[0]?.signal).toBeInstanceOf(AbortSignal);
-    expect(api.apply).toHaveBeenCalledWith(snapshot.localPointIds, 2);
+    expect(api.apply).toHaveBeenCalledWith({ ...snapshot, officialPointIds: snapshot.localPointIds });
     expect(closed).not.toHaveBeenCalled();
 });
 
 it.each(['equal', 'conflicting'] as const)('resumes an import with %s points after binding and after the profile has closed', async (points) => {
-    api.status.mockResolvedValueOnce({ binding: { bound: false, enabled: false } });
+    api.status.mockResolvedValueOnce({ bound: false, enabled: false });
     const requests: EndfieldBindingRequestDetail[] = [];
     const listener = (event: Event) => requests.push((event as CustomEvent<EndfieldBindingRequestDetail>).detail);
     window.addEventListener(ENDFIELD_BINDING_REQUEST_EVENT, listener);
@@ -175,7 +175,7 @@ it.each(['equal', 'conflicting'] as const)('resumes an import with %s points aft
             expect(api.apply).not.toHaveBeenCalled();
             expect(closed).toHaveBeenCalledOnce();
         } else {
-            expect(api.apply).toHaveBeenCalledWith(snapshot.localPointIds, 2);
+            expect(api.apply).toHaveBeenCalledWith({ ...snapshot, officialPointIds: snapshot.localPointIds });
         }
     } finally {
         window.removeEventListener(ENDFIELD_BINDING_REQUEST_EVENT, listener);
@@ -198,7 +198,7 @@ it.each(['direct', 'conflict choice'] as const)('blocks %s apply when a role swi
     if (entry === 'conflict choice') fetch.mockResolvedValueOnce(Response.json({ binding }));
     fetch.mockReturnValueOnce(final.promise).mockResolvedValueOnce(Response.json({ ok: true, binding: next, roles: [] }));
     vi.stubGlobal('fetch', fetch);
-    api.status.mockImplementation(getEFBindingStatusFresh);
+    api.status.mockImplementation(getOfficialMarksBinding);
     api.snapshot.mockImplementation(loadOfficialMarksSnapshot);
     api.verify.mockImplementation(verifyOfficialMarksSnapshotCurrent);
     api.apply.mockImplementation(applyOfficialMarks);
@@ -262,7 +262,7 @@ it('keeps local progress unchanged and makes import retryable after a backend fa
     api.snapshot.mockResolvedValue({ ...snapshot, officialPointIds: snapshot.localPointIds });
     fireEvent.click(screen.getByRole('button', { name: t('idcard.profile.importOfficial') }));
     await act(async () => {});
-    expect(api.apply).toHaveBeenCalledWith(snapshot.localPointIds, snapshot.unresolved);
+    expect(api.apply).toHaveBeenCalledWith({ ...snapshot, officialPointIds: snapshot.localPointIds });
     expect(screen.queryByText(errorText)).toBeNull();
     // Unresolved map/type matches are intentional data gaps, not transport
     // failures: they stay silent while valid official marks still apply.

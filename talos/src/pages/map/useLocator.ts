@@ -125,9 +125,10 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
             stopSessionRef.current?.();
             const config = readEFTrackerConf();
             const { sessionUser, sessionOwnerVersion } = useAuthStore.getState();
-            const next = config?.enabled && sessionUser && (!config.bindingUid || config.bindingUid === sessionUser.uid)
+            const binding = config?.enabled && sessionUser && (!config.bindingUid || config.bindingUid === sessionUser.uid)
                 ? getEFTrackerBindingKey(config, sessionOwnerVersion) : null;
             const store = useLocatorStore.getState();
+            const next = store.suspension?.binding === binding ? null : binding;
             if (ownerChanged || store.positionBinding !== next) {
                 store.resetForBindingSwitch(next);
                 store.closeAuth();
@@ -142,9 +143,19 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 onConfigUpdated(true);
             }
         });
+        const unsubscribeSuspension = useLocatorStore.subscribe((state, previous) => {
+            const before = previous.suspension?.binding;
+            const after = state.suspension?.binding;
+            if (before === after) return;
+            const config = readEFTrackerConf();
+            if (!config?.enabled) return;
+            const binding = getEFTrackerBindingKey(config, useAuthStore.getState().sessionOwnerVersion);
+            if (binding === before || binding === after) onConfigUpdated();
+        });
         const unsubscribeConfig = subscribeEFTrackerConf(() => onConfigUpdated());
         return () => {
             unsubscribeAuth();
+            unsubscribeSuspension();
             unsubscribeConfig();
         };
     }, []);
@@ -165,6 +176,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
         }
         const binding = getEFTrackerBindingKey(config, ownerVersion);
         const store = useLocatorStore.getState();
+        if (store.suspension?.binding === binding) return;
         if (store.positionBinding !== binding) store.resetForBindingSwitch(binding);
         if ((!map && !positionOnly) || store.authOpen) return;
 
@@ -182,7 +194,8 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
         let pausedForPagehide = false;
         let stopConfirmation: (() => void) | undefined;
         const isCurrentSession = () => !disposed && sessionGenerationRef.current === sessionGeneration
-            && useAuthStore.getState().sessionOwnerVersion === ownerVersion && useAuthStore.getState().sessionUser?.uid === uid;
+            && useAuthStore.getState().sessionOwnerVersion === ownerVersion && useAuthStore.getState().sessionUser?.uid === uid
+            && useLocatorStore.getState().suspension?.binding !== binding;
         const isCurrentRequest = (signal: AbortSignal) => !signal.aborted && isCurrentSession();
         const rememberBinding = (next: EFBindingSummary): boolean => {
             if (!setCachedBinding(uid, next)) return false;
@@ -249,6 +262,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
             if (disposed) return;
 
             const applyPositionUpdate = (payload: PositionResponse['data']) => {
+                if (!isCurrentSession()) return;
                 if (payload?.isOnline === false) {
                     clearInitialConnectionBanner();
                     useLocatorStore.getState().setLastPosition(null);

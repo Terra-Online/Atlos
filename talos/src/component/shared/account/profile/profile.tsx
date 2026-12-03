@@ -14,7 +14,7 @@ import { useDevice } from '@/platform/device';
 import {
   EFBackendError,
   applyOfficialMarks,
-  getEFBindingStatusFresh,
+  getOfficialMarksBinding,
   getOfficialMarksOwner,
   hasOfficialMarksConflict,
   isOfficialMarksBindingChanged,
@@ -202,22 +202,22 @@ const ProfileModal = ({
     setImportError(null);
     let expectedVersion: number | undefined;
     try {
-      const status = await getEFBindingStatusFresh(signal);
+      const binding = await getOfficialMarksBinding(signal);
       if (signal.aborted) return;
       if (!isOfficialMarksOwnerCurrent(owner)) {
         showBindingChanged();
         return;
       }
-      if (!status.binding.bound || !status.binding.enabled) {
+      if (!binding.bound || !binding.enabled) {
         requestBindingThenImport();
         return;
       }
 
-      if (!isVersionedEFBinding(status.binding)) {
+      if (!isVersionedEFBinding(binding)) {
         showBindingChanged();
         return;
       }
-      expectedVersion = status.binding.bindingVersion;
+      expectedVersion = binding.bindingVersion;
       const snapshot = await loadOfficialMarksSnapshot({ expectedVersion, signal });
       if (signal.aborted) return;
       if (hasOfficialMarksConflict(snapshot)) {
@@ -236,7 +236,7 @@ const ProfileModal = ({
         showBindingChanged();
         return;
       }
-      applyOfficialMarks(snapshot.officialPointIds, snapshot.unresolved);
+      applyOfficialMarks(snapshot);
     } catch (error) {
       if (signal.aborted) return;
       if (isOfficialMarksBindingChanged(error) || !isOfficialMarksOwnerCurrent(owner)) {
@@ -270,7 +270,7 @@ const ProfileModal = ({
         showBindingChanged();
         return;
       }
-      applyOfficialMarks(pointIds, conflictSnapshot.unresolved);
+      applyOfficialMarks(conflictSnapshot, pointIds);
       closeConflictModal();
     } catch (error) {
       if (controller.signal.aborted) return;

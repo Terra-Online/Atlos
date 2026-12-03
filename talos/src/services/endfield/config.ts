@@ -53,9 +53,9 @@ const normalizeScope = (scope: unknown): EFTrackerScope | null => {
         : null;
 };
 
-const readStoredConfig = (): Partial<EFTrackerConf> => {
+const readStoredConfig = (stored?: string | null): Partial<EFTrackerConf> => {
     try {
-        const raw = localStorage.getItem(LOCATOR_CONFIG_KEY);
+        const raw = stored === undefined ? localStorage.getItem(LOCATOR_CONFIG_KEY) : stored;
         return raw ? (JSON.parse(raw) as Partial<EFTrackerConf> | null) ?? {} : {};
     } catch {
         return {};
@@ -73,8 +73,8 @@ const preferencesFrom = (config: Partial<EFTrackerConf>): TrackerPreferences => 
 
 export const readEFTrackerPreferences = (): TrackerPreferences => preferencesFrom(readStoredConfig());
 
-export const readEFTrackerConf = (): EFTrackerConf | null => {
-    const config = readStoredConfig();
+export const readEFTrackerConf = (stored?: string | null): EFTrackerConf | null => {
+    const config = readStoredConfig(stored);
     if (!config.baseUrl || !config.roleId || config.serverId == null) return null;
     return {
         ...preferencesFrom(config),

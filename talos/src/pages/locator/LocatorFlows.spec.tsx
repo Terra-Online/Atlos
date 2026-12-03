@@ -9,7 +9,9 @@ import EndfieldBindingHost from './EndfieldBindingHost';
 import { requestEndfieldBinding, useLocatorStore } from '@/store/locator';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { EFBackendError, LOCATOR_CONFIG_KEY, readEFTrackerConf, readEFTrackerPreferences, removeEFTrackerConf, saveEFTrackerConf,
-    type EFBindingRoleSummary, type EFBindingSummary, type EFRoleOption, type EFRolesResponse } from '@/services/endfield';
+    type EFBindingRoleSummary, type EFBindingSummary, type EFPositionEnvelope, type EFRoleOption, type EFRolesResponse } from '@/services/endfield';
+import { getEFBindingStatus, getEFBindingStatusFresh, refreshEFRoles, switchEFRole } from '@/services/endfield/backendClient';
+import { refreshSessionUser } from '@/services/auth/sessionLifecycle';
 import { BACKEND_CACHE_KEY, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import { installPointerCapture, installPopover, installResizeObserver } from '../../../test-support/browser';
 import { deferred } from '../../../test-support/pages';
@@ -21,7 +23,7 @@ import styles from './Locator.module.scss';
 const api = vi.hoisted(() => ({ exchange: vi.fn(), bind: vi.fn(), status: vi.fn(), freshStatus: vi.fn(), agree: vi.fn(), unlink: vi.fn(),
     cache: vi.fn<(uid: string, binding: EFBindingSummary | null) => void>(), apply: vi.fn(), disable: vi.fn(),
     roles: vi.fn(), refresh: vi.fn(), switchRole: vi.fn(),
-    position: vi.fn<typeof import('@/services/endfield').getEFPosition>(), mobile: false, t: (key: string) => key }));
+    position: vi.fn<typeof import('@/services/endfield').getEFPosition>(), openSocket: vi.fn(), mobile: false, t: (key: string) => key }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('@/platform/device', async (original) => ({
@@ -30,10 +32,6 @@ vi.mock('@/platform/device', async (original) => ({
 }));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document, getOpenerDocument: () => document }));
 vi.mock('@/component/effects/AdaptiveLinearBlur', () => ({ default: () => null }));
-vi.mock('@/store/auth', async () => {
-    const { create } = await import('zustand');
-    return { useAuthStore: create(() => ({ sessionUser: { uid: 'fixture-user', nickname: 'Fixture' }, sessionVersion: 0, sessionOwnerVersion: 0 })) };
-});
 vi.mock('@/component/shared/account/authEvents', async (original) => ({
     ...await original<typeof import('@/component/shared/account/authEvents')>(), openOemAuthModal: vi.fn(),
 }));
@@ -47,7 +45,7 @@ vi.mock('@/services/cache/backend', async (original) => {
 vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(),
     exchangeEFToken: api.exchange, bindEFRole: api.bind, getEFBindingStatus: api.status, getEFBindingStatusFresh: api.freshStatus,
     agreePolicy: api.agree, unlinkEFBinding: api.unlink, getEFRoles: api.roles, refreshEFRoles: api.refresh, switchEFRole: api.switchRole,
-    getEFPosition: api.position }));
+    getEFPosition: api.position, openEFPositionSocket: api.openSocket }));
 vi.mock('./session', async (original) => ({ ...await original<typeof import('./session')>(), applyRole: api.apply, disableSession: api.disable }));
 const role = (id: string, isDefault = false): EFRoleOption => ({ roleId: id, serverId: 2, nickname: `Role ${id}`, serverName: 'Europe', serverType: 'official', level: 20, isDefault });
 const binding: EFBindingSummary = { bound: true, enabled: true, provider: 'skport', roleId: 'role-b', serverId: 2, nickname: 'Bound role', serverName: 'Europe', bindingVersion: 3 };
@@ -56,21 +54,21 @@ const chinaRole: EFBindingRoleSummary = { ...globalRole, nickname: 'China charac
 const roleList: EFRolesResponse = { binding, roles: [globalRole, chinaRole], catalogSynced: true, needsReauth: false };
 const nextBinding = { ...binding, provider: 'skland', roleId: 'next-role', bindingVersion: 4, nickname: 'Next role' } as const;
 const unbound = { bound: false, enabled: false } as const;
-const initialLocator = useLocatorStore.getState(), initialPrefs = useUiPrefsStore.getState();
+const initialLocator = useLocatorStore.getState(), initialPrefs = useUiPrefsStore.getState(), initialAuth = useAuthStore.getState();
 const fixtureUid = 'fixture-user';
 const primeCachedBinding = (value: EFBindingSummary) => { setCachedBinding(fixtureUid, value); api.cache.mockClear(); };
 beforeEach(() => {
     vi.clearAllMocks(); vi.useFakeTimers(); installResizeObserver(); api.mobile = false; localStorage.clear();
-    useAuthStore.setState({ sessionUser: { uid: fixtureUid, nickname: 'Fixture' }, sessionVersion: 0 });
+    useAuthStore.setState({ sessionUser: { uid: fixtureUid, nickname: 'Fixture' }, sessionVersion: 0, sessionOwnerVersion: 0 });
     saveEFTrackerConf({ enabled: false, locatorSync: false, baseUrl: 'skport', roleId: 'old', serverId: 2, scope: ['balanced'], trackPoints: true, centerOnPosition: false });
     api.status.mockResolvedValue({ binding }); api.freshStatus.mockResolvedValue({ binding });
     api.agree.mockResolvedValue({ ok: true, binding }); api.unlink.mockResolvedValue({ binding: { bound: false, enabled: false } });
     api.roles.mockReset().mockResolvedValue(roleList); api.refresh.mockReset(); api.switchRole.mockReset();
-    api.position.mockReset();
+    api.position.mockReset(); api.openSocket.mockReset();
     api.bind.mockResolvedValue({ binding }); api.exchange.mockResolvedValue({ flowId: 'flow', roles: [role('role-a'), role('role-b', true)] });
     useLocatorStore.setState({ authOpen: false, bannerKey: null, lastPosition: null });
 });
-afterEach(() => { cleanup(); localStorage.clear(); useLocatorStore.setState(initialLocator, true); useUiPrefsStore.setState(initialPrefs, true); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); localStorage.clear(); useLocatorStore.setState(initialLocator, true); useUiPrefsStore.setState(initialPrefs, true); useAuthStore.setState(initialAuth, true); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const advanceCountdown = () => act(() => { vi.advanceTimersByTime(5000); });
 const inputToken = () => fireEvent.change(screen.getByRole('textbox'), { target: { value: '{"code":0,"data":{"content":"account-token"}}' } });
 
@@ -307,7 +305,10 @@ it.each(['unlink', 'policy'] as const)('ignores a pending %s mutation after relo
         render(<LocationAuth />);
         fireEvent.click(screen.getByRole('button', { name: 'locator.binding.authAndSync' }));
     }
-    await act(async () => { useAuthStore.setState({ sessionVersion: 1 }); await Promise.resolve(); });
+    await act(() => {
+        useAuthStore.getState().setSessionUser({ uid: fixtureUid, nickname: 'Fixture' });
+        return Promise.resolve();
+    });
     api.cache.mockClear();
     await act(async () => { pending.resolve({ binding }); await pending.promise; });
     expect(api.cache).not.toHaveBeenCalled();
@@ -506,7 +507,7 @@ it.each(['back', 'reopen', 'owner'] as const)('ignores role reads abandoned by %
     await openRolePicker();
     const signal = api.roles.mock.calls[0][0] as AbortSignal;
     if (boundary === 'back') click('locator.roles.back');
-    else if (boundary === 'owner') act(() => useAuthStore.setState({ sessionVersion: 1 }));
+    else if (boundary === 'owner') act(() => useAuthStore.getState().setSessionUser({ uid: fixtureUid, nickname: 'Fixture' }));
     else {
         view.rerender(<LocationConfig {...props} open={false} />);
         view.rerender(<LocationConfig {...props} open />);
@@ -594,7 +595,7 @@ it.each(['settles in the dialog', 'outlives the dialog', 'outlives the OEM sessi
     expect(screen.getByRole('dialog', { name: 'locator.roles.title' })).toBeTruthy();
 
     if (boundary !== 'settles in the dialog') view.unmount();
-    if (boundary === 'outlives the OEM session') act(() => useAuthStore.setState({ sessionVersion: 1 }));
+    if (boundary === 'outlives the OEM session') act(() => useAuthStore.getState().setSessionUser({ uid: fixtureUid, nickname: 'Fixture' }));
     const selected = { ...nextBinding, roleId: chinaRole.roleId };
     await act(() => { pending.resolve({ ok: true, binding: selected, roles: roleList.roles }); return pending.promise; });
     if (boundary === 'outlives the OEM session') {
@@ -617,6 +618,169 @@ function installExternalBinding(next: EFBindingSummary, eventKey: string | null)
     } : prefs));
     if (eventKey) window.dispatchEvent(new StorageEvent('storage', { key: eventKey }));
 }
+
+it('reconciles a delayed switch reply against fresh status after another tab unlinks', async () => {
+    const pending = deferred<Response>();
+    const network = vi.fn<typeof fetch>().mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(Response.json({ binding: unbound }));
+    vi.stubGlobal('fetch', network);
+    api.switchRole.mockImplementation(switchEFRole);
+    api.freshStatus.mockImplementation(getEFBindingStatusFresh);
+    const onBindingSwitched = vi.fn();
+    render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} onBindingSwitched={onBindingSwitched} />);
+    await openRolePicker();
+    click(/China character/);
+    expect(network.mock.lastCall?.[0]).toContain('/switch-role');
+    onBindingSwitched.mockClear();
+    api.cache.mockClear();
+
+    act(() => installExternalBinding(unbound, null));
+    const switched = { ...nextBinding, roleId: chinaRole.roleId };
+    await act(() => { pending.resolve(Response.json({ ok: true, binding: switched, roles: roleList.roles })); return pending.promise; });
+
+    expect(network).toHaveBeenCalledTimes(2);
+    expect(network.mock.lastCall).toEqual([expect.stringContaining('/status'), expect.objectContaining({ cache: 'no-store' })]);
+    expect(api.cache).toHaveBeenCalledExactlyOnceWith(fixtureUid, unbound);
+    expect(onBindingSwitched).not.toHaveBeenCalledWith(switched);
+    expect(getCachedBinding(fixtureUid).value).toEqual(unbound);
+    expect(readEFTrackerConf()).toBeNull();
+    expect(screen.getByText('locator.roles.changed')).toBeTruthy();
+});
+
+it('keeps the newer cross-tab role when a delayed roles refresh reports unbound', async () => {
+    const pending = deferred<Response>();
+    const network = vi.fn<typeof fetch>().mockReturnValueOnce(pending.promise)
+        .mockResolvedValueOnce(Response.json({ binding: nextBinding }));
+    vi.stubGlobal('fetch', network);
+    api.refresh.mockImplementation(refreshEFRoles);
+    api.freshStatus.mockImplementation(getEFBindingStatusFresh);
+    render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
+    await openRolePicker();
+    click('locator.roles.refresh');
+    expect(network.mock.lastCall?.[0]).toContain('/roles/refresh');
+    api.cache.mockClear();
+
+    act(() => installExternalBinding(nextBinding, BACKEND_CACHE_KEY));
+    await act(() => { pending.resolve(Response.json({ ...roleList, binding: unbound, roles: [], results: [] })); return pending.promise; });
+
+    expect(network).toHaveBeenCalledTimes(2);
+    expect(network.mock.lastCall).toEqual([expect.stringContaining('/status'), expect.objectContaining({ cache: 'no-store' })]);
+    expect(api.cache).toHaveBeenCalledExactlyOnceWith(fixtureUid, nextBinding);
+    expect(getCachedBinding(fixtureUid).value).toEqual(nextBinding);
+    expect(readEFTrackerConf()).toMatchObject({ roleId: nextBinding.roleId, bindingVersion: 4, enabled: true });
+    expect(screen.getByText('locator.roles.changed')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /China character/ })).toBeTruthy();
+});
+
+const position = (value: EFBindingSummary, x: number, socketTicket?: string): EFPositionEnvelope => ({
+    binding: value, socketTicket, data: { isOnline: true, mapId: 'map02', levelId: 'map02_lv010', pos: { x, y: 0, z: 0 } },
+});
+
+function Tracker() {
+    useLocator(undefined, true);
+    return null;
+}
+
+it.each(['refresh after unmount', 'lost response after commit'] as const)('moves the live socket to the switched role after %s', async (scenario) => {
+    const pending = deferred<Response>(), status = deferred<Response>();
+    const network = vi.fn<typeof fetch>().mockReturnValueOnce(pending.promise);
+    vi.stubGlobal('fetch', network);
+    api.switchRole.mockImplementation(switchEFRole);
+    api.freshStatus.mockImplementation(getEFBindingStatusFresh);
+    primeCachedBinding(binding);
+    const selected = { ...nextBinding, roleId: chinaRole.roleId };
+    saveEFTrackerConf({ enabled: true, locatorSync: true, baseUrl: 'skport', roleId: globalRole.roleId, serverId: globalRole.serverId,
+        bindingVersion: 3, bindingUid: fixtureUid });
+    const oldSocket = Object.assign(new EventTarget(), { close: vi.fn() });
+    const newSocket = Object.assign(new EventTarget(), { close: vi.fn() });
+    api.openSocket.mockReturnValueOnce(oldSocket).mockReturnValueOnce(newSocket);
+    api.position.mockResolvedValueOnce(position(binding, 12, 'ticket-a')).mockResolvedValueOnce(position(selected, 24, 'ticket-b'));
+    const sendOldPosition = () => oldSocket.dispatchEvent(new MessageEvent('message', {
+        data: JSON.stringify({ type: 'position', ...position(binding, 99) }),
+    }));
+    render(<Tracker />);
+    const settings = render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
+    await act(async () => {});
+    expect(useLocatorStore.getState().lastPosition?.gameX).toBe(12);
+    await openRolePicker();
+
+    click(/China character/);
+    expect(oldSocket.close).toHaveBeenCalledOnce();
+    act(() => { sendOldPosition(); });
+    expect(useLocatorStore.getState().lastPosition).toBeNull();
+    if (scenario === 'refresh after unmount') {
+        settings.unmount();
+        const { sessionOwnerVersion } = useAuthStore.getState();
+        network.mockResolvedValueOnce(Response.json({ user: { uid: fixtureUid, nickname: 'Refreshed' } }));
+        await act(async () => { await refreshSessionUser(); });
+        expect(useAuthStore.getState()).toMatchObject({ sessionVersion: 1, sessionOwnerVersion });
+        await act(() => { pending.resolve(Response.json({ ok: true, binding: selected, roles: roleList.roles })); return pending.promise; });
+        expect(api.freshStatus).not.toHaveBeenCalled();
+    } else {
+        network.mockReturnValueOnce(status.promise);
+        await act(async () => { pending.reject(new TypeError('Failed to fetch')); await pending.promise.catch(() => {}); });
+        expect(network.mock.lastCall).toEqual([expect.stringContaining('/status'), expect.objectContaining({ cache: 'no-store' })]);
+        act(() => { sendOldPosition(); });
+        expect(useLocatorStore.getState().lastPosition).toBeNull();
+        expect(api.openSocket).toHaveBeenCalledOnce();
+        await act(() => { status.resolve(Response.json({ binding: selected })); return status.promise; });
+        expect(screen.getByRole('dialog', { name: 'locator.config.title' })).toBeTruthy();
+    }
+
+    expect(getCachedBinding(fixtureUid).value).toEqual(selected);
+    expect(readEFTrackerConf()).toMatchObject({ baseUrl: 'skland', bindingVersion: 4, enabled: true, locatorSync: true });
+    expect(api.openSocket).toHaveBeenCalledTimes(2);
+    expect(api.openSocket).toHaveBeenLastCalledWith({ includeBinding: true, socketTicket: 'ticket-b' });
+    act(() => { sendOldPosition(); });
+    expect(useLocatorStore.getState()).toMatchObject({ viewMode: 'tracking', lastPosition: { gameX: 24 } });
+});
+
+it('enables tracking when the mount lookup caches the shared status before the click resumes', async () => {
+    removeEFTrackerConf();
+    const pending = deferred<Response>();
+    const network = vi.fn<typeof fetch>().mockReturnValueOnce(pending.promise);
+    vi.stubGlobal('fetch', network);
+    api.status.mockImplementation(getEFBindingStatus);
+    render(<LocatorButton />);
+    await act(async () => {});
+    const button = screen.getByRole('button', { name: 'mapControls.locationTracking' });
+    expect(network).toHaveBeenCalledOnce();
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(useLocatorStore.getState().viewMode).toBe('off');
+
+    await act(() => { pending.resolve(Response.json({ binding })); return pending.promise; });
+
+    expect(network).toHaveBeenCalledOnce();
+    expect(api.cache).toHaveBeenCalledExactlyOnceWith(fixtureUid, binding);
+    expect(readEFTrackerConf()).toMatchObject({ roleId: binding.roleId, bindingVersion: 3, enabled: true, locatorSync: true });
+    expect(useLocatorStore.getState().viewMode).toBe('tracking');
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.getAttribute('aria-busy')).toBe('false');
+});
+
+it('exposes desktop settings when the first position fills the cache ahead of status', async () => {
+    const status = deferred<{ binding: EFBindingSummary }>(), firstPosition = deferred<EFPositionEnvelope>();
+    api.status.mockReturnValueOnce(status.promise);
+    api.position.mockReturnValueOnce(firstPosition.promise);
+    saveEFTrackerConf({ enabled: true, locatorSync: true, baseUrl: 'skport', roleId: globalRole.roleId, serverId: globalRole.serverId,
+        bindingVersion: 3, bindingUid: fixtureUid });
+    render(<><LocatorButton /><Tracker /></>);
+    await act(async () => {});
+    expect(getCachedBinding(fixtureUid).hit).toBe(false);
+    expect(api.status).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'locator.config.title' })).toBeNull();
+    await act(() => { firstPosition.resolve(position(binding, 12)); return firstPosition.promise; });
+    expect(getCachedBinding(fixtureUid).value).toEqual(binding);
+
+    const button = screen.getByRole('button', { name: 'mapControls.locationTracking' });
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.pointerOver(button, { pointerType: 'mouse' });
+    expect(screen.getByRole('button', { name: 'locator.config.title' })).toBeTruthy();
+    await act(() => { status.resolve({ binding: unbound }); return status.promise; });
+    expect(screen.getByRole('button', { name: 'locator.config.title' })).toBeTruthy();
+    expect(getCachedBinding(fixtureUid).value).toEqual(binding);
+});
 
 it.each([
     { endpoint: 'roles', eventKey: BACKEND_CACHE_KEY, next: nextBinding, delayed: binding },
@@ -647,6 +811,8 @@ it.each([
 it('displays the region beside each saved role and blocks a disabled current role that needs reauthorization', async () => {
     api.roles.mockResolvedValue({ ...roleList, binding: { ...binding, enabled: false }, roles: [
         { ...globalRole, needsReauth: true, serverName: 'EU/AMER' },
+        { ...globalRole, roleId: 'eu', nickname: 'Europe character', serverName: 'EU' },
+        { ...globalRole, roleId: 'asia', nickname: 'Asia character', serverName: 'Asia' },
         { ...globalRole, roleId: 'sea', nickname: 'SEA character', serverName: 'SEA' },
         { ...globalRole, roleId: 'mainland', nickname: 'Mainland character', serverName: 'China' },
         { ...globalRole, roleId: 'other', nickname: 'Other character', serverName: 'Unknown' },
@@ -655,7 +821,8 @@ it('displays the region beside each saved role and blocks a disabled current rol
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
     await openRolePicker();
     for (const [name, tag, provider] of [
-        ['Global', 'EU/AMER', 'SKPORT'], ['SEA', 'APAC', 'SKPORT'], ['Mainland', 'CN', 'SKPORT'],
+        ['Global', 'EU/AMER', 'SKPORT'], ['Europe', 'EU', 'SKPORT'], ['Asia', 'APAC', 'SKPORT'],
+        ['SEA', 'APAC', 'SKPORT'], ['Mainland', 'CN', 'SKPORT'],
         ['Other', 'GLOBAL', 'SKPORT'], ['China', 'CN', 'SKLAND'],
     ]) {
         const row = screen.getByRole('button', { name: new RegExp(`${name} character`) });

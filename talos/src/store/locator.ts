@@ -41,6 +41,7 @@ interface LocatorState {
     previousPosition: LocatorPosition | null;
     detachAnchor: LocatorPosition | null;
     positionBinding: string | null;
+    suspension: { binding: string } | null;
     confirmation: LocatorConfirmation | null;
     pendingPlanarFocus: PlanarFocus | null;
     bannerKey: string | null;
@@ -70,6 +71,7 @@ export const useLocatorStore = create<LocatorState>((set, get) => ({
     viewMode: 'off',
     ...clearedPosition,
     positionBinding: null,
+    suspension: null,
     bannerKey: null,
     bindReq: 0,
     authOpen: false,

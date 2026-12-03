@@ -1,5 +1,5 @@
 export * from './backendClient';
-export { captureBindingProjection, getBindingMutationRevision, subscribeBindingChanges } from './bindingState';
+export { captureBindingProjection, captureBindingSelection, getBindingMutationRevision, subscribeBindingChanges } from './bindingState';
 export * from './config';
 export * from './locatorTransform';
 export * from './officialMarks';

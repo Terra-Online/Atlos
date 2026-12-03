@@ -3,17 +3,21 @@ import { useAuthStore } from '@/store/auth';
 import { useUserRecordStore } from '@/store/userRecord';
 import { useMarkerStore } from '@/store/marker';
 import * as history from '@/store/history';
-import { BACKEND_CACHE_KEY, setCachedBinding } from '@/services/cache/backend';
+import { BACKEND_CACHE_KEY, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import { deferred } from '../../../test-support/pages';
 import { switchEFRole } from './backendClient';
 import { getBindingMutationRevision } from './bindingState';
-import { LOCATOR_CONFIG_KEY, saveEFTrackerConf } from './config';
+import { LOCATOR_CONFIG_KEY, readEFTrackerConf, saveEFTrackerConf } from './config';
 import { importOfficial, loadOfficialMarksSnapshot, verifyOfficialMarksSnapshotCurrent } from './officialMarks';
 
 const auth = useAuthStore.getState();
+const record = useUserRecordStore.getState();
+const markers = useMarkerStore.getState();
 const network = vi.fn<typeof fetch>();
 const binding = { bound: true, enabled: true, provider: 'skland', serverId: 2, roleId: 'r', bindingVersion: 7 } as const;
 const official = { binding, markedIds: ['hash'], pointIds: ['official', 'official'], markers: [] };
+const tracker = { enabled: false, locatorSync: false, baseUrl: binding.provider, roleId: binding.roleId,
+    serverId: binding.serverId, bindingVersion: binding.bindingVersion, bindingUid: 'a' };
 
 beforeEach(() => {
     network.mockReset();
@@ -25,6 +29,8 @@ afterEach(() => {
     useAuthStore.setState(auth, true);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    useUserRecordStore.setState(record, true);
+    useMarkerStore.setState(markers, true);
 });
 
 it.each(['local role switch', 'local cache write', 'local tracker update', 'cross-tab cache', 'cross-tab tracker'] as const)(
@@ -112,4 +118,84 @@ it('pins a direct import and leaves both stores untouched if the same role has a
     const paths = network.mock.calls.flatMap(([url]) => typeof url === 'string' ? [url] : []);
     expect(paths[1]).toContain('/sync/v1/official?expectedVersion=7');
     expect(paths.filter((path) => path.endsWith('/status'))).toHaveLength(2);
+});
+
+it('skips marker selection when replacing progress synchronously switches the active role', async () => {
+    const next = { ...binding, roleId: 'next', bindingVersion: 8 };
+    const select = vi.spyOn(useMarkerStore.getState(), 'setSelected');
+    const selectBatch = vi.spyOn(useMarkerStore.getState(), 'setSelectedBatch');
+    const unsubscribe = useUserRecordStore.subscribe((state, previous) => {
+        if (state.activePoints !== previous.activePoints) setCachedBinding('a', next);
+    });
+    network.mockResolvedValueOnce(Response.json({ binding })).mockResolvedValueOnce(Response.json(official))
+        .mockResolvedValueOnce(Response.json({ binding }));
+
+    try {
+        await expect(importOfficial()).rejects.toMatchObject({ code: 'ENDFIELD_BINDING_VERSION_CONFLICT' });
+        expect(useUserRecordStore.getState().activePoints).toEqual(['official']);
+        expect(getCachedBinding('a').value).toEqual(next);
+        expect(select).not.toHaveBeenCalled();
+        expect(selectBatch).not.toHaveBeenCalled();
+        expect(useMarkerStore.getState().selectedPoints).toEqual(markers.selectedPoints);
+    } finally {
+        unsubscribe();
+    }
+});
+
+it('imports the new device selection on the first try and a retry with local tracking off', async () => {
+    setCachedBinding('a', { ...binding, roleId: 'old', bindingVersion: 6 });
+    saveEFTrackerConf({ ...tracker, roleId: 'old', bindingVersion: 6 });
+    const pointIds = ['official', 'second'];
+    const marksResponse = { ...official, pointIds, markedIds: pointIds };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        network.mockResolvedValueOnce(Response.json({ binding })).mockResolvedValueOnce(Response.json(marksResponse))
+            .mockResolvedValueOnce(Response.json({ binding }));
+    }
+    const selectBatch = vi.spyOn(useMarkerStore.getState(), 'setSelectedBatch');
+
+    await expect(importOfficial()).resolves.toEqual({ imported: 2, alreadyImported: 0, unresolved: 0 });
+    expect(selectBatch).toHaveBeenCalledExactlyOnceWith(pointIds, true);
+    expect(getCachedBinding('a').value).toEqual(binding);
+    expect(readEFTrackerConf()).toMatchObject(tracker);
+    expect(useUserRecordStore.getState().activePoints).toEqual(pointIds);
+    expect(useMarkerStore.getState().selectedPoints).toEqual(expect.arrayContaining(pointIds));
+    await expect(importOfficial()).resolves.toEqual({ imported: 0, alreadyImported: 2, unresolved: 0 });
+    expect(network).toHaveBeenCalledTimes(6);
+});
+
+it.each([
+    { bound: false, enabled: false },
+    { ...binding, roleId: 'next', bindingVersion: 8 },
+])('keeps an intervening local selection (bound=$bound) during the initial import status read', async (next) => {
+    setCachedBinding('a', { ...binding, roleId: 'old', bindingVersion: 6 });
+    const pending = deferred<Response>();
+    network.mockReturnValueOnce(pending.promise);
+    const failed = expect(importOfficial()).rejects.toMatchObject({ code: 'ENDFIELD_BINDING_VERSION_CONFLICT' });
+    setCachedBinding('a', next);
+    pending.resolve(Response.json({ binding }));
+
+    await failed;
+    expect(getCachedBinding('a').value).toEqual(next);
+    expect(network).toHaveBeenCalledOnce();
+});
+
+it.each([BACKEND_CACHE_KEY, LOCATOR_CONFIG_KEY])('continues importing after a metadata-only storage update to %s', async (key) => {
+    setCachedBinding('a', binding);
+    saveEFTrackerConf(tracker);
+    const reply = deferred<Response>(), finalStatusStarted = deferred<void>();
+    network.mockResolvedValueOnce(Response.json({ binding })).mockResolvedValueOnce(Response.json(official))
+        .mockImplementationOnce(() => { finalStatusStarted.resolve(); return reply.promise; });
+    const imported = importOfficial();
+    await finalStatusStarted.promise;
+    const revision = getBindingMutationRevision();
+    const oldValue = localStorage.getItem(key);
+    const newValue = JSON.stringify(key === BACKEND_CACHE_KEY
+        ? { ver: 1, binding: { ts: Date.now() - 100, uid: 'a', value: { ...binding, updatedAt: '2026-12-03' } } }
+        : { ...tracker, trackPoints: false });
+    localStorage.setItem(key, newValue);
+    window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue }));
+    reply.resolve(Response.json({ binding }));
+
+    await expect(imported).resolves.toMatchObject({ imported: 1 });
+    expect(getBindingMutationRevision()).toBe(revision);
 });

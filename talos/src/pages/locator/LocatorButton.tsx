@@ -8,7 +8,7 @@ import { OEM_AUTH_DISMISS_EVENT, openOemAuthModal } from '@/component/shared/acc
 import { useAuthStore } from '@/store/auth';
 import { useTranslateUI } from '@/locale';
 import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
-import { captureBindingProjection, isVersionedEFBinding, type EFBindingSummary } from '@/services/endfield';
+import { captureBindingProjection, isVersionedEFBinding, subscribeBindingChanges, type EFBindingSummary } from '@/services/endfield';
 import { SubregionSwitch } from '@/pages/regSwitch/regSwitch';
 import { useSwitchMenu } from '@/pages/regSwitch/useSwitchMenu';
 import PopoverTooltip from '@/component/popover/popover';
@@ -47,7 +47,7 @@ const loadConfig = () => import('@/pages/locator/LocationConfig');
 const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSidebarOpen = false }) => {
     const t = useTranslateUI();
     const sessionUser = useAuthStore((state) => state.sessionUser);
-    const captureOwner = useRequestOwner();
+    const captureOwner = useRequestOwner('owner');
     const statusRequest = useRef(0);
     const activationRequest = useRef(0);
     const statusController = useRef<AbortController | null>(null);
@@ -143,8 +143,9 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     useEffect(() => {
         const cached = getCachedBinding(uid);
         setBound(Boolean(cached.value?.bound));
-        if (cached.hit && isVersionedEFBinding(cached.value)) return;
-        return refreshBindingStatus();
+        const unsubscribe = subscribeBindingChanges(() => setBound(Boolean(getCachedBinding(uid).value?.bound)));
+        const cancelStatus = cached.hit && isVersionedEFBinding(cached.value) ? undefined : refreshBindingStatus();
+        return () => { unsubscribe(); cancelStatus?.(); };
     }, [refreshBindingStatus, uid]);
 
     const handleBindingSwitched = useCallback((next: EFBindingSummary) => {

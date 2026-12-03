@@ -12,6 +12,8 @@ import { docsLink, linksTpl } from '@/lib/i18n/docsLink';
 import {
     EFBackendError,
     captureBindingProjection,
+    captureBindingSelection,
+    getEFBindingStatusFresh,
     getEFRoles,
     refreshEFRoles,
     switchEFRole,
@@ -28,7 +30,7 @@ import {
 import { getBindingSummaryKey, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import ConfigIcon from '@/assets/images/UI/config.svg?react';
 import { LOCATOR_REMINDER_SCOPE_OPTIONS } from '@/pages/locator/proximityConfig';
-import { disableSession, syncTrackerConfBinding } from '@/pages/locator/session';
+import { disableSession, suspendSessionForSwitch, syncTrackerConfBinding } from '@/pages/locator/session';
 import styles from '@/pages/locator/Locator.module.scss';
 import { useRequestOwner } from './useRequestOwner';
 import { isBindingUnauthorized, loadBindingStatus } from './bindingStatus';
@@ -49,6 +51,7 @@ const tagFor = (serverName?: string, provider?: EFProvider): string => {
     if (provider === 'skland') return 'CN';
     const name = serverName?.toLowerCase() ?? '';
     if (/europe|amer|\b(?:na|us)\b/.test(name)) return 'EU/AMER';
+    if (/\beu\b/.test(name)) return 'EU';
     if (/asia|apac|\b(?:tw|hk|mo|jp|kr|sea)\b/.test(name)) return 'APAC';
     if (/china|官服|b服|国服|\bcn\b/.test(name)) return 'CN';
     return 'GLOBAL';
@@ -68,10 +71,10 @@ const readTrackPoints = (): boolean =>
 const readCenterOnPosition = (): boolean =>
     readEFTrackerPreferences().centerOnPosition ?? false;
 
-type SwitchOwner = { uid: string; sessionVersion: number };
+type SwitchOwner = { uid: string; sessionOwnerVersion: number };
 const isSwitchOwnerCurrent = (owner: SwitchOwner): boolean => {
     const state = useAuthStore.getState();
-    return state.sessionUser?.uid === owner.uid && state.sessionVersion === owner.sessionVersion;
+    return state.sessionUser?.uid === owner.uid && state.sessionOwnerVersion === owner.sessionOwnerVersion;
 };
 
 const LocationConfig: React.FC<LocationConfigProps> = ({
@@ -84,7 +87,7 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
     const t = useTranslateUI();
     const locale = useLocale();
     const uid = useAuthStore((state) => state.sessionUser?.uid);
-    const captureOwner = useRequestOwner();
+    const captureOwner = useRequestOwner('owner');
     const [binding, setBinding] = useState<EFBindingSummary | null>(null);
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -142,6 +145,16 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
         if (notify || getBindingSummaryKey(previous) !== getBindingSummaryKey(next)) onBindingSwitched?.(next);
         return true;
     }, [onBindingSwitched, uid]);
+
+    const reconcileBinding = useCallback(async (
+        isCurrent: () => boolean,
+        isUICurrent: () => boolean,
+        signal?: AbortSignal,
+    ): Promise<EFBindingSummary | null> => {
+        const isProjectionCurrent = captureBindingProjection(uid);
+        const { binding } = await getEFBindingStatusFresh(signal);
+        return isCurrent() && isProjectionCurrent() && commitBinding(binding, isUICurrent()) ? binding : null;
+    }, [commitBinding, uid]);
 
     const readStatus = useCallback(() => {
         if (!uid) return;
@@ -214,14 +227,18 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
 
     const handleUnlink = useCallback(async () => {
         if (saving) return;
-        const { isCurrent } = beginRequest();
+        const { signal, isCurrent, finish } = beginRequest();
         if (!isCurrent()) return;
+        const isSelectionCurrent = captureBindingSelection(uid);
         setError('');
         setSaving(true);
         try {
             const result = await unlinkEFBinding();
             if (!isCurrent()) return;
-            commitBinding(result.binding, true);
+            const next = isSelectionCurrent() && commitBinding(result.binding, true)
+                ? result.binding
+                : await reconcileBinding(isCurrent, isCurrent, signal);
+            if (!isCurrent() || !next || next.bound) return;
             disableSession();
             onBindingRemoved?.();
             onClose();
@@ -230,8 +247,9 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
             setError(err instanceof Error ? err.message : (t('locator.errors.unlinkFailed')));
         } finally {
             if (isCurrent()) setSaving(false);
+            finish();
         }
-    }, [beginRequest, commitBinding, onBindingRemoved, onClose, saving, t]);
+    }, [beginRequest, commitBinding, onBindingRemoved, onClose, reconcileBinding, saving, t, uid]);
 
     const loadRoles = async (notice = '') => {
         if (isSwitchPending()) return;
@@ -263,13 +281,15 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
 
     const refreshRoles = async () => {
         const { signal, isCurrent, finish } = beginRequest();
+        const isSelectionCurrent = captureBindingSelection(uid);
         setRefreshing(true);
         setSwitchNotice('');
         try {
             const result = await refreshEFRoles({}, signal);
             if (!isCurrent()) return;
-            if (!commitBinding(result.binding, true)) {
-                setSwitchNotice('locator.roles.changed');
+            if (!isSelectionCurrent() || !commitBinding(result.binding, true)) {
+                await reconcileBinding(isCurrent, isCurrent, signal);
+                if (isCurrent()) setSwitchNotice('locator.roles.changed');
                 return;
             }
             setRoles(result.roles);
@@ -292,11 +312,24 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
 
     const switchRole = async (role: EFBindingRoleSummary) => {
         if (!uid || role.needsReauth || isSwitchPending()) return;
-        const owner = { uid, sessionVersion: useAuthStore.getState().sessionVersion };
+        const owner = { uid, sessionOwnerVersion: useAuthStore.getState().sessionOwnerVersion };
         const isUICurrent = captureOwner();
         if (!isUICurrent() || !isSwitchOwnerCurrent(owner)) return;
         cancelRequest();
         switchRequest.current = owner;
+        const isCurrent = () => switchRequest.current === owner && isSwitchOwnerCurrent(owner);
+        const isSelectionCurrent = captureBindingSelection(uid);
+        // The old socket can still emit frames after the server applies the switch.
+        const releaseSuspension = suspendSessionForSwitch();
+        let resume = true;
+        const reconcileSwitch = async (notice: string) => {
+            resume = false;
+            const next = await reconcileBinding(isCurrent, isUICurrent);
+            resume = next !== null;
+            if (!isUICurrent()) return;
+            if (next?.enabled && roleKey(next) === roleKey(role)) setMode('config');
+            else setSwitchNotice(notice);
+        };
         setSwitchingKey(roleKey(role));
         setSwitchNotice('');
         try {
@@ -305,16 +338,19 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
                 serverId: role.serverId,
                 roleId: role.roleId,
                 expectedVersion: binding?.bindingVersion,
+            }).catch(async (error: unknown) => {
+                if (error instanceof EFBackendError && error.status < 500 && error.status !== 408) throw error;
+                if (isCurrent()) await reconcileSwitch('locator.roles.switchFailed');
+                return null;
             });
             // The server can commit after this dialog unmounts. The owner still
-            // needs the confirmed selection so the old tracker closes its socket.
-            if (!isSwitchOwnerCurrent(owner)) return;
-            const committed = commitBinding(result.binding, isUICurrent(), true);
-            if (!isUICurrent()) return;
-            if (!committed) {
-                setSwitchNotice('locator.roles.changed');
+            // needs the confirmed selection so tracking follows the active role.
+            if (!result || !isCurrent()) return;
+            if (!isSelectionCurrent() || !commitBinding(result.binding, isUICurrent(), true)) {
+                await reconcileSwitch('locator.roles.changed');
                 return;
             }
+            if (!isUICurrent()) return;
             setRoles(result.roles);
             setMode('config');
         } catch (error) {
@@ -335,6 +371,7 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
             if (isBindingUnauthorized(error)) openOemAuthModal('login');
             setSwitchNotice('locator.roles.switchFailed');
         } finally {
+            releaseSuspension(resume);
             if (switchRequest.current === owner) {
                 switchRequest.current = null;
                 if (isUICurrent()) setSwitchingKey(null);

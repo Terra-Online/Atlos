@@ -3,7 +3,7 @@ import { requestJson as requestHttpJson } from '@/services/http/request';
 import type { PositionResponse } from './types';
 import { useAuthStore } from '@/store/auth';
 import { isBindingVersion } from './config';
-import { advanceBindingMutationRevision, getBindingMutationRevision } from './bindingState';
+import { advanceBindingMutationRevision, captureBindingProjection, getBindingMutationRevision } from './bindingState';
 
 export type EFProvider = 'skland' | 'skport';
 
@@ -251,12 +251,14 @@ export const getEFRoles = (signal?: AbortSignal): Promise<EFRolesResponse> =>
 const mutateBinding = async <T extends EFBindingStatusResponse>(path: string, body: object, signal?: AbortSignal, seedStatus = true): Promise<T> => {
     const mutation = ++bindingMutationSequence;
     const scope = clearBindingStatusMemoryCache();
+    const isProjectionCurrent = captureBindingProjection(scope.uid);
     try {
         const result = await requestJson<T>(BINDING_API_BASE, path, { method: 'POST', body: JSON.stringify(body), signal });
         const current = currentScope();
         if (mutation === bindingMutationSequence && sameSession(scope, current)) {
+            const canSeed = seedStatus && isProjectionCurrent();
             clearBindingStatusMemoryCache();
-            if (seedStatus && sameScope(scope, current)) seedBindingStatusMemoryCache(result.binding);
+            if (canSeed) seedBindingStatusMemoryCache(result.binding);
         }
         return result;
     } catch (error) {
