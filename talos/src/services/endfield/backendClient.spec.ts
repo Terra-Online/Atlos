@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { deferred } from '../../../test-support/pages';
+import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 
 let client: typeof import('./backendClient');
 let auth: typeof import('@/store/auth').useAuthStore;
@@ -96,4 +97,88 @@ it('keeps a later mutation in charge of cache invalidation within the same accou
     status.resolve(response('during-mutation')); await duringMutation;
     expect((await client.getEFBindingStatus()).binding.roleId).toBe('latest');
     expect(network).toHaveBeenCalledTimes(4);
+});
+
+it('forces an independent status read when a shared request is pending and keeps aborts local', async () => {
+    const pending = deferred<Response>();
+    const cancelled = new AbortController();
+    network.mockReturnValueOnce(pending.promise).mockImplementationOnce((_request, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('cancelled', 'AbortError')), { once: true });
+    })).mockResolvedValueOnce(response('fresh'));
+    const shared = client.getEFBindingStatus();
+    const forced = client.getEFBindingStatusFresh(cancelled.signal);
+    const other = client.getEFBindingStatusFresh();
+    cancelled.abort();
+    await expect(forced).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(other).resolves.toMatchObject({ binding: { roleId: 'fresh' } });
+    expect(client.getEFBindingStatus()).toBe(shared);
+    pending.resolve(response('shared'));
+    await expect(shared).resolves.toMatchObject({ binding: { roleId: 'shared' } });
+    network.mockResolvedValueOnce(response('newer'));
+    expect((await client.getEFBindingStatusFresh()).binding.roleId).toBe('newer');
+    expect(network).toHaveBeenCalledTimes(4);
+});
+
+it.each(['switch-role', 'roles/refresh'] as const)('lets %s replace a racing status result in the same scope', async (path) => {
+    const oldStatus = deferred<Response>(), duringMutation = deferred<Response>();
+    const next = { bound: true, enabled: true, provider: 'skland', roleId: 'new', serverId: 2, bindingVersion: 4 };
+    network.mockReturnValueOnce(oldStatus.promise).mockResolvedValueOnce(Response.json({ binding: next, roles: [] }))
+        .mockReturnValueOnce(duringMutation.promise);
+    const old = client.getEFBindingStatus();
+    const signal = new AbortController().signal;
+    const input = { provider: 'skland', serverId: 2, roleId: 'new', expectedVersion: 3 } as const;
+    const mutation = path === 'switch-role' ? client.switchEFRole(input, signal) : client.refreshEFRoles({ accountId: 'account' }, signal);
+    const racing = client.getEFBindingStatus();
+    await mutation;
+    oldStatus.resolve(response('old'));
+    duringMutation.resolve(response('during'));
+    for (const result of await Promise.all([old, racing, client.getEFBindingStatus()])) expect(result.binding).toEqual(next);
+    expect(network.mock.calls[1][0]).toContain(`/binding/v1/endfield/${path}`);
+    expect(network.mock.calls[1][1]).toMatchObject({ method: 'POST', signal, body: JSON.stringify(path === 'switch-role' ? input : { accountId: 'account' }) });
+    expect(network).toHaveBeenCalledTimes(3);
+});
+
+it('sends versioned tracker, policy, official marks and role requests with their contract parameters', async () => {
+    const signal = new AbortController().signal;
+    await client.getEFPosition({ includeBinding: true, includeSocketTicket: true, expectedBindingVersion: 5, signal });
+    await client.getEFOfficialMarks({ expectedVersion: 5, signal });
+    await client.getEFRoles(signal);
+    await client.agreePolicy({ provider: 'skland', roleId: 'r', serverId: 2, bindingVersion: 5 });
+    await client.refreshEFRoles();
+    const paths = network.mock.calls.map(([url]) => typeof url === 'string' ? url : null);
+    expect(paths[0]).toContain('/locator/position?binding=1&socket_ticket=1&expectedBindingVersion=5');
+    expect(paths[1]).toContain('/sync/v1/official?expectedVersion=5');
+    expect(paths[2]).toContain('/binding/v1/endfield/roles');
+    for (const [, options] of network.mock.calls.slice(0, 3)) expect(options?.signal).toBe(signal);
+    expect(network.mock.calls[3][1]?.body).toBe(JSON.stringify({ provider: 'skland', roleId: 'r', serverId: '2', bindingVersion: 5 }));
+    expect(network.mock.calls[4][1]?.body).toBe('{}');
+});
+
+it('rejects malformed or future binding cache timestamps without changing the time of a read', () => {
+    const key = 'talos:backendCache';
+    try {
+        const now = Date.now();
+        for (const ts of ['123', null, now + 60_001, now - 7 * 24 * 60 * 60 * 1000 - 1]) {
+            localStorage.setItem(key, JSON.stringify({ ver: 1, binding: { ts, uid: 'a', value: { bound: true, enabled: true } } }));
+            expect(getCachedBinding('a').hit).toBe(false);
+        }
+        setCachedBinding('a', { bound: true, enabled: true });
+        const stored = localStorage.getItem(key);
+        vi.setSystemTime(now + 1000);
+        expect(getCachedBinding('a').hit).toBe(true);
+        expect(getCachedBinding('b').hit).toBe(false);
+        expect(localStorage.getItem(key)).toBe(stored);
+    } finally {
+        localStorage.removeItem(key);
+    }
+});
+
+it('treats inaccessible local storage as a miss and tolerates a write', () => {
+    const blocked = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => { throw new DOMException('denied', 'SecurityError'); });
+    try {
+        expect(getCachedBinding('a').hit).toBe(false);
+        expect(() => setCachedBinding('a', { bound: true, enabled: true })).not.toThrow();
+    } finally {
+        blocked.mockRestore();
+    }
 });

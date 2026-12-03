@@ -9,7 +9,7 @@ import { useAuthStore } from '@/store/auth';
 import { resolveLayerMode } from '@/store/layer';
 import useViewState, { type LayerView, type WorldView } from '@/store/viewState';
 import { useUiPrefsStore } from '@/store/uiPrefs';
-import { LOCATOR_CONFIG_UPDATED_EVENT, readEFTrackerConf } from '@/services/endfield';
+import { getEFTrackerBindingKey, readEFTrackerConf, subscribeEFTrackerConf } from '@/services/endfield';
 import { hasLayerPreview, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
 import { findLayerPointLevel, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex, loadRegionLandmark,
     type Destination, type FacilityKind, type Floor, type Region, type RegionIndex } from '../../model/region';
@@ -32,8 +32,6 @@ const MemoizedMapControls = memo(MapControls);
 const emptyFloors: Floor[] = [];
 const emptyWorld: WorldRegion[] = [];
 const preloadDial = () => { void import('../../dial/dialScene').catch(() => {}); };
-const bindingKey = (config: ReturnType<typeof readEFTrackerConf>, owner: number) =>
-    JSON.stringify([owner, config?.baseUrl, config?.roleId, config?.serverId]);
 
 type Request = Destination & {
     pointId?: string;
@@ -124,7 +122,7 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
     const viewMode = useLocatorStore((state) => state.viewMode);
     const [trackerConfig, setTrackerConfig] = useState(readEFTrackerConf);
     const owner = useAuthStore((state) => state.sessionOwnerVersion);
-    const binding = bindingKey(trackerConfig, owner);
+    const binding = getEFTrackerBindingKey(trackerConfig, owner);
     const priorBinding = useRef(binding);
     const stalePacket = useRef<typeof lastPosition>(null);
     const changedBinding = priorBinding.current !== binding;
@@ -248,7 +246,7 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             binding,
             sequence: packet.sequence,
             isLive: () => locatorNavigationActive() &&
-                bindingKey(readEFTrackerConf(), useAuthStore.getState().sessionOwnerVersion) === binding,
+                getEFTrackerBindingKey(readEFTrackerConf(), useAuthStore.getState().sessionOwnerVersion) === binding,
         };
         useLocatorStore.setState({ confirmation: intent });
         return () => {
@@ -306,10 +304,10 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             setElevation(null);
             setFloor({ id: null, explicit: false });
         };
-        window.addEventListener(LOCATOR_CONFIG_UPDATED_EVENT, updateConfig);
+        const unsubscribe = subscribeEFTrackerConf(updateConfig);
         window.addEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnCurrent);
         return () => {
-            window.removeEventListener(LOCATOR_CONFIG_UPDATED_EVENT, updateConfig);
+            unsubscribe();
             window.removeEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnCurrent);
         };
     }, [cancelReturn]);
@@ -548,7 +546,7 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             const source = locatorSource.current;
             if (!live || !source || live.mapId !== source.packet.mapId || live.levelId !== source.packet.levelId ||
                 (positionBinding !== null ? positionBinding !== source.binding : live === stalePacket.current) ||
-                bindingKey(readEFTrackerConf(), useAuthStore.getState().sessionOwnerVersion) !== source.binding ||
+                getEFTrackerBindingKey(readEFTrackerConf(), useAuthStore.getState().sessionOwnerVersion) !== source.binding ||
                 !locatorNavigationActive() || !sameDestination(locatorDestination.current, request)) return false;
             if (source.exact) return live.subregionKey === source.packet.subregionKey;
             const available = index.current;

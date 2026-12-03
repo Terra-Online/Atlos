@@ -458,9 +458,24 @@
       "heatmap": "Värmekarta",
       "configNote": "Att aktivera funktionen innebär att du accepterar våra <a href=\"{data}\">Checklista för datainsamling</a> och andra villkor."
     },
+    "roles": {
+      "title": "Byt karaktär",
+      "current": "Aktuell karaktär",
+      "needsReauth": "Ny auktorisering krävs",
+      "refresh": "Uppdatera karaktärslistan",
+      "authorize": "Auktorisera på nytt eller länka ett annat konto",
+      "back": "Tillbaka till inställningarna",
+      "empty": "Inga sparade karaktärer.",
+      "refreshFailed": "Det gick inte att uppdatera karaktärslistan. Försök igen senare.",
+      "partialRefresh": "Vissa konton gick inte att uppdatera. Deras sparade karaktärer finns kvar.",
+      "switchFailed": "Det gick inte att byta karaktär. Försök igen.",
+      "changed": "Karaktärslistan eller den aktiva länkningen har ändrats. Välj en karaktär igen.",
+      "unlinkAll": "Koppla från alla konton"
+    },
     "errors": {
       "10000": "Plats-synkningen har löpt ut. Koppla igen.",
-      "10002": "Spelinloggningen har löpt ut. Koppla från Endfield och koppla igen.",
+      "10002": "Din spelinloggning har löpt ut. Auktorisera kontot på nytt.",
+      "officialMarksBindingChanged": "Den aktiva länkningen har ändrats. Importera officiella markeringar igen.",
       "19001": "Positionen är inte tillgänglig. Logga in i spelet.",
       "19002": "Plats-synk kräver godkännande innan start.",
       "noRole": "Inga Endfield-roller hittades på kontot.",

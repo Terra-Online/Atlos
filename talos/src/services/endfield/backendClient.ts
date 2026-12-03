@@ -2,6 +2,7 @@ import { getAuthBase } from '@/services/http/authRuntime';
 import { requestJson as requestHttpJson } from '@/services/http/request';
 import type { PositionResponse } from './types';
 import { useAuthStore } from '@/store/auth';
+import { isBindingVersion } from './config';
 
 export type EFProvider = 'skland' | 'skport';
 
@@ -24,7 +25,43 @@ export type EFBindingSummary = {
     nickname?: string;
     serverName?: string;
     updatedAt?: string;
+    bindingVersion?: number;
 };
+
+export type EFBindingRoleSummary = EFRoleOption & {
+    accountId: string;
+    provider: EFProvider;
+    needsReauth: boolean;
+    updatedAt: string;
+};
+
+export type EFRolesResponse = {
+    binding: EFBindingSummary;
+    roles: EFBindingRoleSummary[];
+    catalogSynced: boolean;
+    needsReauth: boolean;
+};
+
+export type EFRefreshRolesResponse = EFRolesResponse & {
+    results: Array<{ accountId: string; status: 'synced' | 'needsReauth' | 'unavailable' }>;
+};
+
+export type EFSwitchRoleInput = {
+    provider: EFProvider;
+    serverId: number;
+    roleId: string;
+    expectedVersion?: number;
+};
+
+export type EFSwitchRoleResponse = { ok: true; binding: EFBindingSummary; roles: EFBindingRoleSummary[] };
+
+export type EFBindingSelection = Required<Pick<EFBindingSummary, 'provider' | 'roleId' | 'serverId' | 'bindingVersion'>>;
+
+export const isVersionedEFBinding = (binding: EFBindingSummary | null | undefined): binding is EFBindingSummary & EFBindingSelection =>
+    Boolean(binding?.bound && binding.enabled && (binding.provider === 'skland' || binding.provider === 'skport')
+        && typeof binding.roleId === 'string' && binding.roleId
+        && typeof binding.serverId === 'number' && binding.serverId > 0 && Number.isSafeInteger(binding.serverId)
+        && isBindingVersion(binding.bindingVersion));
 
 export type AgreeRes = {
     ok?: true;
@@ -154,11 +191,25 @@ async function requestJson<T>(baseUrl: string, path: string, init?: RequestInit)
 export const getEFBindingStatus = (): Promise<{ binding: EFBindingSummary }> =>
     getEFBindingStatusCached();
 
+export const getEFBindingStatusFresh = (signal?: AbortSignal): Promise<EFBindingStatusResponse> =>
+    requestJson(BINDING_API_BASE, '/status', { signal, cache: 'no-store' });
+
 const clearBindingStatusMemoryCache = (): Scope => {
     bindingRevision += 1;
     bindingStatusMemoryCache = null;
     bindingStatusInFlight = null;
     return currentScope();
+};
+
+export const invalidateBindingStatusMemoryCache = (): void => { clearBindingStatusMemoryCache(); };
+
+export const seedBindingStatusMemoryCache = (binding: EFBindingSummary): void => {
+    bindingStatusInFlight = null;
+    bindingStatusMemoryCache = {
+        scope: currentScope(),
+        expiresAt: Date.now() + BINDING_STATUS_MEMORY_TTL_MS,
+        value: { binding },
+    };
 };
 
 function getEFBindingStatusCached(): Promise<EFBindingStatusResponse> {
@@ -176,6 +227,10 @@ function getEFBindingStatusCached(): Promise<EFBindingStatusResponse> {
         .then((value) => {
             if (isCurrent(scope) && bindingStatusInFlight === pending) {
                 bindingStatusMemoryCache = { scope, expiresAt: Date.now() + BINDING_STATUS_MEMORY_TTL_MS, value };
+            } else if (bindingStatusMemoryCache && bindingStatusMemoryCache.scope.uid === scope.uid
+                && bindingStatusMemoryCache.scope.version === scope.version && isCurrent(bindingStatusMemoryCache.scope)) {
+                // A verified position or mutation superseded this status read while it was in flight.
+                return bindingStatusMemoryCache.value;
             }
             return value;
         })
@@ -186,6 +241,27 @@ function getEFBindingStatusCached(): Promise<EFBindingStatusResponse> {
 
     return pending.promise;
 }
+
+export const getEFRoles = (signal?: AbortSignal): Promise<EFRolesResponse> =>
+    requestJson(BINDING_API_BASE, '/roles', { signal, cache: 'no-store' });
+
+const mutateBinding = async <T extends EFBindingStatusResponse>(path: string, body: object, signal?: AbortSignal): Promise<T> => {
+    const scope = clearBindingStatusMemoryCache();
+    try {
+        const result = await requestJson<T>(BINDING_API_BASE, path, { method: 'POST', body: JSON.stringify(body), signal });
+        if (isCurrent(scope)) seedBindingStatusMemoryCache(result.binding);
+        return result;
+    } catch (error) {
+        if (isCurrent(scope)) clearBindingStatusMemoryCache();
+        throw error;
+    }
+};
+
+export const refreshEFRoles = (input: { accountId?: string } = {}, signal?: AbortSignal): Promise<EFRefreshRolesResponse> =>
+    mutateBinding('/roles/refresh', input, signal);
+
+export const switchEFRole = (input: EFSwitchRoleInput, signal?: AbortSignal): Promise<EFSwitchRoleResponse> =>
+    mutateBinding('/switch-role', input, signal);
 
 export const exchangeEFToken = (provider: EFProvider, token: string): Promise<{ flowId: string; roles: EFRoleOption[] }> =>
     requestJson(BINDING_API_BASE, '/exchange-token', {
@@ -227,35 +303,34 @@ export const unlinkEFBinding = async (): Promise<{ ok: true; binding: EFBindingS
     return result;
 };
 
-export const agreePolicy = (role?: { roleId?: string; serverId?: number | string }): Promise<AgreeRes> =>
+export const agreePolicy = (role?: { roleId?: string; serverId?: number | string; provider?: EFProvider; bindingVersion?: number }): Promise<AgreeRes> =>
     requestJson(LOCATOR_API_BASE, '/agree-policy', {
         method: 'POST',
-        body: JSON.stringify(role?.roleId && role.serverId !== undefined
-            ? {
-                roleId: role.roleId,
-                serverId: String(role.serverId),
-            }
-            : {}),
+        body: JSON.stringify({
+            ...role,
+            serverId: role?.serverId === undefined ? undefined : String(role.serverId),
+        }),
     });
 
 export const getEFPosition = (options: {
     includeBinding?: boolean;
     includeSocketTicket?: boolean;
-} = {}): Promise<{
-    data: PositionResponse['data'];
-    binding?: EFBindingSummary;
-    socketTicket?: string;
-}> => {
+    expectedBindingVersion?: number;
+    signal?: AbortSignal;
+} = {}): Promise<EFPositionEnvelope> => {
     const search = new URLSearchParams();
     if (options.includeBinding) search.set('binding', '1');
     if (options.includeSocketTicket) search.set('socket_ticket', '1');
+    if (isBindingVersion(options.expectedBindingVersion)) search.set('expectedBindingVersion', String(options.expectedBindingVersion));
     const query = search.toString();
     const path = query ? `/position?${query}` : '/position';
-    return requestJson(LOCATOR_API_BASE, path);
+    return requestJson(LOCATOR_API_BASE, path, { signal: options.signal });
 };
 
-export const getEFOfficialMarks = (): Promise<EFOfficialMarksResponse> =>
-    requestJson(SYNC_API_BASE, '/official');
+export const getEFOfficialMarks = (options: { expectedVersion?: number; signal?: AbortSignal } = {}): Promise<EFOfficialMarksResponse> => {
+    const query = isBindingVersion(options.expectedVersion) ? `?expectedVersion=${options.expectedVersion}` : '';
+    return requestJson(SYNC_API_BASE, `/official${query}`, { signal: options.signal });
+};
 
 export const openEFPositionSocket = (options: {
     includeBinding?: boolean;

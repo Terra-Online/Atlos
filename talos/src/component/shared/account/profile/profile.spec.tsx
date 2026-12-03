@@ -7,10 +7,11 @@ import { useProgressSyncStore } from '@/store/progressSync';
 import { useUserRecordStore } from '@/store/userRecord';
 import { ENDFIELD_BINDING_REQUEST_EVENT, type EndfieldBindingRequestDetail } from '@/store/locator';
 import { setProgressSyncRequestHandler } from '@/component/shared/sync/progressSyncController';
-import type { OfficialMarksSnapshot } from '@/services/endfield';
+import { EFBackendError, type OfficialMarksSnapshot } from '@/services/endfield';
 import { installResizeObserver } from '../../../../../test-support/browser';
 
-const api = vi.hoisted(() => ({ status: vi.fn(), snapshot: vi.fn(), apply: vi.fn(), markers: vi.fn(), mobile: false }));
+const api = vi.hoisted(() => ({ status: vi.fn(), snapshot: vi.fn<typeof import('@/services/endfield').loadOfficialMarksSnapshot>(),
+    verify: vi.fn(), apply: vi.fn(), markers: vi.fn(), mobile: false }));
 vi.mock('@/locale', async () => (await import('../../testFixtures')).localeFixture);
 vi.mock('@/locale/useFontRegion', async () => {
     const { fontRef } = await import('../../testFixtures');
@@ -22,10 +23,13 @@ vi.mock('@/platform/device', async (original) => ({
     useDevice: () => ({ isMobile: api.mobile }),
 }));
 vi.mock('@/component/shared/sync/ProgressSyncHost', () => ({ default: () => null }));
-vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(), getEFBindingStatus: api.status, loadOfficialMarksSnapshot: api.snapshot, applyOfficialMarks: api.apply }));
+vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(),
+    getEFBindingStatusFresh: api.status, loadOfficialMarksSnapshot: api.snapshot, verifyOfficialMarksSnapshotCurrent: api.verify, applyOfficialMarks: api.apply }));
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(), loadAllMarkers: api.markers }));
 
-const snapshot: OfficialMarksSnapshot = { localPointIds: ['local', 'both'], officialPointIds: ['official', 'both'], localUpdatedAt: 1000, officialUpdatedAt: null, unresolved: 2 };
+const binding = { bound: true, enabled: true, provider: 'skport', serverId: 1, roleId: 'a', bindingVersion: 4 } as const;
+const snapshot: OfficialMarksSnapshot = { binding, owner: { uid: null, sessionVersion: 0 }, localPointIds: ['local', 'both'],
+    officialPointIds: ['official', 'both'], localUpdatedAt: 1000, officialUpdatedAt: null, unresolved: 2 };
 beforeEach(() => {
     vi.useFakeTimers();
     vi.clearAllMocks();
@@ -33,7 +37,8 @@ beforeEach(() => {
     useProgressSyncStore.setState(useProgressSyncStore.getInitialState(), true);
     useUserRecordStore.setState(useUserRecordStore.getInitialState(), true);
     api.mobile = false;
-    api.status.mockResolvedValue({ binding: { bound: true, enabled: true } });
+    api.status.mockResolvedValue({ binding });
+    api.verify.mockReset().mockResolvedValue(true);
     api.snapshot.mockResolvedValue(snapshot);
     api.markers.mockResolvedValue([]);
 });
@@ -114,7 +119,7 @@ it.each([
     await tick(325);
     const dialog = screen.getByRole('dialog', { name: t('sync.conflict.title') });
     const label = choice === 'merge' ? t('sync.conflict.merge').replace('{count}', '3') : t(choice === 'a' ? 'sync.conflict.keepA' : 'sync.conflict.keepB').replace('{label}', t(choice === 'a' ? 'sync.conflict.local' : 'sync.conflict.remote'));
-    fireEvent.click(within(dialog).getByRole('button', { name: label }));
+    await act(() => { fireEvent.click(within(dialog).getByRole('button', { name: label })); return Promise.resolve(); });
     expect(api.apply).toHaveBeenCalledOnce();
     expect(api.apply).toHaveBeenCalledWith([...ids], 2);
     await tick(325);
@@ -122,14 +127,17 @@ it.each([
 });
 
 it('imports equal snapshots directly and prevents duplicate requests while an import is pending', async () => {
-    const pending = deferred<{ binding: { bound: boolean; enabled: boolean } }>();
+    const pending = deferred<{ binding: typeof binding }>();
     api.status.mockReturnValue(pending.promise);
     api.snapshot.mockResolvedValue({ ...snapshot, officialPointIds: snapshot.localPointIds });
     const { closed } = mount();
     fireEvent.click(screen.getByRole('button', { name: t('idcard.profile.importOfficial') }));
     fireEvent.click(screen.getByRole('button', { name: t('common.loading') }));
     expect(api.status).toHaveBeenCalledOnce();
-    await act(async () => { pending.resolve({ binding: { bound: true, enabled: true } }); await pending.promise; });
+    await act(async () => { pending.resolve({ binding }); await pending.promise; });
+    expect(api.snapshot).toHaveBeenCalledOnce();
+    expect(api.snapshot.mock.lastCall?.[0]).toMatchObject({ expectedVersion: 4 });
+    expect(api.snapshot.mock.lastCall?.[0]?.signal).toBeInstanceOf(AbortSignal);
     expect(api.apply).toHaveBeenCalledWith(snapshot.localPointIds, 2);
     expect(closed).not.toHaveBeenCalled();
 });
@@ -186,4 +194,33 @@ it('does not subscribe the profile to action-only store changes', () => {
     commits.mockClear();
     act(() => useProgressSyncStore.setState({ setStatus: vi.fn() }));
     expect(commits).not.toHaveBeenCalled();
+});
+
+it.each(['direct-apply', 'between-dialogs', 'while-previewing'] as const)('rejects a stale official marks snapshot %s without applying it', async (stage) => {
+    if (stage === 'direct-apply') api.snapshot.mockResolvedValue({ ...snapshot, officialPointIds: snapshot.localPointIds });
+    if (stage === 'while-previewing') api.verify.mockResolvedValueOnce(true);
+    api.verify.mockResolvedValueOnce(false);
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: t('idcard.profile.importOfficial') }));
+    await act(async () => {});
+    if (stage !== 'direct-apply') await tick(325);
+    if (stage === 'while-previewing') {
+        const dialog = screen.getByRole('dialog', { name: t('sync.conflict.title') });
+        const label = t('sync.conflict.keepB').replace('{label}', t('sync.conflict.remote'));
+        await act(() => { fireEvent.click(within(dialog).getByRole('button', { name: label })); return Promise.resolve(); });
+    }
+    expect(api.apply).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: t('sync.conflict.title') })).toBeNull();
+    expect(screen.getByText(t('locator.errors.officialMarksBindingChanged'))).toBeTruthy();
+    expect(screen.getByRole('button', { name: t('idcard.profile.importOfficial') })).toBeTruthy();
+});
+
+it('displays a binding version conflict instead of opening the conflict dialog', async () => {
+    api.snapshot.mockRejectedValueOnce(new EFBackendError('changed', { status: 409, code: 'ENDFIELD_BINDING_VERSION_CONFLICT' }));
+    const { closed } = mount();
+    fireEvent.click(screen.getByRole('button', { name: t('idcard.profile.importOfficial') }));
+    await act(() => Promise.resolve());
+    expect(closed).not.toHaveBeenCalled();
+    expect(api.apply).not.toHaveBeenCalled();
+    expect(screen.getByText(t('locator.errors.officialMarksBindingChanged'))).toBeTruthy();
 });

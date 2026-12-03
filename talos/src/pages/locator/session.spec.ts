@@ -3,15 +3,18 @@ import { useAuthStore } from '@/store/auth';
 import { useLocatorStore } from '@/store/locator';
 import type { EFBindingSummary, EFTrackerConf } from '@/services/endfield';
 import { deferred } from '../../../test-support/pages';
-import { enableSession, disableSession } from './session';
+import { applyRole, enableSession, disableSession, syncTrackerConfBinding } from './session';
 
-const api = vi.hoisted(() => ({ status: vi.fn(), cache: vi.fn(), config: null as EFTrackerConf | null }));
-vi.mock('@/services/endfield', () => ({ getEFBindingStatus: api.status, readEFTrackerConf: () => api.config, saveEFTrackerConf: (next: EFTrackerConf) => { api.config = next; } }));
-vi.mock('@/services/cache/backend', () => ({ getCachedSession: () => ({ hit: false, value: null }), setCachedSession: vi.fn(), setCachedBinding: api.cache }));
+const api = vi.hoisted(() => ({ status: vi.fn(), cache: vi.fn(), save: vi.fn(), config: null as EFTrackerConf | null, cached: null as EFBindingSummary | null }));
+vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(),
+    getEFBindingStatus: api.status, readEFTrackerConf: () => api.config, saveEFTrackerConf: api.save }));
+vi.mock('@/services/cache/backend', () => ({ getCachedSession: () => ({ hit: false, value: null }), setCachedSession: vi.fn(),
+    getCachedBinding: () => ({ hit: api.cached !== null, value: api.cached }), setCachedBinding: api.cache }));
 const initial = { auth: useAuthStore.getState(), locator: useLocatorStore.getState() };
 const binding: EFBindingSummary = { bound: true, enabled: true, roleId: 'old-role', serverId: 1, provider: 'skport' };
 beforeEach(() => {
-    vi.useFakeTimers(); api.status.mockReset(); api.cache.mockClear();
+    vi.useFakeTimers(); api.status.mockReset(); api.cache.mockClear(); api.cached = null;
+    api.save.mockReset().mockImplementation((next: EFTrackerConf) => { api.config = next; });
     useAuthStore.setState({ sessionUser: { uid: 'a', nickname: 'A' }, sessionVersion: 0 });
     useLocatorStore.setState({ viewMode: 'off' });
     api.config = { enabled: false, locatorSync: false, baseUrl: 'skport', roleId: 'old-role', serverId: 1, scope: ['balanced'] };
@@ -87,4 +90,52 @@ it.each(['disable', 'account-switch', 'owner-close'] as const)('stops status ret
     await vi.advanceTimersByTimeAsync(2400);
     expect(api.status).toHaveBeenCalledOnce();
     expect(api.config?.enabled).toBe(false);
+});
+
+it('starts from a versioned cached role without a status read or rewriting the cached timestamp', async () => {
+    api.cached = { ...binding, bindingVersion: 3 };
+    api.config = { ...api.config!, scope: ['manual'], trackPoints: false, centerOnPosition: true, intervalMs: 4200 };
+    expect(await enableSession()).toBe(true);
+    expect(api.status).not.toHaveBeenCalled();
+    expect(api.cache).not.toHaveBeenCalled();
+    expect(api.config).toMatchObject({ enabled: true, locatorSync: true, bindingVersion: 3, scope: ['manual'], trackPoints: false, centerOnPosition: true, intervalMs: 4200 });
+});
+
+it('loads status for an unversioned cached role and saves its version', async () => {
+    api.cached = binding;
+    api.status.mockResolvedValue({ binding: { ...binding, bindingVersion: 7 } });
+    expect(await enableSession()).toBe(true);
+    expect(api.status).toHaveBeenCalledOnce();
+    expect(api.config).toMatchObject({ enabled: true, bindingVersion: 7 });
+});
+
+it('leaves an already cancelled fast-start activation inactive', async () => {
+    api.cached = { ...binding, bindingVersion: 3 };
+    const controller = new AbortController();
+    controller.abort();
+    expect(await enableSession(() => true, controller.signal)).toBeUndefined();
+    expect(api.save).not.toHaveBeenCalled();
+    expect(api.status).not.toHaveBeenCalled();
+});
+
+it('synchronizes only the active role and avoids writing an identical configuration', () => {
+    api.config = { ...api.config!, enabled: true, locatorSync: false, trackPoints: false, scope: [], centerOnPosition: true, intervalMs: 1200 };
+    const next = { ...binding, provider: 'skland', roleId: 'switch', serverId: 2, bindingVersion: 4 } as const;
+    syncTrackerConfBinding(next);
+    expect(api.config).toEqual({ enabled: true, locatorSync: false, baseUrl: 'skland', roleId: 'switch', serverId: 2,
+        bindingVersion: 4, scope: [], trackPoints: false, centerOnPosition: true, intervalMs: 1200 });
+    syncTrackerConfBinding(next);
+    expect(api.save).toHaveBeenCalledOnce();
+    api.config = null;
+    syncTrackerConfBinding(next);
+    expect(api.config).toMatchObject({ enabled: false, locatorSync: false, roleId: 'switch', bindingVersion: 4, scope: ['balanced'] });
+});
+
+it('copies the cached version immediately after a bind only for the matching provider and role', () => {
+    const role = { roleId: binding.roleId!, serverId: binding.serverId!, nickname: 'New role', level: 1, serverName: '', serverType: '', isDefault: true };
+    api.cached = { ...binding, bindingVersion: 9 };
+    applyRole('skport', role);
+    expect(api.config?.bindingVersion).toBe(9);
+    applyRole('skland', role);
+    expect(api.config?.bindingVersion).toBeUndefined();
 });

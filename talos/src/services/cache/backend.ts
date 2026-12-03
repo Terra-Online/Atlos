@@ -30,16 +30,15 @@ type CacheHit<T> = {
 let sessionMemory: SessionUser | null = null;
 let sessionMemoryHit = false;
 
-const isFresh = (ts: number): boolean => (Date.now() - ts) <= CACHE_TTL_MS;
+const isFresh = (ts: number): boolean => {
+    const now = Date.now();
+    return Number.isFinite(ts) && ts <= now + 60_000 && now - ts <= CACHE_TTL_MS;
+};
 
 const readCache = (): BackendCache => {
-    if (typeof window === 'undefined' || !('localStorage' in window)) {
-        return { ver: CACHE_VER };
-    }
-    const raw = localStorage.getItem(CACHE_KEY);
-    if (!raw) return { ver: CACHE_VER };
-
     try {
+        const raw = typeof window !== 'undefined' ? window.localStorage.getItem(CACHE_KEY) : null;
+        if (!raw) return { ver: CACHE_VER };
         const parsed = JSON.parse(raw) as Partial<BackendCache>;
         if (parsed.ver !== CACHE_VER) {
             return { ver: CACHE_VER };
@@ -55,10 +54,11 @@ const readCache = (): BackendCache => {
 };
 
 const writeCache = (cache: BackendCache): void => {
-    if (typeof window === 'undefined' || !('localStorage' in window)) {
-        return;
+    try {
+        if (typeof window !== 'undefined') window.localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+    } catch {
+        // A disabled or full local store only prevents reuse on the next read.
     }
-    localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
 };
 
 export const getCachedSession = (): CacheHit<SessionUser | null> => {

@@ -11,11 +11,17 @@ import { useProgressSyncStore } from '@/store/progressSync';
 import { useShallow } from 'zustand/shallow';
 import { useUserRecordStore } from '@/store/userRecord';
 import { useDevice } from '@/platform/device';
-import { EFBackendError, getEFBindingStatus } from '@/services/endfield';
 import {
+  EFBackendError,
   applyOfficialMarks,
+  getEFBindingStatusFresh,
+  getOfficialMarksOwner,
   hasOfficialMarksConflict,
+  isOfficialMarksBindingChanged,
+  isOfficialMarksOwnerCurrent,
+  isVersionedEFBinding,
   loadOfficialMarksSnapshot,
+  verifyOfficialMarksSnapshotCurrent,
   type OfficialMarksSnapshot,
 } from '@/services/endfield';
 import { formatElapsedShort, parseTimestamp } from '@/lib/format/time';
@@ -66,6 +72,7 @@ const ProfileModal = ({
   const [conflictOpen, setConflictOpen] = useState(false);
   const [syncHintNow, setSyncHintNow] = useState(Date.now());
   const pendingConflictRef = useRef<OfficialMarksSnapshot | null>(null);
+  const officialRequest = useRef<AbortController | null>(null);
   const progressSync = useProgressSyncStore(useShallow((s) => ({
     status: s.status,
     baseline: s.baseline,
@@ -76,7 +83,7 @@ const ProfileModal = ({
     conflict: s.conflict,
   })));
   const activePoints = useUserRecordStore((state) => state.activePoints);
-  const profileErrorText = profileError ?? importError ?? '';
+  const profileErrorText = importError ?? profileError ?? '';
   const shouldShowProfileError = profileOpen && Boolean(profileErrorText);
   const isProfileErrorRemoved = !shouldShowProfileError;
   const modalSize = isMobile ? 'full' : 'm';
@@ -112,6 +119,7 @@ const ProfileModal = ({
   useEffect(() => {
     if (!profileOpen) setImportError(null);
   }, [profileOpen]);
+  useEffect(() => () => { officialRequest.current?.abort(); }, []);
 
   useEffect(() => {
     if (!profileOpen || !progressSync.lastSyncedAt) return undefined;
@@ -120,17 +128,54 @@ const ProfileModal = ({
     return () => window.clearInterval(timer);
   }, [profileOpen, progressSync.lastSyncedAt]);
 
-  const closeConflictModal = () => setConflictOpen(false);
-  const openConflictModalAfterProfile = async (snapshot: OfficialMarksSnapshot) => {
-    pendingConflictRef.current = snapshot;
-    await handleCloseProfile();
+  const beginOfficialRequest = () => {
+    officialRequest.current?.abort();
+    const controller = new AbortController();
+    officialRequest.current = controller;
+    return controller;
   };
-  const afterProfileClose = () => {
+  const finishOfficialRequest = (controller: AbortController) => {
+    if (officialRequest.current === controller) officialRequest.current = null;
+  };
+  const closeConflictModal = () => {
+    officialRequest.current?.abort();
+    setConflictOpen(false);
+  };
+  const showBindingChanged = () => {
+    pendingConflictRef.current = null;
+    closeConflictModal();
+    setConflictSnapshot(null);
+    setImportError(t('locator.errors.officialMarksBindingChanged'));
+    setProfileOpen(true);
+  };
+  const showImportFailure = (error: unknown) => {
+    setImportError(t('sync.failed').replace('{reason}', error instanceof Error ? error.message : t('sync.unknown')));
+    console.warn('[sync][official] import failed', error);
+  };
+  const afterProfileClose = async () => {
     const snapshot = pendingConflictRef.current;
     if (!snapshot) return;
     pendingConflictRef.current = null;
-    setConflictSnapshot(snapshot);
-    setConflictOpen(true);
+    const controller = beginOfficialRequest();
+    try {
+      const current = await verifyOfficialMarksSnapshotCurrent(snapshot, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!current || !isOfficialMarksOwnerCurrent(snapshot.owner)) {
+        showBindingChanged();
+        return;
+      }
+      setConflictSnapshot(snapshot);
+      setConflictOpen(true);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (isOfficialMarksBindingChanged(error)) showBindingChanged();
+      else {
+        showImportFailure(error);
+        setProfileOpen(true);
+      }
+    } finally {
+      finishOfficialRequest(controller);
+    }
   };
 
   const requestBindingThenImport = () => {
@@ -142,44 +187,91 @@ const ProfileModal = ({
   };
 
   const handleImportOfficialMarks = async () => {
-    if (isImportingOfficialMarks) return;
+    if (isImportingOfficialMarks || officialRequest.current) return;
+    const controller = beginOfficialRequest();
+    const { signal } = controller;
+    const owner = getOfficialMarksOwner();
     setIsImportingOfficialMarks(true);
     setImportError(null);
+    let expectedVersion: number | undefined;
     try {
-      const status = await getEFBindingStatus();
+      const status = await getEFBindingStatusFresh(signal);
+      if (signal.aborted) return;
+      if (!isOfficialMarksOwnerCurrent(owner)) {
+        showBindingChanged();
+        return;
+      }
       if (!status.binding.bound || !status.binding.enabled) {
         requestBindingThenImport();
         return;
       }
 
-      const snapshot = await loadOfficialMarksSnapshot();
+      if (!isVersionedEFBinding(status.binding)) {
+        showBindingChanged();
+        return;
+      }
+      expectedVersion = status.binding.bindingVersion;
+      const snapshot = await loadOfficialMarksSnapshot({ expectedVersion, signal });
+      if (signal.aborted) return;
       if (hasOfficialMarksConflict(snapshot)) {
-        void openConflictModalAfterProfile(snapshot);
+        pendingConflictRef.current = snapshot;
+        await handleCloseProfile();
         return;
       }
 
-      applyOfficialMarks(snapshot.officialPointIds, snapshot.unresolved);
-    } catch (error) {
-      if (error instanceof EFBackendError && error.code === 'ENDFIELD_BINDING_NOT_FOUND') {
-        requestBindingThenImport();
+      const current = await verifyOfficialMarksSnapshotCurrent(snapshot, signal);
+      if (signal.aborted) return;
+      if (!current || !isOfficialMarksOwnerCurrent(owner)) {
+        showBindingChanged();
         return;
       }
-      setImportError(t('sync.failed').replace('{reason}', error instanceof Error ? error.message : t('sync.unknown')));
-      console.warn('[sync][official] import failed', error);
+      applyOfficialMarks(snapshot.officialPointIds, snapshot.unresolved);
+    } catch (error) {
+      if (signal.aborted) return;
+      if (isOfficialMarksBindingChanged(error) || !isOfficialMarksOwnerCurrent(owner)) {
+        showBindingChanged();
+        return;
+      }
+      if (error instanceof EFBackendError && error.code === 'ENDFIELD_BINDING_NOT_FOUND') {
+        if (expectedVersion === undefined) requestBindingThenImport();
+        else showBindingChanged();
+        return;
+      }
+      showImportFailure(error);
     } finally {
+      finishOfficialRequest(controller);
       setIsImportingOfficialMarks(false);
     }
   };
 
-  const handleConflictResolve = (choice: SyncConflictChoice) => {
-    if (!conflictSnapshot) return;
+  const handleConflictResolve = async (choice: SyncConflictChoice) => {
+    if (!conflictOpen || !conflictSnapshot || officialRequest.current) return;
+    const controller = beginOfficialRequest();
     const pointIds = choice === 'a'
       ? conflictSnapshot.localPointIds
       : choice === 'b'
         ? conflictSnapshot.officialPointIds
         : [...new Set([...conflictSnapshot.localPointIds, ...conflictSnapshot.officialPointIds])];
-    applyOfficialMarks(pointIds, conflictSnapshot.unresolved);
-    closeConflictModal();
+    try {
+      const current = await verifyOfficialMarksSnapshotCurrent(conflictSnapshot, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!current || !isOfficialMarksOwnerCurrent(conflictSnapshot.owner)) {
+        showBindingChanged();
+        return;
+      }
+      applyOfficialMarks(pointIds, conflictSnapshot.unresolved);
+      closeConflictModal();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (isOfficialMarksBindingChanged(error)) showBindingChanged();
+      else {
+        closeConflictModal();
+        showImportFailure(error);
+        setProfileOpen(true);
+      }
+    } finally {
+      finishOfficialRequest(controller);
+    }
   };
 
   return (
@@ -187,7 +279,7 @@ const ProfileModal = ({
       <ProgressSyncHost />
       <Modal
         open={profileOpen}
-        onAfterClose={afterProfileClose}
+        onAfterClose={() => { void afterProfileClose(); }}
         size={modalSize}
         title={t('idcard.profile.title')}
         icon={<ProfileIcon />}
@@ -303,7 +395,7 @@ const ProfileModal = ({
           }}
           onClose={closeConflictModal}
           onAfterClose={() => setConflictSnapshot(null)}
-          onResolve={handleConflictResolve}
+          onResolve={(choice) => { void handleConflictResolve(choice); }}
         />
       )}
     </>

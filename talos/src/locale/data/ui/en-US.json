@@ -458,9 +458,24 @@
       "heatmap": "Heatmap",
       "configNote": "Enabling this feature means you accept our <a href=\"{data}\">Data Collection Checklist</a> and other terms."
     },
+    "roles": {
+      "title": "Switch role",
+      "current": "Current role",
+      "needsReauth": "Reauthorization required",
+      "refresh": "Refresh role list",
+      "authorize": "Reauthorize or bind another account",
+      "back": "Back to settings",
+      "empty": "No saved roles.",
+      "refreshFailed": "Couldn’t refresh the role list. Try again later.",
+      "partialRefresh": "Some accounts couldn’t be refreshed. Their saved roles are still available.",
+      "switchFailed": "Couldn’t switch roles. Try again.",
+      "changed": "The role list or active binding changed. Choose a role again.",
+      "unlinkAll": "Unlink all accounts"
+    },
     "errors": {
       "10000": "Location sync session expired. Please bind again.",
-      "10002": "Game login expired. Unlink your Endfield binding and bind it again.",
+      "10002": "Your game login expired. Reauthorize this account.",
+      "officialMarksBindingChanged": "The active binding changed. Import official marks again.",
       "19001": "Position unavailable. Please sign in the game.",
       "19002": "Location sync requires authorization before it can start.",
       "noRole": "No Endfield roles found on this account.",

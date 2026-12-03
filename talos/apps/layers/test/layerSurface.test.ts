@@ -14,6 +14,7 @@ import { legendLabels } from '../src/components/legend/legendLabels.ts';
 import { worldLabels } from '../src/components/worldCanvas/worldLabels.ts';
 import type { SharedPointTarget } from '../../../src/services/map/navigation';
 import type { MapScope } from '../../../src/services/routing/mapView';
+import { getEFTrackerBindingKey, LOCATOR_CONFIG_KEY, subscribeEFTrackerConf, type EFTrackerConf } from '../../../src/services/endfield/config.ts';
 
 async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode, scope, pointLevel,
     realInputs = false, coldManifest = false, memoryEnabled = true }: {
@@ -42,7 +43,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     setGlobal(t, 'document', window.document);
     setGlobal(t, 'CustomEvent', window.CustomEvent);
     setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
-    const config = { enabled: true, locatorSync, centerOnPosition: true };
+    let config: EFTrackerConf = { enabled: true, locatorSync, centerOnPosition: true, baseUrl: 'skport', roleId: 'fixture', serverId: 1 };
     const index = { VL_5: 'map01_lv005', WL_2: 'map02_lv002', WL_4: 'map02_lv004', WL_11: 'map02_lv011', WL_12: 'map02_lv012' };
     const loadRegionLandmark = t.mock.fn(async (_target: Destination, _signal: AbortSignal) => undefined);
     type LoadedRegion = Destination & { floors: Floor[]; points: Record<string, never> };
@@ -123,7 +124,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             '@/store/viewState': { default: { getState: () => ({
                 getLayerView, getLayerLevelView, getRegionLayerView, getWorldView: () => undefined, saveLayerView,
             }) } },
-            '@/services/endfield': { readEFTrackerConf: () => config, LOCATOR_CONFIG_UPDATED_EVENT: 'fixture:config-updated' },
+            '@/services/endfield': { readEFTrackerConf: () => config, getEFTrackerBindingKey, subscribeEFTrackerConf },
             '@/services/routing/mapView': { hasLayerPreview: () => true, writeMapHistory },
             './locatorTarget': {
                 resolveLocatorTarget, sameDestination, sharedOutdoorScene: (_map: string, level: string) => level === 'map02',
@@ -216,7 +217,11 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     };
     return { clickMode, renderModeControl, pressArea, loadWorld, finishManifest: () => finishManifest?.(), loadRegionLandmark, loadRegion, resolveLocatorTarget, legend, chrome: () => chrome!, canvas: () => canvas,
         onSelectView, onSyncRegionScope, world: () => world, gesture, physical, scene, getLayerLevelView, saveLayerView,
-        writeMapHistory, navigatePoint: (target: SharedPointTarget) => navigatePoint(target), navigateToPlanarPoint, findLayerPointLevel };
+        writeMapHistory, navigatePoint: (target: SharedPointTarget) => navigatePoint(target), navigateToPlanarPoint, findLayerPointLevel,
+        updateBindingVersion: (bindingVersion: number) => {
+            config = { ...config, bindingVersion };
+            window.dispatchEvent(new window.StorageEvent('storage', { key: LOCATOR_CONFIG_KEY }));
+        } };
 }
 
 test('switching regions with landmarks hidden skips the destination prefetch', async (t) => {
@@ -446,6 +451,28 @@ test('compatible target resolution keeps only the last verified cursor sample', 
     assert.deepEqual(canvas().trackerSample?.position, [30, 2, 3]);
     await act(() => tracker.setLastPosition(null));
     assert.equal(canvas().trackerSample, null);
+});
+
+test('accepts versioned locator samples and clears a prior version on a storage update', async (t) => {
+    const { canvas, updateBindingVersion } = await mountSurface(t);
+    const tracker = useLocatorStore.getState();
+    const packet: LocatorPosition = {
+        lat: -500, lng: 680, gameX: 1, gameY: 2, gameZ: 3,
+        mapId: 'map02', levelId: 'map02_lv011', sequence: 1, receivedAtMs: 100,
+    };
+    await act(() => {
+        updateBindingVersion(1);
+        tracker.resetForBindingSwitch(JSON.stringify([0, 'skport', 'fixture', 1, 1]));
+        tracker.setLastPosition(packet, 'tracking');
+    });
+    assert.deepEqual(canvas().trackerSample?.position, [1, 2, 3]);
+    await act(() => updateBindingVersion(2));
+    assert.equal(canvas().trackerSample, null);
+    await act(() => {
+        tracker.resetForBindingSwitch(JSON.stringify([0, 'skport', 'fixture', 1, 2]));
+        tracker.setLastPosition({ ...packet, sequence: 2, gameX: 9 });
+    });
+    assert.deepEqual(canvas().trackerSample?.position, [9, 2, 3]);
 });
 
 test('held centered gesture defers automatic travel and uses the latest locator target on release', async (t) => {

@@ -4,35 +4,57 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useAuthStore } from '@/store/auth';
 import { useLocatorStore } from '@/store/locator';
 import useRegion from '@/store/region';
-import { EFBackendError, readEFTrackerConf, saveEFTrackerConf, type PositionResponse } from '@/services/endfield';
+import { EFBackendError, LOCATOR_CONFIG_KEY, readEFTrackerConf, saveEFTrackerConf,
+    type EFBindingSummary, type EFPositionEnvelope, type PositionResponse } from '@/services/endfield';
+import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
+import { openOemAuthModal } from '@/component/shared/account/authEvents';
+import { enableSession } from '@/pages/locator/session';
 import { setRegionSwitching } from '@/services/map/regionLifecycle';
 import { deferred } from '../../../test-support/pages';
 import { bindPlanarLocator } from './planarLocator';
 import { useLocator } from './useLocator';
 
-const api = vi.hoisted(() => ({ getPosition: vi.fn(), openSocket: vi.fn() }));
+const api = vi.hoisted(() => ({ getPosition: vi.fn<typeof import('@/services/endfield').getEFPosition>(), openSocket: vi.fn(), freshStatus: vi.fn(), status: vi.fn() }));
 vi.mock('@/services/endfield', async (original) => ({
     ...await original<typeof import('@/services/endfield')>(),
     getEFPosition: api.getPosition,
     openEFPositionSocket: api.openSocket,
+    getEFBindingStatusFresh: api.freshStatus,
+    getEFBindingStatus: api.status,
 }));
+vi.mock('@/component/shared/account/authEvents', () => ({ openOemAuthModal: vi.fn() }));
 
 const locator = useLocatorStore.getState();
 const region = useRegion.getState();
 const auth = useAuthStore.getState();
-const config = { enabled: true, baseUrl: 'skport', roleId: 'a', serverId: 1, locatorSync: true, centerOnPosition: false };
+const config = { enabled: true, baseUrl: 'skport', roleId: 'a', serverId: 1, bindingVersion: 1, locatorSync: true, centerOnPosition: false };
+const active: EFBindingSummary = { bound: true, enabled: true, provider: 'skport', roleId: 'a', serverId: 1, bindingVersion: 1 };
+const other: EFBindingSummary = { ...active, provider: 'skland', roleId: 'b', bindingVersion: 2 };
+const otherConfig = { ...config, baseUrl: 'skland', roleId: 'b', bindingVersion: 2 };
 const packet = { mapId: ' MAP02 ', levelId: ' MAP02_LV010 ', isOnline: true, pos: { x: 12, y: 34, z: 56 } };
+const snapshot = (data: PositionResponse['data'] = packet, binding = active, socketTicket = 'ticket-a'): EFPositionEnvelope =>
+    ({ data, binding, socketTicket });
+const lastPositionRequest = () => {
+    const { signal, ...parameters } = api.getPosition.mock.lastCall?.[0] ?? {};
+    expect(signal).toBeInstanceOf(AbortSignal);
+    return parameters;
+};
 class Socket extends EventTarget {
     close = vi.fn();
 
-    position(data: PositionResponse['data']) {
-        this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'position', data }) }));
+    position(data: PositionResponse['data'], binding?: EFBindingSummary) {
+        this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'position', data, binding }) }));
+    }
+
+    fail(error: { status: number; code: string }) {
+        this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'error', error }) }));
     }
 }
 
 beforeEach(() => {
     vi.resetAllMocks();
     useLocatorStore.setState(locator, true);
+    useAuthStore.setState({ sessionUser: { uid: 'fixture', nickname: 'Fixture' } });
     saveEFTrackerConf(config);
     api.openSocket.mockImplementation(() => new Socket());
 });
@@ -42,6 +64,7 @@ afterEach(() => {
     useLocatorStore.setState(locator, true);
     useRegion.setState(region, true);
     useAuthStore.setState(auth, true);
+    vi.useRealTimers();
     vi.restoreAllMocks();
 });
 
@@ -55,7 +78,7 @@ it.each(['HTTP', 'WebSocket'])('shows the game login prompt for a 19001 %s error
     if (transport === 'HTTP') {
         api.getPosition.mockRejectedValue(new EFBackendError(error.message, error));
     } else {
-        api.getPosition.mockResolvedValue({ data: packet });
+        api.getPosition.mockResolvedValue(snapshot());
     }
 
     renderHook(() => useLocator(undefined, true));
@@ -74,7 +97,7 @@ it.each(['HTTP', 'WebSocket'])('shows the game login prompt for a 19001 %s error
 });
 
 it('publishes normalized telemetry for repeated valid packets and ignores invalid packets', async () => {
-    api.getPosition.mockResolvedValue({ data: packet });
+    api.getPosition.mockResolvedValue(snapshot());
     const now = vi.spyOn(performance, 'now').mockReturnValue(100);
     renderHook(() => useLocator(undefined, true));
     await act(() => Promise.resolve());
@@ -85,7 +108,6 @@ it('publishes normalized telemetry for repeated valid packets and ignores invali
     });
     const socket = api.openSocket.mock.results[0].value as Socket;
     act(() => {
-        socket.position({ ...packet, isOnline: false });
         socket.position({ ...packet, pos: { ...packet.pos, z: Infinity } });
     });
     expect(useLocatorStore.getState().lastPosition).toBe(first);
@@ -95,7 +117,7 @@ it('publishes normalized telemetry for repeated valid packets and ignores invali
 });
 
 it('preserves detachment across renewed HTTP boots and clears telemetry on disable or owner reset', async () => {
-    api.getPosition.mockResolvedValue({ data: packet });
+    api.getPosition.mockResolvedValue(snapshot());
     renderHook(() => useLocator(undefined, true));
     await act(() => Promise.resolve());
     const first = useLocatorStore.getState().lastPosition!;
@@ -106,6 +128,7 @@ it('preserves detachment across renewed HTTP boots and clears telemetry on disab
     });
     expect(api.getPosition).toHaveBeenCalledTimes(2);
     expect(useLocatorStore.getState()).toMatchObject({ viewMode: 'detached', lastPosition: { sequence: first.sequence + 1 } });
+    expect(useLocatorStore.getState().detachAnchor).toBe(first);
 
     const stale = deferred<{ data: PositionResponse['data'] }>();
     api.getPosition.mockReturnValue(stale.promise);
@@ -129,7 +152,7 @@ it('preserves detachment across renewed HTTP boots and clears telemetry on disab
 it('resumes 2D tracking when centering is enabled and follows walking updates after a drag', async () => {
     useRegion.setState({ currentRegionKey: 'Dijiang', currentSubregionKey: null });
     const base = { ...packet, mapId: 'base01', levelId: 'base01_lv001', pos: { x: -50, y: 2.41, z: 0 } };
-    api.getPosition.mockResolvedValue({ data: base });
+    api.getPosition.mockResolvedValue(snapshot(base));
     const map = L.map(document.createElement('div'), { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 3);
     const panTo = vi.spyOn(map, 'panTo');
     const { unmount } = renderHook(() => useLocator(map, false, bindPlanarLocator));
@@ -167,7 +190,7 @@ it('resumes 2D tracking when centering is enabled and follows walking updates af
 it.each([true, false])('follows a 2D teleport through region and subregion camera resets (centering %s)', async (centerOnPosition) => {
     saveEFTrackerConf({ ...config, centerOnPosition });
     useRegion.setState({ currentRegionKey: 'Dijiang', currentSubregionKey: null });
-    api.getPosition.mockResolvedValue({ data: { ...packet, mapId: 'base01', levelId: 'base01_lv001' } });
+    api.getPosition.mockResolvedValue(snapshot({ ...packet, mapId: 'base01', levelId: 'base01_lv001' }));
     const map = L.map(document.createElement('div'), { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 3);
     const flyTo = vi.spyOn(map, 'flyTo');
     const { unmount } = renderHook(() => useLocator(map, false, bindPlanarLocator));
@@ -206,7 +229,7 @@ it.each([true, false])('follows a 2D teleport through region and subregion camer
 
 it('consumes a pending Layers return after the planar region is ready while the next packet is delayed', async () => {
     const base = { ...packet, mapId: 'base01', levelId: 'base01_lv001' };
-    api.getPosition.mockResolvedValueOnce({ data: base }).mockReturnValue(new Promise(() => {}));
+    api.getPosition.mockResolvedValueOnce(snapshot(base)).mockReturnValue(new Promise(() => {}));
     const host = document.createElement('div');
     const map = L.map(host, { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 0);
     const flyTo = vi.spyOn(map, 'flyTo').mockReturnValue(map);
@@ -235,7 +258,7 @@ it('consumes a pending Layers return after the planar region is ready while the 
 
 it('publishes movement and Layers resume together from a fixed detach anchor', async () => {
     saveEFTrackerConf({ ...config, centerOnPosition: true });
-    api.getPosition.mockResolvedValue({ data: packet });
+    api.getPosition.mockResolvedValue(snapshot());
     renderHook(() => useLocator(undefined, true));
     await act(() => Promise.resolve());
     const socket = api.openSocket.mock.results[0].value as Socket;
@@ -260,7 +283,7 @@ it('requests a quiet outdoor confirmation once and discards it when ordinary tel
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     try {
         const outdoor = { ...packet, levelId: 'map02' };
-        api.getPosition.mockResolvedValue({ data: outdoor });
+        api.getPosition.mockResolvedValue(snapshot(outdoor));
         renderHook(() => useLocator(undefined, true));
         await act(() => Promise.resolve());
         const requestConfirmation = () => {
@@ -276,6 +299,7 @@ it('requests a quiet outdoor confirmation once and discards it when ordinary tel
         expect(api.getPosition).toHaveBeenCalledTimes(1);
         await act(() => vi.advanceTimersByTimeAsync(1));
         expect(api.getPosition).toHaveBeenCalledTimes(2);
+        expect(lastPositionRequest()).toEqual({ includeBinding: true, expectedBindingVersion: 1 });
         expect(useLocatorStore.getState().previousPosition).toBe(first);
         expect(useLocatorStore.getState().lastPosition?.sequence).toBe(first.sequence + 1);
 
@@ -295,17 +319,18 @@ it('requests a quiet outdoor confirmation once and discards it when ordinary tel
     }
 });
 
-it('backs off transient confirmation failures and gives an offline reply no evidence', async () => {
+it('backs off transient confirmation failures and clears the position and anchor on an offline reply', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     try {
         const outdoor = { ...packet, levelId: 'map02' };
-        api.getPosition.mockResolvedValueOnce({ data: outdoor })
+        api.getPosition.mockResolvedValueOnce(snapshot(outdoor))
             .mockRejectedValueOnce(new Error('temporary transport failure'))
-            .mockResolvedValueOnce({ data: { ...outdoor, isOnline: false } });
+            .mockResolvedValueOnce(snapshot({ ...outdoor, isOnline: false }));
         renderHook(() => useLocator(undefined, true));
         await act(() => Promise.resolve());
         const { lastPosition, positionBinding } = useLocatorStore.getState();
         act(() => {
+            locator.setViewMode('detached');
             useLocatorStore.setState({
                 confirmation: { binding: positionBinding!, sequence: lastPosition!.sequence, isLive: () => true },
             });
@@ -316,11 +341,197 @@ it('backs off transient confirmation failures and gives an offline reply no evid
         expect(api.getPosition).toHaveBeenCalledTimes(2);
         await act(() => vi.advanceTimersByTimeAsync(1));
         expect(api.getPosition).toHaveBeenCalledTimes(3);
-        expect(useLocatorStore.getState().lastPosition).toBe(lastPosition);
-        expect(useLocatorStore.getState().confirmation).toBeNull();
+        expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, detachAnchor: null, confirmation: null });
         await act(() => vi.advanceTimersByTimeAsync(6000));
         expect(api.getPosition).toHaveBeenCalledTimes(3);
     } finally {
         vi.useRealTimers();
+    }
+});
+
+it('starts a returning user with one unpinned position and one binding-aware socket without status', async () => {
+    setCachedBinding('fixture', active);
+    saveEFTrackerConf({ ...config, enabled: false, locatorSync: false });
+    api.getPosition.mockResolvedValueOnce(snapshot());
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => { expect(await enableSession()).toBe(true); });
+    expect(api.status).not.toHaveBeenCalled();
+    expect(api.freshStatus).not.toHaveBeenCalled();
+    expect(api.getPosition).toHaveBeenCalledOnce();
+    expect(lastPositionRequest()).toEqual({ includeBinding: true, includeSocketTicket: true });
+    expect(api.openSocket).toHaveBeenCalledExactlyOnceWith({ includeBinding: true, socketTicket: 'ticket-a' });
+});
+
+it('hands a newer first position to the verified binding without applying it under the old identity or fetching it twice', async () => {
+    setCachedBinding('fixture', active);
+    const newPacket = { ...packet, pos: { ...packet.pos, x: 70 } };
+    api.getPosition.mockResolvedValueOnce(snapshot(newPacket, other, 'ticket-b'));
+    const positions: Array<{ identity: string | null; x: number }> = [];
+    const unsubscribe = useLocatorStore.subscribe((state, previous) => {
+        if (state.lastPosition && state.lastPosition !== previous.lastPosition) positions.push({ identity: state.positionBinding, x: state.lastPosition.gameX });
+    });
+    try {
+        renderHook(() => useLocator(undefined, true));
+        await act(async () => {});
+        expect(positions).toEqual([{ identity: JSON.stringify([auth.sessionOwnerVersion, 'skland', 'b', 1, 2]), x: 70 }]);
+        expect(readEFTrackerConf()).toMatchObject(otherConfig);
+        expect(getCachedBinding('fixture').value).toEqual(other);
+        expect(api.getPosition).toHaveBeenCalledOnce();
+        expect(api.freshStatus).not.toHaveBeenCalled();
+        expect(api.openSocket).toHaveBeenCalledExactlyOnceWith({ includeBinding: true, socketTicket: 'ticket-b' });
+    } finally {
+        unsubscribe();
+    }
+});
+
+it.each([[404, 'ENDFIELD_BINDING_NOT_FOUND', false], [409, 'ENDFIELD_BINDING_DISABLED', true]] as const)('tears down an unavailable binding once for %s %s', async (status, code, bound) => {
+    setCachedBinding('fixture', active);
+    api.getPosition.mockRejectedValue(new EFBackendError(code, { status, code }));
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    expect(getCachedBinding('fixture').value).toMatchObject({ bound, enabled: false });
+    expect(readEFTrackerConf()).toMatchObject({ enabled: false, locatorSync: false });
+    expect(useLocatorStore.getState()).toMatchObject({ bindReq: 1, viewMode: 'off', lastPosition: null, detachAnchor: null });
+    expect(api.getPosition).toHaveBeenCalledOnce();
+    expect(api.openSocket).not.toHaveBeenCalled();
+});
+
+it.each(['SESSION_REQUIRED', 'TOKEN_EXPIRED'])('opens site login for %s and does not request official reauthorization', async (code) => {
+    setCachedBinding('fixture', active);
+    api.getPosition.mockRejectedValue(new EFBackendError(code, { status: 401, code }));
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    expect(openOemAuthModal).toHaveBeenCalledExactlyOnceWith('login');
+    expect(useLocatorStore.getState()).toMatchObject({ bindReq: 0, viewMode: 'off', authOpen: false, bannerKey: null });
+    expect(getCachedBinding('fixture').value).toEqual(active);
+});
+
+it('recovers a binding mismatch with one fresh status and one pinned retry', async () => {
+    const mismatch = new EFBackendError('changed', { status: 409, code: 'ENDFIELD_BINDING_MISMATCH' });
+    api.getPosition.mockRejectedValueOnce(mismatch).mockResolvedValueOnce(snapshot(packet, other, 'ticket-b'));
+    api.freshStatus.mockResolvedValueOnce({ binding: other });
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    expect(api.freshStatus).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+    expect(api.getPosition).toHaveBeenCalledTimes(2);
+    expect(lastPositionRequest()).toEqual({ includeBinding: true, includeSocketTicket: true, expectedBindingVersion: 2 });
+    expect(readEFTrackerConf()).toMatchObject(otherConfig);
+    expect(useLocatorStore.getState().lastPosition).toMatchObject({ gameX: 12 });
+});
+
+it('stops after a second mismatch across a switch triggered by fresh status', async () => {
+    api.getPosition.mockResolvedValueOnce(snapshot()).mockRejectedValueOnce(new EFBackendError('changed', { status: 409, code: 'ENDFIELD_BINDING_MISMATCH' }));
+    api.freshStatus.mockResolvedValueOnce({ binding: other });
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    const socket = api.openSocket.mock.results[0].value as Socket;
+    await act(() => { socket.fail({ status: 409, code: 'ENDFIELD_BINDING_MISMATCH' }); return Promise.resolve(); });
+    expect(socket.close).toHaveBeenCalledOnce();
+    expect(api.getPosition).toHaveBeenCalledTimes(2);
+    expect(api.freshStatus).toHaveBeenCalledOnce();
+    expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, positionBinding: null, viewMode: 'off' });
+    expect(readEFTrackerConf()?.enabled).toBe(false);
+});
+
+it('handles an unbound status during mismatch recovery and lets only the verified owner request binding', async () => {
+    const next = { bound: false, enabled: false };
+    api.getPosition.mockRejectedValueOnce(new EFBackendError('changed', { status: 409, code: 'ENDFIELD_BINDING_MISMATCH' }));
+    api.freshStatus.mockResolvedValueOnce({ binding: next });
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    expect(api.getPosition).toHaveBeenCalledOnce();
+    expect(getCachedBinding('fixture').value).toEqual(next);
+    expect(useLocatorStore.getState()).toMatchObject({ bindReq: 1, viewMode: 'off' });
+});
+
+it('rejects a mismatched socket frame before publishing its coordinates and ignores later frames from that socket', async () => {
+    api.getPosition.mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(snapshot(packet, other, 'ticket-b'));
+    const fresh = deferred<{ binding: EFBindingSummary }>();
+    api.freshStatus.mockReturnValueOnce(fresh.promise);
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    const socket = api.openSocket.mock.results[0].value as Socket;
+    const stalePacket = { ...packet, pos: { ...packet.pos, x: 99 } };
+    act(() => socket.position(stalePacket, other));
+    expect(useLocatorStore.getState().lastPosition).toBeNull();
+    expect(socket.close).toHaveBeenCalledOnce();
+    act(() => socket.position(stalePacket, active));
+    expect(useLocatorStore.getState().lastPosition).toBeNull();
+    await act(() => { fresh.resolve({ binding: other }); return fresh.promise; });
+    expect(useLocatorStore.getState().lastPosition).toMatchObject({ gameX: 12 });
+});
+
+it('keeps A → B → A telemetry within the correct generation and honors a cross-tab switch', async () => {
+    const waiting = deferred<EFPositionEnvelope>();
+    const returned = { ...active, bindingVersion: 3 };
+    api.getPosition.mockResolvedValueOnce(snapshot()).mockReturnValueOnce(waiting.promise).mockResolvedValueOnce(snapshot(packet, returned, 'ticket-a3'));
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    const oldSocket = api.openSocket.mock.results[0].value as Socket;
+    act(() => {
+        locator.setViewMode('detached');
+        locator.setPendingPlanarFocus({ lat: 1, lng: 2, regionKey: 'Wuling', subregionKey: null });
+        localStorage.setItem(LOCATOR_CONFIG_KEY, JSON.stringify(otherConfig));
+        window.dispatchEvent(new StorageEvent('storage', { key: LOCATOR_CONFIG_KEY }));
+        expect(oldSocket.close).toHaveBeenCalledOnce();
+        expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, previousPosition: null, detachAnchor: null, pendingPlanarFocus: null });
+    });
+    const waitingSignal = api.getPosition.mock.calls[1][0]?.signal;
+    await act(() => { saveEFTrackerConf({ ...config, bindingVersion: 3 }); return Promise.resolve(); });
+    expect(waitingSignal?.aborted).toBe(true);
+    const lastPosition = useLocatorStore.getState().lastPosition;
+    await act(() => {
+        oldSocket.position({ ...packet, pos: { ...packet.pos, x: 99 } }, active);
+        oldSocket.fail({ status: 401, code: 'TOKEN_EXPIRED' });
+        waiting.resolve(snapshot({ ...packet, pos: { ...packet.pos, x: 77 } }, other, 'ticket-b'));
+        return waiting.promise;
+    });
+    expect(openOemAuthModal).not.toHaveBeenCalled();
+    expect(api.openSocket).toHaveBeenCalledTimes(2);
+    expect(useLocatorStore.getState().lastPosition).toBe(lastPosition);
+    expect(getCachedBinding('fixture').value).toEqual(returned);
+});
+
+it('renews a rejected ticket using a versioned position request and clears an offline poll', async () => {
+    vi.useFakeTimers();
+    api.getPosition.mockResolvedValueOnce(snapshot()).mockResolvedValueOnce(snapshot({ ...packet, isOnline: false }));
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    const socket = api.openSocket.mock.results[0].value as Socket;
+    act(() => {
+        locator.setViewMode('detached');
+        socket.fail({ status: 401, code: 'LOCATOR_SOCKET_TICKET_INVALID' });
+        socket.dispatchEvent(new CloseEvent('close', { code: 1000 }));
+    });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(lastPositionRequest()).toEqual({ includeBinding: true, includeSocketTicket: true, expectedBindingVersion: 1 });
+    expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, detachAnchor: null });
+    expect(api.openSocket).toHaveBeenCalledOnce();
+});
+
+it('removes the planar marker and detach anchor when the socket reports the role is offline', async () => {
+    const base = { ...packet, mapId: 'base01', levelId: 'base01_lv001' };
+    useRegion.setState({ currentRegionKey: 'Dijiang', currentSubregionKey: null });
+    api.getPosition.mockResolvedValueOnce(snapshot(base));
+    const map = L.map(document.createElement('div'), { crs: L.CRS.Simple, maxZoom: 3 }).setView([0, 0], 3);
+    const markers = () => {
+        const result: L.Marker[] = [];
+        map.eachLayer((layer) => { if (layer instanceof L.Marker) result.push(layer); });
+        return result;
+    };
+    const view = renderHook(() => useLocator(map, false, bindPlanarLocator));
+    try {
+        await act(async () => {});
+        expect(markers()).toHaveLength(1);
+        const socket = api.openSocket.mock.results[0].value as Socket;
+        act(() => {
+            locator.setViewMode('detached');
+            socket.position({ ...base, isOnline: false }, active);
+        });
+        expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, detachAnchor: null });
+        expect(markers()).toHaveLength(0);
+    } finally {
+        view.unmount();
+        map.remove();
     }
 });

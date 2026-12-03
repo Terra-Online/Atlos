@@ -1,5 +1,5 @@
 import { EntryButton } from '@/component/button/EntryButton';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import classNames from 'classnames';
 import parse from 'html-react-parser';
 import Modal from '@/component/modal/modal';
@@ -10,10 +10,14 @@ import { useLocatorStore } from '@/store/locator';
 import { useLocale, useTranslateUI } from '@/locale';
 import { docsLink, linksTpl } from '@/lib/i18n/docsLink';
 import {
+    EFBackendError,
+    getEFRoles,
+    refreshEFRoles,
+    switchEFRole,
     unlinkEFBinding,
+    type EFBindingRoleSummary,
     type EFBindingSummary,
-} from '@/services/endfield';
-import {
+    type EFProvider,
     readEFTrackerConf,
     saveEFTrackerConf,
     type EFTrackerConf,
@@ -22,7 +26,7 @@ import {
 import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import ConfigIcon from '@/assets/images/UI/config.svg?react';
 import { LOCATOR_REMINDER_SCOPE_OPTIONS } from '@/pages/locator/proximityConfig';
-import { disableSession } from '@/pages/locator/session';
+import { disableSession, syncTrackerConfBinding } from '@/pages/locator/session';
 import styles from '@/pages/locator/Locator.module.scss';
 import { useRequestOwner } from './useRequestOwner';
 import { isBindingUnauthorized, loadBindingStatus } from './bindingStatus';
@@ -35,14 +39,19 @@ interface LocationConfigProps {
     onClose: () => void;
     onChangeBinding: () => void;
     onBindingRemoved?: () => void;
+    onBindingSwitched?: (binding: EFBindingSummary) => void;
 }
 
-const tagFor = (serverName?: string): string => {
+const tagFor = (serverName?: string, provider?: EFProvider): string => {
+    if (provider === 'skland') return 'CN';
     const name = serverName?.toLowerCase() ?? '';
-    if (name.includes('europe')) return 'EU/AMER';
-    if (name.includes('china')) return 'CN';
-    return 'APAC';
+    if (/europe|america/.test(name)) return 'EU/AMER';
+    if (/asia|apac|\b(?:tw|hk|mo|jp|kr)\b/.test(name)) return 'APAC';
+    return provider === 'skport' ? 'GLOBAL' : 'CN';
 };
+
+const roleKey = ({ provider, serverId, roleId }: EFBindingSummary | EFBindingRoleSummary): string =>
+    `${provider}:${serverId}:${roleId}`;
 
 const readScope = (): EFTrackerScope[] => {
     const scope = readEFTrackerConf()?.scope;
@@ -67,6 +76,7 @@ const saveScope = (scope: EFTrackerScope[], binding: EFBindingSummary | null): v
         baseUrl: binding.provider ?? 'skport',
         roleId: binding.roleId,
         serverId: binding.serverId,
+        bindingVersion: binding.bindingVersion,
         scope,
         trackPoints: true,
         centerOnPosition: true,
@@ -95,6 +105,7 @@ const saveTrackPoints = (trackPoints: boolean, binding: EFBindingSummary | null)
         baseUrl: binding.provider ?? 'skport',
         roleId: binding.roleId,
         serverId: binding.serverId,
+        bindingVersion: binding.bindingVersion,
         scope: ['balanced'],
         trackPoints,
         centerOnPosition: true,
@@ -127,6 +138,7 @@ const saveCenterOnPosition = (centerOnPosition: boolean, binding: EFBindingSumma
         baseUrl: binding.provider ?? 'skport',
         roleId: binding.roleId,
         serverId: binding.serverId,
+        bindingVersion: binding.bindingVersion,
         scope: ['balanced'],
         trackPoints: true,
         centerOnPosition,
@@ -139,17 +151,23 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
     onClose,
     onChangeBinding,
     onBindingRemoved,
+    onBindingSwitched,
 }) => {
     const t = useTranslateUI();
     const locale = useLocale();
-    const sessionUser = useAuthStore((state) => state.sessionUser);
+    const uid = useAuthStore((state) => state.sessionUser?.uid);
     const captureOwner = useRequestOwner();
-    const uid = sessionUser?.uid;
-    const cachedBinding = useMemo(() => getCachedBinding(uid), [uid]);
-    const [binding, setBinding] = useState<EFBindingSummary | null>(cachedBinding.value);
-    const [loading, setLoading] = useState(!cachedBinding.hit);
+    const [binding, setBinding] = useState<EFBindingSummary | null>(null);
+    const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
+    const [mode, setMode] = useState<'config' | 'switch'>('config');
+    const [roles, setRoles] = useState<EFBindingRoleSummary[]>([]);
+    const [rolesState, setRolesState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+    const [switchingKey, setSwitchingKey] = useState<string | null>(null);
+    const [refreshing, setRefreshing] = useState(false);
+    const [switchNotice, setSwitchNotice] = useState('');
+    const requestEpisode = useRef<AbortController | null>(null);
     const [scope, setScope] = useState<EFTrackerScope[]>(() => readScope());
     const [trackPoints, setTrackPoints] = useState(() => readTrackPoints());
     const [centerOnPosition, setCenterOnPosition] = useState(() => readCenterOnPosition());
@@ -157,37 +175,58 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
     const shouldShowError = open && Boolean(errorText);
     const isErrorRemoved = !shouldShowError;
 
-    useEffect(() => {
-        if (!open) return undefined;
-        if (!sessionUser?.uid) {
-            setBinding(null);
-            setLoading(true);
-            return undefined;
-        }
+    const cancelRequest = useCallback(() => {
+        requestEpisode.current?.abort();
+        requestEpisode.current = null;
+    }, []);
+
+    const beginRequest = useCallback(() => {
+        cancelRequest();
         const isOwnerCurrent = captureOwner();
         const controller = new AbortController();
-        const isCurrent = () => !controller.signal.aborted && isOwnerCurrent();
-        setBinding(cachedBinding.value);
-        setSaving(false);
-        setError('');
-        setLoading(!cachedBinding.hit);
-        setScope(readScope());
-        setTrackPoints(readTrackPoints());
-        setCenterOnPosition(readCenterOnPosition());
-        void loadBindingStatus(controller.signal)
+        requestEpisode.current = controller;
+        const isCurrent = () => requestEpisode.current === controller && !controller.signal.aborted && isOwnerCurrent();
+        return { signal: controller.signal, isCurrent };
+    }, [cancelRequest, captureOwner]);
+
+    const resetSwitcher = useCallback(() => {
+        setMode('config');
+        setRoles([]);
+        setRolesState('idle');
+        setSwitchingKey(null);
+        setRefreshing(false);
+        setSwitchNotice('');
+    }, []);
+
+    const readStatus = useCallback(() => {
+        if (!uid) return;
+        const { signal, isCurrent } = beginRequest();
+        void loadBindingStatus(signal)
             .then((status) => {
                 if (!isCurrent()) return;
-                if (sessionUser?.uid) {
-                    setCachedBinding(sessionUser.uid, status.binding);
-                }
+                setCachedBinding(uid, status.binding);
                 setBinding(status.binding);
+                setLoading(false);
             })
-            .then(() => { if (isCurrent()) setLoading(false); })
             .catch((error: unknown) => {
                 if (isCurrent() && isBindingUnauthorized(error)) openOemAuthModal('login');
             });
-        return () => { controller.abort(); };
-    }, [cachedBinding.hit, cachedBinding.value, captureOwner, open, sessionUser?.uid]);
+    }, [beginRequest, uid]);
+
+    useEffect(() => {
+        resetSwitcher();
+        setSaving(false);
+        setError('');
+        if (!open) return;
+        const cached = getCachedBinding(uid);
+        setBinding(cached.value);
+        setLoading(!cached.hit);
+        setScope(readScope());
+        setTrackPoints(readTrackPoints());
+        setCenterOnPosition(readCenterOnPosition());
+        readStatus();
+        return cancelRequest;
+    }, [cancelRequest, open, readStatus, resetSwitcher, uid]);
 
     const toggleScope = useCallback((item: EFTrackerScope) => {
         setScope((current) => {
@@ -211,16 +250,14 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
 
     const handleUnlink = useCallback(async () => {
         if (saving) return;
-        const isCurrent = captureOwner();
+        const { isCurrent } = beginRequest();
         if (!isCurrent()) return;
         setError('');
         setSaving(true);
         try {
             const result = await unlinkEFBinding();
             if (!isCurrent()) return;
-            if (sessionUser?.uid) {
-                setCachedBinding(sessionUser.uid, result.binding);
-            }
+            if (uid) setCachedBinding(uid, result.binding);
             disableSession();
             onBindingRemoved?.();
             onClose();
@@ -230,9 +267,105 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
         } finally {
             if (isCurrent()) setSaving(false);
         }
-    }, [captureOwner, onBindingRemoved, onClose, saving, sessionUser?.uid, t]);
+    }, [beginRequest, onBindingRemoved, onClose, saving, t, uid]);
 
-    const tag = tagFor(binding?.serverName);
+    const commitBinding = (next: EFBindingSummary, notify = false) => {
+        if (uid) setCachedBinding(uid, next);
+        syncTrackerConfBinding(next);
+        setBinding(next);
+        setLoading(false);
+        const changed = !binding || binding.bound !== next.bound || binding.enabled !== next.enabled ||
+            roleKey(binding) !== roleKey(next) || binding.bindingVersion !== next.bindingVersion;
+        if (!next.bound && readEFTrackerConf()?.enabled) disableSession();
+        if (notify || changed) onBindingSwitched?.(next);
+    };
+
+    const loadRoles = async (notice = '') => {
+        const { signal, isCurrent } = beginRequest();
+        setMode('switch');
+        setRolesState('loading');
+        setSwitchingKey(null);
+        setSwitchNotice(notice);
+        try {
+            const result = await getEFRoles(signal);
+            if (!isCurrent()) return;
+            commitBinding(result.binding);
+            setRoles(result.roles);
+            setRolesState('ready');
+        } catch (error) {
+            if (!isCurrent()) return;
+            if (isBindingUnauthorized(error)) openOemAuthModal('login');
+            setRolesState('error');
+        }
+    };
+
+    const refreshRoles = async () => {
+        const { signal, isCurrent } = beginRequest();
+        setRefreshing(true);
+        setSwitchNotice('');
+        try {
+            const result = await refreshEFRoles({}, signal);
+            if (!isCurrent()) return;
+            commitBinding(result.binding);
+            setRoles(result.roles);
+            setRolesState('ready');
+            if (result.results.some(({ status }) => status === 'unavailable')) {
+                const allUnavailable = result.results.every(({ status }) => status === 'unavailable');
+                setSwitchNotice(t(allUnavailable ? 'locator.roles.refreshFailed' : 'locator.roles.partialRefresh'));
+            } else if (result.needsReauth) {
+                setSwitchNotice(t('locator.roles.needsReauth'));
+            }
+        } catch (error) {
+            if (!isCurrent()) return;
+            if (isBindingUnauthorized(error)) openOemAuthModal('login');
+            setSwitchNotice(t('locator.roles.refreshFailed'));
+        } finally {
+            if (isCurrent()) setRefreshing(false);
+        }
+    };
+
+    const switchRole = async (role: EFBindingRoleSummary) => {
+        const { signal, isCurrent } = beginRequest();
+        setSwitchingKey(roleKey(role));
+        setSwitchNotice('');
+        try {
+            const result = await switchEFRole({
+                provider: role.provider,
+                serverId: role.serverId,
+                roleId: role.roleId,
+                expectedVersion: binding?.bindingVersion,
+            }, signal);
+            if (!isCurrent()) return;
+            commitBinding(result.binding, true);
+            setRoles(result.roles);
+            setMode('config');
+        } catch (error) {
+            if (!isCurrent()) return;
+            if (error instanceof EFBackendError) {
+                if (error.code === 'ENDFIELD_BINDING_VERSION_CONFLICT' || error.code === 'ENDFIELD_ROLE_NOT_FOUND') {
+                    void loadRoles(t('locator.roles.changed'));
+                    return;
+                }
+                if (error.code === 'ENDFIELD_ACCOUNT_REAUTH_REQUIRED') {
+                    setRoles((saved) => saved.map((item) => item.accountId === role.accountId ? { ...item, needsReauth: true } : item));
+                    setSwitchNotice(t('locator.roles.needsReauth'));
+                    return;
+                }
+            }
+            if (isBindingUnauthorized(error)) openOemAuthModal('login');
+            setSwitchNotice(t('locator.roles.switchFailed'));
+        } finally {
+            if (isCurrent()) setSwitchingKey(null);
+        }
+    };
+
+    const back = () => {
+        cancelRequest();
+        resetSwitcher();
+        if (loading || switchingKey || refreshing) readStatus();
+    };
+
+    const tag = tagFor(binding?.serverName, binding?.provider);
     const server = binding?.serverName
         || (binding?.serverId !== undefined ? `${t('locator.config.server')} ${binding.serverId}` : '-');
     const name = binding?.nickname || binding?.roleId || '-';
@@ -246,99 +379,150 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
         <Modal
             open={open}
             size="m"
-            onClose={onClose}
-            title={t('locator.config.title')}
+            onClose={() => { cancelRequest(); onClose(); }}
+            title={t(mode === 'switch' ? 'locator.roles.title' : 'locator.config.title')}
             icon={<ConfigIcon />}
             iconScale={0.8}
         >
             <div className={styles.configPane}>
-                <div className={styles.roleCard}>
-                    {loading ? (
-                        <div className={styles.roleName}>{t('common.loading')}</div>
-                    ) : (
-                        <>
-                            <div className={styles.roleBar}></div>
-                            <div className={styles.roleInfo}>
-                                <div className={styles.roleName}>{name}</div>
-                                <div className={styles.roleMeta}>
-                                    <span>{t('locator.config.server')}: <span className={styles.roleServer}>{server}</span></span>
-                                    <span aria-hidden="true">|</span>
-                                    <span>{t('locator.config.uid')}: <span className={styles.roleUid}>{roleId}</span></span>
-                                </div>
-                            </div>
-                            <div className={styles.roleTag}>{tag}</div>
-                        </>
+                {mode === 'switch' ? (<>
+                    <div aria-live="polite" className={styles.switchStatus}>
+                        {rolesState === 'loading' && t('common.loading')}
+                        {rolesState === 'error' && t('locator.roles.refreshFailed')}
+                        {rolesState === 'ready' && roles.length === 0 && t('locator.roles.empty')}
+                    </div>
+                    {rolesState === 'ready' && roles.length > 0 && (
+                        <div className={classNames(styles.roleSelectList, styles.savedRoleList)} aria-busy={refreshing || switchingKey !== null}>
+                            {roles.map((role) => {
+                                const key = roleKey(role);
+                                const active = Boolean(binding?.bound && key === roleKey(binding));
+                                const canReenable = active && binding?.enabled === false;
+                                const meta = [
+                                    role.provider.toUpperCase(),
+                                    role.serverName || `${t('locator.config.server')} ${role.serverId}`,
+                                    role.level > 0 ? `Lv.${role.level}` : '',
+                                    `${t('locator.config.uid')}: ${role.roleId}`,
+                                ].filter(Boolean).join(' · ');
+                                return (
+                                    <button
+                                        key={key}
+                                        type="button"
+                                        className={classNames(styles.roleOption, active && styles.roleOptionActive)}
+                                        aria-current={active ? 'true' : undefined}
+                                        disabled={refreshing || switchingKey !== null || (active && !canReenable) || (role.needsReauth && !canReenable)}
+                                        onClick={() => { void switchRole(role); }}
+                                    >
+                                        <span className={styles.savedRoleName}>
+                                            <span className={styles.roleOptionName}>{role.nickname || role.roleId}</span>
+                                            {active && <span className={styles.roleBadge}>{t('locator.roles.current')}</span>}
+                                            {role.needsReauth && <span className={styles.roleBadge}>{t('locator.roles.needsReauth')}</span>}
+                                            {switchingKey === key && <span className={styles.roleBadge}>{t('common.loading')}</span>}
+                                        </span>
+                                        <span className={styles.roleOptionMeta}>{meta}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
                     )}
-                </div>
+                    <div className={styles.bindingError} data-removed={!switchNotice} data-text={switchNotice} aria-live="polite">
+                        {switchNotice}
+                    </div>
+                    <div className={classNames(profileStyles.profileActions, styles.configActions)}>
+                        <EntryButton onClick={() => { void refreshRoles(); }} disabled={rolesState === 'loading' || refreshing || switchingKey !== null}
+                            label={t(refreshing ? 'common.loading' : 'locator.roles.refresh')} />
+                        <EntryButton onClick={back} label={t('locator.roles.back')} />
+                        <EntryButton className={profileStyles.profileActionWide}
+                            onClick={() => { cancelRequest(); onChangeBinding(); }} label={t('locator.roles.authorize')} />
+                    </div>
+                </>) : (<>
+                    <div className={styles.roleCard}>
+                        {loading ? (
+                            <div className={styles.roleName}>{t('common.loading')}</div>
+                        ) : (
+                            <>
+                                <div className={styles.roleBar}></div>
+                                <div className={styles.roleInfo}>
+                                    <div className={styles.roleName}>{name}</div>
+                                    <div className={styles.roleMeta}>
+                                        <span>{t('locator.config.server')}: <span className={styles.roleServer}>{server}</span></span>
+                                        <span aria-hidden="true">|</span>
+                                        <span>{t('locator.config.uid')}: <span className={styles.roleUid}>{roleId}</span></span>
+                                    </div>
+                                </div>
+                                <div className={styles.roleTag}>{tag}</div>
+                            </>
+                        )}
+                    </div>
 
-                <div className={classNames(profileStyles.profileActions, styles.configActions)}>
-                    <EntryButton
-                        onClick={onChangeBinding}
-                        disabled={saving}
-                        label={t('locator.binding.changeBinding')}
-                    />
-                    <EntryButton
-                        onClick={() => {
-                            void handleUnlink();
-                        }}
-                        disabled={saving}
-                        label={saving ? (t('common.loading')) : (t('locator.binding.unlink'))}
-                    />
-                </div>
+                    <div className={classNames(profileStyles.profileActions, styles.configActions)}>
+                        <EntryButton
+                            onClick={() => { void loadRoles(); }}
+                            disabled={saving}
+                            label={t('locator.binding.changeBinding')}
+                        />
+                        <EntryButton
+                            onClick={() => {
+                                void handleUnlink();
+                            }}
+                            disabled={saving}
+                            label={t(saving ? 'common.loading' : 'locator.roles.unlinkAll')}
+                        />
+                    </div>
 
-                <div className={classNames(profileStyles.profileDivider, styles.configDivider)} data-label={t('locator.config.scopeTitle')}></div>
-                <div className={styles.configHint}>
-                    {t('locator.config.scopeHint')}
-                </div>
-                <div className={styles.scopeList}>
-                    {SCOPES.map((item) => (
-                        <button
-                            key={item}
-                            type="button"
-                            className={classNames(styles.scopeItem, scope.includes(item) && styles.active)}
-                            onClick={() => toggleScope(item)}
-                            aria-pressed={scope.includes(item)}
-                            disabled={!trackPoints}
-                        >
-                            <div className={styles.scopeMain}>{t(`locator.config.scope.${item}.title`)}</div>
-                            <div className={styles.scopeDesc}>{parse(t(`locator.config.scope.${item}.desc`))}</div>
-                        </button>
-                    ))}
-                </div>
+                    <div className={classNames(profileStyles.profileDivider, styles.configDivider)} data-label={t('locator.config.scopeTitle')}></div>
+                    <div className={styles.configHint}>
+                        {t('locator.config.scopeHint')}
+                    </div>
+                    <div className={styles.scopeList}>
+                        {SCOPES.map((item) => (
+                            <button
+                                key={item}
+                                type="button"
+                                className={classNames(styles.scopeItem, scope.includes(item) && styles.active)}
+                                onClick={() => toggleScope(item)}
+                                aria-pressed={scope.includes(item)}
+                                disabled={!trackPoints}
+                            >
+                                <div className={styles.scopeMain}>{t(`locator.config.scope.${item}.title`)}</div>
+                                <div className={styles.scopeDesc}>{parse(t(`locator.config.scope.${item}.desc`))}</div>
+                            </button>
+                        ))}
+                    </div>
 
-                <div className={profileStyles.profileDivider} data-label={t('locator.config.featureTitle')}></div>
-                <div className={styles.featureGrid}>
-                    <Trigger
-                        isActive={trackPoints}
-                        onToggle={toggleTrackPoints}
-                        label={t('locator.config.trackPoints')}
-                        className={styles.featureTrigger}
-                    />
-                    <Trigger
-                        isActive={centerOnPosition}
-                        onToggle={toggleCenterOnPosition}
-                        label={t('locator.config.centerOnPosition')}
-                        className={styles.featureTrigger}
-                    />
-                    <Trigger
-                        isActive={false}
-                        label={t('locator.config.heatmap')}
-                        disabled
-                        className={styles.featureTrigger}
-                    />
-                </div>
-                <div className={styles.featureNote}>
-                    {featureNote}
-                </div>
+                    <div className={profileStyles.profileDivider} data-label={t('locator.config.featureTitle')}></div>
+                    <div className={styles.featureGrid}>
+                        <Trigger
+                            isActive={trackPoints}
+                            onToggle={toggleTrackPoints}
+                            label={t('locator.config.trackPoints')}
+                            className={styles.featureTrigger}
+                        />
+                        <Trigger
+                            isActive={centerOnPosition}
+                            onToggle={toggleCenterOnPosition}
+                            label={t('locator.config.centerOnPosition')}
+                            className={styles.featureTrigger}
+                        />
+                        <Trigger
+                            isActive={false}
+                            label={t('locator.config.heatmap')}
+                            disabled
+                            className={styles.featureTrigger}
+                        />
+                    </div>
+                    <div className={styles.featureNote}>
+                        {featureNote}
+                    </div>
 
-                <div
-                    className={styles.bindingError}
-                    data-removed={isErrorRemoved ? 'true' : 'false'}
-                    data-text={errorText}
-                    aria-live="polite"
-                >
-                    {errorText}
-                </div>
+                    <div
+                        className={styles.bindingError}
+                        data-removed={isErrorRemoved ? 'true' : 'false'}
+                        data-text={errorText}
+                        aria-live="polite"
+                    >
+                        {errorText}
+                    </div>
+                </>)}
             </div>
         </Modal>
     );

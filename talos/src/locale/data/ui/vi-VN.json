@@ -458,9 +458,24 @@
       "heatmap": "Bản đồ nhiệt",
       "configNote": "Bật tính năng này đồng nghĩa bạn chấp nhận <a href=\"{data}\">Danh sách thu thập dữ liệu</a> và các điều khoản khác."
     },
+    "roles": {
+      "title": "Đổi nhân vật",
+      "current": "Nhân vật hiện tại",
+      "needsReauth": "Cần cấp quyền lại",
+      "refresh": "Làm mới danh sách nhân vật",
+      "authorize": "Cấp quyền lại hoặc liên kết tài khoản khác",
+      "back": "Quay lại cài đặt",
+      "empty": "Chưa có nhân vật nào được lưu.",
+      "refreshFailed": "Không thể làm mới danh sách nhân vật. Vui lòng thử lại sau.",
+      "partialRefresh": "Không thể làm mới một số tài khoản. Các nhân vật đã lưu của những tài khoản đó vẫn còn.",
+      "switchFailed": "Không thể đổi nhân vật. Vui lòng thử lại.",
+      "changed": "Danh sách nhân vật hoặc liên kết hiện tại đã thay đổi. Vui lòng chọn lại nhân vật.",
+      "unlinkAll": "Hủy liên kết tất cả tài khoản"
+    },
     "errors": {
       "10000": "Phiên đồng bộ vị trí đã hết hạn. Vui lòng liên kết lại.",
-      "10002": "Đăng nhập game đã hết hạn. Hãy hủy liên kết Endfield rồi liên kết lại.",
+      "10002": "Phiên đăng nhập trò chơi đã hết hạn. Vui lòng cấp quyền lại cho tài khoản này.",
+      "officialMarksBindingChanged": "Liên kết hiện tại đã thay đổi. Vui lòng nhập lại các điểm đánh dấu chính thức.",
       "19001": "Không thể lấy vị trí. Hãy đăng nhập vào game.",
       "19002": "Đồng bộ vị trí cần được cho phép trước khi bắt đầu.",
       "noRole": "Không tìm thấy vai trò Endfield trong tài khoản này.",

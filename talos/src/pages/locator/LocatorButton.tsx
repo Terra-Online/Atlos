@@ -2,12 +2,13 @@ import IconButton from '@/component/button/IconButton';
 import { useRetryImport } from '@/lib/dom/useRetryImport';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import Modal from '@/component/modal/modal';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import classNames from 'classnames';
 import { OEM_AUTH_DISMISS_EVENT, openOemAuthModal } from '@/component/shared/account/authEvents';
 import { useAuthStore } from '@/store/auth';
 import { useTranslateUI } from '@/locale';
 import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
+import { isVersionedEFBinding, type EFBindingSummary } from '@/services/endfield';
 import { SubregionSwitch } from '@/pages/regSwitch/regSwitch';
 import { useSwitchMenu } from '@/pages/regSwitch/useSwitchMenu';
 import PopoverTooltip from '@/component/popover/popover';
@@ -53,10 +54,10 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     const mobileController = useRef<AbortController | null>(null);
     const activationController = useRef<AbortController | null>(null);
     const loginRequested = useRef<number | null>(null);
+    const handledBindReq = useRef(0);
     const uid = sessionUser?.uid;
     const viewMode = useLocatorStore((state) => state.viewMode);
     const bindReq = useLocatorStore((state) => state.bindReq);
-    const cachedBinding = useMemo(() => getCachedBinding(uid), [uid]);
     const [bindingOpen, setBindingOpen] = useState(false);
     const [bindingMounted, setBindingMounted] = useState(false);
     const [configOpen, setConfigOpen] = useState(false);
@@ -66,7 +67,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     const [mobileExpanded, setMobileExpanded] = useState(false);
     const [pendingAfterLogin, setPendingAfterLogin] = useState(false);
     const [actionPending, setActionPending] = useState(false);
-    const [bound, setBound] = useState(Boolean(cachedBinding.value?.bound));
+    const [bound, setBound] = useState(() => Boolean(getCachedBinding(uid).value?.bound));
     const menu = useSwitchMenu(bound && variant === 'desktop');
     const mobileShellRef = useRef<HTMLDivElement | null>(null);
     const mobilePrimaryButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -138,16 +139,19 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     }, [captureOwner, requestLogin, sessionUser]);
 
     useEffect(() => {
-        if (!sessionUser) {
-            setBound(false);
-            return;
-        }
-        setBound(Boolean(cachedBinding.value?.bound));
-    }, [cachedBinding.value?.bound, captureOwner, sessionUser]);
-
-    useEffect(() => {
+        const cached = getCachedBinding(uid);
+        setBound(Boolean(cached.value?.bound));
+        if (cached.hit && isVersionedEFBinding(cached.value)) return;
         return refreshBindingStatus();
-    }, [refreshBindingStatus]);
+    }, [refreshBindingStatus, uid]);
+
+    const handleBindingSwitched = useCallback((next: EFBindingSummary) => {
+        statusController.current?.abort();
+        mobileController.current?.abort();
+        activationController.current?.abort();
+        setBound(Boolean(next.bound));
+        if (!next.bound) collapseMobileShell();
+    }, [collapseMobileShell]);
 
     useEffect(() => {
         if (!mobileExpanded) return;
@@ -173,11 +177,13 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     }, [mobileExpanded, resetMobileShellScroll]);
 
     useEffect(() => {
-        if (bindReq <= 0) return;
+        if (bindReq <= 0 || bindReq === handledBindReq.current) return;
+        handledBindReq.current = bindReq;
+        setBound(Boolean(getCachedBinding(uid).value?.bound));
         setBindingOpen(true);
         setConfigOpen(false);
         refreshBindingStatus();
-    }, [bindReq, refreshBindingStatus]);
+    }, [bindReq, refreshBindingStatus, uid]);
 
     useEffect(() => {
         if (bindingOpen) {
@@ -202,7 +208,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
         setActionPending(true);
         void enableSession(isCurrent, controller.signal).then((enabled) => {
             if (!isCurrent() || enabled === undefined) return;
-            setBound((current) => enabled || current);
+            setBound(enabled || Boolean(getCachedBinding(uid).value?.bound));
             if (!enabled) {
                 setBindingOpen(true);
             }
@@ -214,7 +220,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
                 if (ownerCurrent()) setActionPending(false);
             }
         });
-    }, [captureOwner, requestLogin]);
+    }, [captureOwner, requestLogin, uid]);
 
     useEffect(() => {
         if (!pendingAfterLogin || !sessionUser || loginRequested.current === useAuthStore.getState().sessionVersion) return;
@@ -365,6 +371,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
                                 setConfigOpen(false);
                                 setBindingOpen(true);
                             }}
+                            onBindingSwitched={handleBindingSwitched}
                             onBindingRemoved={() => {
                                 setBound(false);
                                 collapseMobileShell();
@@ -444,6 +451,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
                             setConfigOpen(false);
                             setBindingOpen(true);
                         }}
+                        onBindingSwitched={handleBindingSwitched}
                         onBindingRemoved={() => {
                             setBound(false);
                             setMobileExpanded(false);

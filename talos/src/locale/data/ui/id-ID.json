@@ -458,9 +458,24 @@
       "heatmap": "Peta panas",
       "configNote": "Mengaktifkan fitur ini berarti Anda menerima <a href=\"{data}\">Daftar pengumpulan data</a> dan syarat lainnya."
     },
+    "roles": {
+      "title": "Ganti karakter",
+      "current": "Karakter saat ini",
+      "needsReauth": "Perlu otorisasi ulang",
+      "refresh": "Perbarui daftar karakter",
+      "authorize": "Otorisasi ulang atau tautkan akun lain",
+      "back": "Kembali ke pengaturan",
+      "empty": "Tidak ada karakter tersimpan.",
+      "refreshFailed": "Daftar karakter tidak dapat diperbarui. Coba lagi nanti.",
+      "partialRefresh": "Beberapa akun tidak dapat diperbarui. Karakter yang tersimpan di akun tersebut masih tersedia.",
+      "switchFailed": "Tidak dapat mengganti karakter. Coba lagi.",
+      "changed": "Daftar karakter atau tautan aktif telah berubah. Pilih karakter lagi.",
+      "unlinkAll": "Lepas tautan semua akun"
+    },
     "errors": {
       "10000": "Sesi sinkronisasi lokasi kedaluwarsa. Tautkan lagi.",
-      "10002": "Login game kedaluwarsa. Lepaskan tautan Endfield lalu tautkan lagi.",
+      "10002": "Sesi login game Anda telah kedaluwarsa. Otorisasi ulang akun ini.",
+      "officialMarksBindingChanged": "Tautan aktif telah berubah. Impor ulang penanda resmi.",
       "19001": "Posisi tidak tersedia. Silakan masuk ke game.",
       "19002": "Sinkronisasi lokasi memerlukan otorisasi sebelum mulai.",
       "noRole": "Tidak ada peran Endfield di akun ini.",

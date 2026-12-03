@@ -359,6 +359,22 @@ export function bindPlanarLocator(map: L.Map, config: { centerOnPosition?: boole
         panLocatorIntoCenterBand(target);
     };
 
+    const clearPosition = () => {
+        if (animation.rafId !== null) cancelAnimationFrame(animation.rafId);
+        animation.rafId = null;
+        animation.running = false;
+        releaseProgrammaticViewChange();
+        if (marker) layer.removeLayer(marker);
+        marker = null;
+        currentRegion = null;
+        pendingFocus = null;
+        lastScene = null;
+        centered = false;
+    };
+    const unsubscribePosition = useLocatorStore.subscribe((state, previous) => {
+        if (!state.lastPosition && previous.lastPosition) clearPosition();
+    });
+
     map.on('talos:regionSwitched', onRegionSwitched);
     map.on('talos:subregionSwitched', onSubregionSwitched);
     map.on('dragstart', markDetachedByUserViewChange);
@@ -367,14 +383,13 @@ export function bindPlanarLocator(map: L.Map, config: { centerOnPosition?: boole
     consumePlanarFocus();
 
     const dispose = () => {
+        unsubscribePosition();
         map.off('talos:regionSwitched', onRegionSwitched);
         map.off('talos:subregionSwitched', onSubregionSwitched);
         map.off('dragstart', markDetachedByUserViewChange);
         map.off('zoomstart', markDetachedByUserViewChange);
         window.removeEventListener(LOCATOR_RETURN_CURRENT_EVENT, returnToCurrentPosition);
-        if (animation.rafId !== null) cancelAnimationFrame(animation.rafId);
-        releaseProgrammaticViewChange();
-        marker?.remove();
+        clearPosition();
         layer.remove();
     };
     return { update, dispose };

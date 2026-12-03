@@ -4,14 +4,24 @@ import classNames from 'classnames';
 import Modal from '@/component/modal/modal';
 import profileStyles from '@/component/shared/account/profile/profile.module.scss';
 import { useTranslateUI } from '@/locale';
-import { agreePolicy } from '@/services/endfield';
-import { readEFTrackerConf, saveEFTrackerConf } from '@/services/endfield';
+import { agreePolicy, EFBackendError, readEFTrackerConf, saveEFTrackerConf, type EFTrackerConf } from '@/services/endfield';
 import SklandIcon from '@/assets/images/UI/media/SklandIcon';
 import SkportIcon from '@/assets/images/UI/media/skporticon.svg?react';
 import { currentMode, disableSession } from '@/pages/locator/session';
 import { useLocatorStore } from '@/store/locator';
+import { useAuthStore } from '@/store/auth';
 import styles from '@/pages/locator/Locator.module.scss';
 import { useRequestOwner } from './useRequestOwner';
+import { inferLocatorAccountModeFromBaseUrl } from './endfieldHosts';
+
+const readTarget = () => ({
+    config: readEFTrackerConf(),
+    sessionVersion: useAuthStore.getState().sessionVersion,
+});
+
+const sameTarget = (target: EFTrackerConf | null, current: EFTrackerConf | null): boolean =>
+    target?.baseUrl === current?.baseUrl && target?.serverId === current?.serverId &&
+    target?.roleId === current?.roleId && target?.bindingVersion === current?.bindingVersion;
 
 const LocationAuth: React.FC = () => {
     const t = useTranslateUI();
@@ -22,13 +32,18 @@ const LocationAuth: React.FC = () => {
     const [error, setError] = useState('');
     const captureOwner = useRequestOwner();
     const episode = useRef(0);
+    const target = useRef<ReturnType<typeof readTarget> | null>(null);
     useEffect(() => { setLoading(false); setError(''); }, [captureOwner]);
-    useEffect(() => useLocatorStore.subscribe((state, previous) => {
-        if (state.authOpen === previous.authOpen) return;
-        episode.current += 1;
-        setLoading(false);
-        setError('');
-    }), []);
+    useEffect(() => {
+        if (useLocatorStore.getState().authOpen) target.current = readTarget();
+        return useLocatorStore.subscribe((state, previous) => {
+            if (state.authOpen === previous.authOpen) return;
+            episode.current += 1;
+            target.current = state.authOpen ? readTarget() : null;
+            setLoading(false);
+            setError('');
+        });
+    }, []);
     const errorText = error ?? '';
     const shouldShowError = open && Boolean(errorText);
     const isErrorRemoved = !shouldShowError;
@@ -38,8 +53,11 @@ const LocationAuth: React.FC = () => {
     const close = useCallback(() => {
         if (loading) return;
         setError('');
-        disableSession();
-        useLocatorStore.getState().setLastPosition(null);
+        const opened = target.current;
+        if (opened?.sessionVersion === useAuthStore.getState().sessionVersion && sameTarget(opened.config, readEFTrackerConf())) {
+            disableSession();
+            useLocatorStore.getState().setLastPosition(null);
+        }
         closeAuth();
     }, [closeAuth, loading]);
 
@@ -49,18 +67,30 @@ const LocationAuth: React.FC = () => {
         const request = episode.current;
         const isCurrent = () => ownerCurrent() && episode.current === request && useLocatorStore.getState().authOpen;
         if (!isCurrent()) return;
-        const current = readEFTrackerConf();
+        const opened = target.current;
+        if (!opened || opened.sessionVersion !== useAuthStore.getState().sessionVersion || !sameTarget(opened.config, readEFTrackerConf())) {
+            setError(t('locator.roles.changed'));
+            return;
+        }
+        const config = opened.config;
         setError('');
         setLoading(true);
 
         try {
-            await agreePolicy(current
+            await agreePolicy(config
                 ? {
-                    roleId: current.roleId,
-                    serverId: current.serverId,
+                    provider: inferLocatorAccountModeFromBaseUrl(config.baseUrl),
+                    roleId: config.roleId,
+                    serverId: config.serverId,
+                    bindingVersion: config.bindingVersion,
                 }
                 : undefined);
             if (!isCurrent()) return;
+            const current = readEFTrackerConf();
+            if (!sameTarget(config, current)) {
+                setError(t('locator.roles.changed'));
+                return;
+            }
 
             if (current) {
                 saveEFTrackerConf({
@@ -75,7 +105,9 @@ const LocationAuth: React.FC = () => {
             closeAuth();
         } catch (err) {
             if (!isCurrent()) return;
-            setError(err instanceof Error ? err.message : (t('locator.errors.authorizationFailed')));
+            setError(err instanceof EFBackendError && err.code === 'ENDFIELD_BINDING_MISMATCH'
+                ? t('locator.roles.changed')
+                : err instanceof Error ? err.message : t('locator.errors.authorizationFailed'));
         } finally {
             if (isCurrent()) setLoading(false);
         }

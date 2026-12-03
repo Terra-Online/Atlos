@@ -458,9 +458,24 @@
       "heatmap": "Carte thermique",
       "configNote": "Activer cette fonctionnalité signifie que vous acceptez nos <a href=\"{data}\">Liste de collecte de données</a> et autres conditions."
     },
+    "roles": {
+      "title": "Changer de personnage",
+      "current": "Personnage actuel",
+      "needsReauth": "Nouvelle autorisation requise",
+      "refresh": "Actualiser la liste des personnages",
+      "authorize": "Autoriser à nouveau ou lier un autre compte",
+      "back": "Retour aux paramètres",
+      "empty": "Aucun personnage enregistré.",
+      "refreshFailed": "Impossible d’actualiser la liste des personnages. Réessayez plus tard.",
+      "partialRefresh": "Certains comptes n’ont pas pu être actualisés. Leurs personnages enregistrés restent disponibles.",
+      "switchFailed": "Impossible de changer de personnage. Réessayez.",
+      "changed": "La liste des personnages ou la liaison active a changé. Choisissez à nouveau un personnage.",
+      "unlinkAll": "Dissocier tous les comptes"
+    },
     "errors": {
       "10000": "La session de synchro de position a expiré. Veuillez lier à nouveau.",
-      "10002": "La connexion au jeu a expiré. Dissociez Endfield, puis liez-le à nouveau.",
+      "10002": "Votre session de jeu a expiré. Autorisez à nouveau ce compte.",
+      "officialMarksBindingChanged": "La liaison active a changé. Importez à nouveau les marqueurs officiels.",
       "19001": "Position indisponible. Veuillez vous connecter au jeu.",
       "19002": "La synchronisation de position nécessite une autorisation avant de démarrer.",
       "noRole": "Aucun rôle Endfield trouvé sur ce compte.",
