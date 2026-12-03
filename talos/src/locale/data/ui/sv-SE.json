@@ -30,6 +30,14 @@
     "distributeAt": "Distribuerat i"
   },
   "markFilter": {
+    "index": {
+      "label": "Gruppera efter",
+      "drop": "Byte",
+      "tier": "Rang",
+      "faction": "Fraktion",
+      "ctgr": "Typ",
+      "rsch": "Forskning"
+    },
     "title": "Filteralternativ",
     "archiveHub": "Arkivcentrum",
     "emptyTitle": "Inga filteralternativ matchar.",

@@ -30,6 +30,14 @@
     "distributeAt": "分布于"
   },
   "markFilter": {
+    "index": {
+      "label": "分组方式",
+      "drop": "掉落物",
+      "tier": "敌人级别",
+      "faction": "阵营",
+      "ctgr": "档案类型",
+      "rsch": "研究课题"
+    },
     "title": "筛选项",
     "archiveHub": "收集专题",
     "emptyTitle": "无满足条件的筛选项。",

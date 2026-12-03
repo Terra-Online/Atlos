@@ -30,6 +30,14 @@
     "distributeAt": "Phân phối tại"
   },
   "markFilter": {
+    "index": {
+      "label": "Nhóm theo",
+      "drop": "Vật phẩm rơi",
+      "tier": "Cấp bậc",
+      "faction": "Phe",
+      "ctgr": "Loại",
+      "rsch": "Nghiên cứu"
+    },
     "title": "Bộ lọc",
     "archiveHub": "Trung tâm lưu trữ",
     "emptyTitle": "Không có bộ lọc phù hợp.",

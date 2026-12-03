@@ -82,7 +82,12 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             resolve({});
         };
     }));
+    const segmentedControl = realInputs ? await importModule(t,
+        new URL('../../../src/component/segmentedControl/SegmentedControl.tsx', import.meta.url), {
+            './segmentedControl.module.scss': { default: {} },
+        }) : {};
     const legendModule = realInputs ? await importModule(t, new URL('../src/components/legend/LayerLegend.tsx', import.meta.url), {
+        '@/component/segmentedControl/SegmentedControl': segmentedControl,
         '@/locale': { useLocale: () => 'en-US', useTranslateGame: () => (key: string) => key },
         '@/locale/useFontRegion': { useFontRegion: () => undefined },
         '@/locale/RubyText': { RubyText: ({ text }: { text: string }) => text },
@@ -189,10 +194,16 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             window.document.querySelector('#root > div')!.dispatchEvent(event);
         });
     };
-    const clickMode = async (mode: 'region' | 'mesh' | 'dial') => {
+    const renderModeControl = async () => {
         legendRoot ??= createRoot(legendHost);
         await act(() => legendRoot!.render(legend()));
-        const button = legendHost.querySelector<HTMLInputElement>(`[data-world-mode=${mode}]`);
+        const control = legendHost.querySelector('[role=radiogroup]');
+        assert(control);
+        return control;
+    };
+    const clickMode = async (mode: 'region' | 'mesh' | 'dial') => {
+        const control = await renderModeControl();
+        const button = control.querySelector<HTMLInputElement>(`[data-world-mode=${mode}]`);
         assert(button);
         await act(async () => { button.click(); });
     };
@@ -203,7 +214,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             canvas.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true }));
         });
     };
-    return { clickMode, pressArea, loadWorld, finishManifest: () => finishManifest?.(), loadRegionLandmark, loadRegion, resolveLocatorTarget, legend, chrome: () => chrome!, canvas: () => canvas,
+    return { clickMode, renderModeControl, pressArea, loadWorld, finishManifest: () => finishManifest?.(), loadRegionLandmark, loadRegion, resolveLocatorTarget, legend, chrome: () => chrome!, canvas: () => canvas,
         onSelectView, onSyncRegionScope, world: () => world, gesture, physical, scene, getLayerLevelView, saveLayerView,
         writeMapHistory, navigatePoint: (target: SharedPointTarget) => navigatePoint(target), navigateToPlanarPoint, findLayerPointLevel };
 }
@@ -943,15 +954,22 @@ test('switching top-level regions syncs scope after the Region flight and pushes
 });
 
 test('checked Region cancels a cold manifest request and a later swap captures the latest camera', async (t) => {
-    const { canvas, clickMode, finishManifest, loadWorld, scene, world } =
+    const { canvas, clickMode, renderModeControl, finishManifest, loadWorld, scene, world } =
         await mountSurface(t, { realInputs: true, coldManifest: true });
     await act(() => canvas().onSceneReady(scene as unknown as MapScene));
     await clickMode('mesh');
     const signal = loadWorld.mock.calls[0].arguments[0];
     assert.equal(signal.aborted, false);
+    const control = await renderModeControl();
+    assert.equal(control.getAttribute('aria-busy'), 'true');
+    assert.equal(control.getAttribute('data-pending-mode'), 'mesh');
+    assert.equal(control.querySelector('input:checked')?.getAttribute('data-world-mode'), 'region');
     assert.equal(scene.snapshotLiveCamera.mock.callCount(), 0, 'no stale camera is captured before the manifest is ready');
     await clickMode('region');
     assert.equal(signal.aborted, true);
+    await renderModeControl();
+    assert.equal(control.getAttribute('aria-busy'), 'false');
+    assert.equal(control.hasAttribute('data-pending-mode'), false);
     await act(async () => { finishManifest(); });
     assert.equal(world(), undefined);
     await clickMode('mesh');

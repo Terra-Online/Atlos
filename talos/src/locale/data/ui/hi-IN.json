@@ -30,6 +30,14 @@
     "distributeAt": "यहाँ वितरित"
   },
   "markFilter": {
+    "index": {
+      "label": "समूह का आधार",
+      "drop": "लूट",
+      "tier": "श्रेणी",
+      "faction": "गुट",
+      "ctgr": "प्रकार",
+      "rsch": "शोध"
+    },
     "title": "फ़िल्टर विकल्प",
     "archiveHub": "अभिलेख केंद्र",
     "emptyTitle": "कोई फ़िल्टर मेल नहीं खाता।",

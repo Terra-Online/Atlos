@@ -1,16 +1,16 @@
-import { memo, useMemo, type FC, type SVGProps } from 'react';
+import { memo, useMemo, useState, type FC, type SVGProps } from 'react';
 import { DEFAULT_SUBCATEGORY_ORDER, MARKER_TYPE_TREE } from '@/data/marker';
-import { BINDER_GROUPS_BY_SUB } from '@/data/marker/binder';
+import { BINDER_INDEXES_BY_SUB, type BinderIndex } from '@/data/marker/binder';
 import { VERSION_NEW_FILTER_GROUPS } from '@/data/marker/versionNew';
 import { useFontRegion } from '@/locale/useFontRegion';
 import { useLocale, useTranslateGame, useTranslateUI } from '@/locale';
 import MarkFilter from '@/pages/markFilter/markFilter';
 import { MarkFilterDragProvider } from '@/pages/markFilter/reorderContext';
 import MarkSelector from '@/pages/markSelector/markSelector';
-import MarkBinder from '@/pages/markBinder/markBinder';
+import SegmentedControl from '@/component/segmentedControl/SegmentedControl';
 import styles from '@/component/shared/siteShell/sideBar.module.scss';
 import filterStyles from '@/pages/markFilter/markFilter.module.scss';
-import { computeBinderColumns } from './binderMasonry';
+import BinderColumns from './BinderColumns';
 import { useSidebarModel } from './useSidebarModel';
 import { SelectorRows } from './sidebarWindow';
 import type { SelectorItem } from './model';
@@ -35,17 +35,28 @@ export const categoryCount = VERSION_NEW_FILTER_GROUPS.length + order.length;
 
 export const SidebarFilters = memo(function SidebarFilters({ preparedCount, columns = 2, mobile = false }: { preparedCount: number; columns?: 2 | 3 | 4; mobile?: boolean }) {
     const model = useSidebarModel(mobile);
+    const [selectedIndexes, setSelectedIndexes] = useState<Partial<Record<string, BinderIndex>>>({});
     const t = useTranslateUI(), game = useTranslateGame(), locale = useLocale();
-    // Prepare the current region's text independently of row admission. Scrolling
-    // must not grow a font collection and invalidate every measured name.
+    const indexLabel = String(t('markFilter.index.label'));
+    const indexOptions = useMemo(() => new Map([...BINDER_INDEXES_BY_SUB].map(([category, indexes]) => [
+        category, indexes.map(({ sharedKey }) => ({ value: sharedKey, label: String(t(`markFilter.index.${sharedKey}`)) })),
+    ])), [t]);
+    // Prepare every index's names for the current region, even when a search
+    // hides some of them or their rows have yet to be admitted.
     const fontRuns = useMemo(() => [
-        { faces: ['db' as const, 'm' as const], text: [...model.selectors.values()].filter(item => item.count.total > 0).map(item => item.name).join('') + [...model.binders.values()].filter(item => item.count.total > 0).map(item => item.name).join(''), localized: 'game' as const },
+        { faces: ['db' as const, 'm' as const], text: [
+            ...[...model.selectors.values()].filter(item => item.count.total > 0).map(item => item.name),
+            ...[...model.binders.values()].filter(({ group }) => group.types.some(type => (model.selectors.get(type.key)?.count.total ?? 0) > 0)).map(item => item.name),
+        ].join(''), localized: 'game' as const },
         { faces: ['m' as const], text: order.map(category => String(game(`markerType.category.${category}`))).join(''), localized: 'game' as const },
-        { faces: ['m' as const], text: VERSION_NEW_FILTER_GROUPS.map(group => String(t(group.titleKey))).join('') + String(t('markFilter.archiveHub')) + '0123456789/', localized: 'ui' as const },
-    ], [model, game, t]);
+        { faces: ['m' as const], text: [
+            ...VERSION_NEW_FILTER_GROUPS.map(group => String(t(group.titleKey))),
+            ...[...indexOptions.values()].flatMap(options => options.map(option => option.label)),
+            indexLabel, String(t('markFilter.archiveHub')), '0123456789/',
+        ].join(''), localized: 'ui' as const },
+    ], [model, game, t, indexLabel, indexOptions]);
     const fontRef = useFontRegion(fontRuns);
     const isCJK = /^(zh|ja|ko)(-|$)/i.test(locale);
-    const countMap = new Map([...model.selectors].map(([key, item]) => [key, item.count]));
     const renderRows = (items: SelectorItem[]) => <SelectorRows items={items} columns={columns} renderItem={(item, index, style) => <MarkSelector key={item.typeInfo.key} item={item} style={style} index={index} />} />;
     return <MarkFilterDragProvider><div data-sidebar-fonts="true" ref={fontRef} style={{ display: 'contents' }}>
         {VERSION_NEW_FILTER_GROUPS.slice(0, preparedCount).map(group => {
@@ -57,23 +68,26 @@ export const SidebarFilters = memo(function SidebarFilters({ preparedCount, colu
         })}
         {order.slice(0, Math.max(0, preparedCount - VERSION_NEW_FILTER_GROUPS.length)).map(category => {
             const types = MARKER_TYPE_TREE[category];
-            const binderData = (mobile || columns >= 3) ? BINDER_GROUPS_BY_SUB[category] : undefined;
+            const indexes = BINDER_INDEXES_BY_SUB.get(category);
+            const binderData = indexes?.find(index => index.sharedKey === selectedIndexes[category]) ?? indexes?.[0];
+            const options = indexOptions.get(category);
+            const title = String(game(`markerType.category.${category}`));
+            const typeKeys = types.filter(type => model.selectors.get(type.key)?.visible).map(type => type.key);
             const items = (binderData?.remaining ?? types).map(type => model.selectors.get(type.key)!).filter(item => item.visible);
             const binders = binderData?.groups.map(group => model.binders.get(group.id)!).filter(item => item.visible) ?? [];
-            const binderColumns = binderData ? mobile ? { left: binderData.groups, right: [] } : computeBinderColumns(binderData.groups, countMap, key => model.selectors.get(key)?.visible ?? false) : { left: [], right: [] };
-            return <MarkFilter key={category} idKey={category} title={String(game(`markerType.category.${category}`))}
+            return <MarkFilter key={category} idKey={category} title={title}
                 titleSuffix={category === 'archives' ? <a className={filterStyles.filterTitleLink} href="https://oem.re/intel" target="_blank" rel="noopener noreferrer" onClick={event => event.stopPropagation()}>
                     {isCJK ? '「' : '('}{String(t('markFilter.archiveHub'))}{isCJK ? '」' : ')'}
                 </a> : undefined}
-                icon={icons[category]} dataCategory={category} columns={columns} binderMode={!!binderData}
-                itemCount={items.length + binders.reduce((count, item) => count + 1 + (item.collapseChildren ? 0 : item.children.length), 0)} initialEmpty={items.length === 0 && binders.length === 0}
-                typeKeys={types.filter(type => model.selectors.get(type.key)?.visible).map(type => type.key)}>
-                {binderData ? <>
-                    <div className={styles.binderSection}>
-                        {[binderColumns.left, ...(mobile ? [] : [binderColumns.right])].map((groups, index) => <div className={styles.binderColumn} key={index}>
-                            {groups.map(group => model.binders.get(group.id)!).filter(item => item.visible).map(item => <MarkBinder key={item.group.id} item={item} mobile={mobile} />)}
-                        </div>)}
+                icon={icons[category]} dataCategory={category} columns={columns} binderIndex={binderData?.sharedKey}
+                itemCount={items.length + binders.reduce((count, item) => count + 1 + (item.collapseChildren ? 0 : item.children.length), 0)} initialEmpty={typeKeys.length === 0}
+                typeKeys={typeKeys}>
+                {binderData && options ? <>
+                    <div className={filterStyles.binderIndex}>
+                        <SegmentedControl options={options} value={binderData.sharedKey} aria-label={`${indexLabel} (${title})`}
+                            onChange={value => setSelectedIndexes(previous => ({ ...previous, [category]: value }))} />
                     </div>
+                    {binders.length > 0 && <BinderColumns items={binders} mobile={mobile} singleColumn={columns < 3} />}
                     {items.length > 0 && <div className={styles.remainingSection} style={{ gridTemplateColumns: `var(--mark-filter-columns, repeat(${columns}, minmax(0, 1fr)))` }}>
                         {renderRows(items)}
                     </div>}

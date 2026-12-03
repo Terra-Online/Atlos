@@ -46,6 +46,9 @@ export interface IMarkerType {
     noFrame?: boolean;
     subIcon?: string;
     icon?: string;
+    drop?: string;
+    tier?: string;
+    faction?: string;
     ctgr?: string;
     rsch?: string;
     category: {

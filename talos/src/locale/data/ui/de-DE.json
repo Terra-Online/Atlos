@@ -30,6 +30,14 @@
     "distributeAt": "Verteilt in"
   },
   "markFilter": {
+    "index": {
+      "label": "Gruppieren nach",
+      "drop": "Beute",
+      "tier": "Rang",
+      "faction": "Fraktion",
+      "ctgr": "Typ",
+      "rsch": "Forschung"
+    },
     "title": "Filter",
     "archiveHub": "OEM Archivzentrum",
     "emptyTitle": "Kein passender Filter",

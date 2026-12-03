@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SidebarFilters, categoryCount } from './sidebarFilters';
 import { SelectorRows, SidebarWindow } from './sidebarWindow';
@@ -10,32 +10,37 @@ import { useMarkerStore } from '@/store/marker';
 import { useUserRecordStore } from '@/store/userRecord';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import useRegion from '@/store/region';
+import type { TextRun } from '@/locale/fontShards';
 import { installPointerCapture, installResizeObserver, setRect, setScrollMetrics } from '../../../test-support/browser';
 
 const data = vi.hoisted(() => ({
     types: [
         { key: 'ore', category: { main: 'normal', sub: 'natural' } },
-        { key: 'file_a', ctgr: 'records', category: { main: 'files', sub: 'archives' } },
+        { key: 'file_a', ctgr: 'records', rsch: 'research_001', category: { main: 'files', sub: 'archives' } },
         { key: 'file_b', ctgr: 'records', category: { main: 'files', sub: 'archives' } },
-        { key: 'unavailable', ctgr: 'records', category: { main: 'files', sub: 'archives' } },
+        { key: 'unavailable', ctgr: 'records', rsch: 'research_001', category: { main: 'files', sub: 'archives' } },
+        { key: 'mob_a', drop: 'Hard Aggagrit', tier: 'Elite', faction: 'Aggeloi', category: { main: 'enemy', sub: 'mob' } },
+        { key: 'mob_b', drop: 'Hard Aggagrit', tier: 'Common', category: { main: 'enemy', sub: 'mob' } },
     ],
     t: (key: string) => key,
+    fontRuns: vi.fn<(runs: TextRun[]) => void>(),
 }));
 vi.mock('@/locale', () => ({ useTranslateGame: () => data.t, useTranslateUI: () => data.t, useLocale: () => 'en-US' }));
-vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
+vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: (runs: TextRun[]) => { data.fontRuns(runs); return () => {}; } }));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document }));
 vi.mock('@/devtools/loadDevTool', () => ({ isRecordToolEnabled: () => false }));
 vi.mock('@/data/marker/diff.generated.json', () => ({ default: { types: [['ore', 'point-ore', 1]] } }));
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(),
     // The fixture catalog includes real virtual-scroll rows and a type available only elsewhere.
     MARKER_TYPE_DICT: Object.fromEntries([...data.types, ...Array.from({ length: 20 }, (_, index) => ({ key: `row-${index}`, category: { main: 'normal', sub: 'natural' } }))].map(type => [type.key, type])),
-    MARKER_TYPE_TREE: { natural: [data.types[0]], archives: data.types.slice(1) }, DEFAULT_SUBCATEGORY_ORDER: ['natural', 'archives'],
-    REGION_TYPE_COUNT_MAP: { Valley_4: { ore: 1, file_a: 1, file_b: 1 }, Dijiang: {} },
+    MARKER_TYPE_TREE: Object.fromEntries(['natural', 'archives', 'mob'].map(category => [category, data.types.filter(type => type.category.sub === category)])),
+    DEFAULT_SUBCATEGORY_ORDER: ['natural', 'archives', 'mob'],
+    REGION_TYPE_COUNT_MAP: { Valley_4: { ore: 1, file_a: 1, file_b: 1, mob_a: 1, mob_b: 1 }, Wuling: { file_b: 1, mob_b: 1 }, Dijiang: {} },
     getLoadedRegionMarkers: () => data.types.filter(type => type.key !== 'unavailable').map((type, index) => ({ id: `point-${type.key}`, type: type.key, subregId: 'VL_1', x: index, y: 0, z: 0, pos: [0, index], tier: 0 })),
 }));
 const markers = useMarkerStore.getState(), records = useUserRecordStore.getState(), prefs = useUiPrefsStore.getState(), region = useRegion.getState();
 let resize: ReturnType<typeof installResizeObserver>, pointer: () => void;
-beforeEach(() => { resize = installResizeObserver(); pointer = installPointerCapture(); useMarkerStore.setState({ filter: [], searchString: '' }); useUserRecordStore.setState({ activePoints: [] }); useUiPrefsStore.setState({ markFilterExpanded: { 'version-new': true, natural: true, archives: true } }); useRegion.setState({ currentRegionKey: 'Valley_4' }); });
+beforeEach(() => { resize = installResizeObserver(); pointer = installPointerCapture(); data.fontRuns.mockClear(); useMarkerStore.setState({ filter: [], searchString: '' }); useUserRecordStore.setState({ activePoints: [] }); useUiPrefsStore.setState({ markFilterExpanded: { 'version-new': true, natural: true, archives: true, mob: true } }); useRegion.setState({ currentRegionKey: 'Valley_4' }); });
 afterEach(() => { cleanup(); pointer(); useMarkerStore.setState(markers, true); useUserRecordStore.setState(records, true); useUiPrefsStore.setState(prefs, true); useRegion.setState(region, true); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it('admits prepared categories, binds actual model counts and keeps archive children distinct from their binder', () => {
@@ -81,6 +86,58 @@ it.each([false, true])('selects exactly the visible category and binder types in
     fireEvent.contextMenu(screen.getByText('sidebar.newlyAdded'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'contextMenu.selectAllCategoryFilters' }));
     expect(useMarkerStore.getState().filter).toEqual([]);
+});
+
+it.each([false, true])('switches independent indexes without changing filters or counts in mobile=%s', (mobile) => {
+    useMarkerStore.setState({ filter: ['ore', 'mob_a', 'file_b'] });
+    useUserRecordStore.setState({ activePoints: ['point-mob_a', 'point-file_a'] });
+    const { container } = render(<SidebarFilters preparedCount={categoryCount} mobile={mobile} columns={2} />);
+    const mob = within(container.querySelector<HTMLElement>('[data-category="mob"]')!);
+    const archives = within(container.querySelector<HTMLElement>('[data-category="archives"]')!);
+    const option = (category: typeof mob, index: string) =>
+        category.getByRole<HTMLInputElement>('radio', { name: `markFilter.index.${index}` });
+
+    expect(option(mob, 'drop').checked).toBe(true);
+    expect(option(archives, 'ctgr').checked).toBe(true);
+    expect(mob.getByText('1/2')).toBeTruthy();
+    expect(archives.getByText('1/2')).toBeTruthy();
+    expect(data.fontRuns.mock.lastCall?.[0].find(run => run.localized === 'game')?.text)
+        .toContain('markerType.researchId.research_001');
+    expect(data.fontRuns.mock.lastCall?.[0].find(run => run.localized === 'ui')?.text)
+        .toContain('markFilter.index.faction');
+
+    fireEvent.click(option(mob, 'tier'));
+    expect(mob.getByText('markerType.tier.elite').closest('[data-binder-keys]')?.textContent).toContain('1/1');
+    expect(option(archives, 'ctgr').checked).toBe(true);
+    fireEvent.click(option(archives, 'rsch'));
+    expect(option(mob, 'tier').checked).toBe(true);
+    expect(archives.getByText('markerType.researchId.research_001').closest('[data-binder-keys]')?.getAttribute('data-binder-keys')).toBe('file_a');
+    expect(archives.queryByText('markerType.FileCtgr.records')).toBeNull();
+    expect(archives.getAllByAltText('markerType.key.file_b')).toHaveLength(1);
+
+    fireEvent.click(option(mob, 'faction'));
+    expect(mob.getByText('markerType.faction.aggeloi')).toBeTruthy();
+    expect(mob.getAllByAltText('markerType.key.mob_b')).toHaveLength(1);
+    expect(useMarkerStore.getState().filter).toEqual(['ore', 'mob_a', 'file_b']);
+
+    act(() => { useMarkerStore.setState({ searchString: 'markerType.FileCtgr.records' }); });
+    expect(archives.getByText('markerType.researchId.research_001')).toBeTruthy();
+    expect(archives.getAllByAltText('markerType.key.file_b')).toHaveLength(1);
+    fireEvent.contextMenu(archives.getByText('markerType.category.archives'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'contextMenu.selectAllCategoryFilters' }));
+    expect(useMarkerStore.getState().filter).toEqual(['ore', 'mob_a', 'file_b', 'file_a']);
+
+    act(() => {
+        useMarkerStore.setState({ searchString: '' });
+        useRegion.setState({ currentRegionKey: 'Wuling' });
+    });
+    expect(option(mob, 'faction').checked).toBe(true);
+    expect(option(archives, 'rsch').checked).toBe(true);
+    expect(archives.queryByText('markerType.researchId.research_001')).toBeNull();
+    expect(archives.getAllByAltText('markerType.key.file_b')).toHaveLength(1);
+    expect(mob.queryByText('markerType.faction.aggeloi')).toBeNull();
+    expect(mob.getAllByAltText('markerType.key.mob_b')).toHaveLength(1);
+    expect(useMarkerStore.getState().filter).toEqual(['ore', 'mob_a', 'file_b', 'file_a']);
 });
 
 const rows: SelectorItem[] = Array.from({ length: 20 }, (_, index) => ({ typeInfo: { key: `row-${index}`, category: { main: 'normal', sub: 'natural' } }, name: `Row ${index}`, count: { total: 1, collected: 0 }, visible: true }));

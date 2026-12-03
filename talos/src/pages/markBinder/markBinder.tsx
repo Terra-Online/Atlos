@@ -2,7 +2,7 @@ import { memo, useMemo, useCallback } from 'react';
 import type { CSSProperties } from 'react';
 import { motion } from 'motion/react';
 import styles from '@/pages/markBinder/markBinder.module.scss';
-import type { BinderItem } from '@/pages/sideBar/model';
+import type { BinderItem, SelectorItem } from '@/pages/sideBar/model';
 import { getItemIconUrl } from '@/services/assets/resource';
 import { useMarkerStore } from '@/store/marker';
 import MarkSelector from '@/pages/markSelector/markSelector';
@@ -13,28 +13,26 @@ import useRegion from '@/store/region';
 interface MarkBinderProps {
     item: BinderItem;
     mobile?: boolean;
+    splitChildren?: boolean;
 }
 
 type StyleVars = CSSProperties & {
     '--progress-percentage'?: string;
 };
 
-const MarkBinder = ({ item, mobile = false }: MarkBinderProps) => {
-    const { group, name: displayName, count: { total: totalTotal, collected: totalCollected }, children: sortedRenderedTypes, collapseChildren: shouldCollapseChildren, visible: showFilter } = item;
+const MarkBinder = ({ item, mobile = false, splitChildren = false }: MarkBinderProps) => {
+    const { group, name: displayName, count: { total, collected }, children, collapseChildren, visible } = item;
     const layoutVersion = useLayoutVersion();
     const currentRegion = useRegion(state => state.currentRegionKey);
-    const iconUrl = useMemo(
-        () => group.sharedKey === 'rsch'
-            ? getItemIconUrl('investigate', 'webp')
-            : getItemIconUrl(group.dropKey, 'webp'),
-        [group.dropKey, group.sharedKey],
-    );
-
-    const typeKeys = sortedRenderedTypes.map(item => item.typeInfo.key);
+    const childColumns = useMemo(() => {
+        if (!splitChildren) return [children];
+        // The leading column uses its first row for the group header.
+        const midpoint = Math.floor(children.length / 2);
+        return [children.slice(0, midpoint), children.slice(midpoint)];
+    }, [children, splitChildren]);
+    const typeKeys = useMemo(() => children.map(child => child.typeInfo.key), [children]);
     const allActive = useMarkerStore(state => typeKeys.length > 0 && typeKeys.every(key => state.filter.includes(key)));
-    const renderedSignature = sortedRenderedTypes.map(({ typeInfo }) => typeInfo.key).join(',');
-
-    const isComplete = totalTotal > 0 && totalCollected >= totalTotal;
+    const renderedSignature = typeKeys.join(',');
 
     // Binder selection has highest priority: can both select and deselect all types
     const handleToggleAll = useCallback(() => {
@@ -43,15 +41,31 @@ const MarkBinder = ({ item, mobile = false }: MarkBinderProps) => {
             typeKeys.length > 0 && typeKeys.every((k) => currentFilter.includes(k));
         useMarkerStore.getState().setFilterKeys(typeKeys, !currentlyAllActive);
     }, [typeKeys]);
+    const renderChild = useCallback((child: SelectorItem, index: number, style: CSSProperties) => {
+        // The virtual grid already owns the row's position through scroll and reflow.
+        if (style.gridRow) return <div key={child.typeInfo.key} style={style}
+            data-sidebar-row={Number(style.gridRow) - 1} data-sidebar-index={index}>
+            <MarkSelector item={child} />
+        </div>;
+        return <motion.div key={child.typeInfo.key} style={style} data-sidebar-index={index}
+            layout="position" layoutDependency={`${currentRegion}:${index}:${layoutVersion}:${displayName}:${renderedSignature}`}
+            transition={{ type: 'spring', stiffness: 400, damping: 38 }}>
+            <MarkSelector item={child} />
+        </motion.div>;
+    }, [currentRegion, layoutVersion, displayName, renderedSignature]);
 
-    if (!showFilter) return null;
+    if (!visible) return null;
 
-    const progressPct = totalTotal > 0 ? Math.round((totalCollected / totalTotal) * 100) : 0;
+    // Drop and archive groups have their own assets. Tier and faction are labels.
+    const iconKey = group.sharedKey === 'rsch' ? 'investigate'
+        : group.sharedKey === 'drop' || group.sharedKey === 'ctgr' ? group.dropKey : undefined;
+    const isComplete = total > 0 && collected >= total;
+    const progressPct = total > 0 ? Math.round((collected / total) * 100) : 0;
 
     return (
         // All visual effects + click handler on the entire wrap
         <div
-            className={`${styles.binderWrap} ${allActive ? styles.active : ''} ${isComplete ? styles.completed : ''}`}
+            className={`${styles.binderWrap} ${splitChildren ? styles.split : ''} ${allActive ? styles.active : ''} ${isComplete ? styles.completed : ''}`}
             style={{ '--progress-percentage': `${progressPct}%` } as StyleVars}
             onClick={handleToggleAll}
             data-binder-wrap="true"
@@ -59,12 +73,12 @@ const MarkBinder = ({ item, mobile = false }: MarkBinderProps) => {
         >
             {/* Header: layout only, click bubbles up to wrap */}
             <div
-                className={styles.binderItem}
-                data-binder-keys={typeKeys.join(',')}
+                className={`${styles.binderItem} ${iconKey ? '' : styles.textHeader}`}
+                data-binder-keys={renderedSignature}
             >
-                <span className={styles.binderIcon}>
+                {iconKey && <span className={styles.binderIcon}>
                     <img
-                        src={iconUrl}
+                        src={getItemIconUrl(iconKey, 'webp')}
                         alt={displayName}
                         loading='eager'
                         decoding='async'
@@ -73,29 +87,16 @@ const MarkBinder = ({ item, mobile = false }: MarkBinderProps) => {
                             (e.target as HTMLImageElement).style.display = 'none';
                         }}
                     />
-                </span>
+                </span>}
                 <span className={styles.binderName}>{displayName}</span>
-                <span className={styles.binderStat}>{totalCollected}/{totalTotal}</span>
+                <span className={styles.binderStat}>{collected}/{total}</span>
             </div>
             {/* Children: stop propagation so child selector clicks don't also trigger wrap */}
-            {!shouldCollapseChildren && (
-                <div className={`${styles.binderChildren} ${mobile ? styles.mobileChildren : ''}`} onClick={(e) => e.stopPropagation()}>
-                    <SelectorRows items={sortedRenderedTypes} columns={mobile ? 2 : 1} compact renderItem={(child, index, style) => {
-                        // Virtual rows already own an explicit grid slot. A second
-                        // layout projection captures the moving category's offset
-                        // and can retain it after a region change or scroll anchor.
-                        if (style.gridRow) return <div key={child.typeInfo.key} style={style}
-                            data-sidebar-row={Number(style.gridRow) - 1} data-sidebar-index={index}>
-                            <MarkSelector item={child} />
-                        </div>;
-                        return <motion.div key={child.typeInfo.key} style={style} data-sidebar-index={index}
-                            layout="position" layoutDependency={`${currentRegion}:${index}:${layoutVersion}:${displayName}:${renderedSignature}`}
-                            transition={{ type: 'spring', stiffness: 400, damping: 38 }}>
-                            <MarkSelector item={child} />
-                        </motion.div>;
-                    }} />
+            {!collapseChildren && childColumns.map((column, index) => (
+                <div key={index} className={`${styles.binderChildren} ${mobile ? styles.mobileChildren : ''}`} onClick={(e) => e.stopPropagation()}>
+                    <SelectorRows items={column} columns={mobile ? 2 : 1} compact renderItem={renderChild} />
                 </div>
-            )}
+            ))}
         </div>
     );
 };

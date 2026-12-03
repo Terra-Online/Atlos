@@ -30,6 +30,14 @@
     "distributeAt": "분포"
   },
   "markFilter": {
+    "index": {
+      "label": "그룹화 기준",
+      "drop": "드롭 아이템",
+      "tier": "등급",
+      "faction": "세력",
+      "ctgr": "유형",
+      "rsch": "연구"
+    },
     "title": "필터 항목",
     "archiveHub": "아카이브 센터",
     "emptyTitle": "조건에 맞는 필터가 없습니다.",

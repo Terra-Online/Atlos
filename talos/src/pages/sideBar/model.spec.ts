@@ -4,7 +4,13 @@ import type { BinderGroup } from '@/data/marker/binder';
 import { binderItem, selectorItem } from './model';
 
 const type = (key: string, extra = {}): IMarkerType => ({ key, category: { main: 'files', sub: 'archives' }, ...extra });
-const labels: Record<string, string> = { 'markerType.FileCtgr.records': '档案分类', 'markerType.drop.fixture': 'Fixture' };
+const labels: Record<string, string> = {
+    'markerType.FileCtgr.records': '档案分类',
+    'markerType.drop.fixture': 'Fixture',
+    'markerType.drop.calamitys_raindew': '雨露',
+    'markerType.tier.elite': '精英',
+    'markerType.faction.aggeloi': '天使',
+};
 const translate = (key: string) => labels[key];
 
 describe('sidebar visibility model', () => {
@@ -13,6 +19,10 @@ describe('sidebar visibility model', () => {
         expect(selectorItem(info, { total: 1, collected: 0 }, '档案', translate).visible).toBe(true);
         expect(selectorItem(info, { total: 0, collected: 0 }, '档案', translate).visible).toBe(false);
         expect(selectorItem(info, { total: 1, collected: 0 }, 'missing', translate).visible).toBe(false);
+    });
+    it.each(['雨露', '精英', '天使'])('matches the translated monster index token %s', query => {
+        const info = type('mob', { category: { main: 'enemy', sub: 'mob' }, drop: "Calamity's Raindew", tier: 'Elite', faction: 'Aggeloi' });
+        expect(selectorItem(info, { total: 1, collected: 0 }, query, translate).visible).toBe(true);
     });
     it('sorts completed children stably and sums the visible selectors', () => {
         const types = ['first', 'second', 'third'].map(key => type(key));

@@ -30,6 +30,14 @@
     "distributeAt": "Distributed at"
   },
   "markFilter": {
+    "index": {
+      "label": "Group by",
+      "drop": "Drops",
+      "tier": "Rank",
+      "faction": "Faction",
+      "ctgr": "Type",
+      "rsch": "Research"
+    },
     "title": "Filter Options",
     "archiveHub": "OEM Intel Hub",
     "emptyTitle": "No filter options match.",

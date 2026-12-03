@@ -1,95 +1,55 @@
-import type { BinderGroup } from '@/data/marker/binder';
+import type { BinderItem } from './model';
 
-/**
- * Distributes binder groups into two columns using a greedy height-balancing algorithm.
- *
- * Phase 1 – non-1:1 binders (renderableCount > 1): sort by estimated height desc,
- * then assign each to the shorter column.
- * Phase 2 – 1:1 binders (renderableCount ≤ 1): apply the same greedy rule.
- *
- * Height units: header = 1, each extra child type ≈ 1 (proportional approximation).
- * Invisible binders (renderableCount = 0, totalTotal = 0) are assigned height 0
- * so they don't skew the balance while still being tracked per-column.
- */
-export function computeBinderColumns(
-    groups: BinderGroup[],
-    binderTypeCountMap: Map<string, { collected: number; total: number }>,
-    typeVisiblePredicate?: (typeKey: string) => boolean,
-): { left: BinderGroup[]; right: BinderGroup[] } {
-    const sharedKeyRank = (group: BinderGroup): number => {
-        if (group.sharedKey === 'rsch') return 0;
-        if (group.sharedKey === 'ctgr') return 1;
-        return 2;
-    };
+type Row = { key: string; columns: BinderItem[][] } | { key: string; split: BinderItem };
 
-    const isTypeVisible = typeVisiblePredicate ?? (() => true);
+// Eight compact rows are already over 25rem tall before the header.
+const MIN_SPLIT_ROWS = 8;
+const visibleRows = (item: BinderItem) => item.collapseChildren ? 0 : item.children.length;
+const sharedKeyRank = ({ group }: BinderItem) => group.sharedKey === 'rsch' ? 0 : group.sharedKey === 'ctgr' ? 1 : 2;
 
-    const withMeta = groups.map((group) => {
-        const renderableCount = group.types.reduce(
-            (sum, typeInfo) => {
-                const hasTotal = (binderTypeCountMap.get(typeInfo.key)?.total ?? 0) > 0;
-                return sum + (hasTotal && isTypeVisible(typeInfo.key) ? 1 : 0);
-            },
-            0,
-        );
-        // height = 0 for invisible, 1 for 1:1 header-only, 1+n for multi-type
-        const estimatedHeight = renderableCount === 0 ? 0 : renderableCount <= 1 ? 1 : 1 + renderableCount;
-        return { group, renderableCount, estimatedHeight };
-    });
-
-    const multiGroups = withMeta
-        .filter((g) => g.renderableCount > 1)
-        .sort((a, b) => {
-            if (b.estimatedHeight !== a.estimatedHeight) {
-                return b.estimatedHeight - a.estimatedHeight;
-            }
-            return sharedKeyRank(a.group) - sharedKeyRank(b.group);
-        });
-    const oneToOneGroups = withMeta
-        .filter((g) => g.renderableCount <= 1)
-        .sort((a, b) => {
-            if (b.estimatedHeight !== a.estimatedHeight) {
-                return b.estimatedHeight - a.estimatedHeight;
-            }
-            return sharedKeyRank(a.group) - sharedKeyRank(b.group);
-        });
-
-    const left: BinderGroup[] = [];
-    const right: BinderGroup[] = [];
+function balanceColumns(items: BinderItem[]): BinderItem[][] {
+    const left: BinderItem[] = [];
+    const right: BinderItem[] = [];
     let leftHeight = 0;
     let rightHeight = 0;
+    items.sort((a, b) => visibleRows(b) - visibleRows(a) || sharedKeyRank(a) - sharedKeyRank(b));
 
-    for (const item of multiGroups) {
+    for (const item of items) {
+        const height = 1 + visibleRows(item);
         if (leftHeight <= rightHeight) {
-            left.push(item.group);
-            leftHeight += item.estimatedHeight;
+            left.push(item);
+            leftHeight += height;
         } else {
-            right.push(item.group);
-            rightHeight += item.estimatedHeight;
+            right.push(item);
+            rightHeight += height;
         }
     }
 
-    for (const item of oneToOneGroups) {
-        if (leftHeight <= rightHeight) {
-            left.push(item.group);
-            leftHeight += item.estimatedHeight;
-        } else {
-            right.push(item.group);
-            rightHeight += item.estimatedHeight;
+    left.sort((a, b) => sharedKeyRank(a) - sharedKeyRank(b));
+    right.sort((a, b) => sharedKeyRank(a) - sharedKeyRank(b));
+    return leftHeight >= rightHeight ? [left, right] : [right, left];
+}
+
+export function computeBinderRows(items: readonly BinderItem[], singleColumn: boolean): Row[] {
+    const visible = items.filter(item => item.visible);
+    if (singleColumn) return [{ key: 'leading', columns: [visible] }];
+
+    const rows: Row[] = [];
+    let shortGroups: BinderItem[] = [];
+    let key = 'leading';
+    for (const item of visible) {
+        if (visibleRows(item) < MIN_SPLIT_ROWS) {
+            shortGroups.push(item);
+            continue;
         }
+
+        // Keep adjacent short groups balanced, then start both halves of a
+        // long group together before filling the next pair of columns.
+        if (shortGroups.length) rows.push({ key, columns: balanceColumns(shortGroups) });
+        rows.push({ key: item.group.id, split: item });
+        shortGroups = [];
+        key = `after:${item.group.id}`;
     }
-
-    const reorderWithinColumn = (column: BinderGroup[]): BinderGroup[] => {
-        return [...column].sort((a, b) => sharedKeyRank(a) - sharedKeyRank(b));
-    };
-
-    const orderedLeft = reorderWithinColumn(left);
-    const orderedRight = reorderWithinColumn(right);
-
-    // Keep left column height >= right column height when both layouts are close.
-    if (leftHeight < rightHeight) {
-        return { left: orderedRight, right: orderedLeft };
-    }
-
-    return { left: orderedLeft, right: orderedRight };
+    if (shortGroups.length) rows.push({ key, columns: balanceColumns(shortGroups) });
+    return rows;
 }

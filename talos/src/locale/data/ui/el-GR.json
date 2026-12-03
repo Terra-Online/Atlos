@@ -30,6 +30,14 @@
     "distributeAt": "Κατανέμεται σε"
   },
   "markFilter": {
+    "index": {
+      "label": "Ομαδοποίηση κατά",
+      "drop": "Λάφυρα",
+      "tier": "Βαθμίδα",
+      "faction": "Παράταξη",
+      "ctgr": "Τύπος",
+      "rsch": "Έρευνα"
+    },
     "title": "Φίλτρα",
     "archiveHub": "OEM Κέντρο Αρχείων",
     "emptyTitle": "Δεν βρέθηκαν φίλτρα.",

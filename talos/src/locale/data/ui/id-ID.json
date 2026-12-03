@@ -30,6 +30,14 @@
     "distributeAt": "Didistribusikan di"
   },
   "markFilter": {
+    "index": {
+      "label": "Kelompokkan menurut",
+      "drop": "Drop",
+      "tier": "Tingkat",
+      "faction": "Faksi",
+      "ctgr": "Jenis",
+      "rsch": "Riset"
+    },
     "title": "Opsi Filter",
     "archiveHub": "Pusat Arsip",
     "emptyTitle": "Tidak ada opsi filter yang cocok.",

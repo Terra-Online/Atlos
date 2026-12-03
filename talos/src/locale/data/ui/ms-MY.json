@@ -30,6 +30,14 @@
     "distributeAt": "Didistribusikan di"
   },
   "markFilter": {
+    "index": {
+      "label": "Kumpulkan mengikut",
+      "drop": "Rampasan",
+      "tier": "Pangkat",
+      "faction": "Puak",
+      "ctgr": "Jenis",
+      "rsch": "Penyelidikan"
+    },
     "title": "Pilihan Tapis",
     "archiveHub": "Pusat Arkib",
     "emptyTitle": "Tiada pilihan tapis yang sepadan.",

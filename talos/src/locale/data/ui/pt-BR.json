@@ -30,6 +30,14 @@
     "distributeAt": "Distribuído em"
   },
   "markFilter": {
+    "index": {
+      "label": "Agrupar por",
+      "drop": "Espólios",
+      "tier": "Classe",
+      "faction": "Facção",
+      "ctgr": "Tipo",
+      "rsch": "Pesquisa"
+    },
     "title": "Opções de Filtro",
     "archiveHub": "Centro de Arquivos",
     "emptyTitle": "Nenhuma opção de filtro correspondente.",

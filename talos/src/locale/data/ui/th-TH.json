@@ -30,6 +30,14 @@
     "distributeAt": "กระจายใน"
   },
   "markFilter": {
+    "index": {
+      "label": "จัดกลุ่มตาม",
+      "drop": "ของดรอป",
+      "tier": "ระดับ",
+      "faction": "ฝ่าย",
+      "ctgr": "ประเภท",
+      "rsch": "การวิจัย"
+    },
     "title": "ตัวกรอง",
     "archiveHub": "ศูนย์คลังข้อมูล",
     "emptyTitle": "ไม่มีตัวกรองที่ตรงกัน",

@@ -412,11 +412,15 @@ $transition-speed: 0.3s;
     }
 }
 .binderSection {
-    display: flex;
-    gap: 0.6rem;
+    --binder-column-gap: 0.6rem;
+
     padding-top: 1px;
     padding-bottom: 0.75rem;
     width: 100%;
+}
+.binderRow {
+    display: flex;
+    gap: var(--binder-column-gap);
     align-items: flex-start;
 }
 .binderColumn {

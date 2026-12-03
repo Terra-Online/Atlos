@@ -173,7 +173,11 @@ async function mountLegend(t: TestContext, data = region,
     setGlobal(t, 'document', window.document);
     setGlobal(t, 'IS_REACT_ACT_ENVIRONMENT', true);
     const helpers = await loadHelpers(t);
+    const segmentedControl = await importModule(t, new URL('../../../src/component/segmentedControl/SegmentedControl.tsx', import.meta.url), {
+        './segmentedControl.module.scss': { default: {} },
+    });
     const { LayerLegend } = await importModule(t, new URL('../src/components/legend/LayerLegend.tsx', import.meta.url), {
+        '@/component/segmentedControl/SegmentedControl': segmentedControl,
         '@/locale': { useLocale: () => 'en-US', useTranslateGame: () => (key: string) => key },
         '@/locale/useFontRegion': { useFontRegion: () => undefined },
         '@/locale/RubyText': { RubyText: () => null },

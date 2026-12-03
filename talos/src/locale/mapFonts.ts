@@ -1,5 +1,5 @@
 import { MARKER_TYPE_DICT, REGION_TYPE_COUNT_MAP } from '@/data/marker';
-import { BINDER_GROUPS_BY_SUB } from '@/data/marker/binder';
+import { BINDER_GROUPS, binderTitleKey } from '@/data/marker/binder';
 import { REGION_DICT, SUBREGION_DICT } from '@/data/map';
 import type { AnyLabel } from '@/data/map/label/types';
 import { mapRegionKeyToLocaleCode } from '@/data/map/label/placeIndex';
@@ -95,13 +95,12 @@ export function mapFontRuns(regionKey: string, t: Translate): TextRun[] {
     const names = Object.keys(counts)
         .filter((key) => counts[key] > 0)
         .map((key) => t<string>(`game.markerType.key.${key}`) || '');
-    const binders = Object.values(BINDER_GROUPS_BY_SUB)
-        .flatMap((data) => data.groups)
+    const binders = BINDER_GROUPS
         .filter((group) => group.types.some((type) => counts[type.key] > 0))
         .map(
             (group) =>
                 t<string>(
-                    `game.${group.titleKeyPrefix ?? 'markerType.drop'}.${group.dropKey}`,
+                    `game.${binderTitleKey(group.sharedKey, group.dropKey)}`,
                 ) || group.dropName,
         );
     const categories = [

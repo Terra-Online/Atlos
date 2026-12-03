@@ -6,9 +6,7 @@
     @include tokens.map-ink;
     --legend-hover: #{palette.$primary-accent-6};
     --legend-hover-weight: 700;
-    --segment-track: #{rgba(palette.$white-0, .65)};
-    --segment-thumb: #{palette.$white-0};
-    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .16)};
+    --segment-ink: var(--map-ink);
 
     box-sizing: border-box;
     font-family: 'HMSans_EN', 'HMSans', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
@@ -54,9 +52,6 @@
 
 :global([data-theme='dark']) :is(.legendStack, .compactModeControl) {
     --legend-hover: #{palette.$primary-accent-4};
-    --segment-track: #{rgba(palette.$black-0, .44)};
-    --segment-thumb: #{rgba(palette.$white-2, .20)};
-    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .32)};
 }
 
 // The floating detail shares the legend's corner through its exit animation.
@@ -117,7 +112,7 @@
     border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
 }
 
-.legendToggle, .modeSegment {
+.legendToggle {
     display: flex;
     align-items: center;
     min-width: 0;
@@ -145,9 +140,6 @@
         outline: 2px solid currentColor;
         outline-offset: -2px;
     }
-}
-
-.legendToggle {
     gap: .42rem;
 
     // Reserve the bold label's width so the checkbox row stays still on hover.
@@ -195,57 +187,9 @@
     }
 }
 
-.modeControl {
-    --segment-padding: .15rem;
-    --segment-width: calc((100% - 2 * var(--segment-padding)) / 3);
-    --segment-index: 0;
-
-    position: relative;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    padding: var(--segment-padding);
-    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-    border-radius: 6px;
-    background: var(--segment-track);
-
-    &[data-mode='mesh'] { --segment-index: 1; }
-    &[data-mode='dial'] { --segment-index: 2; }
-
-    &::before {
-        content: '';
-        position: absolute;
-        inset-block: var(--segment-padding);
-        inset-inline-start: calc(var(--segment-padding) + var(--segment-index) * var(--segment-width));
-        inline-size: var(--segment-width);
-        border-radius: 4px;
-        background: var(--segment-thumb);
-        box-shadow: var(--segment-shadow);
-        transition: inset-inline-start .24s curves.$standard-curve;
-    }
-}
-
-.modeSegment {
-    position: relative;
-    justify-content: center;
-    color: color-mix(in srgb, var(--map-ink) 76%, transparent);
-    text-align: center;
-
-    input {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-        margin: 0;
-        opacity: 0;
-        cursor: inherit;
-    }
-
-    input:checked + span { color: var(--map-ink); }
-}
-
 @media (prefers-reduced-motion: reduce) {
     .facilityToggle, .legendToggle, .legendToggle input, .legendToggle input::before,
-    .legendToggle span, .modeControl::before, .modeSegment, .modeSegment span { transition: none; }
+    .legendToggle span { transition: none; }
 }
 
 .compactModeControl {
@@ -255,7 +199,7 @@
     backdrop-filter: blur(8px) saturate(.92);
 
     // Keep the touch target larger than the visible segment.
-    input {
+    input[type='radio'] {
         inset-block: 50% auto;
         min-height: 44px;
         translate: 0 -50%;

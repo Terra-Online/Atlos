@@ -30,6 +30,14 @@
     "distributeAt": "Distribué dans"
   },
   "markFilter": {
+    "index": {
+      "label": "Grouper par",
+      "drop": "Butin",
+      "tier": "Rang",
+      "faction": "Faction",
+      "ctgr": "Type",
+      "rsch": "Recherche"
+    },
     "title": "Filtres",
     "archiveHub": "Centre des Archives",
     "emptyTitle": "Aucun filtre approprié",

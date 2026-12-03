@@ -64,6 +64,27 @@ async function pointState(page) {
     });
 }
 
+test('TEST-BROWSER-MAIN-BINDER-001 switching the enemy index keeps map filters and continues long groups without a second header', async ({ page }) => {
+    await page.goto('/?r=VL');
+    const category = page.locator('[data-sidebar-layout="desktop"] [data-category="mob"]');
+    await category.locator('[data-filter-header]').click();
+    const drops = category.getByRole('radio', { name: 'Drops', exact: true });
+    await expect(drops).toBeChecked();
+    const filterBefore = (await pointState(page)).filters;
+    await category.getByRole('radio', { name: 'Rank', exact: true }).check();
+
+    await expect.poll(() => category.locator('[data-binder-wrap]').evaluateAll(groups => groups.some(group => {
+        const grids = group.querySelectorAll('[data-sidebar-rows]');
+        if (grids.length !== 2 || group.querySelectorAll('[data-binder-keys]').length !== 1) return false;
+        const [left, right] = [...grids].map(grid => grid.getBoundingClientRect());
+        const header = group.querySelector('[data-binder-keys]').getBoundingClientRect();
+        return left.width > 0 && right.left >= left.right - 1 && right.top < left.top
+            && Math.abs(right.top - header.top) < 8;
+    }))).toBe(true);
+    await drops.check();
+    expect((await pointState(page)).filters).toEqual(filterBefore);
+});
+
 test('TEST-BROWSER-MAIN-SEARCH-001 Enter retains the document, query, filters and active point', async ({ page }, testInfo) => {
     await mainReady(page);
     const search = page.locator('[data-search-input="true"]');

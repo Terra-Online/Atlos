@@ -15,6 +15,8 @@
 }
 
 .binderWrap {
+    --binder-padding-inline: 12px;
+
     break-inside: avoid;
     overflow: visible;
     // Chrome applies overscroll-behavior to non-scrollable elements as well.
@@ -24,7 +26,7 @@
         overscroll-behavior: auto;
     }
     margin-bottom: .625rem;
-    padding: 6px 12px 4px 12px;
+    padding: 6px var(--binder-padding-inline) 4px;
     position: relative;
     will-change: box-shadow, transform, background-color;
     border-radius: 0 0 2px 2px;
@@ -130,6 +132,12 @@
     transform: translateX(-5px);
 }
 
+.textHeader {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'name stat';
+    transform: none;
+}
+
 .binderIcon {
     grid-area: icon;
     display: flex;
@@ -224,6 +232,27 @@
 .binderChildren > div > *,
 .binderChildren :global([data-sidebar-rows]) > div > * {
     margin-bottom: 0;
+}
+
+.split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: max-content 1fr;
+    column-gap: calc(var(--binder-column-gap) + 2 * var(--binder-padding-inline));
+    align-items: start;
+
+    .binderItem {
+        grid-area: 1 / 1;
+    }
+
+    .binderChildren {
+        grid-area: 2 / 1;
+        min-width: 0;
+    }
+
+    .binderChildren:last-child {
+        grid-area: 1 / 2 / 3;
+    }
 }
 
 .mobileChildren {

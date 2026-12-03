@@ -34,6 +34,31 @@ test('TEST-BROWSER-MOBILE-MAP-001 search expands the drawer and Enter preserves 
     await attachment(page, testInfo, 'mobile-map-detail');
 });
 
+test('TEST-BROWSER-MOBILE-BINDER-001 switching enemy groups by touch keeps the drawer expanded and groups in a single column', async ({ page }) => {
+    await page.addInitScript(() => {
+        localStorage.setItem('talos:locale', 'zh-CN');
+        localStorage.setItem('ui-prefs', JSON.stringify({ state: { theme: 'dark', sidebarOpen: true, prefsSidebarEnabled: true }, version: 1 }));
+    });
+    await page.goto('/?r=VL');
+    const sidebar = page.locator('[data-sidebar-layout="mobile"]');
+    const drawer = sidebar.locator('[data-font-region="drawer"]').first();
+    const handle = drawer.getByRole('button', { name: 'Drawer drag handle' });
+    await handle.tap();
+    await expect(drawer).toHaveAttribute('data-snap', '1');
+    await handle.tap();
+    await expect(drawer).toHaveAttribute('data-snap', '2');
+    const category = sidebar.locator('[data-category="mob"]');
+    await category.locator('[data-filter-header]').tap();
+    const faction = category.getByRole('radio', { name: '阵营' });
+    await faction.tap();
+    await expect(faction).toBeChecked();
+    await expect(drawer).toHaveAttribute('data-snap', '2');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(category.locator('[data-binder-keys]').first()).toBeVisible();
+    expect(await category.locator('[data-binder-wrap]').evaluateAll(groups =>
+        groups.every(group => group.querySelectorAll('[data-sidebar-rows]').length <= 1))).toBe(true);
+});
+
 test('TEST-BROWSER-MOBILE-SIDEBAR-001 cards reflow into full columns when the drawer narrows', async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 600, height: 1000 });
     await page.goto('/');
