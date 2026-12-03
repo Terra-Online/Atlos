@@ -13,9 +13,8 @@ import { useMarkerStore } from '@/store/marker';
 import { completeCurrentUserGuide } from '@/store/userGuide';
 import { getLangFromUrlCode } from '@/lib/i18n/lang';
 import { navigateToSharedLocation, navigateToSharedPoint } from '@/services/map/navigation';
-import type { MarkerContentTarget } from '@/services/map/navigation';
 import { SUBREGION_TO_REGION_MAP } from './protocol';
-import { getCurrentLocale } from './runtime';
+import { getCurrentLocale, getPointShareContent } from './runtime';
 import { decodePointIdToken } from './pointToken';
 import { buildCleanUrl } from './cleanup';
 import { parseUrlState, type ParsedUrlState, type UrlLocationLike } from './parse';
@@ -97,11 +96,7 @@ const applyRegion = (state: ParsedUrlState): void => {
 };
 
 const applyPointDestination = async (state: ParsedUrlState): Promise<boolean> => {
-    const content: MarkerContentTarget | undefined = state.imageId
-        ? { kind: 'image', id: state.imageId }
-        : state.commentId
-            ? { kind: 'comment', id: state.commentId }
-            : undefined;
+    const content = getPointShareContent(state.imageId, state.commentId);
     const pointIdFromToken = state.pointToken
         ? decodePointIdToken(state.pointToken)
         : null;

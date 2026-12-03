@@ -1,13 +1,30 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useState, type MouseEvent, type ReactNode } from 'react';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
 import styles from './CommentContent.module.scss';
 import { commentEmojiToken } from '@/component/shared/comments/emojiData';
 import { parseCommentContent, type CommentInlineNode } from '@/component/shared/comments/commentMarkdown';
+import { hasPointNavigation, navigateToMarkerId } from '@/services/map/navigation';
+import { readShortPointLink } from '@/services/routing/runtime';
 
 const LinkLabel = ({ host }: { host: string }) => {
     const tUI = useTranslateUI();
     return (tUI('detail.comments.goToHost') || 'Go to {host}').replace('{host}', host);
+};
+
+const handleLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const anchor = event.currentTarget;
+    if (!hasPointNavigation() || anchor.closest('[inert]')) return;
+    const { href, protocol, ownerDocument } = anchor;
+    if (protocol !== 'http:' && protocol !== 'https:') return;
+    const target = readShortPointLink(new URL(href));
+    if (!target) return;
+    event.preventDefault();
+    void navigateToMarkerId(target.pointId, {
+        content: target.content,
+        onUnavailable: () => ownerDocument.defaultView?.location.assign(href),
+    });
 };
 
 const Spoiler = ({ children }: { children: ReactNode }) => {
@@ -71,13 +88,19 @@ const renderNodes = (nodes: CommentInlineNode[]) => nodes.map((node, index) => {
         return (
             <PopoverTooltip
                 key={`link-${index}`}
-                content={node.href}
+                content={node.type === 'autolink' ? node.text : node.href}
                 placement="bottom"
                 anchor="first-line"
                 gap={6}
                 wrap
             >
-                <a className={styles.commentMarkdownLink} href={node.href} target="_blank" rel="noopener noreferrer nofollow">
+                <a
+                    className={styles.commentMarkdownLink}
+                    href={node.href}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    onClick={handleLinkClick}
+                >
                     {label}
                 </a>
             </PopoverTooltip>

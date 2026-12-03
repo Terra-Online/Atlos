@@ -1,4 +1,5 @@
 import { getCommentEmojiUrl } from '@/component/shared/comments/emojiData';
+import { readShortPointLink } from '@/services/routing/runtime';
 
 export type CommentFormat = 'bold' | 'italic' | 'boldItalic' | 'underline' | 'strike' | 'code' | 'spoiler';
 
@@ -6,7 +7,7 @@ export type CommentInlineNode =
     | string
     | { type: 'emoji'; id: string; url: string }
     | { type: 'format'; format: CommentFormat; children: CommentInlineNode[] }
-    | { type: 'autolink'; href: string; host: string }
+    | { type: 'autolink'; href: string; host: string; text: string }
     | { type: 'link'; href: string; children: CommentInlineNode[] };
 
 export type CommentSourceNode =
@@ -73,8 +74,8 @@ const isSafeLink = (href: string): boolean => {
 };
 
 const matchAutolink = (source: string, start: number) => {
-    if (start > 0 && /[\w/]/.test(source[start - 1])) return;
-    const match = /^https?:\/\/[^\s<>"`\\|。，、；！？：…（）【】「」『』《》]+/i.exec(source.slice(start));
+    if (start > 0 && /[\w./@-]/.test(source[start - 1])) return;
+    const match = /^(https?:\/\/|[a-z][a-z0-9.-]*\.[a-z]{2,}\/)[^\s<>"`\\|。，、；！？：…（）【】「」『』《》]+/i.exec(source.slice(start));
     if (!match) return;
 
     // Leave surrounding prose punctuation in the comment, but keep balanced
@@ -95,10 +96,13 @@ const matchAutolink = (source: string, start: number) => {
         else if (!/[.,!?;:']/u.test(last)) break;
         end -= 1;
     }
-    const href = match[0].slice(0, end);
+    const text = match[0].slice(0, end);
+    const hasScheme = match[1].endsWith('//');
+    const href = hasScheme ? text : `https://${text}`;
     try {
-        const { host } = new URL(href);
-        return { type: 'autolink', href, host } as const;
+        const url = new URL(href);
+        if (!hasScheme && !readShortPointLink(url)) return;
+        return { type: 'autolink', href, host: url.host, text } as const;
     } catch {
         return;
     }
@@ -153,12 +157,12 @@ const parseInline = (source: string, depth = 0, allowLinks = true): CommentInlin
             }
         }
 
-        if (allowLinks && (character === 'h' || character === 'H')) {
+        if (allowLinks && /[a-z]/i.test(character)) {
             const link = matchAutolink(source, cursor);
             if (link) {
                 flushText();
                 nodes.push(link);
-                cursor += link.href.length;
+                cursor += link.text.length;
                 continue;
             }
         }

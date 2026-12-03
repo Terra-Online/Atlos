@@ -60,14 +60,23 @@ it('applies the latest target without waiting for an old reveal and discards an 
     await waitFor(() => expect(ensureMarkerVisible).toHaveBeenCalledOnce());
     let finishLookup!: (marker: IMarkerData) => void;
     vi.spyOn(markers, 'findMarkerById').mockImplementation(() => new Promise((resolve) => { finishLookup = resolve; }));
-    const lookup = navigateToMarkerId('old');
+    const onUnavailable = vi.fn();
+    const lookup = navigateToMarkerId('old', { onUnavailable });
     navigateToSharedPoint({ regionKey: 'Valley_4', pointId: 'new' });
     await waitFor(() => expect(flyTo).toHaveBeenCalledOnce());
     expect(useMarkerStore.getState().currentActivePoint?.id).toBe('new');
     finishReveal(true); finishLookup(previous);
     expect(await lookup).toBe(false);
+    expect(onUnavailable).not.toHaveBeenCalled();
     expect(flyTo).toHaveBeenCalledOnce();
     expect(useMarkerStore.getState().currentActivePoint?.id).toBe('new');
+});
+
+it('offers the original link fallback when the point is unavailable', async () => {
+    vi.spyOn(markers, 'findMarkerById').mockResolvedValue(null);
+    const onUnavailable = vi.fn();
+    expect(await navigateToMarkerId('missing', { onUnavailable })).toBe(false);
+    expect(onUnavailable).toHaveBeenCalledOnce();
 });
 
 it('initializes a point link at its destination floor without flying, retaining focused content and later navigation', async () => {
