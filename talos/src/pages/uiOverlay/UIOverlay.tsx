@@ -1,4 +1,4 @@
-import React, { useEffect, useState, type ComponentProps } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRetryImport } from '@/lib/dom/useRetryImport';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import Modal from '@/component/modal/modal';
@@ -46,7 +46,6 @@ import AnnouncementIcon from '@/assets/logos/announce.svg?react';
 import { useAnnouncementFlow } from '@/pages/uiOverlay/useAnnFlow';
 import { shouldSuppressInitialAutoOverlays } from '@/services/routing';
 import ScopeIndicator from '@/pages/scopeIndicator/ScopeIndicator';
-import HeatmapControls from '@/pages/heatmap/HeatmapControls';
 import type { MapScope, MapView } from '@/services/routing/mapView';
 
 const loadAnnouncement = () => import('@/pages/announcement/announcement');
@@ -65,7 +64,6 @@ interface UIOverlayProps {
     onSelectView?: (view: MapView, scope: MapScope) => void;
     onPrepareLayers?: () => void;
     zoom?: ZoomMap;
-    heatmapControls?: Omit<ComponentProps<typeof HeatmapControls>, 'visible'>;
 }
 
 const UIOverlay: React.FC<UIOverlayProps> = ({
@@ -82,7 +80,6 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     onSelectView,
     onPrepareLayers,
     zoom,
-    heatmapControls,
 }) => {
     const t = useTranslateUI();
     const locale = useLocale();
@@ -287,7 +284,6 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                             <LayerSwitch isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
                         </>}
                         <LocatorButton variant="desktop" isSidebarOpen={layoutSidebarOpen} />
-                        {heatmapControls && <HeatmapControls visible={visible} {...heatmapControls} />}
                     </div>
                 )}
                 {mobileLayout && (
@@ -297,7 +293,6 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                             <RegionContainer isSidebarOpen={false} onSelectView={onSelectView} />
                             <LayerSwitch isSidebarOpen={false} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
                         </>}
-                        {heatmapControls && <HeatmapControls visible={visible} {...heatmapControls} />}
                     </div>
                 )}
                 {mobileLayout && <LocatorButton variant="mobile" />}

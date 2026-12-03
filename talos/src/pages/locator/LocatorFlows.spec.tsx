@@ -23,7 +23,6 @@ import styles from './Locator.module.scss';
 const api = vi.hoisted(() => ({ exchange: vi.fn(), bind: vi.fn(), status: vi.fn(), freshStatus: vi.fn(), agree: vi.fn(), unlink: vi.fn(),
     cache: vi.fn<(uid: string, binding: EFBindingSummary | null) => void>(), apply: vi.fn(), disable: vi.fn(),
     roles: vi.fn(), refresh: vi.fn(), switchRole: vi.fn(),
-    heatmapPreference: vi.fn(), saveHeatmapPreference: vi.fn(),
     position: vi.fn<typeof import('@/services/endfield').getEFPosition>(), openSocket: vi.fn(), mobile: false, t: (key: string) => key }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
@@ -46,7 +45,6 @@ vi.mock('@/services/cache/backend', async (original) => {
 vi.mock('@/services/endfield', async (original) => ({ ...await original<typeof import('@/services/endfield')>(),
     exchangeEFToken: api.exchange, bindEFRole: api.bind, getEFBindingStatus: api.status, getEFBindingStatusFresh: api.freshStatus,
     agreePolicy: api.agree, unlinkEFBinding: api.unlink, getEFRoles: api.roles, refreshEFRoles: api.refresh, switchEFRole: api.switchRole,
-    getHeatmapPreference: api.heatmapPreference, setHeatmapPreference: api.saveHeatmapPreference,
     getEFPosition: api.position, openEFPositionSocket: api.openSocket }));
 vi.mock('./session', async (original) => ({ ...await original<typeof import('./session')>(), applyRole: api.apply, disableSession: api.disable }));
 const role = (id: string, isDefault = false): EFRoleOption => ({ roleId: id, serverId: 2, nickname: `Role ${id}`, serverName: 'Europe', serverType: 'official', level: 20, isDefault });
@@ -66,8 +64,6 @@ beforeEach(() => {
     api.status.mockResolvedValue({ binding }); api.freshStatus.mockResolvedValue({ binding });
     api.agree.mockResolvedValue({ ok: true, binding }); api.unlink.mockResolvedValue({ binding: { bound: false, enabled: false } });
     api.roles.mockReset().mockResolvedValue(roleList); api.refresh.mockReset(); api.switchRole.mockReset();
-    api.heatmapPreference.mockReset().mockResolvedValue({ enabled: true, revision: 0, noticeVersion: 'heatmap-v1' });
-    api.saveHeatmapPreference.mockReset();
     api.position.mockReset(); api.openSocket.mockReset();
     api.bind.mockResolvedValue({ binding }); api.exchange.mockResolvedValue({ flowId: 'flow', roles: [role('role-a'), role('role-b', true)] });
     useLocatorStore.setState({ authOpen: false, bannerKey: null, lastPosition: null });
@@ -75,31 +71,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); useLocatorStore.setState(initialLocator, true); useUiPrefsStore.setState(initialPrefs, true); useAuthStore.setState(initialAuth, true); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const advanceCountdown = () => act(() => { vi.advanceTimersByTime(5000); });
 const inputToken = () => fireEvent.change(screen.getByRole('textbox'), { target: { value: '{"code":0,"data":{"content":"account-token"}}' } });
-
-it('reconciles the account heatmap revision and saves opt-out from locator settings', async () => {
-    const buttonName = 'heatmap.contribute';
-    const preference = { enabled: true, revision: 2, noticeVersion: 'heatmap-v1' };
-    api.saveHeatmapPreference.mockRejectedValueOnce(new EFBackendError('Changed elsewhere', {
-        status: 409, code: 'HEATMAP_PREFERENCE_CONFLICT', details: preference,
-    })).mockResolvedValueOnce({ ...preference, enabled: false, revision: 3 });
-    const view = render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    await act(async () => {});
-    const toggle = screen.getByRole('button', { name: buttonName, pressed: true });
-    await act(async () => { fireEvent.click(toggle); await Promise.resolve(); });
-    expect(screen.getByText('heatmap.preferenceChanged')).toBeTruthy();
-    expect(api.saveHeatmapPreference).toHaveBeenNthCalledWith(1, false, 0);
-    await act(async () => { fireEvent.click(toggle); await Promise.resolve(); });
-    expect(api.saveHeatmapPreference).toHaveBeenNthCalledWith(2, false, 2);
-    expect(screen.getByRole('button', { name: buttonName, pressed: false })).toBe(toggle);
-
-    api.heatmapPreference.mockResolvedValueOnce({ ...preference, enabled: false, revision: 3 });
-    view.rerender(<LocationConfig open={false} onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    view.rerender(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    await act(async () => {});
-    expect(screen.getByRole('button', { name: buttonName, pressed: false })).toBeTruthy();
-    act(() => { useAuthStore.setState({ sessionUser: null, sessionOwnerVersion: 1 }); });
-    expect(screen.queryByRole('button', { name: buttonName })).toBeNull();
-});
 
 it('enforces the countdown, extracts a token, selects the default role, and binds only after role confirmation', async () => {
     const close = vi.fn(), bound = vi.fn();
@@ -224,7 +195,7 @@ it('keeps failed policy authorization open and enables tracking only after agree
 it('persists tracking options without losing the binding and keeps scope actions disabled when reminders are off', async () => {
     const close = vi.fn(); render(<LocationConfig open onClose={close} onChangeBinding={vi.fn()} />);
     await act(async () => { await Promise.resolve(); });
-    expect(screen.getByText('Bound role')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Bound role/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'locator.config.trackPoints' }));
     expect(readEFTrackerConf()).toMatchObject({ roleId: 'role-b', trackPoints: false, enabled: false });
     const scope = screen.getByRole('button', { name: /locator.config.scope.balanced.title/ });
@@ -355,13 +326,14 @@ it.each(['switch', 'unlink'] as const)('does not enable an obsolete role after a
 });
 
 it('does not apply a previous session status after configuration changes account', async () => {
+    api.roles.mockRejectedValueOnce(new Error('Role catalog unavailable'));
     const oldStatus = deferred<{ binding: EFBindingSummary }>();
     api.status.mockReturnValueOnce(oldStatus.promise);
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
     await act(async () => { await Promise.resolve(); });
     expect(api.status).toHaveBeenCalledOnce();
     await act(async () => { useAuthStore.setState({ sessionUser: { uid: 'b', nickname: 'B' }, sessionVersion: 1 }); await Promise.resolve(); });
-    expect(screen.getByText('Bound role')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Bound role/ })).toBeTruthy();
     api.cache.mockClear();
     await act(async () => { oldStatus.resolve({ binding: { ...binding, nickname: 'Obsolete role' } }); await oldStatus.promise; });
     expect(screen.queryByText('Obsolete role')).toBeNull();
@@ -409,6 +381,7 @@ it('does not authorize a new policy episode from a response to the closed episod
 
 
 it('retains a known role while status fails and retries until a current status succeeds', async () => {
+    api.roles.mockRejectedValueOnce(new Error('Role catalog unavailable'));
     primeCachedBinding(binding);
     api.status.mockRejectedValueOnce(new Error('offline'));
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
@@ -421,6 +394,7 @@ it('retains a known role while status fails and retries until a current status s
 });
 
 it('keeps unknown status loading and cancels its retry when configuration closes', async () => {
+    api.roles.mockRejectedValueOnce(new Error('Role catalog unavailable'));
     api.status.mockRejectedValue(new Error('offline'));
     const view = render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
     await act(async () => { await Promise.resolve(); });
@@ -432,6 +406,7 @@ it('keeps unknown status loading and cancels its retry when configuration closes
 });
 
 it('opens login instead of retrying an unauthorized configuration status', async () => {
+    api.roles.mockRejectedValueOnce(new Error('Role catalog unavailable'));
     api.status.mockRejectedValue(Object.assign(new Error('session expired'), { status: 401 }));
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
@@ -445,21 +420,32 @@ const clickAndFlush = (name: string | RegExp) => act(() => {
     click(name);
     return Promise.resolve();
 });
-const openRolePicker = () => clickAndFlush('locator.binding.changeBinding');
+const settleRoles = () => act(async () => { await Promise.resolve(); });
 
-it.each([0, 1])('opens role settings with %s saved roles and offers authorization and Back', async (count) => {
+it.each([0, 1, 2])('shows %s saved roles as separate original cards in tracking settings', async (count) => {
     const authorize = vi.fn();
     api.roles.mockResolvedValue({ ...roleList, roles: roleList.roles.slice(0, count) });
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={authorize} />);
-    await openRolePicker();
-    expect(screen.getByRole('dialog', { name: 'locator.roles.title' })).toBeTruthy();
-    if (count === 0) expect(screen.getByText('locator.roles.empty')).toBeTruthy();
-    else expect(screen.getByRole<HTMLButtonElement>('button', { name: /Global character/ }).disabled).toBe(true);
+    await settleRoles();
+    const dialog = screen.getByRole('dialog', { name: 'locator.config.title' });
+    const settings = within(dialog);
+    expect(settings.getByRole('button', { name: 'locator.config.trackPoints' })).toBeTruthy();
+    expect(settings.queryByRole('button', { name: 'heatmap.contribute' })).toBeNull();
+    const cards = dialog.querySelectorAll(`.${styles.configPane} > .${styles.roleCard}`);
+    expect(cards).toHaveLength(Math.max(count, 1));
+    expect(within(cards[0] as HTMLElement).getByText('Bound role')).toBeTruthy();
+    for (const card of cards) {
+        expect(card.querySelector(`.${styles.roleBar}`)).toBeTruthy();
+        expect(card.querySelector(`.${styles.roleServer}`)).toBeTruthy();
+        expect(card.querySelector(`.${styles.roleUid}`)).toBeTruthy();
+        expect(card.querySelector(`.${styles.roleTag}`)).toBeTruthy();
+    }
+    if (count === 0) expect(settings.getByText('locator.roles.empty')).toBeTruthy();
+    else expect(settings.getByRole<HTMLButtonElement>('button', { name: /Bound role/ }).disabled).toBe(true);
+    expect(api.roles).toHaveBeenCalledOnce();
+    expect(api.status).not.toHaveBeenCalled();
     expect(authorize).not.toHaveBeenCalled();
-    click('locator.roles.back');
-    expect(screen.getByRole('dialog', { name: 'locator.config.title' })).toBeTruthy();
-    await openRolePicker();
-    click('locator.roles.authorize');
+    click('locator.binding.changeBinding');
     expect(authorize).toHaveBeenCalledOnce();
 });
 
@@ -475,11 +461,11 @@ it.each([['desktop', false], ['mobile', true]] as const)('switches providers thr
     else fireEvent.pointerOver(screen.getByRole('button', { name: 'mapControls.locationTracking' }), { pointerType: 'mouse' });
     click('locator.config.title');
     await screen.findByRole('dialog', { name: 'locator.config.title' });
-    await openRolePicker();
-    const active = screen.getByRole<HTMLButtonElement>('button', { name: /Global character/ });
+    await settleRoles();
+    const active = screen.getByRole<HTMLButtonElement>('button', { name: /Bound role/ });
     expect(active.getAttribute('aria-current')).toBe('true');
     expect(active.disabled).toBe(true);
-    expect(screen.getByRole('button', { name: /China character.*SKLAND.*Lv.20.*role-b/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /China character.*China.*role-b.*CN/ })).toBeTruthy();
     await clickAndFlush(/China character/);
     expect(api.switchRole).toHaveBeenCalledExactlyOnceWith({ provider: 'skland', serverId: 2, roleId: 'role-b', expectedVersion: 3 });
     expect(api.cache).toHaveBeenLastCalledWith('fixture-user', next);
@@ -487,9 +473,7 @@ it.each([['desktop', false], ['mobile', true]] as const)('switches providers thr
         scope: ['gatherSpot'], trackPoints: false, centerOnPosition: true, intervalMs: 3500 });
     expect(screen.getByRole('dialog', { name: 'locator.config.title' })).toBeTruthy();
     expect(screen.getByText(chinaRole.nickname)).toBeTruthy();
-    api.roles.mockResolvedValueOnce({ ...roleList, binding: next });
-    await openRolePicker();
-    click('locator.roles.authorize');
+    click('locator.binding.changeBinding');
     expect(await screen.findByRole('tab', { name: 'locator.binding.globalTab' })).toBeTruthy();
     expect(screen.getByRole('textbox')).toBeTruthy();
 });
@@ -500,9 +484,9 @@ it('lets users re-enable a saved role and creates disabled local tracking prefer
     api.switchRole.mockResolvedValue({ ok: true, binding: { ...binding, bindingVersion: 4 }, roles: [globalRole] });
     const switched = vi.fn();
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} onBindingSwitched={switched} />);
-    await openRolePicker();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Global character/ }).disabled).toBe(false);
-    await clickAndFlush(/Global character/);
+    await settleRoles();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /Bound role/ }).disabled).toBe(false);
+    await clickAndFlush(/Bound role/);
     expect(readEFTrackerConf()).toMatchObject({ enabled: false, locatorSync: false, bindingVersion: 4 });
     expect(switched).toHaveBeenLastCalledWith({ ...binding, bindingVersion: 4 });
 });
@@ -512,7 +496,7 @@ it('keeps saved roles visible through partial and total refresh failures', async
         .mockResolvedValueOnce({ ...roleList, results: [{ accountId: 'global', status: 'unavailable' }, { accountId: 'china', status: 'unavailable' }] })
         .mockRejectedValueOnce(new Error('offline'));
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    await openRolePicker();
+    await settleRoles();
     for (const notice of ['partialRefresh', 'refreshFailed', 'refreshFailed']) {
         await clickAndFlush('locator.roles.refresh');
         expect(screen.getByText(`locator.roles.${notice}`)).toBeTruthy();
@@ -528,21 +512,20 @@ it('publishes an unbound projection after refreshing the saved roles', async () 
     api.refresh.mockResolvedValue({ ...roleList, binding: unbound, roles: [], results: [] });
     const switched = vi.fn();
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} onBindingSwitched={switched} />);
-    await openRolePicker();
+    await settleRoles();
     await clickAndFlush('locator.roles.refresh');
     expect(switched).toHaveBeenLastCalledWith(unbound);
     expect(api.cache).toHaveBeenLastCalledWith('fixture-user', unbound);
     expect(readEFTrackerConf()).toBeNull();
     expect(JSON.parse(localStorage.getItem(LOCATOR_CONFIG_KEY)!)).toEqual({ scope: ['manual'], trackPoints: false, centerOnPosition: true, intervalMs: 3500 });
     expect(screen.getByText('locator.roles.empty')).toBeTruthy();
-    click('locator.roles.back');
     click('locator.config.trackPoints');
     expect(readEFTrackerConf()).toBeNull();
     expect(readEFTrackerPreferences()).toEqual({ scope: ['manual'], trackPoints: true, centerOnPosition: true, intervalMs: 3500 });
 
-    api.roles.mockResolvedValueOnce({ ...roleList, binding: unbound });
+    api.refresh.mockResolvedValueOnce({ ...roleList, binding: unbound, results: [] });
     api.switchRole.mockResolvedValueOnce({ ok: true, binding: { ...nextBinding, roleId: chinaRole.roleId }, roles: roleList.roles });
-    await openRolePicker();
+    await clickAndFlush('locator.roles.refresh');
     await clickAndFlush(/China character/);
     expect(readEFTrackerConf()).toMatchObject({ roleId: chinaRole.roleId, bindingVersion: 4, enabled: false,
         scope: ['manual'], trackPoints: true, centerOnPosition: true, intervalMs: 3500 });
@@ -553,7 +536,7 @@ it.each([[409, 'ENDFIELD_BINDING_VERSION_CONFLICT'], [404, 'ENDFIELD_ROLE_NOT_FO
     api.roles.mockResolvedValueOnce(roleList).mockResolvedValueOnce({ ...roleList, binding: newer });
     api.switchRole.mockRejectedValueOnce(new EFBackendError('changed', { status, code }));
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    await openRolePicker();
+    await settleRoles();
     await clickAndFlush(/China character/);
     expect(screen.getByText('locator.roles.changed')).toBeTruthy();
     expect(api.roles).toHaveBeenCalledTimes(2);
@@ -567,23 +550,23 @@ it('flags the affected account on reauthorization errors while preserving other 
     api.roles.mockResolvedValue({ ...roleList, roles: [...roleList.roles, sibling, healthy] });
     api.switchRole.mockRejectedValueOnce(new EFBackendError('reauth', { status: 409, code: 'ENDFIELD_ACCOUNT_REAUTH_REQUIRED' }));
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    await openRolePicker();
+    await settleRoles();
     await clickAndFlush(/China character/);
     for (const name of [/China character.*needsReauth/, /China sibling.*needsReauth/]) {
         expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true);
     }
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /Healthy character/ }).disabled).toBe(false);
-    expect(screen.getByRole('button', { name: 'locator.roles.authorize' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'locator.binding.changeBinding' })).toBeTruthy();
 });
 
-it.each(['back', 'reopen', 'owner'] as const)('ignores role reads abandoned by %s', async (boundary) => {
+it.each(['unmount', 'reopen', 'owner'] as const)('ignores role reads abandoned by %s', async (boundary) => {
     const pending = deferred<EFRolesResponse>();
     api.roles.mockReturnValueOnce(pending.promise);
     const props = { onClose: vi.fn(), onChangeBinding: vi.fn() };
     const view = render(<LocationConfig {...props} open />);
-    await openRolePicker();
+    await settleRoles();
     const signal = api.roles.mock.calls[0][0] as AbortSignal;
-    if (boundary === 'back') click('locator.roles.back');
+    if (boundary === 'unmount') view.unmount();
     else if (boundary === 'owner') act(() => useAuthStore.getState().setSessionUser({ uid: fixtureUid, nickname: 'Fixture' }));
     else {
         view.rerender(<LocationConfig {...props} open={false} />);
@@ -594,7 +577,8 @@ it.each(['back', 'reopen', 'owner'] as const)('ignores role reads abandoned by %
         pending.resolve({ ...roleList, binding: { ...binding, nickname: 'Stale projection' } });
         return pending.promise;
     });
-    expect(screen.getByRole('dialog', { name: 'locator.config.title' })).toBeTruthy();
+    if (boundary === 'unmount') expect(screen.queryByRole('dialog', { name: 'locator.config.title' })).toBeNull();
+    else expect(screen.getByRole('dialog', { name: 'locator.config.title' })).toBeTruthy();
     expect(screen.queryByText('Stale projection')).toBeNull();
 });
 
@@ -602,20 +586,22 @@ it('reports a role catalog load error and retries with a refresh', async () => {
     api.roles.mockRejectedValueOnce(new Error('offline'));
     api.refresh.mockResolvedValueOnce({ ...roleList, results: [{ accountId: 'global', status: 'synced' }] });
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    await openRolePicker();
+    await settleRoles();
     expect(screen.getByText('locator.roles.refreshFailed')).toBeTruthy();
     await clickAndFlush('locator.roles.refresh');
     expect(screen.getByRole('button', { name: /China character/ })).toBeTruthy();
 });
 
 it('does not let an earlier settings status read replace a switched role', async () => {
+    api.roles.mockRejectedValueOnce(new Error('Role catalog unavailable'));
     const status = deferred<{ binding: EFBindingSummary }>();
     api.status.mockReturnValueOnce(status.promise);
     const next = { ...binding, provider: 'skland', bindingVersion: 4, nickname: chinaRole.nickname } as const;
     api.switchRole.mockResolvedValue({ ok: true, binding: next, roles: roleList.roles });
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
     await act(async () => {});
-    await openRolePicker();
+    api.refresh.mockResolvedValueOnce({ ...roleList, results: [] });
+    await clickAndFlush('locator.roles.refresh');
     await clickAndFlush(/China character/);
     await act(() => { status.resolve({ binding }); return status.promise; });
     expect(api.cache).toHaveBeenLastCalledWith('fixture-user', next);
@@ -654,12 +640,12 @@ it.each(['settles in the dialog', 'outlives the dialog', 'outlives the OEM sessi
     const close = vi.fn(), authorize = vi.fn(), switched = vi.fn();
     api.switchRole.mockReturnValueOnce(pending.promise);
     const view = render(<LocationConfig open onClose={close} onChangeBinding={authorize} onBindingSwitched={switched} />);
-    await openRolePicker();
+    await settleRoles();
     switched.mockClear();
     click(/China character/);
     expect(api.switchRole).toHaveBeenCalledExactlyOnceWith({ provider: 'skland', roleId: chinaRole.roleId, serverId: 2, expectedVersion: 3 });
 
-    for (const label of ['locator.roles.back', 'locator.roles.authorize']) {
+    for (const label of ['locator.roles.refresh', 'locator.binding.changeBinding']) {
         const button = screen.getByRole<HTMLButtonElement>('button', { name: label });
         expect(button.disabled).toBe(true);
         fireEvent.click(button);
@@ -669,7 +655,7 @@ it.each(['settles in the dialog', 'outlives the dialog', 'outlives the OEM sessi
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(close).not.toHaveBeenCalled();
     expect(authorize).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: 'locator.roles.title' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'locator.config.title' })).toBeTruthy();
 
     if (boundary !== 'settles in the dialog') view.unmount();
     if (boundary === 'outlives the OEM session') act(() => useAuthStore.getState().setSessionUser({ uid: fixtureUid, nickname: 'Fixture' }));
@@ -705,7 +691,7 @@ it('reconciles a delayed switch reply against fresh status after another tab unl
     api.freshStatus.mockImplementation(getEFBindingStatusFresh);
     const onBindingSwitched = vi.fn();
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} onBindingSwitched={onBindingSwitched} />);
-    await openRolePicker();
+    await settleRoles();
     click(/China character/);
     expect(network.mock.lastCall?.[0]).toContain('/switch-role');
     onBindingSwitched.mockClear();
@@ -732,7 +718,7 @@ it('keeps the newer cross-tab role when a delayed roles refresh reports unbound'
     api.refresh.mockImplementation(refreshEFRoles);
     api.freshStatus.mockImplementation(getEFBindingStatusFresh);
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    await openRolePicker();
+    await settleRoles();
     click('locator.roles.refresh');
     expect(network.mock.lastCall?.[0]).toContain('/roles/refresh');
     api.cache.mockClear();
@@ -779,7 +765,7 @@ it.each(['refresh after unmount', 'lost response after commit'] as const)('moves
     const settings = render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
     await act(async () => {});
     expect(useLocatorStore.getState().lastPosition?.gameX).toBe(12);
-    await openRolePicker();
+    await settleRoles();
 
     click(/China character/);
     expect(oldSocket.close).toHaveBeenCalledOnce();
@@ -868,11 +854,11 @@ it.each([
 ] as const)('discards a delayed $endpoint projection with storage event $eventKey and bound=$next.bound', async ({ endpoint, eventKey, next, delayed }) => {
     const pending = deferred<EFRolesResponse>();
     primeCachedBinding(binding);
+    if (endpoint === 'status') api.roles.mockRejectedValueOnce(new Error('Role catalog unavailable'));
     const lookup = endpoint === 'roles' ? api.roles : api.status;
     lookup.mockReturnValueOnce(pending.promise);
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    if (endpoint === 'roles') await openRolePicker();
-    else await act(async () => {});
+    await settleRoles();
     expect(lookup).toHaveBeenCalledOnce();
     api.cache.mockClear();
     act(() => { installExternalBinding(next, eventKey); });
@@ -896,16 +882,16 @@ it('displays the region beside each saved role and blocks a disabled current rol
         chinaRole,
     ] });
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
-    await openRolePicker();
-    for (const [name, tag, provider] of [
-        ['Global', 'EU/AMER', 'SKPORT'], ['Europe', 'EU', 'SKPORT'], ['Asia', 'APAC', 'SKPORT'],
-        ['SEA', 'APAC', 'SKPORT'], ['Mainland', 'CN', 'SKPORT'],
-        ['Other', 'GLOBAL', 'SKPORT'], ['China', 'CN', 'SKLAND'],
+    await settleRoles();
+    for (const [name, tag] of [
+        ['Bound role', 'EU/AMER'], ['Europe character', 'EU'], ['Asia character', 'APAC'],
+        ['SEA character', 'APAC'], ['Mainland character', 'CN'], ['Other character', 'GLOBAL'],
+        ['China character', 'CN'],
     ]) {
-        const row = screen.getByRole('button', { name: new RegExp(`${name} character`) });
-        expect(within(row).getByText((text) => text.startsWith(`${tag} · ${provider} · `))).toBeTruthy();
+        const row = screen.getByRole('button', { name: new RegExp(name) });
+        expect(within(row).getByText(tag, { selector: `.${styles.roleTag}`, exact: true })).toBeTruthy();
     }
-    const current = screen.getByRole<HTMLButtonElement>('button', { name: /Global character/ });
+    const current = screen.getByRole<HTMLButtonElement>('button', { name: /Bound role/ });
     expect(current.getAttribute('aria-current')).toBe('true');
     expect(current.disabled).toBe(true);
     fireEvent.click(current);
@@ -913,7 +899,7 @@ it('displays the region beside each saved role and blocks a disabled current rol
 });
 
 it('uses a neutral region tag when unbound', async () => {
-    api.status.mockResolvedValueOnce({ binding: unbound });
+    api.roles.mockResolvedValueOnce({ ...roleList, binding: unbound, roles: [] });
     render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
     await act(async () => {});
     expect(screen.getByText('-', { selector: `.${styles.roleTag}` })).toBeTruthy();
