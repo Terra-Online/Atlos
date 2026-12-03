@@ -18,7 +18,12 @@ import LocateCloseIcon from '@/assets/images/UI/locateclose.svg?react';
 import LocateOpenIcon from '@/assets/images/UI/locateopen.svg?react';
 import LocateCurrentIcon from '@/assets/images/UI/locatecurrent.svg?react';
 import ConfigIcon from '@/assets/images/UI/config.svg?react';
-import { disableSession, enableSession, syncTrackerConfBinding } from '@/pages/locator/session';
+import {
+    disableSession,
+    enableSession,
+    matchesSharedBindingStatus,
+    syncTrackerConfBinding,
+} from '@/pages/locator/session';
 import { useRequestOwner } from './useRequestOwner';
 import { isBindingUnauthorized, loadBindingStatus } from './bindingStatus';
 import {
@@ -274,14 +279,21 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
         mobileController.current = controller;
         const ownerCurrent = captureOwner();
         const isCurrent = () => !controller.signal.aborted && ownerCurrent();
+        const cachedBefore = getCachedBinding(sessionUser.uid).value;
         const isProjectionCurrent = captureBindingProjection(sessionUser.uid);
         if (!isCurrent()) return;
         setActionPending(true);
         void loadBindingStatus(controller.signal)
             .then((status) => {
-                if (!isCurrent() || !isProjectionCurrent() || !setCachedBinding(sessionUser.uid, status.binding)) return;
-                if (!status.binding.enabled || isVersionedEFBinding(status.binding)) syncTrackerConfBinding(status.binding);
-                const isBound = Boolean(status.binding.bound);
+                if (!isCurrent()) return;
+                const { binding } = status;
+                if (isProjectionCurrent()) {
+                    if (!setCachedBinding(sessionUser.uid, binding)) return;
+                    if (!binding.enabled || isVersionedEFBinding(binding)) syncTrackerConfBinding(binding);
+                } else if (!matchesSharedBindingStatus(sessionUser.uid, cachedBefore, binding)) {
+                    return;
+                }
+                const isBound = Boolean(binding.bound);
                 setBound(isBound);
                 if (isBound) {
                     setMobileExpanded(true);

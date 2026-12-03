@@ -6,7 +6,7 @@ import { useLocatorStore } from '@/store/locator';
 import useRegion from '@/store/region';
 import { EFBackendError, LOCATOR_CONFIG_KEY, readEFTrackerConf, saveEFTrackerConf,
     type EFBindingSummary, type EFPositionEnvelope, type PositionResponse } from '@/services/endfield';
-import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
+import { BACKEND_CACHE_KEY, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
 import { enableSession } from '@/pages/locator/session';
 import { setRegionSwitching } from '@/services/map/regionLifecycle';
@@ -625,4 +625,58 @@ it('removes the planar marker and detach anchor when the socket reports the role
         view.unmount();
         map.remove();
     }
+});
+
+it('does not restore a delayed position response over a newer cross-tab unlink before the storage event', async () => {
+    const waiting = deferred<EFPositionEnvelope>();
+    api.getPosition.mockReturnValueOnce(waiting.promise);
+    api.freshStatus.mockResolvedValueOnce({ binding: { bound: false, enabled: false } });
+    setCachedBinding('fixture', active);
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+
+    const cacheBeforeEvent = JSON.stringify({ ver: 1, binding: { ts: Date.now(), uid: 'fixture', value: { bound: false, enabled: false } } });
+    const configBeforeEvent = JSON.stringify({ scope: ['balanced'], trackPoints: true, centerOnPosition: false });
+    localStorage.setItem(BACKEND_CACHE_KEY, cacheBeforeEvent);
+    localStorage.setItem(LOCATOR_CONFIG_KEY, configBeforeEvent);
+
+    await act(async () => {
+        waiting.resolve(snapshot());
+        await waiting.promise;
+    });
+
+    expect(api.freshStatus).toHaveBeenCalledOnce();
+    expect(getCachedBinding('fixture').value).toEqual({ bound: false, enabled: false });
+    expect(readEFTrackerConf()).toBeNull();
+    expect(useLocatorStore.getState()).toMatchObject({ lastPosition: null, viewMode: 'off' });
+
+    act(() => {
+        window.dispatchEvent(new StorageEvent('storage', { key: BACKEND_CACHE_KEY, newValue: cacheBeforeEvent }));
+    });
+    expect(getCachedBinding('fixture').value).toEqual({ bound: false, enabled: false });
+    expect(useLocatorStore.getState().viewMode).toBe('off');
+});
+
+it('reconciles a delayed ENDFIELD_BINDING_NOT_FOUND against a newer cross-tab switch before the storage event', async () => {
+    const waiting = deferred<EFPositionEnvelope>();
+    const switched: EFBindingSummary = { ...other, bindingVersion: 4 };
+    const switchedConfig = { ...otherConfig, bindingVersion: 4 };
+    api.getPosition.mockReturnValueOnce(waiting.promise).mockResolvedValueOnce(snapshot(packet, switched, 'ticket-b4'));
+    api.freshStatus.mockResolvedValueOnce({ binding: switched });
+    setCachedBinding('fixture', active);
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+
+    localStorage.setItem(BACKEND_CACHE_KEY, JSON.stringify({ ver: 1, binding: { ts: Date.now(), uid: 'fixture', value: switched } }));
+    localStorage.setItem(LOCATOR_CONFIG_KEY, JSON.stringify(switchedConfig));
+
+    await act(async () => {
+        waiting.reject(new EFBackendError('not found', { status: 404, code: 'ENDFIELD_BINDING_NOT_FOUND' }));
+        await Promise.allSettled([waiting.promise]);
+    });
+
+    expect(api.freshStatus).toHaveBeenCalledOnce();
+    expect(useLocatorStore.getState().bindReq).toBe(0);
+    expect(getCachedBinding('fixture').value).toEqual(switched);
+    expect(readEFTrackerConf()).toMatchObject({ baseUrl: 'skland', roleId: 'b', bindingVersion: 4 });
 });

@@ -3,17 +3,18 @@ import type L from 'leaflet';
 import type { bindPlanarLocator } from './planarLocator';
 import { useAuthStore } from '@/store/auth';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
-import { setCachedBinding } from '@/services/cache/backend';
+import { getBindingSummaryKey, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import { locatorMovement, useLocatorStore, type LocatorConfirmation,
     type LocatorPosition } from '@/store/locator';
 import {
+    captureBindingProjection,
     EFBackendError,
-    getBindingMutationRevision,
     getEFBindingStatusFresh,
     getEFPosition,
     getEFTrackerBindingKey,
     invalidateBindingStatusMemoryCache,
     isEFSessionError,
+    isOlderBindingVersion,
     isVersionedEFBinding,
     openEFPositionSocket,
     seedBindingStatusMemoryCache,
@@ -192,7 +193,25 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
         let socketTicketIssuedAt = 0;
         let socketReconnectAttempt = 0;
         let pausedForPagehide = false;
+        let reconcilingSuperseded = false;
         let stopConfirmation: (() => void) | undefined;
+        const matchesLiveCache = (cached: EFBindingSummary | null): boolean => {
+            if (!cached) return true;
+            if (!cached.bound || !cached.enabled) return false;
+            if (isOlderBindingVersion(cached.bindingVersion, config.bindingVersion)) return true;
+            return (
+                cached.provider === config.baseUrl &&
+                cached.roleId === config.roleId &&
+                cached.serverId === config.serverId &&
+                (config.bindingVersion === undefined || cached.bindingVersion === config.bindingVersion)
+            );
+        };
+        const isLiveBindingCurrent = (): boolean => {
+            const live = readEFTrackerConf();
+            if (!live?.enabled || (live.bindingUid && live.bindingUid !== uid)) return false;
+            if (getEFTrackerBindingKey(live, ownerVersion) !== binding) return false;
+            return matchesLiveCache(getCachedBinding(uid).value);
+        };
         const isCurrentSession = () => !disposed && sessionGenerationRef.current === sessionGeneration
             && useAuthStore.getState().sessionOwnerVersion === ownerVersion && useAuthStore.getState().sessionUser?.uid === uid
             && useLocatorStore.getState().suspension?.binding !== binding;
@@ -343,7 +362,48 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 return false;
             };
 
+            const applyFreshReconciliation = (next: EFBindingSummary, isProjectionCurrent: () => boolean) => {
+                if (isProjectionCurrent()) {
+                    if (!next.bound || !next.enabled) {
+                        invalidateBindingStatusMemoryCache();
+                        setCachedBinding(uid, next);
+                        syncTrackerConfBinding(next);
+                    } else if (isVersionedEFBinding(next)) {
+                        rememberBinding(next);
+                        syncTrackerConfBinding(next);
+                    }
+                } else if (getBindingSummaryKey(getCachedBinding(uid).value) === getBindingSummaryKey(next)) {
+                    syncTrackerConfBinding(next);
+                }
+                setConfigVersion((version) => version + 1);
+            };
+
+            const reconcileSuperseded = async (): Promise<void> => {
+                if (reconcilingSuperseded || !isCurrentSession()) return;
+                reconcilingSuperseded = true;
+                cleanupPolling('locator binding superseded');
+                useLocatorStore.getState().setLastPosition(null);
+                controller = new AbortController();
+                const { signal } = controller;
+                const isProjectionCurrent = captureBindingProjection(uid);
+                try {
+                    const { binding: next } = await getEFBindingStatusFresh(signal);
+                    if (!isCurrentRequest(signal)) return;
+                    applyFreshReconciliation(next, isProjectionCurrent);
+                } catch (error) {
+                    if (isCurrentRequest(signal) && !stopForSiteSession(error)) {
+                        setConfigVersion((version) => version + 1);
+                    }
+                } finally {
+                    reconcilingSuperseded = false;
+                }
+            };
+
             const recoverMismatch = async (): Promise<void> => {
+                if (!isLiveBindingCurrent()) {
+                    void reconcileSuperseded();
+                    return;
+                }
                 if (progress.retriedMismatch) {
                     disableAfterMismatch();
                     return;
@@ -353,12 +413,12 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 useLocatorStore.getState().setLastPosition(null);
                 controller = new AbortController();
                 const { signal } = controller;
-                const revision = getBindingMutationRevision();
+                const isProjectionCurrent = captureBindingProjection(uid);
                 try {
                     const { binding: next } = await getEFBindingStatusFresh(signal);
                     if (!isCurrentRequest(signal)) return;
-                    if (revision !== getBindingMutationRevision()) {
-                        disableSession();
+                    if (!isProjectionCurrent()) {
+                        applyFreshReconciliation(next, isProjectionCurrent);
                     } else if (!next.bound || !next.enabled) {
                         stopForBinding(next);
                     } else if (matchesBinding(config, next) && rememberBinding(next)) {
@@ -369,13 +429,25 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                         disableAfterMismatch();
                     }
                 } catch (error) {
-                    if (isCurrentRequest(signal) && !stopForSiteSession(error)) disableAfterMismatch();
+                    if (isCurrentRequest(signal) && !stopForSiteSession(error)) {
+                        if (isLiveBindingCurrent()) disableAfterMismatch();
+                        else setConfigVersion((version) => version + 1);
+                    }
                 }
             };
 
             const onBindingError = (error: unknown): boolean => {
                 if (stopForSiteSession(error)) return true;
                 if (!(error instanceof EFBackendError)) return false;
+                if (
+                    error.code !== 'ENDFIELD_BINDING_NOT_FOUND'
+                    && error.code !== 'ENDFIELD_BINDING_DISABLED'
+                    && error.code !== 'ENDFIELD_BINDING_MISMATCH'
+                ) return false;
+                if (!isLiveBindingCurrent()) {
+                    void reconcileSuperseded();
+                    return true;
+                }
                 switch (error.code) {
                     case 'ENDFIELD_BINDING_NOT_FOUND':
                         stopForBinding({ bound: false, enabled: false });
@@ -392,6 +464,10 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
             };
 
             const acceptSnapshot = (response: EFPositionEnvelope, allowReconcile = false): boolean => {
+                if (!isLiveBindingCurrent()) {
+                    void reconcileSuperseded();
+                    return false;
+                }
                 const next = response.binding;
                 if (next && (!next.bound || !next.enabled)) {
                     stopForBinding(next);
@@ -410,16 +486,20 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
             };
 
             const onPolicy = async (error: EFBackendError) => {
+                if (!isLiveBindingCurrent()) {
+                    void reconcileSuperseded();
+                    return;
+                }
                 pauseForErr(error);
                 if (!progress.verified) {
                     controller = new AbortController();
                     const { signal } = controller;
-                    const revision = getBindingMutationRevision();
+                    const isProjectionCurrent = captureBindingProjection(uid);
                     try {
                         const { binding: next } = await getEFBindingStatusFresh(signal);
                         if (!isCurrentRequest(signal)) return;
-                        if (revision !== getBindingMutationRevision()) {
-                            disableSession();
+                        if (!isProjectionCurrent()) {
+                            applyFreshReconciliation(next, isProjectionCurrent);
                             return;
                         }
                         if (!next.bound || !next.enabled) {
@@ -431,7 +511,10 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                             return;
                         }
                     } catch (statusError) {
-                        if (isCurrentRequest(signal) && !onBindingError(statusError)) disableAfterMismatch();
+                        if (isCurrentRequest(signal) && !onBindingError(statusError)) {
+                            if (isLiveBindingCurrent()) disableAfterMismatch();
+                            else setConfigVersion((version) => version + 1);
+                        }
                         return;
                     }
                 }
@@ -473,7 +556,12 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                             const response = await positionRequest(signal, false);
                             if (isCurrentRequest(signal) && live() && acceptSnapshot(response)) applyPositionUpdate(response.data);
                         } catch (error) {
-                            if (!isCurrentRequest(signal) || !live() || onBindingError(error)) return;
+                            if (!isCurrentRequest(signal) || !live()) return;
+                            if (!isLiveBindingCurrent()) {
+                                void reconcileSuperseded();
+                                return;
+                            }
+                            if (onBindingError(error)) return;
                             if (error instanceof EFBackendError && onUpstream(error)) return;
                             const transient = !(error instanceof EFBackendError) || error.status >= 500 ||
                                 error.code === 'ENDFIELD_POSITION_UNAVAILABLE';
@@ -538,7 +626,12 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                     }
                     startPositionSocket();
                 } catch (error) {
-                    if (!isCurrentRequest(signal) || onBindingError(error)) return;
+                    if (!isCurrentRequest(signal)) return;
+                    if (!isLiveBindingCurrent()) {
+                        void reconcileSuperseded();
+                        return;
+                    }
+                    if (onBindingError(error)) return;
                     if (error instanceof EFBackendError && onUpstream(error)) return;
                     if (error instanceof EFBackendError && error.status < 500 && error.code !== 'ENDFIELD_POSITION_UNAVAILABLE') {
                         cleanupPolling();
@@ -572,6 +665,10 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                             return;
                         }
                         if (message.type === 'position') {
+                            if (!isLiveBindingCurrent()) {
+                                void reconcileSuperseded();
+                                return;
+                            }
                             if (message.binding && !matchesBinding(config, message.binding)) {
                                 void recoverMismatch();
                                 return;
@@ -584,6 +681,10 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                         }
 
                         if (message.type === 'error') {
+                            if (!isLiveBindingCurrent()) {
+                                void reconcileSuperseded();
+                                return;
+                            }
                             const error = new EFBackendError(message.error.message || message.error.code || 'Locator stream error.', {
                                 status: message.error.status ?? 500,
                                 code: message.error.code ?? 'LOCATOR_STREAM_ERROR',

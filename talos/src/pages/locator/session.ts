@@ -96,6 +96,20 @@ export const applyRole = (
     useLocatorStore.getState().setViewMode('tracking');
 };
 
+export const matchesSharedBindingStatus = (
+    uid: string | undefined,
+    cachedBefore: EFBindingSummary | null,
+    binding: EFBindingSummary,
+): boolean => {
+    const latest = getBindingSummaryKey(getCachedBinding(uid).value);
+    if (latest === getBindingSummaryKey(cachedBefore) || latest !== getBindingSummaryKey(binding)) return false;
+    const tracker = readEFTrackerConf();
+    const expected = binding.enabled && !isVersionedEFBinding(binding)
+        ? tracker
+        : trackerConfForBinding(binding, tracker, uid);
+    return getEFTrackerBindingKey(tracker, 0) === getEFTrackerBindingKey(expected, 0);
+};
+
 let activation = 0;
 let activationController: AbortController | null = null;
 
@@ -130,12 +144,8 @@ export const enableSession = async (isOwnerCurrent: () => boolean = () => true, 
             if (!isCurrent()) return undefined;
             if (isProjectionCurrent()) {
                 if (uid && !setCachedBinding(uid, binding)) return undefined;
-            } else {
-                // The mount lookup can publish the same shared response before this click resumes.
-                const latest = getBindingSummaryKey(getCachedBinding(uid).value);
-                if (latest === getBindingSummaryKey(cached.value) || latest !== getBindingSummaryKey(binding)) return undefined;
-                const tracker = readEFTrackerConf();
-                if (getEFTrackerBindingKey(tracker, 0) !== getEFTrackerBindingKey(trackerConfForBinding(binding, tracker, uid), 0)) return undefined;
+            } else if (!matchesSharedBindingStatus(uid, cached.value, binding)) {
+                return undefined;
             }
         }
 

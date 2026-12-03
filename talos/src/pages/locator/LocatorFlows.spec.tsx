@@ -901,3 +901,28 @@ it.each(['SESSION_REQUIRED', 'TOKEN_EXPIRED'])('opens OEM login when policy cons
     expect(openOemAuthModal).toHaveBeenCalledExactlyOnceWith('login');
     expect(screen.queryByText('Session unavailable')).toBeNull();
 });
+
+it('expands the mobile locator on the first tap when mount lookup caches the shared status first', async () => {
+    removeEFTrackerConf();
+    const pending = deferred<Response>();
+    const network = vi.fn<typeof fetch>().mockReturnValueOnce(pending.promise);
+    vi.stubGlobal('fetch', network);
+    api.status.mockImplementation(getEFBindingStatus);
+    const { container } = render(<LocatorButton variant="mobile" />);
+    await act(async () => {});
+    const button = screen.getByRole('button', { name: 'locator.title' });
+    const shell = container.querySelector('[data-guide="mobile-locator-shell"]');
+    expect(shell?.getAttribute('data-expanded')).toBe('false');
+    expect(network).toHaveBeenCalledOnce();
+
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+
+    await act(() => { pending.resolve(Response.json({ binding })); return pending.promise; });
+
+    expect(network).toHaveBeenCalledOnce();
+    expect(api.cache).toHaveBeenCalledExactlyOnceWith(fixtureUid, binding);
+    expect(getCachedBinding(fixtureUid).value).toEqual(binding);
+    expect(button.getAttribute('aria-busy')).toBe('false');
+    expect(shell?.getAttribute('data-expanded')).toBe('true');
+});
