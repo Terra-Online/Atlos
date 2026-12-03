@@ -88,8 +88,10 @@ const historicalMarkerDataPattern = /src\/data\/marker\/data\/\d{8}\//;
 
 const isExcludedClipDir = (name) => excludedClipDirNames.has(name.toLowerCase());
 const tileVersions = isProd && process.env.ATLOS_SOURCE_ONLY !== '1'
-    ? await collectTileVersions(resolve(__dirname, 'public'), isExcludedClipDir)
-    : {};
+    ? collectTileVersions(resolve(__dirname, 'public'), isExcludedClipDir)
+    : undefined;
+// Vite can fail before it reaches the hook that awaits the original promise.
+tileVersions?.catch(() => {});
 
 const stableFontAssetFamilies = new Set(['Fedra', 'Novecento', 'UD_ShinGo', 'Harmony']);
 const fontAssetExtPattern = /\.(?:woff2?|otf|ttf)$/i;
@@ -250,6 +252,20 @@ export default defineConfig({
         sharedAssetsPlugin(assetsHost),
         startupProbe(),
         fontShardsPlugin(),
+        tileVersions && {
+            name: 'atlos-tile-versions',
+            config: {
+                order: 'post',
+                async handler(config) {
+                    // Hash while other config hooks load fonts and start staged copying.
+                    // Fill the default before Vite applies environment-level defines.
+                    const versions = await tileVersions;
+                    if (config.define?.__TILE_VERSIONS__ === undefined) {
+                        return { define: { __TILE_VERSIONS__: JSON.stringify(versions) } };
+                    }
+                },
+            },
+        },
         react(),
         // SVGR returns map: null even when its esbuild transform produces a map.
         svgr({ esbuildOptions: { sourcemap: false } }),
@@ -305,7 +321,7 @@ export default defineConfig({
     base: assetsHost,
     define: {
         __ASSETS_HOST: JSON.stringify(assetsHost),
-        __TILE_VERSIONS__: JSON.stringify(tileVersions),
+        __TILE_VERSIONS__: tileVersions ? undefined : '{}',
         __SEARCH_DOC_VERSIONS__: JSON.stringify(searchDocVersions),
         'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
         'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(
