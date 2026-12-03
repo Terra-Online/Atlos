@@ -5,8 +5,6 @@ import styles from './CommentContent.module.scss';
 import { commentEmojiToken } from '@/component/shared/comments/emojiData';
 import { parseCommentContent, type CommentInlineNode } from '@/component/shared/comments/commentMarkdown';
 
-const MAX_VISIBLE_URL_LENGTH = 25;
-
 const LinkLabel = ({ host }: { host: string }) => {
     const tUI = useTranslateUI();
     return (tUI('detail.comments.goToHost') || 'Go to {host}').replace('{host}', host);
@@ -69,8 +67,7 @@ const renderNodes = (nodes: CommentInlineNode[]) => nodes.map((node, index) => {
         );
     }
     if (node.type === 'link' || node.type === 'autolink') {
-        const label = node.type === 'link' ? renderNodes(node.children)
-            : node.href.length > MAX_VISIBLE_URL_LENGTH ? <LinkLabel host={node.host} /> : node.href;
+        const label = node.type === 'link' ? renderNodes(node.children) : <LinkLabel host={node.host} />;
         return (
             <PopoverTooltip
                 key={`link-${index}`}

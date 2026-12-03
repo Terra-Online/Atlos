@@ -12,27 +12,27 @@ afterEach(() => {
     popover = undefined;
 });
 
-it('shortens long bare links and reveals their exact destinations on hover or keyboard focus', () => {
-    const href = 'https://example.com/?xxxxxxx';
-    popover = installPopover();
-    render(<CommentContent content={`See ${href} or https://example.org.`} />);
+it.each(['http://example.com', 'https://example.com/?xxxxxxx'])(
+    'folds %s and reveals the exact destination on hover or keyboard focus',
+    (href) => {
+        popover = installPopover();
+        render(<CommentContent content={`See ${href}.`} />);
 
-    const folded = screen.getByRole('link', { name: 'Go to example.com' });
-    expect(folded.getAttribute('href')).toBe(href);
-    const short = screen.getByRole('link', { name: 'https://example.org' });
-    expect(short.getAttribute('href')).toBe('https://example.org');
+        const folded = screen.getByRole('link', { name: 'Go to example.com' });
+        expect(folded.getAttribute('href')).toBe(href);
 
-    fireEvent.pointerOver(folded);
-    const tooltip = screen.getByRole('tooltip');
-    expect(popover.isOpen(tooltip)).toBe(true);
-    expect(tooltip.textContent).toBe(href);
-    expect(folded.getAttribute('aria-describedby')).toBe(tooltip.id);
+        fireEvent.pointerOver(folded);
+        const tooltip = screen.getByRole('tooltip');
+        expect(popover.isOpen(tooltip)).toBe(true);
+        expect(tooltip.textContent).toBe(href);
+        expect(folded.getAttribute('aria-describedby')).toBe(tooltip.id);
 
-    fireEvent.pointerDown(folded);
-    expect(screen.queryByRole('tooltip')).toBeNull();
-    act(() => popover?.focusVisible(folded));
-    expect(screen.getByRole('tooltip').textContent).toBe(href);
-});
+        fireEvent.pointerDown(folded);
+        expect(screen.queryByRole('tooltip')).toBeNull();
+        act(() => popover?.focusVisible(folded));
+        expect(screen.getByRole('tooltip').textContent).toBe(href);
+    },
+);
 
 it('keeps surrounding punctuation, code, and Markdown link labels intact', () => {
     const href = 'HTTPS://example.com/wiki/A_(B)?q=__x__&e=:sns_001:&id=1';
