@@ -12,6 +12,7 @@ import type { MapScene } from '../src/scene/region/scene';
 import type { LayerCamera, LayerSnapshot } from '../../../src/store/viewState';
 import { legendLabels } from '../src/components/legend/legendLabels.ts';
 import { worldLabels } from '../src/components/worldCanvas/worldLabels.ts';
+import type { SharedPointTarget } from '../../../src/services/map/navigation';
 import type { MapScope } from '../../../src/services/routing/mapView';
 
 async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode, scope, pointLevel,
@@ -47,8 +48,8 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     type LoadedRegion = Destination & { floors: Floor[]; points: Record<string, never> };
     const loadRegion = t.mock.fn(async (target: Destination, _signal: AbortSignal): Promise<LoadedRegion> =>
         ({ ...target, floors: [1, 2].map((id) => ({ id, number: id, names: {} })),
-            points: scope?.pointId && target.level === pointLevel
-                ? { [scope.pointId]: { floor: 1, position: [0, 0, 0] } } as LoadedRegion['points'] : {},
+            points: target.level === pointLevel
+                ? { [scope?.pointId ?? 'shared']: { floor: 1, position: [0, 0, 0] } } as LoadedRegion['points'] : {},
             connections: [], elevation: [0, 100], binary: target.level + '.bin', batches: [] }));
     const resolveLocatorTarget = t.mock.fn(async ({ levelId }: { levelId: string }): Promise<LocatorTarget> => {
         if (levelId.startsWith('base01')) return { kind: 'planar', scope: { regionKey: 'Dijiang', subregionKey: null } };
@@ -97,10 +98,16 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         '../worldCanvas/worldLabels': { worldLabels },
         './layerLegend.module.scss': { default: {} },
     }) : { LayerLegend: () => null };
+    let navigatePoint: (target: SharedPointTarget) => void;
+    const navigateToPlanarPoint = t.mock.fn();
+    const findLayerPointLevel = t.mock.fn<typeof import('../src/model/region').findLayerPointLevel>(async () => pointLevel);
     const LayerSurface: typeof import('../src/components/surface/LayerSurface') = await importModule(t,
         new URL('../src/components/surface/LayerSurface.tsx', import.meta.url), {
             '@/locale': { preloadMapFonts: async () => {} },
-            '@/data/marker': { loadSubregionMarkers: async () => [] },
+            '@/data/marker': { findMarkerById: async () => null,
+                loadSubregionMarkers: async () => pointLevel ? [{ id: scope?.pointId ?? 'shared' }] : [] },
+            '@/services/map/navigation': { navigateToPlanarPoint,
+                registerSurfacePointNavigation(handler: typeof navigatePoint) { navigatePoint = handler; return () => {}; } },
             '@/data/map': { REGION_DICT: { Valley_4: { subregions: ['VL_5'] }, Wuling: { subregions: ['WL_2', 'WL_4', 'WL_11', 'WL_12'] } } },
             '@/store/layer': { resolveLayerMode: () => 'region' },
             '@/store/region': { default: { setState() {} } },
@@ -124,7 +131,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
                     prior?.levelId === 'map02' && prior.subregionKey === to.subregion && prior.sequence + 1 === sequence,
             },
             '../../model/region': {
-                indexedLayerDestination, isLayerLevel, loadRegionLandmark, findLayerPointLevel: async () => pointLevel,
+                indexedLayerDestination, isLayerLevel, loadRegionLandmark, findLayerPointLevel,
                 loadRegionIndex: async () => index,
                 loadRegion,
             },
@@ -198,7 +205,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     };
     return { clickMode, pressArea, loadWorld, finishManifest: () => finishManifest?.(), loadRegionLandmark, loadRegion, resolveLocatorTarget, legend, chrome: () => chrome!, canvas: () => canvas,
         onSelectView, onSyncRegionScope, world: () => world, gesture, physical, scene, getLayerLevelView, saveLayerView,
-        writeMapHistory };
+        writeMapHistory, navigatePoint: (target: SharedPointTarget) => navigatePoint(target), navigateToPlanarPoint, findLayerPointLevel };
 }
 
 test('switching regions with landmarks hidden skips the destination prefetch', async (t) => {
@@ -552,6 +559,28 @@ test('an explicit shared point keeps its resolved level and skips the saved came
     assert.equal(canvas().region?.level, exterior.level);
     assert.equal(canvas().pointId, 'shared');
     assert.equal(canvas().remembered, undefined);
+});
+
+test('a notification in an overview opens its exact interior scene with the requested comment', async (t) => {
+    const { navigatePoint, canvas, navigateToPlanarPoint } = await mountSurface(t, { layerMode: 'mesh', pointLevel: interior.level });
+    const target: SharedPointTarget = { regionKey: 'Wuling', subregionKey: 'WL_2', pointId: 'shared', content: { kind: 'comment', id: 'reply' } };
+    await act(async () => navigatePoint(target));
+    assert.equal(canvas().region?.level, interior.level);
+    assert.equal(canvas().navigation, target);
+    assert.equal(navigateToPlanarPoint.mock.callCount(), 0);
+});
+
+test('only the latest point without 3D coverage opens the planar map', async (t) => {
+    const { navigatePoint, findLayerPointLevel, navigateToPlanarPoint, onSelectView } = await mountSurface(t);
+    const old = Promise.withResolvers<string | undefined>();
+    findLayerPointLevel.mock.mockImplementationOnce(() => old.promise);
+    const target: SharedPointTarget = { regionKey: 'Valley_4', subregionKey: 'VL_5', pointId: 'latest', content: { kind: 'image', id: 'photo' } };
+    await act(async () => navigatePoint({ ...target, pointId: 'old' }));
+    await act(async () => navigatePoint(target));
+    await act(async () => old.resolve(undefined));
+    assert.deepEqual(onSelectView.mock.calls.map(({ arguments: args }) => args),
+        [['map', { regionKey: target.regionKey, subregionKey: target.subregionKey, pointId: target.pointId }]]);
+    assert.deepEqual(navigateToPlanarPoint.mock.calls.map(({ arguments: args }) => args), [[target]]);
 });
 
 test('an automatic snapshot remembers the visited level and recomputes default framing', async (t) => {

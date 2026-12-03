@@ -18,7 +18,7 @@ vi.mock('@/store/region', () => ({
 }));
 
 import { useMarkerStore } from '@/store/marker';
-import { navigateToMarkerId, navigateToSharedLocation, registerSharedPointMapCore } from './navigation';
+import { navigateToMarkerId, navigateToPlanarPoint, navigateToSharedLocation, registerSharedPointMapCore } from './navigation';
 
 let map: L.Map;
 let unregister: (() => void) | undefined;
@@ -55,6 +55,20 @@ it('navigates to a comment through the public marker navigation API', async () =
         markerId: '1',
         commentId: 'reply',
     }));
+});
+
+it('delivers a Layers fallback to the surviving planar core after a remount', async () => {
+    const flyTo = vi.spyOn(map, 'flyTo').mockImplementation(() => { map.fire('moveend'); return map; });
+    const core = {
+        map, switchRegion: () => Promise.resolve(true), switchLayer: () => Promise.resolve(),
+        markerLayer: { markerDataDict: { '1': point }, filterMarker() {}, ensureMarkerVisible: () => Promise.resolve(), startMarkerPulse() {} },
+    } as unknown as MapCore;
+    navigateToPlanarPoint({ regionKey: 'Valley_4', subregionKey: 'sub', pointId: '1', content: { kind: 'image', id: 'photo' } });
+    const unmount = registerSharedPointMapCore({ ...core } as MapCore);
+    unmount();
+    unregister = registerSharedPointMapCore(core);
+    await waitFor(() => expect(flyTo).toHaveBeenCalledOnce());
+    expect(useMarkerStore.getState().imageOpenRequest).toMatchObject({ markerId: '1', imageId: 'photo' });
 });
 
 it('emits distinct requests for repeated targets and clears them on marker selection', () => {
