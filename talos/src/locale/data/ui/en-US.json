@@ -87,6 +87,7 @@
       "emojiPicker": "Choose an emoji",
       "spoilerHidden": "Click to reveal spoiler content",
       "spoilerRevealed": "You can't handle the truth!",
+      "goToHost": "Go to {host}",
       "placeholder": "Type something?",
       "submit": "Submit",
       "actions": "Comment actions",

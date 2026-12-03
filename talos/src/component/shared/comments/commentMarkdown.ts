@@ -6,6 +6,7 @@ export type CommentInlineNode =
     | string
     | { type: 'emoji'; id: string; url: string }
     | { type: 'format'; format: CommentFormat; children: CommentInlineNode[] }
+    | { type: 'autolink'; href: string; host: string }
     | { type: 'link'; href: string; children: CommentInlineNode[] };
 
 export type CommentSourceNode =
@@ -71,7 +72,39 @@ const isSafeLink = (href: string): boolean => {
     }
 };
 
-const parseInline = (source: string, depth = 0): CommentInlineNode[] => {
+const matchAutolink = (source: string, start: number) => {
+    if (start > 0 && /[\w/]/.test(source[start - 1])) return;
+    const match = /^https?:\/\/[^\s<>"`\\|。，、；！？：…（）【】「」『』《》]+/i.exec(source.slice(start));
+    if (!match) return;
+
+    // Leave surrounding prose punctuation in the comment, but keep balanced
+    // brackets in URLs such as Wikipedia article paths and IPv6 addresses.
+    let parens = 0;
+    let brackets = 0;
+    for (const character of match[0]) {
+        if (character === '(') parens += 1;
+        if (character === ')') parens -= 1;
+        if (character === '[') brackets += 1;
+        if (character === ']') brackets -= 1;
+    }
+    let end = match[0].length;
+    while (end > 0) {
+        const last = match[0][end - 1];
+        if (last === ')' && parens < 0) parens += 1;
+        else if (last === ']' && brackets < 0) brackets += 1;
+        else if (!/[.,!?;:']/u.test(last)) break;
+        end -= 1;
+    }
+    const href = match[0].slice(0, end);
+    try {
+        const { host } = new URL(href);
+        return { type: 'autolink', href, host } as const;
+    } catch {
+        return;
+    }
+};
+
+const parseInline = (source: string, depth = 0, allowLinks = true): CommentInlineNode[] => {
     if (depth > 16) return [source];
 
     const nodes: CommentInlineNode[] = [];
@@ -102,7 +135,7 @@ const parseInline = (source: string, depth = 0): CommentInlineNode[] => {
             }
         }
 
-        if (character === '[') {
+        if (allowLinks && character === '[') {
             const labelEnd = source.indexOf('](', cursor + 1);
             const urlEnd = labelEnd < 0 ? -1 : source.indexOf(')', labelEnd + 2);
             if (labelEnd > cursor + 1 && urlEnd > labelEnd + 2) {
@@ -112,11 +145,21 @@ const parseInline = (source: string, depth = 0): CommentInlineNode[] => {
                     nodes.push({
                         type: 'link',
                         href,
-                        children: parseInline(source.slice(cursor + 1, labelEnd), depth + 1),
+                        children: parseInline(source.slice(cursor + 1, labelEnd), depth + 1, false),
                     });
                     cursor = urlEnd + 1;
                     continue;
                 }
+            }
+        }
+
+        if (allowLinks && (character === 'h' || character === 'H')) {
+            const link = matchAutolink(source, cursor);
+            if (link) {
+                flushText();
+                nodes.push(link);
+                cursor += link.href.length;
+                continue;
             }
         }
 
@@ -134,7 +177,7 @@ const parseInline = (source: string, depth = 0): CommentInlineNode[] => {
                 format,
                 children: format === 'code'
                     ? [source.slice(cursor + token.length, closing)]
-                    : parseInline(source.slice(cursor + token.length, closing), depth + 1),
+                    : parseInline(source.slice(cursor + token.length, closing), depth + 1, allowLinks),
             });
             cursor = closing + token.length;
             matchedFormat = true;

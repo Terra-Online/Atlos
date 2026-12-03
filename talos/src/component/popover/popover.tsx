@@ -18,6 +18,7 @@ interface Props extends Position {
     visible?: boolean;
     trigger?: 'hover' | 'press';
     variant?: 'text' | 'image';
+    wrap?: boolean;
 }
 
 type TriggerProps = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> };
@@ -114,6 +115,7 @@ export default function PopoverTooltip({
     visible,
     trigger = 'hover',
     variant = 'text',
+    wrap = false,
 }: Props) {
     const id = useId();
     const triggerRef = useRef<HTMLElement | null>(null);
@@ -298,7 +300,7 @@ export default function PopoverTooltip({
                     id={id}
                     role="tooltip"
                     popover="manual"
-                    className={`${styles.popoverTooltip} ${variant === 'image' ? styles.imgInner : styles.txtInner}`}
+                    className={`${styles.popoverTooltip} ${variant === 'image' ? styles.imgInner : styles.txtInner}${wrap ? ` ${styles.wrap}` : ''}`}
                 >
                     {content}
                 </span>

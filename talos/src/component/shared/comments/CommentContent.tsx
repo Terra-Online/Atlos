@@ -5,6 +5,13 @@ import styles from './CommentContent.module.scss';
 import { commentEmojiToken } from '@/component/shared/comments/emojiData';
 import { parseCommentContent, type CommentInlineNode } from '@/component/shared/comments/commentMarkdown';
 
+const MAX_VISIBLE_URL_LENGTH = 25;
+
+const LinkLabel = ({ host }: { host: string }) => {
+    const tUI = useTranslateUI();
+    return (tUI('detail.comments.goToHost') || 'Go to {host}').replace('{host}', host);
+};
+
 const Spoiler = ({ children }: { children: ReactNode }) => {
     const tUI = useTranslateUI();
     const [revealed, setRevealed] = useState(false);
@@ -61,17 +68,22 @@ const renderNodes = (nodes: CommentInlineNode[]) => nodes.map((node, index) => {
             />
         );
     }
-    if (node.type === 'link') {
+    if (node.type === 'link' || node.type === 'autolink') {
+        const label = node.type === 'link' ? renderNodes(node.children)
+            : node.href.length > MAX_VISIBLE_URL_LENGTH ? <LinkLabel host={node.host} /> : node.href;
         return (
-            <a
+            <PopoverTooltip
                 key={`link-${index}`}
-                className={styles.commentMarkdownLink}
-                href={node.href}
-                target="_blank"
-                rel="noopener noreferrer nofollow"
+                content={node.href}
+                placement="bottom"
+                anchor="first-line"
+                gap={6}
+                wrap
             >
-                {renderNodes(node.children)}
-            </a>
+                <a className={styles.commentMarkdownLink} href={node.href} target="_blank" rel="noopener noreferrer nofollow">
+                    {label}
+                </a>
+            </PopoverTooltip>
         );
     }
 
