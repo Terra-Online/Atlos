@@ -69,6 +69,17 @@ it.each([false, true])('keeps binder/selector/filter-list selection consistent i
     expect(second.getAttribute('data-active')).toBe('false');
 });
 
+it('keeps complete binders when balancing would only move one row', () => {
+    const common = enemyBinder('Common', 0, 10);
+    const items = [common, enemyBinder('Elite', 10, 6), enemyBinder('Champion', 16, 1)];
+    const { container } = render(<BinderColumns items={items} />);
+    const [left, right] = container.querySelectorAll('[data-binder-column]');
+
+    expect(container.querySelector('[data-binder-continuation]')).toBeNull();
+    expect(childColumnKeys(left)).toEqual([common.children.map(child => child.typeInfo.key)]);
+    expect(childColumnKeys(right)).toEqual(items.slice(1).map(item => item.children.map(child => child.typeInfo.key)));
+});
+
 it('stacks short binders above the continuation and keeps one header in charge of both fragments', () => {
     const long = enemyBinder('Common', 0, 15);
     const short = [binder, enemyBinder('Elite', 15, 1), enemyBinder('Champion', 16, 1)];

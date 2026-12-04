@@ -185,6 +185,7 @@
     position: relative;
     border-radius: 0 0 3px 3px;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 0fr;
     transition: grid-template-rows 0.4s $standard-curve;
     &.expanded {
@@ -250,7 +251,28 @@
 }
 
 .binderIndex {
+    --binder-tab-width: 5.5rem;
+
+    container-type: inline-size;
+    inline-size: calc(var(--binder-tab-width) * var(--segment-count) + 2 * var(--segment-padding) + 2px);
+    max-inline-size: 100%;
+    margin-inline: auto;
     margin-block-end: 0.75rem;
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-size: 0.875rem;
+    font-weight: 500;
+    font-variant-caps: small-caps;
     line-height: 1.2;
+    text-transform: capitalize;
+
+    > label {
+        padding-inline: clamp(.1rem, calc(100cqi / var(--segment-count) - 5.15rem), .35rem);
+
+        > span {
+            min-inline-size: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+    }
 }

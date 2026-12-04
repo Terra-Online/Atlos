@@ -422,6 +422,7 @@ $transition-speed: 0.3s;
 }
 .binderColumn {
     min-width: 0;
+    container: binder-column / inline-size;
 }
 .remainingSection {
     display: grid;

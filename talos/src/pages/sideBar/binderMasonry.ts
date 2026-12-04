@@ -36,7 +36,9 @@ export function computeBinderColumns(items: readonly BinderItem[]): Section[][] 
     const difference = heights[taller] - heights[shorter];
     const tailSize = Math.min(longest.rows.length - 1,
         Math.round((difference - groupSpacing - childrenPadding) / (2 * rowHeight)));
-    if (tailSize < 1) return columns;
+    // A single orphaned row is harder to associate with the group than a small
+    // difference between the column heights.
+    if (tailSize < 2) return columns;
 
     const tail = longest.rows.slice(-tailSize);
     longest.rows = longest.rows.slice(0, -tailSize);

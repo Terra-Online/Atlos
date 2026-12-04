@@ -85,6 +85,54 @@ for (const width of [500, 320]) {
     });
 }
 
+test('TEST-BROWSER-MAIN-BINDER-002 narrowing the sidebar keeps both Binder columns and all sort tabs reachable', async ({ page }) => {
+    await page.setViewportSize({ width: 1920, height: 650 });
+    await page.addInitScript(() => {
+        localStorage.setItem('ui-prefs', JSON.stringify({ state: {
+            sidebarOpen: true, sidebarWidthV2: 500, prefsSidebarEnabled: true,
+            markFilterExpanded: { mob: true },
+        }, version: 1 }));
+    });
+    await page.goto('/?r=WL');
+    const category = page.locator('[data-sidebar-layout="desktop"] [data-category="mob"]');
+    const faction = category.getByRole('radio', { name: 'Faction', exact: true });
+    await expect(category.getByRole('radio', { name: 'Drops', exact: true })).toBeChecked();
+    const layout = () => category.evaluate(element => {
+        const card = element.getBoundingClientRect();
+        const tabs = element.querySelector('[role="radiogroup"]');
+        const columns = [...element.querySelectorAll('[data-binder-column]')];
+        const tab = tabs.querySelector('label');
+        const groupHeader = element.querySelector('[data-binder-keys]');
+        return {
+            columns: columns.length,
+            fits: [tabs, ...columns].every(node => {
+                const rect = node.getBoundingClientRect();
+                return rect.width > 0 && rect.left >= card.left - 1 && rect.right <= card.right + 1;
+            }),
+            tabWidth: tab.getBoundingClientRect().width,
+            padding: parseFloat(getComputedStyle(tab).paddingInlineStart),
+            stackedHeader: getComputedStyle(groupHeader).gridTemplateAreas.includes('"icon stat"'),
+        };
+    });
+    const wide = await layout();
+    await page.locator('.app').evaluate(element => element.style.setProperty('--sidebar-width', '300px'));
+    const narrow = await layout();
+    expect(wide.stackedHeader).toBe(false);
+    expect(narrow).toMatchObject({ columns: 2, fits: true, stackedHeader: true });
+    expect(narrow.tabWidth).toBeLessThan(wide.tabWidth);
+    expect(narrow.padding).toBeLessThan(wide.padding);
+    const factionLabel = faction.locator('..').locator('span');
+    await expect(factionLabel).toHaveCSS('font-variant-caps', 'small-caps');
+    await expect(factionLabel).toHaveCSS('white-space', 'nowrap');
+    await expect(factionLabel).toHaveCSS('text-overflow', 'ellipsis');
+
+    await faction.check();
+    await expect(faction).toBeChecked();
+    await expect(category.locator('[data-binder-id^="faction:"]').first()).toBeAttached();
+    await expect(category.locator('[data-binder-id^="drop:"]')).toHaveCount(0);
+    expect(await layout()).toMatchObject({ columns: 2, fits: true });
+});
+
 test('TEST-BROWSER-MAIN-SEARCH-001 Enter retains the document, query, filters and active point', async ({ page }, testInfo) => {
     await mainReady(page);
     const search = page.locator('[data-search-input="true"]');

@@ -103,7 +103,7 @@ it.each([false, true])('switches independent indexes without changing filters or
     expect(archives.getByText('1/2')).toBeTruthy();
     expect(data.fontRuns.mock.lastCall?.[0].find(run => run.localized === 'game')?.text)
         .toContain('markerType.researchId.research_001');
-    expect(data.fontRuns.mock.lastCall?.[0].find(run => run.localized === 'ui')?.text)
+    expect(data.fontRuns.mock.lastCall?.[0].find(run => run.localized === 'ui' && run.faces.includes('h'))?.text)
         .toContain('markFilter.index.faction');
 
     fireEvent.click(option(mob, 'tier'));

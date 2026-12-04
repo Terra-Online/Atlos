@@ -214,7 +214,7 @@ const MarkFilter = ({
             data-category={dataCategory} // Added data-category attribute for UserGuide selection
             data-filter-variant={variant}
             className={containerClassName}
-            layout
+            layout="position"
             onLayoutAnimationComplete={() => windowStore?.measure(true)}
             layoutDependency={`${effectiveExpanded}:${isEmpty}:${itemCount}:${orderIndex}:${columns}:${binderIndex}:${reorderable}:${variant}:${title}:${layoutVersion}`}
             style={{ y, zIndex: isSelfDragging ? 1000 : 1, order: reorderable ? (isEmpty ? 1001 : 1) + orderIndex : -1, touchAction: 'pan-y' }}

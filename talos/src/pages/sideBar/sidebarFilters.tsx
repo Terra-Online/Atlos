@@ -49,12 +49,13 @@ export const SidebarFilters = memo(function SidebarFilters({ preparedCount, colu
             ...[...model.binders.values()].filter(({ group }) => group.types.some(type => (model.selectors.get(type.key)?.count.total ?? 0) > 0)).map(item => item.name),
         ].join(''), localized: 'game' as const },
         { faces: ['m' as const], text: order.map(category => String(game(`markerType.category.${category}`))).join(''), localized: 'game' as const },
+        { faces: ['h' as const, 'm' as const], text: [...indexOptions.values()]
+            .flatMap(options => options.map(option => option.label)).join(''), localized: 'ui' as const },
         { faces: ['m' as const], text: [
             ...VERSION_NEW_FILTER_GROUPS.map(group => String(t(group.titleKey))),
-            ...[...indexOptions.values()].flatMap(options => options.map(option => option.label)),
-            indexLabel, String(t('markFilter.archiveHub')), '0123456789/',
+            String(t('markFilter.archiveHub')), '0123456789/',
         ].join(''), localized: 'ui' as const },
-    ], [model, game, t, indexLabel, indexOptions]);
+    ], [model, game, t, indexOptions]);
     const fontRef = useFontRegion(fontRuns);
     const isCJK = /^(zh|ja|ko)(-|$)/i.test(locale);
     const renderRows = (items: SelectorItem[]) => <SelectorRows items={items} columns={columns} renderItem={(item, index, style) => <MarkSelector key={item.typeInfo.key} item={item} style={style} index={index} />} />;
@@ -83,10 +84,9 @@ export const SidebarFilters = memo(function SidebarFilters({ preparedCount, colu
                 itemCount={items.length + binders.reduce((count, item) => count + 1 + (item.collapseChildren ? 0 : item.children.length), 0)} initialEmpty={typeKeys.length === 0}
                 typeKeys={typeKeys}>
                 {binderData && options ? <>
-                    <div className={filterStyles.binderIndex}>
-                        <SegmentedControl options={options} value={binderData.sharedKey} aria-label={`${indexLabel} (${title})`}
-                            onChange={value => setSelectedIndexes(previous => ({ ...previous, [category]: value }))} />
-                    </div>
+                    <SegmentedControl className={filterStyles.binderIndex} options={options} value={binderData.sharedKey}
+                        aria-label={`${indexLabel} (${title})`}
+                        onChange={value => setSelectedIndexes(previous => ({ ...previous, [category]: value }))} />
                     {binders.length > 0 && <BinderColumns items={binders} />}
                     {items.length > 0 && <div className={styles.remainingSection} style={{ gridTemplateColumns: `var(--mark-filter-columns, repeat(${columns}, minmax(0, 1fr)))` }}>
                         {renderRows(items)}

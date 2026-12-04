@@ -208,6 +208,27 @@
     }
 }
 
+@container binder-column (inline-size < 9rem) {
+    .binderItem:not(.textHeader) {
+        grid-template-columns: 2.25rem minmax(0, 1fr);
+        grid-template-areas: 'icon name' 'icon stat';
+        transform: none;
+
+        .binderIcon img {
+            width: 2rem;
+            height: 2rem;
+        }
+        .binderName {
+            align-self: end;
+            white-space: nowrap;
+        }
+        .binderStat {
+            align-self: start;
+            padding-left: 0;
+        }
+    }
+}
+
 .binderChildren {
     position: relative;
     z-index: 1;
