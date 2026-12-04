@@ -21,7 +21,7 @@ vi.mock('@main/component/shared/language/language', async () => {
 
 beforeEach(() => { installResizeObserver(); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
-it('loads language only on click, lets the pending dialog close, and commits to the independent hub catalog after reopening', async () => {
+it('loads language without an interim dialog and commits to the hub catalog after reopening', async () => {
     let release!: () => void;
     runtime.pending = new Promise<void>((resolve) => { release = resolve; });
     const refresh = vi.fn();
@@ -36,7 +36,9 @@ it('loads language only on click, lets the pending dialog close, and commits to 
     expect(runtime.toggle).toHaveBeenCalledOnce();
     await flush(() => { fireEvent.click(screen.getByRole('button', { name: 'headbar.language' })); });
     await vi.waitFor(() => expect(runtime.load).toHaveBeenCalledOnce());
-    expect(screen.getByRole('status').textContent).toBe('common.loading');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'headbar.language' }).disabled).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
     await flush(release);
     expect(screen.queryByText('Choose Japanese')).toBeNull();

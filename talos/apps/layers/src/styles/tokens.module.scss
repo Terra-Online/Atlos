@@ -9,8 +9,6 @@ $water-lift-night: palette.$primary-accent-3;
 $bridge-day: palette.$grey-1;
 $bridge-night: palette.$white-2;
 
-$map-ink-day: #253837;
-$map-ink-night: #e7eeea;
 $portal-corner-day: #252f34;
 $portal-ink-day: #232a2c;
 $portal-ink-night: color.mix(palette.$white-1, palette.$white-2);
@@ -84,8 +82,5 @@ $cursor-accent: #ffcb4c;
 }
 
 @mixin map-ink {
-    --map-ink: #{$map-ink-day};
     color: var(--map-ink);
-
-    :global([data-theme='dark']) & { --map-ink: #{$map-ink-night}; }
 }

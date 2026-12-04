@@ -1,5 +1,6 @@
 import IconButton from '@/component/button/IconButton';
-import { useRetryImport } from '@/lib/dom/useRetryImport';
+import { EntryButton } from '@/component/button/EntryButton';
+import { useModuleImport, withModuleRecovery } from '@/lib/dom/useRetryImport';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import Modal from '@/component/modal/modal';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -46,8 +47,8 @@ interface LocatorButtonProps {
     isSidebarOpen?: boolean;
 }
 
-const loadBinding = () => import('@/pages/locator/LocationBinding');
-const loadConfig = () => import('@/pages/locator/LocationConfig');
+const loadBinding = withModuleRecovery(() => import('@/pages/locator/LocationBinding'));
+const loadConfig = withModuleRecovery(() => import('@/pages/locator/LocationConfig'));
 
 const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSidebarOpen = false }) => {
     const t = useTranslateUI();
@@ -66,8 +67,12 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     const [bindingMounted, setBindingMounted] = useState(false);
     const [configOpen, setConfigOpen] = useState(false);
     const [configMounted, setConfigMounted] = useState(false);
-    const LocationBinding = useRetryImport(loadBinding, bindingOpen)?.default;
-    const LocationConfig = useRetryImport(loadConfig, configOpen)?.default;
+    const { value: bindingModule, failed: bindingUnavailable } = useModuleImport(loadBinding, bindingOpen);
+    const { value: configModule, failed: configUnavailable } = useModuleImport(loadConfig, configOpen);
+    const LocationBinding = bindingModule?.default;
+    const LocationConfig = configModule?.default;
+    const dialogLoading = (bindingOpen && !LocationBinding && !bindingUnavailable) ||
+        (configOpen && !LocationConfig && !configUnavailable);
     const [mobileExpanded, setMobileExpanded] = useState(false);
     const [pendingAfterLogin, setPendingAfterLogin] = useState(false);
     const [actionPending, setActionPending] = useState(false);
@@ -204,6 +209,15 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
         }
     }, [configOpen]);
 
+    useEffect(() => {
+        if (!dialogLoading) return;
+        const cancel = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') { setBindingOpen(false); setConfigOpen(false); }
+        };
+        document.addEventListener('keydown', cancel);
+        return () => document.removeEventListener('keydown', cancel);
+    }, [dialogLoading]);
+
     const startSession = useCallback(() => {
         if (activationController.current) return;
         const controller = new AbortController();
@@ -313,11 +327,11 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
 
     const Icon = resolveIcon(viewMode);
 
-    const pendingModal = (bindingOpen && !LocationBinding) || (configOpen && !LocationConfig) ? (
+    const unavailableModal = bindingUnavailable || configUnavailable ? (
         <Modal open size={variant === 'mobile' ? 'full' : 'l'} onChange={(next) => {
             if (!next) { setBindingOpen(false); setConfigOpen(false); }
         }}>
-            <p role="status">{t('common.loading')}</p>
+            <EntryButton label={t('common.reloadPage')} onClick={() => window.location.reload()} />
         </Modal>
     ) : null;
 
@@ -355,7 +369,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
                         <ConfigIcon />
                     </button>
                 </div>
-                {pendingModal}
+                {unavailableModal}
                 {bindingMounted && LocationBinding && (
                     <ErrorBoundary resetKeys={[bindingOpen, configOpen]}>
                         <LocationBinding
@@ -438,7 +452,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
                     </div>
                 </PopoverTooltip>
             </div>
-            {pendingModal}
+            {unavailableModal}
             {bindingMounted && LocationBinding && (
                 <ErrorBoundary resetKeys={[bindingOpen, configOpen]}>
                     <LocationBinding

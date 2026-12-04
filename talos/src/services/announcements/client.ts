@@ -296,7 +296,7 @@ const normalizeAnnouncementLatestMeta = (raw: unknown): AnnouncementLatestMeta |
     };
 };
 
-export const fetchAnnouncementLatestMeta = async (locale?: string): Promise<AnnouncementLatestMeta | null> => {
+export const fetchAnnouncementLatestMeta = async (locale?: string, signal?: AbortSignal): Promise<AnnouncementLatestMeta | null> => {
     const currentLocale = docsLocale(locale);
     const localeCandidates: ApiLocale[] = currentLocale === 'en' ? ['en'] : [currentLocale, 'en'];
     const bases = getAnnouncementApiBases();
@@ -307,6 +307,7 @@ export const fetchAnnouncementLatestMeta = async (locale?: string): Promise<Anno
                 const response = await fetch(toLatestApiUrl(base, targetLocale), {
                     method: 'GET',
                     headers: { Accept: 'application/json' },
+                    signal,
                 });
                 if (!response.ok) continue;
 
@@ -327,7 +328,7 @@ export const fetchAnnouncementLatestMeta = async (locale?: string): Promise<Anno
 export const fetchAnnouncements = async (
     locale?: string,
     version?: string,
-    options?: { throwOnUnavailable?: boolean },
+    options?: { throwOnUnavailable?: boolean; signal?: AbortSignal },
 ): Promise<AnnouncementApiItem[]> => {
     const currentLocale = docsLocale(locale);
     const localeCandidates: ApiLocale[] = currentLocale === 'en' ? ['en'] : [currentLocale, 'en'];
@@ -340,6 +341,7 @@ export const fetchAnnouncements = async (
                 const response = await fetch(toApiUrl(base, targetLocale, version), {
                     method: 'GET',
                     headers: { Accept: 'application/json' },
+                    signal: options?.signal,
                 });
                 if (!response.ok) continue;
 

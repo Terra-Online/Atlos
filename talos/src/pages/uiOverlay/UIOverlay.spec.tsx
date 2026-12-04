@@ -7,7 +7,7 @@ import type { NotificationUnreadCounts } from '@/services/notifications/client';
 import { installResizeObserver } from '../../../test-support/browser';
 type PanelProps = { open: boolean; onClose: () => void; onUnreadChange?: (counts: NotificationUnreadCounts) => void };
 const state = vi.hoisted(() => ({ mobile: false, pip: false, suppress: false, unread: false, checked: true, account: vi.fn(), initTheme: vi.fn(), cleanupTheme: vi.fn(), toggleTheme: vi.fn(), t: (key: string) => key,
-    updateUnread: null as ((counts: NotificationUnreadCounts) => void) | null }));
+    modulePending: undefined as Promise<void> | undefined, updateUnread: null as ((counts: NotificationUnreadCounts) => void) | null }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => state.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update: () => {}, stop: () => {} }) }));
 vi.mock('@/platform/device', async (original) => ({
@@ -25,7 +25,10 @@ vi.mock('./useAnnFlow', async () => {
 vi.mock('@/component/shared/language/language', () => ({ default: ({ open, onClose }: PanelProps) => open ? <section role="dialog" aria-label="Language"><button onClick={onClose}>Close language</button></section> : null }));
 vi.mock('@/pages/notify/notify', () => ({ default: ({ open, onClose, onUnreadChange }: PanelProps) => { state.updateUnread = onUnreadChange ?? null; return open ? <section role="dialog" aria-label="Notifications"><button onClick={onClose}>Close notifications</button></section> : null; } }));
 vi.mock('@/pages/settings/settings', () => ({ default: ({ open, onClose }: PanelProps) => open ? <section role="dialog" aria-label="Settings"><button onClick={onClose}>Close settings</button></section> : null }));
-vi.mock('@/pages/announcement/announcement', () => ({ default: ({ open, onClose }: PanelProps) => open ? <section role="dialog" aria-label="Announcements"><button onClick={onClose}>Close announcements</button></section> : null }));
+vi.mock('@/pages/announcement/announcement', async () => {
+    await state.modulePending;
+    return { default: ({ open, onClose }: PanelProps) => open ? <section role="dialog" aria-label="Announcements"><button onClick={onClose}>Close announcements</button></section> : null };
+});
 vi.mock('@/pages/regSwitch/regSwitch', () => ({ RegionContainer: () => <div data-testid="region-control" /> }));
 vi.mock('@/component/layerSwitch/layerSwitch', () => ({ LayerSwitch: () => null }));
 vi.mock('@/pages/locator', () => ({ LocatorButton: ({ variant }: { variant: string }) => <div data-testid={`locator-${variant}`} /> }));
@@ -36,7 +39,7 @@ vi.mock('@/pages/filterList/filterList.desktop', () => ({ default: () => <div da
 vi.mock('@/pages/scopeIndicator/ScopeIndicator', () => ({ default: () => null }));
 vi.mock('@/pages/scale/scale', () => ({ default: () => null }));
 const prefs = useUiPrefsStore.getState(), auth = useAuthStore.getState();
-beforeEach(() => { vi.clearAllMocks(); installResizeObserver(); state.mobile = false; state.pip = false; state.suppress = false; state.unread = false; state.checked = true; state.updateUnread = null; useUiPrefsStore.setState({ isUserGuideOpen: false, announcementFlowReady: false }); useAuthStore.setState({ sessionUser: null }); });
+beforeEach(() => { vi.clearAllMocks(); installResizeObserver(); state.mobile = false; state.pip = false; state.suppress = false; state.unread = false; state.checked = true; state.modulePending = undefined; state.updateUnread = null; useUiPrefsStore.setState({ isUserGuideOpen: false, announcementFlowReady: false }); useAuthStore.setState({ sessionUser: null }); });
 afterEach(() => { cleanup(); useUiPrefsStore.setState(prefs, true); useAuthStore.setState(auth, true); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const click = async (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); await Promise.resolve(); });
 
@@ -50,6 +53,24 @@ it('opens panels through real headbar controls, clears them on UI hide and keeps
     expect(screen.getByTestId('desktop-detail').closest('[inert]')).toBeTruthy();
     view.rerender(<UIOverlay isSidebarOpen visible={false} showVisibilityControl={false} />);
     expect(screen.queryByRole('button', { name: /headbar.hideUI/ })).toBeNull();
+});
+
+it('opens the announcement only after the list and the dialog module are ready', async () => {
+    let release!: () => void;
+    state.modulePending = new Promise<void>((resolve) => { release = resolve; });
+    state.checked = false;
+    const view = render(<UIOverlay isSidebarOpen={false} userGuideReady />);
+    await click('headbar.announcement');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'headbar.announcement' }).disabled).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(useUiPrefsStore.getState().isAnnouncementOpen).toBe(false);
+
+    await act(async () => { release(); await vi.dynamicImportSettled(); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    state.checked = true;
+    view.rerender(<UIOverlay isSidebarOpen={false} userGuideReady />);
+    expect(screen.getByRole('dialog', { name: 'Announcements' })).toBeTruthy();
+    expect(useUiPrefsStore.getState().isAnnouncementOpen).toBe(true);
 });
 
 it('waits for detailed guide readiness before automatically opening an unread announcement once', async () => {

@@ -51,24 +51,29 @@ interface UseAnnouncementFlowResult {
     hasUnreadAnnouncement: boolean;
     setHasUnreadAnnouncement: Dispatch<SetStateAction<boolean>>;
     announcementChecked: boolean;
+    announcementUnavailable: boolean;
+    retryAnnouncements: () => void;
 }
 
 export const useAnnouncementFlow = (locale?: string): UseAnnouncementFlowResult => {
     const [announcements, setAnnouncements] = useState<AnnouncementApiItem[]>([]);
     const [hasUnreadAnnouncement, setHasUnreadAnnouncement] = useState(false);
-    const [announcementChecked, setAnnouncementChecked] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const [completed, setCompleted] = useState<{ locale?: string; attempt: number; unavailable: boolean }>();
+    const checked = completed?.attempt === attempt && completed.locale === locale;
 
     useEffect(() => {
         let cancelled = false;
-        setAnnouncementChecked(false);
 
         const checkUnread = async () => {
             const debugMode = getAnnouncementDebugMode();
             const cache = getAnnouncementLocaleCache(locale);
             const cachedAnnouncements = cache.body ?? [];
+            const signal = AbortSignal.timeout(12000);
+            let unavailable = false;
 
             try {
-                const latestMeta = await fetchAnnouncementLatestMeta(locale);
+                const latestMeta = await fetchAnnouncementLatestMeta(locale, signal);
                 if (cancelled) return;
 
                 const remoteLatestId = latestMeta?.latestId ?? null;
@@ -83,7 +88,7 @@ export const useAnnouncementFlow = (locale?: string): UseAnnouncementFlowResult 
 
                 let data = cachedAnnouncements;
                 if (!canUseCachedBody) {
-                    data = await fetchAnnouncements(locale, remoteVersion, { throwOnUnavailable: true });
+                    data = await fetchAnnouncements(locale, remoteVersion, { throwOnUnavailable: true, signal });
                     if (cancelled) return;
 
                     setAnnouncementLocaleCache(locale, {
@@ -100,6 +105,7 @@ export const useAnnouncementFlow = (locale?: string): UseAnnouncementFlowResult 
             } catch (error) {
                 if (cancelled) return;
 
+                unavailable = cachedAnnouncements.length === 0;
                 setAnnouncements(cachedAnnouncements);
                 const latestItem = cachedAnnouncements[0];
                 const cachedLatestId = latestItem?.id ?? cache.latestId ?? null;
@@ -107,7 +113,7 @@ export const useAnnouncementFlow = (locale?: string): UseAnnouncementFlowResult 
                 console.error('Failed to check announcements:', error);
             } finally {
                 if (!cancelled) {
-                    setAnnouncementChecked(true);
+                    setCompleted({ locale, attempt, unavailable });
                 }
             }
         };
@@ -117,12 +123,14 @@ export const useAnnouncementFlow = (locale?: string): UseAnnouncementFlowResult 
         return () => {
             cancelled = true;
         };
-    }, [locale]);
+    }, [locale, attempt]);
 
     return {
         announcements,
-        hasUnreadAnnouncement,
+        hasUnreadAnnouncement: checked && hasUnreadAnnouncement,
         setHasUnreadAnnouncement,
-        announcementChecked,
+        announcementChecked: checked,
+        announcementUnavailable: checked && completed.unavailable,
+        retryAnnouncements: () => setAttempt((value) => value + 1),
     };
 };

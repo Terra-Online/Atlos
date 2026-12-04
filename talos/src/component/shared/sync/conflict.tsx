@@ -210,9 +210,7 @@ const SyncConflictModal: React.FC<SyncConflictModalProps> = ({
                     ))}
                 </div>
 
-                {hasMapPoints && loadedMarkers === null ? (
-                    <div role="status">{t('common.loading')}</div>
-                ) : <RegionCountTable
+                {(!hasMapPoints || loadedMarkers !== null) && <RegionCountTable
                     subregions={subregions}
                     aCounts={aCounts}
                     bCounts={bCounts}

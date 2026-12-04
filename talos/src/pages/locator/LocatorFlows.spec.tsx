@@ -393,12 +393,13 @@ it('retains a known role while status fails and retries until a current status s
     expect(api.cache).toHaveBeenCalledWith('fixture-user', binding);
 });
 
-it('keeps unknown status loading and cancels its retry when configuration closes', async () => {
+it('does not show a binding card for unknown status and cancels its retry when configuration closes', async () => {
     api.roles.mockRejectedValueOnce(new Error('Role catalog unavailable'));
     api.status.mockRejectedValue(new Error('offline'));
     const view = render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
     await act(async () => { await Promise.resolve(); });
-    expect(screen.getByText('common.loading')).toBeTruthy();
+    expect(screen.queryByText('common.loading')).toBeNull();
+    expect(screen.getByRole('dialog').querySelector(`.${styles.roleCard}`)).toBeNull();
     view.rerender(<LocationConfig open={false} onClose={vi.fn()} onChangeBinding={vi.fn()} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(2400); });
     expect(api.status).toHaveBeenCalledOnce();
@@ -421,6 +422,33 @@ const clickAndFlush = (name: string | RegExp) => act(() => {
     return Promise.resolve();
 });
 const settleRoles = () => act(async () => { await Promise.resolve(); });
+
+it('disables the refresh button without replacing its label during role requests', async () => {
+    const pendingRoles = deferred<EFRolesResponse>();
+    const pendingRefresh = deferred<Awaited<ReturnType<typeof refreshEFRoles>>>();
+    primeCachedBinding(binding);
+    api.roles.mockReturnValueOnce(pendingRoles.promise);
+    api.refresh.mockReturnValueOnce(pendingRefresh.promise);
+    render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
+
+    const refresh = () => screen.getByRole<HTMLButtonElement>('button', { name: 'locator.roles.refresh' });
+    const expectBusy = () => {
+        expect(refresh().disabled).toBe(true);
+        expect(refresh().getAttribute('aria-busy')).toBe('true');
+        expect(screen.queryByText('common.loading')).toBeNull();
+        expect(screen.getByText('Bound role')).toBeTruthy();
+    };
+    expectBusy();
+
+    await act(async () => { pendingRoles.resolve(roleList); await pendingRoles.promise; });
+    expect(refresh().disabled).toBe(false);
+    fireEvent.click(refresh());
+    expectBusy();
+    expect(screen.getByText('China character')).toBeTruthy();
+
+    await act(async () => { pendingRefresh.resolve({ ...roleList, results: [] }); await pendingRefresh.promise; });
+    expect(refresh().disabled).toBe(false);
+});
 
 it.each([0, 1, 2])('shows %s saved roles as separate original cards in tracking settings', async (count) => {
     const authorize = vi.fn();
@@ -644,6 +672,8 @@ it.each(['settles in the dialog', 'outlives the dialog', 'outlives the OEM sessi
     switched.mockClear();
     click(/China character/);
     expect(api.switchRole).toHaveBeenCalledExactlyOnceWith({ provider: 'skland', roleId: chinaRole.roleId, serverId: 2, expectedVersion: 3 });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /China character/ }).disabled).toBe(true);
+    expect(screen.queryByText('common.loading')).toBeNull();
 
     for (const label of ['locator.roles.refresh', 'locator.binding.changeBinding']) {
         const button = screen.getByRole<HTMLButtonElement>('button', { name: label });

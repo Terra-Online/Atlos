@@ -580,7 +580,8 @@
   },
   "announcement": {
     "title": "Website Notice",
-    "empty": "No announcements available"
+    "empty": "No announcements available",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",

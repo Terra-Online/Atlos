@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useRetryImport } from '@/lib/dom/useRetryImport';
+import { useModuleImport, withModuleRecovery } from '@/lib/dom/useRetryImport';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import Modal from '@/component/modal/modal';
+import { EntryButton } from '@/component/button/EntryButton';
 import { useTranslateUI } from '@/locale';
 import { useDevice } from '@/platform/device';
 import { syncTrackerConfBinding } from './session';
@@ -10,14 +11,15 @@ import {
     type EndfieldBindingRequestDetail,
 } from '@/store/locator';
 
-const loadBinding = () => import('@/pages/locator/LocationBinding');
+const loadBinding = withModuleRecovery(() => import('@/pages/locator/LocationBinding'));
 
 const EndfieldBindingHost: React.FC = () => {
     const { isMobile } = useDevice();
     const t = useTranslateUI();
     const [open, setOpen] = useState(false);
     const [mounted, setMounted] = useState(false);
-    const LocationBinding = useRetryImport(loadBinding, open)?.default;
+    const { value, failed } = useModuleImport(loadBinding, open);
+    const LocationBinding = value?.default;
     const requestRef = useRef<EndfieldBindingRequestDetail>({});
 
     useEffect(() => {
@@ -33,10 +35,19 @@ const EndfieldBindingHost: React.FC = () => {
         };
     }, []);
 
+    useEffect(() => {
+        if (!open || LocationBinding || failed) return;
+        const cancel = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setOpen(false);
+        };
+        document.addEventListener('keydown', cancel);
+        return () => document.removeEventListener('keydown', cancel);
+    }, [open, LocationBinding, failed]);
+
     if (!mounted) return null;
-    if (!LocationBinding) return open ? (
+    if (!LocationBinding) return failed ? (
         <Modal open size={isMobile ? 'full' : 'l'} onChange={setOpen}>
-            <p role="status">{t('common.loading')}</p>
+            <EntryButton label={t('common.reloadPage')} onClick={() => window.location.reload()} />
         </Modal>
     ) : null;
 

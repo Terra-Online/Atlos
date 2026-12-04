@@ -413,9 +413,8 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
     const savedRoles = rolesState === 'ready' ? roles : [];
     const currentRole = currentBinding && savedRoles.find((role) => roleKey(role) === roleKey(currentBinding));
     const roleActionsDisabled = saving || refreshing || switchingKey !== null;
-    const roleStatus = (role: EFBindingRoleSummary) => role.needsReauth
-        ? t('locator.roles.needsReauth')
-        : switchingKey === roleKey(role) ? t('common.loading') : undefined;
+    const fetchingRoles = rolesState === 'loading' || refreshing;
+    const roleStatus = (role: EFBindingRoleSummary) => role.needsReauth ? t('locator.roles.needsReauth') : undefined;
     const dataUrl = docsLink(locale, 'dataCollection');
     const featureNote = useMemo(() => (
         linksTpl(t('locator.config.configNote'), { data: dataUrl })
@@ -435,7 +434,6 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
         >
             <div className={styles.configPane}>
                 <div aria-live="polite" className={styles.switchStatus}>
-                    {rolesState === 'loading' && t('common.loading')}
                     {rolesState === 'error' && t('locator.roles.refreshFailed')}
                     {rolesState === 'ready' && roles.length === 0 && t('locator.roles.empty')}
                 </div>
@@ -454,11 +452,7 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
                 <div className={styles.bindingError} data-removed={!switchNoticeText} data-text={switchNoticeText} aria-live="polite">
                     {switchNoticeText}
                 </div>
-                {!currentBinding && savedRoles.length === 0 && rolesState !== 'loading' && (
-                    loading ? <div className={styles.roleCard}>
-                        <div className={styles.roleName}>{t('common.loading')}</div>
-                    </div> : <RoleCard />
-                )}
+                {!loading && !currentBinding && savedRoles.length === 0 && rolesState !== 'loading' && <RoleCard />}
 
                 <div className={classNames(profileStyles.profileActions, styles.configActions)}>
                     <EntryButton
@@ -475,8 +469,9 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
                     />
                     {uid && <EntryButton className={profileStyles.profileActionWide}
                         onClick={() => { void refreshRoles(); }}
-                        disabled={saving || rolesState === 'loading' || refreshing || switchingKey !== null}
-                        label={t(refreshing ? 'common.loading' : 'locator.roles.refresh')} />}
+                        disabled={roleActionsDisabled || fetchingRoles}
+                        aria-busy={fetchingRoles || undefined}
+                        label={t('locator.roles.refresh')} />}
                 </div>
 
                 <div className={classNames(profileStyles.profileDivider, styles.configDivider)} data-label={t('locator.config.scopeTitle')}></div>

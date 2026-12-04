@@ -112,8 +112,16 @@ it('leaves the read record absent when offline with cached metadata only', async
 
     const { result } = await checkAnnouncements();
     expect(result.current.announcements).toEqual([]);
+    expect(result.current.announcementUnavailable).toBe(true);
     expect(result.current.hasUnreadAnnouncement).toBe(false);
     expectNoReadRecord();
+
+    serveAnnouncements(next.id, [next]);
+    act(() => result.current.retryAnnouncements());
+    expect(result.current.announcementChecked).toBe(false);
+    await waitFor(() => expect(result.current.announcementChecked).toBe(true));
+    expect(result.current.announcementUnavailable).toBe(false);
+    expect(result.current.announcements).toEqual([next]);
 });
 
 it('uses the existing cache when the list response is malformed', async () => {

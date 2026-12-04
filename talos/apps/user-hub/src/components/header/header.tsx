@@ -27,11 +27,21 @@ export default function Header({ busy, onRefresh }: Props) {
     const [languageOpen, setLanguageOpen] = useState(false);
     const { value, failed } = useModuleImport(loadLanguage, languageOpen);
     const Language = value?.default;
+    const languagePending = languageOpen && !Language && !failed;
 
     useEffect(() => {
         initTheme();
         return cleanupTheme;
     }, []);
+
+    useEffect(() => {
+        if (!languagePending) return;
+        const cancel = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setLanguageOpen(false);
+        };
+        document.addEventListener('keydown', cancel);
+        return () => document.removeEventListener('keydown', cancel);
+    }, [languagePending]);
 
     const themeLabel = main(isDark ? 'headbar.lightmode' : 'headbar.darkmode');
 
@@ -49,6 +59,7 @@ export default function Header({ busy, onRefresh }: Props) {
                         <HeadItem
                             icon={I18n}
                             tooltip={main('headbar.language')}
+                            disabled={languagePending}
                             onClick={() => setLanguageOpen(true)}
                         />
                         <HeadItem
@@ -76,15 +87,11 @@ export default function Header({ busy, onRefresh }: Props) {
                             if (region) preloadFontRegion(region);
                         }}
                     />
-                ) : (
+                ) : failed ? (
                     <Modal open title={main('headbar.language')} onClose={() => setLanguageOpen(false)}>
-                        {failed ? (
-                            <EntryButton label={main('common.reloadPage')} onClick={() => window.location.reload()} />
-                        ) : (
-                            <p role='status'>{t('common.loading')}</p>
-                        )}
+                        <EntryButton label={main('common.reloadPage')} onClick={() => window.location.reload()} />
                     </Modal>
-                )
+                ) : null
             )}
         </>
     );

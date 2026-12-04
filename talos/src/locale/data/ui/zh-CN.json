@@ -580,7 +580,8 @@
   },
   "announcement": {
     "title": "网站公告",
-    "empty": "暂无公告"
+    "empty": "暂无公告",
+    "loadFailed": "公告加载失败，请重试。"
   },
   "meta": {
     "title": "终末地地图集",

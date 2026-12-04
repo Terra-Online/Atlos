@@ -563,7 +563,8 @@
   },
   "announcement": {
     "title": "網站公告",
-    "empty": "暫無公告"
+    "empty": "暫無公告",
+    "loadFailed": "公告載入失敗，請重試。"
   },
   "meta": {
     "title": "終末地地圖集",

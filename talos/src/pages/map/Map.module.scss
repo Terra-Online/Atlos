@@ -22,6 +22,11 @@
     display: grid;
     place-items: center;
     pointer-events: none;
+    isolation: isolate;
+    color: var(--map-ink);
+    @include surface.map-surface;
+
+    &::before { z-index: -1; }
 
     button { pointer-events: auto; }
 }
