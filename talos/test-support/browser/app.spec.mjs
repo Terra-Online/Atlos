@@ -87,10 +87,11 @@ for (const width of [500, 320]) {
 
 test('TEST-BROWSER-MAIN-BINDER-002 narrowing the sidebar keeps both Binder columns and all sort tabs reachable', async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 650 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
         localStorage.setItem('ui-prefs', JSON.stringify({ state: {
             sidebarOpen: true, sidebarWidthV2: 500, prefsSidebarEnabled: true,
-            markFilterExpanded: { mob: true },
+            markFilterExpanded: { mob: true, archives: true },
         }, version: 1 }));
     });
     await page.goto('/?r=WL');
@@ -122,9 +123,36 @@ test('TEST-BROWSER-MAIN-BINDER-002 narrowing the sidebar keeps both Binder colum
     expect(narrow.tabWidth).toBeLessThan(wide.tabWidth);
     expect(narrow.padding).toBeLessThan(wide.padding);
     const factionLabel = faction.locator('..').locator('span');
-    await expect(factionLabel).toHaveCSS('font-variant-caps', 'small-caps');
+    await expect(factionLabel).toHaveCSS('font-family', /Novecento Medium/);
+    await expect(factionLabel).toHaveCSS('font-weight', '500');
     await expect(factionLabel).toHaveCSS('white-space', 'nowrap');
     await expect(factionLabel).toHaveCSS('text-overflow', 'ellipsis');
+
+    const investigation = page.locator('[data-category="archives"]')
+        .getByRole('radio', { name: 'Investigation', exact: true }).locator('..').locator('span');
+    await expect(investigation).toHaveCSS('font-size', '11.25px');
+    expect(await investigation.evaluate(async label => {
+        await document.fonts.ready;
+        const font = getComputedStyle(label);
+        const context = document.createElement('canvas').getContext('2d');
+        context.font = `${font.fontVariantCaps} ${font.fontWeight} 100px ${font.fontFamily}`;
+        return {
+            fits: label.scrollWidth <= label.clientWidth,
+            smallCaps: context.measureText('T').actualBoundingBoxAscent > context.measureText('t').actualBoundingBoxAscent,
+        };
+    })).toEqual({ fits: true, smallCaps: true });
+
+    const investigationTab = investigation.locator('..');
+    await investigationTab.evaluate(el => {
+        el.addEventListener('transitionrun', event => {
+            if (event.target === el && event.propertyName === 'background-color') el.dataset.hoverFillTransition = 'true';
+            if (event.target !== el && event.propertyName === 'color') el.dataset.hoverInkTransition = 'true';
+        });
+    });
+    await investigationTab.hover();
+    await expect(investigationTab).toHaveAttribute('data-hover-fill-transition', 'true');
+    await expect(investigationTab).toHaveAttribute('data-hover-ink-transition', 'true');
+    await expect(investigation).toHaveCSS('font-weight', '500');
 
     await faction.check();
     await expect(faction).toBeChecked();

@@ -615,7 +615,9 @@
       "azai": "Tian Ah Zai (Casa de Chá de Eureka)",
       "jumei": "Ju Mei (Bistrô Fusion BAMM-BOWL)",
       "weiermolin": "Wellmorin (Loja do Especialista em Sementes)",
-      "loquacious_shroom": "Cogumelo Loquaz"
+      "loquacious_shroom": "Cogumelo Loquaz",
+      "si": "Si",
+      "craghowler": "Uivante dos Penhascos"
     },
     "category": {
       "collection": "Coleção",
@@ -649,7 +651,9 @@
       "blightshade": "Sombra da Praga",
       "wildlife": "Vida Selvagem",
       "witchcraft_creation": "Criação da Feitiçaria",
-      "apparition": "Aparição"
+      "apparition": "Aparição",
+      "foundite": "Fundite",
+      "others": "Outros"
     },
     "drop": {
       "young_bamboo_sprout": "Broto de Bambu Jovem",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">Névoa Óptica</span>: Ataque uma delas para dissipá-la."
+    "optical_fog": "<span class=\"highlight\">Névoa Óptica</span>: Ataque uma delas para dissipá-la.",
+    "binder_drop": "Espólios",
+    "binder_tier": "Classe",
+    "binder_faction": "Facção",
+    "binder_ctgr": "Tipo",
+    "binder_rsch": "Investigação"
   }
 }

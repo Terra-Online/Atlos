@@ -615,7 +615,9 @@
       "azai": "Tian Ah Zai (Eureka-Teestube)",
       "jumei": "Ju Mei (BAM-BOOM Fusion Bistro)",
       "weiermolin": "Wellmorin (Laden des Saatgutexperten)",
-      "loquacious_shroom": "Redseliger Pilz"
+      "loquacious_shroom": "Redseliger Pilz",
+      "si": "Si",
+      "craghowler": "Klippenheuler"
     },
     "category": {
       "collection": "Sammlung",
@@ -649,7 +651,9 @@
       "blightshade": "Verderbnisschatten",
       "wildlife": "Fauna",
       "witchcraft_creation": "Geschöpf der Hexerei",
-      "apparition": "Erscheinung"
+      "apparition": "Erscheinung",
+      "foundite": "Fundit",
+      "others": "Andere"
     },
     "drop": {
       "young_bamboo_sprout": "Junge Bambussprosse",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">Optischer Nebel</span>: Greife ihn an, um ihn aufzulösen."
+    "optical_fog": "<span class=\"highlight\">Optischer Nebel</span>: Greife ihn an, um ihn aufzulösen.",
+    "binder_drop": "Drops",
+    "binder_tier": "Rang",
+    "binder_faction": "Fraktion",
+    "binder_ctgr": "Typ",
+    "binder_rsch": "Untersuchung"
   }
 }

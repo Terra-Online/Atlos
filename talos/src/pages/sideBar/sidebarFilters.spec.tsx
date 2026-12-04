@@ -95,7 +95,7 @@ it.each([false, true])('switches independent indexes without changing filters or
     const mob = within(container.querySelector<HTMLElement>('[data-category="mob"]')!);
     const archives = within(container.querySelector<HTMLElement>('[data-category="archives"]')!);
     const option = (category: typeof mob, index: string) =>
-        category.getByRole<HTMLInputElement>('radio', { name: `markFilter.index.${index}` });
+        category.getByRole<HTMLInputElement>('radio', { name: `glossary.binder_${index}` });
 
     expect(option(mob, 'drop').checked).toBe(true);
     expect(option(archives, 'ctgr').checked).toBe(true);
@@ -103,8 +103,8 @@ it.each([false, true])('switches independent indexes without changing filters or
     expect(archives.getByText('1/2')).toBeTruthy();
     expect(data.fontRuns.mock.lastCall?.[0].find(run => run.localized === 'game')?.text)
         .toContain('markerType.researchId.research_001');
-    expect(data.fontRuns.mock.lastCall?.[0].find(run => run.localized === 'ui' && run.faces.includes('h'))?.text)
-        .toContain('markFilter.index.faction');
+    expect(data.fontRuns.mock.lastCall?.[0].some(run => run.localized === 'game' && run.text.includes('glossary.binder_faction')))
+        .toBe(true);
 
     fireEvent.click(option(mob, 'tier'));
     expect(mob.getByText('markerType.tier.elite').closest('[data-binder-keys]')?.textContent).toContain('1/1');

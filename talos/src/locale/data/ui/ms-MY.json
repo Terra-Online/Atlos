@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Kumpulkan mengikut",
-      "drop": "Rampasan",
-      "tier": "Pangkat",
-      "faction": "Puak",
-      "ctgr": "Jenis",
-      "rsch": "Penyelidikan"
+      "label": "Kumpulkan mengikut"
     },
     "title": "Pilihan Tapis",
     "archiveHub": "Pusat Arkib",

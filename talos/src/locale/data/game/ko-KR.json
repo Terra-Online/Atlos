@@ -615,7 +615,9 @@
       "azai": "전자이(악연 찻집)",
       "jumei": "국매('대식가'의 트렌디한 레스토랑)",
       "weiermolin": "웰모린(씨앗 수집가의 상점)",
-      "loquacious_shroom": "수다쟁이 버섯"
+      "loquacious_shroom": "수다쟁이 버섯",
+      "si": "사",
+      "craghowler": "거대한 록하울러"
     },
     "category": {
       "collection": "수집물",
@@ -649,7 +651,9 @@
       "blightshade": "침식의 그림자",
       "wildlife": "야외 생물",
       "witchcraft_creation": "주술 피조물",
-      "apparition": "요괴"
+      "apparition": "요괴",
+      "foundite": "파운다이트",
+      "others": "기타"
     },
     "drop": {
       "young_bamboo_sprout": "파릇파릇한 죽순",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">광학 안개 그림자</span>: 공격을 받으면 바로 사라집니다."
+    "optical_fog": "<span class=\"highlight\">광학 안개 그림자</span>: 공격을 받으면 바로 사라집니다.",
+    "binder_drop": "획득 물건",
+    "binder_tier": "등급",
+    "binder_faction": "진영",
+    "binder_ctgr": "분류",
+    "binder_rsch": "조사"
   }
 }

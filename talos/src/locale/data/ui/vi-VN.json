@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Nhóm theo",
-      "drop": "Vật phẩm rơi",
-      "tier": "Cấp bậc",
-      "faction": "Phe",
-      "ctgr": "Loại",
-      "rsch": "Nghiên cứu"
+      "label": "Nhóm theo"
     },
     "title": "Bộ lọc",
     "archiveHub": "Trung tâm lưu trữ",

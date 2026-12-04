@@ -615,7 +615,9 @@
       "azai": "Tian Ah Zai (Kedai Teh Eureka)",
       "jumei": "Ju Mei (Bistro Fusi BAMM-BUUU)",
       "weiermolin": "Wellmorin (Toko Ahli Benih)",
-      "loquacious_shroom": "Jamur Ceriwis"
+      "loquacious_shroom": "Jamur Ceriwis",
+      "si": "Si",
+      "craghowler": "Craghowler"
     },
     "category": {
       "collection": "Koleksi",
@@ -649,7 +651,9 @@
       "blightshade": "Bayang-bayang Hawar",
       "wildlife": "Margasatwa",
       "witchcraft_creation": "Makhluk Sihir",
-      "apparition": "Penampakan"
+      "apparition": "Penampakan",
+      "foundite": "Foundite",
+      "others": "Lainnya"
     },
     "drop": {
       "young_bamboo_sprout": "Rebung Muda",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">Kabut Optik</span>: Serang kabut ini untuk membuatnya pudar."
+    "optical_fog": "<span class=\"highlight\">Kabut Optik</span>: Serang kabut ini untuk membuatnya pudar.",
+    "binder_drop": "Drop",
+    "binder_tier": "Tingkat",
+    "binder_faction": "Faksi",
+    "binder_ctgr": "Tipe",
+    "binder_rsch": "Penyelidikan"
   }
 }

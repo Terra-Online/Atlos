@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Grupuj według",
-      "drop": "Łupy",
-      "tier": "Ranga",
-      "faction": "Frakcja",
-      "ctgr": "Typ",
-      "rsch": "Badania"
+      "label": "Grupuj według"
     },
     "title": "Opcje filtrowania",
     "archiveHub": "Centrum Archiwów",

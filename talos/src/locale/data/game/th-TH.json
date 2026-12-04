@@ -615,7 +615,9 @@
       "azai": "เทียน​อา​ไจ้ (ร้าน​ชา​ยู​เร​ก้า)",
       "jumei": "จู​เ​ม่​ย (ร้านอาหาร​ฟิว​ชั่น​ฟ่า​น​ถ​ง)",
       "weiermolin": "เวล​มอ​ริน (ร้านค้า​ของ​ผู้เชี่ยวชาญ​ด้าน​เมล็ด)",
-      "loquacious_shroom": "เห็ด​ช่างพูด"
+      "loquacious_shroom": "เห็ด​ช่างพูด",
+      "si": "ซือ",
+      "craghowler": "เคร​ก​ฮา​ว​เลอร์"
     },
     "category": {
       "collection": "ของสะสม",
@@ -649,7 +651,9 @@
       "blightshade": "เงา​เสื่อมโทรม",
       "wildlife": "สัตว์ป่า",
       "witchcraft_creation": "วัตถุ​เวทมนตร์",
-      "apparition": "ภูตผี"
+      "apparition": "ภูตผี",
+      "foundite": "ฟาวน์​ได​ท์",
+      "others": "อื่​นๆ"
     },
     "drop": {
       "young_bamboo_sprout": "หน่อไม้​อ่อน",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">หมอก​แสง</span>: โจมตี​มัน​เพื่อให้​สลาย​ไป"
+    "optical_fog": "<span class=\"highlight\">หมอก​แสง</span>: โจมตี​มัน​เพื่อให้​สลาย​ไป",
+    "binder_drop": "ของ​ดร​อป",
+    "binder_tier": "ระดับ",
+    "binder_faction": "ฝ่าย",
+    "binder_ctgr": "ประเภท",
+    "binder_rsch": "การ​สอบสวน"
   }
 }

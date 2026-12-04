@@ -1191,6 +1191,56 @@
     },
     "faction": "Landbreakers"
   },
+  "alleikhreos_chiliarch": {
+    "key": "alleikhreos_chiliarch",
+    "name": "Alleikhreos, Chiliarch",
+    "category": {
+      "main": "enemy",
+      "sub": "boss"
+    },
+    "faction": "Foundite"
+  },
+  "si": {
+    "key": "si",
+    "name": "Si",
+    "category": {
+      "main": "enemy",
+      "sub": "boss"
+    },
+    "faction": "Others"
+  },
+  "craghowler": {
+    "key": "craghowler",
+    "name": "Craghowler",
+    "category": {
+      "main": "enemy",
+      "sub": "boss"
+    },
+    "tier": "Alpha",
+    "faction": "Wildlife"
+  },
+  "blitzcrash_blightshade": {
+    "key": "blitzcrash_blightshade",
+    "name": "Blitzcrash Blightshade",
+    "category": {
+      "main": "enemy",
+      "sub": "boss"
+    },
+    "tier": "Alpha",
+    "faction": "Blightshade",
+    "drop": "Blightshade Bezoar"
+  },
+  "gloomwalds_rage": {
+    "key": "gloomwalds_rage",
+    "name": "Gloomwald's Rage",
+    "category": {
+      "main": "enemy",
+      "sub": "boss"
+    },
+    "icon": "gloomwalds_age",
+    "tier": "Alpha",
+    "faction": "Witchcraft Creation"
+  },
   "grove_archer": {
     "key": "grove_archer",
     "name": "Grove Archer",
@@ -1773,28 +1823,6 @@
     "faction": "Blightshade",
     "drop": "Glaive Fragment"
   },
-  "blitzcrash_blightshade": {
-    "key": "blitzcrash_blightshade",
-    "name": "Blitzcrash Blightshade",
-    "category": {
-      "main": "enemy",
-      "sub": "mob"
-    },
-    "tier": "Elite",
-    "faction": "Blightshade",
-    "drop": ""
-  },
-  "alleikhreos_chiliarch": {
-    "key": "alleikhreos_chiliarch",
-    "name": "Alleikhreos, Chiliarch",
-    "category": {
-      "main": "enemy",
-      "sub": "mob"
-    },
-    "tier": "Common",
-    "faction": "Blightshade",
-    "drop": ""
-  },
   "tunneling_nidwyrm": {
     "key": "tunneling_nidwyrm",
     "name": "Tunneling Nidwyrm",
@@ -1993,16 +2021,6 @@
     "faction": "Wildlife",
     "drop": "Caudal Goldscales"
   },
-  "gloomwalds_rage": {
-    "key": "gloomwalds_rage",
-    "name": "Gloomwald's Rage",
-    "category": {
-      "main": "enemy",
-      "sub": "mob"
-    },
-    "tier": "Alpha",
-    "faction": "Witchcraft Creation"
-  },
   "woodcraft_wanderer": {
     "key": "woodcraft_wanderer",
     "name": "Woodcraft Wanderer",
@@ -2088,6 +2106,7 @@
       "sub": "mob"
     },
     "tier": "Elite",
+    "faction": "Wildlife",
     "drop": "Fungal King's Dust"
   },
   "shroomkrusher_sporeknuckles": {

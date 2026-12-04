@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Gruppera efter",
-      "drop": "Byte",
-      "tier": "Rang",
-      "faction": "Fraktion",
-      "ctgr": "Typ",
-      "rsch": "Forskning"
+      "label": "Gruppera efter"
     },
     "title": "Filteralternativ",
     "archiveHub": "Arkivcentrum",

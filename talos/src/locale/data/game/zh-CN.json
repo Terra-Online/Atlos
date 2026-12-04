@@ -615,7 +615,9 @@
       "azai": "田阿仔（岳研香茶铺）",
       "jumei": "菊妹（“饭筒”新潮餐饮店）",
       "weiermolin": "维尔莫林（种子达人的小店）",
-      "loquacious_shroom": "健谈的蘑菇"
+      "loquacious_shroom": "健谈的蘑菇",
+      "si": "祀",
+      "craghowler": "巨山犼兽"
     },
     "category": {
       "collection": "收集物",
@@ -649,7 +651,9 @@
       "blightshade": "蚀影",
       "wildlife": "野外生物",
       "witchcraft_creation": "巫术造物",
-      "apparition": "化物"
+      "apparition": "化物",
+      "foundite": "造裔",
+      "others": "其他"
     },
     "drop": {
       "young_bamboo_sprout": "新笋",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">光学雾影</span>：受到攻击后即会消散"
+    "optical_fog": "<span class=\"highlight\">光学雾影</span>：受到攻击后即会消散",
+    "binder_drop": "掉落物",
+    "binder_tier": "敌人级别",
+    "binder_faction": "阵营",
+    "binder_ctgr": "类别",
+    "binder_rsch": "调查"
   }
 }

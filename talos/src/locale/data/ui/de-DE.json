@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Gruppieren nach",
-      "drop": "Beute",
-      "tier": "Rang",
-      "faction": "Fraktion",
-      "ctgr": "Typ",
-      "rsch": "Forschung"
+      "label": "Gruppieren nach"
     },
     "title": "Filter",
     "archiveHub": "OEM Archivzentrum",

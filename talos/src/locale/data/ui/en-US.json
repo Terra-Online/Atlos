@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Group by",
-      "drop": "Drops",
-      "tier": "Rank",
-      "faction": "Faction",
-      "ctgr": "Type",
-      "rsch": "Research"
+      "label": "Group by"
     },
     "title": "Filter Options",
     "archiveHub": "OEM Intel Hub",

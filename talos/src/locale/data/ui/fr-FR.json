@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Grouper par",
-      "drop": "Butin",
-      "tier": "Rang",
-      "faction": "Faction",
-      "ctgr": "Type",
-      "rsch": "Recherche"
+      "label": "Grouper par"
     },
     "title": "Filtres",
     "archiveHub": "Centre des Archives",

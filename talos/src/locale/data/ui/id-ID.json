@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Kelompokkan menurut",
-      "drop": "Drop",
-      "tier": "Tingkat",
-      "faction": "Faksi",
-      "ctgr": "Jenis",
-      "rsch": "Riset"
+      "label": "Kelompokkan menurut"
     },
     "title": "Opsi Filter",
     "archiveHub": "Pusat Arsip",

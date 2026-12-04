@@ -615,7 +615,9 @@
       "azai": "Tian Ah Zai (Eureka Teashop)",
       "jumei": "Ju Mei (BAMM-BOWL Fusion Bistro)",
       "weiermolin": "Wellmorin (Seed-Expert's Shop)",
-      "loquacious_shroom": "Loquacious Shroom"
+      "loquacious_shroom": "Loquacious Shroom",
+      "si": "Si",
+      "craghowler": "Craghowler"
     },
     "category": {
       "collection": "Collection",
@@ -649,7 +651,9 @@
       "blightshade": "Blightshade",
       "wildlife": "Wildlife",
       "witchcraft_creation": "Witchcraft Creation",
-      "apparition": "Apparition"
+      "apparition": "Apparition",
+      "foundite": "Foundite",
+      "others": "Others"
     },
     "drop": {
       "young_bamboo_sprout": "Young Bamboo Sprout",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">Optical Fog</span>: Attack one to dissipate it."
+    "optical_fog": "<span class=\"highlight\">Optical Fog</span>: Attack one to dissipate it.",
+    "binder_drop": "Drops",
+    "binder_tier": "Rank",
+    "binder_faction": "Faction",
+    "binder_ctgr": "Type",
+    "binder_rsch": "Investigation"
   }
 }

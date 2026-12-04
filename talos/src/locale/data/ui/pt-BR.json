@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Agrupar por",
-      "drop": "Espólios",
-      "tier": "Classe",
-      "faction": "Facção",
-      "ctgr": "Tipo",
-      "rsch": "Pesquisa"
+      "label": "Agrupar por"
     },
     "title": "Opções de Filtro",
     "archiveHub": "Centro de Arquivos",

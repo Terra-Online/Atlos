@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "グループ分け",
-      "drop": "ドロップ",
-      "tier": "ランク",
-      "faction": "陣営",
-      "ctgr": "種類",
-      "rsch": "研究"
+      "label": "グループ分け"
     },
     "title": "絞り込み",
     "archiveHub": "収集特集を見る",

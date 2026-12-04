@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "分組方式",
-      "drop": "掉落物",
-      "tier": "敵人級別",
-      "faction": "陣營",
-      "ctgr": "檔案類型",
-      "rsch": "研究課題"
+      "label": "分組方式"
     },
     "title": "篩選項目",
     "archiveHub": "收集專題",

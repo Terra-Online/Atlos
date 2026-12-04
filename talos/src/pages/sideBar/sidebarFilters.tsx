@@ -39,8 +39,8 @@ export const SidebarFilters = memo(function SidebarFilters({ preparedCount, colu
     const t = useTranslateUI(), game = useTranslateGame(), locale = useLocale();
     const indexLabel = String(t('markFilter.index.label'));
     const indexOptions = useMemo(() => new Map([...BINDER_INDEXES_BY_SUB].map(([category, indexes]) => [
-        category, indexes.map(({ sharedKey }) => ({ value: sharedKey, label: String(t(`markFilter.index.${sharedKey}`)) })),
-    ])), [t]);
+        category, indexes.map(({ sharedKey }) => ({ value: sharedKey, label: String(game(`glossary.binder_${sharedKey}`)) })),
+    ])), [game]);
     // Prepare every index's names for the current region, even when a search
     // hides some of them or their rows have yet to be admitted.
     const fontRuns = useMemo(() => [
@@ -48,9 +48,10 @@ export const SidebarFilters = memo(function SidebarFilters({ preparedCount, colu
             ...[...model.selectors.values()].filter(item => item.count.total > 0).map(item => item.name),
             ...[...model.binders.values()].filter(({ group }) => group.types.some(type => (model.selectors.get(type.key)?.count.total ?? 0) > 0)).map(item => item.name),
         ].join(''), localized: 'game' as const },
-        { faces: ['m' as const], text: order.map(category => String(game(`markerType.category.${category}`))).join(''), localized: 'game' as const },
-        { faces: ['h' as const, 'm' as const], text: [...indexOptions.values()]
-            .flatMap(options => options.map(option => option.label)).join(''), localized: 'ui' as const },
+        { faces: ['m' as const], text: [
+            ...order.map(category => String(game(`markerType.category.${category}`))),
+            ...[...indexOptions.values()].flatMap(options => options.map(option => option.label)),
+        ].join(''), localized: 'game' as const },
         { faces: ['m' as const], text: [
             ...VERSION_NEW_FILTER_GROUPS.map(group => String(t(group.titleKey))),
             String(t('markFilter.archiveHub')), '0123456789/',

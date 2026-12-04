@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Gruplama ölçütü",
-      "drop": "Ganimet",
-      "tier": "Rütbe",
-      "faction": "Taraf",
-      "ctgr": "Tür",
-      "rsch": "Araştırma"
+      "label": "Gruplama ölçütü"
     },
     "title": "Filtre Seçenekleri",
     "archiveHub": "Arşiv Merkezi",

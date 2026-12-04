@@ -328,6 +328,7 @@
     "xiragen_spot": 20,
     "protocolith_spot": 16,
     "maned_measure": 2,
+    "si": 1,
     "nar_digital_map02_17017_1": 1,
     "nar_paper_map02_17016_1": 1,
     "nar_paper_map02_17018_1": 1,
@@ -449,6 +450,7 @@
     "bloodcap_spot": 18,
     "wulingstone_spot": 18,
     "false_aggela_spot": 20,
+    "nefarith": 1,
     "nar_media_map02_71_1": 1,
     "nar_paper_map02_74_1": 1,
     "nar_paper_map02_79_1": 1,
@@ -518,6 +520,7 @@
     "armored_manglerbeast": 5,
     "hill_smasher": 2,
     "sweeping_wind": 2,
+    "craghowler": 1,
     "nar_paper_map02_14004_1": 1,
     "nar_digital_map02_14006_1": 1,
     "nar_digital_map02_14009_1": 1,
@@ -562,6 +565,8 @@
     "rakerbeast_blightshade": 1,
     "quillbeast_blightshade": 1,
     "ystf_captain_blightshade": 1,
+    "blitzcrash_blightshade": 1,
+    "alleikhreos_chiliarch": 1,
     "nar_paper_map02_15002_1": 1,
     "nar_paper_map02_15003_1": 1,
     "nar_paper_map02_15004_2": 1,
@@ -591,7 +596,8 @@
     "nar_collection_map02_15020_1": 1,
     "nar_paper_map02_15001_1": 1,
     "woodcraft_wanderer": 2,
-    "woodcraft_slug": 5
+    "woodcraft_slug": 5,
+    "gloomwalds_rage": 1
   },
   "subregion": {
     "DJ_1": {
@@ -1231,7 +1237,8 @@
       "energy_alluvium": 1,
       "temporary_energy_alluvium": 3,
       "vortex": 3,
-      "bounce_device": 22
+      "bounce_device": 22,
+      "si": 1
     },
     "WL_11": {
       "nar_digital_map02_17017_1": 1,
@@ -1451,7 +1458,8 @@
       "imbued_quillbeast": 1,
       "tunneling_nidwyrm": 1,
       "bounce_device": 30,
-      "vortex": 20
+      "vortex": 20,
+      "nefarith": 1
     },
     "WL_3": {
       "nar_media_map02_71_1": 1,
@@ -1675,7 +1683,8 @@
       "energy_alluvium": 1,
       "temporary_energy_alluvium": 2,
       "bounce_device": 3,
-      "vortex": 2
+      "vortex": 2,
+      "craghowler": 1
     },
     "WL_7": {
       "nar_paper_map02_14004_1": 1,
@@ -1787,7 +1796,9 @@
       "fluffed_jincao": 44,
       "thorny_yazhen": 40,
       "jincao": 7,
-      "scorchbug": 17
+      "scorchbug": 17,
+      "blitzcrash_blightshade": 1,
+      "alleikhreos_chiliarch": 1
     },
     "WL_9": {
       "nar_paper_map02_15002_1": 1,
@@ -1852,7 +1863,8 @@
       "talosite": 8,
       "gear_template": 2,
       "aero_salvage": 4,
-      "bounce_device": 9
+      "bounce_device": 9,
+      "gloomwalds_rage": 1
     }
   },
   "region": {
@@ -2215,6 +2227,7 @@
       "ferrium_spot": 6,
       "red_bolete_spot": 40,
       "tunneling_nidwyrm": 2,
+      "nefarith": 1,
       "nar_media_map02_71_1": 1,
       "nar_paper_map02_74_1": 1,
       "nar_paper_map02_79_1": 1,
@@ -2290,6 +2303,7 @@
       "hill_smasher": 2,
       "elite_ripptusk": 2,
       "sweeping_wind": 2,
+      "craghowler": 1,
       "nar_paper_map02_14004_1": 1,
       "nar_digital_map02_14006_1": 1,
       "nar_digital_map02_14009_1": 1,
@@ -2338,6 +2352,8 @@
       "rakerbeast_blightshade": 1,
       "quillbeast_blightshade": 1,
       "ystf_captain_blightshade": 1,
+      "blitzcrash_blightshade": 1,
+      "alleikhreos_chiliarch": 1,
       "nar_paper_map02_15002_1": 1,
       "nar_paper_map02_15003_1": 1,
       "nar_paper_map02_15004_2": 1,
@@ -2371,6 +2387,7 @@
       "indigenous_pincerbeast": 13,
       "acid_originium_slug": 3,
       "woodcraft_slug": 5,
+      "gloomwalds_rage": 1,
       "nar_paper_map02_16022_1": 1,
       "nar_media_map02_16017_1": 1,
       "nar_paper_map02_16001_1": 1,
@@ -2407,6 +2424,7 @@
       "citrome": 20,
       "kalkodendra_spot": 20,
       "maned_measure": 2,
+      "si": 1,
       "nar_digital_map02_17017_1": 1,
       "nar_paper_map02_17016_1": 1,
       "nar_paper_map02_17018_1": 1,

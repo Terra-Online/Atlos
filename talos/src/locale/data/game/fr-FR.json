@@ -615,7 +615,9 @@
       "azai": "Tian Ah Zai (Boutique de thé d'Eurêka)",
       "jumei": "Ju Mei (Bistrot fusion BAMM-BOL)",
       "weiermolin": "Wellmorin (Boutique L'as de la graine)",
-      "loquacious_shroom": "Champi loquace"
+      "loquacious_shroom": "Champi loquace",
+      "si": "Si",
+      "craghowler": "Hurlepic"
     },
     "category": {
       "collection": "Collection",
@@ -649,7 +651,9 @@
       "blightshade": "Gangrénombre",
       "wildlife": "Faune",
       "witchcraft_creation": "Créations de magie noire",
-      "apparition": "Apparitions"
+      "apparition": "Apparitions",
+      "foundite": "Fondamentaux",
+      "others": "Autres"
     },
     "drop": {
       "young_bamboo_sprout": "Jeune pousse de bambou",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">Brume optique</span>: Attaquez-en une pour la dissiper."
+    "optical_fog": "<span class=\"highlight\">Brume optique</span>: Attaquez-en une pour la dissiper.",
+    "binder_drop": "Butins",
+    "binder_tier": "Rang",
+    "binder_faction": "Faction",
+    "binder_ctgr": "Type",
+    "binder_rsch": "Enquête"
   }
 }

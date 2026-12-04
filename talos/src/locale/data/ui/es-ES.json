@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Agrupar por",
-      "drop": "Botín",
-      "tier": "Rango",
-      "faction": "Facción",
-      "ctgr": "Tipo",
-      "rsch": "Investigación"
+      "label": "Agrupar por"
     },
     "title": "Filtros",
     "archiveHub": "Centro de Archivos",

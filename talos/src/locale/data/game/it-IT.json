@@ -615,7 +615,9 @@
       "azai": "Tian Ah Zai (Sala da tè di Eureka)",
       "jumei": "Ju Mei (Bistrò fusion BAMM-BOWL)",
       "weiermolin": "Wellmorin (Negozio specializzato in semi)",
-      "loquacious_shroom": "Fungo loquace"
+      "loquacious_shroom": "Fungo loquace",
+      "si": "Si",
+      "craghowler": "Ulularupi"
     },
     "category": {
       "collection": "Collezione",
@@ -649,7 +651,9 @@
       "blightshade": "Ombra contaminante",
       "wildlife": "Fauna",
       "witchcraft_creation": "Creatura stregata",
-      "apparition": "Apparizione"
+      "apparition": "Apparizione",
+      "foundite": "Foundite",
+      "others": "Altri"
     },
     "drop": {
       "young_bamboo_sprout": "Germoglio giovane di bambù",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">Nebbia ottica</span>: Puoi diradarle attaccandole."
+    "optical_fog": "<span class=\"highlight\">Nebbia ottica</span>: Puoi diradarle attaccandole.",
+    "binder_drop": "Ottenimenti",
+    "binder_tier": "Grado",
+    "binder_faction": "Fazione",
+    "binder_ctgr": "Tipologia",
+    "binder_rsch": "Indagine"
   }
 }

@@ -31,12 +31,7 @@
   },
   "markFilter": {
     "index": {
-      "label": "Raggruppa per",
-      "drop": "Bottino",
-      "tier": "Grado",
-      "faction": "Fazione",
-      "ctgr": "Tipo",
-      "rsch": "Ricerca"
+      "label": "Raggruppa per"
     },
     "title": "Opzioni Filtro",
     "archiveHub": "Centro Archivi",

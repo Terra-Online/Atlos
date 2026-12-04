@@ -615,7 +615,9 @@
       "azai": "Tian Ah Zai (Tienda de té Eureka)",
       "jumei": "Ju Mei (Bistró fusión BAMM-BOWL)",
       "weiermolin": "Wellmorin (Tienda del experto en semillas)",
-      "loquacious_shroom": "Hongo locuaz"
+      "loquacious_shroom": "Hongo locuaz",
+      "si": "Si",
+      "craghowler": "Aullador del peñasco"
     },
     "category": {
       "collection": "colección",
@@ -649,7 +651,9 @@
       "blightshade": "Sombra contaminada",
       "wildlife": "Vida silvestre",
       "witchcraft_creation": "Creación de hechicería",
-      "apparition": "Aparición"
+      "apparition": "Aparición",
+      "foundite": "Fundita",
+      "others": "Otras"
     },
     "drop": {
       "young_bamboo_sprout": "Brote de bambú joven",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">Niebla óptica</span>: Ataca una para disiparla."
+    "optical_fog": "<span class=\"highlight\">Niebla óptica</span>: Ataca una para disiparla.",
+    "binder_drop": "Botín",
+    "binder_tier": "Rango",
+    "binder_faction": "Facción",
+    "binder_ctgr": "Tipo",
+    "binder_rsch": "Investigación"
   }
 }

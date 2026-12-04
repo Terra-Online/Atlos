@@ -615,7 +615,9 @@
       "azai": "Tian Ah Zai (Tiệm Trà Eureka)",
       "jumei": "Ju Mei (Nhà Hàng Hợp Hương BAMM-BOWL)",
       "weiermolin": "Wellmorin (Cửa Hàng Chuyên Gia Hạt Giống)",
-      "loquacious_shroom": "Nấm Lắm Lời"
+      "loquacious_shroom": "Nấm Lắm Lời",
+      "si": "Si",
+      "craghowler": "Craghowler"
     },
     "category": {
       "collection": "Bộ Sưu Tập",
@@ -649,7 +651,9 @@
       "blightshade": "Bóng Nhiễm Khuẩn",
       "wildlife": "Động Vật Hoang Dã",
       "witchcraft_creation": "Tạo Vật Phù Thuật",
-      "apparition": "Linh Thể"
+      "apparition": "Linh Thể",
+      "foundite": "Foundite",
+      "others": "Khác"
     },
     "drop": {
       "young_bamboo_sprout": "Mầm Tre Non",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">Sương Quang Học</span>: Tấn công vào đó để xua tan sương."
+    "optical_fog": "<span class=\"highlight\">Sương Quang Học</span>: Tấn công vào đó để xua tan sương.",
+    "binder_drop": "Vật phẩm rơi",
+    "binder_tier": "Cấp bậc",
+    "binder_faction": "Phe",
+    "binder_ctgr": "Loại",
+    "binder_rsch": "Khảo sát"
   }
 }

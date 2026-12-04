@@ -615,7 +615,9 @@
       "azai": "テン・アザイ（岳研香茶舗）",
       "jumei": "ジユ（「食いしん房」トレンド飲食店）",
       "weiermolin": "ウェルモリン（種達人の売店）",
-      "loquacious_shroom": "おしゃべりキノコ"
+      "loquacious_shroom": "おしゃべりキノコ",
+      "si": "スー",
+      "craghowler": "大山吼獣"
     },
     "category": {
       "collection": "収集物",
@@ -649,7 +651,9 @@
       "blightshade": "蝕影",
       "wildlife": "野生の生物",
       "witchcraft_creation": "巫術の造物",
-      "apparition": "化物"
+      "apparition": "化物",
+      "foundite": "造裔",
+      "others": "その他"
     },
     "drop": {
       "young_bamboo_sprout": "新筍",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">光の霧</span>：攻撃を受けると消えます。"
+    "optical_fog": "<span class=\"highlight\">光の霧</span>：攻撃を受けると消えます。",
+    "binder_drop": "アイテム",
+    "binder_tier": "ランク",
+    "binder_faction": "陣営",
+    "binder_ctgr": "分類",
+    "binder_rsch": "調査"
   }
 }

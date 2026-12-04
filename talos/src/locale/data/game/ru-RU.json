@@ -615,7 +615,9 @@
       "azai": "Тянь А Цзай (Чайная «Эврика»)",
       "jumei": "Цзюй Мэй (Фьюжн-бистро «Бамм-боул»)",
       "weiermolin": "Веллморин (Магазин эксперта по семенам)",
-      "loquacious_shroom": "Болтливый гриб"
+      "loquacious_shroom": "Болтливый гриб",
+      "si": "Си",
+      "craghowler": "Скальный ревун"
     },
     "category": {
       "collection": "коллекция",
@@ -649,7 +651,9 @@
       "blightshade": "Моротень",
       "wildlife": "Дикая фауна",
       "witchcraft_creation": "Порождения колдовства",
-      "apparition": "Призрачное существо"
+      "apparition": "Призрачное существо",
+      "foundite": "Сотворенный",
+      "others": "Прочие"
     },
     "drop": {
       "young_bamboo_sprout": "Побег молодого бамбука",
@@ -719,6 +723,11 @@
     }
   },
   "glossary": {
-    "optical_fog": "<span class=\"highlight\">Оптический туман</span>: Атакуйте его, и он развеется."
+    "optical_fog": "<span class=\"highlight\">Оптический туман</span>: Атакуйте его, и он развеется.",
+    "binder_drop": "Добыча",
+    "binder_tier": "Ранг",
+    "binder_faction": "Фракция",
+    "binder_ctgr": "Тип",
+    "binder_rsch": "Расследование"
   }
 }
