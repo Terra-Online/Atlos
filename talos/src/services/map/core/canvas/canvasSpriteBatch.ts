@@ -325,9 +325,6 @@ export class CanvasSpriteBatch {
       target.refs--; for (const slot of pinned) slot.refs--;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-      gl.viewport(0, 0, this.paintWidth, this.paintHeight); gl.scissor(0, 0, this.paintWidth, this.paintHeight);
-      gl.useProgram(this.program); gl.uniform2f(this.viewport, this.paintWidth / this.ratio, this.paintHeight / this.ratio);
-      gl.uniform2f(this.origin, this.paintX / this.ratio, this.paintY / this.ratio); gl.uniform1i(this.flip, 0);
     }
   }
   release(key: object): void {
@@ -378,6 +375,17 @@ export class CanvasSpriteBatch {
     if (this.bufferBytes !== this.data.byteLength) { gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW); this.bufferBytes = this.data.byteLength; }
     if (width !== this.width || height !== this.height) {
       this.width = width; this.height = height; this.valid = false;
+      if (this.output) {
+        if (this.source.width !== width) this.source.width = width;
+        if (this.source.height !== height) this.source.height = height;
+        // Browsers can reduce either dimension or the total pixel area. Give drawImage
+        // an intrinsic source size that agrees with the pixels WebGL actually allocated.
+        const allocatedWidth = gl.drawingBufferWidth, allocatedHeight = gl.drawingBufferHeight;
+        if (this.source.width !== allocatedWidth) this.source.width = allocatedWidth;
+        if (this.source.height !== allocatedHeight) this.source.height = allocatedHeight;
+        if (!allocatedWidth || !allocatedHeight || this.source.width !== gl.drawingBufferWidth
+          || this.source.height !== gl.drawingBufferHeight) throw new Error('Canvas drawing buffer unavailable');
+      }
     }
     const partial = dirty && this.valid;
     this.paintX = partial ? Math.max(0, Math.min(width, Math.floor(dirty.x * ratio))) : 0;
@@ -388,22 +396,15 @@ export class CanvasSpriteBatch {
     this.paintWidth = paintWidth; this.paintHeight = paintHeight;
     this.skip = paintWidth <= 0 || paintHeight <= 0;
     if (this.skip) return;
-    if (this.output) {
-      if (this.source.width !== width) this.source.width = width;
-      if (this.source.height !== height) this.source.height = height;
-    } else {
+    if (!this.output) {
       gl.activeTexture(gl.TEXTURE0);
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
       gl.disable(gl.CULL_FACE);
       gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, paintWidth, paintHeight);
-    gl.enable(gl.SCISSOR_TEST); gl.scissor(0, 0, paintWidth, paintHeight);
-    if (this.output) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
-    gl.useProgram(this.program); gl.uniform2f(this.viewport, paintWidth / ratio, paintHeight / ratio);
-    gl.uniform2f(this.origin, this.paintX / ratio, this.paintY / ratio); gl.uniform1i(this.flip, 0);
-    gl.bindVertexArray(this.vao);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.enable(gl.SCISSOR_TEST);
   }
   add(key: object, sprite: Sprite, x: number, y: number, alpha: number, depth = 0): void {
     if (this.skip) return;
@@ -419,32 +420,48 @@ export class CanvasSpriteBatch {
     data[offset + 8] = alpha; data[offset + 9] = slot.page;
     data[offset + 10] = depth;
   }
+  private drawRect(x: number, y: number, width: number, height: number): void {
+    const gl = this.gl;
+    gl.viewport(0, 0, width, height); gl.scissor(0, 0, width, height);
+    gl.uniform2f(this.viewport, width / this.ratio, height / this.ratio);
+    gl.uniform2f(this.origin, x / this.ratio, y / this.ratio);
+    if (this.output) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    if (this.count) { gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count); this.drawCalls++; }
+  }
   end(): void {
     if (this.skip) return;
     this.flushUploads();
     const gl = this.gl;
+    if (gl.isContextLost()) throw new Error('Canvas graphics context lost');
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlas);
+    gl.useProgram(this.program); gl.uniform1i(this.flip, 0); gl.bindVertexArray(this.vao);
     if (this.count) {
-      if (!this.output) {
-        gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
-      }
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data.subarray(0, this.count * STRIDE));
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count); this.drawCalls++;
+    }
+    const ctx = this.output;
+    if (!ctx) {
+      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+      this.drawRect(this.paintX, this.paintY, this.paintWidth, this.paintHeight);
+    } else {
+      const right = this.paintX + this.paintWidth, bottom = this.paintY + this.paintHeight;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'copy'; ctx.filter = 'none';
+      // Keep CSS projection and sprite density identical across all chunks. Clip each
+      // copy separately so transparent pixels clear only that piece of the retained image.
+      for (let y = this.paintY; y < bottom; y += this.source.height) {
+        const height = Math.min(this.source.height, bottom - y);
+        for (let x = this.paintX; x < right; x += this.source.width) {
+          const width = Math.min(this.source.width, right - x);
+          this.drawRect(x, y, width, height);
+          ctx.save(); ctx.beginPath(); ctx.rect(x, y, width, height); ctx.clip();
+          ctx.drawImage(this.source, 0, this.source.height - height, width, height, x, y, width, height);
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+      this.valid = true;
     }
     gl.disable(gl.SCISSOR_TEST);
-    if (gl.isContextLost()) throw new Error('Canvas graphics context lost');
-    const ctx = this.output;
-    if (!ctx) return;
-    // Copy replaces transparent pixels too. Clip is required: the copy composite
-    // operation otherwise clears the rest of the canvas. Integer backing-pixel
-    // coordinates avoid seams even on displays whose DPR is below our 2x floor.
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath();
-    ctx.rect(this.paintX, this.paintY, this.paintWidth, this.paintHeight); ctx.clip();
-    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'copy'; ctx.filter = 'none';
-    // WebGL's bottom-left viewport occupies the bottom of the DOM canvas image.
-    ctx.drawImage(this.source, 0, this.source.height - this.paintHeight, this.paintWidth, this.paintHeight,
-      this.paintX, this.paintY, this.paintWidth, this.paintHeight); ctx.restore();
-    this.valid = true;
   }
   readPixels(x: number, y: number, width: number, height: number): Uint8ClampedArray {
     if (!this.output) throw new Error('Canvas sprite batch has no 2D output');

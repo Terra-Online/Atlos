@@ -35,6 +35,34 @@ try {
                 results.push({ ratio, equal: partial.every((value, i) => value === full[i]), resizes, presentedPixels, blue: [...blue] });
             } finally { batch.dispose(); }
         }
+        // A zoomed-out browser may allocate a smaller drawing buffer than the canvas requests.
+        // Exercise both axes and a dirty update crossing the scratch-buffer edges.
+        {
+            const output = document.createElement('canvas'); output.width = 248; output.height = 168;
+            const batch = CanvasSpriteBatch.create(output, () => {});
+            try {
+                for (const [axis, limit] of [['width', 96], ['height', 70]]) {
+                    const descriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, axis);
+                    Object.defineProperty(batch.source, axis, {
+                        get() { return descriptor.get.call(this); },
+                        set(value) { descriptor.set.call(this, Math.min(limit, value)); },
+                    });
+                }
+                const canvas = document.createElement('canvas'); canvas.width = canvas.height = 24;
+                const ink = canvas.getContext('2d'); ink.fillStyle = 'white'; ink.fillRect(0, 0, 24, 24);
+                const sprite = { canvas, x: 0, y: 0, width: 12, height: 12 }, key = {};
+                for (const [x, y, dirty] of [[43, 30, undefined], [89, 62, { x: 43, y: 30, width: 58, height: 44 }]]) {
+                    batch.begin(output.width, output.height, 2, 1, dirty);
+                    batch.add(key, sprite, x, y, 1); batch.end();
+                    const pixels = batch.readPixels(0, 0, output.width, output.height);
+                    for (let row = 0; row < output.height; row++) for (let col = 0; col < output.width; col++) {
+                        const inside = col >= x * 2 && col < x * 2 + 24 && row >= y * 2 && row < y * 2 + 24;
+                        if (pixels[(row * output.width + col) * 4 + 3] !== (inside ? 255 : 0))
+                            throw new Error(`Clamped buffer misplaced the marker at ${col}, ${row} (anchor ${x}, ${y})`);
+                    }
+                }
+            } finally { batch.dispose(); }
+        }
         const output = document.createElement('canvas'); output.width = output.height = 512;
         const detail = new Image(); detail.src = getItemIconUrl('tp_point'); await detail.decode();
         const batch = CanvasSpriteBatch.create(output, () => {}), keys = [], sprites = [];
