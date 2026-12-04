@@ -36,12 +36,14 @@ const intelHtmlMetadataPlugin = (): import('vite').Plugin => ({
   transformIndexHtml: {
     order: 'pre',
     handler(html) {
-      return html
-        .replaceAll('%INTEL_HTML_LANG%', htmlMetadata.lang)
-        .replaceAll('%INTEL_PAGE_TITLE%', htmlMetadata.title)
-        .replaceAll('%INTEL_PAGE_DESCRIPTION%', htmlMetadata.description)
-        .replaceAll('%INTEL_PAGE_URL%', `${siteUrl}/intel/`)
-        .replaceAll('%INTEL_OG_IMAGE%', `${siteUrl}/og_preview.jpg`);
+      const pairs: Array<[string, string]> = [
+        ['%INTEL_HTML_LANG%', htmlMetadata.lang],
+        ['%INTEL_PAGE_TITLE%', htmlMetadata.title],
+        ['%INTEL_PAGE_DESCRIPTION%', htmlMetadata.description],
+        ['%INTEL_PAGE_URL%', `${siteUrl}/intel/`],
+        ['%INTEL_OG_IMAGE%', `${siteUrl}/og_preview.jpg`],
+      ];
+      return pairs.reduce((result, [token, value]) => result.split(token).join(value), html);
     },
   },
 });

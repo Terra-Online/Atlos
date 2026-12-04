@@ -142,12 +142,16 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                 name: 'layers-html-metadata',
                 transformIndexHtml: {
                     order: 'pre',
-                    handler: (html) => html
-                        .replaceAll('%LAYERS_HTML_LANG%', org ? 'en' : 'zh-CN')
-                        .replaceAll('%LAYERS_PAGE_TITLE%', pageTitle)
-                        .replaceAll('%LAYERS_PAGE_DESCRIPTION%', pageDescription)
-                        .replaceAll('%LAYERS_PAGE_URL%', `${siteUrl}/layer/`)
-                        .replaceAll('%LAYERS_OG_IMAGE%', `${siteUrl}/og_preview.jpg`),
+                    handler: (html) => {
+                        const pairs: Array<[string, string]> = [
+                            ['%LAYERS_HTML_LANG%', org ? 'en' : 'zh-CN'],
+                            ['%LAYERS_PAGE_TITLE%', pageTitle],
+                            ['%LAYERS_PAGE_DESCRIPTION%', pageDescription],
+                            ['%LAYERS_PAGE_URL%', `${siteUrl}/layer/`],
+                            ['%LAYERS_OG_IMAGE%', `${siteUrl}/og_preview.jpg`],
+                        ];
+                        return pairs.reduce((result, [token, value]) => result.split(token).join(value), html);
+                    },
                 },
             },
             createHtmlPlugin({
