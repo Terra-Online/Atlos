@@ -48,15 +48,14 @@ export const SidebarFilters = memo(function SidebarFilters({ preparedCount, colu
             ...[...model.selectors.values()].filter(item => item.count.total > 0).map(item => item.name),
             ...[...model.binders.values()].filter(({ group }) => group.types.some(type => (model.selectors.get(type.key)?.count.total ?? 0) > 0)).map(item => item.name),
         ].join(''), localized: 'game' as const },
-        { faces: ['m' as const], text: [
-            ...order.map(category => String(game(`markerType.category.${category}`))),
-            ...[...indexOptions.values()].flatMap(options => options.map(option => option.label)),
-        ].join(''), localized: 'game' as const },
+        { faces: ['m' as const], text: order.map(category => String(game(`markerType.category.${category}`))).join(''), localized: 'game' as const },
+        { faces: [locale === 'ja-JP' ? 'm' as const : 'h' as const], text: [...indexOptions.values()]
+            .flatMap(options => options.map(option => option.label)).join(''), localized: 'game' as const },
         { faces: ['m' as const], text: [
             ...VERSION_NEW_FILTER_GROUPS.map(group => String(t(group.titleKey))),
             String(t('markFilter.archiveHub')), '0123456789/',
         ].join(''), localized: 'ui' as const },
-    ], [model, game, t, indexOptions]);
+    ], [model, game, t, locale, indexOptions]);
     const fontRef = useFontRegion(fontRuns);
     const isCJK = /^(zh|ja|ko)(-|$)/i.test(locale);
     const renderRows = (items: SelectorItem[]) => <SelectorRows items={items} columns={columns} renderItem={(item, index, style) => <MarkSelector key={item.typeInfo.key} item={item} style={style} index={index} />} />;

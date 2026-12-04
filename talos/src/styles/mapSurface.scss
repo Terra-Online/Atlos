@@ -3,7 +3,7 @@
 
 :root, :root[data-theme='light'] {
     --map-bg: #{$light-1};
-    --map-ink: #253837;
+    --map-ink: #{$grey-1};
     --map-pattern-opacity: 1;
     --map-pattern-bg: #{$white-3};
     --map-pattern-error-bg: #{$secondary-accent-4};
@@ -12,7 +12,7 @@
 }
 :root[data-theme='dark'] {
     --map-bg: #111;
-    --map-ink: #e7eeea;
+    --map-ink: #{$white-2};
     --map-pattern-opacity: 1;
     --map-pattern-bg: #{$grey-1};
     --map-pattern-error-bg: #{$primary-accent-4};

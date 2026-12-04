@@ -96,8 +96,10 @@ test('TEST-BROWSER-MAIN-BINDER-002 narrowing the sidebar keeps both Binder colum
     });
     await page.goto('/?r=WL');
     const category = page.locator('[data-sidebar-layout="desktop"] [data-category="mob"]');
+    const drops = category.getByRole('radio', { name: 'Drops', exact: true });
     const faction = category.getByRole('radio', { name: 'Faction', exact: true });
-    await expect(category.getByRole('radio', { name: 'Drops', exact: true })).toBeChecked();
+    await expect(drops).toBeChecked();
+    await expect(faction).not.toBeChecked();
     const layout = () => category.evaluate(element => {
         const card = element.getBoundingClientRect();
         const tabs = element.querySelector('[role="radiogroup"]');
@@ -119,46 +121,80 @@ test('TEST-BROWSER-MAIN-BINDER-002 narrowing the sidebar keeps both Binder colum
     await page.locator('.app').evaluate(element => element.style.setProperty('--sidebar-width', '300px'));
     const narrow = await layout();
     expect(wide.stackedHeader).toBe(false);
+    expect(wide.tabWidth).toBeCloseTo(99, 1);
     expect(narrow).toMatchObject({ columns: 2, fits: true, stackedHeader: true });
     expect(narrow.tabWidth).toBeLessThan(wide.tabWidth);
     expect(narrow.padding).toBeLessThan(wide.padding);
     const factionLabel = faction.locator('..').locator('span');
-    await expect(factionLabel).toHaveCSS('font-family', /Novecento Medium/);
+    await expect(drops.locator('..').locator('span')).toHaveCSS('color', 'rgb(32, 32, 32)');
+    await expect(factionLabel).toHaveCSS('color', 'rgb(102, 102, 102)');
+    await expect(factionLabel).toHaveCSS('font-family', /HMSans_EN/);
     await expect(factionLabel).toHaveCSS('font-weight', '500');
     await expect(factionLabel).toHaveCSS('white-space', 'nowrap');
     await expect(factionLabel).toHaveCSS('text-overflow', 'ellipsis');
 
     const investigation = page.locator('[data-category="archives"]')
         .getByRole('radio', { name: 'Investigation', exact: true }).locator('..').locator('span');
-    await expect(investigation).toHaveCSS('font-size', '11.25px');
+    await expect(investigation).toHaveCSS('font-size', '12.6px');
     expect(await investigation.evaluate(async label => {
         await document.fonts.ready;
-        const font = getComputedStyle(label);
-        const context = document.createElement('canvas').getContext('2d');
-        context.font = `${font.fontVariantCaps} ${font.fontWeight} 100px ${font.fontFamily}`;
-        return {
-            fits: label.scrollWidth <= label.clientWidth,
-            smallCaps: context.measureText('T').actualBoundingBoxAscent > context.measureText('t').actualBoundingBoxAscent,
-        };
-    })).toEqual({ fits: true, smallCaps: true });
+        return label.scrollWidth <= label.clientWidth;
+    })).toBe(true);
 
     const investigationTab = investigation.locator('..');
     await investigationTab.evaluate(el => {
+        // Keep the hover point clear of the floating tools drawer.
+        el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
         el.addEventListener('transitionrun', event => {
-            if (event.target === el && event.propertyName === 'background-color') el.dataset.hoverFillTransition = 'true';
             if (event.target !== el && event.propertyName === 'color') el.dataset.hoverInkTransition = 'true';
         });
     });
     await investigationTab.hover();
-    await expect(investigationTab).toHaveAttribute('data-hover-fill-transition', 'true');
     await expect(investigationTab).toHaveAttribute('data-hover-ink-transition', 'true');
-    await expect(investigation).toHaveCSS('font-weight', '500');
+    await expect(investigationTab).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(investigation).toHaveCSS('font-weight', '700');
 
     await faction.check();
     await expect(faction).toBeChecked();
     await expect(category.locator('[data-binder-id^="faction:"]').first()).toBeAttached();
     await expect(category.locator('[data-binder-id^="drop:"]')).toHaveCount(0);
     expect(await layout()).toMatchObject({ columns: 2, fits: true });
+
+    await page.getByRole('button', { name: 'Choose language', exact: true }).click();
+    const language = page.getByRole('dialog', { name: 'language', exact: true });
+    await language.getByRole('radio', { name: 'Japanese', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja-JP');
+    await page.keyboard.press('Escape');
+    await expect(language).toHaveCount(0);
+    const japaneseTab = category.getByRole('radio', { name: '陣営', exact: true }).locator('..');
+    const japaneseLabel = japaneseTab.locator('span');
+    await expect.poll(() => japaneseLabel.evaluate(label => {
+        const style = getComputedStyle(label);
+        const family = style.getPropertyValue('--font-m').trim().replace(/"/g, '');
+        const stack = style.fontFamily.split(',').map(name => name.trim().replace(/"/g, ''));
+        return stack.includes(family) && [...document.fonts].some(face =>
+            face.family === family && face.status === 'loaded') ? family : '';
+    })).toMatch(/^OEM-.+-JP-m$/);
+    await expect(japaneseLabel).not.toHaveCSS('font-family', /OEM-pending-m|UD_ShinGO Medium/);
+    await expect(japaneseLabel).toHaveCSS('transition-property', 'color');
+    await expect(japaneseLabel).toHaveCSS('font-weight', '500');
+
+    await japaneseTab.evaluate(tab => {
+        tab.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+        const label = tab.querySelector('span');
+        const transitions = [];
+        label.addEventListener('transitionrun', event => {
+            transitions.push(event.propertyName);
+        });
+        label.addEventListener('transitionend', event => {
+            if (event.propertyName === 'color') label.dataset.hoverTransitions = transitions.join(',');
+        });
+    });
+    await japaneseTab.hover();
+    await expect(japaneseLabel).toHaveAttribute('data-hover-transitions', 'color');
+    await expect(japaneseLabel).toHaveCSS('font-weight', '500');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(japaneseLabel).toHaveCSS('transition-property', 'none');
 });
 
 test('TEST-BROWSER-MAIN-SEARCH-001 Enter retains the document, query, filters and active point', async ({ page }, testInfo) => {

@@ -1,6 +1,14 @@
 @use './palette' as *;
 @use './curves.scss' as *;
 
+:root, :root[data-theme='light'] {
+    --pip-placeholder-ink: #{$grey-1};
+}
+
+:root[data-theme='dark'] {
+    --pip-placeholder-ink: #{$light-2};
+}
+
 :root[data-pip-window='true']:not([data-pip-mobile]) .app {
     min-width: min(var(--app-responsive-width, 800px), 100dvw);
 }
@@ -18,14 +26,10 @@
     padding: 0;
     overflow: hidden;
     cursor: default;
-    color: $grey-1;
+    color: var(--pip-placeholder-ink);
     background-color: var(--map-bg);
     transition: all 0.35s $adagio-curve;
     font-family: inherit;
-}
-
-:root[data-theme='dark'] .PipPlaceholder {
-    color: $light-2;
 }
 
 .PipPlaceholderPattern {

@@ -1,12 +1,11 @@
 @use '@/styles/curves.scss' as curves;
 @use '@/styles/palette.scss' as palette;
-@use '../../styles/tokens.module.scss' as tokens;
 
 .map {
     position: absolute;
     inset: 0;
     z-index: 2;
-    @include tokens.map-ink;
+    color: var(--map-ink);
 }
 
 .viewport {

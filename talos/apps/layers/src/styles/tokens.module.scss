@@ -9,9 +9,9 @@ $water-lift-night: palette.$primary-accent-3;
 $bridge-day: palette.$grey-1;
 $bridge-night: palette.$white-2;
 
-$portal-corner-day: #252f34;
-$portal-ink-day: #232a2c;
-$portal-ink-night: color.mix(palette.$white-1, palette.$white-2);
+$portal-corner-day: palette.$grey-1;
+$portal-ink-day: palette.$black-1;
+$portal-ink-night: palette.$white-1;
 $portal-arrow-first: #8c9196;
 $portal-arrow-second: #b6b9bc;
 $portal-arrow-third: #f6f4f4;
@@ -79,8 +79,4 @@ $cursor-accent: #ffcb4c;
 
     dialBackground: #2c3337;
     weekraidParticle: #d34752;
-}
-
-@mixin map-ink {
-    color: var(--map-ink);
 }

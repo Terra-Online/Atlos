@@ -1,3 +1,5 @@
+@use '@/styles/palette.scss' as *;
+
 .root {
     position: fixed;
     top: 80px;
@@ -9,11 +11,11 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    color: #f4f7fb;
-    background: rgba(22, 28, 38, 0.96);
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: $white-0;
+    background: rgba($black-0, 0.92);
+    border: 1px solid rgba($white-0, 0.16);
     border-radius: 8px;
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.38);
+    box-shadow: 0 12px 36px rgba($black-0, 0.38);
     font: 13px/1.4 system-ui, sans-serif;
 }
 
@@ -34,7 +36,7 @@
 }
 
 .meta, .hint {
-    color: rgba(244, 247, 251, 0.64);
+    color: $grey-3;
     font-size: 12px;
 }
 
@@ -64,7 +66,7 @@
 
 .row label {
     min-width: 54px;
-    color: rgba(244, 247, 251, 0.72);
+    color: $white-2;
 }
 .input, .textarea {
     box-sizing: border-box;
@@ -148,6 +150,6 @@
 
 .empty {
     padding: 12px 4px;
-    color: rgba(244, 247, 251, 0.52);
+    color: $grey-3;
     text-align: center;
 }

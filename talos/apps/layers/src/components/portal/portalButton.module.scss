@@ -2,6 +2,24 @@
 @use '@/styles/palette.scss' as palette;
 @use '../../styles/tokens.module.scss' as tokens;
 
+:root, :root[data-theme='light'] {
+    --portal-corner: #{tokens.$portal-corner-day};
+    --portal-ink: #{tokens.$portal-ink-day};
+    --portal-highlight: #{palette.$secondary-accent-4};
+    --portal-arrow-highlight-1: #{palette.$secondary-accent-5};
+    --portal-arrow-highlight-2: #{palette.$secondary-accent-4};
+    --portal-arrow-highlight-3: #{palette.$secondary-accent-3};
+}
+
+:root[data-theme='dark'] {
+    --portal-corner: #{tokens.$portal-ink-night};
+    --portal-ink: #{tokens.$portal-ink-night};
+    --portal-highlight: #{palette.$primary-accent-4};
+    --portal-arrow-highlight-1: #{palette.$primary-accent-4};
+    --portal-arrow-highlight-2: #{palette.$primary-accent-3};
+    --portal-arrow-highlight-3: #{palette.$primary-accent-2};
+}
+
 .portalTarget {
     outline: none;
     -webkit-user-select: none;
@@ -11,12 +29,6 @@
 
     &:focus, &:focus-visible { outline: none; }
 
-    --portal-corner: #{tokens.$portal-corner-day};
-    --portal-ink: #{tokens.$portal-ink-day};
-    --portal-highlight: #{palette.$secondary-accent-4};
-    --portal-arrow-highlight-1: #{palette.$secondary-accent-5};
-    --portal-arrow-highlight-2: #{palette.$secondary-accent-4};
-    --portal-arrow-highlight-3: #{palette.$secondary-accent-3};
     --portal-arrow-travel: 8px;
     position: absolute;
     left: 0;
@@ -45,7 +57,7 @@
     }
 }
 
-:global([data-theme='dark']) .portalTarget,
+// The dial scene has a dark backdrop in either app theme.
 [id='map'][data-layer-world='dial'] .portalTarget {
     --portal-corner: #{tokens.$portal-ink-night};
     --portal-ink: #{tokens.$portal-ink-night};
@@ -53,9 +65,6 @@
     --portal-arrow-highlight-1: #{palette.$primary-accent-4};
     --portal-arrow-highlight-2: #{palette.$primary-accent-3};
     --portal-arrow-highlight-3: #{palette.$primary-accent-2};
-}
-
-[id='map'][data-layer-world='dial'] .portalTarget {
     --portal-label-bg: #{rgba(palette.$black-1, .82)};
 }
 
@@ -115,7 +124,7 @@
 
     > span {
         display: block;
-        font-family: 'HMSans_EN', 'HMSans', sans-serif;
+        font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
         font-size: 13px;
         font-weight: 500;
         line-height: 14.3px;
@@ -135,10 +144,6 @@
 
     &::before { left: -2px; }
     &::after { right: -2px; }
-}
-
-.portalLabel > span:lang(ja) {
-    font-family: 'UD_ShinGo Medium', sans-serif;
 }
 
 // With a staggered portal label, only its painted arrow and name should

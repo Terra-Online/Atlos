@@ -1,14 +1,17 @@
 @use '@main/styles/palette.scss' as *;
 @use '@main/styles/curves.scss' as *;
 
-[data-app='intel'] {
+:root, :root[data-theme='light'] {
   --intel-sidebar-bg: #{$white-1};
+}
+
+:root[data-theme='dark'] {
+  --intel-sidebar-bg: #{$black-0};
+}
+
+[data-app='intel'] {
   --sidebar-bg: var(--intel-sidebar-bg);
   --mobile-drawer-backdrop-bg: var(--intel-sidebar-bg);
-
-  :root[data-theme='dark'] & {
-    --intel-sidebar-bg: #{$black-0};
-  }
 
   > [data-sidebar-layout='desktop'] > div {
     backdrop-filter: none;

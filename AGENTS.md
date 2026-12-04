@@ -32,6 +32,13 @@ Use comments to explain design decisions, important constraints, non-obvious beh
 
 Update related comments and documentation when changing an implementation, and remove obsolete descriptions. Prefer clear names and straightforward structure when the code can communicate the intent itself. Avoid boilerplate commentary, TODOs without context, and claims that are no longer supported by the implementation.
 
+## CSS, Theming, and Typography
+
+- **Global theme tokens.** Declare day/night colors, borders, backgrounds, shadows, and opacities at the top of the stylesheet in `:root, :root[data-theme='light']` and `:root[data-theme='dark']` blocks using `@/styles/palette.scss` tokens. Use the pure grayscale tokens from that palette for non-accent UI text (`$black-0`, `$black-1`, `$grey-1`, `$grey-1-5`, `$grey-2`, `$grey-3`, `$mid`, `$white-3`, `$white-2`, `$white-1`, `$white-0`). Do not use tinted neutrals such as `#253837`, `#e7eeea`, `#232a2c`, `#f4f7fb`, `$dim-1`, or `$dim-2` for this text or derive its colors with `color-mix(in srgb, ...)`. CSS Modules emit these selectors globally because they contain no local class or ID. Reserve local declarations for per-instance layout and geometry. Do not add component overrides using `:global([data-theme='dark'])` or `:global(:root[data-theme='dark']) &`. Use `:root[data-theme-switching]` and `.theme-transition-scope` from `@/styles/themeTransition.scss` for theme transitions.
+- **Regional font stacks.** The `atlos-region-fonts` PostCSS plugin in `scripts/fonts/vite-plugin.mjs` rewrites `HMSans` and the `UD_ShinGo Bold`, `DemiBold`, `Medium`, and `Regular` faces into `--font-*` properties bound by `useFontRegion` and `fontRegions.ts`. Spell `ShinGo` with a lowercase `o`. Use a unified fallback list such as `'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif` to keep Latin and numeric faces first and let Japanese fall through the unavailable `--font-h` face to `UD_ShinGo`. Preserve that order in Japanese and avoid replacing the stack with a `:lang(ja)` override.
+- **Japanese font weight.** `HMSans_EN` and CN/HK `HMSans` support weights `100 900`. `UD_ShinGo` faces are static and registered with `weight: 'normal'`. Exclude `font-weight` transitions and synthetic bold hover states from Japanese text matched by `:lang(ja)`.
+- **Shared component styles.** Shared components under `src/component/` own their typography, surfaces, and interaction states directly in their stylesheets. Keep caller styles and mixins limited to placement and sizing. Check `talos/stylelint.config.js` before adding a `stylelint-disable` comment.
+
 ## Route Solver Handoff
 
 Before investigating or changing Ganglia/World route solving, spatial generation,
@@ -87,6 +94,8 @@ Check that the scope matches the task. Look for unrelated edits and avoidable in
 Pay particular attention to reinvented utilities. Check whether asset handling, device detection, and similar logic reuse `/utils` or existing shared modules; whether new helpers duplicate established capabilities; and whether multiple modules repeat the same conditions, constants, or resource rules. When recommending reuse, identify the actual existing utility and explain why it applies rather than vaguely requesting another abstraction.
 
 Inspect long type names, repeated scope, unnecessary exports, excessive wrappers, and poorly divided responsibilities. Distinguish internal names from public names that need context across modules. Judge names in their usage context rather than treating every long name as a defect or requesting unrelated renaming based on personal preference.
+
+For CSS changes, verify root-level theme tokens and shared theme transitions, exact regional font names and fallback order, and Japanese hover behavior without weight animation or synthetic bold. Verify that non-accent UI text uses the pure grayscale palette tokens specified in Global theme tokens. Check that shared components own their styles and that lint suppressions are needed under the current configuration.
 
 Check whether tests address real risks, whether expensive validation was repeatedly run before the implementation stabilized, and whether test changes conceal implementation defects. Pay close attention to removed assertions, relaxed expectations, skipped cases, snapshot updates, and expanded mocks. Confirm that the relevant implementation was investigated rather than merely adjusting tests until they passed.
 

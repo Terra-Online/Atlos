@@ -253,40 +253,8 @@
 .binderIndex {
     --binder-tab-width: 5.5rem;
 
-    container-type: inline-size;
     inline-size: calc(var(--binder-tab-width) * var(--segment-count) + 2 * var(--segment-padding) + 2px);
     max-inline-size: 100%;
     margin-inline: auto;
     margin-block-end: 0.75rem;
-    font-family: 'Novecento Medium', 'Novecento Cyrillic Medium', 'HMSans_EN', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
-    font-size: 0.625rem;
-    font-weight: 500;
-    font-variant-caps: small-caps;
-    line-height: 1.2;
-
-    > label {
-        padding-inline: clamp(.1rem, calc(100cqi / var(--segment-count) - 5.25rem), .25rem);
-        transition: background-color .2s $standard-curve;
-
-        &:hover:has(> input:enabled) {
-            background-color: color-mix(in srgb, var(--segment-hover) 19%, transparent);
-
-            > span {
-                font-weight: inherit;
-            }
-        }
-
-        > span {
-            min-inline-size: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .binderIndex > label {
-        transition: none;
-    }
 }

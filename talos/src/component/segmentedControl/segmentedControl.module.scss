@@ -1,23 +1,43 @@
 @use '@/styles/curves.scss' as curves;
 @use '@/styles/palette.scss' as palette;
 
-.control {
-    --segment-default-ink: #{palette.$black-1};
+:root, :root[data-theme='light'] {
+    --segment-ink: #{palette.$black-1};
+    --segment-muted-ink: #{palette.$grey-2};
+    --segment-border: #{rgba(palette.$grey-1, .18)};
     --segment-hover: #{palette.$primary-accent-6};
     --segment-track: #{rgba(palette.$white-0, .65)};
     --segment-thumb: #{palette.$white-0};
     --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .16)};
+}
+
+:root[data-theme='dark'] {
+    --segment-ink: #{palette.$white-1};
+    --segment-muted-ink: #{palette.$mid};
+    --segment-border: #{rgba(palette.$white-2, .18)};
+    --segment-hover: #{palette.$primary-accent-4};
+    --segment-track: #{rgba(palette.$black-0, .44)};
+    --segment-thumb: #{rgba(palette.$white-2, .20)};
+    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .32)};
+}
+
+.control {
     --segment-padding: .15rem;
     --segment-width: calc((100% - 2 * var(--segment-padding)) / var(--segment-count));
 
     position: relative;
+    container-type: inline-size;
     display: grid;
     grid-template-columns: repeat(var(--segment-count), minmax(0, 1fr));
     padding: var(--segment-padding);
-    border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+    border: 1px solid var(--segment-border);
     border-radius: 6px;
     background: var(--segment-track);
-    color: var(--segment-ink, var(--segment-default-ink));
+    color: var(--segment-ink);
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: .7rem;
+    font-weight: 500;
+    line-height: 1.25;
     user-select: none;
 
     &:has(input:checked)::before {
@@ -33,14 +53,6 @@
     }
 }
 
-:global([data-theme='dark']) .control {
-    --segment-default-ink: #{palette.$light-1};
-    --segment-hover: #{palette.$primary-accent-4};
-    --segment-track: #{rgba(palette.$black-0, .44)};
-    --segment-thumb: #{rgba(palette.$white-2, .20)};
-    --segment-shadow: 0 1px 3px #{rgba(palette.$black-0, .32)};
-}
-
 .segment {
     position: relative;
     display: flex;
@@ -48,11 +60,11 @@
     justify-content: center;
     min-width: 0;
     min-height: 1.75rem;
-    padding: .2rem .35rem;
+    padding-block: .2rem;
+    padding-inline: clamp(.1rem, calc(100cqi / var(--segment-count) - 4.25rem), .35rem);
     border-radius: 4px;
-    color: color-mix(in srgb, var(--segment-ink, var(--segment-default-ink)) 76%, transparent);
+    color: var(--segment-muted-ink);
     text-align: center;
-    overflow-wrap: anywhere;
     cursor: pointer;
     pointer-events: auto;
 
@@ -66,13 +78,28 @@
         cursor: inherit;
     }
 
-    span { transition: color .18s curves.$standard-curve, font-weight .18s curves.$standard-curve; }
+    span {
+        min-inline-size: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        transition-property: color, font-weight;
+        transition-duration: .18s;
+        transition-timing-function: curves.$standard-curve;
 
-    input:checked + span { color: var(--segment-ink, var(--segment-default-ink)); }
+        &:where(:lang(ja)) {
+            transition-property: color;
+        }
+    }
+
+    input:checked + span { color: var(--segment-ink); }
 
     &:hover > input:enabled + span {
         color: var(--segment-hover);
-        font-weight: 700;
+
+        &:not(:lang(ja)) {
+            font-weight: 700;
+        }
     }
 
     &:has(input:focus-visible) {

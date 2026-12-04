@@ -38,7 +38,7 @@ $section:
 
 .world-panel {
     --text: #{$grey-1};
-    --muted: #{$dim-1};
+    --muted: #{$grey-2};
     --accent: #{$primary-accent-5};
     --panel-border: #{rgba($white-0, 0.58)};
     color-scheme: light;
