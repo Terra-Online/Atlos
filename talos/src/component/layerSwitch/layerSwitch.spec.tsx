@@ -131,7 +131,7 @@ it('keeps standard mode active on floors and when satellite imagery is unavailab
     expect(main.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'mapControls.satellite' }).getAttribute('aria-pressed')).toBe('false');
     act(() => {
-        useRegion.getState().setCurrentRegion('Wuling');
+        useRegion.getState().setCurrentRegion('Weekraid_1');
         useLayerStore.setState({ currentLayer: 'M' });
     });
     expect(main.getAttribute('aria-pressed')).toBe('true');
@@ -151,7 +151,7 @@ it('clears the menu when the selected region no longer has floors', () => {
 it('offers satellite mode only for covered regions, including regions without floors', () => {
     useRegion.setState({ currentRegionKey: 'Wuling' });
     render(<LayerSwitch isSidebarOpen={false} />);
-    expect(screen.queryByRole('button', { name: 'mapControls.satellite' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'mapControls.satellite' }).getAttribute('aria-pressed')).toBe('false');
     act(() => useRegion.getState().setCurrentRegion('Dijiang'));
     const satellite = screen.getByRole('button', { name: 'mapControls.satellite' });
     const main = screen.getByRole('button', { name: 'mapControls.mainMap' });
@@ -163,7 +163,7 @@ it('offers satellite mode only for covered regions, including regions without fl
     fireEvent.click(main);
     expect(useLayerStore.getState().satellite).toBe(false);
     expect(main.getAttribute('aria-pressed')).toBe('true');
-    act(() => useRegion.getState().setCurrentRegion('Wuling'));
+    act(() => useRegion.getState().setCurrentRegion('Weekraid_1'));
     expect(screen.queryByRole('button', { name: 'mapControls.satellite' })).toBeNull();
 });
 

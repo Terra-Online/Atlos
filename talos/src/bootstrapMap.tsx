@@ -111,8 +111,17 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
 
     const planar = loadPlanar().catch(() => undefined);
     const planarView = requestedView === 'layers' ? 'map' : requestedView;
-    if (layerScope || scope || queryView) applyPlanarView(planarView, layerScope ?? scope, false);
-    else if (planarHome || saved || regionViews[regionKey] || urlView !== 'map') {
+    if (saved && !layerScope) {
+        // History identifies the last scope. Only a URL destination should recenter on entry.
+        useRegion.setState({
+            currentRegionKey: saved.scope.regionKey,
+            currentSubregionKey: saved.scope.subregionKey,
+            subregionSwitchRequest: null,
+        });
+        useLayerStore.getState().setRegionView(saved.scope.regionKey, planarView, false);
+    } else if (layerScope || scope || queryView) {
+        applyPlanarView(planarView, layerScope ?? scope, false);
+    } else if (planarHome || regionViews[regionKey] || urlView !== 'map') {
         useLayerStore.getState().setRegionView(regionKey, planarView, false);
     } else applyMapEntry(window.location);
 

@@ -282,10 +282,10 @@ it('keeps a programmatic planar region jump separate from the target’s saved L
     act(() => useRegion.getState().setCurrentRegion('Wuling'));
     expect(screen.getByTestId('map')).toBeTruthy();
     expect(readMapHistory(window.history.state)).toEqual({
-        view: 'map', scope: { regionKey: 'Wuling', subregionKey: null },
+        view: 'satellite', scope: { regionKey: 'Wuling', subregionKey: null },
     });
     expect(useLayerStore.getState()).toMatchObject({
-        satellite: false, regionViews: { Valley_4: 'satellite', Wuling: 'layers' }, layerModes: { Wuling: 'mesh' },
+        satellite: true, regionViews: { Valley_4: 'satellite', Wuling: 'layers' }, layerModes: { Wuling: 'mesh' },
     });
 });
 

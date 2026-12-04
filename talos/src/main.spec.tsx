@@ -218,6 +218,31 @@ it.each(['/satellite/', '/?view=satellite'])('preserves explicit satellite entry
     expect(useLayerStore.getState()).toMatchObject({ satellite: true, regionViews: { Valley_4: 'satellite' } });
 });
 
+it('restores a remembered satellite scope without queuing subregion navigation', async () => {
+    localStorage.setItem('region-storage', JSON.stringify({
+        state: { currentRegionKey: 'Wuling', currentSubregionKey: 'WL_11' }, version: 2,
+    }));
+    const scope = { regionKey: 'Wuling', subregionKey: 'WL_11' };
+    window.history.replaceState({ atlosMap: { view: 'satellite', scope } }, '', '/satellite/');
+    await bootstrap();
+    const { default: useRegion } = await import('@/store/region');
+    expect(useRegion.getState()).toMatchObject({
+        currentRegionKey: 'Wuling', currentSubregionKey: 'WL_11', subregionSwitchRequest: null,
+    });
+    expect(startup.tiles).toHaveBeenCalledExactlyOnceWith('Wuling', undefined);
+    expect(window.history.state).toEqual(expect.objectContaining({ atlosMap: { view: 'satellite', scope } }));
+});
+
+it('queues subregion navigation for an explicit satellite destination', async () => {
+    window.history.replaceState(null, '', '/satellite/?s=WL_11');
+    await bootstrap();
+    const { default: useRegion } = await import('@/store/region');
+    expect(useRegion.getState()).toMatchObject({
+        currentRegionKey: 'Wuling', currentSubregionKey: 'WL_11', subregionSwitchRequest: 'WL_11',
+    });
+    expect(startup.tiles).toHaveBeenCalledExactlyOnceWith('Wuling', { lng: 8, lat: -16, zoom: 1 });
+});
+
 it('lets an explicit planar view override the saved Layers surface', async () => {
     localStorage.setItem('atlos-layer-storage', JSON.stringify({
         state: { regionViews: { Wuling: 'layers' }, layerModes: { Wuling: 'mesh' } }, version: 0,
