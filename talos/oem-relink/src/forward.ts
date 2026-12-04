@@ -19,6 +19,7 @@ const PREVIEW_DESCRIPTION =
 const SOCIAL_PREVIEW_BOT_KEYWORDS: string[] = [
     'telegrambot',
     'discordbot',
+    'twitterbot',
     'facebookexternalhit',
     'facebot',
     'qzone',

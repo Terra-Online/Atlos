@@ -1,0 +1,19 @@
+# Open Endfield Map
+
+> Open Endfield Map is an open-source interactive map for Arknights: Endfield.
+
+The site is https://opendfieldmap.org/.
+
+## Indexable pages
+
+- [Home](https://opendfieldmap.org/): the interactive map.
+- [Intel Archive](https://opendfieldmap.org/intel/): archive collection progress, how archives are obtained, and links to their map locations.
+
+## Not indexed
+
+- https://opendfieldmap.org/layer/ is the 3D diorama preview. It is marked noindex.
+- https://opendfieldmap.org/me/ is the user center. It is marked noindex.
+- https://opendfieldmap.org/satellite/ is another view of the same map. It is marked noindex.
+- Point share links are marked noindex. They are not listed here.
+
+The mainland China mirror is https://opendfieldmap.cn/.

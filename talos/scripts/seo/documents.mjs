@@ -20,6 +20,7 @@ export async function buildHtmlSignature(point) {
     canonicalUrl: point.canonicalUrl,
     ogImageUrl: point.ogImageUrl,
     spaUrl: point.spaUrl,
+    robots: 'noindex, follow',
   });
 }
 
@@ -63,6 +64,7 @@ export function buildPointHtml(point) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${html(point.documentTitle)}</title>
   <meta name="description" content="${html(point.description)}" />
+  <meta name="robots" content="noindex, follow" />
   <link rel="canonical" href="${html(point.canonicalUrl)}" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${html(point.documentTitle)}" />
@@ -105,12 +107,27 @@ ${urls.map((item) => `  <url>
 `;
 }
 
-export function buildSitemapIndex(files) {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${files.map((file) => `  <sitemap><loc>${xml(`${siteUrl}/${file}`)}</loc></sitemap>`).join('\n')}
-</sitemapindex>
-`;
+export function buildCoreSitemap(lastmod) {
+  const zh = langKey === 'zh';
+  const pages = [
+    {
+      loc: `${siteUrl}/`,
+      title: zh
+        ? '终末地地图集 - 明日方舟：终末地交互式资源点位地图全集'
+        : 'Open Endfield Map - Arknights: Endfield Interactive Map',
+    },
+    {
+      loc: `${siteUrl}/intel/`,
+      title: zh
+        ? '档案收集专题｜终末地地图集'
+        : 'Intel Archive - Open Endfield Map',
+    },
+  ];
+  return buildSitemap(pages.map((page) => ({
+    ...page,
+    lastmod,
+    image: `${siteUrl}/og_preview.jpg`,
+  })));
 }
 
 export function buildRobots() {

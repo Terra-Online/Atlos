@@ -3,7 +3,17 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="robots" content="noindex, nofollow">
+    <meta name="robots" content="noindex, follow">
+    <meta name="description" content="%LAYERS_PAGE_DESCRIPTION%">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="%LAYERS_PAGE_TITLE%">
+    <meta property="og:description" content="%LAYERS_PAGE_DESCRIPTION%">
+    <meta property="og:url" content="%LAYERS_PAGE_URL%">
+    <meta property="og:image" content="%LAYERS_OG_IMAGE%">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="%LAYERS_PAGE_TITLE%">
+    <meta name="twitter:description" content="%LAYERS_PAGE_DESCRIPTION%">
+    <meta name="twitter:image" content="%LAYERS_OG_IMAGE%">
     <% if (cdnOrigin) { %>
     <link rel="preconnect" href="<%= cdnOrigin %>" crossorigin />
     <% } %>
