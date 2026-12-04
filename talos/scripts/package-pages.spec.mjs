@@ -22,7 +22,7 @@ const fixture = async (t, { channel = 'prod', intel = false } = {}) => {
         'layer/dial/fedcba9876543210/assets/scene.json': '{}',
         'me/index.html': '<html>user hub</html>', 'me/assets/main.js': 'hub',
         ...(intel ? { 'intel/index.html': '<html>intel</html>', 'intel/assets/main.js': 'intel' } : {}),
-        'sitemap.xml': 'sitemap', 'robots.txt': 'robots', 'seo/points/r2/Ab12345.html': 'point',
+        'sitemap.xml': 'sitemap', 'robots.txt': 'robots', 'llms.txt': 'llms', 'seo/points/r2/Ab12345.html': 'point',
     };
     for (const [file, contents] of Object.entries(files)) {
         await fs.mkdir(path.dirname(path.join(source, file)), { recursive: true });
@@ -42,6 +42,8 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     assert.match(await fs.readFile(path.join(output, '_headers'), 'utf8'), /^\/me\/assets\/404\.html\n(?:[^\n]+\n)*? {2}Cache-Control: no-store$/m);
     await assert.rejects(fs.stat(path.join(output, '404.html')), { code: 'ENOENT' });
     await assert.rejects(fs.stat(path.join(output, 'intel/assets/404.html')), { code: 'ENOENT' });
+    assert.equal(await fs.readFile(path.join(output, 'llms.txt'), 'utf8'), 'llms');
+    assert.match(await fs.readFile(path.join(output, '_headers'), 'utf8'), /^\/llms\.txt\n {2}Cache-Control: no-cache, no-store, must-revalidate$/m);
     assert.equal(await fs.readFile(path.join(output, 'layer/index.html'), 'utf8'), '<html>layers</html>');
     assert.ok(await fs.stat(path.join(output, 'layer/assets/main.js')));
     assert.match(await fs.readFile(path.join(output, 'layer/assets/404.html'), 'utf8'), /<title>Not found<\/title>/);

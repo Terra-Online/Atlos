@@ -61,6 +61,7 @@ const rootFileNames = async () => {
       if (file === 'manifest.json') return true;
       if (file === 'og_preview.jpg') return true;
       if (file === 'robots.txt') return true;
+      if (file === 'llms.txt') return true;
       if (/^sitemap.*\.xml$/i.test(file)) return true;
       if (/^favicon/i.test(file)) return true;
       if (/^apple-touch-icon/i.test(file)) return true;
@@ -70,6 +71,9 @@ const rootFileNames = async () => {
 };
 
 const copyRootFiles = async () => {
+  if (!(await fs.pathExists(path.resolve(distDir, 'llms.txt')))) {
+    throw new Error(`${path.relative(ROOT, distDir)}/llms.txt is missing. Add public/llms.txt before packaging Pages.`);
+  }
   const files = await rootFileNames();
   await Promise.all(files.map(copyIfExists));
   // Only copy the SPA entry; satellite imagery stays on the resource CDN.
@@ -178,6 +182,9 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',
       '/robots.txt',
+      '  Cache-Control: no-cache, no-store, must-revalidate',
+      '',
+      '/llms.txt',
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',
       '/manifest.json',

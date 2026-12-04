@@ -17,13 +17,12 @@ import {
   siteUrl, ROOT, workerPreviewFile, shouldBuildImagesOnly, SEO_OUT_DIR, SEO_POINTS_OUT_DIR,
   shouldBuildPointImages, seoOgOutputDir, shouldRefreshOgStateOnly, SEO_STATE_VERSION,
   compactOg, FILE_FINGERPRINT_VERSION, OG_RENDER_SIGNATURE_VERSION, shouldWritePointFiles,
-  shouldForcePointFiles, shouldForceImages, shouldForceAllImages, SITEMAP_LIMIT, PUBLIC_OUT_DIR,
+  shouldForcePointFiles, shouldForceImages, shouldForceAllImages, PUBLIC_OUT_DIR,
   shouldWriteWorkerPreview,
 } from './seo/config.mjs';
 import { loadPoints } from './seo/content.mjs';
 import {
-  writePreviewFile, buildHtmlSignature, buildPointHtml, buildSitemap, buildSitemapIndex,
-  buildRobots,
+  writePreviewFile, buildHtmlSignature, buildPointHtml, buildCoreSitemap, buildRobots,
 } from './seo/documents.mjs';
 import { pathExists } from './seo/io.mjs';
 
@@ -131,7 +130,6 @@ async function build() {
   }
 
   const today = new Date().toISOString().slice(0, 10);
-  const sitemapItems = [];
   const nextPageState = { version: SEO_STATE_VERSION, entries: {} };
   const nextOgState = {
     version: SEO_STATE_VERSION,
@@ -172,14 +170,6 @@ async function build() {
         }
       }
     }
-    if (point.indexable) {
-      sitemapItems.push({
-        loc: point.canonicalUrl,
-        image: point.ogImageUrl,
-        title: point.title,
-        lastmod: today,
-      });
-    }
     if ((index + 1) % 250 === 0) {
       console.log(`[seo] generated ${index + 1}/${markers.length} point pages`);
     }
@@ -206,14 +196,11 @@ async function build() {
     await pruneStaleFiles(seoOgOutputDir, '.jpg', activeTokens, new Set(Object.keys(previousOgState.entries ?? {})));
   }
 
-  const sitemapFiles = [];
-  for (let i = 0; i < sitemapItems.length; i += SITEMAP_LIMIT) {
-    const chunk = sitemapItems.slice(i, i + SITEMAP_LIMIT);
-    const fileName = `sitemap-points-${Math.floor(i / SITEMAP_LIMIT) + 1}.xml`;
-    sitemapFiles.push(fileName);
-    await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, fileName), buildSitemap(chunk));
-  }
-  await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'sitemap.xml'), buildSitemapIndex(sitemapFiles));
+  await fs.mkdir(PUBLIC_OUT_DIR, { recursive: true });
+  const stalePointSitemaps = (await fs.readdir(PUBLIC_OUT_DIR))
+    .filter((file) => /^sitemap-points-\d+\.xml$/i.test(file));
+  await Promise.all(stalePointSitemaps.map((file) => fs.rm(path.resolve(PUBLIC_OUT_DIR, file), { force: true })));
+  await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'sitemap.xml'), buildCoreSitemap(today));
   await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'robots.txt'), buildRobots());
 
   if (shouldWriteWorkerPreview) {
@@ -221,7 +208,7 @@ async function build() {
   }
 
   console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);
-  console.log(`[seo] generated point pages=${markers.length}, sitemap urls=${sitemapItems.length}, sitemap files=${sitemapFiles.length}`);
+  console.log(`[seo] generated point pages=${markers.length}, sitemap urls=2`);
   if (shouldWriteWorkerPreview) {
     console.log(`[seo] wrote ${path.relative(ROOT, workerPreviewFile)}`);
   }

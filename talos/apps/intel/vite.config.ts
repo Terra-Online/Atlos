@@ -16,6 +16,9 @@ const target = process.env.BUILD_TARGET === 'r2' ? 'r2' : 'oss';
 const channel = process.env.DEPLOY_CHANNEL === 'beta' ? 'beta' : 'prod';
 const talos = resolve(import.meta.dirname, '../..');
 const fontAssetPattern = /\.(?:woff2?|otf|ttf)$/i;
+const siteUrl = target === 'oss'
+  ? (channel === 'beta' ? 'https://beta.opendfieldmap.cn' : 'https://opendfieldmap.cn')
+  : (channel === 'beta' ? 'https://beta.opendfieldmap.org' : 'https://opendfieldmap.org');
 const htmlMetadata = target === 'oss'
   ? {
       lang: 'zh-CN',
@@ -24,7 +27,7 @@ const htmlMetadata = target === 'oss'
     }
   : {
       lang: 'en',
-      title: 'Intel Archive - Open Endfieldmap',
+      title: 'Intel Archive - Open Endfield Map',
       description: 'Track Intel Archive collection progress, acquisition methods, and map locations in Arknights: Endfield.',
     };
 
@@ -34,9 +37,11 @@ const intelHtmlMetadataPlugin = (): import('vite').Plugin => ({
     order: 'pre',
     handler(html) {
       return html
-        .replace('%INTEL_HTML_LANG%', htmlMetadata.lang)
-        .replace('%INTEL_PAGE_TITLE%', htmlMetadata.title)
-        .replace('%INTEL_PAGE_DESCRIPTION%', htmlMetadata.description);
+        .replaceAll('%INTEL_HTML_LANG%', htmlMetadata.lang)
+        .replaceAll('%INTEL_PAGE_TITLE%', htmlMetadata.title)
+        .replaceAll('%INTEL_PAGE_DESCRIPTION%', htmlMetadata.description)
+        .replaceAll('%INTEL_PAGE_URL%', `${siteUrl}/intel/`)
+        .replaceAll('%INTEL_OG_IMAGE%', `${siteUrl}/og_preview.jpg`);
     },
   },
 });

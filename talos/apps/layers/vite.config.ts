@@ -97,6 +97,13 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     const org = process.env.BUILD_TARGET === 'r2';
     const titleUI = org ? enUI : zhUI;
     const pageTitle = titleUI.detail.noclip.layers + (org ? ' - ' : '｜') + titleUI.meta.title;
+    const channel = getDeployChannel();
+    const siteUrl = org
+        ? (channel === 'beta' ? 'https://beta.opendfieldmap.org' : 'https://opendfieldmap.org')
+        : (channel === 'beta' ? 'https://beta.opendfieldmap.cn' : 'https://opendfieldmap.cn');
+    const pageDescription = org
+        ? 'Diorama preview of Arknights: Endfield on Open Endfield Map.'
+        : '终末地地图集的箱庭预览，查看《明日方舟：终末地》的分层场景。';
     const sourceOnly = process.env.ATLOS_SOURCE_ONLY === '1';
     const regions =
         building && !sourceOnly
@@ -136,8 +143,11 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                 transformIndexHtml: {
                     order: 'pre',
                     handler: (html) => html
-                        .replace('%LAYERS_HTML_LANG%', org ? 'en' : 'zh-CN')
-                        .replace('%LAYERS_PAGE_TITLE%', () => pageTitle),
+                        .replaceAll('%LAYERS_HTML_LANG%', org ? 'en' : 'zh-CN')
+                        .replaceAll('%LAYERS_PAGE_TITLE%', pageTitle)
+                        .replaceAll('%LAYERS_PAGE_DESCRIPTION%', pageDescription)
+                        .replaceAll('%LAYERS_PAGE_URL%', `${siteUrl}/layer/`)
+                        .replaceAll('%LAYERS_OG_IMAGE%', `${siteUrl}/og_preview.jpg`),
                 },
             },
             createHtmlPlugin({

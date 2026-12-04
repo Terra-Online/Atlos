@@ -52,6 +52,18 @@ describe('oem-relink worker routes', () => {
         );
     });
 
+    it('serves Twitterbot a social preview instead of a redirect', async () => {
+        const response = await worker.fetch(new Request('https://oem.re/?r=WL', {
+            headers: { 'user-agent': 'Twitterbot/1.0' },
+        }));
+        expect(response.status).toBe(200);
+        expect(response.headers.get('x-oem-relink-social-preview')).toBe('1');
+        const html = await response.text();
+        expect(html).toContain('property="og:title"');
+        expect(html).toContain('name="twitter:card"');
+        expect(html).toContain('Open Endfield Map');
+    });
+
     it('preserves image and comment deep-link parameters', async () => {
         const response = await worker.fetch(
             new Request('https://oem.re/0oGIf3b?imageId=image%2F1&commentId=comment%2B2'),
