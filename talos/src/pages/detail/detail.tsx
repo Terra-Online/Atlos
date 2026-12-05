@@ -675,7 +675,7 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
                                         onKeyDown={handleHighlightCommentKeyDown}
                                         aria-label={tUI('detail.tabs.comments')}
                                     >
-                                        <CommentExcerpt comment={highlightComment} />
+                                        <CommentExcerpt comment={highlightComment} setComments={setHighlightComments} />
                                     </div>
                                 </>
                             )}

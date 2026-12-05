@@ -55,6 +55,7 @@ export const makePending = (
     type: 'comment',
     id: submission.id,
     snapshotId: submission.snapshotId,
+    attachment: submission.attachment,
     markerId: submission.markerId,
     poiType: point.type,
     parentId: submission.parentId,

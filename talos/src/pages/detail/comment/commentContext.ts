@@ -1,5 +1,16 @@
-import type { UGCCommentNode, UGCCommentContext } from '@/services/ugc/client';
+import type { UGCComment, UGCCommentNode, UGCCommentContext } from '@/services/ugc/client';
 import { clearTrans, flatList, isReviewing } from '@/pages/detail/comment/commentsTree';
+
+export function replaceCommentVersion(current: UGCComment, version: UGCComment): UGCComment {
+    return {
+        ...clearTrans({ ...current, replies: [] }),
+        snapshotId: version.snapshotId,
+        content: version.content,
+        attachment: version.attachment,
+        status: version.status,
+        replies: current.replies,
+    };
+}
 
 export function mergeCommentContext(comments: UGCCommentNode[], context: UGCCommentContext): UGCCommentNode[] {
     // Submission ID owns tree identity. A changed version replaces body and ID
@@ -22,13 +33,7 @@ export function mergeCommentContext(comments: UGCCommentNode[], context: UGCComm
             existing.snapshotId !== comment.snapshotId &&
             !(isReviewing(existing.status) && !isReviewing(comment.status))
         ) {
-            nodes.set(comment.id, {
-                ...clearTrans(existing),
-                snapshotId: comment.snapshotId,
-                content: comment.content,
-                status: comment.status,
-                replies: [],
-            });
+            nodes.set(comment.id, replaceCommentVersion(existing, comment));
         }
     }
     const roots: UGCCommentNode[] = [];
