@@ -278,7 +278,7 @@ export class CanvasMarkerSurface {
     const art = icon.art, tier = state.tier || art.tier;
     const urlsChanged = art.image !== entry.art.image || art.subImage !== entry.art.subImage;
     const artChanged = urlsChanged || art.noFrame !== entry.art.noFrame || tier !== entry.art.tier
-      || art.count !== entry.art.count || art.progress !== entry.art.progress;
+      || art.count !== entry.art.count || art.progress !== entry.art.progress || art.progressShape !== entry.art.progressShape;
     if (artChanged) {
       if (urlsChanged) this.unindexArt(entry);
       entry.art = tier === art.tier ? art : { ...art, tier };
@@ -682,7 +682,7 @@ export class CanvasMarkerSurface {
       const dx = point.x - entry.x, dy = point.y - y;
       const badge = entry.art.progress === undefined ? undefined : this.painter.countBadge(entry.art);
       const onBadge = badge && dx >= badge.x && dx <= badge.x + badge.width && dy >= badge.y && dy <= badge.y + 18;
-      const onRing = badge && !!entry.art.progress && Math.hypot(
+      const onRing = badge && entry.art.progressShape !== 'diamond' && !!entry.art.progress && Math.hypot(
         Math.max(badge.x + 9 - dx, dx - (badge.x + badge.width - 9), 0), dy - (badge.y + 9),
       ) <= badgeRingRadius + 2;
       if ((onBadge || onRing || Math.abs(dx) <= size / 2 && Math.abs(dy) <= size / 2)

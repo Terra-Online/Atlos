@@ -94,7 +94,7 @@ it('dims a cluster only when all its visible members are checked and follows pro
   expect(detail()).toBe('5 total · 0 left');
   updateProgress(ids.slice(0, 3));
   expect(getMarkerState(displayedCluster()).checked).toBe(false);
-  expect(displayedCluster().getIcon()).toMatchObject({ art: { count: '5', progress: 0.6 } });
+  expect(displayedCluster().getIcon()).toMatchObject({ art: { count: '5', progress: 0.6, progressShape: 'diamond' } });
   expect(detail()).toBe('5 total · 2 left');
   expect(proxy.getAttribute('aria-label')).toContain('5 total · 2 left');
   proxy.blur();

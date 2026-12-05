@@ -4,6 +4,7 @@ import palette from './canvasMarkerPalette.module.scss';
 
 export interface MarkerArt {
   image: string; subImage: string; noFrame: boolean; tier: string; count?: string; progress?: number;
+  progressShape?: 'diamond';
 }
 export const badgeRingRadius = 12;
 export interface Sprite { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; version?: number; parts?: readonly Sprite[] }
@@ -166,6 +167,7 @@ export class MarkerPainter {
     const size = art.noFrame ? 50 : 32;
     this.image(ctx, art.image, -size / 2, -size / 2, size, size, art.noFrame);
     ctx.restore();
+    if (art.progressShape === 'diamond' && art.progress) this.paintDiamondProgress(ctx, size, art.progress);
     if (!art.noFrame) {
       ctx.save();
       const selected = motion.arrow.value(now);
@@ -227,9 +229,40 @@ export class MarkerPainter {
       ctx.fillStyle = art.noFrame ? 'rgba(255,196,40,0.9)' : '#ffc428';
       ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowOffsetX = -this.ratio; ctx.shadowOffsetY = this.ratio; ctx.shadowBlur = 2 * this.ratio;
       ctx.fill(); ctx.shadowColor = 'transparent'; ctx.fillStyle = '#333'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      if (art.progress) this.paintBadgeProgress(ctx, x, y, width, art.progress);
+      if (art.progress && art.progressShape !== 'diamond') this.paintBadgeProgress(ctx, x, y, width, art.progress);
       ctx.fillText(art.count, x + width / 2, baseline); ctx.restore();
     }
+  }
+  private paintDiamondProgress(ctx: CanvasRenderingContext2D, size: number, progress: number): void {
+    ctx.save();
+    // The five crate icons share the same diamond in their 84px artwork.
+    ctx.scale(size / 84, size / 84);
+    ctx.translate(-42, -42);
+    // The chest and its class emblem sit in front of the diamond.
+    ctx.beginPath();
+    ctx.rect(0, 0, 84, 84);
+    ctx.rect(20, 28, 44, 27);
+    ctx.clip('evenodd');
+    ctx.beginPath();
+    ctx.rect(0, 0, 84, 84);
+    ctx.rect(34, 46, 16, 19);
+    ctx.clip('evenodd');
+
+    const radius = 26;
+    const perimeter = 4 * radius * Math.SQRT2;
+    ctx.beginPath();
+    ctx.moveTo(42, 42 - radius);
+    ctx.lineTo(42 - radius, 42);
+    ctx.lineTo(42, 42 + radius);
+    ctx.lineTo(42 + radius, 42);
+    ctx.closePath();
+    ctx.setLineDash([progress * perimeter, perimeter]);
+    ctx.strokeStyle = '#67c4ff';
+    ctx.lineWidth = 2.9;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.restore();
   }
   private paintBadgeProgress(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, progress: number): void {
     const r = badgeRingRadius, cy = y + 9;
@@ -250,8 +283,9 @@ export class MarkerPainter {
   }
   private cachedSprite(art: MarkerArt, motion: MarkerMotion, now: number, layer: PaintLayer): Sprite {
     const state = motion.state!;
+    const badgeProgress = art.progressShape === 'diamond' ? 0 : art.progress ?? 0;
     const key = layer === 'underlay' ? `underlay|${motion.border.target}|${motion.background.target}`
-      : layer === 'count' ? `count|${art.count}|${art.progress ?? 0}|${+art.noFrame}|${motion.shift.target}|${this.countFont}|${this.fontVersion}`
+      : layer === 'count' ? `count|${art.count}|${badgeProgress}|${+art.noFrame}|${motion.shift.target}|${this.countFont}|${this.fontVersion}`
         : `${layer}|${this.artKey(art)}|${motion.kind}|${+state.selected}${+state.checked}${+state.offLayer}${+state.hover}${+state.focus}|${layer === 'body' ? 0 : +state.disappearing}`;
     let sprite = this.sprites.get(key) ?? this.shared?.get(key)?.deref();
     if (sprite) return sprite;
@@ -290,7 +324,10 @@ export class MarkerPainter {
     const cached = this.sprites.get(key) ?? this.shared?.get(key)?.deref();
     if (cached) return cached;
     let bodyArt = this.clusterBodies.get(art);
-    if (!bodyArt) { bodyArt = { ...art, count: undefined, progress: undefined }; this.clusterBodies.set(art, bodyArt); }
+    if (!bodyArt) {
+      bodyArt = { ...art, count: undefined, progress: art.progressShape === 'diamond' ? art.progress : undefined };
+      this.clusterBodies.set(art, bodyArt);
+    }
     const body = this.cachedSprite(bodyArt, motion, now, 'body');
     const badge = this.cachedSprite(art, motion, now, 'count');
     // The canvas supplies an identity and dimensions; pixels stay on the GPU.
