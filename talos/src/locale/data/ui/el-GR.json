@@ -82,6 +82,7 @@
       "emojiPicker": "Επιλογή emoji",
       "spoilerHidden": "Κάντε κλικ για να δείτε το σπόιλερ",
       "spoilerRevealed": "Τώρα ξέρετε πάρα πολλά.",
+      "goToHost": "Go to {host}",
       "placeholder": "Γράψτε κάτι!",
       "submit": "Δημοσίευση σχολίου",
       "actions": "Ενέργειες σχολίου",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Συμβουλή οδηγού",
     "welcome": "Καλώς ήρθατε στο <span class=\"keyword\">Open Endfield Map</span>.<br>Είναι η πρώτη φορά που χρησιμοποιείτε αυτόν τον χάρτη. Αν αντιμετωπίσετε οποιοδήποτε πρόβλημα, κάντε κλικ στο κουμπί <span class=\"keyword\">Βοήθεια</span> στην επάνω δεξιά γωνία και θα σας παρέχουμε έναν αναλυτικό οδηγό λειτουργιών.</p>",
-    "sidebarToggle": "Χρησιμοποιήστε αυτό το κουμπί για εμφάνιση ή απόκρυψη της <span class=\"keyword\">πλευρικής μπάρας</span>.<br>Περιλαμβάνει τα πιο συχνά χρησιμοποιούμενα φίλτρα και διακόπτες που σχετίζονται στενά με την εμφάνιση των δεικτών.",
+    "sidebarToggle": "Κάντε κλικ για ανάπτυξη της <span class=\"keyword\">πλευρικής μπάρας</span>.<br>Περιλαμβάνει τα πιο συχνά χρησιμοποιούμενα φίλτρα και διακόπτες που σχετίζονται στενά με την εμφάνιση των δεικτών.",
     "search": "Μπορείτε να αναζητήσετε δείκτες χρησιμοποιώντας τις <span class=\"keyword\">υποστηριζόμενες από το παιχνίδι γλώσσες</span> και να τους επιλέξετε από τα αποτελέσματα αναζήτησης.",
     "filterContainer": "Οι δείκτες του ίδιου τύπου ομαδοποιούνται σε ένα <span class=\"keyword\">φίλτρο</span>.<br>Κάντε κλικ για ανάπτυξη της λίστας δεικτών αυτού του τύπου.",
     "filterSort": "Κρατήστε πατημένο το ΕΙΚΟΝΙΔΙΟ στα αριστερά του φίλτρου για να εισέλθετε στη <span class=\"keyword\">λειτουργία μεταφοράς (drag)</span>.<br>Μπορείτε να ταξινομήσετε τα φίλτρα σύμφωνα με τις ανάγκες σας.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Η συνεδρία συγχρονισμού τοποθεσίας έληξε. Συνδεθείτε ξανά.",
-      "10002": "Η σύνδεση στο παιχνίδι έληξε. Εξουσιοδοτήστε ξανά αυτόν τον λογαριασμό.",
+      "10002": "Η σύνδεση στο παιχνίδι έληξε. Καταργήστε τη σύνδεση Endfield και συνδέστε την ξανά.",
       "officialMarksBindingChanged": "Η ενεργή σύνδεση άλλαξε. Εισαγάγετε ξανά τις επίσημες σημάνσεις.",
       "19001": "Η θέση δεν είναι διαθέσιμη. Συνδεθείτε στο παιχνίδι.",
       "19002": "Ο συγχρονισμός τοποθεσίας απαιτεί εξουσιοδότηση πριν ξεκινήσει.",
@@ -535,6 +536,23 @@
     "redo": "Επανάληψη",
     "scopeLabel": "Εμφανίζεται μόνο: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Κλείσ.",
     "skip": "Παράλ.",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Ανακοίνωση Ιστότοπου",
-    "empty": "Δεν υπάρχουν διαθέσιμες ανακοινώσεις"
+    "empty": "Δεν υπάρχουν διαθέσιμες ανακοινώσεις",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",

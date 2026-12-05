@@ -82,6 +82,7 @@
       "emojiPicker": "इमोजी चुनें",
       "spoilerHidden": "स्पॉइलर देखने के लिए क्लिक करें",
       "spoilerRevealed": "अब आप बहुत कुछ जान चुके हैं।",
+      "goToHost": "Go to {host}",
       "placeholder": "कुछ लिखें !",
       "submit": "टिप्पणी पोस्ट करें",
       "actions": "टिप्पणी कार्रवाइयाँ",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "गाइड सुझाव",
     "welcome": "<span class=\"keyword\">Open Endfield Map</span> में आपका स्वागत है।<br>आप पहली बार इस मानचित्र का उपयोग कर रहे हैं। यदि आपको कोई समस्या आती है, तो कृपया ऊपर दाईं ओर स्थित <span class=\"keyword\">सहायता</span> बटन पर क्लिक करें। हम आपको सुविधाओं के बारे में विस्तृत मार्गदर्शन प्रदान करेंगे।</p>",
-    "sidebarToggle": "<span class=\"keyword\">साइडबार</span> दिखाने या छिपाने के लिए इस बटन का उपयोग करें।<br>साइडबार में आपके सबसे अधिक उपयोग किए जाने वाले मार्कर फ़िल्टर और मार्कर डिस्प्ले से निकटता से संबंधित स्विच शामिल हैं।",
+    "sidebarToggle": "<span class=\"keyword\">साइडबार</span> का विस्तार करने के लिए क्लिक करें।<br>साइडबार में आपके सबसे अधिक उपयोग किए जाने वाले मार्कर फ़िल्टर और मार्कर डिस्प्ले से निकटता से संबंधित स्विच शामिल हैं।",
     "search": "आप देखने के लिए मार्करों की खोज कर सकते हैं <span class=\"keyword\">गेम द्वारा समर्थित भाषाओं</span> का उपयोग करके और उन्हें खोज परिणामों में चुन सकते हैं।",
     "filterContainer": "एक ही प्रकार के मार्करों को एक <span class=\"keyword\">फ़िल्टर</span> में समूहीकृत किया गया है।<br>उस प्रकार के मार्करों की सूची का विस्तार करने के लिए क्लिक करें।",
     "filterSort": "फ़िल्टर के बाईं ओर ICON को पकड़कर <span class=\"keyword\">ड्रैग मोड</span> दर्ज करें।<br>आप अपनी आवश्यकताओं के अनुसार अपने लिए महत्वपूर्ण फ़िल्टर को सॉर्ट कर सकते हैं।",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "लोकेशन सिंक सत्र समाप्त हो गया। कृपया फिर से लिंक करें।",
-      "10002": "गेम लॉगिन की समयसीमा खत्म हो गई है। इस खाते को फिर से अनुमति दें।",
+      "10002": "गेम लॉगिन समाप्त हो गया। Endfield को अनलिंक करके फिर से लिंक करें।",
       "officialMarksBindingChanged": "सक्रिय लिंक बदल गया है। आधिकारिक मार्कर फिर से इंपोर्ट करें।",
       "19001": "स्थान उपलब्ध नहीं है। कृपया गेम में साइन इन करें।",
       "19002": "लोकेशन सिंक शुरू करने से पहले अनुमति आवश्यक है।",
@@ -535,6 +536,23 @@
     "redo": "फिर से करें",
     "scopeLabel": "केवल यह दिख रहा है: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "बंद",
     "skip": "छोड़ें",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "वेबसाइट सूचना",
-    "empty": "कोई घोषणा उपलब्ध नहीं है"
+    "empty": "कोई घोषणा उपलब्ध नहीं है",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",

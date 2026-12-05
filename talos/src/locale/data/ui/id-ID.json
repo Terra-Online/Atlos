@@ -82,6 +82,7 @@
       "emojiPicker": "Pilih emoji",
       "spoilerHidden": "Klik untuk melihat spoiler",
       "spoilerRevealed": "Sekarang kamu tahu terlalu banyak.",
+      "goToHost": "Go to {host}",
       "placeholder": "Tulis sesuatu !",
       "submit": "Kirim komentar",
       "actions": "Aksi komentar",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Tips Panduan",
     "welcome": "Selamat datang di <span class=\"keyword\">Open Endfield Map</span>.<br>Ini adalah pertama kalinya Anda menggunakan peta ini. Jika Anda mengalami masalah, silakan klik tombol <span class=\"keyword\">Bantuan</span> di sudut kanan atas. Kami akan memberikan panduan fitur yang terperinci.</p>",
-    "sidebarToggle": "Gunakan tombol ini untuk menampilkan atau menyembunyikan <span class=\"keyword\">bilah sisi</span>.<br>Bilah sisi mencakup filter penanda yang paling sering Anda gunakan, serta sakelar yang terkait erat dengan tampilan penanda.",
+    "sidebarToggle": "Klik untuk memperluas <span class=\"keyword\">bilah sisi</span>.<br>Bilah sisi mencakup filter penanda yang paling sering Anda gunakan, serta sakelar yang terkait erat dengan tampilan penanda.",
     "search": "Anda dapat mencari penanda untuk dilihat menggunakan <span class=\"keyword\">bahasa yang didukung oleh game</span> dan memilihnya di hasil pencarian.",
     "filterContainer": "Penanda dengan jenis yang sama dikelompokkan dalam <span class=\"keyword\">filter</span>.<br>Klik untuk memperluas daftar penanda jenis itu.",
     "filterSort": "Tahan IKON di sebelah kiri filter untuk masuk ke <span class=\"keyword\">mode seret</span>.<br>Anda dapat mengurutkan filter yang penting bagi Anda sesuai dengan kebutuhan Anda.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Sesi sinkronisasi lokasi kedaluwarsa. Tautkan lagi.",
-      "10002": "Sesi login game Anda telah kedaluwarsa. Otorisasi ulang akun ini.",
+      "10002": "Login game kedaluwarsa. Lepaskan tautan Endfield lalu tautkan lagi.",
       "officialMarksBindingChanged": "Tautan aktif telah berubah. Impor ulang penanda resmi.",
       "19001": "Posisi tidak tersedia. Silakan masuk ke game.",
       "19002": "Sinkronisasi lokasi memerlukan otorisasi sebelum mulai.",
@@ -535,6 +536,23 @@
     "redo": "Ulangi",
     "scopeLabel": "Hanya menampilkan: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Tutup",
     "skip": "Lewati",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Pemberitahuan Situs",
-    "empty": "Tidak ada pengumuman tersedia"
+    "empty": "Tidak ada pengumuman tersedia",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Atlas Endfield",

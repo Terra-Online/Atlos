@@ -7,7 +7,7 @@
     "darkmode": "Переключиться на темный режим",
     "lightmode": "Переключиться на светлый режим",
     "language": "Выбрать язык",
-    "help": "Обучение",
+    "help": "Запросить помощь",
     "announcement": "Объявления",
     "settings": "Настройки"
   },
@@ -82,6 +82,7 @@
       "emojiPicker": "Выбрать эмодзи",
       "spoilerHidden": "Нажмите, чтобы увидеть спойлер",
       "spoilerRevealed": "Теперь вы знаете слишком много.",
+      "goToHost": "Go to {host}",
       "placeholder": "Напишите что-нибудь!",
       "submit": "Опубликовать комментарий",
       "actions": "Действия с комментарием",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Подсказка руководства",
     "welcome": "Добро пожаловать в <span class=\"keyword\">Open Endfield Map</span>.<br>Вы используете эту карту впервые. Если у вас возникнут проблемы, нажмите кнопку <span class=\"keyword\">Помощь</span> в правом верхнем углу, и мы предоставим подробное руководство по функциям.</p>",
-    "sidebarToggle": "Эта кнопка показывает или скрывает <span class=\"keyword\">боковую панель</span>.<br>Боковая панель содержит наиболее часто используемые фильтры меток, а также переключатели, тесно связанные с отображением меток.",
+    "sidebarToggle": "Нажмите, чтобы развернуть <span class=\"keyword\">боковую панель</span>.<br>Боковая панель содержит наиболее часто используемые фильтры меток, а также переключатели, тесно связанные с отображением меток.",
     "search": "Вы можете искать метки для просмотра, используя <span class=\"keyword\">языки, поддерживаемые игрой</span>, и выбирать их в результатах поиска.",
     "filterContainer": "Метки одного типа сгруппированы в <span class=\"keyword\">фильтр</span>.<br>Нажмите, чтобы развернуть список меток этого типа.",
     "filterSort": "Удерживайте ЗНАЧОК слева от фильтра, чтобы войти в <span class=\"keyword\">режим перетаскивания</span>.<br>Вы можете сортировать важные для вас фильтры в соответствии с вашими потребностями.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Сеанс синхронизации истек. Привяжите снова.",
-      "10002": "Сеанс входа в игру истёк. Авторизуйте этот аккаунт заново.",
+      "10002": "Вход в игру истек. Отвяжите Endfield и привяжите снова.",
       "officialMarksBindingChanged": "Активная привязка изменилась. Импортируйте официальные метки заново.",
       "19001": "Позиция недоступна. Войдите в игру.",
       "19002": "Для синхронизации требуется авторизация.",
@@ -535,6 +536,23 @@
     "redo": "Повторить",
     "scopeLabel": "Показано только: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Закрыть",
     "skip": "Пропустить",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Уведомление сайта",
-    "empty": "Нет доступных объявлений"
+    "empty": "Нет доступных объявлений",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Карта Open Endfield",
