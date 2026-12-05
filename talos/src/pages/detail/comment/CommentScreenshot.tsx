@@ -1,4 +1,4 @@
-import { useRef, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { CommentSpoiler } from '@/component/shared/comments/CommentContent';
 import { useTranslateUI } from '@/locale';
 import {
@@ -64,4 +64,31 @@ export const CommentScreenshot = ({ comment, setComments }: {
             {image}
         </CommentSpoiler>
     ) : image;
+};
+
+export const CommentScreenshotPreview = ({ file, comment }: { file?: File; comment: UGCComment | null }) => {
+    const tUI = useTranslateUI();
+    const [preview, setPreview] = useState<{ file: File; url: string }>();
+    const [failedUrl, setFailedUrl] = useState<string>();
+
+    useEffect(() => {
+        if (!file) return;
+        const url = URL.createObjectURL(file);
+        setPreview({ file, url });
+        return () => URL.revokeObjectURL(url);
+    }, [file]);
+
+    const src = file
+        ? (preview?.file === file ? preview.url : undefined)
+        : comment?.snapshotId && getUGCCommentAttachmentUrl(comment.id, comment.snapshotId);
+    if (!src) return null;
+    if (file && failedUrl === src) return <span className={styles.commentScreenshotFilename}>{file.name}</span>;
+    return (
+        <img
+            className={styles.commentScreenshotThumb}
+            src={src}
+            onError={() => setFailedUrl(src)}
+            alt={tUI('detail.comments.screenshot')}
+        />
+    );
 };
