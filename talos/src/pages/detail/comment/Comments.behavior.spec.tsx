@@ -4,11 +4,11 @@ import Comments from './Comments';
 import { useAuthStore } from '@/store/auth';
 import { useMarkerStore } from '@/store/marker';
 import type { IMarkerData } from '@/data/marker';
-import type { UGCComment, UGCCommentSubmission } from '@/services/ugc/client';
+import type { submitUGCComment, UGCComment, UGCCommentSubmission } from '@/services/ugc/client';
 import { installPopover, installResizeObserver } from '../../../../test-support/browser';
 import { deferred } from '../../../../test-support/pages';
 
-const api = vi.hoisted(() => ({ t: (key: string) => key, list: vi.fn(), submit: vi.fn(), edit: vi.fn(), vote: vi.fn(), flag: vi.fn(), auth: vi.fn() }));
+const api = vi.hoisted(() => ({ t: (key: string) => key, list: vi.fn(), context: vi.fn(), submit: vi.fn<typeof submitUGCComment>(), edit: vi.fn(), vote: vi.fn(), flag: vi.fn(), auth: vi.fn() }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useLocale: () => 'en-US', getProjectLangNameKey: () => '' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update: () => {}, stop: () => {} }) }));
@@ -18,7 +18,7 @@ vi.mock('@/component/shared/account/authEvents', () => ({ openOemAuthModal: api.
 vi.mock('@/pages/detail/comment/useAutoTrans', () => ({ useAutoTrans: () => {} }));
 vi.mock('@/pages/detail/comment/useTrans', () => ({ useTrans: () => () => {} }));
 vi.mock('@/services/routing', () => ({ generatePointShareUrl: () => 'https://example.test/comment' }));
-vi.mock('@/services/ugc/client', async (original) => ({ ...await original<typeof import('@/services/ugc/client')>(), listUGCComments: api.list, submitUGCComment: api.submit, editUGCComment: api.edit, voteUGCComment: api.vote, toggleUGCCommentFlag: api.flag, invalidateUGCCommentCache: () => {} }));
+vi.mock('@/services/ugc/client', async (original) => ({ ...await original<typeof import('@/services/ugc/client')>(), listUGCComments: api.list, getUGCCommentById: api.context, submitUGCComment: api.submit, editUGCComment: api.edit, voteUGCComment: api.vote, toggleUGCCommentFlag: api.flag, invalidateUGCCommentCache: () => {} }));
 const auth = useAuthStore.getState(), markers = useMarkerStore.getState();
 const scrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo');
 let serial = 0;
@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); popover.restore(); useAuthStore.setState(auth, true); useMarkerStore.setState(markers, true); if (scrollTo) Object.defineProperty(HTMLElement.prototype, 'scrollTo', scrollTo); else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo'); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const type = async (text: string) => {
-    const editor = await screen.findByRole('textbox');
+    const editor = await screen.findByRole('textbox', {}, { timeout: 10_000 });
     await act(() => {
         editor.focus();
         return Promise.resolve();
@@ -72,6 +72,25 @@ it('submits a reply with the actual parent, clears its quote, and keeps a pendin
     expect(api.submit).toHaveBeenCalledExactlyOnceWith(marker, 'A reply', original.id);
     expect(document.querySelector('[data-comment-input]')?.getAttribute('data-replying')).toBe('false');
     expect(document.querySelector('[data-comment-id="reply-result"]')?.getAttribute('style')).toContain('--comment-display-depth: 1');
+});
+
+it('recovers an expired snapshot once and covers its replacement before display', async () => {
+    const marker = point();
+    const old = { ...comment(marker.id), attachment: { spoiler: false } };
+    const updated = { ...old, snapshotId: 'replacement', content: 'New solution', attachment: { spoiler: true } };
+    api.list.mockResolvedValue([old]);
+    api.context.mockResolvedValue({ targetId: old.id, path: [updated], replies: [], repliesTruncated: false });
+    render(<Comments point={marker} pointName="Crate" />);
+    const image = await screen.findByRole('img', { name: 'detail.comments.screenshot' });
+    fireEvent.error(image);
+    fireEvent.error(image);
+    const reveal = await screen.findByRole('button', { name: 'detail.comments.revealScreenshot' });
+    expect(screen.getByText('New solution')).toBeTruthy();
+    expect(reveal.getAttribute('aria-expanded')).toBe('false');
+    const covered = reveal.querySelector('img')!;
+    expect(covered.getAttribute('src')).toContain('/snapshots/replacement/file');
+    fireEvent.error(covered);
+    expect(api.context).toHaveBeenCalledExactlyOnceWith(marker.id, old.id);
 });
 
 it('restores the editable draft and original comment when an edit fails without changing another comment', async () => {

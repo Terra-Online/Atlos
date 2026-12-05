@@ -80,6 +80,8 @@
       "unavailable": "Comment unavailable.",
       "copyLink": "Copy comment link",
       "emojiPicker": "Choose an emoji",
+      "screenshot": "Comment screenshot",
+      "revealScreenshot": "Reveal spoiler screenshot",
       "spoilerHidden": "Click to reveal spoiler content",
       "spoilerRevealed": "You can't handle the truth!",
       "goToHost": "Go to {host}",

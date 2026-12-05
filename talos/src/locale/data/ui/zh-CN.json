@@ -80,6 +80,8 @@
       "unavailable": "此评论已不可用。",
       "copyLink": "复制评论链接",
       "emojiPicker": "选择表情",
+      "screenshot": "评论截图",
+      "revealScreenshot": "显示剧透截图",
       "spoilerHidden": "点击以查看剧透内容",
       "spoilerRevealed": "你知道的太多了",
       "goToHost": "前往 {host}",

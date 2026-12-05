@@ -6,6 +6,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState, useSync
 import classNames from 'classnames';
 import AdaptiveLinearBlur from '@/component/effects/AdaptiveLinearBlur';
 import styles from '@/pages/detail/comment/comments.module.scss';
+import { CommentScreenshot } from './CommentScreenshot';
 import CommentPlaceholder from './CommentPlaceholder';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
 import { useAuthStore } from '@/store/auth';
@@ -92,6 +93,7 @@ const CommentAvatar = memo(({ comment }: { comment: UGCComment }) => (
 
 type CommentExcerptProps = {
     comment: UGCComment;
+    setComments: React.Dispatch<React.SetStateAction<UGCCommentNode[]>>;
     displayDepth?: number;
     actions?: React.ReactNode;
     bubbleRef?: React.RefObject<HTMLElement | null>;
@@ -100,6 +102,7 @@ type CommentExcerptProps = {
 
 export const CommentExcerpt = memo(({
     comment,
+    setComments,
     displayDepth = 0,
     actions,
     bubbleRef,
@@ -152,6 +155,13 @@ export const CommentExcerpt = memo(({
                 >
                     <CommentContent content={commentText(comment)} />
                 </p>
+                {comment.attachment && comment.snapshotId && (
+                    <CommentScreenshot
+                        key={comment.id}
+                        comment={comment}
+                        setComments={setComments}
+                    />
+                )}
             </article>
         </div>
     );
@@ -159,6 +169,7 @@ export const CommentExcerpt = memo(({
 
 type CommentItemProps = {
     point: IMarkerData;
+    setComments: CommentExcerptProps['setComments'];
     highlighted: boolean;
     comment: UGCComment;
     displayDepth: number;
@@ -178,6 +189,7 @@ type CommentItemProps = {
 
 const CommentItem = memo(({
     point,
+    setComments,
     highlighted,
     comment,
     displayDepth,
@@ -306,6 +318,7 @@ const CommentItem = memo(({
     return (
         <CommentExcerpt
             highlighted={highlighted}
+            setComments={setComments}
             comment={comment}
             displayDepth={displayDepth}
             bubbleRef={bubbleRef}
@@ -813,6 +826,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                         highlighted={highlightedId === comment.id}
                         key={comment.id}
                         comment={comment}
+                        setComments={setComments}
                         displayDepth={displayDepth}
                         isOwn={comment.author?.publicUid === userUid}
                         canEditOthers={canEditOthers}
