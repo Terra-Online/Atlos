@@ -171,8 +171,8 @@ describe('Shared immutable artwork', () => {
       expect(a.parts).toHaveLength(2);
       expect(a.parts![0]).toBe(b.parts![0]);
       expect(a.parts![1]).toBe(c.parts![1]);
-      expect(partial.parts![0]).toBe(a.parts![0]);
-      expect(partial.parts![1]).not.toBe(a.parts![1]);
+      expect(partial.parts![0]).not.toBe(a.parts![0]);
+      expect(partial.parts![1]).toBe(a.parts![1]);
       expect(partialCrate.parts![0]).not.toBe(emptyCrate.parts![0]);
       expect(partialCrate.parts![1]).toBe(emptyCrate.parts![1]);
       expect(b.parts![1]).not.toBe(a.parts![1]);
