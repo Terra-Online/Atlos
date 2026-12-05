@@ -82,6 +82,7 @@
       "emojiPicker": "Escolher um emoji",
       "spoilerHidden": "Clique para revelar o spoiler",
       "spoilerRevealed": "Agora você sabe demais.",
+      "goToHost": "Go to {host}",
       "placeholder": "Escreva algo!",
       "submit": "Publicar comentário",
       "actions": "Ações do comentário",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Dica do guia",
     "welcome": "Boas-vindas ao <span class=\"keyword\">Open Endfield Map</span>.<br>Esta é a primeira vez que você usa este mapa. Se encontrar algum problema, clique no botão <span class=\"keyword\">Ajuda</span> no canto superior direito. Forneceremos um guia detalhado dos recursos.</p>",
-    "sidebarToggle": "Use este botão para mostrar ou ocultar a <span class=\"keyword\">barra lateral</span>.<br>A barra lateral inclui seus filtros de marcadores mais usados, bem como interruptores intimamente relacionados à exibição de marcadores.",
+    "sidebarToggle": "Clique para expandir a <span class=\"keyword\">barra lateral</span>.<br>A barra lateral inclui seus filtros de marcadores mais usados, bem como interruptores intimamente relacionados à exibição de marcadores.",
     "search": "Você pode pesquisar marcadores para visualizar usando <span class=\"keyword\">idiomas suportados pelo jogo</span> e selecioná-los nos resultados da pesquisa.",
     "filterContainer": "Marcadores do mesmo tipo são agrupados em um <span class=\"keyword\">filtro</span>.<br>Clique para expandir a lista de marcadores desse tipo.",
     "filterSort": "Segure o ÍCONE à esquerda do filtro para entrar no <span class=\"keyword\">modo de arrastar</span>.<br>Você pode ordenar os filtros importantes para você de acordo com suas necessidades.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Sessão de sincronização expirada. Vincule novamente.",
-      "10002": "Sua sessão no jogo expirou. Autorize esta conta novamente.",
+      "10002": "O login do jogo expirou. Desvincule o Endfield e vincule novamente.",
       "officialMarksBindingChanged": "O vínculo ativo mudou. Importe os marcadores oficiais novamente.",
       "19001": "Posição indisponível. Faça login no jogo.",
       "19002": "A sincronização de localização precisa de autorização para iniciar.",
@@ -535,6 +536,23 @@
     "redo": "Refazer",
     "scopeLabel": "Mostrando apenas: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Fechar",
     "skip": "Pular",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Aviso do site",
-    "empty": "Nenhum anúncio disponível"
+    "empty": "Nenhum anúncio disponível",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Atlas de Endfield",

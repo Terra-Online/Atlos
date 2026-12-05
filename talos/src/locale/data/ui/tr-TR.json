@@ -82,6 +82,7 @@
       "emojiPicker": "Emoji seç",
       "spoilerHidden": "Spoiler içeriğini görmek için tıklayın",
       "spoilerRevealed": "Artık çok fazla şey biliyorsun.",
+      "goToHost": "Go to {host}",
       "placeholder": "Bir şeyler yazın!",
       "submit": "Yorum gönder",
       "actions": "Yorum işlemleri",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Rehber İpucu",
     "welcome": "<span class=\"keyword\">Open Endfield Map</span>'e hoş geldiniz.<br>Bu haritayı ilk kez kullanıyorsunuz. Herhangi bir sorunla karşılaşırsanız sağ üst köşedeki <span class=\"keyword\">Yardım</span> düğmesine tıklayın; size özellikler hakkında ayrıntılı bir rehber sunacağız.</p>",
-    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> göstermek veya gizlemek için bu düğmeyi kullanın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
+    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> genişletmek için tıklayın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
     "search": "Oyunda desteklenen dilleri kullanarak arama yapabilirsiniz.",
     "filterContainer": "Aynı türdeki işaretçiler bir <span class=\"keyword\">filtrede</span> gruplandırılır.",
     "filterSort": "<span class=\"keyword\">Sürükle modu</span> için filtrenin solundaki SİMGE'ye basılı tutun.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Konum senkronizasyon oturumu sona erdi. Lütfen tekrar bağlayın.",
-      "10002": "Oyun oturumunuzun süresi doldu. Bu hesabı yeniden yetkilendirin.",
+      "10002": "Oyun girişinin süresi doldu. Endfield bağlantısını kaldırıp yeniden bağlayın.",
       "officialMarksBindingChanged": "Etkin bağlantı değişti. Resmî işaretleri yeniden içe aktarın.",
       "19001": "Konum kullanılamıyor. Lütfen oyuna giriş yapın.",
       "19002": "Konum senkronizasyonunun başlamadan önce yetkilendirmeye ihtiyacı var.",
@@ -535,6 +536,23 @@
     "redo": "Yinele",
     "scopeLabel": "Yalnızca gösterilen: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Kapat",
     "skip": "Atla",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Site Bildirimi",
-    "empty": "Duyuru bulunmamaktadır"
+    "empty": "Duyuru bulunmamaktadır",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",

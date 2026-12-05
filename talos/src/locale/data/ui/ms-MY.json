@@ -82,6 +82,7 @@
       "emojiPicker": "Pilih emoji",
       "spoilerHidden": "Klik untuk melihat spoiler",
       "spoilerRevealed": "Sekarang anda tahu terlalu banyak.",
+      "goToHost": "Go to {host}",
       "placeholder": "Tulis sesuatu!",
       "submit": "Hantar komen",
       "actions": "Tindakan komen",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Petua Panduan",
     "welcome": "Selamat datang ke <span class=\"keyword\">Open Endfield Map</span>.<br>Ini kali pertama anda menggunakan peta ini. Jika anda menghadapi sebarang masalah, sila klik butang <span class=\"keyword\">Bantuan</span> di penjuru kanan sebelah atas. Kami akan menyediakan panduan fungsi yang terperinci.</p>",
-    "sidebarToggle": "Gunakan butang ini untuk memaparkan atau menyembunyikan <span class=\"keyword\">bar sisi</span>.<br>Bar sisi mengandungi penapis penanda yang paling kerap anda gunakan serta suis yang berkait rapat dengan paparan penanda.",
+    "sidebarToggle": "Klik untuk mengembangkan <span class=\"keyword\">bar sisi</span>.<br>Bar sisi mengandungi penapis penanda yang paling kerap anda gunakan serta suis yang berkait rapat dengan paparan penanda.",
     "search": "Anda boleh mencari penanda untuk dilihat menggunakan <span class=\"keyword\">bahasa yang disokong oleh permainan</span> dan memilihnya dalam hasil carian.",
     "filterContainer": "Penanda jenis yang sama dikumpulkan dalam satu <span class=\"keyword\">penapis</span>.<br>Klik untuk mengembangkan senarai penanda bagi jenis tersebut.",
     "filterSort": "Tahan ikon di sebelah kiri penapis untuk memasuki <span class=\"keyword\">mod seret</span>.<br>Anda boleh menyusun penapis mengikut keperluan anda.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Sesi segerak lokasi tamat. Sila paut semula.",
-      "10002": "Sesi log masuk permainan anda telah tamat. Berikan kebenaran semula untuk akaun ini.",
+      "10002": "Log masuk permainan tamat tempoh. Nyahpaut Endfield dan paut semula.",
       "officialMarksBindingChanged": "Pautan aktif telah berubah. Import semula penanda rasmi.",
       "19001": "Lokasi tidak tersedia. Sila log masuk ke permainan.",
       "19002": "Segerak lokasi memerlukan kebenaran sebelum bermula.",
@@ -535,6 +536,23 @@
     "redo": "Buat semula",
     "scopeLabel": "Hanya menunjukkan: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Tutup",
     "skip": "Langkau",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Notis Laman Web",
-    "empty": "Tiada pengumuman tersedia"
+    "empty": "Tiada pengumuman tersedia",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",

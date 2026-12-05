@@ -82,6 +82,7 @@
       "emojiPicker": "เลือกอีโมจิ",
       "spoilerHidden": "คลิกเพื่อดูเนื้อหาสปอยล์",
       "spoilerRevealed": "ตอนนี้คุณรู้มากเกินไปแล้ว",
+      "goToHost": "Go to {host}",
       "placeholder": "เขียนอะไรสักอย่างสิ!",
       "submit": "โพสต์ความคิดเห็น",
       "actions": "การดำเนินการความคิดเห็น",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "เคล็ดลับคำแนะนำ",
     "welcome": "ยินดีต้อนรับสู่ <span class=\"keyword\">Open Endfield Map</span><br>นี่เป็นครั้งแรกที่คุณใช้แผนที่นี้ หากพบปัญหา โปรดคลิกปุ่ม <span class=\"keyword\">ช่วยเหลือ</span> ที่มุมขวาบน แล้วเราจะแสดงคำแนะนำการใช้งานฟังก์ชันต่าง ๆ อย่างละเอียด</p>",
-    "sidebarToggle": "ใช้ปุ่มนี้เพื่อแสดงหรือซ่อน<span class=\"keyword\">แถบด้านข้าง</span><br>แถบด้านข้างประกอบด้วยตัวกรองจุดที่คุณใช้บ่อยที่สุด และสวิตช์ที่เกี่ยวข้องกับการแสดงผลจุด",
+    "sidebarToggle": "คลิกเพื่อขยาย <span class=\"keyword\">แถบด้านข้าง</span><br>แถบด้านข้างประกอบด้วยตัวกรองจุดที่คุณใช้บ่อยที่สุด และสวิตช์ที่เกี่ยวข้องกับการแสดงผลจุด",
     "search": "คุณสามารถค้นหาจุดที่ต้องการดูโดยใช้ <span class=\"keyword\">ภาษาที่เกมรองรับ</span> และเลือกจากผลการค้นหา",
     "filterContainer": "จุดประเภทเดียวกันจะถูกจัดกลุ่มใน <span class=\"keyword\">ตัวกรอง</span><br>คลิกเพื่อขยายรายการจุดประเภทนั้น",
     "filterSort": "กดค้างที่ไอคอนด้านซ้ายของตัวกรองเพื่อเข้าสู่ <span class=\"keyword\">โหมดลาก</span><br>คุณสามารถจัดเรียงตัวกรองที่สำคัญสำหรับคุณได้ตามต้องการ",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "เซสชันซิงก์ตำแหน่งหมดอายุ กรุณาผูกใหม่",
-      "10002": "การเข้าสู่ระบบเกมหมดอายุแล้ว กรุณาอนุญาตบัญชีนี้อีกครั้ง",
+      "10002": "การเข้าสู่เกมหมดอายุ กรุณายกเลิกการเชื่อมโยง Endfield แล้วเชื่อมโยงใหม่",
       "officialMarksBindingChanged": "การเชื่อมโยงปัจจุบันมีการเปลี่ยนแปลง กรุณานำเข้าหมุดทางการอีกครั้ง",
       "19001": "ไม่พบตำแหน่ง กรุณาเข้าสู่เกม",
       "19002": "ซิงก์ตำแหน่งต้องได้รับอนุญาตก่อนเริ่ม",
@@ -535,6 +536,23 @@
     "redo": "ทำซ้ำ",
     "scopeLabel": "กำลังแสดงเฉพาะ: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "ปิด",
     "skip": "ข้าม",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "ประกาศเว็บไซต์",
-    "empty": "ไม่มีประกาศที่พร้อมใช้งาน"
+    "empty": "ไม่มีประกาศที่พร้อมใช้งาน",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "แอตลาสเอนด์ฟิลด์",
