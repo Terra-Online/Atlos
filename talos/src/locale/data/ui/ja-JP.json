@@ -12,6 +12,7 @@
     "settings": "環境設定"
   },
   "mapControls": {
+    "clusterProgress": "全 {total, number} 個 · 残り {remaining, number} 個",
     "mainMap": "メインマップ",
     "layerPreview": "レイヤープレビュー",
     "satellite": "衛星モード",

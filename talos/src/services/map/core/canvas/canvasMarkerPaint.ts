@@ -3,8 +3,9 @@ import { MarkerMotion, curves, ease } from '@/services/map/core/canvas/canvasMar
 import palette from './canvasMarkerPalette.module.scss';
 
 export interface MarkerArt {
-  image: string; subImage: string; noFrame: boolean; tier: string; count?: string;
+  image: string; subImage: string; noFrame: boolean; tier: string; count?: string; progress?: number;
 }
+export const progressRadius = (noFrame: boolean) => noFrame ? 25 : 17;
 export interface Sprite { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; version?: number; parts?: readonly Sprite[] }
 export interface AnimatedSprite { render(now: number): Sprite }
 export interface PulseLayers { underlay?: Sprite; overlay: Sprite }
@@ -46,6 +47,8 @@ export class MarkerPainter {
   private framePulses = new Map<string, AnimatedSprite>();
   private pulseFrame = NaN;
   private artKeys = new WeakMap<MarkerArt, string>();
+  private countContext?: CanvasRenderingContext2D;
+  private badges = new WeakMap<MarkerArt, { x: number; y: number; width: number; baseline: number; version: number }>();
   private spriteUrls = new WeakMap<Sprite, readonly string[]>();
   private clusterBodies = new WeakMap<MarkerArt, MarkerArt>();
   private rasterized = new WeakMap<Sprite, number>();
@@ -186,6 +189,16 @@ export class MarkerPainter {
       const size = 40 * motion.subScale.value(now);
       this.image(ctx, art.subImage, -size / 2, -size / 2, size, size, true); ctx.restore();
     }
+    if (art.progress) {
+      const radius = progressRadius(art.noFrame);
+      const start = -Math.PI / 2;
+      ctx.save();
+      ctx.beginPath(); ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+      ctx.strokeStyle = '#202831'; ctx.lineWidth = 3.8; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, radius, start, start + 2 * Math.PI * art.progress);
+      ctx.strokeStyle = '#67c4ff'; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.restore();
+    }
     if (art.tier) {
       ctx.save(); ctx.font = this.font;
       const metrics = ctx.measureText(art.tier);
@@ -202,17 +215,29 @@ export class MarkerPainter {
     if (state.focus) { ctx.strokeStyle = '#f8f8f8'; ctx.lineWidth = 2; ctx.strokeRect(-size / 2 - 2, -size / 2 - 2, size + 4, size + 4); }
     ctx.restore();
   }
+  countBadge(art: MarkerArt) {
+    if (!art.count) return;
+    const cached = this.badges.get(art);
+    if (cached?.version === this.fontVersion) return cached;
+    const ctx = this.countContext ??= document.createElement('canvas').getContext('2d')!;
+    ctx.font = this.countFont;
+    const metrics = ctx.measureText(art.count);
+    const width = Math.max(18, metrics.width + 8);
+    const x = (art.noFrame ? 23 : 24) - width, y = art.noFrame ? -23 : -24;
+    const baseline = y + (18 + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
+    const badge = { x, y, width, baseline, version: this.fontVersion };
+    this.badges.set(art, badge);
+    return badge;
+  }
   private paintCount(ctx: CanvasRenderingContext2D, art: MarkerArt): void {
     if (art.count) {
       ctx.save(); ctx.font = this.countFont;
-      const metrics = ctx.measureText(art.count);
-      const width = Math.max(18, metrics.width + 8);
-      const x = (art.noFrame ? 23 : 24) - width, y = art.noFrame ? -23 : -24;
+      const { x, y, width, baseline } = this.countBadge(art)!;
       ctx.beginPath(); ctx.roundRect(x, y, width, 18, 9);
       ctx.fillStyle = art.noFrame ? 'rgba(255,196,40,0.9)' : '#ffc428';
       ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowOffsetX = -this.ratio; ctx.shadowOffsetY = this.ratio; ctx.shadowBlur = 2 * this.ratio;
       ctx.fill(); ctx.shadowColor = 'transparent'; ctx.fillStyle = '#333'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      ctx.fillText(art.count, x + width / 2, y + (18 + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2); ctx.restore();
+      ctx.fillText(art.count, x + width / 2, baseline); ctx.restore();
     }
   }
   sprite(art: MarkerArt, motion: MarkerMotion, now: number): Sprite {
