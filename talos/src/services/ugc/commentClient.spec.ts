@@ -5,11 +5,84 @@ vi.mock('@/services/http/authRuntime', () => ({
     getAuthHeaders: () => ({}),
 }));
 vi.mock('@/data/marker', () => ({ MARKER_TYPE_DICT: {} }));
-vi.mock('@/services/routing/share', () => ({ buildPointShareToken: vi.fn() }));
+vi.mock('@/services/routing/share', () => ({ buildPointShareToken: () => 'poi-hash' }));
+vi.mock('@/services/auth/sessionLifecycle', () => ({ refreshSessionUser: vi.fn(() => Promise.resolve(null)) }));
 
-import { getUGCCommentById, listUGCCommentsByMarkerIds } from './client';
+import { editUGCComment, getUGCCommentById, listUGCCommentsByMarkerIds, submitUGCComment } from './client';
+import { useAuthStore } from '@/store/auth';
+import { refreshSessionUser } from '@/services/auth/sessionLifecycle';
+import type { IMarkerData } from '@/data/marker';
+
+const marker: IMarkerData = { id: 'marker', type: 'crate_ii', subregId: 'VL_1', pos: [0, 0], x: 0, y: 0, z: 0, tier: 0 };
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each(['create', 'edit'])('cancels a screenshot %s before dispatch when the user signs out and back in', async (operation) => {
+    const original = useAuthStore.getState();
+    const xhr = vi.fn();
+    vi.stubGlobal('XMLHttpRequest', xhr);
+    try {
+        original.setSessionUser({ uid: 'a', nickname: 'A' });
+        const attachment = { file: new File(['image'], 'draft.heic', { type: 'image/heic' }), spoiler: false, clientRequestId: crypto.randomUUID() };
+        const request = operation === 'create' ? submitUGCComment(marker, 'draft', null, attachment)
+            : editUGCComment('comment', 'draft', 'original', attachment);
+        original.clearSessionUser();
+        original.setSessionUser({ uid: 'a', nickname: 'A' });
+        await expect(request).rejects.toMatchObject({ code: 'SESSION_CHANGED' });
+        expect(xhr).not.toHaveBeenCalled();
+    } finally {
+        useAuthStore.setState(original, true);
+    }
+});
+
+it('binds a screenshot retry to the public UID and request ID across a profile refresh', async () => {
+    const original = useAuthStore.getState();
+    const forms: FormData[] = [];
+    vi.stubGlobal('XMLHttpRequest', class {
+        upload = {};
+        status = 200;
+        responseText = JSON.stringify({ submission: { id: 'saved' } });
+        onload?: () => void;
+        open() {}
+        getResponseHeader() { return 'application/json'; }
+        send(form: FormData) { forms.push(form); this.onload?.(); }
+    });
+    try {
+        original.setSessionUser({ uid: 'a', nickname: 'A' });
+        const attachment = { file: new File(['data'], 'image.heic', { type: 'image/heic' }), spoiler: true, clientRequestId: crypto.randomUUID() };
+        const request = submitUGCComment(marker, 'draft', null, attachment);
+        original.updateSessionUser({ uid: 'a', nickname: 'Updated' });
+        await expect(request).resolves.toMatchObject({ id: 'saved' });
+        expect(forms[0].get('expectedPublicUid')).toBe('a');
+        expect(forms[0].get('clientRequestId')).toBe(attachment.clientRequestId);
+    } finally {
+        useAuthStore.setState(original, true);
+    }
+});
+
+it('releases private drafts and refreshes the session when the server detects a different cookie owner', async () => {
+    const original = useAuthStore.getState();
+    vi.stubGlobal('XMLHttpRequest', class {
+        upload = {};
+        status = 409;
+        responseText = JSON.stringify({ code: 'COMMENT_ACCOUNT_CHANGED' });
+        onload?: () => void;
+        open() {}
+        getResponseHeader() { return 'application/json'; }
+        send() { this.onload?.(); }
+    });
+    try {
+        original.setSessionUser({ uid: 'a', nickname: 'A' });
+        const before = useAuthStore.getState().sessionOwnerVersion;
+        const attachment = { file: new File(['data'], 'image.heic', { type: 'image/heic' }), spoiler: true };
+        await expect(editUGCComment('comment', 'edit', 's', attachment)).rejects.toMatchObject({ code: 'COMMENT_ACCOUNT_CHANGED' });
+        expect(useAuthStore.getState().sessionUser).toBeNull();
+        expect(useAuthStore.getState().sessionOwnerVersion).toBeGreaterThan(before);
+        await vi.waitFor(() => expect(refreshSessionUser).toHaveBeenCalledOnce());
+    } finally {
+        useAuthStore.setState(original, true);
+    }
+});
 
 it('requests marker-scoped context and reads canonical public comments', async () => {
     const fetch = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ item: {
@@ -70,7 +143,6 @@ it('splits 201 missing markers without dropping any marker', async () => {
 
 
 it('sends the editor baseline and preserves the committed snapshot identity', async () => {
-    const { editUGCComment } = await import('./client');
     const fetch = vi
         .fn<typeof globalThis.fetch>()
         .mockResolvedValue(
