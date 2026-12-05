@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
-import { MarkerPainter, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
+import { MarkerPainter, badgeRingRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
 import { canvasPadding } from '@/services/map/core/canvas/canvasViewport';
@@ -682,7 +682,9 @@ export class CanvasMarkerSurface {
       const dx = point.x - entry.x, dy = point.y - y;
       const badge = entry.art.progress === undefined ? undefined : this.painter.countBadge(entry.art);
       const onBadge = badge && dx >= badge.x && dx <= badge.x + badge.width && dy >= badge.y && dy <= badge.y + 18;
-      const onRing = !!entry.art.progress && Math.hypot(dx, dy) <= progressRadius(entry.art.noFrame) + 2;
+      const onRing = badge && !!entry.art.progress && Math.hypot(
+        Math.max(badge.x + 9 - dx, dx - (badge.x + badge.width - 9), 0), dy - (badge.y + 9),
+      ) <= badgeRingRadius + 2;
       if ((onBadge || onRing || Math.abs(dx) <= size / 2 && Math.abs(dy) <= size / 2)
         && (!hit || compareEntries(entry, hit) > 0)) hit = entry;
     }
