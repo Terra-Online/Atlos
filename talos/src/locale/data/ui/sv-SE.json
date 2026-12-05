@@ -12,6 +12,7 @@
     "settings": "Inställningar"
   },
   "mapControls": {
+    "clusterProgress": "Totalt {total, number} · {remaining, number} kvar",
     "mainMap": "Huvudkarta",
     "layerPreview": "Förhandsvisning av lager",
     "satellite": "Satellitläge",

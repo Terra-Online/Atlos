@@ -163,9 +163,18 @@ describe('Shared immutable artwork', () => {
       const a = painter.gpuSprite(first, appearing, 50);
       const b = painter.gpuSprite({ ...first, count: '3' }, appearing, 50);
       const c = painter.gpuSprite({ ...first, image: '/two.png' }, appearing, 50);
+      const partial = painter.gpuSprite({ ...first, progress: 0.5 }, appearing, 50);
+      const crate = { ...first, noFrame: true, progressShape: 'diamond' } as const;
+      const crateMotion = pool.transition(pool.initial, 64, 0, true, true);
+      const emptyCrate = painter.gpuSprite({ ...crate, progress: 0 }, crateMotion, 50);
+      const partialCrate = painter.gpuSprite({ ...crate, progress: 0.5 }, crateMotion, 50);
       expect(a.parts).toHaveLength(2);
       expect(a.parts![0]).toBe(b.parts![0]);
       expect(a.parts![1]).toBe(c.parts![1]);
+      expect(partial.parts![0]).not.toBe(a.parts![0]);
+      expect(partial.parts![1]).toBe(a.parts![1]);
+      expect(partialCrate.parts![0]).not.toBe(emptyCrate.parts![0]);
+      expect(partialCrate.parts![1]).toBe(emptyCrate.parts![1]);
       expect(b.parts![1]).not.toBe(a.parts![1]);
       const settled = pool.transition(appearing, 0, 200, false, true);
       expect(painter.gpuSprite(first, settled, 200)).toBe(a);

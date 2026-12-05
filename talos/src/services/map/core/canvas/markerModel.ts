@@ -4,9 +4,11 @@ import type { MarkerState } from '@/services/map/core/canvas/canvasMarkerMotion'
 
 /** Leaflet retains icon anchors; the scene consumes artwork without creating an icon element. */
 export class SceneIcon extends L.DivIcon {
-  constructor(readonly art: MarkerArt, readonly label: string, options: L.DivIconOptions = {}) {
+  readonly detail?: () => string;
+  constructor(readonly art: MarkerArt, readonly label: string, { detail, ...options }: L.DivIconOptions & { detail?: () => string } = {}) {
     super({ iconSize: art.noFrame ? [50, 50] : [32, 32],
       iconAnchor: art.noFrame ? [25, 25] : [16, 32], popupAnchor: [0, 0], tooltipAnchor: [0, 0], ...options, html: false });
+    this.detail = detail;
   }
 }
 

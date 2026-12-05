@@ -12,6 +12,7 @@
     "settings": "Tercihler"
   },
   "mapControls": {
+    "clusterProgress": "Toplam {total, number} · Kalan {remaining, number}",
     "mainMap": "Ana harita",
     "layerPreview": "Katmanlı önizleme",
     "satellite": "Uydu modu",

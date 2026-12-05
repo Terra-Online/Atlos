@@ -12,6 +12,7 @@
     "settings": "설정"
   },
   "mapControls": {
+    "clusterProgress": "전체 {total, number}개 · 남은 수 {remaining, number}개",
     "mainMap": "기본 지도",
     "layerPreview": "레이어 미리보기",
     "satellite": "위성 모드",

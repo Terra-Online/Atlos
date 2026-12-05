@@ -12,6 +12,7 @@
     "settings": "Προτιμήσεις"
   },
   "mapControls": {
+    "clusterProgress": "Σύνολο {total, number} · Απομένουν {remaining, number}",
     "mainMap": "Κύριος χάρτης",
     "layerPreview": "Προεπισκόπηση επιπέδων",
     "satellite": "Λειτουργία δορυφόρου",

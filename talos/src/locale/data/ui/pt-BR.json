@@ -12,6 +12,7 @@
     "settings": "Preferências"
   },
   "mapControls": {
+    "clusterProgress": "Total de {total, number} · Restam {remaining, number}",
     "mainMap": "Mapa principal",
     "layerPreview": "Prévia em camadas",
     "satellite": "Modo satélite",

@@ -5,6 +5,8 @@ import { IMarkerData, IMarkerType } from '@/data/marker';
 import { SceneIcon, setMarkerState } from '@/services/map/core/canvas/markerModel';
 import { clusterMaxZoom, clusterRadius, createClusterArt } from '@/services/map/core/marker/markerIcon';
 import { useUiPrefsStore } from '@/store/uiPrefs';
+import { getCurrentLocale, translateUI } from '@/locale';
+import { formatIcuText } from '@/locale/messageFormat';
 import { getDisplayedPointProgress } from '@/store/guideProgress';
 import { emitPreviewLeave } from '@/services/map/core/marker/markerRenderer';
 
@@ -93,7 +95,18 @@ export class ClusterLayer {
             expandOnClick: true,
             disableClusteringAtZoom: clusterMaxZoom,
             maxClusterRadius: clusterRadius,
-            iconCreateFunction: (cluster) => new SceneIcon(createClusterArt(type, cluster.getChildCount()), type.key),
+            iconCreateFunction: (cluster) => {
+                const total = cluster.getChildCount();
+                const remaining = total - cluster.collected;
+                const art = createClusterArt(type, total);
+                art.progress = cluster.collected / total;
+                return new SceneIcon(art, type.key, {
+                    detail: () => formatIcuText({
+                        template: translateUI('mapControls.clusterProgress', '{total, number} total · {remaining, number} left'),
+                        locale: getCurrentLocale(), values: { total, remaining },
+                    }),
+                });
+            },
         });
     }
 

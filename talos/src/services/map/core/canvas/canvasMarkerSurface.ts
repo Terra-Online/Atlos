@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
-import { MarkerPainter, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
+import { MarkerPainter, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
 import { canvasPadding } from '@/services/map/core/canvas/canvasViewport';
@@ -77,7 +77,10 @@ export class CanvasMarkerSurface {
   private resolution?: MediaQueryList;
   private hovered?: Entry;
   private pointer?: PointerEvent;
-  private pressed?: { entry?: Entry; x: number; y: number };
+  private pressed?: { entry?: Entry; x: number; y: number; touch: boolean };
+  private detail?: L.Tooltip;
+  private detailTarget?: Entry;
+  private detailTimer?: ReturnType<typeof setTimeout>;
   private animation?: { start: number; from: Map<Entry, L.Point>; zoom: number; center: L.LatLng };
   private canvas = document.createElement('canvas');
   private canvasOffset?: L.Point;
@@ -157,7 +160,10 @@ export class CanvasMarkerSurface {
       if ((this.admissionBounds ??= this.map.getBounds()).contains(entry.latlng)) {
         this.painter.preload(entry.art.image, 'high'); this.painter.preload(entry.art.subImage, 'high');
       }
-      if (!this.focused) this.refreshProxy();
+      if (!this.focused) {
+        this.refreshProxy();
+        if (this.keyboardTarget()) this.showDetail(this.focused);
+      }
     }
     this.changed.add(entry);
     if (entry.latlng !== marker.getLatLng()) {
@@ -178,6 +184,7 @@ export class CanvasMarkerSurface {
     }
     this.full = true; this.request();
     if (this.focused === entry) this.refreshProxy();
+    if (this.detailTarget === entry) this.showDetail(entry);
   }
   change(marker: CanvasMarker): void {
     const entry = this.entries.get(marker);
@@ -224,7 +231,11 @@ export class CanvasMarkerSurface {
     // Keep the instance through an atomic cluster replacement (including an empty intermediate set).
     // unload owns final disposal; empty filter sets also reuse decoded assets on their next update.
     void disposeEmpty;
-    if (this.focused === entry) { this.focused = undefined; this.refreshProxy(); }
+    if (this.focused === entry) {
+      this.focused = undefined; this.refreshProxy();
+      if (this.keyboardTarget()) this.showDetail(this.focused);
+    }
+    if (this.detailTarget === entry) this.showDetail();
     this.request();
   }
   visualPosition(marker: L.Marker): L.LatLng | undefined {
@@ -266,7 +277,8 @@ export class CanvasMarkerSurface {
     if (entry.clusterUntil && now >= entry.clusterUntil) entry.clusterUntil = undefined;
     const art = icon.art, tier = state.tier || art.tier;
     const urlsChanged = art.image !== entry.art.image || art.subImage !== entry.art.subImage;
-    const artChanged = urlsChanged || art.noFrame !== entry.art.noFrame || tier !== entry.art.tier || art.count !== entry.art.count;
+    const artChanged = urlsChanged || art.noFrame !== entry.art.noFrame || tier !== entry.art.tier
+      || art.count !== entry.art.count || art.progress !== entry.art.progress || art.progressShape !== entry.art.progressShape;
     if (artChanged) {
       if (urlsChanged) this.unindexArt(entry);
       entry.art = tier === art.tier ? art : { ...art, tier };
@@ -624,7 +636,7 @@ export class CanvasMarkerSurface {
     this.animation = undefined; this.zooming = false;
     for (const ghost of this.ghosts.values()) this.batch?.release(ghost);
     this.ghosts.clear();
-    this.pressed = undefined; this.setHovered(undefined);
+    this.pressed = undefined; this.setHovered(undefined); this.showDetail();
     // Retire the previous region before its coordinate space changes.
     // GPU composition also presents into a 2D output. Clearing it directly is
     // safe even between context loss and the queued fallback notification.
@@ -667,7 +679,12 @@ export class CanvasMarkerSurface {
       if (!entry.marker.options.interactive || getMarkerState(entry.marker).opacity === 0) continue;
       const size = entry.art.noFrame ? 50 : 32;
       const y = entry.y + (entry.art.noFrame ? entry.motion.shift.value(performance.now()) : -16);
-      if (Math.abs(point.x - entry.x) <= size / 2 && Math.abs(point.y - y) <= size / 2
+      const dx = point.x - entry.x, dy = point.y - y;
+      const badge = entry.art.progress === undefined ? undefined : this.painter.countBadge(entry.art);
+      const onBadge = badge && dx >= badge.x && dx <= badge.x + badge.width && dy >= badge.y && dy <= badge.y + 18;
+      const onRing = !!entry.art.progress && entry.art.progressShape !== 'diamond'
+        && Math.hypot(dx, dy) <= progressRadius(entry.art.noFrame) + 2;
+      if ((onBadge || onRing || Math.abs(dx) <= size / 2 && Math.abs(dy) <= size / 2)
         && (!hit || compareEntries(entry, hit) > 0)) hit = entry;
     }
     return hit;
@@ -678,6 +695,25 @@ export class CanvasMarkerSurface {
     (this.map as L.Map & { _fireDOMEvent(event: Event, type: string, targets: L.Layer[]): void })
       ._fireDOMEvent(event, type, [entry.marker]);
   }
+  private keyboardTarget(): Entry | undefined {
+    return this.proxy === this.proxy.ownerDocument.activeElement ? this.focused : undefined;
+  }
+  private showDetail(entry?: Entry): void {
+    clearTimeout(this.detailTimer);
+    this.detailTimer = undefined;
+    const icon = entry?.marker.options.icon;
+    if (!entry || !(icon instanceof SceneIcon) || !icon.detail) {
+      this.detailTarget = undefined;
+      this.detail?.remove();
+      return;
+    }
+    this.detailTarget = entry;
+    const text = document.createElement('span');
+    text.textContent = icon.detail();
+    this.detail ??= L.tooltip({ direction: 'auto', opacity: 1 });
+    this.detail.options.offset = L.point(27, icon.art.noFrame ? 0 : -16);
+    this.detail.setContent(text).setLatLng(entry.latlng).addTo(this.map);
+  }
   private setHovered(entry?: Entry, event?: MouseEvent): void {
     if (entry === this.hovered) return;
     const previous = this.hovered; this.hovered = entry;
@@ -687,6 +723,7 @@ export class CanvasMarkerSurface {
     if (entry) {
       this.read(entry, performance.now()); this.dispatch(entry, 'pointerover', event); this.dispatch(entry, 'mouseover', event);
     }
+    this.showDetail(entry ?? this.keyboardTarget());
     this.map.getContainer().style.cursor = entry ? 'pointer' : '';
   }
   private nativeTarget(event: Event): boolean {
@@ -699,7 +736,10 @@ export class CanvasMarkerSurface {
   };
   private pointerLeave = (): void => { this.pointer = undefined; this.setHovered(undefined); };
   private pointerDown = (event: PointerEvent): void => {
-    if (!this.nativeTarget(event)) this.pressed = { entry: this.hit(event), x: event.clientX, y: event.clientY };
+    if (!this.nativeTarget(event)) {
+      if (this.detailTimer) this.showDetail();
+      this.pressed = { entry: this.hit(event), x: event.clientX, y: event.clientY, touch: event.pointerType === 'touch' };
+    }
   };
   private click = (event: MouseEvent): void => {
     if (this.nativeTarget(event)) return;
@@ -711,7 +751,13 @@ export class CanvasMarkerSurface {
     }
     if (this.pressed && (this.pressed.entry !== entry || Math.hypot(event.clientX - this.pressed.x, event.clientY - this.pressed.y) > 3)) return;
     event.stopImmediatePropagation(); event.preventDefault();
+    const touch = this.pressed?.touch;
     this.dispatch(entry, 'click', event); this.pressed = undefined;
+    // Expansion removes the representative. Keep its tapped summary briefly at the original location.
+    if (touch && entry.art.progress !== undefined) {
+      this.showDetail(entry);
+      this.detailTimer = setTimeout(() => this.showDetail(), 1800);
+    }
   };
   private doubleClick = (event: MouseEvent): void => {
     if (this.nativeTarget(event)) return;
@@ -733,9 +779,12 @@ export class CanvasMarkerSurface {
     const icon = this.focused?.marker.options.icon;
     const tabIndex = this.focused ? 0 : -1, label = icon instanceof SceneIcon ? icon.label : 'Map markers';
     if (this.proxy.tabIndex !== tabIndex) this.proxy.tabIndex = tabIndex;
-    if (this.proxy.getAttribute('aria-label') !== label) this.proxy.setAttribute('aria-label', label);
+    const description = icon instanceof SceneIcon ? icon.detail?.() : undefined;
+    const accessibleLabel = description ? `${label}, ${description}` : label;
+    if (this.proxy.getAttribute('aria-label') !== accessibleLabel) this.proxy.setAttribute('aria-label', accessibleLabel);
   }
-  private focus = (): void => {
+  private focus = (event: FocusEvent): void => {
+    this.showDetail(event.type === 'focusin' ? this.focused : this.hovered);
     if (this.focused) {
       this.changed.add(this.focused); this.request();
       if (this.proxy === this.proxy.ownerDocument.activeElement && !this.map.getBounds().contains(this.focused.latlng))
@@ -743,6 +792,10 @@ export class CanvasMarkerSurface {
     }
   };
   private keyDown = (event: KeyboardEvent): void => {
+    if (event.key === 'Escape' && this.detailTarget) {
+      this.showDetail();
+      return;
+    }
     const delta = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0;
     if (!delta) return;
     const entries = this.ordered.filter(entry => entry.marker.options.keyboard && entry.marker.options.interactive);
@@ -750,7 +803,7 @@ export class CanvasMarkerSurface {
     event.preventDefault(); event.stopPropagation();
     if (this.focused) this.changed.add(this.focused);
     this.focused = entries[(entries.indexOf(this.focused!) + delta + entries.length) % entries.length];
-    this.refreshProxy(); this.changed.add(this.focused); this.request();
+    this.refreshProxy(); this.showDetail(this.focused); this.changed.add(this.focused); this.request();
     if (!this.map.getBounds().contains(this.focused.latlng)) this.map.panTo(this.focused.latlng);
   };
   private proxyClick = (event: MouseEvent): void => {
@@ -765,7 +818,7 @@ export class CanvasMarkerSurface {
   };
   private dispose = (): void => {
     if (this.disposed) return;
-    this.disposed = true; cancelAnimationFrame(this.frame); this.painter.dispose();
+    this.disposed = true; cancelAnimationFrame(this.frame); this.painter.dispose(); this.showDetail();
     this.cancelTrim();
     this.batch?.dispose(); this.pendingSwap?.batch.dispose();
     this.map.off('move resize viewreset', this.move); this.map.off('zoomstart', this.zoomStart); this.map.off('zoomanim', this.zoom); this.map.off('zoomend', this.zoomEnd); this.map.off('unload', this.dispose);
