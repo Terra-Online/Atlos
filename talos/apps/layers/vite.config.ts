@@ -158,6 +158,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                 minify: false,
                 inject: {
                     data: {
+                        isBeta: channel === 'beta',
                         cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
                         preconnectGoogleFonts: !building || org,
                     },

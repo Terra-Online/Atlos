@@ -13,7 +13,7 @@ import { getDeployChannel } from '../../scripts/release-channel.js';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
 
 const target = process.env.BUILD_TARGET === 'r2' ? 'r2' : 'oss';
-const channel = process.env.DEPLOY_CHANNEL === 'beta' ? 'beta' : 'prod';
+const channel = getDeployChannel();
 const talos = resolve(import.meta.dirname, '../..');
 const fontAssetPattern = /\.(?:woff2?|otf|ttf)$/i;
 const siteUrl = target === 'oss'
@@ -114,6 +114,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         minify: building,
         inject: {
           data: {
+            isBeta: channel === 'beta',
             cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
             preconnectGoogleFonts: !building || target === 'r2',
           },

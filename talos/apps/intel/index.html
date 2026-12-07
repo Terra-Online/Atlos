@@ -10,11 +10,15 @@
     <meta property="og:title" content="%INTEL_PAGE_TITLE%" />
     <meta property="og:description" content="%INTEL_PAGE_DESCRIPTION%" />
     <meta property="og:url" content="%INTEL_PAGE_URL%" />
+    <% if (isBeta) { %>
+    <meta name="robots" content="noindex, follow" />
+    <% } else { %>
     <meta property="og:image" content="%INTEL_OG_IMAGE%" />
-    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="%INTEL_OG_IMAGE%" />
+    <% } %>
+    <meta name="twitter:card" content="<%= isBeta ? 'summary' : 'summary_large_image' %>" />
     <meta name="twitter:title" content="%INTEL_PAGE_TITLE%" />
     <meta name="twitter:description" content="%INTEL_PAGE_DESCRIPTION%" />
-    <meta name="twitter:image" content="%INTEL_OG_IMAGE%" />
     <% if (cdnOrigin) { %>
     <link rel="preconnect" href="<%= cdnOrigin %>" crossorigin />
     <% } %>

@@ -35,6 +35,7 @@ talos/public/points
 talos/public/seo
 talos/public/search
 talos/public/robots.txt
+talos/public/llms.txt
 talos/public/sitemap*.xml
 talos/originData
 talos/src/assets/fonts/UD_ShinGo

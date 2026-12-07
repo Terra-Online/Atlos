@@ -284,6 +284,7 @@ export default defineConfig({
                     title: metaInfo.title,
                     description: metaInfo.description,
                     ogUrl: metaInfo.ogUrl,
+                    isBeta: deployChannel === 'beta',
                     keywords: metaInfo.keywords,
                     cdnOrigin: URL.canParse(cdnHost) ? new URL(cdnHost).origin : '',
                     preconnectGoogleFonts: !isProd || buildTarget === 'r2',

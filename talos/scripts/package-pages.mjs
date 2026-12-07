@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { joinCdnPath } from './release-channel.js';
 import { pagesConfig } from './pages-config.mjs';
+import { buildCoreSitemap, buildLlms, buildRobots } from './seo/site-documents.mjs';
 import { verifyArtifact, verifyOutput } from './release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -61,8 +62,8 @@ const rootFileNames = async () => {
       if (file === 'manifest.json') return true;
       if (file === 'og_preview.jpg') return true;
       if (file === 'robots.txt') return true;
-      if (file === 'llms.txt') return true;
-      if (/^sitemap.*\.xml$/i.test(file)) return true;
+      if (file === 'llms.txt') return channel === 'prod';
+      if (/^sitemap.*\.xml$/i.test(file)) return channel === 'prod' && !shouldSkipIntel;
       if (/^favicon/i.test(file)) return true;
       if (/^apple-touch-icon/i.test(file)) return true;
       if (/^web-app-manifest-/i.test(file)) return true;
@@ -71,11 +72,18 @@ const rootFileNames = async () => {
 };
 
 const copyRootFiles = async () => {
-  if (!(await fs.pathExists(path.resolve(distDir, 'llms.txt')))) {
-    throw new Error(`${path.relative(ROOT, distDir)}/llms.txt is missing. Add public/llms.txt before packaging Pages.`);
-  }
   const files = await rootFileNames();
   await Promise.all(files.map(copyIfExists));
+  if (channel === 'beta') {
+    await fs.writeFile(path.resolve(outputDir, 'robots.txt'), buildRobots());
+  } else if (shouldSkipIntel) {
+    // Packaging can omit Intel even when it was part of the source artifact.
+    const siteUrl = `https://${customDomain}`;
+    await fs.writeFile(path.resolve(outputDir, 'robots.txt'), buildRobots(siteUrl));
+    await fs.writeFile(path.resolve(outputDir, 'sitemap.xml'), buildCoreSitemap(siteUrl, false));
+    if (files.includes('llms.txt'))
+      await fs.writeFile(path.resolve(outputDir, 'llms.txt'), buildLlms(siteUrl, false));
+  }
   // Only copy the SPA entry; satellite imagery stays on the resource CDN.
   await fs.copy(path.resolve(distDir, 'satellite/index.html'), path.resolve(outputDir, 'satellite/index.html'));
   return files.length;
@@ -157,6 +165,7 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
   await fs.writeFile(
     path.resolve(outputDir, '_headers'),
     [
+      ...(channel === 'beta' ? ['/*', '  X-Robots-Tag: noindex', ''] : []),
       '/',
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',

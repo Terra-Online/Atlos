@@ -389,6 +389,7 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
         const seo = () => runner.run('node', ['./scripts/build-seo-pages.mjs'], {
             ...env,
             SEO_PUBLIC_OUT_DIR: dir,
+            SEO_SKIP_INTEL: names.includes('intel') ? '0' : '1',
             SEO_WRITE_ALL_POINT_FILES: '1',
             SEO_FORCE_POINT_FILES: '1',
             SEO_SKIP_IMAGES: '1',
@@ -406,6 +407,9 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
             await buildApp('main');
             await finishTasks([...standalone.map(buildApp), seo()]);
         }
+        if (options.channel === 'beta')
+            await runner.local('omit the generic Beta cover', () =>
+                fs.rm(path.join(dir, 'og_preview.jpg'), { force: true }));
     } else {
         await buildApp(standalone[0]);
     }
