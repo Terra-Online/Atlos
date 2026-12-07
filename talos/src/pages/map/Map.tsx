@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import 'leaflet/dist/leaflet.css';
 import styles from '@/pages/map/Map.module.scss';
 import { useMap } from '@/pages/map/useMap';
@@ -23,7 +23,6 @@ interface MapProps {
 const Map: React.FC<MapProps> = ({ onMapReady, heatmap }) => {
     const mapElementRef = useRef<HTMLDivElement>(null);
     const { map, currentRegion } = useMap(mapElementRef);
-    const [isOverdrag, setIsOverdrag] = useState(false);
 
     const isOverdragRef = useRef(false);
     const rafIdRef = useRef<number | null>(null);
@@ -47,11 +46,12 @@ const Map: React.FC<MapProps> = ({ onMapReady, heatmap }) => {
 
     useEffect(() => {
         if (!map) return;
+        const mapElement = mapElementRef.current;
 
         const setOverdrag = (over: boolean) => {
             if (over === isOverdragRef.current) return;
             isOverdragRef.current = over;
-            setIsOverdrag(over);
+            mapElement?.classList.toggle(styles.overdrag, over);
         };
 
         const update = () => {
@@ -90,6 +90,8 @@ const Map: React.FC<MapProps> = ({ onMapReady, heatmap }) => {
                 cancelAnimationFrame(rafIdRef.current);
                 rafIdRef.current = null;
             }
+            isOverdragRef.current = false;
+            mapElement?.classList.remove(styles.overdrag);
         };
     }, [map]);
 
@@ -97,7 +99,7 @@ const Map: React.FC<MapProps> = ({ onMapReady, heatmap }) => {
         <>
             <div
                 ref={mapElementRef}
-                className={`${styles.mapContainer} ${isOverdrag ? styles.overdrag : ''}`}
+                className={styles.mapContainer}
                 id='map'
             ></div>
             {linkTooltipElement}

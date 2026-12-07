@@ -50,6 +50,15 @@ export class SmoothTileLayer extends L.TileLayer {
         super(urlTemplate, options);
         this.coverage = coverage;
         this.suffix = suffix;
+
+        if (L.Browser.any3d) {
+            this.on('tileloadstart', ({ tile }) => {
+                // Leaflet has stored the position, but the tile is still in a fragment.
+                // Use 2D positioning to avoid seams while the level scales in 3D.
+                const { x, y } = L.DomUtil.getPosition(tile);
+                tile.style.transform = `translate(${x}px, ${y}px)`;
+            });
+        }
     }
 
     override getEvents() {
