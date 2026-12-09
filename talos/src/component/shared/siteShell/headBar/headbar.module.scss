@@ -67,10 +67,15 @@
     }
 }
 
-// Keep the icon rotation independent of the app-wide color transition.
+// The app-wide color transition uses !important and would otherwise replace
+// the icon's transform transition for the duration of the theme switch.
 :is(.headbar, .headbarMobile) .headbarItem[data-guide='dark-mode'] > .headbarIcon {
-    transition: transform 0.45s $moderato-curve;
+    transition: transform 0.45s $moderato-curve !important;
     transform: var(--darkmode-rotate);
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: none !important;
+    }
 }
 
 .badge {
