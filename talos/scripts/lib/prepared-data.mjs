@@ -35,7 +35,7 @@ const tasks = {
             'src/locale/data/region/',
             'src/services/routing/pointToken.ts',
         ],
-        outputs: ['oem-relink/src/seo-preview.generated.ts'],
+        outputs: ['oem-relink/src/seo-preview-shards.generated.ts'],
     },
 };
 

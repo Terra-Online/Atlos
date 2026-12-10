@@ -2,12 +2,13 @@ import fs from 'fs-extra';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { createRunner, finishTasks } from './task-runner.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
-const OUT_FILE = path.resolve(ROOT, 'oem-relink/src/seo-preview.generated.ts');
+const OUT_FILE = path.resolve(ROOT, 'oem-relink/src/seo-preview-shards.generated.ts');
 
 const runner = createRunner({ root: ROOT });
 const runPreviewBuild = (target, locale, outputFile) =>
@@ -21,6 +22,20 @@ const runPreviewBuild = (target, locale, outputFile) =>
 
 const readPreviewJson = async (file) => fs.readJson(file);
 
+const compressPreviewShards = (previews) => {
+  const shards = Object.create(null);
+  for (const [token, preview] of Object.entries(previews)) {
+    const shard = shards[token[0]] ??= Object.create(null);
+    shard[token] = preview;
+  }
+  return Object.fromEntries(
+    Object.entries(shards).map(([prefix, shard]) => [
+      prefix,
+      gzipSync(JSON.stringify(shard), { level: 9 }).toString('base64'),
+    ]),
+  );
+};
+
 const buildGeneratedTs = (locales) => `export type SeoPointPreview = {
   title: string;
   description: string;
@@ -28,7 +43,7 @@ const buildGeneratedTs = (locales) => `export type SeoPointPreview = {
 
 export type SeoPointPreviewLocale = 'zh' | 'en';
 
-export const SEO_POINT_PREVIEWS: Record<SeoPointPreviewLocale, Record<string, SeoPointPreview>> = ${JSON.stringify(locales, null, 2)} as const;
+export const SEO_POINT_PREVIEW_SHARDS: Record<SeoPointPreviewLocale, Partial<Record<string, string>>> = ${JSON.stringify(locales, null, 2)};
 `;
 
 const tempDir = await fs.mkdtemp(path.resolve(os.tmpdir(), 'talos-relink-preview-'));
@@ -47,7 +62,8 @@ try {
     readPreviewJson(enFile),
   ]);
 
-  await fs.writeFile(OUT_FILE, buildGeneratedTs({ zh, en }), 'utf8');
+  const shards = { zh: compressPreviewShards(zh), en: compressPreviewShards(en) };
+  await fs.writeFile(OUT_FILE, buildGeneratedTs(shards), 'utf8');
   console.log(`[relink-preview] wrote ${path.relative(ROOT, OUT_FILE)}`);
   console.log(`[relink-preview] zh=${Object.keys(zh).length}, en=${Object.keys(en).length}`);
 } finally {

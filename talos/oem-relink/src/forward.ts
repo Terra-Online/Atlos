@@ -1,8 +1,8 @@
 import {
-    SEO_POINT_PREVIEWS,
+    getSeoPointPreview,
     type SeoPointPreview,
     type SeoPointPreviewLocale,
-} from './seo-preview.generated';
+} from './seo-preview';
 import {
     CDN_PREFIXES,
     resolveHostDecision,
@@ -374,16 +374,16 @@ const buildPointOgImageUrl = (
     return `${cdnOrigin}${prefix}/seo/og/${variant}/${encodeURIComponent(token)}.jpg`;
 };
 
-const resolvePointPreviewForTarget = (
+const resolvePointPreviewForTarget = async (
     requestUrl: URL,
     targetOrigin: string,
-): ResolvedSeoPointPreview | null => {
+): Promise<ResolvedSeoPointPreview | null> => {
     const token = getPointPreviewToken(requestUrl);
     if (!token) return null;
     const targetKind = resolveTargetKind(targetOrigin);
     const channel = resolveTargetChannel(targetOrigin);
     const locale = resolvePreviewLocale(targetKind);
-    const preview = SEO_POINT_PREVIEWS[locale][token] ?? null;
+    const preview = await getSeoPointPreview(locale, token);
     if (!preview) return null;
     return {
         ...preview,
@@ -561,7 +561,7 @@ export const handleForwardRequest = async (
     }
 
     if (isSocialPreview) {
-        const pointPreview = resolvePointPreviewForTarget(
+        const pointPreview = await resolvePointPreviewForTarget(
             requestUrl,
             target.origin,
         );
