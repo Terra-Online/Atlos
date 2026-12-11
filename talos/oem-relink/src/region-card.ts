@@ -1,4 +1,4 @@
-import { CDN_PREFIXES, TARGET_CN_CDN_ORIGIN, TARGET_ORG_CDN_ORIGIN } from './host';
+import { buildSeoOgImageUrl } from './og-url';
 
 export type CatalogSubregion = {
     id: string;
@@ -68,16 +68,6 @@ export const isRegionSharePath = (pathname: string): boolean =>
 export const catalogLocale = (origin: string): keyof RegionCatalogs =>
     new URL(origin).hostname.toLowerCase().endsWith('opendfieldmap.cn') ? 'zh' : 'en';
 
-export function regionOgImageUrl(origin: string, filename: string): string {
-    const hostname = new URL(origin).hostname.toLowerCase();
-    const cn = hostname.endsWith('opendfieldmap.cn');
-    const channel = hostname.split('.').includes('beta') ? 'beta' : 'prod';
-    const kind = cn ? 'cn' : 'org';
-    const cdn = kind === 'cn' ? TARGET_CN_CDN_ORIGIN : TARGET_ORG_CDN_ORIGIN;
-    const variant = kind === 'cn' ? 'oss' : 'r2';
-    return `${cdn}${CDN_PREFIXES[kind][channel]}/seo/og/${variant}/${filename}`;
-}
-
 const indexCatalog = (entries: CatalogRegion[]) => {
     const byCode = new Map(entries.map((entry) => [entry.code, entry]));
     const bySub = new Map<string, { region: CatalogRegion; sub: CatalogSubregion }>();
@@ -124,7 +114,7 @@ export function shareRewrite(url: URL, card: ShareCard): RegionRewrite {
         title: card.title,
         description: card.description,
         pageUrl: url.origin + url.pathname + url.search,
-        imageUrl: regionOgImageUrl(url.origin, card.imageFile),
+        imageUrl: buildSeoOgImageUrl(url.origin, card.imageFile),
         canonicalUrl: canonicalPath ? new URL(canonicalPath, url.origin).toString() : null,
     };
 }

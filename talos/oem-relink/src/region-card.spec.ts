@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { buildSeoOgImageUrl } from './og-url';
 import {
     applyRegionRewrite,
     isRegionSharePath,
-    regionOgImageUrl,
     resolveShareCard,
     shareRewrite,
     type RegionCatalogs,
@@ -91,11 +91,14 @@ describe('region share cards', () => {
         const url = new URL('https://opendfieldmap.cn/?r=WL');
         const card = resolveShareCard(url, catalogs);
         expect(card?.title).toBe('武陵地图｜终末地地图集');
-        expect(regionOgImageUrl(url.origin, card!.imageFile)).toBe(
+        expect(buildSeoOgImageUrl(url.origin, card!.imageFile)).toBe(
             'https://cdn.opendfieldmap.cn/_dev/endfield/atlos/seo/og/oss/region-WL.jpg',
         );
-        expect(regionOgImageUrl('https://beta.opendfieldmap.org', 'sub-WL_11.jpg')).toBe(
+        expect(buildSeoOgImageUrl('https://beta.opendfieldmap.org', 'sub-WL_11.jpg')).toBe(
             'https://cdn.opendfieldmap.org/_beta/endfield/atlos/seo/og/r2/sub-WL_11.jpg',
+        );
+        expect(buildSeoOgImageUrl('https://satellite.opendfieldmap.org', 'region-WL.jpg')).toBe(
+            'https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/region-WL.jpg',
         );
     });
 

@@ -1,18 +1,12 @@
-import { regionOgImageUrl, resolveShareCard } from './region-card';
+import { buildSeoOgImageUrl, resolveTargetChannel, resolveTargetKind } from './og-url';
+import { resolveShareCard } from './region-card';
 import { SEO_REGION_CATALOGS } from './region-catalog.generated';
 import {
     SEO_POINT_PREVIEWS,
     type SeoPointPreview,
     type SeoPointPreviewLocale,
 } from './seo-preview.generated';
-import {
-    CDN_PREFIXES,
-    resolveHostDecision,
-    resolveTargetOrigin,
-    TARGET_CN_CDN_ORIGIN,
-    TARGET_ORG_CDN_ORIGIN,
-    type CountrySource,
-} from './host';
+import { resolveHostDecision, resolveTargetOrigin, type CountrySource } from './host';
 import { WORKER_VERSION } from './version';
 
 const PREVIEW_TITLE = 'Open Endfield Map';
@@ -348,34 +342,12 @@ const jsonResponse = (body: unknown, status = 200): Response =>
         },
     });
 
-const resolveTargetKind = (targetOrigin: string): 'cn' | 'org' => {
-    const targetUrl = new URL(targetOrigin);
-    return targetUrl.hostname.endsWith('opendfieldmap.cn') ? 'cn' : 'org';
-};
-
-const resolveTargetChannel = (targetOrigin: string): 'beta' | 'prod' => {
-    const targetUrl = new URL(targetOrigin);
-    return targetUrl.hostname.startsWith('beta.') ? 'beta' : 'prod';
-};
-
 const resolvePreviewLocale = (
     targetKind: 'cn' | 'org',
 ): SeoPointPreviewLocale => (targetKind === 'cn' ? 'zh' : 'en');
 
 const buildPointCanonicalUrl = (targetOrigin: string, token: string): string =>
     new URL(`/${encodeURIComponent(token)}/`, targetOrigin).toString();
-
-const buildPointOgImageUrl = (
-    targetKind: 'cn' | 'org',
-    channel: 'beta' | 'prod',
-    token: string,
-): string => {
-    const cdnOrigin =
-        targetKind === 'cn' ? TARGET_CN_CDN_ORIGIN : TARGET_ORG_CDN_ORIGIN;
-    const variant = targetKind === 'cn' ? 'oss' : 'r2';
-    const prefix = CDN_PREFIXES[targetKind][channel];
-    return `${cdnOrigin}${prefix}/seo/og/${variant}/${encodeURIComponent(token)}.jpg`;
-};
 
 const resolveRegionPreviewForTarget = (
     redirectUrl: string,
@@ -387,7 +359,7 @@ const resolveRegionPreviewForTarget = (
         title: card.title,
         description: card.description,
         url: redirectUrl,
-        image: regionOgImageUrl(targetOrigin, card.imageFile),
+        image: buildSeoOgImageUrl(targetOrigin, card.imageFile),
     };
 };
 
@@ -398,14 +370,13 @@ const resolvePointPreviewForTarget = (
     const token = getPointPreviewToken(requestUrl);
     if (!token) return null;
     const targetKind = resolveTargetKind(targetOrigin);
-    const channel = resolveTargetChannel(targetOrigin);
     const locale = resolvePreviewLocale(targetKind);
     const preview = SEO_POINT_PREVIEWS[locale][token] ?? null;
     if (!preview) return null;
     return {
         ...preview,
         url: buildPointCanonicalUrl(targetOrigin, token),
-        image: buildPointOgImageUrl(targetKind, channel, token),
+        image: buildSeoOgImageUrl(targetOrigin, `${encodeURIComponent(token)}.jpg`),
     };
 };
 

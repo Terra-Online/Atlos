@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { REGION_FILE, ROOT } from './config.mjs';
-import { buildRegionCatalogs, overviewPlacements, renderCatalogModule } from './region-catalog.mjs';
+import { buildRegionCatalogs, overviewPlacements, renderCatalogModule, writeTextIfChanged } from './region-catalog.mjs';
 
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
 
@@ -57,4 +58,16 @@ test('overview placements keep subregion crops on that subregion', async () => {
   assert.notDeepEqual(sub.center, region.center);
   assert.equal(sub.regionKey, 'Wuling');
   assert.match(placements.map((item) => item.id).join(','), /^(?:region-[A-Z]{2}|sub-[A-Z]{2}_\d+)(?:,(?:region-[A-Z]{2}|sub-[A-Z]{2}_\d+))*$/);
+});
+
+test('an unchanged catalog write does not touch the file', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'atlos-region-catalog-'));
+  const file = path.join(dir, 'region-catalog.generated.ts');
+  assert.equal(await writeTextIfChanged(file, 'export {};\n'), true);
+  const first = await stat(file);
+  assert.equal(await writeTextIfChanged(file, 'export {};\n'), false);
+  const second = await stat(file);
+  assert.equal(second.mtimeMs, first.mtimeMs);
+  assert.equal(second.ino, first.ino);
+  assert.equal(await readFile(file, 'utf8'), 'export {};\n');
 });

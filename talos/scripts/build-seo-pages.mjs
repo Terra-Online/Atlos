@@ -89,6 +89,7 @@ async function build() {
       await enqueueSeoOgPublishChanges(seoOgOutputDir, { deleteTokens: staleTokens });
       await writeBuildState(SEO_OG_STATE_FILE, nextState);
       await pruneStaleFiles(seoOgOutputDir, '.jpg', activeTokens, new Set(Object.keys(previousOgState.entries ?? {})));
+      await syncRegionOverviews(sharedOgFingerprints);
       console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);
       console.log(`[seo] refreshed point image state=${markers.length}, output=${path.relative(ROOT, seoOgOutputDir)}`);
       return;

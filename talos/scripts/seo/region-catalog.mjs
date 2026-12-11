@@ -211,9 +211,21 @@ export const SEO_REGION_CATALOGS: Record<RegionCatalogLocale, RegionEntry[]> = $
 `;
 }
 
+export async function writeTextIfChanged(file, contents) {
+  let current = null;
+  try {
+    current = await readFile(file, 'utf8');
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
+  if (current === contents) return false;
+  await writeFile(file, contents);
+  return true;
+}
+
 export async function writeRegionCatalogFile(options) {
   const catalogs = await buildRegionCatalogs(options);
-  await writeFile(CATALOG_FILE, renderCatalogModule(catalogs));
+  await writeTextIfChanged(CATALOG_FILE, renderCatalogModule(catalogs));
   return catalogs;
 }
 
