@@ -7,7 +7,7 @@ import {
   acknowledgeSeoOgPublishEntries,
   completeSeoOgFullVerification,
   readSeoOgPublishQueue,
-  SEO_OG_OBJECT_PATTERN,
+  SEO_OG_OBJECT_PATTERN, staleSeoOgTokens,
 } from './seo-og-publish-queue.js';
 
 const config = JSON.parse(fs.readFileSync('./config/config.json', 'utf-8'));
@@ -217,7 +217,7 @@ async function run() {
     .filter((key) => key.startsWith(`${remoteBase}/`) && key.endsWith('.jpg'))
     .map((key) => key.slice(remoteBase.length + 1, -4))
     .filter((token) => SEO_OG_OBJECT_PATTERN.test(token));
-  const staleRemoteTokens = remoteTokens.filter((token) => !localTokens.has(token));
+  const staleRemoteTokens = staleSeoOgTokens(remoteTokens, localTokens, queue.entries);
   if (staleRemoteTokens.length > 0) await deleteImages(staleRemoteTokens);
   await completeSeoOgFullVerification(localDir, queue.entries);
   console.log(`[publish-seo-og-OSS] verified ${files.length} local images, deleted ${staleRemoteTokens.length} stale remote images.`);

@@ -1,6 +1,7 @@
 import { REGION_DICT } from '@/data/map';
 import { hasSatelliteTiles } from '@/services/map/tileCoverage';
 import { readRegionPageCode } from './path';
+import { regionPagePath } from './regionRoutes.js';
 import { MAP_URL_PARAMS, PARAM_MAP_VIEW, PARAM_POINT, PARAM_REGION, PARAM_SUBREGION, REGION_CODE_MAP, REGION_CODE_REVERSE, SUBREGION_TO_REGION_MAP } from './protocol';
 
 export type MapView = 'map' | 'satellite' | 'layers';
@@ -97,9 +98,21 @@ export function writeMapHistory(view: MapView, scope: MapScope, replace = true):
     // A region page stays a region page. The homepage is not promoted into one.
     if (view === 'map' && !isLayersHost(url.hostname) && readRegionPageCode(window.location.pathname)) {
         const code = REGION_CODE_MAP[scope.regionKey];
-        if (code) url.pathname = `/r/${code}/`;
+        if (code) url.pathname = regionPagePath(code);
     }
     const atlosMap = { view, scope };
     if (replace) window.history.replaceState({ ...window.history.state, atlosMap }, '', url);
     else window.history.pushState({ atlosMap }, '', url);
+
+    const summary = document.getElementById('region-summary');
+    if (!summary) return;
+    const code = readRegionPageCode(url.pathname);
+    document.body.toggleAttribute('data-region-page', Boolean(code));
+    if (!code || summary.dataset.region === code) return;
+    const template = document.getElementById(`region-summary-${code}`);
+    if (template instanceof HTMLTemplateElement) {
+        summary.replaceChildren(template.content.cloneNode(true));
+        summary.dataset.region = code;
+        if (template.dataset.title) document.title = template.dataset.title;
+    }
 }

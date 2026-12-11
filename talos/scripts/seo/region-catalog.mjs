@@ -1,17 +1,14 @@
 import path from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { plainRubyText } from '../../src/lib/i18n/ruby.js';
+import { REGION_CODE_MAP } from '../../src/services/routing/regionRoutes.js';
 import { REGION_FILE, REGION_LOCALE_DIR, ROOT } from './config.mjs';
+import { readJson } from './io.mjs';
 import { normalize } from './text.mjs';
 
 // Stable public codes. These are the share-card and /r/{code}/ identifiers.
 // They are not the 7-character point tokens.
-export const REGION_CODES = [
-  ['VL', 'Valley_4'],
-  ['WL', 'Wuling'],
-  ['DJ', 'Dijiang'],
-  ['ES', 'Weekraid_1'],
-];
+const REGION_CODES = Object.entries(REGION_CODE_MAP).map(([key, code]) => [code, key]);
 
 const SITE_NAME = {
   en: 'Open Endfield Map',
@@ -22,8 +19,6 @@ const CATALOG_FILE = path.resolve(ROOT, 'oem-relink/src/region-catalog.generated
 const AREA_FILES = ['VL', 'WL'].map((code) => path.resolve(ROOT, `src/data/map/subregionData/${code}.json`));
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
 
 const plainName = (value) => {
   if (typeof value !== 'string') return '';
@@ -115,37 +110,40 @@ function buildLocale(locale, bundle, fallback, regionMap, areas, names) {
   });
 }
 
-// Japanese place names ride on the existing English and Chinese documents.
-// A correct hreflang cluster would need a distinct URL per language, and
-// this site does not have locale paths, so none are invented here.
-export async function buildRegionCatalogs({ japaneseNames = true } = {}) {
+export async function loadRegionSource() {
   const [regionMap, areas, en, zh, ja] = await Promise.all([
     readJson(REGION_FILE),
     loadAreas(),
     readJson(path.join(REGION_LOCALE_DIR, 'en-US.json')),
     readJson(path.join(REGION_LOCALE_DIR, 'zh-CN.json')),
-    japaneseNames ? readJson(path.join(REGION_LOCALE_DIR, 'ja-JP.json')) : null,
+    readJson(path.join(REGION_LOCALE_DIR, 'ja-JP.json')),
   ]);
   const known = new Set(REGION_CODES.map(([, key]) => key));
   const actual = Object.keys(regionMap);
   if (actual.length !== known.size || actual.some((key) => !known.has(key))) {
     throw new Error(`region.json keys [${actual.join(', ')}] do not match the region catalog`);
   }
-  const names = ja ? japaneseNameIndex(ja, en, regionMap, areas) : null;
-  return {
+  const names = japaneseNameIndex(ja, regionMap, areas);
+  const catalogs = {
     en: buildLocale('en', en, en, regionMap, areas, names),
     zh: buildLocale('zh', zh, en, regionMap, areas, names),
   };
+  return { catalogs, regionMap, areas };
 }
 
-function japaneseNameIndex(ja, en, regionMap, areas) {
+export async function buildRegionCatalogs() {
+  const { catalogs } = await loadRegionSource();
+  return catalogs;
+}
+
+function japaneseNameIndex(ja, regionMap, areas) {
   const region = new Map();
   const sub = new Map();
   for (const [code, key] of REGION_CODES) {
-    const name = regionDisplayName(ja, en, code);
+    const name = regionDisplayName(ja, null, code);
     if (name) region.set(code, name);
     for (const id of regionMap[key]?.subregions ?? []) {
-      const subName = subregionDisplayName(ja, en, code, areas.get(id)?.name);
+      const subName = subregionDisplayName(ja, null, code, areas.get(id)?.name);
       if (subName) sub.set(id, subName);
     }
   }
@@ -224,8 +222,8 @@ export async function writeTextIfChanged(file, contents) {
   return true;
 }
 
-export async function writeRegionCatalogFile(options) {
-  const catalogs = await buildRegionCatalogs(options);
+export async function writeRegionCatalogFile() {
+  const catalogs = await buildRegionCatalogs();
   await writeTextIfChanged(CATALOG_FILE, renderCatalogModule(catalogs));
   return catalogs;
 }

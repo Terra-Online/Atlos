@@ -52,7 +52,7 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     await assert.rejects(fs.stat(path.join(output, 'layer/dial/fedcba9876543210')), { code: 'ENOENT' });
     const redirects = await fs.readFile(path.join(output, '_redirects'), 'utf8');
     assert.match(redirects, /^\/layer \/layer\/ 302$/m);
-    assert.match(redirects, /^\/r\/WL \/r\/WL\/ 301$/m);
+    assert.doesNotMatch(redirects, /^\/r\//m);
     const routes = JSON.parse(await fs.readFile(path.join(output, '_routes.json'), 'utf8'));
     assert.equal(routes.version, 1);
     assert.ok(routes.include.includes('/'));
@@ -125,6 +125,15 @@ test('repacks an older release without llms.txt and keeps its Diorama runtime', 
     assert.ok(await fs.stat(path.join(output, directory, 'index.html')));
     assert.ok(await fs.stat(path.join(output, directory, 'js/atlos.js')));
     await assert.rejects(fs.stat(path.join(output, 'llms.txt')), { code: 'ENOENT' });
+    await assert.rejects(fs.stat(path.join(output, 'region-cards.json')), { code: 'ENOENT' });
+});
+
+test('packages the region catalog already attached to the site artifact', async (t) => {
+    const { source, output, run } = await fixture(t);
+    const catalog = { channel: 'prod', catalogs: { en: [], zh: [] }, regionPages: [] };
+    await fs.writeFile(path.join(source, 'region-cards.json'), JSON.stringify(catalog));
+    await run();
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(output, 'region-cards.json'), 'utf8')), catalog);
 });
 
 test('copies indexable region pages and refuses a sitemap that names a missing one', async (t) => {
@@ -136,8 +145,10 @@ test('copies indexable region pages and refuses a sitemap that names a missing o
     await fs.writeFile(path.join(source, 'sitemap.xml'), '<urlset><url><loc>https://opendfieldmap.org/r/VL/</loc></url></urlset>');
     await run();
     assert.equal(await fs.readFile(path.join(output, 'r/WL/index.html'), 'utf8'), '<html>WL</html>');
+    assert.match(await fs.readFile(path.join(output, '_redirects'), 'utf8'), /^\/r\/WL \/r\/WL\/ 301$/m);
     await fs.rm(path.join(source, 'r/ES/index.html'));
     await assert.rejects(run(), /\/r\/ES\//);
+    assert.equal(await fs.readFile(path.join(output, 'r/ES/index.html'), 'utf8'), '<html>ES</html>');
 });
 
 test('rejects a missing satellite entry before replacing an existing package', async (t) => {

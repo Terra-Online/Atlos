@@ -88,3 +88,23 @@ it('updates locale metadata without duplicating name tags and preserves unrelate
     expect(document.head.querySelector<HTMLMetaElement>('meta[name="description"]')?.content).toBe('说明');
     expect(unrelated.content).toBe('#fff'); expect(view.container.children).toHaveLength(0);
 });
+
+it('keeps prerendered region metadata while applying the viewer locale to the map', () => {
+    const pageLanguage = document.documentElement.lang;
+    document.documentElement.lang = 'en-US';
+    document.head.innerHTML = '<title data-region-meta>Wuling Map</title><meta name="description" content="Wuling area guide">';
+    state.locale = 'zh-CN';
+    const app = document.createElement('div');
+    app.id = 'root';
+    document.body.append(app);
+    try {
+        render(<MetaHelper />, { container: app });
+        expect(document.title).toBe('Wuling Map');
+        expect(document.head.querySelector('meta[name="description"]')?.getAttribute('content')).toBe('Wuling area guide');
+        expect(document.documentElement.lang).toBe('en-US');
+        expect(app.lang).toBe('zh-CN');
+    } finally {
+        app.remove();
+        document.documentElement.lang = pageLanguage;
+    }
+});
