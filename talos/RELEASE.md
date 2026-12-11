@@ -274,6 +274,22 @@ referenced assets and cache headers on the intended production/beta domain.
 The five old build/deploy orchestrators are removed. Individual generators and
 transport implementations remain directly callable for focused maintenance.
 
+## Region share links
+
+The ORG Pages package reads the region catalog shipped with the site artifact.
+Legacy artifacts without that catalog keep their original navigation.
+Beta region previews carry text and `noindex` without image metadata.
+
+CN production builds include prerendered share HTML under `seo/region-shares/`.
+To enable it on the origin, install `config/nginx/atlos-region-seo.conf` in
+`/etc/nginx/conf.d/`, and the other two files from that directory in
+`/etc/nginx/snippets/`. Include `snippets/atlos-region-locations.conf` in the
+HTTPS map and satellite server blocks. The exact entry locations work alongside
+the existing asset and SEO point locations. Run `nginx -t` before reloading.
+Verify through the CN CDN that the query parameters reach the origin and that
+distinct region and subregion URLs receive their corresponding HTML. Legacy
+artifacts fall back to their original static entries when a share file is absent.
+
 ## Layers
 
 Full regional builds include the Layers application at `/layer/`. Generate its

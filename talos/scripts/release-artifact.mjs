@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { readRegionArtifact } from './seo/region-artifact.mjs';
 import { verifyArchiveImages } from './lib/archive-images.mjs';
 import { joinCdnPath, resolveDeployPrefix } from './release-channel.js';
 
@@ -151,6 +152,7 @@ export const verifyArtifact = async (dir, options, target) => {
         } else await fs.access(path.join(regionDir, 'index.json'));
     }
     if (options.channel === 'prod') await fs.access(path.join(dir, 'sitemap.xml'));
+    await readRegionArtifact(dir, options.channel);
     await fs.access(path.join(dir, 'robots.txt'));
     const points = await fs.readdir(
         path.join(dir, 'seo/points', targets[target]),

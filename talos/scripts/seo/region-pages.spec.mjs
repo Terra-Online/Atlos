@@ -35,6 +35,8 @@ const shell = `<!doctype html>
 <title>Home</title>
 <script type="module" src="./assets/index.js"></script>
 <link rel="stylesheet" href="./assets/index.css">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./favicon.svg">
 </head>
 <body>
 <div id="root"></div>
@@ -47,7 +49,7 @@ test('region pages are indexable, self-canonical, and carry visible text', () =>
     regions,
     includeIntel: true,
   });
-  assert.match(page, /<title>Wuling Map - Open Endfield Map<\/title>/);
+  assert.match(page, /<title data-region-meta>Wuling Map - Open Endfield Map<\/title>/);
   assert.match(page, /rel="canonical" href="https:\/\/opendfieldmap\.org\/r\/WL\/"/);
   assert.match(page, /property="og:url" content="https:\/\/opendfieldmap\.org\/r\/WL\/"/);
   assert.match(page, /property="og:image" content="https:\/\/cdn\.opendfieldmap\.org\/_dev\/endfield\/atlos\/seo\/og\/r2\/region-WL\.jpg"|property="og:image" content="[^"]+\/region-WL\.jpg"/);
@@ -58,11 +60,22 @@ test('region pages are indexable, self-canonical, and carry visible text', () =>
   assert.match(page, /"@type":"WebPage"/);
   assert.match(page, /"@type":"BreadcrumbList"/);
   assert.match(page, /<div id="root"><\/div>/);
+  assert.match(page, /<a class="region-summary-link" href="#region-summary">/);
+  assert.match(page, /id="region-summary" tabindex="-1" data-region="WL"/);
   assert.match(page, /src="\/assets\/index\.js"/);
   assert.match(page, /href="\/assets\/index\.css"/);
+  assert.match(page, /href="\/manifest\.json"/);
+  assert.match(page, /href="\/favicon\.svg"/);
   assert.equal(page.includes('./assets/'), false);
   assert.equal(page.includes('noindex'), false);
   assert.equal(page.includes('hreflang'), false);
   assert.equal(page.includes('WL_11'), false);
   assert.equal(page.includes('og_preview.jpg'), false);
+});
+
+test('Beta documents are noindex and omit region preview images', () => {
+  const page = buildRegionPage(shell, regions[0], { siteUrl: 'https://beta.opendfieldmap.org', regions, channel: 'beta' });
+  assert.match(page, /name="robots" content="noindex, follow"/);
+  assert.match(page, /name="twitter:card" content="summary"/);
+  assert.doesNotMatch(page, /og:image|twitter:image|og_preview.jpg/);
 });

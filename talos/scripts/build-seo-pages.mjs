@@ -13,8 +13,8 @@ import {
   MAP_PATTERN_FILE, OBSERVATOR_LOGO_FILE, HARMONY_FONT_FILE, HARMONY_SC_FONT_FILE,
   HARMONY_TC_FONT_FILE, UDSHINGO_HK_DB_FONT_FILE, COINBASE_DISPLAY_FONT_FILE,
   COINBASE_DISPLAY_BOLD_FONT_FILE, ZILLA_SLAB_HIGHLIGHT_FONT_FILE, NOVECENTO_SLAB_BOLD_FONT_FILE,
-  SEO_PAGE_STATE_FILE, SEO_OG_STATE_FILE, shouldBuildPreviewOnly, buildTarget, defaultLocale, langKey,
-  siteUrl, ROOT, workerPreviewFile, shouldBuildImagesOnly, SEO_OUT_DIR, SEO_POINTS_OUT_DIR,
+  SEO_PAGE_STATE_FILE, SEO_OG_STATE_FILE, shouldBuildPreviewOnly, buildTarget, defaultLocale,
+  siteUrl, langKey, ROOT, workerPreviewFile, shouldBuildImagesOnly, SEO_OUT_DIR, SEO_POINTS_OUT_DIR,
   shouldBuildPointImages, seoOgOutputDir, shouldRefreshOgStateOnly, SEO_STATE_VERSION,
   compactOg, FILE_FINGERPRINT_VERSION, OG_RENDER_SIGNATURE_VERSION, shouldWritePointFiles,
   shouldForcePointFiles, shouldForceImages, shouldForceAllImages, PUBLIC_OUT_DIR,
@@ -22,14 +22,13 @@ import {
 } from './seo/config.mjs';
 import { loadPoints } from './seo/content.mjs';
 import { writePreviewFile, buildHtmlSignature, buildPointHtml } from './seo/documents.mjs';
-import { buildCoreSitemap, buildLlms, buildRobots, REGION_PAGE_PATHS } from './seo/site-documents.mjs';
-import { writeRegionCatalogFile } from './seo/region-catalog.mjs';
+import { buildCoreSitemap, buildLlms, buildRobots } from './seo/site-documents.mjs';
+import { buildRegionCatalogs, writeRegionCatalogFile } from './seo/region-catalog.mjs';
 import { writeRegionPages } from './seo/region-pages.mjs';
 import { syncRegionOverviews } from './seo/region-og.mjs';
 import { pathExists } from './seo/io.mjs';
 
 async function build() {
-  const regionCatalogs = shouldBuildPreviewOnly ? null : await writeRegionCatalogFile();
   if (shouldBuildPreviewOnly) {
     const { markers } = await loadPoints();
     await writePreviewFile(markers);
@@ -207,14 +206,19 @@ async function build() {
   await Promise.all(stalePointSitemaps.map((file) => fs.rm(path.resolve(PUBLIC_OUT_DIR, file), { force: true })));
   const indexable = deployChannel === 'prod';
   const includeIntel = process.env.SEO_SKIP_INTEL !== '1';
-  await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'robots.txt'), buildRobots(indexable ? siteUrl : undefined));
-  if (regionCatalogs) {
+  let regions = [];
+  if (await pathExists(path.join(PUBLIC_OUT_DIR, 'index.html'))) {
+    const catalogs = await buildRegionCatalogs();
     const locale = langKey === 'zh' ? 'zh' : 'en';
-    await writeRegionPages(PUBLIC_OUT_DIR, regionCatalogs[locale], siteUrl, includeIntel);
+    regions = await writeRegionPages(PUBLIC_OUT_DIR, catalogs[locale], { siteUrl, includeIntel, channel: deployChannel });
+    await fs.writeFile(path.join(PUBLIC_OUT_DIR, 'region-cards.json'), JSON.stringify({
+      channel: deployChannel, catalogs, regionPages: regions.map(({ code }) => code),
+    }));
   }
+  await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'robots.txt'), buildRobots(indexable ? siteUrl : undefined));
   if (indexable) {
-    await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'sitemap.xml'), buildCoreSitemap(siteUrl, includeIntel));
-    await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'llms.txt'), buildLlms(siteUrl, includeIntel));
+    await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'sitemap.xml'), buildCoreSitemap(siteUrl, includeIntel, regions));
+    await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'llms.txt'), buildLlms(siteUrl, includeIntel, regions));
   } else {
     await Promise.all(['sitemap.xml', 'llms.txt'].map((filename) =>
       fs.rm(path.resolve(PUBLIC_OUT_DIR, filename), { force: true })));
@@ -222,10 +226,11 @@ async function build() {
 
   if (shouldWriteWorkerPreview) {
     await writePreviewFile(markers);
+    await writeRegionCatalogFile();
   }
 
   console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);
-  console.log(`[seo] generated point pages=${markers.length}, sitemap urls=${indexable ? 1 + Number(includeIntel) + REGION_PAGE_PATHS.length : 0}`);
+  console.log(`[seo] generated point pages=${markers.length}, sitemap urls=${indexable ? 1 + Number(includeIntel) + regions.length : 0}`);
   if (shouldWriteWorkerPreview) {
     console.log(`[seo] wrote ${path.relative(ROOT, workerPreviewFile)}`);
   }

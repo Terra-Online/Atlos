@@ -5,6 +5,8 @@ import { parseArgs } from 'node:util';
 import { joinCdnPath } from './release-channel.js';
 import { pagesConfig } from './pages-config.mjs';
 import { buildCoreSitemap, buildLlms, buildRobots } from './seo/site-documents.mjs';
+import { readRegionArtifact } from './seo/region-artifact.mjs';
+import { regionPagePath } from '../src/services/routing/regionRoutes.js';
 import { verifyArtifact, verifyOutput } from './release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -71,55 +73,39 @@ const rootFileNames = async () => {
     });
 };
 
-const REGION_CODES = ['VL', 'WL', 'DJ', 'ES'];
-
-const regionPagesAvailable = async () => {
-  const present = [];
-  for (const code of REGION_CODES) {
-    if (await fs.pathExists(path.resolve(distDir, 'r', code, 'index.html'))) present.push(code);
-  }
-  let sourceSitemap = '';
-  try {
-    sourceSitemap = await fs.readFile(path.resolve(distDir, 'sitemap.xml'), 'utf8');
-  } catch {
-    sourceSitemap = '';
-  }
-  // A sitemap that already names the region pages must ship those files.
-  // An older artifact does not, so the regenerated sitemap must not advertise them.
-  if (sourceSitemap.includes('/r/VL/') && present.length !== REGION_CODES.length) {
-    const missing = REGION_CODES.find((code) => !present.includes(code));
-    throw new Error(`Missing indexable region page /r/${missing}/`);
-  }
-  return present.length === REGION_CODES.length;
-};
-
-const copyRootFiles = async (includeRegions) => {
+const copyRootFiles = async ({ catalog, pages }) => {
   const files = await rootFileNames();
   await Promise.all(files.map(copyIfExists));
+  if (catalog) {
+    await fs.writeJson(path.join(outputDir, 'region-cards.json'), {
+      ...catalog, regionPages: pages.map(({ code }) => code),
+    });
+  }
   if (channel === 'beta') {
     await fs.writeFile(path.resolve(outputDir, 'robots.txt'), buildRobots());
   } else if (shouldSkipIntel) {
     // Packaging can omit Intel even when it was part of the source artifact.
     const siteUrl = `https://${customDomain}`;
     await fs.writeFile(path.resolve(outputDir, 'robots.txt'), buildRobots(siteUrl));
-    await fs.writeFile(path.resolve(outputDir, 'sitemap.xml'), buildCoreSitemap(siteUrl, false, includeRegions));
+    await fs.writeFile(path.resolve(outputDir, 'sitemap.xml'), buildCoreSitemap(siteUrl, false, pages));
     if (files.includes('llms.txt'))
-      await fs.writeFile(path.resolve(outputDir, 'llms.txt'), buildLlms(siteUrl, false, includeRegions));
+      await fs.writeFile(path.resolve(outputDir, 'llms.txt'), buildLlms(siteUrl, false, pages));
   }
   // Only copy the SPA entry; satellite imagery stays on the resource CDN.
   await fs.copy(path.resolve(distDir, 'satellite/index.html'), path.resolve(outputDir, 'satellite/index.html'));
   return files.length;
 };
 
-const copyRegionPages = async (includeRegions) => {
-  if (!includeRegions) return 0;
-  for (const code of REGION_CODES) {
-    const source = path.resolve(distDir, 'r', code, 'index.html');
-    const destination = path.resolve(outputDir, 'r', code);
-    await fs.ensureDir(destination);
-    await fs.copyFile(source, path.join(destination, 'index.html'));
+const copyRegionPages = async (pages) => {
+  for (const { file } of pages) {
+    const source = path.join(distDir, file);
+    const destination = path.join(outputDir, file);
+    if (shouldSkipIntel) {
+      const html = await fs.readFile(source, 'utf8');
+      await fs.outputFile(destination, html.replace(/<span data-region-intel>[^]*?<\/span>/g, ''));
+    } else await fs.copy(source, destination);
   }
-  return REGION_CODES.length;
+  return pages.length;
 };
 
 const copySeoPointAliases = async () => {
@@ -158,7 +144,7 @@ const copyUserHubApp = async () => {
   await fs.copy(source, path.resolve(outputDir, 'me'));
 };
 
-const writePagesConfigFiles = async (legacyRegionBase) => {
+const writePagesConfigFiles = async (legacyRegionBase, pages) => {
   // Pages rejects wildcard rewrites to index.html as potential redirect loops.
   // Rewrite to the app directory, keeping its assets ahead of the SPA fallback.
   // Unmatched main-site paths use Pages' built-in root SPA fallback.
@@ -169,7 +155,10 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
   }
   const redirects = [
     '/layer /layer/ 302',
-    ...['VL', 'WL', 'DJ', 'ES'].map((code) => `/r/${code} /r/${code}/ 301`),
+    ...pages.map(({ code }) => {
+      const url = regionPagePath(code);
+      return `${url.slice(0, -1)} ${url} 301`;
+    }),
     ...(legacyRegionBase ? [`/layer/regions/* ${legacyRegionBase}/:splat 302`] : []),
     ...apps.flatMap((app) => [
       `/${app} /${app}/ 302`,
@@ -244,6 +233,9 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
       '/robots.txt',
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',
+      '/region-cards.json',
+      '  Cache-Control: no-store',
+      '',
       '/llms.txt',
       '  Cache-Control: no-cache, no-store, must-revalidate',
       '',
@@ -278,11 +270,11 @@ if (isWithin(relativeOutput) || isWithin(relativeSource)) {
   throw new Error('Pages output and source directories must not overlap.');
 }
 
+const regionArtifact = await readRegionArtifact(distDir, channel);
 await fs.emptyDir(outputDir);
 
-const includeRegions = await regionPagesAvailable();
-const rootCount = await copyRootFiles(includeRegions);
-const regionCount = await copyRegionPages(includeRegions);
+const rootCount = await copyRootFiles(regionArtifact);
+const regionCount = await copyRegionPages(regionArtifact.pages);
 const pointCount = await copySeoPointAliases();
 await copyUserHubApp();
 // Diorama assets and geometry are served from R2. Some meshes exceed the Pages size limit.
@@ -307,7 +299,7 @@ await fs.copy(layersDir, path.resolve(outputDir, 'layer'), {
   },
 });
 if (!shouldSkipIntel) await copyIntelApp();
-await writePagesConfigFiles(redirectRegions);
+await writePagesConfigFiles(redirectRegions, regionArtifact.pages);
 await fs.writeJson(path.join(outputDir, '.atlos-pages.json'), { target, channel });
 
 console.log('[package-pages] completed.');

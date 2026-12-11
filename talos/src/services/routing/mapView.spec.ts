@@ -67,17 +67,30 @@ it('keeps a saved subregion when restoring a region path without query parameter
 
 it('keeps a region path in the address bar and leaves the homepage alone', () => {
     window.history.replaceState(null, '', '/r/WL/');
+    const summary = document.createElement('article');
+    summary.id = 'region-summary';
+    summary.dataset.region = 'WL';
+    summary.textContent = 'Wuling';
+    const template = document.createElement('template');
+    template.id = 'region-summary-VL';
+    template.innerHTML = '<h1>Valley IV</h1>';
+    document.body.append(summary, template);
     try {
         writeMapHistory('map', { regionKey: 'Wuling', subregionKey: 'WL_11' });
         expect(window.location.pathname).toBe('/r/WL/');
         writeMapHistory('map', { regionKey: 'Valley_4', subregionKey: null });
         expect(window.location.pathname).toBe('/r/VL/');
+        expect(summary.textContent).toBe('Valley IV');
+        expect(document.body.hasAttribute('data-region-page')).toBe(true);
         writeMapHistory('satellite', { regionKey: 'Valley_4', subregionKey: null });
         expect(window.location.pathname).toBe('/satellite/');
+        expect(document.body.hasAttribute('data-region-page')).toBe(false);
         window.history.replaceState(null, '', '/');
         writeMapHistory('map', { regionKey: 'Wuling', subregionKey: null });
         expect(window.location.pathname).toBe('/');
     } finally {
+        summary.remove();
+        template.remove();
         window.history.replaceState(null, '', '/');
     }
 });

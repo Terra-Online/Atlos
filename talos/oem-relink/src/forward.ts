@@ -359,7 +359,7 @@ const resolveRegionPreviewForTarget = (
         title: card.title,
         description: card.description,
         url: redirectUrl,
-        image: buildSeoOgImageUrl(targetOrigin, card.imageFile),
+        image: resolveTargetChannel(targetOrigin) === 'prod' ? buildSeoOgImageUrl(targetOrigin, card.imageFile) : '',
     };
 };
 

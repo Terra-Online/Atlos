@@ -1,25 +1,34 @@
-import { SEO_REGION_CATALOGS } from '../oem-relink/src/region-catalog.generated';
-import { attachRegionRewriter, planRegionRequest, shareRewrite, type RegionRewrite } from '../oem-relink/src/region-card';
+import {
+    attachRegionRewriter, isRegionSharePath, planRegionRequest, shareRewrite,
+    type RegionCatalogAsset, type RegionRewrite,
+} from '../oem-relink/src/region-card';
+import { readRegionRouteCode } from '../src/services/routing/regionRoutes.js';
 
 // Share-card query strings are not documents. The first HTML response already
 // carries the region title and image for every user agent. Do not branch on
-// the crawler, and do not paint an image in the request path. A request that
-// is only ?r={code} redirects to the indexable /r/{code}/ page.
-export async function onRequest(context: EventContext<unknown, string, unknown>): Promise<Response> {
+// the crawler, and do not paint an image in the request path.
+export async function onRequest(context: EventContext<{ ASSETS: Fetcher }, string, unknown>): Promise<Response> {
     const url = new URL(context.request.url);
-    const plan = planRegionRequest(url, SEO_REGION_CATALOGS);
-    if (plan.redirect) return Response.redirect(plan.redirect, 301);
-    if (plan.notFound) {
-        return new Response('Not found\n', {
-            status: 404,
-            headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
-        });
+    if (!isRegionSharePath(url.pathname)
+        || !(readRegionRouteCode(url.pathname) || url.searchParams.has('r') || url.searchParams.has('s'))) {
+        return context.next();
     }
-    if (!plan.card) return context.next();
+    // The static catalog belongs to the same artifact as the HTML. An older
+    // release without it keeps its original navigation and metadata.
+    const catalog = await context.env.ASSETS.fetch(new URL('/region-cards.json', url).toString());
+    if (!catalog.ok || !catalog.headers.get('content-type')?.includes('application/json')) return context.next();
+    const { channel, catalogs, regionPages } = await catalog.json<RegionCatalogAsset>();
+    const { redirect, notFound, card } = planRegionRequest(url, catalogs, regionPages);
+    if (redirect) return Response.redirect(redirect, 301);
+    if (notFound) return new Response('Not found\n', {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+    });
+    if (!card) return context.next();
     const response = await context.next();
     const type = response.headers.get('content-type') ?? '';
     if (!response.ok || !type.includes('text/html')) return response;
-    return rewriteRegionResponse(response, shareRewrite(url, plan.card));
+    return rewriteRegionResponse(response, shareRewrite(url, card, channel));
 }
 
 function rewriteRegionResponse(response: Response, rewrite: RegionRewrite): Response {
