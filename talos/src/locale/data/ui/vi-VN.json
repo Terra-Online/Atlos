@@ -82,6 +82,7 @@
       "emojiPicker": "Chọn biểu tượng cảm xúc",
       "spoilerHidden": "Nhấp để xem nội dung tiết lộ cốt truyện",
       "spoilerRevealed": "Giờ bạn biết quá nhiều rồi.",
+      "goToHost": "Go to {host}",
       "placeholder": "Viết gì đó đi!",
       "submit": "Đăng bình luận",
       "actions": "Thao tác bình luận",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Mẹo hướng dẫn",
     "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.</p>",
-    "sidebarToggle": "Dùng nút này để hiện hoặc ẩn <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
+    "sidebarToggle": "Nhấp để mở rộng <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
     "search": "Bạn có thể tìm kiếm các điểm cần xem bằng <span class=\"keyword\">ngôn ngữ được trò chơi hỗ trợ</span> và chọn chúng trong kết quả tìm kiếm.",
     "filterContainer": "Các điểm cùng loại được nhóm trong một <span class=\"keyword\">bộ lọc</span>.<br>Nhấp để mở rộng danh sách điểm thuộc loại đó.",
     "filterSort": "Giữ BIỂU TƯỢNG bên trái bộ lọc để vào <span class=\"keyword\">chế độ kéo</span>.<br>Bạn có thể sắp xếp các bộ lọc quan trọng với mình theo nhu cầu.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Phiên đồng bộ vị trí đã hết hạn. Vui lòng liên kết lại.",
-      "10002": "Phiên đăng nhập trò chơi đã hết hạn. Vui lòng cấp quyền lại cho tài khoản này.",
+      "10002": "Đăng nhập game đã hết hạn. Hãy hủy liên kết Endfield rồi liên kết lại.",
       "officialMarksBindingChanged": "Liên kết hiện tại đã thay đổi. Vui lòng nhập lại các điểm đánh dấu chính thức.",
       "19001": "Không thể lấy vị trí. Hãy đăng nhập vào game.",
       "19002": "Đồng bộ vị trí cần được cho phép trước khi bắt đầu.",
@@ -535,6 +536,23 @@
     "redo": "Làm lại",
     "scopeLabel": "Chỉ đang hiển thị: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Đóng",
     "skip": "Bỏ qua",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Thông báo trang web",
-    "empty": "Không có thông báo nào"
+    "empty": "Không có thông báo nào",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Atlas Endfield",

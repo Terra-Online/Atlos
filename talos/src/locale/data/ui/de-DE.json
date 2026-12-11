@@ -82,6 +82,7 @@
       "emojiPicker": "Emoji auswählen",
       "spoilerHidden": "Klicken Sie, um den Spoiler anzuzeigen",
       "spoilerRevealed": "Sie wissen jetzt zu viel.",
+      "goToHost": "Go to {host}",
       "placeholder": "Schreib etwas!",
       "submit": "Kommentar veröffentlichen",
       "actions": "Kommentaraktionen",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Hinweis zur Anleitung",
     "welcome": "Willkommen bei <span class=\"keyword\">Open Endfield Map</span>.<br>Sie verwenden diese Karte zum ersten Mal. Falls Sie auf ein Problem stoßen, klicken Sie bitte oben rechts auf die Schaltfläche <span class=\"keyword\">Hilfe</span>. Dort erhalten Sie eine ausführliche Einführung in die Funktionen.</p>",
-    "sidebarToggle": "Mit dieser Schaltfläche können Sie die <span class=\"keyword\">Seitenleiste</span> ein- und ausblenden.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
+    "sidebarToggle": "Klicken Sie, um die <span class=\"keyword\">Seitenleiste</span> zu erweitern.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
     "search": "Sie können nach Markierungen suchen, die angezeigt werden sollen, indem Sie <span class=\"keyword\">vom Spiel unterstützte Sprachen</span> verwenden, und diese in den Suchergebnissen auswählen.",
     "filterContainer": "Markierungen desselben Typs sind in einem <span class=\"keyword\">Filter</span> gruppiert.<br>Klicken Sie, um die Liste der Markierungen dieses Typs zu erweitern.",
     "filterSort": "Halten Sie das SYMBOL links neben dem Filter gedrückt, um in den <span class=\"keyword\">Ziehmodus</span> zu gelangen.<br>Sie können die für Sie wichtigen Filter nach Ihren Bedürfnissen sortieren.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Standortsync-Sitzung abgelaufen. Bitte erneut binden.",
-      "10002": "Deine Spielanmeldung ist abgelaufen. Autorisiere dieses Konto erneut.",
+      "10002": "Die Spielanmeldung ist abgelaufen. Bitte die Endfield-Bindung lösen und erneut binden.",
       "officialMarksBindingChanged": "Die aktive Verknüpfung hat sich geändert. Importiere die offiziellen Markierungen erneut.",
       "19001": "Position nicht verfügbar. Bitte im Spiel anmelden.",
       "19002": "Standortsync benötigt Autorisierung, bevor er starten kann.",
@@ -535,6 +536,23 @@
     "redo": "Wiederholen",
     "scopeLabel": "Nur angezeigt: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Schließen",
     "skip": "Überspringen",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Website-Mitteilung",
-    "empty": "Keine Ankündigungen verfügbar"
+    "empty": "Keine Ankündigungen verfügbar",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Endfield-Atlas",

@@ -82,6 +82,7 @@
       "emojiPicker": "Välj en emoji",
       "spoilerHidden": "Klicka för att visa spoilern",
       "spoilerRevealed": "Nu vet du för mycket.",
+      "goToHost": "Go to {host}",
       "placeholder": "Skriv något!",
       "submit": "Publicera kommentar",
       "actions": "Kommentarsåtgärder",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Guidetips",
     "welcome": "Välkommen till <span class=\"keyword\">Open Endfield Map</span>.<br>Det här är första gången du använder kartan. Om du stöter på problem kan du klicka på knappen <span class=\"keyword\">Hjälp</span> uppe till höger, så får du en detaljerad guide till funktionerna.</p>",
-    "sidebarToggle": "Använd den här knappen för att visa eller dölja <span class=\"keyword\">sidofältet</span>.<br>Sidofältet innehåller dina mest använda markörfilter och reglage som är nära relaterade till markörvisning.",
+    "sidebarToggle": "Klicka för att expandera <span class=\"keyword\">sidofältet</span>.<br>Sidofältet innehåller dina mest använda markörfilter och reglage som är nära relaterade till markörvisning.",
     "search": "Du kan söka efter markörer att visa med hjälp av <span class=\"keyword\">språk som stöds av spelet</span> och välja dem i sökresultaten.",
     "filterContainer": "Markörer av samma typ grupperas i ett <span class=\"keyword\">filter</span>.<br>Klicka för att expandera listan över markörer av den typen.",
     "filterSort": "Håll ner IKONEN till vänster om filtret för att gå in i <span class=\"keyword\">dragläge</span>.<br>Du kan sortera filtren som är viktiga för dig enligt dina behov.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Plats-synkningen har löpt ut. Koppla igen.",
-      "10002": "Din spelinloggning har löpt ut. Auktorisera kontot på nytt.",
+      "10002": "Spelinloggningen har löpt ut. Koppla från Endfield och koppla igen.",
       "officialMarksBindingChanged": "Den aktiva länkningen har ändrats. Importera officiella markeringar igen.",
       "19001": "Positionen är inte tillgänglig. Logga in i spelet.",
       "19002": "Plats-synk kräver godkännande innan start.",
@@ -535,6 +536,23 @@
     "redo": "Gör om",
     "scopeLabel": "Visar endast: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Stäng",
     "skip": "Hoppa över",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Webbplatsmeddelande",
-    "empty": "Inga meddelanden tillgängliga"
+    "empty": "Inga meddelanden tillgängliga",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Endfield Kartsamling",

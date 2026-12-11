@@ -82,6 +82,7 @@
       "emojiPicker": "Вибрати емодзі",
       "spoilerHidden": "Натисніть, щоб побачити спойлер",
       "spoilerRevealed": "Тепер ви знаєте забагато.",
+      "goToHost": "Go to {host}",
       "placeholder": "Напишіть щось!",
       "submit": "Опублікувати коментар",
       "actions": "Дії з коментарем",
@@ -259,7 +260,7 @@
   "guide": {
     "tip": "Підказка посібника",
     "welcome": "Ласкаво просимо до <span class=\"keyword\">Open Endfield Map</span>.<br>Ви користуєтеся цією картою вперше. Якщо виникнуть проблеми, натисніть кнопку <span class=\"keyword\">Допомога</span> у правому верхньому куті, і ми надамо докладний посібник із функцій.</p>",
-    "sidebarToggle": "Ця кнопка показує або приховує <span class=\"keyword\">бічну панель</span>.<br>Тут знаходяться найчастіше використовувані фільтри та перемикачі.",
+    "sidebarToggle": "Натисніть, щоб розгорнути <span class=\"keyword\">бічну панель</span>.<br>Тут знаходяться найчастіше використовувані фільтри та перемикачі.",
     "search": "Ви можете шукати маркери <span class=\"keyword\">мовами, що підтримуються грою</span>.",
     "filterContainer": "Маркери одного типу згруповані у <span class=\"keyword\">фільтр</span>.<br>Натисніть, щоб розгорнути список.",
     "filterSort": "Утримуйте ІКОНКУ зліва від фільтра для <span class=\"keyword\">перетягування</span>.",
@@ -469,7 +470,7 @@
     },
     "errors": {
       "10000": "Сесія синхронізації закінчилася. Будь ласка, прив'яжіть знову.",
-      "10002": "Термін дії сеансу гри минув. Авторизуйте цей акаунт знову.",
+      "10002": "Вхід у гру закінчився. Відв’яжіть Endfield і прив’яжіть знову.",
       "officialMarksBindingChanged": "Активна прив’язка змінилася. Імпортуйте офіційні позначки знову.",
       "19001": "Позиція недоступна. Увійдіть у гру.",
       "19002": "Для синхронізації потрібна авторизація.",
@@ -535,6 +536,23 @@
     "redo": "Повторити",
     "scopeLabel": "Показано лише: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "hide": "Hide heatmap",
+    "area": "Heatmap area",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone Interiors",
+    "timeRange": "Heatmap time range",
+    "90d": "Past 90 days",
+    "all": "All time",
+    "unavailable": "Choose an area or floor to view its heatmap.",
+    "empty": "No activity available for this period.",
+    "error": "Couldn’t load the heatmap.",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t save your contribution setting.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Закрити",
     "skip": "Пропустити",
@@ -557,7 +575,8 @@
   },
   "announcement": {
     "title": "Сповіщення сайту",
-    "empty": "Немає доступних оголошень"
+    "empty": "Немає доступних оголошень",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",
