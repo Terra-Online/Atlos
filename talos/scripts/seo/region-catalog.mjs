@@ -115,9 +115,10 @@ function buildLocale(locale, bundle, fallback, regionMap, areas, names) {
   });
 }
 
-// Japanese names are optional. Callers that have not turned them on still
-// receive the English and Chinese catalogs the share cards use.
-export async function buildRegionCatalogs({ japaneseNames = false } = {}) {
+// Japanese place names ride on the existing English and Chinese documents.
+// A correct hreflang cluster would need a distinct URL per language, and
+// this site does not have locale paths, so none are invented here.
+export async function buildRegionCatalogs({ japaneseNames = true } = {}) {
   const [regionMap, areas, en, zh, ja] = await Promise.all([
     readJson(REGION_FILE),
     loadAreas(),

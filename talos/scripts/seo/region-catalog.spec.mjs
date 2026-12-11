@@ -39,7 +39,11 @@ test('catalog covers the four regions and their subregions', async () => {
 
   const serialized = JSON.stringify(catalogs);
   assert.equal(serialized.includes('<ruby'), false);
-  assert.equal(serialized.includes('jaName'), false);
+  assert.equal(serialized.includes('<rt>'), false);
+  assert.equal(wuling.jaName, '武陵');
+  assert.equal(oldDam.jaName, '廃ダム');
+  assert.equal(etchspace.jaName, '蝕像探索');
+  assert.equal(etchspace.subregions[0].jaName, '谷地の歪');
   assert.match(renderCatalogModule(catalogs), /SEO_REGION_CATALOGS/);
 });
 
