@@ -1,3 +1,5 @@
+import { regionOgImageUrl, resolveShareCard } from './region-card';
+import { SEO_REGION_CATALOGS } from './region-catalog.generated';
 import {
     SEO_POINT_PREVIEWS,
     type SeoPointPreview,
@@ -375,6 +377,20 @@ const buildPointOgImageUrl = (
     return `${cdnOrigin}${prefix}/seo/og/${variant}/${encodeURIComponent(token)}.jpg`;
 };
 
+const resolveRegionPreviewForTarget = (
+    redirectUrl: string,
+    targetOrigin: string,
+): ResolvedSeoPointPreview | null => {
+    const card = resolveShareCard(new URL(redirectUrl), SEO_REGION_CATALOGS);
+    if (!card) return null;
+    return {
+        title: card.title,
+        description: card.description,
+        url: redirectUrl,
+        image: regionOgImageUrl(targetOrigin, card.imageFile),
+    };
+};
+
 const resolvePointPreviewForTarget = (
     requestUrl: URL,
     targetOrigin: string,
@@ -566,8 +582,13 @@ export const handleForwardRequest = async (
             requestUrl,
             target.origin,
         );
+        // A point card wins. Otherwise a region query uses the shared catalog
+        // so Discord, Facebook, and Telegram do not keep the generic card.
+        const regionPreview = pointPreview
+            ? null
+            : resolveRegionPreviewForTarget(redirectUrl, target.origin);
         return new Response(
-            buildSocialPreviewHtml(redirectUrl, target.origin, pointPreview),
+            buildSocialPreviewHtml(redirectUrl, target.origin, pointPreview ?? regionPreview),
             {
                 status: 200,
                 headers: {
@@ -585,6 +606,7 @@ export const handleForwardRequest = async (
                     'x-oem-relink-mode': mode,
                     'x-oem-relink-social-preview': '1',
                     'x-oem-relink-point-preview': pointPreview ? '1' : '0',
+                    'x-oem-relink-region-preview': regionPreview ? '1' : '0',
                 },
             },
         );

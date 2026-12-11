@@ -33,9 +33,13 @@ const tasks = {
             'src/data/marker/deduplication.js',
             'src/lib/i18n/ruby.js',
             'src/locale/data/region/',
+            'src/data/map/subregionData/',
             'src/services/routing/pointToken.ts',
         ],
-        outputs: ['oem-relink/src/seo-preview.generated.ts'],
+        outputs: [
+            'oem-relink/src/seo-preview.generated.ts',
+            'oem-relink/src/region-catalog.generated.ts',
+        ],
     },
 };
 

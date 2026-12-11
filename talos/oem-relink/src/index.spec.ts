@@ -58,10 +58,35 @@ describe('oem-relink worker routes', () => {
         }));
         expect(response.status).toBe(200);
         expect(response.headers.get('x-oem-relink-social-preview')).toBe('1');
+        expect(response.headers.get('x-oem-relink-region-preview')).toBe('1');
         const html = await response.text();
-        expect(html).toContain('property="og:title"');
-        expect(html).toContain('name="twitter:card"');
-        expect(html).toContain('Open Endfield Map');
+        expect(html).toContain('property="og:title" content="Wuling Map - Open Endfield Map"');
+        expect(html).toContain('name="twitter:card" content="summary_large_image"');
+        expect(html).toContain('https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/region-WL.jpg');
+    });
+
+    it('serves Discord the subregion card and still redirects browsers', async () => {
+        const headers = { 'user-agent': 'Discordbot/2.0' };
+        const preview = await worker.fetch(new Request('https://oem.re/?r=WL&s=WL_11', { headers }));
+        expect(preview.status).toBe(200);
+        expect(preview.headers.get('x-oem-relink-region-preview')).toBe('1');
+        const html = await preview.text();
+        expect(html).toContain('Old Dam - Wuling - Open Endfield Map');
+        expect(html).toContain('/seo/og/r2/sub-WL_11.jpg');
+
+        const browser = await worker.fetch(new Request('https://oem.re/?r=WL&s=WL_11'));
+        expect(browser.status).toBe(302);
+        expect(browser.headers.get('location')).toBe('https://opendfieldmap.org/?r=WL&s=WL_11');
+    });
+
+    it('uses the Chinese region catalog for CN preview bots', async () => {
+        const response = await worker.fetch(new Request('https://oem.re/?r=WL', {
+            headers: { 'user-agent': 'TelegramBot (like TwitterBot)', 'cf-ipcountry': 'CN' },
+        }));
+        expect(response.headers.get('x-oem-relink-region-preview')).toBe('1');
+        const html = await response.text();
+        expect(html).toContain('武陵地图｜终末地地图集');
+        expect(html).toContain('https://cdn.opendfieldmap.cn/_dev/endfield/atlos/seo/og/oss/region-WL.jpg');
     });
 
     it('serves the generic beta preview without a cover image', async () => {

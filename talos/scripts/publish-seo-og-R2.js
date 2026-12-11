@@ -15,6 +15,7 @@ import {
   acknowledgeSeoOgPublishEntries,
   completeSeoOgFullVerification,
   readSeoOgPublishQueue,
+  SEO_OG_OBJECT_PATTERN,
 } from './seo-og-publish-queue.js';
 
 const config = JSON.parse(fs.readFileSync('./config/config.r2.json', 'utf-8'));
@@ -140,7 +141,7 @@ async function collectImageFiles(dir, baseDir = dir) {
       files.push(...await collectImageFiles(fullPath, baseDir));
       continue;
     }
-    if (!entry.isFile() || !/^[0-9a-zA-Z]{7}\.jpg$/.test(entry.name)) continue;
+    if (!entry.isFile() || !SEO_OG_OBJECT_PATTERN.test(path.basename(entry.name, '.jpg'))) continue;
     files.push(path.relative(baseDir, fullPath).replace(/\\/g, '/'));
   }
   return files;
@@ -240,7 +241,7 @@ async function run() {
   const remoteTokens = [...remoteInfoIndex.keys()]
     .filter((key) => key.startsWith(`${remoteBase}/`) && key.endsWith('.jpg'))
     .map((key) => key.slice(remoteBase.length + 1, -4))
-    .filter((token) => /^[0-9a-zA-Z]{7}$/.test(token));
+    .filter((token) => SEO_OG_OBJECT_PATTERN.test(token));
   const staleRemoteTokens = remoteTokens.filter((token) => !localTokens.has(token));
   if (staleRemoteTokens.length > 0) await deleteImages(staleRemoteTokens);
   await completeSeoOgFullVerification(localDir, queue.entries);

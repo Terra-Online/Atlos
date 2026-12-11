@@ -74,7 +74,7 @@ export const seoTokens = (process.env.SEO_TOKENS || '')
   .split(',')
   .map((token) => token.trim())
   .filter(Boolean);
-const shouldGenerateImages = process.env.SEO_SKIP_IMAGES !== '1';
+export const shouldGenerateImages = process.env.SEO_SKIP_IMAGES !== '1';
 export const shouldForceImages = process.env.SEO_FORCE_IMAGES === '1';
 export const shouldForceAllImages = process.env.SEO_FORCE_ALL_IMAGES === '1';
 export const shouldRefreshOgStateOnly = process.env.SEO_OG_REFRESH_STATE_ONLY === '1';
@@ -99,6 +99,7 @@ export const seoOgOutputDir = process.env.SEO_OG_OUTPUT_DIR
 const SEO_CACHE_DIR = path.resolve(ROOT, '.cache/seo');
 export const SEO_PAGE_STATE_FILE = path.resolve(SEO_CACHE_DIR, `pages-${buildTarget}-${defaultLocale}.json`);
 export const SEO_OG_STATE_FILE = path.resolve(SEO_CACHE_DIR, `og-${buildTarget}-${defaultLocale}.json`);
+export const SEO_REGION_OG_STATE_FILE = path.resolve(SEO_CACHE_DIR, `og-region-${buildTarget}.json`);
 const requestedSeoOgConcurrency = Number.parseInt(process.env.SEO_OG_CONCURRENCY || '', 10);
 const defaultSeoOgConcurrency = 16;
 export const seoOgConcurrency = Number.isFinite(requestedSeoOgConcurrency) && requestedSeoOgConcurrency > 0

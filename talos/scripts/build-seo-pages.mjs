@@ -23,9 +23,12 @@ import {
 import { loadPoints } from './seo/content.mjs';
 import { writePreviewFile, buildHtmlSignature, buildPointHtml } from './seo/documents.mjs';
 import { buildCoreSitemap, buildLlms, buildRobots } from './seo/site-documents.mjs';
+import { writeRegionCatalogFile } from './seo/region-catalog.mjs';
+import { syncRegionOverviews } from './seo/region-og.mjs';
 import { pathExists } from './seo/io.mjs';
 
 async function build() {
+  if (!shouldBuildPreviewOnly) await writeRegionCatalogFile();
   if (shouldBuildPreviewOnly) {
     const { markers } = await loadPoints();
     await writePreviewFile(markers);
@@ -123,6 +126,7 @@ async function build() {
     });
     await writeBuildState(SEO_OG_STATE_FILE, nextState);
     await pruneStaleFiles(seoOgOutputDir, '.jpg', activeTokens, new Set(Object.keys(previousOgState.entries ?? {})));
+    await syncRegionOverviews(sharedOgFingerprints);
     console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);
     console.log(`[seo] generated point images=${worklist.length}/${markers.length}, output=${path.relative(ROOT, seoOgOutputDir)}`);
     return;
@@ -176,6 +180,7 @@ async function build() {
   await generateOgImagesInParallel(imageWorklist, (point, _count, digest) => {
     if (digest) nextOgState.entries[point.token].jpegDigest = digest;
   }, { fallback: !shouldBuildPointImages, repack });
+  await syncRegionOverviews(sharedOgFingerprints);
   if (shouldWritePointFiles) {
     const pageState = mergeScopedBuildState(previousPageState, nextPageState, allMarkerTokens);
     await writeBuildState(SEO_PAGE_STATE_FILE, pageState);

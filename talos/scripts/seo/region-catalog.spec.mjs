@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { REGION_FILE, ROOT } from './config.mjs';
+import { buildRegionCatalogs, overviewPlacements, renderCatalogModule } from './region-catalog.mjs';
+
+const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'));
+
+test('catalog covers the four regions and their subregions', async () => {
+  const [catalogs, regionMap] = await Promise.all([
+    buildRegionCatalogs(),
+    readJson(REGION_FILE),
+  ]);
+  assert.deepEqual(catalogs.en.map((region) => region.code), ['VL', 'WL', 'DJ', 'ES']);
+  assert.deepEqual(catalogs.zh.map((region) => region.key), ['Valley_4', 'Wuling', 'Dijiang', 'Weekraid_1']);
+
+  const expectedIds = Object.values(regionMap).flatMap((region) => region.subregions).sort();
+  for (const locale of [catalogs.en, catalogs.zh]) {
+    const ids = locale.flatMap((region) => region.subregions.map((sub) => sub.id)).sort();
+    assert.deepEqual(ids, expectedIds);
+    assert.equal(ids.length, 20);
+  }
+
+  const wuling = catalogs.en.find((region) => region.code === 'WL');
+  const oldDam = wuling.subregions.find((sub) => sub.id === 'WL_11');
+  assert.equal(wuling.name, 'Wuling');
+  assert.equal(wuling.title, 'Wuling Map - Open Endfield Map');
+  assert.equal(oldDam.name, 'Old Dam');
+  assert.equal(oldDam.title, 'Old Dam - Wuling - Open Endfield Map');
+  assert.equal(oldDam.image, 'sub-WL_11.jpg');
+  assert.equal(wuling.image, 'region-WL.jpg');
+
+  const etchspace = catalogs.en.find((region) => region.code === 'ES');
+  assert.equal(etchspace.subregions[0].name, "Valley's Aberrants");
+  assert.equal(catalogs.zh.find((region) => region.code === 'WL').title, '武陵地图｜终末地地图集');
+  assert.equal(catalogs.zh.find((region) => region.code === 'DJ').name, 'O.M.V.帝江号');
+
+  const serialized = JSON.stringify(catalogs);
+  assert.equal(serialized.includes('<ruby'), false);
+  assert.equal(serialized.includes('jaName'), false);
+  assert.match(renderCatalogModule(catalogs), /SEO_REGION_CATALOGS/);
+});
+
+test('overview placements keep subregion crops on that subregion', async () => {
+  const [catalogs, regionMap, areas] = await Promise.all([
+    buildRegionCatalogs(),
+    readJson(REGION_FILE),
+    readJson(path.join(ROOT, 'src/data/map/subregionData/WL.json')),
+  ]);
+  const areaMap = new Map(areas.map((area) => [area.id, area]));
+  const placements = overviewPlacements(catalogs.en, regionMap, areaMap);
+  assert.equal(placements.length, 24);
+  const region = placements.find((item) => item.id === 'region-WL');
+  const sub = placements.find((item) => item.id === 'sub-WL_11');
+  assert.deepEqual(region.center, [regionMap.Wuling.initialCenter.lat, regionMap.Wuling.initialCenter.lng]);
+  assert.notDeepEqual(sub.center, region.center);
+  assert.equal(sub.regionKey, 'Wuling');
+  assert.match(placements.map((item) => item.id).join(','), /^(?:region-[A-Z]{2}|sub-[A-Z]{2}_\d+)(?:,(?:region-[A-Z]{2}|sub-[A-Z]{2}_\d+))*$/);
+});
