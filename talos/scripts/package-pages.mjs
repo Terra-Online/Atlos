@@ -71,7 +71,29 @@ const rootFileNames = async () => {
     });
 };
 
-const copyRootFiles = async () => {
+const REGION_CODES = ['VL', 'WL', 'DJ', 'ES'];
+
+const regionPagesAvailable = async () => {
+  const present = [];
+  for (const code of REGION_CODES) {
+    if (await fs.pathExists(path.resolve(distDir, 'r', code, 'index.html'))) present.push(code);
+  }
+  let sourceSitemap = '';
+  try {
+    sourceSitemap = await fs.readFile(path.resolve(distDir, 'sitemap.xml'), 'utf8');
+  } catch {
+    sourceSitemap = '';
+  }
+  // A sitemap that already names the region pages must ship those files.
+  // An older artifact does not, so the regenerated sitemap must not advertise them.
+  if (sourceSitemap.includes('/r/VL/') && present.length !== REGION_CODES.length) {
+    const missing = REGION_CODES.find((code) => !present.includes(code));
+    throw new Error(`Missing indexable region page /r/${missing}/`);
+  }
+  return present.length === REGION_CODES.length;
+};
+
+const copyRootFiles = async (includeRegions) => {
   const files = await rootFileNames();
   await Promise.all(files.map(copyIfExists));
   if (channel === 'beta') {
@@ -80,13 +102,24 @@ const copyRootFiles = async () => {
     // Packaging can omit Intel even when it was part of the source artifact.
     const siteUrl = `https://${customDomain}`;
     await fs.writeFile(path.resolve(outputDir, 'robots.txt'), buildRobots(siteUrl));
-    await fs.writeFile(path.resolve(outputDir, 'sitemap.xml'), buildCoreSitemap(siteUrl, false));
+    await fs.writeFile(path.resolve(outputDir, 'sitemap.xml'), buildCoreSitemap(siteUrl, false, includeRegions));
     if (files.includes('llms.txt'))
-      await fs.writeFile(path.resolve(outputDir, 'llms.txt'), buildLlms(siteUrl, false));
+      await fs.writeFile(path.resolve(outputDir, 'llms.txt'), buildLlms(siteUrl, false, includeRegions));
   }
   // Only copy the SPA entry; satellite imagery stays on the resource CDN.
   await fs.copy(path.resolve(distDir, 'satellite/index.html'), path.resolve(outputDir, 'satellite/index.html'));
   return files.length;
+};
+
+const copyRegionPages = async (includeRegions) => {
+  if (!includeRegions) return 0;
+  for (const code of REGION_CODES) {
+    const source = path.resolve(distDir, 'r', code, 'index.html');
+    const destination = path.resolve(outputDir, 'r', code);
+    await fs.ensureDir(destination);
+    await fs.copyFile(source, path.join(destination, 'index.html'));
+  }
+  return REGION_CODES.length;
 };
 
 const copySeoPointAliases = async () => {
@@ -136,6 +169,7 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
   }
   const redirects = [
     '/layer /layer/ 302',
+    ...['VL', 'WL', 'DJ', 'ES'].map((code) => `/r/${code} /r/${code}/ 301`),
     ...(legacyRegionBase ? [`/layer/regions/* ${legacyRegionBase}/:splat 302`] : []),
     ...apps.flatMap((app) => [
       `/${app} /${app}/ 302`,
@@ -246,7 +280,9 @@ if (isWithin(relativeOutput) || isWithin(relativeSource)) {
 
 await fs.emptyDir(outputDir);
 
-const rootCount = await copyRootFiles();
+const includeRegions = await regionPagesAvailable();
+const rootCount = await copyRootFiles(includeRegions);
+const regionCount = await copyRegionPages(includeRegions);
 const pointCount = await copySeoPointAliases();
 await copyUserHubApp();
 // Diorama assets and geometry are served from R2. Some meshes exceed the Pages size limit.
@@ -283,6 +319,7 @@ console.log(`custom domain: ${customDomain}`);
 console.log(`output: ${path.relative(ROOT, outputDir)}`);
 console.log(`dist: ${path.relative(ROOT, distDir)}`);
 console.log(`root files: ${rootCount}`);
+console.log(`region pages: ${regionCount}`);
 console.log(`seo point pages: ${pointCount}`);
 console.log(`intel: ${shouldSkipIntel ? 'skipped' : 'included'}`);
 console.log('user hub: included');

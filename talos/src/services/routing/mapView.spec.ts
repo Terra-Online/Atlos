@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { layerPreviewUrl, mapViewUrl, readMapHistory, readMapScope, supportedMapView, writeMapHistory } from './mapView';
+import { layerPreviewUrl, mapViewUrl, readMapHistory, readMapScope, restoreMapEntry, supportedMapView, writeMapHistory } from './mapView';
 import { readMapView } from './entry';
 
 const scope = { regionKey: 'Valley_4', subregionKey: 'VL_5' };
@@ -52,6 +52,34 @@ it('opens Layers for the Dijiang main deck', () => {
     const entry = layerPreviewUrl(target, { href: 'https://opendfieldmap.cn/' });
     expect(readMapScope(entry.searchParams)).toEqual(target);
     expect(supportedMapView(target.regionKey, readMapView(entry))).toBe('layers');
+});
+
+it('keeps a saved subregion when restoring a region path without query parameters', () => {
+    const history = { atlosMap: { view: 'map' as const, scope: { regionKey: 'Wuling', subregionKey: 'WL_11' } } };
+    expect(restoreMapEntry({ pathname: '/r/WL/', search: '' }, history)).toEqual({
+        entry: history.atlosMap,
+    });
+    expect(restoreMapEntry({ pathname: '/r/WL/', search: '?s=WL_1' }, history).explicit?.subregionKey).toBe('WL_1');
+    expect(restoreMapEntry({ pathname: '/r/VL/', search: '' }, history).explicit).toEqual({
+        regionKey: 'Valley_4', subregionKey: null,
+    });
+});
+
+it('keeps a region path in the address bar and leaves the homepage alone', () => {
+    window.history.replaceState(null, '', '/r/WL/');
+    try {
+        writeMapHistory('map', { regionKey: 'Wuling', subregionKey: 'WL_11' });
+        expect(window.location.pathname).toBe('/r/WL/');
+        writeMapHistory('map', { regionKey: 'Valley_4', subregionKey: null });
+        expect(window.location.pathname).toBe('/r/VL/');
+        writeMapHistory('satellite', { regionKey: 'Valley_4', subregionKey: null });
+        expect(window.location.pathname).toBe('/satellite/');
+        window.history.replaceState(null, '', '/');
+        writeMapHistory('map', { regionKey: 'Wuling', subregionKey: null });
+        expect(window.location.pathname).toBe('/');
+    } finally {
+        window.history.replaceState(null, '', '/');
+    }
 });
 
 it('retains the Layers destination in history while dropping its launch parameters', () => {

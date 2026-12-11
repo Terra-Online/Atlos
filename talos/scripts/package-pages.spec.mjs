@@ -50,7 +50,9 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     assert.match(await fs.readFile(path.join(output, '_headers'), 'utf8'), /^\/layer\/assets\/\*\n {2}Vary: Accept-Encoding$/m);
     assert.deepEqual(await fs.readdir(path.join(output, 'layer/regions')), ['index.json']);
     await assert.rejects(fs.stat(path.join(output, 'layer/dial/fedcba9876543210')), { code: 'ENOENT' });
-    assert.match(await fs.readFile(path.join(output, '_redirects'), 'utf8'), /^\/layer \/layer\/ 302$/m);
+    const redirects = await fs.readFile(path.join(output, '_redirects'), 'utf8');
+    assert.match(redirects, /^\/layer \/layer\/ 302$/m);
+    assert.match(redirects, /^\/r\/WL \/r\/WL\/ 301$/m);
     const routes = JSON.parse(await fs.readFile(path.join(output, '_routes.json'), 'utf8'));
     assert.equal(routes.version, 1);
     assert.ok(routes.include.includes('/'));
@@ -84,6 +86,8 @@ test('drops Intel from discovery documents when packaging a full artifact with -
     assert.match(await fs.readFile(path.join(output, 'sitemap.xml'), 'utf8'), /<loc>https:\/\/opendfieldmap\.org\/<\/loc>/);
     assert.doesNotMatch(await fs.readFile(path.join(output, 'sitemap.xml'), 'utf8'), /\/intel\//);
     assert.doesNotMatch(await fs.readFile(path.join(output, 'llms.txt'), 'utf8'), /\/intel\//);
+    assert.doesNotMatch(await fs.readFile(path.join(output, 'sitemap.xml'), 'utf8'), /\/r\/VL\//);
+    assert.doesNotMatch(await fs.readFile(path.join(output, 'llms.txt'), 'utf8'), /\/r\/WL\//);
     assert.doesNotMatch(await fs.readFile(path.join(output, '_headers'), 'utf8'), /X-Robots-Tag/i);
     assert.equal(await fs.readFile(path.join(source, 'sitemap.xml'), 'utf8'), fullSitemap);
 });
@@ -121,6 +125,19 @@ test('repacks an older release without llms.txt and keeps its Diorama runtime', 
     assert.ok(await fs.stat(path.join(output, directory, 'index.html')));
     assert.ok(await fs.stat(path.join(output, directory, 'js/atlos.js')));
     await assert.rejects(fs.stat(path.join(output, 'llms.txt')), { code: 'ENOENT' });
+});
+
+test('copies indexable region pages and refuses a sitemap that names a missing one', async (t) => {
+    const { source, output, run } = await fixture(t);
+    for (const code of ['VL', 'WL', 'DJ', 'ES']) {
+        await fs.mkdir(path.join(source, 'r', code), { recursive: true });
+        await fs.writeFile(path.join(source, 'r', code, 'index.html'), `<html>${code}</html>`);
+    }
+    await fs.writeFile(path.join(source, 'sitemap.xml'), '<urlset><url><loc>https://opendfieldmap.org/r/VL/</loc></url></urlset>');
+    await run();
+    assert.equal(await fs.readFile(path.join(output, 'r/WL/index.html'), 'utf8'), '<html>WL</html>');
+    await fs.rm(path.join(source, 'r/ES/index.html'));
+    await assert.rejects(run(), /\/r\/ES\//);
 });
 
 test('rejects a missing satellite entry before replacing an existing package', async (t) => {

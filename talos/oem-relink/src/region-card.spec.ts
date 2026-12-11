@@ -3,6 +3,7 @@ import { buildSeoOgImageUrl } from './og-url';
 import {
     applyRegionRewrite,
     isRegionSharePath,
+    planRegionRequest,
     resolveShareCard,
     shareRewrite,
     type RegionCatalogs,
@@ -119,6 +120,24 @@ describe('region share cards', () => {
         expect(html).toContain('rel="canonical" href="https://opendfieldmap.org/"');
         expect(html).not.toContain('og_preview.jpg');
         expect(html).toContain('<div id="root"></div>');
+    });
+
+    it('redirects a clean region query and canonicalizes subregion cards to the parent', () => {
+        const home = new URL('https://opendfieldmap.org/?r=WL');
+        expect(planRegionRequest(home, catalogs).redirect).toBe('https://opendfieldmap.org/r/WL/');
+        const dirty = new URL('https://opendfieldmap.org/?r=WL&s=WL_11');
+        const planned = planRegionRequest(dirty, catalogs);
+        expect(planned.redirect).toBeNull();
+        expect(planned.card).toMatchObject({ kind: 'subregion', canonicalPath: '/r/WL/' });
+        const html = applyRegionRewrite(shell, shareRewrite(dirty, planned.card!));
+        expect(html).toContain('rel="canonical" href="https://opendfieldmap.org/r/WL/"');
+        expect(html).toContain('name="robots" content="noindex, follow"');
+        expect(planRegionRequest(new URL('https://opendfieldmap.org/?r=WL&c=1,2'), catalogs).redirect).toBeNull();
+        expect(planRegionRequest(new URL('https://opendfieldmap.org/r/NO/'), catalogs).notFound).toBe(true);
+        expect(planRegionRequest(new URL('https://opendfieldmap.org/r/WL/'), catalogs)).toMatchObject({
+            redirect: null, notFound: false, card: null,
+        });
+        expect(planRegionRequest(new URL('https://opendfieldmap.org/AbC1234/'), catalogs).notFound).toBe(false);
     });
 
     it('does not replace an existing noindex policy with a looser one', () => {

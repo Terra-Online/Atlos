@@ -16,7 +16,8 @@ import { getSubregionView } from '@/services/map/subregionArea';
 import { REGION_DICT } from '@/data/map';
 import { getInitialNavigationView, prepareInitialNavigation } from '@/services/map/navigation';
 import { applyMapEntry, applyPlanarView, readMapView } from '@/services/routing/entry';
-import { hasLayerPreview, readMapHistory, readMapScope, readQueryMapView, supportedMapView, writeMapHistory, type MapView } from '@/services/routing/mapView';
+import { hasLayerPreview, readMapHistory, readMapScope, readQueryMapView, readRegionPathScope, supportedMapView, writeMapHistory, type MapView } from '@/services/routing/mapView';
+import { readRegionPageCode } from '@/services/routing/path';
 import { PARAM_POINT_TOKEN, SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
 import useRegion from '@/store/region';
 import { resolveLayerMode, resolveRegionView, useLayerStore } from '@/store/layer';
@@ -48,7 +49,10 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     const queryView = readQueryMapView(params);
     const urlView = readMapView(window.location);
     const planarHome = defaultView === 'map' && !queryView && window.location.pathname === '/' && urlView === 'map';
-    let queryScope = readMapScope(params);
+    // /r/{code}/ is a published map address. A remembered Layers or satellite
+    // preference must not replace it unless the URL asks for that view.
+    const regionPage = Boolean(readRegionPageCode(window.location.pathname)) && !queryView;
+    let queryScope = readMapScope(params) ?? readRegionPathScope(window.location.pathname);
     const hasPointDestination = Boolean(urlState.pointId || urlState.pointToken || urlState.typeKey);
     const hasDestination = Boolean(queryScope || hasPointDestination || urlState.coordinate);
     const historyEntry = queryView || hasDestination ? undefined : readMapHistory(window.history.state);
@@ -56,7 +60,7 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
     const { currentRegionKey, currentSubregionKey } = useRegion.getState();
     const { satellite, regionViews } = useLayerStore.getState();
     const regionKey = queryScope?.regionKey ?? currentRegionKey;
-    const fallback = planarHome || hasPointDestination || urlState.coordinate || defaultView !== 'map'
+    const fallback = planarHome || regionPage || hasPointDestination || urlState.coordinate || defaultView !== 'map'
         ? defaultView : resolveRegionView(regionKey, satellite ? 'satellite' : 'map');
     const requestedView = saved?.view ?? queryView ?? (urlView === 'map' ? fallback : urlView);
     if (requestedView === 'layers' && !queryScope?.pointId && (urlState.pointId || urlState.pointToken)) {
