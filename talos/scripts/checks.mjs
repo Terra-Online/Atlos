@@ -96,7 +96,7 @@ export const test = async (runner, app = 'all') => {
     )
         throw new Error(`Unknown test app: ${app}`);
     if (app === 'all' || app === 'scripts')
-        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/seo/core-sitemap.spec.mjs', './scripts/seo/region-catalog.spec.mjs', './scripts/seo-og-queue.spec.mjs', './scripts/lib/cdn-object-policy.spec.mjs', './scripts/lib/shared-assets.spec.mjs', './scripts/map-tiles.spec.mjs', './scripts/noclip.test.mjs']);
+        await runner.run('node', ['--test', './scripts/tasks.spec.mjs', './scripts/closure.spec.mjs', './scripts/package-pages.spec.mjs', './scripts/seo/core-sitemap.spec.mjs', './scripts/seo/region-catalog.spec.mjs', './scripts/seo/region-pages.spec.mjs', './scripts/seo-og-queue.spec.mjs', './scripts/lib/cdn-object-policy.spec.mjs', './scripts/lib/shared-assets.spec.mjs', './scripts/map-tiles.spec.mjs', './scripts/noclip.test.mjs']);
     if (app === 'all' || app === 'main' || app === 'relink') {
         await runner.run('pnpm', [
             'exec',

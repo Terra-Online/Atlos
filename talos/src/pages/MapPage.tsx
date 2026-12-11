@@ -28,7 +28,7 @@ import useRegion from '@/store/region';
 import { activePlanarView, resolveLayerMode, resolveRegionView, useLayerStore } from '@/store/layer';
 import { useMarkerStore } from '@/store/marker';
 import { applyPlanarView, readMapView } from '@/services/routing/entry';
-import { readMapHistory, readMapScope, readQueryMapView, supportedMapView, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
+import { readMapHistory, readMapScope, readQueryMapView, readRegionPathScope, supportedMapView, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
 import { layerEntryScope } from '@/services/map/layerEntry';
 import { getSubregionView } from '@/services/map/subregionArea';
 import { preloadMapTiles } from '@/services/map/preload';
@@ -170,7 +170,7 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
     useEffect(() => {
         const restore = (event: PopStateEvent) => {
             const params = new URLSearchParams(window.location.search);
-            const explicit = readMapScope(params);
+            const explicit = readMapScope(params) ?? readRegionPathScope(window.location.pathname);
             const entry = explicit || readQueryMapView(params) ? undefined : readMapHistory(event.state);
             const { currentRegionKey, currentSubregionKey } = useRegion.getState();
             const scope = explicit ?? entry?.scope ?? { regionKey: currentRegionKey, subregionKey: currentSubregionKey };

@@ -73,6 +73,8 @@ export const resolveInitialRegion = async (location: UrlLocationLike): Promise<s
         if (target) return target;
     }
     if (state.coordinate && requested) return requested;
+    // /r/{code}/ is an addressable region, including when another region is stored.
+    if (state.regionFromPath && requested) return requested;
     return requested && current === DEFAULT_REGION ? requested : current;
 };
 
@@ -83,7 +85,9 @@ const applyLanguage = async (state: ParsedUrlState): Promise<void> => {
 };
 
 const applyRegion = (state: ParsedUrlState): void => {
-    if (state.regionKey) {
+    if (state.regionFromPath && state.regionKey && REGION_DICT[state.regionKey]) {
+        useRegion.getState().setCurrentRegion(state.regionKey);
+    } else if (state.regionKey) {
         const { currentRegionKey } = useRegion.getState();
         if (!currentRegionKey || currentRegionKey === 'Valley_4') {
             useRegion.getState().setCurrentRegion(state.regionKey);

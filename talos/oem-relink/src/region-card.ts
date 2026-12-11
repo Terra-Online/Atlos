@@ -108,6 +108,32 @@ export function resolveShareCard(
     };
 }
 
+export function cleanRegionRedirect(url: URL, catalogs: RegionCatalogs): string | null {
+    if (url.pathname !== '/' && url.pathname !== '/index.html') return null;
+    const names = [...url.searchParams.keys()];
+    if (names.length !== 1 || names[0] !== 'r' || url.searchParams.getAll('r').length !== 1) return null;
+    const code = url.searchParams.get('r')?.trim() ?? '';
+    const known = catalogs[catalogLocale(url.origin)].some((region) => region.code === code);
+    return known ? `${url.origin}/r/${code}/` : null;
+}
+
+export function unknownRegionPath(url: URL, catalogs: RegionCatalogs): boolean {
+    const match = url.pathname.match(/^\/r\/([^/]+)\/?$/);
+    if (!match) return false;
+    return !catalogs[catalogLocale(url.origin)].some((region) => region.code === match[1]);
+}
+
+export function planRegionRequest(url: URL, catalogs: RegionCatalogs): {
+    redirect: string | null;
+    notFound: boolean;
+    card: ShareCard | null;
+} {
+    const redirect = cleanRegionRedirect(url, catalogs);
+    if (redirect) return { redirect, notFound: false, card: null };
+    if (unknownRegionPath(url, catalogs)) return { redirect: null, notFound: true, card: null };
+    return { redirect: null, notFound: false, card: resolveShareCard(url, catalogs, true) };
+}
+
 export function shareRewrite(url: URL, card: ShareCard): RegionRewrite {
     const canonicalPath = card.canonicalPath;
     return {

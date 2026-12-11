@@ -18,11 +18,15 @@ import {
 import type { MarkerNavigationOptions } from '@/services/map/navigation';
 import { getCurrentLocale, getPointShareOrigin } from './runtime';
 import { encodePointIdToken } from './pointToken';
+import { readRegionPageCode } from './path';
 import { getFilterParamValue } from './filterCodec';
 import { getLangUrlCode } from '@/lib/i18n/lang';
 
 export const generateShareUrl = (): string => {
-    const baseUrl = window.location.origin + window.location.pathname;
+    // Region pages are the indexable addresses. Share cards stay on the query
+    // string, which a clean region link redirects back to /r/{code}/.
+    const basePath = readRegionPageCode(window.location.pathname) ? '/' : window.location.pathname;
+    const baseUrl = window.location.origin + basePath;
     const params = new URLSearchParams();
 
     const locale = getCurrentLocale();

@@ -89,6 +89,30 @@ const copyRootFiles = async () => {
   return files.length;
 };
 
+const copyRegionPages = async () => {
+  const codes = ['VL', 'WL', 'DJ', 'ES'];
+  let sitemap = '';
+  try {
+    sitemap = await fs.readFile(path.resolve(distDir, 'sitemap.xml'), 'utf8');
+  } catch {
+    sitemap = '';
+  }
+  const required = sitemap.includes('/r/VL/');
+  let count = 0;
+  for (const code of codes) {
+    const source = path.resolve(distDir, 'r', code, 'index.html');
+    if (!(await fs.pathExists(source))) {
+      if (required) throw new Error(`Missing indexable region page /r/${code}/`);
+      continue;
+    }
+    const destination = path.resolve(outputDir, 'r', code);
+    await fs.ensureDir(destination);
+    await fs.copyFile(source, path.join(destination, 'index.html'));
+    count += 1;
+  }
+  return count;
+};
+
 const copySeoPointAliases = async () => {
   if (!(await fs.pathExists(seoPointsDir))) {
     throw new Error(`${path.relative(ROOT, seoPointsDir)}/ does not exist. Run node scripts/tasks.mjs build --target org first.`);
@@ -136,6 +160,7 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
   }
   const redirects = [
     '/layer /layer/ 302',
+    ...['VL', 'WL', 'DJ', 'ES'].map((code) => `/r/${code} /r/${code}/ 301`),
     ...(legacyRegionBase ? [`/layer/regions/* ${legacyRegionBase}/:splat 302`] : []),
     ...apps.flatMap((app) => [
       `/${app} /${app}/ 302`,
@@ -247,6 +272,7 @@ if (isWithin(relativeOutput) || isWithin(relativeSource)) {
 await fs.emptyDir(outputDir);
 
 const rootCount = await copyRootFiles();
+const regionCount = await copyRegionPages();
 const pointCount = await copySeoPointAliases();
 await copyUserHubApp();
 // Diorama assets and geometry are served from R2. Some meshes exceed the Pages size limit.
@@ -283,6 +309,7 @@ console.log(`custom domain: ${customDomain}`);
 console.log(`output: ${path.relative(ROOT, outputDir)}`);
 console.log(`dist: ${path.relative(ROOT, distDir)}`);
 console.log(`root files: ${rootCount}`);
+console.log(`region pages: ${regionCount}`);
 console.log(`seo point pages: ${pointCount}`);
 console.log(`intel: ${shouldSkipIntel ? 'skipped' : 'included'}`);
 console.log('user hub: included');

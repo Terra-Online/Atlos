@@ -152,6 +152,15 @@ it.each([false, true])('warms planar tiles with a persisted satellite flag (save
     expect(useLayerStore.getState().regionViews).toEqual(regionViews);
 });
 
+it('keeps /r/WL/ in the address bar after startup', async () => {
+    window.history.replaceState(null, '', '/r/WL/');
+    await bootstrap();
+    expect(window.location.pathname).toBe('/r/WL/');
+    expect(window.history.state).toMatchObject({
+        atlosMap: { view: 'map', scope: { regionKey: 'Wuling', subregionKey: null } },
+    });
+});
+
 it('opens a region-only home link in the planar map even when the target remembers Layers', async () => {
     localStorage.setItem('atlos-layer-storage', JSON.stringify({
         state: { regionViews: { Wuling: 'layers' }, layerModes: { Wuling: 'dial' } }, version: 0,

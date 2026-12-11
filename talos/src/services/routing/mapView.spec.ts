@@ -54,6 +54,23 @@ it('opens Layers for the Dijiang main deck', () => {
     expect(supportedMapView(target.regionKey, readMapView(entry))).toBe('layers');
 });
 
+it('keeps a region path in the address bar and leaves the homepage alone', () => {
+    window.history.replaceState(null, '', '/r/WL/');
+    try {
+        writeMapHistory('map', { regionKey: 'Wuling', subregionKey: 'WL_11' });
+        expect(window.location.pathname).toBe('/r/WL/');
+        writeMapHistory('map', { regionKey: 'Valley_4', subregionKey: null });
+        expect(window.location.pathname).toBe('/r/VL/');
+        writeMapHistory('satellite', { regionKey: 'Valley_4', subregionKey: null });
+        expect(window.location.pathname).toBe('/satellite/');
+        window.history.replaceState(null, '', '/');
+        writeMapHistory('map', { regionKey: 'Wuling', subregionKey: null });
+        expect(window.location.pathname).toBe('/');
+    } finally {
+        window.history.replaceState(null, '', '/');
+    }
+});
+
 it('retains the Layers destination in history while dropping its launch parameters', () => {
     window.history.replaceState({ extra: true }, '', '/layer/?r=VL&s=VL_5&p=3400010026');
     try {

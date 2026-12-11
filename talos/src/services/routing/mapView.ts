@@ -1,5 +1,6 @@
 import { REGION_DICT } from '@/data/map';
 import { hasSatelliteTiles } from '@/services/map/tileCoverage';
+import { readRegionPageCode } from './path';
 import { MAP_URL_PARAMS, PARAM_MAP_VIEW, PARAM_POINT, PARAM_REGION, PARAM_SUBREGION, REGION_CODE_MAP, REGION_CODE_REVERSE, SUBREGION_TO_REGION_MAP } from './protocol';
 
 export type MapView = 'map' | 'satellite' | 'layers';
@@ -22,6 +23,13 @@ export function supportedMapView(regionKey: string, view: MapView): MapView {
 export function readQueryMapView(params: URLSearchParams): MapView | undefined {
     const view = params.get(PARAM_MAP_VIEW) ?? params.get('mv');
     return view === 'map' || view === 'satellite' || view === 'layers' ? view : undefined;
+}
+
+export function readRegionPathScope(pathname: string): MapScope | undefined {
+    const code = readRegionPageCode(pathname);
+    const regionKey = code ? REGION_CODE_REVERSE[code] : undefined;
+    if (!regionKey || !Object.prototype.hasOwnProperty.call(REGION_DICT, regionKey)) return;
+    return { regionKey, subregionKey: null };
 }
 
 export function readMapScope(params: URLSearchParams): MapScope | undefined {
@@ -69,6 +77,11 @@ export function readMapHistory(state: unknown): MapEntry | undefined {
 /** Keep navigation context on this history entry so the visible URL stays shareable as a view. */
 export function writeMapHistory(view: MapView, scope: MapScope, replace = true): void {
     const url = mapViewUrl(view, window.location);
+    // A region page stays a region page. The homepage is not promoted into one.
+    if (view === 'map' && !isLayersHost(url.hostname) && readRegionPageCode(window.location.pathname)) {
+        const code = REGION_CODE_MAP[scope.regionKey];
+        if (code) url.pathname = `/r/${code}/`;
+    }
     const atlosMap = { view, scope };
     if (replace) window.history.replaceState({ ...window.history.state, atlosMap }, '', url);
     else window.history.pushState({ atlosMap }, '', url);
