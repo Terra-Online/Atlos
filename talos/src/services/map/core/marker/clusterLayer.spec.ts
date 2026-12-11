@@ -67,7 +67,7 @@ it('dims a cluster only when all its visible members are checked and follows pro
     layer.updateCollectedPoints(ids);
   };
   const subregId = REGION_DICT.Valley_4.subregions[0];
-  const ids = ['first-crate', 'second-crate'];
+  const ids = Array.from({ length: 5 }, (_, i) => `crate-${i}`);
   const points: IMarkerData[] = ids.map((id, x) => ({
     id, type: 'crate_ii', subregId, pos: [0, x], x, y: 0, z: 0, tier: 0,
   }));
@@ -75,7 +75,7 @@ it('dims a cluster only when all its visible members are checked and follows pro
     const clusters: CanvasClusterMarker[] = [];
     map.eachLayer(candidate => { if (candidate instanceof CanvasClusterMarker) clusters.push(candidate); });
     expect(clusters).toHaveLength(1);
-    expect(clusters[0].getChildCount()).toBe(2);
+    expect(clusters[0].getChildCount()).toBe(5);
     return clusters[0];
   };
 
@@ -88,8 +88,17 @@ it('dims a cluster only when all its visible members are checked and follows pro
   map.setZoom(0);
   expect(getMarkerState(displayedCluster()).checked).toBe(true);
 
-  updateProgress([ids[0]]);
+  const proxy = host.querySelector<HTMLButtonElement>('.oem-canvas-semantics button')!;
+  proxy.focus();
+  const detail = () => host.querySelector('.leaflet-tooltip')?.textContent;
+  expect(detail()).toBe('5 total · 0 left');
+  updateProgress(ids.slice(0, 3));
   expect(getMarkerState(displayedCluster()).checked).toBe(false);
+  expect(displayedCluster().getIcon()).toMatchObject({ art: { count: '5', progress: 0.6, progressShape: 'diamond' } });
+  expect(detail()).toBe('5 total · 2 left');
+  expect(proxy.getAttribute('aria-label')).toContain('5 total · 2 left');
+  proxy.blur();
+  expect(detail()).toBeUndefined();
   updateProgress(ids);
   expect(getMarkerState(displayedCluster()).checked).toBe(true);
 
@@ -97,6 +106,7 @@ it('dims a cluster only when all its visible members are checked and follows pro
   updateProgress([]);
   map.setZoom(0);
   expect(getMarkerState(displayedCluster()).checked).toBe(false);
+  expect(displayedCluster().getIcon()).toMatchObject({ art: { count: '5', progress: 0 } });
 });
 
 it('starts new filter clusters at zero opacity on their first canvas paint', () => {

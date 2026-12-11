@@ -12,6 +12,7 @@
     "settings": "Настройки"
   },
   "mapControls": {
+    "clusterProgress": "Всего {total, number} · Осталось {remaining, number}",
     "mainMap": "Основная карта",
     "layerPreview": "Послойный обзор",
     "satellite": "Спутниковый режим",
