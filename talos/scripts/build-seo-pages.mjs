@@ -23,12 +23,11 @@ import {
 import { loadPoints } from './seo/content.mjs';
 import { writePreviewFile, buildHtmlSignature, buildPointHtml } from './seo/documents.mjs';
 import { buildCoreSitemap, buildLlms, buildRobots } from './seo/site-documents.mjs';
-import { writeRegionCatalogFile } from './seo/region-catalog.mjs';
+import { buildRegionCatalogs, writeRegionCatalogFile } from './seo/region-catalog.mjs';
 import { syncRegionOverviews } from './seo/region-og.mjs';
 import { pathExists } from './seo/io.mjs';
 
 async function build() {
-  if (!shouldBuildPreviewOnly) await writeRegionCatalogFile();
   if (shouldBuildPreviewOnly) {
     const { markers } = await loadPoints();
     await writePreviewFile(markers);
@@ -206,6 +205,10 @@ async function build() {
   await Promise.all(stalePointSitemaps.map((file) => fs.rm(path.resolve(PUBLIC_OUT_DIR, file), { force: true })));
   const indexable = deployChannel === 'prod';
   const includeIntel = process.env.SEO_SKIP_INTEL !== '1';
+  if (await pathExists(path.join(PUBLIC_OUT_DIR, 'index.html'))) {
+    const catalogs = await buildRegionCatalogs();
+    await fs.writeFile(path.join(PUBLIC_OUT_DIR, 'region-cards.json'), JSON.stringify({ channel: deployChannel, catalogs, regionPages: [] }));
+  }
   await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'robots.txt'), buildRobots(indexable ? siteUrl : undefined));
   if (indexable) {
     await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'sitemap.xml'), buildCoreSitemap(siteUrl, includeIntel));
@@ -217,6 +220,7 @@ async function build() {
 
   if (shouldWriteWorkerPreview) {
     await writePreviewFile(markers);
+    await writeRegionCatalogFile();
   }
 
   console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);

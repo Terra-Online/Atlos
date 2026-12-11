@@ -121,6 +121,15 @@ test('repacks an older release without llms.txt and keeps its Diorama runtime', 
     assert.ok(await fs.stat(path.join(output, directory, 'index.html')));
     assert.ok(await fs.stat(path.join(output, directory, 'js/atlos.js')));
     await assert.rejects(fs.stat(path.join(output, 'llms.txt')), { code: 'ENOENT' });
+    await assert.rejects(fs.stat(path.join(output, 'region-cards.json')), { code: 'ENOENT' });
+});
+
+test('packages the region catalog already attached to the site artifact', async (t) => {
+    const { source, output, run } = await fixture(t);
+    const catalog = { channel: 'prod', catalogs: { en: [], zh: [] }, regionPages: [] };
+    await fs.writeFile(path.join(source, 'region-cards.json'), JSON.stringify(catalog));
+    await run();
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(output, 'region-cards.json'), 'utf8')), catalog);
 });
 
 test('rejects a missing satellite entry before replacing an existing package', async (t) => {

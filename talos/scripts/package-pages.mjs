@@ -62,6 +62,7 @@ const rootFileNames = async () => {
       if (file === 'manifest.json') return true;
       if (file === 'og_preview.jpg') return true;
       if (file === 'robots.txt') return true;
+      if (file === 'region-cards.json') return true;
       if (file === 'llms.txt') return channel === 'prod';
       if (/^sitemap.*\.xml$/i.test(file)) return channel === 'prod' && !shouldSkipIntel;
       if (/^favicon/i.test(file)) return true;
@@ -209,6 +210,9 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
       '',
       '/robots.txt',
       '  Cache-Control: no-cache, no-store, must-revalidate',
+      '',
+      '/region-cards.json',
+      '  Cache-Control: no-store',
       '',
       '/llms.txt',
       '  Cache-Control: no-cache, no-store, must-revalidate',
