@@ -63,6 +63,16 @@ test('region pages are indexable, self-canonical, and carry visible text', () =>
   assert.equal(page.includes('./assets/'), false);
   assert.equal(page.includes('noindex'), false);
   assert.equal(page.includes('hreflang'), false);
+  const withJapanese = buildRegionPage(shell, {
+    ...regions[0],
+    jaName: '武陵',
+    subregions: [{ ...regions[0].subregions[0], jaName: '廃ダム' }],
+  }, { siteUrl: 'https://opendfieldmap.org', regions, includeIntel: true });
+  assert.match(withJapanese, /<p lang="ja">武陵<\/p>/);
+  assert.match(withJapanese, /<span lang="ja">廃ダム<\/span>/);
+  assert.match(withJapanese, /"alternateName":"武陵"/);
+  assert.equal(withJapanese.includes('hreflang'), false);
+  assert.equal(withJapanese.includes('rel="alternate"'), false);
   assert.equal(page.includes('WL_11'), false);
   assert.equal(page.includes('og_preview.jpg'), false);
 });

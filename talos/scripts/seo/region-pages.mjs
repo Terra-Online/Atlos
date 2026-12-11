@@ -44,6 +44,7 @@ function jsonLd(region, pageUrl, siteUrl) {
     description: region.description,
     url: pageUrl,
     inLanguage: htmlLang,
+    ...(region.jaName && region.jaName !== region.name ? { alternateName: region.jaName } : {}),
     isPartOf: { '@type': 'WebSite', name: SITE_NAME, url: `${siteUrl}/` },
     breadcrumb: {
       '@type': 'BreadcrumbList',
@@ -56,7 +57,15 @@ function jsonLd(region, pageUrl, siteUrl) {
 }
 
 function summary(region, regions, siteUrl, includeIntel) {
-  const areas = region.subregions.map((sub) => `<li>${html(sub.name)}</li>`).join('');
+  const areas = region.subregions.map((sub) => {
+    const ja = sub.jaName && sub.jaName !== sub.name
+      ? ` (<span lang="ja">${html(sub.jaName)}</span>)`
+      : '';
+    return `<li>${html(sub.name)}${ja}</li>`;
+  }).join('');
+  const japanese = region.jaName && region.jaName !== region.name
+    ? `<p lang="ja">${html(region.jaName)}</p>`
+    : '';
   const siblings = regions
     .filter((entry) => entry.code !== region.code)
     .map((entry) => `<a href="${html(`${siteUrl}/r/${entry.code}/`)}">${html(entry.name)}</a>`)
@@ -66,6 +75,7 @@ function summary(region, regions, siteUrl, includeIntel) {
   return `<article class="region-summary">
 <h1>${html(heading)}</h1>
 <p>${html(region.description)}</p>
+${japanese}
 <h2>Areas</h2>
 <ul>${areas}</ul>
 <nav><a href="${html(`${siteUrl}/`)}">Open Endfield Map</a>${intel}${siblings ? ` · ${siblings}` : ''}</nav>
