@@ -523,7 +523,8 @@ function overlays(point, centerPixel, tileZoom) {
       inputs.push({ input, left, top });
     }
   }
-  place(markerKey(artworkPoint(point)), IMAGE_WIDTH / 2, IMAGE_HEIGHT / 2);
+  // Region cards are map crops. They do not wear a point marker.
+  if (!point.overview) place(markerKey(artworkPoint(point)), IMAGE_WIDTH / 2, IMAGE_HEIGHT / 2);
   if (centerPixel) {
     // The web map projects in subpixel space. Round only at the output raster.
     const tileRatio = TILE_IMAGE_SIZE / LEAFLET_TILE_SIZE;
@@ -599,6 +600,39 @@ async function generateLegacyFallbackOgImage(point) {
     .jpeg({ quality: 90 })
     .toBuffer();
   return writeJpeg(sharp(croppedBackground).composite(logoInput ? [logoInput] : []), point.ogImagePath, compactOg);
+}
+
+export async function buildOverviewSignature(point, sharedFingerprints) {
+  const { window } = pointWindow(point);
+  if (!windowSignatures.has(window)) {
+    const paths = [...window.main, ...window.floor].map(tile => tile.input);
+    windowSignatures.set(window, collectFingerprints(paths, readTile).then(fingerprints => ({
+      files: Object.fromEntries(paths.entries()), fingerprints,
+    })));
+  }
+  const tileInputs = await windowSignatures.get(window);
+  return hashSignature({
+    version: OG_RENDER_SIGNATURE_VERSION,
+    recipe: OG_RENDER_RECIPE,
+    target: buildTarget,
+    mode: 'overview',
+    point: {
+      id: point.id,
+      position: point.marker.pos,
+      regionKey: point.regionKey,
+      regionCoordZoom: point.region.coordZoom,
+    },
+    tiles: tileInputs.files,
+    fingerprints: {
+      shared: sharedFingerprints,
+      tiles: tileInputs.fingerprints,
+    },
+  });
+}
+
+export async function generateOverviewImage(point) {
+  if (!sharp) await configureSharpFonts();
+  return renderOgImage({ ...point, overview: true, mapLabels: point.mapLabels ?? [] }, Promise.resolve());
 }
 
 export async function generateOgImage(point) {

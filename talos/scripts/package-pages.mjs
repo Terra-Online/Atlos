@@ -161,6 +161,23 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
     redirects,
     'utf8',
   );
+  // The region rewriter only needs the map shells. Leaving it off hashed
+  // assets and point pages keeps those responses on the static path.
+  await fs.writeJson(path.resolve(outputDir, '_routes.json'), {
+    version: 1,
+    include: [
+      '/',
+      '/index.html',
+      '/satellite',
+      '/satellite/',
+      '/satellite/index.html',
+      '/layer',
+      '/layer/',
+      '/layer/index.html',
+      '/r/*',
+    ],
+    exclude: [],
+  });
 
   await fs.writeFile(
     path.resolve(outputDir, '_headers'),

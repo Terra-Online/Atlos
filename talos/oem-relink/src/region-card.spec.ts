@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { buildSeoOgImageUrl } from './og-url';
+import {
+    applyRegionRewrite,
+    isRegionSharePath,
+    resolveShareCard,
+    shareRewrite,
+    type RegionCatalogs,
+} from './region-card';
+
+const catalogs: RegionCatalogs = {
+    en: [{
+        code: 'WL',
+        key: 'Wuling',
+        name: 'Wuling',
+        title: 'Wuling Map - Open Endfield Map',
+        description: 'Interactive map of Wuling.',
+        image: 'region-WL.jpg',
+        subregions: [{
+            id: 'WL_11',
+            name: 'Old Dam',
+            title: 'Old Dam - Wuling - Open Endfield Map',
+            description: 'Old Dam in Wuling.',
+            image: 'sub-WL_11.jpg',
+        }],
+    }, {
+        code: 'VL',
+        key: 'Valley_4',
+        name: 'Valley IV',
+        title: 'Valley IV Map - Open Endfield Map',
+        description: 'Interactive map of Valley IV.',
+        image: 'region-VL.jpg',
+        subregions: [],
+    }],
+    zh: [{
+        code: 'WL',
+        key: 'Wuling',
+        name: '武陵',
+        title: '武陵地图｜终末地地图集',
+        description: '武陵的终末地互动地图。',
+        image: 'region-WL.jpg',
+        subregions: [{
+            id: 'WL_11',
+            name: '旧坝',
+            title: '旧坝-武陵｜终末地地图集',
+            description: '武陵的旧坝。',
+            image: 'sub-WL_11.jpg',
+        }],
+    }],
+};
+
+const shell = `<!doctype html>
+<html>
+<head>
+<meta name="description" content="Open Endfield Map is an open-source online map for Arknights: Endfield.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Open Endfield Map - Arknights: Endfield Interactive Map">
+<meta property="og:description" content="Open Endfield Map is an open-source online map for Arknights: Endfield.">
+<meta property="og:url" content="https://opendfieldmap.org">
+<meta property="og:image" content="https://opendfieldmap.org/og_preview.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Open Endfield Map - Arknights: Endfield Interactive Map">
+<meta name="twitter:description" content="Open Endfield Map is an open-source online map for Arknights: Endfield.">
+<meta name="twitter:image" content="https://opendfieldmap.org/og_preview.jpg">
+<link rel="canonical" href="https://opendfieldmap.org/">
+<title>Open Endfield Map - Arknights: Endfield Interactive Map</title>
+</head>
+<body><div id="root"></div></body>
+</html>`;
+
+describe('region share cards', () => {
+    it('rewrites homepage, satellite, and layer requests that carry a region', () => {
+        for (const path of ['/?r=WL&s=WL_11', '/satellite/?r=WL', '/layer/?s=WL_11']) {
+            const url = new URL(path, 'https://opendfieldmap.org');
+            const card = resolveShareCard(url, catalogs);
+            expect(card?.title).toContain(path.includes('WL_11') || path.includes('s=WL_11') ? 'Old Dam' : 'Wuling');
+            expect(card?.canonicalPath).toBeNull();
+        }
+        expect(resolveShareCard(new URL('https://opendfieldmap.org/'), catalogs)).toBeNull();
+        expect(resolveShareCard(new URL('https://opendfieldmap.org/intel/?r=WL'), catalogs)).toBeNull();
+        expect(resolveShareCard(new URL('https://opendfieldmap.org/?r=NO'), catalogs)).toBeNull();
+        expect(isRegionSharePath('/assets/main.js')).toBe(false);
+    });
+
+    it('keeps a mismatched subregion on the requested region', () => {
+        const card = resolveShareCard(new URL('https://opendfieldmap.org/?r=VL&s=WL_11'), catalogs);
+        expect(card).toMatchObject({ kind: 'region', code: 'VL', imageFile: 'region-VL.jpg' });
+    });
+
+    it('uses the Chinese catalog for the CN origin', () => {
+        const url = new URL('https://opendfieldmap.cn/?r=WL');
+        const card = resolveShareCard(url, catalogs);
+        expect(card?.title).toBe('武陵地图｜终末地地图集');
+        expect(buildSeoOgImageUrl(url.origin, card!.imageFile)).toBe(
+            'https://cdn.opendfieldmap.cn/_dev/endfield/atlos/seo/og/oss/region-WL.jpg',
+        );
+        expect(buildSeoOgImageUrl('https://beta.opendfieldmap.org', 'sub-WL_11.jpg')).toBe(
+            'https://cdn.opendfieldmap.org/_beta/endfield/atlos/seo/og/r2/sub-WL_11.jpg',
+        );
+        expect(buildSeoOgImageUrl('https://satellite.opendfieldmap.org', 'region-WL.jpg')).toBe(
+            'https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/region-WL.jpg',
+        );
+    });
+
+    it('writes the region card into the first HTML response and marks the query URL noindex', () => {
+        const url = new URL('https://opendfieldmap.org/?r=WL&s=WL_11');
+        const card = resolveShareCard(url, catalogs);
+        const html = applyRegionRewrite(shell, shareRewrite(url, card!));
+        expect(html).toContain('<title>Old Dam - Wuling - Open Endfield Map</title>');
+        expect(html).toContain('name="description" content="Old Dam in Wuling."');
+        expect(html).toContain('property="og:title" content="Old Dam - Wuling - Open Endfield Map"');
+        expect(html).toContain('property="og:description" content="Old Dam in Wuling."');
+        expect(html).toContain('property="og:url" content="https://opendfieldmap.org/?r=WL&amp;s=WL_11"');
+        expect(html).toContain('property="og:image" content="https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/sub-WL_11.jpg"');
+        expect(html).toContain('property="og:image:width" content="1200"');
+        expect(html).toContain('property="og:image:height" content="630"');
+        expect(html).toContain('name="twitter:image" content="https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/sub-WL_11.jpg"');
+        expect(html).toContain('name="robots" content="noindex, follow"');
+        expect(html).toContain('rel="canonical" href="https://opendfieldmap.org/"');
+        expect(html).not.toContain('og_preview.jpg');
+        expect(html).toContain('<div id="root"></div>');
+    });
+
+    it('does not replace an existing noindex policy with a looser one', () => {
+        const url = new URL('https://opendfieldmap.org/layer/?r=WL');
+        const html = applyRegionRewrite(
+            shell.replace('</head>', '<meta name="robots" content="noindex, nofollow"></head>'),
+            shareRewrite(url, resolveShareCard(url, catalogs)!),
+        );
+        expect(html).toContain('name="robots" content="noindex, nofollow"');
+        expect(html).toContain('Wuling Map - Open Endfield Map');
+    });
+});

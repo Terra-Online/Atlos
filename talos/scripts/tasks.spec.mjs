@@ -605,8 +605,10 @@ test('data prepare reuses complete search and relink outputs, checks edited inpu
                 await write('public/search/docs/index.json', '{}');
                 await write(search, '{}');
             }
-            if (args.includes('./scripts/build-relink-preview.mjs'))
+            if (args.includes('./scripts/build-relink-preview.mjs')) {
                 await write('oem-relink/src/seo-preview.generated.ts', 'export {};');
+                await write('oem-relink/src/region-catalog.generated.ts', 'export {};');
+            }
         },
     };
     const prepare = () => runTask(['data', 'prepare'], inputs);

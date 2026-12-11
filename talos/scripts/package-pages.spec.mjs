@@ -51,6 +51,11 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     assert.deepEqual(await fs.readdir(path.join(output, 'layer/regions')), ['index.json']);
     await assert.rejects(fs.stat(path.join(output, 'layer/dial/fedcba9876543210')), { code: 'ENOENT' });
     assert.match(await fs.readFile(path.join(output, '_redirects'), 'utf8'), /^\/layer \/layer\/ 302$/m);
+    const routes = JSON.parse(await fs.readFile(path.join(output, '_routes.json'), 'utf8'));
+    assert.equal(routes.version, 1);
+    assert.ok(routes.include.includes('/'));
+    assert.ok(routes.include.includes('/layer/'));
+    assert.equal(routes.include.some((route) => route.startsWith('/assets')), false);
 });
 
 test('packages app navigation for beta and retires legacy discovery files', async (t) => {

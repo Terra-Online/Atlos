@@ -113,6 +113,8 @@ export default [
     ...tseslint.configs.disableTypeChecked.languageOptions, globals: globals.node,
   } },
   { files: ['apps/world/server/**/*.{ts,mjs}'], languageOptions: { globals: globals.node } },
+  { ...tseslint.configs.disableTypeChecked, files: ['functions/**/*.ts'] },
+  { files: ['functions/**/*.ts'], languageOptions: { globals: { ...globals.worker, HTMLRewriter: 'readonly' } } },
   ...['oem-relink', 'oem-search'].map((worker) => ({
     files: [`${worker}/src/**/*.{ts,tsx}`],
     languageOptions: {
