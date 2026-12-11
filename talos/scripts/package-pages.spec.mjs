@@ -86,6 +86,8 @@ test('drops Intel from discovery documents when packaging a full artifact with -
     assert.match(await fs.readFile(path.join(output, 'sitemap.xml'), 'utf8'), /<loc>https:\/\/opendfieldmap\.org\/<\/loc>/);
     assert.doesNotMatch(await fs.readFile(path.join(output, 'sitemap.xml'), 'utf8'), /\/intel\//);
     assert.doesNotMatch(await fs.readFile(path.join(output, 'llms.txt'), 'utf8'), /\/intel\//);
+    assert.doesNotMatch(await fs.readFile(path.join(output, 'sitemap.xml'), 'utf8'), /\/r\/VL\//);
+    assert.doesNotMatch(await fs.readFile(path.join(output, 'llms.txt'), 'utf8'), /\/r\/WL\//);
     assert.doesNotMatch(await fs.readFile(path.join(output, '_headers'), 'utf8'), /X-Robots-Tag/i);
     assert.equal(await fs.readFile(path.join(source, 'sitemap.xml'), 'utf8'), fullSitemap);
 });

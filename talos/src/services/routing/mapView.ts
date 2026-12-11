@@ -25,6 +25,23 @@ export function readQueryMapView(params: URLSearchParams): MapView | undefined {
     return view === 'map' || view === 'satellite' || view === 'layers' ? view : undefined;
 }
 
+/** A region path names the region. With no query, keep a history scope for that same region. */
+export function restoreMapEntry(
+    location: Pick<Location, 'pathname' | 'search'>,
+    state: unknown,
+): { explicit?: MapScope; entry?: { view: MapView; scope: MapScope } } {
+    const params = new URLSearchParams(location.search);
+    const queryScope = readMapScope(params);
+    const queryView = readQueryMapView(params);
+    const pathScope = readRegionPathScope(location.pathname);
+    const history = readMapHistory(state);
+    if (!queryScope && !queryView && pathScope && history?.scope.regionKey === pathScope.regionKey) {
+        return { entry: history };
+    }
+    const explicit = queryScope ?? pathScope;
+    return { explicit, entry: explicit || queryView ? undefined : history };
+}
+
 export function readRegionPathScope(pathname: string): MapScope | undefined {
     const code = readRegionPageCode(pathname);
     const regionKey = code ? REGION_CODE_REVERSE[code] : undefined;
