@@ -51,6 +51,10 @@
     user-select: none;
     transition: opacity 0.25s ease;
 
+    .commentSpoilerWithPreview > & {
+        opacity: 1;
+    }
+
     [data-revealed='true'] > & {
         opacity: 1;
         pointer-events: auto;

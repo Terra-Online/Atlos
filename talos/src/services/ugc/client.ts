@@ -47,6 +47,10 @@ export type UGCCommentAuthor = {
     avatar?: number;
 };
 
+export type UGCCommentAttachment = { spoiler: boolean };
+type ScreenshotUpload = UGCCommentAttachment & { file: File };
+export type UGCCommentAttachmentInput = (UGCCommentAttachment & { file?: File }) | null;
+
 export type UGCComment = {
     type: 'comment';
     id: string;
@@ -58,6 +62,7 @@ export type UGCComment = {
     parentId: string | null;
     depth: number;
     content: string;
+    attachment?: UGCCommentAttachment;
     translatedContent?: string;
     translationSourceLanguage?: string;
     translationTargetLanguage?: string;
@@ -132,6 +137,7 @@ export type UGCCommentSubmission = {
     depth: number;
     status: UGCSubmissionStatus;
     snapshotId: string;
+    attachment?: UGCCommentAttachment;
 };
 
 type ImageCacheEntry = {
@@ -150,6 +156,10 @@ type SubmissionCacheEntry = {
 };
 
 const UGC_API_BASE = `${getAuthBase()}/uploads/v1`;
+export function getUGCCommentAttachmentUrl(id: string, snapshotId: string): string {
+    return `${UGC_API_BASE}/comments/${encodeURIComponent(id)}/snapshots/${encodeURIComponent(snapshotId)}/file`;
+}
+
 const PRIVATE_IMAGE_CACHE_POSITIVE_TTL_MS = 5 * 60 * 1000;
 const PUBLIC_IMAGE_CACHE_POSITIVE_TTL_MS = 30 * 1000;
 const IMAGE_CACHE_EMPTY_TTL_MS = 10 * 1000;
@@ -388,16 +398,19 @@ export async function submitUGCComment(
     point: IMarkerData,
     content: string,
     parentId?: string | null,
+    attachment?: ScreenshotUpload & { clientRequestId: string },
 ): Promise<UGCCommentSubmission> {
-    const payload = await postJson<{
-        submission?: UGCCommentSubmission;
-    }>(`${UGC_API_BASE}/comments`, {
+    const url = `${UGC_API_BASE}/comments`;
+    const fields = {
         markerId: point.id,
         poiHash: buildPoiHash(point),
         poiType: point.type,
         content,
         ...(parentId ? { parentId } : {}),
-    });
+    };
+    const payload = attachment
+        ? await uploadCommentScreenshot(url, { ...fields, clientRequestId: attachment.clientRequestId }, attachment)
+        : await postJson<{ submission?: UGCCommentSubmission }>(url, fields);
 
     if (!payload.submission) {
         throw new UGCClientError('Comment response missing submission.', 'commentInvalidResponse');
@@ -411,13 +424,13 @@ export async function editUGCComment(
     commentId: string,
     content: string,
     parentSnapshotId: string,
+    attachment?: UGCCommentAttachmentInput,
 ): Promise<UGCCommentSubmission> {
-    const payload = await postJson<{
-        submission?: UGCCommentSubmission;
-    }>(`${UGC_API_BASE}/comments/${encodeURIComponent(commentId)}/edit`, {
-        content,
-        parentSnapshotId,
-    });
+    const url = `${UGC_API_BASE}/comments/${encodeURIComponent(commentId)}/edit`;
+    const fields = { content, parentSnapshotId };
+    const payload = attachment?.file
+        ? await uploadCommentScreenshot(url, fields, { file: attachment.file, spoiler: attachment.spoiler })
+        : await postJson<{ submission?: UGCCommentSubmission }>(url, { ...fields, attachment });
 
     if (!payload.submission) {
         throw new UGCClientError(
@@ -817,6 +830,38 @@ async function postJson<T>(url: string, body?: unknown, includeCredentials = tru
         },
         readUGCError,
     );
+}
+
+async function uploadCommentScreenshot(
+    url: string,
+    fields: Record<string, string>,
+    attachment: ScreenshotUpload,
+): Promise<{ submission?: UGCCommentSubmission }> {
+    const owner = useAuthStore.getState();
+    const sameOwner = () => {
+        const session = useAuthStore.getState();
+        return session.sessionOwnerVersion === owner.sessionOwnerVersion && session.sessionUser?.uid === owner.sessionUser?.uid;
+    };
+    validateUploadImage(attachment.file);
+    const file = await prepareClientUploadImage(attachment.file);
+    if (!owner.sessionUser || !sameOwner()) {
+        throw new UGCClientError('Session changed during screenshot preparation.', 'SESSION_CHANGED');
+    }
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    form.set('expectedPublicUid', owner.sessionUser.uid);
+    form.set('file', file);
+    form.set('spoiler', String(attachment.spoiler));
+    try {
+        return await uploadFormData(url, form);
+    } catch (error) {
+        if (error instanceof UGCClientError && error.code === 'COMMENT_ACCOUNT_CHANGED' && sameOwner()) {
+            // A different tab changed the cookie. Release this owner's private drafts before reading the new session.
+            owner.clearSessionUser();
+            void import('@/services/auth/sessionLifecycle').then(({ refreshSessionUser }) => refreshSessionUser()).catch(() => undefined);
+        }
+        throw error;
+    }
 }
 
 function uploadFormData<T>(
