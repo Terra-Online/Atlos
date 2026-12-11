@@ -22,13 +22,13 @@ const fixture = async (t, { channel = 'prod', intel = false } = {}) => {
         'layer/dial/fedcba9876543210/assets/scene.json': '{}',
         'me/index.html': '<html>user hub</html>', 'me/assets/main.js': 'hub',
         ...(intel ? { 'intel/index.html': '<html>intel</html>', 'intel/assets/main.js': 'intel' } : {}),
-        'sitemap.xml': 'sitemap', 'robots.txt': 'robots', 'seo/points/r2/Ab12345.html': 'point',
+        'sitemap.xml': 'sitemap', 'robots.txt': 'robots', 'llms.txt': 'llms', 'seo/points/r2/Ab12345.html': 'point',
     };
     for (const [file, contents] of Object.entries(files)) {
         await fs.mkdir(path.dirname(path.join(source, file)), { recursive: true });
         await fs.writeFile(path.join(source, file), contents);
     }
-    return { source, output, run: () => exec(process.execPath, [script, '--channel', channel, ...(intel ? [] : ['--skip-intel']), '--dist-dir', source, '--output-dir', output]) };
+    return { source, output, run: (...args) => exec(process.execPath, [script, '--channel', channel, ...(intel ? [] : ['--skip-intel']), '--dist-dir', source, '--output-dir', output, ...args]) };
 };
 
 test('packages the satellite SPA entry without bringing tile resources into Pages', async (t) => {
@@ -42,6 +42,8 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     assert.match(await fs.readFile(path.join(output, '_headers'), 'utf8'), /^\/me\/assets\/404\.html\n(?:[^\n]+\n)*? {2}Cache-Control: no-store$/m);
     await assert.rejects(fs.stat(path.join(output, '404.html')), { code: 'ENOENT' });
     await assert.rejects(fs.stat(path.join(output, 'intel/assets/404.html')), { code: 'ENOENT' });
+    assert.match(await fs.readFile(path.join(output, 'llms.txt'), 'utf8'), /\[Home\]/);
+    assert.match(await fs.readFile(path.join(output, '_headers'), 'utf8'), /^\/llms\.txt\n {2}Cache-Control: no-cache, no-store, must-revalidate$/m);
     assert.equal(await fs.readFile(path.join(output, 'layer/index.html'), 'utf8'), '<html>layers</html>');
     assert.ok(await fs.stat(path.join(output, 'layer/assets/main.js')));
     assert.match(await fs.readFile(path.join(output, 'layer/assets/404.html'), 'utf8'), /<title>Not found<\/title>/);
@@ -51,14 +53,34 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     assert.match(await fs.readFile(path.join(output, '_redirects'), 'utf8'), /^\/layer \/layer\/ 302$/m);
 });
 
-test('packages app asset 404s and app navigation independently on beta', async (t) => {
-    const { output, run } = await fixture(t, { channel: 'beta', intel: true });
+test('packages app navigation for beta and retires legacy discovery files', async (t) => {
+    const { source, output, run } = await fixture(t, { channel: 'beta', intel: true });
+    await fs.writeFile(path.join(source, 'sitemap-points-1.xml'), 'legacy sitemap');
     await run();
+    const headers = await fs.readFile(path.join(output, '_headers'), 'utf8');
+    assert.match(headers, /^\/\*\n {2}X-Robots-Tag: noindex$/m);
+    assert.equal(await fs.readFile(path.join(output, 'robots.txt'), 'utf8'), 'User-agent: *\nAllow: /\n');
+    for (const file of ['sitemap.xml', 'sitemap-points-1.xml', 'llms.txt'])
+        await assert.rejects(fs.stat(path.join(output, file)), { code: 'ENOENT' });
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(output, '.atlos-pages.json'), 'utf8')), { target: 'org', channel: 'beta' });
     const redirects = await fs.readFile(path.join(output, '_redirects'), 'utf8');
     assert.match(redirects, /^\/intel\/assets\/\* \/intel\/assets\/:splat 200\n\/intel\/\* \/intel\/ 200$/m);
     assert.equal(await fs.readFile(path.join(output, 'intel/assets/main.js'), 'utf8'), 'intel');
     assert.match(await fs.readFile(path.join(output, 'intel/assets/404.html'), 'utf8'), /<title>Not found<\/title>/);
+});
+
+test('drops Intel from discovery documents when packaging a full artifact with --skip-intel', async (t) => {
+    const { source, output, run } = await fixture(t, { intel: true });
+    const fullSitemap = '<urlset><url><loc>https://opendfieldmap.org/intel/</loc></url></urlset>';
+    await fs.writeFile(path.join(source, 'sitemap.xml'), fullSitemap);
+    await run('--skip-intel');
+    await assert.rejects(fs.stat(path.join(output, 'intel/index.html')), { code: 'ENOENT' });
+    assert.doesNotMatch(await fs.readFile(path.join(output, '_redirects'), 'utf8'), /\/intel/);
+    assert.match(await fs.readFile(path.join(output, 'sitemap.xml'), 'utf8'), /<loc>https:\/\/opendfieldmap\.org\/<\/loc>/);
+    assert.doesNotMatch(await fs.readFile(path.join(output, 'sitemap.xml'), 'utf8'), /\/intel\//);
+    assert.doesNotMatch(await fs.readFile(path.join(output, 'llms.txt'), 'utf8'), /\/intel\//);
+    assert.doesNotMatch(await fs.readFile(path.join(output, '_headers'), 'utf8'), /X-Robots-Tag/i);
+    assert.equal(await fs.readFile(path.join(source, 'sitemap.xml'), 'utf8'), fullSitemap);
 });
 
 test('rejects an unversioned packed catalog before publishing over legacy manifests', async (t) => {
@@ -83,8 +105,9 @@ test('routes legacy clients to the retained R2 catalog when JS pins a new catalo
     await assert.rejects(fs.stat(path.join(output, 'layer/regions')), { code: 'ENOENT' });
 });
 
-test('keeps the same-origin Diorama document and runtime when repackaging an older release', async (t) => {
-    const { source, output, run } = await fixture(t);
+test('repacks an older release without llms.txt and keeps its Diorama runtime', async (t) => {
+    const { source, output, run } = await fixture(t, { intel: true });
+    await fs.rm(path.join(source, 'llms.txt'));
     const directory = 'layer/dial/0123456789abcdef';
     await fs.mkdir(path.join(source, directory, 'js'), { recursive: true });
     await fs.writeFile(path.join(source, directory, 'index.html'), '<script src="./js/atlos.js"></script>');
@@ -92,6 +115,7 @@ test('keeps the same-origin Diorama document and runtime when repackaging an old
     await run();
     assert.ok(await fs.stat(path.join(output, directory, 'index.html')));
     assert.ok(await fs.stat(path.join(output, directory, 'js/atlos.js')));
+    await assert.rejects(fs.stat(path.join(output, 'llms.txt')), { code: 'ENOENT' });
 });
 
 test('rejects a missing satellite entry before replacing an existing package', async (t) => {

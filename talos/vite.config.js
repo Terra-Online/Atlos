@@ -191,9 +191,17 @@ const satelliteEntryPlugin = () => ({
     apply: 'build',
     generateBundle(_options, bundle) {
         const entry = bundle['index.html'];
-        if (entry?.type === 'asset') {
-            this.emitFile({ type: 'asset', fileName: 'satellite/index.html', source: entry.source });
-        }
+        if (entry?.type !== 'asset') return;
+        const html = typeof entry.source === 'string'
+            ? entry.source
+            : new TextDecoder().decode(entry.source);
+        const source = /<meta\s+name=["']robots["']/i.test(html)
+            ? html
+            : html.replace(
+                /<head[^>]*>/i,
+                (head) => `${head}<meta name="robots" content="noindex, follow">`,
+            );
+        this.emitFile({ type: 'asset', fileName: 'satellite/index.html', source });
     },
 });
 
@@ -276,6 +284,7 @@ export default defineConfig({
                     title: metaInfo.title,
                     description: metaInfo.description,
                     ogUrl: metaInfo.ogUrl,
+                    isBeta: deployChannel === 'beta',
                     keywords: metaInfo.keywords,
                     cdnOrigin: URL.canParse(cdnHost) ? new URL(cdnHost).origin : '',
                     preconnectGoogleFonts: !isProd || buildTarget === 'r2',

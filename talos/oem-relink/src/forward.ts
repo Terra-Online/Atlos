@@ -19,6 +19,7 @@ const PREVIEW_DESCRIPTION =
 const SOCIAL_PREVIEW_BOT_KEYWORDS: string[] = [
     'telegrambot',
     'discordbot',
+    'twitterbot',
     'facebookexternalhit',
     'facebot',
     'qzone',
@@ -401,8 +402,8 @@ const buildSocialPreviewHtml = (
     const previewUrl = pointPreview?.url || redirectUrl;
     const previewTitle = pointPreview?.title || PREVIEW_TITLE;
     const previewDescription = pointPreview?.description || PREVIEW_DESCRIPTION;
-    const previewImageUrl =
-        pointPreview?.image || buildPreviewImageUrl(targetOrigin);
+    const previewImageUrl = pointPreview?.image ||
+        (resolveTargetChannel(targetOrigin) === 'prod' ? buildPreviewImageUrl(targetOrigin) : '');
     const escapedPreviewUrl = escapeHtml(previewUrl);
     const escapedTitle = escapeHtml(previewTitle);
     const escapedDescription = escapeHtml(previewDescription);
@@ -420,12 +421,12 @@ const buildSocialPreviewHtml = (
         <meta property="og:title" content="${escapedTitle}" />
         <meta property="og:description" content="${escapedDescription}" />
         <meta property="og:url" content="${escapedPreviewUrl}" />
-        <meta property="og:image" content="${previewImage}" />
+        ${previewImage ? `<meta property="og:image" content="${previewImage}" />` : ''}
 
-        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:card" content="${previewImage ? 'summary_large_image' : 'summary'}" />
         <meta name="twitter:title" content="${escapedTitle}" />
         <meta name="twitter:description" content="${escapedDescription}" />
-        <meta name="twitter:image" content="${previewImage}" />
+        ${previewImage ? `<meta name="twitter:image" content="${previewImage}" />` : ''}
 
         <meta http-equiv="refresh" content="0;url=${escapedRedirectUrl}" />
         </head>

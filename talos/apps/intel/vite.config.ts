@@ -13,9 +13,12 @@ import { getDeployChannel } from '../../scripts/release-channel.js';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
 
 const target = process.env.BUILD_TARGET === 'r2' ? 'r2' : 'oss';
-const channel = process.env.DEPLOY_CHANNEL === 'beta' ? 'beta' : 'prod';
+const channel = getDeployChannel();
 const talos = resolve(import.meta.dirname, '../..');
 const fontAssetPattern = /\.(?:woff2?|otf|ttf)$/i;
+const siteUrl = target === 'oss'
+  ? (channel === 'beta' ? 'https://beta.opendfieldmap.cn' : 'https://opendfieldmap.cn')
+  : (channel === 'beta' ? 'https://beta.opendfieldmap.org' : 'https://opendfieldmap.org');
 const htmlMetadata = target === 'oss'
   ? {
       lang: 'zh-CN',
@@ -24,7 +27,7 @@ const htmlMetadata = target === 'oss'
     }
   : {
       lang: 'en',
-      title: 'Intel Archive - Open Endfieldmap',
+      title: 'Intel Archive - Open Endfield Map',
       description: 'Track Intel Archive collection progress, acquisition methods, and map locations in Arknights: Endfield.',
     };
 
@@ -33,10 +36,14 @@ const intelHtmlMetadataPlugin = (): import('vite').Plugin => ({
   transformIndexHtml: {
     order: 'pre',
     handler(html) {
-      return html
-        .replace('%INTEL_HTML_LANG%', htmlMetadata.lang)
-        .replace('%INTEL_PAGE_TITLE%', htmlMetadata.title)
-        .replace('%INTEL_PAGE_DESCRIPTION%', htmlMetadata.description);
+      const pairs: Array<[string, string]> = [
+        ['%INTEL_HTML_LANG%', htmlMetadata.lang],
+        ['%INTEL_PAGE_TITLE%', htmlMetadata.title],
+        ['%INTEL_PAGE_DESCRIPTION%', htmlMetadata.description],
+        ['%INTEL_PAGE_URL%', `${siteUrl}/intel/`],
+        ['%INTEL_OG_IMAGE%', `${siteUrl}/og_preview.jpg`],
+      ];
+      return pairs.reduce((result, [token, value]) => result.split(token).join(value), html);
     },
   },
 });
@@ -107,6 +114,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         minify: building,
         inject: {
           data: {
+            isBeta: channel === 'beta',
             cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
             preconnectGoogleFonts: !building || target === 'r2',
           },
