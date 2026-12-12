@@ -44,6 +44,16 @@ it('rejects invalid files, unrelated scenes and empty tracks', async () => {
     await expect(saveTrack({ ...track, anchors: [] })).rejects.toThrow(/锚点/);
 });
 
+it('round-trips an optional tolerance without silently enabling it for older takes', () => {
+    const parse = (tolerance?: unknown) =>
+        parseTrack(JSON.stringify({ ...track, tolerance }), track.scene);
+    expect(parse().tolerance).toBeUndefined();
+    expect(parse(0).tolerance).toBe(0);
+    expect(parse(1.6).tolerance).toBe(1.6);
+    for (const invalid of [-1, 21, '2', null])
+        expect(() => parse(invalid)).toThrow(/容差/);
+});
+
 it('checks every pose and segment before loading a track', () => {
     const [first, second] = track.anchors;
     const invalid = (patch: object) =>

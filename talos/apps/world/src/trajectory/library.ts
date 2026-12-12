@@ -2,7 +2,12 @@ import { record, vector } from '@/services/noclip/types';
 import type { Anchor } from './motion';
 
 export type Entry = { id: string; name: string };
-export type Track = Entry & { scene: string; anchors: Anchor[] };
+export type Track = Entry & {
+    scene: string;
+    anchors: Anchor[];
+    tolerance?: number;
+};
+export const maxTolerance = 20;
 
 const bounded = (value: unknown, min: number, max: number): value is number =>
     typeof value === 'number' && value >= min && value <= max;
@@ -36,7 +41,9 @@ function validate(value: unknown, scene: string, id: string): Track {
     if (!record(value) || typeof value.scene !== 'string' || !scene || !id)
         throw new Error('轨迹格式无效');
     if (value.scene !== scene) throw new Error('轨迹与当前场景不匹配');
-    const { name, anchors } = value;
+    const { name, anchors, tolerance } = value;
+    if (tolerance !== undefined && !bounded(tolerance, 0, maxTolerance))
+        throw new Error('锚点容差超出范围');
     if (typeof name !== 'string' || !name.trim() || name.length > 80)
         throw new Error('轨迹名称需为 1 至 80 个字符');
     if (
@@ -45,7 +52,7 @@ function validate(value: unknown, scene: string, id: string): Track {
         !anchors.every(validAnchor)
     )
         throw new Error('轨迹缺少锚点或镜头参数无效');
-    return { id, name, scene, anchors };
+    return { id, name, scene, anchors, tolerance };
 }
 
 export function parseTrack(json: string, scene: string): Track {
@@ -72,7 +79,8 @@ async function transaction(
                 });
                 store.createIndex('names', ['scene', 'name']);
             };
-            open.onerror = () => reject(open.error ?? new Error('打开轨迹库失败'));
+            open.onerror = () =>
+                reject(open.error ?? new Error('打开轨迹库失败'));
             open.onsuccess = () => resolve(open.result);
         });
         try {
@@ -80,7 +88,8 @@ async function transaction(
                 const tx = db.transaction('tracks', mode);
                 // A successful put can still be rolled back at commit (e.g. quota).
                 tx.oncomplete = () => resolve();
-                tx.onabort = () => reject(tx.error ?? new Error('轨迹操作中止'));
+                tx.onabort = () =>
+                    reject(tx.error ?? new Error('轨迹操作中止'));
                 run(tx.objectStore('tracks'));
             });
         } finally {

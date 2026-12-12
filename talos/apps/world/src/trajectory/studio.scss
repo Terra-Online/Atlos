@@ -6,6 +6,17 @@
 }
 
 .world-panel.trajectory-panel {
+    .track-tolerance {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) 54px;
+        gap: 10px;
+        align-items: center;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        output {
+            text-align: end;
+        }
+    }
     .panel-body:not([hidden]) {
         display: grid;
         gap: 10px;

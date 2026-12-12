@@ -22,7 +22,7 @@ import {
 import IconButton from '@/component/button/IconButton';
 import { Panel } from '../panel';
 import { AnchorEditor } from './editor';
-import type { Track } from './library';
+import { maxTolerance, type Track } from './library';
 import { anchor, compile, snapshot, type Anchor } from './motion';
 import { TrajectoryOverlay } from './overlay';
 import { overview } from './timeline';
@@ -40,6 +40,7 @@ function draft(scene: string): Track {
         name:
             '轨迹 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false }),
         anchors: [],
+        tolerance: 2,
     };
 }
 
@@ -75,12 +76,15 @@ export default function Studio({
     const [selected, setSelected] = useState(0);
     const [settings, setSettings] = useState(false);
     const [follow, setFollow] = useState(false);
-    const { anchors } = track;
+    const { anchors, tolerance = 0 } = track;
     const dirty = track !== saved && (!!anchors.length || !!saved);
-    const motion = useMemo(() => compile(anchors), [anchors]);
+    const motion = useMemo(
+        () => compile(anchors, tolerance),
+        [anchors, tolerance],
+    );
     const preview = mode === '预览' || mode === '编辑';
     const timeline = useTimeline(viewer, motion, mode === '回放', (frames) => {
-        setTrack({ ...track, anchors: frames });
+        setTrack({ ...track, anchors: frames, tolerance: 0 });
         setSelected(0);
     });
     const { taking, playing, time } = timeline;
@@ -112,7 +116,12 @@ export default function Studio({
         setSelected(0);
         setMode(next ? '预览' : '录制');
         if (next)
-            overview(viewer, next.anchors, compile(next.anchors), panelRoot);
+            overview(
+                viewer,
+                next.anchors,
+                compile(next.anchors, next.tolerance),
+                panelRoot,
+            );
     }
 
     function change(values: Anchor[], index: number) {
@@ -369,16 +378,39 @@ export default function Studio({
                 </>
             )}
             {mode === '编辑' && anchors.length > 0 && (
-                <AnchorEditor
-                    anchors={anchors}
-                    selected={selected}
-                    onSelect={select}
-                    onChange={change}
-                    capture={() => snapshot(viewer.camera)}
-                    onView={(index) =>
-                        viewer.cutCamera(motion.sample(motion.times[index]))
-                    }
-                />
+                <>
+                    <label className='track-tolerance'>
+                        锚点容差
+                        <input
+                            type='range'
+                            aria-label='锚点容差'
+                            min={0}
+                            max={maxTolerance}
+                            step={0.1}
+                            value={tolerance}
+                            onChange={(event) =>
+                                setTrack({
+                                    ...track,
+                                    tolerance:
+                                        event.currentTarget.valueAsNumber,
+                                })
+                            }
+                        />
+                        <output>
+                            {tolerance ? tolerance.toFixed(1) + ' m' : '精确'}
+                        </output>
+                    </label>
+                    <AnchorEditor
+                        anchors={anchors}
+                        selected={selected}
+                        onSelect={select}
+                        onChange={change}
+                        capture={() => snapshot(viewer.camera)}
+                        onView={(index) =>
+                            viewer.cutCamera(motion.sample(motion.times[index]))
+                        }
+                    />
+                </>
             )}
         </Panel>
     );

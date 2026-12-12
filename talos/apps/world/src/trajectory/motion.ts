@@ -26,6 +26,7 @@ export type Anchor = Pose & { segment: Segment };
 export type Motion = {
     duration: number;
     times: number[];
+    smoothed: boolean;
     sample: (seconds: number) => Pose;
 };
 
@@ -145,8 +146,18 @@ function facing(position: Vec3, center: Vec3 | undefined, fallback: Pose) {
     };
 }
 
-/** Compile once per edit. Sampling seeks directly, including in long frame-by-frame takes. */
-export function compile(anchors: readonly Anchor[]): Motion {
+// Four-point Gauss-Legendre integration on each side of a knot. Splitting at
+// the knots avoids moving a velocity jump to the filter's individual taps.
+const quadrature = [
+    [-0.8611363115940526, 0.3478548451374538],
+    [-0.3399810435848563, 0.6521451548625461],
+    [0.3399810435848563, 0.6521451548625461],
+    [0.8611363115940526, 0.3478548451374538],
+];
+
+/** Tolerance is the maximum displacement in metres from the original motion.
+ * Zero bypasses filtering, in particular for frame-by-frame recordings. */
+export function compile(anchors: readonly Anchor[], tolerance = 0): Motion {
     let duration = 0;
     const times = anchors.map(({ segment }, i) => {
         const start = duration;
@@ -154,15 +165,7 @@ export function compile(anchors: readonly Anchor[]): Motion {
         return start;
     });
 
-    function sample(seconds: number): Pose {
-        if (!anchors.length) throw new RangeError('Empty camera trajectory');
-        let i = 0;
-        let high = anchors.length;
-        while (i + 1 < high) {
-            const mid = (i + high) >>> 1;
-            if (times[mid] <= seconds) i = mid;
-            else high = mid;
-        }
+    function poseAt(i: number, seconds: number): Pose {
         const a = anchors[i];
         const b = anchors[i + 1];
         const center = target(a, b);
@@ -195,5 +198,133 @@ export function compile(anchors: readonly Anchor[]): Motion {
             fovY,
         };
     }
-    return { duration, times, sample };
+
+    // Average the original motion over a symmetric time window. The parabolic
+    // weight vanishes at both ends and preserves uniform travel exactly.
+    function blend(i: number, time: number, width: number, base: Pose): Pose {
+        const position: Vec3 = [0, 0, 0];
+        let yaw = 0,
+            pitch = 0,
+            fovY = 0;
+        function integrate(segment: number, left: number, right: number) {
+            if (right <= left) return;
+            const half = (right - left) / 2;
+            for (const [node, weight] of quadrature) {
+                const u = left + (1 + node) * half;
+                const w = weight * half * 0.75 * (1 - u * u);
+                const p = poseAt(segment, time + u * width);
+                for (let k = 0; k < 3; k++) position[k] += w * p.position[k];
+                yaw += w * shortest(p.yaw - base.yaw);
+                pitch += w * (p.pitch - base.pitch);
+                fovY += w * (p.fovY - base.fovY);
+            }
+        }
+        const left = Math.max(-1, (times[i] - time) / width);
+        const right = Math.min(1, (times[i + 1] - time) / width);
+        integrate(i - 1, -1, left);
+        integrate(i, left, right);
+        integrate(i + 1, right, 1);
+        return {
+            position,
+            yaw: base.yaw + yaw,
+            pitch: base.pitch + pitch,
+            fovY: base.fovY + fovY,
+        };
+    }
+
+    function span(i: number) {
+        const { segment, position, yaw, pitch, fovY } = anchors[i];
+        const next = anchors[i + 1];
+        if (
+            segment.path === 'line' &&
+            yaw === next.yaw &&
+            pitch === next.pitch &&
+            fovY === next.fovY &&
+            position.every((v, k) => v === next.position[k])
+        )
+            return 0;
+        // Limit the angle inside a window so a tight orbit cannot collapse.
+        if (segment.path === 'orbit')
+            return (
+                (segment.duration * 0.08) / (Math.abs(segment.turns ?? 1) + 0.5)
+            );
+        return segment.duration * 0.85;
+    }
+
+    const softLimit = tolerance * 0.85;
+    const widths =
+        tolerance > 0
+            ? anchors.map(({ position }, i) => {
+                  if (!i || i === anchors.length - 1) return 0;
+                  let width = Math.min(span(i - 1), span(i));
+                  // Tight corners need a shorter transition than nearly straight runs.
+                  for (let attempt = 0; width > 0 && attempt < 16; attempt++) {
+                      const p = blend(i, times[i], width, anchors[i]).position;
+                      const offset = Math.hypot(
+                          p[0] - position[0],
+                          p[1] - position[1],
+                          p[2] - position[2],
+                      );
+                      if (offset <= softLimit) return width;
+                      width *= Math.min(0.9, Math.sqrt(softLimit / offset));
+                  }
+                  return 0;
+              })
+            : null;
+
+    function sample(seconds: number): Pose {
+        if (!anchors.length) throw new RangeError('Empty camera trajectory');
+        let i = 0;
+        let high = anchors.length;
+        while (i + 1 < high) {
+            const mid = (i + high) >>> 1;
+            if (times[mid] <= seconds) i = mid;
+            else high = mid;
+        }
+        if (!widths || seconds <= 0 || seconds >= duration)
+            return poseAt(i, seconds);
+        const t = (seconds - times[i]) / anchors[i].segment.duration;
+        // smoothstep has zero slope at knots. With span <= 0.85 * duration
+        // the window can reach only the two immediately adjacent segments.
+        const width = mix(widths[i], widths[i + 1], ease('smooth', t));
+        if (width <= 0) return poseAt(i, seconds);
+        const base = poseAt(i, seconds);
+        const pose = blend(i, seconds, width, base);
+        // A curved segment can bow further between knots. Approach the bound
+        // smoothly, leaving the knot velocities untouched.
+        const original = base.position;
+        const p = pose.position;
+        const offset = Math.hypot(
+            p[0] - original[0],
+            p[1] - original[1],
+            p[2] - original[2],
+        );
+        if (offset > softLimit) {
+            const margin = tolerance - softLimit;
+            const ratio =
+                (softLimit +
+                    margin * Math.tanh((offset - softLimit) / margin)) /
+                offset;
+            for (let k = 0; k < 3; k++) p[k] = mix(original[k], p[k], ratio);
+        }
+
+        // Keep an orbit's subject locked. Ease the adjacent free shot towards
+        // the same direction before entering (and away from it after leaving).
+        const lock = target(anchors[i], anchors[i + 1]);
+        const before = target(anchors[i - 1], anchors[i]);
+        const after = target(anchors[i + 1], anchors[i + 2]);
+        const neighbor = t < 0.5 ? before : after;
+        const center = lock ?? neighbor;
+        if (center) {
+            // Where two locked shots change subjects, keep the filtered
+            // direction at the handoff and reacquire the new subject gradually.
+            const edge = ease('smooth', Math.abs(t * 2 - 1));
+            const weight = lock ? (neighbor ? 1 - edge : 1) : edge;
+            const aim = facing(p, center, pose);
+            pose.yaw += weight * shortest(aim.yaw - pose.yaw);
+            pose.pitch = mix(pose.pitch, aim.pitch, weight);
+        }
+        return pose;
+    }
+    return { duration, times, sample, smoothed: !!widths?.some((w) => w > 0) };
 }

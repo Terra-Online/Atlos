@@ -40,18 +40,17 @@ function trace(anchors: readonly Anchor[], motion: Motion) {
             budget,
             path === 'orbit'
                 ? 64 * (1 + Math.abs(turns ?? 1))
-                : path === 'line' && easing === 'linear'
+                : !motion.smoothed && path === 'line' && easing === 'linear'
                   ? 1
                   : 32,
         );
         const start = motion.times[index];
         const dt = (motion.times[next] - start) / steps;
-        let a = anchors[index].position;
+        let a = motion.sample(start).position;
         for (let i = 1; i <= steps; i++) {
-            const b =
-                i === steps
-                    ? anchors[next].position
-                    : motion.sample(start + i * dt).position;
+            const b = motion.sample(
+                i === steps ? motion.times[next] : start + i * dt,
+            ).position;
             const distance = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
             if (distance > 0)
                 lines.push({
