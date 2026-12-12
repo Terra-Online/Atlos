@@ -33,8 +33,8 @@ export function routeStyle(segment: Segment & { validation?: 'unverified' | 'ver
 }
 
 /** Project runs into NDC with separate CSS-pixel phases for dashes and the glow. */
-export function projectLines(
-    segments: Segment[],
+export function projectLines<T extends Pick<Segment, 'points'>>(
+    segments: T[],
     camera: Pick<
         Viewer['camera'],
         'position' | 'near' | 'fovY' | 'right' | 'up' | 'forward'
@@ -42,7 +42,7 @@ export function projectLines(
     width: number,
     height: number,
     pixelRatio: number,
-    color?: (segment: Segment) => number[],
+    color?: (segment: T) => number[],
     blendColors = false,
 ): Float32Array {
     const count = segments.reduce(

@@ -1,0 +1,130 @@
+.host-panel:has(.trajectory-panel) {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.world-panel.trajectory-panel {
+    .panel-body:not([hidden]) {
+        display: grid;
+        gap: 10px;
+    }
+    svg {
+        width: 16px;
+        height: 16px;
+        flex: none;
+    }
+    button:not(.world-panel-heading) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 4px;
+        min-width: 30px;
+        min-height: 30px;
+        white-space: nowrap;
+        &[aria-pressed='true'] {
+            background: #ffe5c4;
+            border-color: #e18625;
+            color: #873b00;
+        }
+        &.track-primary {
+            background: #ffaf48;
+            border-color: #f5a639;
+            color: #2b2117;
+            font-weight: 600;
+            &:hover:not(:disabled) {
+                background: #ffc470;
+            }
+        }
+    }
+    .track-tools {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) repeat(3, 32px);
+        gap: 6px;
+        padding: 0;
+        margin: 0;
+        input[type='text'] {
+            min-width: 0;
+            background: rgb(255 255 255 / 72%);
+            color: var(--text);
+            border: 1px solid var(--panel-border);
+            border-radius: 5px;
+            padding: 4px 9px;
+        }
+        .track-save {
+            grid-column: span 2;
+        }
+    }
+    .track-tools select,
+    .track-transport select {
+        padding-inline: 5px;
+    }
+    .track-modes,
+    .track-summary,
+    .track-legend,
+    .track-transport {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        font-variant-numeric: tabular-nums;
+    }
+    .track-modes button {
+        flex: 1;
+    }
+    .track-summary {
+        font-size: 12px;
+        color: var(--muted);
+    }
+    .track-legend {
+        gap: 16px;
+        > div {
+            flex: 1;
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            padding-top: 6px;
+            background: linear-gradient(90deg, #ff453a, #ffd23f 35%, #20da77)
+                top / 100% 4px no-repeat;
+        }
+    }
+    .track-transport {
+        button {
+            flex: 1;
+        }
+        select {
+            width: 76px;
+        }
+    }
+    .track-live,
+    [role='alert'] {
+        align-self: center;
+        color: #ab251c;
+        font-variant-numeric: tabular-nums;
+    }
+}
+
+@media (width <= 720px) {
+    .viewer-app.hosted-viewer:has(.trajectory-panel) {
+        --timeline-dock: 0.55;
+
+        &:has(.trajectory-overlay) .oem-minimap {
+            visibility: hidden;
+        }
+        .dock.right {
+            top: auto;
+            bottom: 8px;
+            width: min(352px, calc(100% - 60px));
+            padding: 6px 10px;
+            max-height: min(
+                calc(var(--timeline-dock) * 100%),
+                calc(100% - 90px)
+            );
+        }
+        .dock.bottom {
+            display: none;
+        }
+    }
+}

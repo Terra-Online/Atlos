@@ -1,0 +1,31 @@
+diff --git a/packages/viewer/src/viewer/viewer.ts b/packages/viewer/src/viewer/viewer.ts
+--- a/packages/viewer/src/viewer/viewer.ts
++++ b/packages/viewer/src/viewer/viewer.ts
+@@ -88,6 +88,17 @@
+ 	subscribeCamera(listener: () => void): () => void {
+ 		this.#cameraListeners.add(listener);
+ 		return () => this.#cameraListeners.delete(listener);
+ 	}
+ 
++	/** Host timeline, after free flight but before streaming and rendering. Return true after moving the camera. */
++	cameraFrame: ((time: number) => boolean) | null = null;
++
++	/** Discontinuous jumps, unlike timeline samples, invalidate temporal history. */
++	cutCamera(pose: CameraPose & { fovY: number }): void {
++		this.controls.cancelFlight();
++		this.camera.fovY = pose.fovY;
++		this.#setPose(pose);
++		this.#dirty = true;
++	}
++
+ 	setCompanion(controls: readonly CompanionControl[], missions: readonly MissionInfo[]): void {
+@@ -988,7 +999,8 @@
+ 		const traversal = this.#traversal;
+ 
+ 		this.controls.groundHeight = this.groundHeight;
+-		const moved = this.controls.update(dt) || this.#settleFirstPose();
++		const input = this.controls.update(dt) || this.#settleFirstPose();
++		const moved = this.cameraFrame?.(time) || input;
+ 		if (moved) {
+ 			for (const listener of this.#cameraListeners) {
+ 				listener();

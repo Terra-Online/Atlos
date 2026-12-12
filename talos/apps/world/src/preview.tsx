@@ -35,6 +35,8 @@ import {
     useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { Clapperboard } from 'lucide-react';
+import type { StudioHandle } from './trajectory/studio';
 
 import { type Viewer } from '@endfield-noclip/viewer/host';
 
@@ -47,6 +49,7 @@ import { PointConditions } from './point-conditions.tsx';
 import { TargetMarker } from './target-marker.tsx';
 import { readView, writeView, displayOptions } from './view-storage';
 
+const Studio = lazy(() => import('./trajectory/studio'));
 const NearestRoute = import.meta.env.DEV
     ? lazy(() => import('./nearest-route'))
     : null;
@@ -60,11 +63,15 @@ export const Preview = ({
     viewer,
     launch,
     panelRoot,
+    onSettings,
 }: {
     viewer: Viewer;
     launch: Launch;
     panelRoot: HTMLElement | null;
+    onSettings?: (shown: boolean) => void;
 }) => {
+    const [studioOpen, setStudioOpen] = useState(false);
+    const studio = useRef<StudioHandle>(null);
     const planRoute = useRef(
         import.meta.env.DEV &&
             new URL(location.href).searchParams.get('planRoute') === 'nearest',
@@ -522,6 +529,7 @@ export const Preview = ({
             }
         };
         const request = (next: Request) => {
+            if (studio.current && !studio.current.close()) return;
             resume = null;
             framing?.abort();
             desired = next;
@@ -602,13 +610,14 @@ export const Preview = ({
         });
         const auto = window.setInterval(() => {
             if (
+                studio.current ||
                 !navigation ||
                 !selected ||
                 busy ||
                 desired ||
                 viewer.controls.flying
             ) {
-                if (viewer.controls.flying) anchor = null;
+                if (viewer.controls.flying || studio.current) anchor = null;
                 crossing.reset();
                 return;
             }
@@ -651,6 +660,28 @@ export const Preview = ({
     }, [viewer, launch, reply, apply]);
     return (
         <>
+            {onSettings && panelRoot && !planRoute.current && !loading &&
+                viewer.scene && !(import.meta.env.DEV && new URL(location.href).searchParams.has('benchmark')) && (
+                studioOpen ? (
+                    <Suspense fallback={null}>
+                        <Studio
+                            ref={studio}
+                            viewer={viewer}
+                            scene={viewer.scene.pkg.manifest.scene.id}
+                            panelRoot={panelRoot}
+                            onClose={() => setStudioOpen(false)}
+                            onSettings={onSettings}
+                        />
+                    </Suspense>
+                ) : (
+                    <button
+                        className='trajectory-launch'
+                        onClick={() => setStudioOpen(true)}
+                    >
+                        <Clapperboard size={17} /> 相机轨迹
+                    </button>
+                )
+            )}
             <Regions
                 {...area}
                 preparing={loading ? area.region : null}

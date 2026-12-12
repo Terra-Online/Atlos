@@ -1,4 +1,4 @@
-import { StrictMode, lazy, Suspense } from 'react';
+import { StrictMode, lazy, Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ViewerApp, PanelProvider } from '@endfield-noclip/viewer/host';
 import '@endfield-noclip/viewer/style.css';
@@ -7,15 +7,46 @@ import './style.scss';
 import './preview.css';
 import { i18nInitPromise } from '@/locale';
 import { Preview } from './preview';
-import { readLaunch } from './route';
+import { readLaunch, type Launch } from './route';
+import { Panel } from './panel';
 
 const BenchmarkRoute =
     import.meta.env.DEV && new URL(location.href).searchParams.has('benchmark')
         ? lazy(() => import('./route-inspection'))
         : null;
 
-// Temporarily hide the viewer and point panels during route validation.
 const HiddenPanel = () => null;
+
+function World({ launch }: { launch: Launch }) {
+    const [settings, showSettings] = useState(false);
+    return (
+        <PanelProvider component={settings ? Panel : HiddenPanel}>
+            <ViewerApp
+                filtersUrl={
+                    import.meta.env.VITE_WORLD_FILTERS_URL as string | undefined
+                }
+                overlay={(viewer, panelRoot) => (
+                    <>
+                        <Preview
+                            viewer={viewer}
+                            launch={launch}
+                            panelRoot={panelRoot}
+                            onSettings={showSettings}
+                        />
+                        {BenchmarkRoute && (
+                            <Suspense fallback={null}>
+                                <BenchmarkRoute
+                                    viewer={viewer}
+                                    panelRoot={panelRoot}
+                                />
+                            </Suspense>
+                        )}
+                    </>
+                )}
+            />
+        </PanelProvider>
+    );
+}
 
 const root = createRoot(document.getElementById('root')!);
 void i18nInitPromise.then(() => {
@@ -26,32 +57,7 @@ void i18nInitPromise.then(() => {
         );
         root.render(
             <StrictMode>
-                <PanelProvider component={HiddenPanel}>
-                    <ViewerApp
-                        filtersUrl={
-                            import.meta.env.VITE_WORLD_FILTERS_URL as
-                                | string
-                                | undefined
-                        }
-                        overlay={(viewer, panelRoot) => (
-                            <>
-                                <Preview
-                                    viewer={viewer}
-                                    launch={launch}
-                                    panelRoot={panelRoot}
-                                />
-                                {BenchmarkRoute && (
-                                    <Suspense fallback={null}>
-                                        <BenchmarkRoute
-                                            viewer={viewer}
-                                            panelRoot={panelRoot}
-                                        />
-                                    </Suspense>
-                                )}
-                            </>
-                        )}
-                    />
-                </PanelProvider>
+                <World launch={launch} />
             </StrictMode>,
         );
     } catch (error) {

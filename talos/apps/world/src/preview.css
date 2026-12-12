@@ -1,3 +1,23 @@
+.viewer-app .trajectory-launch {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 13px;
+    color: #26292b;
+    background: rgb(255 255 255 / 90%);
+    box-shadow: 0 2px 12px rgb(0 0 0 / 22%);
+}
+.trajectory-launch svg {
+    color: #be5700;
+}
+@media (width < 420px) {
+    .viewer-app .trajectory-launch {
+        top: 236px;
+    }
+}
 .oem-minimap {
     position: absolute;
     top: 8px;
