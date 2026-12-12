@@ -9,6 +9,14 @@ on:
       # - 'hotfix/*'         # 匹配所有 hotfix/ 开头的分支
       - "release/*" # 匹配所有 release/ 开头的分支
       - "v*" # 匹配所有 v 开头的版本分支
+    paths:
+      - '**'
+      - '!**/*.md'
+      - 'talos/src/**'
+      - '!.claude/**'
+      - '!.github/workflows/crowdin-*.yml'
+      - '!crowdin.yml'
+      - '!LICENSE*'
   pull_request:
     branches:
       - main
@@ -49,6 +57,7 @@ jobs:
         run: node scripts/tasks.mjs ci-build --source-only
 
       - name: Upload build artifacts
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: source-builds
@@ -68,22 +77,40 @@ jobs:
         id: prepare
         run: pnpm data prepare --source-only
       - name: Script tests
-        run: pnpm test --app scripts
-      - name: Main and Relink tests
+        run: exec node scripts/tasks.mjs test --app scripts
+      - name: Main, Relink and app tests
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: pnpm exec vitest run
-      - name: World tests
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: pnpm test --app world
+        env:
+          VITEST_MIN_FORKS: '1'
+          VITEST_MAX_FORKS: '1'
+        run: |
+          exec node --input-type=module <<'NODE'
+          import { createRunner, finishTasks, runCli } from './scripts/task-runner.mjs';
+          import { test } from './scripts/checks.mjs';
+
+          await runCli(async (signal) => {
+            const runner = createRunner({ signal });
+            // Keep one worker for the smaller suites alongside two for the root suite.
+            async function testApps() {
+              for (const app of ['world', 'intel', 'user-hub']) {
+                try {
+                  await test(runner, app);
+                } catch (error) {
+                  signal.throwIfAborted();
+                  console.error(error.message);
+                  process.exitCode = 1;
+                }
+              }
+            }
+            await finishTasks([
+              runner.run('pnpm', ['exec', 'vitest', 'run'], { VITEST_MAX_FORKS: '2' }),
+              testApps(),
+            ]);
+          });
+          NODE
       - name: Layers tests
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: pnpm test --app layers
-      - name: Intel tests
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: pnpm test --app intel
-      - name: User Hub tests
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        run: pnpm test --app user-hub
+        run: exec node scripts/tasks.mjs test --app layers
 
   # Preserve the existing required check name.
   build:
