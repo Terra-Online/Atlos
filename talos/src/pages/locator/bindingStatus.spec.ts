@@ -42,14 +42,18 @@ it('cancels the real status retry after its owner closes', async () => {
     expect(network).toHaveBeenCalledOnce();
 });
 
-it('preserves the real 401 error and requests session revalidation without retrying it', async () => {
-    network.mockResolvedValue(Response.json({ error: { code: 'SESSION_REQUIRED', message: 'Sign in' } }, { status: 401 }));
+it.each([
+    { status: 401, code: 'SESSION_REQUIRED', message: 'Sign in' },
+    { status: 409, code: 'ENDFIELD_BINDING_ACCOUNT_MISMATCH', message: 'Account changed' },
+])('preserves $code and requests session revalidation without retrying it', async ({ status, code, message }) => {
+    network.mockResolvedValue(Response.json({ error: { code, message } }, { status }));
     const revalidate = vi.fn(); window.addEventListener(SESSION_REVALIDATE_EVENT, revalidate);
     try {
         const failure = loadStatus(new AbortController().signal).catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(2400);
-        expect(await failure).toMatchObject({ status: 401, code: 'SESSION_REQUIRED', message: 'Sign in' });
         expect(network).toHaveBeenCalledOnce();
+        expect(await failure).toMatchObject({ status, code, message });
+        expect(new Headers(network.mock.calls[0][1]?.headers).get('x-oem-expected-uid')).toBe('current');
         expect(revalidate).toHaveBeenCalledOnce();
     } finally {
         window.removeEventListener(SESSION_REVALIDATE_EVENT, revalidate);

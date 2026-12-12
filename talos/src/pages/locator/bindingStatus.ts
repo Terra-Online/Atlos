@@ -1,5 +1,5 @@
 import { retryLoad } from '@/lib/async/retryLoad';
-import { getEFBindingStatus } from '@/services/endfield';
+import { getEFBindingStatus, isEFAccountMismatch } from '@/services/endfield';
 
 export const isBindingUnauthorized = (error: unknown): boolean =>
     typeof error === 'object' && error !== null && 'status' in error && error.status === 401;
@@ -8,8 +8,7 @@ export const isBindingUnauthorized = (error: unknown): boolean =>
 export const loadBindingStatus = (signal: AbortSignal) => retryLoad(getEFBindingStatus, {
     signal,
     onRetry: (error) => {
-        // Authentication needs a user action; retrying the same expired cookie
-        // would keep a dead session busy indefinitely.
-        if (isBindingUnauthorized(error)) throw error;
+        // Retrying an expired or replaced cookie cannot verify this binding.
+        if (isBindingUnauthorized(error) || isEFAccountMismatch(error)) throw error;
     },
 });

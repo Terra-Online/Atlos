@@ -153,12 +153,25 @@ it('sends versioned tracker, policy, official marks and role requests with their
     await client.refreshEFRoles();
     const paths = network.mock.calls.map(([url]) => typeof url === 'string' ? url : null);
     expect(paths[0]).toContain('/locator/position?binding=1&socket_ticket=1&expectedBindingVersion=5');
+    expect(new Headers(network.mock.calls[0][1]?.headers).get('x-oem-expected-uid')).toBe('a');
     expect(paths[1]).toContain('/sync/v1/official?expectedVersion=5');
     expect(paths[2]).toContain('/binding/v1/endfield/roles');
     for (const [, options] of network.mock.calls.slice(0, 3)) expect(options?.signal).toBe(signal);
     expect(paths[3]).toContain('/locator/agree-policy');
     expect(network.mock.calls[3][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ ...selection, serverId: '2' }) });
     expect(network.mock.calls[4][1]?.body).toBe('{}');
+});
+
+it('omits the owner header when a read has no local session', async () => {
+    auth.getState().clearSessionUser();
+    await client.getEFPosition();
+    await client.getEFBindingStatus();
+    await client.getEFBindingStatusFresh();
+    expect(network).toHaveBeenCalledTimes(3);
+    for (const [, options] of network.mock.calls) {
+        expect(new Headers(options?.headers).has('x-oem-expected-uid')).toBe(false);
+        expect(options?.credentials).toBe('include');
+    }
 });
 
 it('rejects malformed or future binding cache timestamps without changing the time of a read', () => {
