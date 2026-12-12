@@ -172,6 +172,40 @@ usually indicate a missing point/catalog binding. For route failures, check rout
 filenames, source-build identities and private config. Restart dev processes after
 replacing catalogs or route inputs.
 
+## Measure the standalone preview
+
+With ports 5173 and 5199 serving assets, build World against the chosen catalog
+and use Vite preview on 5176. Run the probe in a second terminal from `talos`.
+It needs the local Chrome installation and WebGPU.
+
+```sh
+VITE_WORLD_CATALOG_URL="http://127.0.0.1:5176/oem/$RELEASE_ID/index.json" \
+VITE_WORLD_FILTERS_URL="http://127.0.0.1:5199/packages/photo-filters.json" pnpm build --app world
+pnpm --filter @atlos/world exec vite preview --host 127.0.0.1 --port 5176 --strictPort --outDir ../../dist/world
+```
+
+```sh
+node scripts/bench-world-preview.mjs --url http://127.0.0.1:5176/0uQGf5a \
+  --out ../.local/research/world-flight --mbps 50 --rounds 3 --flight out --trim 23.3
+```
+
+Each round starts with an isolated 1440 × 920 Chrome context at DPR 1 and 30 ms
+latency. The warm visit retains HTTP and IndexedDB caches and clears the last
+camera pose. Use `--flight none` for opening alone, `out` for 60 seconds of
+upward then lateral movement, or `return` to reverse after 31 seconds.
+Use `--flight city` at the default speed from the Wuling link above for a separate one-minute
+flight around the waterfront. It steers at measured world coordinates and
+records the turn count. Part of this circuit revisits previously loaded areas.
+`--trim` adjusts the normal Ctrl+wheel speed control (default 40). Compare
+physical distance, height and end position since ground clearance affects speed.
+Free flight can pass through structures or leave the populated region. Inspect
+the 2 s and 5 s captures against the settled frame. Marker and draw counters
+alone cannot distinguish real scenery from temporary boxes. Compare distance,
+swap-chain frame intervals, transfer including cancelled requests and the
+post-flight download tail separately. HTTP totals include the Resource Timing
+estimate for worker responses missing from the page's CDP trace. Save each run
+in a different directory.
+
 ## Validate the changed boundary
 
 For World integration:

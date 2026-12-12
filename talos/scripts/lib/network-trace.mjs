@@ -3,7 +3,9 @@
 export function createNetworkTrace(session) {
     const current = new Map(),
         rows = [];
+    let start;
     session.on('Network.requestWillBeSent', (event) => {
+        start ??= event.timestamp;
         const previous = current.get(event.requestId);
         if (previous && event.redirectResponse) {
             previous.complete = true;
@@ -15,6 +17,8 @@ export function createNetworkTrace(session) {
         }
         const row = {
             url: event.request.url,
+            startMs: (event.timestamp - start) * 1000,
+            range: event.request.headers?.Range ?? event.request.headers?.range,
             bodyBytes: 0,
             transferBytes: null,
             observedTransferBytes: 0,
@@ -52,6 +56,7 @@ export function createNetworkTrace(session) {
         const row = current.get(event.requestId);
         if (!row) return;
         row.complete = true;
+        row.endMs = (event.timestamp - start) * 1000;
         row.transferBytes = event.encodedDataLength ?? null;
         row.observedTransferBytes =
             row.transferBytes ?? row.observedTransferBytes;
@@ -60,6 +65,7 @@ export function createNetworkTrace(session) {
         const row = current.get(event.requestId);
         if (!row) return;
         row.failed = true;
+        row.endMs = (event.timestamp - start) * 1000;
         row.error = event.errorText;
     });
     return { snapshot: () => rows.map((row) => ({ ...row })) };
