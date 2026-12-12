@@ -538,7 +538,7 @@
   "heatmap": {
     "title": "Mappa di calore della community",
     "contribute": "Includi le mie posizioni di gioco nella mappa di calore",
-    "contributionNote": "Questa impostazione vale per tutti i personaggi dell’account. La mappa pubblica mostra solo i dati aggregati delle attività.",
+    "contributionNote": "Quando inizierà la raccolta, questa opzione varrà per tutti i personaggi dell’account. Disattivandola si interrompono i nuovi contributi. I conteggi esistenti e i tag che evitano duplicati si conservano per sempre. Saranno pubblicati solo dati aggregati.",
     "hide": "Nascondi mappa di calore",
     "area": "Area della mappa di calore",
     "mainPillarOffice": "Ufficio della colonna principale",

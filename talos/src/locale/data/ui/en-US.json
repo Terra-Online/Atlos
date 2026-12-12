@@ -539,7 +539,7 @@
   "heatmap": {
     "title": "Community heatmap",
     "contribute": "Include my in-game locations in the heatmap",
-    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
     "hide": "Hide heatmap",
     "area": "Heatmap area",
     "mainPillarOffice": "Main Pillar Office",

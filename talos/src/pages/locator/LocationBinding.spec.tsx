@@ -1,5 +1,7 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useLocator } from '@/pages/map/useLocator';
+import { SESSION_REVALIDATE_EVENT } from '@/services/auth/sessionEvents';
 import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import { readEFTrackerConf } from '@/services/endfield';
 import { useAuthStore } from '@/store/auth';
@@ -145,6 +147,42 @@ it.each(['exchange-token', 'bind-role'])('stops when another tab changes the coo
     expect(useLocatorStore.getState().viewMode).toBe('off');
     expect(bound).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
+});
+
+it.each(['position', 'status'])('guards the first %s read if the cookie changes after binding', async (path) => {
+    const submit = deferred<Response>();
+    const revalidate = vi.fn(), bound = vi.fn();
+    const newer = { ...binding, roleId: 'elsewhere', bindingVersion: 2 };
+    network.mockResolvedValueOnce(Response.json(preference))
+        .mockResolvedValueOnce(Response.json({ flowId: 'single', roles: [role] }))
+        .mockReturnValueOnce(submit.promise)
+        .mockResolvedValueOnce(Response.json({ code: 'ENDFIELD_BINDING_ACCOUNT_MISMATCH' }, { status: 409 }));
+    window.addEventListener(SESSION_REVALIDATE_EVENT, revalidate);
+    try {
+        renderHook(() => useLocator(undefined, true));
+        render(<LocationBinding open onClose={vi.fn()} onBound={bound} />);
+        await enterToken();
+        await clickAndFlush(bind());
+        // A superseding selection forces a fresh status reconciliation instead of activation.
+        if (path === 'status') setCachedBinding(preference.uid, newer);
+        await reply(submit, { binding });
+        await act(() => vi.advanceTimersByTimeAsync(5000));
+        expect(network).toHaveBeenCalledTimes(4);
+        const [url, options] = network.mock.calls[3];
+        const target = new URL(url instanceof Request ? url.url : url);
+        expect(target.pathname).toBe(path === 'status' ? '/binding/v1/endfield/status' : '/locator/position');
+        expect(target.href).not.toContain(preference.uid);
+        expect(new Headers(options?.headers).get('x-oem-expected-uid')).toBe(preference.uid);
+        expect(revalidate).toHaveBeenCalledOnce();
+        expect(getCachedBinding(preference.uid).value).toEqual(path === 'status' ? newer : binding);
+        expect(useLocatorStore.getState()).toMatchObject({ viewMode: 'off', lastPosition: null, bindReq: 0, bannerKey: null });
+        if (path === 'status') {
+            expect(readEFTrackerConf()).toBeNull();
+            expect(bound).not.toHaveBeenCalled();
+        }
+    } finally {
+        window.removeEventListener(SESSION_REVALIDATE_EVENT, revalidate);
+    }
 });
 
 it('requires a new confirmation on reopen and ignores a late read from another account', async () => {

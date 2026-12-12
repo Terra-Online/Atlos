@@ -538,7 +538,7 @@
   "heatmap": {
     "title": "Carte thermique de la communauté",
     "contribute": "Inclure mes positions en jeu dans la carte thermique",
-    "contributionNote": "Ce réglage s’applique à tous les personnages de ce compte. La carte publique affiche uniquement des données d’activité agrégées.",
+    "contributionNote": "Lorsque la collecte commencera, ce réglage s’appliquera à tous les personnages du compte. Le désactiver arrêtera les nouvelles contributions. Les décomptes existants et les balises anti-doublons sont conservés indéfiniment. Seuls les totaux seront publiés.",
     "hide": "Masquer la carte thermique",
     "area": "Zone de la carte thermique",
     "mainPillarOffice": "Bureau du pilier principal",

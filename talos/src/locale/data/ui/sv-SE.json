@@ -538,7 +538,7 @@
   "heatmap": {
     "title": "Spelarnas värmekarta",
     "contribute": "Ta med mina positioner i spelet på värmekartan",
-    "contributionNote": "Inställningen gäller alla karaktärer på det här kontot. Den offentliga kartan visar bara sammanställda aktivitetsdata.",
+    "contributionNote": "När insamlingen börjar gäller inställningen alla karaktärer på kontot. Om du stänger av den stoppas nya bidrag. Befintliga antal och taggar som förhindrar dubbelräkning sparas permanent. Bara sammanställda uppgifter kommer att visas offentligt.",
     "hide": "Dölj värmekartan",
     "area": "Område på värmekartan",
     "mainPillarOffice": "Main Pillar Office",

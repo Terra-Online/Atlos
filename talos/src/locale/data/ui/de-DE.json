@@ -538,7 +538,7 @@
   "heatmap": {
     "title": "Community-Heatmap",
     "contribute": "Meine Positionen im Spiel in die Heatmap einbeziehen",
-    "contributionNote": "Diese Einstellung gilt für alle Charaktere dieses Kontos. Die öffentliche Karte zeigt nur zusammengefasste Aktivitäten.",
+    "contributionNote": "Sobald die Erfassung beginnt, gilt diese Einstellung für alle Charaktere des Kontos. Ausschalten stoppt künftige Beiträge. Bisherige Zählwerte und Kennungen gegen Doppelzählungen bleiben dauerhaft gespeichert. Veröffentlicht werden nur Summen.",
     "hide": "Heatmap ausblenden",
     "area": "Heatmap-Gebiet",
     "mainPillarOffice": "Hauptsäulen-Abteilung",

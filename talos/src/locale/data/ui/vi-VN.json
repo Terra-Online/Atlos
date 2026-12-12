@@ -538,7 +538,7 @@
   "heatmap": {
     "title": "Bản đồ nhiệt cộng đồng",
     "contribute": "Đóng góp vị trí trong trò chơi của tôi cho bản đồ nhiệt",
-    "contributionNote": "Cài đặt này áp dụng cho mọi nhân vật trong tài khoản này. Bản đồ công khai chỉ hiển thị dữ liệu hoạt động tổng hợp.",
+    "contributionNote": "Khi bắt đầu thu thập dữ liệu, cài đặt này sẽ áp dụng cho mọi nhân vật trong tài khoản. Tắt để ngừng đóng góp mới. Số liệu đã đếm và thẻ chống đếm trùng được lưu vĩnh viễn. Chỉ dữ liệu tổng hợp sẽ được công khai.",
     "hide": "Ẩn bản đồ nhiệt",
     "area": "Khu vực bản đồ nhiệt",
     "mainPillarOffice": "Trụ Sở Cột Chính",

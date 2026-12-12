@@ -538,7 +538,7 @@
   "heatmap": {
     "title": "Topluluk ısı haritası",
     "contribute": "Oyun içindeki konumlarımı ısı haritasına dahil et",
-    "contributionNote": "Bu ayar hesaptaki tüm karakterler için geçerlidir. Herkese açık haritada yalnızca toplu etkinlik verileri gösterilir.",
+    "contributionNote": "Veri toplama başladığında bu ayar hesaptaki tüm karakterler için geçerli olacak. Kapatırsanız yeni katkılar durur. Mevcut sayımlar ve çift sayımı önleyen etiketler kalıcı olarak saklanır. Yalnızca toplu veriler yayımlanacak.",
     "hide": "Isı haritasını gizle",
     "area": "Isı haritası bölgesi",
     "mainPillarOffice": "Main Pillar Office",

@@ -24,6 +24,16 @@ export function HeatmapContribution({ disabled = false, onReadyChange }: Props) 
     const [busy, setBusy] = useState(true);
     const [notice, setNotice] = useState('');
     const [attempt, setAttempt] = useState(0);
+    const feedback = useRef<HTMLDivElement>(null);
+    const revealFeedback = useRef(false);
+
+    // Only follow a save or retry started here. Initial and background reads
+    // must leave the user's place in the binding instructions alone.
+    useLayoutEffect(() => {
+        if (!revealFeedback.current) return;
+        feedback.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
+        if (!busy) revealFeedback.current = false;
+    }, [busy, notice]);
 
     const confirmed = busy || notice ? undefined : preference;
     const readyListener = useRef(onReadyChange);
@@ -75,11 +85,17 @@ export function HeatmapContribution({ disabled = false, onReadyChange }: Props) 
         };
     }, [attempt, captureOwner, uid]);
 
+    const retry = () => {
+        revealFeedback.current = true;
+        setAttempt((value) => value + 1);
+    };
+
     const update = async (enabled: boolean) => {
         const owner = captureOwner();
         if (!uid || disabled || !preference || request.current || !owner() || getHeatmapSave(uid)?.pending) return;
         const { save, pending } = startHeatmapSave(uid, enabled, preference.revision);
         request.current = save;
+        revealFeedback.current = true;
         const current = () => request.current === save && owner();
         onReadyChange?.(false);
         setBusy(true);
@@ -109,14 +125,16 @@ export function HeatmapContribution({ disabled = false, onReadyChange }: Props) 
 
     const label = t('heatmap.contribute');
     return <div className={styles.heatmapPreference} aria-busy={busy}>
-        {preference && <Trigger isActive={preference.enabled} onToggle={(enabled) => { void update(enabled); }} disabled={busy || disabled}
-            label={label} className={styles.featureTrigger} />}
-        <div role="status">
-            {!preference && `${label} · `}
-            {busy ? t('common.loading') : notice && t(notice)}
-            {!preference && !busy && <button type="button" onClick={() => setAttempt((value) => value + 1)}>
-                {t('common.reload')}
-            </button>}
+        <div ref={feedback} className={styles.heatmapFeedback}>
+            {preference && <Trigger isActive={preference.enabled} onToggle={(enabled) => { void update(enabled); }} disabled={busy || disabled}
+                label={label} className={styles.featureTrigger} />}
+            <div role="status">
+                {!preference && `${label} · `}
+                {busy ? t('common.loading') : notice && t(notice)}
+                {!preference && !busy && <button type="button" onClick={retry}>
+                    {t('common.reload')}
+                </button>}
+            </div>
         </div>
         <p>{t('heatmap.contributionNote')}</p>
     </div>;

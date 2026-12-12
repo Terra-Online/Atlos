@@ -538,7 +538,7 @@
   "heatmap": {
     "title": "Mapa de calor da comunidade",
     "contribute": "Incluir minhas posições no jogo no mapa de calor",
-    "contributionNote": "Esta configuração vale para todos os personagens desta conta. O mapa público mostra apenas dados agregados de atividade.",
+    "contributionNote": "Quando a coleta começar, esta opção valerá para todos os personagens da conta. Desativá-la interrompe novas contribuições. As contagens anteriores e as etiquetas que evitam duplicações são mantidas para sempre. Só serão publicados dados agregados.",
     "hide": "Ocultar mapa de calor",
     "area": "Área do mapa de calor",
     "mainPillarOffice": "Escritório do Pilar Principal",
