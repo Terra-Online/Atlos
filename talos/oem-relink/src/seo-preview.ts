@@ -28,8 +28,9 @@ export async function getSeoPointPreview(
         });
         const stream = compressed.pipeThrough(new DecompressionStream('gzip'));
         // The build generates this JSON from the point preview records.
-        shard = await new Response(stream).json<Record<string, SeoPointPreview>>();
+        const decoded: Record<string, SeoPointPreview> = await new Response(stream).json();
+        shard = decoded;
         decodedShards.set(key, shard);
     }
-    return Object.hasOwn(shard, token) ? shard[token] : null;
+    return Object.prototype.hasOwnProperty.call(shard, token) ? shard[token] : null;
 }
