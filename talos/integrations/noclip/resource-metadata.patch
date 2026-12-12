@@ -1,19 +1,10 @@
-diff --git a/packages/viewer/src/package/package-source.test.ts b/packages/viewer/src/package/package-source.test.ts
-index d1c65061..4b140ce5 100644
---- a/packages/viewer/src/package/package-source.test.ts
-+++ b/packages/viewer/src/package/package-source.test.ts
-@@ -3,7 +3,7 @@ import { it } from 'node:test';
- 
- import { CORE_ARCHIVE } from '@endfield-noclip/package-format/manifest';
- 
--import { fileListSource, PackageChangedError, parseByteRanges } from './package-source.ts';
-+import { fileListSource, httpSource, PackageChangedError, parseByteRanges } from './package-source.ts';
- 
- /** a file as a directory input lists it (Node's `File` has no `webkitRelativePath`) */
- const picked = (bytes: Uint8Array<ArrayBuffer>, name: string): File =>
-@@ -61,3 +61,62 @@ it('splits a multipart/byteranges body by its parts’ content ranges', () => {
- 	);
- 	assert.throws(() => parseByteRanges(body.subarray(0, body.length - 12).slice(), 'b'), /malformed/);
+diff --git a/apps/noclip/viewer/src/package/package-source.test.ts b/apps/noclip/viewer/src/package/package-source.test.ts
+index 0946005..e4dd872 100644
+--- a/apps/noclip/viewer/src/package/package-source.test.ts
++++ b/apps/noclip/viewer/src/package/package-source.test.ts
+@@ -78,3 +78,74 @@ it('reads adjacent misses once and keeps the aligned byte slices independently t
+ 	a.buffer.transfer();
+ 	assert.deepEqual([...b], [32, 33, 34]);
  });
 +
 +it('keeps injected transport metadata for multipart reads and their single-range fallback', async () => {
@@ -29,12 +20,13 @@ index d1c65061..4b140ce5 100644
 +				assert.equal(url.href, 'https://data.test/map02/shard.czar');
 +				const range = new Headers(init.headers).get('range');
 +				calls.push({ range, content: metadata?.content });
-+				if (range === 'bytes=0-1,4-5') {
++				// Leave more than one alignment gap so this exercises real multipart I/O.
++				if (range === 'bytes=0-1,32-33') {
 +					if (!multipart) {
-+						return new Response('abcdef');
++						return new Response('ab' + '.'.repeat(30) + 'ef');
 +					}
 +					return new Response(
-+						'--b\r\nContent-Range: bytes 0-1/6\r\n\r\nab\r\n--b\r\nContent-Range: bytes 4-5/6\r\n\r\nef\r\n--b--\r\n',
++						'--b\r\nContent-Range: bytes 0-1/34\r\n\r\nab\r\n--b\r\nContent-Range: bytes 32-33/34\r\n\r\nef\r\n--b--\r\n',
 +						{
 +							status: 206,
 +							headers: { 'content-type': 'multipart/byteranges; boundary=b' },
@@ -43,12 +35,12 @@ index d1c65061..4b140ce5 100644
 +				}
 +				return new Response(range === 'bytes=0-1' ? 'ab' : 'ef', {
 +					status: 206,
-+					headers: { 'content-range': range === 'bytes=0-1' ? 'bytes 0-1/6' : 'bytes 4-5/6' },
++					headers: { 'content-range': range === 'bytes=0-1' ? 'bytes 0-1/34' : 'bytes 32-33/34' },
 +				});
 +			});
 +			const parts = await source.readRanges('shard.czar', [
-+				{ offset: 0, length: 2, fileSize: 6, content: [{ kind: 'geometry', bytes: 2 }] },
-+				{ offset: 4, length: 2, fileSize: 6, content: [{ kind: 'texture', bytes: 2 }] },
++				{ offset: 0, length: 2, fileSize: 34, content: [{ kind: 'geometry', bytes: 2 }] },
++				{ offset: 32, length: 2, fileSize: 34, content: [{ kind: 'texture', bytes: 2 }] },
 +			]);
 +			assert.deepEqual(
 +				parts.map((bytes) => new TextDecoder().decode(bytes)),
@@ -66,6 +58,17 @@ index d1c65061..4b140ce5 100644
 +				);
 +			}
 +		}
++		const adjacent = httpSource('/packages/test/', async (_url, init, metadata) => {
++			assert.equal(new Headers(init.headers).get('range'), 'bytes=0-16');
++			assert.deepEqual(metadata?.content, [{ kind: 'geometry', bytes: 2 }, { kind: 'texture', bytes: 1 }]);
++			return new Response(new Uint8Array(17), { status: 206, headers: { 'content-range': 'bytes 0-16/17' } });
++		});
++		const ranges = [
++			{ offset: 0, length: 2, fileSize: 17, content: [{ kind: 'geometry', bytes: 2 }] },
++			{ offset: 16, length: 1, fileSize: 17, content: [{ kind: 'texture', bytes: 1 }] },
++		];
++		await adjacent.readRanges('shard.czar', ranges);
++		assert.equal(ranges[0].content.length, 1);
 +	} finally {
 +		if (previous) {
 +			Object.defineProperty(globalThis, 'location', previous);
@@ -74,11 +77,11 @@ index d1c65061..4b140ce5 100644
 +		}
 +	}
 +});
-diff --git a/packages/viewer/src/package/package-source.ts b/packages/viewer/src/package/package-source.ts
-index f1ac49d7..fd610630 100644
---- a/packages/viewer/src/package/package-source.ts
-+++ b/packages/viewer/src/package/package-source.ts
-@@ -44,6 +44,8 @@ export interface ByteRange {
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index e7be039..da9cddd 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -49,6 +49,8 @@ export interface ByteRange {
  	length: number;
  	/** the whole file's size in the opened package's manifest */
  	fileSize: number;
@@ -87,7 +90,11 @@ index f1ac49d7..fd610630 100644
  }
  
  /**
-@@ -145,10 +147,13 @@ export const parseByteRanges = (body: Uint8Array<ArrayBuffer>, boundary: string)
+@@ -151,13 +153,17 @@ const IMMUTABLE_ARCHIVE = new RegExp(
+ 
+ /**
+  * @param baseUrl the package directory's URL; a trailing slash is added if missing
++ * @param fetcher host transport for both whole files and byte ranges
   * @returns a source issuing one HTTP range request per read, or per several where the server answers
   *   multi-range requests
   */
@@ -104,7 +111,20 @@ index f1ac49d7..fd610630 100644
  		if (!response.ok) {
  			throw new Error(`${path}: HTTP ${response.status}`);
  		}
-@@ -172,12 +177,16 @@ export const httpSource = (baseUrl: string): PackageSource => {
+@@ -191,8 +197,11 @@ export const httpSource = (baseUrl: string): PackageSource => {
+ 					const last = spans.at(-1);
+ 					if (last && r.offset - (last.offset + last.length) < 16) {
+ 						last.length = r.offset + r.length - last.offset;
++						if (r.content) {
++							(last.content ??= []).push(...r.content);
++						}
+ 					} else {
+-						spans.push({ ...r });
++						spans.push({ ...r, content: r.content?.slice() });
+ 					}
+ 				}
+ 				const parts = await source.readRanges(path, spans, signal);
+@@ -210,12 +219,16 @@ export const httpSource = (baseUrl: string): PackageSource => {
  			if (multiRange === 'refused' || ranges.length < 2) {
  				return single();
  			}
@@ -126,7 +146,7 @@ index f1ac49d7..fd610630 100644
  				// from a server that has answered in parts, a failure is the network's
  				if (multiRange === 'answered' || signal?.aborted === true) {
  					throw err;
-@@ -216,11 +225,16 @@ export const httpSource = (baseUrl: string): PackageSource => {
+@@ -254,11 +267,16 @@ export const httpSource = (baseUrl: string): PackageSource => {
  				return part.bytes.slice(offset - part.offset, offset - part.offset + length);
  			});
  		},
@@ -148,24 +168,24 @@ index f1ac49d7..fd610630 100644
  			const bytes = new Uint8Array(await response.arrayBuffer());
  			const partial = response.status === 206;
  			// `bytes <first>-<last>/<size>`; the size may be `*` (unknown)
-diff --git a/packages/viewer/src/streaming/stream-manager.ts b/packages/viewer/src/streaming/stream-manager.ts
-index f030fc51..8e57d8ae 100644
---- a/packages/viewer/src/streaming/stream-manager.ts
-+++ b/packages/viewer/src/streaming/stream-manager.ts
-@@ -562,7 +562,15 @@ export class StreamManager {
- 		this.#package.source
- 			.readRanges(
- 				shard.path,
--				reads.map(({ start, end }) => ({ offset: start, length: end - start, fileSize: shard.archiveSize })),
-+				reads.map(({ start, end, members }) => ({
-+					offset: start,
-+					length: end - start,
-+					fileSize: shard.archiveSize,
-+					content: members.map((item) => {
-+						const range = this.#shardRange(item.blob);
-+						return { kind: RESIDENT_KINDS[item.kind] ?? 'other', bytes: range.end - range.start };
-+					}),
-+				})),
- 				request.abort.signal,
- 			)
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 54d0b11..44dc1f1 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -650,7 +650,15 @@ export class StreamManager {
+ 		this.#fetching += members.length;
+ 		this.#read(
+ 			shard,
+-			reads.map(({ start, end }) => ({ offset: start, length: end - start, fileSize: shard.archiveSize })),
++			reads.map(({ start, end, members }) => ({
++				offset: start,
++				length: end - start,
++				fileSize: shard.archiveSize,
++				content: members.map((item) => {
++					const range = this.#shardRange(item.blob);
++					return { kind: RESIDENT_KINDS[item.kind] ?? 'other', bytes: range.end - range.start };
++				}),
++			})),
+ 			request.abort.signal,
+ 		)
  			.then((parts) => {

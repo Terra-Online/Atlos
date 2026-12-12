@@ -7,7 +7,7 @@ import {
     isNavigation,
     matchesNavigation,
     type Navigation,
-} from '@endfield-noclip/package-format/navigation';
+} from '@endfield/noclip-format/navigation';
 import {
     Crossing,
     destinationAt,
@@ -23,8 +23,8 @@ import {
     type Companion,
     type Point,
     type PointView,
-} from '@endfield-noclip/package-format/oem';
-import { openTraversalPicks } from '@endfield-noclip/package-format/story';
+} from '@endfield/noclip-format/oem';
+import { openTraversalPicks } from '@endfield/noclip-format/story';
 
 import {
     lazy,
@@ -36,7 +36,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { type Viewer } from '@endfield-noclip/viewer/host';
+import { type Viewer } from '@endfield/noclip-viewer/host';
 
 import { createMinimap, type Sample } from './minimap';
 import { Regions } from './regions';

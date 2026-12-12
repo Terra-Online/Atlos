@@ -1,8 +1,8 @@
-import type { Point } from '@endfield-noclip/package-format/oem';
+import type { Point } from '@endfield/noclip-format/oem';
 
 import { useLayoutEffect, useRef } from 'react';
 
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 
 const dot = (a: readonly number[], b: readonly number[]) =>
     a.reduce((sum, v, i) => sum + v * b[i], 0);

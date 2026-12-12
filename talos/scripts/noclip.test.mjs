@@ -28,9 +28,15 @@ test('prepares reproducible source and rejects altered inputs or edited generate
         const output = path.join(root, '.cache/noclip/value.txt');
         assert.equal(await fs.readFile(output, 'utf8'), 'hosted\n');
         assert.equal(run().stdout, first.stdout);
-        const build = path.join(root, '.cache/noclip/packages/viewer/dist');
+        const build = path.join(root, '.cache/noclip/apps/noclip/viewer/dist');
         await fs.mkdir(build, { recursive: true });
         await fs.writeFile(path.join(build, 'index.html'), 'built viewer');
+        const local = ['out/releases', '.cache/install', 'apps/noclip/viewer/out'];
+        for (const name of local) {
+            const folder = path.join(root, '.cache/noclip', name);
+            await fs.mkdir(folder, { recursive: true });
+            await fs.writeFile(path.join(folder, 'asset'), name);
+        }
         assert.equal(run().stdout, first.stdout);
         await fs.appendFile(path.join(input, 'upstream.tar.gz'), 'tamper');
         assert.match(run().stderr, /checksum differs/);
@@ -43,6 +49,14 @@ test('prepares reproducible source and rejects altered inputs or edited generate
         await fs.writeFile(path.join(input, 'local.patch'), patch.replace('-upstream', '-wrong baseline'));
         assert.notEqual(run().status, 0);
         assert.equal(await fs.readFile(output, 'utf8'), 'hosted\n');
+        await fs.writeFile(path.join(input, 'local.patch'), patch.replace('+hosted', '+updated'));
+        const updated = run();
+        assert.equal(updated.status, 0, updated.stderr);
+        assert.equal(await fs.readFile(output, 'utf8'), 'updated\n');
+        for (const name of local) {
+            assert.equal(await fs.readFile(path.join(root, '.cache/noclip', name, 'asset'), 'utf8'), name);
+        }
+        assert.equal(run().stdout, updated.stdout);
     } finally {
         await fs.rm(root, { recursive: true, force: true });
     }

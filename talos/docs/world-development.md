@@ -50,14 +50,14 @@ Initialize the private config using compatible local key sources:
 
 ```sh
 cd "$NOCLIP"
-node packages/extractor/src/cli.ts init --game "$CLIENT" \
+node packages/cli/src/cli.ts init --game "$CLIENT" \
   --keys-from /absolute/path/Endfield-map-extractor \
   --keys-from /absolute/path/AnimeStudio \
   --config "$GAME_CONFIG"
 ```
 
 Resolve key, file and build errors before exporting. For accepted key-source layouts,
-read generated `talos/.cache/noclip/docs/extraction.md` after preparation.
+read generated `talos/.cache/noclip/docs/datamining.md` after preparation.
 
 ## Export and verify a release
 
@@ -67,10 +67,10 @@ Use the patched CLI. A full OEM catalog requires all seven complete scenes;
 ```sh
 cd "$NOCLIP"
 for scene in map01 map02 indie_dg005 indie_dg007 indie_dg016 base01_lv001 dung01_wrdg001; do
-  node packages/extractor/src/cli.ts pack "$scene" --config "$GAME_CONFIG" \
+  node apps/noclip/packer/src/cli.ts pack "$scene" --config "$GAME_CONFIG" \
     -o "$DATA/packages/$scene" || break
 done
-node packages/extractor/src/cli.ts oem --config "$GAME_CONFIG" --atlos "$TALOS" \
+node apps/noclip/packer/src/cli.ts oem --config "$GAME_CONFIG" --atlos "$TALOS" \
   --packages "$DATA/packages" -o "$DATA/releases"
 ```
 
@@ -80,7 +80,7 @@ directory name, then verify it:
 
 ```sh
 export RELEASE_ID=REPLACE_WITH_EXPORTED_RELEASE_ID
-node packages/extractor/src/cli.ts oem-check "$DATA/releases/$RELEASE_ID"
+node apps/noclip/packer/src/cli.ts oem-check "$DATA/releases/$RELEASE_ID"
 ```
 
 For preview alone, that verified release is enough. Route planning additionally
@@ -97,13 +97,13 @@ For each scene under investigation, export source inputs, then import the
 selected navigation state:
 
 ```sh
-node packages/extractor/src/cli.ts travel-points --config "$GAME_CONFIG" -o "$DATA/routing/travel-points.json"
-node packages/extractor/src/cli.ts movement-settings --config "$GAME_CONFIG" -o "$DATA/routing/movement-settings-current.json"
+node apps/noclip/packer/src/cli.ts travel-points --config "$GAME_CONFIG" -o "$DATA/routing/travel-points.json"
+node apps/noclip/packer/src/cli.ts movement-settings --config "$GAME_CONFIG" -o "$DATA/routing/movement-settings-current.json"
 export SCENE=map02
-node packages/extractor/src/cli.ts navmesh "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-navigation.json"
-node packages/extractor/src/cli.ts air-walls "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-walls.json"
-node packages/extractor/src/cli.ts interaction-points "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-interaction-points.json"
-node packages/extractor/src/cli.ts walk-routes --navigation "$DATA/routing/$SCENE-navigation.json" \
+node apps/noclip/packer/src/cli.ts navmesh "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-navigation.json"
+node apps/noclip/packer/src/cli.ts air-walls "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-walls.json"
+node apps/noclip/packer/src/cli.ts interaction-points "$SCENE" --config "$GAME_CONFIG" -o "$DATA/routing/$SCENE-interaction-points.json"
+node apps/noclip/packer/src/cli.ts walk-routes --navigation "$DATA/routing/$SCENE-navigation.json" \
   --walls "$DATA/routing/$SCENE-walls.json" \
   --travel-points "$DATA/routing/travel-points.json" \
   --movement-settings "$DATA/routing/movement-settings-current.json" \
@@ -140,7 +140,7 @@ In one terminal, serve the matching packages and release on 5199:
 ```sh
 cd "$TALOS"
 NOCLIP_PACKAGES="$DATA/packages" NOCLIP_RELEASES="$DATA/releases" \
-  pnpm --filter @endfield-noclip/viewer dev --host 127.0.0.1 --port 5199 --strictPort
+  pnpm --filter @endfield/noclip-viewer dev --host 127.0.0.1 --port 5199 --strictPort
 ```
 
 Verify `http://127.0.0.1:5199/oem/RELEASE_ID/index.json` is available. In a second
@@ -149,7 +149,7 @@ both Atlos apps:
 
 ```sh
 cd "$TALOS"
-VITE_WORLD_CATALOG_URL="http://127.0.0.1:5199/oem/$RELEASE_ID/index.json" \
+VITE_WORLD_CATALOG_URL="http://127.0.0.1:5176/oem/$RELEASE_ID/index.json" \
 WORLD_ROUTING_DIRECTORY="$DATA/routing" WORLD_GAME_CONFIG="$GAME_CONFIG" \
 WORLD_EXTRACTOR_NODE="$(command -v node)" pnpm dev:world
 ```
@@ -158,7 +158,11 @@ For standalone World development, use `pnpm --filter @atlos/world dev` with the
 same environment. Map assets proxy through the main development server on 5173.
 The [environment example](../.env.world.example) lists the frontend variables.
 
-Open `http://localhost:5173/`, select a point in the catalog and choose **Route
+World proxies `/oem` to port 5199 so the viewer's immutable same-origin range cache
+can serve repeated visits. The point preview opens at `http://127.0.0.1:5176/POINT_TOKEN`.
+It uses the viewer panels for conditions, photography, filters and display settings.
+
+For local route inspection, select a point in the catalog and choose **Route
 Navigation**. It opens `http://127.0.0.1:5176/POINT_TOKEN?planRoute=nearest`.
 Use the encoded point token from the detail link. The route assumes an unlocked
 origin.

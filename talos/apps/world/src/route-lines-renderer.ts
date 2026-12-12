@@ -1,4 +1,4 @@
-import type { OverlayFrame, Viewer } from '@endfield-noclip/viewer/host';
+import type { OverlayFrame, Viewer } from '@endfield/noclip-viewer/host';
 import type { Segment } from '@opendfieldmap/ganglia';
 import shader from './route-lines.wgsl?raw';
 import compositeShader from './route-composite.wgsl?raw';

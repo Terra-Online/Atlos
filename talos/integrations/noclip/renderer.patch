@@ -1,7 +1,807 @@
-diff --git a/packages/viewer/package.json b/packages/viewer/package.json
-index 3f5a3b55..c0d44876 100644
---- a/packages/viewer/package.json
-+++ b/packages/viewer/package.json
+diff --git a/apps/noclip/viewer/src/package/decode-pool.ts b/apps/noclip/viewer/src/package/decode-pool.ts
+index 0a1a77c..97ccc5f 100644
+--- a/apps/noclip/viewer/src/package/decode-pool.ts
++++ b/apps/noclip/viewer/src/package/decode-pool.ts
+@@ -1,4 +1,6 @@
++import { BlobKind } from '@endfield/noclip-format/blobs';
+ import type { Chain } from '@endfield/noclip-format/instances';
++import type { RowKinds } from '../content/instance-rows.ts';
+ 
+ import type {
+ 	BlobEncoding,
+@@ -47,6 +49,22 @@ export interface StoredBlob extends BlobEncoding {
+ export type DecodeJob = DistributiveOmit<DecodeRequest, keyof StoredBlob | 'id' | 'buffer' | 'last'> &
+ 	StoredBlob;
+ 
++/**
++ * Detail references can point to either standard instance blocks or packed foliage clusters.
++ * @param kind the package's blob kind
++ * @param stored the encoded range
++ * @param rowKinds row assignment for ordinary instance blocks
++ * @returns the same decode job for framing and streaming
++ */
++export const instanceJob = (
++	kind: BlobKind,
++	stored: StoredBlob,
++	rowKinds: RowKinds,
++): Extract<DecodeJob, { kind: 'instances' }> =>
++	kind === BlobKind.Foliage
++		? { kind: 'instances', ...stored, foliage: true }
++		: { kind: 'instances', ...stored, rowKinds };
++
+ /**
+  * jobs posted to a worker at most at once; the rest wait in the pool, where they can still be cancelled. a
+  * worker's answers wait for the main thread, which is busy for most of a frame while streaming, so the jobs
+diff --git a/apps/noclip/viewer/src/package/decode-worker.ts b/apps/noclip/viewer/src/package/decode-worker.ts
+index 6c77dc1..69b2029 100644
+--- a/apps/noclip/viewer/src/package/decode-worker.ts
++++ b/apps/noclip/viewer/src/package/decode-worker.ts
+@@ -1,672 +1,19 @@
+-import { AnimationKind, decodeAnimationBlob } from '@endfield/noclip-format/animation';
+-import {
+-	AvifChannelKind,
+-	AvifTextureFlags,
+-	AvifTextureMode,
+-	decodeHdrLogRgbToRgb9e5,
+-	generateRgbaMipChain,
+-	parseAvifTexture,
+-	rgbaMipChainBytes,
+-} from '@endfield/noclip-format/avif-texture';
+-import { BlobCodec } from '@endfield/noclip-format/blobs';
+-import { decodeFoliageBlock } from '@endfield/noclip-format/foliage';
+-import {
+-	decodeGeometryBlob,
+-	GEOMETRY_VERTEX_FORMATS,
+-	type GeometryBlob,
+-	GeometryFlags,
+-	type GeometryStream,
+-	GeometryStreamFlags,
+-	GeometryVertexFormat,
+-	type SkinAnimation,
+-	VertexAttribute,
+-} from '@endfield/noclip-format/geometry';
+-import { decodeInstanceBlock } from '@endfield/noclip-format/instances';
+-import { decodeHeightPage, decodeSplatPage, decodeSurfacePage } from '@endfield/noclip-format/terrain';
+-
+-import { MeshoptDecoder } from 'meshoptimizer/decoder';
+-
+-import { buildFoliageRows } from '../content/foliage-rows.ts';
+-import { buildInstanceRows } from '../content/instance-rows.ts';
+-import { buildRowBounds } from '../content/row-groups.ts';
+-
+-import type {
+-	DecodedGeometry,
+-	DecodedSkin,
+-	DecodeRequest,
+-	DecodeResponse,
+-	UvTransform,
+-	WorkerMessage,
+-} from './decode-protocol.ts';
+-import { decompressZstd, zstdReady } from './zstd.ts';
++import { decodeData } from './decode-data.ts';
++import type { DecodeRequest, DecodeResponse, WorkerMessage } from './decode-protocol.ts';
+ 
+ /** buffers sent by the pool, by id, until no request reads them */
+ const buffers = new Map<number, ArrayBuffer>();
+ 
+-/** a request's blob with its codec undone */
+-interface Unwrapped {
+-	raw: Uint8Array<ArrayBuffer>;
+-	/** nothing else reads {@link raw}'s buffer, so it may be transferred */
+-	owned: boolean;
+-}
+-
+-let avifCanvas: OffscreenCanvas | null = null;
+-let avifCtx: OffscreenCanvasRenderingContext2D | null = null;
+-
+-const decodeAvifPixels = async (avifBytes: Uint8Array, expectedW: number, expectedH: number): Promise<Uint8ClampedArray> => {
+-	const copy = new Uint8Array(avifBytes.byteLength);
+-	copy.set(avifBytes);
+-	const bitmap = await createImageBitmap(new Blob([copy], { type: 'image/avif' }), {
+-		colorSpaceConversion: 'none',
+-		premultiplyAlpha: 'none',
+-	});
++const decode = async (request: DecodeRequest): Promise<void> => {
+ 	try {
+-		if (bitmap.width !== expectedW || bitmap.height !== expectedH) {
+-			throw new Error(`avif decoded ${bitmap.width}×${bitmap.height}, expected ${expectedW}×${expectedH}`);
+-		}
+-		if (avifCanvas === null || avifCtx === null) {
+-			avifCanvas = new OffscreenCanvas(expectedW, expectedH);
+-			avifCtx = avifCanvas.getContext('2d', { willReadFrequently: true });
+-		} else if (avifCanvas.width !== expectedW || avifCanvas.height !== expectedH) {
+-			avifCanvas.width = expectedW;
+-			avifCanvas.height = expectedH;
+-		}
+-		if (avifCtx === null) {
+-			throw new Error('OffscreenCanvas 2D context unavailable for AVIF decode');
++		const data = buffers.get(request.buffer);
++		if (request.last) {
++			buffers.delete(request.buffer);
+ 		}
+-		avifCtx.clearRect(0, 0, expectedW, expectedH);
+-		avifCtx.drawImage(bitmap, 0, 0);
+-		return avifCtx.getImageData(0, 0, expectedW, expectedH).data;
+-	} finally {
+-		bitmap.close();
+-	}
+-};
+-
+-const decodeAvifContainer = async (stored: Uint8Array, expectedRawLength: number): Promise<Uint8Array<ArrayBuffer>> => {
+-	const parsed = parseAvifTexture(stored);
+-	const generateMips = (parsed.flags & AvifTextureFlags.GenerateMips) !== 0;
+-	const expectedTotal = rgbaMipChainBytes(parsed.width, parsed.height, parsed.slices, parsed.levelCount);
+-	if (expectedTotal !== expectedRawLength) {
+-		throw new Error(`avif rawLength ${expectedRawLength} mismatches layout ${expectedTotal}`);
+-	}
+-	const decodeOneLevel = async (levelIndex: number): Promise<Uint8Array<ArrayBuffer>> => {
+-		const w = Math.max(1, parsed.width >> levelIndex);
+-		const h = Math.max(1, parsed.height >> levelIndex);
+-		const totalH = h * parsed.slices;
+-		const pixels = w * totalH;
+-		if (parsed.mode === AvifTextureMode.Rgba) {
+-			const rgba = await decodeAvifPixels(parsed.levels[levelIndex], w, totalH);
+-			const out = new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength).slice();
+-			if ((parsed.flags & AvifTextureFlags.OpaqueAlpha) !== 0) {
+-				for (let i = 3; i < out.length; i += 4) {
+-					out[i] = 255;
+-				}
+-			}
+-			return out;
+-		}
+-		if (parsed.mode === AvifTextureMode.RgbPlusAlpha) {
+-			const [rgbBytes, alphaBytes] = parsed.levels[levelIndex];
+-			const [rgb, alpha] = await Promise.all([
+-				decodeAvifPixels(rgbBytes, w, totalH),
+-				decodeAvifPixels(alphaBytes, w, totalH),
+-			]);
+-			const out = new Uint8Array(pixels * 4);
+-			for (let p = 0; p < pixels; p++) {
+-				const i = p * 4;
+-				out[i] = rgb[i];
+-				out[i + 1] = rgb[i + 1];
+-				out[i + 2] = rgb[i + 2];
+-				out[i + 3] = alpha[i];
+-			}
+-			return out;
+-		}
+-		if (parsed.mode === AvifTextureMode.HdrLogRgb) {
+-			const lvl = parsed.levels[levelIndex];
+-			if (lvl.kind === 0) {
+-				return decodeHdrLogRgbToRgb9e5(lvl.data, lvl.maxLog, pixels, 3);
+-			}
+-			const rgba = await decodeAvifPixels(lvl.data, w, totalH);
+-			return decodeHdrLogRgbToRgb9e5(rgba, lvl.maxLog, pixels, 4);
+-		}
+-		const channels = parsed.levels[levelIndex];
+-		const out = new Uint8Array(pixels * 4);
+-		for (let c = 0; c < 4; c++) {
+-			const ch = channels[c];
+-			if (ch.kind === AvifChannelKind.Constant) {
+-				for (let p = 0; p < pixels; p++) {
+-					out[p * 4 + c] = ch.value;
+-				}
+-			} else {
+-				// oxlint-disable-next-line eslint/no-await-in-loop -- reuses shared OffscreenCanvas sequentially
+-				const gray = await decodeAvifPixels(ch.data, w, totalH);
+-				for (let p = 0; p < pixels; p++) {
+-					out[p * 4 + c] = gray[p * 4];
+-				}
+-			}
+-		}
+-		return out;
+-	};
+-
+-	if (generateMips) {
+-		const top = await decodeOneLevel(0);
+-		return generateRgbaMipChain(
+-			top,
+-			parsed.width,
+-			parsed.height,
+-			parsed.slices,
+-			parsed.levelCount,
+-			parsed.mode === AvifTextureMode.RgbPlusAlpha,
+-		);
+-	}
+-	if (parsed.levelCount === 1) {
+-		return decodeOneLevel(0);
+-	}
+-	const combined = new Uint8Array(expectedTotal);
+-	let at = 0;
+-	for (let l = 0; l < parsed.levelCount; l++) {
+-		// oxlint-disable-next-line eslint/no-await-in-loop -- sequential level decode
+-		const levelBytes = await decodeOneLevel(l);
+-		combined.set(levelBytes, at);
+-		at += levelBytes.byteLength;
+-	}
+-	return combined;
+-};
+-
+-const unwrapSync = (request: DecodeRequest): { kind: 'ready'; unwrapped: Unwrapped } | { kind: 'avif'; stored: Uint8Array } => {
+-	const data = buffers.get(request.buffer);
+-	if (request.last) {
+-		buffers.delete(request.buffer);
+-	}
+-	if (data === undefined) {
+-		throw new Error(`decode request reads buffer ${request.buffer}, which this worker doesn't hold`);
+-	}
+-	const stored = new Uint8Array(data, request.offset, request.length);
+-	switch (request.codec) {
+-		case BlobCodec.None: {
+-			return { kind: 'ready', unwrapped: { raw: stored, owned: request.last } };
++		if (data === undefined) {
++			throw new Error(`decode request reads buffer ${request.buffer}, which this worker doesn't hold`);
+ 		}
+-		case BlobCodec.Zstd: {
+-			return { kind: 'ready', unwrapped: { raw: decompressZstd(stored, request.rawLength), owned: true } };
+-		}
+-		case BlobCodec.Avif: {
+-			// copy out synchronously before awaiting async createImageBitmap so later buffer releases cannot detach it
+-			return { kind: 'avif', stored: stored.slice() };
+-		}
+-		default: {
+-			throw new Error(`unknown blob codec ${String(request.codec)}`);
+-		}
+-	}
+-};
+-
+-/** @returns the bytes' buffer if they span all of it, else a copy, so it can be transferred */
+-const ownBuffer = (bytes: Uint8Array<ArrayBuffer>): ArrayBuffer => {
+-	if (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength) {
+-		return bytes.buffer;
+-	}
+-	return bytes.slice().buffer;
+-};
+-
+-/** the decoders compile their wasm asynchronously; requests wait for it */
+-const wasmReady = Promise.all([MeshoptDecoder.ready, zstdReady]);
+-
+-const findStream = (blob: GeometryBlob, attribute: number): GeometryStream | undefined => {
+-	return blob.streams.find((candidate) => candidate.attribute === attribute);
+-};
+-
+-/** @returns the stream's vertices in its stored format */
+-const decodeVertices = (blob: GeometryBlob, stream: GeometryStream): Uint8Array<ArrayBuffer> => {
+-	const size = GEOMETRY_VERTEX_FORMATS[stream.format].size;
+-	const target = new Uint8Array(blob.vertexCount * size);
+-	MeshoptDecoder.decodeVertexBuffer(target, blob.vertexCount, size, stream.data);
+-	return target;
+-};
+-
+-/** @returns an attribute's vertices, which must be stored in `format`, or `null` if the mesh has none */
+-const decodeAttribute = (
+-	blob: GeometryBlob,
+-	attribute: number,
+-	format: GeometryVertexFormat,
+-): ArrayBuffer | null => {
+-	const stream = findStream(blob, attribute);
+-	if (stream === undefined) {
+-		return null;
+-	}
+-	if (stream.format !== format) {
+-		throw new Error(`geometry attribute ${attribute} has format ${stream.format}, expected ${format}`);
+-	}
+-	return decodeVertices(blob, stream).buffer;
+-};
+-
+-/**
+- * decodes the normals to plain `snorm16x2` octahedral pairs. the game's 10-bit normals are stored as their
+- * integers with a dequantization scale, which is applied here so every mesh shares one vertex format
+- */
+-const decodeNormals = (blob: GeometryBlob): ArrayBuffer | null => {
+-	const stream = findStream(blob, VertexAttribute.Normal);
+-	if (stream === undefined) {
+-		return null;
+-	}
+-	if (stream.format !== GeometryVertexFormat.Snorm16x2) {
+-		throw new Error(`geometry normals have format ${stream.format}, expected snorm16x2`);
+-	}
+-	const raw = decodeVertices(blob, stream);
+-	if ((stream.flags & GeometryStreamFlags.Dequantize) === 0) {
+-		return raw.buffer;
+-	}
+-	const values = new Int16Array(raw.buffer);
+-	for (let i = 0; i < values.length; i++) {
+-		const k = i & 1;
+-		const value = (stream.offset[k] + (values[i] / 32_767) * stream.scale[k]) * 32_767;
+-		values[i] = Math.max(-32_767, Math.min(32_767, Math.round(value)));
+-	}
+-	return raw.buffer;
+-};
+-
+-type DecodedUvs = Pick<DecodedGeometry, 'uvs' | 'uvFormat' | 'uvTransforms'>;
+-
+-const IDENTITY_UV: UvTransform = [1, 1, 0, 0];
+-
+-/** one UV set as decoded, before both sets agree on a format */
+-interface UvSet {
+-	data: ArrayBuffer;
+-	format: 'unorm16x2' | 'float32x2';
+-	transform: UvTransform;
+-}
+-
+-/**
+- * decodes one UV set: 16-bit UVs as stored, with their dequantization (most meshes; the shader applies it),
+- * and anything else as `float32x2`
+- */
+-const decodeUvSet = (blob: GeometryBlob, attribute: number): UvSet | null => {
+-	const stream = findStream(blob, attribute);
+-	if (stream === undefined) {
+-		return null;
+-	}
+-	const raw = decodeVertices(blob, stream);
+-	if (stream.format === GeometryVertexFormat.Unorm16x2) {
+-		const dequantize = (stream.flags & GeometryStreamFlags.Dequantize) !== 0;
+-		return {
+-			data: ownBuffer(raw),
+-			format: 'unorm16x2',
+-			transform: dequantize
+-				? [stream.scale[0], stream.scale[1], stream.offset[0], stream.offset[1]]
+-				: IDENTITY_UV,
+-		};
+-	}
+-	const data = decodeFloatUvs(blob, stream, raw);
+-	return data === null ? null : { data, format: 'float32x2', transform: IDENTITY_UV };
+-};
+-
+-/** @returns a `unorm16x2` set as dequantized `float32x2` */
+-const widenUvSet = (set: UvSet): UvSet => {
+-	const values = new Uint16Array(set.data);
+-	const out = new Float32Array(values.length);
+-	const [su, sv, ou, ov] = set.transform;
+-	for (let i = 0; i < values.length; i += 2) {
+-		out[i] = ou + (values[i] / 65_535) * su;
+-		out[i + 1] = ov + (values[i + 1] / 65_535) * sv;
+-	}
+-	return { data: out.buffer, format: 'float32x2', transform: IDENTITY_UV };
+-};
+-
+-/**
+- * decodes UV sets 0 and 1 into one vertex format, so a pipeline per format covers both: a 16-bit set paired
+- * with a float one is widened
+- */
+-const decodeUvs = (blob: GeometryBlob): DecodedUvs => {
+-	let sets = [decodeUvSet(blob, VertexAttribute.TexCoord0), decodeUvSet(blob, VertexAttribute.TexCoord0 + 1)];
+-	if (sets.some((set) => set?.format === 'float32x2')) {
+-		sets = sets.map((set) => (set?.format === 'unorm16x2' ? widenUvSet(set) : set));
+-	}
+-	const [uv0, uv1] = sets;
+-	return {
+-		uvs: [uv0?.data ?? null, uv1?.data ?? null],
+-		uvFormat: uv0?.format ?? uv1?.format ?? 'float32x2',
+-		// a mesh without UV set 1 draws it from set 0 (`ResidentGeometry.vertices`), with set 0's dequantization
+-		uvTransforms: [uv0?.transform ?? IDENTITY_UV, uv1?.transform ?? uv0?.transform ?? IDENTITY_UV],
+-	};
+-};
+-
+-/** @returns a UV set as dequantized `float32x2`, or `null` for a format the viewer doesn't read */
+-const decodeFloatUvs = (
+-	blob: GeometryBlob,
+-	stream: GeometryStream,
+-	raw: Uint8Array<ArrayBuffer>,
+-): ArrayBuffer | null => {
+-	const vertexCount = blob.vertexCount;
+-	const out = new Float32Array(vertexCount * 2);
+-	switch (stream.format) {
+-		case GeometryVertexFormat.Float32x2: {
+-			out.set(new Float32Array(raw.buffer, raw.byteOffset, vertexCount * 2));
+-			break;
+-		}
+-		case GeometryVertexFormat.Snorm8x4: {
+-			const values = new Int8Array(raw.buffer);
+-			for (let v = 0; v < vertexCount; v++) {
+-				out[v * 2] = Math.max(-1, values[v * 4] / 127);
+-				out[v * 2 + 1] = Math.max(-1, values[v * 4 + 1] / 127);
+-			}
+-			break;
+-		}
+-		default: {
+-			return null;
+-		}
+-	}
+-	if ((stream.flags & GeometryStreamFlags.Dequantize) !== 0) {
+-		for (let v = 0; v < vertexCount; v++) {
+-			out[v * 2] = stream.offset[0] + out[v * 2] * stream.scale[0];
+-			out[v * 2 + 1] = stream.offset[1] + out[v * 2 + 1] * stream.scale[1];
+-		}
+-	}
+-	return out.buffer;
+-};
+-
+-/**
+- * decodes the vertex colours to `unorm8x4`, so every mesh shares one vertex format. the shaders that read
+- * them want weights in [0, 1], so wider half-float colours are clamped
+- */
+-const decodeColors = (blob: GeometryBlob): ArrayBuffer | null => {
+-	const stream = findStream(blob, VertexAttribute.Color);
+-	if (stream === undefined) {
+-		return null;
+-	}
+-	const raw = decodeVertices(blob, stream);
+-	switch (stream.format) {
+-		case GeometryVertexFormat.Unorm8x4: {
+-			return raw.buffer;
+-		}
+-		case GeometryVertexFormat.Float16x4: {
+-			const view = new DataView(raw.buffer);
+-			const out = new Uint8Array(raw.length / 2);
+-			for (let i = 0; i < out.length; i++) {
+-				out[i] = Math.round(Math.min(Math.max(view.getFloat16(i * 2, true), 0), 1) * 255);
+-			}
+-			return out.buffer;
+-		}
+-		default: {
+-			throw new Error(`geometry colours have format ${stream.format}, expected unorm8x4 or float16x4`);
+-		}
+-	}
+-};
+-
+-const decodeGeometry = (
+-	id: number,
+-	raw: Uint8Array,
+-): { response: DecodedGeometry; transfer: Transferable[] } => {
+-	const blob = decodeGeometryBlob(raw);
+-	const position = findStream(blob, VertexAttribute.Position);
+-	let positionFormat: DecodedGeometry['positionFormat'];
+-	let positions: ArrayBuffer | null = null;
+-	if (position?.format === GeometryVertexFormat.Float32x4) {
+-		positionFormat = 'float32x4';
+-		positions = decodeAttribute(blob, VertexAttribute.Position, GeometryVertexFormat.Float32x4);
+-	} else {
+-		positionFormat = 'unorm16x4';
+-		positions = decodeAttribute(blob, VertexAttribute.Position, GeometryVertexFormat.Unorm16x4);
+-	}
+-	if (position === undefined || positions === null) {
+-		throw new Error('geometry has no positions');
+-	}
+-	const normals = decodeNormals(blob);
+-	const { uvs, uvFormat, uvTransforms } = decodeUvs(blob);
+-	const tangents = decodeAttribute(blob, VertexAttribute.Tangent, GeometryVertexFormat.Snorm8x4);
+-	const colors = decodeColors(blob);
+-	const indexSize = blob.flags & GeometryFlags.IndexU32 ? 4 : 2;
+-	// index buffers are bound whole and must be a multiple of 4 bytes
+-	const indices = new Uint8Array(Math.ceil((blob.indexCount * indexSize) / 4) * 4);
+-	MeshoptDecoder.decodeIndexBuffer(indices, blob.indexCount, indexSize, blob.indices);
+-	const skin =
+-		blob.animation === null
+-			? null
+-			: decodeSkin(blob, blob.animation, position, { positions, normals, tangents });
+-	const transfer: Transferable[] = [positions, indices.buffer];
+-	for (const extra of [normals, ...uvs, tangents, colors, skin?.source ?? null, skin?.matrices ?? null]) {
+-		if (extra !== null) {
+-			transfer.push(extra);
+-		}
+-	}
+-	return {
+-		response: {
+-			id,
+-			kind: 'geometry',
+-			vertexCount: blob.vertexCount,
+-			indexSize,
+-			indices: indices.buffer,
+-			// an animation's output is quantized to the box its frames lie in
+-			positionOffset: blob.animation?.offset ?? position.offset,
+-			positionScale: blob.animation?.scale ?? position.scale,
+-			positionFormat,
+-			positions,
+-			normals,
+-			uvs,
+-			uvFormat,
+-			uvTransforms,
+-			tangents,
+-			colors,
+-			submeshes: blob.submeshes.map(({ firstIndex, indexCount, baseVertex }) => ({
+-				firstIndex,
+-				indexCount,
+-				baseVertex,
+-			})),
+-			skin,
+-		},
+-		transfer,
+-	};
+-};
+-
+-/** gathers the bind pose's streams, the weights and bones into the source an animation reads */
+-const decodeSkin = (
+-	blob: GeometryBlob,
+-	animation: SkinAnimation,
+-	position: GeometryStream,
+-	bind: { positions: ArrayBuffer; normals: ArrayBuffer | null; tangents: ArrayBuffer | null },
+-): DecodedSkin => {
+-	const weights = decodeAttribute(blob, VertexAttribute.BlendWeight, GeometryVertexFormat.Unorm16x4);
+-	const wideBones = findStream(blob, VertexAttribute.BlendIndices)?.format === GeometryVertexFormat.Uint16x4;
+-	const bones = decodeAttribute(
+-		blob,
+-		VertexAttribute.BlendIndices,
+-		wideBones ? GeometryVertexFormat.Uint16x4 : GeometryVertexFormat.Uint8x4,
+-	);
+-	if (weights === null || bones === null) {
+-		throw new Error('animated geometry has no bone weights or indices');
+-	}
+-	const parts = [bind.positions, bind.normals, bind.tangents, weights, bones];
+-	const words: number[] = [];
+-	let size = 0;
+-	for (const part of parts) {
+-		words.push(part === null ? -1 : size / 4);
+-		size += part?.byteLength ?? 0;
+-	}
+-	const source = new Uint8Array(size);
+-	for (const [i, part] of parts.entries()) {
+-		if (part !== null) {
+-			source.set(new Uint8Array(part), words[i] * 4);
+-		}
+-	}
+-	return {
+-		source: source.buffer,
+-		normalWord: words[1],
+-		tangentWord: words[2],
+-		weightWord: words[3],
+-		boneWord: words[4],
+-		wideBones,
+-		bindOffset: position.offset,
+-		bindScale: position.scale,
+-		boneCount: animation.boneCount,
+-		frameCount: animation.frameCount,
+-		frameRate: animation.frameRate,
+-		matrices: animation.matrices.slice().buffer,
+-	};
+-};
+-
+-const handle = (
+-	request: DecodeRequest,
+-	unwrapped: Unwrapped,
+-): { response: DecodeResponse; transfer: Transferable[] } => {
+-	const raw = unwrapped.raw;
+-	switch (request.kind) {
+-		case 'heights': {
+-			const { side, samples } = decodeHeightPage(raw);
+-			// pad to a whole number of 32-bit words for the storage buffer upload
+-			const padded = new Uint16Array(samples.length + (samples.length & 1));
+-			padded.set(samples);
+-			return {
+-				response: { id: request.id, kind: 'heights', side, samples: padded },
+-				transfer: [padded.buffer],
+-			};
+-		}
+-		case 'surface': {
+-			const page = decodeSurfacePage(raw);
+-			// copies, so each image is a buffer of its own for the upload
+-			const albedo = page.albedo.slice().buffer;
+-			const normal = page.normal.slice().buffer;
+-			return {
+-				response: { id: request.id, kind: 'surface', side: page.side, albedo, normal },
+-				transfer: [albedo, normal],
+-			};
+-		}
+-		case 'splat': {
+-			const page = decodeSplatPage(raw);
+-			const control = page.control.slice().buffer;
+-			const tint = page.tint.slice().buffer;
+-			const index = page.index.slice().buffer;
+-			return {
+-				response: {
+-					id: request.id,
+-					kind: 'splat',
+-					side: page.side,
+-					cells: page.cells,
+-					control,
+-					tint,
+-					index,
+-				},
+-				transfer: [control, tint, index],
+-			};
+-		}
+-		case 'layer':
+-		case 'texture':
+-		case 'irradiance': {
+-			// stored as the GPU reads them
+-			// copied where other requests read the same buffer
+-			const data = unwrapped.owned ? ownBuffer(raw) : raw.slice().buffer;
+-			return { response: { id: request.id, kind: request.kind, data }, transfer: [data] };
+-		}
+-		case 'instances': {
+-			let built: ReturnType<typeof buildInstanceRows>;
+-			let rowFlags: Uint8Array | undefined;
+-			if (request.foliage) {
+-				const expanded = buildFoliageRows(decodeFoliageBlock(raw, chainIndex));
+-				built = expanded.built;
+-				rowFlags = expanded.rowFlags;
+-			} else {
+-				const block = decodeInstanceBlock(raw, chainIndex);
+-				built = buildInstanceRows(block, request.rowKinds ?? []);
+-				rowFlags = block.rowFlags;
+-			}
+-			const bounds = buildRowBounds(
+-				{
+-					rowsF32: new Float32Array(built.rows.buffer),
+-					cull: built.cull,
+-					runs: built.runs,
+-					spins: built.spins,
+-					rides: built.rides,
+-				},
+-				rowFlags,
+-			);
+-			const transfer: Transferable[] = [
+-				bounds.groups.buffer,
+-				bounds.mirrored.buffer,
+-				bounds.segments.buffer,
+-				bounds.groupSegments.buffer,
+-				built.rows.buffer,
+-				built.cull.buffer,
+-				built.runs.buffer,
+-				built.placements.buffer,
+-			];
+-			if (built.spins !== null) {
+-				transfer.push(
+-					built.spins.rows.buffer,
+-					built.spins.values.buffer,
+-					built.spins.base.buffer,
+-					built.spins.runs.buffer,
+-				);
+-			}
+-			if (built.floaters !== null) {
+-				transfer.push(built.floaters.rows.buffer, built.floaters.volumes.buffer);
+-			}
+-			if (built.cloths !== null) {
+-				transfer.push(built.cloths.rows.buffer, built.cloths.values.buffer);
+-			}
+-			if (built.motions != null) {
+-				transfer.push(
+-					built.motions.rows.buffer,
+-					built.motions.values.buffer,
+-					built.motions.base.buffer,
+-					built.motions.runs.buffer,
+-				);
+-			}
+-			if (built.foliageClusters != null) {
+-				transfer.push(built.foliageClusters.buffer);
+-			}
+-			if (built.rides !== null) {
+-				transfer.push(
+-					built.rides.rows.buffer,
+-					built.rides.pathOf.buffer,
+-					built.rides.base.buffer,
+-					built.rides.runs.buffer,
+-					...built.rides.paths.map((path) => path.offsets.buffer),
+-				);
+-			}
+-			return {
+-				response: { id: request.id, kind: 'instances', ...built, bounds },
+-				transfer,
+-			};
+-		}
+-		case 'geometry': {
+-			return decodeGeometry(request.id, raw);
+-		}
+-		case 'animation': {
+-			const clip = decodeAnimationBlob(raw);
+-			const transfer: Transferable[] = [];
+-			switch (clip.kind) {
+-				case AnimationKind.Skin: {
+-					const copy = new Float32Array(clip.matrices);
+-					clip.matrices = copy;
+-					transfer.push(copy.buffer);
+-					break;
+-				}
+-				case AnimationKind.Transform: {
+-					const copy = new Float32Array(clip.frames);
+-					clip.frames = copy;
+-					transfer.push(copy.buffer);
+-					break;
+-				}
+-				case AnimationKind.Material: {
+-					for (const track of clip.tracks) {
+-						const copy = new Float32Array(track.samples);
+-						track.samples = copy;
+-						transfer.push(copy.buffer);
+-					}
+-					break;
+-				}
+-				default: {
+-					break;
+-				}
+-			}
+-			return { response: { id: request.id, kind: 'animation', clip }, transfer };
+-		}
+-	}
+-};
+-
+-const decode = async (request: DecodeRequest): Promise<void> => {
+-	try {
+-		const step = unwrapSync(request);
+-		const unwrapped: Unwrapped =
+-			step.kind === 'ready'
+-				? step.unwrapped
+-				: { raw: await decodeAvifContainer(step.stored, request.rawLength), owned: true };
+-		const { response, transfer } = handle(request, unwrapped);
++		const { response, transfer } = await decodeData(request, data, chainIndex);
+ 		// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a worker posting to its owner
+ 		self.postMessage(response, { transfer });
+ 	} catch (err) {
+@@ -678,10 +25,8 @@ const decode = async (request: DecodeRequest): Promise<void> => {
+ 
+ let chainIndex = new Map<bigint, number>();
+ 
+-self.addEventListener('message', async (event: MessageEvent<WorkerMessage>) => {
++self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
+ 	const message = event.data;
+-	// every message waits, so they're handled in the order they came
+-	await wasmReady;
+ 	switch (message.type) {
+ 		case 'chains': {
+ 			const next = new Map<bigint, number>();
+diff --git a/apps/noclip/viewer/src/viewer/scene-loader.ts b/apps/noclip/viewer/src/viewer/scene-loader.ts
+index 2fb408c..e8c069c 100644
+--- a/apps/noclip/viewer/src/viewer/scene-loader.ts
++++ b/apps/noclip/viewer/src/viewer/scene-loader.ts
+@@ -12,7 +12,7 @@ import {
+ } from '../content/instance-rows.ts';
+ import type { EnvironmentScene } from '../environment/blend.ts';
+ import { LazyMaterialLooks } from '../looks/material-looks.ts';
+-import type { DecodePool } from '../package/decode-pool.ts';
++import { type DecodePool, instanceJob } from '../package/decode-pool.ts';
+ import type { ViewerPackage } from '../package/viewer-package.ts';
+ import { ParticleField } from '../particles/particle-rows.ts';
+ import type { InstanceRenderer } from '../render/instances/instance-renderer.ts';
+@@ -174,10 +174,7 @@ export const openScene = (pkg: ViewerPackage, deps: SceneDeps): LoadedScene => {
+ 				release: () => {},
+ 			},
+ 			instances: {
+-				job: (blob, stored) =>
+-					pkg.blobs[blob].kind === BlobKind.Foliage
+-						? { kind: 'instances', ...stored, foliage: true }
+-						: { kind: 'instances', ...stored, rowKinds: rowKinds.get(blob) ?? [] },
++				job: (blob, stored) => instanceJob(pkg.blobs[blob].kind, stored, rowKinds.get(blob) ?? []),
+ 				upload: (_blob, decoded) => {
+ 					// the decode worker doesn't hold the chains or cloth table
+ 					markBillboardRows(decoded, pkg.chains);
+diff --git a/apps/noclip/viewer/src/render/post/tonemap-shader.ts b/apps/noclip/viewer/src/render/post/tonemap-shader.ts
+index f0d88b6..09e8458 100644
+--- a/apps/noclip/viewer/src/render/post/tonemap-shader.ts
++++ b/apps/noclip/viewer/src/render/post/tonemap-shader.ts
+@@ -9,6 +9,7 @@ import tgpu, { d, std } from 'typegpu';
+ 
+ import { postUniformLayout } from '../core/post-schema.ts';
+ import { hsvToRgb, gradientNoise } from '../core/shader-math.ts';
++import { photoLayout } from './photo-filters.ts';
+ 
+ /** group 1 bind group layout for the tonemap pass */
+ export const tonemapLayout = tgpu.bindGroupLayout({
+@@ -352,13 +353,27 @@ export const fsTonemap = tgpu.fragmentFn({
+ 	}
+ 	// +-half a step of dither against banding in the sky
+ 	const noise = (gradientNoise(std.add(input.position.xy, d.vec2f(post.eye.w * 5.588238))) - 0.5) / 255;
++	let display = d.vec3f(0);
+ 	if (d.u32(post.grade.w) <= d.u32(1)) {
+ 		const clamped = std.clamp(std.mul(color, post.colorBalance.w), d.vec3f(0), d.vec3f(LUT_MAX));
+ 		const lutScale = (TONEMAP_LUT_SIZE - 1) / TONEMAP_LUT_SIZE;
+ 		const lutOffset = 0.5 / TONEMAP_LUT_SIZE;
+ 		const uvw = std.add(std.mul(linearToLogC(clamped), lutScale), d.vec3f(lutOffset));
+-		const encoded = std.textureSampleLevel(tonemapLayout.$.lut, tonemapLayout.$.bilinear, uvw, 0).rgb;
+-		return d.vec4f(std.add(encoded, d.vec3f(noise)), 1);
++		display = std.textureSampleLevel(tonemapLayout.$.lut, tonemapLayout.$.bilinear, uvw, 0).rgb;
++	} else {
++		display = srgbEncode(std.clamp(color, d.vec3f(0), d.vec3f(1)));
+ 	}
+-	return d.vec4f(std.add(srgbEncode(std.clamp(color, d.vec3f(0), d.vec3f(1))), d.vec3f(noise)), 1);
++	// The authored photo LUT is a strip of blue slices in display space.
++	const photo = photoLayout.$.params;
++	if (photo.y > 0) {
++		const size = photo.x;
++		const c = std.mul(std.clamp(display, d.vec3f(0), d.vec3f(1)), size - 1);
++		const slice = std.floor(c.b);
++		const uv = std.div(std.add(c.rg, d.vec2f(0.5 + slice * size, 0.5)), d.vec2f(size * size, size));
++		const next = std.add(uv, d.vec2f(std.select(1 / size, 0, slice >= size - 1), 0));
++		const a = std.textureSampleLevel(photoLayout.$.lut, tonemapLayout.$.bilinear, uv, 0).rgb;
++		const b = std.textureSampleLevel(photoLayout.$.lut, tonemapLayout.$.bilinear, next, 0).rgb;
++		display = std.mix(display, std.mix(a, b, std.fract(c.b)), photo.y);
++	}
++	return d.vec4f(std.add(display, d.vec3f(noise)), 1);
+ });
+diff --git a/apps/noclip/viewer/package.json b/apps/noclip/viewer/package.json
+index 0d0050a..deaf043 100644
+--- a/apps/noclip/viewer/package.json
++++ b/apps/noclip/viewer/package.json
 @@ -3,6 +3,10 @@
  	"version": "0.0.0",
  	"private": true,
@@ -13,20 +813,20 @@ index 3f5a3b55..c0d44876 100644
  	"scripts": {
  		"dev": "vite",
  		"build": "vite build",
-diff --git a/packages/viewer/public/_headers b/packages/viewer/public/_headers
+diff --git a/apps/noclip/viewer/public/_headers b/apps/noclip/viewer/public/_headers
 new file mode 100644
-index 00000000..d15ef5be
+index 0000000..d15ef5b
 --- /dev/null
-+++ b/packages/viewer/public/_headers
++++ b/apps/noclip/viewer/public/_headers
 @@ -0,0 +1,4 @@
 +/*
 +  Cross-Origin-Opener-Policy: unsafe-none
 +  X-Content-Type-Options: nosniff
 +  Referrer-Policy: strict-origin-when-cross-origin
-diff --git a/packages/viewer/src/app.css b/packages/viewer/src/app.css
-index 6be41e67..20cf2d2e 100644
---- a/packages/viewer/src/app.css
-+++ b/packages/viewer/src/app.css
+diff --git a/apps/noclip/viewer/src/app.css b/apps/noclip/viewer/src/app.css
+index 6be41e6..20cf2d2 100644
+--- a/apps/noclip/viewer/src/app.css
++++ b/apps/noclip/viewer/src/app.css
 @@ -1,4 +1,4 @@
 -:root {
 +.viewer-app {
@@ -72,10 +872,10 @@ index 6be41e67..20cf2d2e 100644
 +.host-panel:empty {
 +	display: none;
 +}
-diff --git a/packages/viewer/src/environment/color-grading.ts b/packages/viewer/src/environment/color-grading.ts
-index 112457bd..624528c3 100644
---- a/packages/viewer/src/environment/color-grading.ts
-+++ b/packages/viewer/src/environment/color-grading.ts
+diff --git a/apps/noclip/viewer/src/environment/color-grading.ts b/apps/noclip/viewer/src/environment/color-grading.ts
+index 571861e..4360f3b 100644
+--- a/apps/noclip/viewer/src/environment/color-grading.ts
++++ b/apps/noclip/viewer/src/environment/color-grading.ts
 @@ -1,7 +1,7 @@
  /**
   * the game's colour grading (`HGColorGradingConfig`) in shader units, packed as the game's CPU packs it for
@@ -85,16 +885,16 @@ index 112457bd..624528c3 100644
   * `docs/game-data/post-processing.md#colour-grading-and-tonemapping`.
   *
   * @module
-diff --git a/packages/viewer/src/environment/derive.ts b/packages/viewer/src/environment/derive.ts
-index 996e7e19..6237a779 100644
---- a/packages/viewer/src/environment/derive.ts
-+++ b/packages/viewer/src/environment/derive.ts
+diff --git a/apps/noclip/viewer/src/environment/derive.ts b/apps/noclip/viewer/src/environment/derive.ts
+index 639c80d..11a3267 100644
+--- a/apps/noclip/viewer/src/environment/derive.ts
++++ b/apps/noclip/viewer/src/environment/derive.ts
 @@ -6,10 +6,12 @@
   */
  
- import type { LightConfig } from '@endfield-noclip/package-format/environment';
-+import type { PhotoFilter } from '@endfield-noclip/package-format/photo-filters';
- import type { Vec3 } from '@endfield-noclip/package-format/values';
+ import type { LightConfig } from '@endfield/noclip-format/environment';
++import type { PhotoFilter } from '@endfield/noclip-format/photo-filters';
+ import type { Vec3 } from '@endfield/noclip-format/values';
  
  import { linearRgb, rec709Luminance, srgbToLinear } from '../math/color.ts';
  import { scale, vec3From } from '../math/vec3.ts';
@@ -119,11 +919,11 @@ index 996e7e19..6237a779 100644
  	const { light, sky, atmosphere, heightFog, volumetricFog } = source;
  	const intensity = exposedSunIntensity(light);
  	const color = linearRgb(light.directColor);
-diff --git a/packages/viewer/src/host.ts b/packages/viewer/src/host.ts
+diff --git a/apps/noclip/viewer/src/host.ts b/apps/noclip/viewer/src/host.ts
 new file mode 100644
-index 00000000..ed61d7ae
+index 0000000..ed61d7a
 --- /dev/null
-+++ b/packages/viewer/src/host.ts
++++ b/apps/noclip/viewer/src/host.ts
 @@ -0,0 +1,6 @@
 +/** renderer integration surface for an independently built host application */
 +export { App as ViewerApp } from './app.tsx';
@@ -131,11 +931,11 @@ index 00000000..ed61d7ae
 +export { httpSource } from './package/package-source.ts';
 +export { useViewerState } from './ui/use-viewer.ts';
 +export { Panel, PanelProvider, type PanelProps } from './ui/panel.tsx';
-diff --git a/packages/viewer/src/looks/lit-look.test.ts b/packages/viewer/src/looks/lit-look.test.ts
-index 2e9a7ba9..e0512159 100644
---- a/packages/viewer/src/looks/lit-look.test.ts
-+++ b/packages/viewer/src/looks/lit-look.test.ts
-@@ -815,3 +815,23 @@ test('a non-depth-writing alpha-tested Lit surface draws in cutoutOverlay withou
+diff --git a/apps/noclip/viewer/src/looks/lit-look.test.ts b/apps/noclip/viewer/src/looks/lit-look.test.ts
+index 1540e74..a97fc87 100644
+--- a/apps/noclip/viewer/src/looks/lit-look.test.ts
++++ b/apps/noclip/viewer/src/looks/lit-look.test.ts
+@@ -810,3 +810,28 @@ test('a non-depth-writing alpha-tested Lit surface draws in cutoutOverlay withou
  	assert.equal(normal.queue, 'cutout');
  	assert.equal(normal.castsShadows, true);
  });
@@ -143,7 +943,7 @@ index 2e9a7ba9..e0512159 100644
 +test('only authored post-focus queues move supported transparent surfaces after depth of field', () => {
 +	const queues = [undefined, 3659, 3660, 3700, 3740, 3741];
 +	const entries = queues.map((renderQueue) => {
-+		const entry = described(litSurface({ blend: 'alphaBlend' }));
++		const entry = described(litSurface({ blend: 'alphaBlend', writesDepth: false }));
 +		if (renderQueue !== undefined) {
 +			entry.renderQueue = renderQueue;
 +		}
@@ -158,11 +958,16 @@ index 2e9a7ba9..e0512159 100644
 +		materialLooks({ entries }).map((look) => look.afterDof),
 +		[null, null, 3660, 3700, 3740, null, null, null],
 +	);
++	// The post-focus pass tests read-only depth. Depth-writing glass must stay in the transparent pass.
++	const glass = described(litSurface({ blend: 'alphaBlend', writesDepth: true }));
++	const [depthWriting] = materialLooks({ entries: [{ ...glass, renderQueue: 3700 }] });
++	assert.equal(depthWriting.queue, 'transparentDepthWrite');
++	assert.equal(depthWriting.afterDof, null);
 +});
-diff --git a/packages/viewer/src/looks/look.ts b/packages/viewer/src/looks/look.ts
-index 673c11d4..83c6f05b 100644
---- a/packages/viewer/src/looks/look.ts
-+++ b/packages/viewer/src/looks/look.ts
+diff --git a/apps/noclip/viewer/src/looks/look.ts b/apps/noclip/viewer/src/looks/look.ts
+index 608c65a..e2a455f 100644
+--- a/apps/noclip/viewer/src/looks/look.ts
++++ b/apps/noclip/viewer/src/looks/look.ts
 @@ -149,6 +149,8 @@ export interface MaterialLook {
  	unsupported: boolean;
  	/** the draws the look's meshes join, which decide their pass and pipelines */
@@ -172,7 +977,7 @@ index 673c11d4..83c6f05b 100644
  	/** the faces the game culls, for unmirrored instances */
  	cull: MaterialCull;
  	/** whether the material draws into shadow maps */
-@@ -420,6 +422,7 @@ export const emptyLook = ({ drawn }: { drawn: boolean }): MaterialLook => ({
+@@ -421,6 +423,7 @@ export const emptyLook = ({ drawn }: { drawn: boolean }): MaterialLook => ({
  	drawn,
  	unsupported: false,
  	queue: 'opaque',
@@ -180,10 +985,10 @@ index 673c11d4..83c6f05b 100644
  	cull: 'none',
  	castsShadows: true,
  	readsBackground: false,
-diff --git a/packages/viewer/src/looks/material-looks.ts b/packages/viewer/src/looks/material-looks.ts
-index 568b1ce8..28c201d9 100644
---- a/packages/viewer/src/looks/material-looks.ts
-+++ b/packages/viewer/src/looks/material-looks.ts
+diff --git a/apps/noclip/viewer/src/looks/material-looks.ts b/apps/noclip/viewer/src/looks/material-looks.ts
+index 111dc4e..7b92097 100644
+--- a/apps/noclip/viewer/src/looks/material-looks.ts
++++ b/apps/noclip/viewer/src/looks/material-looks.ts
 @@ -114,7 +114,7 @@ const stencilMaskLook = (mask: StencilMaskSurface, cull: MaterialCull): Material
  
  // #endregion
@@ -193,7 +998,7 @@ index 568b1ce8..28c201d9 100644
  	// a material that didn't convert (its reason is in debug/assets.json) has nothing to draw by
  	if (entry.status !== 'ready') {
  		return unsupportedLook();
-@@ -326,6 +326,31 @@ const surfaceLook = (entry: ReadyMaterial): MaterialLook => {
+@@ -332,6 +332,31 @@ const surfaceLook = (entry: ReadyMaterial): MaterialLook => {
   * @param materials the package's material table
   * @returns a look per material id
   */
@@ -225,7 +1030,7 @@ index 568b1ce8..28c201d9 100644
  export const materialLooks = (materials: MaterialTable): MaterialLook[] =>
  	materials.entries.map(materialLook);
  
-@@ -407,6 +432,7 @@ const effectMaterialLook = (
+@@ -413,6 +438,7 @@ const effectMaterialLook = (
  	drawn: true,
  	unsupported: false,
  	queue,
@@ -233,21 +1038,49 @@ index 568b1ce8..28c201d9 100644
  	cull: box ? 'front' : cull,
  	castsShadows: false,
  	readsBackground,
-diff --git a/packages/viewer/src/package/decode-data.test.ts b/packages/viewer/src/package/decode-data.test.ts
+diff --git a/apps/noclip/viewer/src/package/decode-data.test.ts b/apps/noclip/viewer/src/package/decode-data.test.ts
 new file mode 100644
-index 00000000..a4b86d04
+index 0000000..7038788
 --- /dev/null
-+++ b/packages/viewer/src/package/decode-data.test.ts
-@@ -0,0 +1,66 @@
++++ b/apps/noclip/viewer/src/package/decode-data.test.ts
+@@ -0,0 +1,94 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
 +
-+import { BlobCodec } from '@endfield-noclip/package-format/blobs';
-+import { encodeInstanceBlock } from '@endfield-noclip/package-format/instances';
++import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
++import { encodeFoliageBlock, FOLIAGE_INSTANCE_BYTES } from '@endfield/noclip-format/foliage';
++import { encodeInstanceBlock } from '@endfield/noclip-format/instances';
 +
 +import { RowKind } from '../content/instance-rows.ts';
 +
 +import { decodeData } from './decode-data.ts';
++import { instanceJob, SharedBytes } from './decode-pool.ts';
++
++it('frames detail foliage using the package chain palette', async () => {
++	const encoded = encodeFoliageBlock({
++		origin: [1, 2, 3],
++		palette: BigUint64Array.of(0x1234n),
++		clusters: [
++			{ chain: 0, firstInstance: 0, instanceCount: 1, center: [0, 0, 0], halfExtents: [1, 1, 1], rendererHalfSize: 1 },
++		],
++		instances: new Uint8Array(FOLIAGE_INSTANCE_BYTES),
++	});
++	const job = instanceJob(BlobKind.Foliage, {
++		bytes: new SharedBytes(encoded.slice().buffer, 1),
++		offset: 0,
++		length: encoded.length,
++		codec: BlobCodec.None,
++		rawLength: encoded.length,
++	}, RowKind.Detail);
++	const { response } = await decodeData(
++		{ ...job, id: 1, buffer: 0, last: true }, job.bytes.data, new Map([[0x1234n, 42]]),
++	);
++	assert.equal(response.kind, 'instances');
++	if (response.kind === 'instances') {
++		assert.deepEqual([...response.runs], [42, 0, 1]);
++		assert.equal(response.foliageClusters?.length, 3);
++	}
++});
 +
 +it('CPU decoding respects the blob range inside a shared read', async () => {
 +	const bytes = Uint8Array.from([99, 1, 2, 3, 99]);
@@ -305,14 +1138,24 @@ index 00000000..a4b86d04
 +		assert.ok(decoded.transfer.includes(decoded.response.rides!.paths[0].offsets.buffer));
 +	}
 +});
-diff --git a/packages/viewer/src/package/decode-data.ts b/packages/viewer/src/package/decode-data.ts
+diff --git a/apps/noclip/viewer/src/package/decode-data.ts b/apps/noclip/viewer/src/package/decode-data.ts
 new file mode 100644
-index 00000000..c4e9d101
+index 0000000..9c8a055
 --- /dev/null
-+++ b/packages/viewer/src/package/decode-data.ts
-@@ -0,0 +1,494 @@
-+import { AnimationKind, decodeAnimationBlob } from '@endfield-noclip/package-format/animation';
-+import { BlobCodec } from '@endfield-noclip/package-format/blobs';
++++ b/apps/noclip/viewer/src/package/decode-data.ts
+@@ -0,0 +1,671 @@
++import { AnimationKind, decodeAnimationBlob } from '@endfield/noclip-format/animation';
++import {
++	AvifChannelKind,
++	AvifTextureFlags,
++	AvifTextureMode,
++	decodeHdrLogRgbToRgb9e5,
++	generateRgbaMipChain,
++	parseAvifTexture,
++	rgbaMipChainBytes,
++} from '@endfield/noclip-format/avif-texture';
++import { BlobCodec } from '@endfield/noclip-format/blobs';
++import { decodeFoliageBlock } from '@endfield/noclip-format/foliage';
 +import {
 +	decodeGeometryBlob,
 +	GEOMETRY_VERTEX_FORMATS,
@@ -323,18 +1166,15 @@ index 00000000..c4e9d101
 +	GeometryVertexFormat,
 +	type SkinAnimation,
 +	VertexAttribute,
-+} from '@endfield-noclip/package-format/geometry';
-+import { decodeInstanceBlock } from '@endfield-noclip/package-format/instances';
-+import {
-+	decodeHeightPage,
-+	decodeSplatPage,
-+	decodeSurfacePage,
-+} from '@endfield-noclip/package-format/terrain';
++} from '@endfield/noclip-format/geometry';
++import { decodeInstanceBlock } from '@endfield/noclip-format/instances';
++import { decodeHeightPage, decodeSplatPage, decodeSurfacePage } from '@endfield/noclip-format/terrain';
 +
 +import { MeshoptDecoder } from 'meshoptimizer/decoder';
 +
++import { buildFoliageRows } from '../content/foliage-rows.ts';
 +import { buildInstanceRows } from '../content/instance-rows.ts';
-+import { buildRowBounds } from '../streaming/row-groups.ts';
++import { buildRowBounds } from '../content/row-groups.ts';
 +
 +import type {
 +	DecodedGeometry,
@@ -345,17 +1185,150 @@ index 00000000..c4e9d101
 +} from './decode-protocol.ts';
 +import { decompressZstd, zstdReady } from './zstd.ts';
 +
-+const unwrap = (data: ArrayBuffer, codec: BlobCodec, rawLength: number): Uint8Array<ArrayBuffer> => {
-+	const stored = new Uint8Array(data);
-+	switch (codec) {
++/** a request's blob with its codec undone */
++interface Unwrapped {
++	raw: Uint8Array<ArrayBuffer>;
++	/** nothing else reads {@link raw}'s buffer, so it may be transferred */
++	owned: boolean;
++}
++
++let avifCanvas: OffscreenCanvas | null = null;
++let avifCtx: OffscreenCanvasRenderingContext2D | null = null;
++
++const decodeAvifPixels = async (avifBytes: Uint8Array, expectedW: number, expectedH: number): Promise<Uint8ClampedArray> => {
++	const copy = new Uint8Array(avifBytes.byteLength);
++	copy.set(avifBytes);
++	const bitmap = await createImageBitmap(new Blob([copy], { type: 'image/avif' }), {
++		colorSpaceConversion: 'none',
++		premultiplyAlpha: 'none',
++	});
++	try {
++		if (bitmap.width !== expectedW || bitmap.height !== expectedH) {
++			throw new Error(`avif decoded ${bitmap.width}×${bitmap.height}, expected ${expectedW}×${expectedH}`);
++		}
++		if (avifCanvas === null || avifCtx === null) {
++			avifCanvas = new OffscreenCanvas(expectedW, expectedH);
++			avifCtx = avifCanvas.getContext('2d', { willReadFrequently: true });
++		} else if (avifCanvas.width !== expectedW || avifCanvas.height !== expectedH) {
++			avifCanvas.width = expectedW;
++			avifCanvas.height = expectedH;
++		}
++		if (avifCtx === null) {
++			throw new Error('OffscreenCanvas 2D context unavailable for AVIF decode');
++		}
++		avifCtx.clearRect(0, 0, expectedW, expectedH);
++		avifCtx.drawImage(bitmap, 0, 0);
++		return avifCtx.getImageData(0, 0, expectedW, expectedH).data;
++	} finally {
++		bitmap.close();
++	}
++};
++
++const decodeAvifContainer = async (stored: Uint8Array, expectedRawLength: number): Promise<Uint8Array<ArrayBuffer>> => {
++	const parsed = parseAvifTexture(stored);
++	const generateMips = (parsed.flags & AvifTextureFlags.GenerateMips) !== 0;
++	const expectedTotal = rgbaMipChainBytes(parsed.width, parsed.height, parsed.slices, parsed.levelCount);
++	if (expectedTotal !== expectedRawLength) {
++		throw new Error(`avif rawLength ${expectedRawLength} mismatches layout ${expectedTotal}`);
++	}
++	const decodeOneLevel = async (levelIndex: number): Promise<Uint8Array<ArrayBuffer>> => {
++		const w = Math.max(1, parsed.width >> levelIndex);
++		const h = Math.max(1, parsed.height >> levelIndex);
++		const totalH = h * parsed.slices;
++		const pixels = w * totalH;
++		if (parsed.mode === AvifTextureMode.Rgba) {
++			const rgba = await decodeAvifPixels(parsed.levels[levelIndex], w, totalH);
++			const out = new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength).slice();
++			if ((parsed.flags & AvifTextureFlags.OpaqueAlpha) !== 0) {
++				for (let i = 3; i < out.length; i += 4) {
++					out[i] = 255;
++				}
++			}
++			return out;
++		}
++		if (parsed.mode === AvifTextureMode.RgbPlusAlpha) {
++			const [rgbBytes, alphaBytes] = parsed.levels[levelIndex];
++			const [rgb, alpha] = await Promise.all([
++				decodeAvifPixels(rgbBytes, w, totalH),
++				decodeAvifPixels(alphaBytes, w, totalH),
++			]);
++			const out = new Uint8Array(pixels * 4);
++			for (let p = 0; p < pixels; p++) {
++				const i = p * 4;
++				out[i] = rgb[i];
++				out[i + 1] = rgb[i + 1];
++				out[i + 2] = rgb[i + 2];
++				out[i + 3] = alpha[i];
++			}
++			return out;
++		}
++		if (parsed.mode === AvifTextureMode.HdrLogRgb) {
++			const lvl = parsed.levels[levelIndex];
++			if (lvl.kind === 0) {
++				return decodeHdrLogRgbToRgb9e5(lvl.data, lvl.maxLog, pixels, 3);
++			}
++			const rgba = await decodeAvifPixels(lvl.data, w, totalH);
++			return decodeHdrLogRgbToRgb9e5(rgba, lvl.maxLog, pixels, 4);
++		}
++		const channels = parsed.levels[levelIndex];
++		const out = new Uint8Array(pixels * 4);
++		for (let c = 0; c < 4; c++) {
++			const ch = channels[c];
++			if (ch.kind === AvifChannelKind.Constant) {
++				for (let p = 0; p < pixels; p++) {
++					out[p * 4 + c] = ch.value;
++				}
++			} else {
++				// oxlint-disable-next-line eslint/no-await-in-loop -- reuses shared OffscreenCanvas sequentially
++				const gray = await decodeAvifPixels(ch.data, w, totalH);
++				for (let p = 0; p < pixels; p++) {
++					out[p * 4 + c] = gray[p * 4];
++				}
++			}
++		}
++		return out;
++	};
++
++	if (generateMips) {
++		const top = await decodeOneLevel(0);
++		return generateRgbaMipChain(
++			top,
++			parsed.width,
++			parsed.height,
++			parsed.slices,
++			parsed.levelCount,
++			parsed.mode === AvifTextureMode.RgbPlusAlpha,
++		);
++	}
++	if (parsed.levelCount === 1) {
++		return decodeOneLevel(0);
++	}
++	const combined = new Uint8Array(expectedTotal);
++	let at = 0;
++	for (let l = 0; l < parsed.levelCount; l++) {
++		// oxlint-disable-next-line eslint/no-await-in-loop -- sequential level decode
++		const levelBytes = await decodeOneLevel(l);
++		combined.set(levelBytes, at);
++		at += levelBytes.byteLength;
++	}
++	return combined;
++};
++
++const unwrapSync = (request: DecodeRequest, data: ArrayBuffer): { kind: 'ready'; unwrapped: Unwrapped } | { kind: 'avif'; stored: Uint8Array } => {
++	const stored = new Uint8Array(data, request.offset, request.length);
++	switch (request.codec) {
 +		case BlobCodec.None: {
-+			return stored;
++			return { kind: 'ready', unwrapped: { raw: stored, owned: request.last } };
 +		}
 +		case BlobCodec.Zstd: {
-+			return decompressZstd(stored, rawLength);
++			return { kind: 'ready', unwrapped: { raw: decompressZstd(stored, request.rawLength), owned: true } };
++		}
++		case BlobCodec.Avif: {
++			// copy out synchronously before awaiting async createImageBitmap so later buffer releases cannot detach it
++			return { kind: 'avif', stored: stored.slice() };
 +		}
 +		default: {
-+			throw new Error(`unknown blob codec ${String(codec)}`);
++			throw new Error(`unknown blob codec ${String(request.codec)}`);
 +		}
 +	}
 +};
@@ -484,7 +1457,7 @@ index 00000000..c4e9d101
 +	return {
 +		uvs: [uv0?.data ?? null, uv1?.data ?? null],
 +		uvFormat: uv0?.format ?? uv1?.format ?? 'float32x2',
-+		// a mesh without UV set 1 draws it from set 0 (`ResidentGeometry.uv1Offset`), with set 0's dequantization
++		// a mesh without UV set 1 draws it from set 0 (`ResidentGeometry.vertices`), with set 0's dequantization
 +		uvTransforms: [uv0?.transform ?? IDENTITY_UV, uv1?.transform ?? uv0?.transform ?? IDENTITY_UV],
 +	};
 +};
@@ -664,13 +1637,10 @@ index 00000000..c4e9d101
 +
 +const handle = (
 +	request: DecodeRequest,
-+	data: ArrayBuffer,
++	unwrapped: Unwrapped,
++	chainIndex?: ReadonlyMap<bigint, number>,
 +): { response: DecodeResponse; transfer: Transferable[] } => {
-+	const raw = unwrap(
-+		data.slice(request.offset, request.offset + request.length),
-+		request.codec,
-+		request.rawLength,
-+	);
++	const raw = unwrapped.raw;
 +	switch (request.kind) {
 +		case 'heights': {
 +			const { side, samples } = decodeHeightPage(raw);
@@ -714,48 +1684,79 @@ index 00000000..c4e9d101
 +		case 'texture':
 +		case 'irradiance': {
 +			// stored as the GPU reads them
-+			const payload = ownBuffer(raw);
-+			return { response: { id: request.id, kind: request.kind, data: payload }, transfer: [payload] };
++			// copied where other requests read the same buffer
++			const data = unwrapped.owned ? ownBuffer(raw) : raw.slice().buffer;
++			return { response: { id: request.id, kind: request.kind, data }, transfer: [data] };
 +		}
 +		case 'instances': {
-+			const built = buildInstanceRows(decodeInstanceBlock(raw), request.rowKinds ?? []);
-+			const bounds = buildRowBounds({
-+				rowsF32: new Float32Array(built.rows.buffer),
-+				cull: built.cull,
-+				runs: built.runs,
-+				spins: built.spins,
-+				rides: built.rides,
-+			});
++			let built: ReturnType<typeof buildInstanceRows>;
++			let rowFlags: Uint8Array | undefined;
++			if (request.foliage) {
++				const expanded = buildFoliageRows(decodeFoliageBlock(raw, chainIndex));
++				built = expanded.built;
++				rowFlags = expanded.rowFlags;
++			} else {
++				const block = decodeInstanceBlock(raw, chainIndex);
++				built = buildInstanceRows(block, request.rowKinds ?? []);
++				rowFlags = block.rowFlags;
++			}
++			const bounds = buildRowBounds(
++				{
++					rowsF32: new Float32Array(built.rows.buffer),
++					cull: built.cull,
++					runs: built.runs,
++					spins: built.spins,
++					rides: built.rides,
++				},
++				rowFlags,
++			);
++			const transfer: Transferable[] = [
++				bounds.groups.buffer,
++				bounds.mirrored.buffer,
++				bounds.segments.buffer,
++				bounds.groupSegments.buffer,
++				built.rows.buffer,
++				built.cull.buffer,
++				built.runs.buffer,
++				built.placements.buffer,
++			];
++			if (built.spins !== null) {
++				transfer.push(
++					built.spins.rows.buffer,
++					built.spins.values.buffer,
++					built.spins.base.buffer,
++					built.spins.runs.buffer,
++				);
++			}
++			if (built.floaters !== null) {
++				transfer.push(built.floaters.rows.buffer, built.floaters.volumes.buffer);
++			}
++			if (built.cloths !== null) {
++				transfer.push(built.cloths.rows.buffer, built.cloths.values.buffer);
++			}
++			if (built.motions != null) {
++				transfer.push(
++					built.motions.rows.buffer,
++					built.motions.values.buffer,
++					built.motions.base.buffer,
++					built.motions.runs.buffer,
++				);
++			}
++			if (built.foliageClusters != null) {
++				transfer.push(built.foliageClusters.buffer);
++			}
++			if (built.rides !== null) {
++				transfer.push(
++					built.rides.rows.buffer,
++					built.rides.pathOf.buffer,
++					built.rides.base.buffer,
++					built.rides.runs.buffer,
++					...built.rides.paths.map((path) => path.offsets.buffer),
++				);
++			}
 +			return {
 +				response: { id: request.id, kind: 'instances', ...built, bounds },
-+				transfer: [
-+					bounds.groups.buffer,
-+					bounds.mirrored.buffer,
-+					bounds.segments.buffer,
-+					bounds.groupSegments.buffer,
-+					built.rows.buffer,
-+					built.cull.buffer,
-+					built.runs.buffer,
-+					built.placements.buffer,
-+					...(built.spins === null
-+						? []
-+						: [
-+								built.spins.rows.buffer,
-+								built.spins.values.buffer,
-+								built.spins.base.buffer,
-+								built.spins.runs.buffer,
-+							]),
-+					...(built.floaters === null ? [] : [built.floaters.rows.buffer, built.floaters.volumes.buffer]),
-+					...(built.rides === null
-+						? []
-+						: [
-+								built.rides.rows.buffer,
-+								built.rides.pathOf.buffer,
-+								built.rides.base.buffer,
-+								built.rides.runs.buffer,
-+								...built.rides.paths.map((path) => path.offsets.buffer),
-+							]),
-+				],
++				transfer,
 +			};
 +		}
 +		case 'geometry': {
@@ -795,20 +1796,29 @@ index 00000000..c4e9d101
 +};
 +
 +/**
-+ * @param request a CPU decode job, usable from workers or the offline exporter
-+ * @returns decoded buffers and their transfer list
++ * The worker and OEM camera baker must resolve block palettes against the same scene chains.
++ * @param request stored range and requested representation
++ * @param data source buffer shared by one or more jobs
++ * @param chainIndex the scene's chain palette lookup
++ * @returns decoded payload and worker transfer list
 + */
 +export const decodeData = async (
 +	request: DecodeRequest,
 +	data: ArrayBuffer,
++	chainIndex?: ReadonlyMap<bigint, number>,
 +): Promise<{ response: DecodeResponse; transfer: Transferable[] }> => {
 +	await wasmReady;
-+	return handle(request, data);
++	const step = unwrapSync(request, data);
++	const unwrapped: Unwrapped =
++		step.kind === 'ready'
++			? step.unwrapped
++			: { raw: await decodeAvifContainer(step.stored, request.rawLength), owned: true };
++	return handle(request, unwrapped, chainIndex);
 +};
-diff --git a/packages/viewer/src/package/zstd.ts b/packages/viewer/src/package/zstd.ts
-index 2cac49c2..b9b132b5 100644
---- a/packages/viewer/src/package/zstd.ts
-+++ b/packages/viewer/src/package/zstd.ts
+diff --git a/apps/noclip/viewer/src/package/zstd.ts b/apps/noclip/viewer/src/package/zstd.ts
+index 2cac49c..b9b132b 100644
+--- a/apps/noclip/viewer/src/package/zstd.ts
++++ b/apps/noclip/viewer/src/package/zstd.ts
 @@ -19,9 +19,19 @@ export const zstdReady: Promise<void> = decoder.init();
   * @throws {Error} if the frame doesn't decode to `rawLength` bytes
   */
@@ -832,11 +1842,11 @@ index 2cac49c2..b9b132b5 100644
  	if (rawLength === undefined ? raw.byteLength === 0 : raw.byteLength !== rawLength) {
  		throw new Error(`zstd frame decoded to ${raw.byteLength} bytes, expected ${rawLength ?? 'more'}`);
  	}
-diff --git a/packages/viewer/src/render/frame/frame-graph.ts b/packages/viewer/src/render/frame/frame-graph.ts
-index 768349a3..5d9053e8 100644
---- a/packages/viewer/src/render/frame/frame-graph.ts
-+++ b/packages/viewer/src/render/frame/frame-graph.ts
-@@ -446,6 +446,7 @@ export const encodeFrame = (
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index d8b670b..dc54342 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -452,6 +452,7 @@ export const encodeFrame = (
  	const composited = composer.ensureTarget(scene, width, height);
  	const { resized, historyViews } = post.ensureSized(scene, {
  		composited: composited.view,
@@ -844,7 +1854,7 @@ index 768349a3..5d9053e8 100644
  		width,
  		height,
  		outputWidth,
-@@ -595,6 +596,25 @@ export const encodeFrame = (
+@@ -604,6 +605,25 @@ export const encodeFrame = (
  		outputWidth,
  		outputHeight,
  		settings: settings.post,
@@ -870,11 +1880,11 @@ index 768349a3..5d9053e8 100644
  	});
  	return draws;
  };
-diff --git a/packages/viewer/src/render/frame/render-targets.ts b/packages/viewer/src/render/frame/render-targets.ts
-index 549fddac..6ffb6a79 100644
---- a/packages/viewer/src/render/frame/render-targets.ts
-+++ b/packages/viewer/src/render/frame/render-targets.ts
-@@ -380,7 +380,8 @@ export class RenderTargets {
+diff --git a/apps/noclip/viewer/src/render/core/render-targets.ts b/apps/noclip/viewer/src/render/core/render-targets.ts
+index 2f80f6c..1b339fd 100644
+--- a/apps/noclip/viewer/src/render/core/render-targets.ts
++++ b/apps/noclip/viewer/src/render/core/render-targets.ts
+@@ -451,7 +451,8 @@ export class RenderTargets {
  		};
  		if (this.format.stencil) {
  			depth.stencilLoadOp = 'load';
@@ -884,10 +1894,10 @@ index 549fddac..6ffb6a79 100644
  		}
  		this.#transparentDepth = depth;
  		return depth;
-diff --git a/packages/viewer/src/render/meshes/draw-ranges.ts b/packages/viewer/src/render/meshes/draw-ranges.ts
-index 47798dd0..95f2a113 100644
---- a/packages/viewer/src/render/meshes/draw-ranges.ts
-+++ b/packages/viewer/src/render/meshes/draw-ranges.ts
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-ranges.ts b/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
+index 47798dd..95f2a11 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
++++ b/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
 @@ -174,7 +174,7 @@ export const PHASES = {
  } as const satisfies Record<string, DrawPhase>;
  
@@ -913,11 +1923,11 @@ index 47798dd0..95f2a113 100644
  };
  
  /**
-diff --git a/packages/viewer/src/render/meshes/mesh-renderer.ts b/packages/viewer/src/render/meshes/mesh-renderer.ts
-index 7b513b4a..94ad34e5 100644
---- a/packages/viewer/src/render/meshes/mesh-renderer.ts
-+++ b/packages/viewer/src/render/meshes/mesh-renderer.ts
-@@ -55,7 +55,17 @@ const MAX_DRAWS = 16_384;
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index e3a94f9..16b85f4 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -64,7 +64,17 @@ const MAX_DRAWS = 16_384;
   */
  const OCCLUSION_MAX_MOVE = 8;
  
@@ -935,7 +1945,7 @@ index 7b513b4a..94ad34e5 100644
  	geometry: ResidentGeometry;
  	indexCount: number;
  	firstIndex: number;
-@@ -172,6 +182,7 @@ export class MeshRenderer {
+@@ -183,6 +193,7 @@ export class MeshRenderer {
  	#entries: DrawEntry[] = [];
  	/** prepared draws in {@link DRAW_RANGES} order; entries past {@link #drawCount} are reused next frame */
  	#draws: PreparedDraw[] = [];
@@ -943,7 +1953,7 @@ index 7b513b4a..94ad34e5 100644
  	#drawCount = 0;
  	/**
  	 * the transparent pass's draw order, as `[draw, first, count, phase]` quads: the draws that write the
-@@ -451,6 +462,7 @@ export class MeshRenderer {
+@@ -469,6 +480,7 @@ export class MeshRenderer {
  
  	/** draws nothing this frame */
  	clear(): void {
@@ -951,7 +1961,7 @@ index 7b513b4a..94ad34e5 100644
  		this.#drawCount = 0;
  		this.#sortedRuns.length = 0;
  		this.instanceCount = 0;
-@@ -542,6 +554,7 @@ export class MeshRenderer {
+@@ -580,6 +592,7 @@ export class MeshRenderer {
  			}
  			range.end = d;
  		}
@@ -959,7 +1969,7 @@ index 7b513b4a..94ad34e5 100644
  		this.#drawCount = d;
  		this.#prepareSorted();
  		this.#looks.flush();
-@@ -575,6 +588,9 @@ export class MeshRenderer {
+@@ -613,6 +626,9 @@ export class MeshRenderer {
  			const range = this.#range(phase.range);
  			for (let i = range.castOnlyEnd; i < range.end; i++) {
  				const draw = this.#draws[i];
@@ -969,25 +1979,25 @@ index 7b513b4a..94ad34e5 100644
  				if (draw.stencil?.replace === true || draw.distances.length === 0) {
  					runs.push(i, 0, draw.count, p);
  					continue;
-@@ -696,6 +712,7 @@ export class MeshRenderer {
- 		const draw = this.#draws[d];
+@@ -727,6 +743,7 @@ export class MeshRenderer {
+ 		const vertexTextured = look.params[SwayRow.kind] === SwayKind.Mushroom;
  		if (draw === undefined) {
- 			this.#draws[d] = {
+ 			draw = {
 +				afterDof: look.afterDof !== null,
  				geometry: resident,
  				indexCount: range.indexCount,
  				firstIndex: range.firstIndex,
-@@ -715,6 +732,7 @@ export class MeshRenderer {
- 				vertexTextured: look.params[SwayRow.kind] === SwayKind.Mushroom,
+@@ -747,6 +764,7 @@ export class MeshRenderer {
  			};
+ 			this.#draws[d] = draw;
  		} else {
 +			draw.afterDof = look.afterDof !== null;
  			draw.geometry = resident;
  			draw.indexCount = range.indexCount;
  			draw.firstIndex = range.firstIndex;
-@@ -737,6 +755,21 @@ export class MeshRenderer {
+@@ -764,6 +782,21 @@ export class MeshRenderer {
  			draw.fading = bucket.fading;
- 			draw.vertexTextured = look.params[SwayRow.kind] === SwayKind.Mushroom;
+ 			draw.vertexTextured = vertexTextured;
  		}
 +		if (look.afterDof !== null && !bucket.castOnly) {
 +			const phase = PASS_PHASES.afterDof.find((candidate) => candidate.range === info.range);
@@ -1007,7 +2017,7 @@ index 7b513b4a..94ad34e5 100644
  		if (!bucket.castOnly && gpu === null) {
  			this.instanceCount += span.count;
  			this.triangles += (span.count * range.indexCount) / 3;
-@@ -809,6 +842,21 @@ export class MeshRenderer {
+@@ -836,6 +869,21 @@ export class MeshRenderer {
  		return this.#encode(which, pass, -1);
  	}
  
@@ -1029,7 +2039,7 @@ index 7b513b4a..94ad34e5 100644
  	/** builds the groups of a pass's effect draws, which also bind the main pass's outputs */
  	#bindEffectGroups(which: MeshPass, inputs: EffectInputs): void {
  		for (const phase of PASS_PHASES[which]) {
-@@ -851,7 +899,7 @@ export class MeshRenderer {
+@@ -878,7 +926,7 @@ export class MeshRenderer {
  	 * encodes a pass's phases in order; draws whose pipeline is still compiling are skipped until ready.
  	 * `layer` limits each draw to the rows that shadow layer draws, or is -1 for all of them
  	 */
@@ -1038,36 +2048,32 @@ index 7b513b4a..94ad34e5 100644
  		if (this.#drawCount === 0) {
  			return 0;
  		}
-@@ -869,6 +917,14 @@ export class MeshRenderer {
- 			material: null,
- 		};
+@@ -895,6 +943,10 @@ export class MeshRenderer {
+ 		state.indices = null;
+ 		state.material = null;
  		let draws = 0;
 +		if (selected !== undefined) {
-+			const drawn = this.#encodeDraw(pass, state, selected.phase, this.#draws[selected.index], {
-+				first: selected.first,
-+				count: 1,
-+				layer,
-+			});
++			const drawn = this.#encodeDraw(pass, state, selected.phase, this.#draws[selected.index], selected.first, 1, layer);
 +			return drawn ? 1 : 0;
 +		}
  		if (which === 'transparent') {
  			const phases = PASS_PHASES.transparent;
  			const runs = this.#sortedRuns;
-@@ -893,6 +949,9 @@ export class MeshRenderer {
+@@ -923,6 +975,9 @@ export class MeshRenderer {
  			const to = phase.shadow ? range.castersEnd : range.end;
  			for (let i = from; i < to; i++) {
  				const draw = this.#draws[i];
-+				if (draw.afterDof && selected === undefined && !phase.shadow) {
++				if (draw.afterDof && !phase.shadow) {
 +					continue;
 +				}
  				let count = 0;
  				if (draw.indirect < 0) {
  					count = layer < 0 ? draw.count : draw.layerCounts[layer];
-diff --git a/packages/viewer/src/render/post/depth-of-field-optics.test.ts b/packages/viewer/src/render/post/depth-of-field-optics.test.ts
+diff --git a/apps/noclip/viewer/src/render/post/depth-of-field-optics.test.ts b/apps/noclip/viewer/src/render/post/depth-of-field-optics.test.ts
 new file mode 100644
-index 00000000..981639cc
+index 0000000..981639c
 --- /dev/null
-+++ b/packages/viewer/src/render/post/depth-of-field-optics.test.ts
++++ b/apps/noclip/viewer/src/render/post/depth-of-field-optics.test.ts
 @@ -0,0 +1,46 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -1115,11 +2121,11 @@ index 00000000..981639cc
 +		assert.throws(() => focusCoefficients({ ...lens, far }), RangeError);
 +	}
 +});
-diff --git a/packages/viewer/src/render/post/depth-of-field-optics.ts b/packages/viewer/src/render/post/depth-of-field-optics.ts
+diff --git a/apps/noclip/viewer/src/render/post/depth-of-field-optics.ts b/apps/noclip/viewer/src/render/post/depth-of-field-optics.ts
 new file mode 100644
-index 00000000..089a7337
+index 0000000..089a733
 --- /dev/null
-+++ b/packages/viewer/src/render/post/depth-of-field-optics.ts
++++ b/apps/noclip/viewer/src/render/post/depth-of-field-optics.ts
 @@ -0,0 +1,47 @@
 +/** physical lens inputs; all distances are metres except the lens and sensor, which use millimetres */
 +export interface FocusLens {
@@ -1168,16 +2174,16 @@ index 00000000..089a7337
 +		scale: radius * focusDistance * (1 / near - inverseFar),
 +	};
 +};
-diff --git a/packages/viewer/src/render/post/depth-of-field.ts b/packages/viewer/src/render/post/depth-of-field.ts
+diff --git a/apps/noclip/viewer/src/render/post/depth-of-field.ts b/apps/noclip/viewer/src/render/post/depth-of-field.ts
 new file mode 100644
-index 00000000..1d146180
+index 0000000..18c412f
 --- /dev/null
-+++ b/packages/viewer/src/render/post/depth-of-field.ts
++++ b/apps/noclip/viewer/src/render/post/depth-of-field.ts
 @@ -0,0 +1,310 @@
-+import type { Vec3 } from '@endfield-noclip/package-format/values';
++import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import type { Camera } from '../../scene/camera.ts';
-+import { HDR_FORMAT } from '../frame/render-targets.ts';
++import { HDR_FORMAT } from '../core/render-targets.ts';
 +
 +import { focusCoefficients } from './depth-of-field-optics.ts';
 +import depthOfFieldWgsl from './depth-of-field.wgsl?raw';
@@ -1484,11 +2490,11 @@ index 00000000..1d146180
 +		this.#uniforms.destroy();
 +	}
 +}
-diff --git a/packages/viewer/src/render/post/depth-of-field.wgsl b/packages/viewer/src/render/post/depth-of-field.wgsl
+diff --git a/apps/noclip/viewer/src/render/post/depth-of-field.wgsl b/apps/noclip/viewer/src/render/post/depth-of-field.wgsl
 new file mode 100644
-index 00000000..f2f75f17
+index 0000000..f2f75f1
 --- /dev/null
-+++ b/packages/viewer/src/render/post/depth-of-field.wgsl
++++ b/apps/noclip/viewer/src/render/post/depth-of-field.wgsl
 @@ -0,0 +1,281 @@
 +// signed circle of confusion, temporal downsample and separable circular bokeh.
 +// each dispatch has its own bind group; sampled and writable textures never alias.
@@ -1771,17 +2777,17 @@ index 00000000..f2f75f17
 +	let background = mix(sharp.rgb, far, smoothstep(0.5, 1.5, max(coc, 0.0)));
 +	textureStore(output0, vec2i(id.xy), vec4f(mix(background, near.rgb, near.a), sharp.a));
 +}
-diff --git a/packages/viewer/src/render/post/photo-filters.test.ts b/packages/viewer/src/render/post/photo-filters.test.ts
+diff --git a/apps/noclip/viewer/src/render/post/photo-filters.test.ts b/apps/noclip/viewer/src/render/post/photo-filters.test.ts
 new file mode 100644
-index 00000000..ae8eff70
+index 0000000..d43d0df
 --- /dev/null
-+++ b/packages/viewer/src/render/post/photo-filters.test.ts
++++ b/apps/noclip/viewer/src/render/post/photo-filters.test.ts
 @@ -0,0 +1,251 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import type { MinMaxCurveInfo } from '@endfield-noclip/package-format/particles';
-+import type { PhotoEffect, PhotoFilter } from '@endfield-noclip/package-format/photo-filters';
++import type { MinMaxCurveInfo } from '@endfield/noclip-format/particles';
++import type { PhotoEffect, PhotoFilter } from '@endfield/noclip-format/photo-filters';
 +
 +import { deriveEnvironment } from '../../environment/derive.ts';
 +import type { EnvironmentInput } from '../../environment/profile-input.ts';
@@ -2028,16 +3034,17 @@ index 00000000..ae8eff70
 +	);
 +	assert.deepEqual(state.update(input, { force: false }), original);
 +});
-diff --git a/packages/viewer/src/render/post/photo-filters.ts b/packages/viewer/src/render/post/photo-filters.ts
+diff --git a/apps/noclip/viewer/src/render/post/photo-filters.ts b/apps/noclip/viewer/src/render/post/photo-filters.ts
 new file mode 100644
-index 00000000..2fa93213
+index 0000000..4c9d764
 --- /dev/null
-+++ b/packages/viewer/src/render/post/photo-filters.ts
-@@ -0,0 +1,488 @@
-+import type { VignetteSettings } from '@endfield-noclip/package-format/environment';
-+import type { MinMaxCurveInfo } from '@endfield-noclip/package-format/particles';
-+import type { PhotoFilter, PhotoFilters } from '@endfield-noclip/package-format/photo-filters';
-+import { textureLevelLayout } from '@endfield-noclip/package-format/textures';
++++ b/apps/noclip/viewer/src/render/post/photo-filters.ts
+@@ -0,0 +1,484 @@
++import type { VignetteSettings } from '@endfield/noclip-format/environment';
++import type { MinMaxCurveInfo } from '@endfield/noclip-format/particles';
++import type { PhotoFilter, PhotoFilters } from '@endfield/noclip-format/photo-filters';
++import { textureLevelLayout } from '@endfield/noclip-format/textures';
++import tgpu, { d, type TgpuBindGroup, type TgpuRoot } from 'typegpu';
 +
 +import { NEUTRAL_GRADING } from '../../environment/color-grading.ts';
 +import type { EnvironmentInput, PostInput } from '../../environment/profile-input.ts';
@@ -2427,29 +3434,28 @@ index 00000000..2fa93213
 +	};
 +};
 +
-+/** owns the final pass's photo LUT and its independent uniform group */
++/** Final pass bindings for the optional authored colour cube. */
++export const photoLayout = tgpu.bindGroupLayout({
++	lut: { texture: d.texture2d(d.f32) },
++	params: { uniform: d.vec4f },
++});
++
++/** Owns the photo LUT independently of the scene's 3D grading texture. */
 +export class PhotoLut {
++	#root: TgpuRoot;
 +	#device: GPUDevice;
-+	#layout: GPUBindGroupLayout;
-+	#sampler: GPUSampler;
 +	#uniform: GPUBuffer;
 +	#texture: GPUTexture;
 +	#filter: PhotoFilter | null = null;
-+	#group: GPUBindGroup;
++	#group: TgpuBindGroup;
 +
 +	/**
-+	 * @param device WebGPU device
-+	 * @param layout the tonemap pipeline's photo group layout
++	 * @param root the same TypeGPU root as the tonemap pipeline
 +	 */
-+	constructor(device: GPUDevice, layout: GPUBindGroupLayout) {
++	constructor(root: TgpuRoot) {
++		this.#root = root;
++		const device = root.device;
 +		this.#device = device;
-+		this.#layout = layout;
-+		this.#sampler = device.createSampler({
-+			magFilter: 'linear',
-+			minFilter: 'linear',
-+			addressModeU: 'clamp-to-edge',
-+			addressModeV: 'clamp-to-edge',
-+		});
 +		this.#uniform = device.createBuffer({
 +			size: 16,
 +			usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -2462,19 +3468,15 @@ index 00000000..2fa93213
 +		this.#group = this.#bind();
 +	}
 +
-+	#bind(): GPUBindGroup {
-+		return this.#device.createBindGroup({
-+			layout: this.#layout,
-+			entries: [
-+				{ binding: 0, resource: this.#texture.createView() },
-+				{ binding: 1, resource: this.#sampler },
-+				{ binding: 2, resource: { buffer: this.#uniform } },
-+			],
++	#bind(): TgpuBindGroup {
++		return this.#root.createBindGroup(photoLayout, {
++			lut: this.#texture.createView(),
++			params: this.#uniform,
 +		});
 +	}
 +
 +	/** @returns the group to bind after the tonemap pass's scene textures */
-+	get group(): GPUBindGroup {
++	get group(): TgpuBindGroup {
 +		return this.#group;
 +	}
 +
@@ -2522,20 +3524,20 @@ index 00000000..2fa93213
 +		this.#uniform.destroy();
 +	}
 +}
-diff --git a/packages/viewer/src/render/post/photo-particles.ts b/packages/viewer/src/render/post/photo-particles.ts
+diff --git a/apps/noclip/viewer/src/render/post/photo-particles.ts b/apps/noclip/viewer/src/render/post/photo-particles.ts
 new file mode 100644
-index 00000000..75207170
+index 0000000..f039252
 --- /dev/null
-+++ b/packages/viewer/src/render/post/photo-particles.ts
++++ b/apps/noclip/viewer/src/render/post/photo-particles.ts
 @@ -0,0 +1,268 @@
-+import type { PhotoEffect, PhotoFilter } from '@endfield-noclip/package-format/photo-filters';
-+import { TEXTURE_FORMATS, textureLevelLayout } from '@endfield-noclip/package-format/textures';
-+import type { Vec3 } from '@endfield-noclip/package-format/values';
++import type { PhotoEffect, PhotoFilter } from '@endfield/noclip-format/photo-filters';
++import { TEXTURE_FORMATS, textureLevelLayout } from '@endfield/noclip-format/textures';
++import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import { hashText } from '../../particles/random.ts';
 +import { PARTICLE_FLOATS, ParticleSimulation } from '../../particles/simulation.ts';
 +import type { Camera } from '../../scene/camera.ts';
-+import { HDR_FORMAT } from '../frame/render-targets.ts';
++import { HDR_FORMAT } from '../core/render-targets.ts';
 +
 +import shader from './photo-particles.wgsl?raw';
 +
@@ -2796,11 +3798,11 @@ index 00000000..75207170
 +		this.#release();
 +	}
 +}
-diff --git a/packages/viewer/src/render/post/photo-particles.wgsl b/packages/viewer/src/render/post/photo-particles.wgsl
+diff --git a/apps/noclip/viewer/src/render/post/photo-particles.wgsl b/apps/noclip/viewer/src/render/post/photo-particles.wgsl
 new file mode 100644
-index 00000000..36ee2d6c
+index 0000000..36ee2d6
 --- /dev/null
-+++ b/packages/viewer/src/render/post/photo-particles.wgsl
++++ b/apps/noclip/viewer/src/render/post/photo-particles.wgsl
 @@ -0,0 +1,38 @@
 +// camera-spawned additive billboards; positions use the same reversed-Z projection as the scene.
 +struct Particle {
@@ -2840,17 +3842,17 @@ index 00000000..36ee2d6c
 +	let sample = textureSample(image, image_sampler, in.uv);
 +	return vec4f(sample.rgb * in.color.rgb * sample.a * in.color.a, 0.0);
 +}
-diff --git a/packages/viewer/src/render/post/post-process.ts b/packages/viewer/src/render/post/post-process.ts
-index 46a81ff5..01b16df4 100644
---- a/packages/viewer/src/render/post/post-process.ts
-+++ b/packages/viewer/src/render/post/post-process.ts
+diff --git a/apps/noclip/viewer/src/render/post/post-process.ts b/apps/noclip/viewer/src/render/post/post-process.ts
+index cfddd46..316f612 100644
+--- a/apps/noclip/viewer/src/render/post/post-process.ts
++++ b/apps/noclip/viewer/src/render/post/post-process.ts
 @@ -1,3 +1,5 @@
-+import type { PhotoFilter } from '@endfield-noclip/package-format/photo-filters';
++import type { PhotoFilter } from '@endfield/noclip-format/photo-filters';
 +
- import type { Environment } from '../../environment/environment.ts';
- import type { LensFlareLook } from '../../environment/lens-flare-look.ts';
- import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
-@@ -7,8 +9,10 @@ import type { SceneTextures } from '../frame/render-targets.ts';
+ import type { TgpuRoot } from 'typegpu';
+ 
+ import type { Grading } from '../../environment/color-grading.ts';
+@@ -11,8 +13,10 @@ import { type PostSettings, effectiveSettings, postExposure } from '../core/sett
  
  import { AutoExposure } from './auto-exposure.ts';
  import { Bloom } from './bloom.ts';
@@ -2858,10 +3860,10 @@ index 46a81ff5..01b16df4 100644
  import { LensFlares } from './lens-flare.ts';
  import { LightShafts } from './light-shafts.ts';
 +import { PhotoParticles } from './photo-particles.ts';
- import { type PostSettings, effectiveSettings, postExposure } from './settings.ts';
  import { TemporalAA } from './temporal-aa.ts';
  import { Tonemap } from './tonemap.ts';
-@@ -17,6 +21,9 @@ import { Tonemap } from './tonemap.ts';
+ 
+@@ -51,6 +55,9 @@ const sameGrading = (a: Grading, b: Grading): boolean =>
  interface Sized {
  	version: number;
  	historyViews: [GPUTextureView, GPUTextureView];
@@ -2871,7 +3873,7 @@ index 46a81ff5..01b16df4 100644
  }
  
  /**
-@@ -24,12 +31,15 @@ interface Sized {
+@@ -58,12 +65,15 @@ interface Sized {
   * tonemapping to the swapchain
   */
  export class PostProcess {
@@ -2887,11 +3889,11 @@ index 46a81ff5..01b16df4 100644
  	#sized: Sized | null = null;
  	#environment: Environment;
  
-@@ -56,11 +66,37 @@ export class PostProcess {
- 		this.#bloom = new Bloom(device, pipelines, postUniforms, sampler);
- 		this.#tonemap = new Tonemap(device, pipelines, postUniforms, sampler, swapchainFormat);
+@@ -91,11 +101,37 @@ export class PostProcess {
+ 		this.#bloom = new Bloom(root, pipelines, postUniforms, sampler, postHdrFormat);
+ 		this.#tonemap = new Tonemap(root, pipelines, postUniforms, sampler, swapchainFormat);
  		this.#environment = environment;
-+		this.#device = device;
++		this.#device = root.device;
 +	}
 +
 +	/**
@@ -2926,7 +3928,7 @@ index 46a81ff5..01b16df4 100644
  	}
  
  	/**
-@@ -91,6 +127,12 @@ export class PostProcess {
+@@ -130,6 +166,12 @@ export class PostProcess {
  	/** drops the temporal antialiasing history after a camera cut */
  	reset(): void {
  		this.#taa.reset();
@@ -2939,7 +3941,7 @@ index 46a81ff5..01b16df4 100644
  	}
  
  	/** @param enabled whether the temporal antialiasing jitters and accumulates; off passes the frame through */
-@@ -189,6 +231,7 @@ export class PostProcess {
+@@ -228,6 +270,7 @@ export class PostProcess {
  		scene: SceneTextures,
  		input: {
  			composited: GPUTextureView;
@@ -2947,7 +3949,7 @@ index 46a81ff5..01b16df4 100644
  			width: number;
  			height: number;
  			outputWidth: number;
-@@ -218,7 +261,8 @@ export class PostProcess {
+@@ -257,7 +300,8 @@ export class PostProcess {
  		this.#lensFlares.resize({ scene, composited });
  		this.#bloom.resize({ histories, outputWidth, outputHeight });
  		this.#tonemap.resize({ histories, bloom: this.#bloom.result });
@@ -2957,7 +3959,7 @@ index 46a81ff5..01b16df4 100644
  		return { resized: true, historyViews };
  	}
  
-@@ -233,6 +277,9 @@ export class PostProcess {
+@@ -272,6 +316,9 @@ export class PostProcess {
  		encoder: GPUCommandEncoder,
  		input: {
  			swapchain: GPUTextureView;
@@ -2967,7 +3969,7 @@ index 46a81ff5..01b16df4 100644
  			camera: Camera;
  			width: number;
  			height: number;
-@@ -249,10 +296,40 @@ export class PostProcess {
+@@ -288,10 +335,40 @@ export class PostProcess {
  			return;
  		}
  		if (settings.debugView === 'lit') {
@@ -3009,21 +4011,20 @@ index 46a81ff5..01b16df4 100644
  		const resolved = this.#taa.encode(encoder, camera);
  		if (settings.autoExposure) {
  			this.#autoExposure.encode(
-@@ -269,6 +346,9 @@ export class PostProcess {
+@@ -308,6 +385,8 @@ export class PostProcess {
  
  	/** frees the post chain's GPU resources */
  	destroy(): void {
-+		this.#tonemap.destroy();
 +		this.#photoParticles?.destroy();
 +		this.#focus?.destroy();
  		this.#bloom.destroy();
  		this.#autoExposure.destroy();
  		this.#taa.destroy();
-diff --git a/packages/viewer/src/render/post/settings.ts b/packages/viewer/src/render/post/settings.ts
-index 55808fa4..1e93e6a8 100644
---- a/packages/viewer/src/render/post/settings.ts
-+++ b/packages/viewer/src/render/post/settings.ts
-@@ -15,6 +15,9 @@ export type Tonemapper = (typeof TONEMAPPERS)[number];
+diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
+index a1e812e..a58614d 100644
+--- a/apps/noclip/viewer/src/render/core/settings.ts
++++ b/apps/noclip/viewer/src/render/core/settings.ts
+@@ -29,6 +29,9 @@ export type Tonemapper = (typeof TONEMAPPERS)[number];
  export interface PostSettings {
  	/** exposure compensation, EV */
  	exposure: number;
@@ -3033,7 +4034,7 @@ index 55808fa4..1e93e6a8 100644
  	/** follow the game's auto exposure on top of the compensation */
  	autoExposure: boolean;
  	tonemapper: Tonemapper;
-@@ -47,6 +50,7 @@ export const effectiveSettings = (settings: PostSettings): PostSettings => {
+@@ -61,6 +64,7 @@ export const effectiveSettings = (settings: PostSettings): PostSettings => {
  		exposure: 0,
  		autoExposure: false,
  		tonemapper: 'none',
@@ -3041,71 +4042,58 @@ index 55808fa4..1e93e6a8 100644
  		heightFog: false,
  		atmosphereFog: false,
  		flowNoise: false,
-diff --git a/packages/viewer/src/render/post/tonemap.ts b/packages/viewer/src/render/post/tonemap.ts
-index 815aaa2d..8d3eb8d8 100644
---- a/packages/viewer/src/render/post/tonemap.ts
-+++ b/packages/viewer/src/render/post/tonemap.ts
+diff --git a/apps/noclip/viewer/src/render/post/tonemap.ts b/apps/noclip/viewer/src/render/post/tonemap.ts
+index 38adc4f..13209bf 100644
+--- a/apps/noclip/viewer/src/render/post/tonemap.ts
++++ b/apps/noclip/viewer/src/render/post/tonemap.ts
 @@ -1,3 +1,5 @@
-+import type { PhotoFilter } from '@endfield-noclip/package-format/photo-filters';
++import type { PhotoFilter } from '@endfield/noclip-format/photo-filters';
 +
  import {
- 	type FullscreenPass,
- 	type FullscreenPipeline,
-@@ -8,6 +10,7 @@ import {
- import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
- import colorWgsl from '../shaders/common/color.wgsl?raw';
- 
+ 	type TgpuBindGroup,
+ 	type TgpuComputePipeline,
+@@ -10,6 +12,7 @@ import type { AsyncPipeline, PipelineCache } from '../../gfx/pipeline-cache.ts';
+ import { type TgpuFullscreenPass, encodeTgpuFullscreen } from '../../gfx/tgpu-fullscreen.ts';
+ import { postUniformLayout } from '../core/post-schema.ts';
+ import type { Tonemapper } from '../core/settings.ts';
 +import { PhotoLut } from './photo-filters.ts';
- import { postShaderModule } from './shader-source.ts';
- import tonemapWgsl from './tonemap.wgsl?raw';
  
-@@ -18,6 +21,9 @@ export class Tonemap {
- 	#sampler: GPUSampler;
- 	#pipeline: FullscreenPipeline;
- 	#postGroup: GPUBindGroup | null = null;
-+	#photoLut: PhotoLut | null = null;
-+	#filter: PhotoFilter | null = null;
-+	#strength = 1;
+ import {
+ 	TONEMAP_LUT_SIZE,
+@@ -36,6 +39,7 @@ export class Tonemap {
+ 	#lutGroup: TgpuBindGroup;
+ 	#lutDirty = true;
+ 	#lastTonemapper: Tonemapper | null = null;
++	#photoLut: PhotoLut;
  	/** per temporal history: the pass reading it */
- 	#passes: [FullscreenPass, FullscreenPass] | null = null;
+ 	#passes: [TgpuFullscreenPass, TgpuFullscreenPass] | null = null;
  
-@@ -58,16 +64,23 @@ export class Tonemap {
+@@ -55,6 +59,7 @@ export class Tonemap {
+ 	) {
+ 		this.#root = root;
+ 		this.#sampler = sampler;
++		this.#photoLut = new PhotoLut(root);
+ 		this.#postGroup = root.createBindGroup(postUniformLayout, {
+ 			post: postUniforms,
+ 		});
+@@ -100,7 +105,7 @@ export class Tonemap {
  			return {
  				label: 'tonemap',
  				pipeline: this.#pipeline,
--				bind: (compiled) => [
--					(this.#postGroup ??= autoBindGroup(this.#device, compiled, 0, {
--						0: { buffer: this.#postUniforms },
--					})),
--					autoBindGroup(this.#device, compiled, 1, {
--						0: historyView,
--						1: bloomView,
--						2: this.#sampler,
--					}),
--				],
-+				bind: (compiled) => {
-+					if (this.#photoLut === null) {
-+						this.#photoLut = new PhotoLut(this.#device, compiled.getBindGroupLayout(2));
-+						this.#photoLut.set(this.#filter, this.#strength);
-+					}
-+					return [
-+						(this.#postGroup ??= autoBindGroup(this.#device, compiled, 0, {
-+							0: { buffer: this.#postUniforms },
-+						})),
-+						autoBindGroup(this.#device, compiled, 1, {
-+							0: historyView,
-+							1: bloomView,
-+							2: this.#sampler,
-+						}),
-+						this.#photoLut.group,
-+					];
-+				},
- 				targets: [],
+-				groups: [this.#postGroup, group],
++				groups: [this.#postGroup, group, this.#photoLut.group],
+ 				target: null,
  			};
  		};
-@@ -86,4 +99,28 @@ export class Tonemap {
- 		pass.targets[0] = input.swapchain;
- 		encodeFullscreen(encoder, pass);
+@@ -143,8 +148,24 @@ export class Tonemap {
+ 		encodeTgpuFullscreen(encoder, pass);
+ 	}
+ 
+-	/** frees the 3D grading LUT */
++	/** frees the grading and photography LUTs */
+ 	destroy(): void {
++		this.#photoLut.destroy();
+ 		this.#lutTexture.destroy();
  	}
 +
 +	/**
@@ -3113,66 +4101,20 @@ index 815aaa2d..8d3eb8d8 100644
 +	 * @param strength contribution of the look's LUT
 +	 */
 +	setPhotoLut(filter: PhotoFilter | null, strength: number): void {
-+		if (filter?.lut && !this.#device.features.has('texture-compression-bc')) {
-+			throw new Error('photo LUTs require BC texture support');
-+		}
-+		const current = this.#photoLut?.group;
-+		this.#photoLut?.set(filter, strength);
-+		this.#filter = filter;
-+		this.#strength = strength;
-+		if (this.#photoLut?.group !== current && this.#passes !== null) {
++		const current = this.#photoLut.group;
++		this.#photoLut.set(filter, strength);
++		if (this.#photoLut.group !== current && this.#passes !== null) {
 +			for (const pass of this.#passes) {
-+				delete pass.groups;
++				pass.groups = [this.#postGroup, pass.groups[1], this.#photoLut.group];
++				delete pass.bound;
 +			}
 +		}
 +	}
-+
-+	/** frees photography GPU resources */
-+	destroy(): void {
-+		this.#photoLut?.destroy();
-+	}
  }
-diff --git a/packages/viewer/src/render/post/tonemap.wgsl b/packages/viewer/src/render/post/tonemap.wgsl
-index 9c64238c..bdcf1d81 100644
---- a/packages/viewer/src/render/post/tonemap.wgsl
-+++ b/packages/viewer/src/render/post/tonemap.wgsl
-@@ -134,6 +134,21 @@ fn cas_compress(c: vec3f) -> vec3f {
- 	return c / (1.0 + max(c.r, max(c.g, c.b)));
- }
- 
-+@group(2) @binding(0) var photo_lut: texture_2d<f32>;
-+@group(2) @binding(1) var photo_sampler: sampler;
-+@group(2) @binding(2) var<uniform> photo: vec4f;
-+
-+// the external colour cube is a horizontal strip; interpolate between its two blue slices in sRGB.
-+fn photo_lookup(color: vec3f) -> vec3f {
-+	let size = photo.x;
-+	let c = clamp(color, vec3f(0.0), vec3f(1.0)) * (size - 1.0);
-+	let slice = floor(c.b);
-+	let uv = (c.rg + vec2f(0.5) + vec2f(slice * size, 0.0)) / vec2f(size * size, size);
-+	let a = textureSampleLevel(photo_lut, photo_sampler, uv, 0.0).rgb;
-+	let b = textureSampleLevel(photo_lut, photo_sampler, uv + vec2f(select(1.0 / size, 0.0, slice >= size - 1.0), 0.0), 0.0).rgb;
-+	return mix(color, mix(a, b, fract(c.b)), photo.y);
-+}
-+
- @fragment
- fn fs_tonemap(in: FullscreenOut) -> @location(0) vec4f {
- 	let px = vec2i(in.position.xy);
-@@ -192,5 +207,9 @@ fn fs_tonemap(in: FullscreenOut) -> @location(0) vec4f {
- 	}
- 	// ±half a step of dither against banding in the sky
- 	let noise = (gradient_noise(in.position.xy + post.eye.w * 5.588238) - 0.5) / 255.0;
--	return vec4f(srgb_encode(color) + noise, 1.0);
-+	var display = srgb_encode(color);
-+	if (photo.y > 0.0) {
-+		display = photo_lookup(display);
-+	}
-+	return vec4f(display + noise, 1.0);
- }
-diff --git a/packages/viewer/src/scene/camera.ts b/packages/viewer/src/scene/camera.ts
-index 1d916c4c..92959038 100644
---- a/packages/viewer/src/scene/camera.ts
-+++ b/packages/viewer/src/scene/camera.ts
+diff --git a/apps/noclip/viewer/src/scene/camera.ts b/apps/noclip/viewer/src/scene/camera.ts
+index 00639c1..9df1b23 100644
+--- a/apps/noclip/viewer/src/scene/camera.ts
++++ b/apps/noclip/viewer/src/scene/camera.ts
 @@ -42,6 +42,11 @@ export class Camera {
  	pitch = 0;
  	/** vertical field of view, radians */
@@ -3185,11 +4127,11 @@ index 1d916c4c..92959038 100644
  	/** near plane distance (m); the far plane is at infinity */
  	near = 0.25;
  
-diff --git a/packages/viewer/src/scene/noclip-controls.test.ts b/packages/viewer/src/scene/noclip-controls.test.ts
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.test.ts b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
 new file mode 100644
-index 00000000..48469114
+index 0000000..4846911
 --- /dev/null
-+++ b/packages/viewer/src/scene/noclip-controls.test.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
 @@ -0,0 +1,235 @@
 +/// <reference lib="dom" />
 +import assert from 'node:assert/strict';
@@ -3426,10 +4368,10 @@ index 00000000..48469114
 +	const travelled = Math.hypot(...camera.position.map((value, i) => value - before[i]));
 +	assert.ok(travelled > 49 && travelled <= 50);
 +});
-diff --git a/packages/viewer/src/scene/noclip-controls.ts b/packages/viewer/src/scene/noclip-controls.ts
-index c05a9679..39864f83 100644
---- a/packages/viewer/src/scene/noclip-controls.ts
-+++ b/packages/viewer/src/scene/noclip-controls.ts
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.ts b/apps/noclip/viewer/src/scene/noclip-controls.ts
+index 9fcc6c0..7a9f95b 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.ts
 @@ -1,6 +1,6 @@
  /**
   * free-flight camera controls: WASD to move, mouse look under pointer lock (or drag), E/R or Space up, Q/F or
@@ -3666,20 +4608,20 @@ index c05a9679..39864f83 100644
  		const blend = 1 - Math.exp(-dt / SMOOTHING);
  		for (let i = 0; i < 3; i++) {
  			this.#velocity[i] += (target[i] - this.#velocity[i]) * blend;
-diff --git a/packages/viewer/src/scene/point-preview.ts b/packages/viewer/src/scene/point-preview.ts
+diff --git a/apps/noclip/viewer/src/scene/point-preview.ts b/apps/noclip/viewer/src/scene/point-preview.ts
 new file mode 100644
-index 00000000..61da4a27
+index 0000000..ec6467d
 --- /dev/null
-+++ b/packages/viewer/src/scene/point-preview.ts
++++ b/apps/noclip/viewer/src/scene/point-preview.ts
 @@ -0,0 +1,168 @@
 +import {
 +	conditionResults,
 +	groupsShown,
 +	resolveSceneValues,
-+} from '@endfield-noclip/package-format/conditions';
-+import type { PointView } from '@endfield-noclip/package-format/oem';
-+import type { StatesInfo } from '@endfield-noclip/package-format/states';
-+import type { Vec3 } from '@endfield-noclip/package-format/values';
++} from '@endfield/noclip-format/conditions';
++import type { PointView } from '@endfield/noclip-format/oem';
++import type { StatesInfo } from '@endfield/noclip-format/states';
++import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import type { DecodePool } from '../package/decode-pool.ts';
 +import type { ViewerPackage } from '../package/viewer-package.ts';
@@ -3840,11 +4782,11 @@ index 00000000..61da4a27
 +	}
 +	return initial.clear ? initial : pointPose(target, initialTriangles, ground);
 +};
-diff --git a/packages/viewer/src/scene/point-view-cache.test.ts b/packages/viewer/src/scene/point-view-cache.test.ts
+diff --git a/apps/noclip/viewer/src/scene/point-view-cache.test.ts b/apps/noclip/viewer/src/scene/point-view-cache.test.ts
 new file mode 100644
-index 00000000..f45cca61
+index 0000000..f45cca6
 --- /dev/null
-+++ b/packages/viewer/src/scene/point-view-cache.test.ts
++++ b/apps/noclip/viewer/src/scene/point-view-cache.test.ts
 @@ -0,0 +1,55 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
@@ -3901,14 +4843,14 @@ index 00000000..f45cca61
 +		}
 +	}
 +});
-diff --git a/packages/viewer/src/scene/point-view-cache.ts b/packages/viewer/src/scene/point-view-cache.ts
+diff --git a/apps/noclip/viewer/src/scene/point-view-cache.ts b/apps/noclip/viewer/src/scene/point-view-cache.ts
 new file mode 100644
-index 00000000..c158853b
+index 0000000..f99ef60
 --- /dev/null
-+++ b/packages/viewer/src/scene/point-view-cache.ts
++++ b/apps/noclip/viewer/src/scene/point-view-cache.ts
 @@ -0,0 +1,83 @@
-+import { isPointView, type PointView } from '@endfield-noclip/package-format/oem';
-+import type { Vec3 } from '@endfield-noclip/package-format/values';
++import { isPointView, type PointView } from '@endfield/noclip-format/oem';
++import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import type { CameraPose } from './noclip-controls.ts';
 +
@@ -3990,11 +4932,11 @@ index 00000000..c158853b
 +		/* storage is optional, including in private or quota-limited sessions */
 +	}
 +};
-diff --git a/packages/viewer/src/scene/point-view.test.ts b/packages/viewer/src/scene/point-view.test.ts
+diff --git a/apps/noclip/viewer/src/scene/point-view.test.ts b/apps/noclip/viewer/src/scene/point-view.test.ts
 new file mode 100644
-index 00000000..3091b653
+index 0000000..3091b65
 --- /dev/null
-+++ b/packages/viewer/src/scene/point-view.test.ts
++++ b/apps/noclip/viewer/src/scene/point-view.test.ts
 @@ -0,0 +1,200 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
@@ -4196,22 +5138,22 @@ index 00000000..3091b653
 +	assert.equal(pointEnclosure([0, 6, 0], roof), 0);
 +	assert.equal(pointEnclosure([0, 2, 0], []), 0);
 +});
-diff --git a/packages/viewer/src/scene/point-view.ts b/packages/viewer/src/scene/point-view.ts
+diff --git a/apps/noclip/viewer/src/scene/point-view.ts b/apps/noclip/viewer/src/scene/point-view.ts
 new file mode 100644
-index 00000000..38d55827
+index 0000000..04da8a3
 --- /dev/null
-+++ b/packages/viewer/src/scene/point-view.ts
-@@ -0,0 +1,592 @@
++++ b/apps/noclip/viewer/src/scene/point-view.ts
+@@ -0,0 +1,594 @@
 +/* oxlint-disable no-await-in-loop -- avoid a burst of requests while examining local instances */
-+import { DrawRole } from '@endfield-noclip/package-format/instances';
-+import { CORE_ARCHIVE_INDEX } from '@endfield-noclip/package-format/manifest';
-+import { ContentKind } from '@endfield-noclip/package-format/tree';
-+import type { Vec3 } from '@endfield-noclip/package-format/values';
++import { DrawRole } from '@endfield/noclip-format/instances';
++import { CORE_ARCHIVE_INDEX } from '@endfield/noclip-format/manifest';
++import { ContentKind } from '@endfield/noclip-format/tree';
++import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import { rideRows, RowKind, ROW_WORDS } from '../content/instance-rows.ts';
 +import { LookFlags } from '../looks/look.ts';
 +import { materialLooks } from '../looks/material-looks.ts';
-+import { SharedBytes, type DecodePool } from '../package/decode-pool.ts';
++import { SharedBytes, type DecodePool, instanceJob } from '../package/decode-pool.ts';
 +import type { DecodedGeometry, DecodedInstances } from '../package/decode-protocol.ts';
 +import type { ViewerPackage } from '../package/viewer-package.ts';
 +
@@ -4606,15 +5548,17 @@ index 00000000..38d55827
 +					? Promise.resolve(cached)
 +					: read(ref.blob).then((data) =>
 +							pool.run(
-+								{
-+									kind: 'instances',
-+									bytes: new SharedBytes(data, 1),
-+									offset: 0,
-+									length: data.byteLength,
-+									codec: pkg.blobs[ref.blob].codec,
-+									rawLength: pkg.blobs[ref.blob].rawLength,
-+									rowKinds: RowKind.Detail,
-+								},
++								instanceJob(
++									pkg.blobs[ref.blob].kind,
++									{
++										bytes: new SharedBytes(data, 1),
++										offset: 0,
++										length: data.byteLength,
++										codec: pkg.blobs[ref.blob].codec,
++										rawLength: pkg.blobs[ref.blob].rawLength,
++									},
++									RowKind.Detail,
++								),
 +								signal,
 +							),
 +						);
@@ -4794,25 +5738,23 @@ index 00000000..38d55827
 +	}
 +	return score;
 +};
-diff --git a/packages/viewer/src/streaming/mesh-buckets.ts b/packages/viewer/src/streaming/mesh-buckets.ts
-index 37200697..e9b081c8 100644
---- a/packages/viewer/src/streaming/mesh-buckets.ts
-+++ b/packages/viewer/src/streaming/mesh-buckets.ts
-@@ -319,8 +319,9 @@ export class MeshBuckets {
- 					shadowOnly,
- 					gpuCullable:
- 						draw.particles === null &&
-+						look.afterDof === null &&
- 						(queue === 'opaque' || queue === 'cutout' || queue === 'cutoutOverlay'),
--					sorted: SORTED_RANGES.has(look.queue),
-+					sorted: SORTED_RANGES.has(look.queue) || look.afterDof !== null,
- 					band: sortBand(draw.sortingLayer, draw.sortingOrder, this.#renderQueueOf(material)),
- 					particles: draw.particles,
- 					buckets: Array.from({ length: BUCKET_VARIANTS }, () => null),
-diff --git a/packages/viewer/src/ui/camera-readout.tsx b/packages/viewer/src/ui/camera-readout.tsx
-index e3a0faa9..b7c1da57 100644
---- a/packages/viewer/src/ui/camera-readout.tsx
-+++ b/packages/viewer/src/ui/camera-readout.tsx
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+index bb91737..a9c9222 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+@@ -351,7 +351,7 @@ export class MeshBuckets {
+ 					(shadowOnly ? SlotFlags.ShadowOnly : 0) |
+ 					(castsRealtime ? SlotFlags.Realtime : 0) |
+ 					(castsStatic ? SlotFlags.Static : 0);
+-				const sorted = SORTED_RANGES.has(look.queue);
++				const sorted = SORTED_RANGES.has(look.queue) || look.afterDof !== null;
+ 				slots.push({
+ 					lod: draw.lod,
+ 					minSquared: draw.minSquared,
+diff --git a/apps/noclip/viewer/src/ui/camera-readout.tsx b/apps/noclip/viewer/src/ui/camera-readout.tsx
+index e3a0faa..b7c1da5 100644
+--- a/apps/noclip/viewer/src/ui/camera-readout.tsx
++++ b/apps/noclip/viewer/src/ui/camera-readout.tsx
 @@ -1,12 +1,13 @@
  import type { Viewer } from '../viewer/viewer.ts';
  
@@ -4847,10 +5789,10 @@ index e3a0faa9..b7c1da57 100644
  			</p>
  		</section>
  	);
-diff --git a/packages/viewer/src/ui/controls.tsx b/packages/viewer/src/ui/controls.tsx
-index bed221e4..752b79de 100644
---- a/packages/viewer/src/ui/controls.tsx
-+++ b/packages/viewer/src/ui/controls.tsx
+diff --git a/apps/noclip/viewer/src/ui/controls.tsx b/apps/noclip/viewer/src/ui/controls.tsx
+index c4ad2a9..c186316 100644
+--- a/apps/noclip/viewer/src/ui/controls.tsx
++++ b/apps/noclip/viewer/src/ui/controls.tsx
 @@ -105,8 +105,8 @@ export const SceneToggle = ({
   */
  export const ControlValueSelect = ({ viewer, entry }: { viewer: Viewer; entry: ListedControl }) => {
@@ -4862,11 +5804,11 @@ index bed221e4..752b79de 100644
  	const follows = followLabel(control);
  	const label = control.values.find((option) => option.value === value)?.label ?? String(value);
  	return (
-diff --git a/packages/viewer/src/ui/panel.tsx b/packages/viewer/src/ui/panel.tsx
+diff --git a/apps/noclip/viewer/src/ui/panel.tsx b/apps/noclip/viewer/src/ui/panel.tsx
 new file mode 100644
-index 00000000..d20ca38a
+index 0000000..d20ca38
 --- /dev/null
-+++ b/packages/viewer/src/ui/panel.tsx
++++ b/apps/noclip/viewer/src/ui/panel.tsx
 @@ -0,0 +1,36 @@
 +import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 +
@@ -4904,11 +5846,11 @@ index 00000000..d20ca38a
 +	const Component = useContext(Context);
 +	return <Component {...props} />;
 +};
-diff --git a/packages/viewer/src/ui/photo-filters.tsx b/packages/viewer/src/ui/photo-filters.tsx
+diff --git a/apps/noclip/viewer/src/ui/photo-filters.tsx b/apps/noclip/viewer/src/ui/photo-filters.tsx
 new file mode 100644
-index 00000000..1e5b1920
+index 0000000..1e5b192
 --- /dev/null
-+++ b/packages/viewer/src/ui/photo-filters.tsx
++++ b/apps/noclip/viewer/src/ui/photo-filters.tsx
 @@ -0,0 +1,98 @@
 +import { useEffect, useId, useState } from 'react';
 +
@@ -5008,10 +5950,10 @@ index 00000000..1e5b1920
 +		</Panel>
 +	);
 +};
-diff --git a/packages/viewer/src/ui/scene-controls/control-row.tsx b/packages/viewer/src/ui/scene-controls/control-row.tsx
-index 022672d7..0cb0b542 100644
---- a/packages/viewer/src/ui/scene-controls/control-row.tsx
-+++ b/packages/viewer/src/ui/scene-controls/control-row.tsx
+diff --git a/apps/noclip/viewer/src/ui/scene-controls/control-row.tsx b/apps/noclip/viewer/src/ui/scene-controls/control-row.tsx
+index 4aa000c..6bc41ad 100644
+--- a/apps/noclip/viewer/src/ui/scene-controls/control-row.tsx
++++ b/apps/noclip/viewer/src/ui/scene-controls/control-row.tsx
 @@ -63,7 +63,7 @@ export const ControlRow = ({
  			<SceneToggle
  				label={control.name}
@@ -5021,10 +5963,10 @@ index 022672d7..0cb0b542 100644
  				onChange={(checked) => viewer.setSceneValue(index, Number(checked))}
  			/>
  		);
-diff --git a/packages/viewer/src/ui/scene-controls/environment-volumes.tsx b/packages/viewer/src/ui/scene-controls/environment-volumes.tsx
-index 0c99ff1e..01e77bd6 100644
---- a/packages/viewer/src/ui/scene-controls/environment-volumes.tsx
-+++ b/packages/viewer/src/ui/scene-controls/environment-volumes.tsx
+diff --git a/apps/noclip/viewer/src/ui/scene-controls/environment-volumes.tsx b/apps/noclip/viewer/src/ui/scene-controls/environment-volumes.tsx
+index 5f93fe9..bb00754 100644
+--- a/apps/noclip/viewer/src/ui/scene-controls/environment-volumes.tsx
++++ b/apps/noclip/viewer/src/ui/scene-controls/environment-volumes.tsx
 @@ -80,14 +80,14 @@ export const EnvironmentVolumes = ({
  							{states !== '' && ` · with ${states}`}
  							{condition !== null &&
@@ -5042,10 +5984,10 @@ index 0c99ff1e..01e77bd6 100644
  					onChange={(checked) => {
  						if (control !== null) {
  							viewer.setSceneValue(control, Number(checked));
-diff --git a/packages/viewer/src/ui/scene-controls/scene-controls.tsx b/packages/viewer/src/ui/scene-controls/scene-controls.tsx
-index 0067d650..a890b26d 100644
---- a/packages/viewer/src/ui/scene-controls/scene-controls.tsx
-+++ b/packages/viewer/src/ui/scene-controls/scene-controls.tsx
+diff --git a/apps/noclip/viewer/src/ui/scene-controls/scene-controls.tsx b/apps/noclip/viewer/src/ui/scene-controls/scene-controls.tsx
+index 06b6869..0848f11 100644
+--- a/apps/noclip/viewer/src/ui/scene-controls/scene-controls.tsx
++++ b/apps/noclip/viewer/src/ui/scene-controls/scene-controls.tsx
 @@ -16,6 +16,7 @@ import type { Viewer } from '../../viewer/viewer.ts';
  import { ChoiceRow } from '../controls.tsx';
  import { ruleOf } from '../format.ts';
@@ -5093,10 +6035,10 @@ index 0067d650..a890b26d 100644
 +		</Panel>
  	);
  };
-diff --git a/packages/viewer/src/ui/scene-controls/story-controls.tsx b/packages/viewer/src/ui/scene-controls/story-controls.tsx
-index e6013f06..a6a070d2 100644
---- a/packages/viewer/src/ui/scene-controls/story-controls.tsx
-+++ b/packages/viewer/src/ui/scene-controls/story-controls.tsx
+diff --git a/apps/noclip/viewer/src/ui/scene-controls/story-controls.tsx b/apps/noclip/viewer/src/ui/scene-controls/story-controls.tsx
+index 0197c56..e8a88bb 100644
+--- a/apps/noclip/viewer/src/ui/scene-controls/story-controls.tsx
++++ b/apps/noclip/viewer/src/ui/scene-controls/story-controls.tsx
 @@ -78,7 +78,7 @@ const StoryProgress = ({
  			.entries()
  			.every(([index, value]) => {
@@ -5106,11 +6048,11 @@ index e6013f06..a6a070d2 100644
  			}),
  	);
  	return (
-diff --git a/packages/viewer/src/ui/settings-panel.tsx b/packages/viewer/src/ui/settings-panel.tsx
-index c2572558..89fc7182 100644
---- a/packages/viewer/src/ui/settings-panel.tsx
-+++ b/packages/viewer/src/ui/settings-panel.tsx
-@@ -6,6 +6,7 @@ import type { ViewerOptions } from '../viewer/options.ts';
+diff --git a/apps/noclip/viewer/src/ui/settings-panel.tsx b/apps/noclip/viewer/src/ui/settings-panel.tsx
+index 71e8cb6..93381d8 100644
+--- a/apps/noclip/viewer/src/ui/settings-panel.tsx
++++ b/apps/noclip/viewer/src/ui/settings-panel.tsx
+@@ -5,6 +5,7 @@ import type { ViewerOptions } from '../viewer/options.ts';
  import type { Viewer } from '../viewer/viewer.ts';
  
  import { Checkbox } from './controls.tsx';
@@ -5118,7 +6060,7 @@ index c2572558..89fc7182 100644
  import { useViewerEnvironment, useViewerState, useViewerStats } from './use-viewer.ts';
  
  const HLOD_TIERS = [0, 1, 2] as const;
-@@ -79,7 +80,7 @@ const Slider = ({
+@@ -78,7 +79,7 @@ const Slider = ({
  				onChange={(event) => viewer.setOptions({ [name]: Number(event.currentTarget.value) })}
  			/>
  			<output htmlFor={id}>
@@ -5127,7 +6069,7 @@ index c2572558..89fc7182 100644
  			</output>
  		</div>
  	);
-@@ -186,7 +187,7 @@ export const SettingsPanel = ({ viewer }: { viewer: Viewer }) => {
+@@ -185,7 +186,7 @@ export const SettingsPanel = ({ viewer }: { viewer: Viewer }) => {
  		viewer.setOptions({ hlodTiers: next });
  	};
  	return (
@@ -5136,7 +6078,7 @@ index c2572558..89fc7182 100644
  			<fieldset>
  				<legend>layers</legend>
  				<Toggle viewer={viewer} name="terrain" label="terrain" />
-@@ -307,6 +308,43 @@ export const SettingsPanel = ({ viewer }: { viewer: Viewer }) => {
+@@ -315,6 +316,43 @@ export const SettingsPanel = ({ viewer }: { viewer: Viewer }) => {
  			/>
  			<Toggle viewer={viewer} name="animate" label="animate" />
  			<Toggle viewer={viewer} name="continuous" label="render every frame" />
@@ -5181,10 +6123,10 @@ index c2572558..89fc7182 100644
 +		</Panel>
  	);
  };
-diff --git a/packages/viewer/src/ui/stats-panel.tsx b/packages/viewer/src/ui/stats-panel.tsx
-index c1c49afb..e687decf 100644
---- a/packages/viewer/src/ui/stats-panel.tsx
-+++ b/packages/viewer/src/ui/stats-panel.tsx
+diff --git a/apps/noclip/viewer/src/ui/stats-panel.tsx b/apps/noclip/viewer/src/ui/stats-panel.tsx
+index c1c49af..e687dec 100644
+--- a/apps/noclip/viewer/src/ui/stats-panel.tsx
++++ b/apps/noclip/viewer/src/ui/stats-panel.tsx
 @@ -1,6 +1,7 @@
  import type { Viewer } from '../viewer/viewer.ts';
  
@@ -5210,15 +6152,15 @@ index c1c49afb..e687decf 100644
 +		</Panel>
  	);
  };
-diff --git a/packages/viewer/src/viewer/environment-state.ts b/packages/viewer/src/viewer/environment-state.ts
-index 33b799a2..e1448498 100644
---- a/packages/viewer/src/viewer/environment-state.ts
-+++ b/packages/viewer/src/viewer/environment-state.ts
+diff --git a/apps/noclip/viewer/src/viewer/environment-state.ts b/apps/noclip/viewer/src/viewer/environment-state.ts
+index 9225341..453de88 100644
+--- a/apps/noclip/viewer/src/viewer/environment-state.ts
++++ b/apps/noclip/viewer/src/viewer/environment-state.ts
 @@ -1,5 +1,6 @@
- import type { EnvironmentProfile, RainConfig, SnowConfig } from '@endfield-noclip/package-format/environment';
- import type { LevelEnvironment } from '@endfield-noclip/package-format/manifest';
-+import type { PhotoFilter } from '@endfield-noclip/package-format/photo-filters';
- import type { Vec3 } from '@endfield-noclip/package-format/values';
+ import type { EnvironmentProfile, RainConfig, SnowConfig } from '@endfield/noclip-format/environment';
+ import type { LevelEnvironment } from '@endfield/noclip-format/manifest';
++import type { PhotoFilter } from '@endfield/noclip-format/photo-filters';
+ import type { Vec3 } from '@endfield/noclip-format/values';
  
  import {
 @@ -33,6 +34,7 @@ export interface EnvironmentLook {
@@ -5294,11 +6236,11 @@ index 33b799a2..e1448498 100644
  		return this.look;
  	}
  }
-diff --git a/packages/viewer/src/viewer/options.ts b/packages/viewer/src/viewer/options.ts
-index fcf680d3..f269d627 100644
---- a/packages/viewer/src/viewer/options.ts
-+++ b/packages/viewer/src/viewer/options.ts
-@@ -3,6 +3,10 @@ import type { PostSettings, Tonemapper } from '../render/post/settings.ts';
+diff --git a/apps/noclip/viewer/src/viewer/options.ts b/apps/noclip/viewer/src/viewer/options.ts
+index 2e87379..84af0cc 100644
+--- a/apps/noclip/viewer/src/viewer/options.ts
++++ b/apps/noclip/viewer/src/viewer/options.ts
+@@ -2,6 +2,10 @@ import type { DebugView, PostSettings, Tonemapper } from '../render/core/setting
  
  /** user-facing switches */
  export interface ViewerOptions {
@@ -5309,7 +6251,7 @@ index fcf680d3..f269d627 100644
  	terrain: boolean;
  	/** draw the terrain's baked albedo and normal pages; off (or without BC textures) shows stand-in colours */
  	terrainSurface: boolean;
-@@ -69,6 +73,12 @@ export interface ViewerOptions {
+@@ -70,6 +74,12 @@ export interface ViewerOptions {
  	renderScale: number;
  	/** exposure compensation on top of the level's exposure, EV */
  	exposure: number;
@@ -5322,7 +6264,7 @@ index fcf680d3..f269d627 100644
  	/** adapt the exposure to the view as the game's auto exposure does */
  	autoExposure: boolean;
  	tonemapper: Tonemapper;
-@@ -109,6 +119,8 @@ export interface ViewerOptions {
+@@ -110,6 +120,8 @@ export interface ViewerOptions {
  
  /** defaults for {@link ViewerOptions} */
  export const DEFAULT_OPTIONS: ViewerOptions = {
@@ -5331,7 +6273,7 @@ index fcf680d3..f269d627 100644
  	terrain: true,
  	terrainSurface: true,
  	terrainSplat: true,
-@@ -135,6 +147,9 @@ export const DEFAULT_OPTIONS: ViewerOptions = {
+@@ -137,6 +149,9 @@ export const DEFAULT_OPTIONS: ViewerOptions = {
  	antialiasing: true,
  	renderScale: 1,
  	exposure: 0,
@@ -5341,7 +6283,7 @@ index fcf680d3..f269d627 100644
  	autoExposure: true,
  	tonemapper: 'game',
  	sky: true,
-@@ -165,6 +180,9 @@ export const DEFAULT_OPTIONS: ViewerOptions = {
+@@ -167,6 +182,9 @@ export const DEFAULT_OPTIONS: ViewerOptions = {
   */
  export const postSettings = (options: ViewerOptions, scene: boolean): PostSettings => ({
  	exposure: options.exposure,
@@ -5351,11 +6293,11 @@ index fcf680d3..f269d627 100644
  	autoExposure: options.autoExposure && scene,
  	tonemapper: options.tonemapper,
  	sky: options.sky,
-diff --git a/packages/viewer/src/viewer/renderer.ts b/packages/viewer/src/viewer/renderer.ts
-index b7e99b97..8369b335 100644
---- a/packages/viewer/src/viewer/renderer.ts
-+++ b/packages/viewer/src/viewer/renderer.ts
-@@ -47,6 +47,22 @@ const INSTANCE_ROWS = 1_500_000;
+diff --git a/apps/noclip/viewer/src/viewer/renderer.ts b/apps/noclip/viewer/src/viewer/renderer.ts
+index b5bd63d..ceccb09 100644
+--- a/apps/noclip/viewer/src/viewer/renderer.ts
++++ b/apps/noclip/viewer/src/viewer/renderer.ts
+@@ -46,6 +46,22 @@ const INSTANCE_ROWS = 1_500_000;
  /** the frame uniforms' local lights while they're off */
  const NO_LOCAL_LIGHTS: LocalLightFrame = { count: 0, tilesX: 1, tilesY: 1 };
  
@@ -5378,7 +6320,7 @@ index b7e99b97..8369b335 100644
  /** what {@link Renderer.render} draws */
  export interface RenderInput {
  	camera: Camera;
-@@ -74,6 +90,8 @@ export interface RenderInput {
+@@ -73,6 +89,8 @@ export interface RenderInput {
  	content: { version: number; idle: boolean };
  	/** where the CPU spans go */
  	times: FrameTimes;
@@ -5387,7 +6329,7 @@ index b7e99b97..8369b335 100644
  }
  
  /** the GPU side of the viewer: the device's renderers and targets, and the frame they encode together */
-@@ -269,6 +287,7 @@ export class Renderer {
+@@ -271,6 +289,7 @@ export class Renderer {
  
  	/** drops what the passes carry over from earlier frames, after a cut to somewhere else */
  	cut(): void {
@@ -5395,7 +6337,7 @@ index b7e99b97..8369b335 100644
  		for (const history of this.#histories) {
  			history.reset();
  		}
-@@ -430,6 +449,19 @@ export class Renderer {
+@@ -432,6 +451,19 @@ export class Renderer {
  			},
  			this.frame,
  		);
@@ -5415,26 +6357,59 @@ index b7e99b97..8369b335 100644
  		this.profiler.resolve(encoder);
  		times.span('encode');
  		this.device.queue.submit([encoder.finish()]);
-diff --git a/packages/viewer/vite-plugins/package-server.ts b/packages/viewer/vite-plugins/package-server.ts
-index 91ed8566..4dc5c7b9 100644
---- a/packages/viewer/vite-plugins/package-server.ts
-+++ b/packages/viewer/vite-plugins/package-server.ts
-@@ -6,6 +6,14 @@ import { CORE_ARCHIVE } from '@endfield-noclip/package-format/manifest';
- 
- import { definite, mapDefined } from '@mary-ext/array-fns';
- import sirv from 'sirv';
-+
-+/** @param root immutable local OEM releases @returns a static mount shared by dev and preview */
-+export const oemReleaseServer = (root: string): Plugin => {
+diff --git a/apps/noclip/viewer/vite-plugins/package-server.ts b/apps/noclip/viewer/vite-plugins/package-server.ts
+index 7e6808e..0c441b4 100644
+--- a/apps/noclip/viewer/vite-plugins/package-server.ts
++++ b/apps/noclip/viewer/vite-plugins/package-server.ts
+@@ -17,16 +17,27 @@ import { DEV_PACKAGES_INDEX, DEV_PACKAGES_PREFIX, type DevPackage } from '../src
+  * a core archive.
+  *
+  * @param root directory whose subdirectories are packages
++ * @param releases optional OEM catalog root, with the same archive serving rules
+  * @returns the plugin
+  */
+-export const packageServer = (root: string): Plugin => {
++export const packageServer = (root: string, releases?: string): Plugin => {
++	const packages = archiveServer(root, true);
++	const catalogs = releases && archiveServer(releases, false);
 +	const mount = (server: { middlewares: Connect.Server }) => {
-+		server.middlewares.use('/oem', sirv(root, { dev: true, etag: true, extensions: [] }));
++		server.middlewares.use(DEV_PACKAGES_PREFIX.slice(0, -1), packages);
++		if (catalogs) server.middlewares.use('/oem', catalogs);
 +	};
-+	return { name: 'oem-release-server', configureServer: mount, configurePreviewServer: mount };
++	return { name: 'endfield-noclip:package-server', configureServer: mount, configurePreviewServer: mount };
 +};
- import type { Connect, Plugin } from 'vite';
++
++const archiveServer = (root: string, list: boolean): Connect.NextHandleFunction => {
+ 	// `dev` looks files up per request, since packages are rewritten while the server runs
+ 	const files = sirv(root, { dev: true, etag: true, extensions: [] });
+ 	const compressed = sirv(root, { dev: true, etag: true, extensions: [], brotli: true });
+-	const middleware: Connect.NextHandleFunction = (req, res) => {
++	return (req, res) => {
+ 		// mounted under the prefix, so the URL is package-relative
+ 		const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+-		if (pathname === `/${DEV_PACKAGES_INDEX}`) {
++		if (list && pathname === `/${DEV_PACKAGES_INDEX}`) {
+ 			listPackages(root, res).catch((err: unknown) => {
+ 				res.statusCode = 500;
+ 				res.end(String(err));
+@@ -55,16 +66,6 @@ export const packageServer = (root: string): Plugin => {
+ 		files(req, res);
+ 	};
  
- import { compareStrings } from '../src/compare.ts';
-@@ -136,7 +144,7 @@ const listPackages = async (root: string, res: ServerResponse): Promise<void> =>
+-	const prefix = DEV_PACKAGES_PREFIX.slice(0, -1);
+-	return {
+-		name: 'endfield-noclip:package-server',
+-		configureServer(server) {
+-			server.middlewares.use(prefix, middleware);
+-		},
+-		configurePreviewServer(server) {
+-			server.middlewares.use(prefix, middleware);
+-		},
+-	};
+ };
+ 
+ // sirv probes a `.br` sibling but doesn't interpret q=0. only opt in for explicitly accepted br.
+@@ -163,7 +164,7 @@ const listPackages = async (root: string, res: ServerResponse): Promise<void> =>
  	const found = await Promise.all(
  		// hidden directories are the packer's staging and replaced packages
  		mapDefined(entries, (entry) => {
@@ -5443,28 +6418,19 @@ index 91ed8566..4dc5c7b9 100644
  				return undefined;
  			}
  			return stat(join(root, entry.name, CORE_ARCHIVE))
-diff --git a/packages/viewer/vite.config.ts b/packages/viewer/vite.config.ts
-index d6866073..c3183a2e 100644
---- a/packages/viewer/vite.config.ts
-+++ b/packages/viewer/vite.config.ts
-@@ -3,13 +3,19 @@ import { resolve } from 'node:path';
- import react from '@vitejs/plugin-react';
- import { defineConfig } from 'vite';
- 
--import { packageServer } from './vite-plugins/package-server.ts';
-+import { packageServer, oemReleaseServer } from './vite-plugins/package-server.ts';
- 
- // packages the extractor wrote; override with NOCLIP_PACKAGES=/path/to/dir
- const packagesRoot = resolve(process.env.NOCLIP_PACKAGES ?? resolve(import.meta.dirname, '../../out'));
+diff --git a/apps/noclip/viewer/vite.config.ts b/apps/noclip/viewer/vite.config.ts
+index 4822b20..6390057 100644
+--- a/apps/noclip/viewer/vite.config.ts
++++ b/apps/noclip/viewer/vite.config.ts
+@@ -10,7 +10,11 @@ import { packageServer } from './vite-plugins/package-server.ts';
+ const packagesRoot = resolve(process.env.NOCLIP_PACKAGES ?? resolve(import.meta.dirname, 'out'));
  
  export default defineConfig({
--	plugins: [react(), packageServer(packagesRoot)],
+-	plugins: [typegpu(), react(), packageServer(packagesRoot)],
 +	plugins: [
++		typegpu(),
 +		react(),
-+		packageServer(packagesRoot),
-+		oemReleaseServer(
-+			resolve(process.env.NOCLIP_RELEASES ?? resolve(import.meta.dirname, '../../out/releases')),
-+		),
++		packageServer(packagesRoot, resolve(process.env.NOCLIP_RELEASES ?? resolve(import.meta.dirname, '../../../out/releases'))),
 +	],
  	worker: {
  		format: 'es',

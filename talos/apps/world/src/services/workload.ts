@@ -1,6 +1,6 @@
 import { sceneReference } from './scene';
-import type { Viewer } from '@endfield-noclip/viewer/host';
-import type { Point } from '@endfield-noclip/package-format/oem';
+import type { Viewer } from '@endfield/noclip-viewer/host';
+import type { Point } from '@endfield/noclip-format/oem';
 import { sampleJourney, type Vec3 } from '@opendfieldmap/ganglia';
 import { routing, type Candidate } from './routing';
 import { transport } from './transport';

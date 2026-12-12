@@ -96,7 +96,7 @@ the official full installer rather than bypassing these checks.
 Use Node 26 and the Atlos-pinned pnpm version. Run `pnpm noclip:prepare` and
 `pnpm install --frozen-lockfile` from `talos` before invoking the generated CLI.
 Initialize a private config using the matching client and local key-source
-checkouts, as described in the generated noclip `docs/extraction.md`.
+checkouts, as described in the generated noclip `docs/datamining.md`.
 `An1X3R/Endfield-map-extractor` supplies the supported VFS-key source layout;
 `Escartem/AnimeStudio` supplies the supported bundle-key source layout. The
 `EIHRTeam/EndfieldStudio` checkout used locally is based on AnimeStudio, but a

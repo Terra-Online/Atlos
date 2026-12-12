@@ -1,4 +1,4 @@
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import { record, vector } from '@/services/noclip/types';
 
 type Options = Viewer['options'];
@@ -23,12 +23,14 @@ const ranges: Record<string, readonly [number, number]> = {
     aperture: [1.4, 32],
     focusDistance: [0.1, 10000],
     renderScale: [0.5, 1],
-    maxSse: [1, 64],
+    detailDistance: [64, 1024],
+    foliageDensity: [0, 1],
     terrainPixels: [0.5, 16],
     minBoxPixels: [0, 16],
     outlineMetres: [10, 1000],
     budgetMiB: [64, 2048],
     textureBias: [0, 2],
+    maxTexels: [0, 2048],
 };
 const bounded = (value: unknown, min: number, max: number): value is number =>
     typeof value === 'number' &&
@@ -72,6 +74,8 @@ export function displayOptions(
                     'roughness',
                     'ambient',
                     'clouds',
+                    'gaps',
+                    'depth',
                 ].includes(String(item))
             )
                 return [[key, item]];

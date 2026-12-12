@@ -3,7 +3,7 @@ import {
     containsVolume,
     type Navigation,
     type Route,
-} from '@endfield-noclip/package-format/navigation';
+} from '@endfield/noclip-format/navigation';
 import { resolveSubregionAtLocation } from '@/services/map/subregionArea';
 import {
     convertEFPosition,

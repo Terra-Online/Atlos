@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import {
     displayOptions,
     readView,
@@ -12,6 +12,9 @@ const defaults = {
     sky: true,
     exposure: 0,
     budgetMiB: 768,
+    detailDistance: 160,
+    foliageDensity: 1,
+    maxTexels: 0,
     tonemapper: 'game',
     debugView: 'lit',
     hlodTiers: [true, true, true],
@@ -94,6 +97,16 @@ it('tolerates inaccessible storage', () => {
     });
     expect(readView(defaults)).toBeNull();
     expect(() => writeView(view)).not.toThrow();
+});
+
+it('restores streaming settings and ignores obsolete or invalid values', () => {
+    const options = { detailDistance: 320, foliageDensity: 0.75, maxTexels: 512 };
+    writeView({ ...view, options });
+    expect(readView(defaults)?.options).toEqual(options);
+    expect(displayOptions({ maxSse: 4, maxTexels: 0 }, defaults)).toEqual({ maxTexels: 0 });
+    expect(
+        displayOptions({ detailDistance: 0, foliageDensity: 2, maxTexels: -1 }, defaults),
+    ).toEqual({});
 });
 
 it('persists photography in the existing view record and rejects invalid lens values', () => {

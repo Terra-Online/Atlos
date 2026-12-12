@@ -69,7 +69,7 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
         intel: 'apps/intel',
         'user-hub': 'apps/user-hub',
         world: 'apps/world',
-        extractor: '.cache/noclip/packages/extractor',
+        extractor: '.cache/noclip/apps/noclip/packer',
         ganglia: 'packages/ganglia',
         search: 'oem-search',
         relink: 'oem-relink',
@@ -81,7 +81,7 @@ export const typeCheck = async (runner, app = 'all', prepare = true) => {
         if (app !== 'all' && app !== name) continue;
         const packageName = name === 'world'
             ? '@atlos/world'
-            : name === 'extractor' ? '@endfield-noclip/extractor'
+            : name === 'extractor' ? '@endfield/noclip-packer'
             : name === 'ganglia' ? '@opendfieldmap/ganglia' : null;
         await runner.run('pnpm', [
             ...(packageName ? ['--filter', packageName] : []),

@@ -1,6 +1,6 @@
 diff --git a/packages/formats/src/endfield/collision-heightfield.test.ts b/packages/formats/src/endfield/collision-heightfield.test.ts
 new file mode 100644
-index 00000000..237606af
+index 0000000..237606a
 --- /dev/null
 +++ b/packages/formats/src/endfield/collision-heightfield.test.ts
 @@ -0,0 +1,60 @@
@@ -66,7 +66,7 @@ index 00000000..237606af
 +});
 diff --git a/packages/formats/src/endfield/collision-heightfield.ts b/packages/formats/src/endfield/collision-heightfield.ts
 new file mode 100644
-index 00000000..cce8a7e0
+index 0000000..cce8a7e
 --- /dev/null
 +++ b/packages/formats/src/endfield/collision-heightfield.ts
 @@ -0,0 +1,72 @@
@@ -143,7 +143,7 @@ index 00000000..cce8a7e0
 +	};
 +};
 diff --git a/packages/formats/src/endfield/dynamic-scene.test.ts b/packages/formats/src/endfield/dynamic-scene.test.ts
-index c1799161..109cf7e7 100644
+index c179916..109cf7e 100644
 --- a/packages/formats/src/endfield/dynamic-scene.test.ts
 +++ b/packages/formats/src/endfield/dynamic-scene.test.ts
 @@ -443,3 +443,128 @@ test('ranks resource groups belonging to a ResourceComp.LodInfo chain', () => {
@@ -276,7 +276,7 @@ index c1799161..109cf7e7 100644
 +	assert.throws(() => readDynamicScene(bytes), /non-finite conveyor/);
 +});
 diff --git a/packages/formats/src/endfield/dynamic-scene.ts b/packages/formats/src/endfield/dynamic-scene.ts
-index 09776b12..b0355148 100644
+index 09776b1..b035514 100644
 --- a/packages/formats/src/endfield/dynamic-scene.ts
 +++ b/packages/formats/src/endfield/dynamic-scene.ts
 @@ -26,6 +26,10 @@ export const DynamicData = {
@@ -456,7 +456,7 @@ index 09776b12..b0355148 100644
  							fb.u32(di + 8),
 diff --git a/packages/formats/src/endfield/ecs-collider.test.ts b/packages/formats/src/endfield/ecs-collider.test.ts
 new file mode 100644
-index 00000000..a49398db
+index 0000000..a49398d
 --- /dev/null
 +++ b/packages/formats/src/endfield/ecs-collider.test.ts
 @@ -0,0 +1,127 @@
@@ -589,7 +589,7 @@ index 00000000..a49398db
 +});
 diff --git a/packages/formats/src/endfield/ecs-collider.ts b/packages/formats/src/endfield/ecs-collider.ts
 new file mode 100644
-index 00000000..10c756ec
+index 0000000..10c756e
 --- /dev/null
 +++ b/packages/formats/src/endfield/ecs-collider.ts
 @@ -0,0 +1,215 @@
@@ -809,7 +809,7 @@ index 00000000..10c756ec
 +	return result;
 +};
 diff --git a/packages/formats/src/endfield/memory-pack.test.ts b/packages/formats/src/endfield/memory-pack.test.ts
-index 61a05d36..d578cdcd 100644
+index 61a05d3..d578cdc 100644
 --- a/packages/formats/src/endfield/memory-pack.test.ts
 +++ b/packages/formats/src/endfield/memory-pack.test.ts
 @@ -267,3 +267,77 @@ test('reads compressed integers as IL2CPP metadata writes them', () => {
@@ -891,7 +891,7 @@ index 61a05d36..d578cdcd 100644
 +	);
 +});
 diff --git a/packages/formats/src/endfield/memory-pack.ts b/packages/formats/src/endfield/memory-pack.ts
-index d050565f..54d50a1c 100644
+index d050565..54d50a1 100644
 --- a/packages/formats/src/endfield/memory-pack.ts
 +++ b/packages/formats/src/endfield/memory-pack.ts
 @@ -154,6 +154,8 @@ const VECTORS = new Map<string, [string, number]>([
@@ -946,7 +946,7 @@ index d050565f..54d50a1c 100644
  
  	/** @returns the unmanaged layout of a type, or `null` if it holds references or is unknown */
 diff --git a/packages/formats/src/hg/spark-buffer.test.ts b/packages/formats/src/hg/spark-buffer.test.ts
-index bce8a272..4f0c2d95 100644
+index bce8a27..4f0c2d9 100644
 --- a/packages/formats/src/hg/spark-buffer.test.ts
 +++ b/packages/formats/src/hg/spark-buffer.test.ts
 @@ -1,21 +1,7 @@
@@ -1053,7 +1053,7 @@ index bce8a272..4f0c2d95 100644
 +	assert.throws(() => parseSparkBean(new Uint8Array(b.bytes)), /spark|bounds|range/i);
 +});
 diff --git a/packages/formats/src/hg/spark-buffer.ts b/packages/formats/src/hg/spark-buffer.ts
-index 0bb993ae..6f197294 100644
+index 0bb993a..6f19729 100644
 --- a/packages/formats/src/hg/spark-buffer.ts
 +++ b/packages/formats/src/hg/spark-buffer.ts
 @@ -5,7 +5,7 @@ import { ByteView } from '../binary/byte-view.ts';
@@ -1151,7 +1151,7 @@ index 0bb993ae..6f197294 100644
  const align = (at: number, to: number): number => Math.ceil(at / to) * to;
 diff --git a/packages/formats/src/unity/collision-mesh.test.ts b/packages/formats/src/unity/collision-mesh.test.ts
 new file mode 100644
-index 00000000..6f592994
+index 0000000..6f59299
 --- /dev/null
 +++ b/packages/formats/src/unity/collision-mesh.test.ts
 @@ -0,0 +1,94 @@
@@ -1251,7 +1251,7 @@ index 00000000..6f592994
 +});
 diff --git a/packages/formats/src/unity/collision-mesh.ts b/packages/formats/src/unity/collision-mesh.ts
 new file mode 100644
-index 00000000..45faace1
+index 0000000..45faace
 --- /dev/null
 +++ b/packages/formats/src/unity/collision-mesh.ts
 @@ -0,0 +1,107 @@
@@ -1364,7 +1364,7 @@ index 00000000..45faace1
 +};
 diff --git a/packages/formats/src/unity/convex-mesh.test.ts b/packages/formats/src/unity/convex-mesh.test.ts
 new file mode 100644
-index 00000000..5df8fed7
+index 0000000..5df8fed
 --- /dev/null
 +++ b/packages/formats/src/unity/convex-mesh.test.ts
 @@ -0,0 +1,222 @@
@@ -1592,7 +1592,7 @@ index 00000000..5df8fed7
 +});
 diff --git a/packages/formats/src/unity/convex-mesh.ts b/packages/formats/src/unity/convex-mesh.ts
 new file mode 100644
-index 00000000..64de336c
+index 0000000..64de336
 --- /dev/null
 +++ b/packages/formats/src/unity/convex-mesh.ts
 @@ -0,0 +1,197 @@
@@ -1795,7 +1795,7 @@ index 00000000..64de336c
 +};
 diff --git a/packages/formats/src/unity/navmesh.test.ts b/packages/formats/src/unity/navmesh.test.ts
 new file mode 100644
-index 00000000..a86f76c6
+index 0000000..a86f76c
 --- /dev/null
 +++ b/packages/formats/src/unity/navmesh.test.ts
 @@ -0,0 +1,35 @@
@@ -1836,7 +1836,7 @@ index 00000000..a86f76c6
 +});
 diff --git a/packages/formats/src/unity/navmesh.ts b/packages/formats/src/unity/navmesh.ts
 new file mode 100644
-index 00000000..5dbe61ba
+index 0000000..5dbe61b
 --- /dev/null
 +++ b/packages/formats/src/unity/navmesh.ts
 @@ -0,0 +1,73 @@
@@ -1913,11 +1913,11 @@ index 00000000..5dbe61ba
 +	}
 +	return { x, z, vertices: points, polygons: faces };
 +};
-diff --git a/packages/package-format/src/navigation.test.ts b/packages/package-format/src/navigation.test.ts
+diff --git a/apps/noclip/format/src/navigation.test.ts b/apps/noclip/format/src/navigation.test.ts
 new file mode 100644
-index 00000000..b275f914
+index 0000000..b275f91
 --- /dev/null
-+++ b/packages/package-format/src/navigation.test.ts
++++ b/apps/noclip/format/src/navigation.test.ts
 @@ -0,0 +1,61 @@
 +import { strict as assert } from 'node:assert';
 +import { it } from 'node:test';
@@ -1980,11 +1980,11 @@ index 00000000..b275f914
 +	assert.equal(matchesNavigation({ ...data, release: 'old' }, catalog), false);
 +	assert.equal(isNavigation({ ...data, routes: [{ scene: 'scene' }] }), false);
 +});
-diff --git a/packages/package-format/src/navigation.ts b/packages/package-format/src/navigation.ts
+diff --git a/apps/noclip/format/src/navigation.ts b/apps/noclip/format/src/navigation.ts
 new file mode 100644
-index 00000000..5c94d082
+index 0000000..5c94d08
 --- /dev/null
-+++ b/packages/package-format/src/navigation.ts
++++ b/apps/noclip/format/src/navigation.ts
 @@ -0,0 +1,128 @@
 +import type { PackageManifest } from './manifest.ts';
 +import type { Catalog } from './oem.ts';
@@ -2114,11 +2114,11 @@ index 00000000..5c94d082
 +	data.routes.every(
 +		(r) => Object.hasOwn(catalog.packages, r.scene) && Object.hasOwn(catalog.files, r.subregion),
 +	);
-diff --git a/packages/package-format/src/oem.test.ts b/packages/package-format/src/oem.test.ts
+diff --git a/apps/noclip/format/src/oem.test.ts b/apps/noclip/format/src/oem.test.ts
 new file mode 100644
-index 00000000..12c63475
+index 0000000..12c6347
 --- /dev/null
-+++ b/packages/package-format/src/oem.test.ts
++++ b/apps/noclip/format/src/oem.test.ts
 @@ -0,0 +1,133 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
@@ -2253,11 +2253,11 @@ index 00000000..12c63475
 +		assert.equal(isCompanion({ ...companion, controls: [{ ...control, source }] }), false);
 +	}
 +});
-diff --git a/packages/package-format/src/oem.ts b/packages/package-format/src/oem.ts
+diff --git a/apps/noclip/format/src/oem.ts b/apps/noclip/format/src/oem.ts
 new file mode 100644
-index 00000000..19fa7e18
+index 0000000..19fa7e1
 --- /dev/null
-+++ b/packages/package-format/src/oem.ts
++++ b/apps/noclip/format/src/oem.ts
 @@ -0,0 +1,312 @@
 +import type { PackageManifest } from './manifest.ts';
 +import type { ControlDriver, MissionInfo, SceneControl, StatesInfo } from './states.ts';
@@ -2571,11 +2571,11 @@ index 00000000..19fa7e18
 +	Object.values(value.labels).every(dictionary) &&
 +	Array.isArray(value.points) &&
 +	value.points.every(validPoint);
-diff --git a/packages/package-format/src/photo-filters.ts b/packages/package-format/src/photo-filters.ts
+diff --git a/apps/noclip/format/src/photo-filters.ts b/apps/noclip/format/src/photo-filters.ts
 new file mode 100644
-index 00000000..b5839188
+index 0000000..b583918
 --- /dev/null
-+++ b/packages/package-format/src/photo-filters.ts
++++ b/apps/noclip/format/src/photo-filters.ts
 @@ -0,0 +1,74 @@
 +import type { BloomSettings, ColorGradingConfig, VignetteSettings } from './environment.ts';
 +import type { ParticleSystemInfo } from './particles.ts';
@@ -2651,10 +2651,10 @@ index 00000000..b5839188
 +		levels: string[];
 +	};
 +}
-diff --git a/packages/package-format/src/story.test.ts b/packages/package-format/src/story.test.ts
-index 5733e4ec..ef06d078 100644
---- a/packages/package-format/src/story.test.ts
-+++ b/packages/package-format/src/story.test.ts
+diff --git a/apps/noclip/format/src/story.test.ts b/apps/noclip/format/src/story.test.ts
+index 5733e4e..ef06d07 100644
+--- a/apps/noclip/format/src/story.test.ts
++++ b/apps/noclip/format/src/story.test.ts
 @@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
  import { it } from 'node:test';
  
@@ -2774,10 +2774,10 @@ index 5733e4ec..ef06d078 100644
 +	);
 +	assert.deepEqual(completedProgressionPicksByIndex(controls), new Map());
 +});
-diff --git a/packages/package-format/src/story.ts b/packages/package-format/src/story.ts
-index 97d740f1..5337dc0a 100644
---- a/packages/package-format/src/story.ts
-+++ b/packages/package-format/src/story.ts
+diff --git a/apps/noclip/format/src/story.ts b/apps/noclip/format/src/story.ts
+index 97d740f..5337dc0 100644
+--- a/apps/noclip/format/src/story.ts
++++ b/apps/noclip/format/src/story.ts
 @@ -11,6 +11,83 @@ const NONE = 0;
  const PROCESSING = 2;
  const COMPLETED = 3;

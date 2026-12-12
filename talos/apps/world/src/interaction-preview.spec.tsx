@@ -5,8 +5,8 @@ import {
     render,
     screen,
 } from '@testing-library/react';
-import type { Viewer } from '@endfield-noclip/viewer/host';
-import type { PointView } from '@endfield-noclip/package-format/oem';
+import type { Viewer } from '@endfield/noclip-viewer/host';
+import type { PointView } from '@endfield/noclip-format/oem';
 import { afterEach, expect, it, vi } from 'vitest';
 import { InteractionPreview } from './interaction-preview';
 

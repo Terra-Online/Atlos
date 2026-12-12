@@ -5,7 +5,7 @@ import {
     type RouteUpdate,
 } from './services/routing';
 import { useEffect, useState } from 'react';
-import type { Viewer } from '@endfield-noclip/viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
 import type { Vec3 } from '@opendfieldmap/ganglia';
 import RouteInspection, { type Candidate } from './route-inspection';
 

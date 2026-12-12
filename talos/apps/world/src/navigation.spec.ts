@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type {
     Navigation,
     Route,
-} from '@endfield-noclip/package-format/navigation';
+} from '@endfield/noclip-format/navigation';
 import {
     Crossing,
     destinationAt,

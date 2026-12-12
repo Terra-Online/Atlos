@@ -15,7 +15,7 @@ preparation are reused. Scene controls retain the renderer's original panels.
 The renderer and extractor are generated from the pinned upstream archive and local patches in
 `integrations/noclip`. `pnpm noclip:prepare` materializes `.cache/noclip`; that ignored directory is a
 build input, not another Git checkout. Edit the integration patches, never the generated source.
-All four generated packages join the pnpm workspace. Game keys and exported game content stay
+All six generated packages join the pnpm workspace. Game keys and exported game content stay
 outside the Atlos build and repository. See [the integration workflow](../integrations/noclip/README.md).
 World consumes the viewer's host interface. React is deduplicated in the World bundle; type checking
 resolves the same Atlos React types. World uses TypeScript 7 to match the renderer's platform types.
@@ -149,7 +149,7 @@ record alongside FOV; older records retain the defaults for these optional setti
 field. A target behind the camera produces a message instead of changing focus. The scene must
 be active before this action is available.
 
-The v49 renderer includes physical foreground/background defocus and water depth, without adding
+The renderer includes physical foreground/background defocus and water depth, without adding
 scene-package downloads. Moving-object motion and after-DoF transparent classification still
 differ from the game; see the renderer's photography notes before claiming image parity.
 

@@ -1,21 +1,25 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ViewerApp, PanelProvider } from '@endfield-noclip/viewer/host';
-import '@endfield-noclip/viewer/style.css';
+import { ViewerApp, PanelProvider } from '@endfield/noclip-viewer/host';
+import '@endfield/noclip-viewer/style.css';
 import '@/styles/global.scss';
 import './style.scss';
 import './preview.css';
 import { i18nInitPromise } from '@/locale';
 import { Preview } from './preview';
+import { Panel } from './panel';
 import { readLaunch } from './route';
 
+const search = new URL(location.href).searchParams;
 const BenchmarkRoute =
-    import.meta.env.DEV && new URL(location.href).searchParams.has('benchmark')
+    import.meta.env.DEV && search.has('benchmark')
         ? lazy(() => import('./route-inspection'))
         : null;
 
-// Temporarily hide the viewer and point panels during route validation.
-const HiddenPanel = () => null;
+// Keep the controls out of the route inspection view.
+const inspectRoute =
+    BenchmarkRoute !== null ||
+    (import.meta.env.DEV && search.get('planRoute') === 'nearest');
 
 const root = createRoot(document.getElementById('root')!);
 void i18nInitPromise.then(() => {
@@ -26,7 +30,7 @@ void i18nInitPromise.then(() => {
         );
         root.render(
             <StrictMode>
-                <PanelProvider component={HiddenPanel}>
+                <PanelProvider component={inspectRoute ? () => null : Panel}>
                     <ViewerApp
                         filtersUrl={
                             import.meta.env.VITE_WORLD_FILTERS_URL as

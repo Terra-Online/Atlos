@@ -1,8 +1,8 @@
-diff --git a/packages/extractor/src/commands/player-route.test.ts b/packages/extractor/src/commands/player-route.test.ts
+diff --git a/apps/noclip/packer/src/commands/player-route.test.ts b/apps/noclip/packer/src/commands/player-route.test.ts
 new file mode 100644
-index 00000000..20a86235
+index 0000000..20a8623
 --- /dev/null
-+++ b/packages/extractor/src/commands/player-route.test.ts
++++ b/apps/noclip/packer/src/commands/player-route.test.ts
 @@ -0,0 +1,855 @@
 +import assert from 'node:assert/strict';
 +import { fork } from 'node:child_process';
@@ -859,11 +859,11 @@ index 00000000..20a86235
 +		}
 +	} finally { cache.clear(); }
 +});
-diff --git a/packages/extractor/src/commands/player-route.ts b/packages/extractor/src/commands/player-route.ts
+diff --git a/apps/noclip/packer/src/commands/player-route.ts b/apps/noclip/packer/src/commands/player-route.ts
 new file mode 100644
-index 00000000..91b0bee8
+index 0000000..91b0bee
 --- /dev/null
-+++ b/packages/extractor/src/commands/player-route.ts
++++ b/apps/noclip/packer/src/commands/player-route.ts
 @@ -0,0 +1,66 @@
 +import { parseArgs } from 'node:util';
 +import {
@@ -931,16 +931,16 @@ index 00000000..91b0bee8
 +		onResult: write,
 +	});
 +};
-diff --git a/packages/extractor/src/game/physical-input.ts b/packages/extractor/src/game/physical-input.ts
+diff --git a/apps/noclip/packer/src/game/physical-input.ts b/apps/noclip/packer/src/game/physical-input.ts
 new file mode 100644
-index 00000000..f4e9b438
+index 0000000..edac714
 --- /dev/null
-+++ b/packages/extractor/src/game/physical-input.ts
++++ b/apps/noclip/packer/src/game/physical-input.ts
 @@ -0,0 +1,373 @@
 +import { gangliaV1Defaults } from '@opendfieldmap/ganglia/solver';
 +import { readFile } from 'node:fs/promises';
 +import { isDeepStrictEqual } from 'node:util';
-+import { isObject, numberField } from '@endfield-noclip/formats/unity/values';
++import { isObject, numberField } from '@endfield/formats/unity/values';
 +import { retimeGroundRoute } from "@opendfieldmap/ganglia/solver/host";
 +import { type GroundArrival, type GroundOptions, type InteractionGoal, type LocomotionOptions, type Surface, type Vec3, type Wall } from "@opendfieldmap/ganglia";
 +import type {
@@ -1310,23 +1310,23 @@ index 00000000..f4e9b438
 +		},
 +	};
 +};
-diff --git a/packages/extractor/src/game/swept-supports.ts b/packages/extractor/src/game/swept-supports.ts
+diff --git a/apps/noclip/packer/src/game/swept-supports.ts b/apps/noclip/packer/src/game/swept-supports.ts
 new file mode 100644
-index 00000000..a5cd5fcf
+index 0000000..a5cd5fc
 --- /dev/null
-+++ b/packages/extractor/src/game/swept-supports.ts
++++ b/apps/noclip/packer/src/game/swept-supports.ts
 @@ -0,0 +1,2 @@
 +export { sweepSupports, supportBounds, supportEndpoints } from "@opendfieldmap/ganglia/solver/host";
 +export { type SweptSupport, type PoseBounds, type PoseSpan } from "@opendfieldmap/ganglia/solver";
-diff --git a/packages/extractor/src/game/traversal-links.ts b/packages/extractor/src/game/traversal-links.ts
+diff --git a/apps/noclip/packer/src/game/traversal-links.ts b/apps/noclip/packer/src/game/traversal-links.ts
 new file mode 100644
-index 00000000..55f98561
+index 0000000..ee6bf2e
 --- /dev/null
-+++ b/packages/extractor/src/game/traversal-links.ts
++++ b/apps/noclip/packer/src/game/traversal-links.ts
 @@ -0,0 +1,338 @@
-+import { trsMatrix, transformPoint, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
-+import type { TypeTreeObject } from '@endfield-noclip/formats/unity/type-tree';
-+import { isObject, numberField } from '@endfield-noclip/formats/unity/values';
++import { trsMatrix, transformPoint, unityEulerQuaternion } from '@endfield/formats/unity/transform';
++import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
++import { isObject, numberField } from '@endfield/formats/unity/values';
 +
 +import type { Surface, Vec3, Wall } from '@opendfieldmap/ganglia';
 +import type { CollisionWorld } from '@opendfieldmap/ganglia/collision';
@@ -1662,11 +1662,11 @@ index 00000000..55f98561
 +		},
 +		maxSlope: numberField(options.settings, '_slopeLimit'),
 +	});
-diff --git a/packages/extractor/src/route-cache.test.ts b/packages/extractor/src/route-cache.test.ts
+diff --git a/apps/noclip/packer/src/route-cache.test.ts b/apps/noclip/packer/src/route-cache.test.ts
 new file mode 100644
-index 00000000..84809a5f
+index 0000000..84809a5
 --- /dev/null
-+++ b/packages/extractor/src/route-cache.test.ts
++++ b/apps/noclip/packer/src/route-cache.test.ts
 @@ -0,0 +1,84 @@
 +import assert from 'node:assert/strict';
 +import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -1752,11 +1752,11 @@ index 00000000..84809a5f
 +		await rm(directory, { recursive: true, force: true });
 +	}
 +});
-diff --git a/packages/extractor/src/route-cache.ts b/packages/extractor/src/route-cache.ts
+diff --git a/apps/noclip/packer/src/route-cache.ts b/apps/noclip/packer/src/route-cache.ts
 new file mode 100644
-index 00000000..3b76b1aa
+index 0000000..3b76b1a
 --- /dev/null
-+++ b/packages/extractor/src/route-cache.ts
++++ b/apps/noclip/packer/src/route-cache.ts
 @@ -0,0 +1,111 @@
 +import { createPhysicalPreparation } from '@opendfieldmap/ganglia/solver/host';
 +import { readFile, stat } from 'node:fs/promises';
@@ -1869,11 +1869,11 @@ index 00000000..3b76b1aa
 +};
 +
 +export type RouteCache = ReturnType<typeof createRouteCache>;
-diff --git a/packages/extractor/src/write-route.test.ts b/packages/extractor/src/write-route.test.ts
+diff --git a/apps/noclip/packer/src/write-route.test.ts b/apps/noclip/packer/src/write-route.test.ts
 new file mode 100644
-index 00000000..d6748461
+index 0000000..d674846
 --- /dev/null
-+++ b/packages/extractor/src/write-route.test.ts
++++ b/apps/noclip/packer/src/write-route.test.ts
 @@ -0,0 +1,25 @@
 +import assert from 'node:assert/strict';
 +import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
@@ -1900,11 +1900,11 @@ index 00000000..d6748461
 +		await rm(directory, { recursive: true, force: true });
 +	}
 +});
-diff --git a/packages/extractor/src/write-route.ts b/packages/extractor/src/write-route.ts
+diff --git a/apps/noclip/packer/src/write-route.ts b/apps/noclip/packer/src/write-route.ts
 new file mode 100644
-index 00000000..555d232b
+index 0000000..555d232
 --- /dev/null
-+++ b/packages/extractor/src/write-route.ts
++++ b/apps/noclip/packer/src/write-route.ts
 @@ -0,0 +1,26 @@
 +import { randomUUID } from 'node:crypto';
 +import { writeFile, rename, rm } from 'node:fs/promises';

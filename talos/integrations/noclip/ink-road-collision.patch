@@ -1,21 +1,21 @@
-diff --git a/packages/extractor/src/game/collision-inputs.ts b/packages/extractor/src/game/collision-inputs.ts
+diff --git a/apps/noclip/packer/src/game/collision-inputs.ts b/apps/noclip/packer/src/game/collision-inputs.ts
 new file mode 100644
-index 00000000..55406f2d
+index 0000000..6c2faa6
 --- /dev/null
-+++ b/packages/extractor/src/game/collision-inputs.ts
++++ b/apps/noclip/packer/src/game/collision-inputs.ts
 @@ -0,0 +1,237 @@
 +/* oxlint-disable no-await-in-loop -- retain one streamed payload at a time */
-+import { readCollisionHeightfield } from '@endfield-noclip/formats/endfield/collision-heightfield';
-+import { readEcsCollider } from '@endfield-noclip/formats/endfield/ecs-collider';
-+import { parseStreamingChunk, type StreamingProperty } from '@endfield-noclip/formats/endfield/streaming-chunk-data';
-+import { readCollisionMesh } from '@endfield-noclip/formats/unity/collision-mesh';
-+import { readConvexMesh } from '@endfield-noclip/formats/unity/convex-mesh';
-+import type { TypeTreeObject } from '@endfield-noclip/formats/unity/type-tree';
-+import { aabbField, bytesField } from '@endfield-noclip/formats/unity/values';
++import { readCollisionHeightfield } from '@endfield/formats/endfield/collision-heightfield';
++import { readEcsCollider } from '@endfield/formats/endfield/ecs-collider';
++import { parseStreamingChunk, type StreamingProperty } from '@endfield/formats/endfield/streaming-chunk-data';
++import { readCollisionMesh } from '@endfield/formats/unity/collision-mesh';
++import { readConvexMesh } from '@endfield/formats/unity/convex-mesh';
++import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
++import { aabbField, bytesField } from '@endfield/formats/unity/values';
 +
-+import type { Context } from '../context.ts';
++import type { Context } from '@endfield/install/context';
 +
-+import { loadTexture } from './assets/asset-decode.ts';
++import { loadTexture } from '@endfield/install/assets/asset-decode';
 +import type { CollisionInputs, MeshGeometry } from './collision-ground.ts';
 +
 +/**
@@ -241,16 +241,16 @@ index 00000000..55406f2d
 +		...inputs,
 +	};
 +};
-diff --git a/packages/extractor/src/game/dynamic/ink-road-collision.test.ts b/packages/extractor/src/game/dynamic/ink-road-collision.test.ts
+diff --git a/apps/noclip/packer/src/game/dynamic/ink-road-collision.test.ts b/apps/noclip/packer/src/game/dynamic/ink-road-collision.test.ts
 new file mode 100644
-index 00000000..67168b08
+index 0000000..431ee20
 --- /dev/null
-+++ b/packages/extractor/src/game/dynamic/ink-road-collision.test.ts
++++ b/apps/noclip/packer/src/game/dynamic/ink-road-collision.test.ts
 @@ -0,0 +1,62 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import type { DynamicEntity } from '@endfield-noclip/formats/endfield/dynamic-scene';
++import type { DynamicEntity } from '@endfield/formats/endfield/dynamic-scene';
 +
 +import { isInkRoadCollider, visibleInkRoadGroup } from './ink-road-collision.ts';
 +
@@ -309,21 +309,21 @@ index 00000000..67168b08
 +	assert.equal(isInkRoadCollider('Assets/Beyond/Arts/Effects/Map/Prefab/inkbridge_floor.prefab'), false);
 +	assert.equal(isInkRoadCollider(undefined), false);
 +});
-diff --git a/packages/extractor/src/game/dynamic/ink-road-collision.ts b/packages/extractor/src/game/dynamic/ink-road-collision.ts
+diff --git a/apps/noclip/packer/src/game/dynamic/ink-road-collision.ts b/apps/noclip/packer/src/game/dynamic/ink-road-collision.ts
 new file mode 100644
-index 00000000..a6404ea1
+index 0000000..d029efb
 --- /dev/null
-+++ b/packages/extractor/src/game/dynamic/ink-road-collision.ts
++++ b/apps/noclip/packer/src/game/dynamic/ink-road-collision.ts
 @@ -0,0 +1,143 @@
 +import {
 +	dynamicResourceSlice,
 +	type DynamicEntity,
-+} from '@endfield-noclip/formats/endfield/dynamic-scene';
-+import { parseDynamicChunk } from '@endfield-noclip/formats/endfield/init-chunk-data';
-+import { parseStreamingChunk } from '@endfield-noclip/formats/endfield/streaming-chunk-data';
-+import type { Rect } from '@endfield-noclip/package-format/values';
++} from '@endfield/formats/endfield/dynamic-scene';
++import { parseDynamicChunk } from '@endfield/formats/endfield/init-chunk-data';
++import { parseStreamingChunk } from '@endfield/formats/endfield/streaming-chunk-data';
++import type { Rect } from '@endfield/noclip-format/values';
 +
-+import type { Context } from '../../context.ts';
++import type { Context } from '@endfield/install/context';
 +import type { CollisionInputs } from '../collision-ground.ts';
 +import { decodeCollisionRecords } from '../collision-inputs.ts';
 +import { GameState, gateCondition } from '../state/game-state.ts';

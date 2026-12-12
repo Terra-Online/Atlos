@@ -1,14 +1,14 @@
-diff --git a/packages/viewer/src/app.tsx b/packages/viewer/src/app.tsx
-index 96a1de20..19cbc14b 100644
---- a/packages/viewer/src/app.tsx
-+++ b/packages/viewer/src/app.tsx
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 5c932b4..daf8610 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
 @@ -1,4 +1,4 @@
 -import { useEffect, useEffectEvent, useRef, useState } from 'react';
 +import { useEffect, useCallback, type ReactNode, useRef, useState } from 'react';
  
- import { sourceFromParam } from './package/package-param.ts';
+ import { sourceFromParam } from './package/dev-packages.ts';
  import type { PackageSource } from './package/package-source.ts';
-@@ -6,8 +6,9 @@ import { CameraReadout } from './ui/camera-readout.tsx';
+@@ -7,8 +7,9 @@ import { CameraReadout } from './ui/camera-readout.tsx';
  import { describeError } from './ui/format.ts';
  import { LevelsPanel } from './ui/levels-panel.tsx';
  import { type OpenPackage, PackagePanel } from './ui/package-panel.tsx';
@@ -19,25 +19,24 @@ index 96a1de20..19cbc14b 100644
  import { StatsPanel } from './ui/stats-panel.tsx';
  import { Viewer } from './viewer/viewer.ts';
  
-@@ -25,14 +26,28 @@ const setParam = (name: string, value: string | null): void => {
- 	history.replaceState(null, '', url);
- };
+@@ -28,6 +29,8 @@ const setParam = (name: string, value: string | null): void => {
  
--export const App = () => {
-+/**
-+ * @param props optional host overlay and photography library URL; the overlay delegates navigation to the
-+ *   host
-+ * @returns the shared viewer canvas and scene panels
-+ */
-+export const App = ({
-+	overlay,
-+	filtersUrl,
-+}: {
+ /** optional handoff state when entering 3D mode from the lightweight panoramic tour */
+ export interface AppProps {
 +	overlay?: (viewer: Viewer, panel: HTMLElement | null) => ReactNode;
 +	filtersUrl?: string;
-+}) => {
+ 	/** initial camera pose to snap to after opening the package */
+ 	initialCamera?: TourCameraPose;
+ 	/** when true, skips opening the remote `?package=` so the user can open a local package folder */
+@@ -36,15 +39,18 @@ export interface AppProps {
+ 	onBackToTour?: () => void;
+ }
+ 
+-export const App = ({ initialCamera, skipInitialRemote = false, onBackToTour }: AppProps = {}) => {
++export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour }: AppProps = {}) => {
 +	const hosted = overlay !== undefined;
  	const canvasRef = useRef<HTMLCanvasElement>(null);
+ 	const appliedInitialCamera = useRef(false);
  	const [viewer, setViewer] = useState<Viewer | null>(null);
  	const [error, setError] = useState<string | null>(null);
 +	const [attempt, setAttempt] = useState(0);
@@ -50,19 +49,21 @@ index 96a1de20..19cbc14b 100644
  		setParam(PACKAGE_PARAM, param);
  		setStatus('opening…');
  		setCurrent({ label: source.label, param });
-@@ -43,10 +58,7 @@ export const App = () => {
+@@ -68,12 +74,7 @@ export const App = ({ initialCamera, skipInitialRemote = false, onBackToTour }:
  				setCurrent(null);
  				setStatus(`couldn't open ${source.label}: ${describeError(err)}`);
  			});
 -	};
--	const openInitial = useEffectEvent((instance: Viewer, param: string) =>
--		open(instance, sourceFromParam(param), param),
--	);
-+	}, []);
+-	const openInitial = useEffectEvent((instance: Viewer, param: string) => {
+-		if (!skipInitialRemote) {
+-			open(instance, sourceFromParam(param), param);
+-		}
+-	});
++	}, [initialCamera]);
  
  	useEffect(() => {
  		const canvas = canvasRef.current;
-@@ -56,10 +68,19 @@ export const App = () => {
+@@ -83,10 +84,19 @@ export const App = ({ initialCamera, skipInitialRemote = false, onBackToTour }:
  		// StrictMode mounts this effect twice in development, so the first creation is aborted mid-flight
  		const abort = new AbortController();
  		let created: Viewer | null = null;
@@ -84,23 +85,23 @@ index 96a1de20..19cbc14b 100644
  					instance.destroy();
  					return;
  				}
-@@ -70,8 +91,8 @@ export const App = () => {
+@@ -97,8 +107,8 @@ export const App = ({ initialCamera, skipInitialRemote = false, onBackToTour }:
  				}
  				setViewer(instance);
  				const param = new URL(location.href).searchParams.get(PACKAGE_PARAM);
 -				if (param !== null) {
 -					openInitial(instance, param);
-+				if (param !== null && !hosted) {
++				if (param !== null && !hosted && !skipInitialRemote) {
 +					open(instance, sourceFromParam(param), param);
  				}
  			})
  			.catch((err: unknown) => {
-@@ -83,11 +104,11 @@ export const App = () => {
+@@ -110,11 +120,11 @@ export const App = ({ initialCamera, skipInitialRemote = false, onBackToTour }:
  			abort.abort();
  			created?.destroy();
  		};
 -	}, []);
-+	}, [hosted, open, attempt]);
++	}, [hosted, open, attempt, skipInitialRemote]);
  
  	// the current level lives in the URL, so a reload or a shared link opens over the same level
  	useEffect(() => {
@@ -109,7 +110,7 @@ index 96a1de20..19cbc14b 100644
  			return;
  		}
  		return viewer.subscribe('state', () => {
-@@ -96,31 +117,39 @@ export const App = () => {
+@@ -123,26 +133,30 @@ export const App = ({ initialCamera, skipInitialRemote = false, onBackToTour }:
  				setParam(LEVEL_PARAM, viewer.level);
  			}
  		});
@@ -147,6 +148,11 @@ index 96a1de20..19cbc14b 100644
 +						{!hosted && <StatsPanel viewer={viewer} />}
  					</div>
  					<div className="dock right">
+ 						{onBackToTour !== undefined && (
+@@ -152,9 +166,13 @@ export const App = ({ initialCamera, skipInitialRemote = false, onBackToTour }:
+ 								</button>
+ 							</section>
+ 						)}
 -						<LevelsPanel viewer={viewer} />
 +						{hosted && <div ref={setPointPanelRoot} className="host-panel" />}
 +						{!hosted && <LevelsPanel viewer={viewer} />}
@@ -158,11 +164,11 @@ index 96a1de20..19cbc14b 100644
  					</div>
  					<div className="dock bottom">
  						<CameraReadout viewer={viewer} />
-diff --git a/packages/viewer/src/gfx/device.ts b/packages/viewer/src/gfx/device.ts
-index 413c1289..e51595e6 100644
---- a/packages/viewer/src/gfx/device.ts
-+++ b/packages/viewer/src/gfx/device.ts
-@@ -40,9 +40,11 @@ export const createGfxDevice = async (onLost: (reason: string) => void): Promise
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index f223982..bbeebb0 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -45,9 +45,11 @@ export const createGfxDevice = async (onLost: (reason: string) => void): Promise
  	if (!('gpu' in navigator)) {
  		throw new GfxUnsupportedError(`this browser doesn't support WebGPU`);
  	}
@@ -176,7 +182,7 @@ index 413c1289..e51595e6 100644
  	}
  
  	const has = (feature: GPUFeatureName): boolean => adapter.features.has(feature);
-@@ -91,7 +93,8 @@ export const createGfxDevice = async (onLost: (reason: string) => void): Promise
+@@ -100,7 +102,8 @@ export const createGfxDevice = async (onLost: (reason: string) => void): Promise
  	device.lost
  		.then((info) => {
  			if (info.reason !== 'destroyed') {
@@ -186,11 +192,11 @@ index 413c1289..e51595e6 100644
  			}
  		})
  		.catch(() => {});
-diff --git a/packages/viewer/src/viewer/frame-queue.ts b/packages/viewer/src/viewer/frame-queue.ts
+diff --git a/apps/noclip/viewer/src/viewer/frame-queue.ts b/apps/noclip/viewer/src/viewer/frame-queue.ts
 new file mode 100644
-index 00000000..6b06d53b
+index 0000000..6b06d53
 --- /dev/null
-+++ b/packages/viewer/src/viewer/frame-queue.ts
++++ b/apps/noclip/viewer/src/viewer/frame-queue.ts
 @@ -0,0 +1,10 @@
 +/** Bound CPU submission when animation outpaces the GPU. */
 +export class FrameQueue {
@@ -202,31 +208,31 @@ index 00000000..6b06d53b
 +        queue.onSubmittedWorkDone().then(release, release);
 +    }
 +}
-diff --git a/packages/viewer/src/viewer/viewer.ts b/packages/viewer/src/viewer/viewer.ts
-index 8f897535..bfbaf32a 100644
---- a/packages/viewer/src/viewer/viewer.ts
-+++ b/packages/viewer/src/viewer/viewer.ts
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 342eaf2..80de53b 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
 @@ -1,4 +1,19 @@
-+import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield-noclip/package-format/camera';
++import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield/noclip-format/camera';
 +import {
 +	conditionResults,
 +	groupsShown,
 +	resolveSceneValues,
-+} from '@endfield-noclip/package-format/conditions';
- import type { LevelInfo, PackageManifest } from '@endfield-noclip/package-format/manifest';
++} from '@endfield/noclip-format/conditions';
+ import type { LevelInfo, PackageManifest } from '@endfield/noclip-format/manifest';
 +import {
 +	companionStates,
 +	isPointView,
 +	type CompanionControl,
 +	type PointView,
-+} from '@endfield-noclip/package-format/oem';
-+import type { PhotoFilter } from '@endfield-noclip/package-format/photo-filters';
-+import type { MissionInfo, StatesInfo } from '@endfield-noclip/package-format/states';
-+import { areasShownIn, zonesAt, zonesAround } from '@endfield-noclip/package-format/stream-areas';
- import type { Vec3 } from '@endfield-noclip/package-format/values';
- import type { WaterSurfaceEntry } from '@endfield-noclip/package-format/water';
++} from '@endfield/noclip-format/oem';
++import type { PhotoFilter } from '@endfield/noclip-format/photo-filters';
++import type { MissionInfo, StatesInfo } from '@endfield/noclip-format/states';
++import { areasShownIn, zonesAt, zonesAround } from '@endfield/noclip-format/stream-areas';
+ import type { Vec3 } from '@endfield/noclip-format/values';
+ import type { WaterSurfaceEntry } from '@endfield/noclip-format/water';
  
-@@ -19,13 +34,17 @@ import { volumesForLevel } from '../scene-states/listing.ts';
+@@ -20,12 +35,16 @@ import { volumesForLevel } from '../scene-states/listing.ts';
  import { SceneState } from '../scene-states/scene-state.ts';
  import { WaterLevels, type WaterVolumeState } from '../scene-states/water-levels.ts';
  import { Camera } from '../scene/camera.ts';
@@ -235,7 +241,6 @@ index 8f897535..bfbaf32a 100644
  import { type CameraPose, NoclipControls } from '../scene/noclip-controls.ts';
 +import { pointPreview } from '../scene/point-preview.ts';
 +import { pointViewKey, readPointView, writePointView } from '../scene/point-view-cache.ts';
- import type { ResidentInstances } from '../streaming/resident.ts';
  
  import { EnvironmentState } from './environment-state.ts';
 +import { FrameQueue } from './frame-queue.ts';
@@ -245,9 +250,9 @@ index 8f897535..bfbaf32a 100644
  import { type LevelEntry, type LoadedScene, openScene } from './scene-loader.ts';
  import { type ViewerStats, FrameTimes, STATS_INTERVAL, collectStats, emptyStats } from './stats.ts';
  import { Traversal } from './traversal.ts';
-@@ -45,9 +64,160 @@ const OptionDirty = {
- 	Budget: 1 << 3,
+@@ -46,9 +65,160 @@ const OptionDirty = {
  	Shadows: 1 << 4,
+ 	Texels: 1 << 5,
  } as const;
 +export type { OverlayFrame } from './renderer.ts';
  
@@ -406,7 +411,7 @@ index 8f897535..bfbaf32a 100644
  	readonly camera = new Camera();
  	readonly controls: NoclipControls;
  	readonly options: ViewerOptions = structuredClone(DEFAULT_OPTIONS);
-@@ -114,6 +284,7 @@ export class Viewer {
+@@ -115,6 +285,7 @@ export class Viewer {
  	 * `animate` is on, so animation pauses when the view idles and resumes where it stopped
  	 */
  	#time = 0;
@@ -414,7 +419,7 @@ index 8f897535..bfbaf32a 100644
  	/** the wind clock (`Frame.wind.x`), which advances with {@link #time} at the wind's rate */
  	#windClock = 0;
  	/**
-@@ -180,7 +351,14 @@ export class Viewer {
+@@ -181,7 +352,14 @@ export class Viewer {
  			gfx.device.destroy();
  			throw signal.reason;
  		}
@@ -430,7 +435,7 @@ index 8f897535..bfbaf32a 100644
  		viewer.#raf = requestAnimationFrame(viewer.#onFrame);
  		document.addEventListener('visibilitychange', viewer.#onVisibilityChange);
  		return viewer;
-@@ -200,10 +378,12 @@ export class Viewer {
+@@ -201,10 +379,12 @@ export class Viewer {
  		source: PackageSource,
  		initialLevel: string | null,
  		onProgress: (phase: string) => void,
@@ -443,7 +448,7 @@ index 8f897535..bfbaf32a 100644
  		const renderer = this.#renderer;
  		renderer.setIrradiance(pkg.irradiance, manifest.irradianceRegions);
  		const scene = openScene(pkg, {
-@@ -235,7 +415,9 @@ export class Viewer {
+@@ -245,7 +425,9 @@ export class Viewer {
  		this.#updateVisibility();
  		this.#waterLevels.settle();
  		this.#applyEnvironment();
@@ -454,7 +459,7 @@ index 8f897535..bfbaf32a 100644
  			this.#setPose(overviewPose(manifest));
  		} else {
  			this.#focusCells = levelCellIds(manifest, level);
-@@ -278,6 +460,8 @@ export class Viewer {
+@@ -288,6 +470,8 @@ export class Viewer {
  		this.scene = null;
  		this.#unsubscribeSelector?.();
  		this.#unsubscribeSelector = null;
@@ -463,7 +468,7 @@ index 8f897535..bfbaf32a 100644
  		this.#sceneState.setPackage(null);
  		this.options.environmentPin = null;
  		this.#environment.fades.reset();
-@@ -371,6 +555,7 @@ export class Viewer {
+@@ -381,6 +565,7 @@ export class Viewer {
  				eye: this.camera.position,
  				volumes: this.options.environmentVolumes,
  				pinnedPhase: this.options.environmentPin,
@@ -471,7 +476,7 @@ index 8f897535..bfbaf32a 100644
  				loaded: this.#sceneState.conditionResults,
  				dt,
  			},
-@@ -473,6 +658,9 @@ export class Viewer {
+@@ -483,6 +668,9 @@ export class Viewer {
  		this.camera.pitch = pitch;
  		// a cut: the last frames show somewhere else
  		this.#renderer.cut();
@@ -481,7 +486,7 @@ index 8f897535..bfbaf32a 100644
  	}
  
  	/** re-poses the first view over the ground once the coarse terrain lands; drops it if the camera moved */
-@@ -561,15 +749,29 @@ export class Viewer {
+@@ -571,15 +759,29 @@ export class Viewer {
  	// #region scene states
  
  	/** @returns every scene control's current value, by index into the manifest's controls */
@@ -513,7 +518,7 @@ index 8f897535..bfbaf32a 100644
  	/** @returns per conditional set of the loaded package, whether the selected scene values satisfy it */
  	get conditionResults(): readonly boolean[] {
  		return this.#sceneState.conditionResults;
-@@ -589,21 +791,35 @@ export class Viewer {
+@@ -599,21 +801,35 @@ export class Viewer {
  	}
  
  	/**
@@ -556,7 +561,7 @@ index 8f897535..bfbaf32a 100644
  			return;
  		}
  		this.#updateVisibility();
-@@ -633,7 +849,37 @@ export class Viewer {
+@@ -643,7 +859,37 @@ export class Viewer {
  
  	/** @param patch options to change */
  	setOptions(patch: Partial<ViewerOptions>): void {
@@ -594,7 +599,7 @@ index 8f897535..bfbaf32a 100644
  		let dirty = this.#dirtyOptions | OptionDirty.Shadows;
  		if (patch.renderScale !== undefined) {
  			dirty |= OptionDirty.Targets;
-@@ -733,12 +979,21 @@ export class Viewer {
+@@ -749,12 +995,21 @@ export class Viewer {
  		this.#raf = requestAnimationFrame(this.#onFrame);
  		const dt = this.#lastTime === 0 ? 1 / 60 : Math.min(0.1, (time - this.#lastTime) / 1000);
  		this.#lastTime = time;
@@ -616,7 +621,7 @@ index 8f897535..bfbaf32a 100644
  		const watered = this.#waterLevels.update(dt, this.options.waterLevelRate);
  		this.#waterLevels.applyFloaters(this.#writeFloater);
  		if (watered || this.#sceneState.follow(this.camera.position)) {
-@@ -779,7 +1034,7 @@ export class Viewer {
+@@ -795,7 +1050,7 @@ export class Viewer {
  		// the temporal antialiasing converges over a few more jittered frames of the same view
  		let settling = false;
  		if (changed) {
@@ -625,7 +630,7 @@ index 8f897535..bfbaf32a 100644
  		} else if (this.#settleFrames > 0) {
  			this.#settleFrames--;
  			settling = true;
-@@ -788,7 +1043,11 @@ export class Viewer {
+@@ -804,7 +1059,11 @@ export class Viewer {
  		// particles change what it meters every frame, so a meter that kept running would never let it settle
  		const settings = frameSettings(options, scene !== null, postSettings(options, scene !== null));
  		const adapting = renderer.post.adaptExposure(settings.post, dt, { metering: changed || settling });
@@ -638,7 +643,7 @@ index 8f897535..bfbaf32a 100644
  		if (render && options.animate) {
  			this.#time += dt;
  			this.#windClock += windClockRate(look.environment.wind) * dt;
-@@ -849,7 +1108,9 @@ export class Viewer {
+@@ -865,7 +1124,9 @@ export class Viewer {
  				content: { version: scene?.stream.version ?? 0, idle: scene?.stream.idle ?? true },
  				options,
  				times: this.#times,
@@ -648,7 +653,7 @@ index 8f897535..bfbaf32a 100644
  			this.#times.rendered(dt);
  		}
  		if (render || traverse) {
-@@ -868,6 +1129,9 @@ export class Viewer {
+@@ -884,6 +1145,9 @@ export class Viewer {
  		document.removeEventListener('visibilitychange', this.#onVisibilityChange);
  		this.unload();
  		this.controls.destroy();

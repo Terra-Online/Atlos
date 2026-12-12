@@ -411,7 +411,7 @@ test('CI check builds all targets after preparing types only once and covers sta
         args.includes('@atlos/world') && args.includes('tsconfig.worker.json'),
     ));
     assert.ok(f.calls.some(({ args }) =>
-        args.includes('@endfield-noclip/extractor') && args.includes('tsc'),
+        args.includes('@endfield/noclip-packer') && args.includes('tsc'),
     ));
     assert.equal(
         f.calls.filter(({ args }) => args.includes('vitest')).length,

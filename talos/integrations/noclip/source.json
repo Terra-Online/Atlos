@@ -1,8 +1,8 @@
 {
-  "repository": "https://github.com/mary-ext/endfield-noclip.git",
-  "commit": "a7c1676f2d1da12ea21dd9e3d817d8f71f97e752",
+  "repository": "https://github.com/502y/endfield-noclip.git",
+  "commit": "f5208ada45ce3fa715283db2ce3847185145181d",
   "archive": "upstream.tar.gz",
-  "sha256": "73ceb873dc383553e5daada383efcad659a9f52cd2ad7c6ed11cfb1652833a7e",
+  "sha256": "52e81753e9005907c4df426af15dbd04631f07d19546b86e15261c8632cb8a00",
   "patches": [
     "renderer.patch",
     "extractor.patch",

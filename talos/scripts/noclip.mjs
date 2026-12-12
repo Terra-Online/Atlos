@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { lstatSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,14 +9,18 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const input = path.join(root, 'integrations/noclip');
 export const directory = path.join(root, '.cache/noclip');
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+// Both pin layouts can hold local game data. Only replace generated source.
+const localData = new Set(['out', '.research', '.cache/install', 'apps/noclip/viewer/out']);
+const entryAt = (name) => lstatSync(name, { throwIfNoEntry: false });
 
 async function sourceDigest(base) {
     const hash = createHash('sha256');
     const visit = async (relative = '') => {
         const entries = await fs.readdir(path.join(base, relative), { withFileTypes: true });
         for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
-            if (['node_modules', '.generated.json', 'out', 'dist', '.research'].includes(entry.name)) continue;
+            if (['node_modules', '.generated.json', 'dist'].includes(entry.name)) continue;
             const name = path.join(relative, entry.name);
+            if (localData.has(name.split(path.sep).join('/'))) continue;
             if (entry.isDirectory()) await visit(name);
             else if (entry.isFile()) hash.update(name + '\0').update(await fs.readFile(path.join(base, name)));
             else if (entry.isSymbolicLink()) hash.update(name + '\0symlink\0' + await fs.readlink(path.join(base, name)));
@@ -44,8 +49,9 @@ export async function prepare() {
     } catch (error) {
         if (error.code !== 'ENOENT') throw error;
     }
-    const staging = directory + '-prepare-' + process.pid;
-    await fs.mkdir(staging, { recursive: true });
+    await fs.mkdir(path.dirname(directory), { recursive: true });
+    const staging = await fs.mkdtemp(directory + '-prepare-');
+    const moved = [];
     try {
         execFileSync('tar', ['-xzf', path.join(input, manifest.archive), '-C', staging]);
         for (const name of manifest.patches) {
@@ -53,20 +59,37 @@ export async function prepare() {
         }
         const saved = { identity, upstream: manifest.commit, packageVersion: manifest.packageVersion, sourceDigest: await sourceDigest(staging) };
         await fs.writeFile(path.join(staging, '.generated.json'), JSON.stringify(saved, null, 2) + '\n');
-        try {
-            await fs.access(directory);
-            // Only replace a directory created by this script.
-            await fs.access(receipt);
-            await fs.rm(directory, { recursive: true });
-        } catch (error) {
-            if (error.code !== 'ENOENT') throw error;
-            try { await fs.access(directory); throw new Error('Refusing to replace an unmarked noclip directory'); }
-            catch (missing) { if (missing.code !== 'ENOENT') throw missing; }
+        const previous = staging + '-previous';
+        const existing = entryAt(directory);
+        if (!existing) {
+            await fs.rename(staging, directory);
+            return saved;
         }
-        await fs.rename(staging, directory);
+        if (!existing.isDirectory() || !entryAt(receipt)?.isFile())
+            throw new Error('Refusing to replace an unmarked noclip directory');
+        await fs.rename(directory, previous);
+        try {
+            for (const relative of localData) {
+                const source = path.join(previous, relative);
+                if (!entryAt(source)) continue;
+                const target = path.join(staging, relative);
+                if (entryAt(target)) throw new Error('Archive contains local noclip data: ' + relative);
+                await fs.mkdir(path.dirname(target), { recursive: true });
+                await fs.rename(source, target);
+                moved.push([source, target]);
+            }
+            await fs.rename(staging, directory);
+        } catch (error) {
+            for (const [source, target] of moved.reverse()) await fs.rename(target, source);
+            await fs.rename(previous, directory);
+            moved.length = 0;
+            throw error;
+        }
+        await fs.rm(previous, { recursive: true });
         return saved;
     } finally {
-        await fs.rm(staging, { recursive: true, force: true });
+        // If restoring a local directory failed, keep it recoverable in staging.
+        if (!moved.length) await fs.rm(staging, { recursive: true, force: true });
     }
 }
 

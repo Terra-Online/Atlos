@@ -9,8 +9,8 @@
     "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json"
   },
   "dependencies": {
-    "@endfield-noclip/package-format": "workspace:*",
-    "@endfield-noclip/viewer": "workspace:*",
+    "@endfield/noclip-format": "workspace:*",
+    "@endfield/noclip-viewer": "workspace:*",
     "@opendfieldmap/ganglia": "workspace:*"
   },
   "devDependencies": {

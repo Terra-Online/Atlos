@@ -1,8 +1,8 @@
-diff --git a/packages/extractor/src/game/dynamic/dynamic-structures.ts b/packages/extractor/src/game/dynamic/dynamic-structures.ts
-index 9743337c..9f2f7ec9 100644
---- a/packages/extractor/src/game/dynamic/dynamic-structures.ts
-+++ b/packages/extractor/src/game/dynamic/dynamic-structures.ts
-@@ -74,6 +74,11 @@ import {
+diff --git a/apps/noclip/packer/src/game/dynamic/dynamic-structures.ts b/apps/noclip/packer/src/game/dynamic/dynamic-structures.ts
+index 421b570..85dba18 100644
+--- a/apps/noclip/packer/src/game/dynamic/dynamic-structures.ts
++++ b/apps/noclip/packer/src/game/dynamic/dynamic-structures.ts
+@@ -71,6 +71,11 @@ import {
  
  /** `EDynamicSceneEntityType.Tree`: harvestable trees, whose logic state is standing or felled */
  const TREE_ENTITY = 19;
@@ -14,7 +14,7 @@ index 9743337c..9f2f7ec9 100644
  
  /** a prefab placement and its owning level */
  export interface StructureModel {
-@@ -90,6 +95,8 @@ export interface StructureModel {
+@@ -87,6 +92,8 @@ export interface StructureModel {
  	visibility: Visibility;
  	/** the pose to draw the prefab in, `null` for the saved one */
  	pose: PrefabPose | null;
@@ -23,7 +23,7 @@ index 9743337c..9f2f7ec9 100644
  	/** whether the placement starts locked, drawing its model's locked look; absent for placements without locks */
  	locked?: boolean;
  	/** the `fb_main` grid storing the row, whose level sets its load distance; absent for other placements */
-@@ -159,6 +166,7 @@ export interface DynamicStructures {
+@@ -156,6 +163,7 @@ export interface DynamicStructures {
   * @param game the scene's game state; the load gates' conditions are noted in it and read its controls
   * @param options.includeEcs whether to decode ECS entity/light chunks (default `true`); pass `false` when
   *   only placed prefabs and controls are needed
@@ -31,12 +31,12 @@ index 9743337c..9f2f7ec9 100644
   * @returns ECS renderers and prefab placements, deduplicated by their stored resource references
   * @throws {FormatError} if a selected resource has no grid, chunk or group
   */
-@@ -170,14 +178,14 @@ export const loadDynamicStructures = async (
+@@ -167,14 +175,14 @@ export const loadDynamicStructures = async (
  	scene: string,
  	partition: LevelPartition | undefined,
  	game: GameState,
--	options?: { includeEcs?: boolean; cache?: PackCache | null },
-+	options?: { includeEcs?: boolean; cache?: PackCache | null; painting?: PaintingVariables },
+-	options?: { includeEcs?: boolean; cache?: MemoCache | null },
++	options?: { includeEcs?: boolean; cache?: MemoCache | null; painting?: PaintingVariables },
  ): Promise<DynamicStructures> => {
  	const cache = options?.cache ?? null;
  	const files = new DynamicFiles(context.vfs, scene);
@@ -48,7 +48,7 @@ index 9743337c..9f2f7ec9 100644
  	noteOwnerConditions(game, owners, blights, driven);
  	noteWaterPipeConditions(game, waterPipes);
  
-@@ -308,6 +316,7 @@ interface DrivenViewStates {
+@@ -305,6 +313,7 @@ interface DrivenViewStates {
  	states: ViewStates;
  	/** the `state` values the view states tell apart */
  	values: number[];
@@ -56,7 +56,7 @@ index 9743337c..9f2f7ec9 100644
  }
  
  /**
-@@ -331,6 +340,7 @@ const variableIs = (variable: DynamicVariable, value: number): GameCondition =>
+@@ -328,6 +337,7 @@ const variableIs = (variable: DynamicVariable, value: number): GameCondition =>
   * @param context install readers
   * @param owners the scene's dynamic entities
   * @param blights entities whose variable a blight control holds, left out
@@ -64,15 +64,15 @@ index 9743337c..9f2f7ec9 100644
   * @returns by entity, its variable, view states and the `state` values they tell apart
   */
  /** DynamicStreaming files and view-state controllers read concurrently */
-@@ -341,6 +351,7 @@ const drivenViewStates = async (
+@@ -338,6 +348,7 @@ const drivenViewStates = async (
  	owners: readonly DynamicSceneEntity[],
  	blights: ReadonlyMap<DynamicSceneEntity, unknown>,
- 	cache: PackCache | null,
+ 	cache: MemoCache | null,
 +	painting?: PaintingVariables,
  ): Promise<Map<DynamicSceneEntity, DrivenViewStates>> => {
  	const candidates: { entity: DynamicSceneEntity; model: string; variable: DynamicVariable }[] = [];
  	const uniqueModels = new Set<string>();
-@@ -386,11 +397,14 @@ const drivenViewStates = async (
+@@ -384,11 +395,14 @@ const drivenViewStates = async (
  	const files = new Map(modelList.map((model, i) => [model, loaded[i]]));
  	const driven = new Map<DynamicSceneEntity, DrivenViewStates>();
  	for (const { entity, model, variable } of candidates) {
@@ -92,7 +92,7 @@ index 9743337c..9f2f7ec9 100644
  	}
  	return driven;
  };
-@@ -461,7 +475,7 @@ const noteOwnerConditions = (
+@@ -459,7 +473,7 @@ const noteOwnerConditions = (
  type EcsGroups = Map<string, Map<number, { visibility: Visibility; grid: number }>>;
  
  /** a scene's DynamicStreaming files */
@@ -101,7 +101,7 @@ index 9743337c..9f2f7ec9 100644
  	readonly #vfs: Vfs;
  	readonly #prefix: string;
  
-@@ -506,6 +520,15 @@ class DynamicFiles {
+@@ -504,6 +518,15 @@ class DynamicFiles {
  		return { grids, owners };
  	}
  
@@ -117,7 +117,7 @@ index 9743337c..9f2f7ec9 100644
  	/**
  	 * decodes the referenced ECS groups' entities and lights, each under every row's visibility that loads it
  	 *
-@@ -665,7 +688,7 @@ class OwnerPass {
+@@ -663,7 +686,7 @@ class OwnerPass {
  	/** by grid, how many owners without a global id it has had, which ids the next one */
  	readonly #ordinals = new Map<number, number>();
  	/** by model and value, the pose the state machine settles in with `state` at that value */
@@ -126,7 +126,7 @@ index 9743337c..9f2f7ec9 100644
  
  	constructor(context: OwnerContext, scene: OwnerScene) {
  		this.#context = context;
-@@ -903,34 +926,42 @@ class OwnerPass {
+@@ -901,34 +924,42 @@ class OwnerPass {
  		}
  		const pipe = effect ? undefined : this.#scene.waterPipes.get(entity);
  		const view = effect || pipe !== undefined ? undefined : this.#scene.driven.get(entity);
@@ -192,7 +192,7 @@ index 9743337c..9f2f7ec9 100644
  				const key = `${effect ? 'effect:' : ''}${ref.grid}/${ref.index + index}${suffix}`;
  				this.#models
  					.getOrInsertComputed(key, () => ({
-@@ -940,6 +971,7 @@ class OwnerPass {
+@@ -938,6 +969,7 @@ class OwnerPass {
  						owner: owned,
  						visibility: { alternatives: [] },
  						pose,
@@ -200,7 +200,7 @@ index 9743337c..9f2f7ec9 100644
  						grid: ref.grid,
  						...('lodGrids' in model && { lodGrids: model.lodGrids }),
  					}))
-@@ -949,10 +981,9 @@ class OwnerPass {
+@@ -947,10 +979,9 @@ class OwnerPass {
  	}
  
  	/** @returns the pose `states` settle in with `state` at `value`, or `null` if they don't settle */
@@ -213,11 +213,11 @@ index 9743337c..9f2f7ec9 100644
  				(error: unknown) => {
  					if (!(error instanceof FormatError)) {
  						throw error;
-diff --git a/packages/extractor/src/game/ground-tile-cache.test.ts b/packages/extractor/src/game/ground-tile-cache.test.ts
+diff --git a/apps/noclip/packer/src/game/ground-tile-cache.test.ts b/apps/noclip/packer/src/game/ground-tile-cache.test.ts
 new file mode 100644
-index 00000000..5d821a1e
+index 0000000..5d821a1
 --- /dev/null
-+++ b/packages/extractor/src/game/ground-tile-cache.test.ts
++++ b/apps/noclip/packer/src/game/ground-tile-cache.test.ts
 @@ -0,0 +1,80 @@
 +import assert from 'node:assert/strict';
 +import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -299,18 +299,18 @@ index 00000000..5d821a1e
 +		await rm(directory, { recursive: true, force: true });
 +	}
 +});
-diff --git a/packages/extractor/src/game/ground-tile-cache.ts b/packages/extractor/src/game/ground-tile-cache.ts
+diff --git a/apps/noclip/packer/src/game/ground-tile-cache.ts b/apps/noclip/packer/src/game/ground-tile-cache.ts
 new file mode 100644
-index 00000000..96d5aced
+index 0000000..c6ad0f6
 --- /dev/null
-+++ b/packages/extractor/src/game/ground-tile-cache.ts
++++ b/apps/noclip/packer/src/game/ground-tile-cache.ts
 @@ -0,0 +1,132 @@
 +import { createHash, randomUUID } from 'node:crypto';
 +import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 +import { dirname, resolve } from 'node:path';
 +import { fileURLToPath } from 'node:url';
 +
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { isObject } from '@endfield/formats/unity/values';
 +
 +import type { Surface } from '@opendfieldmap/ganglia';
 +import { groundBuildIdentity, type BuildOptions, type CollisionGeometry, type TileCache } from '@opendfieldmap/ganglia/build';
@@ -356,8 +356,8 @@ index 00000000..96d5aced
 +            './following-supports.ts',
 +			'./floor-supports.ts',
 +			'./prefabs/pose-paths.ts',
-+			'./assets/asset-decode.ts',
-+		].map((file) => fileURLToPath(new URL(file, import.meta.url))),
++			'@endfield/install/assets/asset-decode',
++		].map((file) => fileURLToPath(import.meta.resolve(file))),
 +		...[
 +			'endfield/collision-heightfield',
 +			'endfield/ecs-collider',
@@ -370,7 +370,7 @@ index 00000000..96d5aced
 +			'unity/transform',
 +			'hg/terrain',
 +			'binary/binary-reader',
-+		].map((file) => fileURLToPath(import.meta.resolve(`@endfield-noclip/formats/${file}`))),
++		].map((file) => fileURLToPath(import.meta.resolve(`@endfield/formats/${file}`))),
 +	];
 +	const generator = createHash('sha256').update(await groundBuildIdentity()).update('\0');
 +	for (const bytes of await Promise.all(files.map((file) => readSource(file)))) {
@@ -437,13 +437,13 @@ index 00000000..96d5aced
 +		},
 +	};
 +};
-diff --git a/packages/extractor/src/game/static-supports.test.ts b/packages/extractor/src/game/static-supports.test.ts
+diff --git a/apps/noclip/packer/src/game/static-supports.test.ts b/apps/noclip/packer/src/game/static-supports.test.ts
 new file mode 100644
-index 00000000..224e159d
+index 0000000..541bc99
 --- /dev/null
-+++ b/packages/extractor/src/game/static-supports.test.ts
++++ b/apps/noclip/packer/src/game/static-supports.test.ts
 @@ -0,0 +1,74 @@
-+import type { LevelInteractive } from '@endfield-noclip/formats/endfield/level-interactives';
++import type { LevelInteractive } from '@endfield/formats/endfield/level-interactives';
 +
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -517,26 +517,26 @@ index 00000000..224e159d
 +    ], map), { mapId: 85, keys: new Set([4]) });
 +    assert.equal(paintingVariables([placement(253, ['other'])], map), undefined);
 +});
-diff --git a/packages/extractor/src/game/static-supports.ts b/packages/extractor/src/game/static-supports.ts
+diff --git a/apps/noclip/packer/src/game/static-supports.ts b/apps/noclip/packer/src/game/static-supports.ts
 new file mode 100644
-index 00000000..ee55a1f9
+index 0000000..63cb1a7
 --- /dev/null
-+++ b/packages/extractor/src/game/static-supports.ts
++++ b/apps/noclip/packer/src/game/static-supports.ts
 @@ -0,0 +1,598 @@
 +/* oxlint-disable no-await-in-loop -- offline export follows authored placement order */
 +import {
 +	levelInteractiveFromValue,
 +	type LevelInteractive,
-+} from '@endfield-noclip/formats/endfield/level-interactives';
-+import { isMemoryPackObject } from '@endfield-noclip/formats/endfield/memory-pack';
-+import { UnityClass } from '@endfield-noclip/formats/unity/serialized-file';
-+import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
++} from '@endfield/formats/endfield/level-interactives';
++import { isMemoryPackObject } from '@endfield/formats/endfield/memory-pack';
++import { UnityClass } from '@endfield/formats/unity/serialized-file';
++import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
 +
 +import type { SweptSupport } from '@opendfieldmap/ganglia/solver';
 +import { circularSupport } from '@opendfieldmap/ganglia/solver/host';
 +
-+import type { Context } from '../context.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import type { Context } from '@endfield/install/context';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +import { loadDynamicStructures, type StructureModel } from './dynamic/dynamic-structures.ts';
 +import { loadInteractiveFacilities } from './interactives/interactive-facilities.ts';

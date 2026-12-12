@@ -1,8 +1,8 @@
-diff --git a/packages/extractor/src/game/forklift-supports.test.ts b/packages/extractor/src/game/forklift-supports.test.ts
+diff --git a/apps/noclip/packer/src/game/forklift-supports.test.ts b/apps/noclip/packer/src/game/forklift-supports.test.ts
 new file mode 100644
-index 00000000..d1e5846f
+index 0000000..9ad3b78
 --- /dev/null
-+++ b/packages/extractor/src/game/forklift-supports.test.ts
++++ b/apps/noclip/packer/src/game/forklift-supports.test.ts
 @@ -0,0 +1,334 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -10,16 +10,16 @@ index 00000000..d1e5846f
 +import type {
 +	InteractiveParam,
 +	LevelInteractive,
-+} from '@endfield-noclip/formats/endfield/level-interactives';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
-+import { UnityClass } from '@endfield-noclip/formats/unity/serialized-file';
-+import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
-+import type { TypeTreeObject } from '@endfield-noclip/formats/unity/type-tree';
-+import type { PPtr } from '@endfield-noclip/formats/unity/values';
++} from '@endfield/formats/endfield/level-interactives';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
++import { UnityClass } from '@endfield/formats/unity/serialized-file';
++import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
++import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
++import type { PPtr } from '@endfield/formats/unity/values';
 +
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +
-+import type { AssetResolver, ObjectRef } from './assets/assets.ts';
++import type { AssetResolver, ObjectRef } from '@endfield/install/assets/assets';
 +import { forkliftOf, forkliftSupports } from './forklift-supports.ts';
 +import { readPrefabSupport } from './prefab-support.ts';
 +import { bindingKey } from './prefabs/pose-paths.ts';
@@ -338,15 +338,15 @@ index 00000000..d1e5846f
 + assert.deepEqual(supportBounds(whole.bodies), {min:[2,4.5,-1],max:[4,6.5,1]});
 + assert.equal(whole.bodyTriangles[0]?.length,12);
 +});
-diff --git a/packages/extractor/src/game/forklift-supports.ts b/packages/extractor/src/game/forklift-supports.ts
+diff --git a/apps/noclip/packer/src/game/forklift-supports.ts b/apps/noclip/packer/src/game/forklift-supports.ts
 new file mode 100644
-index 00000000..b5945efa
+index 0000000..be25043
 --- /dev/null
-+++ b/packages/extractor/src/game/forklift-supports.ts
++++ b/apps/noclip/packer/src/game/forklift-supports.ts
 @@ -0,0 +1,118 @@
-+import type { LevelInteractive } from '@endfield-noclip/formats/endfield/level-interactives';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
-+import { transformPoint } from '@endfield-noclip/formats/unity/transform';
++import type { LevelInteractive } from '@endfield/formats/endfield/level-interactives';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
++import { transformPoint } from '@endfield/formats/unity/transform';
 +
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +
@@ -462,10 +462,10 @@ index 00000000..b5945efa
 +		control,
 +	};
 +};
-diff --git a/packages/extractor/src/game/interactives/lifters.test.ts b/packages/extractor/src/game/interactives/lifters.test.ts
-index 0db3614c..12d9a185 100644
---- a/packages/extractor/src/game/interactives/lifters.test.ts
-+++ b/packages/extractor/src/game/interactives/lifters.test.ts
+diff --git a/apps/noclip/packer/src/game/interactives/lifters.test.ts b/apps/noclip/packer/src/game/interactives/lifters.test.ts
+index 5bcc570..e672c51 100644
+--- a/apps/noclip/packer/src/game/interactives/lifters.test.ts
++++ b/apps/noclip/packer/src/game/interactives/lifters.test.ts
 @@ -85,3 +85,17 @@ test("a lift's door side closes the right door with bit 0 and the left with bit
  test("a lift whose floor isn't listed can't start", () => {
  	assert.ok('reason' in lifterStart(template, entityProperties(template)!, row(2, null)));
@@ -484,10 +484,10 @@ index 0db3614c..12d9a185 100644
 +	assert.equal(start.keys.get('left_opened'), 0);
 +	assert.equal(start.keys.get('right_opened'), 1);
 +});
-diff --git a/packages/extractor/src/game/interactives/lifters.ts b/packages/extractor/src/game/interactives/lifters.ts
-index c6c83f3c..93e7dd5c 100644
---- a/packages/extractor/src/game/interactives/lifters.ts
-+++ b/packages/extractor/src/game/interactives/lifters.ts
+diff --git a/apps/noclip/packer/src/game/interactives/lifters.ts b/apps/noclip/packer/src/game/interactives/lifters.ts
+index 3250d96..dc75bcd 100644
+--- a/apps/noclip/packer/src/game/interactives/lifters.ts
++++ b/apps/noclip/packer/src/game/interactives/lifters.ts
 @@ -15,7 +15,7 @@ import type { LocalTransform } from '../effects/particle-mesh.ts';
  import { walkPrefab } from '../prefabs/prefab-walk.ts';
  import type { PoseClip } from '../prefabs/prefab.ts';
@@ -525,11 +525,11 @@ index c6c83f3c..93e7dd5c 100644
  	// a set bit closes that side: bit 0 the right door, bit 1 the left
  	const keys = new Map([
  		['left_opened', (side & 2n) === 0n ? 1 : 0],
-diff --git a/packages/extractor/src/game/moving-supports.ts b/packages/extractor/src/game/moving-supports.ts
+diff --git a/apps/noclip/packer/src/game/moving-supports.ts b/apps/noclip/packer/src/game/moving-supports.ts
 new file mode 100644
-index 00000000..2c7652af
+index 0000000..f120423
 --- /dev/null
-+++ b/packages/extractor/src/game/moving-supports.ts
++++ b/apps/noclip/packer/src/game/moving-supports.ts
 @@ -0,0 +1,590 @@
 +/* oxlint-disable no-await-in-loop -- offline catalogue reads each small prefab and template once */
 +import {
@@ -537,36 +537,36 @@ index 00000000..2c7652af
 +	dynamicResourceSlice,
 +	type ConveyorPath,
 +	type DynamicModel,
-+} from '@endfield-noclip/formats/endfield/dynamic-scene';
-+import { readInteractiveTable } from '@endfield-noclip/formats/endfield/interactive-model';
++} from '@endfield/formats/endfield/dynamic-scene';
++import { readInteractiveTable } from '@endfield/formats/endfield/interactive-model';
 +import {
 +	interactiveParamFromValue,
 +	levelInteractiveFromValue,
 +	type InteractiveParam,
 +	type LevelInteractive,
-+} from '@endfield-noclip/formats/endfield/level-interactives';
++} from '@endfield/formats/endfield/level-interactives';
 +import {
 +	bezierPoint,
 +	readLevelSplines,
 +	splineCurves,
 +	type BezierCurve,
 +	type LevelSpline,
-+} from '@endfield-noclip/formats/endfield/level-splines';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
-+import { UnityClass } from '@endfield-noclip/formats/unity/serialized-file';
++} from '@endfield/formats/endfield/level-splines';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
++import { UnityClass } from '@endfield/formats/unity/serialized-file';
 +import {
 +	inverseTransformPoint,
 +	multiplyMatrices,
 +	transformPoint,
 +	trsMatrix,
 +	unityEulerQuaternion,
-+} from '@endfield-noclip/formats/unity/transform';
-+import { objectField, stringField, numberField } from '@endfield-noclip/formats/unity/values';
++} from '@endfield/formats/unity/transform';
++import { objectField, stringField, numberField } from '@endfield/formats/unity/values';
 +
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +
-+import type { Context } from '../context.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import type { Context } from '@endfield/install/context';
++import { VfsGroup } from '@endfield/install/vfs';
 +import { loadLevelScripts } from './script-drivers.ts';
 +
 +import { followingSupport, isFollowingBox, type FollowingSupport } from './following-supports.ts';
@@ -1121,18 +1121,18 @@ index 00000000..2c7652af
 +	}
 +	return { supports, following, unsupported, staticSupports };
 +};
-diff --git a/packages/extractor/src/game/prefab-support.ts b/packages/extractor/src/game/prefab-support.ts
+diff --git a/apps/noclip/packer/src/game/prefab-support.ts b/apps/noclip/packer/src/game/prefab-support.ts
 new file mode 100644
-index 00000000..a555193e
+index 0000000..fc5fa12
 --- /dev/null
-+++ b/packages/extractor/src/game/prefab-support.ts
++++ b/apps/noclip/packer/src/game/prefab-support.ts
 @@ -0,0 +1,282 @@
 +/* oxlint-disable no-await-in-loop -- resolve hierarchy and collision cooks once per prefab */
-+import { FormatError } from '@endfield-noclip/formats/binary/binary-reader';
-+import { MeshTopology } from '@endfield-noclip/formats/unity/mesh';
-+import { isTransformClass } from '@endfield-noclip/formats/unity/serialized-file';
-+import { multiplyMatrices, transformPoint, trsMatrix } from '@endfield-noclip/formats/unity/transform';
-+import type { TypeTreeObject } from '@endfield-noclip/formats/unity/type-tree';
++import { FormatError } from '@endfield/formats/binary/binary-reader';
++import { MeshTopology } from '@endfield/formats/unity/mesh';
++import { isTransformClass } from '@endfield/formats/unity/serialized-file';
++import { multiplyMatrices, transformPoint, trsMatrix } from '@endfield/formats/unity/transform';
++import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
 +import {
 +	arrayField,
 +	asPPtr,
@@ -1142,10 +1142,10 @@ index 00000000..a555193e
 +	objectField,
 +	pptrField,
 +	stringField,
-+} from '@endfield-noclip/formats/unity/values';
++} from '@endfield/formats/unity/values';
 +
-+import { loadMesh } from './assets/asset-decode.ts';
-+import { objectKey, type AssetResolver, type ObjectRef } from './assets/assets.ts';
++import { loadMesh } from '@endfield/install/assets/asset-decode';
++import { objectKey, type AssetResolver, type ObjectRef } from '@endfield/install/assets/assets';
 +import { readColliderGeometry } from './collision-inputs.ts';
 +import { collisionBox } from './collision-ground.ts';
 +import { bindingKey, clipPaths, posedLocal, type ClipPaths } from './prefabs/pose-paths.ts';
@@ -1409,16 +1409,16 @@ index 00000000..a555193e
 +        movingRoot: selected ? (byKey.get(selected)?.matrix ?? null) : null,
 +	};
 +};
-diff --git a/packages/extractor/src/game/water-supports.test.ts b/packages/extractor/src/game/water-supports.test.ts
+diff --git a/apps/noclip/packer/src/game/water-supports.test.ts b/apps/noclip/packer/src/game/water-supports.test.ts
 new file mode 100644
-index 00000000..331ee529
+index 0000000..9591650
 --- /dev/null
-+++ b/packages/extractor/src/game/water-supports.test.ts
++++ b/apps/noclip/packer/src/game/water-supports.test.ts
 @@ -0,0 +1,170 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
-+import { levelInteractiveFromValue } from '@endfield-noclip/formats/endfield/level-interactives';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
++import { levelInteractiveFromValue } from '@endfield/formats/endfield/level-interactives';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 +import type { LevelWaterVolume } from './water/water-volumes.ts';
 +import {
 +	waterCurveOf,
@@ -1585,21 +1585,21 @@ index 00000000..331ee529
 +	assert.deepEqual(waterLevelDomain({ ...volume, infinite: false }, [action]).fills, [0, 0.2, 1]);
 +	assert.deepEqual(waterLevelDomain(volume, [{ ...action, volume: 'other' }]).fills, [1]);
 +});
-diff --git a/packages/extractor/src/game/water-supports.ts b/packages/extractor/src/game/water-supports.ts
+diff --git a/apps/noclip/packer/src/game/water-supports.ts b/apps/noclip/packer/src/game/water-supports.ts
 new file mode 100644
-index 00000000..5b89c24d
+index 0000000..3f2db08
 --- /dev/null
-+++ b/packages/extractor/src/game/water-supports.ts
++++ b/apps/noclip/packer/src/game/water-supports.ts
 @@ -0,0 +1,169 @@
-+import type { LevelInteractive } from '@endfield-noclip/formats/endfield/level-interactives';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
++import type { LevelInteractive } from '@endfield/formats/endfield/level-interactives';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +import { componentParams } from './interactives/component-params.ts';
 +import { atomFloat } from './interactives/template-data.ts';
 +import type { LevelWaterVolume } from './water/water-volumes.ts';
 +import type { Script } from './script-drivers.ts';
 +import type { ScriptWaterLevel } from './water/water-volume-scripts.ts';
-+import { isMemoryPackObject } from '@endfield-noclip/formats/endfield/memory-pack';
++import { isMemoryPackObject } from '@endfield/formats/endfield/memory-pack';
 +
 +const CURVE = {
 +	suffix: '_WaterProgressDriveCurveMovementComponentDataForMemoryPack',

@@ -4,8 +4,10 @@ packages:
   - apps/world
   - oem-search
   - oem-relink
-  - .cache/noclip/packages/viewer
-  - .cache/noclip/packages/package-format
+  - .cache/noclip/apps/noclip/viewer
+  - .cache/noclip/apps/noclip/format
+  - .cache/noclip/apps/noclip/packer
+  - .cache/noclip/packages/cli
   - .cache/noclip/packages/formats
-  - .cache/noclip/packages/extractor
+  - .cache/noclip/packages/install
   - packages/ganglia

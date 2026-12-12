@@ -1,6 +1,6 @@
 import { transport } from './transport';
-import { openTraversalPicks } from '@endfield-noclip/package-format/story';
-import { httpSource, type Viewer } from '@endfield-noclip/viewer/host';
+import { openTraversalPicks } from '@endfield/noclip-format/story';
+import { httpSource, type Viewer } from '@endfield/noclip-viewer/host';
 
 export const scenes = {
     async json(url: string | URL, signal?: AbortSignal): Promise<unknown> {

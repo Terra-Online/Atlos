@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import type { PanelProps } from '@endfield-noclip/viewer/host';
+import type { PanelProps } from '@endfield/noclip-viewer/host';
 import type { TextRun } from '@/locale/fontShards';
 import { registerFontRegion } from '@/locale/fontLoader';
 import './panel.scss';

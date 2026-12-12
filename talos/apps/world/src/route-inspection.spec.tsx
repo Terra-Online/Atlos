@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { Viewer, OverlayFrame } from '@endfield-noclip/viewer/host';
+import type { Viewer, OverlayFrame } from '@endfield/noclip-viewer/host';
 import RouteInspection, { type Candidate } from './route-inspection';
 import { createRouteLines } from './route-lines-renderer';
 

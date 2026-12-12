@@ -6,12 +6,13 @@ import { resolve } from 'node:path';
 import { defineConfig, loadEnv, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
+import typegpu from 'unplugin-typegpu/vite';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
 import { routeServer } from './dev-route-server';
 import { getDeployChannel } from '../../scripts/release-channel.js';
 
-export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
+export default defineConfig(async ({ command, mode, isPreview }): Promise<UserConfig> => {
     const root = resolve(import.meta.dirname, '../..');
     const env = { ...loadEnv(mode, root, ''), ...process.env };
     if (command === 'build' && !env.VITE_WORLD_CATALOG_URL)
@@ -34,6 +35,7 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
         build: { emptyOutDir: true },
         envDir: root,
         plugins: [
+            typegpu(),
             fontShardsPlugin('world'),
             react(),
             svgr(),
@@ -74,7 +76,8 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
             proxy: {
                 '/clips': 'http://127.0.0.1:5173',
                 '/satellite': 'http://127.0.0.1:5173',
-                '/assets': 'http://127.0.0.1:5173',
+                // A built World serves its own JS, styles and font shards under /assets.
+                ...(!isPreview && { '/assets': 'http://127.0.0.1:5173' }),
                 '/oem': 'http://127.0.0.1:5199',
             },
         },

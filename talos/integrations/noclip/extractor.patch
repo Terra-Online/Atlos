@@ -1,23 +1,31 @@
-diff --git a/packages/extractor/src/cli.ts b/packages/extractor/src/cli.ts
-index b0ec56fe..35c8fd51 100644
---- a/packages/extractor/src/cli.ts
-+++ b/packages/extractor/src/cli.ts
-@@ -12,6 +12,7 @@ import { inspectParser } from './cli/commands/inspect/parser.ts';
+diff --git a/packages/extractor b/packages/extractor
+new file mode 120000
+index 0000000..bcbfa15
+--- /dev/null
++++ b/packages/extractor
+@@ -0,0 +1 @@
++../apps/noclip/packer
+\ No newline at end of file
+diff --git a/apps/noclip/packer/src/cli.ts b/apps/noclip/packer/src/cli.ts
+index a1693e4..fbab970 100644
+--- a/apps/noclip/packer/src/cli.ts
++++ b/apps/noclip/packer/src/cli.ts
+@@ -9,6 +9,7 @@ import { dataParser } from './cli/commands/data/parser.ts';
+ import { inspectParser } from './cli/commands/inspect/parser.ts';
  import { packParser } from './cli/commands/pack/parser.ts';
  import { sceneParser } from './cli/commands/scene/parser.ts';
- import { vfsParser } from './cli/commands/vfs/parser.ts';
 +import { dispatchOemCommand, oemCommandNames } from './cli/oem-commands.ts';
  
  // exit quietly when piped into `head` and the like
  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
-@@ -55,18 +56,21 @@ const rootParser = or(
+@@ -40,18 +41,21 @@ const rootParser = or(
  	}),
  );
  
 -const parsed = run(rootParser, {
--	programName: 'endfield-extract',
--	brief: message`reads a local Endfield install and builds or inspects viewer packages`,
--	footer: message`run \`endfield-extract <command> --help\` or \`endfield-extract help <command> [subcommand]\` for detailed options.`,
+-	programName: 'endfield-noclip',
+-	brief: message`packs a local Endfield install into noclip viewer packages and inspects scenes`,
+-	footer: message`run \`endfield-noclip <command> --help\` or \`endfield-noclip help <command> [subcommand]\` for detailed options.`,
 -	help: 'both',
 -	aboveError: 'usage',
 -	showDefault: true,
@@ -29,9 +37,9 @@ index b0ec56fe..35c8fd51 100644
 +		return;
 +	}
 +	const parsed = run(rootParser, {
-+		programName: 'endfield-extract',
++		programName: 'endfield-noclip',
 +		brief: message`reads a local Endfield install and builds or inspects viewer packages`,
-+		footer: message`run \`endfield-extract <command> --help\` or \`endfield-extract help <command> [subcommand]\` for detailed options. OEM commands: ${oemCommandNames.join(', ')}.`,
++		footer: message`run \`endfield-noclip <command> --help\` or \`endfield-noclip help <command> [subcommand]\` for detailed options. OEM commands: ${oemCommandNames.join(', ')}.`,
 +		help: 'both',
 +		aboveError: 'usage',
 +		showDefault: true,
@@ -41,10 +49,10 @@ index b0ec56fe..35c8fd51 100644
  
 -try {
  	switch (parsed.command) {
- 		case 'init': {
- 			const { runInit } = await import('./cli/commands/init/run.ts');
-@@ -110,6 +114,11 @@ try {
- 					await runInspectShader(parsed);
+ 		case 'pack': {
+ 			const { runPack } = await import('./cli/commands/pack/run.ts');
+@@ -75,6 +79,11 @@ try {
+ 					await runInspectMaterial(parsed);
  					break;
  				}
 +				case 'collision': {
@@ -52,10 +60,10 @@ index b0ec56fe..35c8fd51 100644
 +					await runInspectCollision(parsed);
 +					break;
 +				}
- 				case 'mesh': {
- 					const { runInspectMesh } = await import('./cli/commands/inspect/mesh.ts');
- 					await runInspectMesh(parsed);
-@@ -234,6 +243,10 @@ try {
+ 				case 'water-config': {
+ 					const { runInspectWaterConfig } = await import('./cli/commands/inspect/water-config.ts');
+ 					await runInspectWaterConfig(parsed);
+@@ -189,6 +198,10 @@ try {
  			break;
  		}
  	}
@@ -66,23 +74,23 @@ index b0ec56fe..35c8fd51 100644
  } catch (error) {
  	console.error(error instanceof Error ? (error.stack ?? error.message) : error);
  	process.exitCode = 1;
-diff --git a/packages/extractor/src/cli/commands/inspect/collision.ts b/packages/extractor/src/cli/commands/inspect/collision.ts
+diff --git a/apps/noclip/packer/src/cli/commands/inspect/collision.ts b/apps/noclip/packer/src/cli/commands/inspect/collision.ts
 new file mode 100644
-index 00000000..94714c93
+index 0000000..42fcd55
 --- /dev/null
-+++ b/packages/extractor/src/cli/commands/inspect/collision.ts
++++ b/apps/noclip/packer/src/cli/commands/inspect/collision.ts
 @@ -0,0 +1,53 @@
-+import { readCollisionMesh } from '@endfield-noclip/formats/unity/collision-mesh';
-+import { readConvexMesh } from '@endfield-noclip/formats/unity/convex-mesh';
-+import { UnityClass } from '@endfield-noclip/formats/unity/serialized-file';
-+import { booleanField, bytesField } from '@endfield-noclip/formats/unity/values';
++import { readCollisionMesh } from '@endfield/formats/unity/collision-mesh';
++import { readConvexMesh } from '@endfield/formats/unity/convex-mesh';
++import { UnityClass } from '@endfield/formats/unity/serialized-file';
++import { booleanField, bytesField } from '@endfield/formats/unity/values';
 +
-+import { withContext } from '../../../context.ts';
-+import { locateObject } from '../../../game/assets/assets.ts';
-+import { jsonReplacer, save } from '../../helpers.ts';
++import { withContext } from '@endfield/install/context';
++import { locateObject } from '@endfield/install/assets/assets';
++import { jsonReplacer, save } from '@endfield/cli/helpers';
 +
 +import type { InspectSubArgs } from './parser.ts';
-+import { resolveObjectArg } from './shared.ts';
++import { resolveObjectArg } from '@endfield/cli/commands/inspect/shared';
 +
 +/** @param args collision mesh selector and optional JSON output */
 +export const runInspectCollision = async (args: InspectSubArgs<'collision'>): Promise<void> => {
@@ -125,11 +133,22 @@ index 00000000..94714c93
 +		}
 +	});
 +};
-diff --git a/packages/extractor/src/cli/commands/inspect/parser.ts b/packages/extractor/src/cli/commands/inspect/parser.ts
-index 44fdbd64..0022664f 100644
---- a/packages/extractor/src/cli/commands/inspect/parser.ts
-+++ b/packages/extractor/src/cli/commands/inspect/parser.ts
-@@ -113,6 +113,21 @@ const inspectMeshParser = merge(
+diff --git a/apps/noclip/packer/src/cli/commands/inspect/parser.ts b/apps/noclip/packer/src/cli/commands/inspect/parser.ts
+index b01ce5c..bf83519 100644
+--- a/apps/noclip/packer/src/cli/commands/inspect/parser.ts
++++ b/apps/noclip/packer/src/cli/commands/inspect/parser.ts
+@@ -4,8 +4,8 @@ import { merge, object, or } from '@optique/core/constructs';
+ import { message } from '@optique/core/message';
+ import { optional, withDefault } from '@optique/core/modifiers';
+ import type { InferValue } from '@optique/core/parser';
+-import { command, constant, option } from '@optique/core/primitives';
+-import { choice } from '@optique/core/valueparser';
++import { argument, command, constant, option } from '@optique/core/primitives';
++import { choice, string } from '@optique/core/valueparser';
+ 
+ const objectFilterOptions = object({
+ 	pathId: pathIdOption,
+@@ -46,6 +46,21 @@ const inspectMaterialParser = merge(
  	configOption,
  );
  
@@ -148,23 +167,23 @@ index 44fdbd64..0022664f 100644
 +	configOption,
 +);
 +
- const inspectTextureParser = merge(
+ const inspectWaterConfigParser = merge(
  	object({
  		command: constant('inspect'),
-@@ -164,6 +179,9 @@ export const inspectParser = or(
- 	command('shader', inspectShaderParser, {
- 		brief: message`inspect shader tags and declared properties`,
+@@ -64,6 +79,9 @@ export const inspectParser = or(
+ 	command('material', inspectMaterialParser, {
+ 		brief: message`inspect shader-declared properties, textures, and packed surface description`,
  	}),
 +	command('collision', inspectCollisionParser, {
 +		brief: message`inspect cooked triangle or convex collision geometry`,
 +	}),
- 	command('mesh', inspectMeshParser, {
- 		brief: message`inspect mesh vertex channels, submesh bounds, skinning, and vertex samples`,
+ 	command('water-config', inspectWaterConfigParser, {
+ 		brief: message`inspect surface WaterConfig or Global_Water_Config as JSON`,
  	}),
-diff --git a/packages/extractor/src/cli/helpers.ts b/packages/extractor/src/cli/helpers.ts
-index c49d446d..ff96f5d7 100644
---- a/packages/extractor/src/cli/helpers.ts
-+++ b/packages/extractor/src/cli/helpers.ts
+diff --git a/packages/cli/src/helpers.ts b/packages/cli/src/helpers.ts
+index c49d446..ff96f5d 100644
+--- a/packages/cli/src/helpers.ts
++++ b/packages/cli/src/helpers.ts
 @@ -83,3 +83,12 @@ export const save = async (path: string, bytes: Uint8Array): Promise<void> => {
  	await mkdir(dirname(path), { recursive: true });
  	await writeFile(path, bytes);
@@ -178,11 +197,11 @@ index c49d446d..ff96f5d7 100644
 +	}
 +	return value;
 +};
-diff --git a/packages/extractor/src/cli/oem-commands.ts b/packages/extractor/src/cli/oem-commands.ts
+diff --git a/apps/noclip/packer/src/cli/oem-commands.ts b/apps/noclip/packer/src/cli/oem-commands.ts
 new file mode 100644
-index 00000000..27ee61e8
+index 0000000..27ee61e
 --- /dev/null
-+++ b/packages/extractor/src/cli/oem-commands.ts
++++ b/apps/noclip/packer/src/cli/oem-commands.ts
 @@ -0,0 +1,44 @@
 +const commands = {
 +	'air-walls': () => import('../commands/air-walls.ts'),
@@ -228,24 +247,24 @@ index 00000000..27ee61e8
 +	}
 +	return true;
 +};
-diff --git a/packages/extractor/src/commands/air-walls.ts b/packages/extractor/src/commands/air-walls.ts
+diff --git a/apps/noclip/packer/src/commands/air-walls.ts b/apps/noclip/packer/src/commands/air-walls.ts
 new file mode 100644
-index 00000000..c49378a4
+index 0000000..c079b26
 --- /dev/null
-+++ b/packages/extractor/src/commands/air-walls.ts
++++ b/apps/noclip/packer/src/commands/air-walls.ts
 @@ -0,0 +1,192 @@
 +/* oxlint-disable no-await-in-loop -- decode one level file at a time to bound memory */
 +import { writeFile } from 'node:fs/promises';
 +import { parseArgs } from 'node:util';
 +
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { isObject } from '@endfield/formats/unity/values';
 +
-+import { withContext } from '../context.ts';
++import { withContext } from '@endfield/install/context';
 +import { createWallResolver } from '../game/air-wall-state.ts';
 +import { routeHazards } from '../game/route-hazards.ts';
 +import { loadLevelScripts } from '../game/script-drivers.ts';
 +import { createSteamHazardReader, scriptedSteamIds } from '../game/steam-hazards.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +const vector = (value: unknown): number[] => {
 +	if (
@@ -426,18 +445,18 @@ index 00000000..c49378a4
 +		);
 +	});
 +};
-diff --git a/packages/extractor/src/commands/collision-inputs.ts b/packages/extractor/src/commands/collision-inputs.ts
+diff --git a/apps/noclip/packer/src/commands/collision-inputs.ts b/apps/noclip/packer/src/commands/collision-inputs.ts
 new file mode 100644
-index 00000000..b50655e6
+index 0000000..861427b
 --- /dev/null
-+++ b/packages/extractor/src/commands/collision-inputs.ts
++++ b/apps/noclip/packer/src/commands/collision-inputs.ts
 @@ -0,0 +1,58 @@
 +/* oxlint-disable no-await-in-loop -- bound retained chunk data */
 +import { writeFile } from 'node:fs/promises';
 +import { parseArgs } from 'node:util';
 +
-+import { parseInteger } from '../cli/helpers.ts';
-+import { withContext } from '../context.ts';
++import { parseInteger } from '@endfield/cli/helpers';
++import { withContext } from '@endfield/install/context';
 +import { collectCollisionInputs } from '../game/collision-inputs.ts';
 +
 +export const summary =
@@ -490,31 +509,31 @@ index 00000000..b50655e6
 +		);
 +	});
 +};
-diff --git a/packages/extractor/src/commands/filters.ts b/packages/extractor/src/commands/filters.ts
+diff --git a/apps/noclip/packer/src/commands/filters.ts b/apps/noclip/packer/src/commands/filters.ts
 new file mode 100644
-index 00000000..cbd81995
+index 0000000..1b17ef9
 --- /dev/null
-+++ b/packages/extractor/src/commands/filters.ts
++++ b/apps/noclip/packer/src/commands/filters.ts
 @@ -0,0 +1,238 @@
 +/* oxlint-disable no-await-in-loop -- keep bundle residency bounded while visiting the small library */
 +import { mkdir, writeFile } from 'node:fs/promises';
 +import { dirname, resolve } from 'node:path';
 +import { parseArgs } from 'node:util';
 +
-+import { readEnvironmentPhase } from '@endfield-noclip/formats/hg/environment-phase';
-+import { isSparkBean, parseSparkTable } from '@endfield-noclip/formats/hg/spark-buffer';
-+import { toPlainObject } from '@endfield-noclip/formats/unity/plain-object';
-+import { UnityClass } from '@endfield-noclip/formats/unity/serialized-file';
-+import { arrayField, asPPtr, isObject, pptrField, stringField } from '@endfield-noclip/formats/unity/values';
-+import type { ColorGradingConfig } from '@endfield-noclip/package-format/environment';
-+import type { PhotoFilter, PhotoFilters } from '@endfield-noclip/package-format/photo-filters';
++import { readEnvironmentPhase } from '@endfield/formats/hg/environment-phase';
++import { isSparkBean, parseSparkTable } from '@endfield/formats/hg/spark-buffer';
++import { toPlainObject } from '@endfield/formats/unity/plain-object';
++import { UnityClass } from '@endfield/formats/unity/serialized-file';
++import { arrayField, asPPtr, isObject, pptrField, stringField } from '@endfield/formats/unity/values';
++import type { ColorGradingConfig } from '@endfield/noclip-format/environment';
++import type { PhotoFilter, PhotoFilters } from '@endfield/noclip-format/photo-filters';
 +
-+import { withContext } from '../context.ts';
-+import { loadTexture } from '../game/assets/asset-decode.ts';
-+import type { ObjectRef } from '../game/assets/assets.ts';
++import { withContext } from '@endfield/install/context';
++import { loadTexture } from '@endfield/install/assets/asset-decode';
++import type { ObjectRef } from '@endfield/install/assets/assets';
 +import { loadPhotoEffects } from '../game/photo-effects.ts';
 +import { readPrefabEnvironmentVolumes } from '../game/prefabs/prefab-environment.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +export const summary = 'export the install’s photo filters and LUTs: filters [-o out/photo-filters.json]';
 +
@@ -734,24 +753,24 @@ index 00000000..cbd81995
 +		console.error(`wrote ${filters.length} photo filters to ${output}`);
 +	});
 +};
-diff --git a/packages/extractor/src/commands/interaction-points.ts b/packages/extractor/src/commands/interaction-points.ts
+diff --git a/apps/noclip/packer/src/commands/interaction-points.ts b/apps/noclip/packer/src/commands/interaction-points.ts
 new file mode 100644
-index 00000000..36ccd64c
+index 0000000..bd35803
 --- /dev/null
-+++ b/packages/extractor/src/commands/interaction-points.ts
++++ b/apps/noclip/packer/src/commands/interaction-points.ts
 @@ -0,0 +1,154 @@
 +/* oxlint-disable no-await-in-loop -- decode one level at a time and cache small template metadata */
 +import { writeFile } from 'node:fs/promises';
 +import { parseArgs } from 'node:util';
 +
-+import { readLevelSplines } from '@endfield-noclip/formats/endfield/level-splines';
-+import { isMemoryPackObject, type MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
-+import { readInteractiveTable } from '@endfield-noclip/formats/endfield/interactive-model';
++import { readLevelSplines } from '@endfield/formats/endfield/level-splines';
++import { isMemoryPackObject, type MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
++import { readInteractiveTable } from '@endfield/formats/endfield/interactive-model';
 +
-+import { withContext } from '../context.ts';
++import { withContext } from '@endfield/install/context';
 +import { coinMotion } from '../game/coin-motion.ts';
 +import { interactionPoint, interactionRules } from '../game/interaction-rules.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +export const summary = 'export build-bound placed interaction triggers and unresolved override scopes';
 +export const usage = 'usage: endfield-extract interaction-points <scene> -o <file> --config <config>';
@@ -894,22 +913,22 @@ index 00000000..36ccd64c
 +		console.log(counts);
 +	});
 +};
-diff --git a/packages/extractor/src/commands/movement-settings.ts b/packages/extractor/src/commands/movement-settings.ts
+diff --git a/apps/noclip/packer/src/commands/movement-settings.ts b/apps/noclip/packer/src/commands/movement-settings.ts
 new file mode 100644
-index 00000000..72a4d976
+index 0000000..fcd1c47
 --- /dev/null
-+++ b/packages/extractor/src/commands/movement-settings.ts
++++ b/apps/noclip/packer/src/commands/movement-settings.ts
 @@ -0,0 +1,142 @@
 +/* oxlint-disable no-await-in-loop -- keep only one decoded asset at a time */
 +import { writeFile } from 'node:fs/promises';
 +import { parseArgs } from 'node:util';
 +
-+import { parseSparkBean } from '@endfield-noclip/formats/hg/spark-buffer';
-+import { numberField } from '@endfield-noclip/formats/unity/values';
++import { parseSparkBean } from '@endfield/formats/hg/spark-buffer';
++import { numberField } from '@endfield/formats/unity/values';
 +
-+import { withContext } from '../context.ts';
++import { withContext } from '@endfield/install/context';
 +import { characterMovement, commonCapsule } from '../game/character-movement.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +export const summary = 'export build-bound player movement settings separately from AI navigation settings';
 +export const usage = 'usage: endfield-extract movement-settings -o <file> --config <config>';
@@ -1042,29 +1061,29 @@ index 00000000..72a4d976
 +		);
 +	});
 +};
-diff --git a/packages/extractor/src/commands/navmesh.ts b/packages/extractor/src/commands/navmesh.ts
+diff --git a/apps/noclip/packer/src/commands/navmesh.ts b/apps/noclip/packer/src/commands/navmesh.ts
 new file mode 100644
-index 00000000..97e481ac
+index 0000000..61d7e42
 --- /dev/null
-+++ b/packages/extractor/src/commands/navmesh.ts
++++ b/apps/noclip/packer/src/commands/navmesh.ts
 @@ -0,0 +1,90 @@
 +/* oxlint-disable no-await-in-loop -- release each asset before loading the next */
 +import { writeFile } from 'node:fs/promises';
 +import { parseArgs } from 'node:util';
 +
-+import { readNavTile } from '@endfield-noclip/formats/unity/navmesh';
++import { readNavTile } from '@endfield/formats/unity/navmesh';
 +import {
 +	arrayField,
 +	bytesField,
 +	isObject,
 +	objectField,
 +	vector3Field,
-+} from '@endfield-noclip/formats/unity/values';
++} from '@endfield/formats/unity/values';
 +
-+import { withContext } from '../context.ts';
++import { withContext } from '@endfield/install/context';
 +
 +export const summary = 'export source-bound navigation tile topology without inventing player connectivity';
-+import { VfsGroup } from '../hg/vfs.ts';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +export const usage = 'usage: endfield-extract navmesh <scene> -o <file> [--limit n] --config <config>';
 +
@@ -1138,33 +1157,33 @@ index 00000000..97e481ac
 +		);
 +	});
 +};
-diff --git a/packages/extractor/src/commands/oem-check.ts b/packages/extractor/src/commands/oem-check.ts
+diff --git a/apps/noclip/packer/src/commands/oem-check.ts b/apps/noclip/packer/src/commands/oem-check.ts
 new file mode 100644
-index 00000000..38bf332e
+index 0000000..9690677
 --- /dev/null
-+++ b/packages/extractor/src/commands/oem-check.ts
++++ b/apps/noclip/packer/src/commands/oem-check.ts
 @@ -0,0 +1,191 @@
 +import { readFile, stat } from 'node:fs/promises';
 +import { join, resolve } from 'node:path';
 +
-+import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield-noclip/package-format/camera';
++import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield/noclip-format/camera';
 +import {
 +	conditionResults,
 +	groupsShown,
 +	conditionVisible,
 +	resolveSceneValues,
-+} from '@endfield-noclip/package-format/conditions';
-+import { isNavigation, matchesNavigation } from '@endfield-noclip/package-format/navigation';
++} from '@endfield/noclip-format/conditions';
++import { isNavigation, matchesNavigation } from '@endfield/noclip-format/navigation';
 +import {
 +	companionStates,
 +	pointPicks,
 +	pointValues,
 +	isCatalog,
 +	isCompanion,
-+} from '@endfield-noclip/package-format/oem';
-+import type { StatesInfo } from '@endfield-noclip/package-format/states';
-+import { openTraversalPicksByIndex } from '@endfield-noclip/package-format/story';
-+import { areasShownIn, zonesAt, zonesAround } from '@endfield-noclip/package-format/stream-areas';
++} from '@endfield/noclip-format/oem';
++import type { StatesInfo } from '@endfield/noclip-format/states';
++import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
++import { areasShownIn, zonesAt, zonesAround } from '@endfield/noclip-format/stream-areas';
 +
 +import { pointViewKey } from '../../../viewer/src/scene/point-view-cache.ts';
 +
@@ -1335,22 +1354,22 @@ index 00000000..38bf332e
 +		}),
 +	);
 +};
-diff --git a/packages/extractor/src/commands/oem-navigation.ts b/packages/extractor/src/commands/oem-navigation.ts
+diff --git a/apps/noclip/packer/src/commands/oem-navigation.ts b/apps/noclip/packer/src/commands/oem-navigation.ts
 new file mode 100644
-index 00000000..12d388cb
+index 0000000..e6c436e
 --- /dev/null
-+++ b/packages/extractor/src/commands/oem-navigation.ts
++++ b/apps/noclip/packer/src/commands/oem-navigation.ts
 @@ -0,0 +1,187 @@
 +import { createHash } from 'node:crypto';
 +import { mkdir, readFile, writeFile, link } from 'node:fs/promises';
 +import { dirname, join, resolve } from 'node:path';
 +import { parseArgs } from 'node:util';
 +
-+import { isNavigation, type Navigation, type Volume } from '@endfield-noclip/package-format/navigation';
-+import { isCatalog, isCompanion, type Companion } from '@endfield-noclip/package-format/oem';
++import { isNavigation, type Navigation, type Volume } from '@endfield/noclip-format/navigation';
++import { isCatalog, isCompanion, type Companion } from '@endfield/noclip-format/oem';
 +
-+import { withContext } from '../context.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import { withContext } from '@endfield/install/context';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +import { readCore } from './oem.ts';
 +
@@ -1528,24 +1547,25 @@ index 00000000..12d388cb
 +		);
 +	});
 +};
-diff --git a/packages/extractor/src/commands/oem-views.ts b/packages/extractor/src/commands/oem-views.ts
+diff --git a/apps/noclip/packer/src/commands/oem-views.ts b/apps/noclip/packer/src/commands/oem-views.ts
 new file mode 100644
-index 00000000..a38bf5ee
+index 0000000..fe2e929
 --- /dev/null
-+++ b/packages/extractor/src/commands/oem-views.ts
++++ b/apps/noclip/packer/src/commands/oem-views.ts
 @@ -0,0 +1,429 @@
 +import { createHash } from 'node:crypto';
 +import { open, readFile, mkdir, writeFile, rename, link } from 'node:fs/promises';
 +import { dirname, join, resolve } from 'node:path';
 +import { parseArgs } from 'node:util';
 +
-+import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield-noclip/package-format/camera';
++import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield/noclip-format/camera';
++import { chainHashMap } from '@endfield/noclip-format/instances';
 +import {
 +	conditionResults,
 +	groupsShown,
 +	resolveSceneValues,
-+} from '@endfield-noclip/package-format/conditions';
-+import { isNavigation, matchesNavigation } from '@endfield-noclip/package-format/navigation';
++} from '@endfield/noclip-format/conditions';
++import { isNavigation, matchesNavigation } from '@endfield/noclip-format/navigation';
 +import {
 +	companionStates,
 +	isCatalog,
@@ -1553,11 +1573,11 @@ index 00000000..a38bf5ee
 +	isPointView,
 +	type Companion,
 +	type Point,
-+} from '@endfield-noclip/package-format/oem';
-+import { openTraversalPicksByIndex } from '@endfield-noclip/package-format/story';
-+import { areasShownIn, zonesAt, zonesAround } from '@endfield-noclip/package-format/stream-areas';
-+import { isTerrainHole, TERRAIN_PAGE_SAMPLES, terrainHeight } from '@endfield-noclip/package-format/terrain';
-+import { tileAt, tileId } from '@endfield-noclip/package-format/tiles';
++} from '@endfield/noclip-format/oem';
++import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
++import { areasShownIn, zonesAt, zonesAround } from '@endfield/noclip-format/stream-areas';
++import { isTerrainHole, TERRAIN_PAGE_SAMPLES, terrainHeight } from '@endfield/noclip-format/terrain';
++import { tileAt, tileId } from '@endfield/noclip-format/tiles';
 +
 +import { decodeData } from '../../../viewer/src/package/decode-data.ts';
 +import { SharedBytes, type DecodeJob, type DecodePool } from '../../../viewer/src/package/decode-pool.ts';
@@ -1668,18 +1688,6 @@ index 00000000..a38bf5ee
 +	) {
 +		throw new Error('unknown framing point');
 +	}
-+	const decoder: Pick<DecodePool, 'run'> = {
-+		async run<J extends DecodeJob>(job: J): Promise<Extract<Decoded, { kind: J['kind'] }>> {
-+			const data = job.bytes.data;
-+			const { response } = await decodeData({ ...job, id: 0, buffer: 0, last: true }, data);
-+			if (response.kind === 'error' || response.kind !== job.kind) {
-+				throw new Error('offline decoder kind mismatch');
-+			}
-+			// The discriminant matches J; TypeScript cannot narrow a generic conditional return type.
-+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- discriminant checked against the generic job above
-+			return response as Extract<Decoded, { kind: J['kind'] }>;
-+		},
-+	};
 +	let count = 0,
 +		fallback = 0;
 +	const started = performance.now();
@@ -1724,6 +1732,17 @@ index 00000000..a38bf5ee
 +		};
 +		try {
 +			const pkg = await openViewerPackage(source, () => {});
++			const chains = chainHashMap(pkg.chains);
++			const decoder: Pick<DecodePool, 'run'> = {
++				async run<J extends DecodeJob>(job: J): Promise<Extract<Decoded, { kind: J['kind'] }>> {
++					const { response } = await decodeData({ ...job, id: 0, buffer: 0, last: true }, job.bytes.data, chains);
++					if (response.kind === 'error' || response.kind !== job.kind) {
++						throw new Error('offline decoder kind mismatch');
++					}
++					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- discriminant checked against the generic job above
++					return response as Extract<Decoded, { kind: J['kind'] }>;
++				},
++			};
 +			if (
 +				pkg.manifest.generation !== entry.generation ||
 +				pkg.manifest.version !== entry.version ||
@@ -1963,11 +1982,11 @@ index 00000000..a38bf5ee
 +		}),
 +	);
 +};
-diff --git a/packages/extractor/src/commands/oem.ts b/packages/extractor/src/commands/oem.ts
+diff --git a/apps/noclip/packer/src/commands/oem.ts b/apps/noclip/packer/src/commands/oem.ts
 new file mode 100644
-index 00000000..be552850
+index 0000000..d826be2
 --- /dev/null
-+++ b/packages/extractor/src/commands/oem.ts
++++ b/apps/noclip/packer/src/commands/oem.ts
 @@ -0,0 +1,431 @@
 +import { createHash } from 'node:crypto';
 +import { constants } from 'node:fs';
@@ -1976,28 +1995,28 @@ index 00000000..be552850
 +import { parseArgs } from 'node:util';
 +import { zstdDecompressSync } from 'node:zlib';
 +
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 +import {
 +	PACKAGE_FORMAT,
 +	PACKAGE_VERSION,
 +	type PackageManifest,
-+} from '@endfield-noclip/package-format/manifest';
++} from '@endfield/noclip-format/manifest';
 +import {
 +	companionStates,
 +	type Catalog,
 +	type Companion,
 +	type CompanionControl,
 +	type Point,
-+} from '@endfield-noclip/package-format/oem';
-+import type { Vec3 } from '@endfield-noclip/package-format/values';
++} from '@endfield/noclip-format/oem';
++import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import { fromUint8Array, openArchive } from '@mary-ext/czar';
 +
-+import { withContext } from '../context.ts';
++import { withContext } from '@endfield/install/context';
 +import { pointPresets } from '../game/oem-presets.ts';
 +import { GameState, type GameCondition } from '../game/state/game-state.ts';
 +import { labelStory, mainStoryOrder } from '../game/state/story.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +/* oxlint-disable no-await-in-loop -- one stateful decoder and bounded archive copies; never decode concurrently */
 +
@@ -2400,11 +2419,11 @@ index 00000000..be552850
 +		);
 +	});
 +};
-diff --git a/packages/extractor/src/commands/player-ground.test.ts b/packages/extractor/src/commands/player-ground.test.ts
+diff --git a/apps/noclip/packer/src/commands/player-ground.test.ts b/apps/noclip/packer/src/commands/player-ground.test.ts
 new file mode 100644
-index 00000000..09da9359
+index 0000000..09da935
 --- /dev/null
-+++ b/packages/extractor/src/commands/player-ground.test.ts
++++ b/apps/noclip/packer/src/commands/player-ground.test.ts
 @@ -0,0 +1,59 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -2465,20 +2484,20 @@ index 00000000..09da9359
 +	Object.assign(invalid.positions, { 0: false });
 +	assert.throws(() => encodeCollision(invalid, 'v8'), /invalid collision/);
 +});
-diff --git a/packages/extractor/src/commands/travel-points.ts b/packages/extractor/src/commands/travel-points.ts
+diff --git a/apps/noclip/packer/src/commands/travel-points.ts b/apps/noclip/packer/src/commands/travel-points.ts
 new file mode 100644
-index 00000000..3adba4be
+index 0000000..80a121d
 --- /dev/null
-+++ b/packages/extractor/src/commands/travel-points.ts
++++ b/apps/noclip/packer/src/commands/travel-points.ts
 @@ -0,0 +1,167 @@
 +/* oxlint-disable no-await-in-loop -- decode and release each factory level in turn */
 +import { writeFile } from 'node:fs/promises';
 +import { parseArgs } from 'node:util';
 +
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { isObject } from '@endfield/formats/unity/values';
 +
-+import { withContext } from '../context.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import { withContext } from '@endfield/install/context';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +export const summary = 'export map teleport landing positions; availability remains a player-state input';
 +export const usage = 'usage: endfield-extract travel-points -o <file> --config <config>';
@@ -2638,11 +2657,11 @@ index 00000000..3adba4be
 +		console.log(JSON.stringify({ points: points.length, bases: baseIds.size, unmapped: unmapped.length }));
 +	});
 +};
-diff --git a/packages/extractor/src/commands/walk-routes.ts b/packages/extractor/src/commands/walk-routes.ts
+diff --git a/apps/noclip/packer/src/commands/walk-routes.ts b/apps/noclip/packer/src/commands/walk-routes.ts
 new file mode 100644
-index 00000000..bfb5d554
+index 0000000..bfb5d55
 --- /dev/null
-+++ b/packages/extractor/src/commands/walk-routes.ts
++++ b/apps/noclip/packer/src/commands/walk-routes.ts
 @@ -0,0 +1,78 @@
 +import { createHash } from 'node:crypto';
 +import { readFile, writeFile } from 'node:fs/promises';
@@ -2722,11 +2741,11 @@ index 00000000..bfb5d554
 +		}),
 +	);
 +};
-diff --git a/packages/extractor/src/game/air-wall-state.test.ts b/packages/extractor/src/game/air-wall-state.test.ts
+diff --git a/apps/noclip/packer/src/game/air-wall-state.test.ts b/apps/noclip/packer/src/game/air-wall-state.test.ts
 new file mode 100644
-index 00000000..5638aba9
+index 0000000..5638aba
 --- /dev/null
-+++ b/packages/extractor/src/game/air-wall-state.test.ts
++++ b/apps/noclip/packer/src/game/air-wall-state.test.ts
 @@ -0,0 +1,426 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -3154,13 +3173,13 @@ index 00000000..5638aba9
 +	assert.equal(enabledWallState({ ...fixed, completed: { controllers: [{ script: 'other' }] } }), 'inactive');
 +	assert.equal(enabledWallState({ ...fixed, condition: { checkType: 1 } }), 'inactive');
 +});
-diff --git a/packages/extractor/src/game/air-wall-state.ts b/packages/extractor/src/game/air-wall-state.ts
+diff --git a/apps/noclip/packer/src/game/air-wall-state.ts b/apps/noclip/packer/src/game/air-wall-state.ts
 new file mode 100644
-index 00000000..5da05bb2
+index 0000000..c15de97
 --- /dev/null
-+++ b/packages/extractor/src/game/air-wall-state.ts
++++ b/apps/noclip/packer/src/game/air-wall-state.ts
 @@ -0,0 +1,428 @@
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { isObject } from '@endfield/formats/unity/values';
 +
 +import type { Wall } from '@opendfieldmap/ganglia';
 +
@@ -3588,11 +3607,11 @@ index 00000000..5da05bb2
 +	}
 +	return typeof wall.defaultOn === 'boolean' ? (wall.defaultOn ? 'active' : 'inactive') : 'unknown';
 +};
-diff --git a/packages/extractor/src/game/arrival-view.test.ts b/packages/extractor/src/game/arrival-view.test.ts
+diff --git a/apps/noclip/packer/src/game/arrival-view.test.ts b/apps/noclip/packer/src/game/arrival-view.test.ts
 new file mode 100644
-index 00000000..a2547f11
+index 0000000..a2547f1
 --- /dev/null
-+++ b/packages/extractor/src/game/arrival-view.test.ts
++++ b/apps/noclip/packer/src/game/arrival-view.test.ts
 @@ -0,0 +1,48 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
@@ -3642,13 +3661,13 @@ index 00000000..a2547f11
 +	assert.ok(Math.abs(a.position[0] - b.position[2] * -1) < 1e-8);
 +	assert.ok(Math.abs(a.position[2] - b.position[0]) < 1e-8);
 +});
-diff --git a/packages/extractor/src/game/arrival-view.ts b/packages/extractor/src/game/arrival-view.ts
+diff --git a/apps/noclip/packer/src/game/arrival-view.ts b/apps/noclip/packer/src/game/arrival-view.ts
 new file mode 100644
-index 00000000..f39a4b34
+index 0000000..400910b
 --- /dev/null
-+++ b/packages/extractor/src/game/arrival-view.ts
++++ b/apps/noclip/packer/src/game/arrival-view.ts
 @@ -0,0 +1,59 @@
-+import type { Vec3 } from '@endfield-noclip/package-format/values';
++import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import { sampleRoute } from '@opendfieldmap/ganglia';
 +
@@ -3707,11 +3726,11 @@ index 00000000..f39a4b34
 +		},
 +	};
 +};
-diff --git a/packages/extractor/src/game/character-movement.test.ts b/packages/extractor/src/game/character-movement.test.ts
+diff --git a/apps/noclip/packer/src/game/character-movement.test.ts b/apps/noclip/packer/src/game/character-movement.test.ts
 new file mode 100644
-index 00000000..c217c4fd
+index 0000000..c217c4f
 --- /dev/null
-+++ b/packages/extractor/src/game/character-movement.test.ts
++++ b/apps/noclip/packer/src/game/character-movement.test.ts
 @@ -0,0 +1,45 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -3758,21 +3777,21 @@ index 00000000..c217c4fd
 +	assert.deepEqual(commonCapsule([base, large]), large.proxyShape);
 +	assert.throws(() => commonCapsule([]), /no character/);
 +});
-diff --git a/packages/extractor/src/game/character-movement.ts b/packages/extractor/src/game/character-movement.ts
+diff --git a/apps/noclip/packer/src/game/character-movement.ts b/apps/noclip/packer/src/game/character-movement.ts
 new file mode 100644
-index 00000000..8bfdb564
+index 0000000..b14594e
 --- /dev/null
-+++ b/packages/extractor/src/game/character-movement.ts
++++ b/apps/noclip/packer/src/game/character-movement.ts
 @@ -0,0 +1,85 @@
-+import { FormatError } from '@endfield-noclip/formats/binary/binary-reader';
-+import type { TypeTreeObject } from '@endfield-noclip/formats/unity/type-tree';
++import { FormatError } from '@endfield/formats/binary/binary-reader';
++import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
 +import {
 +	arrayField,
 +	isObject,
 +	numberField,
 +	objectField,
 +	stringField,
-+} from '@endfield-noclip/formats/unity/values';
++} from '@endfield/formats/unity/values';
 +
 +const reference = (value: unknown): bigint => {
 +	if (!isObject(value) || typeof value.rid !== 'bigint') {
@@ -3849,16 +3868,16 @@ index 00000000..8bfdb564
 +	}
 +	return { radius: selected.radius, height: selected.height };
 +};
-diff --git a/packages/extractor/src/game/coin-motion.test.ts b/packages/extractor/src/game/coin-motion.test.ts
+diff --git a/apps/noclip/packer/src/game/coin-motion.test.ts b/apps/noclip/packer/src/game/coin-motion.test.ts
 new file mode 100644
-index 00000000..04097185
+index 0000000..10f1393
 --- /dev/null
-+++ b/packages/extractor/src/game/coin-motion.test.ts
++++ b/apps/noclip/packer/src/game/coin-motion.test.ts
 @@ -0,0 +1,52 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import type { LevelSpline } from '@endfield-noclip/formats/endfield/level-splines';
++import type { LevelSpline } from '@endfield/formats/endfield/level-splines';
 +import { coinMotion } from './coin-motion.ts';
 +
 +const bits = (value: number): string => {
@@ -3907,15 +3926,15 @@ index 00000000..04097185
 +	assert.equal(coinMotion(template, { ...row, entityDataIdKey: 'coin_static' }, '1', () => [], source), null);
 +	assert.throws(() => coinMotion(template, row, '1', () => [], source), /missing or ambiguous/);
 +});
-diff --git a/packages/extractor/src/game/coin-motion.ts b/packages/extractor/src/game/coin-motion.ts
+diff --git a/apps/noclip/packer/src/game/coin-motion.ts b/apps/noclip/packer/src/game/coin-motion.ts
 new file mode 100644
-index 00000000..5cc57fb0
+index 0000000..e3e1f02
 --- /dev/null
-+++ b/packages/extractor/src/game/coin-motion.ts
++++ b/apps/noclip/packer/src/game/coin-motion.ts
 @@ -0,0 +1,87 @@
-+import { levelInteractiveFromValue } from '@endfield-noclip/formats/endfield/level-interactives';
-+import { type LevelSpline, splineCurves } from '@endfield-noclip/formats/endfield/level-splines';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
++import { levelInteractiveFromValue } from '@endfield/formats/endfield/level-interactives';
++import { type LevelSpline, splineCurves } from '@endfield/formats/endfield/level-splines';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 +
 +import { componentOf, componentParams } from './interactives/component-params.ts';
 +import { atomFloat } from './interactives/template-data.ts';
@@ -4000,18 +4019,18 @@ index 00000000..5cc57fb0
 +		})),
 +	};
 +};
-diff --git a/packages/extractor/src/game/collision-ground.test.ts b/packages/extractor/src/game/collision-ground.test.ts
+diff --git a/apps/noclip/packer/src/game/collision-ground.test.ts b/apps/noclip/packer/src/game/collision-ground.test.ts
 new file mode 100644
-index 00000000..5be82614
+index 0000000..11987a6
 --- /dev/null
-+++ b/packages/extractor/src/game/collision-ground.test.ts
++++ b/apps/noclip/packer/src/game/collision-ground.test.ts
 @@ -0,0 +1,420 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import { readCollisionHeightfield } from '@endfield-noclip/formats/endfield/collision-heightfield';
-+import type { ColliderShape, EcsCollider } from '@endfield-noclip/formats/endfield/ecs-collider';
-+import type { CollisionMesh } from '@endfield-noclip/formats/unity/collision-mesh';
++import { readCollisionHeightfield } from '@endfield/formats/endfield/collision-heightfield';
++import type { ColliderShape, EcsCollider } from '@endfield/formats/endfield/ecs-collider';
++import type { CollisionMesh } from '@endfield/formats/unity/collision-mesh';
 +
 +import { createWallChecker } from "@opendfieldmap/ganglia/solver/host";
 +import { createCollisionWorld } from '@opendfieldmap/ganglia/collision';
@@ -4426,16 +4445,16 @@ index 00000000..5be82614
 +	cached.actors[0].collider.position[0] = 0.001;
 +	assert.throws(() => collisionGeometry([live, cached]), /conflicting collision actor/);
 +});
-diff --git a/packages/extractor/src/game/collision-ground.ts b/packages/extractor/src/game/collision-ground.ts
+diff --git a/apps/noclip/packer/src/game/collision-ground.ts b/apps/noclip/packer/src/game/collision-ground.ts
 new file mode 100644
-index 00000000..4637b78f
+index 0000000..fe12dd3
 --- /dev/null
-+++ b/packages/extractor/src/game/collision-ground.ts
++++ b/apps/noclip/packer/src/game/collision-ground.ts
 @@ -0,0 +1,615 @@
-+import type { EcsCollider } from '@endfield-noclip/formats/endfield/ecs-collider';
-+import type { CollisionMesh } from '@endfield-noclip/formats/unity/collision-mesh';
-+import { multiplyMatrices, transformPoint, trsMatrix } from '@endfield-noclip/formats/unity/transform';
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import type { EcsCollider } from '@endfield/formats/endfield/ecs-collider';
++import type { CollisionMesh } from '@endfield/formats/unity/collision-mesh';
++import { multiplyMatrices, transformPoint, trsMatrix } from '@endfield/formats/unity/transform';
++import { isObject } from '@endfield/formats/unity/values';
 +
 +type Vec3 = [number, number, number];
 +type Source = { buildGuid: string; contentHash: string };
@@ -5047,16 +5066,16 @@ index 00000000..4637b78f
 +		},
 +	};
 +};
-diff --git a/packages/extractor/src/game/collision-inputs.test.ts b/packages/extractor/src/game/collision-inputs.test.ts
+diff --git a/apps/noclip/packer/src/game/collision-inputs.test.ts b/apps/noclip/packer/src/game/collision-inputs.test.ts
 new file mode 100644
-index 00000000..ea63a02a
+index 0000000..c8fa404
 --- /dev/null
-+++ b/packages/extractor/src/game/collision-inputs.test.ts
++++ b/apps/noclip/packer/src/game/collision-inputs.test.ts
 @@ -0,0 +1,47 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import type { Context } from '../context.ts';
++import type { Context } from '@endfield/install/context';
 +import { collisionChunkFiles, readColliderGeometry } from './collision-inputs.ts';
 +
 +const source = () => ({
@@ -5100,15 +5119,15 @@ index 00000000..ea63a02a
 + assert.deepEqual(await collisionChunkFiles(ctx, 'map02', 'global', { sceneState: 0, sceneStates: [0, 3], area: 0 }), [files[0], files[2]]);
 + assert.deepEqual(await collisionChunkFiles(ctx, 'map02', 'global', { sceneState: 0, area: 0 }), [files[0]]);
 +});
-diff --git a/packages/extractor/src/game/floor-supports.test.ts b/packages/extractor/src/game/floor-supports.test.ts
+diff --git a/apps/noclip/packer/src/game/floor-supports.test.ts b/apps/noclip/packer/src/game/floor-supports.test.ts
 new file mode 100644
-index 00000000..16c9a0c2
+index 0000000..f9ec113
 --- /dev/null
-+++ b/packages/extractor/src/game/floor-supports.test.ts
++++ b/apps/noclip/packer/src/game/floor-supports.test.ts
 @@ -0,0 +1,17 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
-+import { trsMatrix } from '@endfield-noclip/formats/unity/transform';
++import { trsMatrix } from '@endfield/formats/unity/transform';
 +import { floorSupportPoses } from './floor-supports.ts';
 +
 +test('world floors replace the moving root translation without a second placement transform', () => {
@@ -5123,13 +5142,13 @@ index 00000000..16c9a0c2
 +    }
 +    assert.throws(() => floorSupportPoses({ ...body, movingRoot: null }, floors, [0, 0, 0], [1, 1, 1]), /subtree/);
 +});
-diff --git a/packages/extractor/src/game/floor-supports.ts b/packages/extractor/src/game/floor-supports.ts
+diff --git a/apps/noclip/packer/src/game/floor-supports.ts b/apps/noclip/packer/src/game/floor-supports.ts
 new file mode 100644
-index 00000000..119666ab
+index 0000000..e0239d9
 --- /dev/null
-+++ b/packages/extractor/src/game/floor-supports.ts
++++ b/apps/noclip/packer/src/game/floor-supports.ts
 @@ -0,0 +1,18 @@
-+import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
++import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +
 +/** LifterCore and MovingPlatform floor lists name world positions of the moving
@@ -5147,11 +5166,11 @@ index 00000000..119666ab
 +            vertex.map((value, axis) => value - origin[axis]))));
 +    });
 +};
-diff --git a/packages/extractor/src/game/ground-data.test.ts b/packages/extractor/src/game/ground-data.test.ts
+diff --git a/apps/noclip/packer/src/game/ground-data.test.ts b/apps/noclip/packer/src/game/ground-data.test.ts
 new file mode 100644
-index 00000000..57d07346
+index 0000000..57d0734
 --- /dev/null
-+++ b/packages/extractor/src/game/ground-data.test.ts
++++ b/apps/noclip/packer/src/game/ground-data.test.ts
 @@ -0,0 +1,293 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -5446,13 +5465,13 @@ index 00000000..57d07346
 +		/snapshot/,
 +	);
 +});
-diff --git a/packages/extractor/src/game/ground-data.ts b/packages/extractor/src/game/ground-data.ts
+diff --git a/apps/noclip/packer/src/game/ground-data.ts b/apps/noclip/packer/src/game/ground-data.ts
 new file mode 100644
-index 00000000..bbbe70b2
+index 0000000..db8a6c7
 --- /dev/null
-+++ b/packages/extractor/src/game/ground-data.ts
++++ b/apps/noclip/packer/src/game/ground-data.ts
 @@ -0,0 +1,392 @@
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { isObject } from '@endfield/formats/unity/values';
 +
 +import type {
 +	GroundArrival,
@@ -5844,11 +5863,11 @@ index 00000000..bbbe70b2
 +		targets,
 +	};
 +};
-diff --git a/packages/extractor/src/game/ground-refinement.test.ts b/packages/extractor/src/game/ground-refinement.test.ts
+diff --git a/apps/noclip/packer/src/game/ground-refinement.test.ts b/apps/noclip/packer/src/game/ground-refinement.test.ts
 new file mode 100644
-index 00000000..e376af30
+index 0000000..e376af3
 --- /dev/null
-+++ b/packages/extractor/src/game/ground-refinement.test.ts
++++ b/apps/noclip/packer/src/game/ground-refinement.test.ts
 @@ -0,0 +1,77 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -5927,18 +5946,18 @@ index 00000000..e376af30
 +		assert.deepEqual(coarse, before);
 +	}
 +});
-diff --git a/packages/extractor/src/game/ground-refinement.ts b/packages/extractor/src/game/ground-refinement.ts
+diff --git a/apps/noclip/packer/src/game/ground-refinement.ts b/apps/noclip/packer/src/game/ground-refinement.ts
 new file mode 100644
-index 00000000..c41d4142
+index 0000000..c41d414
 --- /dev/null
-+++ b/packages/extractor/src/game/ground-refinement.ts
++++ b/apps/noclip/packer/src/game/ground-refinement.ts
 @@ -0,0 +1 @@
 +export { refineGoalGround } from '@opendfieldmap/ganglia/solver/host';
-diff --git a/packages/extractor/src/game/interaction-rules.test.ts b/packages/extractor/src/game/interaction-rules.test.ts
+diff --git a/apps/noclip/packer/src/game/interaction-rules.test.ts b/apps/noclip/packer/src/game/interaction-rules.test.ts
 new file mode 100644
-index 00000000..7caf5869
+index 0000000..7caf586
 --- /dev/null
-+++ b/packages/extractor/src/game/interaction-rules.test.ts
++++ b/apps/noclip/packer/src/game/interaction-rules.test.ts
 @@ -0,0 +1,322 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -6262,14 +6281,14 @@ index 00000000..7caf5869
 +	assert.equal(upright.navigationGoal.interaction.maxVertical, 3);
 +	assert.equal('facing' in upright.navigationGoal.interaction, false);
 +});
-diff --git a/packages/extractor/src/game/interaction-rules.ts b/packages/extractor/src/game/interaction-rules.ts
+diff --git a/apps/noclip/packer/src/game/interaction-rules.ts b/apps/noclip/packer/src/game/interaction-rules.ts
 new file mode 100644
-index 00000000..2c6233f2
+index 0000000..9e43ffd
 --- /dev/null
-+++ b/packages/extractor/src/game/interaction-rules.ts
++++ b/apps/noclip/packer/src/game/interaction-rules.ts
 @@ -0,0 +1,524 @@
-+import { trsMatrix, transformPoint, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { trsMatrix, transformPoint, unityEulerQuaternion } from '@endfield/formats/unity/transform';
++import { isObject } from '@endfield/formats/unity/values';
 +
 +type Source = { buildGuid: string; contentHash: string; path: string };
 +
@@ -6792,10 +6811,10 @@ index 00000000..2c6233f2
 +		unresolved,
 +	};
 +};
-diff --git a/packages/extractor/src/game/interactives/curve-move.test.ts b/packages/extractor/src/game/interactives/curve-move.test.ts
-index 1bbd196b..e20ec936 100644
---- a/packages/extractor/src/game/interactives/curve-move.test.ts
-+++ b/packages/extractor/src/game/interactives/curve-move.test.ts
+diff --git a/apps/noclip/packer/src/game/interactives/curve-move.test.ts b/apps/noclip/packer/src/game/interactives/curve-move.test.ts
+index b265f67..3453feb 100644
+--- a/apps/noclip/packer/src/game/interactives/curve-move.test.ts
++++ b/apps/noclip/packer/src/game/interactives/curve-move.test.ts
 @@ -145,6 +145,15 @@ describe('auto-moving platforms', () => {
  		});
  	});
@@ -6812,11 +6831,11 @@ index 1bbd196b..e20ec936 100644
  	it('takes a variant diff over the template and under the placement', () => {
  		const row = levelInteractiveFromValue(scriptRow('int_platform_automove_floatingtower', []), 1n);
  		assert.equal(curveMoveOf(template, row)?.initialPhase, 0.5);
-diff --git a/packages/extractor/src/game/interactives/curve-move.ts b/packages/extractor/src/game/interactives/curve-move.ts
-index bd116585..c392baed 100644
---- a/packages/extractor/src/game/interactives/curve-move.ts
-+++ b/packages/extractor/src/game/interactives/curve-move.ts
-@@ -70,7 +70,11 @@ export interface CurveMove {
+diff --git a/apps/noclip/packer/src/game/interactives/curve-move.ts b/apps/noclip/packer/src/game/interactives/curve-move.ts
+index f07908b..c0d1596 100644
+--- a/apps/noclip/packer/src/game/interactives/curve-move.ts
++++ b/apps/noclip/packer/src/game/interactives/curve-move.ts
+@@ -66,7 +66,11 @@ export interface CurveMove {
   * @returns what its curve move component does once started, or `null` without one
   */
  export const curveMoveOf = (template: MemoryPackValue, row: LevelInteractive): CurveMove | null => {
@@ -6829,10 +6848,10 @@ index bd116585..c392baed 100644
  	if (params === null) {
  		return null;
  	}
-diff --git a/packages/extractor/src/game/interactives/interactive-facilities.test.ts b/packages/extractor/src/game/interactives/interactive-facilities.test.ts
-index 9c639efe..b872cb86 100644
---- a/packages/extractor/src/game/interactives/interactive-facilities.test.ts
-+++ b/packages/extractor/src/game/interactives/interactive-facilities.test.ts
+diff --git a/apps/noclip/packer/src/game/interactives/interactive-facilities.test.ts b/apps/noclip/packer/src/game/interactives/interactive-facilities.test.ts
+index ff7a2bb..41d3bcd 100644
+--- a/apps/noclip/packer/src/game/interactives/interactive-facilities.test.ts
++++ b/apps/noclip/packer/src/game/interactives/interactive-facilities.test.ts
 @@ -18,6 +18,16 @@ const property = (key: string, bits: string): MemoryPackValue => ({
  
  const commonPerform = { $type: 'Beyond_Gameplay_Core_InteractiveCommonPerformComponentDataForMemoryPack' };
@@ -6850,11 +6869,11 @@ index 9c639efe..b872cb86 100644
  // the jump pad (int_jumpmachine): saved `state` 1, so it starts on; a variant overrides it only by setting
  // `state` itself
  const jumpPad: MemoryPackValue = {
-diff --git a/packages/extractor/src/game/interactives/interactive-facilities.ts b/packages/extractor/src/game/interactives/interactive-facilities.ts
-index ab5953b3..e3d85f7b 100644
---- a/packages/extractor/src/game/interactives/interactive-facilities.ts
-+++ b/packages/extractor/src/game/interactives/interactive-facilities.ts
-@@ -5,7 +5,7 @@ import type { Vec3 } from '@endfield-noclip/package-format/values';
+diff --git a/apps/noclip/packer/src/game/interactives/interactive-facilities.ts b/apps/noclip/packer/src/game/interactives/interactive-facilities.ts
+index b6445d4..75b90a2 100644
+--- a/apps/noclip/packer/src/game/interactives/interactive-facilities.ts
++++ b/apps/noclip/packer/src/game/interactives/interactive-facilities.ts
+@@ -6,7 +6,7 @@ import type { Diagnostic } from '../../ir/diagnostics.ts';
  import type { StructureModel } from '../dynamic/dynamic-structures.ts';
  import type { Alternatives } from '../state/game-state.ts';
  import type { InteractiveStateGate } from '../state/interactive-variables.ts';
@@ -6863,7 +6882,7 @@ index ab5953b3..e3d85f7b 100644
  
  import { AnimatorStarts } from './animator-starts.ts';
  import { TelescopicBridges } from './bridges.ts';
-@@ -82,6 +82,7 @@ export const loadInteractiveFacilities = async (
+@@ -83,6 +83,7 @@ export const loadInteractiveFacilities = async (
  		scripted,
  		erosionCores,
  		interactiveStates,
@@ -6871,7 +6890,7 @@ index ab5953b3..e3d85f7b 100644
  	}: {
  		scene: string;
  		level: string | null;
-@@ -89,6 +90,7 @@ export const loadInteractiveFacilities = async (
+@@ -90,6 +91,7 @@ export const loadInteractiveFacilities = async (
  		scripted: ReadonlySet<string>;
  		erosionCores: ReadonlyMap<string, Alternatives>;
  		interactiveStates: ReadonlyMap<string, InteractiveStateGate>;
@@ -6879,7 +6898,7 @@ index ab5953b3..e3d85f7b 100644
  	},
  ): Promise<{
  	models: StructureModel[];
-@@ -115,11 +117,34 @@ export const loadInteractiveFacilities = async (
+@@ -117,11 +119,34 @@ export const loadInteractiveFacilities = async (
  	const [sources, prefabs] = await Promise.all([FacilitySources.open(context), PrefabHashes.open(context)]);
  	const interactives = await loadInteractiveTable(sources);
  	// placements first, so only the templates they use are read
@@ -6915,7 +6934,7 @@ index ab5953b3..e3d85f7b 100644
  	const rows = new Map(placed.map(({ row }) => [row.id, row]));
  	const templates = await resolveTemplateModels(sources, interactives, placed);
  	const { authored, modelless } = templates;
-@@ -146,6 +171,7 @@ export const loadInteractiveFacilities = async (
+@@ -148,6 +173,7 @@ export const loadInteractiveFacilities = async (
  	const kinds: InteractiveKind[] = [bridges, doors, restLooks, animatorStarts, regionWalls, cranes];
  	const readers: TemplateReader[] = [platforms, jumpPads, fences, ...kinds];
  	const traits = new TemplateTraitsReader(sources, templates.traits);
@@ -6923,7 +6942,7 @@ index ab5953b3..e3d85f7b 100644
  	{
  		for (const [key, template] of authored) {
  			if (template.model === null) {
-@@ -155,6 +181,7 @@ export const loadInteractiveFacilities = async (
+@@ -157,6 +183,7 @@ export const loadInteractiveFacilities = async (
  			}
  			const single = { ...template, model: template.model };
  			const traitsOf = traits.of(template.data);
@@ -6931,7 +6950,7 @@ index ab5953b3..e3d85f7b 100644
  			for (const reader of readers) {
  				// oxlint-disable-next-line no-await-in-loop -- a few view state files and one-frame clips per model
  				await reader.prepare(key, single, traitsOf);
-@@ -187,10 +214,51 @@ export const loadInteractiveFacilities = async (
+@@ -189,10 +216,51 @@ export const loadInteractiveFacilities = async (
  	await grades.read(scene, placed, authored, traits);
  
  	const switches = new RowSwitches(scripted);
@@ -6984,10 +7003,10 @@ index ab5953b3..e3d85f7b 100644
  		// oxlint-disable-next-line no-await-in-loop -- splines are read once per level
  		const ride = await platforms.rideOf(entry);
  		// oxlint-disable-next-line no-await-in-loop -- locks are read once per level
-diff --git a/packages/extractor/src/game/interactives/template-traits.ts b/packages/extractor/src/game/interactives/template-traits.ts
-index 8715110f..4bac7ecf 100644
---- a/packages/extractor/src/game/interactives/template-traits.ts
-+++ b/packages/extractor/src/game/interactives/template-traits.ts
+diff --git a/apps/noclip/packer/src/game/interactives/template-traits.ts b/apps/noclip/packer/src/game/interactives/template-traits.ts
+index 86bf7e1..39488f9 100644
+--- a/apps/noclip/packer/src/game/interactives/template-traits.ts
++++ b/apps/noclip/packer/src/game/interactives/template-traits.ts
 @@ -31,6 +31,7 @@ export type TemplateTraits =
  	| { kind: 'telescopic'; pieces: number }
  	| {
@@ -6996,7 +7015,7 @@ index 8715110f..4bac7ecf 100644
  			campfire: boolean;
  			keys: PlayerKey[];
  			animator: AnimatorStart | null;
-@@ -103,6 +104,7 @@ export const readTemplateTraits = (template: MemoryPackValue, path: string): Tra
+@@ -101,6 +102,7 @@ export const readTemplateTraits = (template: MemoryPackValue, path: string): Tra
  	}
  	return {
  		kind: 'other',
@@ -7004,11 +7023,11 @@ index 8715110f..4bac7ecf 100644
  		campfire: hasComponent(template, CAMPFIRE_COMPONENTS),
  		keys: playerKeys(template),
  		animator: animatorStart(template),
-diff --git a/packages/extractor/src/game/navigation-portals.test.ts b/packages/extractor/src/game/navigation-portals.test.ts
+diff --git a/apps/noclip/packer/src/game/navigation-portals.test.ts b/apps/noclip/packer/src/game/navigation-portals.test.ts
 new file mode 100644
-index 00000000..58d57c35
+index 0000000..58d57c3
 --- /dev/null
-+++ b/packages/extractor/src/game/navigation-portals.test.ts
++++ b/apps/noclip/packer/src/game/navigation-portals.test.ts
 @@ -0,0 +1,36 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -7046,11 +7065,11 @@ index 00000000..58d57c35
 +		2,
 +	);
 +});
-diff --git a/packages/extractor/src/game/navigation-portals.ts b/packages/extractor/src/game/navigation-portals.ts
+diff --git a/apps/noclip/packer/src/game/navigation-portals.ts b/apps/noclip/packer/src/game/navigation-portals.ts
 new file mode 100644
-index 00000000..bc1dc347
+index 0000000..bc1dc34
 --- /dev/null
-+++ b/packages/extractor/src/game/navigation-portals.ts
++++ b/apps/noclip/packer/src/game/navigation-portals.ts
 @@ -0,0 +1,99 @@
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +
@@ -7151,11 +7170,11 @@ index 00000000..bc1dc347
 +	}
 +	return portals;
 +};
-diff --git a/packages/extractor/src/game/navigation-state.test.ts b/packages/extractor/src/game/navigation-state.test.ts
+diff --git a/apps/noclip/packer/src/game/navigation-state.test.ts b/apps/noclip/packer/src/game/navigation-state.test.ts
 new file mode 100644
-index 00000000..2430f004
+index 0000000..2430f00
 --- /dev/null
-+++ b/packages/extractor/src/game/navigation-state.test.ts
++++ b/apps/noclip/packer/src/game/navigation-state.test.ts
 @@ -0,0 +1,16 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -7173,11 +7192,11 @@ index 00000000..2430f004
 +    assert.equal(terminalNavigationAssets(names, state, buckets(31))[0], '1_NavMeshChunkData.asset');
 +    assert.throws(() => terminalNavigationAssets(names.slice(0, -1), state, buckets(842)), /Missing terminal/);
 +});
-diff --git a/packages/extractor/src/game/navigation-state.ts b/packages/extractor/src/game/navigation-state.ts
+diff --git a/apps/noclip/packer/src/game/navigation-state.ts b/apps/noclip/packer/src/game/navigation-state.ts
 new file mode 100644
-index 00000000..d648ef9a
+index 0000000..d648ef9
 --- /dev/null
-+++ b/packages/extractor/src/game/navigation-state.ts
++++ b/apps/noclip/packer/src/game/navigation-state.ts
 @@ -0,0 +1,67 @@
 +type Pair = [unknown, unknown];
 +const entries = (value: unknown): Pair[] => {
@@ -7246,18 +7265,18 @@ index 00000000..d648ef9a
 +    if (!selected.length) throw new Error('No navigation chunks');
 +    return selected;
 +}
-diff --git a/packages/extractor/src/game/oem-presets.test.ts b/packages/extractor/src/game/oem-presets.test.ts
+diff --git a/apps/noclip/packer/src/game/oem-presets.test.ts b/apps/noclip/packer/src/game/oem-presets.test.ts
 new file mode 100644
-index 00000000..7a3e9a88
+index 0000000..23b9e07
 --- /dev/null
-+++ b/packages/extractor/src/game/oem-presets.test.ts
++++ b/apps/noclip/packer/src/game/oem-presets.test.ts
 @@ -0,0 +1,126 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import { conditionVisible, resolveSceneValues } from '@endfield-noclip/package-format/conditions';
-+import { pointPicks, pointValues } from '@endfield-noclip/package-format/oem';
-+import type { SceneControl, StatesInfo } from '@endfield-noclip/package-format/states';
++import { conditionVisible, resolveSceneValues } from '@endfield/noclip-format/conditions';
++import { pointPicks, pointValues } from '@endfield/noclip-format/oem';
++import type { SceneControl, StatesInfo } from '@endfield/noclip-format/states';
 +
 +import { pointPresets } from './oem-presets.ts';
 +
@@ -7378,21 +7397,21 @@ index 00000000..7a3e9a88
 +		true,
 +	);
 +});
-diff --git a/packages/extractor/src/game/oem-presets.ts b/packages/extractor/src/game/oem-presets.ts
+diff --git a/apps/noclip/packer/src/game/oem-presets.ts b/apps/noclip/packer/src/game/oem-presets.ts
 new file mode 100644
-index 00000000..ae7824ab
+index 0000000..cece6e6
 --- /dev/null
-+++ b/packages/extractor/src/game/oem-presets.ts
++++ b/apps/noclip/packer/src/game/oem-presets.ts
 @@ -0,0 +1,97 @@
-+import { conditionVisible, resolveSceneValues } from '@endfield-noclip/package-format/conditions';
++import { conditionVisible, resolveSceneValues } from '@endfield/noclip-format/conditions';
 +import {
 +	pointPicks,
 +	pointValues,
 +	type PointCondition,
 +	type Preset,
-+} from '@endfield-noclip/package-format/oem';
-+import type { StatesInfo } from '@endfield-noclip/package-format/states';
-+import { storyPointPicks, storyPoints } from '@endfield-noclip/package-format/story';
++} from '@endfield/noclip-format/oem';
++import type { StatesInfo } from '@endfield/noclip-format/states';
++import { storyPointPicks, storyPoints } from '@endfield/noclip-format/story';
 +
 +/**
 + * finds story-consistent candidates using the viewer's existing story-point semantics. unknown, unplaceable
@@ -7481,18 +7500,18 @@ index 00000000..ae7824ab
 +	}
 +	return result;
 +};
-diff --git a/packages/extractor/src/game/particle-quad.ts b/packages/extractor/src/game/particle-quad.ts
+diff --git a/apps/noclip/packer/src/game/particle-quad.ts b/apps/noclip/packer/src/game/particle-quad.ts
 new file mode 100644
-index 00000000..8bf497bc
+index 0000000..8130eae
 --- /dev/null
-+++ b/packages/extractor/src/game/particle-quad.ts
++++ b/apps/noclip/packer/src/game/particle-quad.ts
 @@ -0,0 +1,26 @@
-+import { UnityClass } from '@endfield-noclip/formats/unity/serialized-file';
++import { UnityClass } from '@endfield/formats/unity/serialized-file';
 +
-+import type { Context } from '../context.ts';
++import type { Context } from '@endfield/install/context';
 +
-+import type { AssetResolver, ObjectRef } from './assets/assets.ts';
-+import { RENDER_PIPELINE_QUAD_PATH } from './assets/builtin-resources.ts';
++import type { AssetResolver, ObjectRef } from '@endfield/install/assets/assets';
++import { RENDER_PIPELINE_QUAD_PATH } from '@endfield/install/assets/builtin-resources';
 +
 +/**
 + * @param context the install's world index
@@ -7513,24 +7532,24 @@ index 00000000..8bf497bc
 +		return null;
 +	}
 +};
-diff --git a/packages/extractor/src/game/photo-effects.ts b/packages/extractor/src/game/photo-effects.ts
+diff --git a/apps/noclip/packer/src/game/photo-effects.ts b/apps/noclip/packer/src/game/photo-effects.ts
 new file mode 100644
-index 00000000..ab4afc84
+index 0000000..d5a83ba
 --- /dev/null
-+++ b/packages/extractor/src/game/photo-effects.ts
++++ b/apps/noclip/packer/src/game/photo-effects.ts
 @@ -0,0 +1,175 @@
 +/* oxlint-disable no-await-in-loop -- bounded prefab traversal and conversion */
-+import { UnityClass } from '@endfield-noclip/formats/unity/serialized-file';
-+import { arrayField, asPPtr, isObject, pptrField } from '@endfield-noclip/formats/unity/values';
-+import { CurveMode, ParticleAlignment, ParticleRenderMode } from '@endfield-noclip/package-format/particles';
-+import type { PhotoEffect } from '@endfield-noclip/package-format/photo-filters';
++import { UnityClass } from '@endfield/formats/unity/serialized-file';
++import { arrayField, asPPtr, isObject, pptrField } from '@endfield/formats/unity/values';
++import { CurveMode, ParticleAlignment, ParticleRenderMode } from '@endfield/noclip-format/particles';
++import type { PhotoEffect } from '@endfield/noclip-format/photo-filters';
 +
-+import type { Context } from '../context.ts';
-+import { convertTexture } from '../pack/convert/textures.ts';
++import type { Context } from '@endfield/install/context';
++import { convertTexture } from '../pipeline/compile/textures.ts';
 +
-+import { loadTexture } from './assets/asset-decode.ts';
-+import type { ObjectRef } from './assets/assets.ts';
-+import { RENDER_PIPELINE_QUAD_PATH } from './assets/builtin-resources.ts';
++import { loadTexture } from '@endfield/install/assets/asset-decode';
++import type { ObjectRef } from '@endfield/install/assets/assets';
++import { RENDER_PIPELINE_QUAD_PATH } from '@endfield/install/assets/builtin-resources';
 +import { loadMaterial } from './materials/material-load.ts';
 +import { readPrefabRenderers } from './prefabs/prefab.ts';
 +
@@ -7694,17 +7713,17 @@ index 00000000..ab4afc84
 +	await visit(root, 0);
 +	return { effects, unsupported };
 +};
-diff --git a/packages/extractor/src/game/raft-transports.test.ts b/packages/extractor/src/game/raft-transports.test.ts
+diff --git a/apps/noclip/packer/src/game/raft-transports.test.ts b/apps/noclip/packer/src/game/raft-transports.test.ts
 new file mode 100644
-index 00000000..61ff979b
+index 0000000..6f322ed
 --- /dev/null
-+++ b/packages/extractor/src/game/raft-transports.test.ts
++++ b/apps/noclip/packer/src/game/raft-transports.test.ts
 @@ -0,0 +1,72 @@
 +import assert from 'node:assert/strict';
 +import { describe, it } from 'node:test';
-+import type { LevelInteractive } from '@endfield-noclip/formats/endfield/level-interactives';
-+import type { LevelSpline } from '@endfield-noclip/formats/endfield/level-splines';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
++import type { LevelInteractive } from '@endfield/formats/endfield/level-interactives';
++import type { LevelSpline } from '@endfield/formats/endfield/level-splines';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 +
 +import { raftTransports } from './raft-transports.ts';
 +
@@ -7772,20 +7791,20 @@ index 00000000..61ff979b
 +        assert.deepEqual(result.unsupported, [{ id: '1', template: 'int_bamboo_raft_v2', reason: 'raft spline 8 unavailable' }]);
 +    });
 +});
-diff --git a/packages/extractor/src/game/raft-transports.ts b/packages/extractor/src/game/raft-transports.ts
+diff --git a/apps/noclip/packer/src/game/raft-transports.ts b/apps/noclip/packer/src/game/raft-transports.ts
 new file mode 100644
-index 00000000..493fbc23
+index 0000000..513a6c4
 --- /dev/null
-+++ b/packages/extractor/src/game/raft-transports.ts
++++ b/apps/noclip/packer/src/game/raft-transports.ts
 @@ -0,0 +1,143 @@
 +/* oxlint-disable no-await-in-loop -- offline export reads each template and level once */
-+import { readInteractiveTable } from '@endfield-noclip/formats/endfield/interactive-model';
-+import { levelInteractiveFromValue, type InteractiveParam, type LevelInteractive } from '@endfield-noclip/formats/endfield/level-interactives';
-+import { readLevelSplines, splineCurves, type BezierCurve, type LevelSpline } from '@endfield-noclip/formats/endfield/level-splines';
-+import { isMemoryPackObject, type MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
++import { readInteractiveTable } from '@endfield/formats/endfield/interactive-model';
++import { levelInteractiveFromValue, type InteractiveParam, type LevelInteractive } from '@endfield/formats/endfield/level-interactives';
++import { readLevelSplines, splineCurves, type BezierCurve, type LevelSpline } from '@endfield/formats/endfield/level-splines';
++import { isMemoryPackObject, type MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 +
-+import type { Context } from '../context.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import type { Context } from '@endfield/install/context';
++import { VfsGroup } from '@endfield/install/vfs';
 +import { componentOf, componentParams } from './interactives/component-params.ts';
 +
 +type Vec3 = [number, number, number];
@@ -7921,11 +7940,11 @@ index 00000000..493fbc23
 +    }
 +    return { transports, unsupported };
 +};
-diff --git a/packages/extractor/src/game/round-exclusions.test.ts b/packages/extractor/src/game/round-exclusions.test.ts
+diff --git a/apps/noclip/packer/src/game/round-exclusions.test.ts b/apps/noclip/packer/src/game/round-exclusions.test.ts
 new file mode 100644
-index 00000000..fcc225f7
+index 0000000..fcc225f
 --- /dev/null
-+++ b/packages/extractor/src/game/round-exclusions.test.ts
++++ b/apps/noclip/packer/src/game/round-exclusions.test.ts
 @@ -0,0 +1,46 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -7973,13 +7992,13 @@ index 00000000..fcc225f7
 +	coverage.approximations[0].outerRadius = NaN;
 +	assert.throws(() => roundExclusions([wall], coverage), /invalid round exclusion metadata/);
 +});
-diff --git a/packages/extractor/src/game/round-exclusions.ts b/packages/extractor/src/game/round-exclusions.ts
+diff --git a/apps/noclip/packer/src/game/round-exclusions.ts b/apps/noclip/packer/src/game/round-exclusions.ts
 new file mode 100644
-index 00000000..547e2506
+index 0000000..ce9231c
 --- /dev/null
-+++ b/packages/extractor/src/game/round-exclusions.ts
++++ b/apps/noclip/packer/src/game/round-exclusions.ts
 @@ -0,0 +1,62 @@
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { isObject } from '@endfield/formats/unity/values';
 +
 +import type { Vec3, Wall } from '@opendfieldmap/ganglia';
 +
@@ -8041,16 +8060,16 @@ index 00000000..547e2506
 +		return { ...wall, sphere: { center, radius: outerRadius + padding } };
 +	});
 +};
-diff --git a/packages/extractor/src/game/route-hazards.test.ts b/packages/extractor/src/game/route-hazards.test.ts
+diff --git a/apps/noclip/packer/src/game/route-hazards.test.ts b/apps/noclip/packer/src/game/route-hazards.test.ts
 new file mode 100644
-index 00000000..9efd903f
+index 0000000..7596e4e
 --- /dev/null
-+++ b/packages/extractor/src/game/route-hazards.test.ts
++++ b/apps/noclip/packer/src/game/route-hazards.test.ts
 @@ -0,0 +1,150 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import type { TypeTreeObject } from '@endfield-noclip/formats/unity/type-tree';
++import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
 +
 +import { routeHazards } from './route-hazards.ts';
 +
@@ -8197,16 +8216,16 @@ index 00000000..9efd903f
 +	});
 +	assert.equal(differentHeight.polygon, undefined);
 +});
-diff --git a/packages/extractor/src/game/route-hazards.ts b/packages/extractor/src/game/route-hazards.ts
+diff --git a/apps/noclip/packer/src/game/route-hazards.ts b/apps/noclip/packer/src/game/route-hazards.ts
 new file mode 100644
-index 00000000..dff6417e
+index 0000000..1c78e15
 --- /dev/null
-+++ b/packages/extractor/src/game/route-hazards.ts
++++ b/apps/noclip/packer/src/game/route-hazards.ts
 @@ -0,0 +1,141 @@
-+import { FormatError } from '@endfield-noclip/formats/binary/binary-reader';
-+import { trsMatrix, transformPoint, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
-+import type { TypeTreeObject } from '@endfield-noclip/formats/unity/type-tree';
-+import { arrayField, isObject, objectField, numberField } from '@endfield-noclip/formats/unity/values';
++import { FormatError } from '@endfield/formats/binary/binary-reader';
++import { trsMatrix, transformPoint, unityEulerQuaternion } from '@endfield/formats/unity/transform';
++import type { TypeTreeObject } from '@endfield/formats/unity/type-tree';
++import { arrayField, isObject, objectField, numberField } from '@endfield/formats/unity/values';
 +
 +const vector = (value: unknown): [number, number, number] => {
 +	if (
@@ -8344,13 +8363,13 @@ index 00000000..dff6417e
 +		];
 +	});
 +};
-diff --git a/packages/extractor/src/game/script-snapshot.ts b/packages/extractor/src/game/script-snapshot.ts
+diff --git a/apps/noclip/packer/src/game/script-snapshot.ts b/apps/noclip/packer/src/game/script-snapshot.ts
 new file mode 100644
-index 00000000..c5607073
+index 0000000..cbb5989
 --- /dev/null
-+++ b/packages/extractor/src/game/script-snapshot.ts
++++ b/apps/noclip/packer/src/game/script-snapshot.ts
 @@ -0,0 +1,212 @@
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { isObject } from '@endfield/formats/unity/values';
 +
 +import type { Script } from './script-drivers.ts';
 +
@@ -8562,11 +8581,11 @@ index 00000000..c5607073
 +		}
 +	}
 +}
-diff --git a/packages/extractor/src/game/seesaw-supports.test.ts b/packages/extractor/src/game/seesaw-supports.test.ts
+diff --git a/apps/noclip/packer/src/game/seesaw-supports.test.ts b/apps/noclip/packer/src/game/seesaw-supports.test.ts
 new file mode 100644
-index 00000000..7f04f0a1
+index 0000000..1282967
 --- /dev/null
-+++ b/packages/extractor/src/game/seesaw-supports.test.ts
++++ b/apps/noclip/packer/src/game/seesaw-supports.test.ts
 @@ -0,0 +1,97 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -8575,7 +8594,7 @@ index 00000000..7f04f0a1
 +	inverseTransformPoint,
 +	trsMatrix,
 +	unityEulerQuaternion,
-+} from '@endfield-noclip/formats/unity/transform';
++} from '@endfield/formats/unity/transform';
 +
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +import { createCollisionWorld } from '@opendfieldmap/ganglia/collision';
@@ -8665,17 +8684,17 @@ index 00000000..7f04f0a1
 +	}
 +	assert.ok(used.size >= 3);
 +});
-diff --git a/packages/extractor/src/game/seesaw-supports.ts b/packages/extractor/src/game/seesaw-supports.ts
+diff --git a/apps/noclip/packer/src/game/seesaw-supports.ts b/apps/noclip/packer/src/game/seesaw-supports.ts
 new file mode 100644
-index 00000000..505a6a54
+index 0000000..0bd790c
 --- /dev/null
-+++ b/packages/extractor/src/game/seesaw-supports.ts
++++ b/apps/noclip/packer/src/game/seesaw-supports.ts
 @@ -0,0 +1,152 @@
 +import {
 +	inverseTransformPoint,
 +	multiplyMatrices,
 +	transformPoint,
-+} from '@endfield-noclip/formats/unity/transform';
++} from '@endfield/formats/unity/transform';
 +
 +import type { Surface, Vec3 } from '@opendfieldmap/ganglia';
 +
@@ -8823,10 +8842,10 @@ index 00000000..505a6a54
 +	}
 +	return { surfaces, transfers: [], poses, surfacePoses };
 +};
-diff --git a/packages/extractor/src/game/state/scene-control.ts b/packages/extractor/src/game/state/scene-control.ts
-index fb80c5c0..fe84817d 100644
---- a/packages/extractor/src/game/state/scene-control.ts
-+++ b/packages/extractor/src/game/state/scene-control.ts
+diff --git a/apps/noclip/packer/src/game/state/scene-control.ts b/apps/noclip/packer/src/game/state/scene-control.ts
+index 656aad3..117fe56 100644
+--- a/apps/noclip/packer/src/game/state/scene-control.ts
++++ b/apps/noclip/packer/src/game/state/scene-control.ts
 @@ -75,7 +75,7 @@ export const CONTROL_CATEGORIES: readonly ControlCategory[] = [
  		title: 'Limited-time events',
  		note: 'Placed only while the server runs an event, hidden by default.',
@@ -8844,11 +8863,11 @@ index fb80c5c0..fe84817d 100644
  	bridge: 'doors',
  	area: 'streaming',
  	proximity: 'nearby',
-diff --git a/packages/extractor/src/game/state/story.ts b/packages/extractor/src/game/state/story.ts
-index 8934838f..e6184abf 100644
---- a/packages/extractor/src/game/state/story.ts
-+++ b/packages/extractor/src/game/state/story.ts
-@@ -36,14 +36,16 @@ const CHAPTERS = new Map([
+diff --git a/apps/noclip/packer/src/game/state/story.ts b/apps/noclip/packer/src/game/state/story.ts
+index bf8fa44..a0cfe29 100644
+--- a/apps/noclip/packer/src/game/state/story.ts
++++ b/apps/noclip/packer/src/game/state/story.ts
+@@ -35,14 +35,16 @@ const CHAPTERS = new Map([
   *
   * @param world world index
   * @param controls the scene's controls
@@ -8866,17 +8885,17 @@ index 8934838f..e6184abf 100644
  	const plain = (key: string | null): string | null => {
  		const value = key === null ? undefined : text(key);
  		return value === undefined ? null : stripMarkup(value);
-diff --git a/packages/extractor/src/game/steam-hazards.test.ts b/packages/extractor/src/game/steam-hazards.test.ts
+diff --git a/apps/noclip/packer/src/game/steam-hazards.test.ts b/apps/noclip/packer/src/game/steam-hazards.test.ts
 new file mode 100644
-index 00000000..b0f81837
+index 0000000..43c2ea1
 --- /dev/null
-+++ b/packages/extractor/src/game/steam-hazards.test.ts
++++ b/apps/noclip/packer/src/game/steam-hazards.test.ts
 @@ -0,0 +1,117 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import { levelInteractiveFromValue } from '@endfield-noclip/formats/endfield/level-interactives';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
++import { levelInteractiveFromValue } from '@endfield/formats/endfield/level-interactives';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
 +
 +import { toScript } from './script-drivers.ts';
 +import { scriptedSteamIds, steamHazards } from './steam-hazards.ts';
@@ -8989,24 +9008,24 @@ index 00000000..b0f81837
 +	);
 +	assert.equal(zone.state, 'active');
 +});
-diff --git a/packages/extractor/src/game/steam-hazards.ts b/packages/extractor/src/game/steam-hazards.ts
+diff --git a/apps/noclip/packer/src/game/steam-hazards.ts b/apps/noclip/packer/src/game/steam-hazards.ts
 new file mode 100644
-index 00000000..c5d935af
+index 0000000..03bb459
 --- /dev/null
-+++ b/packages/extractor/src/game/steam-hazards.ts
++++ b/apps/noclip/packer/src/game/steam-hazards.ts
 @@ -0,0 +1,226 @@
-+import { FormatError } from '@endfield-noclip/formats/binary/binary-reader';
-+import { readInteractiveTable } from '@endfield-noclip/formats/endfield/interactive-model';
++import { FormatError } from '@endfield/formats/binary/binary-reader';
++import { readInteractiveTable } from '@endfield/formats/endfield/interactive-model';
 +import {
 +	levelInteractiveFromValue,
 +	type InteractiveParam,
 +	type LevelInteractive,
-+} from '@endfield-noclip/formats/endfield/level-interactives';
-+import type { MemoryPackValue } from '@endfield-noclip/formats/endfield/memory-pack';
-+import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
++} from '@endfield/formats/endfield/level-interactives';
++import type { MemoryPackValue } from '@endfield/formats/endfield/memory-pack';
++import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
 +
-+import type { Context } from '../context.ts';
-+import { VfsGroup } from '../hg/vfs.ts';
++import type { Context } from '@endfield/install/context';
++import { VfsGroup } from '@endfield/install/vfs';
 +
 +import { componentParams } from './interactives/component-params.ts';
 +import type { Script } from './script-drivers.ts';
@@ -9221,16 +9240,16 @@ index 00000000..c5d935af
 +	}
 +	return result;
 +};
-diff --git a/packages/extractor/src/game/support-endpoints.test.ts b/packages/extractor/src/game/support-endpoints.test.ts
+diff --git a/apps/noclip/packer/src/game/support-endpoints.test.ts b/apps/noclip/packer/src/game/support-endpoints.test.ts
 new file mode 100644
-index 00000000..ffda62b4
+index 0000000..fcfb364
 --- /dev/null
-+++ b/packages/extractor/src/game/support-endpoints.test.ts
++++ b/apps/noclip/packer/src/game/support-endpoints.test.ts
 @@ -0,0 +1,54 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
 +
-+import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield-noclip/formats/unity/transform';
++import { transformPoint, trsMatrix, unityEulerQuaternion } from '@endfield/formats/unity/transform';
 +
 +import type { Vec3 } from '@opendfieldmap/ganglia';
 +
@@ -9281,11 +9300,11 @@ index 00000000..ffda62b4
 +	assert.throws(() => supportEndpoints([[[]]]), /missing/);
 +	assert.throws(() => supportEndpoints([[[[0, Number.NaN, 0]]]]), /invalid/);
 +});
-diff --git a/packages/extractor/src/game/traversal-devices.test.ts b/packages/extractor/src/game/traversal-devices.test.ts
+diff --git a/apps/noclip/packer/src/game/traversal-devices.test.ts b/apps/noclip/packer/src/game/traversal-devices.test.ts
 new file mode 100644
-index 00000000..e284239b
+index 0000000..e284239
 --- /dev/null
-+++ b/packages/extractor/src/game/traversal-devices.test.ts
++++ b/apps/noclip/packer/src/game/traversal-devices.test.ts
 @@ -0,0 +1,53 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -9340,13 +9359,13 @@ index 00000000..e284239b
 +	assert.throws(() => traversalDevice(invalid, 'level'), /target/);
 +	assert.throws(() => traversalDevice(placement('1', NaN, '2'), 'level'), /transform/);
 +});
-diff --git a/packages/extractor/src/game/traversal-devices.ts b/packages/extractor/src/game/traversal-devices.ts
+diff --git a/apps/noclip/packer/src/game/traversal-devices.ts b/apps/noclip/packer/src/game/traversal-devices.ts
 new file mode 100644
-index 00000000..1b2508ab
+index 0000000..a9bab20
 --- /dev/null
-+++ b/packages/extractor/src/game/traversal-devices.ts
++++ b/apps/noclip/packer/src/game/traversal-devices.ts
 @@ -0,0 +1,153 @@
-+import { isObject } from '@endfield-noclip/formats/unity/values';
++import { isObject } from '@endfield/formats/unity/values';
 +
 +type Vec3 = [number, number, number];
 +
@@ -9499,11 +9518,11 @@ index 00000000..1b2508ab
 +	}
 +	return { pairs, unpaired };
 +};
-diff --git a/packages/extractor/src/game/traversal-links.test.ts b/packages/extractor/src/game/traversal-links.test.ts
+diff --git a/apps/noclip/packer/src/game/traversal-links.test.ts b/apps/noclip/packer/src/game/traversal-links.test.ts
 new file mode 100644
-index 00000000..f5bb2b5e
+index 0000000..f5bb2b5
 --- /dev/null
-+++ b/packages/extractor/src/game/traversal-links.test.ts
++++ b/apps/noclip/packer/src/game/traversal-links.test.ts
 @@ -0,0 +1,344 @@
 +import assert from 'node:assert/strict';
 +import { test } from 'node:test';
@@ -9849,11 +9868,11 @@ index 00000000..f5bb2b5e
 +	const connections = deviceConnections(input, setup([floor('cap', 0, 1), floor('landing', 8, 4)]));
 +	assert.ok(connections.connections.some((connection) => connection.id === 'launch/42200010001'));
 +});
-diff --git a/packages/extractor/src/game/world/world-index.ts b/packages/extractor/src/game/world/world-index.ts
-index 3fce8b8b..d62c98c7 100644
---- a/packages/extractor/src/game/world/world-index.ts
-+++ b/packages/extractor/src/game/world/world-index.ts
-@@ -145,7 +145,7 @@ export class WorldIndex {
+diff --git a/packages/install/src/world-index.ts b/packages/install/src/world-index.ts
+index 1b8c7d6..d3847dd 100644
+--- a/packages/install/src/world-index.ts
++++ b/packages/install/src/world-index.ts
+@@ -141,7 +141,7 @@ export class WorldIndex {
  	#stringPool: Promise<StringPool> | undefined;
  	#names: Promise<Map<string, string>> | undefined;
  	#english: Promise<Map<bigint, string>> | undefined;
@@ -9862,7 +9881,7 @@ index 3fce8b8b..d62c98c7 100644
  	readonly #missions = new Map<string, Promise<MissionRuntime | undefined>>();
  	#chunkFiles: Promise<ChunkFile[]> | undefined;
  	readonly #mapConfigs = new Map<string, Promise<MapConfig | undefined>>();
-@@ -346,13 +346,29 @@ export class WorldIndex {
+@@ -342,13 +342,29 @@ export class WorldIndex {
  	}
  
  	/**
@@ -9895,7 +9914,7 @@ index 3fce8b8b..d62c98c7 100644
  			const ids = new Map<string, bigint>();
  			for (const [key, value] of parseSparkTable(
  				await this.#read(VfsGroup.Table, 'Data/TableCfg/TextTable.bytes'),
-@@ -363,10 +379,11 @@ export class WorldIndex {
+@@ -359,10 +375,11 @@ export class WorldIndex {
  			}
  			return (key: string) => {
  				const id = ids.get(key);
@@ -9909,11 +9928,11 @@ index 3fce8b8b..d62c98c7 100644
  	}
  
  	/**
-diff --git a/packages/extractor/src/route-worker.ts b/packages/extractor/src/route-worker.ts
+diff --git a/apps/noclip/packer/src/route-worker.ts b/apps/noclip/packer/src/route-worker.ts
 new file mode 100644
-index 00000000..4ca43fc5
+index 0000000..4ca43fc
 --- /dev/null
-+++ b/packages/extractor/src/route-worker.ts
++++ b/apps/noclip/packer/src/route-worker.ts
 @@ -0,0 +1,50 @@
 +import { run } from './commands/player-route.ts';
 +import { createRouteCache } from './route-cache.ts';
