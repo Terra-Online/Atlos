@@ -11,19 +11,10 @@ import {
     TARGET_ORG_CDN_ORIGIN,
     type CountrySource,
 } from './host';
+import {
+    isSocialPreviewBot, MAP_DESCRIPTION, MAP_TITLE, resolveDomainPreview, socialPreviewResponse,
+} from './social-preview';
 import { WORKER_VERSION } from './version';
-
-const PREVIEW_TITLE = 'Open Endfield Map';
-const PREVIEW_DESCRIPTION =
-    'Open Endfield Map is an open-source interactive map for Arknights: Endfield.';
-const SOCIAL_PREVIEW_BOT_KEYWORDS: string[] = [
-    'telegrambot',
-    'discordbot',
-    'facebookexternalhit',
-    'facebot',
-    'qzone',
-    'qq/',
-];
 
 type ResolvedSeoPointPreview = SeoPointPreview & {
     image: string;
@@ -236,27 +227,6 @@ const collectDebugProfile = (request: Request): UnknownRecord => {
     return profile;
 };
 
-const escapeHtml = (value: string): string =>
-    value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-
-const shouldServeSocialPreview = (
-    userAgent: string,
-    forcePreview: boolean,
-): boolean => {
-    if (forcePreview) {
-        return true;
-    }
-    const normalizedUserAgent = userAgent.toLowerCase();
-    return SOCIAL_PREVIEW_BOT_KEYWORDS.some((keyword) =>
-        normalizedUserAgent.includes(keyword),
-    );
-};
-
 const buildPreviewImageUrl = (targetOrigin: string): string =>
     new URL('/og_preview.jpg', targetOrigin).toString();
 
@@ -392,49 +362,6 @@ const resolvePointPreviewForTarget = async (
     };
 };
 
-const buildSocialPreviewHtml = (
-    redirectUrl: string,
-    targetOrigin: string,
-    pointPreview?: ResolvedSeoPointPreview | null,
-): string => {
-    const escapedRedirectUrl = escapeHtml(redirectUrl);
-    const previewUrl = pointPreview?.url || redirectUrl;
-    const previewTitle = pointPreview?.title || PREVIEW_TITLE;
-    const previewDescription = pointPreview?.description || PREVIEW_DESCRIPTION;
-    const previewImageUrl =
-        pointPreview?.image || buildPreviewImageUrl(targetOrigin);
-    const escapedPreviewUrl = escapeHtml(previewUrl);
-    const escapedTitle = escapeHtml(previewTitle);
-    const escapedDescription = escapeHtml(previewDescription);
-    const previewImage = escapeHtml(previewImageUrl);
-
-    return `<!doctype html>
-        <html lang="en">
-        <head>
-        <meta charset="utf-8" />
-        <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>${escapedTitle}</title>
-        <meta name="description" content="${escapedDescription}" />
-
-        <meta property="og:type" content="website" />
-        <meta property="og:title" content="${escapedTitle}" />
-        <meta property="og:description" content="${escapedDescription}" />
-        <meta property="og:url" content="${escapedPreviewUrl}" />
-        <meta property="og:image" content="${previewImage}" />
-
-        <meta name="twitter:card" content="summary_large_image" />
-        <meta name="twitter:title" content="${escapedTitle}" />
-        <meta name="twitter:description" content="${escapedDescription}" />
-        <meta name="twitter:image" content="${previewImage}" />
-
-        <meta http-equiv="refresh" content="0;url=${escapedRedirectUrl}" />
-        </head>
-        <body>
-        <p>Redirecting to <a href="${escapedRedirectUrl}">${escapedRedirectUrl}</a></p>
-        </body>
-        </html>`;
-};
-
 const detectCountrySource = (request: Request): CountrySource => {
     const byHeader = request.headers.get('cf-ipcountry')?.toUpperCase();
     const cfCountry = (request as Request & { cf?: { country?: string } }).cf
@@ -483,7 +410,8 @@ export const handleForwardRequest = async (
     const mode = hostDecision.rule?.mode ?? 'geo';
     const target = resolveTargetOrigin(country, mode, hostDecision);
     const redirectUrl = buildRedirectUrl(requestUrl, target.origin, hostDecision.key === 'layer');
-    const isSocialPreview = shouldServeSocialPreview(userAgent, forcePreview);
+    const domainPreview = resolveDomainPreview(requestUrl, hostDecision.key);
+    const isSocialPreview = forcePreview || isSocialPreviewBot(userAgent, domainPreview !== null);
 
     if (isDebugRequest) {
         const debugProfile = collectDebugProfile(request);
@@ -565,28 +493,20 @@ export const handleForwardRequest = async (
             requestUrl,
             target.origin,
         );
-        return new Response(
-            buildSocialPreviewHtml(redirectUrl, target.origin, pointPreview),
-            {
-                status: 200,
-                headers: {
-                    'content-type': 'text/html; charset=utf-8',
-                    'cache-control': 'no-store',
-                    'content-security-policy':
-                        "default-src 'none'; img-src https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-                    'x-frame-options': 'DENY',
-                    'x-content-type-options': 'nosniff',
-                    'referrer-policy': 'no-referrer',
-                    'x-oem-relink-version': WORKER_VERSION,
-                    'x-oem-relink-reason': hostReason,
-                    'x-oem-relink-target': target.origin,
-                    'x-oem-relink-host-key': hostDecision.key,
-                    'x-oem-relink-mode': mode,
-                    'x-oem-relink-social-preview': '1',
-                    'x-oem-relink-point-preview': pointPreview ? '1' : '0',
-                },
-            },
-        );
+        const preview = domainPreview ?? {
+            title: pointPreview?.title || MAP_TITLE,
+            description: pointPreview?.description || MAP_DESCRIPTION,
+            url: pointPreview?.url || redirectUrl,
+            image: pointPreview?.image || buildPreviewImageUrl(target.origin),
+        };
+        return socialPreviewResponse(request, redirectUrl, preview, {
+            'x-oem-relink-version': WORKER_VERSION,
+            'x-oem-relink-reason': hostReason,
+            'x-oem-relink-target': target.origin,
+            'x-oem-relink-host-key': hostDecision.key,
+            'x-oem-relink-mode': mode,
+            'x-oem-relink-point-preview': pointPreview ? '1' : '0',
+        }, domainPreview !== null);
     }
 
     return new Response(null, {

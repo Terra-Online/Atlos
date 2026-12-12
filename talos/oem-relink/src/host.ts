@@ -34,7 +34,7 @@ export const CDN_PREFIXES = {
     },
 } as const;
 
-const ROOT_SHORT_DOMAIN = 'oem.re';
+export const ROOT_SHORT_DOMAIN = 'oem.re';
 
 // Whitelist table: add new subdomains here only.
 // '@' means the root short domain itself (oem.re).

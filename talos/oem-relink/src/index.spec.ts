@@ -14,7 +14,121 @@ const stableManifest = {
     publishedAt: '2026-08-30T10:00:00.000Z',
 };
 
+const qqBrowser = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 ' +
+    '(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 QQ/9.0';
+
 describe('oem-relink worker routes', () => {
+    it.each([
+        ['oem.re', 'Open Endfield Map', 'map', 'https://opendfieldmap.org/'],
+        ['beta.oem.re', 'Open Endfield Map Beta', 'beta', 'https://beta.opendfieldmap.org/'],
+        ['blog.oem.re', 'Open Endfield Map Blog', 'blog', 'https://blog.opendfieldmap.org/'],
+        ['layer.oem.re', 'Layers · Open Endfield Map', 'layers', 'https://opendfieldmap.org/layer/'],
+        ['satellite.oem.re', 'Satellite · Open Endfield Map', 'satellite', 'https://satellite.opendfieldmap.org/'],
+    ])('serves %s a domain card while browsers get the destination redirect', async (host, title, image, destination) => {
+        const url = `https://${host}/`;
+        const preview = await worker.fetch(new Request(url, {
+            headers: { 'user-agent': 'Twitterbot/1.0' },
+        }));
+        expect(preview.status).toBe(200);
+        expect(preview.headers.get('x-oem-relink-social-preview')).toBe('1');
+        const html = await preview.text();
+        expect(html).toContain(`property="og:title" content="${title}"`);
+        expect(html).toContain(`property="og:url" content="${url}"`);
+        expect(html).toContain(`property="og:image" content="https://oem.re/og/domain-v1/${image}.jpg"`);
+        expect(html).toContain(`http-equiv="refresh" content="0;url=${destination}"`);
+
+        const redirect = await worker.fetch(new Request(url));
+        expect(redirect.status).toBe(302);
+        expect(redirect.headers.get('location')).toBe(destination);
+    });
+
+    it('keeps domain identity across geography and leaves parameterized links on their prior preview path', async () => {
+        const headers = { 'user-agent': 'Discordbot/2.0', 'cf-ipcountry': 'CN' };
+        const root = await worker.fetch(new Request('https://layer.oem.re/', { headers }));
+        const rootHtml = await root.text();
+        expect(rootHtml).toContain('property="og:url" content="https://layer.oem.re/"');
+        expect(rootHtml).toContain('http-equiv="refresh" content="0;url=https://opendfieldmap.cn/layer/"');
+
+        const query = await worker.fetch(new Request('https://layer.oem.re/?r=WL', { headers }));
+        const queryHtml = await query.text();
+        expect(queryHtml).toContain('property="og:url" content="https://opendfieldmap.cn/layer/?r=WL"');
+        expect(queryHtml).toContain('property="og:image" content="https://opendfieldmap.cn/og_preview.jpg"');
+
+        const point = await worker.fetch(new Request('https://oem.re/0000Vuq', { headers }));
+        expect(point.headers.get('x-oem-relink-point-preview')).toBe('1');
+        expect(await point.text()).toContain('/seo/og/oss/0000Vuq.jpg');
+    });
+
+    it('serves an OEA domain card while keeping the validated download target', async () => {
+        const get = vi.fn().mockResolvedValue({
+            text: () => Promise.resolve(JSON.stringify(stableManifest)),
+        });
+        const env = { OEA_PACKAGES: { get } };
+        const url = 'https://oea.oem.re/';
+        const headers = { 'user-agent': 'Discordbot/2.0' };
+        const preview = await worker.fetch(new Request(url, { headers }), env);
+        expect(preview.status).toBe(200);
+        const html = await preview.text();
+        expect(html).toContain('property="og:title" content="Open Endfield Assistant"');
+        expect(html).toContain('property="og:image" content="https://oem.re/og/domain-v1/assistant.jpg"');
+        expect(html).toContain(`http-equiv="refresh" content="0;url=${stableManifest.url}"`);
+
+        for (const request of [
+            new Request(url),
+            new Request(url, { headers: { 'user-agent': qqBrowser } }),
+            new Request(`${url}latest`, { headers }),
+        ]) {
+            const response = await worker.fetch(request, env);
+            expect(response.status).toBe(302);
+            expect(response.headers.get('location')).toBe(stableManifest.url);
+        }
+    });
+
+    it('redirects the QQ browser while keeping Qzone previews on the map domain', async () => {
+        const url = 'https://oem.re/';
+        const browser = await worker.fetch(new Request(url, { headers: { 'user-agent': qqBrowser } }));
+        expect(browser.status).toBe(302);
+        expect(browser.headers.get('location')).toBe('https://opendfieldmap.org/');
+
+        const crawler = await worker.fetch(new Request(url, { headers: { 'user-agent': 'Qzone/1.0' } }));
+        expect(crawler.headers.get('x-oem-relink-social-preview')).toBe('1');
+    });
+
+    it('serves card images only at the root host and preserves other host routes', async () => {
+        const path = '/og/domain-v1/assistant.jpg';
+        const fetchAsset = vi.fn().mockResolvedValue(new Response(null, {
+            headers: { 'content-type': 'image/jpeg' },
+        }));
+        const env = { ASSETS: { fetch: fetchAsset } };
+        for (const method of ['GET', 'HEAD']) {
+            const request = new Request(`https://oem.re${path}`, { method });
+            const response = await worker.fetch(request, env);
+            expect(response.headers.get('content-type')).toBe('image/jpeg');
+            expect(fetchAsset).toHaveBeenLastCalledWith(request);
+        }
+
+        const oea = `https://oea.oem.re${path}`;
+        expect((await worker.fetch(new Request(oea), env)).status).toBe(404);
+        expect((await worker.fetch(new Request(oea, { method: 'POST' }), env)).status).toBe(405);
+        const beta = await worker.fetch(new Request(`https://beta.oem.re${path}`), env);
+        expect(beta.headers.get('location')).toBe(`https://beta.opendfieldmap.org${path}`);
+        expect(fetchAsset).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps missing card images out of the redirect and preview handlers', async () => {
+        const url = 'https://oem.re/og/domain-v1/map.jpg';
+        for (const method of ['GET', 'HEAD']) {
+            const request = new Request(url, { method, headers: { 'user-agent': 'Discordbot/2.0' } });
+            const unavailable = await worker.fetch(request);
+            expect(unavailable.status).toBe(503);
+            expect(unavailable.headers.has('location')).toBe(false);
+            const missing = await worker.fetch(request, {
+                ASSETS: { fetch: () => Promise.resolve(new Response(null, { status: 404 })) },
+            });
+            expect(missing.status).toBe(404);
+        }
+    });
+
     it('redirects the translation subdomain to Crowdin', async () => {
         const response = await worker.fetch(
             new Request('https://translate.oem.re/'),
