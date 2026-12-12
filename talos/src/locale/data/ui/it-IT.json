@@ -535,6 +535,24 @@
     "redo": "Ripeti",
     "scopeLabel": "Visualizzazione limitata a: {region}"
   },
+  "heatmap": {
+    "title": "Mappa di calore della community",
+    "contribute": "Includi le mie posizioni di gioco nella mappa di calore",
+    "contributionNote": "Questa impostazione vale per tutti i personaggi dell’account. La mappa pubblica mostra solo i dati aggregati delle attività.",
+    "hide": "Nascondi mappa di calore",
+    "area": "Area della mappa di calore",
+    "mainPillarOffice": "Ufficio della colonna principale",
+    "markerStoneInteriors": "Interno della Pietra di demarcazione",
+    "timeRange": "Periodo della mappa di calore",
+    "90d": "Ultimi 90 giorni",
+    "all": "Da sempre",
+    "unavailable": "Scegli un’area o un piano per visualizzare la mappa di calore.",
+    "empty": "Nessuna attività disponibile per questo periodo.",
+    "error": "Impossibile caricare la mappa di calore.",
+    "preferenceError": "Impossibile caricare la preferenza di condivisione.",
+    "saveError": "Impossibile confermare la modifica. Ricarica per verificare.",
+    "preferenceChanged": "La preferenza di condivisione è stata modificata altrove. Riprova."
+  },
   "common": {
     "close": "Chiudi",
     "skip": "Salta",

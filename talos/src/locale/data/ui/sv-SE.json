@@ -535,6 +535,24 @@
     "redo": "Gör om",
     "scopeLabel": "Visar endast: {region}"
   },
+  "heatmap": {
+    "title": "Spelarnas värmekarta",
+    "contribute": "Ta med mina positioner i spelet på värmekartan",
+    "contributionNote": "Inställningen gäller alla karaktärer på det här kontot. Den offentliga kartan visar bara sammanställda aktivitetsdata.",
+    "hide": "Dölj värmekartan",
+    "area": "Område på värmekartan",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Inuti Marker Stone",
+    "timeRange": "Tidsperiod för värmekartan",
+    "90d": "Senaste 90 dagarna",
+    "all": "Hela perioden",
+    "unavailable": "Välj ett område eller en våning för att se värmekartan.",
+    "empty": "Det finns inga aktivitetsdata för den här perioden.",
+    "error": "Det gick inte att läsa in värmekartan.",
+    "preferenceError": "Det gick inte att läsa in din delningsinställning.",
+    "saveError": "Ändringen kunde inte bekräftas. Ladda om för att kontrollera.",
+    "preferenceChanged": "Din delningsinställning har ändrats på annat håll. Försök igen."
+  },
   "common": {
     "close": "Stäng",
     "skip": "Hoppa över",

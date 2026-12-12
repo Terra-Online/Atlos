@@ -538,19 +538,20 @@
   },
   "heatmap": {
     "title": "社区热力图",
-    "contribute": "匿名参与社区热力图",
+    "contribute": "将我的游戏内位置计入热力图",
+    "contributionNote": "此设置适用于该账号下的所有角色。公开地图仅显示汇总后的活动数据。",
     "hide": "隐藏热力图",
     "area": "热力图区域",
     "mainPillarOffice": "总桩办公室",
     "markerStoneInteriors": "首墩内部",
     "timeRange": "热力图时间范围",
     "90d": "过去90天",
-    "all": "至今",
+    "all": "全部时间",
     "unavailable": "选择区域或楼层后查看热力图。",
     "empty": "此时段暂无活动数据。",
     "error": "无法加载热力图。",
     "preferenceError": "无法读取参与设置。",
-    "saveError": "无法保存参与设置。",
+    "saveError": "无法确认更改是否已保存，请刷新查看。",
     "preferenceChanged": "参与设置已在其他位置更改，请重试。"
   },
   "common": {

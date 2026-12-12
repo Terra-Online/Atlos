@@ -535,6 +535,24 @@
     "redo": "Ulangi",
     "scopeLabel": "Hanya menampilkan: {region}"
   },
+  "heatmap": {
+    "title": "Peta panas komunitas",
+    "contribute": "Sertakan lokasi saya dalam game di peta panas",
+    "contributionNote": "Pengaturan ini berlaku untuk semua karakter di akun ini. Peta publik hanya menampilkan gabungan aktivitas pemain.",
+    "hide": "Sembunyikan peta panas",
+    "area": "Area peta panas",
+    "mainPillarOffice": "Kantor Pilar Utama",
+    "markerStoneInteriors": "Bagian dalam Batu Penanda",
+    "timeRange": "Rentang waktu peta panas",
+    "90d": "90 hari terakhir",
+    "all": "Sepanjang waktu",
+    "unavailable": "Pilih area atau lantai untuk melihat peta panasnya.",
+    "empty": "Tidak ada data aktivitas untuk periode ini.",
+    "error": "Peta panas gagal dimuat.",
+    "preferenceError": "Pengaturan kontribusi gagal dimuat.",
+    "saveError": "Perubahan belum bisa dikonfirmasi. Muat ulang untuk memeriksa.",
+    "preferenceChanged": "Pengaturan kontribusi diubah di tempat lain. Coba lagi."
+  },
   "common": {
     "close": "Tutup",
     "skip": "Lewati",

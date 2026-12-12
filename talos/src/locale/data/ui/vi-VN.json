@@ -535,6 +535,24 @@
     "redo": "Làm lại",
     "scopeLabel": "Chỉ đang hiển thị: {region}"
   },
+  "heatmap": {
+    "title": "Bản đồ nhiệt cộng đồng",
+    "contribute": "Đóng góp vị trí trong trò chơi của tôi cho bản đồ nhiệt",
+    "contributionNote": "Cài đặt này áp dụng cho mọi nhân vật trong tài khoản này. Bản đồ công khai chỉ hiển thị dữ liệu hoạt động tổng hợp.",
+    "hide": "Ẩn bản đồ nhiệt",
+    "area": "Khu vực bản đồ nhiệt",
+    "mainPillarOffice": "Trụ Sở Cột Chính",
+    "markerStoneInteriors": "Bên trong Đá Ranh Giới",
+    "timeRange": "Khoảng thời gian của bản đồ nhiệt",
+    "90d": "90 ngày qua",
+    "all": "Từ trước đến nay",
+    "unavailable": "Chọn khu vực hoặc tầng để xem bản đồ nhiệt.",
+    "empty": "Không có dữ liệu hoạt động trong khoảng thời gian này.",
+    "error": "Không thể tải bản đồ nhiệt.",
+    "preferenceError": "Không thể tải cài đặt đóng góp.",
+    "saveError": "Không thể xác nhận thay đổi. Hãy tải lại để kiểm tra.",
+    "preferenceChanged": "Cài đặt đóng góp đã thay đổi ở nơi khác. Hãy thử lại."
+  },
   "common": {
     "close": "Đóng",
     "skip": "Bỏ qua",

@@ -535,6 +535,24 @@
     "redo": "Yinele",
     "scopeLabel": "Yalnızca gösterilen: {region}"
   },
+  "heatmap": {
+    "title": "Topluluk ısı haritası",
+    "contribute": "Oyun içindeki konumlarımı ısı haritasına dahil et",
+    "contributionNote": "Bu ayar hesaptaki tüm karakterler için geçerlidir. Herkese açık haritada yalnızca toplu etkinlik verileri gösterilir.",
+    "hide": "Isı haritasını gizle",
+    "area": "Isı haritası bölgesi",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Marker Stone içi",
+    "timeRange": "Isı haritası zaman aralığı",
+    "90d": "Son 90 gün",
+    "all": "Tüm zamanlar",
+    "unavailable": "Isı haritasını görmek için bir bölge veya kat seçin.",
+    "empty": "Bu dönem için etkinlik verisi yok.",
+    "error": "Isı haritası yüklenemedi.",
+    "preferenceError": "Katkı ayarınız yüklenemedi.",
+    "saveError": "Değişiklik doğrulanamadı. Kontrol etmek için yeniden yükleyin.",
+    "preferenceChanged": "Katkı ayarınız başka bir yerde değiştirildi. Tekrar deneyin."
+  },
   "common": {
     "close": "Kapat",
     "skip": "Atla",

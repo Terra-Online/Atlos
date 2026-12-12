@@ -114,6 +114,27 @@
     transition: translate 0.3s $standard-curve, transform 0.35s cubic-bezier(0.4, 0.0, 0.2, 1);
     z-index: 500;
 
+    &:has(> [data-heatmap-panel]) {
+        z-index: 1001;
+    }
+
+    // Keep the last control reachable when the vertical stack fills the viewport.
+    @media (height < 46rem) {
+        &:not(.compactLayerSwitchArea, [data-snap="1"], [data-snap="2"]) {
+            > [data-heatmap-control] {
+                position: absolute;
+                top: 0;
+                left: calc(100% + .5rem);
+                // The region flyout opens over this column and must receive pointer events.
+                z-index: 0;
+            }
+            > [data-heatmap-panel] {
+                top: 3.75rem;
+                bottom: auto;
+            }
+        }
+    }
+
     /* Mobile drawer snap states */
     /* Snap 0: initial position (bottom: 1rem) */
     &[data-snap="0"] {

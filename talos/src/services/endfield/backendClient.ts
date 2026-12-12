@@ -1,3 +1,4 @@
+import { requestSessionRevalidation } from '@/services/auth/sessionEvents';
 import { getAuthBase } from '@/services/http/authRuntime';
 import { requestJson as requestHttpJson } from '@/services/http/request';
 import type { PositionResponse } from './types';
@@ -183,6 +184,7 @@ const readApiError = async (response: Response): Promise<EFBackendError> => {
     try {
         const payload = await response.json() as ApiErrorPayload & { error?: { details?: unknown } };
         const code = payload.code || payload.error?.code || `HTTP_${response.status}`;
+        if (response.status === 409 && code === 'ENDFIELD_BINDING_ACCOUNT_MISMATCH') requestSessionRevalidation();
         const message = payload.message || payload.error?.message || code;
         const details = payload.error?.details
             ?? payload.details
@@ -287,16 +289,24 @@ export const refreshEFRoles = (input: { accountId?: string } = {}, signal?: Abor
 export const switchEFRole = (input: EFSwitchRoleInput, signal?: AbortSignal): Promise<EFSwitchRoleResponse> =>
     mutateBinding('/switch-role', input, signal);
 
-export const exchangeEFToken = (provider: EFProvider, token: string): Promise<{ flowId: string; roles: EFRoleOption[] }> =>
-    requestJson(BINDING_API_BASE, '/exchange-token', {
+export const exchangeEFToken = async (
+    provider: EFProvider, token: string, expectedUid: string,
+): Promise<{ flowId: string; roles: EFRoleOption[] }> => {
+    if (!expectedUid) throw new Error('Missing binding owner');
+    return requestJson(BINDING_API_BASE, '/exchange-token', {
         method: 'POST',
-        body: JSON.stringify({ provider, token }),
+        body: JSON.stringify({ provider, token, expectedUid }),
     });
+};
 
 type BindingMutationResponse = { ok: true; binding: EFBindingSummary };
 
-export const bindEFRole = (flowId: string, role: { serverId: number; roleId: string }): Promise<BindingMutationResponse> =>
-    mutateBinding('/bind-role', { flowId, serverId: role.serverId, roleId: role.roleId }, undefined, false);
+export const bindEFRole = async (
+    flowId: string, role: { serverId: number; roleId: string }, expectedUid: string,
+): Promise<BindingMutationResponse> => {
+    if (!expectedUid) throw new Error('Missing binding owner');
+    return mutateBinding('/bind-role', { flowId, serverId: role.serverId, roleId: role.roleId, expectedUid }, undefined, false);
+};
 
 export const disableEFBinding = (): Promise<BindingMutationResponse> => mutateBinding('/disable', {}, undefined, false);
 
@@ -311,13 +321,29 @@ export const agreePolicy = (role?: { roleId?: string; serverId?: number | string
         }),
     });
 
-export const getHeatmapPreference = (signal?: AbortSignal): Promise<HeatmapPreference> =>
-    requestJson(LOCATOR_API_BASE, '/heatmap-preference', { signal, cache: 'no-store' });
+export const getHeatmapPreference = async (expectedUid: string, signal?: AbortSignal): Promise<HeatmapPreference> => {
+    const value = await requestJson<HeatmapPreference & { uid?: string }>(
+        LOCATOR_API_BASE, '/heatmap-preference?includeUid=1', { signal, cache: 'no-store' },
+    );
+    // Another tab can replace the session cookie without updating this tab's store.
+    if (!value?.uid || value.uid !== expectedUid) {
+        requestSessionRevalidation();
+        throw new Error('Unverified heatmap preference owner');
+    }
+    return value;
+};
 
-export const setHeatmapPreference = (enabled: boolean, revision: number): Promise<HeatmapPreference> =>
-    requestJson(LOCATOR_API_BASE, '/heatmap-preference', {
-        method: 'PUT', body: JSON.stringify({ enabled, revision }), keepalive: true,
-    });
+export const setHeatmapPreference = async (enabled: boolean, revision: number, expectedUid: string): Promise<HeatmapPreference> => {
+    if (!expectedUid) throw new Error('Missing heatmap preference owner');
+    try {
+        return await requestJson<HeatmapPreference>(LOCATOR_API_BASE, '/heatmap-preference', {
+            method: 'PUT', body: JSON.stringify({ enabled, revision, expectedUid }), keepalive: true,
+        });
+    } catch (error) {
+        if (error instanceof EFBackendError && error.code === 'HEATMAP_ACCOUNT_MISMATCH') requestSessionRevalidation();
+        throw error;
+    }
+};
 
 export const getEFPosition = (options: {
     includeBinding?: boolean;

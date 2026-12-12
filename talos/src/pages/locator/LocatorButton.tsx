@@ -227,7 +227,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
         const isCurrent = () => !controller.signal.aborted && ownerCurrent() && activationRequest.current === request;
         if (!isCurrent()) return;
         setActionPending(true);
-        void enableSession(isCurrent, controller.signal).then((enabled) => {
+        void enableSession(isCurrent, controller.signal, () => setConfigOpen(true)).then((enabled) => {
             if (!isCurrent() || enabled === undefined) return;
             setBound(enabled || Boolean(getCachedBinding(uid).value?.bound));
             if (!enabled) {

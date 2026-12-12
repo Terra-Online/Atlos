@@ -536,6 +536,24 @@
     "redo": "重做",
     "scopeLabel": "當前顯示:{region}"
   },
+  "heatmap": {
+    "title": "社群熱力圖",
+    "contribute": "將我的遊戲內位置計入熱力圖",
+    "contributionNote": "此設定適用於此帳戶下的所有角色。公開地圖僅顯示彙整後的活動數據。",
+    "hide": "隱藏熱力圖",
+    "area": "熱力圖區域",
+    "mainPillarOffice": "總樁辦公室",
+    "markerStoneInteriors": "首墩內部",
+    "timeRange": "熱力圖時間範圍",
+    "90d": "過去 90 天",
+    "all": "全部時間",
+    "unavailable": "選擇區域或樓層以查看熱力圖。",
+    "empty": "此時段暫無活動數據。",
+    "error": "無法載入熱力圖。",
+    "preferenceError": "無法讀取參與設定。",
+    "saveError": "無法確認變更是否已儲存，請重新載入查看。",
+    "preferenceChanged": "參與設定已在其他地方變更，請重試。"
+  },
   "common": {
     "close": "關閉",
     "skip": "跳過",

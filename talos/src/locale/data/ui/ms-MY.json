@@ -535,6 +535,24 @@
     "redo": "Buat semula",
     "scopeLabel": "Hanya menunjukkan: {region}"
   },
+  "heatmap": {
+    "title": "Peta haba komuniti",
+    "contribute": "Sertakan lokasi saya dalam permainan pada peta haba",
+    "contributionNote": "Tetapan ini digunakan untuk semua watak dalam akaun ini. Peta awam hanya memaparkan data aktiviti yang digabungkan.",
+    "hide": "Sembunyikan peta haba",
+    "area": "Kawasan peta haba",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Bahagian dalam Marker Stone",
+    "timeRange": "Julat masa peta haba",
+    "90d": "90 hari lalu",
+    "all": "Sepanjang masa",
+    "unavailable": "Pilih kawasan atau tingkat untuk melihat peta haba.",
+    "empty": "Tiada data aktiviti untuk tempoh ini.",
+    "error": "Peta haba gagal dimuatkan.",
+    "preferenceError": "Tetapan sumbangan gagal dimuatkan.",
+    "saveError": "Perubahan tidak dapat disahkan. Muat semula untuk menyemak.",
+    "preferenceChanged": "Tetapan sumbangan telah diubah di tempat lain. Cuba lagi."
+  },
   "common": {
     "close": "Tutup",
     "skip": "Langkau",

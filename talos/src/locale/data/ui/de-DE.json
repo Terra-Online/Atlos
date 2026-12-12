@@ -535,6 +535,24 @@
     "redo": "Wiederholen",
     "scopeLabel": "Nur angezeigt: {region}"
   },
+  "heatmap": {
+    "title": "Community-Heatmap",
+    "contribute": "Meine Positionen im Spiel in die Heatmap einbeziehen",
+    "contributionNote": "Diese Einstellung gilt für alle Charaktere dieses Kontos. Die öffentliche Karte zeigt nur zusammengefasste Aktivitäten.",
+    "hide": "Heatmap ausblenden",
+    "area": "Heatmap-Gebiet",
+    "mainPillarOffice": "Hauptsäulen-Abteilung",
+    "markerStoneInteriors": "Inneres des Grenzsteins",
+    "timeRange": "Zeitraum der Heatmap",
+    "90d": "Letzte 90 Tage",
+    "all": "Gesamte Zeit",
+    "unavailable": "Wähle ein Gebiet oder eine Ebene aus, um die Heatmap anzuzeigen.",
+    "empty": "Für diesen Zeitraum sind keine Aktivitäten verfügbar.",
+    "error": "Die Heatmap konnte nicht geladen werden.",
+    "preferenceError": "Deine Einstellung zur Datenfreigabe konnte nicht geladen werden.",
+    "saveError": "Die Änderung konnte nicht bestätigt werden. Lade die Einstellung zur Überprüfung neu.",
+    "preferenceChanged": "Deine Einstellung zur Datenfreigabe wurde anderswo geändert. Versuche es erneut."
+  },
   "common": {
     "close": "Schließen",
     "skip": "Überspringen",

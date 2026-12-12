@@ -538,7 +538,8 @@
   },
   "heatmap": {
     "title": "Community heatmap",
-    "contribute": "Contribute anonymously to the heatmap",
+    "contribute": "Include my in-game locations in the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
     "hide": "Hide heatmap",
     "area": "Heatmap area",
     "mainPillarOffice": "Main Pillar Office",
@@ -550,7 +551,7 @@
     "empty": "No activity available for this period.",
     "error": "Couldn’t load the heatmap.",
     "preferenceError": "Couldn’t load your contribution setting.",
-    "saveError": "Couldn’t save your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
     "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {

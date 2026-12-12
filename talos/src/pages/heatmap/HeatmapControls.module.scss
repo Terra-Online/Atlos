@@ -1,0 +1,70 @@
+@use '@/styles/palette.scss' as *;
+
+:root, :root[data-theme='light'] {
+    --heatmap-bg: #{rgba($white-1, .97)};
+    --heatmap-ink: #{$grey-1};
+    --heatmap-shadow: 0 3px 12px #{rgba($black-0, .25)};
+    --heatmap-border: #{rgba($grey-1, .25)};
+    --heatmap-action: #{$white-0};
+    --heatmap-focus: #{$secondary-accent-3};
+    --heatmap-scheme: light;
+}
+
+:root[data-theme='dark'] {
+    --heatmap-bg: #{rgba($grey-1, .97)};
+    --heatmap-ink: #{$white-1};
+    --heatmap-shadow: 0 3px 12px #{rgba($black-0, .45)};
+    --heatmap-border: #{rgba($white-1, .25)};
+    --heatmap-action: #{$black-1};
+    --heatmap-focus: #{$primary-accent-4};
+    --heatmap-scheme: dark;
+}
+
+.panel {
+    position: absolute;
+    bottom: 0;
+    left: calc(100% + .5rem);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .5rem;
+    inline-size: min(21rem, calc(100dvw - 100% - 2.5rem - var(--controls-offset, 0px) - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    max-block-size: min(55dvh, 21rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: .65rem;
+    color-scheme: var(--heatmap-scheme);
+    background: var(--heatmap-bg);
+    color: var(--heatmap-ink);
+    box-shadow: var(--heatmap-shadow);
+    border: 1px solid var(--heatmap-border);
+    border-radius: .5rem;
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+
+    button,
+    select {
+        font: inherit;
+        color: inherit;
+        min-inline-size: 0;
+        border: 1px solid var(--heatmap-border);
+        background: var(--heatmap-action);
+        border-radius: .25rem;
+        min-block-size: 36px;
+        padding: .2rem .35rem;
+        cursor: pointer;
+
+        &:focus-visible {
+            outline: 2px solid var(--heatmap-focus);
+            outline-offset: 1px;
+        }
+    }
+}
+
+.header,
+.status {
+    display: flex;
+    gap: .5rem;
+    align-items: center;
+    justify-content: space-between;
+}

@@ -535,6 +535,24 @@
     "redo": "Rehacer",
     "scopeLabel": "Mostrando solo: {region}"
   },
+  "heatmap": {
+    "title": "Mapa de calor de la comunidad",
+    "contribute": "Incluir mis ubicaciones del juego en el mapa de calor",
+    "contributionNote": "Este ajuste se aplica a todos los personajes de esta cuenta. El mapa público solo muestra datos de actividad agregados.",
+    "hide": "Ocultar mapa de calor",
+    "area": "Zona del mapa de calor",
+    "mainPillarOffice": "Oficina principal de pilares",
+    "markerStoneInteriors": "Interior de la Piedra Marcadora",
+    "timeRange": "Periodo del mapa de calor",
+    "90d": "Últimos 90 días",
+    "all": "Todo el periodo",
+    "unavailable": "Elige una zona o planta para ver su mapa de calor.",
+    "empty": "No hay actividad disponible en este periodo.",
+    "error": "No se pudo cargar el mapa de calor.",
+    "preferenceError": "No se pudo cargar tu ajuste de contribución.",
+    "saveError": "No se pudo confirmar el cambio. Vuelve a cargar para comprobarlo.",
+    "preferenceChanged": "Tu ajuste de contribución cambió en otra sesión. Inténtalo de nuevo."
+  },
   "common": {
     "close": "Cerrar",
     "skip": "Omitir",

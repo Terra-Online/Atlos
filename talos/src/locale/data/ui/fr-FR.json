@@ -535,6 +535,24 @@
     "redo": "Rétablir",
     "scopeLabel": "Affichage limité à : {region}"
   },
+  "heatmap": {
+    "title": "Carte thermique de la communauté",
+    "contribute": "Inclure mes positions en jeu dans la carte thermique",
+    "contributionNote": "Ce réglage s’applique à tous les personnages de ce compte. La carte publique affiche uniquement des données d’activité agrégées.",
+    "hide": "Masquer la carte thermique",
+    "area": "Zone de la carte thermique",
+    "mainPillarOffice": "Bureau du pilier principal",
+    "markerStoneInteriors": "Intérieur de la Pierre de marquage",
+    "timeRange": "Période de la carte thermique",
+    "90d": "90 derniers jours",
+    "all": "Depuis le début",
+    "unavailable": "Choisissez une zone ou un étage pour afficher sa carte thermique.",
+    "empty": "Aucune activité disponible pour cette période.",
+    "error": "Impossible de charger la carte thermique.",
+    "preferenceError": "Impossible de charger votre préférence de contribution.",
+    "saveError": "Modification non confirmée. Rechargez pour vérifier.",
+    "preferenceChanged": "Votre préférence de contribution a changé ailleurs. Réessayez."
+  },
   "common": {
     "close": "Fermer",
     "skip": "Passer",

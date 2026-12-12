@@ -535,6 +535,24 @@
     "redo": "다시 실행",
     "scopeLabel": "현재 표시: {region}만"
   },
+  "heatmap": {
+    "title": "커뮤니티 히트맵",
+    "contribute": "게임 내 위치 정보를 히트맵에 제공",
+    "contributionNote": "이 설정은 계정의 모든 캐릭터에 적용됩니다. 공개 지도에는 집계된 활동만 표시됩니다.",
+    "hide": "히트맵 숨기기",
+    "area": "히트맵 구역",
+    "mainPillarOffice": "주 기둥 사무실",
+    "markerStoneInteriors": "수돈 내부",
+    "timeRange": "히트맵 기간",
+    "90d": "지난 90일",
+    "all": "전체 기간",
+    "unavailable": "구역이나 층을 선택하면 히트맵이 표시됩니다.",
+    "empty": "이 기간에 표시할 활동 데이터가 없습니다.",
+    "error": "히트맵을 불러오지 못했습니다.",
+    "preferenceError": "위치 정보 제공 설정을 불러오지 못했습니다.",
+    "saveError": "변경 사항을 확인하지 못했습니다. 새로고침하여 확인하세요.",
+    "preferenceChanged": "다른 곳에서 제공 설정이 변경되었습니다. 다시 시도하세요."
+  },
   "common": {
     "close": "닫기",
     "skip": "건너뛰기",

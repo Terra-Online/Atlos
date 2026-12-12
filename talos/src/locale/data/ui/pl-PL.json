@@ -535,6 +535,24 @@
     "redo": "Ponów",
     "scopeLabel": "Wyświetlanie tylko: {region}"
   },
+  "heatmap": {
+    "title": "Mapa cieplna społeczności",
+    "contribute": "Uwzględniaj moje pozycje w grze na mapie cieplnej",
+    "contributionNote": "To ustawienie dotyczy wszystkich postaci na tym koncie. Publiczna mapa pokazuje tylko zbiorcze dane o aktywności.",
+    "hide": "Ukryj mapę cieplną",
+    "area": "Obszar mapy cieplnej",
+    "mainPillarOffice": "Main Pillar Office",
+    "markerStoneInteriors": "Wnętrze Marker Stone",
+    "timeRange": "Zakres czasu mapy cieplnej",
+    "90d": "Ostatnie 90 dni",
+    "all": "Cały okres",
+    "unavailable": "Wybierz obszar lub piętro, aby zobaczyć mapę cieplną.",
+    "empty": "Brak danych o aktywności w tym okresie.",
+    "error": "Nie udało się wczytać mapy cieplnej.",
+    "preferenceError": "Nie udało się wczytać ustawienia udostępniania danych.",
+    "saveError": "Nie udało się potwierdzić zmiany. Odśwież, aby sprawdzić.",
+    "preferenceChanged": "Ustawienie udostępniania danych zmieniono w innym miejscu. Spróbuj ponownie."
+  },
   "common": {
     "close": "Zamknij",
     "skip": "Pomiń",

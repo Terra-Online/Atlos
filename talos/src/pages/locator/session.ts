@@ -20,6 +20,7 @@ import {
 } from '@/pages/locator/endfieldHosts';
 import { useLocatorStore } from '@/store/locator';
 import { loadBindingStatus } from './bindingStatus';
+import { getHeatmapSave } from './heatmapSaves';
 
 export { syncTrackerConfBinding };
 
@@ -113,7 +114,11 @@ export const matchesSharedBindingStatus = (
 let activation = 0;
 let activationController: AbortController | null = null;
 
-export const enableSession = async (isOwnerCurrent: () => boolean = () => true, signal?: AbortSignal): Promise<boolean | undefined> => {
+export const enableSession = async (
+    isOwnerCurrent: () => boolean = () => true,
+    signal?: AbortSignal,
+    onUnconfirmedOptOut?: () => void,
+): Promise<boolean | undefined> => {
     if (signal?.aborted || !isOwnerCurrent()) return undefined;
     const { sessionUser, sessionOwnerVersion } = useAuthStore.getState();
     const uid = sessionUser?.uid;
@@ -156,6 +161,12 @@ export const enableSession = async (isOwnerCurrent: () => boolean = () => true, 
         }
         const next = trackerConfForBinding(binding, readEFTrackerConf(), uid);
         if (!next) return false;
+        // Settings can start an opt-out while the binding lookup is in flight.
+        // Leave tracking off until the user can verify or retry that choice.
+        if (uid && getHeatmapSave(uid)?.enabled === false) {
+            onUnconfirmedOptOut?.();
+            return undefined;
+        }
         saveEFTrackerConf({ ...next, enabled: true, locatorSync: true });
         useLocatorStore.getState().setViewMode('tracking');
         return true;
