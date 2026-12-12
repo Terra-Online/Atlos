@@ -90,6 +90,8 @@ export async function readRaster(scene: Scene, manifest: Manifest, signal: Abort
     const height = rows * tileSize;
     const tiles = columns * rows;
     const logDensity = new Float32Array(width * height);
+    const left = new Uint32Array(height).fill(width);
+    const right = new Uint32Array(height);
     let peak = 0;
     let next = 0;
     let failed = false;
@@ -105,12 +107,16 @@ export async function readRaster(scene: Scene, manifest: Manifest, signal: Abort
                 if (response.status === 204) continue;
                 const countAt = decodeTile(await response.arrayBuffer());
                 for (let localZ = 0; localZ < tileSize; localZ++) {
-                    const start = (row * tileSize + localZ) * width + column * tileSize;
+                    const z = row * tileSize + localZ;
+                    const start = z * width + column * tileSize;
                     for (let localX = 0; localX < tileSize; localX++) {
                         const count = countAt(localZ * tileSize + localX);
                         if (!count) continue;
                         const density = Math.fround(Math.log1p(Number(count)));
                         logDensity[start + localX] = density;
+                        const x = column * tileSize + localX;
+                        left[z] = Math.min(left[z], x);
+                        right[z] = Math.max(right[z], x + 1);
                         peak = Math.max(peak, density);
                     }
                 }
@@ -124,24 +130,27 @@ export async function readRaster(scene: Scene, manifest: Manifest, signal: Abort
     signal.throwIfAborted();
     if (!peak) return null;
 
-    // A small blur joins adjacent cells across tile seams.
+    // Preserve the transparent RGB values even on rows skipped by the blur.
     const pixels = new Uint8Array(width * height * 4);
-    const weights = [0.12, 0.36, 0.12, 0.36, 1, 0.36, 0.12, 0.36, 0.12];
+    new Uint32Array(pixels.buffer).fill(new Uint32Array(Uint8Array.of(255, 50, 32, 0).buffer)[0]);
     for (let row = 0; row < height; row++) {
-        for (let column = 0; column < width; column++) {
-            let density = 0;
-            for (let dz = -1; dz <= 1; dz++) {
-                for (let dx = -1; dx <= 1; dx++) {
-                    const x = column + dx;
-                    const z = row + dz;
-                    if (x >= 0 && x < width && z >= 0 && z < height) {
-                        density = Math.max(density, logDensity[z * width + x] * weights[(dz + 1) * 3 + dx + 1]);
-                    }
-                }
-            }
+        // Include the one-cell halo from adjacent rows, even across empty tiles.
+        const above = Math.max(0, row - 1);
+        const below = Math.min(height - 1, row + 1);
+        const from = Math.max(0, Math.min(left[above], left[row], left[below]) - 1);
+        const to = Math.min(width, Math.max(right[above], right[row], right[below]) + 1);
+        for (let column = from; column < to; column++) {
+            const index = row * width + column;
+            const up = above * width + column;
+            const down = below * width + column;
+            const stepLeft = column === 0 ? 0 : 1;
+            const stepRight = column === width - 1 ? 0 : 1;
+            const adjacent = Math.max(logDensity[up], logDensity[down], logDensity[index - stepLeft], logDensity[index + stepRight]);
+            const diagonal = Math.max(logDensity[up - stepLeft], logDensity[up + stepRight], logDensity[down - stepLeft], logDensity[down + stepRight]);
+            const density = Math.max(logDensity[index], adjacent * 0.36, diagonal * 0.12);
+            if (!density) continue;
             const intensity = density / peak;
-            const offset = (row * width + column) * 4;
-            pixels[offset] = 255;
+            const offset = index * 4;
             pixels[offset + 1] = Math.round(50 + 175 * intensity);
             pixels[offset + 2] = Math.round(32 + 78 * intensity);
             pixels[offset + 3] = Math.round(212 * intensity ** 0.8);

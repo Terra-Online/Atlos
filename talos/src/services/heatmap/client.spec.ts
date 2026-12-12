@@ -65,6 +65,22 @@ it('loads a 90-day snapshot anonymously and places its negative tiles on the cel
     expect(fetch).toHaveBeenCalledTimes(5);
 });
 
+it('preserves exact colors across a tile corner without wrapping at the edge of a sparse row', async () => {
+    vi.stubGlobal('fetch', (url: URL) => Promise.resolve(url.pathname.endsWith('/-1/-1.hm')
+        ? new Response(tile(4, [[0, 5n], [65535, 5n]]))
+        : new Response(null, { status: 204 })));
+    const result = await readRaster(scene, manifest, new AbortController().signal);
+    const color = (x: number, z: number) => {
+        const offset = (z * result!.width + x) * 4;
+        return Array.from(result!.pixels.subarray(offset, offset + 4));
+    };
+    expect(color(0, 0)).toEqual([255, 225, 110, 212]);
+    expect(color(511, 0)).toEqual([255, 50, 32, 0]);
+    expect(color(256, 255)).toEqual([255, 113, 60, 94]);
+    expect(color(256, 256)).toEqual([255, 71, 41, 39]);
+    expect(color(256, 257)).toEqual([255, 50, 32, 0]);
+});
+
 it('keeps expired tiles distinct from published empty tiles', async () => {
     const signal = new AbortController().signal;
     const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
