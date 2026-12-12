@@ -14,6 +14,7 @@ import {
     getEFTrackerBindingKey,
     invalidateBindingStatusMemoryCache,
     isBindingVersion,
+    isEFAccountMismatch,
     isEFSessionError,
     isOlderBindingVersion,
     isVersionedEFBinding,
@@ -336,6 +337,14 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
             };
 
             const stopForSiteSession = (error: unknown): boolean => {
+                if (isEFAccountMismatch(error)) {
+                    // Revalidation is pending. Stop this tab without overwriting
+                    // tracker settings or binding data belonging to the other tab.
+                    cleanupPolling();
+                    useLocatorStore.getState().setViewMode('off');
+                    useLocatorStore.getState().clearBanner();
+                    return true;
+                }
                 if (!isEFSessionError(error)) return false;
                 cleanupPolling();
                 disableSession();

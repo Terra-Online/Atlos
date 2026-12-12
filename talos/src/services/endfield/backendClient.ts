@@ -163,6 +163,11 @@ const sameScope = (left: Scope, right: Scope): boolean =>
     sameSession(left, right) && left.revision === right.revision;
 const isCurrent = (scope: Scope): boolean => sameScope(scope, currentScope());
 
+// The browser can send a cookie replaced by another tab. Keep the tab's
+// expected owner out of request URLs, including the socket upgrade URL.
+const bindingOwnerHeaders = (uid = currentScope().uid): HeadersInit | undefined =>
+    uid === null ? undefined : { 'x-oem-expected-uid': uid };
+
 export class EFBackendError extends Error {
     readonly status: number;
     readonly code: string;
@@ -180,22 +185,26 @@ export class EFBackendError extends Error {
 export const isEFSessionError = (error: unknown): boolean =>
     error instanceof EFBackendError && error.status === 401 && (error.code === 'SESSION_REQUIRED' || error.code === 'TOKEN_EXPIRED');
 
+export const isEFAccountMismatch = (error: unknown): boolean =>
+    error instanceof EFBackendError && error.status === 409 && error.code === 'ENDFIELD_BINDING_ACCOUNT_MISMATCH';
+
 const readApiError = async (response: Response): Promise<EFBackendError> => {
     try {
         const payload = await response.json() as ApiErrorPayload & { error?: { details?: unknown } };
         const code = payload.code || payload.error?.code || `HTTP_${response.status}`;
-        if (response.status === 409 && code === 'ENDFIELD_BINDING_ACCOUNT_MISMATCH') requestSessionRevalidation();
         const message = payload.message || payload.error?.message || code;
         const details = payload.error?.details
             ?? payload.details
             ?? (payload.error?.upstreamCode !== undefined || payload.error?.upstreamMessage !== undefined ? payload.error : undefined)
             ?? (payload.upstreamCode !== undefined || payload.upstreamMessage !== undefined ? payload : undefined)
             ?? payload.error;
-        return new EFBackendError(message, {
+        const error = new EFBackendError(message, {
             status: response.status,
             code,
             details,
         });
+        if (isEFAccountMismatch(error)) requestSessionRevalidation();
+        return error;
     } catch {
         return new EFBackendError(`HTTP ${response.status}`, {
             status: response.status,
@@ -212,7 +221,7 @@ export const getEFBindingStatus = (): Promise<{ binding: EFBindingSummary }> =>
     getEFBindingStatusCached();
 
 export const getEFBindingStatusFresh = (signal?: AbortSignal): Promise<EFBindingStatusResponse> =>
-    requestJson(BINDING_API_BASE, '/status', { signal, cache: 'no-store' });
+    requestJson(BINDING_API_BASE, '/status', { signal, cache: 'no-store', headers: bindingOwnerHeaders() });
 
 const clearBindingStatusMemoryCache = (): Scope => {
     bindingStatusMemoryCache = null;
@@ -243,7 +252,9 @@ function getEFBindingStatusCached(): Promise<EFBindingStatusResponse> {
         return bindingStatusInFlight.promise;
     }
 
-    const pending: Pending = { scope, promise: requestJson<EFBindingStatusResponse>(BINDING_API_BASE, '/status')
+    const pending: Pending = { scope, promise: requestJson<EFBindingStatusResponse>(BINDING_API_BASE, '/status', {
+        headers: bindingOwnerHeaders(scope.uid),
+    })
         .then((value) => {
             if (isCurrent(scope) && bindingStatusInFlight === pending) {
                 bindingStatusMemoryCache = { scope, expiresAt: Date.now() + BINDING_STATUS_MEMORY_TTL_MS, value };
@@ -357,7 +368,7 @@ export const getEFPosition = (options: {
     if (isBindingVersion(options.expectedBindingVersion)) search.set('expectedBindingVersion', String(options.expectedBindingVersion));
     const query = search.toString();
     const path = query ? `/position?${query}` : '/position';
-    return requestJson(LOCATOR_API_BASE, path, { signal: options.signal });
+    return requestJson(LOCATOR_API_BASE, path, { signal: options.signal, headers: bindingOwnerHeaders() });
 };
 
 export const getEFOfficialMarks = (options: { expectedVersion?: number; signal?: AbortSignal } = {}): Promise<EFOfficialMarksResponse> => {
