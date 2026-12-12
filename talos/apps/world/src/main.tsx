@@ -8,7 +8,7 @@ import './preview.css';
 import { i18nInitPromise } from '@/locale';
 import { Preview } from './preview';
 import { Panel } from './panel';
-import { readLaunch } from './route';
+import type { Scenes } from './services/scene';
 
 const search = new URL(location.href).searchParams;
 const BenchmarkRoute =
@@ -21,48 +21,44 @@ const inspectRoute =
     BenchmarkRoute !== null ||
     (import.meta.env.DEV && search.get('planRoute') === 'nearest');
 
-const root = createRoot(document.getElementById('root')!);
-void i18nInitPromise.then(() => {
+export async function mount(scenes: Scenes) {
+    const root = createRoot(document.getElementById('root')!);
+    root.render(
+        <StrictMode>
+            <PanelProvider component={inspectRoute ? () => null : Panel}>
+                <ViewerApp
+                    filtersUrl={
+                        import.meta.env.VITE_WORLD_FILTERS_URL as
+                            | string
+                            | undefined
+                    }
+                    overlay={(viewer, panelRoot) => (
+                        <>
+                            <Preview
+                                viewer={viewer}
+                                scenes={scenes}
+                                panelRoot={panelRoot}
+                            />
+                            {BenchmarkRoute && (
+                                <Suspense fallback={null}>
+                                    <BenchmarkRoute
+                                        viewer={viewer}
+                                        panelRoot={panelRoot}
+                                    />
+                                </Suspense>
+                            )}
+                        </>
+                    )}
+                />
+            </PanelProvider>
+        </StrictMode>,
+    );
+    // The region menu subscribes to the locale store. Loading its labels and
+    // fonts can overlap WebGPU device allocation and pipeline compilation.
     try {
-        const launch = readLaunch(
-            new URL(location.href),
-            import.meta.env.VITE_WORLD_CATALOG_URL as string | undefined,
-        );
-        root.render(
-            <StrictMode>
-                <PanelProvider component={inspectRoute ? () => null : Panel}>
-                    <ViewerApp
-                        filtersUrl={
-                            import.meta.env.VITE_WORLD_FILTERS_URL as
-                                | string
-                                | undefined
-                        }
-                        overlay={(viewer, panelRoot) => (
-                            <>
-                                <Preview
-                                    viewer={viewer}
-                                    launch={launch}
-                                    panelRoot={panelRoot}
-                                />
-                                {BenchmarkRoute && (
-                                    <Suspense fallback={null}>
-                                        <BenchmarkRoute
-                                            viewer={viewer}
-                                            panelRoot={panelRoot}
-                                        />
-                                    </Suspense>
-                                )}
-                            </>
-                        )}
-                    />
-                </PanelProvider>
-            </StrictMode>,
-        );
+        await i18nInitPromise;
     } catch (error) {
-        root.render(
-            <main role='alert'>
-                {error instanceof Error ? error.message : String(error)}
-            </main>,
-        );
+        root.unmount();
+        throw error;
     }
-});
+}

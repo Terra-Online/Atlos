@@ -17,7 +17,8 @@
     "ink-road-collision.patch",
     "painting-bridge-supports.patch",
     "physical-pack.patch",
-    "rainbow-bridge-supports.patch"
+    "rainbow-bridge-supports.patch",
+    "web-preview.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

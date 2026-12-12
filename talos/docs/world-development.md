@@ -83,8 +83,33 @@ export RELEASE_ID=REPLACE_WITH_EXPORTED_RELEASE_ID
 node apps/noclip/packer/src/cli.ts oem-check "$DATA/releases/$RELEASE_ID"
 ```
 
-For preview alone, that verified release is enough. Route planning additionally
-needs build-bound inputs in `DATA/routing`:
+## Build a preview from a verified native release
+
+Keep the native archives immutable, especially when they share storage with
+OEM-Baker. The preview path hard-links the originals, including every BC texture
+level and the full geometry. It adds a smaller startup archive, progressive
+simulation groups, and completed-profile point views. Run it on the same
+filesystem as the originals. It needs no game install or route inputs.
+
+```sh
+cd "$NOCLIP"
+export NATIVE="$DATA/releases/$RELEASE_ID"
+export POSES="$LOCAL/poses/$RELEASE_ID"
+node apps/noclip/packer/src/cli.ts oem-views "$NATIVE" --preview \
+  --cache "$POSES" -o "$DATA/releases"
+```
+
+An interrupted bake resumes from its verified camera checkpoints. With
+`--scenes`, `--subregions` or `--points`, only the matching checkpoints are
+written. Parallel workers must own disjoint scene/subregion pairs. Run the
+unfiltered command once to assemble the release. Set `RELEASE_ID` to its new
+ID and run `oem-check` on that directory. Confirm the number of indexed points
+and views matches the source. A fallback camera can still have an obstruction.
+Configure World and its opener to use the same release.
+
+## Optional route inputs
+
+Route planning additionally needs build-bound inputs in `DATA/routing`.
 
 | File | Producer |
 | --- | --- |
@@ -204,7 +229,8 @@ alone cannot distinguish real scenery from temporary boxes. Compare distance,
 swap-chain frame intervals, transfer including cancelled requests and the
 post-flight download tail separately. HTTP totals include the Resource Timing
 estimate for worker responses missing from the page's CDP trace. Save each run
-in a different directory.
+in a different directory. Vite preview does not apply the Pages `_headers` policy.
+Check the deployed host separately for asset caching and byte-range support.
 
 ## Validate the changed boundary
 

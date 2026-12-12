@@ -92,6 +92,7 @@ it('puts game looks in Filters and keeps renderer controls in Display with the h
     const anySignal: unknown = expect.any(AbortSignal);
     expect(fetch).toHaveBeenCalledWith('/filter-library.json', {
         signal: anySignal,
+        priority: 'low',
     });
     expect(
         within(filters).getByRole('button', { name: 'Filters' }),

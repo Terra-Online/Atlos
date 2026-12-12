@@ -1,2 +1,13 @@
 <!doctype html>
-<html lang="en" data-theme="dark"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>World - Open Endfield Map</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
+<html lang="en" data-theme="dark">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <link rel="preload" as="fetch" crossorigin href="%VITE_WORLD_CATALOG_URL%" />
+        <title>World - Open Endfield Map</title>
+    </head>
+    <body>
+        <div id="root"></div>
+        <script type="module" src="/src/entry.ts"></script>
+    </body>
+</html>

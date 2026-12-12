@@ -26,6 +26,13 @@ For the standalone viewer, run `pnpm --filter @endfield/noclip-viewer dev` with 
 `NOCLIP_RELEASES` pointing to the retained local data. `WORLD_ROUTING_DIRECTORY` and `WORLD_GAME_CONFIG`
 configure route data and the private game configuration. Neither keys nor game content belong here.
 
+The `web-preview.patch` layer adds a [native preview transport](../../docs/world-development.md#build-a-preview-from-a-verified-native-release).
+`oem-views --preview` preserves scene generations and the original meshes and
+texels. Each preview catalog pins the decoded core and boot archive digests.
+First-view hints share normal archive ranges and GPU residency. Serve Brotli with
+`Vary: Accept-Encoding` for whole startup and JSON files. Ranges always address
+the unencoded shard representation.
+
 ## updating
 
 The current pin uses noclip major package format v2. Pre-v2 archives require a repack.

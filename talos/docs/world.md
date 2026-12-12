@@ -63,6 +63,8 @@ Bind both domains to the World Pages project before setting their DNS records; s
 The project config is `apps/world/wrangler.toml`; see
 [Pages Wrangler configuration](https://developers.cloudflare.com/pages/functions/wrangler-configuration/).
 The static SPA fallback serves point-token paths. Keep opener communication enabled.
+World reserves `/assets/` for content-hashed build output, including font shards.
+Pages can reuse these files across visits for a year. Keep mutable entry files outside that prefix.
 
 Scene archives, companions and baked views remain in the existing R2/CDN immutable release namespace.
 Apply the renderer repository's R2 CORS configuration including the World origins when publishing
@@ -124,7 +126,7 @@ heading follow each display frame independently of the lower-frequency terrain s
 World persists one latest view in `localStorage["world-view"]`, with an internal `version: 1`.
 It contains the public route, release/scene/level/floor, camera position/orientation/FOV, movement
 speed and portable display options. It is separate from shared map preferences and the renderer's
-`noclip-point-view-v3:*` algorithm cache; neither is migrated or overwritten. Scene environment
+`noclip-point-view-v7:*` algorithm cache. Neither is migrated or overwritten. Scene environment
 IDs and story overrides are intentionally excluded. Matching routes/releases resume the saved
 camera after loading (including a scene reached by roaming); other links use their own target
 framing while keeping lens, speed and display preferences. Release changes invalidate only the

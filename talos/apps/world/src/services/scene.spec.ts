@@ -1,0 +1,164 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { createScenes } from './scene';
+
+const launch = {
+    catalog: 'https://data.test/releases/test/index.json',
+    point: '1',
+    region: 'Valley_4',
+    subregion: 'VL_1',
+};
+const catalog = {
+    format: 'oem-noclip',
+    version: 1,
+    release: 'test',
+    source: { buildGuid: 'build', contentHash: 'content' },
+    packages: {
+        map01: { path: 'map01/', generation: 'a'.repeat(32), version: 2 },
+        map02: { path: 'map02/', generation: 'b'.repeat(32), version: 2 },
+    },
+    files: { VL_1: 'points.json' },
+    pointIndex: { '1': 'VL_1', '2': 'VL_1' },
+    pointScenes: { '1': 'map01', '2': 'map02' },
+};
+const companion = {
+    version: 1,
+    release: catalog.release,
+    controls: [],
+    missions: [],
+    labels: {},
+    points: ['map01', 'map02'].map((scene, index) => ({
+        id: String(index + 1),
+        scene,
+        level: 'level',
+        region: launch.region,
+        subregion: launch.subregion,
+        tier: 0,
+        position: [1, 2, 3],
+        condition: null,
+        locks: [],
+        unknown: [],
+        presets: [{ id: 'a', label: 'A', satisfies: true, picks: {} }],
+    })),
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('loads the core before the companion arrives and reuses it for the opener and viewer', async () => {
+    const pending = Promise.withResolvers<Response>();
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', (input: string) => {
+        requests.push(input);
+        if (input.endsWith('index.json')) return Response.json(catalog);
+        if (input.endsWith('points.json')) return pending.promise;
+        return new Response('data');
+    });
+    const scenes = createScenes(launch);
+    const warmup = scenes.start(scenes.initial);
+    const core = 'https://data.test/releases/test/map01/core.czar';
+    await vi.waitFor(() => expect(requests).toContain(core));
+    const chosen = scenes.start({ point: '1' });
+    pending.resolve(Response.json(companion));
+    expect(await warmup.ready).toBeNull();
+    const result = await chosen.ready;
+    expect(result?.target.scene).toBe('map01');
+    const bytes = await result?.source.readFile('core.czar');
+    expect(new TextDecoder().decode(bytes)).toBe('data');
+    expect(requests).toHaveLength(3);
+});
+
+it('aborts an obsolete core on a scene switch and recovers after a failed read', async () => {
+    const started = Promise.withResolvers<AbortSignal>();
+    let retry = false;
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+        if (input.endsWith('index.json')) return Response.json(catalog);
+        if (input.endsWith('points.json')) return Response.json(companion);
+        if (input.includes('map01/')) {
+            const signal = init.signal!;
+            started.resolve(signal);
+            return new Promise((_resolve, reject) =>
+                signal.addEventListener('abort', () =>
+                    reject(new DOMException('Cancelled', 'AbortError')),
+                ),
+            );
+        }
+        if (!retry) return new Response(null, { status: 503 });
+        return new Response('data');
+    });
+    const scenes = createScenes(launch);
+    scenes.start(scenes.initial);
+    const signal = await started.promise;
+    await expect(scenes.start({ point: '2' }).ready).rejects.toThrow('503');
+    expect(signal.aborted).toBe(true);
+    retry = true;
+    const result = await scenes.start({ point: '2' }).ready;
+    expect(result?.target.scene).toBe('map02');
+});
+
+it('resolves older releases from their companion and rejects stale navigation', async () => {
+    let stale = true;
+    vi.stubGlobal('fetch', (input: string) => {
+        if (input.endsWith('index.json'))
+            return Response.json({
+                ...catalog,
+                pointScenes: undefined,
+                navigation: 'navigation.json',
+            });
+        if (input.endsWith('navigation.json'))
+            return Response.json({
+                version: 1,
+                source: catalog.source,
+                release: stale ? 'wrong' : catalog.release,
+                generations: { map01: 'a'.repeat(32), map02: 'b'.repeat(32) },
+                routes: [],
+            });
+        if (input.endsWith('points.json')) return Response.json(companion);
+        return new Response('data');
+    });
+    const scenes = createScenes(launch);
+    await expect(scenes.start(scenes.initial).ready).rejects.toThrow(
+        'navigation does not match',
+    );
+    stale = false;
+    const result = await scenes.start({ point: '2' }).ready;
+    expect(result?.source.label).toBe('https://data.test/releases/test/map02/');
+});
+
+it('cancels a slow partition without restarting the same core on a new point', async () => {
+    const pending = Promise.withResolvers<AbortSignal>();
+    let cores = 0;
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+        if (input.endsWith('index.json'))
+            return Response.json({
+                ...catalog,
+                files: { ...catalog.files, WL_1: 'other.json' },
+                pointIndex: { ...catalog.pointIndex, '3': 'WL_1' },
+                pointScenes: { ...catalog.pointScenes, '3': 'map01' },
+            });
+        if (input.endsWith('points.json')) {
+            const signal = init.signal!;
+            pending.resolve(signal);
+            return new Promise((_resolve, reject) =>
+                signal.addEventListener('abort', () =>
+                    reject(new DOMException('Cancelled', 'AbortError')),
+                ),
+            );
+        }
+        if (input.endsWith('other.json'))
+            return Response.json({
+                ...companion,
+                points: [
+                    { ...companion.points[0], id: '3', subregion: 'WL_1' },
+                ],
+            });
+        cores++;
+        return new Response('data');
+    });
+    const scenes = createScenes(launch);
+    const previous = scenes.start(scenes.initial);
+    const signal = await pending.promise;
+    const next = scenes.start({ point: '3' });
+    await expect(previous.ready).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signal.aborted).toBe(true);
+    expect((await next.ready)?.target.id).toBe('3');
+    expect(cores).toBe(1);
+});

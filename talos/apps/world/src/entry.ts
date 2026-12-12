@@ -1,0 +1,34 @@
+import favicon from '../../../public/favicon.svg?url';
+import { readLaunch } from './route';
+import { createScenes } from './services/scene';
+
+// World has its own Vite root. Bundle the shared map icon for both dev and preview.
+const icon = document.createElement('link');
+icon.rel = 'icon';
+icon.href = favicon;
+document.head.append(icon);
+
+// Start release I/O while the renderer, locale and GPU initialize. Keep the
+// entry independent of the React/WebGPU graph so its download cannot block us.
+async function boot() {
+    const launch = readLaunch(
+        new URL(location.href),
+        import.meta.env.VITE_WORLD_CATALOG_URL as string | undefined,
+    );
+    const scenes = createScenes(launch);
+    if ('gpu' in navigator) scenes.start(scenes.initial);
+    try {
+        const { mount } = await import('./main');
+        await mount(scenes);
+    } catch (error) {
+        scenes.stop();
+        throw error;
+    }
+}
+
+void boot().catch((error: unknown) => {
+    const alert = document.createElement('main');
+    alert.setAttribute('role', 'alert');
+    alert.textContent = error instanceof Error ? error.message : String(error);
+    document.getElementById('root')?.replaceChildren(alert);
+});

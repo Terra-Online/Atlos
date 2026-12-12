@@ -105,7 +105,7 @@ export function createTransport(
                         ? 'routing'
                         : url.endsWith('.json')
                           ? 'catalogue'
-                          : url.endsWith('/core.czar')
+                          : url.endsWith('/core.czar') || url.endsWith('/boot.czar')
                             ? 'scene-core'
                             : content.length
                               ? Array.from(

@@ -1,20 +1,206 @@
 import { transport } from './transport';
+import {
+    isNavigation,
+    matchesNavigation,
+    type Navigation,
+} from '@endfield/noclip-format/navigation';
+import {
+    isCatalog,
+    isCompanion,
+    type Catalog,
+    type Companion,
+} from '@endfield/noclip-format/oem';
 import { openTraversalPicks } from '@endfield/noclip-format/story';
-import { httpSource, type Viewer } from '@endfield/noclip-viewer/host';
+import type { Viewer } from '@endfield/noclip-viewer/host';
+import {
+    httpSource,
+    preloadPackage,
+    type PackageSource,
+} from '@endfield/noclip-viewer/package-source';
+import type { Destination } from '../navigation';
+import type { Launch } from '../route';
 
-export const scenes = {
-    async json(url: string | URL, signal?: AbortSignal): Promise<unknown> {
-        const response = await transport.fetch('scene', url, { signal });
-        if (!response.ok)
-            throw new Error(`Scene data: HTTP ${response.status}`);
-        return response.json();
-    },
-    package(url: string) {
-        return httpSource(url, (input, init, range) => {
-            return transport.fetch('scene', input, init, range?.content);
+export type SceneRequest =
+    | { point: string }
+    | { region: string; subregion: string }
+    | { stream: Destination };
+
+async function read(url: URL, signal: AbortSignal): Promise<unknown> {
+    const response = await transport.fetch('scene', url, { signal });
+    if (!response.ok) throw new Error(`Scene data: HTTP ${response.status}`);
+    return response.json();
+}
+
+// The URL, the opener and StrictMode can all ask for the same bytes. A newer
+// selection reuses matching work and releases requests for a different asset.
+function currentAsset<T>() {
+    let current:
+        | { key: string; abort: AbortController; ready: Promise<T> }
+        | undefined;
+    const clear = () => {
+        current?.abort.abort();
+        current = undefined;
+    };
+    return {
+        clear,
+        get(key: string, load: (signal: AbortSignal) => Promise<T>) {
+            if (current?.key === key) return current.ready;
+            clear();
+            const abort = new AbortController();
+            const ready = load(abort.signal);
+            current = { key, abort, ready };
+            void ready.catch(() => {
+                if (current?.ready === ready) current = undefined;
+            });
+            return ready;
+        },
+    };
+}
+
+/** One immutable release per World window. Only retain the current core. */
+export function createScenes(launch: Launch) {
+    const initial: SceneRequest = launch.point
+        ? { point: launch.point }
+        : { region: launch.region, subregion: launch.subregion };
+    const index = currentAsset<Catalog>();
+    const navigation = currentAsset<Navigation>();
+    const partitionFile = currentAsset<Companion>();
+    const core = currentAsset<PackageSource>();
+    const companions = new Map<string, Companion>();
+    let revision = 0;
+
+    const getCatalog = async (signal: AbortSignal) => {
+        const value = await read(new URL(launch.catalog), signal);
+        if (!isCatalog(value)) throw new Error('OEM release mismatch');
+        return value;
+    };
+
+    const getNavigation = (catalog: Catalog) => {
+        const file = catalog.navigation;
+        if (!file) return null;
+        return navigation.get(file, async (signal) => {
+            const data = await read(new URL(file, launch.catalog), signal);
+            if (!isNavigation(data) || !matchesNavigation(data, catalog))
+                throw new Error('navigation does not match OEM release');
+            return data;
         });
-    },
-};
+    };
+
+    const companionFor = (catalog: Catalog, file: string) => {
+        return partitionFile.get(file, async (signal) => {
+            const cached = companions.get(file);
+            if (cached) return cached;
+            const value = await read(new URL(file, launch.catalog), signal);
+            signal.throwIfAborted();
+            if (!isCompanion(value) || value.release !== catalog.release)
+                throw new Error('OEM companion mismatch');
+            companions.set(file, value);
+            return value;
+        });
+    };
+
+    const prepareCore = (catalog: Catalog, scene: string) =>
+        core.get(scene, async (signal) => {
+            const pack = catalog.packages[scene];
+            const source = httpSource(
+                new URL(pack.path, launch.catalog).href,
+                (input, init, range) =>
+                    transport.fetch('scene', input, init, range?.content),
+                pack,
+            );
+            return preloadPackage(source, signal);
+        });
+
+    const select = async (request: SceneRequest, id: number) => {
+        const catalog = await index.get(launch.catalog, getCatalog);
+        if (id !== revision) return null;
+        const partition =
+            'point' in request
+                ? catalog.pointIndex[request.point]
+                : 'stream' in request
+                  ? request.stream.route.subregion
+                  : request.subregion;
+        if (!Object.hasOwn(catalog.files, partition))
+            throw new Error('point is not in this OEM release');
+        const file = catalog.files[partition];
+        // Only the companion can authorize a point. A scene hint avoids a
+        // network round trip, but may be absent in an older catalog.
+        const hint =
+            'point' in request
+                ? catalog.pointScenes?.[request.point]
+                : undefined;
+        const early =
+            hint && Object.hasOwn(catalog.packages, hint)
+                ? prepareCore(catalog, hint)
+                : undefined;
+        const [companion, routes] = await Promise.all([
+            companionFor(catalog, file),
+            getNavigation(catalog),
+        ]);
+        if (id !== revision) return null;
+        const target =
+            ('stream' in request
+                ? companion.points.find(
+                      (p) =>
+                          p.scene === request.stream.route.scene &&
+                          p.level === request.stream.route.level &&
+                          p.tier === request.stream.tier,
+                  )
+                : undefined) ??
+            companion.points.find((p) =>
+                'point' in request
+                    ? p.id === request.point
+                    : 'stream' in request
+                      ? p.scene === request.stream.route.scene &&
+                        p.level === request.stream.route.level
+                      : p.subregion === request.subregion &&
+                        (!request.region || p.region === request.region),
+            );
+        if (!target || !Object.hasOwn(catalog.packages, target.scene))
+            throw new Error('point has no scene package');
+        const source = await (early && hint === target.scene
+            ? early
+            : prepareCore(catalog, target.scene));
+        if (id !== revision) return null;
+        return {
+            catalog,
+            navigation: routes,
+            companion,
+            target,
+            pack: catalog.packages[target.scene],
+            source,
+        };
+    };
+
+    return {
+        initial,
+        start(request: SceneRequest) {
+            const id = ++revision;
+            const ready = select(request, id);
+            // A superseded selection may never reach the serialized viewer.
+            // Keep its rejection observed while allowing the current caller to report it.
+            void ready.catch(() => {
+                if (id === revision) core.clear();
+            });
+            return { request, ready };
+        },
+        stop() {
+            // StrictMode remounts synchronously with a new selection.
+            const id = revision;
+            queueMicrotask(() => {
+                if (id !== revision) return;
+                revision++;
+                core.clear();
+                index.clear();
+                navigation.clear();
+                partitionFile.clear();
+                companions.clear();
+            });
+        },
+    };
+}
+
+export type Scenes = ReturnType<typeof createScenes>;
 
 export function sceneReference(viewer: Viewer): {
     generation: string;
