@@ -8448,7 +8448,7 @@ index 8d4f3bc..f0976f0 100644
  			}),
  		);
 diff --git a/apps/noclip/viewer/src/render/textures/texture-store.ts b/apps/noclip/viewer/src/render/textures/texture-store.ts
-index fd89e37..aa0cfe5 100644
+index fd89e37..460a282 100644
 --- a/apps/noclip/viewer/src/render/textures/texture-store.ts
 +++ b/apps/noclip/viewer/src/render/textures/texture-store.ts
 @@ -4,7 +4,7 @@ import { type ReadyTexture, TEXTURE_FORMATS, textureLevelLayout } from '@endfiel
@@ -8537,7 +8537,34 @@ index fd89e37..aa0cfe5 100644
  				// integrate any even finer pieces that were already waiting above the jumped piece
  				const ready: Uint8Array<ArrayBuffer>[] = [];
  				for (let index = state.integrated; ; index++) {
-@@ -449,8 +494,16 @@ export class TextureStore {
+@@ -277,6 +322,26 @@ export class TextureStore {
+ 		return this.#states.get(id)?.waiting.has(index) ?? false;
+ 	}
+ 
++	/**
++	 * @param blob candidate large detail piece
++	 * @returns the coarse anchor only if the finest level can be removed
++	 *   without invalidating another piece or interrupting an upgrade
++	 */
++	coarseAnchor(blob: number): number | null {
++		const refs = this.#pieces.get(blob);
++		if (refs?.length !== 1) {
++			return null;
++		}
++		const { texture, index } = refs[0];
++		if (!index || this.#integrated[texture] !== index + 1) {
++			return null;
++		}
++		const state = this.#states.get(texture);
++		return state && !state.waiting.size && state.residentPieces.has(index - 1)
++			? state.entry.pieces[0].blob
++			: null;
++	}
++
+ 	/**
+ 	 * forgets a piece; the texture shrinks to the levels coarser than it before its next use.
+ 	 *
+@@ -449,8 +514,16 @@ export class TextureStore {
  		return bytes;
  	}
  
@@ -8556,7 +8583,7 @@ index fd89e37..aa0cfe5 100644
  		const piece = state.entry.pieces[pieceIndex];
  		const top = piece.firstLevel;
  		const gapLevels = state.top - top;
-@@ -460,8 +513,9 @@ export class TextureStore {
+@@ -460,8 +533,9 @@ export class TextureStore {
  			return;
  		}
  		const topLayout = textureLevelLayout(state.entry, top);
@@ -10405,7 +10432,7 @@ index 1e48eda..7a9dfeb 100644
  		return patch;
  	}
 diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
-index 44dc1f1..a64db10 100644
+index 44dc1f1..95c23a0 100644
 --- a/apps/noclip/viewer/src/streaming/stream-manager.ts
 +++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
 @@ -1,5 +1,6 @@
@@ -10471,7 +10498,18 @@ index 44dc1f1..a64db10 100644
   * always evict before their coarse tail: evicting a tail forces `TextureStore` to drop all finer levels and
   * re-download them on next view
   */
-@@ -137,8 +149,7 @@ const evictAge = (item: ContentItem): number => {
+@@ -131,14 +143,18 @@ const EVICT_HEADROOM = 0.9;
+ const FAST_EVICT_AGE = 30;
+ /** time a frame spends releasing evicted blobs at most, ms, preventing multi-thousand-item eviction hitches */
+ const EVICT_MS = 1.5;
++// Reclaim just the large, unused levels during extended travel. Smaller
++// levels save little per texture recreation and are valuable on a reversal.
++const LARGE_MIP_BYTES = 512 * 1024;
++const COLD_FRAMES = 600;
++const TRIM_INTERVAL = 6;
+ 
+ /** @returns effective eviction age of `item` (lower evicts first) */
+ const evictAge = (item: ContentItem): number => {
  	if (item.kind !== BlobKind.Texture) {
  		return item.usedFrame + NON_TEXTURE_EVICT_BIAS;
  	}
@@ -10481,7 +10519,7 @@ index 44dc1f1..a64db10 100644
  };
  
  /** one request: ranges of one archive, each covering the blobs of a coalesced read */
-@@ -171,6 +182,8 @@ interface ShardRange {
+@@ -171,6 +187,8 @@ interface ShardRange {
  
  /** owns every {@link ContentItem} and drives fetch → decode → upload → evict */
  export class StreamManager {
@@ -10490,7 +10528,7 @@ index 44dc1f1..a64db10 100644
  	readonly options: StreamOptions;
  	readonly stats: StreamStats = {
  		queued: 0,
-@@ -207,7 +220,14 @@ export class StreamManager {
+@@ -207,9 +225,19 @@ export class StreamManager {
  	/** the queue's blobs and priorities as {@link #dispatch} hands them to the coalescer, reused */
  	#queuedBlobs: number[] = [];
  	#queuedPriorities = new Float64Array(0);
@@ -10505,8 +10543,13 @@ index 44dc1f1..a64db10 100644
 +		this.#items[blob]?.state === 'queued' && (!this.#firstView || this.#firstView.blobs.has(blob));
  	/** the ready, unpinned items: what eviction picks from */
  	#evictable = new Set<ContentItem>();
++	// Restrict opportunistic scans to large texture levels from a cacheable archive.
++	#largeMips = new Set<ContentItem>();
++	#cacheAvailable = false;
  	/** queued shard blobs */
-@@ -224,7 +244,7 @@ export class StreamManager {
+ 	#queued = new Set<ContentItem>();
+ 	/** queued core blobs, read from memory without a request slot */
+@@ -224,7 +252,7 @@ export class StreamManager {
  	#uploads: ContentItem[] = [];
  	/** the uploads a frame deferred, reused */
  	#deferred: ContentItem[] = [];
@@ -10515,7 +10558,7 @@ index 44dc1f1..a64db10 100644
  	/** cancels the decodes still queued in the pool when the stream is destroyed */
  	#decodes = new AbortController();
  	/** core reads and decodes under way */
-@@ -261,8 +281,10 @@ export class StreamManager {
+@@ -261,8 +289,10 @@ export class StreamManager {
  		this.#created = new Int32Array(pkg.blobs.length);
  		this.#ranges = Array.from({ length: pkg.blobs.length });
  		this.#archiveKeys = pkg.manifest.archives.map(({ name }) => pkg.source.archiveCacheKey?.(name) ?? null);
@@ -10528,7 +10571,7 @@ index 44dc1f1..a64db10 100644
  		);
  	}
  
-@@ -273,19 +295,90 @@ export class StreamManager {
+@@ -273,19 +303,90 @@ export class StreamManager {
  	 * {@link version} would change nothing
  	 */
  	get idle(): boolean {
@@ -10625,7 +10668,67 @@ index 44dc1f1..a64db10 100644
  	}
  
  	/**
-@@ -478,6 +571,8 @@ export class StreamManager {
+@@ -353,6 +454,7 @@ export class StreamManager {
+ 			const item = this.#item(blob);
+ 			item.pinned = true;
+ 			this.#evictable.delete(item);
++			this.#largeMips.delete(item);
+ 			item.priority = Infinity;
+ 			item.wantedFrame = Infinity;
+ 			if (item.state === 'idle') {
+@@ -361,15 +463,42 @@ export class StreamManager {
+ 		}
+ 	}
+ 
++	// Leave headroom for a fast turn by retiring at most one large, cold
++	// level per interval. Keep the entire texture if even its coarse part
++	// was used recently, and never remove its tail or an intermediate mip.
++	#trimCold(textures: Pick<TextureStore, 'coarseAnchor'>): void {
++		if (this.#frame % TRIM_INTERVAL !== 0 || !this.visibility.cruising || this.#saturated ||
++			this.stats.residentBytes < this.options.budgetBytes * 2 / 3) {
++			return;
++		}
++		const cutoff = this.#frame - COLD_FRAMES;
++		let best: ContentItem | null = null;
++		for (const item of this.#largeMips) {
++			if (item.usedFrame >= cutoff || (best && item.usedFrame >= best.usedFrame)) {
++				continue;
++			}
++			const anchor = textures.coarseAnchor(item.blob);
++			if (anchor !== null && (this.#items[anchor]?.usedFrame ?? Infinity) < cutoff) {
++				best = item;
++			}
++		}
++		if (best) {
++			this.#release(best);
++		}
++	}
++
+ 	/**
+ 	 * after the traversal: drops stale requests, starts new ones, uploads decoded content within the frame's
+ 	 * budget, and evicts down to the memory budget.
++	 *
++	 * @param textures checks the continuity of cold mip chains
+ 	 */
+-	update(): void {
++	update(textures: Pick<TextureStore, 'coarseAnchor'>): void {
+ 		this.#cancelStale();
+ 		this.#dispatch();
+ 		this.#startDecodes();
+ 		this.#upload();
++		this.#trimCold(textures);
+ 		this.#evict(this.options.budgetBytes);
+ 		const stats = this.stats;
+ 		stats.queued = this.#queued.size + this.#queuedCore.size;
+@@ -465,6 +594,7 @@ export class StreamManager {
+ 		this.#items = [];
+ 		this.#ranges = [];
+ 		this.#evictable.clear();
++		this.#largeMips.clear();
+ 	}
+ 
+ 	// #endregion
+@@ -478,6 +608,8 @@ export class StreamManager {
  			item = {
  				blob,
  				kind: record.kind,
@@ -10634,7 +10737,7 @@ index 44dc1f1..a64db10 100644
  				archive: record.archive,
  				state: 'idle',
  				pinned: false,
-@@ -518,15 +613,62 @@ export class StreamManager {
+@@ -518,15 +650,62 @@ export class StreamManager {
  	#cancelStale(): void {
  		this.#dequeue(this.#queued, { unpinned: false });
  		this.#dequeue(this.#queuedCore, { unpinned: false });
@@ -10699,7 +10802,7 @@ index 44dc1f1..a64db10 100644
  		if (this.stats.packageChanged) {
  			// every shard read would hit the wrong bytes; resident content stays drawn
  			for (const item of this.#queued) {
-@@ -550,6 +692,17 @@ export class StreamManager {
+@@ -550,6 +729,17 @@ export class StreamManager {
  			return;
  		}
  
@@ -10717,7 +10820,7 @@ index 44dc1f1..a64db10 100644
  		const n = this.#queued.size;
  		if (this.#queuedPriorities.length < n) {
  			this.#queuedPriorities = new Float64Array(Math.max(n, this.#queuedPriorities.length * 2));
-@@ -558,9 +711,15 @@ export class StreamManager {
+@@ -558,9 +748,15 @@ export class StreamManager {
  		const priorities = this.#queuedPriorities;
  		blobs.length = 0;
  		for (const item of this.#queued) {
@@ -10733,7 +10836,7 @@ index 44dc1f1..a64db10 100644
  		const slots = this.options.maxRequests - this.#inFlight.size;
  		const reads = this.#coalescer.reads(blobs, priorities, this.#isQueued, slots * REQUEST_RANGES);
  		// the reads come most wanted first. each joins the request open on its archive, or opens one while a
-@@ -569,16 +728,24 @@ export class StreamManager {
+@@ -569,16 +765,24 @@ export class StreamManager {
  		const requests: RangeRequest[] = [];
  		let undecoded = this.#fetched.size + this.#fetching;
  		for (const read of reads) {
@@ -10760,7 +10863,7 @@ index 44dc1f1..a64db10 100644
  			) {
  				if (requests.length >= slots) {
  					continue;
-@@ -596,6 +763,7 @@ export class StreamManager {
+@@ -596,6 +800,7 @@ export class StreamManager {
  			}
  			request.reads.push({ start: read.start, end: read.end, members });
  			request.bytes += bytes;
@@ -10768,7 +10871,15 @@ index 44dc1f1..a64db10 100644
  			undecoded += members.length;
  		}
  		for (const request of requests) {
-@@ -641,20 +809,22 @@ export class StreamManager {
+@@ -634,6 +839,7 @@ export class StreamManager {
+ 			this.#blobCache ??= openBlobCache();
+ 			const cache = await this.#blobCache;
+ 			if (cache !== null) {
++				this.#cacheAvailable = true;
+ 				return readBlobRanges({ cache, archive: shard.cacheKey, ranges, signal, fetchRanges });
+ 			}
+ 		}
+@@ -641,20 +847,22 @@ export class StreamManager {
  	}
  
  	/** reads an archive's ranges in one request */
@@ -10795,7 +10906,18 @@ index 44dc1f1..a64db10 100644
  					const range = this.#shardRange(item.blob);
  					return { kind: RESIDENT_KINDS[item.kind] ?? 'other', bytes: range.end - range.start };
  				}),
-@@ -933,7 +1103,7 @@ export class StreamManager {
+@@ -870,6 +1078,10 @@ export class StreamManager {
+ 			item.usedFrame = this.#frame;
+ 			if (!item.pinned) {
+ 				this.#evictable.add(item);
++				if (item.kind === BlobKind.Texture && resident.bytes >= LARGE_MIP_BYTES &&
++					this.#cacheAvailable && this.#archiveKeys[item.archive] !== null) {
++					this.#largeMips.add(item);
++				}
+ 			}
+ 			this.#count(item, resident.bytes);
+ 			uploaded += resident.bytes;
+@@ -933,7 +1145,7 @@ export class StreamManager {
  		for (const item of this.#evictable) {
  			if (item.kind === BlobKind.Texture && item.usedFrame < cutoff) {
  				const bytes = item.resident?.bytes ?? 0;
@@ -10804,12 +10926,20 @@ index 44dc1f1..a64db10 100644
  					candidates.push(item);
  					fineBytes += bytes;
  				}
+@@ -986,6 +1198,7 @@ export class StreamManager {
+ 		releaseResident(this.#handlers, resident.kind, item.blob, resident);
+ 		this.#count(item, -resident.bytes);
+ 		this.#evictable.delete(item);
++		this.#largeMips.delete(item);
+ 		item.resident = null;
+ 		item.state = 'idle';
+ 		this.#readyFlags[item.blob] = 0;
 diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
 new file mode 100644
-index 0000000..fb7d1b6
+index 0000000..a774e98
 --- /dev/null
 +++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,217 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
 +
@@ -10949,6 +11079,9 @@ index 0000000..fb7d1b6
 +	visibility.update(camera, depth, false, 510, undefined, 3);
 +	assert.ok(visibility.hidden(100, 0, 60, 1));
 +	assert.ok(visibility.reviewMips(mips, 520));
++	visibility.invalidate();
++	visibility.update(camera, depth, false, 530, undefined, 3);
++	assert.ok(visibility.hidden(100, 0, 60, 1));
 +	visibility.invalidate(550);
 +	visibility.update(camera, depth, false, 560, undefined, 3);
 +	assert.equal(visibility.hidden(100, 0, 60, 1), false);
@@ -11026,10 +11159,10 @@ index 0000000..fb7d1b6
 +});
 diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
 new file mode 100644
-index 0000000..7089db8
+index 0000000..e5c661f
 --- /dev/null
 +++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
-@@ -0,0 +1,477 @@
+@@ -0,0 +1,480 @@
 +import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import type { DepthSample } from '../render/meshes/depth-pyramid.ts';
@@ -11095,10 +11228,13 @@ index 0000000..7089db8
 +	/**
 +	 * A resize or a visibility option can expose a resident mesh without
 +	 * changing the camera or streaming any geometry.
-+	 * @param now time after which depth and footprint reports are valid
++	 * @param now discard depth captured before this instant when geometry or the viewport changed
 +	 */
-+	invalidate(now: number): void {
++	invalidate(now?: number): void {
 +		this.#revision = -1;
++		if (now === undefined) {
++			return;
++		}
 +		this.#depthAfter = now;
 +		this.#sample = null;
 +		this.#hasReceivers = false;
@@ -12192,7 +12328,7 @@ index 2ea904a..3f85485 100644
  	for (const { slot, id } of FRAME_TEXTURES) {
  		targets.bindings.set(slot, whole(id(environment), '2d')?.binding?.view ?? null);
 diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
-index 3bfb14f..0595b6a 100644
+index 3bfb14f..33a4530 100644
 --- a/apps/noclip/viewer/src/viewer/traversal.ts
 +++ b/apps/noclip/viewer/src/viewer/traversal.ts
 @@ -106,6 +106,21 @@ export class Traversal {
@@ -12259,7 +12395,7 @@ index 3bfb14f..0595b6a 100644
  		const windNoise =
  			windNoiseId === null
  				? null
-@@ -236,7 +261,9 @@ export class Traversal {
+@@ -236,10 +261,12 @@ export class Traversal {
  			water.clear();
  		}
  		times.span('sky, water');
@@ -12269,9 +12405,13 @@ index 3bfb14f..0595b6a 100644
 +		}
  		beginUploadBatch(renderer.device);
  		try {
- 			stream.update();
+-			stream.update();
++			stream.update(scene.textures);
+ 			this.textureReduction.update(stream, input.index, stream.options.budgetBytes);
+ 			scene.textures.commit();
+ 		} finally {
 diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
-index 80de53b..b8fd6b2 100644
+index 80de53b..30943b9 100644
 --- a/apps/noclip/viewer/src/viewer/viewer.ts
 +++ b/apps/noclip/viewer/src/viewer/viewer.ts
 @@ -141,8 +141,27 @@ export class Viewer {
@@ -12423,17 +12563,19 @@ index 80de53b..b8fd6b2 100644
  		this.#times.begin();
  		this.#flushOptionChanges();
  		const renderer = this.#renderer;
-@@ -1024,6 +1061,9 @@ export class Viewer {
+@@ -1024,6 +1061,11 @@ export class Viewer {
  		// pipeline variants compile on first use (stencil effects), and draw once ready
  		const compiled = renderer.pipelines.size !== this.#seenPipelines;
  		this.#seenPipelines = renderer.pipelines.size;
 +		if (resized || compiled) {
-+			scene?.stream.visibility.invalidate(performance.now());
++			// A new pipeline needs another material review, but its appearance
++			// does not remove existing occluders or change the projection.
++			scene?.stream.visibility.invalidate(resized ? performance.now() : undefined);
 +		}
  		const look = this.#environment.look;
  		const weatherAnimated =
  			options.weather &&
-@@ -1037,6 +1077,7 @@ export class Viewer {
+@@ -1037,6 +1079,7 @@ export class Viewer {
  				(look.snow !== null && look.snow.enable && look.snow.intensity > 0));
  		const changed =
  			this.#dirty ||
@@ -12441,7 +12583,7 @@ index 80de53b..b8fd6b2 100644
  			moved ||
  			watered ||
  			resized ||
-@@ -1062,6 +1103,7 @@ export class Viewer {
+@@ -1062,6 +1105,7 @@ export class Viewer {
  		const render =
  			changed ||
  			settling ||
@@ -12449,7 +12591,7 @@ index 80de53b..b8fd6b2 100644
  			adapting ||
  			(options.animate && (this.#animatedOverlays.size > 0 || renderer.post.photoEffectsActive));
  		if (render && options.animate) {
-@@ -1127,7 +1169,7 @@ export class Viewer {
+@@ -1127,7 +1171,7 @@ export class Viewer {
  				overlays: this.#overlays,
  			});
  			this.#frameQueue.submitted(this.#gfx.device.queue);
@@ -12458,7 +12600,7 @@ index 80de53b..b8fd6b2 100644
  		}
  		if (render || traverse) {
  			this.#times.worked();
-@@ -1137,11 +1179,12 @@ export class Viewer {
+@@ -1137,11 +1181,12 @@ export class Viewer {
  			this.#lastStats = time;
  			this.#publishStats();
  		}
