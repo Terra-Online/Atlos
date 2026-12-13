@@ -37,7 +37,10 @@ An explicit [colour layer](../../docs/world-development.md#optional-avif-base-co
 can replace selected sRGB maps at delivery time. The optional compact profile
 also covers cutouts, decals and sky colour. Lean uses lower initial quality
 and strips unused alpha on plain opaque base-only materials. All profiles
-preserve geometry, normal maps and active alpha channels.
+preserve geometry, normal maps and active alpha channels when used alone.
+The separate experimental [material and reflection layers](../../docs/world-development.md#optional-avif-material-and-reflection-layers)
+can deliver selected linear material maps, terrain normals and complete
+HDR cubemap sets while leaving base colours native. These switches are opt-in.
 The native release remains independently usable. Never use the older experimental
 whole-package optimizer to prepare this layer.
 
