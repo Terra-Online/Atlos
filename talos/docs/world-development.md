@@ -167,11 +167,12 @@ Use the Python environment above and new output directories for each build.
 
 ```sh
 cd "$NOCLIP"
-export SURFACES="$LOCAL/surfaces/$RELEASE_ID"
+export PROFILE=planes
+export SURFACES="$LOCAL/surfaces/$RELEASE_ID/$PROFILE"
 export PROBES="$LOCAL/probes/$RELEASE_ID"
 for scene in map01 map02 base01_lv001 indie_dg005 indie_dg007 indie_dg016 dung01_wrdg001; do
   PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-colours.ts \
-    "$NATIVE/packages/$scene" "$SURFACES/$scene" surfaces || break
+    "$NATIVE/packages/$scene" "$SURFACES/$scene" "$PROFILE" || break
   PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-probes.ts \
     "$NATIVE/packages/$scene" "$PROBES/$scene" || break
 done
@@ -179,20 +180,30 @@ node apps/noclip/packer/src/cli.ts oem-views "$NATIVE" --preview \
   --surfaces "$SURFACES" --probes "$PROBES" --cache "$POSES" -o "$DATA/releases"
 ```
 
-Run `oem-check` on the resulting release. The material layer stores four
-independent planes for eligible linear BC7 normals and masks on opaque or
-cutout Lit materials. It preserves constant planes exactly. It tries Q60
-then Q76 per plane and rejects textures saving less than 35% or exceeding
-MSE 36 on any plane of a level of at least 4096 pixels. Smaller levels
-are included in the error histogram. Terrain normals qualify as a single
-array, independently of the original terrain colour and height. Water maps
-and alpha-tested normals stay native.
+Run `oem-check` on the resulting release. Both material profiles retain
+dimensions, authored levels and constant channels. They only process
+linear BC7 normals and masks on eligible opaque or cutout Lit materials.
+Each accepted texture saves at least 35% of its original stored bytes.
+Terrain normals qualify as a single array independently of terrain colour
+and height. Water maps and normals used for alpha testing stay native.
+
+- `planes` checks each mip separately, including 1×1. All references must
+  agree before reducing a coverage mask to R8. A three-channel mask uses
+  separate RGB planes and a constant fourth component. Other eligible
+  maps keep all four channels. The per-plane mean squared error limit
+  is 16 for red-only masks and 36 for the other maps. Check local colour
+  differences in lit surfaces as well as the whole-frame score.
+- `surfaces` keeps all four channels and checks the error limit of 36
+  for levels of 4096 pixels or more. Its histogram also includes the
+  smaller levels.
 
 The probe layer stores all six faces and every original prefiltered mip of
 each BC6H cube in a scene. It uses Q86 log RGB, with raw log bytes for the
 smallest levels. Inspect saturated highlights and glossy surfaces. Neither
 the 8-bit log transform nor RGB9E5 preserves every HDR colour. Converted
-material and probe texels take four bytes each on the GPU. Measure peak
+material and probe texels take four bytes each on the GPU except for R8
+coverage, which takes one. Omit `--probes` to keep the original BC6H
+reflections. Measure peak
 residency and frame times during free flight. Unsupported AVIF decoding
 falls back to the original tables at startup. Retain all native archives
 and account for the additional disk space of each transport layer.

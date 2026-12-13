@@ -313,19 +313,21 @@ index 25db5f9..2f8846e 100644
  		const encoded = encodeAvifTexture({
  			mode: AvifTextureMode.Rgba,
 diff --git a/apps/noclip/format/src/avif-texture.ts b/apps/noclip/format/src/avif-texture.ts
-index a7d6cd0..9feca96 100644
+index a7d6cd0..9172e38 100644
 --- a/apps/noclip/format/src/avif-texture.ts
 +++ b/apps/noclip/format/src/avif-texture.ts
-@@ -31,6 +31,8 @@ export const AvifTextureFlags = {
+@@ -31,6 +31,10 @@ export const AvifTextureFlags = {
  	GenerateMips: 1 << 0,
  	/** alpha channel is opaque (`255`) everywhere (for mode 0 RGB-only AVIF) */
  	OpaqueAlpha: 1 << 1,
 +	/** Authored mip levels stacked vertically per image, with separate channels or Zstd alpha. */
 +	StackedMips: 1 << 2,
++	/** Single sampled data plane, decoded and uploaded as R8. */
++	RedOnly: 1 << 3,
  } as const;
  
  /** channel encoding tag inside {@link AvifTextureMode.SplitChannels} */
-@@ -113,7 +115,7 @@ export const encodeAvifTexture = (input: ParsedAvifTexture): Uint8Array => {
+@@ -113,7 +117,7 @@ export const encodeAvifTexture = (input: ParsedAvifTexture): Uint8Array => {
  	if (input.levelCount <= 0 || input.levelCount > 255 || input.slices <= 0 || input.slices > 255) {
  		throw new RangeError(`avif texture levels/slices out of u8 range: ${input.levelCount}/${input.slices}`);
  	}
@@ -334,13 +336,17 @@ index a7d6cd0..9feca96 100644
  	if (input.levels.length !== expectedLevels) {
  		throw new RangeError(`expected ${expectedLevels} stored levels, got ${input.levels.length}`);
  	}
-@@ -219,7 +221,11 @@ export const parseAvifTexture = (bytes: Uint8Array): ParsedAvifTexture => {
+@@ -219,7 +223,15 @@ export const parseAvifTexture = (bytes: Uint8Array): ParsedAvifTexture => {
  	if (levelCount === 0 || slices === 0 || width === 0 || height === 0) {
  		throw new PackageFormatError('avif texture header has zero dimension or count');
  	}
 -	const storedLevels = (flags & AvifTextureFlags.GenerateMips) !== 0 ? 1 : levelCount;
++	if ((flags & AvifTextureFlags.RedOnly) && (mode !== AvifTextureMode.SplitChannels ||
++		flags !== (AvifTextureFlags.StackedMips | AvifTextureFlags.RedOnly))) {
++		throw new PackageFormatError('invalid single channel AVIF');
++	}
 +	if ((flags & AvifTextureFlags.StackedMips) && ((mode !== AvifTextureMode.RgbPlusAlpha && mode !== AvifTextureMode.SplitChannels) || slices !== 1 ||
-+		flags !== AvifTextureFlags.StackedMips)) {
++		(flags & ~AvifTextureFlags.RedOnly) !== AvifTextureFlags.StackedMips)) {
 +		throw new PackageFormatError('invalid stacked AVIF mip chain');
 +	}
 +	const storedLevels = (flags & (AvifTextureFlags.GenerateMips | AvifTextureFlags.StackedMips)) !== 0 ? 1 : levelCount;
@@ -349,10 +355,10 @@ index a7d6cd0..9feca96 100644
  	if (mode === AvifTextureMode.Rgba) {
 diff --git a/apps/noclip/format/src/boot.test.ts b/apps/noclip/format/src/boot.test.ts
 new file mode 100644
-index 0000000..49d6d5f
+index 0000000..bf71886
 --- /dev/null
 +++ b/apps/noclip/format/src/boot.test.ts
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,111 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
 +
@@ -418,6 +424,17 @@ index 0000000..49d6d5f
 +	applyColourLayer(layer, 2, textures, blobs);
 +	assert.deepEqual(blobs.map(b => [b.archive, b.offset, b.rawLength]), [[2, 32, 256], [2, 0, 84]]);
 +	assert.equal(textures.pieceBlob(0, 0), 1);
++	const masks = makeTable('bc7-rgba-unorm');
++	const maskBlobs = [member(1, 0, 41), member(1, 48, 30)];
++	applyColourLayer({ ...layer, redOnly: [0] }, 3, masks, maskBlobs, 'surfaces');
++	assert.deepEqual(maskBlobs.map(b => b.rawLength), [64, 21]);
++	const packed = decodeTextureTable(encodeTextureTable(masks.samplers, [masks.entry(0)!]));
++	const mask = packed.entry(0);
++	assert.ok(mask?.status === 'ready');
++	assert.equal(mask.format, 'r8unorm');
++	assert.equal(mask.authoredMips, true);
++	assert.throws(() => applyColourLayer({ ...layer, redOnly: [0] }, 2, makeTable('bc7-rgba-unorm-srgb'), blobs));
++	assert.throws(() => applyColourLayer({ ...layer, redOnly: [9] }, 2, makeTable('bc7-rgba-unorm'), maskBlobs, 'surfaces'));
 +	const linear = makeTable('bc7-rgba-unorm');
 +	const splat = { layers: [], textureSize: 4, textureLevels: 3, diffuse: [3, 3], normal: [2, 2] };
 +	const terrain = { ...member(1, 80, 48), kind: BlobKind.TerrainLayer };
@@ -749,10 +766,10 @@ index d70b275..2455f69 100644
  	clothCount: number;
 diff --git a/apps/noclip/format/src/colour-layer.ts b/apps/noclip/format/src/colour-layer.ts
 new file mode 100644
-index 0000000..71a42a1
+index 0000000..16feb5b
 --- /dev/null
 +++ b/apps/noclip/format/src/colour-layer.ts
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,167 @@
 +import { rgbaMipChainBytes } from './avif-texture.ts';
 +import type { BlobRecord } from './blob-table.ts';
 +import { BlobCodec, BlobKind } from './blobs.ts';
@@ -772,6 +789,8 @@ index 0000000..71a42a1
 +	sha256: string;
 +	dataOffset: number;
 +	records: number[][];
++	/** Texture ids whose only consumer samples the red mask channel. */
++	redOnly?: number[];
 +}
 +
 +/** Unpack the narrow rows of the original smaller levels without filtering
@@ -828,6 +847,8 @@ index 0000000..71a42a1
 +	'records' in data &&
 +	Array.isArray(data.records) &&
 +	data.records.length > 0 &&
++	(!('redOnly' in data) || (kind === 'surfaces' && Array.isArray(data.redOnly) &&
++		data.redOnly.every((id) => Number.isSafeInteger(id) && id >= 0))) &&
 +	data.records.every(
 +		(row) => Array.isArray(row) && row.length > 1 && row.every((n) => Number.isSafeInteger(n) && n >= 0),
 +	);
@@ -857,6 +878,10 @@ index 0000000..71a42a1
 +		for (let i = 0; i < textures.pieceCount(id); i++) uses[textures.pieceBlob(id, i)]++;
 +	}
 +	const cube = kind === 'probes';
++	const red = new Set(layer.redOnly);
++	if (red.size && (kind !== 'surfaces' || red.size !== layer.redOnly?.length)) {
++		throw new PackageFormatError('invalid single channel texture set');
++	}
 +	// A single GPU cache serves all BC6H probes. A partial switch would
 +	// silently discard the remaining probes on upload.
 +	if (cube) {
@@ -873,6 +898,7 @@ index 0000000..71a42a1
 +	let end = 0;
 +	for (const [id, ...sizes] of layer.records) {
 +		const terrain = kind === 'surfaces' && id === textures.count;
++		const single = !terrain && red.delete(id);
 +		const entry = textures.entry(id);
 +		if (id <= previous) throw new PackageFormatError('unordered texture ids');
 +		previous = id;
@@ -887,6 +913,9 @@ index 0000000..71a42a1
 +				entry.depthOrArrayLayers !== (cube ? 6 : 1) || entry.format !== expected)
 +				throw new PackageFormatError('invalid texture layer format');
 +			entry.format = cube ? 'rgb9e5ufloat' : kind === 'surfaces' ? 'rgba8unorm' : 'rgba8unorm-srgb';
++			if (single) {
++				entry.format = 'r8unorm';
++			}
 +			entry.authoredMips = true;
 +			t = entry;
 +		}
@@ -899,11 +928,12 @@ index 0000000..71a42a1
 +				src.kind !== (terrain ? BlobKind.TerrainLayer : BlobKind.Texture) || end + layer.dataOffset > layer.size)
 +				throw new PackageFormatError('invalid texture layer member');
 +			const rawLength = rgbaMipChainBytes(Math.max(1, t.width >> piece.firstLevel),
-+				Math.max(1, t.height >> piece.firstLevel), cube ? 6 : 1, piece.levelCount);
++				Math.max(1, t.height >> piece.firstLevel), cube ? 6 : 1, piece.levelCount) / (single ? 4 : 1);
 +			blobs[piece.blob] = { kind: src.kind, codec: BlobCodec.Avif, archive, offset, length, rawLength };
 +			offset = Math.ceil(end / CONTAINER_ALIGN) * CONTAINER_ALIGN;
 +		}
 +	}
++	if (red.size) throw new PackageFormatError('unknown single channel texture');
 +	if (layer.size < layer.dataOffset + end || layer.size > layer.dataOffset + offset)
 +		throw new PackageFormatError('texture archive length mismatch');
 +};
@@ -1176,6 +1206,28 @@ index c29d15d..d0a8697 100644
  	/** {@link BlobKind.TerrainLayer} blobs by texture index: sRGB albedo with height in alpha */
  	diffuse: number[];
  	/** ... linear normal xy, roughness, occlusion */
+diff --git a/apps/noclip/format/src/texture-table.ts b/apps/noclip/format/src/texture-table.ts
+index bbe0bc4..acf3862 100644
+--- a/apps/noclip/format/src/texture-table.ts
++++ b/apps/noclip/format/src/texture-table.ts
+@@ -187,6 +187,9 @@ export const encodeTextureTable = (
+ 		texView.setUint16(at + 8, entry.depthOrArrayLayers, true);
+ 		texView.setUint16(at + 10, entry.sampler, true);
+ 		texView.setUint8(at + 16, droppedMips);
++		// The first reserved byte distinguishes original filtered levels from
++		// legacy AVIF packages that deliberately synthesize intermediate mips.
++		texView.setUint8(at + 17, entry.authoredMips ? 1 : 0);
+ 		for (const { blob, firstLevel, levelCount } of entry.pieces) {
+ 			const pieceAt = piece * PIECE_SIZE;
+ 			pieceView.setUint32(pieceAt, blob, true);
+@@ -307,6 +310,7 @@ export const decodeTextureTable = (data: Uint8Array): TextureTable => {
+ 			depthOrArrayLayers: texView.getUint16(at + 8, true),
+ 			mipCount: texView.getUint8(at + 3),
+ 			...(droppedMips > 0 ? { droppedMips } : {}),
++			...(texView.getUint8(at + 17) === 1 ? { authoredMips: true } : {}),
+ 			sampler: texView.getUint16(at + 10, true),
+ 			pieces,
+ 		};
 diff --git a/apps/noclip/format/src/textures.ts b/apps/noclip/format/src/textures.ts
 index 45e73b3..f39789e 100644
 --- a/apps/noclip/format/src/textures.ts
@@ -1217,10 +1269,10 @@ index c1e7f0a..9b728e2 100644
              drop_alpha = q2 != 0
 diff --git a/apps/noclip/packer/src/colour-worker.py b/apps/noclip/packer/src/colour-worker.py
 new file mode 100644
-index 0000000..65b84c2
+index 0000000..b2c511a
 --- /dev/null
 +++ b/apps/noclip/packer/src/colour-worker.py
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,141 @@
 +"""Encode sRGB colour while preserving authored mip levels and alpha."""
 +from concurrent.futures import ThreadPoolExecutor
 +from io import BytesIO
@@ -1233,9 +1285,9 @@ index 0000000..65b84c2
 +from PIL import Image
 +
 +
-+def encode_level(atlas, images, quality, max_mse):
++def encode_level(atlas, images, quality, max_mse, speed=9):
 +    buf = BytesIO()
-+    atlas.save(buf, format="AVIF", quality=quality, speed=9, subsampling="4:4:4", max_threads=1)
++    atlas.save(buf, format="AVIF", quality=quality, speed=speed, subsampling="4:4:4", max_threads=1)
 +    buf.seek(0)
 +    with Image.open(buf) as decoded:
 +        rgb = np.asarray(decoded.convert(atlas.mode))
@@ -1243,17 +1295,21 @@ index 0000000..65b84c2
 +    errors = np.zeros(256, dtype=np.int64)
 +    for im in images:
 +        delta = np.abs(rgb[y:y+im.height, :im.width].astype(np.int16) - np.asarray(im))
-+        if im.width * im.height >= 4096 and (delta * delta.astype(np.int32)).mean() > max_mse:
++        if (im.width * im.height >= 4096 or sys.argv[2] == "planes") and (delta * delta.astype(np.int32)).mean() > max_mse:
 +            return None
 +        errors += np.bincount(delta.ravel(), minlength=256)
 +        y += im.height
 +    return buf.getvalue(), errors
 +
 +
-+def encode_planes(images, output, errors, selected):
++def encode_planes(images, output, errors, selected, channels):
 +    # Keep data channels independent. A colour transform could mix a normal
 +    # component into roughness, or smear a mask along a material edge.
 +    for channel in range(4):
++        if channel >= channels:
++            # Unread channels have no error samples and no decoder work.
++            output.append(bytes([255 if channel == 3 else 0]))
++            continue
 +        planes = [im.getchannel(channel) for im in images]
 +        lo, hi = zip(*(plane.getextrema() for plane in planes))
 +        if min(lo) == max(hi):
@@ -1264,9 +1320,16 @@ index 0000000..65b84c2
 +        y = 0
 +        for plane in planes:
 +            atlas.paste(plane, (0, y))
++            if sys.argv[2] == "planes" and plane.width < atlas.width:
++                edge = plane.crop((plane.width - 1, 0, plane.width, plane.height))
++                atlas.paste(edge.resize((atlas.width - plane.width, plane.height), Image.Resampling.NEAREST), (plane.width, y))
 +            y += plane.height
-+        for quality in (60, 76):
-+            result = encode_level(atlas, planes, quality, 36)
++        # Spend offline encoder time on large mask planes with busy edges.
++        # Normal, occlusion and roughness channels use independent budgets.
++        speed = 7 if channels < 4 and atlas.width * atlas.height >= 512**2 else 9
++        qualities = (74, 86, 94) if channels == 1 else (60, 68, 78, 90) if sys.argv[2] == "planes" else (60, 76)
++        for quality in qualities:
++            result = encode_level(atlas, planes, quality, 16 if channels == 1 else 36, speed)
 +            if result is not None:
 +                encoded, histogram = result
 +                output.append(encoded)
@@ -1279,13 +1342,14 @@ index 0000000..65b84c2
 +
 +
 +def convert(job):
-+    key, pieces, byte_limit = job
++    key, pieces, byte_limit, channels = job
 +    output = []
 +    qualities, max_mse = {
 +        "balanced": ((78,), 25),
 +        "compact": ((48, 62, 78), 64),
 +        "lean": ((32, 48, 62, 78), 100),
 +        "surfaces": ((), 0),
++        "planes": ((), 0),
 +    }[sys.argv[2]]
 +    selected = []
 +    errors = np.zeros(256, dtype=np.int64)
@@ -1306,7 +1370,7 @@ index 0000000..65b84c2
 +        if cursor != len(blocks):
 +            raise ValueError("bad BC7 mip layout")
 +        if not qualities:
-+            if not encode_planes(images, output, errors, selected):
++            if not encode_planes(images, output, errors, selected, channels):
 +                return [key, "error"]
 +            continue
 +        # One image per original range, with authored levels in vertical order.
@@ -1339,8 +1403,8 @@ index 0000000..65b84c2
 +def jobs():
 +    stream = sys.stdin.buffer
 +    for line in stream:
-+        key, desc, byte_limit = json.loads(line)
-+        yield key, [(w, h, n, stream.read(size)) for w, h, n, size in desc], byte_limit
++        key, desc, byte_limit, channels = json.loads(line)
++        yield key, [(w, h, n, stream.read(size)) for w, h, n, size in desc], byte_limit, channels
 +
 +
 +if __name__ == "__main__":
@@ -1352,10 +1416,10 @@ index 0000000..65b84c2
 +                print(json.dumps(result, separators=(",", ":")), flush=True)
 diff --git a/apps/noclip/packer/src/commands/oem-boot.ts b/apps/noclip/packer/src/commands/oem-boot.ts
 new file mode 100644
-index 0000000..3468062
+index 0000000..3ee4c3e
 --- /dev/null
 +++ b/apps/noclip/packer/src/commands/oem-boot.ts
-@@ -0,0 +1,406 @@
+@@ -0,0 +1,409 @@
 +import { createHash, hash } from 'node:crypto';
 +import { createReadStream } from 'node:fs';
 +import { link, mkdir, open, readFile, writeFile } from 'node:fs/promises';
@@ -1722,7 +1786,9 @@ index 0000000..3468062
 +				const bytes = Buffer.alloc(b.length);
 +				if ((await file.read(bytes, 0, b.length, start)).bytesRead !== b.length) throw new Error('short layer read');
 +				const header = parseAvifTexture(bytes);
-+				if (header.mode !== expected || header.flags !== (kind === 'probes' ? 0 : AvifTextureFlags.StackedMips) ||
++				const single = 'format' in t && t.format === 'r8unorm';
++				const flags = kind === 'probes' ? 0 : AvifTextureFlags.StackedMips | (single ? AvifTextureFlags.RedOnly : 0);
++				if (header.mode !== expected || header.flags !== flags ||
 +					header.slices !== (kind === 'probes' ? 6 : 1) || header.levelCount !== p.levelCount ||
 +					header.width !== Math.max(1, t.width >> p.firstLevel) ||
 +					header.height !== Math.max(1, t.height >> p.firstLevel)) throw new Error('invalid ' + kind + ' mip layout');
@@ -1758,6 +1824,7 @@ index 0000000..3468062
 +	}
 +	return {
 +		blobs,
++		info,
 +		archives: 1 + Number(!!info.layer) + Number(!!info.clothPages) + layerCount,
 +		bytes: boot.byteLength + (info.layer?.size ?? 0) + (info.clothPages?.size ?? 0) + layerBytes,
 +	};
@@ -2794,10 +2861,10 @@ index 2822653..b89743e 100644
  		console.error('usage: node optimize-package.ts <sourceDir> <targetDir> [srgbQ=60] [linQ=52] [speed=8] [workers=12]');
 diff --git a/apps/noclip/packer/src/prepare-colours.ts b/apps/noclip/packer/src/prepare-colours.ts
 new file mode 100644
-index 0000000..440e1cd
+index 0000000..b41d0bd
 --- /dev/null
 +++ b/apps/noclip/packer/src/prepare-colours.ts
-@@ -0,0 +1,320 @@
+@@ -0,0 +1,373 @@
 +/** Optional colour transport. Keep all original v2 files for fallback. */
 +import { spawn } from 'node:child_process';
 +import { createHash, hash } from 'node:crypto';
@@ -2810,6 +2877,7 @@ index 0000000..440e1cd
 +import { encodeArchiveStream, fromUint8Array, openArchive, planArchive } from '@mary-ext/czar';
 +import { decodeBlobTable } from '@endfield/noclip-format/blob-table';
 +import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
++import { decodeClothTable } from '@endfield/noclip-format/cloth';
 +import { terrainNormals } from '@endfield/noclip-format/colour-layer';
 +import type { WaterTable } from '@endfield/noclip-format/water';
 +import type { EnvironmentTable } from '@endfield/noclip-format/environment';
@@ -2827,12 +2895,13 @@ index 0000000..440e1cd
 +import { materialLooks } from '../../viewer/src/looks/material-looks.ts';
 +
 +const [, , input, output, profile = 'balanced'] = process.argv;
-+if (!input || !output || !['balanced', 'compact', 'lean', 'surfaces'].includes(profile) || process.argv.length > 5)
++if (!input || !output || !['balanced', 'compact', 'lean', 'surfaces', 'planes'].includes(profile) || process.argv.length > 5)
 +	throw new Error(
-+		'usage: prepare-colours.ts <native package> <new output directory> [balanced|compact|lean|surfaces]',
++		'usage: prepare-colours.ts <native package> <new output directory> [balanced|compact|lean|surfaces|planes]',
 +	);
 +const lean = profile === 'lean';
-+const surfaces = profile === 'surfaces';
++const planes = profile === 'planes';
++const surfaces = profile === 'surfaces' || planes;
 +const compact = lean || profile === 'compact';
 +const layer = surfaces ? 'surfaces' : 'colour';
 +// Decoding a BC7 map to RGBA8 costs four times the original GPU bytes.
@@ -2849,6 +2918,47 @@ index 0000000..440e1cd
 +const looks = materialLooks(materials);
 +const allowed = new Set<number>();
 +const excluded = new Set<number>();
++// Union channel requirements over every material reference. A layer
++// coverage mask only reads red, but world-space parallax also reads GB.
++const channels = new Map<number, number>();
++if (surfaces) {
++	// These consumers are absent from the material look table. A shared
++	// texture must retain all of its original channels for them.
++	const protect = (...refs: (number | null | undefined)[]) => {
++		for (const id of refs) {
++			if (id != null) excluded.add(id);
++		}
++	};
++	if (archive.get(CORE_PATHS.cloth)) {
++		protect(decodeClothTable(await unpack(CORE_PATHS.cloth)).windNoiseTexture);
++	}
++	const env: EnvironmentTable = JSON.parse((await unpack(CORE_PATHS.environment)).toString());
++	const rain = env.weather?.rain;
++	protect(env.flowNoise, env.weather?.snow?.snowflakeTex, rain?.sceneEffectRainTex,
++		rain?.rainWaveTex, rain?.verticalFlowTexture, rain?.rippleTexture,
++		rain?.rainSplashTexture, rain?.rainOcclusionSampleNoise);
++	const sections = env.sections;
++	for (const sky of sections.sky) protect(sky.reflectionMap, sky.skyboxCubeMap);
++	for (const fog of sections.volumetricFog) protect(fog.flowVLNoise3DTexture, fog.flowVLNoisePerturb3DTexture);
++	for (const cloud of sections.cloud) {
++		protect(cloud.cloudTexture, cloud.cloudFlowMap, cloud.lightShaftCloudMaskTexture, cloud.cloudShadowConfig.cloudShadowTexture);
++	}
++	for (const config of sections.celestial) {
++		protect(config.moonConfig.ring.planetRingMap);
++		for (const planet of [config.planetConfig, config.talosAlphaConfig]) {
++			const mat = planet.skydomeDrawer.drawMaterial;
++			protect(planet.ring.planetRingMap, mat?.mainTexture, mat?.emissiveTexture, mat?.ringTexture);
++		}
++		const advanced = config.advancedPlanetConfig.advancedPlanetMat;
++		if (advanced) protect(...Object.values(advanced.textures));
++	}
++	for (const stars of sections.star) protect(stars.skyBoxStarRangeMap, stars.nebulaMap);
++	for (const shadow of sections.shadow) protect(shadow.csmRampTexture);
++	for (const lut of sections.colorGrading) protect(lut.colorLookupTexture);
++	for (const flare of sections.lensFlare) {
++		for (const item of flare.lensFlareData?.elements ?? []) protect(item.lensFlareTexture);
++	}
++}
 +if (surfaces && archive.get(CORE_PATHS.water)) {
 +	const { global }: WaterTable = JSON.parse((await unpack(CORE_PATHS.water)).toString());
 +	if (global) {
@@ -2876,6 +2986,7 @@ index 0000000..440e1cd
 +}
 +const preserveAlpha = new Set(sky);
 +for (const [index, look] of looks.entries()) {
++	if (look.volumeTexture !== null) excluded.add(look.volumeTexture);
 +	const material = materials.entries[index];
 +	const surface = material.status === 'ready' ? material.surface : null;
 +	// Plain opaque Lit with only a base map cannot sample alpha for
@@ -2901,10 +3012,15 @@ index 0000000..440e1cd
 +		if (surfaces && id !== null) {
 +			// Only opt in known linear inputs. Mixed use, alpha-tested
 +			// normals and arbitrary effect/vertex data remain native.
++			const mask = slot === Slot.TriMask || slot === Slot.OverlayMask;
 +			const safe = (look.queue === 'opaque' || look.queue === 'cutout') &&
-+				surface?.kind === 'lit' && !(look.flags & LookFlags.AlphaNormal) &&
++				surface?.kind === 'lit' && (!(look.flags & LookFlags.AlphaNormal) || (planes && mask)) &&
 +				(slot === Slot.Normal || slot === Slot.Mask || slot === Slot.TriMask || slot === Slot.OverlayMask);
 +			(safe ? allowed : excluded).add(id);
++			if (safe && planes) {
++				const red = slot === Slot.OverlayMask && (look.flags & LookFlags.LayerBlend) !== 0;
++				channels.set(id, Math.max(channels.get(id) ?? 0, red ? 1 : mask ? 3 : 4));
++			}
 +			continue;
 +		}
 +		if (id !== null && !rgbOnly) preserveAlpha.add(id);
@@ -2969,7 +3085,7 @@ index 0000000..440e1cd
 +			buffers.push(raw);
 +			bytes += b.length;
 +		}
-+		yield Buffer.from(JSON.stringify([id, pieces, bytes * maxRatio]) + '\n');
++		yield Buffer.from(JSON.stringify([id, pieces, bytes * maxRatio, channels.get(id) ?? 4]) + '\n');
 +		yield* buffers;
 +	}
 +}
@@ -2990,6 +3106,7 @@ index 0000000..440e1cd
 +const counts: Record<string, number> = {};
 +const qualities: Record<string, number> = {};
 +const rgbOnlyIds: number[] = [];
++const redOnly: number[] = [];
 +let processed = 0;
 +let original = 0;
 +async function results() {
@@ -3019,7 +3136,8 @@ index 0000000..440e1cd
 +					return size === 1 ? { kind: AvifChannelKind.Constant, value: data[0] } : { kind: AvifChannelKind.Avif, data };
 +				};
 +				const data = encodeAvifTexture({
-+					mode: AvifTextureMode.SplitChannels, flags: AvifTextureFlags.StackedMips,
++					mode: AvifTextureMode.SplitChannels,
++					flags: AvifTextureFlags.StackedMips | (channels.get(id) === 1 ? AvifTextureFlags.RedOnly : 0),
 +					width: Math.max(1, t.width >> p.firstLevel), height: Math.max(1, t.height >> p.firstLevel),
 +					slices: 1, levelCount: p.levelCount, levels: [[channel(0), channel(1), channel(2), channel(3)]],
 +				});
@@ -3062,6 +3180,7 @@ index 0000000..440e1cd
 +			files.push({ path, size: data.length, crc32: crc32(data) });
 +		}
 +		original += stored;
++		if (channels.get(id) === 1) redOnly.push(id);
 +		if (!surfaces && !preserveAlpha.has(id)) rgbOnlyIds.push(id);
 +		for (const q of selected) qualities[q] = (qualities[q] ?? 0) + 1;
 +		for (const [k, n] of errors.entries()) histogram[k] += n;
@@ -3092,7 +3211,8 @@ index 0000000..440e1cd
 +			},
 +			createWriteStream(join(temp, name), { flags: 'wx' }),
 +		);
-+		const info = { name, size: plan.size, sha256: digest.digest('hex'), dataOffset, records };
++		const info = { name, size: plan.size, sha256: digest.digest('hex'), dataOffset, records,
++			...(redOnly.length ? { redOnly } : {}) };
 +		await writeFile(join(temp, surfaces ? 'surfaces.json' : 'colours.json'), JSON.stringify({ coreSha256: hash('sha256', core), info }));
 +	} else {
 +		await writeFile(
@@ -3673,21 +3793,54 @@ index f5b9869..667746a 100644
   * @param options one range per stored blob in an immutable archive, identified by its canonical URL.
   *   `fetchRanges` reads the misses in order, using the caller's signal
 diff --git a/apps/noclip/viewer/src/package/decode-data.test.ts b/apps/noclip/viewer/src/package/decode-data.test.ts
-index 7038788..3bd6bc6 100644
+index 7038788..f39ddb7 100644
 --- a/apps/noclip/viewer/src/package/decode-data.test.ts
 +++ b/apps/noclip/viewer/src/package/decode-data.test.ts
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,13 @@
  import assert from 'node:assert/strict';
  import { it } from 'node:test';
  
-+import { generateRgbaMipChain } from '@endfield/noclip-format/avif-texture';
++import {
++	AvifChannelKind,
++	AvifTextureFlags,
++	AvifTextureMode,
++	encodeAvifTexture,
++	generateRgbaMipChain,
++} from '@endfield/noclip-format/avif-texture';
  import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
  import { encodeFoliageBlock, FOLIAGE_INSTANCE_BYTES } from '@endfield/noclip-format/foliage';
  import { encodeInstanceBlock } from '@endfield/noclip-format/instances';
-@@ -10,6 +11,32 @@ import { RowKind } from '../content/instance-rows.ts';
+@@ -10,6 +17,59 @@ import { RowKind } from '../content/instance-rows.ts';
  import { decodeData } from './decode-data.ts';
  import { instanceJob, SharedBytes } from './decode-pool.ts';
  
++it('uploads an R8 coverage mask as a single plane, including the original tail', async () => {
++	const plane = (value: number) => ({ kind: AvifChannelKind.Constant, value } as const);
++	const data = encodeAvifTexture({
++		mode: AvifTextureMode.SplitChannels,
++		flags: AvifTextureFlags.StackedMips | AvifTextureFlags.RedOnly,
++		width: 4, height: 2, slices: 1, levelCount: 3,
++		levels: [[plane(63), plane(0), plane(0), plane(255)]],
++	});
++	const job = {
++		kind: 'texture', id: 0, buffer: 0, offset: 0, length: data.length,
++		last: true, codec: BlobCodec.Avif, rawLength: 11,
++	} as const;
++	const { response } = await decodeData(job, data.slice().buffer);
++	assert.equal(response.kind, 'texture');
++	if (response.kind === 'texture') {
++		assert.deepEqual(new Uint8Array(response.data), new Uint8Array(11).fill(63));
++	}
++	await assert.rejects(decodeData({ ...job, rawLength: 44 }, data.slice().buffer), /rawLength/);
++	const rgba = data.slice();
++	rgba[1] = AvifTextureFlags.StackedMips;
++	const full = await decodeData({ ...job, rawLength: 44 }, rgba.buffer);
++	assert.equal(full.response.kind, 'texture');
++	if (full.response.kind === 'texture') {
++		assert.deepEqual([...new Uint8Array(full.response.data)], Array(11).fill([63, 0, 0, 255]).flat());
++	}
++});
++
 +it('synthesizes skipped texture levels in the worker without reading neighbouring pieces', async () => {
 +	const top = Uint8Array.from({ length: 8 * 4 * 4 }, (_, i) => (i * 73) & 255);
 +	const data = new Uint8Array(top.length + 32).fill(255);
@@ -3718,7 +3871,7 @@ index 7038788..3bd6bc6 100644
  	const encoded = encodeFoliageBlock({
  		origin: [1, 2, 3],
 diff --git a/apps/noclip/viewer/src/package/decode-data.ts b/apps/noclip/viewer/src/package/decode-data.ts
-index 9c8a055..d2afc8f 100644
+index 9c8a055..448813a 100644
 --- a/apps/noclip/viewer/src/package/decode-data.ts
 +++ b/apps/noclip/viewer/src/package/decode-data.ts
 @@ -9,6 +9,7 @@ import {
@@ -3729,7 +3882,14 @@ index 9c8a055..d2afc8f 100644
  import { decodeFoliageBlock } from '@endfield/noclip-format/foliage';
  import {
  	decodeGeometryBlob,
-@@ -85,6 +86,35 @@ const decodeAvifContainer = async (stored: Uint8Array, expectedRawLength: number
+@@ -81,10 +82,42 @@ const decodeAvifPixels = async (avifBytes: Uint8Array, expectedW: number, expect
+ const decodeAvifContainer = async (stored: Uint8Array, expectedRawLength: number): Promise<Uint8Array<ArrayBuffer>> => {
+ 	const parsed = parseAvifTexture(stored);
+ 	const generateMips = (parsed.flags & AvifTextureFlags.GenerateMips) !== 0;
+-	const expectedTotal = rgbaMipChainBytes(parsed.width, parsed.height, parsed.slices, parsed.levelCount);
++	const stride = parsed.flags & AvifTextureFlags.RedOnly ? 1 : 4;
++	const texels = rgbaMipChainBytes(parsed.width, parsed.height, parsed.slices, parsed.levelCount) / 4;
++	const expectedTotal = texels * stride;
  	if (expectedTotal !== expectedRawLength) {
  		throw new Error(`avif rawLength ${expectedRawLength} mismatches layout ${expectedTotal}`);
  	}
@@ -3745,8 +3905,9 @@ index 9c8a055..d2afc8f 100644
 +		if (parsed.mode !== AvifTextureMode.SplitChannels) throw new Error('unsupported stacked AVIF');
 +		const result = new Uint8Array(expectedTotal);
 +		for (const [channel, plane] of parsed.levels[0].entries()) {
++			if (channel >= stride) break;
 +			if (plane.kind === AvifChannelKind.Constant) {
-+				for (let at = channel; at < expectedTotal; at += 4) result[at] = plane.value;
++				for (let at = channel; at < expectedTotal; at += stride) result[at] = plane.value;
 +				continue;
 +			}
 +			// Decode serially to keep only one temporary RGBA canvas read per job.
@@ -3756,7 +3917,7 @@ index 9c8a055..d2afc8f 100644
 +				const w = Math.max(1, parsed.width >> level);
 +				const h = Math.max(1, parsed.height >> level);
 +				for (let y = 0; y < h; y++, src += 4 * parsed.width) {
-+					for (let x = 0; x < w; x++, at += 4) result[at] = pixels[src + x * 4];
++					for (let x = 0; x < w; x++, at += stride) result[at] = pixels[src + x * 4];
 +				}
 +			}
 +		}
@@ -3765,7 +3926,7 @@ index 9c8a055..d2afc8f 100644
  	const decodeOneLevel = async (levelIndex: number): Promise<Uint8Array<ArrayBuffer>> => {
  		const w = Math.max(1, parsed.width >> levelIndex);
  		const h = Math.max(1, parsed.height >> levelIndex);
-@@ -119,6 +149,7 @@ const decodeAvifContainer = async (stored: Uint8Array, expectedRawLength: number
+@@ -119,6 +152,7 @@ const decodeAvifContainer = async (stored: Uint8Array, expectedRawLength: number
  		if (parsed.mode === AvifTextureMode.HdrLogRgb) {
  			const lvl = parsed.levels[levelIndex];
  			if (lvl.kind === 0) {
@@ -3773,7 +3934,7 @@ index 9c8a055..d2afc8f 100644
  				return decodeHdrLogRgbToRgb9e5(lvl.data, lvl.maxLog, pixels, 3);
  			}
  			const rgba = await decodeAvifPixels(lvl.data, w, totalH);
-@@ -537,6 +568,17 @@ const handle = (
+@@ -537,6 +571,17 @@ const handle = (
  		case 'layer':
  		case 'texture':
  		case 'irradiance': {
