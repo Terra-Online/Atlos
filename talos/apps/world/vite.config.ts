@@ -32,7 +32,9 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
               ).assetsHost;
     return {
         base: '/',
-        build: { emptyOutDir: true },
+        // Keep the renderer’s native private fields. Lowering them to WeakMap
+        // lookups adds work inside every mesh selection and draw loop.
+        build: { target: 'es2022', emptyOutDir: true },
         envDir: root,
         plugins: [
             typegpu(),

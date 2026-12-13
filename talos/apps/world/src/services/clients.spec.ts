@@ -3,6 +3,23 @@ import { describe, it, expect } from 'vitest';
 import { createTransport } from './transport';
 
 describe('client transfer accounting', () => {
+    it('keeps the original range response and cancellation signal outside profiling', async () => {
+        const signal = new AbortController().signal;
+        const body = new Response('abcd', { status: 206 });
+        const client = createTransport(async (_input, init) => {
+            expect(init?.signal).toBe(signal);
+            expect(new Headers(init?.headers).get('range')).toBe('bytes=1-4');
+            return body;
+        }, false);
+        const response = await client.fetch('scene', 'https://assets.test/a.czar', {
+            signal,
+            headers: { range: 'bytes=1-4' },
+        });
+        expect(response).toBe(body);
+        expect(await response.text()).toBe('abcd');
+        expect(client.snapshot().requests).toEqual([]);
+    });
+
     it.each([200, 206])(
         'accounts for multiple ranges with HTTP %i',
         async (status) => {

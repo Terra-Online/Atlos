@@ -23,6 +23,7 @@ export interface Transfer {
  * from Resource Timing, whose cross-origin visibility requires server opt-in. */
 export function createTransport(
     fetcher: typeof fetch = (...args) => fetch(...args),
+    record = true,
 ) {
     let operation = 'background';
     let serial = 0;
@@ -30,6 +31,7 @@ export function createTransport(
     const requests: Transfer[] = [];
     return {
         operation(name: string) {
+            record = true;
             operation = name;
         },
         snapshot() {
@@ -67,10 +69,16 @@ export function createTransport(
             init: RequestInit = {},
             content: Transfer['content'] = [],
         ) {
-            const url = new URL(
-                input,
-                typeof location === 'undefined' ? undefined : location.href,
-            ).href;
+            const url =
+                typeof input === 'string'
+                    ? new URL(
+                          input,
+                          typeof location === 'undefined' ? undefined : location.href,
+                      ).href
+                    : input.href;
+            // Only the development workload reads transfer snapshots. Let the
+            // browser consume binary bodies directly during ordinary flight.
+            if (!record) return fetcher(url, init);
             const range = /^bytes=(\d+-\d+(?:,\s*\d+-\d+)*)$/.exec(
                 new Headers(init.headers).get('range') ?? '',
             );
@@ -169,4 +177,4 @@ export function createTransport(
     };
 }
 
-export const transport = createTransport();
+export const transport = createTransport(undefined, false);
