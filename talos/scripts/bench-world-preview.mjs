@@ -17,6 +17,7 @@ const { values } = parseArgs({
         mbps: { type: 'string', default: '50' },
         trim: { type: 'string', default: '40' },
         flight: { type: 'string', default: 'out' },
+        'roam-seconds': { type: 'string' },
         seed: { type: 'string', default: '73' },
         catalog: { type: 'string' },
         samples: { type: 'string' },
@@ -32,7 +33,7 @@ if (
     !['out', 'return', 'city', 'roam', 'none'].includes(values.flight)
 )
     throw new Error(
-        'Supply --url <World point URL> --out <directory> [--flight out|return|city|roam|none] [--trim 40] [--seed 73]',
+        'Supply --url <World point URL> --out <directory> [--flight out|return|city|roam|none] [--trim 40] [--seed 73] [--roam-seconds 60]',
     );
 if (
     !Number.isSafeInteger(rounds) ||
@@ -52,6 +53,13 @@ const out = resolve(values.out);
 await mkdir(out, { recursive: true });
 const viewport = { width: 1440, height: 920 };
 const seed = Number(values.seed);
+const roamSeconds = Number(values['roam-seconds'] ?? 60);
+if (
+    (values['roam-seconds'] !== undefined && values.flight !== 'roam') ||
+    !Number.isSafeInteger(roamSeconds * 1000) ||
+    roamSeconds <= 3.2
+)
+    throw new Error('Use --roam-seconds with --flight roam and allow time beyond the initial 3.2-second ascent');
 if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     throw new Error('Expected an unsigned 32-bit seed');
 
@@ -130,7 +138,8 @@ async function roam(page, flight, sample) {
     };
     await hold('e', 3200);
     let until = 3200;
-    while (until < 60000) {
+    const duration = roamSeconds * 1000;
+    while (until < duration) {
         const yaw = (random() < 0.5 ? -1 : 1) * (0.6 + 2.5 * random());
         const nextPitch = Math.round((random() - 0.5) * 310);
         await canvas.dispatchEvent('pointermove', {
@@ -142,7 +151,7 @@ async function roam(page, flight, sample) {
         pitch = nextPitch;
         turns++;
         const pause = turns % 5 === 0;
-        until = Math.min(60000, until + (pause ? 450 : 1200 + random() * 2300));
+        until = Math.min(duration, until + (pause ? 450 : 1200 + random() * 2300));
         await hold(pause ? null : random() < 0.5 ? 'a' : 'd', until);
     }
     await page.mouse.up();
@@ -522,6 +531,7 @@ const report = {
     browser: browser.version(),
     flight: values.flight,
     ...(values.flight === 'roam' || values.samples ? { seed } : {}),
+    ...(values.flight === 'roam' ? { roamSeconds } : {}),
     trim,
     runs: [],
 };

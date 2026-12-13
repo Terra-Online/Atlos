@@ -314,7 +314,8 @@ records the turn count. Part of this circuit revisits previously loaded areas.
 `--trim` adjusts the normal Ctrl+wheel speed control (default 40). Compare
 physical distance, height and end position since ground clearance affects speed.
 Use `--flight roam --seed 73 --trim 29` for a repeatable sequence of pans,
-reversals, stationary turns and lateral flight. Vary the seed and starting
+reversals, stationary turns and lateral flight. Add `--roam-seconds 180` to
+extend the same inputs beyond the default minute. Vary the seed and starting
 point to detect tuning that depends on a particular route. The inputs are
 timed, so compare distance and final position as well as bytes. Run paired
 tests serially after encoding finishes to avoid CPU and GPU contention.

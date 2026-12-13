@@ -4655,9 +4655,18 @@ index c707115..2ff15b3 100644
  	const u0 = std.select(uv.xy, std.sub(d.vec2f(1), uv.xy), flip);
  	const u1 = std.select(uv.zw, std.sub(d.vec2f(1), uv.zw), flip);
 diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
-index dc54342..ac3426c 100644
+index dc54342..6a9c9c9 100644
 --- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
 +++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -398,7 +398,7 @@ export const encodeFrame = (
+ 	}
+ 	const scene = targets.scene;
+ 	if (settings.scene) {
+-		meshes.encodeMipFeedback(encoder, { view: scene.mipFeedback, width, height }, context.index);
++		meshes.encodeMipFeedback(encoder, { view: scene.mipFeedback, width, height });
+ 	}
+ 	// `HGRP/DecalLit` boxes blend directly into the G-buffer before AO, SSR and deferred lighting
+ 	if (sceneCore !== null && meshes.has('decals')) {
 @@ -498,7 +498,7 @@ export const encodeFrame = (
  		water.clearDepth(encoder, scene);
  		targets.waterDepthClean = true;
@@ -4855,11 +4864,236 @@ index 1d9882e..ca8a4a5 100644
  	}
  
  	/** frees the pass's uniform buffer */
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts b/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts
+new file mode 100644
+index 0000000..50d3d21
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-slices.test.ts
+@@ -0,0 +1,92 @@
++import assert from 'node:assert/strict';
++import { it } from 'node:test';
++
++import type { Vec3 } from '@endfield/noclip-format/values';
++
++import { IRRADIANCE_SLAB } from './irradiance-clipmap.ts';
++import { irradianceCopies, irradianceSlices, SIZE } from './irradiance-slices.ts';
++
++// Reference the shader's signed world-coordinate mapping, independent of the strip planner.
++const world = (texel: number, side: number, center: number) => {
++	const low = center - side / 2;
++	return low + ((((texel - low) % side) + side) % side);
++};
++
++it('updates every changed physical texel in both directions, including negative centres and wraps', () => {
++	for (const [axis, side] of SIZE.entries()) {
++		for (let start = -side; start <= side; start++) {
++			for (const delta of [-7, -1, 0, 1, 5, side]) {
++				const previous: Vec3 = [0, 0, 0];
++				const next: Vec3 = [0, 0, 0];
++				previous[axis] = start;
++				next[axis] = start + delta;
++				const [slice] = irradianceSlices(previous, next);
++				if (!delta) {
++					assert.equal(slice, undefined);
++					continue;
++				}
++				const low = slice.origin[axis];
++				const high = low + slice.size[axis];
++				assert.ok(low >= 0 && high <= side);
++				for (let i = 0; i < side; i++) {
++					if (world(i, side, start) !== world(i, side, start + delta)) {
++						assert.ok(i >= low && i < high);
++					}
++				}
++			}
++		}
++	}
++});
++
++it('copies the changed probes to all three B bands and both wrapped A borders only where needed', () => {
++	const [width, height, depth] = SIZE;
++	const check = (level: number, previous: Vec3 | null, next: Vec3) => {
++		const written = new Uint8Array(width * height * depth);
++		let bytes = 0;
++		for (const slice of irradianceSlices(previous, next)) {
++			for (const { part, source, target, size } of irradianceCopies(level, slice)) {
++				const [x, y, z] = source;
++				const [w, h, d] = size;
++				assert.equal(x, target[0]);
++				assert.equal(y, target[1]);
++				assert.ok(x + w <= width && y + h <= (part === 'a' ? height : height * 3) && z + d <= depth);
++				bytes += w * h * d * (part === 'a' ? 8 : 4);
++				for (let k = 0; k < d; k++) {
++					const local = target[2] - level * IRRADIANCE_SLAB + k - 1;
++					const edge = local === -1 || local === depth;
++					assert.ok(!edge || part === 'a');
++					assert.equal(local === -1 ? depth - 1 : local === depth ? 0 : local, z + k);
++					for (let j = y; j < y + h; j++) {
++						const bit = part === 'a' ? (edge ? 16 : 8) : 1 << Math.floor(j / height);
++						const row = ((z + k) * height + (j % height)) * width;
++						for (let i = x; i < x + w; i++) {
++							written[row + i] |= bit;
++						}
++					}
++				}
++			}
++		}
++		const changed = SIZE.map((side, axis) =>
++			Array.from({ length: side }, (_, i) =>
++				!previous || world(i, side, previous[axis]) !== world(i, side, next[axis]),
++			),
++		);
++		let at = 0;
++		for (let z = 0; z < depth; z++) {
++			const mask = z === 0 || z === depth - 1 ? 31 : 15;
++			for (let y = 0; y < height; y++) {
++				for (let x = 0; x < width; x++) {
++					const expected = changed[0][x] || changed[1][y] || changed[2][z] ? mask : 0;
++					if (written[at++] !== expected) {
++						assert.fail(`wrong copied channels at ${x},${y},${z}`);
++					}
++				}
++			}
++		}
++		return bytes;
++	};
++	const full = check(2, null, [1, 2, 3]);
++	assert.equal(check(0, [0, 0, 0], [5, 0, 0]), (full * 5) / width);
++	check(1, [4, 5, -64], [-1, 3, -58]);
++	check(2, [-93, -37, 64], [-91, -42, 59]);
++});
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts b/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts
+new file mode 100644
+index 0000000..fa84c1f
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-slices.ts
+@@ -0,0 +1,94 @@
++import type { Vec3 } from '@endfield/noclip-format/values';
++
++import { IRRADIANCE_SLAB } from './irradiance-clipmap.ts';
++
++/** physical resolution of each toroidal clipmap */
++export const SIZE = [128, 64, 128] as const;
++
++interface Slice {
++	origin: Vec3;
++	size: Vec3;
++}
++
++const FULL: readonly Slice[] = [{ origin: [0, 0, 0], size: [...SIZE] }];
++
++/**
++ * A retained world probe stays at the same physical texel as the volume scrolls. Only the
++ * entering bands change. Dispatch each axis separately, so intersections get the same value
++ * twice without concurrent stores in one dispatch.
++ *
++ * @param previous centre in the last encoded frame, or null if any input changed
++ * @param center next centre, in integral probe coordinates
++ * @returns up to three physical slices, or the whole volume for a rebuild
++ */
++export const irradianceSlices = (previous: Vec3 | null, center: Vec3): readonly Slice[] => {
++	if (!previous) {
++		return FULL;
++	}
++	const slices: Slice[] = [];
++	let fraction = 0;
++	for (let axis = 0; axis < 3; axis++) {
++		const count = Math.abs(center[axis] - previous[axis]);
++		if (!count) {
++			continue;
++		}
++		const side = SIZE[axis];
++		const low = Math.min(center[axis], previous[axis]) - side / 2;
++		const start = low & (side - 1);
++		fraction += Math.ceil(count / 4) * 4 / side;
++		// A wrap also crosses a cell boundary in the current layout. Never issue an
++		// out-of-bounds copy even if this changes, or many moves accumulated between draws.
++		if (start + count > side || fraction >= 1) {
++			return FULL;
++		}
++		const origin: Vec3 = [0, 0, 0];
++		const size: Vec3 = [...SIZE];
++		origin[axis] = start;
++		size[axis] = count;
++		slices.push({ origin, size });
++	}
++	return slices;
++};
++
++interface Copy {
++	part: 'a' | 'b';
++	source: Vec3;
++	target: Vec3;
++	size: Vec3;
++}
++
++/**
++ * @param index level in the stacked textures
++ * @param slice written portion of the scratch level
++ * @returns physical copies, including A's wrapped borders and all three B channels
++ */
++export const irradianceCopies = (index: number, slice: Slice): Copy[] => {
++	const base = index * IRRADIANCE_SLAB;
++	const [x, y, z] = slice.origin;
++	const [width, height, depth] = slice.size;
++	const copies: Copy[] = [
++		{ part: 'a', source: slice.origin, target: [x, y, base + 1 + z], size: slice.size },
++	];
++	if (z + depth === SIZE[2]) {
++		copies.push({
++			part: 'a', source: [x, y, SIZE[2] - 1], target: [x, y, base], size: [width, height, 1],
++		});
++	}
++	if (z === 0) {
++		copies.push({
++			part: 'a', source: [x, y, 0], target: [x, y, base + IRRADIANCE_SLAB - 1], size: [width, height, 1],
++		});
++	}
++	// B clamps instead of wrapping. A full-height strip covers all three stacked
++	// channels in one copy. A shorter strip leaves gaps between channels.
++	const rows = height === SIZE[1] ? SIZE[1] * 3 : SIZE[1];
++	for (let row = y; row < SIZE[1] * 3; row += rows) {
++		copies.push({
++			part: 'b',
++			source: [x, row, z],
++			target: [x, row, base + 1 + z],
++			size: [width, height === SIZE[1] ? rows : height, depth],
++		});
++	}
++	return copies;
++};
+diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts b/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts
+index 6991914..39bda54 100644
+--- a/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts
++++ b/apps/noclip/viewer/src/render/lighting/irradiance-update-shader.ts
+@@ -17,6 +17,8 @@ export const IrradianceUpdateSchema = d.struct({
+ 	window: d.vec4i,
+ 	/** xyz: window size in cells, w: how many of `regions` apply */
+ 	windowSize: d.vec4i,
++	/** xyz: physical origin of this dispatch in the toroidal level */
++	origin: d.vec4i,
+ });
+ 
+ /** a room's dense probe bake on the finest level's lattice */
+@@ -105,11 +107,11 @@ export const csIrradianceUpdate = tgpu.computeFn({
+ 	in: { id: d.builtin.globalInvocationId },
+ })((input) => {
+ 	'use gpu';
+-	const texel = d.vec3i(input.id);
++	const update = irradianceUpdateLayout.$.update;
++	const texel = std.add(d.vec3i(input.id), update.origin.xyz);
+ 	if (std.any(std.ge(texel, SIZE.$))) {
+ 		return;
+ 	}
+-	const update = irradianceUpdateLayout.$.update;
+ 	const level = update.center.w;
+ 	const halfSize = d.vec3i(64, 32, 64);
+ 	const lowest = std.sub(update.center.xyz, halfSize);
 diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts b/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
-index 62e828f..607057b 100644
+index 62e828f..f0b1726 100644
 --- a/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
 +++ b/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
-@@ -10,6 +10,7 @@ import { LINEAR_CLAMP, LINEAR_REPEAT, sampler } from '../../gfx/samplers.ts';
+@@ -10,9 +10,12 @@ import { LINEAR_CLAMP, LINEAR_REPEAT, sampler } from '../../gfx/samplers.ts';
  import { writeBufferStaged } from '../../gfx/staged-write.ts';
  import { vec3From } from '../../math/vec3.ts';
  import type { DecodedIrradiance } from '../../package/decode-protocol.ts';
@@ -4867,7 +5101,26 @@ index 62e828f..607057b 100644
  import type { StreamManager } from '../../streaming/stream-manager.ts';
  import type { ResidentIrradiance } from '../core/resident.ts';
  
-@@ -37,8 +38,8 @@ const RECENTRE = 4;
++import { IRRADIANCE_SLAB as SLAB } from './irradiance-clipmap.ts';
++import { irradianceCopies, irradianceSlices, SIZE } from './irradiance-slices.ts';
+ import {
+ 	IrradianceRegionSchema,
+ 	IrradianceUpdateSchema,
+@@ -20,13 +23,6 @@ import {
+ 	irradianceUpdateLayout,
+ } from './irradiance-update-shader.ts';
+ 
+-/** texels per clipmap level */
+-const SIZE = [128, 64, 128] as const;
+-/**
+- * slices per level in the stacked textures: the level's, with a wrapped copy either side
+- * (irradiance-clipmap.ts)
+- */
+-const SLAB = SIZE[2] + 2;
+ /** metres between probes, per level */
+ const SPACING = [0.5, 2, 8] as const;
+ /** a level re-centres once the camera is this many texels from its centre (well within its fade margin) */
+@@ -37,8 +33,8 @@ const RECENTRE = 4;
   */
  const CELL_BUFFER_INITIAL = 8 * 1024 ** 2;
  const CELL_BUFFER_MAX = 192 * 1024 ** 2;
@@ -4878,7 +5131,110 @@ index 62e828f..607057b 100644
  
  /** probe units (0.5 m) of `world`, with world 0 at this value */
  const ORIGIN = 8192;
-@@ -269,7 +270,7 @@ export class IrradianceVolume {
+@@ -53,15 +49,19 @@ const PIPELINE_KEY = 'irradiance update';
+ interface Level {
+ 	/** probe index of the centre, in this level's spacing; `null` before the first update */
+ 	center: [number, number, number] | null;
++	/** last encoded centre, independent of how many times prepare has run */
++	encoded: Vec3 | null;
+ 	/** cell window: minimum cell index and size, and the slots last written */
+ 	windowMin: [number, number, number];
+ 	windowSize: [number, number, number];
+ 	slots: Uint32Array;
+ 	/** the window's first word in the windows buffer */
+ 	windowBase: number;
++	/** re-evaluate the overlapping probes too when inputs change */
+ 	dirty: boolean;
+-	uniforms: GPUBuffer;
+-	group: TgpuBindGroup | null;
++	/** each of the three possible entering bands needs a separate origin until submit */
++	uniforms: GPUBuffer[];
++	groups: TgpuBindGroup[];
+ }
+ 
+ /** a clipmap's A (L0 rgb) and B (three slabs along y of L1) */
+@@ -139,13 +139,16 @@ export class IrradianceVolume {
+ 		this.#levels = SPACING.map((_, level) => {
+ 			const out: Level = {
+ 				center: null,
++				encoded: null,
+ 				windowMin: [0, 0, 0],
+ 				windowSize: windowSizes[level],
+ 				slots: new Uint32Array(windowWords[level]),
+ 				windowBase,
+ 				dirty: true,
+-				uniforms: createUniformBuffer(device, `irradiance update ${level}`, UPDATE_WORDS * 4),
+-				group: null,
++				uniforms: SIZE.map((_, axis) =>
++					createUniformBuffer(device, `irradiance update ${level}/${axis}`, UPDATE_WORDS * 4),
++				),
++				groups: [],
+ 			};
+ 			windowBase += windowWords[level];
+ 			return out;
+@@ -184,6 +187,7 @@ export class IrradianceVolume {
+ 		this.#appliedCount = 0;
+ 		for (const level of this.#levels) {
+ 			level.center = null;
++			level.encoded = null;
+ 			level.windowMin = [0, 0, 0];
+ 			level.slots.fill(0);
+ 			level.dirty = true;
+@@ -194,19 +198,21 @@ export class IrradianceVolume {
+ 	/** points the levels' update groups at the current cell buffer and clipmaps */
+ 	#rebindLevels(): void {
+ 		this.#bufferVersion = this.#buffer.version;
++		const shared = {
++			cells: this.#buffer.buffer,
++			windows: this.#windows,
++			outA: this.#scratch.a.createView(),
++			outB: this.#scratch.b.createView(),
++			coarseA: this.#stacked.a.createView(),
++			coarseB: this.#stacked.b.createView(),
++			coarseRepeat: this.sampler,
++			coarseClamp: this.clampSampler,
++			regions: this.#regionBuffer,
++		};
+ 		for (const level of this.#levels) {
+-			level.group = this.#root.createBindGroup(irradianceUpdateLayout, {
+-				update: level.uniforms,
+-				cells: this.#buffer.buffer,
+-				windows: this.#windows,
+-				outA: this.#scratch.a.createView(),
+-				outB: this.#scratch.b.createView(),
+-				coarseA: this.#stacked.a.createView(),
+-				coarseB: this.#stacked.b.createView(),
+-				coarseRepeat: this.sampler,
+-				coarseClamp: this.clampSampler,
+-				regions: this.#regionBuffer,
+-			});
++			level.groups = level.uniforms.map((update) =>
++				this.#root.createBindGroup(irradianceUpdateLayout, { update, ...shared }),
++			);
+ 		}
+ 	}
+ 
+@@ -259,6 +265,19 @@ export class IrradianceVolume {
+ 
+ 	/** @param resident a cell's residency, freed */
+ 	release(resident: ResidentIrradiance): void {
++		// The allocator can reuse the same offset before the next draw. A different
++		// bake at an unchanged address must still invalidate the retained probes.
++		const start = resident.alloc.start;
++		for (const level of this.#levels) {
++			if (level.slots.includes(start + 1)) {
++				level.dirty = true;
++			}
++		}
++		for (let i = 0; i < this.#appliedCount; i++) {
++			if (this.#applied[i * REGION_WORDS + 3] === start) {
++				this.#levels[0].dirty = true;
++			}
++		}
+ 		this.#buffer.free(resident.alloc);
+ 	}
+ 
+@@ -269,7 +288,7 @@ export class IrradianceVolume {
  	 * @param stream the stream manager holding the cells
  	 * @param eye the camera's world position
  	 */
@@ -4887,7 +5243,15 @@ index 62e828f..607057b 100644
  		if (!this.active) {
  			return;
  		}
-@@ -306,6 +307,20 @@ export class IrradianceVolume {
+@@ -279,7 +298,6 @@ export class IrradianceVolume {
+ 			const wanted = vec3From((axis) => Math.round(eye[axis] / spacing));
+ 			if (level.center === null || wanted.some((v, axis) => Math.abs(v - level.center![axis]) > RECENTRE)) {
+ 				level.center = wanted;
+-				level.dirty = true;
+ 			}
+ 			const center = level.center;
+ 			// the cells the level's probes fall in
+@@ -306,6 +324,20 @@ export class IrradianceVolume {
  									if (!(groupsShown[group] ?? false)) {
  										continue;
  									}
@@ -4908,6 +5272,132 @@ index 62e828f..607057b 100644
  									const item = stream.want(blob, PRIORITY[index]);
  									if (item?.resident?.kind === 'irradiance') {
  										slot = item.resident.alloc.start + 1;
+@@ -379,8 +411,8 @@ export class IrradianceVolume {
+ 	}
+ 
+ 	/**
+-	 * refills the levels {@link prepare} found changed, and every finer level after them, once the update pass
+-	 * has compiled.
++	 * scrolls unchanged levels in place. A changed cell, region or coarser fallback
++	 * invalidates the whole level, including all finer levels that sample it.
+ 	 *
+ 	 * @param encoder this frame's encoder, before the main pass
+ 	 */
+@@ -397,19 +429,24 @@ export class IrradianceVolume {
+ 		let coarserChanged = false;
+ 		for (let index = this.#levels.length - 1; index >= 0; index--) {
+ 			const level = this.#levels[index];
+-			if (coarserChanged) {
+-				level.dirty = true;
+-			}
+-			if (!level.dirty || level.center === null || level.group === null) {
++			const rebuild = coarserChanged || level.dirty;
++			if (level.center === null || (!rebuild && level.encoded === level.center)) {
+ 				continue;
+ 			}
++			const slices = irradianceSlices(rebuild ? null : level.encoded, level.center);
++			level.encoded = level.center;
+ 			level.dirty = false;
++			if (!slices.length) {
++				continue;
++			}
+ 			coarserChanged = true;
+ 			const [sx, sy, sz] = level.windowSize;
+-			device.queue.writeBuffer(this.#windows, level.windowBase * 4, level.slots);
+ 			const regions = index === 0 ? this.#appliedCount : 0;
+-			if (regions > 0) {
+-				device.queue.writeBuffer(this.#regionBuffer, 0, this.#applied);
++			if (rebuild) {
++				device.queue.writeBuffer(this.#windows, level.windowBase * 4, level.slots);
++				if (regions > 0) {
++					device.queue.writeBuffer(this.#regionBuffer, 0, this.#applied);
++				}
+ 			}
+ 			const update = this.#update;
+ 			update.set(level.center, 0);
+@@ -420,45 +457,28 @@ export class IrradianceVolume {
+ 			update[9] = sy;
+ 			update[10] = sz;
+ 			update[11] = regions;
+-			device.queue.writeBuffer(level.uniforms, 0, update);
+ 			const pass = encoder.beginComputePass({ label: `irradiance update ${index}` });
+-			pipeline
+-				.with(level.group)
+-				.with(pass)
+-				.dispatchWorkgroups(SIZE[0] / 4, SIZE[1] / 4, SIZE[2] / 4);
++			for (const [i, { origin, size }] of slices.entries()) {
++				update.set(origin, 12);
++				device.queue.writeBuffer(level.uniforms[i], 0, update);
++				pipeline
++					.with(level.groups[i])
++					.with(pass)
++					.dispatchWorkgroups(Math.ceil(size[0] / 4), Math.ceil(size[1] / 4), Math.ceil(size[2] / 4));
++			}
+ 			pass.end();
+-			this.#copyToSlab(encoder, index);
++			for (const slice of slices) {
++				for (const { part, source, target, size } of irradianceCopies(index, slice)) {
++					encoder.copyTextureToTexture(
++						{ texture: this.#scratch[part], origin: source },
++						{ texture: this.#stacked[part], origin: target },
++						size,
++					);
++				}
++			}
+ 		}
+ 	}
+ 
+-	/** copies the scratch level into level `index`'s slab, with A's wrapped slices either side */
+-	#copyToSlab(encoder: GPUCommandEncoder, index: number): void {
+-		const base = index * SLAB;
+-		const last = SIZE[2] - 1;
+-		const { a, b } = this.#scratch;
+-		encoder.copyTextureToTexture(
+-			{ texture: a },
+-			{ texture: this.#stacked.a, origin: [0, 0, base + 1] },
+-			SIZE,
+-		);
+-		encoder.copyTextureToTexture(
+-			{ texture: a, origin: [0, 0, last] },
+-			{ texture: this.#stacked.a, origin: [0, 0, base] },
+-			[SIZE[0], SIZE[1], 1],
+-		);
+-		encoder.copyTextureToTexture(
+-			{ texture: a, origin: [0, 0, 0] },
+-			{ texture: this.#stacked.a, origin: [0, 0, base + SLAB - 1] },
+-			[SIZE[0], SIZE[1], 1],
+-		);
+-		// B samples clamped, so its wrapped slices stay unread
+-		encoder.copyTextureToTexture({ texture: b }, { texture: this.#stacked.b, origin: [0, 0, base + 1] }, [
+-			SIZE[0],
+-			SIZE[1] * 3,
+-			SIZE[2],
+-		]);
+-	}
+-
+ 	/** @returns bytes of the cell buffer, windows, regions, and 3D clipmap textures */
+ 	get bytes(): number {
+ 		const clipmapBytes = this.#placeholder
+@@ -469,7 +489,7 @@ export class IrradianceVolume {
+ 			this.#windows.size +
+ 			this.#regionBuffer.size +
+ 			clipmapBytes +
+-			this.#levels.length * UPDATE_WORDS * 4
++			this.#levels.length * SIZE.length * UPDATE_WORDS * 4
+ 		);
+ 	}
+ 
+@@ -482,7 +502,9 @@ export class IrradianceVolume {
+ 			texture.destroy();
+ 		}
+ 		for (const level of this.#levels) {
+-			level.uniforms.destroy();
++			for (const uniforms of level.uniforms) {
++				uniforms.destroy();
++			}
+ 		}
+ 	}
+ }
 diff --git a/apps/noclip/viewer/src/render/lighting/reflection-probes.ts b/apps/noclip/viewer/src/render/lighting/reflection-probes.ts
 index efc3758..8477158 100644
 --- a/apps/noclip/viewer/src/render/lighting/reflection-probes.ts
@@ -5654,7 +6144,7 @@ index a9c9222..7cdb914 100644
  			};
  			this.#buckets.set(key, bucket);
 diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
-index 16b85f4..b468a34 100644
+index 16b85f4..d6a6418 100644
 --- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
 +++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
 @@ -14,7 +14,7 @@ import { LIST_CAPACITY, type ListedSpan } from '../instances/instance-renderer.t
@@ -5718,7 +6208,7 @@ index 16b85f4..b468a34 100644
  	/** whether any prepared draw in the transparent pass reads `fx_background` (`MaterialLook.readsBackground`) */
  	transparentReadsBackground = false;
  	/** whether any prepared draw in the transparent pass writes depth (`transparentDepthWrite`) */
-@@ -163,6 +187,8 @@ export class MeshRenderer {
+@@ -163,11 +187,22 @@ export class MeshRenderer {
  	 * main pass drew no pixel of
  	 */
  	readonly mips: MipSteps = {
@@ -5727,7 +6217,21 @@ index 16b85f4..b468a34 100644
  		steps: (material, set) => {
  			const slot = this.#looks.slotOf(material);
  			return slot < 0 ? -1 : this.#mips.steps(slot, set);
-@@ -327,6 +353,13 @@ export class MeshRenderer {
+ 		},
+ 	};
++	/** Whether the next frame must complete a stationary material visibility review. */
++	get needsMipFrame(): boolean {
++		return this.#mips.needsFrame;
++	}
++
++	/** Whether texture demand needs to fall back to projected screen size. */
++	get mipFeedbackStalled(): boolean {
++		return this.#mips.stalled;
++	}
+ 	/** the {@link LookTable.version} that {@link #drawGroup} binds */
+ 	#looksVersion = -1;
+ 	#layouts: BindLayouts;
+@@ -327,6 +362,13 @@ export class MeshRenderer {
  
  	/** forgets material bind groups and the look table (when a package is unloaded) */
  	releaseMaterials(): void {
@@ -5741,7 +6245,7 @@ index 16b85f4..b468a34 100644
  		this.#materials.release();
  		this.#looks.reset();
  		this.#mips.reset();
-@@ -373,6 +406,11 @@ export class MeshRenderer {
+@@ -373,6 +415,11 @@ export class MeshRenderer {
  		return this.#culler?.ready ?? false;
  	}
  
@@ -5753,7 +6257,7 @@ index 16b85f4..b468a34 100644
  	/**
  	 * destroys the renderer's own GPU allocations, the geometry pools included; geometries' own buffers stay
  	 * with their residency, released through {@link release}. the renderer can't be used after
-@@ -392,6 +430,7 @@ export class MeshRenderer {
+@@ -392,6 +439,7 @@ export class MeshRenderer {
  	/** forgets the camera last frame's depth was drawn with, so the next cull tests nothing against it (a cut) */
  	reset(): void {
  		this.#history.reset();
@@ -5761,7 +6265,7 @@ index 16b85f4..b468a34 100644
  	}
  
  	// #endregion
-@@ -446,6 +485,7 @@ export class MeshRenderer {
+@@ -446,6 +494,7 @@ export class MeshRenderer {
  				const pyramid = this.#pyramid.extent;
  				if (pyramid !== null) {
  					occlusion = { pyramid, previous: previous.subarray(0, 16), eyeDelta, near: frame.camera.near };
@@ -5769,7 +6273,20 @@ index 16b85f4..b468a34 100644
  				}
  			}
  			culler.encode(encoder, occlusion);
-@@ -471,6 +511,8 @@ export class MeshRenderer {
+@@ -459,18 +508,18 @@ export class MeshRenderer {
+ 	 *
+ 	 * @param encoder the frame's encoder
+ 	 * @param feedback the main pass's mip feedback target and its size
+-	 * @param frame the frame counter
+ 	 */
+ 	encodeMipFeedback(
+ 		encoder: GPUCommandEncoder,
+ 		feedback: { view: GPUTextureView; width: number; height: number },
+-		frame: number,
+ 	): void {
+-		this.#mips.encode(encoder, feedback, this.#looks.count, frame);
++		this.#mips.encode(encoder, feedback, this.#looks.count);
+ 	}
  
  	/** starts the readbacks of the frame just submitted */
  	afterSubmit(): void {
@@ -5778,7 +6295,7 @@ index 16b85f4..b468a34 100644
  		this.#mips.afterSubmit();
  	}
  
-@@ -480,12 +522,20 @@ export class MeshRenderer {
+@@ -480,12 +529,20 @@ export class MeshRenderer {
  
  	/** draws nothing this frame */
  	clear(): void {
@@ -5802,7 +6319,7 @@ index 16b85f4..b468a34 100644
  		this.transparentReadsBackground = false;
  		this.transparentWritesDepth = false;
  		this.#drawnSkins.clear();
-@@ -510,9 +560,6 @@ export class MeshRenderer {
+@@ -510,9 +567,6 @@ export class MeshRenderer {
  		this.clear();
  		const culler = work.buckets.length > 0 ? this.#culler : null;
  		culler?.begin(work.buckets.length);
@@ -5812,7 +6329,7 @@ index 16b85f4..b468a34 100644
  		let entries = 0;
  		let rangeContext: { castOnly: boolean; stencil: boolean; state: MaterialState } | null = null;
  		for (let b = 0; b < buckets.length; b++) {
-@@ -608,9 +655,7 @@ export class MeshRenderer {
+@@ -608,9 +662,7 @@ export class MeshRenderer {
  		}
  		if (culler !== null) {
  			culler.commit(work);
@@ -5823,7 +6340,7 @@ index 16b85f4..b468a34 100644
  		}
  	}
  
-@@ -798,10 +843,14 @@ export class MeshRenderer {
+@@ -798,10 +850,14 @@ export class MeshRenderer {
  			}
  		}
  		if (!bucket.castOnly && gpu === null) {
@@ -5915,6 +6432,40 @@ index 9b54282..9b9a716 100644
  	let n = d.vec3f(0);
  	if ((flags & d.u32(HAS_NORMALS)) !== d.u32(0)) {
  		n = std.mul(m, octDecode(input.normal));
+diff --git a/apps/noclip/viewer/src/render/post/auto-exposure.ts b/apps/noclip/viewer/src/render/post/auto-exposure.ts
+index 22fdb4b..9caa54b 100644
+--- a/apps/noclip/viewer/src/render/post/auto-exposure.ts
++++ b/apps/noclip/viewer/src/render/post/auto-exposure.ts
+@@ -33,7 +33,8 @@ export class AutoExposure {
+ 	/** the readback buffer this frame's histogram was copied into, mapped after submit, and its settings */
+ 	#pending: { buffer: GPUBuffer; settings: AutoExposureSettings } | null = null;
+ 	/** cached bind group for the current scene view */
+-	#cachedGroup: { view: GPUTextureView; group: TgpuBindGroup } | null = null;
++	// TAA alternates two history views. Release their groups when the targets change.
++	readonly #groups = new WeakMap<GPUTextureView, TgpuBindGroup>();
+ 	#metered: number | null = null;
+ 	/** jump straight to the next metered exposure instead of easing (a new level or a fresh start) */
+ 	#snap = true;
+@@ -102,16 +103,14 @@ export class AutoExposure {
+ 			centerWeight: settings.centerWeighted ? CENTRE_WEIGHT : 0,
+ 			evRange: [settings.meteringRange[0], settings.meteringRange[1]],
+ 		});
+-		let group: TgpuBindGroup;
+-		if (this.#cachedGroup !== null && this.#cachedGroup.view === view) {
+-			group = this.#cachedGroup.group;
+-		} else {
++		let group = this.#groups.get(view);
++		if (!group) {
+ 			group = this.#root.createBindGroup(autoExposureLayout, {
+ 				scene: view,
+ 				params: this.#params,
+ 				bins: this.#bins,
+ 			});
+-			this.#cachedGroup = { view, group };
++			this.#groups.set(view, group);
+ 		}
+ 		encoder.clearBuffer(this.#bins);
+ 		const pass = encoder.beginComputePass({ label: 'auto exposure histogram' });
 diff --git a/apps/noclip/viewer/src/render/post/bloom.ts b/apps/noclip/viewer/src/render/post/bloom.ts
 index 0c66706..cfe37ca 100644
 --- a/apps/noclip/viewer/src/render/post/bloom.ts
@@ -5997,10 +6548,190 @@ index 78e1ee6..65a9aab 100644
  	{
  		const center = std.mul(std.add(hi.xyz, lo.xyz), 0.5);
 diff --git a/apps/noclip/viewer/src/render/sky/celestial-shader.ts b/apps/noclip/viewer/src/render/sky/celestial-shader.ts
-index 95fc51f..81794e9 100644
+index 95fc51f..78558e5 100644
 --- a/apps/noclip/viewer/src/render/sky/celestial-shader.ts
 +++ b/apps/noclip/viewer/src/render/sky/celestial-shader.ts
-@@ -762,6 +762,8 @@ export const fsCelestial = tgpu.fragmentFn({
+@@ -415,28 +415,35 @@ const skyPlanet = tgpu.fn(
+ 	const k = std.dot(direction, center);
+ 	const disc = radius * radius - 1 + k * k;
+ 	const hit = disc > 0 && k > 0;
++	const cover = std.select(d.f32(0), d.f32(1), hit);
++	const horizon = std.mix(1, std.clamp(direction.y, 0, 1), planet.emissive.w);
++	if (horizon === 0) {
++		// the disc still masks the stars and clouds when its light fades to zero.
++		return d.vec4f(0, 0, 0, cover);
++	}
+ 	const n = std.div(std.sub(std.mul(direction, k - std.sqrt(std.max(disc, 0))), center), radius);
+ 	const light = planet.light.xyz;
+-	const uv = skyPlanetUv(n, planet);
++	// the rim needs the lighting even outside the disc, but never its textures.
+ 	const lit = std.clamp(std.clamp(std.dot(light, n), 0, 1) * planet.shading.x + planet.shading.y, 0, 1);
+-	const footprint = pixelAngle() / radius / std.max(std.dot(std.neg(direction), n), 0.1);
+-	const texel = std.textureSampleLevel(
+-		mainTex,
+-		celestialLayerLayout.$.sampler,
+-		uv,
+-		celestialLod(mainTex, footprint),
+-	);
+-	const glow = std.mul(
+-		std.textureSampleLevel(
+-			emissiveTex,
+-			celestialLayerLayout.$.sampler,
+-			uv,
+-			celestialLod(emissiveTex, footprint),
+-		).rgb,
+-		planet.emissive.rgb,
+-	);
+ 	let rgb = d.vec3f(0);
+ 	if (hit) {
++		const uv = skyPlanetUv(n, planet);
++		const footprint = pixelAngle() / radius / std.max(std.dot(std.neg(direction), n), 0.1);
++		const texel = std.textureSampleLevel(
++			mainTex,
++			celestialLayerLayout.$.sampler,
++			uv,
++			celestialLod(mainTex, footprint),
++		);
++		const glow = std.mul(
++			std.textureSampleLevel(
++				emissiveTex,
++				celestialLayerLayout.$.sampler,
++				uv,
++				celestialLod(emissiveTex, footprint),
++			).rgb,
++			planet.emissive.rgb,
++		);
+ 		rgb = std.mul(std.add(std.mul(texel.rgb, lit), glow), texel.a * texel.a);
+ 	}
+ 
+@@ -450,36 +457,33 @@ const skyPlanet = tgpu.fn(
+ 		const qn = std.div(q, std.max(r, 1e-6));
+ 		const valid = std.abs(std.dot(up, q)) < 0.001 * std.max(r, 1);
+ 		const v = std.select(d.f32(0), r, valid) * planet.params.z + planet.params.w;
+-		const s = std.sign(std.dot(qn, planet.right.xyz));
+-		const u =
+-			std.clamp(-s, 0, 1) + (s * std.acos(std.clamp(std.dot(qn, planet.forward.xyz), -1, 1))) / (2 * Math.PI);
+-		const ring = std.textureSampleLevel(ringTex, celestialLayerLayout.$.sampler, d.vec2f(u, v), 0);
+-		let mask = std.select(d.f32(0), d.f32(1), v > 0 && v < 1);
+-		if (hit && std.dot(direction, qn) >= 0) {
+-			mask = 0;
+-		}
+-		const c = std.clamp(-std.dot(light, qn), 0, 1);
+-		const shadowed =
+-			1 -
+-			std.clamp(
+-				std.max(((radius - r * std.sqrt(1 - c * c)) * planet.params.y) / planet.shading.z + 1, 0),
+-				0,
+-				1,
++		if (v > 0 && v < 1 && !(hit && std.dot(direction, qn) >= 0)) {
++			const s = std.sign(std.dot(qn, planet.right.xyz));
++			const u =
++				std.clamp(-s, 0, 1) + (s * std.acos(std.clamp(std.dot(qn, planet.forward.xyz), -1, 1))) / (2 * Math.PI);
++			const ring = std.textureSampleLevel(ringTex, celestialLayerLayout.$.sampler, d.vec2f(u, v), 0);
++			const c = std.clamp(-std.dot(light, qn), 0, 1);
++			const shadowed =
++				1 -
++				std.clamp(
++					std.max(((radius - r * std.sqrt(1 - c * c)) * planet.params.y) / planet.shading.z + 1, 0),
++					0,
++					1,
++				);
++			const tinted = std.mul(
++				std.mul(ring, planet.ringColor),
++				shadowed * std.clamp(std.abs(std.dot(light, up)) + 0.4, 0, 1),
+ 			);
+-		const tinted = std.mul(
+-			std.mul(ring, planet.ringColor),
+-			shadowed * std.clamp(std.abs(std.dot(light, up)) + 0.4, 0, 1),
+-		);
+-		rgb = std.add(rgb, std.mul(tinted.rgb, tinted.a * mask));
++			rgb = std.add(rgb, std.mul(tinted.rgb, tinted.a));
++		}
+ 	}
+ 
+-	const horizon = std.mix(1, std.clamp(direction.y, 0, 1), planet.emissive.w);
+ 	rgb = std.mul(std.mul(rgb, planet.color.rgb), horizon);
+ 	if (planet.light.w > 0.5) {
+ 		const rim = skyPlanetAtmosphere(direction, planet);
+ 		rgb = std.add(rgb, std.mul(std.mix(std.mul(rim, lit), rim, planet.color.w), horizon));
+ 	}
+-	return d.vec4f(rgb, std.select(d.f32(0), d.f32(1), hit));
++	return d.vec4f(rgb, cover);
+ });
+ 
+ // #endregion
+@@ -533,29 +537,29 @@ const rayPlanet = tgpu.fn(
+ 	const c = std.dot(o, o);
+ 	const disc = 4 * b * b - 4 * (c - radius * radius);
+ 	const hit = disc > 0 && b < 0;
+-	const point = std.add(o, std.mul(direction, -b - 0.5 * std.sqrt(std.max(disc, 0))));
+-	const n = std.normalize(point);
+-
+-	const uv = rayPlanetUv(n);
+-	const baseUv = std.mul(d.vec2f(uv.x + ray.uv.y, uv.y), ray.uv.zw);
+-	const footprint =
+-		(pixelAngle() * std.length(std.sub(point, o))) / radius / std.max(std.dot(std.neg(direction), n), 0.1);
+-	const base = std.textureSampleLevel(
+-		celestialLayerLayout.$.rayBase,
+-		celestialLayerLayout.$.sampler,
+-		baseUv,
+-		celestialLod(celestialLayerLayout.$.rayBase, footprint),
+-	);
+-	const rsm = std.textureSampleLevel(
+-		celestialLayerLayout.$.rayRsm,
+-		celestialLayerLayout.$.sampler,
+-		baseUv,
+-		celestialLod(celestialLayerLayout.$.rayRsm, footprint),
+-	);
+-
++	const cover = std.select(d.f32(0), d.f32(1), hit);
+ 	let surface = d.vec3f(0);
+ 	let rimMask = d.f32(1);
+ 	if (hit) {
++		const point = std.add(o, std.mul(direction, -b - 0.5 * std.sqrt(std.max(disc, 0))));
++		const n = std.normalize(point);
++
++		const uv = rayPlanetUv(n);
++		const baseUv = std.mul(d.vec2f(uv.x + ray.uv.y, uv.y), ray.uv.zw);
++		const footprint =
++			(pixelAngle() * std.length(std.sub(point, o))) / radius / std.max(std.dot(std.neg(direction), n), 0.1);
++		const base = std.textureSampleLevel(
++			celestialLayerLayout.$.rayBase,
++			celestialLayerLayout.$.sampler,
++			baseUv,
++			celestialLod(celestialLayerLayout.$.rayBase, footprint),
++		);
++		const rsm = std.textureSampleLevel(
++			celestialLayerLayout.$.rayRsm,
++			celestialLayerLayout.$.sampler,
++			baseUv,
++			celestialLod(celestialLayerLayout.$.rayRsm, footprint),
++		);
+ 		const cloud = rayCloud(std.fract(uv.x * 2), uv.y);
+ 		const cloudColor = cloud * ray.surface.x;
+ 
+@@ -620,6 +624,11 @@ const rayPlanet = tgpu.fn(
+ 		);
+ 		const steps = ray.radii.w;
+ 		const dt = (end - t) / steps;
++		// a ray can miss the solid disc and still cross the atmosphere.
++		// only a zero-length integration contributes no optical depth.
++		if (dt === 0) {
++			return RayPlanetHit({ radiance: surface, cover });
++		}
+ 		const mu = std.dot(direction, light);
+ 		const g = ray.heights.z;
+ 		const height = top - ground;
+@@ -682,7 +691,7 @@ const rayPlanet = tgpu.fn(
+ 	);
+ 	return RayPlanetHit({
+ 		radiance: std.add(inscatter, surface),
+-		cover: std.select(d.f32(0), d.f32(1), hit),
++		cover,
+ 	});
+ });
+ 
+@@ -762,6 +771,8 @@ export const fsCelestial = tgpu.fragmentFn({
  	'use gpu';
  	if (std.textureLoad(celestialSceneLayout.$.depth, d.vec2i(input.position.xy), 0) > 0) {
  		std.discard();
@@ -6196,12 +6927,15 @@ index fccf6fd..9ff23c6 100644
  		emission: d.vec4f(out.emission),
  		gbufferA: d.vec4f(out.gbufferA),
 diff --git a/apps/noclip/viewer/src/render/textures/mip-feedback.ts b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
-index 8d4f3bc..9aef490 100644
+index 8d4f3bc..f0976f0 100644
 --- a/apps/noclip/viewer/src/render/textures/mip-feedback.ts
 +++ b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
-@@ -11,6 +11,10 @@ import type { AsyncPipeline, PipelineCache } from '../../gfx/pipeline-cache.ts';
+@@ -9,8 +9,12 @@ import tgpu, {
  
- /** one pixel of each `STRIDE` x `STRIDE` block is read per frame */
+ import type { AsyncPipeline, PipelineCache } from '../../gfx/pipeline-cache.ts';
+ 
+-/** one pixel of each `STRIDE` x `STRIDE` block is read per frame */
++/** Moving views sample one pixel per block. A stationary view can finish in a single pass. */
  const MIP_FEEDBACK_STRIDE = 4;
 +// A terrain fragment uses a nonzero word with the mesh-valid bit clear.
 +// Aliases on maps above 8192 nodes can only cause conservative extra reads.
@@ -6210,7 +6944,21 @@ index 8d4f3bc..9aef490 100644
  
  /** uniform parameters for {@link csMipFeedbackReduce} */
  const MipFeedbackParams = d.struct({
-@@ -39,8 +43,19 @@ const csMipFeedbackReduce = tgpu.computeFn({
+@@ -18,6 +22,7 @@ const MipFeedbackParams = d.struct({
+ 	offset: d.vec2u,
+ 	/** look slots `seen` has room for */
+ 	looks: d.u32,
++	stride: d.u32,
+ });
+ 
+ /** bind group layout for {@link csMipFeedbackReduce} */
+@@ -34,13 +39,24 @@ const csMipFeedbackReduce = tgpu.computeFn({
+ })((input) => {
+ 	'use gpu';
+ 	const params = mipFeedbackLayout.$.params;
+-	const px = std.add(std.mul(input.id.xy, MIP_FEEDBACK_STRIDE), params.offset);
++	const px = std.add(std.mul(input.id.xy, params.stride), params.offset);
+ 	if (std.any(std.ge(px, std.textureDimensions(mipFeedbackLayout.$.feedback)))) {
  		return;
  	}
  	const packed = std.textureLoad(mipFeedbackLayout.$.feedback, px, 0).x;
@@ -6231,7 +6979,7 @@ index 8d4f3bc..9aef490 100644
  		return;
  	}
  	const u0 = ((packed >>> 17) & 127) + 1;
-@@ -61,6 +76,7 @@ export const MIP_FEEDBACK_LOOKS = 1 << 17;
+@@ -61,6 +77,7 @@ export const MIP_FEEDBACK_LOOKS = 1 << 17;
  const INITIAL_LOOKS = 4096;
  /** bytes per look slot: a word per UV set */
  const LOOK_BYTES = 8;
@@ -6239,7 +6987,11 @@ index 8d4f3bc..9aef490 100644
  /** readbacks under way at most; a frame that finds none free reports nothing */
  const READBACKS = 3;
  /**
-@@ -73,6 +89,14 @@ const WINDOW_READBACKS = MIP_FEEDBACK_STRIDE * MIP_FEEDBACK_STRIDE;
+@@ -70,9 +87,18 @@ const READBACKS = 3;
+  */
+ const WINDOW_MS = 400;
+ const WINDOW_READBACKS = MIP_FEEDBACK_STRIDE * MIP_FEEDBACK_STRIDE;
++const READBACK_TIMEOUT_MS = 1000;
  
  /** how finely the frames just drawn sampled each material's textures */
  export interface MipSteps {
@@ -6254,7 +7006,7 @@ index 8d4f3bc..9aef490 100644
  	/**
  	 * @param look what the implementation keeps its materials by: {@link MipFeedback} a slot of the look table,
  	 *   `MeshRenderer.mips` a material id
-@@ -102,10 +126,15 @@ export class MipFeedback implements MipSteps {
+@@ -102,10 +128,19 @@ export class MipFeedback implements MipSteps {
  	#source: GPUTextureView | null = null;
  	#idle: GPUBuffer[] = [];
  	/** this frame's readback, mapped once the frame is submitted */
@@ -6266,12 +7018,16 @@ index 8d4f3bc..9aef490 100644
 +	#terrain = new Uint32Array(TERRAIN_WORDS);
 +	#previousTerrain = new Uint32Array(TERRAIN_WORDS);
 +	#lastRead = -Infinity;
++	#outstandingSince: number | null = null;
++	#lastSweep = -Infinity;
++	#sweep = false;
++	#cursor = 0;
 +	// a late callback from an older view must not validate a new one.
 +	#sampleTimes = new Float64Array(WINDOW_READBACKS).fill(-Infinity);
  	#windowStart = 0;
  	#windowReadbacks = 0;
  	/** bumped by {@link reset}: readbacks begun before it are dropped */
-@@ -126,7 +155,7 @@ export class MipFeedback implements MipSteps {
+@@ -126,7 +161,7 @@ export class MipFeedback implements MipSteps {
  
  	/** @returns bytes of the GPU allocations */
  	get bytes(): number {
@@ -6280,26 +7036,46 @@ index 8d4f3bc..9aef490 100644
  	}
  
  	/** forgets every report, when the look table's slots name other materials */
-@@ -134,6 +163,10 @@ export class MipFeedback implements MipSteps {
+@@ -134,6 +169,14 @@ export class MipFeedback implements MipSteps {
  		this.#generation++;
  		this.#recent.fill(0);
  		this.#older.fill(0);
 +		this.#terrain.fill(0);
 +		this.#previousTerrain.fill(0);
 +		this.#lastRead = -Infinity;
++		this.#outstandingSince = null;
++		this.#lastSweep = -Infinity;
++		this.#sweep = false;
++		this.#cursor = 0;
 +		this.#sampleTimes.fill(-Infinity);
  		this.#windowReadbacks = 0;
  	}
  
-@@ -149,6 +182,22 @@ export class MipFeedback implements MipSteps {
+@@ -149,6 +192,38 @@ export class MipFeedback implements MipSteps {
  		this.#idle = [];
  	}
  
++	/** A demand-driven viewer can stop drawing before all 16 offsets have been sampled. */
++	get needsFrame(): boolean {
++		return this.#sweep;
++	}
++
++	/** Switch to geometric demand if the GPU never returns any more feedback. */
++	get stalled(): boolean {
++		return this.#outstandingSince !== null && performance.now() - this.#outstandingSince > READBACK_TIMEOUT_MS;
++	}
++
 +	coverage(since: number, now: number): 'complete' | 'pending' | 'unavailable' {
-+		if (now - this.#lastRead > 200) {
++		// No new frames is normal while waiting for network I/O. Only time
++		// out an actual stalled readback, never a completed stationary view.
++		if (!Number.isFinite(since) || !this.#pipeline.get() ||
++			(this.#outstandingSince !== null && now - this.#outstandingSince > READBACK_TIMEOUT_MS)) {
++			this.#sweep = false;
 +			return 'unavailable';
 +		}
-+		return this.#sampleTimes.every((time) => time >= since) ? 'complete' : 'pending';
++		const done = this.#sampleTimes.every((time) => time >= since);
++		this.#sweep = !done && now - since >= 80 && now - this.#lastSweep > 200;
++		return done ? 'complete' : 'pending';
 +	}
 +
 +	terrainVisible(node: number): boolean | null {
@@ -6314,25 +7090,66 @@ index 8d4f3bc..9aef490 100644
  	steps(look: number, set: number): number {
  		const at = look * 2 + set;
  		// past the reports' end both read as undefined
-@@ -194,7 +243,7 @@ export class MipFeedback implements MipSteps {
- 			offset: [frame % MIP_FEEDBACK_STRIDE, Math.floor(frame / MIP_FEEDBACK_STRIDE) % MIP_FEEDBACK_STRIDE],
- 			looks,
+@@ -162,14 +237,14 @@ export class MipFeedback implements MipSteps {
+ 	 * @param encoder the frame's encoder
+ 	 * @param feedback the main pass's feedback target and its size
+ 	 * @param looks look slots in use, at most {@link MIP_FEEDBACK_LOOKS}
+-	 * @param frame the frame counter, which picks the pixels read
+ 	 */
+ 	encode(
+ 		encoder: GPUCommandEncoder,
+ 		feedback: { view: GPUTextureView; width: number; height: number },
+ 		looks: number,
+-		frame: number,
+ 	): void {
++		const sweep = this.#sweep;
++		this.#sweep = false;
+ 		const pipeline = this.#pipeline.get();
+ 		if (pipeline === undefined || looks === 0) {
+ 			return;
+@@ -190,23 +265,35 @@ export class MipFeedback implements MipSteps {
+ 				params: this.#params,
+ 			});
+ 		}
++		// Exposure and animated overlays can redraw one traversal many times.
++		// Advance only for actual reductions, independently of traversal ids.
++		const stride = sweep ? 1 : MIP_FEEDBACK_STRIDE;
++		const offset = sweep ? -1 : this.#cursor;
++		if (!sweep) {
++			this.#cursor = (this.#cursor + 1) % WINDOW_READBACKS;
++		}
+ 		this.#params.write({
+-			offset: [frame % MIP_FEEDBACK_STRIDE, Math.floor(frame / MIP_FEEDBACK_STRIDE) % MIP_FEEDBACK_STRIDE],
+-			looks,
++			offset: sweep ? [0, 0] : [offset % stride, Math.floor(offset / stride)],
++			looks, stride,
  		});
 -		const bytes = looks * LOOK_BYTES;
 +		const bytes = feedbackBytes(looks);
  		encoder.clearBuffer(seen, 0, bytes);
  		const pass = encoder.beginComputePass({ label: KEY });
  		pipeline
-@@ -206,7 +255,7 @@ export class MipFeedback implements MipSteps {
+ 			.with(this.#group)
+ 			.with(pass)
+ 			.dispatchWorkgroups(
+-				Math.ceil(feedback.width / (MIP_FEEDBACK_STRIDE * 8)),
+-				Math.ceil(feedback.height / (MIP_FEEDBACK_STRIDE * 8)),
++				Math.ceil(feedback.width / (stride * 8)),
++				Math.ceil(feedback.height / (stride * 8)),
  			);
  		pass.end();
  		encoder.copyBufferToBuffer(seen, 0, readback, 0, bytes);
 -		this.#pending = { buffer: readback, looks };
-+		this.#pending = { buffer: readback, looks, offset: frame % WINDOW_READBACKS, time: performance.now() };
++		const time = performance.now();
++		this.#outstandingSince ??= time;
++		if (sweep) {
++			this.#lastSweep = time;
++		}
++		this.#pending = { buffer: readback, looks, offset, time };
  	}
  
  	/** starts reading back what {@link encode} reduced; call after submitting the frame */
-@@ -216,14 +265,16 @@ export class MipFeedback implements MipSteps {
+@@ -216,14 +303,23 @@ export class MipFeedback implements MipSteps {
  			return;
  		}
  		this.#pending = null;
@@ -6347,12 +7164,19 @@ index 8d4f3bc..9aef490 100644
  				if (generation === this.#generation) {
 -					this.#merge(new Uint32Array(buffer.getMappedRange(0, looks * LOOK_BYTES)));
 +					this.#merge(new Uint32Array(buffer.getMappedRange(0, feedbackBytes(looks))));
-+					this.#sampleTimes[offset] = Math.max(this.#sampleTimes[offset], time);
++					this.#outstandingSince = null;
++					if (offset === -1) {
++						for (let i = 0; i < this.#sampleTimes.length; i++) {
++							this.#sampleTimes[i] = Math.max(this.#sampleTimes[i], time);
++						}
++					} else {
++						this.#sampleTimes[offset] = Math.max(this.#sampleTimes[offset], time);
++					}
 +					this.#lastRead = Math.max(this.#lastRead, time);
  				}
  				buffer.unmap();
  			})
-@@ -245,16 +296,24 @@ export class MipFeedback implements MipSteps {
+@@ -245,16 +341,24 @@ export class MipFeedback implements MipSteps {
  			this.#windowStart = now;
  		}
  		const recent = this.#recent;
@@ -6378,7 +7202,7 @@ index 8d4f3bc..9aef490 100644
  			this.#windowReadbacks = 0;
  		}
  	}
-@@ -273,13 +332,13 @@ export class MipFeedback implements MipSteps {
+@@ -273,13 +377,13 @@ export class MipFeedback implements MipSteps {
  		this.#capacity = capacity;
  		this.#seen = this.#root.device.createBuffer({
  			label: 'mip feedback',
@@ -7429,7 +8253,7 @@ index 28537e4..480cac7 100644
  				continue;
  			}
 diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
-index 660502d..79331af 100644
+index 660502d..7d47509 100644
 --- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
 +++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
 @@ -1,4 +1,4 @@
@@ -7443,7 +8267,7 @@ index 660502d..79331af 100644
  	setGroupReaches,
  } from '../content/row-groups.ts';
 -import { alphaTextureOf, LookFlags, type MaterialLook, UV1_SHIFT } from '../looks/look.ts';
-+import { LayerBlendRow, SwayRow } from '../looks/lit-look.ts';
++import { LayerBlendRow, SwayKind, SwayRow } from '../looks/lit-look.ts';
 +import {
 +	alphaTextureOf,
 +	EFFECT_SLOT_COUNT,
@@ -7493,32 +8317,30 @@ index 660502d..79331af 100644
  
  /**
   * @param look a material's look
-@@ -158,6 +178,24 @@ const sampledInMainPass = (look: MaterialLook): boolean =>
+@@ -158,6 +178,22 @@ const sampledInMainPass = (look: MaterialLook): boolean =>
  	(look.queue === 'opaque' || look.queue === 'cutout' || look.queue === 'cutoutOverlay') &&
  	(look.flags & LookFlags.Effect) === 0;
  
-+// unlit cards and decals may not draw at all while unbound. animated
-+// vertices and displacement maps can also change which pixels are covered.
-+// ordinary cutouts can defer shading inputs, but must keep their alpha.
++// CPU-listed and GPU-culled surfaces both write feedback without their
++// shading inputs. Keep texture-dependent silhouettes and draws that wait
++// for a binding eager. A cutout always requests its alpha separately.
 +const canWaitForSample = (bucket: MeshBucket): boolean => {
 +	const { look } = bucket;
 +	const resident = bucket.geometry.resident;
 +	return (
-+		bucket.gpu !== null &&
-+		!bucket.fading &&
 +		resident?.kind === 'geometry' &&
 +		resident.skin === null &&
 +		(look.queue === 'opaque' || look.queue === 'cutout') &&
 +		look.motion === null &&
-+		(look.flags & (LookFlags.Unlit | LookFlags.Erosion | LookFlags.VertexOffset | LookFlags.Foliage)) === 0 &&
-+		look.params[SwayRow.sway] === 0
++		(look.flags & (LookFlags.Unlit | LookFlags.Erosion | LookFlags.VertexOffset)) === 0 &&
++		look.params[SwayRow.kind] !== SwayKind.Mushroom
 +	);
 +};
 +
  /** @returns a number standing for the view options {@link slotHidden} reads */
  const slotFilterKey = (view: MeshView): number =>
  	(view.unsupportedMaterials ? 1 : 0) | (view.missingContent ? 2 : 0);
-@@ -269,9 +307,11 @@ export class MeshSelector {
+@@ -269,9 +305,11 @@ export class MeshSelector {
  		gpu: gpuCullWork(),
  	};
  	#chains: readonly Chain[];
@@ -7531,7 +8353,21 @@ index 660502d..79331af 100644
  	#particles: ParticleField;
  	#buckets: MeshBuckets;
  	#frame = 0;
-@@ -554,22 +594,63 @@ export class MeshSelector {
+@@ -326,7 +364,12 @@ export class MeshSelector {
+ 	 */
+ 	readonly #segment = { rows: 0, handedness: 0, priority: 0, nearest: 0, layer: 0, high: 0, inView: true };
+ 	/** per-look non-null texture slot indices, cached on first use to skip empty slots in the per-bucket loop */
+-	readonly #textureSlots = new WeakMap<MaterialLook, Uint8Array>();
++	readonly #textureSlots = new WeakMap<MaterialLook, {
++		indices: Uint8Array;
++		frame: number;
++		material: number;
++		pixels: number;
++	}>();
+ 	/** a slot entry's buckets, reused */
+ 	readonly #pair: [unmirrored: number, mirrored: number] = [0, 0];
+ 	/** the geometries asked about this frame, wanted at their highest priority once the selection is done */
+@@ -554,22 +597,63 @@ export class MeshSelector {
  		this.#particles.endFrame(view.particles);
  		this.#wantAsked();
  		const texturePixels = 2 ** -view.textureBias;
@@ -7599,9 +8435,30 @@ index 660502d..79331af 100644
  			let activeSlots = this.#textureSlots.get(look);
  			if (activeSlots === undefined) {
  				const indices: number[] = [];
-@@ -584,25 +665,37 @@ export class MeshSelector {
- 			for (let k = 0; k < activeSlots.length; k++) {
- 				const i = activeSlots[k];
+@@ -578,31 +662,55 @@ export class MeshSelector {
+ 						indices.push(i);
+ 					}
+ 				}
+-				activeSlots = Uint8Array.from(indices);
++				activeSlots = { indices: Uint8Array.from(indices), frame: -1, material: -1, pixels: 0 };
+ 				this.#textureSlots.set(look, activeSlots);
+ 			}
+-			for (let k = 0; k < activeSlots.length; k++) {
+-				const i = activeSlots[k];
++			// All buckets of a sampled material share one feedback result. At
++			// equal or smaller projected size no slot can gain priority or detail.
++			if (sampled) {
++				if (activeSlots.frame === frame && activeSlots.material === bucket.material &&
++					bucket.pixels <= activeSlots.pixels) {
++					continue;
++				}
++				activeSlots.frame = frame;
++				activeSlots.material = bucket.material;
++				activeSlots.pixels = bucket.pixels;
++			}
++			const indices = activeSlots.indices;
++			for (let k = 0; k < indices.length; k++) {
++				const i = indices[k];
  				const texture = look.textures[i];
 -				if (texture === null) {
 +				if (texture === null || (alphaOnly && texture !== alpha)) {
@@ -7643,7 +8500,7 @@ index 660502d..79331af 100644
  		if (frame % BUCKET_LIFETIME === 0) {
  			this.#buckets.prune(frame);
  		}
-@@ -800,7 +893,13 @@ export class MeshSelector {
+@@ -800,7 +908,13 @@ export class MeshSelector {
  			if (castOnly && block.runCasts[r] === 0) {
  				continue;
  			}
@@ -7658,7 +8515,7 @@ index 660502d..79331af 100644
  			const smallest = (2 * block.runMinSize[r] * pixelFactor) / (far * viewportHeight);
  			const high = largest * largest * BAND_SLACK;
  			if (castOnly && high <= minShadowLayerSquared(blockLayer)) {
-@@ -827,7 +926,19 @@ export class MeshSelector {
+@@ -827,7 +941,19 @@ export class MeshSelector {
  					if (readyArr[geom] === 0) {
  						ready = false;
  					}
@@ -7679,7 +8536,7 @@ index 660502d..79331af 100644
  					ready = false;
  				}
  			}
-@@ -988,17 +1099,15 @@ export class MeshSelector {
+@@ -988,17 +1114,15 @@ export class MeshSelector {
  			const sy = oy + segments[at + SegmentFloat.center + 1];
  			const sz = oz + segments[at + SegmentFloat.center + 2];
  			const segRadius = segments[at + SegmentFloat.radius];
@@ -7706,7 +8563,7 @@ index 660502d..79331af 100644
  			}
  			const castOnly = !segInView;
  			// the segment's own sphere reaches fewer layers than its group's (skip for non-casting runs)
-@@ -1043,7 +1152,19 @@ export class MeshSelector {
+@@ -1043,7 +1167,19 @@ export class MeshSelector {
  					if (readyArr[geom] === 0) {
  						isReady = false;
  					}
@@ -7727,7 +8584,7 @@ index 660502d..79331af 100644
  					isReady = false;
  				}
  				if (!isReady) {
-@@ -1090,7 +1211,19 @@ export class MeshSelector {
+@@ -1090,7 +1226,19 @@ export class MeshSelector {
  					if (readyArr[geom] === 0) {
  						ready = false;
  					}
@@ -7748,7 +8605,7 @@ index 660502d..79331af 100644
  					ready = false;
  				}
  			}
-@@ -1385,9 +1518,17 @@ export class MeshSelector {
+@@ -1385,9 +1533,17 @@ export class MeshSelector {
  					if (castOnly && !slot.castsShadows) {
  						continue;
  					}
@@ -7767,7 +8624,7 @@ index 660502d..79331af 100644
  						ready = false;
  					}
  				}
-@@ -1472,12 +1613,29 @@ export class MeshSelector {
+@@ -1472,12 +1628,29 @@ export class MeshSelector {
  	 * stream update, so each geometry is looked up once per frame, and wanted once at its highest priority by
  	 * {@link #wantAsked}
  	 */
@@ -7800,7 +8657,7 @@ index 660502d..79331af 100644
  			if (blob !== null) {
  				this.#asked.push(geometry);
  			}
-@@ -1487,6 +1645,38 @@ export class MeshSelector {
+@@ -1487,6 +1660,38 @@ export class MeshSelector {
  		return this.#ready[geometry] === 1;
  	}
  
@@ -8720,10 +9577,10 @@ index 44dc1f1..a64db10 100644
  				}
 diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
 new file mode 100644
-index 0000000..bb367be
+index 0000000..fb7d1b6
 --- /dev/null
 +++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,214 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
 +
@@ -8854,6 +9711,27 @@ index 0000000..bb367be
 +	assert.equal(visibility.awaitingFeedback, false);
 +});
 +
++it('reviews resident content again after a stationary viewport or scene change', () => {
++	const camera = new Camera();
++	camera.position = [100, 0, 20];
++	const visibility = new StreamVisibility();
++	const depth = sample(camera, 500);
++	const mips = { coverage: (since: number) => since < 550 ? 'complete' as const : 'pending' as const };
++	visibility.update(camera, depth, false, 510, undefined, 3);
++	assert.ok(visibility.hidden(100, 0, 60, 1));
++	assert.ok(visibility.reviewMips(mips, 520));
++	visibility.invalidate(550);
++	visibility.update(camera, depth, false, 560, undefined, 3);
++	assert.equal(visibility.hidden(100, 0, 60, 1), false);
++	visibility.update(camera, undefined, false, 920, undefined, 3);
++	assert.ok(visibility.reviewMips(mips, 920));
++	assert.ok(visibility.awaitingFeedback);
++	visibility.update(camera, sample(camera, 930), false, 940, undefined, 3);
++	assert.ok(visibility.hidden(100, 0, 60, 1));
++	assert.ok(visibility.reviewMips({ coverage: () => 'complete' }, 940));
++	assert.equal(visibility.awaitingFeedback, false);
++});
++
 +it('keeps an offscreen caster over a visible receiver while rejecting shadows outside the footprint', () => {
 +	const camera = new Camera();
 +	const visibility = new StreamVisibility();
@@ -8919,10 +9797,10 @@ index 0000000..bb367be
 +});
 diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
 new file mode 100644
-index 0000000..4ed9af3
+index 0000000..7089db8
 --- /dev/null
 +++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
-@@ -0,0 +1,464 @@
+@@ -0,0 +1,477 @@
 +import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import type { DepthSample } from '../render/meshes/depth-pyramid.ts';
@@ -8972,6 +9850,7 @@ index 0000000..4ed9af3
 +	#lightAxes = new Float64Array(9);
 +	#hasReceivers = false;
 +	#revision = -1;
++	#depthAfter = -Infinity;
 +	#pose = new Float64Array(6);
 +	#poseTime = -Infinity;
 +	#cruiseUntil = -Infinity;
@@ -8982,6 +9861,18 @@ index 0000000..4ed9af3
 +	/** A stationary camera also needs a traversal when a deferred choice matures. */
 +	get awaitingFeedback(): boolean {
 +		return this.#reviewing || this.#sampling || this.pending || (this.#firstSky >= 0 && !this.skyVisible);
++	}
++
++	/**
++	 * A resize or a visibility option can expose a resident mesh without
++	 * changing the camera or streaming any geometry.
++	 * @param now time after which depth and footprint reports are valid
++	 */
++	invalidate(now: number): void {
++		this.#revision = -1;
++		this.#depthAfter = now;
++		this.#sample = null;
++		this.#hasReceivers = false;
 +	}
 +
 +	/**
@@ -9061,7 +9952,7 @@ index 0000000..4ed9af3
 +		}
 +		const age = now - this.#start;
 +		const waiting = !this.#settled && (age < FIRST_SAMPLE_MS || (busy && age < FOREGROUND_MS));
-+		if (!depth || now - depth.time > MAX_AGE_MS) {
++		if (!depth || depth.time < this.#depthAfter || now - depth.time > MAX_AGE_MS) {
 +			this.#sample = null;
 +			this.pending = depth !== undefined && waiting;
 +			this.#firstSky = -1;
@@ -10072,14 +10963,16 @@ index 2ea904a..3f85485 100644
  	for (const { slot, id } of FRAME_TEXTURES) {
  		targets.bindings.set(slot, whole(id(environment), '2d')?.binding?.view ?? null);
 diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
-index 3bfb14f..690f907 100644
+index 3bfb14f..0595b6a 100644
 --- a/apps/noclip/viewer/src/viewer/traversal.ts
 +++ b/apps/noclip/viewer/src/viewer/traversal.ts
-@@ -106,6 +106,19 @@ export class Traversal {
+@@ -106,6 +106,21 @@ export class Traversal {
  		const renderer = this.#renderer;
  		const { targets, terrain, instances, meshes, water } = renderer;
  		const stream = scene.stream;
-+		const mips = options.mipFeedback && targets.scene.mipFeedback !== null ? meshes.mips : null;
++		const mips = options.mipFeedback && targets.scene.mipFeedback !== null && !meshes.mipFeedbackStalled
++			? meshes.mips
++			: null;
 +		const depth =
 +			options.occlusionCulling && options.gpuCulling && meshes.gpuCulling && !options.wireframe
 +				? meshes.occlusion
@@ -10095,7 +10988,7 @@ index 3bfb14f..690f907 100644
  		stream.beginFrame(input.index);
  		this.seenVersion = stream.version;
  		// screen-space sizes are measured in output pixels, so the render scale trades shading only, not detail
-@@ -116,6 +129,8 @@ export class Traversal {
+@@ -116,6 +131,8 @@ export class Traversal {
  		const view = {
  			camera,
  			planes,
@@ -10104,7 +10997,7 @@ index 3bfb14f..690f907 100644
  			pixelFactor: camera.pixelFactor(targets.outputHeight),
  			// with the lights whose shadow tiles wait for their casters, which this selection then covers
  			casters: shadows
-@@ -158,7 +173,7 @@ export class Traversal {
+@@ -158,7 +175,7 @@ export class Traversal {
  				unsupportedMaterials: options.unsupportedMaterials,
  				missingContent: options.missingContent,
  				gpuCulling: options.gpuCulling && meshes.gpuCulling,
@@ -10113,7 +11006,7 @@ index 3bfb14f..690f907 100644
  				casters: view.casters,
  				shadowLayers: shadows ? renderer.shadows.volumes : null,
  				// particles move by the clock the effects' shaders scroll by
-@@ -185,6 +200,11 @@ export class Traversal {
+@@ -185,6 +202,11 @@ export class Traversal {
  				environment,
  				celestial,
  				forward: camera.forward(),
@@ -10125,7 +11018,7 @@ index 3bfb14f..690f907 100644
  				// jitter stays within half a pixel, so no sample crosses the continuous top edge.
  				// a bound cloud can also keep a stars-only celestial pass active below the horizon.
  				panorama:
-@@ -202,7 +222,10 @@ export class Traversal {
+@@ -202,7 +224,10 @@ export class Traversal {
  				weather: renderer.weather,
  			},
  		);
@@ -10137,7 +11030,7 @@ index 3bfb14f..690f907 100644
  		const windNoise =
  			windNoiseId === null
  				? null
-@@ -236,7 +259,9 @@ export class Traversal {
+@@ -236,7 +261,9 @@ export class Traversal {
  			water.clear();
  		}
  		times.span('sky, water');
@@ -10149,7 +11042,7 @@ index 3bfb14f..690f907 100644
  		try {
  			stream.update();
 diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
-index 80de53b..7f80eb7 100644
+index 80de53b..b8fd6b2 100644
 --- a/apps/noclip/viewer/src/viewer/viewer.ts
 +++ b/apps/noclip/viewer/src/viewer/viewer.ts
 @@ -141,8 +141,27 @@ export class Viewer {
@@ -10261,7 +11154,23 @@ index 80de53b..7f80eb7 100644
  		const renderer = this.#renderer;
  		renderer.cloth.load(null);
  		renderer.cloth.setWindNoise(null);
-@@ -991,13 +1022,17 @@ export class Viewer {
+@@ -849,6 +880,7 @@ export class Viewer {
+ 	/** re-evaluates the scene state for the camera, and redraws */
+ 	#updateVisibility(): void {
+ 		this.#sceneState.evaluate(this.camera.position);
++		this.scene?.stream.visibility.invalidate(performance.now());
+ 		this.#renderer.frame.shadowLayers.invalidate();
+ 		this.#dirty = true;
+ 	}
+@@ -918,6 +950,7 @@ export class Viewer {
+ 			return;
+ 		}
+ 		this.#dirtyOptions = OptionDirty.None;
++		this.scene?.stream.visibility.invalidate(performance.now());
+ 		const { post, targets, frame } = this.#renderer;
+ 		if ((dirty & OptionDirty.Targets) !== 0) {
+ 			targets.renderScale = Math.min(1, Math.max(0.25, this.options.renderScale));
+@@ -991,13 +1024,17 @@ export class Viewer {
  
  	// #region frame loop
  
@@ -10285,7 +11194,17 @@ index 80de53b..7f80eb7 100644
  		this.#times.begin();
  		this.#flushOptionChanges();
  		const renderer = this.#renderer;
-@@ -1037,6 +1072,7 @@ export class Viewer {
+@@ -1024,6 +1061,9 @@ export class Viewer {
+ 		// pipeline variants compile on first use (stencil effects), and draw once ready
+ 		const compiled = renderer.pipelines.size !== this.#seenPipelines;
+ 		this.#seenPipelines = renderer.pipelines.size;
++		if (resized || compiled) {
++			scene?.stream.visibility.invalidate(performance.now());
++		}
+ 		const look = this.#environment.look;
+ 		const weatherAnimated =
+ 			options.weather &&
+@@ -1037,6 +1077,7 @@ export class Viewer {
  				(look.snow !== null && look.snow.enable && look.snow.intensity > 0));
  		const changed =
  			this.#dirty ||
@@ -10293,7 +11212,15 @@ index 80de53b..7f80eb7 100644
  			moved ||
  			watered ||
  			resized ||
-@@ -1127,7 +1163,7 @@ export class Viewer {
+@@ -1062,6 +1103,7 @@ export class Viewer {
+ 		const render =
+ 			changed ||
+ 			settling ||
++			(scene !== null && options.mipFeedback && renderer.meshes.needsMipFrame) ||
+ 			adapting ||
+ 			(options.animate && (this.#animatedOverlays.size > 0 || renderer.post.photoEffectsActive));
+ 		if (render && options.animate) {
+@@ -1127,7 +1169,7 @@ export class Viewer {
  				overlays: this.#overlays,
  			});
  			this.#frameQueue.submitted(this.#gfx.device.queue);
@@ -10302,7 +11229,7 @@ index 80de53b..7f80eb7 100644
  		}
  		if (render || traverse) {
  			this.#times.worked();
-@@ -1137,11 +1173,12 @@ export class Viewer {
+@@ -1137,11 +1179,12 @@ export class Viewer {
  			this.#lastStats = time;
  			this.#publishStats();
  		}
