@@ -41,6 +41,10 @@ preserve geometry, normal maps and active alpha channels when used alone.
 The separate experimental [material and reflection layers](../../docs/world-development.md#optional-avif-material-and-reflection-layers)
 can deliver selected linear material maps, terrain normals and complete
 HDR cubemap sets while leaving base colours native. These switches are opt-in.
+The [shared web packager](../../docs/world-development.md#optional-shared-web-archives)
+can pool identical stored assets across scenes. It commits the chosen codecs
+to a separate HTTP release, so deployments that require native fallback
+should serve the regular preview.
 The native release remains independently usable. Never use the older experimental
 whole-package optimizer to prepare this layer.
 

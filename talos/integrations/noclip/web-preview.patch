@@ -1027,10 +1027,10 @@ index 02bb211..7b37526 100644
  			if (!(id >= 0 && id < count)) {
  				throw new RangeError(`geometry ${id} isn't in the table`);
 diff --git a/apps/noclip/format/src/manifest.ts b/apps/noclip/format/src/manifest.ts
-index bfae0a4..4870698 100644
+index bfae0a4..a9914c5 100644
 --- a/apps/noclip/format/src/manifest.ts
 +++ b/apps/noclip/format/src/manifest.ts
-@@ -34,6 +34,12 @@ export const CORE_ARCHIVE = 'core.czar';
+@@ -34,9 +34,22 @@ export const CORE_ARCHIVE = 'core.czar';
  /** optional HTTP Brotli representation of the core; not a second archive */
  export const CORE_BROTLI = `${CORE_ARCHIVE}.br`;
  
@@ -1043,6 +1043,32 @@ index bfae0a4..4870698 100644
  /** index of {@link CORE_ARCHIVE} in {@link PackageManifest.archives} */
  export const CORE_ARCHIVE_INDEX = 0;
  
++/** OEM web packages can share immutable asset shards between sibling scene directories. */
++export const SHARED_ASSETS = 'oem-shared-assets';
++/** These packages contain AVIF as the sole representation of some authored texture levels. */
++export const AUTHORED_AVIF = 'oem-authored-avif';
++/** Features understood by the OEM web reader and packager. */
++export const WEB_FEATURES: ReadonlySet<string> = new Set([SHARED_ASSETS, AUTHORED_AVIF]);
++
+ /**
+  * fixed member paths inside {@link CORE_ARCHIVE}. `.zst` members are one zstd frame each (the JSON shrinks
+  * several times over that way); the rest are stored as they are
+@@ -294,6 +307,15 @@ export const assetStem = (tile: TileKey | null): string =>
+ /** hex digits of the content id in an archive name */
+ export const ARCHIVE_ID_LENGTH = 16;
+ 
++/** Only content-named assets can be resolved outside an individual scene directory. */
++export const SHARED_ARCHIVE = new RegExp(`^shared/assets-[a-f0-9]{${ARCHIVE_ID_LENGTH}}\\.czar$`);
++
++/**
++ * @param name archive name in a verified OEM package
++ * @returns its path from the scene directory, including the common archive root
++ */
++export const webArchivePath = (name: string): string => SHARED_ARCHIVE.test(name) ? '../' + name : name;
++
+ /**
+  * names an archive by what it holds, so an archive's name changes exactly when its bytes do: a reader can't
+  * pair a cached archive with a newer core, and a re-pack reuses unchanged archives of the previous package
 diff --git a/apps/noclip/format/src/oem.test.ts b/apps/noclip/format/src/oem.test.ts
 index 12c6347..f908556 100644
 --- a/apps/noclip/format/src/oem.test.ts
@@ -1267,6 +1293,18 @@ index c1e7f0a..9b728e2 100644
          elif job_kind == 0:
              arr = np.frombuffer(raw, dtype=np.uint8).reshape((total_h, w, 4))
              drop_alpha = q2 != 0
+diff --git a/apps/noclip/packer/src/cli/oem-commands.ts b/apps/noclip/packer/src/cli/oem-commands.ts
+index 27ee61e..74f1de0 100644
+--- a/apps/noclip/packer/src/cli/oem-commands.ts
++++ b/apps/noclip/packer/src/cli/oem-commands.ts
+@@ -8,6 +8,7 @@ const commands = {
+ 	'oem-check': () => import('../commands/oem-check.ts'),
+ 	'oem-navigation': () => import('../commands/oem-navigation.ts'),
+ 	'oem-views': () => import('../commands/oem-views.ts'),
++	'oem-web': () => import('../commands/oem-web.ts'),
+ 	oem: () => import('../commands/oem.ts'),
+ 	'player-ground': () => import('../commands/player-ground.ts'),
+ 	'player-route': () => import('../commands/player-route.ts'),
 diff --git a/apps/noclip/packer/src/colour-worker.py b/apps/noclip/packer/src/colour-worker.py
 new file mode 100644
 index 0000000..b2c511a
@@ -1830,31 +1868,36 @@ index 0000000..3ee4c3e
 +	};
 +};
 diff --git a/apps/noclip/packer/src/commands/oem-check.ts b/apps/noclip/packer/src/commands/oem-check.ts
-index 9690677..149c009 100644
+index 9690677..59d9a64 100644
 --- a/apps/noclip/packer/src/commands/oem-check.ts
 +++ b/apps/noclip/packer/src/commands/oem-check.ts
-@@ -1,3 +1,4 @@
+@@ -1,13 +1,9 @@
 +import { hash } from 'node:crypto';
  import { readFile, stat } from 'node:fs/promises';
  import { join, resolve } from 'node:path';
  
-@@ -8,6 +9,7 @@ import {
- 	conditionVisible,
- 	resolveSceneValues,
- } from '@endfield/noclip-format/conditions';
-+import { CORE_ARCHIVE, validateManifest } from '@endfield/noclip-format/manifest';
+-import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield/noclip-format/camera';
+-import {
+-	conditionResults,
+-	groupsShown,
+-	conditionVisible,
+-	resolveSceneValues,
+-} from '@endfield/noclip-format/conditions';
++import { conditionVisible, resolveSceneValues } from '@endfield/noclip-format/conditions';
++import { CORE_ARCHIVE, validateManifest, webArchivePath, WEB_FEATURES } from '@endfield/noclip-format/manifest';
  import { isNavigation, matchesNavigation } from '@endfield/noclip-format/navigation';
  import {
  	companionStates,
-@@ -15,6 +17,7 @@ import {
+@@ -15,13 +11,14 @@ import {
  	pointValues,
  	isCatalog,
  	isCompanion,
 +	validFocus,
  } from '@endfield/noclip-format/oem';
  import type { StatesInfo } from '@endfield/noclip-format/states';
- import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
-@@ -22,6 +25,7 @@ import { areasShownIn, zonesAt, zonesAround } from '@endfield/noclip-format/stre
+-import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
+-import { areasShownIn, zonesAt, zonesAround } from '@endfield/noclip-format/stream-areas';
++import { viewState } from './oem-release.ts';
  
  import { pointViewKey } from '../../../viewer/src/scene/point-view-cache.ts';
  
@@ -1862,7 +1905,7 @@ index 9690677..149c009 100644
  import { readCore } from './oem.ts';
  
  export const summary = 'validate every archive, point and authored preset: oem-check <release-directory>';
-@@ -40,6 +44,7 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -40,6 +37,7 @@ export const run = async (args: string[]): Promise<void> => {
  	}
  	const catalog = value;
  	const cores = new Map<string, Awaited<ReturnType<typeof readCore>>>();
@@ -1870,12 +1913,15 @@ index 9690677..149c009 100644
  	let archives = 0,
  		bytes = 0,
  		points = 0,
-@@ -49,7 +54,21 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -47,9 +45,24 @@ export const run = async (args: string[]): Promise<void> => {
+ 		unknown = 0,
+ 		views = 0,
  		fallbackViews = 0;
++	const counted = new Set<string>();
  	for (const [scene, entry] of Object.entries(catalog.packages)) {
  		// oxlint-disable-next-line no-await-in-loop -- bound memory while opening scene cores
 -		const core = await readCore(join(root, entry.path));
-+		const core = validateManifest(await readCore(join(root, entry.path)));
++		const core = validateManifest(await readCore(join(root, entry.path)), WEB_FEATURES);
 +		if (entry.coreSha256) {
 +			// oxlint-disable-next-line no-await-in-loop -- bound peak memory to one startup archive
 +			const coreBytes = await readFile(join(root, entry.path, CORE_ARCHIVE));
@@ -1893,7 +1939,27 @@ index 9690677..149c009 100644
  		if (
  			core.scene.id !== scene ||
  			core.generation !== entry.generation ||
-@@ -93,6 +112,9 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -62,12 +75,16 @@ export const run = async (args: string[]): Promise<void> => {
+ 		cores.set(scene, core);
+ 		for (const archive of core.archives) {
+ 			// oxlint-disable-next-line no-await-in-loop -- metadata-only verification, no archive bodies read
+-			const size = (await stat(join(root, entry.path, archive.name))).size;
++			const path = join(root, entry.path, webArchivePath(archive.name));
++			const size = (await stat(path)).size;
+ 			if (archive.role !== 'core' && archive.size !== size) {
+ 				throw new Error(`archive size mismatch: ${scene}/${archive.name}`);
+ 			}
+-			archives++;
+-			bytes += size;
++			if (!counted.has(path)) {
++				counted.add(path);
++				archives++;
++				bytes += size;
++			}
+ 		}
+ 	}
+ 	if (catalog.navigation) {
+@@ -93,6 +110,9 @@ export const run = async (args: string[]): Promise<void> => {
  				throw new Error(`point index mismatch: ${point.id}`);
  			}
  			seen.add(point.id);
@@ -1903,18 +1969,33 @@ index 9690677..149c009 100644
  			points++;
  			unknown += Number(point.unknown.length > 0);
  			const base = cores.get(point.scene)?.states;
-@@ -108,6 +130,10 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -108,21 +128,11 @@ export const run = async (args: string[]): Promise<void> => {
  				if (!point.view) {
  					throw new Error(`missing baked view: ${point.id}`);
  				}
+-				const completed = openTraversalPicksByIndex(merged.controls);
+-				let visibleAreas: ReadonlySet<number> | null = null;
+-				const areas = merged.streamAreas;
+-				if (areas) {
+-					let zones = zonesAt(areas, point.position);
+-					if (zones.size === 0) {
+-						zones = zonesAround(areas, point.position);
+-					}
+-					visibleAreas = areasShownIn(areas, zones);
 +				const blobs = bootBlobs.get(point.scene);
 +				if (blobs && point.view.focus && !validFocus(point.view.focus, blobs)) {
 +					throw new Error(`invalid first-view members: ${point.id}`);
-+				}
- 				const completed = openTraversalPicksByIndex(merged.controls);
- 				let visibleAreas: ReadonlySet<number> | null = null;
- 				const areas = merged.streamAreas;
-@@ -172,7 +198,10 @@ export const run = async (args: string[]): Promise<void> => {
+ 				}
+-				const picks = new Map([
+-					...cameraValues(merged.controls, point.position, visibleAreas, NO_TRIGGER_MEMORY).values,
+-					...completed,
+-				]);
+-				const shown = groupsShown(merged, conditionResults(merged, resolveSceneValues(merged, picks)));
++				const { picks, shown } = viewState(merged, point);
+ 				// oxlint-disable-next-line no-await-in-loop -- validate each point against the exact selected profile
+ 				const key = await pointViewKey(
+ 					cores.get(point.scene)!.generation,
+@@ -172,7 +182,10 @@ export const run = async (args: string[]): Promise<void> => {
  	if (catalog.framing && catalog.framing.points !== views) {
  		throw new Error('baked view coverage mismatch');
  	}
@@ -1926,11 +2007,67 @@ index 9690677..149c009 100644
  		throw new Error('catalog contains points absent from its partitions');
  	}
  	console.log(
+diff --git a/apps/noclip/packer/src/commands/oem-release.ts b/apps/noclip/packer/src/commands/oem-release.ts
+new file mode 100644
+index 0000000..7aafc77
+--- /dev/null
++++ b/apps/noclip/packer/src/commands/oem-release.ts
+@@ -0,0 +1,50 @@
++import { mkdir, writeFile } from 'node:fs/promises';
++import { dirname } from 'node:path';
++import { brotliCompressSync, constants } from 'node:zlib';
++
++import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield/noclip-format/camera';
++import { conditionResults, groupsShown, resolveSceneValues } from '@endfield/noclip-format/conditions';
++import type { Point } from '@endfield/noclip-format/oem';
++import type { StatesInfo } from '@endfield/noclip-format/states';
++import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
++import { areasShownIn, zonesAt, zonesAround } from '@endfield/noclip-format/stream-areas';
++
++/**
++ * @param path new companion file
++ * @param value JSON data delivered in plain and Brotli representations
++ */
++export const writeJson = async (path: string, value: unknown) => {
++	const data = Buffer.from(JSON.stringify(value));
++	await mkdir(dirname(path), { recursive: true });
++	await writeFile(path, data);
++	await writeFile(
++		path + '.br',
++		brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 7 } }),
++	);
++};
++
++/**
++ * Resolve the same progression and visibility when baking, checking or repackaging a view.
++ *
++ * @param states scene and companion controls
++ * @param point camera target
++ * @param completed precomputed picks for all points in a partition
++ * @returns control selections and shown groups used for the camera key
++ */
++export const viewState = (states: StatesInfo, point: Point, completed = openTraversalPicksByIndex(states.controls)) => {
++	const areas = states.streamAreas;
++	let visibleAreas: ReadonlySet<number> | null = null;
++	if (areas) {
++		let zones = zonesAt(areas, point.position);
++		if (zones.size === 0) {
++			zones = zonesAround(areas, point.position);
++		}
++		visibleAreas = areasShownIn(areas, zones);
++	}
++	const picks = new Map([
++		...cameraValues(states.controls, point.position, visibleAreas, NO_TRIGGER_MEMORY).values,
++		...completed,
++	]);
++	const shown = groupsShown(states, conditionResults(states, resolveSceneValues(states, picks)));
++	return { picks, shown };
++};
 diff --git a/apps/noclip/packer/src/commands/oem-views.ts b/apps/noclip/packer/src/commands/oem-views.ts
-index fe2e929..023b517 100644
+index fe2e929..36c231d 100644
 --- a/apps/noclip/packer/src/commands/oem-views.ts
 +++ b/apps/noclip/packer/src/commands/oem-views.ts
-@@ -1,22 +1,22 @@
+@@ -1,26 +1,24 @@
 -import { createHash } from 'node:crypto';
 -import { open, readFile, mkdir, writeFile, rename, link } from 'node:fs/promises';
 +import { createHash, hash, randomUUID } from 'node:crypto';
@@ -1939,8 +2076,8 @@ index fe2e929..023b517 100644
  import { parseArgs } from 'node:util';
 +import { brotliCompressSync, constants } from 'node:zlib';
  
- import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield/noclip-format/camera';
-+import { conditionResults, groupsShown, resolveSceneValues } from '@endfield/noclip-format/conditions';
+-import { cameraValues, NO_TRIGGER_MEMORY } from '@endfield/noclip-format/camera';
++import { viewState, writeJson } from './oem-release.ts';
  import { chainHashMap } from '@endfield/noclip-format/instances';
 -import {
 -	conditionResults,
@@ -1960,7 +2097,11 @@ index fe2e929..023b517 100644
  	type Point,
  } from '@endfield/noclip-format/oem';
  import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
-@@ -33,6 +33,11 @@ import { pointPreview } from '../../../viewer/src/scene/point-preview.ts';
+-import { areasShownIn, zonesAt, zonesAround } from '@endfield/noclip-format/stream-areas';
+ import { isTerrainHole, TERRAIN_PAGE_SAMPLES, terrainHeight } from '@endfield/noclip-format/terrain';
+ import { tileAt, tileId } from '@endfield/noclip-format/tiles';
+ 
+@@ -33,6 +31,11 @@ import { pointPreview } from '../../../viewer/src/scene/point-preview.ts';
  import { pointViewKey } from '../../../viewer/src/scene/point-view-cache.ts';
  import { buildTileTree } from '../../../viewer/src/scene/tile-tree.ts';
  import { arrivalFraming } from '../game/arrival-view.ts';
@@ -1972,22 +2113,13 @@ index fe2e929..023b517 100644
  
  /* oxlint-disable no-await-in-loop -- process in scene order to bound memory and checkpoint deterministic output */
  export const summary =
-@@ -40,7 +45,61 @@ export const summary =
+@@ -40,7 +43,52 @@ export const summary =
  
  /** command usage, available without opening the install */
  export const usage =
 -	'usage: oem-views <release> -o <releases> --cache <work-directory> [--scenes map01,map02] [--subregions WL_1,WL_2] [--points <id>,<id>] [--rebuild] [--arrival-routes routes.json]';
 +	'usage: oem-views <release> -o <releases> --cache <work-directory> [--preview [--colours <directory>] [--surfaces <directory>] [--probes <directory>]] [--scenes map01,map02] [--subregions WL_1,WL_2] [--points <id>,<id>] [--rebuild] [--arrival-routes routes.json]';
 +
-+const writeJson = async (path: string, value: unknown) => {
-+	const data = Buffer.from(JSON.stringify(value));
-+	await mkdir(dirname(path), { recursive: true });
-+	await writeFile(path, data);
-+	await writeFile(
-+		path + '.br',
-+		brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 7 } }),
-+	);
-+};
 +
 +const packageSource = (dir: string, scene: string) => {
 +	const handles = new Map<string, ReturnType<typeof open>>();
@@ -2035,7 +2167,7 @@ index fe2e929..023b517 100644
  
  export const run = async (args: string[]): Promise<void> => {
  	const { values, positionals } = parseArgs({
-@@ -49,6 +108,10 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -49,6 +97,10 @@ export const run = async (args: string[]): Promise<void> => {
  		options: {
  			output: { type: 'string', short: 'o' },
  			cache: { type: 'string' },
@@ -2046,7 +2178,7 @@ index fe2e929..023b517 100644
  			scenes: { type: 'string' },
  			subregions: { type: 'string' },
  			points: { type: 'string' },
-@@ -56,7 +119,8 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -56,7 +108,8 @@ export const run = async (args: string[]): Promise<void> => {
  			'arrival-routes': { type: 'string' },
  		},
  	});
@@ -2056,7 +2188,7 @@ index fe2e929..023b517 100644
  		throw new Error(summary);
  	}
  	const root = resolve(positionals[0]),
-@@ -67,6 +131,8 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -67,6 +120,8 @@ export const run = async (args: string[]): Promise<void> => {
  		throw new Error('invalid source OEM release');
  	}
  	const catalog = raw;
@@ -2065,7 +2197,7 @@ index fe2e929..023b517 100644
  	const arrivals = new Map<string, [number, number, number][]>();
  	let routeBinding = 'none';
  	if (values['arrival-routes']) {
-@@ -120,8 +186,21 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -120,8 +175,21 @@ export const run = async (args: string[]): Promise<void> => {
  		if (!isCompanion(value) || value.release !== catalog.release) {
  			throw new Error(`invalid companion ${id}`);
  		}
@@ -2087,7 +2219,7 @@ index fe2e929..023b517 100644
  	for (const id of arrivals.keys()) {
  		if (![...partitions.values()].some((p) => p.points.some((point) => point.id === id))) {
  			throw new Error(`unknown arrival target ${id}`);
-@@ -140,43 +219,11 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -140,43 +208,11 @@ export const run = async (args: string[]): Promise<void> => {
  		if (scenes && !scenes.has(scene)) {
  			continue;
  		}
@@ -2134,7 +2266,7 @@ index fe2e929..023b517 100644
  			const chains = chainHashMap(pkg.chains);
  			const decoder: Pick<DecodePool, 'run'> = {
  				async run<J extends DecodeJob>(job: J): Promise<Extract<Decoded, { kind: J['kind'] }>> {
-@@ -190,12 +237,18 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -190,12 +226,18 @@ export const run = async (args: string[]): Promise<void> => {
  			};
  			if (
  				pkg.manifest.generation !== entry.generation ||
@@ -2153,7 +2285,7 @@ index fe2e929..023b517 100644
  			const tree = buildTileTree(pkg.manifest, pkg.tree),
  				heights = new Map<number, Uint16Array>();
  			const terrain = pkg.manifest.terrain;
-@@ -303,9 +356,15 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -303,32 +345,31 @@ export const run = async (args: string[]): Promise<void> => {
  						throw error;
  					}
  				}
@@ -2170,9 +2302,25 @@ index fe2e929..023b517 100644
 +					dirty = false;
  				};
  				for (const point of rows) {
- 					const areas = states.streamAreas;
-@@ -328,7 +387,13 @@ export const run = async (args: string[]): Promise<void> => {
- 					const shown = groupsShown(states, conditionResults(states, resolveSceneValues(states, picks)));
+-					const areas = states.streamAreas;
+-					let visibleAreas: ReadonlySet<number> | null = null;
+-					if (areas) {
+-						let zones = zonesAt(areas, point.position);
+-						if (zones.size === 0) {
+-							zones = zonesAround(areas, point.position);
+-						}
+-						visibleAreas = areasShownIn(areas, zones);
+-					}
+ 					const level = pkg.manifest.levels.find((l) => l.id === point.level);
+ 					if (!level) {
+ 						throw new Error(`missing point level ${point.id}`);
+ 					}
+-					const picks = new Map([
+-						...cameraValues(states.controls, point.position, visibleAreas, NO_TRIGGER_MEMORY).values,
+-						...completed,
+-					]);
+-					const shown = groupsShown(states, conditionResults(states, resolveSceneValues(states, picks)));
++					const { picks, shown } = viewState(states, point, completed);
  					const key = await pointViewKey(pkg.manifest.generation, point.level, point.position, shown);
  					let view = saved[point.id];
 -					if (values.rebuild || !view || view.key !== key) {
@@ -2186,7 +2334,7 @@ index fe2e929..023b517 100644
  						await prepareTerrain(point);
  						const arrival = arrivals.get(point.id);
  						if (arrival && Math.hypot(...arrival.at(-1)!.map((v, axis) => v - point.position[axis])) > 1) {
-@@ -345,9 +410,11 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -345,9 +386,11 @@ export const run = async (args: string[]): Promise<void> => {
  							heightAt,
  							new AbortController().signal,
  							framing,
@@ -2198,7 +2346,7 @@ index fe2e929..023b517 100644
  					}
  					point.view = view;
  					count++;
-@@ -366,9 +433,7 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -366,9 +409,7 @@ export const run = async (args: string[]): Promise<void> => {
  				await flush();
  			}
  		} finally {
@@ -2209,7 +2357,7 @@ index fe2e929..023b517 100644
  		}
  	}
  	if (scenes || subregions || points) {
-@@ -384,39 +449,74 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -384,39 +425,74 @@ export const run = async (args: string[]): Promise<void> => {
  		);
  		return;
  	}
@@ -2287,15 +2435,15 @@ index fe2e929..023b517 100644
 +		destination = join(output, release);
 +		for (const [id, partition] of partitions) {
 +			await writeJson(join(stage, catalog.files[id]), { ...partition, release });
- 		}
--		await writeFile(join(destination, catalog.navigation), JSON.stringify({ ...navigation, release }));
++		}
 +		if (catalog.navigation) {
 +			const navigation: unknown = JSON.parse(await readFile(join(root, catalog.navigation), 'utf8'));
 +			if (!isNavigation(navigation) || !matchesNavigation(navigation, catalog)) {
 +				throw new Error('invalid navigation companion');
 +			}
 +			await writeJson(join(stage, catalog.navigation), { ...navigation, release });
-+		}
+ 		}
+-		await writeFile(join(destination, catalog.navigation), JSON.stringify({ ...navigation, release }));
 +		await writeJson(join(stage, 'index.json'), {
 +			...catalog,
 +			release,
@@ -2314,6 +2462,563 @@ index fe2e929..023b517 100644
  	console.log(
  		JSON.stringify({
  			release,
+diff --git a/apps/noclip/packer/src/commands/oem-web.ts b/apps/noclip/packer/src/commands/oem-web.ts
+new file mode 100644
+index 0000000..df80305
+--- /dev/null
++++ b/apps/noclip/packer/src/commands/oem-web.ts
+@@ -0,0 +1,207 @@
++/** Build a self-contained HTTP release from a verified OEM preview, without modifying its sources. */
++import { createHash, hash } from 'node:crypto';
++import { link, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
++import { dirname, join, resolve } from 'node:path';
++import { parseArgs } from 'node:util';
++import { brotliCompressSync, constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
++
++import { decodeBlobTable, encodeBlobTable } from '@endfield/noclip-format/blob-table';
++import { applyColourLayer, layerKinds } from '@endfield/noclip-format/colour-layer';
++import {
++	AUTHORED_AVIF,
++	CORE_ARCHIVE,
++	CORE_BROTLI,
++	CORE_PATHS,
++	SHARED_ASSETS,
++	validateManifest,
++} from '@endfield/noclip-format/manifest';
++import { isNavigation, matchesNavigation } from '@endfield/noclip-format/navigation';
++import { companionStates, isCatalog, isCompanion, validFocus, type Catalog } from '@endfield/noclip-format/oem';
++import type { StatesInfo } from '@endfield/noclip-format/states';
++import { decodeTextureTable, encodeTextureTable } from '@endfield/noclip-format/texture-table';
++
++import { encodeArchive, fromUint8Array, openArchive } from '@mary-ext/czar';
++
++import { pointViewKey } from '../../../viewer/src/scene/point-view-cache.ts';
++import { checkBoot, writeBoot } from './oem-boot.ts';
++import { viewState, writeJson } from './oem-release.ts';
++import { writeSharedAssets } from './shared-assets.ts';
++
++/* oxlint-disable no-await-in-loop -- bounded memory and sequential staging of immutable scene data */
++
++export const summary = 'pool matching scene assets and flatten optional texture layers into an HTTP release';
++/** command usage, available without opening the install */
++export const usage = 'usage: oem-web <preview-release> -o <releases>';
++
++const loadScene = async (root: string, catalog: Catalog, scene: string) => {
++	const entry = catalog.packages[scene];
++	if (!entry.coreSha256 || !entry.bootSha256 || entry.path !== 'packages/' + scene + '/' ||
++		!/^\w+$/.test(scene) || scene === 'shared') {
++		throw new Error('expected a pinned preview package: ' + scene);
++	}
++	const directory = join(root, entry.path);
++	const bytes = await readFile(join(directory, CORE_ARCHIVE));
++	if (hash('sha256', bytes) !== entry.coreSha256) {
++		throw new Error('core changed: ' + scene);
++	}
++	const archive = await openArchive(fromUint8Array(bytes));
++	const members = new Map<string, Uint8Array>();
++	for (const file of archive.files) {
++		members.set(file.path, await file.bytes());
++	}
++	const manifest = validateManifest(JSON.parse(zstdDecompressSync(members.get(CORE_PATHS.manifest)!).toString()));
++	if (manifest.scene.id !== scene || manifest.generation !== entry.generation || entry.version !== manifest.version ||
++		manifest.source.buildGuid !== catalog.source.buildGuid || manifest.source.contentHash !== catalog.source.contentHash) {
++		throw new Error('package binding mismatch: ' + scene);
++	}
++	const { info } = await checkBoot(directory, entry.coreSha256, entry.bootSha256);
++	const blobs = decodeBlobTable(members.get(CORE_PATHS.blobs)!);
++	manifest.requiredFeatures = [SHARED_ASSETS];
++	if (layerKinds.some(kind => info[kind])) {
++		const table = decodeTextureTable(zstdDecompressSync(members.get(CORE_PATHS.textures)!));
++		for (const kind of layerKinds) {
++			const layer = info[kind];
++			if (!layer) {
++				continue;
++			}
++			applyColourLayer(layer, manifest.archives.length, table, blobs, kind, manifest.terrain?.splat);
++			const { name, dataOffset, size } = layer;
++			manifest.archives.push({ role: 'assets', tile: null, name, dataOffset, size });
++		}
++		manifest.requiredFeatures.push(AUTHORED_AVIF);
++		const entries = Array.from({ length: table.count }, (_, id) => table.entry(id)!);
++		members.set(CORE_PATHS.textures, zstdCompressSync(encodeTextureTable(table.samplers, entries)));
++	}
++	return { directory, members, manifest, blobs, cloth: info.clothPages };
++};
++
++type Scene = Awaited<ReturnType<typeof loadScene>>;
++
++const writeScene = async (dir: string, source: Scene) => {
++	const { directory, manifest, members, blobs, cloth } = source;
++	await mkdir(dir, { recursive: true });
++	for (const archive of manifest.archives) {
++		if (archive.role === 'core' || archive.role === 'assets') {
++			continue;
++		}
++		if (!/^(shards|irradiance)\/[\w.-]+\.czar$/.test(archive.name)) {
++			throw new Error('invalid source archive path');
++		}
++		const path = join(directory, archive.name);
++		if ((await stat(path)).size !== archive.size) {
++			throw new Error('archive size mismatch: ' + archive.name);
++		}
++		await mkdir(dirname(join(dir, archive.name)), { recursive: true });
++		await link(path, join(dir, archive.name));
++	}
++	if (cloth) {
++		await mkdir(join(dir, 'assets'));
++		await link(join(directory, cloth.name), join(dir, cloth.name));
++	}
++	// Core blobs sort before the tables. Their offsets relative to the first
++	// member are unaffected by a change in the manifest or table sizes.
++	members.set(CORE_PATHS.blobs, encodeBlobTable(blobs));
++	const generation = createHash('sha256');
++	for (const [path, data] of members) {
++		if (path !== CORE_PATHS.manifest) {
++			generation.update(data);
++		}
++	}
++	manifest.generation = generation.digest('hex').slice(0, 32);
++	members.set(CORE_PATHS.manifest, zstdCompressSync(Buffer.from(JSON.stringify(manifest))));
++	const core = encodeArchive(Array.from(members, ([path, data]) => ({ path, data })));
++	await writeFile(join(dir, CORE_ARCHIVE), core, { flag: 'wx' });
++	await writeFile(join(dir, CORE_BROTLI), brotliCompressSync(core, {
++		params: { [constants.BROTLI_PARAM_QUALITY]: 9 },
++	}), { flag: 'wx' });
++	return {
++		generation: manifest.generation,
++		coreSha256: hash('sha256', core),
++		bootSha256: await writeBoot(dir, core, manifest, cloth),
++	};
++};
++
++const writeCompanions = async (
++	root: string,
++	stage: string,
++	catalog: Catalog,
++	next: Catalog,
++	scenes: Map<string, Scene>,
++) => {
++	for (const path of Object.values(catalog.files)) {
++		const partition: unknown = JSON.parse(await readFile(join(root, path), 'utf8'));
++		if (!isCompanion(partition) || partition.release !== catalog.release) {
++			throw new Error('invalid companion: ' + path);
++		}
++		const states = new Map<string, StatesInfo>();
++		for (const point of partition.points) {
++			const scene = scenes.get(point.scene);
++			if (!scene || !point.view) {
++				throw new Error('missing preview: ' + point.id);
++			}
++			const merged = states.getOrInsertComputed(point.scene, () => companionStates(scene.manifest.states, partition));
++			const { shown } = viewState(merged, point);
++			const old = await pointViewKey(catalog.packages[point.scene].generation, point.level, point.position, shown);
++			if (point.view.key !== old) {
++				throw new Error('unverified point pose: ' + point.id);
++			}
++			// Packing changes addresses, never poses, geometry, state or blob ids.
++			point.view.key = await pointViewKey(scene.manifest.generation, point.level, point.position, shown);
++			const focus = point.view.focus;
++			while (focus?.length && !validFocus(focus, scene.blobs)) {
++				focus.pop();
++			}
++		}
++		await writeJson(join(stage, path), { ...partition, release: next.release });
++	}
++	if (catalog.navigation) {
++		const nav: unknown = JSON.parse(await readFile(join(root, catalog.navigation), 'utf8'));
++		if (!isNavigation(nav) || !matchesNavigation(nav, catalog)) {
++			throw new Error('invalid navigation companion');
++		}
++		const generations = Object.fromEntries([...scenes].map(([name, scene]) => [name, scene.manifest.generation]));
++		await writeJson(join(stage, catalog.navigation), { ...nav, generations, release: next.release });
++	}
++};
++
++/**
++ * @param args input preview and destination release root
++ * @throws {Error} for an incomplete or mismatched preview or an invalid archive layout
++ */
++export const run = async (args: string[]): Promise<void> => {
++	const { positionals, values } = parseArgs({
++		args, allowPositionals: true, options: { output: { type: 'string', short: 'o' } },
++	});
++	if (positionals.length !== 1 || !values.output) {
++		throw new Error(usage);
++	}
++	const root = resolve(positionals[0]);
++	const output = resolve(values.output);
++	const catalog: unknown = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'));
++	if (!isCatalog(catalog) || catalog.framing?.version !== 7 || !Object.keys(catalog.packages).length) {
++		throw new Error('expected a complete v7 preview');
++	}
++	const scenes = new Map<string, Scene>();
++	for (const name of Object.keys(catalog.packages)) {
++		scenes.set(name, await loadScene(root, catalog, name));
++	}
++	await mkdir(output, { recursive: true });
++	const stage = await mkdtemp(join(output, '.web-'));
++	try {
++		await writeSharedAssets(join(stage, 'packages'), [...scenes.values()]);
++		const packages = structuredClone(catalog.packages);
++		for (const [name, scene] of scenes) {
++			const entry = packages[name];
++			Object.assign(entry, await writeScene(join(stage, entry.path), scene));
++		}
++		const release = hash('sha256', JSON.stringify({ preview: catalog.release, packages })).slice(0, 16);
++		const next = { ...catalog, release, packages };
++		await writeCompanions(root, stage, catalog, next, scenes);
++		await writeJson(join(stage, 'index.json'), next);
++		const destination = join(output, release);
++		await rename(stage, destination);
++		console.log(JSON.stringify({ release, destination }));
++	} finally {
++		await rm(stage, { recursive: true, force: true });
++	}
++};
+diff --git a/apps/noclip/packer/src/commands/shared-assets.test.ts b/apps/noclip/packer/src/commands/shared-assets.test.ts
+new file mode 100644
+index 0000000..2735156
+--- /dev/null
++++ b/apps/noclip/packer/src/commands/shared-assets.test.ts
+@@ -0,0 +1,110 @@
++import assert from 'node:assert/strict';
++import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { it, type TestContext } from 'node:test';
++
++import type { BlobRecord } from '@endfield/noclip-format/blob-table';
++import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
++import { restoreBootOffsets } from '@endfield/noclip-format/boot';
++import { type ArchiveInfo, CORE_ARCHIVE } from '@endfield/noclip-format/manifest';
++
++import { encodeArchive, fromUint8Array, openArchive } from '@mary-ext/czar';
++
++import { writeSharedAssets } from './shared-assets.ts';
++
++const temporary = async (t: TestContext) => {
++	const root = await mkdtemp(join(tmpdir(), 'shared-assets-'));
++	t.after(async () => rm(root, { recursive: true, force: true }));
++	return root;
++};
++
++const scene = async (root: string, id: string, inputs: Buffer[], order: number[]) => {
++	const directory = join(root, id);
++	const name = 'assets/source.czar';
++	const bytes = encodeArchive(inputs.map((data, i) => ({ path: String(i), data })));
++	await mkdir(join(directory, 'assets'), { recursive: true });
++	await writeFile(join(directory, name), bytes);
++	const { files } = await openArchive(fromUint8Array(bytes));
++	const dataOffset = files[0].position;
++	const archives: ArchiveInfo[] = [
++		{ role: 'core', name: CORE_ARCHIVE },
++		{ role: 'assets', name, size: bytes.length, dataOffset, tile: null },
++		{ role: 'irradiance', name: 'irradiance/0_0.czar', size: 200, dataOffset: 64 },
++	];
++	const manifest = { scene: { id, name: null }, archives };
++	const blobs: BlobRecord[] = order.map((id) => ({
++		kind: BlobKind.Texture,
++		codec: BlobCodec.None,
++		archive: 1,
++		offset: files[id].position - dataOffset,
++		length: files[id].size,
++		rawLength: files[id].size,
++	}));
++	blobs.push(
++		{ ...blobs[0], kind: BlobKind.Instances, archive: 0, offset: 48 },
++		{ ...blobs[0], kind: BlobKind.Irradiance, archive: 2, offset: 64 },
++	);
++	return { directory, manifest, blobs };
++};
++
++it('shares exact stored bytes by scene membership and preserves dense boot ranks and non-asset ids', async (t) => {
++	const root = await temporary(t);
++	const first = Buffer.alloc(17, 3);
++	const second = Buffer.from('mask');
++	const a = await scene(
++		root,
++		'a',
++		[first, Buffer.from('tile'), second, first, Buffer.from('unused')],
++		[2, 0, 1, 2, 3],
++	);
++	const b = await scene(root, 'b', [second, Buffer.from('rock'), first], [2, 0, 1]);
++	const original = structuredClone([a, b]);
++	const before = await readFile(join(a.directory, 'assets/source.czar'));
++	const out = join(root, 'out');
++	await writeSharedAssets(out, [b, a]);
++	assert.equal((await readdir(join(out, 'shared'))).length, 3);
++	const ref = (input: typeof a, id: number) => input.manifest.archives[input.blobs[id].archive];
++	const shared = ref(a, 0);
++	assert.equal(shared.role, 'assets');
++	assert.deepEqual(shared, ref(b, 0));
++	assert.notEqual(ref(a, 2).name, ref(b, 2).name);
++	assert.deepEqual(a.blobs.map((r) => r.offset), [32, 0, 0, 32, 0, 48, 64]);
++	assert.deepEqual(b.blobs.map((r) => r.offset), [0, 32, 0, 48, 64]);
++	assert.deepEqual(a.blobs.slice(-2).map((r) => r.archive), [0, 1]);
++	assert.deepEqual(ref(a, 6), original[0].manifest.archives[2]);
++	const compressed = [2, 3, 0, 3].map((offset) => ({ ...a.blobs[0], offset }));
++	for (const i of [1, 3]) {
++		compressed[i].length = first.length;
++	}
++	restoreBootOffsets(compressed);
++	assert.deepEqual(compressed.map((r) => r.offset), [0, 1, 3, 4].map((id) => a.blobs[id].offset));
++
++	const pack = await openArchive(fromUint8Array(await readFile(join(out, shared.name))));
++	assert.equal(pack.files.length, 2);
++	assert.deepEqual(Buffer.from(await pack.files[0].bytes()), first);
++	assert.deepEqual(Buffer.from(await pack.files[1].bytes()), second);
++	assert.deepEqual(await readFile(join(a.directory, 'assets/source.czar')), before);
++	await assert.rejects(writeSharedAssets(out, original), /EEXIST/);
++	await writeSharedAssets(join(root, 'again'), original);
++	assert.deepEqual(original, [a, b]);
++});
++
++it('rejects traversal, misaligned offsets and payload corruption without changing the tables', async (t) => {
++	const root = await temporary(t);
++	const input = await scene(root, 'a', [Buffer.from('texture')], [0]);
++	const out = join(root, 'out');
++	const badPath = structuredClone(input);
++	badPath.manifest.archives[1].name = 'assets/../../other.czar';
++	await assert.rejects(writeSharedAssets(out, [badPath]), /path/);
++	const shifted = structuredClone(input);
++	shifted.blobs[0].offset++;
++	await assert.rejects(writeSharedAssets(out, [shifted]), /offset/);
++	const file = join(input.directory, 'assets/source.czar');
++	const data = await readFile(file);
++	data[data.length - 1] ^= 1;
++	await writeFile(file, data);
++	const copy = structuredClone(input);
++	await assert.rejects(writeSharedAssets(out, [input]), /checksum/);
++	assert.deepEqual(input, copy);
++});
+diff --git a/apps/noclip/packer/src/commands/shared-assets.ts b/apps/noclip/packer/src/commands/shared-assets.ts
+new file mode 100644
+index 0000000..6f6046d
+--- /dev/null
++++ b/apps/noclip/packer/src/commands/shared-assets.ts
+@@ -0,0 +1,222 @@
++import { hash } from 'node:crypto';
++import { createWriteStream } from 'node:fs';
++import { type FileHandle, mkdir, open, realpath } from 'node:fs/promises';
++import { join, sep } from 'node:path';
++import { pipeline } from 'node:stream/promises';
++import { crc32 } from 'node:zlib';
++
++import { compareStrings } from '@endfield/install/util/compare';
++import type { BlobRecord } from '@endfield/noclip-format/blob-table';
++import { blobPath } from '@endfield/noclip-format/blobs';
++import {
++	ARCHIVE_ID_LENGTH,
++	type ArchiveInfo,
++	archiveName,
++	CORE_ARCHIVE_INDEX,
++	type PackageManifest,
++} from '@endfield/noclip-format/manifest';
++
++import { encodeArchiveStream, openArchive, planArchive } from '@mary-ext/czar';
++import { fromFileHandle } from '@mary-ext/czar/node';
++
++/* oxlint-disable no-await-in-loop -- scan and write in physical order with one open source at a time */
++
++const MAX_BYTES = 256 * 2 ** 20;
++// A fixed-width member path, integer fields in the czar header and 16-byte alignment.
++const ENTRY_BYTES = 256;
++
++interface Scene {
++	directory: string;
++	manifest: Pick<PackageManifest, 'archives' | 'scene'>;
++	blobs: BlobRecord[];
++}
++
++interface Member {
++	file: string;
++	position: number;
++	size: number;
++	crc32: number;
++	digest: string;
++	kind: BlobRecord['kind'];
++	users: Map<number, BlobRecord[]>;
++}
++
++const read = async (handle: FileHandle, position: number, size: number) => {
++	const data = Buffer.allocUnsafe(size);
++	let at = 0;
++	while (at < size) {
++		const { bytesRead } = await handle.read(data, at, size - at, position + at);
++		if (!bytesRead) {
++			throw new Error('short asset read');
++		}
++		at += bytesRead;
++	}
++	return data;
++};
++
++const scan = async (
++	members: Map<string, Member>,
++	scene: number,
++	directory: string,
++	info: Extract<ArchiveInfo, { role: 'assets' }>,
++	records: BlobRecord[],
++) => {
++	if (!/^assets\/[\w.-]+\.czar$/.test(info.name)) {
++		throw new Error('invalid source asset path: ' + info.name);
++	}
++	const file = await realpath(join(directory, info.name));
++	if (!file.startsWith(directory + sep)) {
++		throw new Error('asset outside scene directory: ' + file);
++	}
++	await using handle = await open(file, 'r');
++	const reader = await fromFileHandle(handle);
++	const archive = await openArchive(reader);
++	if (reader.length !== info.size || archive.files[0]?.position !== info.dataOffset) {
++		throw new Error('incorrect asset layout: ' + file);
++	}
++	const wanted = Map.groupBy(records, (record) => info.dataOffset + record.offset);
++	for (const { position, size, crc32: checksum } of archive.files) {
++		const refs = wanted.get(position);
++		if (!refs) {
++			continue;
++		}
++		wanted.delete(position);
++		if (!size || size + ENTRY_BYTES > MAX_BYTES || refs.some((record) => record.length !== size)) {
++			throw new Error('invalid asset length: ' + file);
++		}
++		const data = await read(handle, position, size);
++		if (crc32(data) !== checksum) {
++			throw new Error('asset checksum mismatch: ' + file);
++		}
++		const digest = hash('sha256', data);
++		const member = members.getOrInsertComputed(digest, () => ({
++			file,
++			position,
++			size,
++			crc32: checksum,
++			digest,
++			kind: refs[0].kind,
++			users: new Map<number, BlobRecord[]>(),
++		}));
++		const uses = member.users.getOrInsertComputed(scene, () => []);
++		for (const ref of refs) {
++			uses.push(ref);
++		}
++	}
++	if (wanted.size) {
++		throw new Error('asset offset does not point at a member: ' + file);
++	}
++};
++
++// Keep the original ordering of adjacent mip levels. Include the full stored-byte hash
++// in the head so even members with equal lengths and CRCs get distinct archive names.
++const writePart = async (root: string, members: Member[], archives: ArchiveInfo[][]) => {
++	const plan = planArchive(
++		members.map((member, index) => ({
++			...member,
++			path: blobPath(member.digest, member.kind, index.toString(16).padStart(8, '0')),
++		})),
++	);
++	if (plan.size > MAX_BYTES) {
++		throw new Error('oversized shared archive');
++	}
++	const name = archiveName('shared/assets', null, hash('sha256', plan.head).slice(0, ARCHIVE_ID_LENGTH));
++	let current: { file: string; handle: FileHandle } | undefined;
++	const stream = encodeArchiveStream(plan, async function* ({ file, position, size, digest }) {
++		if (current?.file !== file) {
++			await current?.handle.close();
++			current = { file, handle: await open(file, 'r') };
++		}
++		const data = await read(current.handle, position, size);
++		if (hash('sha256', data) !== digest) {
++			throw new Error('asset changed during packing: ' + file);
++		}
++		yield data;
++	});
++	try {
++		await pipeline(stream, createWriteStream(join(root, name), { flags: 'wx' }));
++	} finally {
++		await current?.handle.close();
++	}
++
++	const dataOffset = plan.head.length;
++	for (const scene of members[0].users.keys()) {
++		const archive = archives[scene].length;
++		archives[scene].push({ role: 'assets', name, size: plan.size, tile: null, dataOffset });
++		for (const { source, position } of plan.segments) {
++			for (const ref of source.users.get(scene)!) {
++				ref.archive = archive;
++				ref.offset = position - dataOffset;
++			}
++		}
++	}
++};
++
++/**
++ * Pool stored assets across scenes. Replace archive lists and remap blob locations in place only
++ * after writing every new archive. Keep the original files and all non-asset payloads untouched.
++ *
++ * @param root fresh staging directory, with no existing shared directory
++ * @param scenes source directories and owned tables with delivery layers already applied
++ * @throws {Error} on missing or inconsistent input, a changed member or an output collision
++ */
++export const writeSharedAssets = async (root: string, scenes: Scene[]): Promise<void> => {
++	const ordered = scenes.toSorted((a, b) => compareStrings(a.manifest.scene.id, b.manifest.scene.id));
++	const members = new Map<string, Member>();
++	const tables = ordered.map(({ blobs }) => blobs.map((record) => ({ ...record })));
++	const archives: ArchiveInfo[][] = [];
++	for (const [index, { directory, manifest }] of ordered.entries()) {
++		if (manifest.archives[CORE_ARCHIVE_INDEX]?.role !== 'core') {
++			throw new Error('missing core archive');
++		}
++		const base = await realpath(directory);
++		const retained: ArchiveInfo[] = [];
++		const groups = Map.groupBy(tables[index], (record) => record.archive);
++		for (const [old, info] of manifest.archives.entries()) {
++			const refs = groups.get(old);
++			groups.delete(old);
++			if (info.role === 'assets') {
++				if (refs) {
++					await scan(members, index, base, info, refs);
++				}
++				continue;
++			}
++			for (const ref of refs ?? []) {
++				ref.archive = retained.length;
++			}
++			retained.push(info);
++		}
++		if (groups.size) {
++			throw new Error('blob references missing archive');
++		}
++		archives.push(retained);
++	}
++
++	// Boot ranks reconstruct offsets by summing member lengths. Every scene using an
++	// archive must therefore reference all its members, with no holes or unrelated data.
++	await mkdir(root, { recursive: true });
++	await mkdir(join(root, 'shared'));
++	const groups = Map.groupBy(members.values(), (member) => [...member.users.keys()].join(','));
++	for (const group of groups.values()) {
++		let first = 0;
++		let bytes = 0;
++		for (const [i, member] of group.entries()) {
++			const budget = member.size + ENTRY_BYTES;
++			if (bytes + budget > MAX_BYTES) {
++				await writePart(root, group.slice(first, i), archives);
++				first = i;
++				bytes = 0;
++			}
++			bytes += budget;
++		}
++		await writePart(root, group.slice(first), archives);
++	}
++
++	for (const [index, { manifest, blobs }] of ordered.entries()) {
++		manifest.archives = archives[index];
++		for (const [id, ref] of tables[index].entries()) {
++			blobs[id].archive = ref.archive;
++			blobs[id].offset = ref.offset;
++		}
++	}
++};
 diff --git a/apps/noclip/packer/src/game/cloth-pages.test.ts b/apps/noclip/packer/src/game/cloth-pages.test.ts
 new file mode 100644
 index 0000000..4c27176
@@ -3989,7 +4694,7 @@ index 677f2bc..1a5add0 100644
  
  /** an irradiance cell as the GPU reads it (u32 words; see `IrradianceCell` in the formats package) */
 diff --git a/apps/noclip/viewer/src/package/package-source.test.ts b/apps/noclip/viewer/src/package/package-source.test.ts
-index e4dd872..4b28e65 100644
+index e4dd872..861a9db 100644
 --- a/apps/noclip/viewer/src/package/package-source.test.ts
 +++ b/apps/noclip/viewer/src/package/package-source.test.ts
 @@ -1,9 +1,39 @@
@@ -4034,7 +4739,7 @@ index e4dd872..4b28e65 100644
  
  /** a file as a directory input lists it (Node's `File` has no `webkitRelativePath`) */
  const picked = (bytes: Uint8Array<ArrayBuffer>, name: string): File =>
-@@ -18,12 +48,47 @@ it('refuses range reads from an archive whose size no longer matches the manifes
+@@ -18,12 +48,85 @@ it('refuses range reads from an archive whose size no longer matches the manifes
  		await source.readRange('shard.czar', { offset: 2, length: 3, fileSize: 6 }),
  		new Uint8Array([3, 4, 5]),
  	);
@@ -4048,6 +4753,44 @@ index e4dd872..4b28e65 100644
  	);
  });
  
++it('shares an exact CDN asset identity across scenes for single and multi-range reads', async () => {
++	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
++	Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://viewer.test/') });
++	try {
++		const release = { generation: 'a'.repeat(32), coreSha256: 'b'.repeat(64) };
++		const base = 'https://data.test/releases/1234/packages/';
++		const file = 'shared/assets-0123456789abcdef.czar';
++		const urls: string[] = [];
++		const first = httpSource(base + 'map01/', async (url, init) => {
++			urls.push(url.href);
++			const range = new Headers(init.headers).get('range');
++			if (range === 'bytes=0-0') {
++				return new Response('a', { status: 206, headers: { 'Content-Range': 'bytes 0-0/64' } });
++			}
++			return new Response('--abc\r\nContent-Range: bytes 0-0/64\r\n\r\na\r\n' +
++				'--abc\r\nContent-Range: bytes 32-32/64\r\n\r\nb\r\n--abc--\r\n', {
++				status: 206, headers: { 'Content-Type': 'multipart/byteranges; boundary=abc' },
++			});
++		}, release);
++		const second = httpSource(base + 'map02', fetch, release);
++		const range = { offset: 0, length: 1, fileSize: 64 };
++		assert.equal(first.archiveCacheKey?.(file), base + file);
++		assert.equal(second.archiveCacheKey?.(file), base + file);
++		assert.equal(first.archiveCacheKey?.('shared/other-0123456789abcdef.czar'), null);
++		assert.equal(first.archiveCacheKey?.('../' + file), null);
++		assert.equal((await first.readRange(file, range))[0], 97);
++		const result = await first.readRanges(file, [range, { ...range, offset: 32 }]);
++		assert.deepEqual(result.map(bytes => bytes[0]), [97, 98]);
++		assert.deepEqual(urls, [base + file, base + file]);
++	} finally {
++		if (previous) {
++			Object.defineProperty(globalThis, 'location', previous);
++		} else {
++			Reflect.deleteProperty(globalThis, 'location');
++		}
++	}
++});
++
 +it('allows content-named CDN blobs only for explicitly pinned public packages', () => {
 +	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
 +	Object.defineProperty(globalThis, 'location', {
@@ -4082,7 +4825,115 @@ index e4dd872..4b28e65 100644
  it('reads several ranges of a local file, each into a buffer of its own', async () => {
  	const source = fileListSource([
  		picked(new Uint8Array(4), CORE_ARCHIVE),
-@@ -141,6 +206,15 @@ it('keeps injected transport metadata for multipart reads and their single-range
+@@ -79,6 +182,107 @@ it('reads adjacent misses once and keeps the aligned byte slices independently t
+ 	assert.deepEqual([...b], [32, 33, 34]);
+ });
+ 
++it('resumes a cancelled immutable mip twice and never joins bytes from changed archives', async () => {
++	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
++	Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://viewer.test/') });
++	try {
++		const length = 512 * 1024;
++		const step = 128 * 1024;
++		const range = { offset: 96, length, fileSize: length + 160 };
++		const path = 'assets/common-0123456789abcdef.czar';
++		for (const changed of [false, true]) {
++			const starts: number[] = [];
++			let abort = new AbortController();
++			const source = httpSource('/scene/', async (_url, init) => {
++				const start = Number(new Headers(init.headers).get('range')!.slice(6).split('-')[0]);
++				starts.push(start);
++				const attempt = starts.length;
++				let sent = false;
++				const body = new ReadableStream({
++					pull(controller) {
++						if (sent) {
++							abort.abort();
++							controller.error(abort.signal.reason);
++							return;
++						}
++						sent = true;
++						const remaining = range.offset + length - start;
++						controller.enqueue(new Uint8Array(attempt < 3 ? step : remaining).fill(attempt));
++						if (attempt === 3) controller.close();
++					},
++				}, { highWaterMark: 0 });
++				return new Response(body, { status: 206, headers: {
++					'Content-Range': `bytes ${start}-${range.offset + length - 1}/${range.fileSize}`,
++					ETag: changed && attempt === 3 ? '"new"' : '"one"',
++				} });
++			}, { generation: 'a'.repeat(32), coreSha256: 'b'.repeat(64) });
++			await assert.rejects(source.readRange(path, range, abort.signal), { name: 'AbortError' });
++			abort = new AbortController();
++			await assert.rejects(source.readRange(path, range, abort.signal), { name: 'AbortError' });
++			abort = new AbortController();
++			const last = source.readRange(path, range, abort.signal);
++			if (changed) {
++				await assert.rejects(last, PackageChangedError);
++			} else {
++				const data = await last;
++				assert.equal(data.byteLength, length);
++				assert.ok(data.every((byte, i) => byte === Math.min(3, 1 + Math.floor(i / step))));
++			}
++			assert.deepEqual(starts, [96, 96 + step, 96 + step * 2]);
++		}
++	} finally {
++		if (previous) Object.defineProperty(globalThis, 'location', previous);
++		else Reflect.deleteProperty(globalThis, 'location');
++	}
++});
++
++it('reads across stream chunks and cancels an ignored range before the rest of a large shard', async () => {
++	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
++	Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://viewer.test/') });
++	try {
++		let pulls = 0, cancelled = false;
++		const size = 1024 * 1024 * 1024;
++		const source = httpSource('/scene', async () => new Response(new ReadableStream({
++			pull(controller) {
++				pulls++;
++				if (pulls > 2) throw new Error('read past the requested region');
++				controller.enqueue(pulls === 1 ? Uint8Array.of(0, 1, 2) : Uint8Array.of(3, 4, 5));
++			},
++			cancel() {
++				cancelled = true;
++			},
++		}, { highWaterMark: 0 }), { headers: { 'Content-Length': String(size) } }));
++		const bytes = await source.readRange('large.czar', { offset: 2, length: 3, fileSize: size });
++		assert.deepEqual([...bytes], [2, 3, 4]);
++		assert.equal(bytes.buffer.byteLength, 3);
++		assert.ok(cancelled);
++		assert.equal(pulls, 2);
++
++		// A response with no known decoded size must still match the pinned archive.
++		const unknown = httpSource('/scene', async () => new Response(Uint8Array.of(0, 1, 2, 3, 4)));
++		const range = { offset: 1, length: 2, fileSize: 5 };
++		assert.deepEqual([...await unknown.readRange('small.czar', range)], [1, 2]);
++		await assert.rejects(unknown.readRange('small.czar', { ...range, fileSize: 4 }), PackageChangedError);
++		const truncated = httpSource('/scene', async () => new Response(Uint8Array.of(0), {
++			headers: { 'Content-Length': '5' },
++		}));
++		await assert.rejects(truncated.readRange('small.czar', range), (error: unknown) =>
++			error instanceof Error && !(error instanceof PackageChangedError) && /short read/.test(error.message));
++		const compressed = httpSource('/scene', async () => Object.defineProperty(
++			new Response(Uint8Array.of(0, 1, 2, 3, 4), { headers: { 'Content-Length': '3' } }),
++			'type', { value: 'cors' },
++		));
++		assert.deepEqual([...await compressed.readRange('small.czar', range)], [1, 2]);
++		const replaced = httpSource('/scene', async () => new Response(Uint8Array.of(1), {
++			status: 206, headers: { 'Content-Range': 'bytes 1-1/2' },
++		}));
++		await assert.rejects(replaced.readRange('small.czar', range), PackageChangedError);
++	} finally {
++		if (previous) Object.defineProperty(globalThis, 'location', previous);
++		else Reflect.deleteProperty(globalThis, 'location');
++	}
++});
++
+ it('keeps injected transport metadata for multipart reads and their single-range fallback', async () => {
+ 	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
+ 	Object.defineProperty(globalThis, 'location', {
+@@ -141,6 +345,15 @@ it('keeps injected transport metadata for multipart reads and their single-range
  		];
  		await adjacent.readRanges('shard.czar', ranges);
  		assert.equal(ranges[0].content.length, 1);
@@ -4099,10 +4950,10 @@ index e4dd872..4b28e65 100644
  		if (previous) {
  			Object.defineProperty(globalThis, 'location', previous);
 diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
-index da9cddd..9301b79 100644
+index da9cddd..052ccb1 100644
 --- a/apps/noclip/viewer/src/package/package-source.ts
 +++ b/apps/noclip/viewer/src/package/package-source.ts
-@@ -1,9 +1,20 @@
+@@ -1,9 +1,22 @@
 -import { ARCHIVE_ID_LENGTH, CORE_ARCHIVE, CORE_BROTLI } from '@endfield/noclip-format/manifest';
 +import {
 +	ARCHIVE_ID_LENGTH,
@@ -4110,6 +4961,8 @@ index da9cddd..9301b79 100644
 +	BOOT_BROTLI,
 +	CORE_ARCHIVE,
 +	CORE_BROTLI,
++	SHARED_ARCHIVE,
++	webArchivePath,
 +} from '@endfield/noclip-format/manifest';
 +
 +import { openBlobCache } from './blob-cache.ts';
@@ -4124,10 +4977,119 @@ index da9cddd..9301b79 100644
  	/**
  	 * @param path package-relative archive path
  	 * @returns stable identity for local blob storage, or `null` for an ineligible archive
-@@ -151,17 +162,115 @@ const IMMUTABLE_ARCHIVE = new RegExp(
+@@ -70,6 +83,60 @@ const checkSize = (path: string, actual: number, expected: number): void => {
+ 	}
+ };
+ 
++// A CDN can ignore Range and respond with an entire shard. Never materialize
++// that response as one ArrayBuffer. Without a trustworthy length, still
++// count the decoded bytes through EOF to detect a replaced archive.
++const sliceResponse = async (path: string, response: Response, range: ByteRange): Promise<Uint8Array<ArrayBuffer>> => {
++	const { offset, length, fileSize } = range;
++	const end = offset + length;
++	const reader = response.body?.getReader();
++	if (!reader || end > fileSize) {
++		void reader?.cancel().catch(() => {});
++		throw new Error(`${path}: missing body or invalid range at ${offset}`);
++	}
++	const declared = response.headers.get('content-length');
++	// A CORS response can expose the encoded size but hide Content-Encoding.
++	// In that case only the number of decoded bytes is authoritative.
++	const known = !response.headers.has('content-encoding') && declared !== null && /^\d+$/.test(declared) &&
++		(response.type !== 'cors' || Number(declared) === fileSize);
++	let received = 0;
++	let finished = false;
++	try {
++		if (known) {
++			checkSize(path, Number(declared), fileSize);
++		}
++		const result = new Uint8Array(length);
++		while (!known || received < end) {
++			// oxlint-disable-next-line no-await-in-loop -- the stream is sequential
++			const part = await reader.read();
++			if (part.done) {
++				finished = true;
++				if (known && received < end) {
++					throw new Error(`${path}: short read at ${offset}`);
++				}
++				checkSize(path, received, fileSize);
++				break;
++			}
++			const first = Math.max(received, offset);
++			const next = received + part.value.byteLength;
++			const last = Math.min(next, end);
++			if (first < last) {
++				result.set(part.value.subarray(first - received, last - received), first - offset);
++			}
++			received = next;
++			if (received > fileSize) {
++				checkSize(path, received, fileSize);
++			}
++		}
++		return result;
++	} finally {
++		if (!finished) {
++			void reader.cancel().catch(() => {});
++		}
++		reader.releaseLock();
++	}
++};
++
+ // #region http
+ 
+ /** a part of a `multipart/byteranges` body: the file's bytes from `offset`, and the file's size if stated */
+@@ -151,19 +218,166 @@ const IMMUTABLE_ARCHIVE = new RegExp(
  	`^(?:assets|shards|irradiance)/[\\w.-]+-[a-f0-9]{${ARCHIVE_ID_LENGTH}}\\.czar$`,
  );
  
++interface Prefix {
++	bytes: Uint8Array<ArrayBuffer>;
++	filled: number;
++	etag: string | null;
++}
++
++// A camera turn often interrupts a large mip or sky image. Keep only
++// interrupted, verified ranges, never half a blob in persistent storage.
++const RESUME_BYTES = 12 * 2 ** 20;
++const RESUME_MIN = 512 * 1024;
++const partialReads = () => {
++	const saved = new Map<string, Prefix>();
++	let allocated = 0;
++	let timer: ReturnType<typeof setTimeout> | undefined;
++	const take = (key: string) => {
++		const entry = saved.get(key);
++		if (entry) {
++			saved.delete(key);
++			allocated -= entry.bytes.byteLength;
++			if (saved.size === 0) {
++				clearTimeout(timer);
++			}
++		}
++		return entry;
++	};
++	const keep = (key: string, entry: Prefix) => {
++		if (entry.filled < 64 * 1024 || entry.filled >= entry.bytes.length || entry.bytes.length > RESUME_BYTES) {
++			return;
++		}
++		if ((saved.get(key)?.filled ?? 0) >= entry.filled) {
++			return;
++		}
++		take(key);
++		for (const oldest of saved.keys()) {
++			if (allocated + entry.bytes.length <= RESUME_BYTES) break;
++			take(oldest);
++		}
++		saved.set(key, entry);
++		allocated += entry.bytes.length;
++		clearTimeout(timer);
++		timer = setTimeout(() => {
++			saved.clear();
++			allocated = 0;
++		}, 30_000);
++	};
++	return { take, keep };
++};
++
 +/**
 + * Reuse a streamed blob when point framing or another direct reader needs the same range.
 + *
@@ -4219,11 +5181,12 @@ index da9cddd..9301b79 100644
  ): PackageSource => {
  	const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
 +	const pinned = release && /^[a-f0-9]{32}$/.test(release.generation);
++	const resolveArchive = (path: string) => new URL(pinned ? webArchivePath(path) : path, new URL(base, location.href));
 +	const cacheUrl = (path: string): string | null => {
 +		if (/[?#]/.test(base)) {
 +			return null;
 +		}
-+		const url = new URL(path, new URL(base, location.href));
++		const url = resolveArchive(path);
 +		if (url.username || url.password) {
 +			return null;
 +		}
@@ -4238,10 +5201,16 @@ index da9cddd..9301b79 100644
 +			: null;
 +	};
  	const fetchOk = async (path: string, init: RequestInit, range?: ByteRange): Promise<Response> => {
- 		const response = await fetcher(new URL(path, new URL(base, location.href)), init, range);
+-		const response = await fetcher(new URL(path, new URL(base, location.href)), init, range);
++		const response = await fetcher(resolveArchive(path), init, range);
  		if (!response.ok) {
-@@ -177,16 +286,31 @@ export const httpSource = (
+ 			throw new Error(`${path}: HTTP ${response.status}`);
+ 		}
+@@ -175,18 +389,34 @@ export const httpSource = (
+ 	 * request: the first request settles it
+ 	 */
  	let multiRange: 'untried' | 'answered' | 'refused' = 'untried';
++	const partial = partialReads();
  	const source: PackageSource = {
  		label: base,
 +		boot:
@@ -4254,7 +5223,7 @@ index da9cddd..9301b79 100644
 -			}
 -			const url = new URL(path, new URL(base, location.href));
 -			return url.origin === location.origin && !url.username && !url.password ? url.href : null;
-+			return IMMUTABLE_ARCHIVE.test(path) ? cacheUrl(path) : null;
++			return IMMUTABLE_ARCHIVE.test(path) || (pinned && SHARED_ARCHIVE.test(path)) ? cacheUrl(path) : null;
  		},
  		async readFile(path, signal) {
 -			const response = await fetchOk(path, { signal });
@@ -4279,31 +5248,119 @@ index da9cddd..9301b79 100644
  		},
  		async readRanges(path, ranges, signal) {
  			// czar members are 16-byte aligned. merge adjacent misses on the wire, but return
-@@ -279,10 +403,19 @@ export const httpSource = (
- 			);
- 			const bytes = new Uint8Array(await response.arrayBuffer());
- 			const partial = response.status === 206;
+@@ -220,7 +450,7 @@ export const httpSource = (
+ 				return single();
+ 			}
+ 			const response = await fetcher(
+-				new URL(path, new URL(base, location.href)),
++				resolveArchive(path),
+ 				{
+ 					signal,
+ 					headers: {
+@@ -250,7 +480,7 @@ export const httpSource = (
+ 				}
+ 				// the whole file, or one range of it: not worth reading to its end. the single reads report
+ 				// whatever is really wrong
+-				void response?.body?.cancel();
++				void response?.body?.cancel().catch(() => {});
+ 				return single();
+ 			}
+ 			multiRange = 'answered';
+@@ -269,27 +499,75 @@ export const httpSource = (
+ 		},
+ 		async readRange(path, range, signal) {
+ 			const { offset, length, fileSize } = range;
+-			const response = await fetchOk(
+-				path,
+-				{
++			const resumable = signal && pinned && release.coreSha256 && length >= RESUME_MIN && length <= RESUME_BYTES &&
++				source.archiveCacheKey?.(path);
++			const key = resumable ? `${path}:${fileSize}:${offset}:${length}` : null;
++			const prefix = key ? partial.take(key) : undefined;
++			const filled = prefix?.filled ?? 0;
++			let response: Response;
++			try {
++				response = await fetchOk(path, {
+ 					signal,
+-					headers: { range: `bytes=${offset}-${offset + length - 1}` },
+-				},
+-				range,
+-			);
+-			const bytes = new Uint8Array(await response.arrayBuffer());
+-			const partial = response.status === 206;
 -			// `bytes <first>-<last>/<size>`; the size may be `*` (unknown)
 -			const total = partial ? /\/(\d+)$/.exec(response.headers.get('content-range') ?? '')?.[1] : undefined;
 -			if (!partial || total !== undefined) {
 -				checkSize(path, partial ? Number(total) : bytes.byteLength, fileSize);
++					headers: { range: `bytes=${offset + filled}-${offset + length - 1}` },
++				}, range);
++			} catch (error) {
++				if (key && prefix && signal?.aborted) partial.keep(key, prefix);
++				throw error;
++			}
++			if (response.status !== 206) {
++				return sliceResponse(path, response, range);
++			}
 +			// A stale CDN range can have the right length but the wrong offset.
 +			// Check both ends before caching it whenever CORS exposes the header.
 +			const reported = response.headers.get('content-range');
-+			if (partial && reported !== null) {
++			const etag = response.headers.get('etag');
++			if (prefix && prefix.etag !== null && etag !== null && prefix.etag !== etag) {
++				void response.body?.cancel().catch(() => {});
++				throw new PackageChangedError(`${path}: range identity changed during resume`);
+ 			}
+-			// a server ignoring Range answers 200 with the whole file
+-			const view = partial ? bytes : bytes.subarray(offset, offset + length);
+-			if (view.byteLength !== length) {
+-				throw new Error(`${path}: short read at ${offset} (${view.byteLength} of ${length} bytes)`);
++			if (prefix && (!reported || prefix.etag !== etag || response.headers.has('content-encoding'))) {
++				void response.body?.cancel().catch(() => {});
++				// The server stopped exposing range metadata. Discard the prefix
++				// and retry the original interval without mixing representations.
++				return source.readRange(path, range, signal);
++			}
++			if (reported !== null) {
 +				const span = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(reported.trim());
-+				if (!span || Number(span[1]) !== offset || Number(span[2]) !== offset + length - 1) {
-+					throw new Error(`${path}: unexpected Content-Range at ${offset}`);
-+				}
-+				if (span[3] !== '*') {
++				if (span && span[3] !== '*' && Number(span[3]) !== fileSize) {
++					void response.body?.cancel().catch(() => {});
 +					checkSize(path, Number(span[3]), fileSize);
 +				}
-+			} else if (!partial) {
-+				checkSize(path, bytes.byteLength, fileSize);
++				if (!span || Number(span[1]) !== offset + filled || Number(span[2]) !== offset + length - 1) {
++					void response.body?.cancel().catch(() => {});
++					throw new Error(`${path}: unexpected Content-Range at ${offset}`);
++				}
++			}
++			if (key && signal && reported && response.body && !response.headers.has('content-encoding')) {
++				const part = prefix ?? { bytes: new Uint8Array(length), filled: 0, etag };
++				const reader = response.body.getReader();
++				try {
++					for (;;) {
++						// oxlint-disable-next-line no-await-in-loop -- contiguous bytes of one partial response
++						const chunk = await reader.read();
++						if (chunk.done) break;
++						part.bytes.set(chunk.value, part.filled);
++						part.filled += chunk.value.byteLength;
++					}
++					if (part.filled !== length) throw new Error(`${path}: truncated range at ${offset}`);
++					return part.bytes;
++				} catch (error) {
++					if (signal.aborted) partial.keep(key, part);
++					void reader.cancel().catch(() => {});
++					throw error;
++				} finally {
++					reader.releaseLock();
++				}
++			}
++			const bytes = new Uint8Array(await response.arrayBuffer());
++			if (prefix || bytes.byteLength !== length) {
++				throw new Error(`${path}: short read at ${offset} (${bytes.byteLength} of ${length} bytes)`);
  			}
- 			// a server ignoring Range answers 200 with the whole file
- 			const view = partial ? bytes : bytes.subarray(offset, offset + length);
-@@ -451,7 +584,7 @@ export const importToOpfs = async (
+-			return view.byteOffset === 0 && view.byteLength === bytes.byteLength ? bytes : view.slice();
++			return bytes;
+ 		},
+ 	};
+ 	return source;
+@@ -451,7 +729,7 @@ export const importToOpfs = async (
  				}
  				continue;
  			}
@@ -4313,7 +5370,7 @@ index da9cddd..9301b79 100644
  			}
  			const file = await handle.getFile();
 diff --git a/apps/noclip/viewer/src/package/viewer-package.ts b/apps/noclip/viewer/src/package/viewer-package.ts
-index 6614148..0f8c914 100644
+index 6614148..5bb4891 100644
 --- a/apps/noclip/viewer/src/package/viewer-package.ts
 +++ b/apps/noclip/viewer/src/package/viewer-package.ts
 @@ -1,6 +1,15 @@
@@ -4332,7 +5389,7 @@ index 6614148..0f8c914 100644
  import {
  	type ClothDataBlob,
  	type ClothTable,
-@@ -12,12 +21,17 @@ import {
+@@ -12,17 +21,24 @@ import {
  	type EnvironmentTable,
  	resolveEnvironment,
  } from '@endfield/noclip-format/environment';
@@ -4348,11 +5405,18 @@ index 6614148..0f8c914 100644
 -import { decodeLutsTable, type LutsTable } from '@endfield/noclip-format/luts';
 +import { decodeLutsTable } from '@endfield/noclip-format/luts';
  import {
++	AUTHORED_AVIF,
 +	BOOT_ARCHIVE,
  	CORE_ARCHIVE,
  	CORE_ARCHIVE_INDEX,
  	CORE_PATHS,
-@@ -36,7 +50,7 @@ import type { WaterTable } from '@endfield/noclip-format/water';
+ 	type PackageManifest,
+ 	validateManifest,
++	WEB_FEATURES,
+ } from '@endfield/noclip-format/manifest';
+ import type { MaterialTable } from '@endfield/noclip-format/materials';
+ import { resolveParticleLuts, type ParticlesTable } from '@endfield/noclip-format/particles';
+@@ -36,7 +52,7 @@ import type { WaterTable } from '@endfield/noclip-format/water';
  
  import { fromUint8Array, openArchive } from '@mary-ext/czar';
  
@@ -4361,7 +5425,7 @@ index 6614148..0f8c914 100644
  import { decompressZstd, zstdReady } from './zstd.ts';
  
  /** a blob's absolute byte range in its shard archive */
-@@ -56,7 +70,9 @@ export interface ViewerPackage {
+@@ -56,7 +72,9 @@ export interface ViewerPackage {
  	tree: Tree;
  	blobs: BlobRecord[];
  	chains: Chain[];
@@ -4372,7 +5436,7 @@ index 6614148..0f8c914 100644
  	materials: MaterialTable;
  	textures: TextureTable;
  	/** the scene's water */
-@@ -65,8 +81,13 @@ export interface ViewerPackage {
+@@ -65,8 +83,13 @@ export interface ViewerPackage {
  	lights: LightsTable;
  	/** the scene's local reflection probes */
  	reflectionProbes: ReflectionProbesTable;
@@ -4387,7 +5451,7 @@ index 6614148..0f8c914 100644
  	/** the environment volumes and their phases, the phases' sections looked up */
  	environment: ResolvedEnvironmentTable;
  	/** the baked irradiance volume's cells (empty without one) */
-@@ -76,7 +97,7 @@ export interface ViewerPackage {
+@@ -76,7 +99,7 @@ export interface ViewerPackage {
  	/** moving/stateful prefab assemblies table, or `null` when absent */
  	assemblies: AssembliesTable | null;
  	/** reads and decodes the scene's `.clth` simulation blob, or `null` when absent */
@@ -4396,7 +5460,7 @@ index 6614148..0f8c914 100644
  	/**
  	 * @param index index of a blob in the core archive
  	 * @returns the blob's stored bytes (codec not undone), in a buffer of their own
-@@ -95,6 +116,39 @@ export class PackageError extends Error {
+@@ -95,6 +118,39 @@ export class PackageError extends Error {
  	override name = 'PackageError';
  }
  
@@ -4436,7 +5500,7 @@ index 6614148..0f8c914 100644
  /**
   * reads and validates the core archive and decodes its tables.
   *
-@@ -107,33 +161,53 @@ export const openViewerPackage = async (
+@@ -107,40 +163,78 @@ export const openViewerPackage = async (
  	source: PackageSource,
  	onProgress: (phase: string) => void,
  ): Promise<ViewerPackage> => {
@@ -4511,12 +5575,16 @@ index 6614148..0f8c914 100644
  
  	let manifest: PackageManifest;
  	try {
-@@ -141,6 +215,21 @@ export const openViewerPackage = async (
+-		manifest = validateManifest(await json(CORE_PATHS.manifest));
++		manifest = validateManifest(await json(CORE_PATHS.manifest), WEB_FEATURES);
  	} catch (error) {
  		throw new PackageError(error instanceof Error ? error.message : String(error));
  	}
 +	if (binding && manifest.generation !== binding.generation) {
 +		throw new PackageError('boot archive generation mismatch');
++	}
++	if (manifest.requiredFeatures?.includes(AUTHORED_AVIF) && !(await (avifSupport ??= canDecodeAvif()))) {
++		throw new PackageError('this web package requires AVIF image decoding');
 +	}
 +	const layer = boot?.layer;
 +	const deferred = boot?.particles;
@@ -4533,7 +5601,7 @@ index 6614148..0f8c914 100644
  	const [
  		tree,
  		blobs,
-@@ -151,8 +240,7 @@ export const openViewerPackage = async (
+@@ -151,8 +245,7 @@ export const openViewerPackage = async (
  		water,
  		lights,
  		reflectionProbes,
@@ -4543,7 +5611,7 @@ index 6614148..0f8c914 100644
  		environment,
  		irradiance,
  		cloth,
-@@ -161,7 +249,9 @@ export const openViewerPackage = async (
+@@ -161,7 +254,9 @@ export const openViewerPackage = async (
  		member(CORE_PATHS.tree).then(decodeTree),
  		member(CORE_PATHS.blobs).then(decodeBlobTable),
  		member(CORE_PATHS.chains).then(decodeChains),
@@ -4554,7 +5622,7 @@ index 6614148..0f8c914 100644
  		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- same package version as the manifest
  		json(CORE_PATHS.materials) as Promise<MaterialTable>,
  		member(CORE_PATHS.textures).then(decodeTextureTable),
-@@ -171,11 +261,7 @@ export const openViewerPackage = async (
+@@ -171,11 +266,7 @@ export const openViewerPackage = async (
  		optionalMember(CORE_PATHS.reflectionProbes).then((bytes): ReflectionProbesTable =>
  			bytes === null ? { probes: [] } : decodeReflectionProbesTable(bytes),
  		),
@@ -4567,7 +5635,7 @@ index 6614148..0f8c914 100644
  		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- same package version as the manifest
  		(json(CORE_PATHS.environment) as Promise<EnvironmentTable>).then(resolveEnvironment),
  		member(CORE_PATHS.irradiance).then(decodeIrradianceTable),
-@@ -186,13 +272,60 @@ export const openViewerPackage = async (
+@@ -186,13 +277,60 @@ export const openViewerPackage = async (
  			bytes === null ? null : decodeAssembliesTable(bytes),
  		),
  	]);
@@ -4630,7 +5698,7 @@ index 6614148..0f8c914 100644
  		}
  		// copied out of the archive buffer, so it can be transferred to a worker
  		return Promise.resolve(core.slice(start, start + blob.length).buffer);
-@@ -202,7 +335,7 @@ export const openViewerPackage = async (
+@@ -202,7 +340,7 @@ export const openViewerPackage = async (
  		const blob = blobs[index];
  		const info = manifest.archives[blob.archive];
  		if (info.role === 'core') {
@@ -4639,7 +5707,7 @@ index 6614148..0f8c914 100644
  		}
  		return {
  			archive: blob.archive,
-@@ -218,6 +351,7 @@ export const openViewerPackage = async (
+@@ -218,6 +356,7 @@ export const openViewerPackage = async (
  		manifest,
  		tree,
  		blobs,
@@ -4647,7 +5715,7 @@ index 6614148..0f8c914 100644
  		chains,
  		geometries,
  		materials,
-@@ -225,12 +359,15 @@ export const openViewerPackage = async (
+@@ -225,12 +364,15 @@ export const openViewerPackage = async (
  		water,
  		lights,
  		reflectionProbes,
@@ -4665,7 +5733,7 @@ index 6614148..0f8c914 100644
  			if (cloth === null || cloth.blob === null) {
  				return null;
  			}
-@@ -240,11 +377,17 @@ export const openViewerPackage = async (
+@@ -240,11 +382,17 @@ export const openViewerPackage = async (
  				stored = new Uint8Array(await readCoreBlob(cloth.blob));
  			} else {
  				const range = blobRange(cloth.blob);

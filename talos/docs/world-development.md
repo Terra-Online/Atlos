@@ -208,6 +208,26 @@ residency and frame times during free flight. Unsupported AVIF decoding
 falls back to the original tables at startup. Retain all native archives
 and account for the additional disk space of each transport layer.
 
+### Optional shared web archives
+
+Use a separate output root on the same filesystem. The input must be a
+complete verified `oem-views --preview` release. This packaging step pools
+identical stored asset bytes by SHA-256 across scenes. Each shared shard
+is at most 256 MiB. It rebuilds the tables and binds the existing poses
+to the new generation without modifying the original checkpoints.
+
+```sh
+node apps/noclip/packer/src/cli.ts oem-web "$DATA/releases/$PREVIEW_ID" -o "$LOCAL/web-releases"
+node apps/noclip/packer/src/cli.ts oem-check "$LOCAL/web-releases/$WEB_ID"
+```
+
+Set `WEB_ID` from the first command's output. Serve the complete directory,
+including `packages/shared/`, with the matching World build. A flattened
+release containing AVIF requires AVIF decoding, even on a full-core read.
+Keep the ordinary preview when native fallback is needed. Test byte ranges,
+cache eligibility, cross-scene reuse and first-open request counts on the
+actual serving path before choosing this option.
+
 ## Optional route inputs
 
 Route planning additionally needs build-bound inputs in `DATA/routing`.
