@@ -33,6 +33,12 @@ First-view hints share normal archive ranges and GPU residency. Serve Brotli wit
 `Vary: Accept-Encoding` for whole startup and JSON files. Ranges always address
 the unencoded shard representation.
 
+An explicit [colour layer](../../docs/world-development.md#optional-avif-base-colour)
+can replace selected opaque sRGB base maps at delivery time. It leaves geometry,
+normal maps and alpha values intact and stores RGB with lossy AVIF compression.
+The native release remains independently usable. Never use the older experimental
+whole-package optimizer to prepare this layer.
+
 ## updating
 
 The current pin uses noclip major package format v2. Pre-v2 archives require a repack.

@@ -266,18 +266,88 @@ index daceed9..5255b93 100644
  high-res sector flow tiles around the eye stream into a GPU copy atlas and blend to `flowMap` over
  the outer 10 % of the window (matching the game). the rain map is packed but unbound.
  packing omits trailing wave-normal array slices that no packed water configuration can sample,
+diff --git a/apps/noclip/format/src/avif-texture.test.ts b/apps/noclip/format/src/avif-texture.test.ts
+index 25db5f9..c5db84f 100644
+--- a/apps/noclip/format/src/avif-texture.test.ts
++++ b/apps/noclip/format/src/avif-texture.test.ts
+@@ -13,8 +13,28 @@ import {
+ 	rgbaMipChainBytes,
+ } from './avif-texture.ts';
+ import { PackageFormatError } from './errors.ts';
++import { unpackColourMips } from './colour-layer.ts';
+ 
+ describe('avif-texture', () => {
++	it('retains original lower levels and lossless alpha, skipping the atlas padding', () => {
++		const header = encodeAvifTexture({
++			mode: AvifTextureMode.RgbPlusAlpha, flags: AvifTextureFlags.StackedMips,
++			levelCount: 2, slices: 1, width: 2, height: 1,
++			levels: [[new Uint8Array([1]), new Uint8Array([2])]],
++		});
++		assert.equal(parseAvifTexture(header).levels.length, 1);
++		header[1] |= AvifTextureFlags.GenerateMips;
++		assert.throws(() => parseAvifTexture(header), PackageFormatError);
++		const rgb = new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 255, 99, 88, 77, 255, 0, 0, 0, 0]);
++		const alpha = new Uint8Array([0, 32, 254]);
++		assert.deepEqual([...unpackColourMips(rgb, alpha, 2, 1, 2)], [1, 2, 3, 0, 4, 5, 6, 32, 99, 88, 77, 254]);
++		assert.throws(() => unpackColourMips(rgb, alpha.subarray(1), 2, 1, 2), PackageFormatError);
++		assert.throws(() => unpackColourMips(rgb.subarray(1), alpha, 2, 1, 2), PackageFormatError);
++		const single = new Uint8ClampedArray([1, 2, 3, 255]);
++		const restored = unpackColourMips(single, new Uint8Array([19]), 1, 1, 1);
++		assert.equal(restored.buffer, single.buffer);
++		assert.deepEqual([...restored], [1, 2, 3, 19]);
++	});
+ 	it('round-trips RGBA mode with multiple levels', () => {
+ 		const encoded = encodeAvifTexture({
+ 			mode: AvifTextureMode.Rgba,
+diff --git a/apps/noclip/format/src/avif-texture.ts b/apps/noclip/format/src/avif-texture.ts
+index a7d6cd0..e7a23d5 100644
+--- a/apps/noclip/format/src/avif-texture.ts
++++ b/apps/noclip/format/src/avif-texture.ts
+@@ -31,6 +31,8 @@ export const AvifTextureFlags = {
+ 	GenerateMips: 1 << 0,
+ 	/** alpha channel is opaque (`255`) everywhere (for mode 0 RGB-only AVIF) */
+ 	OpaqueAlpha: 1 << 1,
++	/** Original RGB mip levels stacked vertically, plus lossless packed Zstd alpha. */
++	StackedMips: 1 << 2,
+ } as const;
+ 
+ /** channel encoding tag inside {@link AvifTextureMode.SplitChannels} */
+@@ -113,7 +115,7 @@ export const encodeAvifTexture = (input: ParsedAvifTexture): Uint8Array => {
+ 	if (input.levelCount <= 0 || input.levelCount > 255 || input.slices <= 0 || input.slices > 255) {
+ 		throw new RangeError(`avif texture levels/slices out of u8 range: ${input.levelCount}/${input.slices}`);
+ 	}
+-	const expectedLevels = (input.flags & AvifTextureFlags.GenerateMips) !== 0 ? 1 : input.levelCount;
++	const expectedLevels = (input.flags & (AvifTextureFlags.GenerateMips | AvifTextureFlags.StackedMips)) !== 0 ? 1 : input.levelCount;
+ 	if (input.levels.length !== expectedLevels) {
+ 		throw new RangeError(`expected ${expectedLevels} stored levels, got ${input.levels.length}`);
+ 	}
+@@ -219,7 +221,11 @@ export const parseAvifTexture = (bytes: Uint8Array): ParsedAvifTexture => {
+ 	if (levelCount === 0 || slices === 0 || width === 0 || height === 0) {
+ 		throw new PackageFormatError('avif texture header has zero dimension or count');
+ 	}
+-	const storedLevels = (flags & AvifTextureFlags.GenerateMips) !== 0 ? 1 : levelCount;
++	if ((flags & AvifTextureFlags.StackedMips) && (mode !== AvifTextureMode.RgbPlusAlpha || slices !== 1 ||
++		flags !== AvifTextureFlags.StackedMips)) {
++		throw new PackageFormatError('invalid stacked AVIF mip chain');
++	}
++	const storedLevels = (flags & (AvifTextureFlags.GenerateMips | AvifTextureFlags.StackedMips)) !== 0 ? 1 : levelCount;
+ 	let at = HEADER_BYTES;
+ 
+ 	if (mode === AvifTextureMode.Rgba) {
 diff --git a/apps/noclip/format/src/boot.test.ts b/apps/noclip/format/src/boot.test.ts
 new file mode 100644
-index 0000000..3b6a581
+index 0000000..1d3a430
 --- /dev/null
 +++ b/apps/noclip/format/src/boot.test.ts
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,89 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
 +
 +import { decodeBlobTable, encodeBlobTable, type BlobRecord } from './blob-table.ts';
 +import { BlobCodec, BlobKind } from './blobs.ts';
 +import { bootColumns, restoreBootOffsets, validateBoot } from './boot.ts';
++import { applyColourLayer, type ColourLayer } from './colour-layer.ts';
++import { decodeTextureTable, encodeTextureTable } from './texture-table.ts';
 +import { decodeGeometryIndex, encodeGeometryIndex } from './geometry-table.ts';
 +
 +const member = (archive: number, offset: number, length: number): BlobRecord => ({
@@ -316,6 +386,28 @@ index 0000000..3b6a581
 +	assert.throws(() => decodeGeometryIndex(new Uint8Array(5)), /truncated/);
 +});
 +
++it('binds colour variants to exact piece offsets without changing native blob ids or mask formats', () => {
++	const layer: ColourLayer = {
++		name: 'assets/colour-0123456789abcdef.czar', size: 96, dataOffset: 32, sha256: 'a'.repeat(64),
++		records: [[0, 17, 32]],
++	};
++	const makeTable = (format: string) => decodeTextureTable(encodeTextureTable([{
++		addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
++		magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 1, mipBias: 0,
++	}], [{
++		status: 'ready', width: 8, height: 8, depthOrArrayLayers: 1, kind: '2d', format,
++		mipCount: 4, sampler: 0,
++		pieces: [{ blob: 1, firstLevel: 1, levelCount: 3 }, { blob: 0, firstLevel: 0, levelCount: 1 }],
++	}]));
++	const blobs = [member(1, 0, 41), member(1, 48, 30)];
++	assert.throws(() => applyColourLayer(layer, 2, makeTable('bc7-rgba-unorm'), blobs));
++	const textures = makeTable('bc7-rgba-unorm-srgb');
++	applyColourLayer(layer, 2, textures, blobs);
++	assert.deepEqual(blobs.map(b => [b.archive, b.offset, b.rawLength]), [[2, 32, 256], [2, 0, 84]]);
++	assert.equal(textures.pieceBlob(0, 0), 1);
++	assert.throws(() => validateBoot({ version: 1, coreSha256: 'x', colours: { ...layer, name: '../x' } }, 'x'));
++});
++
 +it('rejects a stale boot binding and nested reads outside the named layer', () => {
 +	const coreSha256 = 'a'.repeat(64);
 +	const layer = {
@@ -339,10 +431,10 @@ index 0000000..3b6a581
 +});
 diff --git a/apps/noclip/format/src/boot.ts b/apps/noclip/format/src/boot.ts
 new file mode 100644
-index 0000000..728652e
+index 0000000..7520626
 --- /dev/null
 +++ b/apps/noclip/format/src/boot.ts
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,189 @@
 +/**
 + * optional OEM transport for a complete v2 package. the catalog pins the decoded boot bytes and the original
 + * core independently. package generation, state, blob ids and all game values stay fixed.
@@ -352,6 +444,7 @@ index 0000000..728652e
 +import { viewOf } from './binary.ts';
 +import type { BlobRecord } from './blob-table.ts';
 +import { isClothPages, type ClothPages } from './cloth.ts';
++import { isColourLayer, type ColourLayer } from './colour-layer.ts';
 +import { CONTAINER_ALIGN, decodeContainer, fourcc } from './container.ts';
 +import { PackageFormatError } from './errors.ts';
 +import { ARCHIVE_ID_LENGTH, CORE_PATHS, type StreamedArchive } from './manifest.ts';
@@ -383,6 +476,7 @@ index 0000000..728652e
 +	particles?: { offset: number; length: number; sha256: string };
 +	/** content-named cloth groups for the corresponding simulation table */
 +	clothPages?: ClothPages;
++	colours?: ColourLayer;
 +}
 +
 +const object = (value: unknown): value is Record<string, unknown> =>
@@ -402,6 +496,10 @@ index 0000000..728652e
 +		throw new PackageFormatError('unsupported boot archive or wrong core binding');
 +	}
 +	const info: BootInfo = { version: 1, coreSha256 };
++	if (value.colours !== undefined) {
++		if (!isColourLayer(value.colours)) throw new PackageFormatError('invalid colour layer');
++		info.colours = value.colours;
++	}
 +	if (value.clothPages !== undefined) {
 +		if (!isClothPages(value.clothPages)) {
 +			throw new PackageFormatError('invalid cloth page layout');
@@ -621,6 +719,137 @@ index d70b275..2455f69 100644
  /** `.clth` (`EFCL` v2 TLV container): GPU-ready simulation buffers for all cloths in a scene */
  export interface ClothDataBlob {
  	clothCount: number;
+diff --git a/apps/noclip/format/src/colour-layer.ts b/apps/noclip/format/src/colour-layer.ts
+new file mode 100644
+index 0000000..e3c83e1
+--- /dev/null
++++ b/apps/noclip/format/src/colour-layer.ts
+@@ -0,0 +1,125 @@
++import { rgbaMipChainBytes } from './avif-texture.ts';
++import type { BlobRecord } from './blob-table.ts';
++import { BlobCodec, BlobKind } from './blobs.ts';
++import { CONTAINER_ALIGN } from './container.ts';
++import { PackageFormatError } from './errors.ts';
++import type { TextureTable } from './texture-table.ts';
++
++/** Optional, content-addressed colour archive in ascending texture and piece order.
++ * Each row is a texture id followed by its stored piece lengths. */
++export interface ColourLayer {
++	name: string;
++	size: number;
++	sha256: string;
++	dataOffset: number;
++	records: number[][];
++}
++
++/** Unpack the narrow rows of the original smaller levels without filtering
++ * them again. The separate alpha plane has no row padding. */
++export const unpackColourMips = (
++	rgb: Uint8ClampedArray,
++	alpha: Uint8Array,
++	width: number,
++	height: number,
++	levels: number,
++): Uint8Array<ArrayBuffer> => {
++	const size = rgbaMipChainBytes(width, height, 1, levels);
++	if (alpha.length * 4 !== size) throw new PackageFormatError('invalid colour alpha length');
++	// getImageData owns its backing buffer. A full-size level can be sent
++	// directly to the GPU upload queue after restoring alpha (16 MiB at 2K).
++	let out: Uint8Array<ArrayBuffer>;
++	if (levels === 1 && rgb.buffer instanceof ArrayBuffer && rgb.length === size && rgb.buffer.byteLength === size) {
++		out = new Uint8Array(rgb.buffer);
++	} else {
++		out = new Uint8Array(size);
++		let src = 0, dst = 0;
++		for (let i = 0; i < levels; i++) {
++			const rowBytes = Math.max(1, width >> i) * 4;
++			const rows = Math.max(1, height >> i);
++			for (let y = 0; y < rows; y++) {
++				out.set(rgb.subarray(src, src + rowBytes), dst);
++				src += 4 * width;
++				dst += rowBytes;
++			}
++		}
++		if (src !== rgb.length) throw new PackageFormatError('invalid colour atlas length');
++	}
++	for (let i = 0; i < alpha.length; i++) out[i * 4 + 3] = alpha[i];
++	return out;
++};
++
++export const isColourLayer = (data: unknown): data is ColourLayer =>
++	typeof data === 'object' &&
++	data !== null &&
++	'name' in data &&
++	typeof data.name === 'string' &&
++	/^assets\/colour-[a-f0-9]{16}\.czar$/.test(data.name) &&
++	'sha256' in data &&
++	typeof data.sha256 === 'string' &&
++	/^[a-f0-9]{64}$/.test(data.sha256) &&
++	'size' in data &&
++	Number.isSafeInteger(data.size) &&
++	Number(data.size) > 0 &&
++	Number(data.size) <= 0xffff_ffff &&
++	'dataOffset' in data &&
++	Number.isSafeInteger(data.dataOffset) &&
++	Number(data.dataOffset) > 0 &&
++	'records' in data &&
++	Array.isArray(data.records) &&
++	data.records.length > 0 &&
++	data.records.every(
++		(row) => Array.isArray(row) && row.length > 1 && row.every((n) => Number.isSafeInteger(n) && n >= 0),
++	);
++
++/** Apply only to fresh boot tables. Never rewrite a shared member, a mask or a native source file. */
++export const applyColourLayer = (
++	layer: ColourLayer,
++	archive: number,
++	textures: TextureTable,
++	blobs: BlobRecord[],
++): void => {
++	const uses = new Uint32Array(blobs.length);
++	for (let id = 0; id < textures.count; id++) {
++		for (let i = 0; i < textures.pieceCount(id); i++) uses[textures.pieceBlob(id, i)]++;
++	}
++	let previous = -1;
++	let offset = 0;
++	let end = 0;
++	for (const [id, ...sizes] of layer.records) {
++		const t = textures.entry(id);
++		if (
++			id <= previous ||
++			t?.status !== 'ready' ||
++			t.format !== 'bc7-rgba-unorm-srgb' ||
++			t.kind !== '2d' ||
++			sizes.length !== t.pieces.length
++		)
++			throw new PackageFormatError('invalid colour texture');
++		previous = id;
++		t.format = 'rgba8unorm-srgb';
++		t.authoredMips = true;
++		for (const [i, piece] of t.pieces.entries()) {
++			const length = sizes[i];
++			const src = blobs[piece.blob];
++			end = offset + length;
++			if (
++				!length ||
++				uses[piece.blob] !== 1 ||
++				src.kind !== BlobKind.Texture ||
++				end + layer.dataOffset > layer.size
++			)
++				throw new PackageFormatError('invalid colour member');
++			const rawLength = rgbaMipChainBytes(
++				Math.max(1, t.width >> piece.firstLevel),
++				Math.max(1, t.height >> piece.firstLevel),
++				1,
++				piece.levelCount,
++			);
++			blobs[piece.blob] = { kind: src.kind, codec: BlobCodec.Avif, archive, offset, length, rawLength };
++			offset = Math.ceil(end / CONTAINER_ALIGN) * CONTAINER_ALIGN;
++		}
++	}
++	if (layer.size < layer.dataOffset + end || layer.size > layer.dataOffset + offset)
++		throw new PackageFormatError('colour archive length mismatch');
++};
 diff --git a/apps/noclip/format/src/geometry-table.ts b/apps/noclip/format/src/geometry-table.ts
 index 02bb211..7b37526 100644
 --- a/apps/noclip/format/src/geometry-table.ts
@@ -877,14 +1106,104 @@ index 19fa7e1..57f890c 100644
  		(value.navigation === undefined ||
  			(typeof value.navigation === 'string' && relative(value.navigation))) &&
  		(value.framing === undefined ||
+diff --git a/apps/noclip/format/src/textures.ts b/apps/noclip/format/src/textures.ts
+index 45e73b3..f39789e 100644
+--- a/apps/noclip/format/src/textures.ts
++++ b/apps/noclip/format/src/textures.ts
+@@ -30,6 +30,8 @@ export interface ReadyTexture {
+ 	mipCount: number;
+ 	/** top mip levels dropped for lite packages (`--max-texture-size`), 0 when full resolution */
+ 	droppedMips?: number;
++	/** This transport contains the original filtered levels. Do not synthesize replacements. */
++	authoredMips?: boolean;
+ 	/** index into the texture table's sampler palette */
+ 	sampler: number;
+ 	/**
+diff --git a/apps/noclip/packer/src/colour-worker.py b/apps/noclip/packer/src/colour-worker.py
+new file mode 100644
+index 0000000..b57bd7a
+--- /dev/null
++++ b/apps/noclip/packer/src/colour-worker.py
+@@ -0,0 +1,70 @@
++"""Encode independent opaque sRGB textures. Preserve each authored mip."""
++from concurrent.futures import ThreadPoolExecutor
++from io import BytesIO
++import json
++from pathlib import Path
++import sys
++
++import numpy as np
++import pillow_avif  # noqa: F401
++from PIL import Image
++
++
++def convert(job):
++    key, pieces, stored = job
++    output = []
++    errors = np.zeros(256, dtype=np.int64)
++    for width, height, levels, blocks in pieces:
++        cursor = 0
++        images = []
++        alpha = []
++        for level in range(levels):
++            w, h = max(1, width >> level), max(1, height >> level)
++            size = ((w + 3) // 4) * ((h + 3) // 4) * 16
++            im = Image.frombytes("RGBA", (w, h), blocks[cursor:cursor+size], "bcn", (7, "BC7"))
++            cursor += size
++            alpha.append(im.getchannel("A").tobytes())
++            images.append(im.convert("RGB"))
++        if cursor != len(blocks):
++            raise ValueError("bad BC7 mip layout")
++        # One image per original range, with authored levels in vertical order.
++        atlas = Image.new("RGB", (width, sum(im.height for im in images)))
++        y = 0
++        for im in images:
++            atlas.paste(im, (0, y))
++            y += im.height
++        buf = BytesIO()
++        atlas.save(buf, format="AVIF", quality=78, speed=9, subsampling="4:4:4", max_threads=1)
++        buf.seek(0)
++        with Image.open(buf) as decoded:
++            rgb = np.asarray(decoded.convert("RGB"))
++        y = 0
++        for im in images:
++            delta = np.abs(rgb[y:y+im.height, :im.width].astype(np.int16) - np.asarray(im))
++            errors += np.bincount(delta.ravel(), minlength=256)
++            # At least 34.15 dB per level for maps at or above 64 x 64.
++            if im.width * im.height >= 4096 and (delta * delta.astype(np.int32)).mean() > 25:
++                return [key, "error"]
++            y += im.height
++        output.extend([buf.getvalue(), b"".join(alpha)])
++    if sum(map(len, output[::2])) + 16 * len(pieces) > stored * 0.8:
++        return [key, "size"]
++    path = Path(sys.argv[1]) / str(key)
++    path.write_bytes(b"".join(output))
++    return [key, "ok", list(map(len, output)), errors.tolist()]
++
++
++def jobs():
++    stream = sys.stdin.buffer
++    for line in stream:
++        key, desc, stored = json.loads(line)
++        yield key, [(w, h, n, stream.read(size)) for w, h, n, size in desc], stored
++
++
++if __name__ == "__main__":
++    from itertools import islice
++    source = jobs()
++    with ThreadPoolExecutor(max_workers=3) as pool:
++        while batch := list(islice(source, 6)):
++            for result in pool.map(convert, batch):
++                print(json.dumps(result, separators=(",", ":")), flush=True)
 diff --git a/apps/noclip/packer/src/commands/oem-boot.ts b/apps/noclip/packer/src/commands/oem-boot.ts
 new file mode 100644
-index 0000000..0d1d5d2
+index 0000000..40d3ff6
 --- /dev/null
 +++ b/apps/noclip/packer/src/commands/oem-boot.ts
-@@ -0,0 +1,301 @@
-+import { hash } from 'node:crypto';
-+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+@@ -0,0 +1,354 @@
++import { createHash, hash } from 'node:crypto';
++import { createReadStream } from 'node:fs';
++import { link, mkdir, open, readFile, writeFile } from 'node:fs/promises';
 +import { dirname, join } from 'node:path';
 +import { brotliCompressSync, brotliDecompressSync, constants, crc32, zstdDecompressSync } from 'node:zlib';
 +
@@ -900,6 +1219,9 @@ index 0000000..0d1d5d2
 +	type BootInfo,
 +} from '@endfield/noclip-format/boot';
 +import { decodeClothTable, type ClothPages } from '@endfield/noclip-format/cloth';
++import { applyColourLayer, isColourLayer, type ColourLayer } from '@endfield/noclip-format/colour-layer';
++import { decodeTextureTable } from '@endfield/noclip-format/texture-table';
++import { parseAvifTexture, AvifTextureFlags } from '@endfield/noclip-format/avif-texture';
 +import { decodeGeometryTable, encodeGeometryIndex } from '@endfield/noclip-format/geometry-table';
 +import {
 +	ARCHIVE_ID_LENGTH,
@@ -919,6 +1241,16 @@ index 0000000..0d1d5d2
 +	path: string;
 +	data: Uint8Array;
 +}
++
++const verifyColours = async (path: string, layer: ColourLayer) => {
++	const digest = createHash('sha256');
++	let size = 0;
++	for await (const bytes of createReadStream(path, { highWaterMark: 1024 * 1024 })) {
++		size += bytes.length;
++		digest.update(bytes);
++	}
++	if (digest.digest('hex') !== layer.sha256 || size !== layer.size) throw new Error('colour digest mismatch');
++};
 +
 +// in blob id order, most mip pieces follow the previous member of the same archive. use the
 +// signed distance to that next rank, including negative deltas and shared physical members.
@@ -987,6 +1319,7 @@ index 0000000..0d1d5d2
 +	bytes: Uint8Array<ArrayBuffer>,
 +	manifest: PackageManifest,
 +	clothPages?: ClothPages,
++	colours?: ColourLayer,
 +) => {
 +	const core = await openArchive(fromUint8Array(bytes));
 +	const members = new Map<string, Uint8Array>();
@@ -1026,7 +1359,7 @@ index 0000000..0d1d5d2
 +		(defer ? late : early).push({ path, data: get(path) });
 +	}
 +
-+	const info: BootInfo = { version: 1, coreSha256: hash('sha256', bytes), clothPages };
++	const info: BootInfo = { version: 1, coreSha256: hash('sha256', bytes), clothPages, colours };
 +	if (
 +		clothPages &&
 +		decodeClothTable(zstdDecompressSync(get(CORE_PATHS.cloth))).cloths.length !== clothPages.clothCount
@@ -1107,8 +1440,23 @@ index 0000000..0d1d5d2
 +	bytes: Uint8Array<ArrayBuffer>,
 +	manifest: PackageManifest,
 +	clothPages?: ClothPages,
++	colourDir?: string,
 +): Promise<string> => {
-+	const { boot, layer, info } = await buildBoot(bytes, manifest, clothPages);
++	let colours: ColourLayer | undefined;
++	if (colourDir) {
++		const input: unknown = JSON.parse(await readFile(join(colourDir, 'colours.json'), 'utf8'));
++		if (!input || typeof input !== 'object' || !('coreSha256' in input) ||
++			input.coreSha256 !== hash('sha256', bytes) || !('info' in input) ||
++			(input.info !== null && !isColourLayer(input.info))) throw new Error('invalid colour source binding');
++		if (input.info) {
++			colours = input.info;
++			const target = join(directory, colours.name);
++			await mkdir(dirname(target), { recursive: true });
++			await link(join(colourDir, colours.name), target);
++			await verifyColours(target, colours);
++		}
++	}
++	const { boot, layer, info } = await buildBoot(bytes, manifest, clothPages, colours);
 +	if (info.layer && layer) {
 +		const target = join(directory, info.layer.name);
 +		await mkdir(dirname(target), { recursive: true });
@@ -1153,6 +1501,29 @@ index 0000000..0d1d5d2
 +	}
 +	const blobs = decodeBlobTable(bootColumns(await members.bytes(), 'unpack'));
 +	restoreBootOffsets(blobs);
++	if (info.colours) {
++		const path = join(directory, info.colours.name);
++		await verifyColours(path, info.colours);
++		await using file = await open(path);
++		const data = await archive.get(CORE_PATHS.textures + '.columns')!.bytes();
++		const textures = decodeTextureTable(bootColumns(data, 'unpack'));
++		const converted = blobs.slice();
++		applyColourLayer(info.colours, -1, textures, converted);
++		for (const [id] of info.colours.records) {
++			const t = textures.entry(id);
++			if (t?.status !== 'ready') throw new Error('missing colour texture');
++			for (const p of t.pieces) {
++				const b = converted[p.blob];
++				const start = info.colours.dataOffset + b.offset;
++				const bytes = Buffer.alloc(b.length);
++				if ((await file.read(bytes, 0, b.length, start)).bytesRead !== b.length) throw new Error('short colour read');
++				const header = parseAvifTexture(bytes);
++				if (header.flags !== AvifTextureFlags.StackedMips || header.levelCount !== p.levelCount ||
++					header.width !== Math.max(1, t.width >> p.firstLevel) ||
++					header.height !== Math.max(1, t.height >> p.firstLevel)) throw new Error('invalid colour mip layout');
++			}
++		}
++	}
 +	if (info.layer) {
 +		const layer = await readFile(join(directory, info.layer.name));
 +		if (layer.byteLength !== info.layer.size || hash('sha256', layer) !== info.layer.sha256) {
@@ -1180,8 +1551,8 @@ index 0000000..0d1d5d2
 +	}
 +	return {
 +		blobs,
-+		archives: 1 + Number(!!info.layer) + Number(!!info.clothPages),
-+		bytes: boot.byteLength + (info.layer?.size ?? 0) + (info.clothPages?.size ?? 0),
++		archives: 1 + Number(!!info.layer) + Number(!!info.clothPages) + Number(!!info.colours),
++		bytes: boot.byteLength + (info.layer?.size ?? 0) + (info.clothPages?.size ?? 0) + (info.colours?.size ?? 0),
 +	};
 +};
 diff --git a/apps/noclip/packer/src/commands/oem-check.ts b/apps/noclip/packer/src/commands/oem-check.ts
@@ -1282,7 +1653,7 @@ index 9690677..149c009 100644
  	}
  	console.log(
 diff --git a/apps/noclip/packer/src/commands/oem-views.ts b/apps/noclip/packer/src/commands/oem-views.ts
-index fe2e929..e90192b 100644
+index fe2e929..8a8c89f 100644
 --- a/apps/noclip/packer/src/commands/oem-views.ts
 +++ b/apps/noclip/packer/src/commands/oem-views.ts
 @@ -1,22 +1,22 @@
@@ -1332,7 +1703,7 @@ index fe2e929..e90192b 100644
  /** command usage, available without opening the install */
  export const usage =
 -	'usage: oem-views <release> -o <releases> --cache <work-directory> [--scenes map01,map02] [--subregions WL_1,WL_2] [--points <id>,<id>] [--rebuild] [--arrival-routes routes.json]';
-+	'usage: oem-views <release> -o <releases> --cache <work-directory> [--preview] [--scenes map01,map02] [--subregions WL_1,WL_2] [--points <id>,<id>] [--rebuild] [--arrival-routes routes.json]';
++	'usage: oem-views <release> -o <releases> --cache <work-directory> [--preview [--colours <directory>]] [--scenes map01,map02] [--subregions WL_1,WL_2] [--points <id>,<id>] [--rebuild] [--arrival-routes routes.json]';
 +
 +const writeJson = async (path: string, value: unknown) => {
 +	const data = Buffer.from(JSON.stringify(value));
@@ -1390,15 +1761,25 @@ index fe2e929..e90192b 100644
  
  export const run = async (args: string[]): Promise<void> => {
  	const { values, positionals } = parseArgs({
-@@ -49,6 +108,7 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -49,6 +108,8 @@ export const run = async (args: string[]): Promise<void> => {
  		options: {
  			output: { type: 'string', short: 'o' },
  			cache: { type: 'string' },
 +			preview: { type: 'boolean' },
++			colours: { type: 'string' },
  			scenes: { type: 'string' },
  			subregions: { type: 'string' },
  			points: { type: 'string' },
-@@ -67,6 +127,8 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -56,7 +117,7 @@ export const run = async (args: string[]): Promise<void> => {
+ 			'arrival-routes': { type: 'string' },
+ 		},
+ 	});
+-	if (positionals.length !== 1 || !values.output || !values.cache) {
++	if (positionals.length !== 1 || !values.output || !values.cache || (values.colours && !values.preview)) {
+ 		throw new Error(summary);
+ 	}
+ 	const root = resolve(positionals[0]),
+@@ -67,6 +128,8 @@ export const run = async (args: string[]): Promise<void> => {
  		throw new Error('invalid source OEM release');
  	}
  	const catalog = raw;
@@ -1407,7 +1788,7 @@ index fe2e929..e90192b 100644
  	const arrivals = new Map<string, [number, number, number][]>();
  	let routeBinding = 'none';
  	if (values['arrival-routes']) {
-@@ -120,8 +182,21 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -120,8 +183,21 @@ export const run = async (args: string[]): Promise<void> => {
  		if (!isCompanion(value) || value.release !== catalog.release) {
  			throw new Error(`invalid companion ${id}`);
  		}
@@ -1429,7 +1810,7 @@ index fe2e929..e90192b 100644
  	for (const id of arrivals.keys()) {
  		if (![...partitions.values()].some((p) => p.points.some((point) => point.id === id))) {
  			throw new Error(`unknown arrival target ${id}`);
-@@ -140,43 +215,11 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -140,43 +216,11 @@ export const run = async (args: string[]): Promise<void> => {
  		if (scenes && !scenes.has(scene)) {
  			continue;
  		}
@@ -1476,7 +1857,7 @@ index fe2e929..e90192b 100644
  			const chains = chainHashMap(pkg.chains);
  			const decoder: Pick<DecodePool, 'run'> = {
  				async run<J extends DecodeJob>(job: J): Promise<Extract<Decoded, { kind: J['kind'] }>> {
-@@ -190,12 +233,18 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -190,12 +234,18 @@ export const run = async (args: string[]): Promise<void> => {
  			};
  			if (
  				pkg.manifest.generation !== entry.generation ||
@@ -1495,7 +1876,7 @@ index fe2e929..e90192b 100644
  			const tree = buildTileTree(pkg.manifest, pkg.tree),
  				heights = new Map<number, Uint16Array>();
  			const terrain = pkg.manifest.terrain;
-@@ -303,9 +352,15 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -303,9 +353,15 @@ export const run = async (args: string[]): Promise<void> => {
  						throw error;
  					}
  				}
@@ -1513,7 +1894,7 @@ index fe2e929..e90192b 100644
  				};
  				for (const point of rows) {
  					const areas = states.streamAreas;
-@@ -328,7 +383,13 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -328,7 +384,13 @@ export const run = async (args: string[]): Promise<void> => {
  					const shown = groupsShown(states, conditionResults(states, resolveSceneValues(states, picks)));
  					const key = await pointViewKey(pkg.manifest.generation, point.level, point.position, shown);
  					let view = saved[point.id];
@@ -1528,7 +1909,7 @@ index fe2e929..e90192b 100644
  						await prepareTerrain(point);
  						const arrival = arrivals.get(point.id);
  						if (arrival && Math.hypot(...arrival.at(-1)!.map((v, axis) => v - point.position[axis])) > 1) {
-@@ -345,9 +406,11 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -345,9 +407,11 @@ export const run = async (args: string[]): Promise<void> => {
  							heightAt,
  							new AbortController().signal,
  							framing,
@@ -1540,7 +1921,7 @@ index fe2e929..e90192b 100644
  					}
  					point.view = view;
  					count++;
-@@ -366,9 +429,7 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -366,9 +430,7 @@ export const run = async (args: string[]): Promise<void> => {
  				await flush();
  			}
  		} finally {
@@ -1551,7 +1932,7 @@ index fe2e929..e90192b 100644
  		}
  	}
  	if (scenes || subregions || points) {
-@@ -384,39 +445,70 @@ export const run = async (args: string[]): Promise<void> => {
+@@ -384,39 +446,71 @@ export const run = async (args: string[]): Promise<void> => {
  		);
  		return;
  	}
@@ -1600,7 +1981,8 @@ index fe2e929..e90192b 100644
 +				try {
 +					const pkg = await openViewerPackage(source, () => {});
 +					const cloth = await writeClothPages(pkg, directory);
-+					entry.bootSha256 = await writeBoot(directory, bytes, core, cloth);
++					const colours = values.colours ? resolve(values.colours, scene) : undefined;
++					entry.bootSha256 = await writeBoot(directory, bytes, core, cloth, colours);
 +				} finally {
 +					await close();
 +				}
@@ -1952,6 +2334,221 @@ index 0000000..26e49dd
 +		return [...blobs];
 +	};
 +};
+diff --git a/apps/noclip/packer/src/prepare-colours.ts b/apps/noclip/packer/src/prepare-colours.ts
+new file mode 100644
+index 0000000..d5c6156
+--- /dev/null
++++ b/apps/noclip/packer/src/prepare-colours.ts
+@@ -0,0 +1,209 @@
++/** Optional transport for opaque base colour. Keep all original v2 files for fallback. */
++import { spawn } from 'node:child_process';
++import { createHash, hash } from 'node:crypto';
++import { createWriteStream, existsSync } from 'node:fs';
++import { mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
++import { dirname, join, resolve } from 'node:path';
++import { createInterface } from 'node:readline';
++import { pipeline } from 'node:stream/promises';
++import { constants, crc32, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
++import { encodeArchiveStream, fromUint8Array, openArchive, planArchive } from '@mary-ext/czar';
++import { decodeBlobTable } from '@endfield/noclip-format/blob-table';
++import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
++import {
++	ARCHIVE_ID_LENGTH,
++	archiveName,
++	CORE_ARCHIVE,
++	CORE_PATHS,
++	validateManifest,
++} from '@endfield/noclip-format/manifest';
++import { decodeTextureTable } from '@endfield/noclip-format/texture-table';
++import { AvifTextureFlags, AvifTextureMode, encodeAvifTexture } from '@endfield/noclip-format/avif-texture';
++import { Slot } from '../../viewer/src/looks/look.ts';
++import { materialLooks } from '../../viewer/src/looks/material-looks.ts';
++
++const [, , input, output] = process.argv;
++if (!input || !output) throw new Error('usage: prepare-colours.ts <native package> <new output directory>');
++if (existsSync(output)) throw new Error('Colour destination must be new');
++const core = await readFile(join(input, CORE_ARCHIVE));
++const archive = await openArchive(fromUint8Array(core));
++const unpack = async (path: string) => zstdDecompressSync(await archive.get(path)!.bytes());
++const manifest = validateManifest(JSON.parse((await unpack(CORE_PATHS.manifest)).toString()));
++const blobs = decodeBlobTable(await archive.get(CORE_PATHS.blobs)!.bytes());
++const table = decodeTextureTable(await unpack(CORE_PATHS.textures));
++const looks = materialLooks(JSON.parse((await unpack(CORE_PATHS.materials)).toString()));
++const allowed = new Set<number>();
++const excluded = new Set<number>();
++for (const look of looks) {
++	for (const [slot, id] of look.textures.entries()) {
++		if (id !== null) (slot === Slot.Base && look.queue === 'opaque' ? allowed : excluded).add(id);
++	}
++}
++const uses = new Uint32Array(blobs.length);
++for (let i = 0; i < table.count; i++) {
++	for (let p = 0; p < table.pieceCount(i); p++) uses[table.pieceBlob(i, p)]++;
++}
++const ids = [...allowed]
++	.filter((id) => {
++		const t = table.entry(id);
++		return (
++			!excluded.has(id) &&
++			t?.status === 'ready' &&
++			t.kind === '2d' &&
++			t.format === 'bc7-rgba-unorm-srgb' &&
++			t.pieces.length > 1 &&
++			Math.max(t.width, t.height) <= 2048 &&
++			t.pieces.every(
++				({ blob }) => uses[blob] === 1 && blobs[blob].kind === BlobKind.Texture && blobs[blob].archive !== 0,
++			)
++		);
++	})
++	.sort((a, b) => a - b);
++
++const handles = new Map<number, ReturnType<typeof open>>();
++async function* jobs() {
++	for (const id of ids) {
++		const t = table.entry(id);
++		if (t?.status !== 'ready') throw new Error('invalid texture');
++		const pieces = [];
++		const buffers = [];
++		let bytes = 0;
++		for (const piece of t.pieces) {
++			const b = blobs[piece.blob];
++			const file = manifest.archives[b.archive];
++			if (file.role === 'core' || file.name.split('/').includes('..')) throw new Error('invalid shard');
++			const fd = await handles.getOrInsertComputed(b.archive, () => open(join(input, file.name), 'r'));
++			const buffer = Buffer.alloc(b.length);
++			if ((await fd.read(buffer, 0, b.length, file.dataOffset + b.offset)).bytesRead !== b.length)
++				throw new Error('truncated colour piece');
++			const raw = b.codec === BlobCodec.Zstd ? zstdDecompressSync(buffer) : buffer;
++			if (raw.length !== b.rawLength) throw new Error('invalid colour length');
++			pieces.push([
++				Math.max(1, t.width >> piece.firstLevel),
++				Math.max(1, t.height >> piece.firstLevel),
++				piece.levelCount,
++				raw.length,
++			]);
++			buffers.push(raw);
++			bytes += b.length;
++		}
++		yield Buffer.from(JSON.stringify([id, pieces, bytes]) + '\n');
++		yield* buffers;
++	}
++}
++
++const target = resolve(output);
++await mkdir(dirname(target), { recursive: true });
++const temp = await mkdtemp(target + '.partial-');
++const proc = spawn('python3', [join(import.meta.dirname, 'colour-worker.py'), temp], {
++	stdio: ['pipe', 'pipe', 'inherit'],
++});
++const finished = new Promise<void>((ok, fail) => {
++	proc.once('error', fail);
++	proc.once('close', (code) => (code === 0 ? ok() : fail(new Error('encoder exit ' + code))));
++});
++const records: number[][] = [];
++const files: { path: string; size: number; crc32: number }[] = [];
++const histogram = new Float64Array(256);
++const counts: Record<string, number> = {};
++let processed = 0;
++let original = 0;
++async function results() {
++	for await (const line of createInterface({ input: proc.stdout! })) {
++		const [id, status, lengths, errors]: [number, string, number[], number[]] = JSON.parse(line);
++		if (id !== ids[processed++]) throw new Error('unexpected encoder result');
++		if (processed % 200 === 0) console.log(processed, '/', ids.length, counts);
++		counts[status] = (counts[status] ?? 0) + 1;
++		if (status !== 'ok') continue;
++		const t = table.entry(id);
++		if (t?.status !== 'ready' || lengths.length !== 2 * t.pieces.length || errors.length !== 256)
++			throw new Error('invalid encoder output');
++		const path = join(temp, String(id));
++		const bytes = await readFile(path);
++		await rm(path);
++		const row = [id];
++		const encoded = [];
++		let stored = 0;
++		let at = 0;
++		for (const [index, p] of t.pieces.entries()) {
++			const level = bytes.subarray(at, at + lengths[2 * index]);
++			at += level.length;
++			const alpha = bytes.subarray(at, at + lengths[2 * index + 1]);
++			at += alpha.length;
++			const mask = zstdCompressSync(alpha, { params: { [constants.ZSTD_c_compressionLevel]: 5 } });
++			const data = encodeAvifTexture({
++				mode: AvifTextureMode.RgbPlusAlpha,
++				flags: AvifTextureFlags.StackedMips,
++				width: Math.max(1, t.width >> p.firstLevel),
++				height: Math.max(1, t.height >> p.firstLevel),
++				slices: 1,
++				levelCount: p.levelCount,
++				levels: [[level, mask]],
++			});
++			encoded.push(data);
++			row.push(data.byteLength);
++			stored += blobs[p.blob].length;
++		}
++		if (at !== bytes.length) throw new Error('mismatched encoder bytes');
++		if (encoded.reduce((s, b) => s + b.length, 0) > stored * 0.8) {
++			counts.ok--;
++			counts.size = (counts.size ?? 0) + 1;
++			continue;
++		}
++		// Bound memory by the current texture. The completed map can exceed a gigabyte.
++		for (const data of encoded) {
++			const path = String(files.length).padStart(8, '0') + '.avif';
++			await writeFile(join(temp, path), data);
++			files.push({ path, size: data.length, crc32: crc32(data) });
++		}
++		original += stored;
++		for (const [k, n] of errors.entries()) histogram[k] += n;
++		records.push(row);
++	}
++}
++try {
++	await Promise.all([pipeline(jobs(), proc.stdin!), results(), finished]);
++	if (processed !== ids.length) throw new Error('missing colour results');
++	if (files.length) {
++		const plan = planArchive(files);
++		const dataOffset = plan.head.length;
++		const name = archiveName('assets/colour', null, hash('sha256', plan.head).slice(0, ARCHIVE_ID_LENGTH));
++		await mkdir(join(temp, 'assets'));
++		const digest = createHash('sha256');
++		const stream = encodeArchiveStream(plan, async function* (file) {
++			const path = join(temp, file.path);
++			yield await readFile(path);
++			await rm(path);
++		});
++		await pipeline(
++			stream,
++			async function* (chunks) {
++				for await (const chunk of chunks) {
++					digest.update(chunk);
++					yield chunk;
++				}
++			},
++			createWriteStream(join(temp, name), { flags: 'wx' }),
++		);
++		const info = { name, size: plan.size, sha256: digest.digest('hex'), dataOffset, records };
++		await writeFile(join(temp, 'colours.json'), JSON.stringify({ coreSha256: hash('sha256', core), info }));
++	} else {
++		await writeFile(
++			join(temp, 'colours.json'),
++			JSON.stringify({ coreSha256: hash('sha256', core), info: null }),
++		);
++	}
++	const stats = {
++		counts,
++		original,
++		encoded: files.reduce((s, f) => s + f.size, 0),
++		histogram: [...histogram],
++	};
++	await writeFile(join(temp, 'errors.json'), JSON.stringify(stats));
++	console.log(manifest.scene.id, counts, original, stats.encoded);
++	await rename(temp, target);
++} finally {
++	proc.kill();
++	for (const handle of handles.values()) await (await handle).close();
++	await rm(temp, { recursive: true, force: true });
++}
 diff --git a/apps/noclip/viewer/package.json b/apps/noclip/viewer/package.json
 index deaf043..9a934dd 100644
 --- a/apps/noclip/viewer/package.json
@@ -2373,10 +2970,33 @@ index 7038788..3bd6bc6 100644
  	const encoded = encodeFoliageBlock({
  		origin: [1, 2, 3],
 diff --git a/apps/noclip/viewer/src/package/decode-data.ts b/apps/noclip/viewer/src/package/decode-data.ts
-index 9c8a055..49123e1 100644
+index 9c8a055..3dbc774 100644
 --- a/apps/noclip/viewer/src/package/decode-data.ts
 +++ b/apps/noclip/viewer/src/package/decode-data.ts
-@@ -537,6 +537,17 @@ const handle = (
+@@ -9,6 +9,7 @@ import {
+ 	rgbaMipChainBytes,
+ } from '@endfield/noclip-format/avif-texture';
+ import { BlobCodec } from '@endfield/noclip-format/blobs';
++import { unpackColourMips } from '@endfield/noclip-format/colour-layer';
+ import { decodeFoliageBlock } from '@endfield/noclip-format/foliage';
+ import {
+ 	decodeGeometryBlob,
+@@ -85,6 +86,14 @@ const decodeAvifContainer = async (stored: Uint8Array, expectedRawLength: number
+ 	if (expectedTotal !== expectedRawLength) {
+ 		throw new Error(`avif rawLength ${expectedRawLength} mismatches layout ${expectedTotal}`);
+ 	}
++	if (parsed.mode === AvifTextureMode.RgbPlusAlpha && (parsed.flags & AvifTextureFlags.StackedMips)) {
++		const [colour, mask] = parsed.levels[0];
++		let height = 0;
++		for (let i = 0; i < parsed.levelCount; i++) height += Math.max(1, parsed.height >> i);
++		const rgb = await decodeAvifPixels(colour, parsed.width, height);
++		const alpha = decompressZstd(mask, expectedTotal / 4);
++		return unpackColourMips(rgb, alpha, parsed.width, parsed.height, parsed.levelCount);
++	}
+ 	const decodeOneLevel = async (levelIndex: number): Promise<Uint8Array<ArrayBuffer>> => {
+ 		const w = Math.max(1, parsed.width >> levelIndex);
+ 		const h = Math.max(1, parsed.height >> levelIndex);
+@@ -537,6 +546,17 @@ const handle = (
  		case 'layer':
  		case 'texture':
  		case 'irradiance': {
@@ -2755,13 +3375,14 @@ index da9cddd..9301b79 100644
  			}
  			const file = await handle.getFile();
 diff --git a/apps/noclip/viewer/src/package/viewer-package.ts b/apps/noclip/viewer/src/package/viewer-package.ts
-index 6614148..7f87f5a 100644
+index 6614148..c344a87 100644
 --- a/apps/noclip/viewer/src/package/viewer-package.ts
 +++ b/apps/noclip/viewer/src/package/viewer-package.ts
-@@ -1,6 +1,14 @@
+@@ -1,6 +1,15 @@
  import { type AssembliesTable, decodeAssembliesTable } from '@endfield/noclip-format/assemblies';
  import { decodeBlobTable, type BlobRecord } from '@endfield/noclip-format/blob-table';
  import { BlobCodec } from '@endfield/noclip-format/blobs';
++import { applyColourLayer } from '@endfield/noclip-format/colour-layer';
 +import {
 +	BOOT_COLUMNS,
 +	BOOT_GEOMETRIES,
@@ -2773,7 +3394,7 @@ index 6614148..7f87f5a 100644
  import {
  	type ClothDataBlob,
  	type ClothTable,
-@@ -12,12 +20,17 @@ import {
+@@ -12,12 +21,17 @@ import {
  	type EnvironmentTable,
  	resolveEnvironment,
  } from '@endfield/noclip-format/environment';
@@ -2793,7 +3414,7 @@ index 6614148..7f87f5a 100644
  	CORE_ARCHIVE,
  	CORE_ARCHIVE_INDEX,
  	CORE_PATHS,
-@@ -36,7 +49,7 @@ import type { WaterTable } from '@endfield/noclip-format/water';
+@@ -36,7 +50,7 @@ import type { WaterTable } from '@endfield/noclip-format/water';
  
  import { fromUint8Array, openArchive } from '@mary-ext/czar';
  
@@ -2802,7 +3423,7 @@ index 6614148..7f87f5a 100644
  import { decompressZstd, zstdReady } from './zstd.ts';
  
  /** a blob's absolute byte range in its shard archive */
-@@ -56,7 +69,9 @@ export interface ViewerPackage {
+@@ -56,7 +70,9 @@ export interface ViewerPackage {
  	tree: Tree;
  	blobs: BlobRecord[];
  	chains: Chain[];
@@ -2813,7 +3434,7 @@ index 6614148..7f87f5a 100644
  	materials: MaterialTable;
  	textures: TextureTable;
  	/** the scene's water */
-@@ -65,8 +80,13 @@ export interface ViewerPackage {
+@@ -65,8 +81,13 @@ export interface ViewerPackage {
  	lights: LightsTable;
  	/** the scene's local reflection probes */
  	reflectionProbes: ReflectionProbesTable;
@@ -2828,7 +3449,7 @@ index 6614148..7f87f5a 100644
  	/** the environment volumes and their phases, the phases' sections looked up */
  	environment: ResolvedEnvironmentTable;
  	/** the baked irradiance volume's cells (empty without one) */
-@@ -76,7 +96,7 @@ export interface ViewerPackage {
+@@ -76,7 +97,7 @@ export interface ViewerPackage {
  	/** moving/stateful prefab assemblies table, or `null` when absent */
  	assemblies: AssembliesTable | null;
  	/** reads and decodes the scene's `.clth` simulation blob, or `null` when absent */
@@ -2837,7 +3458,7 @@ index 6614148..7f87f5a 100644
  	/**
  	 * @param index index of a blob in the core archive
  	 * @returns the blob's stored bytes (codec not undone), in a buffer of their own
-@@ -95,6 +115,39 @@ export class PackageError extends Error {
+@@ -95,6 +116,39 @@ export class PackageError extends Error {
  	override name = 'PackageError';
  }
  
@@ -2877,7 +3498,7 @@ index 6614148..7f87f5a 100644
  /**
   * reads and validates the core archive and decodes its tables.
   *
-@@ -107,33 +160,36 @@ export const openViewerPackage = async (
+@@ -107,33 +161,36 @@ export const openViewerPackage = async (
  	source: PackageSource,
  	onProgress: (phase: string) => void,
  ): Promise<ViewerPackage> => {
@@ -2935,7 +3556,7 @@ index 6614148..7f87f5a 100644
  
  	let manifest: PackageManifest;
  	try {
-@@ -141,6 +197,21 @@ export const openViewerPackage = async (
+@@ -141,6 +198,21 @@ export const openViewerPackage = async (
  	} catch (error) {
  		throw new PackageError(error instanceof Error ? error.message : String(error));
  	}
@@ -2957,7 +3578,7 @@ index 6614148..7f87f5a 100644
  	const [
  		tree,
  		blobs,
-@@ -151,8 +222,7 @@ export const openViewerPackage = async (
+@@ -151,8 +223,7 @@ export const openViewerPackage = async (
  		water,
  		lights,
  		reflectionProbes,
@@ -2967,7 +3588,7 @@ index 6614148..7f87f5a 100644
  		environment,
  		irradiance,
  		cloth,
-@@ -161,7 +231,9 @@ export const openViewerPackage = async (
+@@ -161,7 +232,9 @@ export const openViewerPackage = async (
  		member(CORE_PATHS.tree).then(decodeTree),
  		member(CORE_PATHS.blobs).then(decodeBlobTable),
  		member(CORE_PATHS.chains).then(decodeChains),
@@ -2978,7 +3599,7 @@ index 6614148..7f87f5a 100644
  		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- same package version as the manifest
  		json(CORE_PATHS.materials) as Promise<MaterialTable>,
  		member(CORE_PATHS.textures).then(decodeTextureTable),
-@@ -171,11 +243,7 @@ export const openViewerPackage = async (
+@@ -171,11 +244,7 @@ export const openViewerPackage = async (
  		optionalMember(CORE_PATHS.reflectionProbes).then((bytes): ReflectionProbesTable =>
  			bytes === null ? { probes: [] } : decodeReflectionProbesTable(bytes),
  		),
@@ -2991,7 +3612,7 @@ index 6614148..7f87f5a 100644
  		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- same package version as the manifest
  		(json(CORE_PATHS.environment) as Promise<EnvironmentTable>).then(resolveEnvironment),
  		member(CORE_PATHS.irradiance).then(decodeIrradianceTable),
-@@ -186,13 +254,51 @@ export const openViewerPackage = async (
+@@ -186,13 +255,56 @@ export const openViewerPackage = async (
  			bytes === null ? null : decodeAssembliesTable(bytes),
  		),
  	]);
@@ -3004,6 +3625,11 @@ index 6614148..7f87f5a 100644
 +			cloth.pages = boot.clothPages;
 +		}
 +		restoreBootOffsets(blobs);
++		if (boot.colours && typeof createImageBitmap === 'function' && typeof OffscreenCanvas !== 'undefined') {
++			const { name, size, dataOffset } = boot.colours;
++			applyColourLayer(boot.colours, manifest.archives.length, textures, blobs);
++			manifest.archives.push({ role: 'assets', tile: null, name, size, dataOffset });
++		}
 +		for (const blob of blobs) {
 +			const file = manifest.archives[blob.archive];
 +			if (
@@ -3045,7 +3671,7 @@ index 6614148..7f87f5a 100644
  		}
  		// copied out of the archive buffer, so it can be transferred to a worker
  		return Promise.resolve(core.slice(start, start + blob.length).buffer);
-@@ -202,7 +308,7 @@ export const openViewerPackage = async (
+@@ -202,7 +314,7 @@ export const openViewerPackage = async (
  		const blob = blobs[index];
  		const info = manifest.archives[blob.archive];
  		if (info.role === 'core') {
@@ -3054,7 +3680,7 @@ index 6614148..7f87f5a 100644
  		}
  		return {
  			archive: blob.archive,
-@@ -218,6 +324,7 @@ export const openViewerPackage = async (
+@@ -218,6 +330,7 @@ export const openViewerPackage = async (
  		manifest,
  		tree,
  		blobs,
@@ -3062,7 +3688,7 @@ index 6614148..7f87f5a 100644
  		chains,
  		geometries,
  		materials,
-@@ -225,12 +332,15 @@ export const openViewerPackage = async (
+@@ -225,12 +338,15 @@ export const openViewerPackage = async (
  		water,
  		lights,
  		reflectionProbes,
@@ -3080,7 +3706,7 @@ index 6614148..7f87f5a 100644
  			if (cloth === null || cloth.blob === null) {
  				return null;
  			}
-@@ -240,11 +350,17 @@ export const openViewerPackage = async (
+@@ -240,11 +356,17 @@ export const openViewerPackage = async (
  				stored = new Uint8Array(await readCoreBlob(cloth.blob));
  			} else {
  				const range = blobRange(cloth.blob);
@@ -3230,6 +3856,78 @@ index c707115..2ff15b3 100644
  	const flip = d.vec2b((sheet & (d.u32(1) << d.u32(26))) !== 0, (sheet & (d.u32(1) << d.u32(27))) !== 0);
  	const u0 = std.select(uv.xy, std.sub(d.vec2f(1), uv.xy), flip);
  	const u1 = std.select(uv.zw, std.sub(d.vec2f(1), uv.zw), flip);
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index dc54342..ac3426c 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -498,7 +498,7 @@ export const encodeFrame = (
+ 		water.clearDepth(encoder, scene);
+ 		targets.waterDepthClean = true;
+ 	}
+-	composer.encodeDeferredAndComposite(encoder, context.frame);
++	composer.encodeDeferredAndComposite(encoder, context.frame, scene.lit);
+ 	/** a pass over the composited scene, testing the main pass's depth */
+ 	const over = (label: string): GPURenderPassDescriptor => ({
+ 		label,
+diff --git a/apps/noclip/viewer/src/render/frame/scene-composer.ts b/apps/noclip/viewer/src/render/frame/scene-composer.ts
+index 918c2d8..0cbb05a 100644
+--- a/apps/noclip/viewer/src/render/frame/scene-composer.ts
++++ b/apps/noclip/viewer/src/render/frame/scene-composer.ts
+@@ -264,7 +264,7 @@ export class SceneComposer {
+ 		const { width, height, target, historyViews } = input;
+ 		this.#ao.resize({ depth: scene.depth, gbufferB: scene.gbufferB, width, height });
+ 		this.#reflections.resize({ scene, previousScenes: historyViews, width, height });
+-		this.#celestial.resize({ depth: scene.depth, target: scene.lit });
++		this.#celestial.resize({ depth: scene.depth });
+ 		this.#deferred.resize({
+ 			scene,
+ 			ao: this.#ao.output,
+@@ -274,7 +274,7 @@ export class SceneComposer {
+ 	}
+ 
+ 	/**
+-	 * writes the shared `Post` frame uniforms and encodes atmosphere LUTs, AO, SSR, and celestial passes
++	 * writes frame and sky uniforms and encodes atmosphere LUTs, AO and SSR
+ 	 *
+ 	 * @param encoder this frame's encoder, after the main pass
+ 	 * @param input camera, size, clocks, jitter, exposure, settings, and previous TAA history index
+@@ -327,11 +327,7 @@ export class SceneComposer {
+ 			enabled: settings.reflections,
+ 			previousScene: input.previousScene,
+ 		});
+-		this.#celestial.encode(encoder, {
+-			eye: input.camera.position,
+-			sun: environment.sunDirection,
+-			sunIlluminance: environment.sunIlluminance,
+-		});
++		this.#celestial.write(input.camera.position, environment.sunDirection, environment.sunIlluminance);
+ 	}
+ 
+ 	/**
+@@ -339,12 +335,22 @@ export class SceneComposer {
+ 	 *
+ 	 * @param encoder this frame's encoder, after water depth
+ 	 * @param frameGroup group 0 (`frame`) and its dynamic uniform offset
++	 * @param target lit HDR output consumed by the composite
+ 	 */
+ 	encodeDeferredAndComposite(
+ 		encoder: GPUCommandEncoder,
+ 		frameGroup: { group: GPUBindGroup; offset: number },
++		target: GPUTextureView,
+ 	): void {
+-		this.#deferred.encode(encoder, frameGroup);
++		// Sky and surfaces write disjoint pixels of the same HDR target.
++		// Keep them on-tile instead of storing and loading it between draws.
++		const pass = encoder.beginRenderPass({
++			label: 'deferred lighting',
++			colorAttachments: [{ view: target, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }],
++		});
++		this.#celestial.encode(pass);
++		this.#deferred.encode(pass, frameGroup);
++		pass.end();
+ 		this.#composite.encode(encoder);
+ 	}
+ 
 diff --git a/apps/noclip/viewer/src/render/instances/instance-boxes-shader.ts b/apps/noclip/viewer/src/render/instances/instance-boxes-shader.ts
 index a170172..7cb0808 100644
 --- a/apps/noclip/viewer/src/render/instances/instance-boxes-shader.ts
@@ -3299,6 +3997,66 @@ index ea4b0e8..d8cc8b7 100644
  	}
  	const ambient = std.add(std.mul(diffuseAmbient, diffuseAo), specularAmbient);
  	if (debugView === d.u32(4)) {
+diff --git a/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts b/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
+index 1d9882e..ca8a4a5 100644
+--- a/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
++++ b/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
+@@ -23,7 +23,7 @@ const PIPELINE_KEY = 'deferred lighting';
+ 
+ /**
+  * deferred lighting pass (deferred-lighting-shader.ts): unpacks the G-buffer and writes lit HDR radiance into
+- * `scene.lit` with `loadOp: 'load'`, leaving the celestial pass's sky pixels intact
++ * `scene.lit`, leaving the celestial draw's sky pixels intact
+  */
+ export class DeferredLighting {
+ 	#root: TgpuRoot;
+@@ -45,7 +45,6 @@ export class DeferredLighting {
+ 	#repeatSampler: GPUSampler;
+ 	#sized: {
+ 		inputs: GPUBindGroup;
+-		target: GPUTextureView;
+ 		scene: SceneTextures;
+ 		ao: GPUTextureView;
+ 		reflections: GPUTextureView;
+@@ -232,7 +231,6 @@ export class DeferredLighting {
+ 	resize(input: { scene: SceneTextures; ao: GPUTextureView; reflections: GPUTextureView }): void {
+ 		const { scene, ao, reflections } = input;
+ 		this.#sized = {
+-			target: scene.lit,
+ 			inputs: this.#buildInputsGroup(scene, ao, reflections),
+ 			scene,
+ 			ao,
+@@ -244,10 +242,10 @@ export class DeferredLighting {
+ 	/**
+ 	 * encodes the deferred lighting pass into `scene.lit`, preserving sky pixels written by the celestial pass.
+ 	 *
+-	 * @param encoder this frame's encoder
++	 * @param pass the shared lighting pass
+ 	 * @param frameGroup group 0 (`frame`) and its dynamic uniform offset
+ 	 */
+-	encode(encoder: GPUCommandEncoder, frameGroup: { group: GPUBindGroup; offset: number }): void {
++	encode(pass: GPURenderPassEncoder, frameGroup: { group: GPUBindGroup; offset: number }): void {
+ 		const sized = this.#sized;
+ 		if (sized === null) {
+ 			throw new Error('deferred lighting used before resize()');
+@@ -260,17 +258,12 @@ export class DeferredLighting {
+ 			sized.wetnessMask = sized.scene.wetnessMask;
+ 			sized.inputs = this.#buildInputsGroup(sized.scene, sized.ao, sized.reflections);
+ 		}
+-		const pass = encoder.beginRenderPass({
+-			label: 'deferred lighting',
+-			colorAttachments: [{ view: sized.target, loadOp: 'load', storeOp: 'store' }],
+-		});
+ 		pass.setPipeline(pipeline);
+ 		pass.setBindGroup(0, frameGroup.group, [frameGroup.offset]);
+ 		pass.setBindGroup(1, this.#postGroup);
+ 		pass.setBindGroup(2, sized.inputs);
+ 		pass.setBindGroup(3, this.#wetnessGroup);
+ 		pass.draw(3);
+-		pass.end();
+ 	}
+ 
+ 	/** frees the pass's uniform buffer */
 diff --git a/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts b/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
 index 62e828f..607057b 100644
 --- a/apps/noclip/viewer/src/render/lighting/irradiance-volume.ts
@@ -4454,10 +5212,104 @@ index 95fc51f..81794e9 100644
  	const post = postUniformLayout.$.post;
  	const celestial = celestialLayerLayout.$.celestial;
 diff --git a/apps/noclip/viewer/src/render/sky/celestial.ts b/apps/noclip/viewer/src/render/sky/celestial.ts
-index afe32a3..ed73b04 100644
+index afe32a3..a4c4041 100644
 --- a/apps/noclip/viewer/src/render/sky/celestial.ts
 +++ b/apps/noclip/viewer/src/render/sky/celestial.ts
-@@ -285,7 +285,10 @@ export class CelestialLayer {
+@@ -20,7 +20,6 @@ import { createUniformBuffer, rowWriter } from '../../gfx/buffers.ts';
+ import type { AsyncPipeline, PipelineCache } from '../../gfx/pipeline-cache.ts';
+ import { placeholder } from '../../gfx/placeholders.ts';
+ import { LINEAR_REPEAT_MIPMAPPED, NEAREST_REPEAT, sampler } from '../../gfx/samplers.ts';
+-import { type TgpuFullscreenPass, encodeTgpuFullscreen } from '../../gfx/tgpu-fullscreen.ts';
+ import { postUniformLayout } from '../core/post-schema.ts';
+ import { HDR_FORMAT } from '../core/render-targets.ts';
+ import type { TextureBinding } from '../textures/texture-store.ts';
+@@ -63,12 +62,11 @@ export class CelestialLayer {
+ 	/** the cloud panorama bound in group 2 */
+ 	#cloud: TextureBinding;
+ 	#noCloud: TextureBinding;
+-	/** the main pass's depth and the target, plus its fullscreen pass, once sized */
++	/** The sky draw shares its HDR target and render pass with deferred lighting. */
+ 	#sized: {
+ 		depth: GPUTextureView;
+-		target: GPUTextureView;
+ 		sceneGroup: TgpuBindGroup;
+-		pass: TgpuFullscreenPass;
++		bound?: TgpuRenderPipeline;
+ 	} | null = null;
+ 
+ 	/**
+@@ -147,8 +145,7 @@ export class CelestialLayer {
+ 		if (changed) {
+ 			this.#layerGroup = this.#makeLayerGroup();
+ 			if (this.#sized !== null) {
+-				this.#sized.pass.groups = [this.#postGroup, this.#layerGroup, this.#sized.sceneGroup];
+-				this.#sized.pass.bound = undefined;
++				this.#sized.bound = undefined;
+ 			}
+ 		}
+ 	}
+@@ -177,43 +174,30 @@ export class CelestialLayer {
+ 	/**
+ 	 * rebinds the inputs after they were recreated.
+ 	 *
+-	 * @param input the main pass's depth, and the target: its sky reflection target, where sky pixels are
+-	 *   overwritten and surface pixels are kept for the composite
++	 * @param input the main pass's depth
+ 	 */
+-	resize(input: { depth: GPUTextureView; target: GPUTextureView }): void {
+-		const { depth, target } = input;
++	resize(input: { depth: GPUTextureView }): void {
++		const { depth } = input;
+ 		const sceneGroup = this.#root.createBindGroup(celestialSceneLayout, {
+ 			depth,
+ 			cloud: this.#cloud.view,
+ 			cloudSampler: this.#cloud.sampler,
+ 		});
+-		this.#sized = {
+-			depth,
+-			target,
+-			sceneGroup,
+-			pass: {
+-				label: 'celestial',
+-				pipeline: this.#pipeline,
+-				groups: [this.#postGroup, this.#layerGroup, sceneGroup],
+-				target,
+-			},
+-		};
++		this.#sized = { depth, sceneGroup };
+ 	}
+ 
+ 	/**
+ 	 * draws the layers for a frame
+ 	 *
+-	 * @param encoder this frame's encoder, after the reflections
+-	 * @param input the camera's world position, the unit vector towards the scene's sun and its pre-exposed
+-	 *   illuminance
++	 * @param pass the shared lighting pass
+ 	 */
+-	encode(encoder: GPUCommandEncoder, input: { eye: Vec3; sun: Vec3; sunIlluminance: Vec3 }): void {
++	encode(pass: GPURenderPassEncoder): void {
+ 		const sized = this.#sized;
+ 		if (sized === null) {
+ 			throw new Error('celestial layer used before resize()');
+ 		}
+-		this.#write(input.eye, input.sun, input.sunIlluminance);
+-		encodeTgpuFullscreen(encoder, sized.pass);
++		sized.bound ??= this.#pipeline.get()?.with(this.#postGroup).with(this.#layerGroup).with(sized.sceneGroup);
++		sized.bound?.with(pass).draw(3);
+ 	}
+ 
+ 	/**
+@@ -223,7 +207,7 @@ export class CelestialLayer {
+ 	 * @param sun unit vector towards the scene's sun
+ 	 * @param sunIlluminance its pre-exposed illuminance
+ 	 */
+-	#write(eye: Vec3, sun: Vec3, sunIlluminance: Vec3): void {
++	write(eye: Vec3, sun: Vec3, sunIlluminance: Vec3): void {
+ 		const f = this.#data;
+ 		const u = this.#words;
+ 		f.fill(0);
+@@ -285,7 +269,10 @@ export class CelestialLayer {
  		}
  
  		for (const [i, planet] of look.sky.entries()) {
@@ -4721,7 +5573,7 @@ index 8d4f3bc..9aef490 100644
  			}),
  		);
 diff --git a/apps/noclip/viewer/src/render/textures/texture-store.ts b/apps/noclip/viewer/src/render/textures/texture-store.ts
-index fd89e37..21affa6 100644
+index fd89e37..aa0cfe5 100644
 --- a/apps/noclip/viewer/src/render/textures/texture-store.ts
 +++ b/apps/noclip/viewer/src/render/textures/texture-store.ts
 @@ -4,7 +4,7 @@ import { type ReadyTexture, TEXTURE_FORMATS, textureLevelLayout } from '@endfiel
@@ -4733,6 +5585,15 @@ index fd89e37..21affa6 100644
  import type { ResidentTexture } from '../core/resident.ts';
  
  interface PieceRef {
+@@ -64,7 +64,7 @@ const blockAligned = (value: number, block: number): number => Math.ceil(value /
+ 
+ /** whether missing intermediate mip pieces can be synthesized locally from a finer arrived piece */
+ export const canSynthesizeMips = (entry: ReadyTexture): boolean =>
+-	(entry.format === 'rgba8unorm' || entry.format === 'rgba8unorm-srgb') && entry.kind !== '3d';
++	!entry.authoredMips && (entry.format === 'rgba8unorm' || entry.format === 'rgba8unorm-srgb') && entry.kind !== '3d';
+ 
+ /**
+  * texture residency for one package; integrated mips must form a contiguous run down to 1×1. binding versions
 @@ -126,6 +126,18 @@ export class TextureStore {
  		}
  	}
@@ -5684,8 +6545,69 @@ index 04da8a3..d727a1e 100644
  					}
  				}
  			}
+diff --git a/apps/noclip/viewer/src/streaming/coalesce.test.ts b/apps/noclip/viewer/src/streaming/coalesce.test.ts
+index fb7632d..bc3f913 100644
+--- a/apps/noclip/viewer/src/streaming/coalesce.test.ts
++++ b/apps/noclip/viewer/src/streaming/coalesce.test.ts
+@@ -5,6 +5,20 @@ import { BlobCoalescer, type BlobRange } from './coalesce.ts';
+ 
+ const KiB = 1024;
+ 
++it('resolves only the selected exact ranges and retains stable priority order', () => {
++	const touched: number[] = [];
++	const queue = new BlobCoalescer(100000, (id) => {
++		touched.push(id);
++		return { archive: 1, start: id * 16, end: id * 16 + 16, exact: true };
++	}, true);
++	assert.deepEqual(touched, []);
++	assert.deepEqual(queue.reads([3, 2, 1], [1, 4, 4], () => true, 2), [
++		{ members: [2], start: 32, end: 48 },
++		{ members: [1], start: 16, end: 32 },
++	]);
++	assert.deepEqual(touched, [2, 1]);
++});
++
+ const coalescer = (ranges: (BlobRange | null)[]): BlobCoalescer =>
+ 	new BlobCoalescer(ranges.length, (blob) => ranges[blob]);
+ 
+diff --git a/apps/noclip/viewer/src/streaming/coalesce.ts b/apps/noclip/viewer/src/streaming/coalesce.ts
+index 28537e4..480cac7 100644
+--- a/apps/noclip/viewer/src/streaming/coalesce.ts
++++ b/apps/noclip/viewer/src/streaming/coalesce.ts
+@@ -42,12 +42,18 @@ export class BlobCoalescer {
+ 	#taken: Uint32Array;
+ 	#call = 0;
+ 	#heap = new Int32Array(0);
++	#exactRange?: (blob: number) => BlobRange | null;
+ 
+ 	/**
+ 	 * @param count the package's blob count
+ 	 * @param range a blob's byte range, or `null` for blobs that aren't read by range
++	 * @param exactOnly every shard is independently cached, so there are no neighbours to index
+ 	 */
+-	constructor(count: number, range: (blob: number) => BlobRange | null) {
++	constructor(count: number, range: (blob: number) => BlobRange | null, exactOnly = false) {
++		if (exactOnly) {
++			this.#exactRange = range;
++			count = 0;
++		}
+ 		this.#archive = new Int32Array(count);
+ 		this.#start = new Float64Array(count);
+ 		this.#end = new Float64Array(count);
+@@ -116,6 +122,11 @@ export class BlobCoalescer {
+ 			size--;
+ 			heap[0] = heap[size];
+ 			siftDown(heap, size, 0, priorities);
++			if (this.#exactRange) {
++				const range = this.#exactRange(seed);
++				if (range) reads.push({ members: [seed], start: range.start, end: range.end });
++				continue;
++			}
+ 			if (taken[seed] === call) {
+ 				continue;
+ 			}
 diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
-index 660502d..51192e8 100644
+index 660502d..79331af 100644
 --- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
 +++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
 @@ -1,4 +1,4 @@
@@ -5935,7 +6857,34 @@ index 660502d..51192e8 100644
  					ready = false;
  				}
  			}
-@@ -1043,7 +1154,19 @@ export class MeshSelector {
+@@ -988,17 +1099,15 @@ export class MeshSelector {
+ 			const sy = oy + segments[at + SegmentFloat.center + 1];
+ 			const sz = oz + segments[at + SegmentFloat.center + 2];
+ 			const segRadius = segments[at + SegmentFloat.radius];
+-			// tighten partially-visible groups per segment so off-frustum segments don't reserve empty main buckets
+-			let segInView = groupInView;
+-			if (segInView && !groupInside) {
+-				segInView = sphereInPlanes(planes, planeFloats, sx, sy, sz, segRadius);
+-				if (
+-					!segInView &&
+-					(runCasts[run] === 0 ||
+-						!inCasterVolume(casterPlanes, casterFloats, lightCasters, sx, sy, sz, segRadius))
+-				) {
+-					continue;
+-				}
++			// A group entirely off screen can touch a light with just one
++			// segment. Match the GPU caster test before fetching its siblings.
++			const segInView = groupInside || (groupInView && sphereInPlanes(planes, planeFloats, sx, sy, sz, segRadius));
++			if (
++				!segInView &&
++				(runCasts[run] === 0 ||
++					!inCasterVolume(casterPlanes, casterFloats, lightCasters, sx, sy, sz, segRadius))
++			) {
++				continue;
+ 			}
+ 			const castOnly = !segInView;
+ 			// the segment's own sphere reaches fewer layers than its group's (skip for non-casting runs)
+@@ -1043,7 +1152,19 @@ export class MeshSelector {
  					if (readyArr[geom] === 0) {
  						isReady = false;
  					}
@@ -5956,7 +6905,7 @@ index 660502d..51192e8 100644
  					isReady = false;
  				}
  				if (!isReady) {
-@@ -1090,7 +1213,19 @@ export class MeshSelector {
+@@ -1090,7 +1211,19 @@ export class MeshSelector {
  					if (readyArr[geom] === 0) {
  						ready = false;
  					}
@@ -5977,7 +6926,7 @@ index 660502d..51192e8 100644
  					ready = false;
  				}
  			}
-@@ -1385,9 +1520,17 @@ export class MeshSelector {
+@@ -1385,9 +1518,17 @@ export class MeshSelector {
  					if (castOnly && !slot.castsShadows) {
  						continue;
  					}
@@ -5996,7 +6945,7 @@ index 660502d..51192e8 100644
  						ready = false;
  					}
  				}
-@@ -1472,12 +1615,29 @@ export class MeshSelector {
+@@ -1472,12 +1613,29 @@ export class MeshSelector {
  	 * stream update, so each geometry is looked up once per frame, and wanted once at its highest priority by
  	 * {@link #wantAsked}
  	 */
@@ -6029,7 +6978,7 @@ index 660502d..51192e8 100644
  			if (blob !== null) {
  				this.#asked.push(geometry);
  			}
-@@ -1487,6 +1647,38 @@ export class MeshSelector {
+@@ -1487,6 +1645,38 @@ export class MeshSelector {
  		return this.#ready[geometry] === 1;
  	}
  
@@ -6548,7 +7497,7 @@ index 1e48eda..7a9dfeb 100644
  		return patch;
  	}
 diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
-index 44dc1f1..b24adaf 100644
+index 44dc1f1..263bc02 100644
 --- a/apps/noclip/viewer/src/streaming/stream-manager.ts
 +++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
 @@ -1,5 +1,6 @@
@@ -6620,7 +7569,20 @@ index 44dc1f1..b24adaf 100644
  	/** cancels the decodes still queued in the pool when the stream is destroyed */
  	#decodes = new AbortController();
  	/** core reads and decodes under way */
-@@ -273,19 +290,90 @@ export class StreamManager {
+@@ -261,8 +278,10 @@ export class StreamManager {
+ 		this.#created = new Int32Array(pkg.blobs.length);
+ 		this.#ranges = Array.from({ length: pkg.blobs.length });
+ 		this.#archiveKeys = pkg.manifest.archives.map(({ name }) => pkg.source.archiveCacheKey?.(name) ?? null);
+-		this.#coalescer = new BlobCoalescer(pkg.blobs.length, (blob) =>
+-			pkg.blobs[blob].archive === CORE_ARCHIVE_INDEX ? null : this.#shardRange(blob),
++		this.#coalescer = new BlobCoalescer(
++			pkg.blobs.length,
++			(blob) => pkg.blobs[blob].archive === CORE_ARCHIVE_INDEX ? null : this.#shardRange(blob),
++			this.#archiveKeys.every((key, i) => i === CORE_ARCHIVE_INDEX || key !== null),
+ 		);
+ 	}
+ 
+@@ -273,19 +292,90 @@ export class StreamManager {
  	 * {@link version} would change nothing
  	 */
  	get idle(): boolean {
@@ -6717,7 +7679,7 @@ index 44dc1f1..b24adaf 100644
  	}
  
  	/**
-@@ -518,15 +606,58 @@ export class StreamManager {
+@@ -518,15 +608,58 @@ export class StreamManager {
  	#cancelStale(): void {
  		this.#dequeue(this.#queued, { unpinned: false });
  		this.#dequeue(this.#queuedCore, { unpinned: false });
@@ -6778,7 +7740,25 @@ index 44dc1f1..b24adaf 100644
  		if (this.stats.packageChanged) {
  			// every shard read would hit the wrong bytes; resident content stays drawn
  			for (const item of this.#queued) {
-@@ -558,9 +689,15 @@ export class StreamManager {
+@@ -550,6 +683,17 @@ export class StreamManager {
+ 			return;
+ 		}
+ 
++		const interactive = this.visibility.pending || this.visibility.cruising;
++		const requestLimit = interactive ? FOREGROUND_READ_BYTES : REQUEST_BYTES;
++		const windowBytes = interactive ? REQUEST_BYTES : REQUEST_BYTES * 3;
++		// Leave room for small reads behind a large panorama. Avoid rebuilding
++		// the priority heap and resolving ranges while the window is full.
++		let reading = 0;
++		for (const request of this.#inFlight) {
++			reading += Math.min(request.bytes, windowBytes - 2 * FOREGROUND_READ_BYTES);
++		}
++		if (reading >= windowBytes) return;
++
+ 		const n = this.#queued.size;
+ 		if (this.#queuedPriorities.length < n) {
+ 			this.#queuedPriorities = new Float64Array(Math.max(n, this.#queuedPriorities.length * 2));
+@@ -558,9 +702,15 @@ export class StreamManager {
  		const priorities = this.#queuedPriorities;
  		blobs.length = 0;
  		for (const item of this.#queued) {
@@ -6794,19 +7774,9 @@ index 44dc1f1..b24adaf 100644
  		const slots = this.options.maxRequests - this.#inFlight.size;
  		const reads = this.#coalescer.reads(blobs, priorities, this.#isQueued, slots * REQUEST_RANGES);
  		// the reads come most wanted first. each joins the request open on its archive, or opens one while a
-@@ -568,17 +705,30 @@ export class StreamManager {
- 		const open = new Map<number, RangeRequest>();
+@@ -569,16 +719,20 @@ export class StreamManager {
  		const requests: RangeRequest[] = [];
  		let undecoded = this.#fetched.size + this.#fetching;
-+		const interactive = this.visibility.pending || this.visibility.cruising;
-+		const requestLimit = interactive ? FOREGROUND_READ_BYTES : REQUEST_BYTES;
-+		const windowBytes = interactive ? REQUEST_BYTES : REQUEST_BYTES * 3;
-+		// A single panorama or water normal can exceed the entire window.
-+		// Leave room for small foreground reads if the camera moves during it.
-+		let reading = 0;
-+		for (const request of this.#inFlight) {
-+			reading += Math.min(request.bytes, windowBytes - 2 * FOREGROUND_READ_BYTES);
-+		}
  		for (const read of reads) {
 -			if (undecoded >= MAX_UNDECODED) {
 +			if (undecoded >= MAX_UNDECODED || reading >= windowBytes) {
@@ -6827,7 +7797,7 @@ index 44dc1f1..b24adaf 100644
  			) {
  				if (requests.length >= slots) {
  					continue;
-@@ -596,6 +746,7 @@ export class StreamManager {
+@@ -596,6 +750,7 @@ export class StreamManager {
  			}
  			request.reads.push({ start: read.start, end: read.end, members });
  			request.bytes += bytes;
@@ -6835,7 +7805,7 @@ index 44dc1f1..b24adaf 100644
  			undecoded += members.length;
  		}
  		for (const request of requests) {
-@@ -641,20 +792,20 @@ export class StreamManager {
+@@ -641,20 +796,20 @@ export class StreamManager {
  	}
  
  	/** reads an archive's ranges in one request */
@@ -6862,10 +7832,10 @@ index 44dc1f1..b24adaf 100644
  				}),
 diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
 new file mode 100644
-index 0000000..78154e4
+index 0000000..bb367be
 --- /dev/null
 +++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,193 @@
 +import assert from 'node:assert/strict';
 +import { it } from 'node:test';
 +
@@ -6918,6 +7888,22 @@ index 0000000..78154e4
 +	assert.equal(visibility.hidden(100, 0, 60, 1), false);
 +});
 +
++it('does not let a sky gap outside a sphere silhouette expose the hidden mesh', () => {
++	const camera = new Camera();
++	const visibility = new StreamVisibility();
++	const gap = sample(camera, 100);
++	// A large off-centre sphere reaches cell 13 at its tangent. A cube of
++	// the same half extent reaches cell 14 with its near corner.
++	gap.depth[8 * 16 + 14] = 0;
++	visibility.update(camera, gap, false, 110);
++	assert.equal(visibility.hidden(18, 0, 100, 20), true);
++	assert.equal(visibility.boundsHidden([-2, -20, 80], [38, 20, 120]), false);
++	const visible = sample(camera, 130);
++	visible.depth[8 * 16 + 13] = 0;
++	visibility.update(camera, visible, false, 140);
++	assert.equal(visibility.hidden(18, 0, 100, 20), false);
++});
++
 +it('revisits a stopped camera before going idle even when the scene revision is unchanged', () => {
 +	const camera = new Camera();
 +	const visibility = new StreamVisibility();
@@ -6935,6 +7921,21 @@ index 0000000..78154e4
 +	camera.position[0] += 0.8;
 +	visibility.update(camera, undefined, false, 710, undefined, 1);
 +	assert.equal(visibility.cruising, true);
++});
++
++it('treats rapid pans as motion, including across the yaw seam, and refines again after stopping', () => {
++	const camera = new Camera();
++	const visibility = new StreamVisibility();
++	const pan = (time: number, yaw: number) => {
++		camera.yaw = yaw;
++		visibility.update(camera, undefined, false, time, undefined, 1);
++		return visibility.cruising;
++	};
++	assert.equal(pan(10, Math.PI), false);
++	assert.equal(pan(45, -Math.PI + 0.001), false);
++	assert.equal(pan(75, 0), true);
++	assert.equal(pan(110, 0), true);
++	assert.equal(pan(275, 0), false);
 +});
 +
 +it('waits for all mip offsets after a view change but cannot stall on partial or missing readbacks', () => {
@@ -6980,6 +7981,12 @@ index 0000000..78154e4
 +	visibility.update(camera, window, false, 235, shadows);
 +	assert.equal(visibility.castsIntoView(-100, 100, 200, 1), true);
 +	assert.equal(visibility.castsIntoView(100, 100, 200, 1), false);
++	// The leftmost column sees a receiver at (-390, 0, 700), but
++	// (-430, 0, 805) is outside the 830 m sphere despite Z < 830.
++	assert.equal(visibility.castsIntoView(-390, 100, 700, 1), true);
++	assert.equal(visibility.castsIntoView(-430, 100, 805, 1), false);
++	visibility.update(camera, undefined, false, 260, shadows);
++	assert.equal(visibility.castsIntoView(-430, 100, 805, 1), true);
 +});
 +
 +it('waits for depth after a cached foreground upload even when the network is already idle', () => {
@@ -7024,10 +8031,10 @@ index 0000000..78154e4
 +});
 diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
 new file mode 100644
-index 0000000..e3da644
+index 0000000..4ed9af3
 --- /dev/null
 +++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
-@@ -0,0 +1,428 @@
+@@ -0,0 +1,464 @@
 +import type { Vec3 } from '@endfield/noclip-format/values';
 +
 +import type { DepthSample } from '../render/meshes/depth-pyramid.ts';
@@ -7073,6 +8080,7 @@ index 0000000..e3da644
 +	#scaleX = 1;
 +	#scaleY = 1;
 +	#receiverBounds = new Float64Array(10 * RECEIVER_COLS * RECEIVER_ROWS);
++	#receiverDepth = new Float32Array(0);
 +	#lightAxes = new Float64Array(9);
 +	#hasReceivers = false;
 +	#revision = -1;
@@ -7125,12 +8133,20 @@ index 0000000..e3da644
 +			const pose = this.#pose;
 +			const eye = camera.position;
 +			const moved = pose[0] !== eye[0] || pose[1] !== eye[1] || pose[2] !== eye[2];
-+			if (moved) {
++			const turning = pose[3] !== camera.yaw || pose[4] !== camera.pitch;
++			if (moved || turning) {
 +				const distance = Math.hypot(eye[0] - pose[0], eye[1] - pose[1], eye[2] - pose[2]);
 +				// Viewer advances the controls by at most 100 ms per tick. A
 +				// late tick still represents travel, not a pause for inspection.
 +				const dt = Math.min(now - this.#poseTime, 100);
-+				if (Number.isFinite(this.#poseTime) && distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS)) {
++				// A fast pan can expose a whole new view even at a fixed eye.
++				// Measure angular displacement on the sphere, including yaw wrap.
++				const sweep = turning ? Math.hypot(
++					2 * Math.sin((camera.yaw - pose[3]) / 2) * Math.cos(camera.pitch),
++					camera.pitch - pose[4],
++				) : 0;
++				if (Number.isFinite(this.#poseTime) && (distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS) ||
++					sweep > Math.max(0.01, camera.fovY * dt / 1000))) {
 +					this.#cruiseUntil = now + CRUISE_HOLD_MS;
 +				}
 +			}
@@ -7138,8 +8154,7 @@ index 0000000..e3da644
 +			if (
 +				revision !== this.#revision ||
 +				moved ||
-+				pose[3] !== camera.yaw ||
-+				pose[4] !== camera.pitch ||
++				turning ||
 +				pose[5] !== camera.fovY
 +			) {
 +				this.#revision = revision;
@@ -7253,6 +8268,21 @@ index 0000000..e3da644
 +		for (let i = 0; i < layers.length; i += 4) {
 +			reach = Math.max(reach, Math.hypot(layers[i], layers[i + 1], layers[i + 2]) + layers[i + 3]);
 +		}
++		// Shadow reach is a radial distance, but reverse Z measures distance
++		// along the view axis. Use the shortest ray in each cell as a safe
++		// bound, then reuse its depth for all five light-space projections.
++		if (this.#receiverDepth.length < depth.length) this.#receiverDepth = new Float32Array(depth.length);
++		const limits = this.#receiverDepth;
++		const pixelX = (2 * Math.sqrt(right)) / sourceWidth;
++		const pixelY = (2 * Math.sqrt(up)) / sourceHeight;
++		for (let row = 0, i = 0; row < height; row++) {
++			const y = Math.max(0, Math.abs((row + 0.5) * blockSize - sourceHeight / 2) - blockSize / 2) * pixelY;
++			for (let col = 0; col < width; col++, i++) {
++				const x = Math.max(0, Math.abs((col + 0.5) * blockSize - sourceWidth / 2) - blockSize / 2) * pixelX;
++				const limit = reach / Math.sqrt(1 + x * x + y * y);
++				limits[i] = depth[i] > 0 ? Math.min(m[14] / depth[i], limit) : limit;
++			}
++		}
 +		const rows = Math.ceil(height / RECEIVER_ROWS);
 +		const cols = Math.ceil(width / RECEIVER_COLS);
 +		// Quantize the *screen* into small regions. Their independent light
@@ -7283,8 +8313,7 @@ index 0000000..e3da644
 +					let hi = bounds[base + 1];
 +					const end = Math.min(col + cols, width);
 +					for (; col < end; col++, along += stepX) {
-+						const d = depth[at++];
-+						const distance = d > 0 ? Math.min(m[14] / d, reach) : reach;
++						const distance = limits[at++];
 +						lo = Math.min(lo, distance * (along - padding));
 +						hi = Math.max(hi, distance * (along + padding));
 +					}
@@ -7431,12 +8460,26 @@ index 0000000..e3da644
 +		const far = w + dw;
 +		const cx = x * m[0] + y * m[4] + z * m[8];
 +		const cy = x * m[1] + y * m[5] + z * m[9];
-+		const dx = sphere ? hx * this.#scaleX : Math.abs(m[0]) * hx + Math.abs(m[4]) * hy + Math.abs(m[8]) * hz;
-+		const dy = sphere ? hy * this.#scaleY : Math.abs(m[1]) * hx + Math.abs(m[5]) * hy + Math.abs(m[9]) * hz;
-+		const u0 = (cx - dx) / (cx - dx < 0 ? near : far);
-+		const u1 = (cx + dx) / (cx + dx > 0 ? near : far);
-+		const v0 = (cy - dy) / (cy - dy < 0 ? near : far);
-+		const v1 = (cy + dy) / (cy + dy > 0 ? near : far);
++		let u0: number, u1: number, v0: number, v1: number;
++		if (sphere) {
++			// Match the tangent slopes in instance-cull-shader.ts. Taking a
++			// sphere's lateral and near extremes together lets sky outside
++			// the silhouette of large HLODs defeat the occlusion test.
++			const denominator = near * far;
++			const dx = hx * Math.sqrt(cx * cx + this.#scaleX * this.#scaleX * denominator);
++			const dy = hy * Math.sqrt(cy * cy + this.#scaleY * this.#scaleY * denominator);
++			u0 = (cx * w - dx) / denominator;
++			u1 = (cx * w + dx) / denominator;
++			v0 = (cy * w - dy) / denominator;
++			v1 = (cy * w + dy) / denominator;
++		} else {
++			const dx = Math.abs(m[0]) * hx + Math.abs(m[4]) * hy + Math.abs(m[8]) * hz;
++			const dy = Math.abs(m[1]) * hx + Math.abs(m[5]) * hy + Math.abs(m[9]) * hz;
++			u0 = (cx - dx) / (cx - dx < 0 ? near : far);
++			u1 = (cx + dx) / (cx + dx > 0 ? near : far);
++			v0 = (cy - dy) / (cy - dy < 0 ? near : far);
++			v1 = (cy + dy) / (cy + dy > 0 ? near : far);
++		}
 +		if (u1 < -1 || u0 > 1 || v1 < -1 || v0 > 1) {
 +			return false;
 +		}
@@ -7457,7 +8500,7 @@ index 0000000..e3da644
 +	}
 +}
 diff --git a/apps/noclip/viewer/src/streaming/texture-requests.test.ts b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
-index 468e424..25666da 100644
+index 468e424..ad36119 100644
 --- a/apps/noclip/viewer/src/streaming/texture-requests.test.ts
 +++ b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
 @@ -30,6 +30,7 @@ const requests = ({ blends, maxTexels = 0 }: { blends: boolean; maxTexels?: numb
@@ -7468,7 +8511,7 @@ index 468e424..25666da 100644
  			want: (blob) => {
  				wanted.push(blob);
  				return null;
-@@ -51,9 +52,87 @@ const requests = ({ blends, maxTexels = 0 }: { blends: boolean; maxTexels?: numb
+@@ -51,9 +52,95 @@ const requests = ({ blends, maxTexels = 0 }: { blends: boolean; maxTexels?: numb
  		wanted.length = 0;
  		return level;
  	};
@@ -7530,6 +8573,14 @@ index 468e424..25666da 100644
 +	made.forUnseen(0, 64, 1, 8);
 +	made.flush();
 +	assert.deepEqual(wanted, [104, 104]);
++});
++
++it('loads authored colour levels in order, including the original mip tail', () => {
++	const { made, wanted } = requests({ blends: true }, {
++		...entry, format: 'rgba8unorm-srgb', authoredMips: true,
++	});
++	made.forPixels(0, 1024, 1, 4);
++	assert.deepEqual(wanted, entry.pieces.filter(p => p.firstLevel >= 1).map(p => p.blob));
 +});
 +
 +it('promotes persistent detail during flight and restores full detail immediately on stopping', () => {

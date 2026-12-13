@@ -15,6 +15,7 @@ const { values } = parseArgs({
         mbps: { type: 'string', default: '50' },
         trim: { type: 'string', default: '40' },
         flight: { type: 'string', default: 'out' },
+        seed: { type: 'string', default: '73' },
         headed: { type: 'boolean' },
     },
 });
@@ -24,10 +25,10 @@ const trim = Number(values.trim);
 if (
     !values.url ||
     !values.out ||
-    !['out', 'return', 'city', 'none'].includes(values.flight)
+    !['out', 'return', 'city', 'roam', 'none'].includes(values.flight)
 )
     throw new Error(
-        'Supply --url <World point URL> --out <directory> [--flight out|return|city|none] [--trim 40]',
+        'Supply --url <World point URL> --out <directory> [--flight out|return|city|roam|none] [--trim 40] [--seed 73]',
     );
 if (
     !Number.isSafeInteger(rounds) ||
@@ -46,6 +47,54 @@ if (target.searchParams.has('planRoute'))
 const out = resolve(values.out);
 await mkdir(out, { recursive: true });
 const viewport = { width: 1440, height: 920 };
+const seed = Number(values.seed);
+if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
+    throw new Error('Expected an unsigned 32-bit seed');
+
+// Independent of coordinates and renderer internals. Use the same timed
+// inputs on both builds, including reversals and turns without translation.
+async function roam(page, flight, sample) {
+    let state = seed;
+    const random = () => {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        return state / 4294967296;
+    };
+    const canvas = page.locator('canvas.viewport');
+    const start = flight[0].ms;
+    await page.mouse.move(610, 450);
+    await page.mouse.down();
+    let pitch = 0;
+    let turns = 0;
+    const hold = async (key, until) => {
+        if (key) await page.keyboard.down(key);
+        while (flight.at(-1).ms < start + until) {
+            await page.waitForTimeout(
+                Math.min(250, start + until - flight.at(-1).ms),
+            );
+            flight.push(await sample());
+        }
+        if (key) await page.keyboard.up(key);
+    };
+    await hold('e', 3200);
+    let until = 3200;
+    while (until < 60000) {
+        const yaw = (random() < 0.5 ? -1 : 1) * (0.6 + 2.5 * random());
+        const nextPitch = Math.round((random() - 0.5) * 310);
+        await canvas.dispatchEvent('pointermove', {
+            movementX: Math.round(yaw / 0.0022),
+            movementY: nextPitch - pitch,
+            pointerId: 1,
+            bubbles: true,
+        });
+        pitch = nextPitch;
+        turns++;
+        const pause = turns % 5 === 0;
+        until = Math.min(60000, until + (pause ? 450 : 1200 + random() * 2300));
+        await hold(pause ? null : random() < 0.5 ? 'a' : 'd', until);
+    }
+    await page.mouse.up();
+    return turns;
+}
 
 // Free flight can cross the terrain on a long straight run. Use position
 // thresholds for the turns so a slower device follows the same city blocks.
@@ -318,6 +367,8 @@ async function run(context, round, cache) {
             let turns;
             if (values.flight === 'city') {
                 turns = await cityFlight(page, flight, sample);
+            } else if (values.flight === 'roam') {
+                turns = await roam(page, flight, sample);
             } else {
                 let key = 'e';
                 await page.keyboard.down(key);
@@ -397,6 +448,7 @@ const report = {
     dpr: 1,
     browser: browser.version(),
     flight: values.flight,
+    ...(values.flight === 'roam' ? { seed } : {}),
     trim,
     runs: [],
 };

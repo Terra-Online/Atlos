@@ -107,6 +107,41 @@ ID and run `oem-check` on that directory. Confirm the number of indexed points
 and views matches the source. A fallback camera can still have an obstruction.
 Configure World and its opener to use the same release.
 
+### Optional AVIF base colour
+
+Keep the verified native input and its pose checkpoints. Use Python 3.12
+and a fresh directory on the release filesystem. After an interruption
+resume with the remaining scenes.
+
+```sh
+cd "$NOCLIP"
+export COLOURS="$LOCAL/colour-layers/$RELEASE_ID"
+python3.12 -m venv "$LOCAL/colour-env"
+"$LOCAL/colour-env/bin/python3" -m pip install numpy==2.5.5 Pillow==11.3.0 pillow-avif-plugin==1.6.0
+for scene in map01 map02 base01_lv001 indie_dg005 indie_dg007 indie_dg016 dung01_wrdg001; do
+  PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-colours.ts \
+    "$NATIVE/packages/$scene" "$COLOURS/$scene" || break
+done
+node apps/noclip/packer/src/cli.ts oem-views "$NATIVE" --preview --colours "$COLOURS" \
+  --cache "$POSES" -o "$DATA/releases"
+```
+
+Run `oem-check` on the new ID. The extra archive uses the same range service
+as native shards. Keep the original assets for fallback. The original core
+digest binds each layer and the boot digest covers the added index and archive
+identity. Conversion never changes the native core, geometry or the pose keys.
+
+Only BC7 sRGB base maps on opaque materials with multiple pieces and a longest
+side up to 2048 qualify. Other material-slot use and shared pieces exclude a
+texture. Each authored mip keeps its dimensions. RGB uses AVIF 4:4:4 at
+quality 78. Alpha uses a separate lossless Zstd plane. The encoder keeps the
+original if any level of at least 4096 pixels exceeds RGB mean squared error
+25 on an 8-bit scale or if the pieces save less than 20% in total. Each
+`errors.json` counts absolute RGB channel differences across all accepted
+levels, including tiny levels. Assess the shaded frame separately. Converted
+GPU textures use RGBA8, so check residency, evictions and frame times before
+adopting this profile.
+
 ## Optional route inputs
 
 Route planning additionally needs build-bound inputs in `DATA/routing`.
@@ -223,6 +258,12 @@ flight around the waterfront. It steers at measured world coordinates and
 records the turn count. Part of this circuit revisits previously loaded areas.
 `--trim` adjusts the normal Ctrl+wheel speed control (default 40). Compare
 physical distance, height and end position since ground clearance affects speed.
+Use `--flight roam --seed 73 --trim 29` for a repeatable sequence of pans,
+reversals, stationary turns and lateral flight. Vary the seed and starting
+point to detect tuning that depends on a particular route. The inputs are
+timed, so compare distance and final position as well as bytes. Run paired
+tests serially after encoding finishes to avoid CPU and GPU contention.
+
 Free flight can pass through structures or leave the populated region. Inspect
 the 2 s and 5 s captures against the settled frame. Marker and draw counters
 alone cannot distinguish real scenery from temporary boxes. Compare distance,
