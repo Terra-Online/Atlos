@@ -34,8 +34,9 @@ First-view hints share normal archive ranges and GPU residency. Serve Brotli wit
 the unencoded shard representation.
 
 An explicit [colour layer](../../docs/world-development.md#optional-avif-base-colour)
-can replace selected opaque sRGB base maps at delivery time. It leaves geometry,
-normal maps and alpha values intact and stores RGB with lossy AVIF compression.
+can replace selected sRGB maps at delivery time. The optional compact profile
+also covers cutouts, decals and sky colour. Both profiles leave geometry,
+normal maps and alpha values intact and store RGB with lossy AVIF compression.
 The native release remains independently usable. Never use the older experimental
 whole-package optimizer to prepare this layer.
 

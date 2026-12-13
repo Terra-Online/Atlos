@@ -115,12 +115,13 @@ resume with the remaining scenes.
 
 ```sh
 cd "$NOCLIP"
-export COLOURS="$LOCAL/colour-layers/$RELEASE_ID"
+export PROFILE=compact
+export COLOURS="$LOCAL/colour-layers/$RELEASE_ID/$PROFILE"
 python3.12 -m venv "$LOCAL/colour-env"
 "$LOCAL/colour-env/bin/python3" -m pip install numpy==2.5.5 Pillow==11.3.0 pillow-avif-plugin==1.6.0
 for scene in map01 map02 base01_lv001 indie_dg005 indie_dg007 indie_dg016 dung01_wrdg001; do
   PATH="$LOCAL/colour-env/bin:$PATH" node apps/noclip/packer/src/prepare-colours.ts \
-    "$NATIVE/packages/$scene" "$COLOURS/$scene" || break
+    "$NATIVE/packages/$scene" "$COLOURS/$scene" "$PROFILE" || break
 done
 node apps/noclip/packer/src/cli.ts oem-views "$NATIVE" --preview --colours "$COLOURS" \
   --cache "$POSES" -o "$DATA/releases"
@@ -131,16 +132,26 @@ as native shards. Keep the original assets for fallback. The original core
 digest binds each layer and the boot digest covers the added index and archive
 identity. Conversion never changes the native core, geometry or the pose keys.
 
-Only BC7 sRGB base maps on opaque materials with multiple pieces and a longest
-side up to 2048 qualify. Other material-slot use and shared pieces exclude a
-texture. Each authored mip keeps its dimensions. RGB uses AVIF 4:4:4 at
-quality 78. Alpha uses a separate lossless Zstd plane. The encoder keeps the
-original if any level of at least 4096 pixels exceeds RGB mean squared error
-25 on an 8-bit scale or if the pieces save less than 20% in total. Each
-`errors.json` counts absolute RGB channel differences across all accepted
-levels, including tiny levels. Assess the shaded frame separately. Converted
-GPU textures use RGBA8, so check residency, evictions and frame times before
-adopting this profile.
+Choose the profile before encoding. Keep each profile in a separate directory.
+
+| Profile | Eligible sRGB colour | AVIF quality | Minimum saving per texture |
+| --- | --- | --- | --- |
+| `balanced` (default) | Opaque base colour | 78 | 20% |
+| `compact` | Also cutout and lit decal base colour, cloud and planet colour | 48, retry at 62 and 78 | 35% |
+
+Both profiles preserve dimensions and authored mip levels. RGB uses 4:4:4 and
+alpha uses a lossless Zstd plane. A high-error piece falls back independently
+to a higher quality in compact mode. If any level of at least 4096 pixels still
+exceeds the RGB mean squared error limit (25 balanced, 64 compact), the whole
+texture stays native. Material maps must be BC7 sRGB with multiple pieces and
+a longest side up to 2048. Sky panoramas can use one piece up to 4096 × 2048.
+Shared pieces and conflicting material slots are excluded.
+
+Each `errors.json` records selected piece qualities and the absolute RGB channel
+error histogram across all accepted levels, including small levels. Compare
+the final shaded frames too. Converted textures use RGBA8 on the GPU. Check
+residency, evictions and frame times on different flight paths before choosing
+a release. An archive-size reduction alone cannot predict bytes transferred.
 
 ## Optional route inputs
 

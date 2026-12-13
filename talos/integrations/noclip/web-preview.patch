@@ -1121,11 +1121,11 @@ index 45e73b3..f39789e 100644
  	/**
 diff --git a/apps/noclip/packer/src/colour-worker.py b/apps/noclip/packer/src/colour-worker.py
 new file mode 100644
-index 0000000..b57bd7a
+index 0000000..c4afb32
 --- /dev/null
 +++ b/apps/noclip/packer/src/colour-worker.py
-@@ -0,0 +1,70 @@
-+"""Encode independent opaque sRGB textures. Preserve each authored mip."""
+@@ -0,0 +1,89 @@
++"""Encode sRGB colour while preserving authored mip levels and alpha."""
 +from concurrent.futures import ThreadPoolExecutor
 +from io import BytesIO
 +import json
@@ -1137,9 +1137,28 @@ index 0000000..b57bd7a
 +from PIL import Image
 +
 +
++def encode_level(atlas, images, quality, max_mse):
++    buf = BytesIO()
++    atlas.save(buf, format="AVIF", quality=quality, speed=9, subsampling="4:4:4", max_threads=1)
++    buf.seek(0)
++    with Image.open(buf) as decoded:
++        rgb = np.asarray(decoded.convert("RGB"))
++    y = 0
++    errors = np.zeros(256, dtype=np.int64)
++    for im in images:
++        delta = np.abs(rgb[y:y+im.height, :im.width].astype(np.int16) - np.asarray(im))
++        if im.width * im.height >= 4096 and (delta * delta.astype(np.int32)).mean() > max_mse:
++            return None
++        errors += np.bincount(delta.ravel(), minlength=256)
++        y += im.height
++    return buf.getvalue(), errors
++
++
 +def convert(job):
-+    key, pieces, stored = job
++    key, pieces, byte_limit = job
 +    output = []
++    compact = sys.argv[2] == "compact"
++    selected = []
 +    errors = np.zeros(256, dtype=np.int64)
 +    for width, height, levels, blocks in pieces:
 +        cursor = 0
@@ -1160,32 +1179,32 @@ index 0000000..b57bd7a
 +        for im in images:
 +            atlas.paste(im, (0, y))
 +            y += im.height
-+        buf = BytesIO()
-+        atlas.save(buf, format="AVIF", quality=78, speed=9, subsampling="4:4:4", max_threads=1)
-+        buf.seek(0)
-+        with Image.open(buf) as decoded:
-+            rgb = np.asarray(decoded.convert("RGB"))
-+        y = 0
-+        for im in images:
-+            delta = np.abs(rgb[y:y+im.height, :im.width].astype(np.int16) - np.asarray(im))
-+            errors += np.bincount(delta.ravel(), minlength=256)
-+            # At least 34.15 dB per level for maps at or above 64 x 64.
-+            if im.width * im.height >= 4096 and (delta * delta.astype(np.int32)).mean() > 25:
-+                return [key, "error"]
-+            y += im.height
-+        output.extend([buf.getvalue(), b"".join(alpha)])
-+    if sum(map(len, output[::2])) + 16 * len(pieces) > stored * 0.8:
++        # Retry just this range. A busy surface should not force every other
++        # mip in the texture to use a higher bitrate.
++        for quality in ((48, 62, 78) if compact else (78,)):
++            result = encode_level(atlas, images, quality, 64 if compact else 25)
++            if result is not None:
++                encoded, histogram = result
++                errors += histogram
++                selected.append(quality)
++                output.extend([encoded, b"".join(alpha)])
++                break
++        else:
++            return [key, "error"]
++    # RGB alone already exceeds the budget. Otherwise the caller checks
++    # the final size after compressing the lossless alpha plane.
++    if sum(map(len, output[::2])) + 16 * len(pieces) > byte_limit:
 +        return [key, "size"]
 +    path = Path(sys.argv[1]) / str(key)
 +    path.write_bytes(b"".join(output))
-+    return [key, "ok", list(map(len, output)), errors.tolist()]
++    return [key, "ok", list(map(len, output)), errors.tolist(), selected]
 +
 +
 +def jobs():
 +    stream = sys.stdin.buffer
 +    for line in stream:
-+        key, desc, stored = json.loads(line)
-+        yield key, [(w, h, n, stream.read(size)) for w, h, n, size in desc], stored
++        key, desc, byte_limit = json.loads(line)
++        yield key, [(w, h, n, stream.read(size)) for w, h, n, size in desc], byte_limit
 +
 +
 +if __name__ == "__main__":
@@ -2336,11 +2355,11 @@ index 0000000..26e49dd
 +};
 diff --git a/apps/noclip/packer/src/prepare-colours.ts b/apps/noclip/packer/src/prepare-colours.ts
 new file mode 100644
-index 0000000..d5c6156
+index 0000000..0531c18
 --- /dev/null
 +++ b/apps/noclip/packer/src/prepare-colours.ts
-@@ -0,0 +1,209 @@
-+/** Optional transport for opaque base colour. Keep all original v2 files for fallback. */
+@@ -0,0 +1,242 @@
++/** Optional colour transport. Keep all original v2 files for fallback. */
 +import { spawn } from 'node:child_process';
 +import { createHash, hash } from 'node:crypto';
 +import { createWriteStream, existsSync } from 'node:fs';
@@ -2352,6 +2371,7 @@ index 0000000..d5c6156
 +import { encodeArchiveStream, fromUint8Array, openArchive, planArchive } from '@mary-ext/czar';
 +import { decodeBlobTable } from '@endfield/noclip-format/blob-table';
 +import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
++import type { EnvironmentTable } from '@endfield/noclip-format/environment';
 +import {
 +	ARCHIVE_ID_LENGTH,
 +	archiveName,
@@ -2364,8 +2384,13 @@ index 0000000..d5c6156
 +import { Slot } from '../../viewer/src/looks/look.ts';
 +import { materialLooks } from '../../viewer/src/looks/material-looks.ts';
 +
-+const [, , input, output] = process.argv;
-+if (!input || !output) throw new Error('usage: prepare-colours.ts <native package> <new output directory>');
++const [, , input, output, profile = 'balanced'] = process.argv;
++if (!input || !output || !['balanced', 'compact'].includes(profile) || process.argv.length > 5)
++	throw new Error('usage: prepare-colours.ts <native package> <new output directory> [balanced|compact]');
++const compact = profile === 'compact';
++// Decoding a BC7 map to RGBA8 costs four times the original GPU bytes.
++// Require a larger saving before expanding the pool to cutouts, decals and sky.
++const maxRatio = compact ? 0.65 : 0.8;
 +if (existsSync(output)) throw new Error('Colour destination must be new');
 +const core = await readFile(join(input, CORE_ARCHIVE));
 +const archive = await openArchive(fromUint8Array(core));
@@ -2376,9 +2401,28 @@ index 0000000..d5c6156
 +const looks = materialLooks(JSON.parse((await unpack(CORE_PATHS.materials)).toString()));
 +const allowed = new Set<number>();
 +const excluded = new Set<number>();
++const sky = new Set<number>();
++if (compact) {
++	const env: EnvironmentTable = JSON.parse((await unpack(CORE_PATHS.environment)).toString());
++	for (const cloud of env.sections.cloud) {
++		if (cloud?.cloudTexture != null) sky.add(cloud.cloudTexture);
++	}
++	for (const section of env.sections.celestial) {
++		if (!section) continue;
++		for (const planet of [section.planetConfig, section.talosAlphaConfig]) {
++			const material = planet.skydomeDrawer.drawMaterial;
++			if (material?.mainTexture != null) sky.add(material.mainTexture);
++			if (material?.emissiveTexture != null) sky.add(material.emissiveTexture);
++		}
++	}
++	for (const id of sky) allowed.add(id);
++}
 +for (const look of looks) {
++	const baseColour =
++		look.queue === 'opaque' ||
++		(compact && (look.queue === 'cutout' || look.queue === 'cutoutOverlay' || look.queue === 'litDecal'));
 +	for (const [slot, id] of look.textures.entries()) {
-+		if (id !== null) (slot === Slot.Base && look.queue === 'opaque' ? allowed : excluded).add(id);
++		if (id !== null) (slot === Slot.Base && baseColour ? allowed : excluded).add(id);
 +	}
 +}
 +const uses = new Uint32Array(blobs.length);
@@ -2393,8 +2437,8 @@ index 0000000..d5c6156
 +			t?.status === 'ready' &&
 +			t.kind === '2d' &&
 +			t.format === 'bc7-rgba-unorm-srgb' &&
-+			t.pieces.length > 1 &&
-+			Math.max(t.width, t.height) <= 2048 &&
++			((t.pieces.length > 1 && Math.max(t.width, t.height) <= 2048) ||
++				(sky.has(id) && t.width * t.height <= 4096 * 2048)) &&
 +			t.pieces.every(
 +				({ blob }) => uses[blob] === 1 && blobs[blob].kind === BlobKind.Texture && blobs[blob].archive !== 0,
 +			)
@@ -2429,7 +2473,7 @@ index 0000000..d5c6156
 +			buffers.push(raw);
 +			bytes += b.length;
 +		}
-+		yield Buffer.from(JSON.stringify([id, pieces, bytes]) + '\n');
++		yield Buffer.from(JSON.stringify([id, pieces, bytes * maxRatio]) + '\n');
 +		yield* buffers;
 +	}
 +}
@@ -2437,7 +2481,7 @@ index 0000000..d5c6156
 +const target = resolve(output);
 +await mkdir(dirname(target), { recursive: true });
 +const temp = await mkdtemp(target + '.partial-');
-+const proc = spawn('python3', [join(import.meta.dirname, 'colour-worker.py'), temp], {
++const proc = spawn('python3', [join(import.meta.dirname, 'colour-worker.py'), temp, profile], {
 +	stdio: ['pipe', 'pipe', 'inherit'],
 +});
 +const finished = new Promise<void>((ok, fail) => {
@@ -2448,11 +2492,13 @@ index 0000000..d5c6156
 +const files: { path: string; size: number; crc32: number }[] = [];
 +const histogram = new Float64Array(256);
 +const counts: Record<string, number> = {};
++const qualities: Record<string, number> = {};
 +let processed = 0;
 +let original = 0;
 +async function results() {
 +	for await (const line of createInterface({ input: proc.stdout! })) {
-+		const [id, status, lengths, errors]: [number, string, number[], number[]] = JSON.parse(line);
++		const [id, status, lengths, errors, selected]: [number, string, number[], number[], number[]] =
++			JSON.parse(line);
 +		if (id !== ids[processed++]) throw new Error('unexpected encoder result');
 +		if (processed % 200 === 0) console.log(processed, '/', ids.length, counts);
 +		counts[status] = (counts[status] ?? 0) + 1;
@@ -2472,7 +2518,9 @@ index 0000000..d5c6156
 +			at += level.length;
 +			const alpha = bytes.subarray(at, at + lengths[2 * index + 1]);
 +			at += alpha.length;
-+			const mask = zstdCompressSync(alpha, { params: { [constants.ZSTD_c_compressionLevel]: 5 } });
++			const mask = zstdCompressSync(alpha, {
++				params: { [constants.ZSTD_c_compressionLevel]: compact ? 10 : 5 },
++			});
 +			const data = encodeAvifTexture({
 +				mode: AvifTextureMode.RgbPlusAlpha,
 +				flags: AvifTextureFlags.StackedMips,
@@ -2487,7 +2535,7 @@ index 0000000..d5c6156
 +			stored += blobs[p.blob].length;
 +		}
 +		if (at !== bytes.length) throw new Error('mismatched encoder bytes');
-+		if (encoded.reduce((s, b) => s + b.length, 0) > stored * 0.8) {
++		if (encoded.reduce((s, b) => s + b.length, 0) > stored * maxRatio) {
 +			counts.ok--;
 +			counts.size = (counts.size ?? 0) + 1;
 +			continue;
@@ -2499,6 +2547,7 @@ index 0000000..d5c6156
 +			files.push({ path, size: data.length, crc32: crc32(data) });
 +		}
 +		original += stored;
++		for (const q of selected) qualities[q] = (qualities[q] ?? 0) + 1;
 +		for (const [k, n] of errors.entries()) histogram[k] += n;
 +		records.push(row);
 +	}
@@ -2536,6 +2585,9 @@ index 0000000..d5c6156
 +		);
 +	}
 +	const stats = {
++		profile,
++		maxRatio,
++		qualities,
 +		counts,
 +		original,
 +		encoded: files.reduce((s, f) => s + f.size, 0),
