@@ -1,9 +1,11 @@
 /* global localStorage, document, window, GPUCanvasContext */
 import { chromium } from 'playwright';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { hash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createNetworkTrace } from './lib/network-trace.mjs';
+import { encodePointIdToken } from '../src/services/routing/pointToken.ts';
 
 // The production viewer has no development workload API. Drive the same
 // point URL, HUD and keyboard controls a player uses, without route requests.
@@ -16,6 +18,8 @@ const { values } = parseArgs({
         trim: { type: 'string', default: '40' },
         flight: { type: 'string', default: 'out' },
         seed: { type: 'string', default: '73' },
+        catalog: { type: 'string' },
+        samples: { type: 'string' },
         headed: { type: 'boolean' },
     },
 });
@@ -50,6 +54,55 @@ const viewport = { width: 1440, height: 920 };
 const seed = Number(values.seed);
 if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     throw new Error('Expected an unsigned 32-bit seed');
+
+// Rank stable point ids independently of release, manifest order and camera
+// quality. Extra scene representatives must never enter the random average.
+async function samplePoints() {
+    if (values.catalog === undefined && values.samples === undefined)
+        return [null];
+    const count = Number(values.samples);
+    if (
+        !values.catalog ||
+        !Number.isSafeInteger(count) ||
+        count < 1 ||
+        values.flight !== 'none'
+    )
+        throw new Error(
+            'Use --catalog <index.json> --samples <count> --flight none',
+        );
+    const catalog = JSON.parse(await readFile(values.catalog, 'utf8'));
+    const all = Object.keys(catalog.pointIndex)
+        .map((id) => {
+            const token = encodePointIdToken(id);
+            const scene = catalog.pointScenes?.[id];
+            if (!token || !scene || !Object.hasOwn(catalog.packages, scene))
+                throw new Error('Missing preview binding for ' + id);
+            return {
+                id,
+                token,
+                scene,
+                zone: catalog.pointIndex[id],
+                key: hash('sha256', 'preview-' + seed + '/' + id),
+            };
+        })
+        .sort((a, b) => a.key.localeCompare(b.key));
+    if (count > all.length) throw new Error('Sample exceeds point count');
+    const chosen = all.slice(0, count);
+    const scenes = new Set(chosen.map((p) => p.scene));
+    for (const scene of Object.keys(catalog.packages)) {
+        const extra = all.find((p) => p.scene === scene);
+        if (!scenes.has(scene) && extra) chosen.push(extra);
+    }
+    return chosen.map(({ id, token, scene, zone }, i) => ({
+        id,
+        token,
+        scene,
+        zone,
+        coverageOnly: i >= count,
+        release: catalog.release,
+    }));
+}
+const points = await samplePoints();
 
 // Independent of coordinates and renderer internals. Use the same timed
 // inputs on both builds, including reversals and turns without translation.
@@ -269,10 +322,13 @@ function flightStats(samples, frames) {
     };
 }
 
-async function run(context, round, cache) {
+async function run(context, round, cache, point) {
     const page = await context.newPage();
-    const base = resolve(out, round + '-' + cache);
+    const dir = point ? resolve(out, point.token) : out;
+    await mkdir(dir, { recursive: true });
+    const base = resolve(dir, round + '-' + cache);
     const result = {
+        point,
         round,
         cache,
         events: {},
@@ -349,8 +405,22 @@ async function run(context, round, cache) {
         throw new Error('World did not settle, see the last recorded HUD');
     };
     try {
-        await page.goto(target.href, { waitUntil: 'commit' });
+        const url = point ? new URL('/' + point.token, target) : target;
+        await page.goto(url.href, { waitUntil: 'commit' });
         result.open = await settle(true);
+        if (
+            point &&
+            !network
+                .snapshot()
+                .some((r) =>
+                    new URL(r.url).pathname.endsWith(
+                        '/' + point.release + '/index.json',
+                    ),
+                )
+        )
+            throw new Error(
+                'The running viewer does not use the sampled release',
+            );
         result.workerEstimate = await workerTransfer(page, network);
         if (cache === 'cold') await capture('settled');
         if (cache === 'cold' && values.flight !== 'none') {
@@ -408,9 +478,12 @@ async function run(context, round, cache) {
             async () => (await navigator.gpu.requestAdapter())?.info?.vendor,
         );
         return {
+            point,
             round,
             cache,
             adapter,
+            settledHud: result.open.hud,
+            fiveSecondBytes: result.samples.find((s) => s.ms >= 4950)?.bytes,
             events: result.events,
             openMs: result.open.ms,
             ...Object.fromEntries(
@@ -448,30 +521,32 @@ const report = {
     dpr: 1,
     browser: browser.version(),
     flight: values.flight,
-    ...(values.flight === 'roam' ? { seed } : {}),
+    ...(values.flight === 'roam' || values.samples ? { seed } : {}),
     trim,
     runs: [],
 };
 try {
     for (let round = 1; round <= rounds; round++) {
-        const context = await browser.newContext({
-            viewport,
-            deviceScaleFactor: 1,
-            locale: 'en-US',
-        });
-        try {
-            for (const cache of ['cold', 'warm']) {
-                const result = await run(context, round, cache);
-                report.runs.push(result);
-                await writeFile(
-                    resolve(out, 'summary.json'),
-                    JSON.stringify(report, null, 2),
-                );
-                console.log(JSON.stringify(result));
-                if (result.errors.length) process.exitCode = 1;
+        for (const point of points) {
+            const context = await browser.newContext({
+                viewport,
+                deviceScaleFactor: 1,
+                locale: 'en-US',
+            });
+            try {
+                for (const cache of ['cold', 'warm']) {
+                    const result = await run(context, round, cache, point);
+                    report.runs.push(result);
+                    await writeFile(
+                        resolve(out, 'summary.json'),
+                        JSON.stringify(report, null, 2),
+                    );
+                    console.log(JSON.stringify(result));
+                    if (result.errors.length) process.exitCode = 1;
+                }
+            } finally {
+                await context.close();
             }
-        } finally {
-            await context.close();
         }
     }
 } finally {

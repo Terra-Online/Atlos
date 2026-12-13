@@ -35,8 +35,9 @@ the unencoded shard representation.
 
 An explicit [colour layer](../../docs/world-development.md#optional-avif-base-colour)
 can replace selected sRGB maps at delivery time. The optional compact profile
-also covers cutouts, decals and sky colour. Both profiles leave geometry,
-normal maps and alpha values intact and store RGB with lossy AVIF compression.
+also covers cutouts, decals and sky colour. Lean uses lower initial quality
+and strips unused alpha on plain opaque base-only materials. All profiles
+preserve geometry, normal maps and active alpha channels.
 The native release remains independently usable. Never use the older experimental
 whole-package optimizer to prepare this layer.
 

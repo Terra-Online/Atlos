@@ -138,11 +138,15 @@ Choose the profile before encoding. Keep each profile in a separate directory.
 | --- | --- | --- | --- |
 | `balanced` (default) | Opaque base colour | 78 | 20% |
 | `compact` | Also cutout and lit decal base colour, cloud and planet colour | 48, retry at 62 and 78 | 35% |
+| `lean` | Same candidate set as compact, with unused alpha removed on plain opaque base-only materials | 32, retry at 48, 62 and 78 | 35% |
 
-Both profiles preserve dimensions and authored mip levels. RGB uses 4:4:4 and
-alpha uses a lossless Zstd plane. A high-error piece falls back independently
-to a higher quality in compact mode. If any level of at least 4096 pixels still
-exceeds the RGB mean squared error limit (25 balanced, 64 compact), the whole
+All profiles preserve dimensions and authored mip levels. RGB uses 4:4:4 and
+alpha uses a lossless Zstd plane. Lean fills unused alpha with 255 only when
+every material use agrees and the texture is not a sky map. The affected
+texture ids are listed in `errors.json`. Alpha used for cutouts or metallic
+response stays intact. A high-error piece can retry independently. If any
+level of at least 4096 pixels still exceeds the RGB mean squared error limit
+(25 balanced, 64 compact, 100 lean), the whole
 texture stays native. Material maps must be BC7 sRGB with multiple pieces and
 a longest side up to 2048. Sky panoramas can use one piece up to 4096 × 2048.
 Shared pieces and conflicting material slots are excluded.
@@ -274,6 +278,21 @@ reversals, stationary turns and lateral flight. Vary the seed and starting
 point to detect tuning that depends on a particular route. The inputs are
 timed, so compare distance and final position as well as bytes. Run paired
 tests serially after encoding finishes to avoid CPU and GPU contention.
+
+Measure random point opens in isolation from flight with the catalog matching
+the running build. Each cold open uses a fresh browser context and the warm
+open reuses it. The same seed ranks the same point ids across releases.
+
+```sh
+node scripts/bench-world-preview.mjs --url http://127.0.0.1:5176/ \
+  --catalog "$DATA/releases/$RELEASE_ID/index.json" --samples 12 --seed 20261213 \
+  --out ../.local/research/world-points --mbps 50 --flight none
+```
+
+Exclude `point.coverageOnly` rows from random statistics. They cover scenes
+absent from the sample. Compare first mesh, the 5-second capture, stable
+transfer and the settled HUD separately. The CPU and GPU values in that HUD
+are frame costs, not total load time or operating-system resource totals.
 
 Free flight can pass through structures or leave the populated region. Inspect
 the 2 s and 5 s captures against the settled frame. Marker and draw counters

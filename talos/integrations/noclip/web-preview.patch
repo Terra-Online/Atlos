@@ -1121,10 +1121,10 @@ index 45e73b3..f39789e 100644
  	/**
 diff --git a/apps/noclip/packer/src/colour-worker.py b/apps/noclip/packer/src/colour-worker.py
 new file mode 100644
-index 0000000..c4afb32
+index 0000000..5be5245
 --- /dev/null
 +++ b/apps/noclip/packer/src/colour-worker.py
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,93 @@
 +"""Encode sRGB colour while preserving authored mip levels and alpha."""
 +from concurrent.futures import ThreadPoolExecutor
 +from io import BytesIO
@@ -1157,7 +1157,11 @@ index 0000000..c4afb32
 +def convert(job):
 +    key, pieces, byte_limit = job
 +    output = []
-+    compact = sys.argv[2] == "compact"
++    qualities, max_mse = {
++        "balanced": ((78,), 25),
++        "compact": ((48, 62, 78), 64),
++        "lean": ((32, 48, 62, 78), 100),
++    }[sys.argv[2]]
 +    selected = []
 +    errors = np.zeros(256, dtype=np.int64)
 +    for width, height, levels, blocks in pieces:
@@ -1181,8 +1185,8 @@ index 0000000..c4afb32
 +            y += im.height
 +        # Retry just this range. A busy surface should not force every other
 +        # mip in the texture to use a higher bitrate.
-+        for quality in ((48, 62, 78) if compact else (78,)):
-+            result = encode_level(atlas, images, quality, 64 if compact else 25)
++        for quality in qualities:
++            result = encode_level(atlas, images, quality, max_mse)
 +            if result is not None:
 +                encoded, histogram = result
 +                errors += histogram
@@ -2355,10 +2359,10 @@ index 0000000..26e49dd
 +};
 diff --git a/apps/noclip/packer/src/prepare-colours.ts b/apps/noclip/packer/src/prepare-colours.ts
 new file mode 100644
-index 0000000..0531c18
+index 0000000..9478580
 --- /dev/null
 +++ b/apps/noclip/packer/src/prepare-colours.ts
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,271 @@
 +/** Optional colour transport. Keep all original v2 files for fallback. */
 +import { spawn } from 'node:child_process';
 +import { createHash, hash } from 'node:crypto';
@@ -2381,13 +2385,17 @@ index 0000000..0531c18
 +} from '@endfield/noclip-format/manifest';
 +import { decodeTextureTable } from '@endfield/noclip-format/texture-table';
 +import { AvifTextureFlags, AvifTextureMode, encodeAvifTexture } from '@endfield/noclip-format/avif-texture';
-+import { Slot } from '../../viewer/src/looks/look.ts';
++import { LookFlags, Slot } from '../../viewer/src/looks/look.ts';
++import type { MaterialTable } from '@endfield/noclip-format/materials';
 +import { materialLooks } from '../../viewer/src/looks/material-looks.ts';
 +
 +const [, , input, output, profile = 'balanced'] = process.argv;
-+if (!input || !output || !['balanced', 'compact'].includes(profile) || process.argv.length > 5)
-+	throw new Error('usage: prepare-colours.ts <native package> <new output directory> [balanced|compact]');
-+const compact = profile === 'compact';
++if (!input || !output || !['balanced', 'compact', 'lean'].includes(profile) || process.argv.length > 5)
++	throw new Error(
++		'usage: prepare-colours.ts <native package> <new output directory> [balanced|compact|lean]',
++	);
++const lean = profile === 'lean';
++const compact = profile !== 'balanced';
 +// Decoding a BC7 map to RGBA8 costs four times the original GPU bytes.
 +// Require a larger saving before expanding the pool to cutouts, decals and sky.
 +const maxRatio = compact ? 0.65 : 0.8;
@@ -2398,7 +2406,8 @@ index 0000000..0531c18
 +const manifest = validateManifest(JSON.parse((await unpack(CORE_PATHS.manifest)).toString()));
 +const blobs = decodeBlobTable(await archive.get(CORE_PATHS.blobs)!.bytes());
 +const table = decodeTextureTable(await unpack(CORE_PATHS.textures));
-+const looks = materialLooks(JSON.parse((await unpack(CORE_PATHS.materials)).toString()));
++const materials: MaterialTable = JSON.parse((await unpack(CORE_PATHS.materials)).toString());
++const looks = materialLooks(materials);
 +const allowed = new Set<number>();
 +const excluded = new Set<number>();
 +const sky = new Set<number>();
@@ -2417,11 +2426,31 @@ index 0000000..0531c18
 +	}
 +	for (const id of sky) allowed.add(id);
 +}
-+for (const look of looks) {
++const preserveAlpha = new Set(sky);
++for (const [index, look] of looks.entries()) {
++	const material = materials.entries[index];
++	const surface = material.status === 'ready' ? material.surface : null;
++	// Plain opaque Lit with only a base map cannot sample alpha for
++	// clipping, emission, metallic or detail. Every use must agree.
++	const rgbOnly =
++		lean &&
++		look.queue === 'opaque' &&
++		look.flags === LookFlags.BaseMap &&
++		surface?.kind === 'lit' &&
++		surface.layout === 'plain' &&
++		surface.blend === 'opaque' &&
++		surface.alphaClip === null &&
++		!surface.metallicFromBaseAlpha &&
++		!surface.emission &&
++		!surface.detail &&
++		!surface.overlay &&
++		!surface.trunk &&
++		!surface.foliage;
 +	const baseColour =
 +		look.queue === 'opaque' ||
 +		(compact && (look.queue === 'cutout' || look.queue === 'cutoutOverlay' || look.queue === 'litDecal'));
 +	for (const [slot, id] of look.textures.entries()) {
++		if (id !== null && !rgbOnly) preserveAlpha.add(id);
 +		if (id !== null) (slot === Slot.Base && baseColour ? allowed : excluded).add(id);
 +	}
 +}
@@ -2493,6 +2522,7 @@ index 0000000..0531c18
 +const histogram = new Float64Array(256);
 +const counts: Record<string, number> = {};
 +const qualities: Record<string, number> = {};
++const rgbOnlyIds: number[] = [];
 +let processed = 0;
 +let original = 0;
 +async function results() {
@@ -2518,6 +2548,7 @@ index 0000000..0531c18
 +			at += level.length;
 +			const alpha = bytes.subarray(at, at + lengths[2 * index + 1]);
 +			at += alpha.length;
++			if (!preserveAlpha.has(id)) alpha.fill(255);
 +			const mask = zstdCompressSync(alpha, {
 +				params: { [constants.ZSTD_c_compressionLevel]: compact ? 10 : 5 },
 +			});
@@ -2547,6 +2578,7 @@ index 0000000..0531c18
 +			files.push({ path, size: data.length, crc32: crc32(data) });
 +		}
 +		original += stored;
++		if (!preserveAlpha.has(id)) rgbOnlyIds.push(id);
 +		for (const q of selected) qualities[q] = (qualities[q] ?? 0) + 1;
 +		for (const [k, n] of errors.entries()) histogram[k] += n;
 +		records.push(row);
@@ -2588,6 +2620,7 @@ index 0000000..0531c18
 +		profile,
 +		maxRatio,
 +		qualities,
++		rgbOnlyIds,
 +		counts,
 +		original,
 +		encoded: files.reduce((s, f) => s + f.size, 0),
@@ -7549,7 +7582,7 @@ index 1e48eda..7a9dfeb 100644
  		return patch;
  	}
 diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
-index 44dc1f1..263bc02 100644
+index 44dc1f1..ab244fe 100644
 --- a/apps/noclip/viewer/src/streaming/stream-manager.ts
 +++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
 @@ -1,5 +1,6 @@
@@ -7575,7 +7608,16 @@ index 44dc1f1..263bc02 100644
  
  // #region types
  
-@@ -112,6 +115,11 @@ const UPLOAD_MS = 2;
+@@ -53,6 +56,8 @@ export interface ContentItem {
+ 	usedFrame: number;
+ 	/** failed reads so far; a read fails the blob only after {@link MAX_READ_FAILURES} */
+ 	readFailures: number;
++	/** Last visibility cancellation, independent of network failures. */
++	cancelledFrame?: number;
+ 	decoded: Decoded | null;
+ 	/** set exactly while the item is `ready` */
+ 	resident: Resident | null;
+@@ -112,6 +117,11 @@ const UPLOAD_MS = 2;
  const REQUEST_RANGES = 32;
  /** bytes one request reads at most (but always a whole range), so what's most wanted isn't held up behind it */
  const REQUEST_BYTES = 2 * 1024 * 1024;
@@ -7587,7 +7629,7 @@ index 44dc1f1..263bc02 100644
  
  /**
   * extra LRU frames granted to non-texture blobs (geometry, instances, terrain) before they evict ahead of
-@@ -171,6 +179,8 @@ interface ShardRange {
+@@ -171,6 +181,8 @@ interface ShardRange {
  
  /** owns every {@link ContentItem} and drives fetch → decode → upload → evict */
  export class StreamManager {
@@ -7596,7 +7638,7 @@ index 44dc1f1..263bc02 100644
  	readonly options: StreamOptions;
  	readonly stats: StreamStats = {
  		queued: 0,
-@@ -207,7 +217,14 @@ export class StreamManager {
+@@ -207,7 +219,14 @@ export class StreamManager {
  	/** the queue's blobs and priorities as {@link #dispatch} hands them to the coalescer, reused */
  	#queuedBlobs: number[] = [];
  	#queuedPriorities = new Float64Array(0);
@@ -7612,16 +7654,16 @@ index 44dc1f1..263bc02 100644
  	/** the ready, unpinned items: what eviction picks from */
  	#evictable = new Set<ContentItem>();
  	/** queued shard blobs */
-@@ -224,7 +241,7 @@ export class StreamManager {
+@@ -224,7 +243,7 @@ export class StreamManager {
  	#uploads: ContentItem[] = [];
  	/** the uploads a frame deferred, reused */
  	#deferred: ContentItem[] = [];
 -	#inFlight = new Set<{ items: ContentItem[]; abort: AbortController }>();
-+	#inFlight = new Set<{ items: ContentItem[]; bytes: number; abort: AbortController }>();
++	#inFlight = new Set<{ items: ContentItem[]; bytes: number; abort: AbortController; retry: boolean }>();
  	/** cancels the decodes still queued in the pool when the stream is destroyed */
  	#decodes = new AbortController();
  	/** core reads and decodes under way */
-@@ -261,8 +278,10 @@ export class StreamManager {
+@@ -261,8 +280,10 @@ export class StreamManager {
  		this.#created = new Int32Array(pkg.blobs.length);
  		this.#ranges = Array.from({ length: pkg.blobs.length });
  		this.#archiveKeys = pkg.manifest.archives.map(({ name }) => pkg.source.archiveCacheKey?.(name) ?? null);
@@ -7634,7 +7676,7 @@ index 44dc1f1..263bc02 100644
  		);
  	}
  
-@@ -273,19 +292,90 @@ export class StreamManager {
+@@ -273,19 +294,90 @@ export class StreamManager {
  	 * {@link version} would change nothing
  	 */
  	get idle(): boolean {
@@ -7731,21 +7773,25 @@ index 44dc1f1..263bc02 100644
  	}
  
  	/**
-@@ -518,15 +608,58 @@ export class StreamManager {
+@@ -518,15 +610,62 @@ export class StreamManager {
  	#cancelStale(): void {
  		this.#dequeue(this.#queued, { unpinned: false });
  		this.#dequeue(this.#queuedCore, { unpinned: false });
 -		// abort requests nobody has wanted for a few frames
-+		// Texture visibility comes from asynchronous GPU samples. A read already
-+		// in flight should survive a missed report, especially a large mip.
++		// Readback can oscillate at an occluder edge. Give quickly reselected
++		// geometry the same grace as textures, while still cancelling on departure.
  		for (const request of this.#inFlight) {
 -			if (request.items.every((item) => !item.pinned && item.wantedFrame < this.#frame - 2)) {
++			if (request.abort.signal.aborted) continue;
 +			if (
 +				request.items.every(
 +					(item) =>
-+						!item.pinned && item.wantedFrame < this.#frame - (item.kind === BlobKind.Texture ? 10 : 2),
++						!item.pinned && item.wantedFrame < this.#frame - (request.retry || item.kind === BlobKind.Texture ? 10 : 2),
 +				)
 +			) {
++				for (const item of request.items) {
++					if (item.kind === BlobKind.Geometry) item.cancelledFrame = this.#frame;
++				}
  				request.abort.abort();
  			}
  		}
@@ -7792,7 +7838,7 @@ index 44dc1f1..263bc02 100644
  		if (this.stats.packageChanged) {
  			// every shard read would hit the wrong bytes; resident content stays drawn
  			for (const item of this.#queued) {
-@@ -550,6 +683,17 @@ export class StreamManager {
+@@ -550,6 +689,17 @@ export class StreamManager {
  			return;
  		}
  
@@ -7810,7 +7856,7 @@ index 44dc1f1..263bc02 100644
  		const n = this.#queued.size;
  		if (this.#queuedPriorities.length < n) {
  			this.#queuedPriorities = new Float64Array(Math.max(n, this.#queuedPriorities.length * 2));
-@@ -558,9 +702,15 @@ export class StreamManager {
+@@ -558,9 +708,15 @@ export class StreamManager {
  		const priorities = this.#queuedPriorities;
  		blobs.length = 0;
  		for (const item of this.#queued) {
@@ -7826,7 +7872,7 @@ index 44dc1f1..263bc02 100644
  		const slots = this.options.maxRequests - this.#inFlight.size;
  		const reads = this.#coalescer.reads(blobs, priorities, this.#isQueued, slots * REQUEST_RANGES);
  		// the reads come most wanted first. each joins the request open on its archive, or opens one while a
-@@ -569,16 +719,20 @@ export class StreamManager {
+@@ -569,16 +725,24 @@ export class StreamManager {
  		const requests: RangeRequest[] = [];
  		let undecoded = this.#fetched.size + this.#fetching;
  		for (const read of reads) {
@@ -7836,9 +7882,13 @@ index 44dc1f1..263bc02 100644
  			}
  			const shard = this.#shardRange(read.members[0]);
  			const bytes = read.end - read.start;
-+			// Always admit a single large read when the window is empty.
++			// A large foreground mesh can be next in priority for seconds
++			// while smaller reads keep refilling the window. Admit one such
++			// mesh across the boundary, then the window check stops the loop.
 +			if (reading && reading + bytes > windowBytes) {
-+				continue;
++				const first = this.#item(read.members[0]);
++				if (this.visibility.cruising || first.kind !== BlobKind.Geometry ||
++					first.priority < 512 || bytes > REQUEST_BYTES) continue;
 +			}
  			let request = open.get(shard.archive);
  			if (
@@ -7849,7 +7899,7 @@ index 44dc1f1..263bc02 100644
  			) {
  				if (requests.length >= slots) {
  					continue;
-@@ -596,6 +750,7 @@ export class StreamManager {
+@@ -596,6 +760,7 @@ export class StreamManager {
  			}
  			request.reads.push({ start: read.start, end: read.end, members });
  			request.bytes += bytes;
@@ -7857,7 +7907,7 @@ index 44dc1f1..263bc02 100644
  			undecoded += members.length;
  		}
  		for (const request of requests) {
-@@ -641,20 +796,20 @@ export class StreamManager {
+@@ -641,20 +806,22 @@ export class StreamManager {
  	}
  
  	/** reads an archive's ranges in one request */
@@ -7867,7 +7917,9 @@ index 44dc1f1..263bc02 100644
  		reads.sort((a, b) => a.start - b.start);
  		const members = reads.flatMap((read) => read.members);
 -		const request = { items: members, abort: new AbortController() };
-+		const request = { items: members, bytes: requested, abort: new AbortController() };
++		const retry = members.some(item =>
++			item.cancelledFrame !== undefined && this.#frame - item.cancelledFrame <= STALE_FRAMES);
++		const request = { items: members, bytes: requested, abort: new AbortController(), retry };
  		this.#inFlight.add(request);
  		this.#fetching += members.length;
  		this.#read(
