@@ -5,6 +5,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as Three from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
+import { worldLabels } from '../src/components/worldCanvas/worldLabels.ts';
 import type { Position, Region } from '../src/model/region.ts';
 import * as floorMesh from '../src/scene/region/floorMesh.ts';
 import * as orbitControls from '../src/scene/region/orbitControls.ts';
@@ -1090,7 +1091,8 @@ function importLayersCanvas(t: TestContext, sceneModule: object,
             '@/data/marker/behavior': { findBehaviorForMarker: noop },
             '@/data/map': { SUBREGION_DICT: {} },
             '@/data/map/label/placeIndex': { mapRegionKeyToLocaleCode: noop },
-            '@/locale': { useLocale: () => 'en', useTranslateGame: () => String, useTranslateUI: () => String },
+            '../worldCanvas/worldLabels': { worldLabels },
+            '@/locale': { useLocale: () => 'en-US', useTranslateGame: () => String, useTranslateUI: () => String },
             '../../scene/region/framingLayout': { readFramingHud: () => ({ occluders: [] }), readFramingLayout: () => undefined, watchFramingLayout: () => () => {} },
             '@/locale/useFontRegion': { useFontRegion: noop },
             '@/lib/i18n/ruby.js': { rubyFontText: String },

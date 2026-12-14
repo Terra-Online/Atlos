@@ -5,6 +5,7 @@ import { acceleratedRaycast, MeshBVH } from 'three-mesh-bvh';
 import { JSDOM } from 'jsdom';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { worldLabels } from '../src/components/worldCanvas/worldLabels.ts';
 import { importModule, setGlobal } from './importModule.ts';
 import * as mechanismPath from '../src/scene/elements/mechanismPath.ts';
 import * as floorMesh from '../src/scene/region/floorMesh.ts';
@@ -221,7 +222,7 @@ async function setupWorld(t: TestContext) {
                 },
             },
             './worldLabelLayout': { layoutWorldLabels, pickWorldLabel },
-            './worldLabels': { worldLabels: { 'en-US': ['', '', 'Terrain', 'Diorama', 'Retry'] } },
+            './worldLabels': { worldLabels },
             '../regionCanvas/layersCanvas.module.scss': styles, './worldCanvas.module.scss': styles,
         });
     const host = window.document.getElementById('root')!;
@@ -233,8 +234,8 @@ async function setupWorld(t: TestContext) {
     const onEnter = t.mock.fn();
     const onHover = t.mock.fn();
     const props = { busy: false, onEnter, onScene() {}, onRegions() {}, onHover };
-    async function select(mode: 'mesh' | 'dial', regionKey: string) {
-        await act(async () => root.render(createElement(WorldCanvas, { ...props, mode, regionKey })));
+    async function select(mode: 'mesh' | 'dial', regionKey: string, error?: string) {
+        await act(async () => root.render(createElement(WorldCanvas, { ...props, mode, regionKey, error })));
         await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 0)); });
         assert.equal(host.querySelector('#map')?.getAttribute('data-world-pending'), '0');
     }
@@ -244,6 +245,12 @@ async function setupWorld(t: TestContext) {
         restored, changePose, saveWorldView,
     };
 }
+
+test('shows localized feedback instead of the browser fetch exception', async (t) => {
+    const { host, select } = await setupWorld(t);
+    await select('mesh', 'Valley_4', 'Failed to fetch');
+    assert.equal(host.querySelector('[role="alert"]')?.textContent, 'Couldn’t load the map preview.');
+});
 
 test('persists each overview camera on pagehide or disposal and restores it on reentry', async (t) => {
     const { select, window, restored, changePose, saveWorldView } = await setupWorld(t);
