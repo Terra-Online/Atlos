@@ -6,6 +6,7 @@ import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { createHtmlPlugin } from 'vite-plugin-html';
+import { entryImage } from '../../oem-relink/src/social-preview';
 import { defineConfig, type UserConfig } from 'vite';
 import { resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -41,7 +42,7 @@ const intelHtmlMetadataPlugin = (): import('vite').Plugin => ({
         ['%INTEL_PAGE_TITLE%', htmlMetadata.title],
         ['%INTEL_PAGE_DESCRIPTION%', htmlMetadata.description],
         ['%INTEL_PAGE_URL%', `${siteUrl}/intel/`],
-        ['%INTEL_OG_IMAGE%', `${siteUrl}/og_preview.jpg`],
+        ['%INTEL_OG_IMAGE%', entryImage('intel')],
       ];
       return pairs.reduce((result, [token, value]) => result.split(token).join(value), html);
     },

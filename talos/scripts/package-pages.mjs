@@ -136,6 +136,8 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
     await fs.writeFile(path.join(outputDir, app, 'assets/404.html'), '<!doctype html><title>Not found</title>Not found\n');
   }
   const redirects = [
+    'https://satellite.opendfieldmap.org/ /satellite/ 302',
+    '/satellite /satellite/ 302',
     '/layer /layer/ 302',
     ...(legacyRegionBase ? [`/layer/regions/* ${legacyRegionBase}/:splat 302`] : []),
     ...apps.flatMap((app) => [

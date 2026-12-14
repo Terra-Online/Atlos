@@ -2,48 +2,48 @@ import { useEffect, useMemo, useState } from 'react';
 import { HeatmapHttpError, readManifest, readRaster, type HeatmapWindow, type Raster } from '@/services/heatmap/client';
 import type { Scene } from '@/services/heatmap/scenes';
 
-type Retry = { scene: Scene | undefined; period: HeatmapWindow };
-type Request = { scene: Scene; period: HeatmapWindow; attempt: Retry | undefined };
-type Status = 'ready' | 'empty' | 'error';
+const emptyRasters: readonly Raster[] = [];
 
-export function useHeatmap(scene: Scene | undefined) {
-    const [period, setPeriod] = useState<HeatmapWindow>('90d');
-    const [attempt, setAttempt] = useState<Retry>();
-    const request = useMemo(() => scene && { scene, period, attempt }, [scene, period, attempt]);
-    const [result, setResult] = useState<{ request: Request; status: Status; raster?: Raster }>();
+export function useHeatmap(scenes: readonly Scene[]) {
+    const [period, setPeriod] = useState<HeatmapWindow>('current');
+    const request = useMemo(() => (scenes.length ? { scenes, period } : undefined), [scenes, period]);
+    const [result, setResult] = useState<{ request: NonNullable<typeof request>; rasters: readonly Raster[] }>();
 
     useEffect(() => {
         if (!request) return;
-        const { scene, period, attempt } = request;
+        const { scenes, period } = request;
         const controller = new AbortController();
         const { signal } = controller;
-        const load = async (cache?: RequestCache) => {
+        const loaded: Raster[] = [];
+        const queue = scenes.values();
+        const load = async (scene: Scene, cache?: RequestCache) => {
             const manifest = await readManifest(scene, period, signal, cache);
             signal.throwIfAborted();
             return readRaster(scene, manifest, signal, cache);
         };
-
-        const reload = attempt?.scene === scene && attempt.period === period;
-        void load(reload ? 'reload' : undefined).catch((error: unknown) => {
-            if (!signal.aborted && error instanceof HeatmapHttpError && error.status === 404) {
-                // A snapshot can expire between the manifest and its tiles.
-                return load('reload');
+        const worker = async () => {
+            for (const scene of queue) {
+                if (signal.aborted) return;
+                try {
+                    const raster = await load(scene).catch((error: unknown) => {
+                        // A snapshot can expire between the manifest and its tiles.
+                        if (!signal.aborted && error instanceof HeatmapHttpError && error.status === 404) {
+                            return load(scene, 'reload');
+                        }
+                        throw error;
+                    });
+                    if (raster && !signal.aborted) {
+                        loaded.push(raster);
+                        setResult({ request, rasters: [...loaded] });
+                    }
+                } catch {
+                    // Other scenes can still be displayed.
+                }
             }
-            throw error;
-        }).then((raster) => {
-            if (!signal.aborted) setResult({ request, status: raster ? 'ready' : 'empty', raster: raster ?? undefined });
-        }).catch(() => {
-            if (!signal.aborted) setResult({ request, status: 'error' });
-        });
+        };
+        for (let i = 0; i < Math.min(4, scenes.length); i++) void worker();
         return () => controller.abort();
     }, [request]);
 
-    const current = request && result?.request === request ? result : undefined;
-    return {
-        period,
-        setPeriod,
-        status: request ? current?.status ?? 'loading' : 'unavailable',
-        raster: current?.raster,
-        retry: () => setAttempt({ scene, period }),
-    } as const;
+    return { period, setPeriod, rasters: request && result?.request === request ? result.rasters : emptyRasters } as const;
 }
