@@ -150,7 +150,7 @@ export const verifyArtifact = async (dir, options, target) => {
             for (const entry of versions) await fs.access(path.join(regionDir, entry.name, 'index.json'));
         } else await fs.access(path.join(regionDir, 'index.json'));
     }
-    await fs.access(path.join(dir, 'sitemap.xml'));
+    if (options.channel === 'prod') await fs.access(path.join(dir, 'sitemap.xml'));
     await fs.access(path.join(dir, 'robots.txt'));
     const points = await fs.readdir(
         path.join(dir, 'seo/points', targets[target]),

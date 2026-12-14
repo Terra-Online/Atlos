@@ -501,7 +501,7 @@ export const handleForwardRequest = async (
             title: MAP_TITLE,
             description: MAP_DESCRIPTION,
             url: redirectUrl,
-            image: buildPreviewImageUrl(target.origin),
+            image: resolveTargetChannel(target.origin) === 'prod' ? buildPreviewImageUrl(target.origin) : '',
         };
         return socialPreviewResponse(request, redirectUrl, preview, {
             'x-oem-relink-version': WORKER_VERSION,

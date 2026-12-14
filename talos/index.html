@@ -24,11 +24,15 @@
       content="<%= description %>"
     />
     <meta property="og:url" content="<%= ogUrl %>" />
+    <% if (isBeta) { %>
+    <meta name="robots" content="noindex, follow" />
+    <% } else { %>
     <meta property="og:image" content="<%= ogUrl %>/og_preview.jpg" />
     <meta name="twitter:image" content="<%= ogUrl %>/og_preview.jpg" />
+    <% } %>
 
     <!-- Twitter Cards -->
-    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:card" content="<%= isBeta ? 'summary' : 'summary_large_image' %>" />
     <meta name="twitter:title" content="<%= title %>" />
     <meta
       name="twitter:description"

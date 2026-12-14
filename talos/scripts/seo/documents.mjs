@@ -5,7 +5,7 @@ import {
   SEO_STATE_VERSION, buildTarget, defaultLocale, langKey, htmlLang, IMAGE_WIDTH, IMAGE_HEIGHT,
   SITE_NAME, siteUrl, DEEP_LINK_QUERY_PARAMS, workerPreviewFile, workerPreviewFormat,
 } from './config.mjs';
-import { html, xml } from './text.mjs';
+import { html } from './text.mjs';
 
 export async function buildHtmlSignature(point) {
   return hashSignature({
@@ -20,6 +20,7 @@ export async function buildHtmlSignature(point) {
     canonicalUrl: point.canonicalUrl,
     ogImageUrl: point.ogImageUrl,
     spaUrl: point.spaUrl,
+    robots: 'noindex, follow',
   });
 }
 
@@ -63,6 +64,7 @@ export function buildPointHtml(point) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${html(point.documentTitle)}</title>
   <meta name="description" content="${html(point.description)}" />
+  <meta name="robots" content="noindex, follow" />
   <link rel="canonical" href="${html(point.canonicalUrl)}" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="${html(point.documentTitle)}" />
@@ -88,37 +90,6 @@ export function buildPointHtml(point) {
   <a href="${html(point.spaUrl)}"></a>
 </body>
 </html>`;
-}
-
-export function buildSitemap(urls) {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
-${urls.map((item) => `  <url>
-    <loc>${xml(item.loc)}</loc>
-    <lastmod>${item.lastmod}</lastmod>
-    <image:image>
-      <image:loc>${xml(item.image)}</image:loc>
-      <image:title>${xml(item.title)}</image:title>
-    </image:image>
-  </url>`).join('\n')}
-</urlset>
-`;
-}
-
-export function buildSitemapIndex(files) {
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${files.map((file) => `  <sitemap><loc>${xml(`${siteUrl}/${file}`)}</loc></sitemap>`).join('\n')}
-</sitemapindex>
-`;
-}
-
-export function buildRobots() {
-  return `User-agent: *
-Allow: /
-
-Sitemap: ${siteUrl}/sitemap.xml
-`;
 }
 
 function previewData(points) {

@@ -78,13 +78,15 @@ export const isSocialPreviewBot = (userAgent: string, domainPreview: boolean): b
     const normalized = userAgent.toLowerCase();
     // QQ/<version> also identifies the in-app browser. Keep that match on legacy links only.
     if (!domainPreview && normalized.includes('qq/')) return true;
-    return (domainPreview && normalized.includes('twitterbot')) ||
+    return normalized.includes('twitterbot') ||
         BOT_KEYWORDS.some((keyword) => normalized.includes(keyword));
 };
 
 export const resolveDomainPreview = (url: URL, key: string): Preview | null => {
     const entry = url.pathname.match(/^\/(satellite|layer|intel)\/?$/)?.[1];
     if (key === '@' && entry) key = entry;
+    // Only the dedicated Beta homepage has artwork. Generic Beta links have no cover.
+    if (key === 'beta' && (url.pathname !== '/' || url.search)) return null;
     if (key === '@' && (url.pathname !== '/' || url.search)) return null;
     if (key === 'oea' && (url.pathname !== '/' || url.search)) return null;
     const card = DOMAIN_CARDS.get(key);
@@ -135,12 +137,12 @@ export const socialPreviewResponse = (
         <meta property="og:title" content="${title}" />
         <meta property="og:description" content="${description}" />
         <meta property="og:url" content="${url}" />
-        <meta property="og:image" content="${image}" />
+        ${image ? `<meta property="og:image" content="${image}" />` : ''}
 
-        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:card" content="${image ? 'summary_large_image' : 'summary'}" />
         <meta name="twitter:title" content="${title}" />
         <meta name="twitter:description" content="${description}" />
-        <meta name="twitter:image" content="${image}" />${imageMetadata}
+        ${image ? `<meta name="twitter:image" content="${image}" />` : ''}${imageMetadata}
 
         <meta http-equiv="refresh" content="0;url=${redirect}" />
         </head>

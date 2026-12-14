@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { safeReaddir, safeReadJson, readJson } from './io.mjs';
 import {
-  LOCALE_DIR, REGION_LOCALE_DIR, FILES_TEXT_DIR, langKey, SITE_NAME, POINT_SHARE_SHORT_ORIGIN,
-  siteUrl, seoOgUrlBase, INDEXABLE_MAIN_CATEGORIES, INDEXABLE_SUB_CATEGORIES, MARKER_TYPE_FILE,
+  LOCALE_DIR, REGION_LOCALE_DIR, langKey, SITE_NAME, POINT_SHARE_SHORT_ORIGIN,
+  siteUrl, seoOgUrlBase, MARKER_TYPE_FILE,
   REGION_FILE, LABEL_FILE, defaultLocale, SEO_POINTS_OUT_DIR, seoOgOutputDir, seoTokens, seoLimit,
 } from './config.mjs';
 import { normalize } from './text.mjs';
@@ -54,16 +54,6 @@ async function loadLocaleLabels(locale) {
 
 async function loadRegionLocale(locale) {
   return safeReadJson(await resolveLocaleJsonFile(REGION_LOCALE_DIR, locale), {});
-}
-
-async function loadBodyTypes(locale) {
-  const dir = path.resolve(FILES_TEXT_DIR, locale === 'zh-HK' ? 'zh-TW' : locale);
-  const files = (await safeReaddir(dir)).filter((file) => file.endsWith('.json'));
-  const bodyTypes = new Set();
-  for (const file of files) {
-    bodyTypes.add(file.replace(/\.json$/i, ''));
-  }
-  return bodyTypes;
 }
 
 function mapRegionKeyToLocaleCode(regionKey) {
@@ -195,12 +185,6 @@ function pointOgUrl(token) {
   return `${seoOgUrlBase}/${encodeURIComponent(token)}.jpg`;
 }
 
-function shouldIndexPoint(typeInfo, hasBody) {
-  const main = typeInfo?.category?.main ?? '';
-  const sub = typeInfo?.category?.sub ?? '';
-  return hasBody || INDEXABLE_MAIN_CATEGORIES.has(main) || INDEXABLE_SUB_CATEGORIES.has(sub);
-}
-
 export function markerToPixel(marker, region) {
   const scale = 2 ** region.coordZoom;
   return {
@@ -218,8 +202,6 @@ export async function loadPoints() {
     fallbackLabels,
     regionLocale,
     fallbackRegionLocale,
-    localeBodyTypes,
-    fallbackBodyTypes,
   ] = await Promise.all([
     readJson(MARKER_TYPE_FILE),
     readJson(REGION_FILE),
@@ -228,13 +210,10 @@ export async function loadPoints() {
     loadLocaleLabels('en-US'),
     loadRegionLocale(defaultLocale),
     loadRegionLocale('en-US'),
-    loadBodyTypes(defaultLocale),
-    loadBodyTypes('en-US'),
   ]);
   const regionBySubregion = subregionRegionMap(regionMap);
   const labelRegions = labelsByRegion(labelData, regionLocale, fallbackRegionLocale);
   const labels = localeLabels;
-  const bodyTypes = new Set([...fallbackBodyTypes, ...localeBodyTypes]);
 
   let markers = deduplicateMarkersByPositionAndType(await loadMarkers(typeMap));
   markers = markers
@@ -245,7 +224,6 @@ export async function loadPoints() {
       const regionKey = regionBySubregion.get(marker.subregId);
       if (!token || decoded !== marker.id || !typeInfo || !regionKey || !regionMap[regionKey]) return null;
       const title = normalize(labels[marker.type] ?? fallbackLabels[marker.type] ?? typeInfo.name ?? marker.type);
-      const hasBody = bodyTypes.has(marker.type);
       const basePoint = {
         marker,
         regionKey,
@@ -275,8 +253,6 @@ export async function loadPoints() {
         mapLabels: regionCode ? labelRegions.get(regionCode) ?? [] : [],
         place,
         typeInfo,
-        hasBody,
-        indexable: shouldIndexPoint(typeInfo, hasBody),
         canonicalUrl,
         ogImageUrl,
         spaUrl: spaPointUrl(token),
