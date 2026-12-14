@@ -13,6 +13,7 @@ import { dialAssets, dialConfig } from './scripts/release/dial-release.mjs';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type UserConfig } from 'vite';
 import { createHtmlPlugin } from 'vite-plugin-html';
+import { entryImage } from '../../oem-relink/src/social-preview';
 import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
@@ -148,7 +149,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                             ['%LAYERS_PAGE_TITLE%', pageTitle],
                             ['%LAYERS_PAGE_DESCRIPTION%', pageDescription],
                             ['%LAYERS_PAGE_URL%', `${siteUrl}/layer/`],
-                            ['%LAYERS_OG_IMAGE%', `${siteUrl}/og_preview.jpg`],
+                            ['%LAYERS_OG_IMAGE%', entryImage('layer')],
                         ];
                         return pairs.reduce((result, [token, value]) => result.split(token).join(value), html);
                     },

@@ -103,9 +103,9 @@ it.each(['map', 'satellite'] as const)('starts only the selected %s subregion ti
     const label = view === 'map' ? 'mapControls.mainMap' : 'mapControls.satellite';
     await act(async () => {
         fireEvent.click(within(screen.getByTestId('switches')).getByRole('button', { name: translateUI(label) }));
-        const source = view === 'map' ? 'clips' : 'satellite';
+        const directory = view === 'map' ? 'clips/Valley_4' : 'satellite/Valley_4/light';
         expect(requests.mock.calls.map(([url]) => new URL(url, location.href).pathname)).toEqual(
-            ['4_6', '3_6', '4_5', '3_5'].map(tile => `/${source}/Valley_4/1/${tile}.webp`));
+            ['4_6', '3_6', '4_5', '3_5'].map(tile => `/${directory}/1/${tile}.webp`));
         expect(tiles.every(image => image.fetchPriority === 'high')).toBe(true);
         await vi.dynamicImportSettled();
     });

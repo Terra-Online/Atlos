@@ -6,6 +6,7 @@ import { useLayerStore, getLayerTileSuffix } from '@/store/layer';
 import { getTileResourceUrl } from '@/services/assets/resource';
 import { getAvailableLayers, getMaxTileZoom, getRegionTileCoverage, hasTileInCoverage, resolveTileSource } from './tileCoverage';
 import type { IMapView } from './types';
+import { satelliteTileUrl } from './satellite';
 
 /** Warm only a few original-resolution tiles at the expected view center.
  * Requests use the same URL/cache as the eventual layer. Intent can be revoked
@@ -29,7 +30,9 @@ export function preloadMapTiles(regionId: string, view?: IMapView, priority: 'lo
     for (const suffix of suffixes) {
         for (const [dx, dy] of [[0, 0], [neighborX, 0], [0, neighborY], [neighborX, neighborY]]) {
             if (!hasTileInCoverage(coverage, zoom, x + dx, y + dy, suffix)) continue;
-            const url = getTileResourceUrl(`${regionId}/${zoom}/${x + dx}_${y + dy}${suffix}.webp`, source);
+            const url = source === 'satellite'
+                ? satelliteTileUrl(regionId, coverage, zoom, x + dx, y + dy)
+                : getTileResourceUrl(`${regionId}/${zoom}/${x + dx}_${y + dy}${suffix}.webp`, source);
             const image = document.createElement('img');
             image.decoding = 'async';
             image.fetchPriority = priority;

@@ -1,5 +1,5 @@
 import { EntryButton } from '@/component/button/EntryButton';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import classNames from 'classnames';
 import Modal, { type ModalProps } from '@/component/modal/modal';
 import PopoverTooltip from '@/component/popover/popover';
@@ -32,9 +32,13 @@ import {
     syncTrackerConfBinding,
 } from '@/pages/locator/session';
 import styles from '@/pages/locator/Locator.module.scss';
+import { HeatmapContribution } from './HeatmapContribution';
+import { useRequestOwner } from './useRequestOwner';
 
 const BIND_COUNTDOWN_SECONDS = 5;
 const SKLAND_DEVICE_VERIFICATION_ERROR = '需要进行设备验证';
+
+type Flow = { id: string; expectedUid: string; isSelectionCurrent: () => boolean };
 
 interface LocationBindingProps {
     open: boolean;
@@ -60,15 +64,17 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
     const [step, setStep] = useState<'auth' | 'role'>('auth');
     const [roleOptions, setRoleOptions] = useState<EFRoleOption[]>([]);
     const [selectedRoleKey, setSelectedRoleKey] = useState('');
-    const [flowId, setFlowId] = useState('');
+    const [flow, setFlow] = useState<Flow>();
     const [tokenInput, setTokenInput] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [countdown, setCountdown] = useState(BIND_COUNTDOWN_SECONDS);
-    const sessionUser = useAuthStore((state) => state.sessionUser);
-    const sessionVersion = useAuthStore((state) => state.sessionVersion);
-    const mountedRef = useRef(false);
-    const requestRef = useRef(0);
+    const uid = useAuthStore((state) => state.sessionUser?.uid);
+    const captureOwner = useRequestOwner();
+    const requestRef = useRef<object | null>(null);
+    const [preferenceReady, setPreferenceReady] = useState(false);
+    const verifiedUid = useRef<string | undefined>(undefined);
+    const bindDisabled = !open || !uid || !preferenceReady || loading || countdown > 0;
     const errorText = error ?? '';
     const shouldShowError = open && Boolean(errorText);
     const isErrorRemoved = !shouldShowError;
@@ -80,21 +86,30 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
         setStep('auth');
         setRoleOptions([]);
         setSelectedRoleKey('');
-        setFlowId('');
+        setFlow(undefined);
         setTokenInput('');
         setLoading(false);
         setCountdown(BIND_COUNTDOWN_SECONDS);
     }, []);
 
-    useEffect(() => {
-        mountedRef.current = true;
-        return () => { mountedRef.current = false; requestRef.current += 1; };
-    }, []);
+    const onReadyChange = useCallback((ready: boolean) => {
+        // A save can start before React commits the disabled binding button.
+        verifiedUid.current = ready ? uid : undefined;
+        setPreferenceReady(ready);
+        if (!ready) {
+            requestRef.current = null;
+            setLoading(false);
+        }
+    }, [uid]);
 
-    useEffect(() => {
-        requestRef.current += 1;
+    useLayoutEffect(() => {
+        onReadyChange(false);
+    }, [onReadyChange, open]);
+
+    useLayoutEffect(() => {
         reset();
-    }, [open, reset, sessionVersion]);
+        return () => { requestRef.current = null; };
+    }, [captureOwner, open, reset]);
 
     const close = useCallback(() => {
         if (loading) return;
@@ -121,35 +136,40 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
     }, [reset, onClose, enableLocatorOnBound, onBound]);
 
     const submitRole = useCallback(async (
-        nextFlowId: string,
+        nextFlow: Flow,
         role: EFRoleOption,
         mode: LocatorAccountMode,
         isCurrent: () => boolean,
     ) => {
-        const uid = sessionUser?.uid;
-        const isSelectionCurrent = captureBindingSelection(uid);
-        const { binding } = await bindEFRole(nextFlowId, role);
         if (!isCurrent()) return;
-        if (isSelectionCurrent() && (!uid || setCachedBinding(uid, binding))) {
+        const { expectedUid } = nextFlow;
+        if (expectedUid !== verifiedUid.current || !nextFlow.isSelectionCurrent()) {
+            reset();
+            setError(t('locator.roles.changed'));
+            return;
+        }
+        const { binding } = await bindEFRole(nextFlow.id, role, expectedUid);
+        if (!isCurrent()) return;
+        if (nextFlow.isSelectionCurrent() && setCachedBinding(expectedUid, binding)) {
             finishBind(mode, role, binding);
             return;
         }
 
         // A different tab changed the binding while the request was in flight.
         // Reconcile server state without starting tracking or invoking a pending import.
-        const isProjectionCurrent = captureBindingProjection(uid);
+        const isProjectionCurrent = captureBindingProjection(expectedUid);
         const fresh = await getEFBindingStatusFresh().catch(() => null);
         if (!isCurrent()) return;
-        if (fresh && isProjectionCurrent() && uid && setCachedBinding(uid, fresh.binding)) {
+        if (fresh && isProjectionCurrent() && setCachedBinding(expectedUid, fresh.binding)) {
             syncTrackerConfBinding(fresh.binding);
             seedBindingStatusMemoryCache(fresh.binding);
         }
         reset();
         setError(t('locator.roles.changed'));
-    }, [finishBind, reset, sessionUser?.uid, t]);
+    }, [finishBind, reset, t]);
 
     const loadRoles = useCallback(async (
-        nextFlowId: string,
+        nextFlow: Flow,
         roles: EFRoleOption[],
         mode: LocatorAccountMode,
         isCurrent: () => boolean,
@@ -160,57 +180,63 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
         }
 
         if (roles.length === 1) {
-            await submitRole(nextFlowId, roles[0], mode, isCurrent);
+            await submitRole(nextFlow, roles[0], mode, isCurrent);
             return;
         }
 
         const defaultRole = roles.find((role) => role.isDefault) ?? roles[0];
         setRoleOptions(roles);
         setSelectedRoleKey(`${defaultRole.serverId}:${defaultRole.roleId}`);
-        setFlowId(nextFlowId);
+        setFlow(nextFlow);
         setAccountMode(mode);
         setStep('role');
     }, [submitRole, t]);
 
-    const bindByToken = useCallback(async (isCurrent: () => boolean) => {
+    const bindByToken = useCallback(async (expectedUid: string, isCurrent: () => boolean) => {
         const accountToken = extractToken(tokenInput);
         if (!accountToken) {
             setError(t('locator.errors.tokenRequired'));
             return;
         }
 
-        const exchanged = await exchangeEFToken(accountMode, accountToken);
-        await loadRoles(exchanged.flowId, exchanged.roles, accountMode, isCurrent);
+        const isSelectionCurrent = captureBindingSelection(expectedUid);
+        const exchanged = await exchangeEFToken(accountMode, accountToken, expectedUid);
+        await loadRoles({ id: exchanged.flowId, expectedUid, isSelectionCurrent }, exchanged.roles, accountMode, isCurrent);
     }, [accountMode, t, loadRoles, tokenInput]);
 
     const confirmRole = useCallback(async (isCurrent: () => boolean) => {
         const role = roleOptions.find((item) => `${item.serverId}:${item.roleId}` === selectedRoleKey);
-        if (!role || !flowId) {
+        if (!role || !flow?.id) {
             setError(t('locator.errors.roleRequired'));
 
             return;
         }
-        await submitRole(flowId, role, accountMode, isCurrent);
-    }, [accountMode, submitRole, flowId, t, roleOptions, selectedRoleKey]);
+        await submitRole(flow, role, accountMode, isCurrent);
+    }, [accountMode, submitRole, flow, t, roleOptions, selectedRoleKey]);
 
     const handleBind = useCallback(async () => {
-        if (loading || countdown > 0) return;
-        if (useAuthStore.getState().sessionVersion !== sessionVersion) return;
-        const request = ++requestRef.current;
-        const isCurrent = () => mountedRef.current && requestRef.current === request
-            && useAuthStore.getState().sessionVersion === sessionVersion;
+        const expectedUid = verifiedUid.current;
+        if (bindDisabled || !expectedUid || expectedUid !== uid || requestRef.current) return;
+        const ownerCurrent = captureOwner();
+        if (!ownerCurrent()) return;
+        const request = {};
+        requestRef.current = request;
+        const isCurrent = () => requestRef.current === request && ownerCurrent() && verifiedUid.current === expectedUid;
         setError('');
         setLoading(true);
         try {
-            if (step === 'auth') await bindByToken(isCurrent);
+            if (step === 'auth') await bindByToken(expectedUid, isCurrent);
             else await confirmRole(isCurrent);
         } catch (err) {
             if (!isCurrent()) return;
             setError(err instanceof Error ? err.message : t('locator.errors.bindingFailed'));
         } finally {
-            if (isCurrent()) setLoading(false);
+            if (isCurrent()) {
+                requestRef.current = null;
+                setLoading(false);
+            }
         }
-    }, [bindByToken, confirmRole, countdown, t, loading, sessionVersion, step]);
+    }, [bindByToken, bindDisabled, captureOwner, confirmRole, step, t, uid]);
 
     const switchMode = useCallback((mode: LocatorAccountMode) => {
         if (loading) return;
@@ -220,7 +246,7 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
         setStep('auth');
         setRoleOptions([]);
         setSelectedRoleKey('');
-        setFlowId('');
+        setFlow(undefined);
     }, [loading]);
 
     const providerInfo = useMemo(() => ({
@@ -383,6 +409,9 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
                 </div>
 
                 <div className={styles.bindingFooter}>
+                    {open && uid && (
+                        <HeatmapContribution key={uid} onReadyChange={onReadyChange} disabled={loading} />
+                    )}
                     <div className={styles.policyReminder}>
                         <span>{linksTpl(premiseText, { link: providerInfo[accountMode].link })}</span>
                         <span>{t('locator.binding.docsLead')}</span>
@@ -393,7 +422,7 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
                             onClick={() => {
                                 void handleBind();
                             }}
-                            disabled={loading || countdown > 0}
+                            disabled={bindDisabled}
                             label={loading
                                 ? t('common.loading')
                                 : bindLabel}

@@ -233,6 +233,7 @@
       "viewState": "保存当前视图",
       "markerProgress": "保存点位与筛选器",
       "autoCluster": "点位自动聚合",
+      "satelliteTheme": "切换昼夜卫星图",
       "hideCompleted": "隐藏已完成点位"
     },
     "theme": {
@@ -259,7 +260,7 @@
   },
   "guide": {
     "tip": "指引提示",
-    "welcome": "欢迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>这是您首次使用本地图，若您遇到任何问题，请点击右上角的<span class=\"keyword\">帮助</span>按钮，我们将为您提供详细的功能引导。</p>",
+    "welcome": "欢迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>这是您首次使用本地图，若您遇到任何问题，请点击右上角的<span class=\"keyword\">帮助</span>按钮，我们将为您提供详细的功能引导。",
     "sidebarToggle": "点击此按钮可显示或隐藏<span class=\"keyword\">侧边栏</span>。<br>侧边栏包括您最常用的点位筛选器，以及与点位显示密切相关的开关。",
     "search": "您可以用<span class=\"keyword\">游戏本体支持的语言</span>搜索需要检视的点位，并且在搜索结果中选中它们。",
     "filterContainer": "同类型的点位会归类在同一个<span class=\"keyword\">筛选器</span>中。<br>点击以展开对应类型的点位列表。",
@@ -538,19 +539,16 @@
   },
   "heatmap": {
     "title": "社区热力图",
-    "contribute": "匿名参与社区热力图",
-    "hide": "隐藏热力图",
-    "area": "热力图区域",
-    "mainPillarOffice": "总桩办公室",
-    "markerStoneInteriors": "首墩内部",
+    "contribute": "将我的游戏内位置计入热力图",
+    "contributionNote": "热力图开始采集后，此设置对账号下所有角色生效。关闭后停止新增贡献。已有计数和去重标记永久保留，公开时只显示汇总数据。",
     "timeRange": "热力图时间范围",
-    "90d": "过去90天",
-    "all": "至今",
-    "unavailable": "选择区域或楼层后查看热力图。",
-    "empty": "此时段暂无活动数据。",
-    "error": "无法加载热力图。",
+    "current": "当前版本",
+    "120d": "120天",
+    "all": "全部时间",
+    "about": "关于热力图",
+    "joinContribution": "加入贡献",
     "preferenceError": "无法读取参与设置。",
-    "saveError": "无法保存参与设置。",
+    "saveError": "无法确认更改是否已保存，请刷新查看。",
     "preferenceChanged": "参与设置已在其他位置更改，请重试。"
   },
   "common": {

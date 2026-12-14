@@ -238,7 +238,7 @@ export function WorldCanvas({ compact, mode, regionKey, startRegion, returning, 
     }, [locale, tGame]);
     const theme = useTheme();
     const tUI = useTranslateUI();
-    const [, , terrainLabel, dioramaLabel, retry] = worldLabels[locale];
+    const [, , terrainLabel, dioramaLabel, retry, , loadFailed] = worldLabels[locale];
     const regions = useMemo(() => (manifest?.regions ?? []).filter((region) => region.regionKey === regionKey), [manifest, regionKey]);
     useLayoutEffect(() => { onRegions({ regionKey, regions }); }, [onRegions, regionKey, regions]);
     const names = useMemo(() => regions.map((region) => ({
@@ -389,7 +389,7 @@ export function WorldCanvas({ compact, mode, regionKey, startRegion, returning, 
                     className={styles.worldArea} data-world-area={subregion} />)}
             </div>
             {(status || loading) && <div className={canvasStyles.status} role={status ? 'alert' : 'status'}>
-                {status ?? tUI('common.loading')}
+                {status ? loadFailed : tUI('common.loading')}
                 {manifestProblem && <SquareButton onClick={() => setAttempt((n) => n + 1)}>{retry}</SquareButton>}
                 {(problem || assetProblem) && <SquareButton onClick={() => selected.retry()}>{retry}</SquareButton>}
             </div>}

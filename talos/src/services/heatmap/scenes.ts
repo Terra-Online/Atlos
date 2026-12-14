@@ -62,3 +62,15 @@ export const noScenes: readonly Scene[] = [];
 export const getHeatmapScene = (levelId: string, floor: number): Scene | undefined => scenes.get(sceneId(levelId, floor));
 export const getPlanarHeatmapScenes = (subregion: string, floor: number): readonly Scene[] =>
     planarScenes.get(sceneId(subregion, floor)) ?? noScenes;
+
+const regionScenes = new Map<string, readonly Scene[]>();
+
+export function getRegionPlanarHeatmapScenes(subregions: readonly string[], floor: number): readonly Scene[] {
+    const key = `${subregions.join(',')}:${floor}`;
+    const cached = regionScenes.get(key);
+    if (cached) return cached;
+    const matches = subregions.flatMap((subregion) => getPlanarHeatmapScenes(subregion, floor));
+    const result = matches.length ? matches : noScenes;
+    regionScenes.set(key, result);
+    return result;
+}

@@ -7,7 +7,13 @@
 }
 
 .leaflet-layer:first-of-type > .leaflet-tile-container {
-    filter: drop-shadow(0 0 0 var(--map-dropshadow)) !important;
+    // Apply both the former tile and container tints to the assembled grid.
+    filter: drop-shadow(0 0 0 var(--map-dropshadow))
+        drop-shadow(0 0 0 var(--map-dropshadow)) !important;
+}
+.leaflet-tile-container > .leaflet-tile {
+    // Leaflet's lazy stylesheet inherits the filter, exposing tile seams during zoom.
+    filter: none !important;
 }
 .leaflet-layer {
     transition: filter .3s ease-out !important

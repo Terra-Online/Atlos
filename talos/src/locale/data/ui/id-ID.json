@@ -82,6 +82,7 @@
       "emojiPicker": "Pilih emoji",
       "spoilerHidden": "Klik untuk melihat spoiler",
       "spoilerRevealed": "Sekarang kamu tahu terlalu banyak.",
+      "goToHost": "Buka {host}",
       "placeholder": "Tulis sesuatu !",
       "submit": "Kirim komentar",
       "actions": "Aksi komentar",
@@ -232,6 +233,7 @@
       "viewState": "Tampilan peta",
       "markerProgress": "Marker & progres",
       "autoCluster": "Auto-cluster",
+      "satelliteTheme": "Satelit siang/malam",
       "hideCompleted": "Sembunyikan titik selesai"
     },
     "theme": {
@@ -258,7 +260,7 @@
   },
   "guide": {
     "tip": "Tips Panduan",
-    "welcome": "Selamat datang di <span class=\"keyword\">Open Endfield Map</span>.<br>Ini adalah pertama kalinya Anda menggunakan peta ini. Jika Anda mengalami masalah, silakan klik tombol <span class=\"keyword\">Bantuan</span> di sudut kanan atas. Kami akan memberikan panduan fitur yang terperinci.</p>",
+    "welcome": "Selamat datang di <span class=\"keyword\">Open Endfield Map</span>.<br>Ini adalah pertama kalinya Anda menggunakan peta ini. Jika Anda mengalami masalah, silakan klik tombol <span class=\"keyword\">Bantuan</span> di sudut kanan atas. Kami akan memberikan panduan fitur yang terperinci.",
     "sidebarToggle": "Gunakan tombol ini untuk menampilkan atau menyembunyikan <span class=\"keyword\">bilah sisi</span>.<br>Bilah sisi mencakup filter penanda yang paling sering Anda gunakan, serta sakelar yang terkait erat dengan tampilan penanda.",
     "search": "Anda dapat mencari penanda untuk dilihat menggunakan <span class=\"keyword\">bahasa yang didukung oleh game</span> dan memilihnya di hasil pencarian.",
     "filterContainer": "Penanda dengan jenis yang sama dikelompokkan dalam <span class=\"keyword\">filter</span>.<br>Klik untuk memperluas daftar penanda jenis itu.",
@@ -535,6 +537,20 @@
     "redo": "Ulangi",
     "scopeLabel": "Hanya menampilkan: {region}"
   },
+  "heatmap": {
+    "title": "Peta panas komunitas",
+    "contribute": "Sertakan lokasi saya dalam game di peta panas",
+    "contributionNote": "Saat pengumpulan data dimulai, pengaturan ini berlaku untuk semua karakter di akun ini. Menonaktifkannya menghentikan kontribusi baru. Hitungan lama dan penanda pencegah penghitungan ganda disimpan permanen. Hanya data gabungan yang akan dipublikasikan.",
+    "timeRange": "Rentang waktu peta panas",
+    "current": "Versi saat ini",
+    "120d": "120 hari",
+    "all": "Sepanjang waktu",
+    "about": "Tentang peta panas",
+    "joinContribution": "Ikut berkontribusi",
+    "preferenceError": "Pengaturan kontribusi gagal dimuat.",
+    "saveError": "Perubahan belum bisa dikonfirmasi. Muat ulang untuk memeriksa.",
+    "preferenceChanged": "Pengaturan kontribusi diubah di tempat lain. Coba lagi."
+  },
   "common": {
     "close": "Tutup",
     "skip": "Lewati",
@@ -557,7 +573,8 @@
   },
   "announcement": {
     "title": "Pemberitahuan Situs",
-    "empty": "Tidak ada pengumuman tersedia"
+    "empty": "Tidak ada pengumuman tersedia",
+    "loadFailed": "Pengumuman gagal dimuat. Coba lagi."
   },
   "meta": {
     "title": "Atlas Endfield",

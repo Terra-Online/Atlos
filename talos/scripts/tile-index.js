@@ -4,6 +4,17 @@ import { createHash } from 'node:crypto';
 
 const TILE_FILE_RE = /^(-?\d+)_(-?\d+)(_[a-z0-9]+)?\.webp$/i;
 
+const parseTile = (file) => {
+  const parts = file.split('/');
+  const [region, mode] = parts;
+  const themed = parts.length === 4 && (mode === 'light' || mode === 'night');
+  if (!themed && parts.length !== 3) return;
+  const zoom = parts.at(-2);
+  const match = parts.at(-1).match(TILE_FILE_RE);
+  if (!/^\d+$/.test(zoom) || !match || (themed && match[3])) return;
+  return { region, zoom, layer: themed ? mode : match[3] ?? '', x: Number(match[1]), y: Number(match[2]) };
+};
+
 const normalizePath = (input) => input.replace(/\\/g, '/');
 
 const walkFiles = async (dir, baseDir, collector) => {
@@ -34,9 +45,8 @@ export const collectTileVersions = async (publicDir, isExcludedRegion) => {
     if (!(await fs.pathExists(directory))) continue;
     const hashes = new Map();
     const tiles = (await collectClipFiles(directory)).sort().flatMap((file) => {
-      const [region, zoom, filename, rest] = file.split('/');
-      return !rest && /^\d+$/.test(zoom) && TILE_FILE_RE.test(filename) && !isExcludedRegion(region)
-        ? [{ file, region }] : [];
+      const tile = parseTile(file);
+      return tile && !isExcludedRegion(tile.region) ? [{ file, region: tile.region }] : [];
     });
     // Read in parallel, but fold the digests in filename order to keep existing revisions.
     for (let start = 0; start < tiles.length; start += 64) {
@@ -123,24 +133,15 @@ const collectTileData = (clipFiles) => {
   const regionCoverage = {};
 
   clipFiles.forEach((filePath) => {
-    const parts = filePath.split('/');
-    if (parts.length !== 3) return;
-
-    const [region, zoom, fileName] = parts;
-    if (!/^\d+$/.test(zoom)) return;
-
-    const match = fileName.match(TILE_FILE_RE);
-    if (!match) return;
-
-    const x = Number(match[1]);
-    const y = Number(match[2]);
-    const suffix = match[3] ?? '';
+    const tile = parseTile(filePath);
+    if (!tile) return;
+    const { region, zoom, layer, x, y } = tile;
 
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
 
     const zoomCoverage = (regionCoverage[region] ??= {});
     const layerCoverage = (zoomCoverage[zoom] ??= {});
-    const rowCoverage = (layerCoverage[suffix] ??= {});
+    const rowCoverage = (layerCoverage[layer] ??= {});
     const row = (rowCoverage[String(y)] ??= []);
     row.push(x);
   });

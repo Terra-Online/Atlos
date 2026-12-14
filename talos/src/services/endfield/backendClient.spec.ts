@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { deferred } from '../../../test-support/pages';
+import { SESSION_REVALIDATE_EVENT } from '@/services/auth/sessionEvents';
 import { BACKEND_CACHE_KEY, getCachedBinding, setCachedBinding } from '@/services/cache/backend';
 import { LOCATOR_CONFIG_KEY, saveEFTrackerConf } from './config';
 
@@ -76,7 +77,7 @@ it('cannot refill an invalidated status cache or clear a newer status lock after
     const oldStatus = deferred<Response>(), bind = deferred<Response>(), newStatus = deferred<Response>();
     network.mockReturnValueOnce(oldStatus.promise).mockReturnValueOnce(bind.promise).mockReturnValueOnce(newStatus.promise);
     const stale = client.getEFBindingStatus();
-    const mutation = client.bindEFRole('flow', { roleId: 'new-role', serverId: 1 });
+    const mutation = client.bindEFRole('flow', { roleId: 'new-role', serverId: 1 }, 'a');
     bind.resolve(Response.json({ ok: true, binding: { bound: true, enabled: true, roleId: 'new-role', serverId: 1 } })); await mutation;
     const fresh = client.getEFBindingStatus();
     oldStatus.resolve(response('stale')); await stale;
@@ -89,7 +90,7 @@ it('cannot refill an invalidated status cache or clear a newer status lock after
 it('keeps a later mutation in charge of cache invalidation within the same account', async () => {
     const first = deferred<Response>(), last = deferred<Response>(), status = deferred<Response>();
     network.mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise).mockReturnValueOnce(status.promise);
-    const oldMutation = client.bindEFRole('old-flow', { roleId: 'old-role', serverId: 1 });
+    const oldMutation = client.bindEFRole('old-flow', { roleId: 'old-role', serverId: 1 }, 'a');
     const latestMutation = client.unlinkEFBinding();
     const duringMutation = client.getEFBindingStatus();
     first.resolve(Response.json({ ok: true, binding: { bound: true, enabled: true } })); await oldMutation;
@@ -153,12 +154,86 @@ it('sends versioned tracker, policy, official marks and role requests with their
     await client.refreshEFRoles();
     const paths = network.mock.calls.map(([url]) => typeof url === 'string' ? url : null);
     expect(paths[0]).toContain('/locator/position?binding=1&socket_ticket=1&expectedBindingVersion=5');
+    expect(new Headers(network.mock.calls[0][1]?.headers).get('x-oem-expected-uid')).toBe('a');
     expect(paths[1]).toContain('/sync/v1/official?expectedVersion=5');
     expect(paths[2]).toContain('/binding/v1/endfield/roles');
     for (const [, options] of network.mock.calls.slice(0, 3)) expect(options?.signal).toBe(signal);
     expect(paths[3]).toContain('/locator/agree-policy');
     expect(network.mock.calls[3][1]).toMatchObject({ method: 'POST', body: JSON.stringify({ ...selection, serverId: '2' }) });
     expect(network.mock.calls[4][1]?.body).toBe('{}');
+});
+
+it('omits the owner header when a read has no local session', async () => {
+    auth.getState().clearSessionUser();
+    await client.getEFPosition();
+    await client.getEFBindingStatus();
+    await client.getEFBindingStatusFresh();
+    expect(network).toHaveBeenCalledTimes(3);
+    for (const [, options] of network.mock.calls) {
+        expect(new Headers(options?.headers).has('x-oem-expected-uid')).toBe(false);
+        expect(options?.credentials).toBe('include');
+    }
+});
+
+it('sends the confirmed UID at both binding steps and revalidates only on account mismatch', async () => {
+    const revalidate = vi.fn();
+    const role = { serverId: 2, roleId: 'role' };
+    const mismatch = { code: 'ENDFIELD_BINDING_ACCOUNT_MISMATCH' };
+    network.mockResolvedValueOnce(Response.json(mismatch, { status: 409 }))
+        .mockResolvedValueOnce(Response.json({ error: mismatch }, { status: 409 }))
+        .mockResolvedValueOnce(Response.json({ code: 'ENDFIELD_CAPTCHA_REQUIRED' }, { status: 409 }));
+    window.addEventListener(SESSION_REVALIDATE_EVENT, revalidate);
+    try {
+        await expect(client.exchangeEFToken('skport', 'external-token', 'a')).rejects.toMatchObject(mismatch);
+        expect(revalidate).toHaveBeenCalledOnce();
+        await expect(client.bindEFRole('flow', role, 'a')).rejects.toMatchObject(mismatch);
+        expect(revalidate).toHaveBeenCalledTimes(2);
+        expect(network.mock.calls[0][1]).toMatchObject({
+            method: 'POST', credentials: 'include',
+            body: JSON.stringify({ provider: 'skport', token: 'external-token', expectedUid: 'a' }),
+        });
+        expect(network.mock.calls[1][1]).toMatchObject({
+            method: 'POST', credentials: 'include',
+            body: JSON.stringify({ flowId: 'flow', ...role, expectedUid: 'a' }),
+        });
+        await expect(client.exchangeEFToken('skport', 'external-token', 'a')).rejects.toMatchObject({ code: 'ENDFIELD_CAPTCHA_REQUIRED' });
+        expect(revalidate).toHaveBeenCalledTimes(2);
+        await expect(client.exchangeEFToken('skport', 'external-token', '')).rejects.toThrow('owner');
+        await expect(client.bindEFRole('flow', role, '')).rejects.toThrow('owner');
+        expect(network).toHaveBeenCalledTimes(3);
+    } finally {
+        window.removeEventListener(SESSION_REVALIDATE_EVENT, revalidate);
+    }
+});
+
+it('verifies heatmap reads and binds writes to the displayed account even if the cookie changes', async () => {
+    const preference = { enabled: true, revision: 0, noticeVersion: 'heatmap-v1' };
+    const signal = new AbortController().signal;
+    const revalidate = vi.fn();
+    window.addEventListener(SESSION_REVALIDATE_EVENT, revalidate);
+    try {
+        network.mockResolvedValueOnce(Response.json({ ...preference, uid: 'a' }))
+            .mockResolvedValueOnce(Response.json({ code: 'HEATMAP_ACCOUNT_MISMATCH' }, { status: 409 }))
+            .mockResolvedValueOnce(Response.json({ ...preference, uid: 'b' }))
+            .mockResolvedValueOnce(Response.json(preference));
+        await expect(client.getHeatmapPreference('a', signal)).resolves.toMatchObject(preference);
+        expect(network.mock.calls[0][0]).toContain('/locator/heatmap-preference?includeUid=1');
+        expect(network.mock.calls[0][1]).toMatchObject({ signal, cache: 'no-store', credentials: 'include' });
+        await expect(client.setHeatmapPreference(false, 0, 'a')).rejects.toMatchObject({ code: 'HEATMAP_ACCOUNT_MISMATCH' });
+        expect(network.mock.calls[1][0]).toContain('/locator/heatmap-preference');
+        expect(network.mock.calls[1][1]).toMatchObject({
+            method: 'PUT', keepalive: true, credentials: 'include',
+            body: JSON.stringify({ enabled: false, revision: 0, expectedUid: 'a' }),
+        });
+        expect(revalidate).toHaveBeenCalledOnce();
+        await expect(client.getHeatmapPreference('a')).rejects.toThrow('owner');
+        expect(revalidate).toHaveBeenCalledTimes(2);
+        await expect(client.getHeatmapPreference('a')).rejects.toThrow('owner');
+        await expect(client.setHeatmapPreference(false, 0, '')).rejects.toThrow('owner');
+        expect(network).toHaveBeenCalledTimes(4);
+    } finally {
+        window.removeEventListener(SESSION_REVALIDATE_EVENT, revalidate);
+    }
 });
 
 it('rejects malformed or future binding cache timestamps without changing the time of a read', () => {
