@@ -23,7 +23,7 @@ describe('oem-relink worker routes', () => {
         ['beta.oem.re', 'Open Endfield Map Beta', 'beta', 'https://beta.opendfieldmap.org/'],
         ['blog.oem.re', 'Open Endfield Map Blog', 'blog', 'https://blog.opendfieldmap.org/'],
         ['layer.oem.re', 'Layers · Open Endfield Map', 'layer-en', 'https://opendfieldmap.org/layer/'],
-        ['satellite.oem.re', 'Satellite · Open Endfield Map', 'satellite-en', 'https://satellite.opendfieldmap.org/'],
+        ['satellite.oem.re', 'Satellite · Open Endfield Map', 'satellite-en', 'https://satellite.opendfieldmap.org/satellite/'],
         ['intel.oem.re', 'Intel Archive · Open Endfield Map', 'intel-en', 'https://opendfieldmap.org/intel/'],
     ])('serves %s a domain card while browsers get the destination redirect', async (host, title, image, destination) => {
         const url = `https://${host}/`;
@@ -43,7 +43,7 @@ describe('oem-relink worker routes', () => {
         expect(redirect.headers.get('location')).toBe(destination);
     });
 
-    it('keeps domain identity across geography and leaves parameterized links on their prior preview path', async () => {
+    it('keeps entry cards across geography and query parameters while preserving point cards', async () => {
         const headers = { 'user-agent': 'Discordbot/2.0', 'cf-ipcountry': 'CN' };
         const root = await worker.fetch(new Request('https://layer.oem.re/', { headers }));
         const rootHtml = await root.text();
@@ -52,8 +52,12 @@ describe('oem-relink worker routes', () => {
 
         const query = await worker.fetch(new Request('https://layer.oem.re/?r=WL', { headers }));
         const queryHtml = await query.text();
-        expect(queryHtml).toContain('property="og:url" content="https://opendfieldmap.cn/layer/?r=WL"');
-        expect(queryHtml).toContain('property="og:image" content="https://opendfieldmap.cn/og_preview.jpg"');
+        expect(queryHtml).toContain('property="og:url" content="https://layer.oem.re/?r=WL"');
+        expect(queryHtml).toContain('property="og:image" content="https://oem.re/og/domain-v1/layer-en.jpg"');
+        for (const url of ['https://oem.re/satellite/?theme=dark', 'https://satellite.oem.re/?theme=dark']) {
+            const card = await worker.fetch(new Request(url, { headers }));
+            expect(await card.text()).toContain('/og/domain-v1/satellite-en.jpg');
+        }
 
         const point = await worker.fetch(new Request('https://oem.re/0000Vuq', { headers }));
         expect(point.headers.get('x-oem-relink-point-preview')).toBe('1');
@@ -182,12 +186,13 @@ describe('oem-relink worker routes', () => {
         ['CN', 'https://satellite.opendfieldmap.cn'],
         ['US', 'https://satellite.opendfieldmap.org'],
     ])('preserves satellite subdomains and SPA paths for %s visitors', async (country, origin) => {
-        for (const path of ['/', '/satellite', '/satellite/0oGIf3b?r=DJ&imageId=image%2F1']) {
+        for (const path of ['/', '/satellite', '/?theme=dark', '/satellite/0oGIf3b?r=DJ&imageId=image%2F1']) {
             const response = await worker.fetch(new Request(`https://satellite.oem.re${path}`, {
                 headers: { 'cf-ipcountry': country },
             }));
             expect(response.status).toBe(302);
-            expect(response.headers.get('location')).toBe(`${origin}${path}`);
+            const destination = path.startsWith('/satellite/') ? path : '/satellite/' + new URL(path, origin).search;
+            expect(response.headers.get('location')).toBe(`${origin}${destination}`);
         }
         const rootResponse = await worker.fetch(new Request(`https://oem.re/satellite?r=VL`, {
             headers: { 'cf-ipcountry': country },

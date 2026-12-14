@@ -56,11 +56,13 @@ const DOMAIN_IMAGE_PATHS = new Set(
         domainImagePath('layers'), domainImagePath('satellite')],
 );
 
-export const entryImage = (key: 'layer' | 'intel' | 'satellite'): string => {
+export const entryCard = (key: 'layer' | 'intel' | 'satellite') => {
     const card = DOMAIN_CARDS.get(key);
     if (!card) throw new Error(`Missing preview for ${key}`);
-    return `https://${ROOT_SHORT_DOMAIN}${domainImagePath(card.image)}`;
+    return { ...card, image: `https://${ROOT_SHORT_DOMAIN}${domainImagePath(card.image)}` };
 };
+
+export const entryImage = (key: 'layer' | 'intel' | 'satellite'): string => entryCard(key).image;
 
 export const isDomainPreviewImage = (url: URL): boolean =>
     url.hostname === ROOT_SHORT_DOMAIN && DOMAIN_IMAGE_PATHS.has(url.pathname);
@@ -81,13 +83,16 @@ export const isSocialPreviewBot = (userAgent: string, domainPreview: boolean): b
 };
 
 export const resolveDomainPreview = (url: URL, key: string): Preview | null => {
-    if (url.pathname !== '/' || url.search) return null;
+    const entry = url.pathname.match(/^\/(satellite|layer|intel)\/?$/)?.[1];
+    if (key === '@' && entry) key = entry;
+    if (key === '@' && (url.pathname !== '/' || url.search)) return null;
+    if (key === 'oea' && (url.pathname !== '/' || url.search)) return null;
     const card = DOMAIN_CARDS.get(key);
     if (!card) return null;
     return {
         title: card.title,
         description: card.description,
-        url: `https://${url.hostname}/`,
+        url: url.href,
         image: `https://${ROOT_SHORT_DOMAIN}${domainImagePath(card.image)}`,
     };
 };

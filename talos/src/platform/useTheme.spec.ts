@@ -233,7 +233,7 @@ it('applies ?theme= overrides without modifying localStorage and falls back on i
     const lightStored = '{"state":{"theme":"light"}}';
     localStorage.setItem('ui-prefs', lightStored);
 
-    window.history.replaceState(null, '', '/?theme=dark');
+    window.history.replaceState(null, '', '/satellite/?theme=dark');
     initTheme();
     expect(html.dataset.theme).toBe('dark');
     setSystem(false);

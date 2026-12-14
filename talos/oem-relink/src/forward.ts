@@ -373,6 +373,9 @@ const detectCountrySource = (request: Request): CountrySource => {
 };
 
 const buildRedirectUrl = (requestUrl: URL, targetOrigin: string, key: string): string => {
+    if (key === 'satellite' && ['/', '/satellite'].includes(requestUrl.pathname)) {
+        return `${targetOrigin}/satellite/${requestUrl.search}`;
+    }
     if (key === 'layer' || key === 'intel') {
         const targetUrl = new URL(targetOrigin);
         const path = requestUrl.pathname;
@@ -494,11 +497,11 @@ export const handleForwardRequest = async (
             requestUrl,
             target.origin,
         );
-        const preview = domainPreview ?? {
-            title: pointPreview?.title || MAP_TITLE,
-            description: pointPreview?.description || MAP_DESCRIPTION,
-            url: pointPreview?.url || redirectUrl,
-            image: pointPreview?.image || buildPreviewImageUrl(target.origin),
+        const preview = pointPreview ?? domainPreview ?? {
+            title: MAP_TITLE,
+            description: MAP_DESCRIPTION,
+            url: redirectUrl,
+            image: buildPreviewImageUrl(target.origin),
         };
         return socialPreviewResponse(request, redirectUrl, preview, {
             'x-oem-relink-version': WORKER_VERSION,

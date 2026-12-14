@@ -56,6 +56,8 @@ describe('URL cleanup', () => {
             pathname: '/',
             search: '?theme=dark&r=VL&p=123',
         }, null)).toBe('/?theme=dark');
+        expect(buildCleanUrl({ pathname: '/satellite/', search: '?theme=dark&r=VL' }, null))
+            .toBe('/satellite/?theme=dark');
         expect(buildCleanUrl({
             pathname: '/',
             search: '?theme=invalid&r=VL',
