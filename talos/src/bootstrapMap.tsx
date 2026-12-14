@@ -6,6 +6,7 @@ import MapPage from './pages/MapPage';
 import ReleaseBanner from './component/banner/releaseBanner';
 
 import { fontLoader } from './locale/fontLoader.ts';
+import { initTheme } from '@/platform/theme';
 import { i18nInitPromise, preloadMapFonts } from '@/locale';
 import { loadDevTools } from '@/devtools/loadDevTool';
 import { applyUrlParams, resolveInitialRegion, parseUrlState } from '@/services/routing';
@@ -28,6 +29,7 @@ import { layerEntryScope } from '@/services/map/layerEntry';
 export async function bootstrapMap(defaultView: MapView = 'map') {
     const rootElement = document.getElementById('root');
     if (!rootElement) throw new Error('Root element #root was not found');
+    initTheme();
     const root = import.meta.env.PROD ? createRoot(rootElement) : undefined;
     const banner = root && <ReleaseBanner entry={defaultView === 'layers' ? '/layer/' : '/'} />;
     root?.render(<>{banner}</>);

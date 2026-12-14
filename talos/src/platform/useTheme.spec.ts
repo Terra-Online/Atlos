@@ -14,6 +14,8 @@ afterEach(() => {
     cleanupTheme();
     html.style.removeProperty('--theme-transition-duration');
     html.style.removeProperty('--theme-transition-ease');
+    window.history.replaceState(null, '', '/');
+    localStorage.clear();
     vi.unstubAllGlobals();
     vi.useRealTimers();
 });
@@ -224,4 +226,36 @@ it('clears the active switch on an instant same-target apply and on cleanup', ()
     expect(getActiveThemeSwitch()).toBeNull();
     expect(html.hasAttribute('data-theme-switching')).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+});
+
+it('applies ?theme= overrides without modifying localStorage and falls back on invalid values', () => {
+    const { setSystem } = mockMedia({ dark: true });
+    const lightStored = '{"state":{"theme":"light"}}';
+    localStorage.setItem('ui-prefs', lightStored);
+
+    window.history.replaceState(null, '', '/?theme=dark');
+    initTheme();
+    expect(html.dataset.theme).toBe('dark');
+    setSystem(false);
+    expect(html.dataset.theme).toBe('dark');
+    expect(localStorage.getItem('ui-prefs')).toBe(lightStored);
+
+    const darkStored = '{"state":{"theme":"dark"}}';
+    localStorage.setItem('ui-prefs', darkStored);
+    window.history.replaceState(null, '', '/?theme=LIGHT');
+    initTheme();
+    expect(html.dataset.theme).toBe('light');
+    expect(localStorage.getItem('ui-prefs')).toBe(darkStored);
+
+    localStorage.setItem('ui-prefs', lightStored);
+    setSystem(true);
+    window.history.replaceState(null, '', '/?theme=auto');
+    initTheme();
+    expect(html.dataset.theme).toBe('dark');
+    expect(localStorage.getItem('ui-prefs')).toBe(lightStored);
+
+    window.history.replaceState(null, '', '/?theme=invalid');
+    initTheme();
+    expect(html.dataset.theme).toBe('light');
+    expect(localStorage.getItem('ui-prefs')).toBe(lightStored);
 });
