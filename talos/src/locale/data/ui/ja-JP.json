@@ -82,6 +82,7 @@
       "emojiPicker": "絵文字を選択",
       "spoilerHidden": "クリックしてネタバレを表示",
       "spoilerRevealed": "君のような勘のいいガキは嫌いだよ",
+      "goToHost": "{host} へ移動",
       "placeholder": "何か書いてみましょう！",
       "submit": "コメントを投稿",
       "actions": "コメントの操作",
@@ -232,6 +233,7 @@
       "viewState": "現在の表示を保存",
       "markerProgress": "マーカーの進捗を保存",
       "autoCluster": "マーカーを自動でグループ化",
+      "satelliteTheme": "衛星画像の昼夜を切り替える",
       "hideCompleted": "完了済みマーカーを非表示"
     },
     "theme": {
@@ -258,7 +260,7 @@
   },
   "guide": {
     "tip": "ガイドのヒント",
-    "welcome": "<span class=\"keyword\">Open Endfield Map</span>へようこそ。<br>このマップを初めてご利用になる方へ。問題が発生した場合は、右上の<span class=\"keyword\">ヘルプ</span>ボタンをクリックしてください。各機能について詳しくご案内します。</p>",
+    "welcome": "<span class=\"keyword\">Open Endfield Map</span>へようこそ。<br>このマップを初めてご利用になる方へ。問題が発生した場合は、右上の<span class=\"keyword\">ヘルプ</span>ボタンをクリックしてください。各機能について詳しくご案内します。",
     "sidebarToggle": "このボタンで<span class=\"keyword\">サイドバー</span>の表示と非表示を切り替えられます。<br>よく使うマーカーの絞り込みや、マーカー表示に関する設定がまとまっています。",
     "search": "<span class=\"keyword\">ゲームが対応している言語</span>でマーカーを検索し、検索結果から選択できます。",
     "filterContainer": "同じ種類のマーカーは、1つの<span class=\"keyword\">フィルター</span>にまとめられています。<br>クリックすると、その種類のマーカー一覧が開きます。",
@@ -535,6 +537,20 @@
     "redo": "やり直す",
     "scopeLabel": "表示中：{region} のみ"
   },
+  "heatmap": {
+    "title": "コミュニティヒートマップ",
+    "contribute": "自分のゲーム内の位置情報をヒートマップに提供する",
+    "contributionNote": "データ収集の開始後、この設定はアカウント内の全キャラクターに適用されます。オフにすると以降のデータは集計されません。既存の集計件数と二重集計を防ぐタグは永久に保存されます。公開されるのは集計結果のみです。",
+    "timeRange": "ヒートマップの期間",
+    "current": "現行バージョン",
+    "120d": "120日間",
+    "all": "全期間",
+    "about": "ヒートマップについて",
+    "joinContribution": "データ提供に参加",
+    "preferenceError": "位置情報の提供設定を読み込めませんでした。",
+    "saveError": "変更を確認できませんでした。再読み込みして確認してください。",
+    "preferenceChanged": "別の場所で提供設定が変更されました。もう一度お試しください。"
+  },
   "common": {
     "close": "閉じる",
     "skip": "スキップ",
@@ -557,7 +573,8 @@
   },
   "announcement": {
     "title": "サイトからのお知らせ",
-    "empty": "現在、お知らせはありません"
+    "empty": "現在、お知らせはありません",
+    "loadFailed": "お知らせを読み込めませんでした。もう一度お試しください。"
   },
   "meta": {
     "title": "終末地マップ集",

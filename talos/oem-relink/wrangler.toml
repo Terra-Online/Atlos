@@ -3,6 +3,12 @@ main = "src/index.ts"
 compatibility_date = "2026-03-22"
 workers_dev = true
 
+[assets]
+directory = "./assets"
+binding = "ASSETS"
+# Check the host before serving images shared by the domain cards.
+run_worker_first = true
+
 [[r2_buckets]]
 binding = "OEA_PACKAGES"
 bucket_name = "opendfieldmap-package"

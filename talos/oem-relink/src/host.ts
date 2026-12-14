@@ -34,7 +34,7 @@ export const CDN_PREFIXES = {
     },
 } as const;
 
-const ROOT_SHORT_DOMAIN = 'oem.re';
+export const ROOT_SHORT_DOMAIN = 'oem.re';
 
 // Whitelist table: add new subdomains here only.
 // '@' means the root short domain itself (oem.re).
@@ -52,6 +52,10 @@ const SUBDOMAIN_WHITELIST: Record<string, HostRule> = {
         mode: 'org',
         description: 'blog always redirects to org',
         preserveSubdomain: true,
+    },
+    intel: {
+        mode: 'geo',
+        description: 'intel archive entry uses geo redirect',
     },
     layer: {
         mode: 'geo',

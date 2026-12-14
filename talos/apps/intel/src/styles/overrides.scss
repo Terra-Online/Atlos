@@ -41,7 +41,7 @@
     position: absolute;
     z-index: 180;
     right: 0;
-    bottom: 3.25rem;
+    bottom: var(--drawer-bottom);
     left: 0;
     height: 0;
     pointer-events: none;
@@ -49,10 +49,6 @@
 
     [class*='triggerContainer'] {
       bottom: 0.5rem;
-    }
-
-    html:not(:lang(zh-CN), :lang(zh-HK)) & {
-      bottom: 1.75rem;
     }
   }
 }

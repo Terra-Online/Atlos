@@ -37,7 +37,7 @@ const tasks = {
             'src/services/routing/pointToken.ts',
         ],
         outputs: [
-            'oem-relink/src/seo-preview.generated.ts',
+            'oem-relink/src/seo-preview-shards.generated.ts',
             'oem-relink/src/region-catalog.generated.ts',
         ],
     },

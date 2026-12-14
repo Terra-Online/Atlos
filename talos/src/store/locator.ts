@@ -46,6 +46,7 @@ interface LocatorState {
     pendingPlanarFocus: PlanarFocus | null;
     bannerKey: string | null;
     bindReq: number;
+    configReq: number;
     authOpen: boolean;
     setViewMode: (mode: LocatorViewMode) => void;
     setLastPosition: (position: LocatorPosition | null, mode?: LocatorViewMode) => void;
@@ -55,6 +56,8 @@ interface LocatorState {
     clearBanner: () => void;
     reqBind: () => void;
     consumeBindReq: () => boolean;
+    reqConfig: () => void;
+    consumeConfigReq: () => boolean;
     openAuth: () => void;
     closeAuth: () => void;
 }
@@ -74,6 +77,7 @@ export const useLocatorStore = create<LocatorState>((set, get) => ({
     suspension: null,
     bannerKey: null,
     bindReq: 0,
+    configReq: 0,
     authOpen: false,
     setViewMode: (viewMode) => set((state) => viewMode === 'off'
         ? { viewMode, ...clearedPosition }
@@ -94,6 +98,12 @@ export const useLocatorStore = create<LocatorState>((set, get) => ({
     consumeBindReq: () => {
         if (get().bindReq === 0) return false;
         set({ bindReq: 0 });
+        return true;
+    },
+    reqConfig: () => set((state) => ({ configReq: state.configReq + 1 })),
+    consumeConfigReq: () => {
+        if (get().configReq === 0) return false;
+        set({ configReq: 0 });
         return true;
     },
     openAuth: () => set({ authOpen: true }),

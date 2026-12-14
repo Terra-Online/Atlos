@@ -24,19 +24,18 @@ export function planarAssetsPlugin(base, siteUrl) {
                 if (!siteUrl) return [metadata];
                 // Plain home/satellite visits can start the renderer alongside the shell.
                 // The router resolves query links, alternate hosts and restored entries.
-                return [metadata, { tag: 'script', injectTo: 'head', children: `
-                    if (location.origin === ${JSON.stringify(new URL(siteUrl).origin)} &&
-                        (location.pathname === '/' || location.pathname === '/satellite/') &&
-                        !location.search && !history.state?.atlosMap) {
-                        for (const url of ${JSON.stringify(urls)}) {
-                            const link = document.createElement('link');
-                            link.rel = url.endsWith('.css') ? 'preload' : 'modulepreload';
-                            if (link.rel === 'preload') link.as = 'style';
-                            link.crossOrigin = '';
-                            link.href = url;
-                            document.head.append(link);
-                        }
-                    }` }];
+                // Emit compact JS so CDN whitespace folding preserves the verified bytes.
+                const children = [
+                    `if(location.origin===${JSON.stringify(new URL(siteUrl).origin)}&&`,
+                    "(location.pathname==='/'||location.pathname==='/satellite/')&&",
+                    '!location.search&&!history.state?.atlosMap){',
+                    `for(const url of ${JSON.stringify(urls)}){`,
+                    "const link=document.createElement('link');",
+                    "link.rel=url.endsWith('.css')?'preload':'modulepreload';",
+                    "if(link.rel==='preload')link.as='style';",
+                    "link.crossOrigin='';link.href=url;document.head.append(link);}}",
+                ].join('');
+                return [metadata, { tag: 'script', injectTo: 'head', children }];
             },
         },
     };

@@ -47,6 +47,7 @@ import AnnouncementIcon from '@/assets/logos/announce.svg?react';
 import { useAnnouncementFlow } from '@/pages/uiOverlay/useAnnFlow';
 import { shouldSuppressInitialAutoOverlays } from '@/services/routing';
 import ScopeIndicator from '@/pages/scopeIndicator/ScopeIndicator';
+import HeatmapControls from '@/pages/heatmap/HeatmapControls';
 import type { MapScope, MapView } from '@/services/routing/mapView';
 
 const loadAnnouncement = withModuleRecovery(() => import('@/pages/announcement/announcement'));
@@ -65,6 +66,7 @@ interface UIOverlayProps {
     onSelectView?: (view: MapView, scope: MapScope) => void;
     onPrepareLayers?: () => void;
     zoom?: ZoomMap;
+    heatmapControls?: Omit<React.ComponentProps<typeof HeatmapControls>, 'visible' | 'mobile'>;
 }
 
 const UIOverlay: React.FC<UIOverlayProps> = ({
@@ -81,6 +83,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     onSelectView,
     onPrepareLayers,
     zoom,
+    heatmapControls,
 }) => {
     const t = useTranslateUI();
     const locale = useLocale();
@@ -291,6 +294,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                             <LayerSwitch isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
                         </>}
                         <LocatorButton variant="desktop" isSidebarOpen={layoutSidebarOpen} />
+                        {heatmapControls && <HeatmapControls visible={visible} {...heatmapControls} />}
                     </div>
                 )}
                 {mobileLayout && (
@@ -300,6 +304,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                             <RegionContainer isSidebarOpen={false} onSelectView={onSelectView} />
                             <LayerSwitch isSidebarOpen={false} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
                         </>}
+                        {heatmapControls && <HeatmapControls visible={visible} mobile {...heatmapControls} />}
                     </div>
                 )}
                 {mobileLayout && <LocatorButton variant="mobile" />}

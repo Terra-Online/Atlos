@@ -1,4 +1,5 @@
 import portalStyles from '../portal/portalButton.module.scss';
+import { worldLabels } from '../worldCanvas/worldLabels';
 import { cloneElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import classNames from 'classnames';
 import { SquareButton } from '@/component/button/button';
@@ -100,6 +101,7 @@ export function LayersCanvas({ compact, region, arrival, pointId, navigation, lo
         active?.map.invalidate();
     }, [compact]);
     const locale = useLocale();
+    const [, , , , retryLabel, , loadFailed] = worldLabels[locale];
     const tGame = useTranslateGame();
     const tUI = useTranslateUI();
     const portalText = useCallback((portal: Portal) =>
@@ -796,8 +798,8 @@ export function LayersCanvas({ compact, region, arrival, pointId, navigation, lo
                     </span>)}
                 </div>
                 {(!region || problem) && <div className={styles.status} role={problem ? 'alert' : 'status'}>
-                    {problem ?? tUI('common.loading')}
-                    {error && <SquareButton onClick={retry}>{locale.startsWith('zh-') ? '重试' : 'Retry'}</SquareButton>}
+                    {problem ? loadFailed : tUI('common.loading')}
+                    {error && <SquareButton onClick={retry}>{retryLabel}</SquareButton>}
                 </div>}
             </div>
         </div>

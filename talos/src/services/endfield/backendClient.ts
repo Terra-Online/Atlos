@@ -1,3 +1,4 @@
+import { requestSessionRevalidation } from '@/services/auth/sessionEvents';
 import { getAuthBase } from '@/services/http/authRuntime';
 import { requestJson as requestHttpJson } from '@/services/http/request';
 import type { PositionResponse } from './types';
@@ -162,6 +163,11 @@ const sameScope = (left: Scope, right: Scope): boolean =>
     sameSession(left, right) && left.revision === right.revision;
 const isCurrent = (scope: Scope): boolean => sameScope(scope, currentScope());
 
+// The browser can send a cookie replaced by another tab. Keep the tab's
+// expected owner out of request URLs, including the socket upgrade URL.
+const bindingOwnerHeaders = (uid = currentScope().uid): HeadersInit | undefined =>
+    uid === null ? undefined : { 'x-oem-expected-uid': uid };
+
 export class EFBackendError extends Error {
     readonly status: number;
     readonly code: string;
@@ -179,6 +185,9 @@ export class EFBackendError extends Error {
 export const isEFSessionError = (error: unknown): boolean =>
     error instanceof EFBackendError && error.status === 401 && (error.code === 'SESSION_REQUIRED' || error.code === 'TOKEN_EXPIRED');
 
+export const isEFAccountMismatch = (error: unknown): boolean =>
+    error instanceof EFBackendError && error.status === 409 && error.code === 'ENDFIELD_BINDING_ACCOUNT_MISMATCH';
+
 const readApiError = async (response: Response): Promise<EFBackendError> => {
     try {
         const payload = await response.json() as ApiErrorPayload & { error?: { details?: unknown } };
@@ -189,11 +198,13 @@ const readApiError = async (response: Response): Promise<EFBackendError> => {
             ?? (payload.error?.upstreamCode !== undefined || payload.error?.upstreamMessage !== undefined ? payload.error : undefined)
             ?? (payload.upstreamCode !== undefined || payload.upstreamMessage !== undefined ? payload : undefined)
             ?? payload.error;
-        return new EFBackendError(message, {
+        const error = new EFBackendError(message, {
             status: response.status,
             code,
             details,
         });
+        if (isEFAccountMismatch(error)) requestSessionRevalidation();
+        return error;
     } catch {
         return new EFBackendError(`HTTP ${response.status}`, {
             status: response.status,
@@ -210,7 +221,7 @@ export const getEFBindingStatus = (): Promise<{ binding: EFBindingSummary }> =>
     getEFBindingStatusCached();
 
 export const getEFBindingStatusFresh = (signal?: AbortSignal): Promise<EFBindingStatusResponse> =>
-    requestJson(BINDING_API_BASE, '/status', { signal, cache: 'no-store' });
+    requestJson(BINDING_API_BASE, '/status', { signal, cache: 'no-store', headers: bindingOwnerHeaders() });
 
 const clearBindingStatusMemoryCache = (): Scope => {
     bindingStatusMemoryCache = null;
@@ -241,7 +252,9 @@ function getEFBindingStatusCached(): Promise<EFBindingStatusResponse> {
         return bindingStatusInFlight.promise;
     }
 
-    const pending: Pending = { scope, promise: requestJson<EFBindingStatusResponse>(BINDING_API_BASE, '/status')
+    const pending: Pending = { scope, promise: requestJson<EFBindingStatusResponse>(BINDING_API_BASE, '/status', {
+        headers: bindingOwnerHeaders(scope.uid),
+    })
         .then((value) => {
             if (isCurrent(scope) && bindingStatusInFlight === pending) {
                 bindingStatusMemoryCache = { scope, expiresAt: Date.now() + BINDING_STATUS_MEMORY_TTL_MS, value };
@@ -287,16 +300,24 @@ export const refreshEFRoles = (input: { accountId?: string } = {}, signal?: Abor
 export const switchEFRole = (input: EFSwitchRoleInput, signal?: AbortSignal): Promise<EFSwitchRoleResponse> =>
     mutateBinding('/switch-role', input, signal);
 
-export const exchangeEFToken = (provider: EFProvider, token: string): Promise<{ flowId: string; roles: EFRoleOption[] }> =>
-    requestJson(BINDING_API_BASE, '/exchange-token', {
+export const exchangeEFToken = async (
+    provider: EFProvider, token: string, expectedUid: string,
+): Promise<{ flowId: string; roles: EFRoleOption[] }> => {
+    if (!expectedUid) throw new Error('Missing binding owner');
+    return requestJson(BINDING_API_BASE, '/exchange-token', {
         method: 'POST',
-        body: JSON.stringify({ provider, token }),
+        body: JSON.stringify({ provider, token, expectedUid }),
     });
+};
 
 type BindingMutationResponse = { ok: true; binding: EFBindingSummary };
 
-export const bindEFRole = (flowId: string, role: { serverId: number; roleId: string }): Promise<BindingMutationResponse> =>
-    mutateBinding('/bind-role', { flowId, serverId: role.serverId, roleId: role.roleId }, undefined, false);
+export const bindEFRole = async (
+    flowId: string, role: { serverId: number; roleId: string }, expectedUid: string,
+): Promise<BindingMutationResponse> => {
+    if (!expectedUid) throw new Error('Missing binding owner');
+    return mutateBinding('/bind-role', { flowId, serverId: role.serverId, roleId: role.roleId, expectedUid }, undefined, false);
+};
 
 export const disableEFBinding = (): Promise<BindingMutationResponse> => mutateBinding('/disable', {}, undefined, false);
 
@@ -311,13 +332,29 @@ export const agreePolicy = (role?: { roleId?: string; serverId?: number | string
         }),
     });
 
-export const getHeatmapPreference = (signal?: AbortSignal): Promise<HeatmapPreference> =>
-    requestJson(LOCATOR_API_BASE, '/heatmap-preference', { signal, cache: 'no-store' });
+export const getHeatmapPreference = async (expectedUid: string, signal?: AbortSignal): Promise<HeatmapPreference> => {
+    const value = await requestJson<HeatmapPreference & { uid?: string }>(
+        LOCATOR_API_BASE, '/heatmap-preference?includeUid=1', { signal, cache: 'no-store' },
+    );
+    // Another tab can replace the session cookie without updating this tab's store.
+    if (!value?.uid || value.uid !== expectedUid) {
+        requestSessionRevalidation();
+        throw new Error('Unverified heatmap preference owner');
+    }
+    return value;
+};
 
-export const setHeatmapPreference = (enabled: boolean, revision: number): Promise<HeatmapPreference> =>
-    requestJson(LOCATOR_API_BASE, '/heatmap-preference', {
-        method: 'PUT', body: JSON.stringify({ enabled, revision }), keepalive: true,
-    });
+export const setHeatmapPreference = async (enabled: boolean, revision: number, expectedUid: string): Promise<HeatmapPreference> => {
+    if (!expectedUid) throw new Error('Missing heatmap preference owner');
+    try {
+        return await requestJson<HeatmapPreference>(LOCATOR_API_BASE, '/heatmap-preference', {
+            method: 'PUT', body: JSON.stringify({ enabled, revision, expectedUid }), keepalive: true,
+        });
+    } catch (error) {
+        if (error instanceof EFBackendError && error.code === 'HEATMAP_ACCOUNT_MISMATCH') requestSessionRevalidation();
+        throw error;
+    }
+};
 
 export const getEFPosition = (options: {
     includeBinding?: boolean;
@@ -331,7 +368,7 @@ export const getEFPosition = (options: {
     if (isBindingVersion(options.expectedBindingVersion)) search.set('expectedBindingVersion', String(options.expectedBindingVersion));
     const query = search.toString();
     const path = query ? `/position?${query}` : '/position';
-    return requestJson(LOCATOR_API_BASE, path, { signal: options.signal });
+    return requestJson(LOCATOR_API_BASE, path, { signal: options.signal, headers: bindingOwnerHeaders() });
 };
 
 export const getEFOfficialMarks = (options: { expectedVersion?: number; signal?: AbortSignal } = {}): Promise<EFOfficialMarksResponse> => {
