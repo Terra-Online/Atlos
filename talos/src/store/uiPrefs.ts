@@ -208,7 +208,7 @@ export const useUiPrefsStore = create<IUiPrefsStore>()(
       setPrefsAutoClusterEnabled: (value) => set({ prefsAutoClusterEnabled: value }),
       prefsHideCompletedMarkers: false,
       setPrefsHideCompletedMarkers: (value) => set({ prefsHideCompletedMarkers: value }),
-      prefsSatelliteTheme: false,
+      prefsSatelliteTheme: true,
       setPrefsSatelliteTheme: (value) => set({ prefsSatelliteTheme: value }),
 
       // Performance Mode (default: true - performance mode enabled)

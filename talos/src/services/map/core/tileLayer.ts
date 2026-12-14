@@ -32,7 +32,9 @@ class SatelliteLayer extends SmoothTileLayer {
             const next = isNightSatellite();
             if (night === next) return;
             night = next;
-            this.redraw();
+            // Leaflet redraw() uses the fractional camera zoom as a tile key.
+            // Reattach only this grid so Leaflet selects its integer native level.
+            this.removeFrom(map).addTo(map);
         };
         const stopTheme = subscribeTheme(refresh);
         const stopPrefs = useUiPrefsStore.subscribe((state, previous) => {

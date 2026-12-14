@@ -232,7 +232,7 @@
       "viewState": "Vista do mapa",
       "markerProgress": "Marcadores & progresso",
       "autoCluster": "Auto-cluster",
-      "satelliteTheme": "Alternar imagens de satélite diurnas e noturnas",
+      "satelliteTheme": "Satélite dia/noite",
       "hideCompleted": "Ocultar pontos concluídos"
     },
     "theme": {

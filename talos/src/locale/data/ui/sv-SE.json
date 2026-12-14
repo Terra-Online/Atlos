@@ -232,7 +232,7 @@
       "viewState": "Behåll kartvy",
       "markerProgress": "Behåll markörer & framsteg",
       "autoCluster": "Auto-klustring",
-      "satelliteTheme": "Växla mellan satellitbilder för dag och natt",
+      "satelliteTheme": "Satellit dag/natt",
       "hideCompleted": "Dölj slutförda punkter"
     },
     "theme": {

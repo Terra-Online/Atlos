@@ -232,7 +232,7 @@
       "viewState": "Tampilan peta",
       "markerProgress": "Marker & progres",
       "autoCluster": "Auto-cluster",
-      "satelliteTheme": "Ganti citra satelit siang dan malam",
+      "satelliteTheme": "Satelit siang/malam",
       "hideCompleted": "Sembunyikan titik selesai"
     },
     "theme": {

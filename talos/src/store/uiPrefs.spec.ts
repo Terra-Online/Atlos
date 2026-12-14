@@ -14,11 +14,11 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-it('keeps daytime satellite imagery for existing installs until the user opts in', async () => {
+it('follows the theme by default and remembers a daytime-only choice', async () => {
     const prefs = await loadPrefs(1440, { version: 1, state: { theme: 'dark' } });
-    expect(prefs.prefsSatelliteTheme).toBe(false);
-    prefs.setPrefsSatelliteTheme(true);
-    expect((await loadPrefs(1440)).prefsSatelliteTheme).toBe(true);
+    expect(prefs.prefsSatelliteTheme).toBe(true);
+    prefs.setPrefsSatelliteTheme(false);
+    expect((await loadPrefs(1440)).prefsSatelliteTheme).toBe(false);
 });
 
 it.each([

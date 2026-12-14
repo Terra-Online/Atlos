@@ -232,7 +232,7 @@
       "viewState": "Вид карты",
       "markerProgress": "Метки и прогресс",
       "autoCluster": "Автокластер",
-      "satelliteTheme": "Менять дневной и ночной вид со спутника",
+      "satelliteTheme": "Спутник день/ночь",
       "hideCompleted": "Скрыть завершённые точки"
     },
     "theme": {
