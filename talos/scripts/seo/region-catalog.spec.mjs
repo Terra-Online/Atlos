@@ -29,8 +29,11 @@ test('catalog covers the four regions and their subregions', async () => {
   assert.equal(wuling.title, 'Wuling Map - Open Endfield Map');
   assert.equal(oldDam.name, 'Old Dam');
   assert.equal(oldDam.title, 'Old Dam - Wuling - Open Endfield Map');
-  assert.equal(oldDam.image, 'sub-WL_11.jpg');
-  assert.equal(wuling.image, 'region-WL.jpg');
+  assert.equal(oldDam.image.split('?')[0], 'sub-WL_11.jpg');
+  assert.equal(wuling.image.split('?')[0], 'region-WL.jpg');
+  assert.equal(oldDam.views.layer.image.split('?')[0], 'layer-sub-WL_11.jpg');
+  assert.equal(wuling.views.satellite.image.split('?')[0], 'satellite-region-WL.jpg');
+  assert.match(oldDam.views.layer.title, /Old Dam.*Layers/);
 
   const etchspace = catalogs.en.find((region) => region.code === 'ES');
   assert.equal(etchspace.subregions[0].name, "Valley's Aberrants");
@@ -38,8 +41,9 @@ test('catalog covers the four regions and their subregions', async () => {
   assert.equal(catalogs.zh.find((region) => region.code === 'DJ').name, 'O.M.V.帝江号');
   for (const catalog of [catalogs.en, catalogs.zh]) {
     const ship = catalog.find((region) => region.code === 'DJ');
-    assert.equal(ship.subregions[0].title, ship.title);
-    assert.equal(ship.subregions[0].description, ship.description);
+    assert.equal(ship.subregions[0].title.split(ship.name).length, 2);
+    assert.notEqual(ship.subregions[0].description, ship.description);
+    assert.equal(catalog.find((region) => region.code === 'ES').views.satellite, undefined);
   }
 
   const serialized = JSON.stringify(catalogs);

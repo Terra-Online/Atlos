@@ -19,7 +19,9 @@ function jsonLd(region, pageUrl, siteUrl) {
       '@type': 'BreadcrumbList',
       itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'Open Endfield Map', item: `${siteUrl}/` },
-        { '@type': 'ListItem', position: 2, name: region.name, item: pageUrl },
+        ...(region.parent ? [{ '@type': 'ListItem', position: 2, name: region.parent.name,
+          item: siteUrl + regionPagePath(region.parent.code) }] : []),
+        { '@type': 'ListItem', position: region.parent ? 3 : 2, name: region.name, item: pageUrl },
       ],
     },
   };
@@ -34,10 +36,10 @@ function summary(region, regions, siteUrl, includeIntel) {
     : '';
   const areas = region.subregions.map((sub) => {
     const japanese = alternate(sub, 'span');
-    return `<li>${html(sub.name)}${japanese ? ` (${japanese})` : ''}</li>`;
+    return `<li><a href="${regionPagePath(sub.id)}">${html(sub.name)}</a>${japanese ? ` (${japanese})` : ''}</li>`;
   }).join('');
   const siblings = regions
-    .filter((entry) => entry.code !== region.code)
+    .filter((entry) => !entry.parent && entry.code !== (region.parent?.code ?? region.code))
     .map((entry) => `<a href="${html(siteUrl + regionPagePath(entry.code))}">${html(entry.name)}</a>`)
     .join(' · ');
   const intel = includeIntel ? `<span data-region-intel> · <a href="${html(`${siteUrl}/intel/`)}">${isChinese ? '档案' : 'Intel Archive'}</a></span>` : '';
@@ -45,8 +47,8 @@ function summary(region, regions, siteUrl, includeIntel) {
   return `<h1>${html(heading)}</h1>
 <p>${html(region.description)}</p>
 ${alternate(region, 'p')}
-<h2>${isChinese ? '分区' : 'Areas'}</h2>
-<ul>${areas}</ul>
+${region.parent ? `<p><a href="${regionPagePath(region.parent.code)}">${html(region.parent.name)}</a></p>`
+    : `<h2>${isChinese ? '分区' : 'Areas'}</h2><ul>${areas}</ul>`}
 <nav><a href="#root">${isChinese ? '返回地图' : 'Back to map'}</a> · <a href="${html(`${siteUrl}/`)}">Open Endfield Map</a>${intel}${siblings ? ` · ${siblings}` : ''}</nav>`;
 }
 
@@ -81,12 +83,15 @@ export async function writeRegionPages(outDir, regions, options) {
   }
   // The source template is not a built document. Wait for the Vite shell.
   if (!shell || shell.includes('<%')) return [];
-  for (const region of regions) {
+  const pages = regions.flatMap((parent) => [parent, ...parent.subregions.map((sub) => ({
+    ...sub, code: sub.id, parent, subregions: [],
+  }))]);
+  for (const region of pages) {
     const directory = path.join(outDir, regionPagePath(region.code).slice(1));
     await mkdir(directory, { recursive: true });
     await writeFile(path.join(directory, 'index.html'), buildRegionPage(shell, region, {
-      ...options, regions,
+      ...options, regions: pages,
     }));
   }
-  return regions;
+  return pages;
 }

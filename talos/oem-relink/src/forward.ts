@@ -488,10 +488,11 @@ export const handleForwardRequest = async (
             requestUrl,
             target.origin,
         );
-        const regionPreview = pointPreview || domainPreview
+        const regionPreview = pointPreview
             ? null
             : resolveRegionPreviewForTarget(redirectUrl, target.origin);
-        const preview = pointPreview ?? domainPreview ?? regionPreview ?? {
+        if (regionPreview && domainPreview) regionPreview.url = domainPreview.url;
+        const preview = pointPreview ?? regionPreview ?? domainPreview ?? {
             title: MAP_TITLE,
             description: MAP_DESCRIPTION,
             url: redirectUrl,
@@ -505,7 +506,7 @@ export const handleForwardRequest = async (
             'x-oem-relink-mode': mode,
             'x-oem-relink-point-preview': pointPreview ? '1' : '0',
             'x-oem-relink-region-preview': regionPreview ? '1' : '0',
-        }, domainPreview !== null && !pointPreview);
+        }, domainPreview !== null && !pointPreview && !regionPreview);
     }
 
     return new Response(null, {

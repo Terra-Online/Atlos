@@ -164,6 +164,10 @@ describe('region share cards', () => {
         const planned = planRegionRequest(dirty, catalogs, pages);
         expect(planned.redirect).toBeNull();
         expect(planned.card).toMatchObject({ kind: 'subregion', canonicalPath: '/r/WL/' });
+        const published = [...pages, 'WL_11'];
+        expect(planRegionRequest(dirty, catalogs, published).card?.canonicalPath).toBe('/r/WL_11/');
+        expect(planRegionRequest(new URL('https://opendfieldmap.org/r/WL_11/'), catalogs, published))
+            .toEqual({ redirect: null, notFound: false, card: null });
         const html = applyRegionRewrite(shell, shareRewrite(dirty, planned.card!));
         expect(html).toContain('rel="canonical" href="https://opendfieldmap.org/r/WL/"');
         expect(html).toContain('name="robots" content="noindex, follow"');

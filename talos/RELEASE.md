@@ -185,13 +185,17 @@ empty-directory deletion protection and full verification options remain in
 the transport scripts. Worker commands never publish a site; builds never
 publish a Worker.
 
-Region covers use a shared optional source under `../seo-og/regions/`.
-Place a finished 1200×630 JPEG there using the catalog filename, for example
-`region-VL.jpg` or `sub-WL_11.jpg`. Both targets copy it unchanged. Run
-`pnpm og --target all` to rebuild. Without a source file the build renders a
-map crop with the target's localized branding. Titles and descriptions remain
-localized independently. Edit the source covers, never the generated copies
-in `oss/` and `r2/`.
+Place finished bilingual 1200×630 JPEGs under `../seo-og/regions/{main,layer,satellite}/`.
+Each directory takes four regional and twenty area covers, such as
+`region-VL.jpg` and `sub-WL_11.jpg`. Both targets copy the same artwork unchanged.
+The build checks the mode-specific file, a legacy shared file directly under
+`regions/`, and then the parent region's cover in the same mode for an area.
+Missing artwork gets a localized map crop. Satellite links without satellite
+coverage use the main map card. Day and night share one satellite cover.
+Run `pnpm og --target all` to rebuild images. Rebuild both sites and relink
+after changing covers to propagate the image digest in the preview URLs.
+The generated `oss/` and `r2/` directories use flat filenames with a
+`layer-` or `satellite-` prefix for alternate views.
 
 ## Offline packages
 
@@ -284,6 +288,12 @@ transport implementations remain directly callable for focused maintenance.
 
 ## Region share links
 
+Production publishes four regions and twenty areas at stable paths such as
+`/r/WL/` and `/r/WL_11/`. Each page has a self-canonical link and appears
+once in the sitemap. Parameterized views such as `/layer/?r=WL&s=WL_11`
+carry their own preview and canonicalize to the corresponding map page.
+The standard sitemap has 26 URLs including the homepage and Intel.
+
 The ORG Pages package reads the region catalog shipped with the site artifact.
 Legacy artifacts without that catalog keep their original navigation.
 Beta region previews carry text and `noindex` without image metadata.
@@ -292,7 +302,10 @@ CN production builds include prerendered share HTML under `seo/region-shares/`.
 To enable it on the origin, install `config/nginx/atlos-region-seo.conf` in
 `/etc/nginx/conf.d/`, and the other two files from that directory in
 `/etc/nginx/snippets/`. Include `snippets/atlos-region-locations.conf` in the
-HTTPS map and satellite server blocks. The exact entry locations work alongside
+HTTPS map and satellite server blocks. When the satellite host already redirects
+`/` to `/satellite/`, keep that redirect and omit the conflicting exact root
+location from its snippet. Update both snippets for the new subregion paths.
+The exact entry locations work alongside
 the existing asset and SEO point locations. Run `nginx -t` before reloading.
 Verify through the CN CDN that the query parameters reach the origin and that
 distinct region and subregion URLs receive their corresponding HTML. Legacy

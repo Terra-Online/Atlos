@@ -1,4 +1,4 @@
-import { REGION_CODE_REVERSE } from './protocol';
+import { REGION_CODE_REVERSE, SUBREGION_TO_REGION_MAP } from './protocol';
 import { readRegionRouteCode } from './regionRoutes.js';
 
 export const POINT_TOKEN_PATTERN = /^[0-9a-zA-Z]{7}$/;
@@ -7,7 +7,8 @@ export const POINT_TOKEN_PATTERN = /^[0-9a-zA-Z]{7}$/;
 // point-token route. The code is the public region id, not a point token.
 export const readRegionPageCode = (pathname: string): string | null => {
     const code = readRegionRouteCode(pathname);
-    return code && Object.prototype.hasOwnProperty.call(REGION_CODE_REVERSE, code) ? code : null;
+    return code && (Object.prototype.hasOwnProperty.call(REGION_CODE_REVERSE, code)
+        || Object.prototype.hasOwnProperty.call(SUBREGION_TO_REGION_MAP, code)) ? code : null;
 };
 
 export const getPathPointToken = (pathname: string): string | null => {

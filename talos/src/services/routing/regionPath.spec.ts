@@ -3,6 +3,22 @@ import { getPathPointToken, readRegionPageCode } from './path';
 import { parseUrlState } from './parse';
 import { generateShareUrl } from './share';
 import useRegion from '@/store/region';
+import { readRegionPathScope, restoreMapEntry, writeMapHistory } from './mapView';
+
+it('keeps an indexed area on reload and overrides a different saved area', () => {
+    const location = { pathname: '/r/WL_11/', search: '' };
+    const scope = { regionKey: 'Wuling', subregionKey: 'WL_11' };
+    expect(parseUrlState(location)).toMatchObject({ ...scope, regionFromPath: true });
+    expect(readRegionPathScope('/r/WL_99/')).toBeUndefined();
+    expect(restoreMapEntry(location, { atlosMap: { view: 'map', scope: { ...scope, subregionKey: 'WL_2' } } }).explicit).toEqual(scope);
+    window.history.replaceState(null, '', location.pathname);
+    try {
+        writeMapHistory('map', scope);
+        expect(window.location.pathname).toBe(location.pathname);
+    } finally {
+        window.history.replaceState(null, '', '/');
+    }
+});
 
 it('does not treat a region page as a point token', () => {
     expect(readRegionPageCode('/r/WL/')).toBe('WL');

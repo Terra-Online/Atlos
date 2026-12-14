@@ -2,11 +2,11 @@ import path from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { enqueueSeoOgPublishChanges } from '../seo-og-publish-queue.js';
 import {
-  deployChannel, IMAGE_HEIGHT, IMAGE_WIDTH, ROOT, SEO_REGION_OG_STATE_FILE, SEO_STATE_VERSION, seoOgOutputDir,
+  deployChannel, IMAGE_HEIGHT, IMAGE_WIDTH, SEO_REGION_OG_STATE_FILE, SEO_STATE_VERSION, seoOgOutputDir,
   shouldBuildImagesOnly, shouldBuildPointImages, shouldForceAllImages, shouldForceImages,
   shouldGenerateImages, shouldRefreshOgStateOnly,
 } from './config.mjs';
-import { loadRegionSource, overviewPlacements } from './region-catalog.mjs';
+import { coverFilename, coverModes, loadRegionSource, overviewPlacements, readCover } from './region-catalog.mjs';
 import { pathExists } from './io.mjs';
 import { jpegDigest } from './jpeg.mjs';
 import { buildOverviewSignature, generateOverviewImage } from './og.mjs';
@@ -14,21 +14,12 @@ import { loadBuildState, pruneStaleFiles, writeBuildState } from './state.mjs';
 
 // One finished cover can serve both locales. Only generated output enters
 // the publication queue, so rebuilding or pruning cannot modify the originals.
-async function readCover(image) {
-  const file = path.resolve(ROOT, '../seo-og/regions', image);
-  let bytes;
-  try {
-    bytes = await readFile(file);
-  } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
+async function validateCover(bytes, file) {
   const { default: sharp } = await import('sharp');
   const { format, width, height } = await sharp(bytes).metadata();
   if (format !== 'jpeg' || width !== IMAGE_WIDTH || height !== IMAGE_HEIGHT) {
     throw new Error(`Expected a ${IMAGE_WIDTH}×${IMAGE_HEIGHT} JPEG at ${file}`);
   }
-  return bytes;
 }
 
 export async function syncRegionOverviews(sharedFingerprints) {
@@ -38,13 +29,17 @@ export async function syncRegionOverviews(sharedFingerprints) {
   if (!rendering) return;
 
   const { catalogs, regionMap, areas } = await loadRegionSource();
-  const placements = overviewPlacements(catalogs.en, regionMap, areas);
+  const placements = overviewPlacements(catalogs.en, regionMap, areas).flatMap((base) =>
+    coverModes.map((mode) => ({
+      ...base, mode, original: base.image, baseId: base.id,
+      id: coverFilename(mode, base.id), image: coverFilename(mode, base.image),
+    })));
   const previous = await loadBuildState(SEO_REGION_OG_STATE_FILE);
   const next = { version: SEO_STATE_VERSION, entries: {} };
   const uploadIds = [];
   for (const placement of placements) {
     const point = {
-      id: placement.id,
+      id: placement.baseId,
       regionKey: placement.regionKey,
       region: regionMap[placement.regionKey],
       marker: { pos: placement.center, tier: 0 },
@@ -52,7 +47,8 @@ export async function syncRegionOverviews(sharedFingerprints) {
       overview: true,
       ogImagePath: path.join(seoOgOutputDir, placement.image),
     };
-    const cover = await readCover(placement.image);
+    const cover = await readCover(placement.mode, placement.original);
+    if (cover) await validateCover(cover, `${placement.mode}/${placement.original}`);
     const signature = cover ? 'cover:' + jpegDigest(cover) : await buildOverviewSignature(point, sharedFingerprints);
     const prior = previous.entries?.[placement.id];
     const exists = await pathExists(point.ogImagePath);

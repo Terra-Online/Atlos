@@ -113,7 +113,7 @@ export function localBuildCache(runner, options, target, dir) {
     const sources = () => {
         const files = fs.readdirSync(root, { withFileTypes: true })
             .filter((entry) => !entry.isDirectory()).map((entry) => entry.name).sort();
-        return scan(root, [...files, ...sourceDirs, '.cache/font-shards/v1'], 'sources');
+        return scan(root, [...files, ...sourceDirs, '../seo-og/regions', '.cache/font-shards/v1'], 'sources');
     };
     // Forced point generation still reads the previous token set when pruning
     // obsolete public pages, then rewrites this state as a build side effect.

@@ -53,7 +53,19 @@ describe('oem-relink worker routes', () => {
         const query = await worker.fetch(new Request('https://layer.oem.re/?r=WL', { headers }));
         const queryHtml = await query.text();
         expect(queryHtml).toContain('property="og:url" content="https://layer.oem.re/?r=WL"');
-        expect(queryHtml).toContain('property="og:image" content="https://oem.re/og/domain-v1/layer-en.jpg"');
+        expect(queryHtml).toContain('/seo/og/oss/layer-region-WL.jpg');
+        expect(queryHtml).toContain('武陵分层地图');
+        for (const [path, image] of [
+            ['satellite.oem.re/?r=WL&s=WL_11&theme=dark', 'satellite-sub-WL_11'],
+            ['oem.re/layer/?s=VL_1', 'layer-sub-VL_1'],
+            ['oem.re/r/WL_11/', 'sub-WL_11'],
+            ['oem.re/r/VL/', 'region-VL'],
+            ['satellite.oem.re/?r=ES', 'region-ES'],
+            ['layer.oem.re/?x=0000Vuq&r=WL', '0000Vuq'],
+        ]) {
+            const preview = await worker.fetch(new Request(`https://${path}`, { headers }));
+            expect(await preview.text()).toContain(`/seo/og/oss/${image}.jpg`);
+        }
         for (const url of ['https://oem.re/satellite/?theme=dark', 'https://satellite.oem.re/?theme=dark']) {
             const card = await worker.fetch(new Request(url, { headers }));
             expect(await card.text()).toContain('/og/domain-v1/satellite-en.jpg');

@@ -15,5 +15,7 @@ export function buildSeoOgImageUrl(origin: string, filename: string): string {
     const channel = resolveTargetChannel(origin);
     const cdn = kind === 'cn' ? TARGET_CN_CDN_ORIGIN : TARGET_ORG_CDN_ORIGIN;
     const variant = kind === 'cn' ? 'oss' : 'r2';
-    return `${cdn}${CDN_PREFIXES[kind][channel]}/seo/og/${variant}/${encodeURIComponent(filename)}`;
+    const version = filename.match(/\?v=[a-f0-9]{12}$/)?.[0] ?? '';
+    const file = filename.slice(0, filename.length - version.length);
+    return `${cdn}${CDN_PREFIXES[kind][channel]}/seo/og/${variant}/${encodeURIComponent(file)}${version}`;
 }

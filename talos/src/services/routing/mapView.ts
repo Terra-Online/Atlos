@@ -36,7 +36,7 @@ export function restoreMapEntry(
     const queryView = readQueryMapView(params);
     const pathScope = readRegionPathScope(location.pathname);
     const history = readMapHistory(state);
-    if (!queryScope && !queryView && pathScope && history?.scope.regionKey === pathScope.regionKey) {
+    if (!queryScope && !queryView && pathScope && !pathScope.subregionKey && history?.scope.regionKey === pathScope.regionKey) {
         return { entry: history };
     }
     const explicit = queryScope ?? pathScope;
@@ -45,9 +45,9 @@ export function restoreMapEntry(
 
 export function readRegionPathScope(pathname: string): MapScope | undefined {
     const code = readRegionPageCode(pathname);
-    const regionKey = code ? REGION_CODE_REVERSE[code] : undefined;
+    const regionKey = code ? REGION_CODE_REVERSE[code] ?? SUBREGION_TO_REGION_MAP[code] : undefined;
     if (!regionKey || !Object.prototype.hasOwnProperty.call(REGION_DICT, regionKey)) return;
-    return { regionKey, subregionKey: null };
+    return { regionKey, subregionKey: code && SUBREGION_TO_REGION_MAP[code] ? code : null };
 }
 
 export function readMapScope(params: URLSearchParams): MapScope | undefined {
@@ -96,8 +96,10 @@ export function readMapHistory(state: unknown): MapEntry | undefined {
 export function writeMapHistory(view: MapView, scope: MapScope, replace = true): void {
     const url = mapViewUrl(view, window.location);
     // A region page stays a region page. The homepage is not promoted into one.
-    if (view === 'map' && !isLayersHost(url.hostname) && readRegionPageCode(window.location.pathname)) {
-        const code = REGION_CODE_MAP[scope.regionKey];
+    const currentPage = readRegionPageCode(window.location.pathname);
+    if (view === 'map' && !isLayersHost(url.hostname) && currentPage) {
+        const code = SUBREGION_TO_REGION_MAP[currentPage] && scope.subregionKey &&
+            SUBREGION_TO_REGION_MAP[scope.subregionKey] === scope.regionKey ? scope.subregionKey : REGION_CODE_MAP[scope.regionKey];
         if (code) url.pathname = regionPagePath(code);
     }
     const atlosMap = { view, scope };
