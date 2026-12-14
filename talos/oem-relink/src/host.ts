@@ -53,6 +53,10 @@ const SUBDOMAIN_WHITELIST: Record<string, HostRule> = {
         description: 'blog always redirects to org',
         preserveSubdomain: true,
     },
+    intel: {
+        mode: 'geo',
+        description: 'intel archive entry uses geo redirect',
+    },
     layer: {
         mode: 'geo',
         description: 'layer map entry uses geo redirect',

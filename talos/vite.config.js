@@ -17,6 +17,7 @@ import fs, { existsSync } from 'fs';
 import autoprefixer from 'autoprefixer';
 import { createHtmlPlugin } from 'vite-plugin-html';
 import { collectTileVersions } from './scripts/tile-index.js';
+import { entryImage } from './oem-relink/src/social-preview';
 import {
     getDeployChannel,
     joinCdnPath,
@@ -192,7 +193,10 @@ const satelliteEntryPlugin = () => ({
     generateBundle(_options, bundle) {
         const entry = bundle['index.html'];
         if (entry?.type === 'asset') {
-            this.emitFile({ type: 'asset', fileName: 'satellite/index.html', source: entry.source });
+            const source = entry.source.toString()
+                .replaceAll(`${siteUrl}/og_preview.jpg`, entryImage('satellite'))
+                .replace(`property="og:url" content="${siteUrl}"`, `property="og:url" content="${siteUrl}/satellite/"`);
+            this.emitFile({ type: 'asset', fileName: 'satellite/index.html', source });
         }
     },
 });

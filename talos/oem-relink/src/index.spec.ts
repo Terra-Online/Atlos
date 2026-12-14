@@ -22,8 +22,9 @@ describe('oem-relink worker routes', () => {
         ['oem.re', 'Open Endfield Map', 'map', 'https://opendfieldmap.org/'],
         ['beta.oem.re', 'Open Endfield Map Beta', 'beta', 'https://beta.opendfieldmap.org/'],
         ['blog.oem.re', 'Open Endfield Map Blog', 'blog', 'https://blog.opendfieldmap.org/'],
-        ['layer.oem.re', 'Layers · Open Endfield Map', 'layers', 'https://opendfieldmap.org/layer/'],
-        ['satellite.oem.re', 'Satellite · Open Endfield Map', 'satellite', 'https://satellite.opendfieldmap.org/'],
+        ['layer.oem.re', 'Layers · Open Endfield Map', 'layer-en', 'https://opendfieldmap.org/layer/'],
+        ['satellite.oem.re', 'Satellite · Open Endfield Map', 'satellite-en', 'https://satellite.opendfieldmap.org/'],
+        ['intel.oem.re', 'Intel Archive · Open Endfield Map', 'intel-en', 'https://opendfieldmap.org/intel/'],
     ])('serves %s a domain card while browsers get the destination redirect', async (host, title, image, destination) => {
         const url = `https://${host}/`;
         const preview = await worker.fetch(new Request(url, {

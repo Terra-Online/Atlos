@@ -31,12 +31,17 @@ const DOMAIN_CARDS: ReadonlyMap<string, { title: string; description: string; im
     ['layer', {
         title: 'Layers · Open Endfield Map',
         description: 'Explore 3D terrain, floors, and dioramas from Arknights: Endfield.',
-        image: 'layers',
+        image: 'layer-en',
     }],
     ['satellite', {
         title: 'Satellite · Open Endfield Map',
         description: 'Explore Arknights: Endfield from above with detailed aerial imagery.',
-        image: 'satellite',
+        image: 'satellite-en',
+    }],
+    ['intel', {
+        title: 'Intel Archive · Open Endfield Map',
+        description: 'Track Intel Archive collection progress, acquisition methods, and map locations in Arknights: Endfield.',
+        image: 'intel-en',
     }],
     ['oea', {
         title: 'Open Endfield Assistant',
@@ -47,8 +52,15 @@ const DOMAIN_CARDS: ReadonlyMap<string, { title: string; description: string; im
 
 const domainImagePath = (image: string): string => `/og/domain-v1/${image}.jpg`;
 const DOMAIN_IMAGE_PATHS = new Set(
-    Array.from(DOMAIN_CARDS.values(), ({ image }) => domainImagePath(image)),
+    [...Array.from(DOMAIN_CARDS.values(), ({ image }) => domainImagePath(image)),
+        domainImagePath('layers'), domainImagePath('satellite')],
 );
+
+export const entryImage = (key: 'layer' | 'intel' | 'satellite'): string => {
+    const card = DOMAIN_CARDS.get(key);
+    if (!card) throw new Error(`Missing preview for ${key}`);
+    return `https://${ROOT_SHORT_DOMAIN}${domainImagePath(card.image)}`;
+};
 
 export const isDomainPreviewImage = (url: URL): boolean =>
     url.hostname === ROOT_SHORT_DOMAIN && DOMAIN_IMAGE_PATHS.has(url.pathname);
