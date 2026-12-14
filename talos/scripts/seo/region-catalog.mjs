@@ -81,9 +81,11 @@ function buildLocale(locale, bundle, fallback, regionMap, areas, names) {
     const text = copyFor(locale, name, '');
     const subregions = (region?.subregions ?? []).map((id) => {
       const subKey = areas.get(id)?.name;
-      const subName = subregionDisplayName(bundle, fallback, code, subKey);
+      // Dijiang has a single area with the same name as its parent. The flat
+      // locale entry uses an English label even in the Chinese source.
+      const subName = code === 'DJ' ? name : subregionDisplayName(bundle, fallback, code, subKey);
       if (!subName) throw new Error(`Missing ${locale} name for subregion ${id}`);
-      const subText = copyFor(locale, subName, name);
+      const subText = subName === name ? text : copyFor(locale, subName, name);
       const entry = {
         id,
         name: subName,
@@ -143,7 +145,7 @@ function japaneseNameIndex(ja, regionMap, areas) {
     const name = regionDisplayName(ja, null, code);
     if (name) region.set(code, name);
     for (const id of regionMap[key]?.subregions ?? []) {
-      const subName = subregionDisplayName(ja, null, code, areas.get(id)?.name);
+      const subName = code === 'DJ' ? name : subregionDisplayName(ja, null, code, areas.get(id)?.name);
       if (subName) sub.set(id, subName);
     }
   }

@@ -36,6 +36,11 @@ test('catalog covers the four regions and their subregions', async () => {
   assert.equal(etchspace.subregions[0].name, "Valley's Aberrants");
   assert.equal(catalogs.zh.find((region) => region.code === 'WL').title, '武陵地图｜终末地地图集');
   assert.equal(catalogs.zh.find((region) => region.code === 'DJ').name, 'O.M.V.帝江号');
+  for (const catalog of [catalogs.en, catalogs.zh]) {
+    const ship = catalog.find((region) => region.code === 'DJ');
+    assert.equal(ship.subregions[0].title, ship.title);
+    assert.equal(ship.subregions[0].description, ship.description);
+  }
 
   const serialized = JSON.stringify(catalogs);
   assert.equal(serialized.includes('<ruby'), false);

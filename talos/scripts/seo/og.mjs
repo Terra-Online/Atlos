@@ -443,7 +443,10 @@ function getOgTileZoom(point) {
   const suffix = tileSuffixForTier(point.marker.tier);
   const key = point.regionKey + ':' + suffix;
   if (!tileZooms.has(key)) tileZooms.set(key, selectTileZoom({ zooms: tileCoverage.regions[point.regionKey] }, suffix));
-  return tileZooms.get(key);
+  const level = tileZooms.get(key);
+  // A marker crop only shows a few buildings. Frame the region at the base
+  // level and move one level closer for an individual area.
+  return point.overview ? Math.min(level, point.id.startsWith('sub-') ? 1 : 0) : level;
 }
 
 // Cache finished native tiles rather than decoding and resizing each whole
