@@ -233,6 +233,7 @@
       "viewState": "Keep map view",
       "markerProgress": "Keep marker & progress",
       "autoCluster": "Auto cluster",
+      "satelliteTheme": "Switch between day and night satellite imagery",
       "hideCompleted": "Hide checked markers"
     },
     "theme": {

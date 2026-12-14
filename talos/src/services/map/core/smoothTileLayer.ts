@@ -38,7 +38,7 @@ const isLeafletValidTile = (layer: L.GridLayer, coords: L.Coords) => {
  * the map zoom is driven continuously.
  */
 export class SmoothTileLayer extends L.TileLayer {
-    private readonly coverage: RegionTileCoverage;
+    protected readonly coverage: RegionTileCoverage;
     private readonly suffix: string;
 
     constructor(

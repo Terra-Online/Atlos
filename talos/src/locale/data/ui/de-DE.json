@@ -232,6 +232,7 @@
       "viewState": "Kartenansicht",
       "markerProgress": "Marker & Fortschritt",
       "autoCluster": "Auto-Clustering",
+      "satelliteTheme": "Satellitenbild nach Tagesmodus wechseln",
       "hideCompleted": "Abgeschlossene Punkte ausblenden"
     },
     "theme": {

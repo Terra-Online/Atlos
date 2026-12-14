@@ -14,6 +14,13 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+it('keeps daytime satellite imagery for existing installs until the user opts in', async () => {
+    const prefs = await loadPrefs(1440, { version: 1, state: { theme: 'dark' } });
+    expect(prefs.prefsSatelliteTheme).toBe(false);
+    prefs.setPrefsSatelliteTheme(true);
+    expect((await loadPrefs(1440)).prefsSatelliteTheme).toBe(true);
+});
+
 it.each([
     [1440, 500],
     [1919, 500],

@@ -232,6 +232,7 @@
       "viewState": "Harita görünümünü koru",
       "markerProgress": "İşaretçi ve ilerlemeyi koru",
       "autoCluster": "Otomatik kümeleme",
+      "satelliteTheme": "Gündüz ve gece uydu görüntüleri arasında geçiş yap",
       "hideCompleted": "İşaretlenmişleri gizle"
     },
     "theme": {

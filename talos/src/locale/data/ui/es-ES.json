@@ -232,6 +232,7 @@
       "viewState": "Vista del mapa",
       "markerProgress": "Marcadores & progreso",
       "autoCluster": "Auto-cluster",
+      "satelliteTheme": "Alternar vistas de satélite diurna y nocturna",
       "hideCompleted": "Ocultar puntos completados"
     },
     "theme": {

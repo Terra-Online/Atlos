@@ -232,6 +232,7 @@
       "viewState": "現在の表示を保存",
       "markerProgress": "マーカーの進捗を保存",
       "autoCluster": "マーカーを自動でグループ化",
+      "satelliteTheme": "衛星画像の昼夜を切り替える",
       "hideCompleted": "完了済みマーカーを非表示"
     },
     "theme": {

@@ -232,6 +232,7 @@
       "viewState": "현재 보기 저장",
       "markerProgress": "포인트 및 필터 저장",
       "autoCluster": "포인트 자동 클러스터링",
+      "satelliteTheme": "주야간 위성 지도 전환",
       "hideCompleted": "완료된 포인트 숨기기"
     },
     "theme": {

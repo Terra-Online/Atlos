@@ -233,6 +233,7 @@
       "viewState": "保存当前视图",
       "markerProgress": "保存点位与筛选器",
       "autoCluster": "点位自动聚合",
+      "satelliteTheme": "切换昼夜卫星图",
       "hideCompleted": "隐藏已完成点位"
     },
     "theme": {

@@ -232,6 +232,7 @@
       "viewState": "Zachowaj widok mapy",
       "markerProgress": "Zachowaj znaczniki i postęp",
       "autoCluster": "Automatyczne grupowanie",
+      "satelliteTheme": "Przełączaj dzienny i nocny widok satelitarny",
       "hideCompleted": "Ukryj ukończone znaczniki"
     },
     "theme": {

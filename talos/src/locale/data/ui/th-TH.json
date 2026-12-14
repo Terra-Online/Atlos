@@ -232,6 +232,7 @@
       "viewState": "มุมมองแผนที่",
       "markerProgress": "หมุด & ความคืบหน้า",
       "autoCluster": "จัดกลุ่มอัตโนมัติ",
+      "satelliteTheme": "สลับภาพดาวเทียมกลางวันและกลางคืน",
       "hideCompleted": "ซ่อนจุดที่เสร็จแล้ว"
     },
     "theme": {
