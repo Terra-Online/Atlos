@@ -1,18 +1,36 @@
 import path from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
 import { enqueueSeoOgPublishChanges } from '../seo-og-publish-queue.js';
 import {
-  deployChannel, SEO_REGION_OG_STATE_FILE, SEO_STATE_VERSION, seoOgOutputDir,
+  deployChannel, IMAGE_HEIGHT, IMAGE_WIDTH, ROOT, SEO_REGION_OG_STATE_FILE, SEO_STATE_VERSION, seoOgOutputDir,
   shouldBuildImagesOnly, shouldBuildPointImages, shouldForceAllImages, shouldForceImages,
   shouldGenerateImages, shouldRefreshOgStateOnly,
 } from './config.mjs';
 import { loadRegionSource, overviewPlacements } from './region-catalog.mjs';
 import { pathExists } from './io.mjs';
+import { jpegDigest } from './jpeg.mjs';
 import { buildOverviewSignature, generateOverviewImage } from './og.mjs';
 import { loadBuildState, pruneStaleFiles, writeBuildState } from './state.mjs';
 
-// Region and subregion cards are painted with the point OG pipeline at build
-// time. A request never renders a JPEG. About two dozen crops is small next
-// to the point batch, so subregion images are included.
+// One finished cover can serve both locales. Only generated output enters
+// the publication queue, so rebuilding or pruning cannot modify the originals.
+async function readCover(image) {
+  const file = path.resolve(ROOT, '../seo-og/regions', image);
+  let bytes;
+  try {
+    bytes = await readFile(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  const { default: sharp } = await import('sharp');
+  const { format, width, height } = await sharp(bytes).metadata();
+  if (format !== 'jpeg' || width !== IMAGE_WIDTH || height !== IMAGE_HEIGHT) {
+    throw new Error(`Expected a ${IMAGE_WIDTH}×${IMAGE_HEIGHT} JPEG at ${file}`);
+  }
+  return bytes;
+}
+
 export async function syncRegionOverviews(sharedFingerprints) {
   const rendering = deployChannel === 'prod' && shouldGenerateImages && (
     shouldBuildImagesOnly || shouldBuildPointImages || shouldForceImages || shouldForceAllImages || shouldRefreshOgStateOnly
@@ -34,11 +52,15 @@ export async function syncRegionOverviews(sharedFingerprints) {
       overview: true,
       ogImagePath: path.join(seoOgOutputDir, placement.image),
     };
-    const signature = await buildOverviewSignature(point, sharedFingerprints);
+    const cover = await readCover(placement.image);
+    const signature = cover ? 'cover:' + jpegDigest(cover) : await buildOverviewSignature(point, sharedFingerprints);
     const prior = previous.entries?.[placement.id];
     const exists = await pathExists(point.ogImagePath);
     if (shouldRefreshOgStateOnly) {
       if (!exists) throw new Error(`Cannot refresh region OG state: ${placement.image} is missing.`);
+      if (cover && !cover.equals(await readFile(point.ogImagePath))) {
+        throw new Error(`Rebuild ${placement.image} before refreshing its state: the original has changed.`);
+      }
       next.entries[placement.id] = prior?.signature === signature ? prior : { signature };
       continue;
     }
@@ -46,7 +68,8 @@ export async function syncRegionOverviews(sharedFingerprints) {
       next.entries[placement.id] = prior;
       continue;
     }
-    const digest = await generateOverviewImage(point);
+    if (cover) await writeFile(point.ogImagePath, cover);
+    const digest = cover ? jpegDigest(cover) : await generateOverviewImage(point);
     next.entries[placement.id] = digest ? { signature, jpegDigest: digest } : { signature };
     uploadIds.push(placement.id);
   }

@@ -185,6 +185,14 @@ empty-directory deletion protection and full verification options remain in
 the transport scripts. Worker commands never publish a site; builds never
 publish a Worker.
 
+Region covers use a shared optional source under `../seo-og/regions/`.
+Place a finished 1200×630 JPEG there using the catalog filename, for example
+`region-VL.jpg` or `sub-WL_11.jpg`. Both targets copy it unchanged. Run
+`pnpm og --target all` to rebuild. Without a source file the build renders a
+map crop with the target's localized branding. Titles and descriptions remain
+localized independently. Edit the source covers, never the generated copies
+in `oss/` and `r2/`.
+
 ## Offline packages
 
 ```sh
