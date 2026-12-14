@@ -82,6 +82,7 @@
       "emojiPicker": "Elegir un emoji",
       "spoilerHidden": "Haz clic para ver el contenido con spoilers",
       "spoilerRevealed": "Ahora sabes demasiado.",
+      "goToHost": "Ir a {host}",
       "placeholder": "¡Di algo!",
       "submit": "Publicar comentario",
       "actions": "Acciones del comentario",
@@ -259,7 +260,7 @@
   },
   "guide": {
     "tip": "Consejo de la guía",
-    "welcome": "Te damos la bienvenida a <span class=\"keyword\">Open Endfield Map</span>.<br>Es la primera vez que utilizas este mapa. Si encuentras algún problema, haz clic en el botón <span class=\"keyword\">Ayuda</span> de la esquina superior derecha y te ofreceremos una guía detallada de sus funciones.</p>",
+    "welcome": "Te damos la bienvenida a <span class=\"keyword\">Open Endfield Map</span>.<br>Es la primera vez que utilizas este mapa. Si encuentras algún problema, haz clic en el botón <span class=\"keyword\">Ayuda</span> de la esquina superior derecha y te ofreceremos una guía detallada de sus funciones.",
     "sidebarToggle": "Use este botón para mostrar u ocultar la <span class=\"keyword\">barra lateral</span>.<br>La barra lateral incluye sus filtros de marcadores más utilizados, así como interruptores estrechamente relacionados con la visualización de marcadores.",
     "search": "Puede buscar marcadores para ver utilizando <span class=\"keyword\">idiomas admitidos por el juego</span> y seleccionarlos en los resultados de búsqueda.",
     "filterContainer": "Los marcadores del mismo tipo se agrupan en un <span class=\"keyword\">filtro</span>.<br>Haga clic para expandir la lista de marcadores de ese tipo.",
@@ -540,16 +541,12 @@
     "title": "Mapa de calor de la comunidad",
     "contribute": "Incluir mis ubicaciones del juego en el mapa de calor",
     "contributionNote": "Cuando se active la recopilación, esta opción se aplicará a todos los personajes de la cuenta. Desactivarla detendrá las nuevas contribuciones. Los recuentos previos y las etiquetas para evitar duplicados se conservan para siempre. Solo se publicarán datos agregados.",
-    "hide": "Ocultar mapa de calor",
-    "area": "Zona del mapa de calor",
-    "mainPillarOffice": "Oficina principal de pilares",
-    "markerStoneInteriors": "Interior de la Piedra Marcadora",
     "timeRange": "Periodo del mapa de calor",
-    "90d": "Últimos 90 días",
+    "current": "Versión actual",
+    "120d": "120 días",
     "all": "Todo el periodo",
-    "unavailable": "Elige una zona o planta para ver su mapa de calor.",
-    "empty": "No hay actividad disponible en este periodo.",
-    "error": "No se pudo cargar el mapa de calor.",
+    "about": "Acerca del mapa de calor",
+    "joinContribution": "Contribuir",
     "preferenceError": "No se pudo cargar tu ajuste de contribución.",
     "saveError": "No se pudo confirmar el cambio. Vuelve a cargar para comprobarlo.",
     "preferenceChanged": "Tu ajuste de contribución cambió en otra sesión. Inténtalo de nuevo."
@@ -576,7 +573,8 @@
   },
   "announcement": {
     "title": "Aviso del sitio",
-    "empty": "No hay anuncios disponibles"
+    "empty": "No hay anuncios disponibles",
+    "loadFailed": "No se pudieron cargar los anuncios. Inténtalo de nuevo."
   },
   "meta": {
     "title": "Mapa Open Endfield",

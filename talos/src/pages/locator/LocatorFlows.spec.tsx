@@ -1261,3 +1261,12 @@ it('expands the mobile locator on the first tap when mount lookup caches the sha
     expect(button.getAttribute('aria-busy')).toBe('false');
     expect(shell?.getAttribute('data-expanded')).toBe('true');
 });
+
+it('opens location settings when the heatmap requests configuration', async () => {
+    vi.useRealTimers();
+    primeCachedBinding(binding);
+    render(<LocatorButton />);
+    act(() => useLocatorStore.getState().reqConfig());
+    expect(await screen.findByRole('dialog', { name: 'locator.config.title' })).toBeTruthy();
+    expect(useLocatorStore.getState().configReq).toBe(0);
+});

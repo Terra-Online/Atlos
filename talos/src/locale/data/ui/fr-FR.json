@@ -82,6 +82,7 @@
       "emojiPicker": "Choisir un emoji",
       "spoilerHidden": "Cliquez pour afficher le spoiler",
       "spoilerRevealed": "Vous en savez trop.",
+      "goToHost": "Aller sur {host}",
       "placeholder": "Écrivez quelque chose !",
       "submit": "Publier le commentaire",
       "actions": "Actions du commentaire",
@@ -259,7 +260,7 @@
   },
   "guide": {
     "tip": "Conseil du guide",
-    "welcome": "Bienvenue sur <span class=\"keyword\">Open Endfield Map</span>.<br>C'est la première fois que vous utilisez cette carte. Si vous rencontrez un problème, cliquez sur le bouton <span class=\"keyword\">Aide</span> en haut à droite : nous vous proposerons un guide détaillé des fonctionnalités.</p>",
+    "welcome": "Bienvenue sur <span class=\"keyword\">Open Endfield Map</span>.<br>C'est la première fois que vous utilisez cette carte. Si vous rencontrez un problème, cliquez sur le bouton <span class=\"keyword\">Aide</span> en haut à droite : nous vous proposerons un guide détaillé des fonctionnalités.",
     "sidebarToggle": "Ce bouton permet d’afficher ou de masquer la <span class=\"keyword\">barre latérale</span>.<br>La barre latérale comprend vos filtres de marqueurs les plus utilisés, ainsi que des commutateurs étroitement liés à l'affichage des marqueurs.",
     "search": "Vous pouvez rechercher des marqueurs à afficher en utilisant <span class=\"keyword\">les langues prises en charge par le jeu</span> et les sélectionner dans les résultats de recherche.",
     "filterContainer": "Les marqueurs du même type sont regroupés dans un <span class=\"keyword\">filtre</span>.<br>Cliquez pour développer la liste des marqueurs de ce type.",
@@ -540,16 +541,12 @@
     "title": "Carte thermique de la communauté",
     "contribute": "Inclure mes positions en jeu dans la carte thermique",
     "contributionNote": "Lorsque la collecte commencera, ce réglage s’appliquera à tous les personnages du compte. Le désactiver arrêtera les nouvelles contributions. Les décomptes existants et les balises anti-doublons sont conservés indéfiniment. Seuls les totaux seront publiés.",
-    "hide": "Masquer la carte thermique",
-    "area": "Zone de la carte thermique",
-    "mainPillarOffice": "Bureau du pilier principal",
-    "markerStoneInteriors": "Intérieur de la Pierre de marquage",
     "timeRange": "Période de la carte thermique",
-    "90d": "90 derniers jours",
+    "current": "Version actuelle",
+    "120d": "120 jours",
     "all": "Depuis le début",
-    "unavailable": "Choisissez une zone ou un étage pour afficher sa carte thermique.",
-    "empty": "Aucune activité disponible pour cette période.",
-    "error": "Impossible de charger la carte thermique.",
+    "about": "À propos de la carte thermique",
+    "joinContribution": "Contribuer",
     "preferenceError": "Impossible de charger votre préférence de contribution.",
     "saveError": "Modification non confirmée. Rechargez pour vérifier.",
     "preferenceChanged": "Votre préférence de contribution a changé ailleurs. Réessayez."
@@ -576,7 +573,8 @@
   },
   "announcement": {
     "title": "Avis du site",
-    "empty": "Aucune annonce disponible"
+    "empty": "Aucune annonce disponible",
+    "loadFailed": "Impossible de charger les annonces. Réessayez."
   },
   "meta": {
     "title": "Atlas d’Endfield",

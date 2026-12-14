@@ -1,13 +1,24 @@
-import { useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import classNames from 'classnames';
 import IconButton from '@/component/button/IconButton';
 import switchStyles from '@/component/regionSwitch/regionSwitch.module.scss';
 import SegmentedControl from '@/component/segmentedControl/SegmentedControl';
-import { useTranslateGame, useTranslateUI } from '@/locale';
-import { useOverlayLayer } from '@/lib/dom/useOverlayLayer';
-import { getSubregionLabel } from '@/services/map/subregionLabel';
+import { useSwitchMenu } from '@/component/regionSwitch/useSwitchMenu';
+import { OEM_AUTH_DISMISS_EVENT, openOemAuthModal } from '@/component/shared/account/authEvents';
+import { useLocale, useTranslateUI } from '@/locale';
+import { usePresence } from '@/lib/dom/usePresence';
+import { heatmapDocsLink } from '@/lib/i18n/docsLink';
+import { getCachedBinding, setCachedBinding } from '@/services/cache/backend';
+import {
+    captureBindingProjection, getEFBindingStatus, getHeatmapPreference, isEFSessionError, isHeatmapPreference, subscribeBindingChanges,
+} from '@/services/endfield';
 import { heatmapWindows } from '@/services/heatmap/client';
-import type { Scene } from '@/services/heatmap/scenes';
+import { useAuthStore } from '@/store/auth';
+import { useLocatorStore } from '@/store/locator';
+import {
+    getCachedHeatmapPreference, getHeatmapSave, setCachedHeatmapPreference, subscribeHeatmapPreference,
+} from '@/pages/locator/heatmapSaves';
+import { useRequestOwner } from '@/pages/locator/useRequestOwner';
 import type { useHeatmap } from './useHeatmap';
 import styles from './HeatmapControls.module.scss';
 
@@ -15,40 +26,143 @@ type Props = {
     enabled: boolean;
     visible: boolean;
     mobile?: boolean;
-    scenes: readonly Scene[];
-    scene?: Scene;
-    onSelectScene: (levelId: string) => void;
     onToggle: (value: boolean) => void;
     heatmap: ReturnType<typeof useHeatmap>;
 };
 
-const sceneLabels: Record<string, string> = {
-    indie_dg005: 'heatmap.mainPillarOffice',
-    indie_dg007: 'heatmap.markerStoneInteriors',
-};
+function useContribution(open: boolean) {
+    const uid = useAuthStore((state) => state.sessionUser?.uid);
+    const sessionVersion = useAuthStore((state) => state.sessionVersion);
+    const captureOwner = useRequestOwner('owner');
+    const pendingAfterLogin = useRef<number | null>(null);
+    const [busyOwner, setBusyOwner] = useState<typeof captureOwner>();
+    const bound = useSyncExternalStore(subscribeBindingChanges, () => {
+        const cached = getCachedBinding(uid);
+        return cached.hit ? Boolean(cached.value?.bound) : undefined;
+    });
+    const preference = useSyncExternalStore(subscribeHeatmapPreference, () => getCachedHeatmapPreference(uid));
+    const unconfirmedOptOut = useSyncExternalStore(subscribeHeatmapPreference, () => Boolean(uid && getHeatmapSave(uid)?.enabled === false));
+    const joined = Boolean(uid && bound && !unconfirmedOptOut && preference?.enabled === true);
 
-export default function HeatmapControls({ enabled, visible, mobile, scenes, scene, onSelectScene, onToggle, heatmap }: Props) {
+    useEffect(() => {
+        if (!open || !uid) return;
+        const controller = new AbortController();
+        const current = captureOwner();
+        const valid = () => current() && !controller.signal.aborted;
+        if (bound === undefined) {
+            const projected = captureBindingProjection(uid);
+            void getEFBindingStatus().then(({ binding }) => {
+                if (valid() && projected()) setCachedBinding(uid, binding);
+            }).catch(() => {});
+        } else if (bound && !preference) {
+            void getHeatmapPreference(uid, controller.signal).then((value) => {
+                if (valid() && isHeatmapPreference(value)) setCachedHeatmapPreference(uid, value);
+            }).catch(() => {});
+        }
+        return () => controller.abort();
+    }, [open, uid, captureOwner, bound, preference]);
+
+    const openContributionTarget = useCallback(async () => {
+        if (!uid) {
+            pendingAfterLogin.current = sessionVersion;
+            openOemAuthModal('login');
+            return;
+        }
+        const current = captureOwner();
+        setBusyOwner(() => captureOwner);
+        let binding = getCachedBinding(uid);
+        try {
+            if (!binding.hit) {
+                const projected = captureBindingProjection(uid);
+                const status = await getEFBindingStatus();
+                if (!current()) return;
+                if (projected()) setCachedBinding(uid, status.binding);
+                binding = getCachedBinding(uid);
+                if (!binding.hit) return;
+            }
+            if (!binding.value?.bound) {
+                useLocatorStore.getState().reqBind();
+                return;
+            }
+            if (getHeatmapSave(uid)?.enabled !== false) {
+                const value = getCachedHeatmapPreference(uid) ?? await getHeatmapPreference(uid);
+                if (!current()) return;
+                if (isHeatmapPreference(value)) setCachedHeatmapPreference(uid, value);
+                if (getHeatmapSave(uid)?.enabled !== false && getCachedHeatmapPreference(uid)?.enabled) return;
+            }
+            useLocatorStore.getState().reqConfig();
+        } catch (error) {
+            if (!current()) return;
+            if (isEFSessionError(error)) {
+                pendingAfterLogin.current = sessionVersion;
+                openOemAuthModal('login');
+            } else if (binding.value?.bound) useLocatorStore.getState().reqConfig();
+            else useLocatorStore.getState().reqBind();
+        } finally {
+            if (current()) setBusyOwner(undefined);
+        }
+    }, [uid, sessionVersion, captureOwner]);
+
+    useEffect(() => {
+        const dismiss = () => { pendingAfterLogin.current = null; };
+        window.addEventListener(OEM_AUTH_DISMISS_EVENT, dismiss);
+        return () => window.removeEventListener(OEM_AUTH_DISMISS_EVENT, dismiss);
+    }, []);
+
+    useEffect(() => {
+        if (uid && pendingAfterLogin.current !== null && pendingAfterLogin.current !== sessionVersion) {
+            pendingAfterLogin.current = null;
+            void openContributionTarget();
+        }
+    }, [uid, sessionVersion, openContributionTarget]);
+
+    return { joined, busy: busyOwner === captureOwner, openContributionTarget };
+}
+
+export default function HeatmapControls({ enabled, visible, mobile, onToggle, heatmap }: Props) {
     const t = useTranslateUI();
-    const tGame = useTranslateGame();
+    const locale = useLocale();
     const id = useId();
-    const trigger = useRef<HTMLButtonElement>(null);
-    const panel = useRef<HTMLElement>(null);
-    const [open, setOpen] = useState(false);
-    const { period, setPeriod, status, retry } = heatmap;
-    const expanded = visible && enabled && open;
+    const lastPointerType = useRef('');
+    const panelRef = useRef<HTMLDivElement>(null);
+    const menu = useSwitchMenu(visible);
+    const open = visible && menu.activeKey === 'heatmap';
+    const panel = usePresence({ open, exitDuration: 200 });
+    const { joined, busy, openContributionTarget } = useContribution(open);
+    const { period, setPeriod } = heatmap;
     const title = t('heatmap.title');
-    const labelFor = (item: Scene) => sceneLabels[item.levelId] ? t(sceneLabels[item.levelId]) : getSubregionLabel(item.subregion, tGame);
 
-    useOverlayLayer({ present: expanded, ownerDocument: trigger.current?.ownerDocument ?? null, elementRef: panel,
-        triggerRef: trigger, closeOnEscape: true, closeOnOutside: true, restoreFocus: true, onDismiss: () => setOpen(false) });
+    useLayoutEffect(() => {
+        const element = panelRef.current;
+        if (!panel.present || !element) return;
+        const update = () => {
+            element.style.translate = 'none';
+            const top = parseFloat(getComputedStyle(element).getPropertyValue('--region-menu-top')) || 8;
+            const rect = element.getBoundingClientRect();
+            const shift = Math.max(top - rect.top, Math.min(0, innerHeight - 8 - rect.bottom));
+            element.style.translate = `0 ${shift}px`;
+        };
+        update();
+        window.addEventListener('resize', update);
+        return () => window.removeEventListener('resize', update);
+    }, [panel.present, mobile]);
 
-    return <>
-        <div className={classNames(switchStyles.regswitch, mobile && switchStyles.mobile)} data-heatmap-control>
-            <div className={classNames(switchStyles.regItem, enabled && switchStyles.selected)}>
-                <IconButton ref={trigger} className={switchStyles.mainAction} label={title} title={title}
-                    pressed={enabled} aria-expanded={expanded} aria-controls={expanded ? id : undefined} onClick={() => {
-                        if (!enabled) onToggle(true);
-                        setOpen(!expanded);
+    const handleJoinContribution = () => {
+        menu.open(null);
+        void openContributionTarget();
+    };
+
+    return (
+        <div ref={menu.ref} className={classNames(switchStyles.regswitch, mobile && switchStyles.mobile)} data-heatmap-control>
+            <div className={classNames(switchStyles.regItem, enabled && switchStyles.selected)} {...menu.getItemProps('heatmap')}>
+                <IconButton className={switchStyles.mainAction} label={title}
+                    pressed={enabled} aria-expanded={open} aria-controls={open ? id : undefined}
+                    onPointerDown={(event) => { lastPointerType.current = event.pointerType; }}
+                    onClick={() => {
+                        const next = !enabled;
+                        onToggle(next);
+                        if (lastPointerType.current === 'touch') menu.open(next ? 'heatmap' : null);
+                        lastPointerType.current = '';
                     }}>
                     <span className={switchStyles.icon} aria-hidden="true">
                         <svg viewBox="0 0 24 24">
@@ -58,23 +172,34 @@ export default function HeatmapControls({ enabled, visible, mobile, scenes, scen
                         </svg>
                     </span>
                 </IconButton>
+                {panel.present && (
+                    <div
+                        ref={panelRef}
+                        className={classNames(switchStyles.subregionSwitchContainer, styles.panelContainer)}
+                        data-state={panel.phase}
+                        data-heatmap-panel
+                        inert={!open}
+                        aria-hidden={!open}
+                        onClick={(event) => event.stopPropagation()}
+                    >
+                        <section id={id} aria-label={title} className={classNames(switchStyles.subregionSwitch, styles.panel)}>
+                            <SegmentedControl aria-label={t('heatmap.timeRange')} value={period} onChange={(value) => {
+                                setPeriod(value);
+                                if (!enabled) onToggle(true);
+                            }} options={heatmapWindows.map((value) => ({ value, label: t(`heatmap.${value}`) }))} />
+                            <div className={styles.links}>
+                                <a className={styles.link} href={heatmapDocsLink(locale)} target="_blank" rel="noopener noreferrer">
+                                    {t('heatmap.about')}
+                                </a>
+                                <button type="button" className={styles.link} disabled={joined || busy}
+                                    aria-busy={busy || undefined} onClick={handleJoinContribution}>
+                                    {t('heatmap.joinContribution')}
+                                </button>
+                            </div>
+                        </section>
+                    </div>
+                )}
             </div>
         </div>
-        {expanded && <section ref={panel} id={id} aria-label={title} className={styles.panel} data-heatmap-panel>
-            <div className={styles.header}>
-                <span>{title}</span>
-                <button type="button" onClick={() => { onToggle(false); setOpen(false); }}>{t('heatmap.hide')}</button>
-            </div>
-            {scene && (scenes.length > 1 ?
-                <select aria-label={t('heatmap.area')} value={scene.levelId} onChange={(event) => onSelectScene(event.target.value)}>
-                    {scenes.map((item) => <option key={item.id} value={item.levelId}>{labelFor(item)}</option>)}
-                </select> : <span>{labelFor(scene)}</span>)}
-            <SegmentedControl aria-label={t('heatmap.timeRange')} value={period} onChange={setPeriod}
-                options={heatmapWindows.map((value) => ({ value, label: t(`heatmap.${value}`) }))} />
-            {status !== 'ready' && <div className={styles.status} role="status">
-                {t(status === 'loading' ? 'common.loading' : `heatmap.${status}`)}
-                {status === 'error' && <button type="button" onClick={retry}>{t('common.reload')}</button>}
-            </div>}
-        </section>}
-    </>;
+    );
 }

@@ -1,7 +1,7 @@
 import { getAuthBase } from '@/services/http/authRuntime';
 import { cellSize, gridVersion, tileSize, tileSpan, type Scene } from './scenes';
 
-export const heatmapWindows = ['90d', 'all'] as const;
+export const heatmapWindows = ['current', '120d', 'all'] as const;
 export type HeatmapWindow = typeof heatmapWindows[number];
 
 export type Manifest = {

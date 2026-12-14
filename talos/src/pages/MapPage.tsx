@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useState, useEffect, useRef, StrictMode, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState, useEffect, useRef, StrictMode, type CSSProperties } from 'react';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import { useModuleImport, useRetryImport } from '@/lib/dom/useRetryImport';
 import type L from 'leaflet';
@@ -44,6 +44,7 @@ const loadLayerSurface = () => import('../../apps/layers/src/components/surface/
 const LayerSurface = lazy(loadLayerSurface);
 const prepareLayers = () => { void loadLayerSurface().catch(() => undefined); };
 const LANDSCAPE_LAYERS_MAX_HEIGHT = 500;
+const HEATMAP_VIEWER_ENABLED = import.meta.env.VITE_HEATMAP_VIEWER === '1' || import.meta.env.VITE_HEATMAP_VIEWER === 'true';
 const resolveLayersRegionView = (regionKey: string) => resolveRegionView(regionKey, 'layers');
 function rememberLayerMode(regionKey: string, mode: PreviewMode) {
     const { setRegionView, setLayerMode } = useLayerStore.getState();
@@ -87,12 +88,12 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
     );
     const isLayers = layerScope !== undefined;
     const [showHeatmap, setShowHeatmap] = useState(false);
+    const heatmapEnabled = HEATMAP_VIEWER_ENABLED && showHeatmap;
     const [planarHeatmapScenes, setPlanarHeatmapScenes] = useState<readonly Scene[]>(noScenes);
-    const [heatmapLevel, setHeatmapLevel] = useState<string>();
     const layerHeatmapScene = layerChrome?.heatmapScene;
-    const heatmapScenes = isLayers ? (layerHeatmapScene ? [layerHeatmapScene] : noScenes) : planarHeatmapScenes;
-    const heatmapScene = heatmapScenes.find(({ levelId }) => levelId === heatmapLevel) ?? heatmapScenes[0];
-    const heatmap = useHeatmap(showHeatmap ? heatmapScene : undefined);
+    const layerHeatmapScenes = useMemo(() => (layerHeatmapScene ? [layerHeatmapScene] : noScenes), [layerHeatmapScene]);
+    const heatmapScenes = isLayers ? layerHeatmapScenes : planarHeatmapScenes;
+    const heatmap = useHeatmap(heatmapEnabled ? heatmapScenes : noScenes);
     const { value: loadedPlanar, failed } = useModuleImport(loadPlanar, !isLayers && !initialPlanar);
     const planar = initialPlanar ?? loadedPlanar;
     const cancelTileWarmup = useRef<() => void>(undefined);
@@ -352,9 +353,9 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
                         <LayerSurface key={layerVisit} compact={compactLayers}
                             entryScope={layerScope} onSelectView={selectView} onChromeChange={setLayerChrome}
                             resolveRegionView={resolveLayersRegionView} onRememberMode={rememberLayerMode} onSyncRegionScope={syncRegionScope}
-                            heatmapRaster={heatmap.raster} />
+                            heatmapRaster={heatmapEnabled ? heatmap.rasters[0] : undefined} />
                     </Suspense> : planar ? <planar.Map onMapReady={handleMapReady}
-                        heatmap={{ enabled: showHeatmap, onScenes: setPlanarHeatmapScenes, raster: heatmap.raster }} /> : <SurfaceLoading failed={failed} />}
+                        heatmap={HEATMAP_VIEWER_ENABLED ? { enabled: heatmapEnabled, onScenes: setPlanarHeatmapScenes, rasters: heatmap.rasters } : undefined} /> : <SurfaceLoading failed={failed} />}
                 </ErrorBoundary>
                 {/* UI layer - floats over the map */}
                 <UIOverlay
@@ -377,8 +378,7 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
                     onSelectView={selectView}
                     onPrepareLayers={prepareLayers}
                     zoom={isLayers ? layerChrome?.zoom : undefined}
-                    heatmapControls={{ enabled: showHeatmap, scenes: heatmapScenes, scene: heatmapScene,
-                        onSelectScene: setHeatmapLevel, onToggle: setShowHeatmap, heatmap }}
+                    heatmapControls={HEATMAP_VIEWER_ENABLED ? { enabled: showHeatmap, onToggle: setShowHeatmap, heatmap } : undefined}
                 />
                 {/* Sidebar layer - floats over the map */}
                 {!compactLayers && <SideBar

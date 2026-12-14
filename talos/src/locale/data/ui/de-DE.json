@@ -82,6 +82,7 @@
       "emojiPicker": "Emoji auswählen",
       "spoilerHidden": "Klicken Sie, um den Spoiler anzuzeigen",
       "spoilerRevealed": "Sie wissen jetzt zu viel.",
+      "goToHost": "Zu {host} wechseln",
       "placeholder": "Schreib etwas!",
       "submit": "Kommentar veröffentlichen",
       "actions": "Kommentaraktionen",
@@ -259,7 +260,7 @@
   },
   "guide": {
     "tip": "Hinweis zur Anleitung",
-    "welcome": "Willkommen bei <span class=\"keyword\">Open Endfield Map</span>.<br>Sie verwenden diese Karte zum ersten Mal. Falls Sie auf ein Problem stoßen, klicken Sie bitte oben rechts auf die Schaltfläche <span class=\"keyword\">Hilfe</span>. Dort erhalten Sie eine ausführliche Einführung in die Funktionen.</p>",
+    "welcome": "Willkommen bei <span class=\"keyword\">Open Endfield Map</span>.<br>Sie verwenden diese Karte zum ersten Mal. Falls Sie auf ein Problem stoßen, klicken Sie bitte oben rechts auf die Schaltfläche <span class=\"keyword\">Hilfe</span>. Dort erhalten Sie eine ausführliche Einführung in die Funktionen.",
     "sidebarToggle": "Mit dieser Schaltfläche können Sie die <span class=\"keyword\">Seitenleiste</span> ein- und ausblenden.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
     "search": "Sie können nach Markierungen suchen, die angezeigt werden sollen, indem Sie <span class=\"keyword\">vom Spiel unterstützte Sprachen</span> verwenden, und diese in den Suchergebnissen auswählen.",
     "filterContainer": "Markierungen desselben Typs sind in einem <span class=\"keyword\">Filter</span> gruppiert.<br>Klicken Sie, um die Liste der Markierungen dieses Typs zu erweitern.",
@@ -540,16 +541,12 @@
     "title": "Community-Heatmap",
     "contribute": "Meine Positionen im Spiel in die Heatmap einbeziehen",
     "contributionNote": "Sobald die Erfassung beginnt, gilt diese Einstellung für alle Charaktere des Kontos. Ausschalten stoppt künftige Beiträge. Bisherige Zählwerte und Kennungen gegen Doppelzählungen bleiben dauerhaft gespeichert. Veröffentlicht werden nur Summen.",
-    "hide": "Heatmap ausblenden",
-    "area": "Heatmap-Gebiet",
-    "mainPillarOffice": "Hauptsäulen-Abteilung",
-    "markerStoneInteriors": "Inneres des Grenzsteins",
     "timeRange": "Zeitraum der Heatmap",
-    "90d": "Letzte 90 Tage",
+    "current": "Aktuelle Version",
+    "120d": "120 Tage",
     "all": "Gesamte Zeit",
-    "unavailable": "Wähle ein Gebiet oder eine Ebene aus, um die Heatmap anzuzeigen.",
-    "empty": "Für diesen Zeitraum sind keine Aktivitäten verfügbar.",
-    "error": "Die Heatmap konnte nicht geladen werden.",
+    "about": "Über die Heatmap",
+    "joinContribution": "Mitmachen",
     "preferenceError": "Deine Einstellung zur Datenfreigabe konnte nicht geladen werden.",
     "saveError": "Die Änderung konnte nicht bestätigt werden. Lade die Einstellung zur Überprüfung neu.",
     "preferenceChanged": "Deine Einstellung zur Datenfreigabe wurde anderswo geändert. Versuche es erneut."
@@ -576,7 +573,8 @@
   },
   "announcement": {
     "title": "Website-Mitteilung",
-    "empty": "Keine Ankündigungen verfügbar"
+    "empty": "Keine Ankündigungen verfügbar",
+    "loadFailed": "Ankündigungen konnten nicht geladen werden. Bitte versuchen Sie es erneut."
   },
   "meta": {
     "title": "Endfield-Atlas",

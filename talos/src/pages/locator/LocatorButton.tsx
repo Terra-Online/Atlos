@@ -63,6 +63,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     const uid = sessionUser?.uid;
     const viewMode = useLocatorStore((state) => state.viewMode);
     const bindReq = useLocatorStore((state) => state.bindReq);
+    const configReq = useLocatorStore((state) => state.configReq);
     const [bindingOpen, setBindingOpen] = useState(false);
     const [bindingMounted, setBindingMounted] = useState(false);
     const [configOpen, setConfigOpen] = useState(false);
@@ -196,6 +197,14 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
         setConfigOpen(false);
         refreshBindingStatus();
     }, [bindReq, refreshBindingStatus, uid]);
+
+    useEffect(() => {
+        if (configReq <= 0 || !useLocatorStore.getState().consumeConfigReq()) return;
+        setBound(Boolean(getCachedBinding(uid).value?.bound));
+        setBindingOpen(false);
+        setConfigOpen(true);
+        refreshBindingStatus();
+    }, [configReq, refreshBindingStatus, uid]);
 
     useEffect(() => {
         if (bindingOpen) {

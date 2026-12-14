@@ -82,6 +82,7 @@
       "emojiPicker": "Chọn biểu tượng cảm xúc",
       "spoilerHidden": "Nhấp để xem nội dung tiết lộ cốt truyện",
       "spoilerRevealed": "Giờ bạn biết quá nhiều rồi.",
+      "goToHost": "Đi tới {host}",
       "placeholder": "Viết gì đó đi!",
       "submit": "Đăng bình luận",
       "actions": "Thao tác bình luận",
@@ -259,7 +260,7 @@
   },
   "guide": {
     "tip": "Mẹo hướng dẫn",
-    "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.</p>",
+    "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.",
     "sidebarToggle": "Dùng nút này để hiện hoặc ẩn <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
     "search": "Bạn có thể tìm kiếm các điểm cần xem bằng <span class=\"keyword\">ngôn ngữ được trò chơi hỗ trợ</span> và chọn chúng trong kết quả tìm kiếm.",
     "filterContainer": "Các điểm cùng loại được nhóm trong một <span class=\"keyword\">bộ lọc</span>.<br>Nhấp để mở rộng danh sách điểm thuộc loại đó.",
@@ -540,16 +541,12 @@
     "title": "Bản đồ nhiệt cộng đồng",
     "contribute": "Đóng góp vị trí trong trò chơi của tôi cho bản đồ nhiệt",
     "contributionNote": "Khi bắt đầu thu thập dữ liệu, cài đặt này sẽ áp dụng cho mọi nhân vật trong tài khoản. Tắt để ngừng đóng góp mới. Số liệu đã đếm và thẻ chống đếm trùng được lưu vĩnh viễn. Chỉ dữ liệu tổng hợp sẽ được công khai.",
-    "hide": "Ẩn bản đồ nhiệt",
-    "area": "Khu vực bản đồ nhiệt",
-    "mainPillarOffice": "Trụ Sở Cột Chính",
-    "markerStoneInteriors": "Bên trong Đá Ranh Giới",
     "timeRange": "Khoảng thời gian của bản đồ nhiệt",
-    "90d": "90 ngày qua",
+    "current": "Phiên bản hiện tại",
+    "120d": "120 ngày",
     "all": "Từ trước đến nay",
-    "unavailable": "Chọn khu vực hoặc tầng để xem bản đồ nhiệt.",
-    "empty": "Không có dữ liệu hoạt động trong khoảng thời gian này.",
-    "error": "Không thể tải bản đồ nhiệt.",
+    "about": "Giới thiệu về bản đồ nhiệt",
+    "joinContribution": "Tham gia đóng góp",
     "preferenceError": "Không thể tải cài đặt đóng góp.",
     "saveError": "Không thể xác nhận thay đổi. Hãy tải lại để kiểm tra.",
     "preferenceChanged": "Cài đặt đóng góp đã thay đổi ở nơi khác. Hãy thử lại."
@@ -576,7 +573,8 @@
   },
   "announcement": {
     "title": "Thông báo trang web",
-    "empty": "Không có thông báo nào"
+    "empty": "Không có thông báo nào",
+    "loadFailed": "Không thể tải thông báo. Hãy thử lại."
   },
   "meta": {
     "title": "Atlas Endfield",

@@ -104,7 +104,7 @@
 /* Switch Area: contains both Region and Layer switches */
 .switchArea {
     position: absolute;
-    top: 26%;
+    top: max(5.75rem, 23%);
     left: 1rem;
     translate: var(--controls-offset) 0;
     display: flex;
@@ -114,12 +114,12 @@
     transition: translate 0.3s $standard-curve, transform 0.35s cubic-bezier(0.4, 0.0, 0.2, 1);
     z-index: 500;
 
-    &:has(> [data-heatmap-panel]) {
+    &:has([data-heatmap-panel]) {
         z-index: 1001;
     }
 
     // Keep the last control reachable when the vertical stack fills the viewport.
-    @media (height < 46rem) {
+    @media (height < 44rem) {
         &:not(.compactLayerSwitchArea, [data-snap="1"], [data-snap="2"]) {
             > [data-heatmap-control] {
                 position: absolute;
@@ -127,10 +127,19 @@
                 left: calc(100% + .5rem);
                 // The region flyout opens over this column and must receive pointer events.
                 z-index: 0;
-            }
-            > [data-heatmap-panel] {
-                top: 3.75rem;
-                bottom: auto;
+
+                &:has([data-heatmap-panel]:not([inert])) {
+                    z-index: 901;
+                }
+
+                [data-heatmap-panel] {
+                    top: 100%;
+                    bottom: auto;
+                    left: 0;
+                    transform: none;
+                    padding-top: 1rem;
+                    padding-left: 0;
+                }
             }
         }
     }
@@ -155,7 +164,7 @@
    }
 
    .switchArea {
-        top: 25%;
+        top: max(calc(4.75rem + env(safe-area-inset-top, 0px)), 22%);
    } 
 }
 
@@ -167,6 +176,18 @@
 
         > :has([data-state='open']) {
             z-index: 901;
+        }
+
+        > [data-heatmap-control] {
+            &:has([data-heatmap-panel]:not([inert])) {
+                z-index: 901;
+            }
+
+            [data-heatmap-panel] {
+                top: 0;
+                bottom: auto;
+                transform: none;
+            }
         }
     }
 }

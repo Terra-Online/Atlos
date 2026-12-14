@@ -3,7 +3,7 @@ import { Trigger } from '@/component/trigger/trigger';
 import { useTranslateUI } from '@/locale';
 import { EFBackendError, getHeatmapPreference, isHeatmapPreference, type HeatmapPreference } from '@/services/endfield';
 import { useAuthStore } from '@/store/auth';
-import { confirmHeatmapSave, getHeatmapSave, startHeatmapSave, type HeatmapSave } from './heatmapSaves';
+import { confirmHeatmapSave, getHeatmapSave, setCachedHeatmapPreference, startHeatmapSave, type HeatmapSave } from './heatmapSaves';
 import { useRequestOwner } from './useRequestOwner';
 import styles from './Locator.module.scss';
 
@@ -68,6 +68,7 @@ export function HeatmapContribution({ disabled = false, onReadyChange }: Props) 
             if (!current()) return;
             if (!isHeatmapPreference(value)) throw new Error('Invalid heatmap preference');
             if (save && !confirmHeatmapSave(uid, save, value)) setNotice('heatmap.preferenceChanged');
+            setCachedHeatmapPreference(uid, value);
             setLoaded({ owner: captureOwner, value });
         };
         void load().catch(() => {
@@ -103,11 +104,15 @@ export function HeatmapContribution({ disabled = false, onReadyChange }: Props) 
         try {
             subscribers.forEach((reload) => reload(uid, save));
             const value = await pending;
-            if (current()) setLoaded({ owner: captureOwner, value });
+            if (current()) {
+                setCachedHeatmapPreference(uid, value);
+                setLoaded({ owner: captureOwner, value });
+            }
         } catch (error) {
             if (!current()) return;
             if (error instanceof EFBackendError && error.status === 409 && error.code === 'HEATMAP_PREFERENCE_CONFLICT'
                 && isHeatmapPreference(error.details)) {
+                setCachedHeatmapPreference(uid, error.details);
                 setLoaded({ owner: captureOwner, value: error.details });
                 if (!confirmHeatmapSave(uid, save, error.details)) setNotice('heatmap.preferenceChanged');
             } else {

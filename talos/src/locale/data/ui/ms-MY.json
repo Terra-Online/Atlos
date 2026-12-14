@@ -82,6 +82,7 @@
       "emojiPicker": "Pilih emoji",
       "spoilerHidden": "Klik untuk melihat spoiler",
       "spoilerRevealed": "Sekarang anda tahu terlalu banyak.",
+      "goToHost": "Pergi ke {host}",
       "placeholder": "Tulis sesuatu!",
       "submit": "Hantar komen",
       "actions": "Tindakan komen",
@@ -259,7 +260,7 @@
   },
   "guide": {
     "tip": "Petua Panduan",
-    "welcome": "Selamat datang ke <span class=\"keyword\">Open Endfield Map</span>.<br>Ini kali pertama anda menggunakan peta ini. Jika anda menghadapi sebarang masalah, sila klik butang <span class=\"keyword\">Bantuan</span> di penjuru kanan sebelah atas. Kami akan menyediakan panduan fungsi yang terperinci.</p>",
+    "welcome": "Selamat datang ke <span class=\"keyword\">Open Endfield Map</span>.<br>Ini kali pertama anda menggunakan peta ini. Jika anda menghadapi sebarang masalah, sila klik butang <span class=\"keyword\">Bantuan</span> di penjuru kanan sebelah atas. Kami akan menyediakan panduan fungsi yang terperinci.",
     "sidebarToggle": "Gunakan butang ini untuk memaparkan atau menyembunyikan <span class=\"keyword\">bar sisi</span>.<br>Bar sisi mengandungi penapis penanda yang paling kerap anda gunakan serta suis yang berkait rapat dengan paparan penanda.",
     "search": "Anda boleh mencari penanda untuk dilihat menggunakan <span class=\"keyword\">bahasa yang disokong oleh permainan</span> dan memilihnya dalam hasil carian.",
     "filterContainer": "Penanda jenis yang sama dikumpulkan dalam satu <span class=\"keyword\">penapis</span>.<br>Klik untuk mengembangkan senarai penanda bagi jenis tersebut.",
@@ -540,16 +541,12 @@
     "title": "Peta haba komuniti",
     "contribute": "Sertakan lokasi saya dalam permainan pada peta haba",
     "contributionNote": "Apabila pengumpulan data bermula, tetapan ini terpakai kepada semua watak akaun ini. Mematikannya menghentikan sumbangan baharu. Kiraan sedia ada dan tag pencegah pengiraan berganda disimpan secara kekal. Hanya data agregat akan diterbitkan.",
-    "hide": "Sembunyikan peta haba",
-    "area": "Kawasan peta haba",
-    "mainPillarOffice": "Main Pillar Office",
-    "markerStoneInteriors": "Bahagian dalam Marker Stone",
     "timeRange": "Julat masa peta haba",
-    "90d": "90 hari lalu",
+    "current": "Versi semasa",
+    "120d": "120 hari",
     "all": "Sepanjang masa",
-    "unavailable": "Pilih kawasan atau tingkat untuk melihat peta haba.",
-    "empty": "Tiada data aktiviti untuk tempoh ini.",
-    "error": "Peta haba gagal dimuatkan.",
+    "about": "Tentang peta haba",
+    "joinContribution": "Mula menyumbang",
     "preferenceError": "Tetapan sumbangan gagal dimuatkan.",
     "saveError": "Perubahan tidak dapat disahkan. Muat semula untuk menyemak.",
     "preferenceChanged": "Tetapan sumbangan telah diubah di tempat lain. Cuba lagi."
@@ -576,7 +573,8 @@
   },
   "announcement": {
     "title": "Notis Laman Web",
-    "empty": "Tiada pengumuman tersedia"
+    "empty": "Tiada pengumuman tersedia",
+    "loadFailed": "Pengumuman gagal dimuatkan. Cuba lagi."
   },
   "meta": {
     "title": "Open Endfield Map",
