@@ -102,6 +102,8 @@ interface IUiPrefsStore {
   prefsHideCompletedMarkers: boolean;
   setPrefsHideCompletedMarkers: (value: boolean) => void;
   prefsSatelliteTheme: boolean;
+  // Manual imagery selection is local to this page, never persisted over a themed link.
+  satelliteOverride?: 'light' | 'dark';
   setPrefsSatelliteTheme: (value: boolean) => void;
 
   // Performance Mode
@@ -209,7 +211,7 @@ export const useUiPrefsStore = create<IUiPrefsStore>()(
       prefsHideCompletedMarkers: false,
       setPrefsHideCompletedMarkers: (value) => set({ prefsHideCompletedMarkers: value }),
       prefsSatelliteTheme: true,
-      setPrefsSatelliteTheme: (value) => set({ prefsSatelliteTheme: value }),
+      setPrefsSatelliteTheme: (value) => set({ prefsSatelliteTheme: value, satelliteOverride: undefined }),
 
       // Performance Mode (default: true - performance mode enabled)
       prefsPerformanceModeEnabled: true,

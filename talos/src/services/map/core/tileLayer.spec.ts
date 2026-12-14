@@ -29,6 +29,9 @@ it('follows the applied theme only when enabled, keeping daytime tiles where nig
         prefs.setPrefsSatelliteTheme(false);
         const layer = createMapTileLayer('Wuling', 'satellite', '', 5).addTo(map);
         expect(map.getZoom()).toBe(0.35);
+        useUiPrefsStore.setState({ satelliteOverride: 'dark' });
+        expect(tiles()).toEqual(['light/0/1_0.webp', 'night/0/0_0.webp']);
+        useUiPrefsStore.setState({ satelliteOverride: 'light' });
         expect(tiles()).toEqual(['light/0/0_0.webp', 'light/0/1_0.webp']);
         prefs.setPrefsSatelliteTheme(true);
         expect(tiles()).toEqual(['light/0/1_0.webp', 'night/0/0_0.webp']);

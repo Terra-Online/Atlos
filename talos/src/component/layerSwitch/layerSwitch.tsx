@@ -1,13 +1,17 @@
 import IconButton from '@/component/button/IconButton';
 import type React from 'react';
+import { useEffect } from 'react';
 import styles from '@/component/regionSwitch/regionSwitch.module.scss';
 import { useCurrentLayer, useSetCurrentLayer, useLayerStore, type LayerType } from '@/store/layer';
 import classNames from 'classnames';
 import LayerIcon from '@/assets/images/UI/layer.svg?react';
 import SatelliteIcon from '@/assets/logos/_Satellite.svg?react';
+import ThemeIcon from '@/assets/logos/darkmode.svg?react';
+import { subscribeTheme, useTheme } from '@/platform/useTheme';
+import { isNightSatellite } from '@/services/map/satellite';
 import LayerPreviewIcon from '@/assets/logos/_Hakoniwa.svg?react';
 import { getAvailableLayers, hasSatelliteTiles } from '@/services/map/tileCoverage';
-import { useForceLayerSubOpen } from '@/store/uiPrefs';
+import { useForceLayerSubOpen, useUiPrefsStore } from '@/store/uiPrefs';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
 import { hasLayerPreview, type MapScope, type MapView } from '@/services/routing/mapView';
@@ -52,6 +56,15 @@ export const LayerSwitch: React.FC<{
     const currentLayer = selection?.layer ?? storedLayer;
     const satellite = useLayerStore((state) => state.satellite);
     const supportsSatellite = hasSatelliteTiles(scope.regionKey);
+    const hasNight = supportsSatellite && hasSatelliteTiles(scope.regionKey, 'night');
+    const theme = useTheme();
+    const night = useUiPrefsStore((prefs) => isNightSatellite(prefs, theme));
+    useEffect(() => subscribeTheme(() => {
+        const prefs = useUiPrefsStore.getState();
+        if (prefs.prefsSatelliteTheme && prefs.satelliteOverride !== undefined) {
+            useUiPrefsStore.setState({ satelliteOverride: undefined });
+        }
+    }), []);
     const activeView = layerPreview ? 'layers' : supportsSatellite && satellite && currentLayer === 'M' ? 'satellite' : 'map';
     const setStoredLayer = useSetCurrentLayer();
     const setCurrentLayer = selection?.select ?? setStoredLayer;
@@ -60,9 +73,11 @@ export const LayerSwitch: React.FC<{
     const availableLayers = selection?.layers ?? getAvailableLayers(scope.regionKey);
     const hasSubmenu = availableLayers.length > 1 || availableLayers[0] !== 'M';
     const floorMenuView = layerPreview ? 'layers' : 'map';
-    const menu = useSwitchMenu(hasSubmenu);
-    const open = hasSubmenu && (menu.activeKey !== null || forceLayerSubOpen);
-    const submenu = usePresence({ open, exitDuration: 200 });
+    const menu = useSwitchMenu(hasSubmenu || hasNight);
+    const themeOpen = hasNight && menu.activeKey === 'satellite';
+    const floorsOpen = hasSubmenu && !themeOpen && (menu.activeKey === 'layers' || forceLayerSubOpen);
+    const floors = usePresence({ open: floorsOpen, exitDuration: 200 });
+    const themes = usePresence({ open: themeOpen, exitDuration: 200 });
     const layerIndex = availableLayers.indexOf(currentLayer);
 
     if (!hasSubmenu && !supportsSatellite && !supportsPreview && !layerPreview) {
@@ -70,6 +85,10 @@ export const LayerSwitch: React.FC<{
     }
 
     const switchView = (view: MapView) => {
+        if (view === 'satellite' && hasNight) {
+            menu.open('satellite');
+            if (activeView === 'satellite') return;
+        }
         if (hasSubmenu && view === floorMenuView) menu.open('layers');
         if (view === 'layers' && layerPreview) {
             selection?.onOpen?.();
@@ -106,16 +125,21 @@ export const LayerSwitch: React.FC<{
             <div className={classNames(styles.regLabel, styles.layerLabel)}></div>
             {modes.filter(({ supported }) => supported).map(({ view, label, Icon }) => {
                 const opensFloors = hasSubmenu && view === floorMenuView;
+                const opensTheme = hasNight && view === 'satellite';
+                const menuKey = opensTheme ? 'satellite' : opensFloors ? 'layers' : null;
+                const open = opensTheme ? themeOpen : floorsOpen;
+                const submenu = opensTheme ? themes : floors;
+                const selectedIndex = opensTheme ? Number(night) : layerIndex;
                 const selected = activeView === view;
                 const planarIntent = layerPreview && view !== 'layers';
                 const prepare = view === 'layers' && !layerPreview ? onPrepareLayers : undefined;
                 return <PopoverTooltip key={view} content={label} placement="left" disabled={isMobile || !isSidebarOpen}>
                     <div
-                        {...(opensFloors ? menu.getItemProps('layers') : {})}
+                        {...(menuKey ? menu.getItemProps(menuKey) : {})}
                         className={classNames(styles.regItem, selected && styles.selected)}
                     >
                         <IconButton className={styles.mainAction} data-guide={opensFloors ? 'layer-main-toggle' : undefined}
-                            label={label} pressed={selected} aria-expanded={opensFloors ? open : undefined}
+                            label={label} pressed={selected} aria-expanded={menuKey ? open : undefined}
                             onPointerEnter={planarIntent ? (event) => {
                                 if (event.pointerType !== 'touch' && event.buttons === 0 &&
                                     window.matchMedia('(any-hover: hover)').matches) preparePlanar();
@@ -126,7 +150,7 @@ export const LayerSwitch: React.FC<{
                             onClick={() => switchView(view)}>
                             <div className={styles.icon}><Icon /></div>
                         </IconButton>
-                        {opensFloors && submenu.present && (
+                        {menuKey && submenu.present && (
                             <div
                                 className={styles.subregionSwitchContainer}
                                 data-state={submenu.phase}
@@ -140,11 +164,22 @@ export const LayerSwitch: React.FC<{
                                     <div
                                         className={classNames(
                                             styles.indicator,
-                                            layerIndex < 0 && styles.hidden,
+                                            selectedIndex < 0 && styles.hidden,
                                         )}
-                                        style={getContainerStyle(layerIndex, isMobile)}
+                                        style={getContainerStyle(selectedIndex, isMobile)}
                                     ></div>
-                                    {availableLayers.map((layer) => (
+                                    {opensTheme ? (['light', 'dark'] as const).map((mode, index) => (
+                                        <IconButton key={mode} label={t(`settings.theme.${mode}`)}
+                                            title={t(`settings.theme.${mode}`)}
+                                            className={classNames(styles.subregItem, selectedIndex === index && styles.selected)}
+                                            pressed={selectedIndex === index}
+                                            onClick={() => {
+                                                useUiPrefsStore.setState({ satelliteOverride: mode });
+                                                if (!selected) switchView('satellite');
+                                            }}>
+                                            <span className={styles.subregIcon} data-pref={mode}><ThemeIcon /></span>
+                                        </IconButton>
+                                    )) : availableLayers.map((layer) => (
                                         <button
                                             type="button"
                                             key={layer}
