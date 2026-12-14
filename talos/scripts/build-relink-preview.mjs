@@ -2,6 +2,7 @@ import fs from 'fs-extra';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeRegionCatalogFile } from './seo/region-catalog.mjs';
 import { gzipSync } from 'node:zlib';
 import { createRunner, finishTasks } from './task-runner.mjs';
 
@@ -45,6 +46,8 @@ export type SeoPointPreviewLocale = 'zh' | 'en';
 
 export const SEO_POINT_PREVIEW_SHARDS: Record<SeoPointPreviewLocale, Partial<Record<string, string>>> = ${JSON.stringify(locales, null, 2)};
 `;
+
+await writeRegionCatalogFile();
 
 const tempDir = await fs.mkdtemp(path.resolve(os.tmpdir(), 'talos-relink-preview-'));
 

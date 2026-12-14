@@ -1,4 +1,14 @@
+import { REGION_CODE_REVERSE } from './protocol';
+import { readRegionRouteCode } from './regionRoutes.js';
+
 export const POINT_TOKEN_PATTERN = /^[0-9a-zA-Z]{7}$/;
+
+// Region pages live under /r/{code}/ so they cannot match the 7-character
+// point-token route. The code is the public region id, not a point token.
+export const readRegionPageCode = (pathname: string): string | null => {
+    const code = readRegionRouteCode(pathname);
+    return code && Object.prototype.hasOwnProperty.call(REGION_CODE_REVERSE, code) ? code : null;
+};
 
 export const getPathPointToken = (pathname: string): string | null => {
     const segments = pathname.split('/').filter(Boolean);

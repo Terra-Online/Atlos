@@ -5,6 +5,8 @@ import { parseArgs } from 'node:util';
 import { joinCdnPath } from './release-channel.js';
 import { pagesConfig } from './pages-config.mjs';
 import { buildCoreSitemap, buildLlms, buildRobots } from './seo/site-documents.mjs';
+import { readRegionArtifact } from './seo/region-artifact.mjs';
+import { regionPagePath } from '../src/services/routing/regionRoutes.js';
 import { verifyArtifact, verifyOutput } from './release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -71,22 +73,39 @@ const rootFileNames = async () => {
     });
 };
 
-const copyRootFiles = async () => {
+const copyRootFiles = async ({ catalog, pages }) => {
   const files = await rootFileNames();
   await Promise.all(files.map(copyIfExists));
+  if (catalog) {
+    await fs.writeJson(path.join(outputDir, 'region-cards.json'), {
+      ...catalog, regionPages: pages.map(({ code }) => code),
+    });
+  }
   if (channel === 'beta') {
     await fs.writeFile(path.resolve(outputDir, 'robots.txt'), buildRobots());
   } else if (shouldSkipIntel) {
     // Packaging can omit Intel even when it was part of the source artifact.
     const siteUrl = `https://${customDomain}`;
     await fs.writeFile(path.resolve(outputDir, 'robots.txt'), buildRobots(siteUrl));
-    await fs.writeFile(path.resolve(outputDir, 'sitemap.xml'), buildCoreSitemap(siteUrl, false));
+    await fs.writeFile(path.resolve(outputDir, 'sitemap.xml'), buildCoreSitemap(siteUrl, false, pages));
     if (files.includes('llms.txt'))
-      await fs.writeFile(path.resolve(outputDir, 'llms.txt'), buildLlms(siteUrl, false));
+      await fs.writeFile(path.resolve(outputDir, 'llms.txt'), buildLlms(siteUrl, false, pages));
   }
   // Only copy the SPA entry; satellite imagery stays on the resource CDN.
   await fs.copy(path.resolve(distDir, 'satellite/index.html'), path.resolve(outputDir, 'satellite/index.html'));
   return files.length;
+};
+
+const copyRegionPages = async (pages) => {
+  for (const { file } of pages) {
+    const source = path.join(distDir, file);
+    const destination = path.join(outputDir, file);
+    if (shouldSkipIntel) {
+      const html = await fs.readFile(source, 'utf8');
+      await fs.outputFile(destination, html.replace(/<span data-region-intel>[^]*?<\/span>/g, ''));
+    } else await fs.copy(source, destination);
+  }
+  return pages.length;
 };
 
 const copySeoPointAliases = async () => {
@@ -125,7 +144,7 @@ const copyUserHubApp = async () => {
   await fs.copy(source, path.resolve(outputDir, 'me'));
 };
 
-const writePagesConfigFiles = async (legacyRegionBase) => {
+const writePagesConfigFiles = async (legacyRegionBase, pages) => {
   // Pages rejects wildcard rewrites to index.html as potential redirect loops.
   // Rewrite to the app directory, keeping its assets ahead of the SPA fallback.
   // Unmatched main-site paths use Pages' built-in root SPA fallback.
@@ -138,6 +157,10 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
     'https://satellite.opendfieldmap.org/ /satellite/ 302',
     '/satellite /satellite/ 302',
     '/layer /layer/ 302',
+    ...pages.map(({ code }) => {
+      const url = regionPagePath(code);
+      return `${url.slice(0, -1)} ${url} 301`;
+    }),
     ...(legacyRegionBase ? [`/layer/regions/* ${legacyRegionBase}/:splat 302`] : []),
     ...apps.flatMap((app) => [
       `/${app} /${app}/ 302`,
@@ -163,6 +186,23 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
     redirects,
     'utf8',
   );
+  // The region rewriter only needs the map shells. Leaving it off hashed
+  // assets and point pages keeps those responses on the static path.
+  await fs.writeJson(path.resolve(outputDir, '_routes.json'), {
+    version: 1,
+    include: [
+      '/',
+      '/index.html',
+      '/satellite',
+      '/satellite/',
+      '/satellite/index.html',
+      '/layer',
+      '/layer/',
+      '/layer/index.html',
+      '/r/*',
+    ],
+    exclude: [],
+  });
 
   await fs.writeFile(
     path.resolve(outputDir, '_headers'),
@@ -194,6 +234,9 @@ const writePagesConfigFiles = async (legacyRegionBase) => {
       '',
       '/robots.txt',
       '  Cache-Control: no-cache, no-store, must-revalidate',
+      '',
+      '/region-cards.json',
+      '  Cache-Control: no-store',
       '',
       '/llms.txt',
       '  Cache-Control: no-cache, no-store, must-revalidate',
@@ -229,9 +272,11 @@ if (isWithin(relativeOutput) || isWithin(relativeSource)) {
   throw new Error('Pages output and source directories must not overlap.');
 }
 
+const regionArtifact = await readRegionArtifact(distDir, channel);
 await fs.emptyDir(outputDir);
 
-const rootCount = await copyRootFiles();
+const rootCount = await copyRootFiles(regionArtifact);
+const regionCount = await copyRegionPages(regionArtifact.pages);
 const pointCount = await copySeoPointAliases();
 await copyUserHubApp();
 // Diorama assets and geometry are served from R2. Some meshes exceed the Pages size limit.
@@ -256,7 +301,7 @@ await fs.copy(layersDir, path.resolve(outputDir, 'layer'), {
   },
 });
 if (!shouldSkipIntel) await copyIntelApp();
-await writePagesConfigFiles(redirectRegions);
+await writePagesConfigFiles(redirectRegions, regionArtifact.pages);
 await fs.writeJson(path.join(outputDir, '.atlos-pages.json'), { target, channel });
 
 console.log('[package-pages] completed.');
@@ -268,6 +313,7 @@ console.log(`custom domain: ${customDomain}`);
 console.log(`output: ${path.relative(ROOT, outputDir)}`);
 console.log(`dist: ${path.relative(ROOT, distDir)}`);
 console.log(`root files: ${rootCount}`);
+console.log(`region pages: ${regionCount}`);
 console.log(`seo point pages: ${pointCount}`);
 console.log(`intel: ${shouldSkipIntel ? 'skipped' : 'included'}`);
 console.log('user hub: included');

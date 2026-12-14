@@ -1,15 +1,20 @@
 import { useEffect } from 'react';
 import { useLocale, useTranslateUI } from '@/locale';
 
+const hasRegionMetadata = () => Boolean(document.querySelector('title[data-region-meta]'));
+
 export const MetaHelper = ({ layerPreview = false }: { layerPreview?: boolean }) => {
     const locale = useLocale();
     const t = useTranslateUI();
 
     useEffect(() => {
-        document.documentElement.lang = locale;
+        const app = document.getElementById('root');
+        if (hasRegionMetadata() && app) app.lang = locale;
+        else document.documentElement.lang = locale;
     }, [locale]);
 
     useEffect(() => {
+        if (hasRegionMetadata()) return;
         const siteTitle = t('meta.title') || 'Open Endfield Map';
         const title = layerPreview
             ? t('detail.noclip.layers') + (locale.startsWith('zh-') ? '｜' : ' - ') + siteTitle

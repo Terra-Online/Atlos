@@ -352,6 +352,9 @@ const buildSite = async (runner, options, target, inspect) => {
     }
 };
 
+const writeCnRegionShares = (runner, options, dir) =>
+    runner.run('node', ['./scripts/seo/cn-region-shares.mjs', dir], targetEnv(options, 'cn'));
+
 const buildSiteAt = async (runner, options, target, dir, resources, work) => {
     const env = targetEnv(options, target);
     // Standalone apps build outside the complete artifact. Main-only builds
@@ -407,6 +410,8 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
             await buildApp('main');
             await finishTasks([...standalone.map(buildApp), seo()]);
         }
+        if (target === 'cn' && options.channel === 'prod')
+            await writeCnRegionShares(runner, options, dir);
         if (options.channel === 'beta')
             await runner.local('omit the generic Beta cover', () =>
                 fs.rm(path.join(dir, 'og_preview.jpg'), { force: true }));
@@ -628,6 +633,7 @@ const publish = async (runner, options, target) => {
             dir,
             previous,
         );
+    if (target === 'cn' && options.app === 'layers') await writeCnRegionShares(runner, options, dir);
     const info = await verifyArtifact(dir, options, target);
     const origin = await siteUrl(runner, options, target);
     const files = await verifyReferences(dir, info, origin);
