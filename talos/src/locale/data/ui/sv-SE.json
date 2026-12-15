@@ -83,6 +83,7 @@
       "emojiPicker": "Välj en emoji",
       "spoilerHidden": "Klicka för att visa spoilern",
       "spoilerRevealed": "Nu vet du för mycket.",
+      "goToHost": "Gå till {host}",
       "placeholder": "Skriv något!",
       "submit": "Publicera kommentar",
       "actions": "Kommentarsåtgärder",
@@ -233,6 +234,7 @@
       "viewState": "Behåll kartvy",
       "markerProgress": "Behåll markörer & framsteg",
       "autoCluster": "Auto-klustring",
+      "satelliteTheme": "Satellit dag/natt",
       "hideCompleted": "Dölj slutförda punkter"
     },
     "theme": {
@@ -259,7 +261,7 @@
   },
   "guide": {
     "tip": "Guidetips",
-    "welcome": "Välkommen till <span class=\"keyword\">Open Endfield Map</span>.<br>Det här är första gången du använder kartan. Om du stöter på problem kan du klicka på knappen <span class=\"keyword\">Hjälp</span> uppe till höger, så får du en detaljerad guide till funktionerna.</p>",
+    "welcome": "Välkommen till <span class=\"keyword\">Open Endfield Map</span>.<br>Det här är första gången du använder kartan. Om du stöter på problem kan du klicka på knappen <span class=\"keyword\">Hjälp</span> uppe till höger, så får du en detaljerad guide till funktionerna.",
     "sidebarToggle": "Använd den här knappen för att visa eller dölja <span class=\"keyword\">sidofältet</span>.<br>Sidofältet innehåller dina mest använda markörfilter och reglage som är nära relaterade till markörvisning.",
     "search": "Du kan söka efter markörer att visa med hjälp av <span class=\"keyword\">språk som stöds av spelet</span> och välja dem i sökresultaten.",
     "filterContainer": "Markörer av samma typ grupperas i ett <span class=\"keyword\">filter</span>.<br>Klicka för att expandera listan över markörer av den typen.",
@@ -536,6 +538,20 @@
     "redo": "Gör om",
     "scopeLabel": "Visar endast: {region}"
   },
+  "heatmap": {
+    "title": "Spelarnas värmekarta",
+    "contribute": "Ta med mina positioner i spelet på värmekartan",
+    "contributionNote": "När insamlingen börjar gäller inställningen alla karaktärer på kontot. Om du stänger av den stoppas nya bidrag. Befintliga antal och taggar som förhindrar dubbelräkning sparas permanent. Bara sammanställda uppgifter kommer att visas offentligt.",
+    "timeRange": "Tidsperiod för värmekartan",
+    "current": "Aktuell version",
+    "120d": "120 dagar",
+    "all": "Hela perioden",
+    "about": "Om värmekartan",
+    "joinContribution": "Börja bidra",
+    "preferenceError": "Det gick inte att läsa in din delningsinställning.",
+    "saveError": "Ändringen kunde inte bekräftas. Ladda om för att kontrollera.",
+    "preferenceChanged": "Din delningsinställning har ändrats på annat håll. Försök igen."
+  },
   "common": {
     "close": "Stäng",
     "skip": "Hoppa över",
@@ -558,7 +574,8 @@
   },
   "announcement": {
     "title": "Webbplatsmeddelande",
-    "empty": "Inga meddelanden tillgängliga"
+    "empty": "Inga meddelanden tillgängliga",
+    "loadFailed": "Det gick inte att läsa in meddelanden. Försök igen."
   },
   "meta": {
     "title": "Endfield Kartsamling",

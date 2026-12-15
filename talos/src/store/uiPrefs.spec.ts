@@ -14,6 +14,13 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+it('follows the theme by default and remembers a daytime-only choice', async () => {
+    const prefs = await loadPrefs(1440, { version: 1, state: { theme: 'dark' } });
+    expect(prefs.prefsSatelliteTheme).toBe(true);
+    prefs.setPrefsSatelliteTheme(false);
+    expect((await loadPrefs(1440)).prefsSatelliteTheme).toBe(false);
+});
+
 it.each([
     [1440, 500],
     [1919, 500],

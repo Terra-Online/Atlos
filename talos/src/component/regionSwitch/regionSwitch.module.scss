@@ -218,6 +218,9 @@ $mobile-indicator-height: 0.48rem;
         cursor: not-allowed;
     }
     .subregIcon {
+        &[data-pref='dark'] svg {
+            transform: rotate3d(2, 1, 0, 180deg);
+        }
         display: flex;
         align-items: center;
         justify-content: center;

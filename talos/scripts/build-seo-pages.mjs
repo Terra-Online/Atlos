@@ -14,17 +14,18 @@ import {
   HARMONY_TC_FONT_FILE, UDSHINGO_HK_DB_FONT_FILE, COINBASE_DISPLAY_FONT_FILE,
   COINBASE_DISPLAY_BOLD_FONT_FILE, ZILLA_SLAB_HIGHLIGHT_FONT_FILE, NOVECENTO_SLAB_BOLD_FONT_FILE,
   SEO_PAGE_STATE_FILE, SEO_OG_STATE_FILE, shouldBuildPreviewOnly, buildTarget, defaultLocale,
-  siteUrl, ROOT, workerPreviewFile, shouldBuildImagesOnly, SEO_OUT_DIR, SEO_POINTS_OUT_DIR,
+  siteUrl, langKey, ROOT, workerPreviewFile, shouldBuildImagesOnly, SEO_OUT_DIR, SEO_POINTS_OUT_DIR,
   shouldBuildPointImages, seoOgOutputDir, shouldRefreshOgStateOnly, SEO_STATE_VERSION,
   compactOg, FILE_FINGERPRINT_VERSION, OG_RENDER_SIGNATURE_VERSION, shouldWritePointFiles,
-  shouldForcePointFiles, shouldForceImages, shouldForceAllImages, SITEMAP_LIMIT, PUBLIC_OUT_DIR,
-  shouldWriteWorkerPreview,
+  shouldForcePointFiles, shouldForceImages, shouldForceAllImages, PUBLIC_OUT_DIR,
+  shouldWriteWorkerPreview, deployChannel,
 } from './seo/config.mjs';
 import { loadPoints } from './seo/content.mjs';
-import {
-  writePreviewFile, buildHtmlSignature, buildPointHtml, buildSitemap, buildSitemapIndex,
-  buildRobots,
-} from './seo/documents.mjs';
+import { writePreviewFile, buildHtmlSignature, buildPointHtml } from './seo/documents.mjs';
+import { buildCoreSitemap, buildLlms, buildRobots } from './seo/site-documents.mjs';
+import { buildRegionCatalogs, writeRegionCatalogFile } from './seo/region-catalog.mjs';
+import { writeRegionPages } from './seo/region-pages.mjs';
+import { syncRegionOverviews } from './seo/region-og.mjs';
 import { pathExists } from './seo/io.mjs';
 
 async function build() {
@@ -88,6 +89,7 @@ async function build() {
       await enqueueSeoOgPublishChanges(seoOgOutputDir, { deleteTokens: staleTokens });
       await writeBuildState(SEO_OG_STATE_FILE, nextState);
       await pruneStaleFiles(seoOgOutputDir, '.jpg', activeTokens, new Set(Object.keys(previousOgState.entries ?? {})));
+      await syncRegionOverviews(sharedOgFingerprints);
       console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);
       console.log(`[seo] refreshed point image state=${markers.length}, output=${path.relative(ROOT, seoOgOutputDir)}`);
       return;
@@ -125,13 +127,12 @@ async function build() {
     });
     await writeBuildState(SEO_OG_STATE_FILE, nextState);
     await pruneStaleFiles(seoOgOutputDir, '.jpg', activeTokens, new Set(Object.keys(previousOgState.entries ?? {})));
+    await syncRegionOverviews(sharedOgFingerprints);
     console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);
     console.log(`[seo] generated point images=${worklist.length}/${markers.length}, output=${path.relative(ROOT, seoOgOutputDir)}`);
     return;
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  const sitemapItems = [];
   const nextPageState = { version: SEO_STATE_VERSION, entries: {} };
   const nextOgState = {
     version: SEO_STATE_VERSION,
@@ -172,14 +173,6 @@ async function build() {
         }
       }
     }
-    if (point.indexable) {
-      sitemapItems.push({
-        loc: point.canonicalUrl,
-        image: point.ogImageUrl,
-        title: point.title,
-        lastmod: today,
-      });
-    }
     if ((index + 1) % 250 === 0) {
       console.log(`[seo] generated ${index + 1}/${markers.length} point pages`);
     }
@@ -188,6 +181,7 @@ async function build() {
   await generateOgImagesInParallel(imageWorklist, (point, _count, digest) => {
     if (digest) nextOgState.entries[point.token].jpegDigest = digest;
   }, { fallback: !shouldBuildPointImages, repack });
+  await syncRegionOverviews(sharedOgFingerprints);
   if (shouldWritePointFiles) {
     const pageState = mergeScopedBuildState(previousPageState, nextPageState, allMarkerTokens);
     await writeBuildState(SEO_PAGE_STATE_FILE, pageState);
@@ -206,22 +200,37 @@ async function build() {
     await pruneStaleFiles(seoOgOutputDir, '.jpg', activeTokens, new Set(Object.keys(previousOgState.entries ?? {})));
   }
 
-  const sitemapFiles = [];
-  for (let i = 0; i < sitemapItems.length; i += SITEMAP_LIMIT) {
-    const chunk = sitemapItems.slice(i, i + SITEMAP_LIMIT);
-    const fileName = `sitemap-points-${Math.floor(i / SITEMAP_LIMIT) + 1}.xml`;
-    sitemapFiles.push(fileName);
-    await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, fileName), buildSitemap(chunk));
+  await fs.mkdir(PUBLIC_OUT_DIR, { recursive: true });
+  const stalePointSitemaps = (await fs.readdir(PUBLIC_OUT_DIR))
+    .filter((file) => /^sitemap-points-\d+\.xml$/i.test(file));
+  await Promise.all(stalePointSitemaps.map((file) => fs.rm(path.resolve(PUBLIC_OUT_DIR, file), { force: true })));
+  const indexable = deployChannel === 'prod';
+  const includeIntel = process.env.SEO_SKIP_INTEL !== '1';
+  let regions = [];
+  if (await pathExists(path.join(PUBLIC_OUT_DIR, 'index.html'))) {
+    const catalogs = await buildRegionCatalogs();
+    const locale = langKey === 'zh' ? 'zh' : 'en';
+    regions = await writeRegionPages(PUBLIC_OUT_DIR, catalogs[locale], { siteUrl, includeIntel, channel: deployChannel });
+    await fs.writeFile(path.join(PUBLIC_OUT_DIR, 'region-cards.json'), JSON.stringify({
+      channel: deployChannel, catalogs, regionPages: regions.map(({ code }) => code),
+    }));
   }
-  await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'sitemap.xml'), buildSitemapIndex(sitemapFiles));
-  await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'robots.txt'), buildRobots());
+  await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'robots.txt'), buildRobots(indexable ? siteUrl : undefined));
+  if (indexable) {
+    await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'sitemap.xml'), buildCoreSitemap(siteUrl, includeIntel, regions));
+    await fs.writeFile(path.resolve(PUBLIC_OUT_DIR, 'llms.txt'), buildLlms(siteUrl, includeIntel, regions));
+  } else {
+    await Promise.all(['sitemap.xml', 'llms.txt'].map((filename) =>
+      fs.rm(path.resolve(PUBLIC_OUT_DIR, filename), { force: true })));
+  }
 
   if (shouldWriteWorkerPreview) {
     await writePreviewFile(markers);
+    await writeRegionCatalogFile();
   }
 
   console.log(`[seo] target=${buildTarget} locale=${defaultLocale} site=${siteUrl}`);
-  console.log(`[seo] generated point pages=${markers.length}, sitemap urls=${sitemapItems.length}, sitemap files=${sitemapFiles.length}`);
+  console.log(`[seo] generated point pages=${markers.length}, sitemap urls=${indexable ? 1 + Number(includeIntel) + regions.length : 0}`);
   if (shouldWriteWorkerPreview) {
     console.log(`[seo] wrote ${path.relative(ROOT, workerPreviewFile)}`);
   }

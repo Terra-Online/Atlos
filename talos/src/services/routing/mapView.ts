@@ -1,5 +1,7 @@
 import { REGION_DICT } from '@/data/map';
 import { hasSatelliteTiles } from '@/services/map/tileCoverage';
+import { readRegionPageCode } from './path';
+import { regionPagePath } from './regionRoutes.js';
 import { MAP_URL_PARAMS, PARAM_MAP_VIEW, PARAM_POINT, PARAM_REGION, PARAM_SUBREGION, REGION_CODE_MAP, REGION_CODE_REVERSE, SUBREGION_TO_REGION_MAP } from './protocol';
 
 export type MapView = 'map' | 'satellite' | 'layers';
@@ -22,6 +24,30 @@ export function supportedMapView(regionKey: string, view: MapView): MapView {
 export function readQueryMapView(params: URLSearchParams): MapView | undefined {
     const view = params.get(PARAM_MAP_VIEW) ?? params.get('mv');
     return view === 'map' || view === 'satellite' || view === 'layers' ? view : undefined;
+}
+
+/** A region path names the region. With no query, keep a history scope for that same region. */
+export function restoreMapEntry(
+    location: Pick<Location, 'pathname' | 'search'>,
+    state: unknown,
+): { explicit?: MapScope; entry?: { view: MapView; scope: MapScope } } {
+    const params = new URLSearchParams(location.search);
+    const queryScope = readMapScope(params);
+    const queryView = readQueryMapView(params);
+    const pathScope = readRegionPathScope(location.pathname);
+    const history = readMapHistory(state);
+    if (!queryScope && !queryView && pathScope && !pathScope.subregionKey && history?.scope.regionKey === pathScope.regionKey) {
+        return { entry: history };
+    }
+    const explicit = queryScope ?? pathScope;
+    return { explicit, entry: explicit || queryView ? undefined : history };
+}
+
+export function readRegionPathScope(pathname: string): MapScope | undefined {
+    const code = readRegionPageCode(pathname);
+    const regionKey = code ? REGION_CODE_REVERSE[code] ?? SUBREGION_TO_REGION_MAP[code] : undefined;
+    if (!regionKey || !Object.prototype.hasOwnProperty.call(REGION_DICT, regionKey)) return;
+    return { regionKey, subregionKey: code && SUBREGION_TO_REGION_MAP[code] ? code : null };
 }
 
 export function readMapScope(params: URLSearchParams): MapScope | undefined {
@@ -69,7 +95,26 @@ export function readMapHistory(state: unknown): MapEntry | undefined {
 /** Keep navigation context on this history entry so the visible URL stays shareable as a view. */
 export function writeMapHistory(view: MapView, scope: MapScope, replace = true): void {
     const url = mapViewUrl(view, window.location);
+    // A region page stays a region page. The homepage is not promoted into one.
+    const currentPage = readRegionPageCode(window.location.pathname);
+    if (view === 'map' && !isLayersHost(url.hostname) && currentPage) {
+        const code = SUBREGION_TO_REGION_MAP[currentPage] && scope.subregionKey &&
+            SUBREGION_TO_REGION_MAP[scope.subregionKey] === scope.regionKey ? scope.subregionKey : REGION_CODE_MAP[scope.regionKey];
+        if (code) url.pathname = regionPagePath(code);
+    }
     const atlosMap = { view, scope };
     if (replace) window.history.replaceState({ ...window.history.state, atlosMap }, '', url);
     else window.history.pushState({ atlosMap }, '', url);
+
+    const summary = document.getElementById('region-summary');
+    if (!summary) return;
+    const code = readRegionPageCode(url.pathname);
+    document.body.toggleAttribute('data-region-page', Boolean(code));
+    if (!code || summary.dataset.region === code) return;
+    const template = document.getElementById(`region-summary-${code}`);
+    if (template instanceof HTMLTemplateElement) {
+        summary.replaceChildren(template.content.cloneNode(true));
+        summary.dataset.region = code;
+        if (template.dataset.title) document.title = template.dataset.title;
+    }
 }

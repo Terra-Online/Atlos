@@ -63,6 +63,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     const uid = sessionUser?.uid;
     const viewMode = useLocatorStore((state) => state.viewMode);
     const bindReq = useLocatorStore((state) => state.bindReq);
+    const configReq = useLocatorStore((state) => state.configReq);
     const [bindingOpen, setBindingOpen] = useState(false);
     const [bindingMounted, setBindingMounted] = useState(false);
     const [configOpen, setConfigOpen] = useState(false);
@@ -198,6 +199,14 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
     }, [bindReq, refreshBindingStatus, uid]);
 
     useEffect(() => {
+        if (configReq <= 0 || !useLocatorStore.getState().consumeConfigReq()) return;
+        setBound(Boolean(getCachedBinding(uid).value?.bound));
+        setBindingOpen(false);
+        setConfigOpen(true);
+        refreshBindingStatus();
+    }, [configReq, refreshBindingStatus, uid]);
+
+    useEffect(() => {
         if (bindingOpen) {
             setBindingMounted(true);
         }
@@ -227,7 +236,7 @@ const LocatorButton: React.FC<LocatorButtonProps> = ({ variant = 'desktop', isSi
         const isCurrent = () => !controller.signal.aborted && ownerCurrent() && activationRequest.current === request;
         if (!isCurrent()) return;
         setActionPending(true);
-        void enableSession(isCurrent, controller.signal).then((enabled) => {
+        void enableSession(isCurrent, controller.signal, () => setConfigOpen(true)).then((enabled) => {
             if (!isCurrent() || enabled === undefined) return;
             setBound(enabled || Boolean(getCachedBinding(uid).value?.bound));
             if (!enabled) {

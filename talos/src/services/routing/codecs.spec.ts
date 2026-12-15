@@ -50,4 +50,17 @@ describe('URL cleanup', () => {
             search: '?auth_code=exchange-code&r=VL&p=123&unknown=drop-me',
         }, null)).toBe('/?auth_code=exchange-code');
     });
+
+    it('preserves valid theme parameters while dropping map parameters and invalid themes', () => {
+        expect(buildCleanUrl({
+            pathname: '/',
+            search: '?theme=dark&r=VL&p=123',
+        }, null)).toBe('/?theme=dark');
+        expect(buildCleanUrl({ pathname: '/satellite/', search: '?theme=dark&r=VL' }, null))
+            .toBe('/satellite/?theme=dark');
+        expect(buildCleanUrl({
+            pathname: '/',
+            search: '?theme=invalid&r=VL',
+        }, null)).toBe('/');
+    });
 });

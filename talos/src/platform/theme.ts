@@ -1,5 +1,17 @@
 export type Theme = 'light' | 'dark';
 export type ThemeMode = 'light' | 'dark' | 'auto';
+export const THEME_URL_PARAM = 'theme';
+
+export const parseThemeMode = (value: string | null | undefined): ThemeMode | null => {
+    const normalized = value?.trim().toLowerCase();
+    return normalized === 'light' || normalized === 'dark' || normalized === 'auto' ? normalized : null;
+};
+
+export const getUrlThemePreference = (search?: string): ThemeMode | null => {
+    const rawSearch = search ?? (typeof window !== 'undefined' ? window.location.search : '');
+    if (!rawSearch) return null;
+    return parseThemeMode(new URLSearchParams(rawSearch).get(THEME_URL_PARAM));
+};
 
 interface ThemeSwitch {
     target: Theme;
@@ -156,6 +168,7 @@ const updateFavicons = (mode: Theme) => {
 // independent from in-app theme switching (data-theme).
 export const startFaviconSystemFollow = () => {
     manager.faviconUnsubRef.current?.();
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
 
     const mql = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = (isDark: boolean) => updateFavicons(isDark ? 'dark' : 'light');
@@ -249,10 +262,14 @@ export const applyTheme = (mode: Theme, withTransition = true) => {
 };
 
 export const getSystemTheme = (): Theme =>
-    window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 
 export const startSystemFollow = (immediate = true, withTransition = false) => {
     manager.unsubRef.current?.();
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        if (immediate) applyTheme(manager.invertRef.current ? 'dark' : 'light', withTransition);
+        return;
+    }
     const mql = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {
         const sys = mql.matches ? 'dark' : 'light';
@@ -302,9 +319,11 @@ export const initTheme = () => {
     // This is intentionally independent from in-app theme mode.
     startFaviconSystemFollow();
 
-    const preference = getStoredThemePreference();
+    const preference = getUrlThemePreference() ?? getStoredThemePreference();
     if (preference === 'light' || preference === 'dark') {
-        // User has a fixed preference, apply it directly
+        manager.unsubRef.current?.();
+        manager.unsubRef.current = null;
+        // Apply explicit preference directly without touching localStorage.
         applyTheme(preference, false);
     } else {
         // Auto mode: follow system

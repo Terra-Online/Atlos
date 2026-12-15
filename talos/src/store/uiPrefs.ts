@@ -101,6 +101,10 @@ interface IUiPrefsStore {
   setPrefsAutoClusterEnabled: (value: boolean) => void;
   prefsHideCompletedMarkers: boolean;
   setPrefsHideCompletedMarkers: (value: boolean) => void;
+  prefsSatelliteTheme: boolean;
+  // Manual imagery selection is local to this page, never persisted over a themed link.
+  satelliteOverride?: 'light' | 'dark';
+  setPrefsSatelliteTheme: (value: boolean) => void;
 
   // Performance Mode
   prefsPerformanceModeEnabled: boolean;
@@ -206,6 +210,8 @@ export const useUiPrefsStore = create<IUiPrefsStore>()(
       setPrefsAutoClusterEnabled: (value) => set({ prefsAutoClusterEnabled: value }),
       prefsHideCompletedMarkers: false,
       setPrefsHideCompletedMarkers: (value) => set({ prefsHideCompletedMarkers: value }),
+      prefsSatelliteTheme: true,
+      setPrefsSatelliteTheme: (value) => set({ prefsSatelliteTheme: value, satelliteOverride: undefined }),
 
       // Performance Mode (default: true - performance mode enabled)
       prefsPerformanceModeEnabled: true,
@@ -243,6 +249,7 @@ export const useUiPrefsStore = create<IUiPrefsStore>()(
         prefsMarkerProgressEnabled: state.prefsMarkerProgressEnabled,
         prefsAutoClusterEnabled: state.prefsAutoClusterEnabled,
         prefsHideCompletedMarkers: state.prefsHideCompletedMarkers,
+        prefsSatelliteTheme: state.prefsSatelliteTheme,
         prefsPerformanceModeEnabled: state.prefsPerformanceModeEnabled,
       }),
       merge: (persistedState, currentState) => {
@@ -257,6 +264,7 @@ export const useUiPrefsStore = create<IUiPrefsStore>()(
         if (persisted.prefsMarkerProgressEnabled !== undefined) merged.prefsMarkerProgressEnabled = persisted.prefsMarkerProgressEnabled;
         if (persisted.prefsAutoClusterEnabled !== undefined) merged.prefsAutoClusterEnabled = persisted.prefsAutoClusterEnabled;
         if (persisted.prefsHideCompletedMarkers !== undefined) merged.prefsHideCompletedMarkers = persisted.prefsHideCompletedMarkers;
+        if (typeof persisted.prefsSatelliteTheme === 'boolean') merged.prefsSatelliteTheme = persisted.prefsSatelliteTheme;
         if (persisted.prefsPerformanceModeEnabled !== undefined) merged.prefsPerformanceModeEnabled = persisted.prefsPerformanceModeEnabled;
         if (typeof persisted.mapSupplementsEnabled === 'boolean') merged.mapSupplementsEnabled = persisted.mapSupplementsEnabled;
         if (persisted.theme !== undefined) merged.theme = persisted.theme;

@@ -83,6 +83,7 @@
       "emojiPicker": "Emoji seç",
       "spoilerHidden": "Spoiler içeriğini görmek için tıklayın",
       "spoilerRevealed": "Artık çok fazla şey biliyorsun.",
+      "goToHost": "{host} sitesine git",
       "placeholder": "Bir şeyler yazın!",
       "submit": "Yorum gönder",
       "actions": "Yorum işlemleri",
@@ -233,6 +234,7 @@
       "viewState": "Harita görünümünü koru",
       "markerProgress": "İşaretçi ve ilerlemeyi koru",
       "autoCluster": "Otomatik kümeleme",
+      "satelliteTheme": "Gece/gündüz uydu",
       "hideCompleted": "İşaretlenmişleri gizle"
     },
     "theme": {
@@ -259,7 +261,7 @@
   },
   "guide": {
     "tip": "Rehber İpucu",
-    "welcome": "<span class=\"keyword\">Open Endfield Map</span>'e hoş geldiniz.<br>Bu haritayı ilk kez kullanıyorsunuz. Herhangi bir sorunla karşılaşırsanız sağ üst köşedeki <span class=\"keyword\">Yardım</span> düğmesine tıklayın; size özellikler hakkında ayrıntılı bir rehber sunacağız.</p>",
+    "welcome": "<span class=\"keyword\">Open Endfield Map</span>'e hoş geldiniz.<br>Bu haritayı ilk kez kullanıyorsunuz. Herhangi bir sorunla karşılaşırsanız sağ üst köşedeki <span class=\"keyword\">Yardım</span> düğmesine tıklayın; size özellikler hakkında ayrıntılı bir rehber sunacağız.",
     "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> göstermek veya gizlemek için bu düğmeyi kullanın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
     "search": "Oyunda desteklenen dilleri kullanarak arama yapabilirsiniz.",
     "filterContainer": "Aynı türdeki işaretçiler bir <span class=\"keyword\">filtrede</span> gruplandırılır.",
@@ -536,6 +538,20 @@
     "redo": "Yinele",
     "scopeLabel": "Yalnızca gösterilen: {region}"
   },
+  "heatmap": {
+    "title": "Topluluk ısı haritası",
+    "contribute": "Oyun içindeki konumlarımı ısı haritasına dahil et",
+    "contributionNote": "Veri toplama başladığında bu ayar hesaptaki tüm karakterler için geçerli olacak. Kapatırsanız yeni katkılar durur. Mevcut sayımlar ve çift sayımı önleyen etiketler kalıcı olarak saklanır. Yalnızca toplu veriler yayımlanacak.",
+    "timeRange": "Isı haritası zaman aralığı",
+    "current": "Mevcut sürüm",
+    "120d": "120 gün",
+    "all": "Tüm zamanlar",
+    "about": "Isı haritası hakkında",
+    "joinContribution": "Katkıda bulun",
+    "preferenceError": "Katkı ayarınız yüklenemedi.",
+    "saveError": "Değişiklik doğrulanamadı. Kontrol etmek için yeniden yükleyin.",
+    "preferenceChanged": "Katkı ayarınız başka bir yerde değiştirildi. Tekrar deneyin."
+  },
   "common": {
     "close": "Kapat",
     "skip": "Atla",
@@ -558,7 +574,8 @@
   },
   "announcement": {
     "title": "Site Bildirimi",
-    "empty": "Duyuru bulunmamaktadır"
+    "empty": "Duyuru bulunmamaktadır",
+    "loadFailed": "Duyurular yüklenemedi. Tekrar deneyin."
   },
   "meta": {
     "title": "Open Endfield Map",

@@ -1,12 +1,11 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import L from 'leaflet';
 import { REGION_DICT } from '@/data/map';
 import { convertEFPosition } from '@/services/endfield/locatorTransform';
 import type { Raster } from '@/services/heatmap/client';
-import { getPlanarHeatmapScenes, noScenes, type Scene } from '@/services/heatmap/scenes';
+import { getRegionPlanarHeatmapScenes, noScenes, type Scene } from '@/services/heatmap/scenes';
 import { ensureMapPane } from '@/services/map/panes';
 import { bindRegionLifecycle, isRegionSwitching } from '@/services/map/regionLifecycle';
-import { resolveSubregionAtLocation } from '@/services/map/subregionArea';
 import { getLayerTier, useCurrentLayer, useLayerStore } from '@/store/layer';
 import useRegion from '@/store/region';
 
@@ -36,27 +35,24 @@ function imageOverlay(map: L.Map, raster: Raster) {
 }
 
 function currentScenes(map: L.Map, regionKey: string): readonly Scene[] {
-    const { currentRegionKey, currentSubregionKey } = useRegion.getState();
+    const { currentRegionKey } = useRegion.getState();
     if (regionKey !== currentRegionKey || isRegionSwitching(map) || !Number.isFinite(map.getZoom())) return noScenes;
-    const subregions = REGION_DICT[regionKey]?.subregions ?? [];
-    const current = subregions.length === 1 ? subregions[0] :
-        resolveSubregionAtLocation(map, regionKey, map.getCenter()) ?? currentSubregionKey;
-    return current ? getPlanarHeatmapScenes(current, getLayerTier(useLayerStore.getState().currentLayer)) : noScenes;
+    return getRegionPlanarHeatmapScenes(REGION_DICT[regionKey]?.subregions ?? [], getLayerTier(useLayerStore.getState().currentLayer));
 }
 
 export type PlanarHeatmap = {
     enabled: boolean;
-    raster?: Raster;
+    rasters: readonly Raster[];
     onScenes: (scenes: readonly Scene[]) => void;
 };
 
 export function usePlanarHeatmap(map: L.Map | null, regionKey: string, heatmap?: PlanarHeatmap) {
-    const { enabled, raster, onScenes } = heatmap ?? {};
+    const { enabled, rasters, onScenes } = heatmap ?? {};
     const layer = useCurrentLayer();
     useEffect(() => {
         if (!map || !enabled || !onScenes) return;
         const refresh = () => onScenes(currentScenes(map, regionKey));
-        const events = 'moveend talos:layerSwitched talos:subregionSwitched';
+        const events = 'load moveend talos:layerSwitched';
         const unbind = bindRegionLifecycle(map, () => onScenes(noScenes), refresh);
         map.on(events, refresh);
         return () => {
@@ -65,24 +61,46 @@ export function usePlanarHeatmap(map: L.Map | null, regionKey: string, heatmap?:
         };
     }, [map, enabled, onScenes, regionKey, layer]);
 
+    const overlaysRef = useRef(new Map<Raster, L.ImageOverlay>());
     useLayoutEffect(() => {
-        if (!map || !raster || !enabled || !currentScenes(map, regionKey).includes(raster.scene)) return;
-        const overlay = imageOverlay(map, raster);
-        if (!overlay) return;
-        const remove = () => { overlay.remove(); };
-        const verify = () => {
-            if (currentScenes(map, regionKey).includes(raster.scene)) {
-                if (!map.hasLayer(overlay)) overlay.addTo(map);
-            } else remove();
+        const overlays = overlaysRef.current;
+        return () => {
+            overlays.forEach((overlay) => overlay.remove());
+            overlays.clear();
         };
-        const events = 'moveend talos:regionSwitched talos:layerSwitched talos:subregionSwitched';
+    }, [map]);
+
+    useLayoutEffect(() => {
+        if (!map) return;
+        const overlays = overlaysRef.current;
+        const activeScenes = enabled ? new Set(currentScenes(map, regionKey)) : null;
+        const desired = activeScenes ? new Set(rasters?.filter((r) => activeScenes.has(r.scene))) : new Set<Raster>();
+        for (const [raster, overlay] of overlays) {
+            if (!desired.has(raster)) {
+                overlay.remove();
+                overlays.delete(raster);
+            }
+        }
+        for (const raster of desired) {
+            const overlay = overlays.get(raster) ?? imageOverlay(map, raster);
+            if (!overlay) continue;
+            overlays.set(raster, overlay);
+            if (!map.hasLayer(overlay)) overlay.addTo(map);
+        }
+        const remove = () => overlays.forEach((overlay) => overlay.remove());
+        const verify = () => {
+            const scenes = new Set(currentScenes(map, regionKey));
+            for (const [raster, overlay] of overlays) {
+                if (!scenes.has(raster.scene)) overlay.remove();
+                else if (!map.hasLayer(overlay)) overlay.addTo(map);
+            }
+        };
+        const events = 'talos:regionSwitched talos:layerSwitched';
         map.on('talos:regionSwitchStart', remove);
         map.on(events, verify);
-        overlay.addTo(map);
         return () => {
             map.off('talos:regionSwitchStart', remove);
             map.off(events, verify);
-            remove();
         };
-    }, [map, enabled, raster, regionKey, layer]);
+    }, [map, enabled, rasters, regionKey, layer]);
 }

@@ -13,6 +13,7 @@ import { verifyArtifact, verifyOutput } from './release-artifact.mjs';
 import { archiveImages } from './lib/archive-images.mjs';
 import { hashFiles, verifyLive, verifyReferences } from './release-snapshot.mjs';
 import { createReleaseStore } from './release-store.mjs';
+import { isManagedAsset, cleanupCandidates, expiredReleaseAssets } from './lib/release-retention.mjs';
 import { createServer } from 'node:http';
 import { distribution, writeProductionReport } from './report-production.mjs';
 import { createProductionServer, readProductionArtifact } from './lib/production-server.mjs';
@@ -197,10 +198,10 @@ const fixture = async (t, fail = () => false) => {
             write: async (state) => {
                 states.set(key, state);
             },
-            deleteAssets: async (id, files) => {
+            deleteAssets: async (id) => {
                 assert.equal(states.get(key).id, id);
                 assert.equal(states.get(key).status, 'ready');
-                deletedAssets.push(...files);
+                deletedAssets.push(...expiredReleaseAssets(states.get(key).assets, Date.now()));
             },
         };
     };
@@ -605,8 +606,10 @@ test('data prepare reuses complete search and relink outputs, checks edited inpu
                 await write('public/search/docs/index.json', '{}');
                 await write(search, '{}');
             }
-            if (args.includes('./scripts/build-relink-preview.mjs'))
-                await write('oem-relink/src/seo-preview.generated.ts', 'export {};');
+            if (args.includes('./scripts/build-relink-preview.mjs')) {
+                await write('oem-relink/src/seo-preview-shards.generated.ts', 'export {};');
+                await write('oem-relink/src/region-catalog.generated.ts', 'export {};');
+            }
         },
     };
     const prepare = () => runTask(['data', 'prepare'], inputs);
@@ -643,19 +646,58 @@ test('dry-run performs no commands, writes, packaging, or network publication', 
     assert.deepEqual(await fs.readdir(f.root), ['config']);
 });
 
+test('only versioned release paths qualify, with independent retirement and modification clocks', () => {
+    const shard = 'assets/fonts/shards/v1/HK-db-base-0123456789abcdef0123.woff2';
+    const mesh = 'layer/regions/world-012345abcdef.bin';
+    const app = 'intel/assets/intel-SJi3ZfOG.js';
+    for (const file of [shard, mesh, app, 'assets/index-Ab1234_--0123456789ab.js',
+        'me/assets/fonts/Harmony/HMSans-DuIZy5U_.woff2',
+        'layer/dial/0123456789abcdef/assets/textures/a.webp'])
+        assert.ok(isManagedAsset(file), file);
+    for (const file of ['assets/images/icon-SJi3ZfOG.webp', 'layer/regions/index.json',
+        'layer/regions/world.json', 'layer/dial/0123456789abcdef/index.html',
+        'layer/dial/assets/scene.json', 'me/index.html', 'assets/shared/0123456789abcdef0123.woff2',
+        'assets/main.js', 'assets/icon-fallback.png', 'assets/fonts/shards/v1/base.woff2', 'files/index-Ab1234_-.js'])
+        assert.ok(!isManagedAsset(file), file);
+    const now = Date.now();
+    const objects = [shard, mesh, app].map(file => ({ file, modified: 1 }));
+    assert.deepEqual(cleanupCandidates({ active: [], retired: { [shard]: now } }, objects, now, [mesh]), [app]);
+    assert.deepEqual(cleanupCandidates({ active: [app], retired: { [shard]: 1 } },
+        [{ file: shard, modified: now }, { file: mesh, modified: NaN }, objects[2]], now, []), []);
+});
+
+const listReleaseObjects = (url, response) => {
+    if (!url.searchParams.has('list-type')) return false;
+    const prefix = url.searchParams.get('prefix');
+    const first = prefix === 'prod/assets/' && !url.searchParams.has('continuation-token');
+    const file = first ? 'main-0123abCDEF45.js' : 'orphan-SJi3ZfOG.js';
+    response.writeHead(200, { 'Content-Type': 'application/xml' });
+    response.end(`<ListBucketResult><IsTruncated>${first}</IsTruncated>
+        ${first ? '<NextContinuationToken>second</NextContinuationToken>' : ''}
+        ${prefix === 'prod/assets/' ? `<Contents><Key>${prefix}${file}</Key><LastModified>2024-01-01T00:00:00.000Z</LastModified><Size>1</Size></Contents>` : ''}
+        </ListBucketResult>`);
+    return true;
+};
+
 const assertRetiredCleanup = async (store, deletes) => {
     const old = Date.now() - 15 * 24 * 60 * 60 * 1000;
     const expired = 'assets/main-0123abCDEF45.js';
     const active = 'assets/rollback-0123abCDEF45.js';
-    const shared = 'assets/fonts/shards/v1/HK-db-base-0123456789abcdef0123.woff2';
+    const shared = 'assets/shared/0123456789abcdef0123.woff2';
     const state = { status: 'ready', id: 'current', assets: {
         active: [active], retired: { [expired]: old, [active]: old, [shared]: old },
     } };
     await store.write(state);
-    await store.deleteAssets('previous', [expired]);
+    await store.deleteAssets('previous');
+    await assert.rejects(store.deleteAssets('current'), /Incomplete active/);
     assert.deepEqual(deletes, []);
-    await store.deleteAssets('current', [expired, active, shared]);
-    assert.deepEqual(deletes, [`prod/${expired}`]);
+    state.assets.active.push('assets/fonts/shards/v1/CN-b-base-0123456789abcdef0123.woff2',
+        'intel/assets/index-SJi3ZfOG.js', 'me/assets/index-SJi3ZfOG.js', 'layer/assets/index-SJi3ZfOG.js',
+        'layer/regions/world-012345abcdef.bin', 'layer/regions/0123456789abcdef/index.json',
+        'layer/dial/0123456789abcdef/assets/index.json');
+    await store.write(state);
+    await store.deleteAssets('current');
+    assert.deepEqual(deletes, [`prod/${expired}`, 'prod/assets/orphan-SJi3ZfOG.js']);
     assert.deepEqual((await store.read()).assets.retired, { [active]: old, [shared]: old });
 };
 
@@ -674,6 +716,7 @@ test('OSS release state can be updated without lock or bucket-versioning request
             response.end(`<DeleteResult>${keys.map(([entry]) => `<Deleted>${entry}</Deleted>`).join('')}</DeleteResult>`);
             return;
         }
+        if (listReleaseObjects(url, response)) return;
         assert.equal(url.search, '');
         assert.ok(url.pathname.endsWith('/state.json'));
         if (request.method === 'PUT') {
@@ -888,6 +931,10 @@ test('app releases on both hosts preserve other apps and retain previous hashed 
             `.release-work/${target}-prod/published`,
         );
         let previous = await hashFiles(published);
+        const key = `${target}-prod`;
+        const retained = 'layer/assets/previous-SJi3ZfOG.js';
+        f.states.get(key).assets.active.push(retained);
+        f.states.get(key).assets.retired['assets/old-SJi3ZfOG.js'] = 1;
         for (const app of ['intel', 'user-hub']) {
             f.calls.length = 0;
             await runTask(
@@ -895,6 +942,8 @@ test('app releases on both hosts preserve other apps and retain previous hashed 
                 f,
             );
             const next = await hashFiles(published);
+            assert.ok(f.states.get(key).assets.active.includes(retained));
+            assert.deepEqual(f.deletedAssets, []);
             const prefix = app === 'user-hub' ? 'me/' : `${app}/`;
             for (const [file, hash] of Object.entries(previous)) {
                 if (!file.startsWith(prefix) && file !== '.atlos-build.json')
@@ -1212,7 +1261,7 @@ test('full publication retires managed assets only after successful replacement 
     const active = 'assets/main-Ab012345cDef.js';
     const partial = 'assets/partial-Ab012345cDef.css';
     const expired = 'assets/expired-Ab012345cDef.js';
-    const untouched = 'intel/assets/icon-Ab012345cDef.webp';
+    const untouched = 'assets/images/icon-Ab012345cDef.webp';
     for (const [target, storage, transport] of [['org', 'r2', 'pages'], ['cn', 'oss', 'oss']]) {
         let fail = false;
         const f = await fixture(t, ({ args }) => fail && (
@@ -1297,6 +1346,7 @@ test('R2 release state ignores legacy remote locks and supports immediate retry'
             response.end('<DeleteResult/>');
             return;
         }
+        if (listReleaseObjects(url, response)) return;
         assert.ok(key.endsWith('/state.json'));
         assert.equal(request.headers['if-none-match'], undefined);
         if (request.method === 'PUT') {

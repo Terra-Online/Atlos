@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { createRunner, finishTasks, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { localBuildCache } from './lib/local-build-cache.mjs';
-import { expiredReleaseAssets, isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
+import { isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
 import {
     appReceipt,
     recordApp,
@@ -352,6 +352,9 @@ const buildSite = async (runner, options, target, inspect) => {
     }
 };
 
+const writeCnRegionShares = (runner, options, dir) =>
+    runner.run('node', ['./scripts/seo/cn-region-shares.mjs', dir], targetEnv(options, 'cn'));
+
 const buildSiteAt = async (runner, options, target, dir, resources, work) => {
     const env = targetEnv(options, target);
     // Standalone apps build outside the complete artifact. Main-only builds
@@ -389,6 +392,7 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
         const seo = () => runner.run('node', ['./scripts/build-seo-pages.mjs'], {
             ...env,
             SEO_PUBLIC_OUT_DIR: dir,
+            SEO_SKIP_INTEL: names.includes('intel') ? '0' : '1',
             SEO_WRITE_ALL_POINT_FILES: '1',
             SEO_FORCE_POINT_FILES: '1',
             SEO_SKIP_IMAGES: '1',
@@ -406,6 +410,11 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
             await buildApp('main');
             await finishTasks([...standalone.map(buildApp), seo()]);
         }
+        if (target === 'cn' && options.channel === 'prod')
+            await writeCnRegionShares(runner, options, dir);
+        if (options.channel === 'beta')
+            await runner.local('omit the generic Beta cover', () =>
+                fs.rm(path.join(dir, 'og_preview.jpg'), { force: true }));
     } else {
         await buildApp(standalone[0]);
     }
@@ -624,6 +633,7 @@ const publish = async (runner, options, target) => {
             dir,
             previous,
         );
+    if (target === 'cn' && options.app === 'layers') await writeCnRegionShares(runner, options, dir);
     const info = await verifyArtifact(dir, options, target);
     const origin = await siteUrl(runner, options, target);
     const files = await verifyReferences(dir, info, origin);
@@ -655,10 +665,10 @@ const publish = async (runner, options, target) => {
             ? protectedAssets
             : retireReleaseAssets(protectedAssets, assets, now);
         await store.write(state);
-        const expired = options.app ? [] : expiredReleaseAssets(state.assets, now);
-        if (expired.length) {
+        // A pre-ledger orphan can expire even when no retirement is due.
+        if (!options.app) {
             try {
-                await store.deleteAssets(id, expired);
+                await store.deleteAssets(id);
             } catch (error) {
                 console.warn(`[release] asset cleanup did not complete: ${error.message}`);
             }

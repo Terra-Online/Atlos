@@ -42,6 +42,11 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.24.0"
+
       - name: Upload source strings
         uses: crowdin/github-action@v3
         with:

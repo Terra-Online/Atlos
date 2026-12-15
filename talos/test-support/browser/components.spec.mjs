@@ -42,6 +42,13 @@ test('TEST-BROWSER-OVERLAY-001 nested Viewer preserves the modal, scroll lock an
     await expect(first).toHaveAttribute('data-state', 'open');
     await expect(first).toHaveCSS('opacity', '1');
     await expect(first.getByRole('img', { name: 'First fixture image', exact: true })).toHaveAttribute('data-loaded', 'true');
+    const upvoteIcon = first.getByRole('button', { name: 'Upvote', exact: true }).locator('svg');
+    const bottomOffset = await upvoteIcon.evaluate((icon) => {
+        const artwork = icon.getBBox();
+        const viewBox = icon.viewBox.baseVal;
+        return artwork.y + artwork.height - (viewBox.y + viewBox.height);
+    });
+    expect(bottomOffset).toBeCloseTo(0, 1);
     const next = first.getByRole('button', { name: 'Next image', exact: true });
     await next.focus();
     await page.keyboard.press('ArrowRight');

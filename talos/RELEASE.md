@@ -27,8 +27,10 @@ does not deploy shared Workers; search Worker publishing remains explicit.
 
 `--skip-og` (alias `--skip-seo-og`) disables both generation and upload,
 including old OG output. `--skip-subset` and `--skip-subset-fonts` are legacy
-no-ops. Builds verify the fonts they emit. `--skip-intel` explicitly omits
-Intel and its Pages routes. The main site and user hub remain required.
+no-ops. Builds verify the fonts they emit. `--skip-intel` omits Intel,
+its Pages routes and its links in the sitemap and `llms.txt`. The main site and
+user hub remain required. Beta pages are marked noindex and omit the sitemap and
+the generic social preview image.
 
 Release preparation reuses the generated search index and relink previews
 when their inputs and output files match. Use `pnpm data search-index` or
@@ -61,7 +63,7 @@ artifact instead of the default target directory.
 
 Complete builds write `.atlos-build.json` with target, channel, source commit
 and included apps. Publishing checks that receipt, app entrypoints/assets, SEO
-point pages, robots and sitemap. Whole-site publishing rejects wrong-channel,
+point pages, robots and the production sitemap. Whole-site publishing rejects wrong-channel,
 incomplete, main-only and source-only CI artifacts. Builds without a receipt need a fresh
 complete build. The source commit records provenance and need not match the
 current checkout, allowing recovery from an older built artifact.
@@ -183,6 +185,18 @@ empty-directory deletion protection and full verification options remain in
 the transport scripts. Worker commands never publish a site; builds never
 publish a Worker.
 
+Place finished bilingual 1200×630 JPEGs under `../seo-og/regions/{main,layer,satellite}/`.
+Each directory takes four regional and twenty area covers, such as
+`region-VL.jpg` and `sub-WL_11.jpg`. Both targets copy the same artwork unchanged.
+The build checks the mode-specific file, a legacy shared file directly under
+`regions/`, and then the parent region's cover in the same mode for an area.
+Missing artwork gets a localized map crop. Satellite links without satellite
+coverage use the main map card. Day and night share one satellite cover.
+Run `pnpm og --target all` to rebuild images. Rebuild both sites and relink
+after changing covers to propagate the image digest in the preview URLs.
+The generated `oss/` and `r2/` directories use flat filenames with a
+`layer-` or `satellite-` prefix for alternate views.
+
 ## Offline packages
 
 ```sh
@@ -271,6 +285,31 @@ referenced assets and cache headers on the intended production/beta domain.
 
 The five old build/deploy orchestrators are removed. Individual generators and
 transport implementations remain directly callable for focused maintenance.
+
+## Region share links
+
+Production publishes four regions and twenty areas at stable paths such as
+`/r/WL/` and `/r/WL_11/`. Each page has a self-canonical link and appears
+once in the sitemap. Parameterized views such as `/layer/?r=WL&s=WL_11`
+carry their own preview and canonicalize to the corresponding map page.
+The standard sitemap has 26 URLs including the homepage and Intel.
+
+The ORG Pages package reads the region catalog shipped with the site artifact.
+Legacy artifacts without that catalog keep their original navigation.
+Beta region previews carry text and `noindex` without image metadata.
+
+CN production builds include prerendered share HTML under `seo/region-shares/`.
+To enable it on the origin, install `config/nginx/atlos-region-seo.conf` in
+`/etc/nginx/conf.d/`, and the other two files from that directory in
+`/etc/nginx/snippets/`. Include `snippets/atlos-region-locations.conf` in the
+HTTPS map and satellite server blocks. When the satellite host already redirects
+`/` to `/satellite/`, keep that redirect and omit the conflicting exact root
+location from its snippet. Update both snippets for the new subregion paths.
+The exact entry locations work alongside
+the existing asset and SEO point locations. Run `nginx -t` before reloading.
+Verify through the CN CDN that the query parameters reach the origin and that
+distinct region and subregion URLs receive their corresponding HTML. Legacy
+artifacts fall back to their original static entries when a share file is absent.
 
 ## Layers
 

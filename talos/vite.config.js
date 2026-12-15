@@ -17,6 +17,7 @@ import fs, { existsSync } from 'fs';
 import autoprefixer from 'autoprefixer';
 import { createHtmlPlugin } from 'vite-plugin-html';
 import { collectTileVersions } from './scripts/tile-index.js';
+import { entryCard } from './oem-relink/src/social-preview';
 import {
     getDeployChannel,
     joinCdnPath,
@@ -191,9 +192,23 @@ const satelliteEntryPlugin = () => ({
     apply: 'build',
     generateBundle(_options, bundle) {
         const entry = bundle['index.html'];
-        if (entry?.type === 'asset') {
-            this.emitFile({ type: 'asset', fileName: 'satellite/index.html', source: entry.source });
-        }
+        if (entry?.type !== 'asset') return;
+        const html = typeof entry.source === 'string'
+            ? entry.source
+            : new TextDecoder().decode(entry.source);
+        const card = entryCard('satellite');
+        const preview = html
+            .split(`${siteUrl}/og_preview.jpg`).join(card.image)
+            .split(`content="${metaInfo.title}"`).join(`content="${card.title}"`)
+            .split(`content="${metaInfo.description}"`).join(`content="${card.description}"`)
+            .replace(`property="og:url" content="${siteUrl}"`, `property="og:url" content="${siteUrl}/satellite/"`);
+        const source = /<meta\s+name=["']robots["']/i.test(preview)
+            ? preview
+            : preview.replace(
+                /<head[^>]*>/i,
+                (head) => `${head}<meta name="robots" content="noindex, follow">`,
+            );
+        this.emitFile({ type: 'asset', fileName: 'satellite/index.html', source });
     },
 });
 
@@ -276,6 +291,7 @@ export default defineConfig({
                     title: metaInfo.title,
                     description: metaInfo.description,
                     ogUrl: metaInfo.ogUrl,
+                    isBeta: deployChannel === 'beta',
                     keywords: metaInfo.keywords,
                     cdnOrigin: URL.canParse(cdnHost) ? new URL(cdnHost).origin : '',
                     preconnectGoogleFonts: !isProd || buildTarget === 'r2',

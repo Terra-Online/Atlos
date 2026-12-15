@@ -234,6 +234,7 @@
       "viewState": "保存當前視圖",
       "markerProgress": "保存點位與篩選器",
       "autoCluster": "點位自動聚合",
+      "satelliteTheme": "切換晝夜衛星圖",
       "hideCompleted": "隱藏已完成點位"
     },
     "theme": {
@@ -260,7 +261,7 @@
   },
   "guide": {
     "tip": "導引說明",
-    "welcome": "歡迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>這是阁下首次使用本地圖，若有任何問題，請點擊右上角的<span class=\"keyword\">幫助</span>按鈕，我們將提供詳細的功能引導。</p>",
+    "welcome": "歡迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>這是阁下首次使用本地圖，若有任何問題，請點擊右上角的<span class=\"keyword\">幫助</span>按鈕，我們將提供詳細的功能引導。",
     "sidebarToggle": "點擊此按鈕可顯示或隱藏<span class=\"keyword\">側邊欄</span>。<br>側邊欄包括您最常用的點位篩選器，以及與點位顯示密切相關的開關。",
     "search": "您可以用<span class=\"keyword\">遊戲自身支持的語言</span>搜索需檢視之點位，並在搜索結果中選中它們。",
     "filterContainer": "同類型的點位位於同一個<span class=\"keyword\">篩選器</span>中。<br>點擊以展開對應類型的點位列表。",
@@ -536,6 +537,20 @@
     "undo": "復原",
     "redo": "重做",
     "scopeLabel": "當前顯示:{region}"
+  },
+  "heatmap": {
+    "title": "社群熱力圖",
+    "contribute": "將我的遊戲內位置計入熱力圖",
+    "contributionNote": "熱力圖開始收集資料後，此設定適用於帳戶下的所有角色。關閉後將停止新增貢獻。已有的計數及去重標記會永久保留，公開時只顯示匯總數據。",
+    "timeRange": "熱力圖時間範圍",
+    "current": "當前版本",
+    "120d": "120 天",
+    "all": "全部時間",
+    "about": "關於熱力圖",
+    "joinContribution": "加入貢獻",
+    "preferenceError": "無法讀取參與設定。",
+    "saveError": "無法確認變更是否已儲存，請重新載入查看。",
+    "preferenceChanged": "參與設定已在其他地方變更，請重試。"
   },
   "common": {
     "close": "關閉",

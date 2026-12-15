@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { blit, darken } from './seo/raster.mjs';
 import { selectTileZoom } from './seo/tiles.mjs';
-import { collectTileVersions } from './tile-index.js';
+import { buildCompressedTileCoverage, collectTileVersions } from './tile-index.js';
 
 test('tile URL versions follow the image bytes per source and region', async (t) => {
     const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
@@ -34,6 +34,22 @@ test('tile URL versions follow the image bytes per source and region', async (t)
     assert.notEqual(changed.clips.Wuling, original.clips.Wuling);
     assert.equal(changed.clips.Valley, original.clips.Valley);
     assert.deepEqual(changed.satellite, original.satellite);
+    await write('satellite/Valley_4/light/4/-1_2.webp', 'day');
+    await write('satellite/Valley_4/night/4/-1_2.webp', 'night');
+    const themed = await versions();
+    assert.ok(themed.satellite.Valley_4);
+    await write('satellite/Valley_4/night/4/-1_2.webp', 'dusk');
+    assert.notEqual((await versions()).satellite.Valley_4, themed.satellite.Valley_4);
+});
+
+test('indexes independent light and night coverage alongside single-set satellite regions', () => {
+    assert.deepEqual(buildCompressedTileCoverage([
+        'Valley_4/light/4/-1_2.webp', 'Valley_4/light/4/0_2.webp',
+        'Valley_4/night/4/0_2.webp', 'Dijiang/3/1_2.webp',
+    ]), {
+        Valley_4: { 4: { light: { 2: [-1, 0] }, night: { 2: [0, 0] } } },
+        Dijiang: { 3: { '': { 2: [1, 1] } } },
+    });
 });
 
 test('OG uses Dijiang native level three independently of its level-two coordinate basis', async () => {

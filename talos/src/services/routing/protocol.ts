@@ -1,4 +1,7 @@
 import { REGION_DICT } from '@/data/map';
+import { REGION_CODE_MAP } from './regionRoutes.js';
+
+export { REGION_CODE_MAP };
 
 export const PARAM_LANG = 'l';
 export const PARAM_FILTER = 'f';
@@ -29,13 +32,6 @@ export const MAP_URL_PARAMS = [
 ] as const;
 
 export const AUTH_URL_PARAM_WHITELIST = new Set(['auth_code', 'token', 'email', 'error', 'domain']);
-
-export const REGION_CODE_MAP: Record<string, string> = {
-    Valley_4: 'VL',
-    Wuling: 'WL',
-    Dijiang: 'DJ',
-    Weekraid_1: 'ES',
-};
 
 export const REGION_CODE_REVERSE: Record<string, string> = Object.fromEntries(
     Object.entries(REGION_CODE_MAP).map(([key, value]) => [value, key]),

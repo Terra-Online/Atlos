@@ -3,7 +3,18 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const QUEUE_VERSION = 2;
-const TOKEN_PATTERN = /^[0-9a-zA-Z]{7}$/;
+// Point tokens stay 7 characters. Region overview files publish on the same
+// queue so a data deploy refreshes them with the point images.
+export const SEO_OG_OBJECT_PATTERN = /^(?:[0-9a-zA-Z]{7}|(?:(?:layer|satellite)-)?(?:region-[A-Z]{2}|sub-[A-Z]{2}_\d+))$/;
+const TOKEN_PATTERN = SEO_OG_OBJECT_PATTERN;
+const POINT_TOKEN_PATTERN = /^[0-9a-zA-Z]{7}$/;
+
+export function staleSeoOgTokens(remoteTokens, localTokens, entries) {
+    // A point-only cache can be complete for an older checkout. A missing
+    // regional image is eligible for deletion only after a catalog removal.
+    return remoteTokens.filter((token) => !localTokens.has(token)
+        && (POINT_TOKEN_PATTERN.test(token) || entries[token]?.action === 'delete'));
+}
 
 export const SEO_OG_PUBLISH_QUEUE_FILE = '.publish-queue.json';
 

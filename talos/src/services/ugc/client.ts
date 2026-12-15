@@ -1,7 +1,7 @@
 import { useAuthStore } from '@/store/auth';
 import { createMarkerQueue, failedBatchMarkers, listByMarkerIds, runUGCBatches, type MarkerBatchPayload } from './batch';
 import { readUGCError, UGCClientError } from './error';
-import { HEIC_EXT_RE, MAX_UPLOAD_BYTES, validateUploadImage } from './imageUpload';
+import { prepareClientUploadImage, validateUploadImage } from './imageUpload';
 import { ReadCache } from './readCache';
 export { UGCClientError } from './error';
 import { getAuthBase, getAuthHeaders } from '@/services/http/authRuntime';
@@ -156,9 +156,6 @@ const IMAGE_CACHE_EMPTY_TTL_MS = 10 * 1000;
 const COMMENT_CACHE_POSITIVE_TTL_MS = 30 * 1000;
 const COMMENT_CACHE_EMPTY_TTL_MS = 10 * 1000;
 const SUBMISSION_CACHE_TTL_MS = 0;
-const CLIENT_WEBP_MAX_BYTES = 4 * 1024 * 1024;
-const CLIENT_WEBP_MAX_EDGE = 2160;
-const CLIENT_WEBP_QUALITY = 0.8;
 const UGC_UPLOADABLE_CATEGORIES = new Set<UGCUploadableCategory>([
     'collection',
     'archives',
@@ -615,68 +612,6 @@ function buildPoiHash(point: IMarkerData): string {
 
 function isUGCUploadableCategory(value: unknown): value is UGCUploadableCategory {
     return typeof value === 'string' && UGC_UPLOADABLE_CATEGORIES.has(value as UGCUploadableCategory);
-}
-
-async function prepareClientUploadImage(
-    file: File,
-    onProgress?: (progress: number) => void,
-): Promise<File> {
-    if (file.type.toLowerCase() === 'image/heic' || file.type.toLowerCase() === 'image/heif' || HEIC_EXT_RE.test(file.name)) {
-        onProgress?.(0.35);
-        return file;
-    }
-
-    if (file.size >= CLIENT_WEBP_MAX_BYTES) {
-        onProgress?.(0.08);
-        return file;
-    }
-
-    onProgress?.(0.08);
-    let bitmap: ImageBitmap;
-    try {
-        bitmap = await createImageBitmap(file);
-    } catch {
-        throw new UGCClientError('Image could not be decoded.', 'imageDecodeFailed');
-    }
-    try {
-        const edge = Math.max(bitmap.width, bitmap.height);
-        if (edge >= CLIENT_WEBP_MAX_EDGE) {
-            onProgress?.(0.18);
-            return file;
-        }
-
-        if (file.type.toLowerCase() === 'image/webp') {
-            onProgress?.(0.35);
-            return file;
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            throw new UGCClientError('Canvas unavailable.', 'imageProcessingUnavailable');
-        }
-        ctx.drawImage(bitmap, 0, 0);
-        onProgress?.(0.2);
-
-        const blob = await new Promise<Blob | null>((resolve) => {
-            canvas.toBlob(resolve, 'image/webp', CLIENT_WEBP_QUALITY);
-        });
-        if (!blob || blob.size <= 0 || blob.size > MAX_UPLOAD_BYTES) {
-            throw new UGCClientError('Processed image is too large.', 'processedTooLarge');
-        }
-
-        onProgress?.(0.35);
-        return new File([blob], replaceExtension(file.name, 'webp'), { type: 'image/webp' });
-    } finally {
-        bitmap.close();
-    }
-}
-
-function replaceExtension(filename: string, ext: string): string {
-    const base = filename.replace(/\.[^.]+$/, '');
-    return `${base || 'upload'}.${ext}`;
 }
 
 // Queue scheduling is shared; permissions, normalization and cache policy remain
