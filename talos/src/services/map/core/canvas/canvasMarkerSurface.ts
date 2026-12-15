@@ -14,7 +14,7 @@ import { SceneIcon, getMarkerState, setMarkerState } from '@/services/map/core/c
 type CanvasMarker = L.Marker;
 interface Entry {
   marker: CanvasMarker; art: MarkerArt; motion: MarkerMotion;
-  x: number; y: number; base: L.Point; latlng: L.LatLng; order: number; completed: boolean; opacity: number;
+  x: number; y: number; base: L.Point; latlng: L.LatLng; order: number; completed: boolean; incompleteCluster: boolean; opacity: number;
   offsetX?: Motion; offsetY?: Motion;
   sprite?: Sprite;
   animatedSprite?: AnimatedSprite;
@@ -40,9 +40,16 @@ const envelope = (a: Rect, b: Rect): Rect => {
     height: Math.max(a.y + a.height, b.y + b.height) - y };
 };
 const baseStack = (entry: Entry) => entry.art.count ? 2 : entry.completed ? 0 : 1;
-const compareBase = (a: Entry, b: Entry) => baseStack(a) - baseStack(b)
-  || (a.art.count && b.art.count ? a.base.y - b.base.y : 0) || a.order - b.order;
-const compareEntries = (a: Entry, b: Entry) => Number(!!a.expanded) - Number(!!b.expanded) || compareBase(a, b);
+// Elevate known progress below 100%, including 0%. Opacity and unknown
+// progress do not tell us whether a cluster still has items left.
+const isIncompleteCluster = ({ count, progress }: MarkerArt) =>
+  Boolean(count && progress !== undefined && progress >= 0 && progress < 1);
+const comparePosition = (a: Entry, b: Entry) =>
+  (a.art.count && b.art.count ? a.base.y - b.base.y : 0) || a.order - b.order;
+// Keyboard traversal keeps the same geographic order regardless of progress.
+const compareBase = (a: Entry, b: Entry) => baseStack(a) - baseStack(b) || comparePosition(a, b);
+const compareEntries = (a: Entry, b: Entry) => Number(!!a.expanded) - Number(!!b.expanded)
+  || baseStack(a) - baseStack(b) || Number(a.incompleteCluster) - Number(b.incompleteCluster) || comparePosition(a, b);
 
 export function canvasSurface(map: L.Map): CanvasMarkerSurface {
   let surface = surfaces.get(map);
@@ -173,7 +180,7 @@ export class CanvasMarkerSurface {
     if (!entry) {
       entry = { marker, art: icon.art, motion: this.motionPool.initial,
         x: NaN, y: NaN, base: this.map.project(marker.getLatLng(), 0), latlng: marker.getLatLng(),
-        order: this.sequence++, completed: false, opacity: 1 };
+        order: this.sequence++, completed: false, incompleteCluster: isIncompleteCluster(icon.art), opacity: 1 };
       this.entries.set(marker, entry); this.indexArt(entry);
       this.reorder = true; this.indexDirty = true;
       // Leaflet has already admitted the filtered representative. Start visible
@@ -311,8 +318,14 @@ export class CanvasMarkerSurface {
       entry.art = tier === art.tier ? art : { ...art, tier };
       if (urlsChanged) this.indexArt(entry);
     }
-    const stackChanged = entry.completed !== state.completed || hadCount !== Boolean(entry.art.count);
-    if (stackChanged) { entry.completed = state.completed; this.reorder = true; }
+    const incompleteCluster = isIncompleteCluster(entry.art);
+    const stackChanged = entry.completed !== state.completed || hadCount !== Boolean(entry.art.count)
+      || entry.incompleteCluster !== incompleteCluster;
+    if (stackChanged) {
+      entry.completed = state.completed;
+      entry.incompleteCluster = incompleteCluster;
+      this.reorder = true;
+    }
     const opacity = state.opacity;
     const focused = this.focused === entry && this.proxy === this.proxy.ownerDocument.activeElement;
     const flags = +state.selected | (+state.checked << 1) | (+state.offLayer << 2)
