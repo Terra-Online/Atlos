@@ -5,7 +5,7 @@ import { blit, darken } from './seo/raster.mjs';
 import { selectTileZoom } from './seo/tiles.mjs';
 import { buildCompressedTileCoverage, collectTileVersions } from './tile-index.js';
 
-test('tile URL versions follow the image bytes per source and region', async (t) => {
+test('tile revisions isolate 8x8 blocks, floors, zooms, regions, sources and lighting', async (t) => {
     const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
     const { dirname, join } = await import('node:path');
@@ -17,13 +17,21 @@ test('tile URL versions follow the image bytes per source and region', async (t)
         await writeFile(file, contents);
     };
     await write('clips/Wuling/1/2_3.webp', 'one');
+    await write('clips/Wuling/1/7_7.webp', 'neighbor');
+    await write('clips/Wuling/1/8_7.webp', 'east');
+    await write('clips/Wuling/1/2_8.webp', 'south');
+    await write('clips/Wuling/1/2_3_b1.webp', 'floor');
+    await write('clips/Wuling/2/2_3.webp', 'zoom');
     await write('clips/Jinlong/1/2_3.webp', 'excluded');
     await write('clips/Valley/1/2_3.webp', 'two');
     await write('satellite/Wuling/1/2_3.webp', 'three');
     const versions = () => collectTileVersions(dir, (region) => region === 'Jinlong');
     const original = await versions();
-    assert.match(original.clips.Wuling, /^[A-Za-z0-9_-]{11}$/);
-    assert.equal(original.clips.Jinlong, undefined);
+    const base = 'Wuling/1//0_0';
+    assert.match(original.clips[base], /^[A-Za-z0-9_-]{11}$/);
+    assert.deepEqual(Object.keys(original.clips).sort(), [
+        'Valley/1//0_0', base, 'Wuling/1//0_1', 'Wuling/1//1_0', 'Wuling/1/_b1/0_0', 'Wuling/2//0_0',
+    ]);
     await write('clips/Wuling/1/2_3.webp', 'one');
     await write('clips/_index/manifest.v1.json', 'regenerated');
     await write('clips/.DS_Store', 'Finder metadata');
@@ -33,15 +41,27 @@ test('tile URL versions follow the image bytes per source and region', async (t)
     // Same key and image size, different bytes.
     await write('clips/Wuling/1/2_3.webp', 'new');
     const changed = await versions();
-    assert.notEqual(changed.clips.Wuling, original.clips.Wuling);
-    assert.equal(changed.clips.Valley, original.clips.Valley);
-    assert.deepEqual(changed.satellite, original.satellite);
+    assert.notEqual(changed.clips[base], original.clips[base]);
+    assert.deepEqual(changed, { ...original, clips: { ...original.clips, [base]: changed.clips[base] } });
     await write('satellite/Valley_4/light/4/-1_2.webp', 'day');
     await write('satellite/Valley_4/night/4/-1_2.webp', 'night');
+    await write('satellite/Valley_4/night/4/0_2.webp', 'east');
     const themed = await versions();
-    assert.ok(themed.satellite.Valley_4);
-    await write('satellite/Valley_4/night/4/-1_2.webp', 'dusk');
-    assert.notEqual((await versions()).satellite.Valley_4, themed.satellite.Valley_4);
+    const night = 'Valley_4/4/night/-1_0';
+    assert.ok(themed.satellite['Valley_4/4/light/-1_0']);
+    assert.ok(themed.satellite['Valley_4/4/night/0_0']);
+    assert.ok(themed.satellite[night]);
+    const added = 'satellite/Valley_4/night/4/-8_2.webp';
+    await write(added, 'night');
+    const expanded = await versions();
+    assert.notEqual(expanded.satellite[night], themed.satellite[night]);
+    assert.deepEqual(expanded.satellite, { ...themed.satellite, [night]: expanded.satellite[night] });
+    await rm(join(dir, added));
+    assert.deepEqual(await versions(), themed);
+    await write('satellite/Valley_4/night/4/-1_2.webp', 'fixed');
+    const fixed = await versions();
+    assert.notEqual(fixed.satellite[night], themed.satellite[night]);
+    assert.deepEqual(fixed.satellite, { ...themed.satellite, [night]: fixed.satellite[night] });
 });
 
 test('indexes independent light and night coverage alongside single-set satellite regions', () => {

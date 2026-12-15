@@ -381,15 +381,31 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
     const { root, write } = await fixture(t);
     // Run the real publishers, including their OG subprocesses, against local SDK substitutes.
     for (const file of ['publish-R2.js', 'publish-oss.js', 'publish-seo-og-R2.js', 'publish-seo-og-OSS.js',
-        'release-channel.js', 'tile-index.js', 'seo-og-publish-queue.js', 'lib/shared-assets.mjs', 'lib/cdn-object-policy.mjs'])
+        'release-channel.js', 'tile-index.js', '../src/data/map/tilePath.js', 'seo-og-publish-queue.js',
+        'lib/shared-assets.mjs', 'lib/cdn-object-policy.mjs'])
         await write(path.join(root, 'scripts', file), await fs.readFile(new URL(file, import.meta.url)));
     await write(path.join(root, 'package.json'), '{"type":"module"}');
+    const { default: sharp } = await import('sharp');
+    const webp = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'white' } }).webp().toBuffer();
+    const tile = 'WL/1/2_3.webp';
+    const neighbor = 'WL/1/3_3.webp';
+    const etag = createHash('md5').update(webp).digest('hex');
     for (const sdk of ['ali-oss', '@aws-sdk/client-s3']) {
         const dir = path.join(root, 'node_modules', sdk);
         await write(path.join(dir, 'package.json'), '{"type":"module","exports":"./index.js"}');
         await write(path.join(dir, 'index.js'), `
-            const stale = prefix => prefix.includes('/seo/og/')
-                ? [prefix + 'region-ES.jpg', prefix + '0000Vuq.jpg'] : [prefix + 'obsolete.webp'];
+            const listed = prefix => {
+                if (prefix.includes('/seo/og/')) return [
+                    { name: prefix + 'region-ES.jpg' }, { name: prefix + '0000Vuq.jpg' },
+                ];
+                // Same-size wrong clip, absent satellite, unchanged neighbors in both sources.
+                const files = [{ name: prefix + 'obsolete.webp' },
+                    { name: prefix + '${neighbor}', size: ${webp.length}, etag: '${etag}' }];
+                if (prefix.endsWith('/clips/')) files.push({
+                    name: prefix + '${tile}', size: ${webp.length}, etag: '00000000000000000000000000000000',
+                });
+                return files;
+            };
             class Command { constructor(input) { this.input = input; } }
             export class ListObjectsV2Command extends Command {}
             export class PutObjectCommand extends Command {}
@@ -398,13 +414,14 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
             export class S3Client {
                 send(command) {
                     const { Prefix, Key, Delete, Body } = command.input;
-                    if (command instanceof ListObjectsV2Command) return { Contents: stale(Prefix).map(Key => ({ Key })) };
+                    if (command instanceof ListObjectsV2Command) return { Contents: listed(Prefix).map(
+                        ({ name, size, etag }) => ({ Key: name, Size: size, ETag: etag })) };
                     if (command instanceof DeleteObjectsCommand) return this.deleteMulti(Delete.Objects.map(o => o.Key));
                     if (!(command instanceof PutObjectCommand)) throw new Error('Unexpected request');
                     Body.resume();
                     this.put(Key);
                 }
-                listV2({ prefix }) { return { objects: stale(prefix).map(name => ({ name })) }; }
+                listV2({ prefix }) { return { objects: listed(prefix) }; }
                 deleteMulti(keys) { for (const key of keys) console.log('DELETE', key); }
                 put(key) { console.log('PUT', key); }
             }
@@ -415,13 +432,13 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
     await write(path.join(og, 'region-WL.jpg'));
     const dist = path.join(root, 'dist');
     const sources = ['clips', 'satellite'];
-    const tile = 'WL/1/2_3.webp';
-    const { default: sharp } = await import('sharp');
-    const webp = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'white' } }).webp().toBuffer();
     const finderFiles = ['.DS_Store', ...sources.flatMap((source) => [
         `${source}/.DS_Store`, `${source}/WL/1/.DS_Store`,
     ])];
-    for (const source of sources) await write(path.join(dist, source, tile), webp);
+    for (const source of sources) {
+        await write(path.join(dist, source, tile), webp);
+        await write(path.join(dist, source, neighbor), webp);
+    }
     await write(path.join(dist, 'index.html'));
     for (const finder of finderFiles) await write(path.join(dist, finder), 'finder');
     for (const [script, store] of [['publish-R2.js', 'r2'], ['publish-oss.js', 'oss']]) {
@@ -442,8 +459,9 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
             assert.ok(kept.every((line) => !line.includes('.DS_Store')));
             for (const source of sources) {
                 assert.ok(kept.includes(`PUT prod/${source}/${tile}`));
+                assert.ok(!kept.includes(`PUT prod/${source}/${neighbor}`));
                 const manifest = JSON.parse(await fs.readFile(path.join(dist, source, '_index/manifest.v1.json'), 'utf8'));
-                assert.deepEqual(manifest.tileFiles, [tile]);
+                assert.deepEqual(manifest.tileFiles, [tile, neighbor]);
                 assert.deepEqual(await fs.readFile(path.join(dist, source, tile)), webp);
             }
             const after = await readSeoOgPublishQueue(og);

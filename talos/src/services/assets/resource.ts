@@ -1,5 +1,6 @@
 /* global __ASSETS_HOST, __TILE_VERSIONS__ */
 import { itemIconGroup } from './markerKeys.js';
+import { parseTile, tileBlock } from '@/data/map/tilePath.js';
 import { resolveFileContentLocale } from '@/lib/i18n/lang';
 
 // Access global objects or environment variables to avoid direct references to potentially undefined variables
@@ -7,6 +8,20 @@ const prefix: string = (typeof __ASSETS_HOST !== 'undefined' && __ASSETS_HOST) ?
 
 /** CDN / static path prefix (empty in local dev). Exposed for non-resource URL composition (e.g. Detail HTML). */
 export const getAssetsHostPrefix = (): string => prefix;
+
+/** Resolve only concrete tiles. Leaflet templates don't have a block until substitution. */
+export function withTileVersion(url: string): string {
+    if (typeof __TILE_VERSIONS__ === 'undefined') return url;
+    const path = url.slice(prefix.length);
+    const end = path.indexOf('/', 1);
+    const source = path.slice(1, end);
+    if (source !== 'clips' && source !== 'satellite') return url;
+    const versions = __TILE_VERSIONS__[source];
+    if (!versions) return url;
+    const tile = parseTile(path.slice(end + 1));
+    const version = tile && versions[tileBlock(tile)];
+    return version ? `${url}?v=${version}` : url;
+}
 
 // Replaced item art needs a fresh URL because existing URLs can be cached as immutable.
 const itemIconRevisions = new Map([
@@ -22,11 +37,7 @@ const itemIconRevisions = new Map([
  */
 export function getResourceUrl(property: string, key: string, ext: string = 'webp'): string {
     if (property === 'tiles') {
-        const [, source, region] = key.split('/');
-        const version = typeof __TILE_VERSIONS__ !== 'undefined' && (source === 'clips' || source === 'satellite')
-            ? __TILE_VERSIONS__[source]?.[region]
-            : undefined;
-        return `${prefix}${key}${typeof version === 'string' ? `?v=${version}` : ''}`;
+        return withTileVersion(prefix + key);
     }
 
     // Route per new convention:

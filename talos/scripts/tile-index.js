@@ -1,19 +1,7 @@
 import fs from 'fs-extra';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-
-const TILE_FILE_RE = /^(-?\d+)_(-?\d+)(_[a-z0-9]+)?\.webp$/i;
-
-const parseTile = (file) => {
-  const parts = file.split('/');
-  const [region, mode] = parts;
-  const themed = parts.length === 4 && (mode === 'light' || mode === 'night');
-  if (!themed && parts.length !== 3) return;
-  const zoom = parts.at(-2);
-  const match = parts.at(-1).match(TILE_FILE_RE);
-  if (!/^\d+$/.test(zoom) || !match || (themed && match[3])) return;
-  return { region, zoom, layer: themed ? mode : match[3] ?? '', x: Number(match[1]), y: Number(match[2]) };
-};
+import { parseTile, tileBlock } from '../src/data/map/tilePath.js';
 
 const normalizePath = (input) => input.replace(/\\/g, '/');
 
@@ -38,7 +26,7 @@ export const collectClipFiles = async (clipsDir) => {
     .sort((a, b) => a.localeCompare(b));
 };
 
-/** Use the tile keys and bytes that the build publishes for each source and region. */
+/** Hash paths and bytes so additions, removals and same-size repairs all change the block. */
 export const collectTileVersions = async (publicDir, isExcludedRegion) => {
   const versions = {};
   for (const source of ['clips', 'satellite']) {
@@ -47,20 +35,20 @@ export const collectTileVersions = async (publicDir, isExcludedRegion) => {
     const hashes = new Map();
     const tiles = (await collectClipFiles(directory)).sort().flatMap((file) => {
       const tile = parseTile(file);
-      return tile && !isExcludedRegion(tile.region) ? [{ file, region: tile.region }] : [];
+      return tile && !isExcludedRegion(tile.region) ? [{ file, block: tileBlock(tile) }] : [];
     });
-    // Read in parallel, but fold the digests in filename order to keep existing revisions.
+    // Parallel reads must not make the revision depend on completion order.
     for (let start = 0; start < tiles.length; start += 64) {
-      const digests = await Promise.all(tiles.slice(start, start + 64).map(async ({ file, region }) => ({
-        file, region, digest: createHash('sha256').update(await fs.readFile(path.join(directory, file))).digest(),
+      const digests = await Promise.all(tiles.slice(start, start + 64).map(async ({ file, block }) => ({
+        file, block, digest: createHash('sha256').update(await fs.readFile(path.join(directory, file))).digest(),
       })));
-      for (const { file, region, digest } of digests) {
-        if (!hashes.has(region)) hashes.set(region, createHash('sha256'));
-        hashes.get(region).update(`${file}\0`).update(digest);
+      for (const { file, block, digest } of digests) {
+        if (!hashes.has(block)) hashes.set(block, createHash('sha256'));
+        hashes.get(block).update(`${file}\0`).update(digest);
       }
     }
     versions[source] = Object.fromEntries(
-      [...hashes].map(([region, hash]) => [region, hash.digest().subarray(0, 8).toString('base64url')]),
+      [...hashes].map(([block, hash]) => [block, hash.digest().subarray(0, 8).toString('base64url')]),
     );
   }
   return versions;

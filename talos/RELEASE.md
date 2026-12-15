@@ -268,9 +268,15 @@ override has been removed.
 
 Tiles and OG images are reconciled separately before the site entrypoints
 are published; they do not have that 14-day grace period. Map tile URLs use
-an 11-character base64url `v` query per source and region on the existing object
-paths, encoding the first 64 bits of the tile content digest.
-Replacing a tile in place still replaces the bytes available to an old URL.
+an 11-character base64url `v` query on the existing object paths. Production
+builds hash sorted paths and image bytes per 8×8 tile block, separately for
+each source, region, zoom, floor and lighting mode. The normal build and full
+publish pick up replacements and new tiles automatically. Only the changed
+blocks get new revisions. The revision table ships in the client bundle.
+Keep `v` in both CDN cache keys. A resources-only upload cannot switch a
+client to a new revision or coverage. Old clients can still see cached bytes
+or fetch replacements at the same object path. Query versions do not preserve
+historical objects.
 The published `clips/_index/` and `satellite/_index/` JSON files describe
 tile paths and coverage only. Generation time stays in the local build result
 so R2 and OSS can skip unchanged indexes across releases. Finder's

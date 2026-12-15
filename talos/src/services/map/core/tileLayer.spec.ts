@@ -1,6 +1,7 @@
 import L from 'leaflet';
 import { expect, it, vi } from 'vitest';
 import { useUiPrefsStore } from '@/store/uiPrefs';
+import { getTileResourceUrl } from '@/services/assets/resource';
 import { createMapTileLayer } from './tileLayer';
 
 vi.mock('@/data/map/satelliteCoverage.json', () => ({
@@ -12,6 +13,34 @@ vi.mock('@/data/map/satelliteCoverage.json', () => ({
         Dijiang: { '0': { '': { '0': [0, 1] } } },
     } },
 }));
+
+it('versions resolved Leaflet coordinates and preload URLs together, including night fallback', () => {
+    const map = L.map(document.createElement('div'), { crs: L.CRS.Simple }).setView([0, 0], 0);
+    const prefs = useUiPrefsStore.getState();
+    const coords = (x: number) => Object.assign(L.point(x, 0), { z: 0 });
+    vi.stubGlobal('__TILE_VERSIONS__', {
+        clips: { 'Wuling/0//-1_0': 'west', 'Wuling/0//0_0': 'east', 'Wuling/0/_b1/0_0': 'floor' },
+        satellite: { 'Wuling/0/light/0_0': 'day', 'Wuling/0/night/0_0': 'night', 'Dijiang/0//0_0': 'ship' },
+    });
+    try {
+        const base = createMapTileLayer('Wuling', 'clips', '', 5).addTo(map);
+        expect(base.getTileUrl(coords(-1))).toBe('/clips/Wuling/0/-1_0.webp?v=west');
+        expect(base.getTileUrl(coords(0))).toBe('/clips/Wuling/0/0_0.webp?v=east');
+        expect(base.getTileUrl(coords(0))).toBe(getTileResourceUrl('Wuling/0/0_0.webp'));
+        const floor = createMapTileLayer('Wuling', 'clips', '_b1', 5).addTo(map);
+        expect(floor.getTileUrl(coords(0))).toBe('/clips/Wuling/0/0_0_b1.webp?v=floor');
+        const ship = createMapTileLayer('Dijiang', 'satellite', '', 5).addTo(map);
+        expect(ship.getTileUrl(coords(0))).toBe('/satellite/Dijiang/0/0_0.webp?v=ship');
+        useUiPrefsStore.setState({ satelliteOverride: 'dark' });
+        const themed = createMapTileLayer('Wuling', 'satellite', '', 5).addTo(map);
+        expect(themed.getTileUrl(coords(0))).toBe('/satellite/Wuling/night/0/0_0.webp?v=night');
+        expect(themed.getTileUrl(coords(1))).toBe('/satellite/Wuling/light/0/1_0.webp?v=day');
+    } finally {
+        map.remove();
+        useUiPrefsStore.setState(prefs, true);
+        vi.unstubAllGlobals();
+    }
+});
 
 it('follows the applied theme only when enabled, keeping daytime tiles where night coverage is missing', async () => {
     const host = document.createElement('div');
