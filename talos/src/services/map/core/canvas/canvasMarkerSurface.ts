@@ -6,6 +6,7 @@ import { BadgeBackdrops, type BadgeBackdropPosition } from './canvasBadgeBackdro
 import { CanvasClusterPopover } from './canvasClusterPopover';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
+import { HoverOrder, OcclusionComposite } from './canvasOcclusion';
 import { canvasPadding } from '@/services/map/core/canvas/canvasViewport';
 import { SceneIcon, getMarkerState, setMarkerState } from '@/services/map/core/canvas/markerModel';
 
@@ -30,8 +31,13 @@ const surfaces = new WeakMap<L.Map, CanvasMarkerSurface>();
 const CELL = 32;
 // Internal output quality floor, independent of the physical display density.
 const MIN_CANVAS_RENDER_RATIO = 2;
-const bounds = (entry: Entry): Rect => ({ x: entry.x - 38, y: entry.y - 54, width: entry.art.subImage ? 104 : 76, height: 94 });
+const bounds = (entry: Entry): Rect => ({ x: entry.x - 38, y: entry.y - 54, width: entry.art.subImage ? 104 : 76, height: 96 });
 const intersects = (a: Rect, b: Rect) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+const envelope = (a: Rect, b: Rect): Rect => {
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y };
+};
 const baseStack = (entry: Entry) => entry.art.count ? 2 : entry.completed ? 0 : 1;
 const compareBase = (a: Entry, b: Entry) => baseStack(a) - baseStack(b)
   || (a.art.count && b.art.count ? a.base.y - b.base.y : 0) || a.order - b.order;
@@ -82,6 +88,11 @@ export class CanvasMarkerSurface {
   private renderRatio = Math.max(MIN_CANVAS_RENDER_RATIO, this.deviceRatio);
   private resolution?: MediaQueryList;
   private hovered?: Entry;
+  private hoverOrder = new HoverOrder<Entry>();
+  private occlusion?: OcclusionComposite;
+  private occlusionRects: Rect[] = [];
+  private paintedFocus?: Entry;
+  private reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   private pointer?: PointerEvent;
   private pressed?: { entry?: Entry; x: number; y: number; touch: boolean };
   private detail?: CanvasClusterPopover;
@@ -409,8 +420,8 @@ export class CanvasMarkerSurface {
    * markers without sorting the entire world for each pointer or focus move.
    * Non-interactive transition ghosts sit underneath the expanded/live targets.
    */
-  private *paintOrder(candidates: Entry[]): IterableIterator<Entry | Ghost> {
-    const focused = this.keyboardTarget(), hovered = this.hovered;
+  private *paintOrder(candidates: Entry[], hovered: Entry | undefined): IterableIterator<Entry | Ghost> {
+    const focused = this.keyboardTarget();
     let paintFocus = false, paintHover = false, pendingGhosts = true;
     for (const entry of candidates) {
       if (entry === hovered) { paintHover = true; continue; }
@@ -429,7 +440,66 @@ export class CanvasMarkerSurface {
     return { x: (ghost.base.x + (ghost.target.x - ghost.base.x) * progress) * scale - origin.x,
       y: (ghost.base.y + (ghost.target.y - ghost.base.y) * progress) * scale - origin.y, alpha: ghost.alpha * (1 - progress) };
   }
-  private draw = (now: number): void => {
+  private restoreOrder(): void {
+    const ratio = this.renderRatio;
+    for (const { x, y, width, height } of this.occlusionRects)
+      this.dirty.push({ x: x / ratio, y: y / ratio, width: width / ratio, height: height / ratio });
+    this.occlusionRects = [];
+  }
+  private updateOcclusion(now: number, stable: boolean): void {
+    const focus = this.keyboardTarget(), hover = this.hovered;
+    if (!stable || this.reducedMotion?.matches || this.paintedFocus !== focus) {
+      this.paintedFocus = focus;
+      this.hoverOrder.snap(hover); this.restoreOrder();
+      return;
+    }
+    if (!this.hoverOrder.retarget(hover, now)) {
+      if (this.occlusionRects.length && !this.hoverOrder.active(now)) {
+        this.hoverOrder.snap(hover); this.restoreOrder();
+      }
+      return;
+    }
+
+    this.restoreOrder();
+    // Only a promoted marker can reverse order with a neighbor. Intersect
+    // their sprite extents, not hit targets; include count badges and shadows.
+    // Keep separate damaged regions when the pointer jumps across the map.
+    const old = this.hoverOrder.layers(now).map(layer => layer.top);
+    const ratio = this.renderRatio;
+    const rank = (entry: Entry, top?: Entry) => entry === top ? 2 : entry === focus ? 1 : 0;
+    const above = (a: Entry, b: Entry, top?: Entry) => (rank(a, top) - rank(b, top) || compareEntries(a, b)) > 0;
+    for (const entry of new Set([...old, hover])) {
+      if (!entry?.visible) continue;
+      const a = bounds(entry);
+      let overlap: Rect | undefined;
+      for (const neighbor of this.query(a)) {
+        if (neighbor === entry || !neighbor.visible) continue;
+        const b = bounds(neighbor);
+        if (!intersects(a, b)) continue;
+        const next = above(entry, neighbor, hover);
+        if (!old.some(top => above(entry, neighbor, top) !== next)) continue;
+        const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+        const cut = { x, y, width: Math.min(a.x + a.width, b.x + b.width) - x,
+          height: Math.min(a.y + a.height, b.y + b.height) - y };
+        overlap = overlap ? envelope(overlap, cut) : cut;
+      }
+      if (!overlap) continue;
+      const x = Math.max(0, Math.floor(overlap.x * ratio)), y = Math.max(0, Math.floor(overlap.y * ratio));
+      const width = Math.min(this.canvas.width, Math.ceil((overlap.x + overlap.width) * ratio)) - x;
+      const height = Math.min(this.canvas.height, Math.ceil((overlap.y + overlap.height) * ratio)) - y;
+      if (width <= 0 || height <= 0) continue;
+      let rect = { x, y, width, height };
+      // Overlapping crops must be combined, otherwise copying a crop would
+      // replace already blended pixels with an independent set of weights.
+      for (let i = 0; i < this.occlusionRects.length;) {
+        if (!intersects(rect, this.occlusionRects[i])) { i++; continue; }
+        rect = envelope(rect, this.occlusionRects.splice(i, 1)[0]); i = 0;
+      }
+      this.occlusionRects.push(rect);
+    }
+    if (!this.occlusionRects.length) this.hoverOrder.snap(hover);
+  }
+  private draw = (now: number, stableCamera = true): void => {
     // Some embedded browsers/emulators change DPR without a resolution event.
     // Reconcile on the next paint as well; no polling timer or idle rendering needed.
     if (!this.disposed && this.deviceRatio !== (window.devicePixelRatio || 1)) this.displayChanged();
@@ -454,7 +524,8 @@ export class CanvasMarkerSurface {
         this.batch?.release(ghost); this.ghosts.delete(marker);
       }
     }
-    if (this.reorder) {
+    const reordered = this.reorder;
+    if (reordered) {
       this.ordered = [...this.entries.values()].sort(compareEntries);
       this.reorder = false; this.full = true;
     }
@@ -522,6 +593,8 @@ export class CanvasMarkerSurface {
     this.onscreen = next;
     this.backdrops?.sync(this.completedBadgePositions(now, view, offset));
     this.positionDetail();
+    this.updateOcclusion(now, stableCamera && !reordered && !resized && !this.animation
+      && !this.zooming && !this.ghosts.size && !this.moving.size && !this.pendingSwap);
     for (const entry of this.active) this.dirty.push(bounds(entry));
     if (!this.batch && this.dirty.length > 32) this.full = true;
     const needsPaint = this.full || this.dirty.length > 0;
@@ -532,59 +605,18 @@ export class CanvasMarkerSurface {
         this.painter.preload(entry.art.image, 'high'); this.painter.preload(entry.art.subImage, 'high');
       }
     }
-    if (needsPaint && this.batch && this.width > 0 && this.height > 0) {
-      try { this.paintBatch(now); }
-      catch (error) { this.fallback2D(error instanceof Error ? error.message : 'GPU raster unavailable'); }
+    if (this.batch && this.width > 0 && this.height > 0) {
+      try {
+        if (needsPaint) this.paintBatch(now);
+        if (this.occlusionRects.length) this.paintOcclusion(now);
+      } catch (error) {
+        this.fallback2D(error instanceof Error ? error.message : 'GPU raster unavailable');
+        this.hoverOrder.snap(this.hovered); this.restoreOrder();
+      }
     }
-    if (needsPaint && !this.batch) {
-      const ctx = this.context!;
-      ctx.setTransform(this.renderRatio, 0, 0, this.renderRatio, 0, 0);
-      // Paths are NOT part of save/restore. A previous dirty union must not survive this frame.
-      ctx.beginPath();
-      let candidates: Entry[];
-      ctx.save();
-      if (this.full) {
-        ctx.clearRect(0, 0, this.width, this.height);
-        candidates = this.ordered;
-      } else {
-        // Clip the union once. Overlapping dirty rectangles never blend a point twice.
-        ctx.beginPath();
-        const found = new Set<Entry>();
-        for (const rect of this.dirty) {
-          const aligned = { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width) + 2, height: Math.ceil(rect.height) + 2 };
-          ctx.rect(aligned.x, aligned.y, aligned.width, aligned.height);
-          for (const entry of this.query(aligned)) if (intersects(bounds(entry), aligned)) found.add(entry);
-        }
-        ctx.clip(); ctx.clearRect(0, 0, this.width, this.height);
-        ctx.beginPath();
-        candidates = [...found].sort(compareEntries);
-      }
-      const draw = (sprite: Sprite, x: number, y: number) => {
-        const raster = this.painter.raster(sprite);
-        ctx.drawImage(raster.canvas, x + raster.x, y + raster.y, raster.width, raster.height);
-      };
-      const origin = this.map.getPixelOrigin().add(offset), scale = this.map.getZoomScale(this.map.getZoom(), 0);
-      for (const entry of this.paintOrder(candidates)) {
-        if ('target' in entry) {
-          const { x, y, alpha } = this.ghostPose(entry, now, origin, scale);
-          ctx.globalAlpha = alpha; draw(entry.sprite, x, y); continue;
-        }
-        if (!entry.visible) continue;
-        // The retained drawing surface already includes a bounded pan buffer.
-        // Prepare its candidates, rather than every type in the whole region.
-        this.painter.preload(entry.art.image); this.painter.preload(entry.art.subImage);
-        if (!this.painter.isArtReady(entry.art)) continue;
-        const alpha = entry.opacity * entry.motion.opacity(now) * (entry.reveal?.value(now) ?? 1);
-        ctx.globalAlpha = alpha;
-        const parts = this.pulseParts(entry, now, alpha);
-        if (parts) {
-          if (parts.underlay) draw(parts.underlay, entry.x, entry.y);
-          draw(this.painter.pulse(entry.motion, now), entry.x, entry.y + markerBodyOffset(entry.art));
-          draw(parts.overlay, entry.x, entry.y);
-        } else draw(entry.sprite ?? (entry.motion.paintActive(now) ? (entry.animatedSprite ??= this.painter.animation(entry.art, entry.motion)).render(now)
-          : entry.sprite = this.painter.sprite(entry.art, entry.motion, now)), entry.x, entry.y);
-      }
-      ctx.restore();
+    if (!this.batch) {
+      if (needsPaint || this.full) this.paintCanvas(now);
+      if (this.occlusionRects.length) this.paintOcclusion(now);
     }
     if (this.pendingSwap) {
       this.pendingSwap.canvas.replaceWith(this.canvas); this.pendingSwap.batch.dispose(); this.pendingSwap = undefined;
@@ -597,7 +629,7 @@ export class CanvasMarkerSurface {
       }
       if (!entry.motion.active(now) && !entry.offsetX?.active(now) && !entry.offsetY?.active(now) && !entry.reveal?.active(now)) this.active.delete(entry);
     }
-    if (this.animation || this.ghosts.size || [...this.active].some(entry => intersects(bounds(entry), viewport))) this.request();
+    if (this.animation || this.ghosts.size || this.occlusionRects.length || [...this.active].some(entry => intersects(bounds(entry), viewport))) this.request();
   };
   private *completedBadgePositions(now: number, view: Rect, offset: L.Point): IterableIterator<BadgeBackdropPosition> {
     for (const entry of this.onscreen) {
@@ -609,6 +641,55 @@ export class CanvasMarkerSurface {
       const y = entry.y + badge.y + markerBodyOffset(entry.art);
       if (intersects({ x, y, width: badge.width, height: badge.height }, view))
         yield { owner: entry, x: x + offset.x, y: y + offset.y, width: badge.width, height: badge.height };
+    }
+  }
+  private paintCanvas(now: number): void {
+    const ctx = this.context!;
+    ctx.setTransform(this.renderRatio, 0, 0, this.renderRatio, 0, 0);
+    // Paths are NOT part of save/restore. A previous dirty union must not survive this frame.
+    ctx.beginPath(); ctx.save();
+    let candidates: Entry[];
+    if (this.full) {
+      ctx.clearRect(0, 0, this.width, this.height);
+      candidates = this.ordered;
+    } else {
+      const found = new Set<Entry>();
+      for (const rect of this.dirty) {
+        const aligned = { x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width) + 2, height: Math.ceil(rect.height) + 2 };
+        ctx.rect(aligned.x, aligned.y, aligned.width, aligned.height);
+        for (const entry of this.query(aligned)) if (intersects(bounds(entry), aligned)) found.add(entry);
+      }
+      // Clip the union once. Overlapping dirty rectangles never blend a point twice.
+      ctx.clip(); ctx.clearRect(0, 0, this.width, this.height); ctx.beginPath();
+      candidates = [...found].sort(compareEntries);
+    }
+    this.paintItems(candidates, now, this.hovered, ctx);
+    ctx.restore();
+  }
+  private paintOcclusion(now: number): void {
+    const layerWeights = this.hoverOrder.layers(now), ratio = this.renderRatio;
+    const output = this.context ?? this.canvas.getContext('2d')!;
+    const composite = this.occlusion ??= new OcclusionComposite();
+    for (const rect of this.occlusionRects) {
+      const area = { x: rect.x / ratio, y: rect.y / ratio, width: rect.width / ratio, height: rect.height / ratio };
+      const found = [...this.query(area)].filter(entry => entry.visible && intersects(bounds(entry), area));
+      found.sort(compareEntries);
+      const local = new Map<Entry | undefined, number>();
+      for (const { top, weight } of layerWeights) {
+        const candidate = top && found.includes(top) ? top : undefined;
+        local.set(candidate, (local.get(candidate) ?? 0) + weight);
+      }
+      const layers = [...local].map(([top, weight]) => ({ top, weight }));
+      composite.paint(output, rect, layers, (target, top) => {
+        if (this.batch) this.batch.paintCrop(target, rect, found.length * 3, () => this.paintItems(found, now, top));
+        else {
+          target.save(); target.setTransform(1, 0, 0, 1, 0, 0);
+          target.clearRect(0, 0, rect.width, rect.height);
+          target.setTransform(ratio, 0, 0, ratio, -rect.x, -rect.y);
+          this.paintItems(found, now, top, target);
+          target.restore();
+        }
+      });
     }
   }
   private paintBatch(now: number): void {
@@ -636,11 +717,23 @@ export class CanvasMarkerSurface {
     }
     const batch = this.batch!;
     batch.begin(this.canvas.width, this.canvas.height, this.renderRatio, candidates.length + 2 * this.active.size + this.ghosts.size, clip);
+    this.paintItems(candidates, now, this.hovered);
+    batch.end();
+  }
+  /** Both endpoints of a local replay use the same frame time and cached
+   * sprites as the normal paint: only the order of compositing changes. */
+  private paintItems(candidates: Entry[], now: number, top: Entry | undefined, ctx?: CanvasRenderingContext2D): void {
+    const batch = ctx ? undefined : this.batch!;
+    const paint = ctx ? (_key: object, sprite: Sprite, x: number, y: number, alpha: number) => {
+      const raster = this.painter.raster(sprite);
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(raster.canvas, x + raster.x, y + raster.y, raster.width, raster.height);
+    } : batch!.add.bind(batch);
     const origin = this.map.getPixelOrigin().add(this.canvasOffset ?? L.point(0, 0)), scale = this.map.getZoomScale(this.map.getZoom(), 0);
-    for (const entry of this.paintOrder(candidates)) {
+    for (const entry of this.paintOrder(candidates, top)) {
       if ('target' in entry) {
         const { x, y, alpha } = this.ghostPose(entry, now, origin, scale);
-        batch.add(entry, entry.sprite, x, y, alpha); continue;
+        paint(entry, entry.sprite, x, y, alpha); continue;
       }
       if (!entry.visible) continue;
       this.painter.preload(entry.art.image); this.painter.preload(entry.art.subImage);
@@ -649,20 +742,21 @@ export class CanvasMarkerSurface {
       if (alpha <= 0) continue;
       const parts = this.pulseParts(entry, now, alpha);
       if (parts) {
-        if (!entry.usingPulseLayers) { batch.release(entry); entry.usingPulseLayers = true; }
-        const keys = entry.pulseKeys ??= [{}, {}, {}];
-        if (parts.underlay) batch.add(keys[0], parts.underlay, entry.x, entry.y, 1);
-        batch.add(keys[1], this.painter.pulse(entry.motion, now), entry.x,
+        if (batch && !entry.usingPulseLayers) {
+          batch.release(entry); entry.usingPulseLayers = true; entry.pulseKeys ??= [{}, {}, {}];
+        }
+        const keys = entry.pulseKeys;
+        if (parts.underlay) paint(keys?.[0] ?? entry, parts.underlay, entry.x, entry.y, 1);
+        paint(keys?.[1] ?? entry, this.painter.pulse(entry.motion, now), entry.x,
           entry.y + markerBodyOffset(entry.art), 1);
-        batch.add(keys[2], parts.overlay, entry.x, entry.y, 1);
+        paint(keys?.[2] ?? entry, parts.overlay, entry.x, entry.y, 1);
       } else {
         if (entry.usingPulseLayers) this.releasePulse(entry);
         const sprite = entry.sprite ?? (entry.motion.paintActive(now) ? (entry.animatedSprite ??= this.painter.animation(entry.art, entry.motion)).render(now)
-          : entry.sprite = this.painter.gpuSprite(entry.art, entry.motion, now));
-        batch.add(entry, sprite, entry.x, entry.y, alpha);
+          : entry.sprite = batch ? this.painter.gpuSprite(entry.art, entry.motion, now) : this.painter.sprite(entry.art, entry.motion, now));
+        paint(entry, sprite, entry.x, entry.y, alpha);
       }
     }
-    batch.end();
   }
 
   private move = (event: L.LeafletEvent & { pinch?: boolean }): void => {
@@ -671,7 +765,7 @@ export class CanvasMarkerSurface {
     // not paint thousands of outgoing points or admit their offscreen ghosts.
     if (this.zooming && !this.animation && !event.pinch) { this.full = true; this.request(); return; }
     // Fractional wheel/pinch zoom already runs in rAF and paints in that frame.
-    if (!this.animation) this.draw(performance.now());
+    if (!this.animation) this.draw(performance.now(), false);
   };
   private cancelTrim = (): void => { clearTimeout(this.trimTimer); this.trimTimer = undefined; };
   private retireRegion = (): void => {
@@ -681,6 +775,7 @@ export class CanvasMarkerSurface {
     for (const ghost of this.ghosts.values()) this.batch?.release(ghost);
     this.ghosts.clear();
     this.pressed = undefined; this.setHovered(undefined); this.showDetail();
+    this.hoverOrder.snap(); this.occlusionRects = [];
     // A region replacement destroys the old anchor; no tooltip should fade over the new map.
     this.detail?.dispose(); this.detail = undefined;
     this.backdrops?.clear();
@@ -694,7 +789,7 @@ export class CanvasMarkerSurface {
     }
     this.full = true;
   };
-  private commitRegion = (): void => { this.draw(performance.now()); this.queueTrim(); };
+  private commitRegion = (): void => { this.draw(performance.now(), false); this.queueTrim(); };
   private queueTrim = (): void => {
     this.cancelTrim();
     if (!this.trimPending || this.disposed) return;
@@ -806,15 +901,20 @@ export class CanvasMarkerSurface {
   }
   private pointerMove = (event: PointerEvent): void => {
     if (this.nativeTarget(event)) return;
-    if (event.pointerType === 'touch') { this.pointer = undefined; this.setHovered(undefined, event); return; }
+    if (event.pointerType === 'touch') { this.clearTouchHover(event); return; }
     this.pointer = event;
     this.setHovered(event.buttons ? undefined : this.hit(event), event);
   };
   private pointerLeave = (): void => { this.pointer = undefined; this.setHovered(undefined); };
+  private clearTouchHover(event: PointerEvent): void {
+    this.pointer = undefined; this.setHovered(undefined, event);
+    this.hoverOrder.snap();
+    if (this.occlusionRects.length) { this.restoreOrder(); this.request(); }
+  }
   private pointerDown = (event: PointerEvent): void => {
     if (!this.nativeTarget(event)) {
       const touch = event.pointerType === 'touch';
-      if (touch) this.pointerLeave();
+      if (touch) this.clearTouchHover(event);
       if (this.detailTimer) this.showDetail();
       this.pressed = { entry: this.hit(event), x: event.clientX, y: event.clientY, touch };
     }
@@ -913,6 +1013,7 @@ export class CanvasMarkerSurface {
     this.semantic.removeEventListener('focusin', this.focus); this.semantic.removeEventListener('focusout', this.focus);
     document.fonts?.removeEventListener('loadingdone', this.fontsLoaded);
     this.resolution?.removeEventListener('change', this.displayChanged);
+    this.occlusion = undefined; this.occlusionRects = []; this.hoverOrder.snap(); this.paintedFocus = undefined;
     window.removeEventListener('resize', this.displayChanged);
     this.backdrops?.clear();
     this.canvas.remove(); this.pendingSwap?.canvas.remove(); this.semantic.remove(); container.style.cursor = '';

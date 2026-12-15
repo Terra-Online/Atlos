@@ -366,13 +366,19 @@ export class CanvasSpriteBatch {
     this.atlas = next; this.atlasDepth = depth; this.sources = sources;
     this.pages = pages; this.slots = live.map(({ slot }) => slot);
   }
+  private reserveInstances(expected: number): void {
+    const gl = this.gl;
+    if (this.data.length < expected * STRIDE) this.data = new Float32Array(2 ** Math.ceil(Math.log2(expected * STRIDE)));
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    if (this.bufferBytes !== this.data.byteLength) {
+      gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW); this.bufferBytes = this.data.byteLength;
+    }
+  }
   begin(width: number, height: number, ratio: number, expected: number, dirty?: PaintRect): void {
     const gl = this.gl;
     this.flushUploads();
     this.count = 0; this.uploads = 0; this.drawCalls = 0; this.compositions = 0; this.ratio = ratio;
-    if (this.data.length < expected * STRIDE) this.data = new Float32Array(2 ** Math.ceil(Math.log2(expected * STRIDE)));
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-    if (this.bufferBytes !== this.data.byteLength) { gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW); this.bufferBytes = this.data.byteLength; }
+    this.reserveInstances(expected);
     if (width !== this.width || height !== this.height) {
       this.width = width; this.height = height; this.valid = false;
       if (this.output) {
@@ -428,8 +434,7 @@ export class CanvasSpriteBatch {
     if (this.output) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     if (this.count) { gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count); this.drawCalls++; }
   }
-  end(): void {
-    if (this.skip) return;
+  private uploadInstances(): void {
     this.flushUploads();
     const gl = this.gl;
     if (gl.isContextLost()) throw new Error('Canvas graphics context lost');
@@ -438,30 +443,52 @@ export class CanvasSpriteBatch {
     if (this.count) {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer); gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.data.subarray(0, this.count * STRIDE));
     }
-    const ctx = this.output;
-    if (!ctx) {
+  }
+  private present(ctx: CanvasRenderingContext2D, rect: PaintRect, offsetX = 0, offsetY = 0): void {
+    const right = rect.x + rect.width, bottom = rect.y + rect.height;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'copy'; ctx.filter = 'none';
+    // Keep CSS projection and sprite density identical across all chunks. Clip each
+    // copy separately so transparent pixels clear only that piece of the retained image.
+    for (let y = rect.y; y < bottom; y += this.source.height) {
+      const height = Math.min(this.source.height, bottom - y), dy = y - offsetY;
+      for (let x = rect.x; x < right; x += this.source.width) {
+        const width = Math.min(this.source.width, right - x), dx = x - offsetX;
+        this.drawRect(x, y, width, height);
+        ctx.save(); ctx.beginPath(); ctx.rect(dx, dy, width, height); ctx.clip();
+        ctx.drawImage(this.source, 0, this.source.height - height, width, height, dx, dy, width, height);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+  end(): void {
+    if (this.skip) return;
+    this.uploadInstances();
+    if (!this.output) {
+      const gl = this.gl;
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
       this.drawRect(this.paintX, this.paintY, this.paintWidth, this.paintHeight);
     } else {
-      const right = this.paintX + this.paintWidth, bottom = this.paintY + this.paintHeight;
-      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'copy'; ctx.filter = 'none';
-      // Keep CSS projection and sprite density identical across all chunks. Clip each
-      // copy separately so transparent pixels clear only that piece of the retained image.
-      for (let y = this.paintY; y < bottom; y += this.source.height) {
-        const height = Math.min(this.source.height, bottom - y);
-        for (let x = this.paintX; x < right; x += this.source.width) {
-          const width = Math.min(this.source.width, right - x);
-          this.drawRect(x, y, width, height);
-          ctx.save(); ctx.beginPath(); ctx.rect(x, y, width, height); ctx.clip();
-          ctx.drawImage(this.source, 0, this.source.height - height, width, height, x, y, width, height);
-          ctx.restore();
-        }
-      }
-      ctx.restore();
+      this.present(this.output, { x: this.paintX, y: this.paintY, width: this.paintWidth, height: this.paintHeight });
       this.valid = true;
     }
-    gl.disable(gl.SCISSOR_TEST);
+    this.gl.disable(this.gl.SCISSOR_TEST);
+  }
+  /** Replay a different order into a local 2D tile without resizing or
+   * re-uploading the atlas. Shared-depth 3D batches never replay. */
+  paintCrop(ctx: CanvasRenderingContext2D, rect: PaintRect, expected: number, add: () => void): void {
+    if (!this.output || !this.valid) return;
+    const savedCount = this.count, savedSkip = this.skip, gl = this.gl;
+    this.count = 0; this.skip = false;
+    try {
+      this.reserveInstances(expected); add(); this.uploadInstances();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.enable(gl.SCISSOR_TEST);
+      this.present(ctx, rect, rect.x, rect.y);
+    } finally {
+      this.count = savedCount; this.skip = savedSkip;
+      gl.disable(gl.SCISSOR_TEST);
+    }
   }
   readPixels(x: number, y: number, width: number, height: number): Uint8ClampedArray {
     if (!this.output) throw new Error('Canvas sprite batch has no 2D output');
