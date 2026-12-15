@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { createRunner, finishTasks, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { localBuildCache } from './lib/local-build-cache.mjs';
-import { expiredReleaseAssets, isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
+import { isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
 import {
     appReceipt,
     recordApp,
@@ -665,10 +665,10 @@ const publish = async (runner, options, target) => {
             ? protectedAssets
             : retireReleaseAssets(protectedAssets, assets, now);
         await store.write(state);
-        const expired = options.app ? [] : expiredReleaseAssets(state.assets, now);
-        if (expired.length) {
+        // A pre-ledger orphan can expire even when no retirement is due.
+        if (!options.app) {
             try {
-                await store.deleteAssets(id, expired);
+                await store.deleteAssets(id);
             } catch (error) {
                 console.warn(`[release] asset cleanup did not complete: ${error.message}`);
             }
