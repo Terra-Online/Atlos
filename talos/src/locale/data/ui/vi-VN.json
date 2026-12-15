@@ -12,7 +12,7 @@
     "settings": "Cài đặt"
   },
   "mapControls": {
-    "clusterProgress": "Tổng {total, number} · Còn {remaining, number}",
+    "clusterProgress": "Tổng {total, number}, còn {remaining, number}",
     "mainMap": "Bản đồ chính",
     "layerPreview": "Xem trước theo lớp",
     "satellite": "Chế độ vệ tinh",

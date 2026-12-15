@@ -12,7 +12,7 @@
     "settings": "Налаштування"
   },
   "mapControls": {
-    "clusterProgress": "Усього {total, number} · Залишилося {remaining, number}",
+    "clusterProgress": "Усього {total, number}, залишилося {remaining, number}",
     "mainMap": "Основна карта",
     "layerPreview": "Пошаровий перегляд",
     "satellite": "Супутниковий режим",

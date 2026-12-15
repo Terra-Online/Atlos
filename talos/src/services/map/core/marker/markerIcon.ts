@@ -14,7 +14,7 @@ export const createClusterArt = (type: IMarkerType, count: number): MarkerArt =>
     noFrame: Boolean(type.noFrame),
     tier: '',
     count: String(count),
-    progressShape: diamondCrates.has(type.key) ? 'diamond' : undefined,
+    progressShape: diamondCrates.has(type.key) ? 'diamond' : type.noFrame ? 'badge' : undefined,
 });
 
 /** Shared artwork and anchors for the main map and passive preview minimap. */

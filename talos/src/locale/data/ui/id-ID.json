@@ -12,7 +12,7 @@
     "settings": "Preferensi"
   },
   "mapControls": {
-    "clusterProgress": "Total {total, number} · Tersisa {remaining, number}",
+    "clusterProgress": "Total {total, number}, tersisa {remaining, number}",
     "mainMap": "Peta utama",
     "layerPreview": "Pratinjau berlapis",
     "satellite": "Mode satelit",

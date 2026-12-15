@@ -4,7 +4,7 @@ import palette from './canvasMarkerPalette.module.scss';
 
 export interface MarkerArt {
   image: string; subImage: string; noFrame: boolean; tier: string; count?: string; progress?: number;
-  progressShape?: 'diamond';
+  progressShape?: 'diamond' | 'badge';
 }
 export interface Sprite { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; version?: number; parts?: readonly Sprite[] }
 export interface AnimatedSprite { render(now: number): Sprite }
@@ -25,13 +25,14 @@ const { darkText, lightText } = palette;
 const PROGRESS_START = 145 * Math.PI / 180;
 const PROGRESS_SWEEP = 250 * Math.PI / 180;
 const INNER_PROGRESS_WIDTH = 2.1;
-const PROGRESS_WIDTH = 2.3;
+const PROGRESS_TRACK_WIDTH = 2.7;
+const PROGRESS_FILL_WIDTH = 3;
 const FRAME_OUTLINE_RADIUS = 17;
 const FRAME_OUTLINE_WIDTH = 2;
 const PROGRESS_FRAME_GUTTER = 1.8;
 // Keep the open gauge separate from the continuous OEM marker outline.
 export const progressRadius = (noFrame: boolean) => noFrame ? 25
-  : FRAME_OUTLINE_RADIUS + (INNER_PROGRESS_WIDTH + PROGRESS_WIDTH) / 2 + PROGRESS_FRAME_GUTTER;
+  : FRAME_OUTLINE_RADIUS + (INNER_PROGRESS_WIDTH + PROGRESS_FILL_WIDTH) / 2 + PROGRESS_FRAME_GUTTER;
 const tierColors: Record<string, { background: string; text: string }> = {
   L1: { background: palette.l1, text: darkText },
   L2: { background: palette.l2, text: darkText },
@@ -59,7 +60,7 @@ export class MarkerPainter {
   private pulseFrame = NaN;
   private artKeys = new WeakMap<MarkerArt, string>();
   private countContext?: CanvasRenderingContext2D;
-  private badges = new WeakMap<MarkerArt, { x: number; y: number; width: number; baseline: number; version: number }>();
+  private badges = new WeakMap<MarkerArt, { x: number; y: number; width: number; height: number; baseline: number; version: number }>();
   private spriteUrls = new WeakMap<Sprite, readonly string[]>();
   private clusterBodies = new WeakMap<MarkerArt, MarkerArt>();
   private rasterized = new WeakMap<Sprite, number>();
@@ -185,7 +186,7 @@ export class MarkerPainter {
     const size = art.noFrame ? 50 : 32;
     this.image(ctx, art.image, -size / 2, -size / 2, size, size, art.noFrame);
     ctx.restore();
-    if (progress > 0) {
+    if (progress > 0 && art.progressShape !== 'badge') {
       if (art.progressShape === 'diamond') this.paintDiamondProgress(ctx, size, progress);
       else this.paintCircleProgress(ctx, progressRadius(art.noFrame), progress);
     }
@@ -235,21 +236,31 @@ export class MarkerPainter {
     const ctx = this.countContext ??= document.createElement('canvas').getContext('2d')!;
     ctx.font = this.countFont;
     const metrics = ctx.measureText(art.count);
-    const width = Math.max(18, metrics.width + 8);
+    const gauge = art.progressShape === 'badge';
+    const width = gauge ? Math.max(22, metrics.width + 11) : Math.max(18, metrics.width + 8);
+    const height = gauge ? width : 18;
     const x = (art.noFrame ? 24 : 25) - width, y = art.noFrame ? -25 : -26;
-    const baseline = y + (18 + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
-    const badge = { x, y, width, baseline, version: this.fontVersion };
+    const baseline = y + (height + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
+    const badge = { x, y, width, height, baseline, version: this.fontVersion };
     this.badges.set(art, badge);
     return badge;
   }
   private paintCount(ctx: CanvasRenderingContext2D, art: MarkerArt): void {
     if (art.count) {
       ctx.save(); ctx.font = this.countFont;
-      const { x, y, width, baseline } = this.countBadge(art)!;
-      ctx.beginPath(); ctx.roundRect(x, y, width, 18, 9);
-      ctx.fillStyle = art.noFrame ? palette.countBadgeMuted : palette.countBadge;
+      const { x, y, width, height, baseline } = this.countBadge(art)!;
+      const gauge = art.progressShape === 'badge';
+      ctx.beginPath(); ctx.roundRect(x, y, width, height, height / 2);
+      ctx.fillStyle = gauge ? palette.progressBadge : art.noFrame ? palette.countBadgeMuted : palette.countBadge;
       ctx.shadowColor = palette.countShadow; ctx.shadowOffsetX = -this.ratio; ctx.shadowOffsetY = this.ratio; ctx.shadowBlur = 2 * this.ratio;
-      ctx.fill(); ctx.shadowColor = 'transparent'; ctx.fillStyle = palette.countText; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      ctx.fill(); ctx.shadowColor = 'transparent';
+      if (gauge) {
+        ctx.save();
+        ctx.translate(x + width / 2, y + height / 2);
+        this.paintCircleProgress(ctx, (width - 6) / 2, art.progress ?? 0, palette.badgeTrack);
+        ctx.restore();
+      }
+      ctx.fillStyle = gauge ? lightText : palette.countText; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
       ctx.fillText(art.count, x + width / 2, baseline); ctx.restore();
     }
   }
@@ -283,25 +294,28 @@ export class MarkerPainter {
     this.strokeProgress(ctx, progress, (4 * radius - 2 * gap) * Math.SQRT2, scale);
     ctx.restore();
   }
-  private paintCircleProgress(ctx: CanvasRenderingContext2D, radius: number, progress: number): void {
+  private paintCircleProgress(ctx: CanvasRenderingContext2D, radius: number, progress: number, track?: string): void {
     ctx.save();
     ctx.beginPath();
     ctx.arc(0, 0, radius, PROGRESS_START, PROGRESS_START + PROGRESS_SWEEP);
-    this.strokeProgress(ctx, progress, radius * PROGRESS_SWEEP, 1);
+    this.strokeProgress(ctx, progress, radius * PROGRESS_SWEEP, 1, track);
     ctx.restore();
   }
-  private strokeProgress(ctx: CanvasRenderingContext2D, progress: number, length: number, scale: number): void {
+  private strokeProgress(ctx: CanvasRenderingContext2D, progress: number, length: number, scale: number, track = palette.progressTrack): void {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = PROGRESS_WIDTH / scale;
-    ctx.strokeStyle = palette.progressTrack;
+    ctx.lineWidth = PROGRESS_TRACK_WIDTH / scale;
+    ctx.strokeStyle = track;
+    ctx.shadowColor = palette.progressShadow;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = this.ratio;
+    ctx.shadowBlur = 1.9 * this.ratio;
     ctx.stroke();
 
-    // Only the filled portion casts a contact shadow, so it follows the endpoint.
+    if (progress <= 0) return;
+    ctx.lineWidth = PROGRESS_FILL_WIDTH / scale;
     ctx.strokeStyle = palette.progressFill;
-    ctx.shadowColor = palette.progressShadow;
-    ctx.shadowBlur = 1.5 * this.ratio;
-    ctx.shadowOffsetY = this.ratio;
+    ctx.shadowBlur = 2.3 * this.ratio;
     if (progress < 1) ctx.setLineDash([progress * length, length]);
     ctx.stroke();
   }
@@ -310,8 +324,9 @@ export class MarkerPainter {
   }
   private cachedSprite(art: MarkerArt, motion: MarkerMotion, now: number, layer: PaintLayer): Sprite {
     const state = motion.state!;
+    const badgeGauge = art.progressShape === 'badge' ? art.progress ?? 0 : '';
     const key = layer === 'underlay' ? `underlay|${motion.border.target}|${motion.background.target}|${+(art === PROGRESS_FRAME_ART)}`
-      : layer === 'count' ? `count|${art.count}|${+art.noFrame}|${motion.shift.target}|${this.countFont}|${this.fontVersion}`
+      : layer === 'count' ? `count|${art.count}|${+art.noFrame}|${badgeGauge}|${motion.shift.target}|${this.countFont}|${this.fontVersion}`
         : `${layer}|${this.artKey(art)}|${motion.kind}|${+state.selected}${+state.checked}${+state.offLayer}${+state.hover}${+state.focus}|${layer === 'body' ? 0 : +state.disappearing}`;
     let sprite = this.sprites.get(key) ?? this.shared?.get(key)?.deref();
     if (sprite) return sprite;
@@ -351,7 +366,7 @@ export class MarkerPainter {
     if (cached) return cached;
     let bodyArt = this.clusterBodies.get(art);
     if (!bodyArt) {
-      bodyArt = { ...art, count: undefined };
+      bodyArt = { ...art, count: undefined, progress: art.progressShape === 'badge' ? undefined : art.progress };
       this.clusterBodies.set(art, bodyArt);
     }
     const body = this.cachedSprite(bodyArt, motion, now, 'body');

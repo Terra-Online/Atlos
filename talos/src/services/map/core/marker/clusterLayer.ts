@@ -102,7 +102,7 @@ export class ClusterLayer {
                 art.progress = cluster.collected / total;
                 return new SceneIcon(art, type.key, {
                     detail: () => formatIcuText({
-                        template: translateUI('mapControls.clusterProgress', '{total, number} total · {remaining, number} left'),
+                        template: translateUI('mapControls.clusterProgress', '{total, number} total, {remaining, number} left'),
                         locale: getCurrentLocale(), values: { total, remaining },
                     }),
                 });

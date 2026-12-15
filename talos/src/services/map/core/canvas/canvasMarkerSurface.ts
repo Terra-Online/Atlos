@@ -3,6 +3,7 @@ import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { MarkerPainter, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { BadgeBackdrops, type BadgeBackdropPosition } from './canvasBadgeBackdrops';
+import { CanvasClusterPopover } from './canvasClusterPopover';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
 import { canvasPadding } from '@/services/map/core/canvas/canvasViewport';
@@ -79,8 +80,9 @@ export class CanvasMarkerSurface {
   private hovered?: Entry;
   private pointer?: PointerEvent;
   private pressed?: { entry?: Entry; x: number; y: number; touch: boolean };
-  private detail?: L.Tooltip;
+  private detail?: CanvasClusterPopover;
   private detailTarget?: Entry;
+  private detailText = '';
   private detailTimer?: ReturnType<typeof setTimeout>;
   private animation?: { start: number; from: Map<Entry, L.Point>; zoom: number; center: L.LatLng };
   private canvas = document.createElement('canvas');
@@ -489,6 +491,7 @@ export class CanvasMarkerSurface {
     for (const entry of this.onscreen) if (!next.has(entry)) entry.marker.fire('viewporthide');
     this.onscreen = next;
     this.backdrops?.sync(this.completedBadgePositions(now, view, offset));
+    this.positionDetail();
     for (const entry of this.active) this.dirty.push(bounds(entry));
     if (!this.batch && this.dirty.length > 32) this.full = true;
     const needsPaint = this.full || this.dirty.length > 0;
@@ -580,8 +583,8 @@ export class CanvasMarkerSurface {
       if (!badge) continue;
       const x = entry.x + badge.x;
       const y = entry.y + badge.y + (entry.art.noFrame ? entry.motion.shift.value(now) : -16);
-      if (intersects({ x, y, width: badge.width, height: 18 }, view))
-        yield { owner: entry, x: x + offset.x, y: y + offset.y, width: badge.width };
+      if (intersects({ x, y, width: badge.width, height: badge.height }, view))
+        yield { owner: entry, x: x + offset.x, y: y + offset.y, width: badge.width, height: badge.height };
     }
   }
   private paintBatch(now: number): void {
@@ -700,8 +703,8 @@ export class CanvasMarkerSurface {
       const y = entry.y + (entry.art.noFrame ? entry.motion.shift.value(performance.now()) : -16);
       const dx = point.x - entry.x, dy = point.y - y;
       const badge = entry.art.progress === undefined ? undefined : this.painter.countBadge(entry.art);
-      const onBadge = badge && dx >= badge.x && dx <= badge.x + badge.width && dy >= badge.y && dy <= badge.y + 18;
-      const onRing = !!entry.art.progress && entry.art.progressShape !== 'diamond'
+      const onBadge = badge && dx >= badge.x && dx <= badge.x + badge.width && dy >= badge.y && dy <= badge.y + badge.height;
+      const onRing = !!entry.art.progress && entry.art.progressShape === undefined
         && Math.hypot(dx, dy) <= progressRadius(entry.art.noFrame) + 2;
       if ((onBadge || onRing || Math.abs(dx) <= size / 2 && Math.abs(dy) <= size / 2)
         && (!hit || compareEntries(entry, hit) > 0)) hit = entry;
@@ -717,21 +720,40 @@ export class CanvasMarkerSurface {
   private keyboardTarget(): Entry | undefined {
     return this.proxy === this.proxy.ownerDocument.activeElement ? this.focused : undefined;
   }
+  private detailAnchor(entry: Entry): Rect {
+    // The tap summary may outlive its cluster while that cluster expands.
+    const current = this.entries.has(entry.marker) && Number.isFinite(entry.x) && Number.isFinite(entry.y);
+    const point = current ? L.point(entry.x, entry.y).subtract(this.viewportOffset)
+      : this.map.latLngToContainerPoint(entry.latlng);
+    const badge = this.painter.countBadge(entry.art);
+    const radius = entry.art.noFrame ? 25 : progressRadius(false) + 2;
+    const shift = entry.art.noFrame ? entry.motion.shift.value(performance.now()) : -16;
+    // The companion marker is painted 36px right of the body and can be 40px wide.
+    const right = Math.max(radius, (badge?.x ?? 0) + (badge?.width ?? 0), entry.art.subImage ? 57 : 0);
+    return { x: point.x - radius, y: point.y + shift - radius, width: radius + right, height: 2 * radius };
+  }
+  private positionDetail(): void {
+    if (!this.detailTarget || !this.detail) return;
+    const anchor = this.detailAnchor(this.detailTarget);
+    const size = this.map.getSize();
+    if (intersects(anchor, { x: 0, y: 0, width: size.x, height: size.y }))
+      this.detail.show(this.detailText, anchor);
+    else this.detail.hide();
+  }
   private showDetail(entry?: Entry): void {
     clearTimeout(this.detailTimer);
     this.detailTimer = undefined;
     const icon = entry?.marker.options.icon;
     if (!entry || !(icon instanceof SceneIcon) || !icon.detail) {
       this.detailTarget = undefined;
-      this.detail?.remove();
+      this.detailText = '';
+      this.detail?.hide();
       return;
     }
     this.detailTarget = entry;
-    const text = document.createElement('span');
-    text.textContent = icon.detail();
-    this.detail ??= L.tooltip({ direction: 'auto', opacity: 1 });
-    this.detail.options.offset = L.point(27, icon.art.noFrame ? 0 : -16);
-    this.detail.setContent(text).setLatLng(entry.latlng).addTo(this.map);
+    this.detailText = icon.detail();
+    this.detail ??= new CanvasClusterPopover(this.map.getContainer(), () => this.showDetail());
+    this.positionDetail();
   }
   private setHovered(entry?: Entry, event?: MouseEvent): void {
     if (entry === this.hovered) return;
@@ -750,6 +772,7 @@ export class CanvasMarkerSurface {
   }
   private pointerMove = (event: PointerEvent): void => {
     if (this.nativeTarget(event)) return;
+    if (event.pointerType === 'touch') { this.pointer = undefined; this.setHovered(undefined, event); return; }
     this.pointer = event;
     this.setHovered(event.buttons ? undefined : this.hit(event), event);
   };
@@ -837,7 +860,7 @@ export class CanvasMarkerSurface {
   };
   private dispose = (): void => {
     if (this.disposed) return;
-    this.disposed = true; cancelAnimationFrame(this.frame); this.painter.dispose(); this.showDetail();
+    this.disposed = true; cancelAnimationFrame(this.frame); this.painter.dispose(); this.showDetail(); this.detail?.dispose();
     this.cancelTrim();
     this.batch?.dispose(); this.pendingSwap?.batch.dispose();
     this.map.off('move resize viewreset', this.move); this.map.off('zoomstart', this.zoomStart); this.map.off('zoomanim', this.zoom); this.map.off('zoomend', this.zoomEnd); this.map.off('unload', this.dispose);

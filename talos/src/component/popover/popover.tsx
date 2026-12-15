@@ -8,6 +8,7 @@ interface Position {
     anchor?: 'element' | 'first-line';
     placement?: 'top' | 'bottom' | 'left' | 'right';
     gap?: number;
+    flip?: boolean;
 }
 
 interface Props extends Position {
@@ -19,6 +20,7 @@ interface Props extends Position {
     trigger?: 'hover' | 'press';
     variant?: 'text' | 'image';
     wrap?: boolean;
+    onDismiss?: () => void;
 }
 
 type TriggerProps = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> };
@@ -39,12 +41,27 @@ const VIEWPORT_MARGIN = 4;
 const CLOSE_TRANSITION_MS = 120;
 
 function positionPopover({ anchor, element, view, position }: Session) {
-    const { anchor: anchorMode, placement = 'right', gap = 12 } = position;
+    const { anchor: anchorMode, placement = 'right', gap = 12, flip = false } = position;
     const target = (anchorMode === 'first-line' && anchor.getClientRects()[0]) || anchor.getBoundingClientRect();
-    const { width, height } = element.getBoundingClientRect();
+    const horizontal = flip && (placement === 'left' || placement === 'right');
+    if (horizontal && element.style.maxWidth) element.style.maxWidth = '';
+    let { width, height } = element.getBoundingClientRect();
+    let side = placement;
+    if (horizontal) {
+        const before = target.left - gap - VIEWPORT_MARGIN;
+        const after = view.innerWidth - target.right - gap - VIEWPORT_MARGIN;
+        if (side === 'right' && after < width && before > after) side = 'left';
+        else if (side === 'left' && before < width && after > before) side = 'right';
+        const room = side === 'left' ? before : after;
+        if (room < width) {
+            // When neither side fits, wrap on the roomier side before clamping.
+            element.style.maxWidth = `${Math.max(40, room)}px`;
+            ({ width, height } = element.getBoundingClientRect());
+        }
+    }
     let left = target.left + (target.width - width) / 2;
     let top = target.top + (target.height - height) / 2;
-    switch (placement) {
+    switch (side) {
         case 'left': left = target.left - width - gap; break;
         case 'right': left = target.right + gap; break;
         case 'top': top = target.top - height - gap; break;
@@ -111,11 +128,13 @@ export default function PopoverTooltip({
     anchor,
     placement,
     gap,
+    flip,
     disabled = false,
     visible,
     trigger = 'hover',
     variant = 'text',
     wrap = false,
+    onDismiss,
 }: Props) {
     const id = useId();
     const triggerRef = useRef<HTMLElement | null>(null);
@@ -183,8 +202,8 @@ export default function PopoverTooltip({
             return;
         }
         positionPopover(session);
-        trackPosition(session, () => hide(true));
-    }, [hide]);
+        trackPosition(session, () => { hide(true); onDismiss?.(); });
+    }, [hide, onDismiss]);
 
     const show = useCallback(() => {
         const session = sessionRef.current;
@@ -227,7 +246,7 @@ export default function PopoverTooltip({
             if (!wasOpen) hide(true);
         }
 
-        const position = { anchor, placement, gap };
+        const position = { anchor, placement, gap, flip };
         if (!session) {
             if (!pendingOpen.current) return;
             pendingOpen.current = false;
@@ -248,7 +267,7 @@ export default function PopoverTooltip({
             session.text = text;
             if (session.stopTracking) schedulePosition(session);
         }
-    }, [anchor, children, content, enabled, gap, hide, mounted, needsFont, open, placement, text]);
+    }, [anchor, children, content, enabled, flip, gap, hide, mounted, needsFont, open, placement, text]);
 
     if (!enabled) return children;
 

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { IMarkerType } from '@/data/marker';
 import { MarkerPainter } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { MARKER_ICON_DICT } from './markerRenderer';
+import { createClusterArt } from './markerIcon';
 
 vi.mock('@/data/marker', async (importOriginal) => {
     const original = await importOriginal<typeof import('@/data/marker')>();
@@ -40,6 +41,13 @@ describe('Marker artwork', () => {
         const gathering = MARKER_ICON_DICT.ferrium_spot;
         expect(gathering.art.image).toBe('/assets/images/marker/ferrium_spot.webp');
         expect(gathering.art.subImage).toBe('/assets/images/marker/sub/mine_spot.webp');
+    });
+
+    it('keeps framed and crate gauges on their outlines, and moves other unframed gauges into the badge', () => {
+        const category = { main: 'general', sub: 'collection' } as const;
+        expect(createClusterArt({ key: 'aurylene', category }, 8).progressShape).toBeUndefined();
+        expect(createClusterArt({ key: 'crate_ii', category, noFrame: true }, 8).progressShape).toBe('diamond');
+        expect(createClusterArt({ key: 'fixture', category, noFrame: true }, 8).progressShape).toBe('badge');
     });
 
     it('loads the resized Boing Mushroom through a fresh framed artwork URL', () => {

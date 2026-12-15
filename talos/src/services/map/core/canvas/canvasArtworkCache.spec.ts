@@ -184,6 +184,21 @@ describe('Shared immutable artwork', () => {
       expect(draw).toHaveBeenCalledTimes(2);
     } finally { painter.dispose(); }
   });
+  it('shares irregular cluster bodies but keys their B badge by progress', () => {
+    const painter = new MarkerPainter(2, () => {}), pool = new MarkerMotionPool();
+    const motion = pool.transition(pool.initial, 0, 0, true, true);
+    const art = { image: '/irregular.webp', subImage: '', noFrame: true, tier: '', count: '8', progressShape: 'badge' } as const;
+    try {
+      const empty = painter.gpuSprite({ ...art, progress: 0 }, motion, 200);
+      const half = painter.gpuSprite({ ...art, progress: 0.5 }, motion, 200);
+      expect(empty.parts![0]).toBe(half.parts![0]);
+      expect(empty.parts![1]).not.toBe(half.parts![1]);
+      expect(painter.gpuSprite({ ...art, progress: 0.5 }, motion, 200)).toBe(half);
+      const badge = painter.countBadge(art)!;
+      expect(badge.width).toBe(badge.height);
+      expect(badge.width).toBeGreaterThan(18);
+    } finally { painter.dispose(); }
+  });
   it('keeps reusable material when a region retains its assets and evicts retired material', () => {
     const painter = new MarkerPainter(2, () => {}), motion = pose();
     const keep = { ...art(1), image: '/keep.png' }, retire = { ...art(2), image: '/retire.png' };
