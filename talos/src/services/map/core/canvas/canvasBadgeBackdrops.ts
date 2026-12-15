@@ -20,6 +20,7 @@ export class BadgeBackdrops {
         const css = host.ownerDocument.defaultView?.CSS;
         if (css?.supports('backdrop-filter', 'blur(4px)') || css?.supports('-webkit-backdrop-filter', 'blur(4px)'))
             return new BadgeBackdrops(host);
+        return undefined;
     }
 
     sync(positions: Iterable<BadgeBackdropPosition>): void {
