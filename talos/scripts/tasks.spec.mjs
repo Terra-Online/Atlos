@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { describe, test } from 'node:test';
 import { createRunner, ROOT } from './task-runner.mjs';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -19,6 +19,7 @@ import { distribution, writeProductionReport } from './report-production.mjs';
 import { createProductionServer, readProductionArtifact } from './lib/production-server.mjs';
 import { buildMarkerLookup } from './build-marker-lookup.mjs';
 import { buildClipIndex } from './tile-index.js';
+import { completeSeoOgFullVerification, enqueueSeoOgPublishChanges, readSeoOgPublishQueue } from './seo-og-publish-queue.js';
 import { localBuildCache } from './lib/local-build-cache.mjs';
 import { Worker } from 'node:worker_threads';
 
@@ -333,6 +334,106 @@ test('skip OG and subset propagate through both site pipelines and shared Worker
         'run',
         'deploy',
     ]);
+});
+
+test('keeping objects still publishes, verifies and snapshots both sites without running asset cleanup', async (t) => {
+    const f = await fixture(t);
+    const cleanup = [];
+    const releaseStore = async (...args) => ({
+        ...await f.releaseStore(...args),
+        deleteAssets: async () => cleanup.push(args[2]),
+    });
+    const deps = { ...f, releaseStore };
+    const expired = 'assets/expired-Ab012345cDef.js';
+    const active = 'assets/main-Ab012345cDef.js';
+    for (const target of ['org', 'cn'])
+        f.states.set(`${target}-prod`, { assets: { active: [active], retired: { [expired]: 1 } } });
+    await runTask(['deploy', '--target', 'all', '--keep-remote-objects'], deps);
+    for (const [target, script] of [['org', 'publish-R2.js'], ['cn', 'deploy-cn-server.sh']]) {
+        const call = f.calls.find(({ args }) => args.includes(`./scripts/${script}`));
+        assert.equal(call.env.ATLOS_KEEP_REMOTE_OBJECTS, '1');
+        assert.equal(call.env.SEO_SKIP_OG_UPLOAD, '0');
+        const state = f.states.get(`${target}-prod`);
+        assert.equal(state.status, 'ready');
+        assert.ok(state.assets.retired[active] > 1);
+        assert.equal(state.assets.retired[expired], 1);
+        await fs.access(path.join(f.root, `.release-work/${target}-prod/published/.atlos-snapshot.json`));
+        await runTask(['publish', '--target', target, '--keep-remote-objects'], deps);
+    }
+    assert.deepEqual(cleanup, []);
+    await runTask(['publish', '--target', 'org'], deps);
+    assert.deepEqual(cleanup, ['org']);
+    await assert.rejects(runTask(['publish', '--keep-remote-objects'], {
+        ...deps, fetch: async () => { throw new Error('live check failed'); },
+    }), /live check failed/);
+    assert.equal(f.states.get('org-prod').status, 'publishing');
+});
+
+test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a normal retry', async (t) => {
+    const { root, write } = await fixture(t);
+    // Run the real publishers, including their OG subprocesses, against local SDK substitutes.
+    for (const file of ['publish-R2.js', 'publish-oss.js', 'publish-seo-og-R2.js', 'publish-seo-og-OSS.js',
+        'release-channel.js', 'tile-index.js', 'seo-og-publish-queue.js', 'lib/shared-assets.mjs', 'lib/cdn-object-policy.mjs'])
+        await write(path.join(root, 'scripts', file), await fs.readFile(new URL(file, import.meta.url)));
+    await write(path.join(root, 'package.json'), '{"type":"module"}');
+    for (const sdk of ['ali-oss', '@aws-sdk/client-s3']) {
+        const dir = path.join(root, 'node_modules', sdk);
+        await write(path.join(dir, 'package.json'), '{"type":"module","exports":"./index.js"}');
+        await write(path.join(dir, 'index.js'), `
+            const stale = prefix => prefix.includes('/seo/og/')
+                ? [prefix + 'region-ES.jpg', prefix + '0000Vuq.jpg'] : [prefix + 'obsolete.webp'];
+            class Command { constructor(input) { this.input = input; } }
+            export class ListObjectsV2Command extends Command {}
+            export class PutObjectCommand extends Command {}
+            export class HeadObjectCommand extends Command {}
+            export class DeleteObjectsCommand extends Command {}
+            export class S3Client {
+                send(command) {
+                    const { Prefix, Key, Delete, Body } = command.input;
+                    if (command instanceof ListObjectsV2Command) return { Contents: stale(Prefix).map(Key => ({ Key })) };
+                    if (command instanceof DeleteObjectsCommand) return this.deleteMulti(Delete.Objects.map(o => o.Key));
+                    if (!(command instanceof PutObjectCommand)) throw new Error('Unexpected request');
+                    Body.resume();
+                    this.put(Key);
+                }
+                listV2({ prefix }) { return { objects: stale(prefix).map(name => ({ name })) }; }
+                deleteMulti(keys) { for (const key of keys) console.log('DELETE', key); }
+                put(key) { console.log('PUT', key); }
+            }
+            export default S3Client;
+        `);
+    }
+    const og = path.join(root, 'og');
+    await write(path.join(og, 'region-WL.jpg'));
+    for (const file of ['clips/WL/1/2_3.webp', 'satellite/WL/1/2_3.webp', 'index.html'])
+        await write(path.join(root, 'dist', file));
+    for (const [script, store] of [['publish-R2.js', 'r2'], ['publish-oss.js', 'oss']]) {
+        const run = (env) => execFileSync(process.execPath, [`./scripts/${script}`], {
+            cwd: root, encoding: 'utf8', env: {
+                PATH: path.dirname(process.execPath), DIST_DIR: 'dist', SEO_OG_OUTPUT_DIR: og, ...env,
+            },
+        }).split(/\r?\n/);
+        await completeSeoOgFullVerification(og);
+        for (const force of ['0', '1']) {
+            await enqueueSeoOgPublishChanges(og, { uploadTokens: ['region-WL'], deleteTokens: ['region-ES'] });
+            const before = await readSeoOgPublishQueue(og);
+            const kept = run({ ATLOS_KEEP_REMOTE_OBJECTS: '1', SEO_OG_FORCE_VERIFY: force });
+            assert.deepEqual(kept.filter(line => line.startsWith('DELETE ')), []);
+            for (const file of ['clips/_index/manifest.v1.json', 'satellite/_index/manifest.v1.json',
+                `seo/og/${store}/region-WL.jpg`, 'index.html'])
+                assert.ok(kept.includes(`PUT prod/${file}`), file);
+            const after = await readSeoOgPublishQueue(og);
+            assert.deepEqual(after.entries, { 'region-ES': before.entries['region-ES'] });
+            assert.equal(after.requiresFullVerification, force === '1');
+            const expected = ['clips/obsolete.webp', 'satellite/obsolete.webp', `seo/og/${store}/region-ES.jpg`];
+            if (force === '1') expected.push(`seo/og/${store}/0000Vuq.jpg`);
+            assert.deepEqual(run({}).filter(line => line.startsWith('DELETE ')).sort(),
+                expected.map(file => `DELETE prod/${file}`).sort());
+            const done = await readSeoOgPublishQueue(og);
+            assert.deepEqual(done.entries, {});
+            assert.equal(done.requiresFullVerification, false);
+        }
+    }
 });
 
 test('explicit all-target deploy builds OG for both targets and independent beta deploy only publishes ORG', async (t) => {
