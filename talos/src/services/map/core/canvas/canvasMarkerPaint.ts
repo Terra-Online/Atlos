@@ -6,7 +6,6 @@ export interface MarkerArt {
   image: string; subImage: string; noFrame: boolean; tier: string; count?: string; progress?: number;
   progressShape?: 'diamond';
 }
-export const progressRadius = (noFrame: boolean) => noFrame ? 25 : 17;
 export interface Sprite { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; version?: number; parts?: readonly Sprite[] }
 export interface AnimatedSprite { render(now: number): Sprite }
 export interface PulseLayers { underlay?: Sprite; overlay: Sprite }
@@ -20,13 +19,18 @@ const WHITE = 'rgb(248,248,248)';
 const isRaster = (url: string) => !url || /^data:image\/(?:png|jpe?g|webp|avif)[;,]/i.test(url)
   || /\.(?:png|jpe?g|webp|avif)$/i.test(url.split(/[?#]/, 1)[0]);
 const FRAME_ART: MarkerArt = { image: '', subImage: '', noFrame: false, tier: '' };
-const PROGRESS_FRAME_ART: MarkerArt = { ...FRAME_ART, progress: 1 };
 const accent = (value: number) => `rgb(${248 + 7 * value},${248 - 52 * value},${248 - 208 * value})`;
 const { darkText, lightText } = palette;
 const PROGRESS_START = 145 * Math.PI / 180;
 const PROGRESS_SWEEP = 250 * Math.PI / 180;
 const PROGRESS_TRACK_WIDTH = 3.4;
 const PROGRESS_FILL_WIDTH = 2.1;
+const FRAME_OUTLINE_RADIUS = 17;
+const FRAME_OUTLINE_WIDTH = 2;
+const PROGRESS_FRAME_GUTTER = 1.8;
+// Keep the open gauge separate from the continuous OEM marker outline.
+export const progressRadius = (noFrame: boolean) => noFrame ? 25
+  : FRAME_OUTLINE_RADIUS + FRAME_OUTLINE_WIDTH / 2 + PROGRESS_FRAME_GUTTER + PROGRESS_TRACK_WIDTH / 2;
 const tierColors: Record<string, { background: string; text: string }> = {
   L1: { background: palette.l1, text: darkText },
   L2: { background: palette.l2, text: darkText },
@@ -140,7 +144,7 @@ export class MarkerPainter {
   private circle(ctx: CanvasRenderingContext2D, radius: number, fill?: string, stroke?: string) {
     ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2);
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = FRAME_OUTLINE_WIDTH; ctx.stroke(); }
   }
   paint(ctx: CanvasRenderingContext2D, art: MarkerArt, motion: MarkerMotion, now: number, layer: PaintLayer = 'all'): void {
     const state = motion.state!;
@@ -156,9 +160,7 @@ export class MarkerPainter {
       this.circle(ctx, 14, WHITE);
       this.circle(ctx, 14, accent(motion.background.value(now)));
       ctx.restore();
-      // The progress gauge replaces the closed outer border; otherwise the
-      // old stroke would visually bridge the new gauge's bottom opening.
-      if (progress <= 0) this.circle(ctx, 17, undefined, accent(motion.border.value(now)));
+      this.circle(ctx, FRAME_OUTLINE_RADIUS, undefined, accent(motion.border.value(now)));
     }
     if (layer === 'underlay') { ctx.restore(); return; }
     if ((layer === 'all' || layer === 'body') && (!art.noFrame || state.pulsing)) {
@@ -301,7 +303,7 @@ export class MarkerPainter {
   }
   private cachedSprite(art: MarkerArt, motion: MarkerMotion, now: number, layer: PaintLayer): Sprite {
     const state = motion.state!;
-    const key = layer === 'underlay' ? `underlay|${motion.border.target}|${motion.background.target}|${+(art === PROGRESS_FRAME_ART)}`
+    const key = layer === 'underlay' ? `underlay|${motion.border.target}|${motion.background.target}`
       : layer === 'count' ? `count|${art.count}|${+art.noFrame}|${motion.shift.target}|${this.countFont}|${this.fontVersion}`
         : `${layer}|${this.artKey(art)}|${motion.kind}|${+state.selected}${+state.checked}${+state.offLayer}${+state.hover}${+state.focus}|${layer === 'body' ? 0 : +state.disappearing}`;
     let sprite = this.sprites.get(key) ?? this.shared?.get(key)?.deref();
@@ -367,8 +369,7 @@ export class MarkerPainter {
   pulseLayers(art: MarkerArt, motion: MarkerMotion, now: number): PulseLayers {
     // Keep the authored order: shadow/frame, ring, then image/arrow/badges.
     // The caller only uses these layers at group opacity 1 and a settled pose.
-    const frame = (art.progress ?? 0) > 0 ? PROGRESS_FRAME_ART : FRAME_ART;
-    return { underlay: art.noFrame ? undefined : this.cachedSprite(frame, motion, now, 'underlay'),
+    return { underlay: art.noFrame ? undefined : this.cachedSprite(FRAME_ART, motion, now, 'underlay'),
       overlay: this.cachedSprite(art, motion, now, 'overlay') };
   }
   beginFrame(now: number): void {

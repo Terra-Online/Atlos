@@ -5,8 +5,9 @@ import { MarkerPainter } from './canvasMarkerPaint';
 type Point = [number, number];
 type Arc = [number, number, number, number, number];
 
-function recordProgress(progress: number, shape: 'circle' | 'diamond') {
+function recordProgress(progress: number, shape: 'circle' | 'diamond', noFrame = true) {
     const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.lineCap = 'butt';
     let points: Point[] = [], arc: Arc | undefined, dash: number[] = [];
     const strokes: { points: Point[]; arc?: Arc; dash: number[]; cap: CanvasLineCap; width: number }[] = [];
     ctx.beginPath = () => { points = []; arc = undefined; };
@@ -20,9 +21,9 @@ function recordProgress(progress: number, shape: 'circle' | 'diamond') {
     const painter = new MarkerPainter(1, () => {});
     const pool = new MarkerMotionPool();
     painter.paint(ctx, {
-        image: '', subImage: '', noFrame: true, tier: '',
+        image: '', subImage: '', noFrame, tier: '',
         progress, progressShape: shape === 'diamond' ? 'diamond' : undefined,
-    }, pool.transition(pool.initial, 0, 0, true, true), 0);
+    }, pool.transition(pool.initial, 0, 0, noFrame, true), 0);
     painter.dispose();
     return { strokes, closePath };
 }
@@ -69,7 +70,18 @@ for (const shape of ['circle', 'diamond'] as const) {
     });
 }
 
-it('does not reuse the closed marker frame underneath an active gauge', () => {
+it('keeps the white marker frame separate from the open progress track', () => {
+    const { strokes: [bare] } = recordProgress(0, 'circle', false);
+    const { strokes: [frame, track, fill] } = recordProgress(1, 'circle', false);
+    expect(frame).toEqual(bare);
+    expect(frame.arc![4] - frame.arc![3]).toBeCloseTo(2 * Math.PI);
+    expect(track.arc![4] - track.arc![3]).toBeLessThan(1.5 * Math.PI);
+    const gap = track.arc![2] - track.width / 2 - (frame.arc![2] + frame.width / 2);
+    expect(gap).toBeCloseTo(1.8);
+    expect(fill.arc).toEqual(track.arc);
+});
+
+it('reuses the original marker frame with and without progress', () => {
     const painter = new MarkerPainter(1, () => {});
     const pool = new MarkerMotionPool();
     const motion = pool.transition(pool.initial, 0, 0, false, true);
@@ -78,7 +90,7 @@ it('does not reuse the closed marker frame underneath an active gauge', () => {
     const partial = painter.pulseLayers({ ...art, progress: 0.375 }, motion, 0).underlay;
     expect(empty).toBeDefined();
     expect(partial).toBeDefined();
-    expect(partial).not.toBe(empty);
+    expect(partial).toBe(empty);
     expect(painter.pulseLayers({ ...art, progress: 1 }, motion, 0).underlay).toBe(partial);
     painter.dispose();
 });
