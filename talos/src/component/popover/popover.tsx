@@ -23,6 +23,7 @@ interface Props extends Position {
     variant?: 'text' | 'image';
     wrap?: boolean;
     onDismiss?: () => void;
+    onExited?: () => void;
 }
 
 type TriggerProps = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> };
@@ -155,6 +156,7 @@ export default function PopoverTooltip({
     variant = 'text',
     wrap = false,
     onDismiss,
+    onExited,
 }: Props) {
     const id = useId();
     const triggerRef = useRef<HTMLElement | null>(null);
@@ -191,12 +193,14 @@ export default function PopoverTooltip({
         const session = sessionRef.current;
         if (!session) {
             setMounted(false);
+            onExited?.();
             return;
         }
         const finish = () => {
             sessionRef.current = null;
             dispose(session);
             setMounted(false);
+            onExited?.();
         };
         if (immediate || session.view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
             finish();
@@ -206,7 +210,7 @@ export default function PopoverTooltip({
             session.element.classList.add(styles.popoverClose);
             session.closeTimer = session.view.setTimeout(finish, CLOSE_TRANSITION_MS);
         }
-    }, []);
+    }, [onExited]);
 
     const open = useCallback((session: Session) => {
         if (session.stopTracking) return;

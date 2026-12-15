@@ -866,7 +866,7 @@ export class CanvasMarkerSurface {
     const anchor = this.detailAnchor(this.detailTarget);
     const size = this.map.getSize();
     if (intersects(anchor, { x: 0, y: 0, width: size.x, height: size.y }))
-      this.detail.show(this.detailText, anchor);
+      this.detail.show(this.detailTarget, this.detailText, anchor);
     else this.detail.hide();
   }
   private showDetail(entry?: Entry): void {

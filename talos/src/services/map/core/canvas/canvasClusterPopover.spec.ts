@@ -5,6 +5,7 @@ import { CanvasClusterPopover } from './canvasClusterPopover';
 
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update() {}, stop() {} }) }));
 
+const markerOwner = {}, otherOwner = {}, latestOwner = {};
 const anchor = { x: 80, y: 100, width: 40, height: 40 };
 let host: HTMLDivElement;
 let preview: CanvasClusterPopover;
@@ -24,8 +25,8 @@ afterEach(async () => {
     vi.useRealTimers();
 });
 
-it('lets the shared popover close and can reuse it for a different marker mid-fade', async () => {
-    act(() => preview.show('3 total, 2 left', anchor));
+it('lets the shared popover close and reuses the same marker if the pointer comes back mid-fade', async () => {
+    act(() => preview.show(markerOwner, '3 total, 2 left', anchor));
     const tooltip = host.querySelector('[role="tooltip"]')!;
     expect(native.isOpen(tooltip)).toBe(true);
     act(() => preview.hide());
@@ -33,7 +34,7 @@ it('lets the shared popover close and can reuse it for a different marker mid-fa
     expect(tooltip.hasAttribute('inert')).toBe(true);
     expect(tooltip.textContent).toBe('3 total, 2 left');
     await act(() => vi.advanceTimersByTime(60));
-    act(() => preview.show('6 total, 1 left', { ...anchor, x: 320 }));
+    act(() => preview.show(markerOwner, '6 total, 1 left', { ...anchor, x: 320 }));
     expect(host.querySelectorAll('[role="tooltip"]')).toHaveLength(1);
     expect(host.querySelector('[role="tooltip"]')).toBe(tooltip);
     expect(tooltip.textContent).toBe('6 total, 1 left');
@@ -51,7 +52,7 @@ it('lets the shared popover close and can reuse it for a different marker mid-fa
 });
 
 it('prefers the left with a four-pixel gap and flips only when the left side is too narrow', async () => {
-    act(() => preview.show('3 total, 2 left', { ...anchor, x: 320 }));
+    act(() => preview.show(markerOwner, '3 total, 2 left', { ...anchor, x: 320 }));
     const tooltip = host.querySelector<HTMLElement>('[role="tooltip"]')!;
     const marker = host.querySelector('[aria-hidden="true"]')!;
     setRect(marker, 320, 100, 40, 40);
@@ -74,7 +75,7 @@ it('stays on the visible map when the left sidebar or toolbar would cover the po
     host.append(sidebar, tools);
     setRect(sidebar, 0, 0, 500, 600);
     setRect(tools, 516, 80, 50, 75);
-    act(() => preview.show('3 total, 2 left', { x: 620, y: 90, width: 36, height: 36 }));
+    act(() => preview.show(markerOwner, '3 total, 2 left', { x: 620, y: 90, width: 36, height: 36 }));
     const tooltip = host.querySelector<HTMLElement>('[role="tooltip"]')!;
     const marker = host.querySelector('[aria-hidden="true"]')!;
     setRect(tooltip, 0, 0, 96, 34);
@@ -89,9 +90,46 @@ it('stays on the visible map when the left sidebar or toolbar would cover the po
     expect(tooltip.style.left).toBe('520px');
 });
 
+it('keeps the old anchor and text through exit, then shows only the newest marker', async () => {
+    act(() => preview.show(markerOwner, '3 total, 2 left', anchor));
+    const old = host.querySelector('[role="tooltip"]')!;
+    act(() => preview.show(otherOwner, '3 total, 2 left', { ...anchor, x: 320 }));
+    expect(old.hasAttribute('inert')).toBe(true);
+    expect((old.previousElementSibling as HTMLElement).style.left).toBe('80px');
+
+    await act(() => vi.advanceTimersByTime(60));
+    act(() => preview.show(latestOwner, '9 total, 7 left', { ...anchor, x: 560 }));
+    expect(native.isOpen(old)).toBe(true);
+    expect(old.textContent).toBe('3 total, 2 left');
+    expect((old.previousElementSibling as HTMLElement).style.left).toBe('80px');
+    await act(() => vi.advanceTimersByTime(60));
+    const next = host.querySelector('[role="tooltip"]')!;
+    expect(next).not.toBe(old);
+    expect(native.isOpen(next)).toBe(true);
+    expect(next.textContent).toBe('9 total, 7 left');
+    expect((next.previousElementSibling as HTMLElement).style.left).toBe('560px');
+    expect(host.querySelectorAll('[role="tooltip"]')).toHaveLength(1);
+});
+
+it('does not leave a second tooltip queued after Escape while the first is fading', async () => {
+    act(() => preview.show(markerOwner, '3 total, 2 left', anchor));
+    act(() => preview.show(otherOwner, '6 total, 1 left', { ...anchor, x: 320 }));
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    await act(() => vi.runAllTimers());
+    expect(host.querySelector('[role="tooltip"]')).toBeNull();
+});
+
+it('opens only the latest marker when the first does not mount before it is replaced', () => {
+    act(() => {
+        preview.show(markerOwner, '3 total, 2 left', anchor);
+        preview.show(otherOwner, '6 total, 1 left', { ...anchor, x: 320 });
+    });
+    expect(host.querySelector('[role="tooltip"]')?.textContent).toBe('6 total, 1 left');
+});
+
 it('does not keep a closing tooltip around with reduced motion', () => {
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })));
-    act(() => preview.show('3 total, 2 left', anchor));
+    act(() => preview.show(markerOwner, '3 total, 2 left', anchor));
     const tooltip = host.querySelector('[role="tooltip"]')!;
     expect(native.isOpen(tooltip)).toBe(true);
     act(() => preview.hide());
