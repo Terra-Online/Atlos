@@ -126,6 +126,22 @@ it('opens and closes the real support dialog from the shared footer and exposes 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
 
+const pasteFeedback = async (editor: HTMLElement, text: string) => {
+    await act(() => {
+        editor.focus();
+        return Promise.resolve();
+    });
+    // jsdom focus alone does not reliably place a caret for Lexical's paste command.
+    const range = document.createRange();
+    range.selectNodeContents(editor.querySelector('p') ?? editor);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    fireEvent(document, new Event('selectionchange'));
+    fireEvent.paste(editor, { clipboardData: { getData: () => text } });
+};
+
 it('keeps a formatted suggestion and its submission ID through a failed send and retry', async () => {
     const send = vi.fn<typeof fetch>()
         .mockResolvedValueOnce(new Response(null, { status: 502 }))
@@ -137,8 +153,7 @@ it('keeps a formatted suggestion and its submission ID through a failed send and
     const editor = await screen.findByRole('textbox', { name: t('feedback.body') });
     const emoji = commentEmojiToken(COMMENT_EMOJI_IDS[0]);
     const body = `**Filters**\nPlease add a saved filter. ${emoji}`;
-    editor.focus();
-    fireEvent.paste(editor, { clipboardData: { getData: () => body } });
+    await pasteFeedback(editor, body);
     await waitFor(() => expect(editor.querySelector('strong')?.textContent).toBe('Filters'));
     expect(editor.textContent).toContain(emoji);
     expect(editor.querySelector('img')).toBeNull();
@@ -181,11 +196,7 @@ it('adds selected and pasted images to the reply slot and sends only the remaini
     expect(forumLink.getAttribute('href')).toBe('https://discord.gg/qRGPbRXTQx');
     expect(forumLink.closest('p')?.querySelectorAll('br')).toHaveLength(2);
     const editor = await screen.findByRole('textbox', { name: t('feedback.body') });
-    await act(() => {
-        editor.focus();
-        return Promise.resolve();
-    });
-    fireEvent.paste(editor, { clipboardData: { getData: () => 'Check this map view.' } });
+    await pasteFeedback(editor, 'Check this map view.');
     await waitFor(() => expect(editor.textContent).toBe('Check this map view.'));
     const picker = screen.getByLabelText<HTMLInputElement>(t('feedback.attachImage'), { selector: 'input' });
     expect(picker.multiple).toBe(true);
