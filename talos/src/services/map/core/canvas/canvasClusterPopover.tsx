@@ -38,7 +38,7 @@ export class CanvasClusterPopover {
         const anchor = this.anchor;
         if (!anchor) return;
         this.root?.render(
-            <PopoverTooltip content={this.text} visible={this.visible} placement="right" flip gap={8} wrap onDismiss={this.onDismiss}>
+            <PopoverTooltip content={this.text} visible={this.visible} placement="left" flip gap={4} wrap onDismiss={this.onDismiss}>
                 <span aria-hidden="true" style={{
                     position: 'absolute', left: anchor.x, top: anchor.y,
                     width: anchor.width, height: anchor.height,

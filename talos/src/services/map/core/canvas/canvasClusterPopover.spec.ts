@@ -1,6 +1,6 @@
 import { act } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { installPopover } from '../../../../../test-support/browser';
+import { installPopover, setRect } from '../../../../../test-support/browser';
 import { CanvasClusterPopover } from './canvasClusterPopover';
 
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update() {}, stop() {} }) }));
@@ -48,6 +48,23 @@ it('lets the shared popover close and can reuse it for a different marker mid-fa
     expect(native.isOpen(tooltip)).toBe(true);
     await act(() => vi.runAllTimers());
     expect(host.querySelector('[role="tooltip"]')).toBeNull();
+});
+
+it('prefers the left with a four-pixel gap and flips only when the left side is too narrow', async () => {
+    act(() => preview.show('3 total, 2 left', { ...anchor, x: 320 }));
+    const tooltip = host.querySelector<HTMLElement>('[role="tooltip"]')!;
+    const marker = host.querySelector('[aria-hidden="true"]')!;
+    setRect(marker, 320, 100, 40, 40);
+    setRect(tooltip, 0, 0, 100, 28);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    await act(() => vi.advanceTimersToNextFrame());
+    expect(tooltip.style.left).toBe('216px');
+
+    setRect(marker, 16, 100, 36, 40);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    await act(() => vi.advanceTimersToNextFrame());
+    expect(tooltip.style.left).toBe('56px');
+    expect(host.querySelector('[role="tooltip"]')).toBe(tooltip);
 });
 
 it('does not keep a closing tooltip around with reduced motion', () => {
