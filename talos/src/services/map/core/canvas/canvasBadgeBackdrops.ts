@@ -18,7 +18,7 @@ export class BadgeBackdrops {
 
     static create(host: HTMLElement): BadgeBackdrops | undefined {
         const css = host.ownerDocument.defaultView?.CSS;
-        if (css?.supports('backdrop-filter', 'blur(4px)') || css?.supports('-webkit-backdrop-filter', 'blur(4px)'))
+        if (css?.supports('backdrop-filter', 'blur(1px)') || css?.supports('-webkit-backdrop-filter', 'blur(1px)'))
             return new BadgeBackdrops(host);
         return undefined;
     }

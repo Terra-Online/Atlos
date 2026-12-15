@@ -40,6 +40,9 @@ for (const shape of ['circle', 'diamond'] as const) {
             const [track, fill] = strokes;
             expect(track.dash).toEqual([]);
             expect(fill.dash[0] / fill.dash[1]).toBeCloseTo(0.375);
+            const scale = shape === 'diamond' ? 50 / 84 : 1;
+            expect(track.width * scale).toBeCloseTo(2.3);
+            expect(fill.width * scale).toBeCloseTo(2.3);
             expect(fill.points).toEqual(track.points);
             expect(fill.arc).toEqual(track.arc);
         });
@@ -74,11 +77,12 @@ it('keeps the white marker frame separate from the open progress track', () => {
     const { strokes: [bare] } = recordProgress(0, 'circle', false);
     const { strokes: [frame, track, fill] } = recordProgress(1, 'circle', false);
     expect(frame.arc).toEqual(bare.arc);
-    expect(frame.width).toBe(track.width);
+    expect(frame.width).toBeCloseTo(2.1);
+    expect(track.width).toBeCloseTo(frame.width + 0.2);
     expect(fill.width).toBe(track.width);
     expect(frame.arc![4] - frame.arc![3]).toBeCloseTo(2 * Math.PI);
     expect(track.arc![4] - track.arc![3]).toBeLessThan(1.5 * Math.PI);
-    const gap = track.arc![2] - track.width / 2 - (frame.arc![2] + frame.width / 2);
+    const gap = fill.arc![2] - fill.width / 2 - (frame.arc![2] + frame.width / 2);
     expect(gap).toBeCloseTo(1.8);
     expect(fill.arc).toEqual(track.arc);
 });

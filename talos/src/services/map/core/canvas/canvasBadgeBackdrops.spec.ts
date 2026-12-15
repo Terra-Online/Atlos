@@ -11,7 +11,7 @@ it('leaves rendering to Canvas without CSS backdrop support', () => {
 });
 
 it('bounds the number of filters, reuses moving plates, and retires offscreen plates', () => {
-    vi.stubGlobal('CSS', { supports: (property: string) => property === '-webkit-backdrop-filter' });
+    vi.stubGlobal('CSS', { supports: (property: string, value: string) => property === '-webkit-backdrop-filter' && value === 'blur(1px)' });
     try {
         const pane = document.createElement('div');
         const badges = BadgeBackdrops.create(pane)!;

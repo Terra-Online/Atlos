@@ -24,13 +24,14 @@ const accent = (value: number) => `rgb(${248 + 7 * value},${248 - 52 * value},${
 const { darkText, lightText } = palette;
 const PROGRESS_START = 145 * Math.PI / 180;
 const PROGRESS_SWEEP = 250 * Math.PI / 180;
-const PROGRESS_WIDTH = 2.1;
+const INNER_PROGRESS_WIDTH = 2.1;
+const PROGRESS_WIDTH = 2.3;
 const FRAME_OUTLINE_RADIUS = 17;
 const FRAME_OUTLINE_WIDTH = 2;
 const PROGRESS_FRAME_GUTTER = 1.8;
 // Keep the open gauge separate from the continuous OEM marker outline.
 export const progressRadius = (noFrame: boolean) => noFrame ? 25
-  : FRAME_OUTLINE_RADIUS + PROGRESS_WIDTH + PROGRESS_FRAME_GUTTER;
+  : FRAME_OUTLINE_RADIUS + (INNER_PROGRESS_WIDTH + PROGRESS_WIDTH) / 2 + PROGRESS_FRAME_GUTTER;
 const tierColors: Record<string, { background: string; text: string }> = {
   L1: { background: palette.l1, text: darkText },
   L2: { background: palette.l2, text: darkText },
@@ -166,7 +167,7 @@ export class MarkerPainter {
         ctx.shadowBlur = this.ratio;
       }
       this.circle(ctx, FRAME_OUTLINE_RADIUS, undefined, accent(motion.border.value(now)),
-        progress > 0 ? PROGRESS_WIDTH : FRAME_OUTLINE_WIDTH);
+        progress > 0 ? INNER_PROGRESS_WIDTH : FRAME_OUTLINE_WIDTH);
       ctx.restore();
     }
     if (layer === 'underlay') { ctx.restore(); return; }
