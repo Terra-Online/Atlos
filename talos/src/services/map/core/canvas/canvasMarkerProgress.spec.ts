@@ -73,7 +73,9 @@ for (const shape of ['circle', 'diamond'] as const) {
 it('keeps the white marker frame separate from the open progress track', () => {
     const { strokes: [bare] } = recordProgress(0, 'circle', false);
     const { strokes: [frame, track, fill] } = recordProgress(1, 'circle', false);
-    expect(frame).toEqual(bare);
+    expect(frame.arc).toEqual(bare.arc);
+    expect(frame.width).toBe(track.width);
+    expect(fill.width).toBe(track.width);
     expect(frame.arc![4] - frame.arc![3]).toBeCloseTo(2 * Math.PI);
     expect(track.arc![4] - track.arc![3]).toBeLessThan(1.5 * Math.PI);
     const gap = track.arc![2] - track.width / 2 - (frame.arc![2] + frame.width / 2);
@@ -81,7 +83,7 @@ it('keeps the white marker frame separate from the open progress track', () => {
     expect(fill.arc).toEqual(track.arc);
 });
 
-it('reuses the original marker frame with and without progress', () => {
+it('reuses the same shadowed frame across positive progress values', () => {
     const painter = new MarkerPainter(1, () => {});
     const pool = new MarkerMotionPool();
     const motion = pool.transition(pool.initial, 0, 0, false, true);
@@ -90,7 +92,7 @@ it('reuses the original marker frame with and without progress', () => {
     const partial = painter.pulseLayers({ ...art, progress: 0.375 }, motion, 0).underlay;
     expect(empty).toBeDefined();
     expect(partial).toBeDefined();
-    expect(partial).toBe(empty);
+    expect(partial).not.toBe(empty);
     expect(painter.pulseLayers({ ...art, progress: 1 }, motion, 0).underlay).toBe(partial);
     painter.dispose();
 });

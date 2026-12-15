@@ -2,6 +2,7 @@ import L from 'leaflet';
 import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { MarkerPainter, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
+import { BadgeBackdrops, type BadgeBackdropPosition } from './canvasBadgeBackdrops';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
 import { canvasPadding } from '@/services/map/core/canvas/canvasViewport';
@@ -92,6 +93,7 @@ export class CanvasMarkerSurface {
   private proxy = document.createElement('button');
   private focused?: Entry;
   private painter: MarkerPainter;
+  private backdrops?: BadgeBackdrops;
 
   constructor(private map: L.Map) {
     this.batch = CanvasSpriteBatch.create(this.canvas, () => this.fallback2D('graphics context lost'));
@@ -108,7 +110,9 @@ export class CanvasMarkerSurface {
     this.proxy.type = 'button'; this.proxy.tabIndex = -1;
     this.proxy.setAttribute('aria-label', 'Map markers');
     this.semantic.append(this.proxy);
-    map.getPane('markerPane')!.append(this.canvas);
+    const pane = map.getPane('markerPane')!;
+    pane.append(this.canvas);
+    this.backdrops = BadgeBackdrops.create(pane);
     map.getContainer().append(this.semantic);
     // Both the viewport and cached artwork retain at least Retina-density pixels.
     // Integer sprite density also avoids fractional texture-bound rounding.
@@ -216,6 +220,7 @@ export class CanvasMarkerSurface {
     const entry = this.entries.get(marker);
     if (!entry) return;
     this.releaseEntry(entry);
+    this.backdrops?.remove(entry);
     if (this.clusterTransition && entry.visible) {
       const now = performance.now();
       const sprite = entry.sprite ?? (entry.motion.paintActive(now) ? this.painter.snapshot(entry.art, entry.motion, now)
@@ -483,6 +488,7 @@ export class CanvasMarkerSurface {
     const next = new Set([...this.query(view)].filter(entry => intersects(bounds(entry), view)));
     for (const entry of this.onscreen) if (!next.has(entry)) entry.marker.fire('viewporthide');
     this.onscreen = next;
+    this.backdrops?.sync(this.completedBadgePositions(now, view, offset));
     for (const entry of this.active) this.dirty.push(bounds(entry));
     if (!this.batch && this.dirty.length > 32) this.full = true;
     const needsPaint = this.full || this.dirty.length > 0;
@@ -566,6 +572,18 @@ export class CanvasMarkerSurface {
     }
     if (this.animation || this.ghosts.size || [...this.active].some(entry => intersects(bounds(entry), viewport))) this.request();
   };
+  private *completedBadgePositions(now: number, view: Rect, offset: L.Point): IterableIterator<BadgeBackdropPosition> {
+    for (const entry of this.onscreen) {
+      if (!entry.visible || !entry.completed || entry.art.progress !== 1 || !this.painter.isArtReady(entry.art)
+        || entry.opacity <= 0 || entry.reveal?.value(now) === 0) continue;
+      const badge = this.painter.countBadge(entry.art);
+      if (!badge) continue;
+      const x = entry.x + badge.x;
+      const y = entry.y + badge.y + (entry.art.noFrame ? entry.motion.shift.value(now) : -16);
+      if (intersects({ x, y, width: badge.width, height: 18 }, view))
+        yield { owner: entry, x: x + offset.x, y: y + offset.y, width: badge.width };
+    }
+  }
   private paintBatch(now: number): void {
     let clip: Rect | undefined, candidates = this.ordered;
     if (!this.full && this.dirty.length) {
@@ -637,6 +655,7 @@ export class CanvasMarkerSurface {
     for (const ghost of this.ghosts.values()) this.batch?.release(ghost);
     this.ghosts.clear();
     this.pressed = undefined; this.setHovered(undefined); this.showDetail();
+    this.backdrops?.clear();
     // Retire the previous region before its coordinate space changes.
     // GPU composition also presents into a 2D output. Clearing it directly is
     // safe even between context loss and the queued fallback notification.
@@ -834,6 +853,7 @@ export class CanvasMarkerSurface {
     document.fonts?.removeEventListener('loadingdone', this.fontsLoaded);
     this.resolution?.removeEventListener('change', this.displayChanged);
     window.removeEventListener('resize', this.displayChanged);
+    this.backdrops?.clear();
     this.canvas.remove(); this.pendingSwap?.canvas.remove(); this.semantic.remove(); container.style.cursor = '';
     this.entries.clear(); this.onscreen.clear(); this.grid.clear(); this.ordered = []; this.active.clear(); this.moving.clear(); this.changed.clear(); this.pendingMotion.clear(); this.animation = undefined; this.ghosts.clear(); this.artEntries.clear();
     this.focused = undefined; this.hovered = undefined; this.pointer = undefined; this.pressed = undefined;
