@@ -57,6 +57,22 @@ it.each(['top', 'bottom', 'left', 'right'] as const)('clamps a %s tooltip to the
     expect(tooltip.style.cssText).not.toBe(before);
 });
 
+it('flips a horizontal popover to the available side, then restores its preferred side', async () => {
+    render(<PopoverTooltip content="Cluster progress" placement="right" flip><button>Marker</button></PopoverTooltip>);
+    const button = screen.getByRole('button');
+    setRect(button, window.innerWidth - 30, 100, 10, 20);
+    fireEvent.pointerEnter(button);
+    const tooltip = screen.getByRole('tooltip');
+    setRect(tooltip, 0, 0, 100, 28);
+    act(() => observer.notify(tooltip));
+    await act(() => vi.advanceTimersToNextFrame());
+    expect(parseFloat(tooltip.style.left)).toBe(window.innerWidth - 142);
+    setRect(button, 20, 100, 10, 20);
+    fireEvent(window, new Event('resize'));
+    await act(() => vi.advanceTimersToNextFrame());
+    expect(tooltip.style.left).toBe('42px');
+});
+
 it('shows real overflow tooltips only beyond the one-pixel tolerance and closes them after text fits', () => {
     render(<OverflowPopoverText id="title" text="Long archive title" />);
     const text = screen.getByText('Long archive title');

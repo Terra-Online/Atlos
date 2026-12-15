@@ -146,39 +146,36 @@ export const enqueueSeoOgPublishChanges = async (
 export const acknowledgeSeoOgPublishEntries = async (
     outputDir,
     processedEntries,
+    { uploadsOnly = false, localTokens, requiresFullVerification } = {},
 ) => {
     const current = await readSeoOgPublishQueue(outputDir);
     const entries = { ...current.entries };
+    let verifyAgain = requiresFullVerification ?? current.requiresFullVerification;
 
     for (const [token, processed] of Object.entries(processedEntries)) {
-        if (entries[token]?.revision === processed.revision) {
-            delete entries[token];
+        if (entries[token]?.revision !== processed.revision) continue;
+        if (uploadsOnly && (processed.action !== 'upload' || (localTokens && !localTokens.has(token)))) {
+            // A later full pass must re-check the catalog before acting on deferred changes.
+            if (localTokens) verifyAgain = true;
+            continue;
         }
+        delete entries[token];
     }
 
     await writeQueue(outputDir, {
         version: QUEUE_VERSION,
-        requiresFullVerification: current.requiresFullVerification,
+        requiresFullVerification: verifyAgain,
         entries,
     });
 };
 
-export const completeSeoOgFullVerification = async (
+export const completeSeoOgFullVerification = (
     outputDir,
     processedEntries = {},
-) => {
-    const current = await readSeoOgPublishQueue(outputDir);
-    const entries = { ...current.entries };
-
-    for (const [token, processed] of Object.entries(processedEntries)) {
-        if (entries[token]?.revision === processed.revision) {
-            delete entries[token];
-        }
-    }
-
-    await writeQueue(outputDir, {
-        version: QUEUE_VERSION,
-        requiresFullVerification: false,
-        entries,
-    });
-};
+    { uploadsOnly = false, localTokens, staleRemoteTokens = [] } = {},
+) => acknowledgeSeoOgPublishEntries(outputDir, processedEntries, {
+    uploadsOnly,
+    localTokens,
+    // A forced scan can find stale objects that have no corresponding queue entry.
+    requiresFullVerification: uploadsOnly && staleRemoteTokens.length > 0,
+});

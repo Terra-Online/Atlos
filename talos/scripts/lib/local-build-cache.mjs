@@ -46,6 +46,7 @@ function treeSignature(root, paths, kind) {
             const packageRoot = path.basename(file) === 'node_modules';
             if (kind === 'packages' && key === virtualStore) return;
             for (const name of fs.readdirSync(file).sort()) {
+                if (name === '.DS_Store') continue;
                 if (kind !== 'artifact' && (
                     (packageRoot && ['.vite', '.vite-temp'].includes(name)) ||
                     (name === 'dist' && appDirs.includes(key))

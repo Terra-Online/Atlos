@@ -8,17 +8,24 @@ async function copyPublic(source, output, target) {
     const entries = fs.readdirSync(source, { recursive: true, withFileTypes: true });
     const mode = fs.constants.COPYFILE_FICLONE;
     if (entries.some((entry) => !entry.isFile() && !entry.isDirectory())) {
-        return fs.promises.cp(source, output, { recursive: true, dereference: true, mode });
+        return fs.promises.cp(source, output, {
+            recursive: true, dereference: true, mode,
+            filter: (file) => path.basename(file) !== '.DS_Store',
+        });
     }
     const files = [];
     const directories = [];
     // Vite removes the other site's point-page directory in writeBundle.
     const excluded = path.join(source, 'seo', 'points', target === 'r2' ? 'oss' : 'r2');
     const prefix = excluded + path.sep;
+    const finderDir = path.sep + '.DS_Store' + path.sep;
     for (const entry of entries) {
+        if (entry.name === '.DS_Store') continue;
         const from = path.join(entry.parentPath, entry.name);
         if (from.startsWith(prefix) || (from === excluded && entry.isDirectory())) continue;
-        const to = path.join(output, path.relative(source, from));
+        const relative = path.relative(source, from);
+        if ((path.sep + relative).includes(finderDir)) continue;
+        const to = path.join(output, relative);
         if (entry.isDirectory()) {
             fs.mkdirSync(to, { recursive: true });
             directories.push([to, fs.statSync(from).mode]);

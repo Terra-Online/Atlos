@@ -97,6 +97,39 @@ describe('Canvas marker lifecycle', () => {
     expect(clicked.mock.calls[0][0].target).toBe(far);
     expect(group.getLayers()).toEqual([near, far]);
   });
+  it('lets an actual marker beat another marker’s hovered edge allowance', () => {
+    const first = marker([0, 0]).addTo(map);
+    const second = marker(map.containerPointToLatLng([428, 300])).addTo(map);
+    const a = vi.fn(), b = vi.fn(); first.on('click', a); second.on('click', b);
+    map.fire('move');
+    const at = (type: string, x: number) =>
+      host.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 284 }));
+    at('pointermove', 400); // Only the first marker; it is lifted over the scene.
+    at('pointermove', 414); at('click', 414); // Both are solid, so the lifted marker stays on top.
+    at('pointermove', 419); at('click', 419); // First is now only padding; the second is solid.
+    expect(a).toHaveBeenCalledOnce();
+    expect(b).toHaveBeenCalledOnce();
+  });
+  it('gives touch a little extra reach only when there is one plausible marker', () => {
+    const first = marker([0, 0]).addTo(map);
+    const second = marker(map.containerPointToLatLng([444, 300])).addTo(map);
+    const a = vi.fn(), b = vi.fn(); first.on('click', a); second.on('click', b);
+    map.fire('move');
+    const tap = (x: number, touch: boolean) => {
+      const init = { bubbles: true, clientX: x, clientY: 284 };
+      const press = new MouseEvent('pointerdown', init);
+      Object.defineProperty(press, 'pointerType', { value: touch ? 'touch' : 'mouse' });
+      host.dispatchEvent(press);
+      host.dispatchEvent(new MouseEvent('click', init));
+    };
+    tap(378, false);
+    tap(422, true); // The midpoint is only in the extra allowance of both markers.
+    expect(a).not.toHaveBeenCalled();
+    expect(b).not.toHaveBeenCalled();
+    tap(378, true);
+    expect(a).toHaveBeenCalledOnce();
+    expect(b).not.toHaveBeenCalled();
+  });
   it('keeps the shared keyboard proxy outside the moving pane and activates its logical point', () => {
     const point = marker([0, 0]).addTo(map), clicked = vi.fn();
     point.on('click', clicked);

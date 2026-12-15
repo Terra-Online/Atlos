@@ -47,7 +47,7 @@ const help = `Usage: pnpm <command> [options]
 Common: --channel prod|beta, --dry-run, --help
 CI source checks/builds: --source-only (omits private Intel icons; artifact cannot be published)
 Build/deploy: --skip-intel; --skip-subset/--skip-subset-fonts are accepted legacy no-ops
-Publish/deploy: --skip-og (alias --skip-seo-og)
+Publish/deploy: --skip-og (alias --skip-seo-og), --keep-remote-objects (skip R2/OSS deletions)
 Build/publish/package: --dist-dir PATH (single target only)
 Package: --output-dir PATH
 Defaults: build/deploy/publish=org/prod; og=org/build; package=org/prod/archive.
@@ -72,6 +72,7 @@ const schemas = {
         'skip-subset-fonts',
         'skip-og',
         'skip-seo-og',
+        'keep-remote-objects',
         'skip-intel',
     ],
     publish: [
@@ -82,6 +83,7 @@ const schemas = {
         'dist-dir',
         'skip-og',
         'skip-seo-og',
+        'keep-remote-objects',
         'skip-intel',
     ],
     package: [
@@ -111,6 +113,7 @@ const flags = new Set([
     'skip-subset-fonts',
     'skip-og',
     'skip-seo-og',
+    'keep-remote-objects',
     'skip-intel',
     'skip-build',
     'dry-run',
@@ -230,6 +233,7 @@ export const parseTask = (argv, env = process.env) => {
             values['skip-subset-fonts'] ||
             env.SKIP_SUBSET_FONTS === '1'
         ),
+        keepRemoteObjects: !!values['keep-remote-objects'] || env.ATLOS_KEEP_REMOTE_OBJECTS === '1',
         skipOg: !!(
             values['skip-og'] ||
             values['skip-seo-og'] ||
@@ -548,6 +552,7 @@ const publishTransports = async (runner, options, target) => {
     const env = {
         ...targetEnv(options, target),
         DIST_DIR: dir,
+        ATLOS_KEEP_REMOTE_OBJECTS: options.keepRemoteObjects ? '1' : '0',
         PUBLISH_APP_PATH: options.app ? apps[options.app] : '',
         PUBLISH_SHARED_ASSETS: JSON.stringify(info?.appVersions?.[options.app]?.sharedAssets || []),
     };
@@ -666,7 +671,7 @@ const publish = async (runner, options, target) => {
             : retireReleaseAssets(protectedAssets, assets, now);
         await store.write(state);
         // A pre-ledger orphan can expire even when no retirement is due.
-        if (!options.app) {
+        if (!options.app && !options.keepRemoteObjects) {
             try {
                 await store.deleteAssets(id);
             } catch (error) {

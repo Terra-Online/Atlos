@@ -1,4 +1,4 @@
-/* global document, HTMLCanvasElement, Image */
+/* global document, HTMLCanvasElement, Image, requestAnimationFrame, PointerEvent, MouseEvent */
 import assert from 'node:assert/strict';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -137,9 +137,73 @@ try {
             results.push({ fallback: surface.getRendererStats().backend === 'canvas2d' });
         } finally { map.remove(); }
         results.push({ removed: host.querySelectorAll('canvas').length === 0 }); host.remove();
+        const { SceneIcon, setMarkerState } = await import('/src/services/map/core/canvas/markerModel.ts');
+        for (const backend of ['webgl2', 'canvas2d']) {
+            const container = document.createElement('div');
+            container.style.cssText = 'position:fixed;left:-10000px;width:640px;height:320px';
+            document.body.append(container);
+            const map = L.map(container, { crs: L.CRS.Simple }).setView([0, 0], 2);
+            const surface = new CanvasMarkerSurface(map);
+            try {
+                if (backend === 'canvas2d') surface.fallback2D('forced Canvas2D test');
+                if (surface.getRendererStats().backend !== backend) throw new Error(`Expected ${backend}`);
+                const point = (x) => L.point(x, 120);
+                const colors = ['#f53324', '#193fe4'];
+                const artwork = (color) => {
+                    const image = document.createElement('canvas'); image.width = image.height = 50;
+                    const ctx = image.getContext('2d'); ctx.fillStyle = color;
+                    ctx.beginPath(); ctx.arc(25, 25, 24, 0, 2 * Math.PI); ctx.fill();
+                    return image.toDataURL();
+                };
+                const markers = [180, 212].map((x, i) => {
+                    const art = { image: artwork(colors[i]), subImage: '', noFrame: true, tier: '' };
+                    const marker = L.marker(map.containerPointToLatLng(point(x)), { icon: new SceneIcon(art, colors[i]) });
+                    setMarkerState(marker, { opacity: 0.72 }); surface.place(marker);
+                    return marker;
+                });
+                // Wait on the renderer's own decodes, not a second Image with the same URL.
+                const deadline = performance.now() + 2000;
+                while (!markers.every(marker => surface.painter.isArtReady(marker.options.icon.art))) {
+                    if (performance.now() >= deadline) throw new Error('Occlusion fixture artwork did not load');
+                    await new Promise(done => requestAnimationFrame(done));
+                }
+                surface.flush();
+                const at = performance.now(), rect = container.getBoundingClientRect();
+                const event = (x) => ({ clientX: rect.left + x, clientY: rect.top + 120, bubbles: true });
+                const move = (x) => container.dispatchEvent(new PointerEvent('pointermove', { ...event(x), pointerType: 'mouse' }));
+                const pixel = (x) => {
+                    const p = point(x).add(surface.viewportOffset).multiplyBy(surface.renderRatio);
+                    return [...surface.readPixels(Math.floor(p.x), Math.floor(p.y), 1, 1)];
+                };
+                const base = pixel(196), untouched = pixel(172);
+                move(180); surface.draw(at);
+                const first = pixel(196);
+                surface.draw(at + 40);
+                const middle = pixel(196), during = pixel(172);
+                let clicked = false;
+                markers[0].once('click', () => { clicked = true; });
+                container.dispatchEvent(new MouseEvent('click', event(196)));
+                move(130); surface.draw(at + 40);
+                const interrupted = pixel(196);
+                surface.draw(at + 181);
+                results.push({ occlusion: backend, base, first, middle, interrupted, end: pixel(196), untouched, during, clicked });
+            } finally { map.remove(); container.remove(); }
+        }
         return results;
     });
     for (const result of results) {
+        if ('occlusion' in result) {
+            const { base, first, middle, interrupted, end, untouched, during, clicked } = result;
+            assert.ok(base[2] > base[0] && base[3] > 0, JSON.stringify(result));
+            assert.deepEqual(first, base);
+            assert.ok(middle[0] > base[0] && middle[2] < base[2], JSON.stringify(result));
+            assert.equal(middle[3], base[3]);
+            assert.deepEqual(interrupted, middle);
+            assert.deepEqual(end, base);
+            assert.deepEqual(during, untouched);
+            assert.equal(clicked, true);
+            continue;
+        }
         if ('depth' in result) { assert.deepEqual(result.depth, [32, 27, 18]); continue; }
         if ('fallback' in result) { assert.equal(result.fallback, true); continue; }
         if ('removed' in result) { assert.equal(result.removed, true); continue; }

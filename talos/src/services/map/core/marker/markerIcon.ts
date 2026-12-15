@@ -1,5 +1,5 @@
 import type { IMarkerType } from '@/data/marker';
-import { getItemIconUrl, getMarkerSubIconUrl } from '@/services/assets/resource';
+import { getItemIconUrl } from '@/services/assets/resource';
 import { createMarkerArt } from '@/services/map/markerArt';
 import { SceneIcon } from '@/services/map/core/canvas/markerModel';
 import type { MarkerArt } from '@/services/map/core/canvas/canvasMarkerPaint';
@@ -10,11 +10,11 @@ const diamondCrates = new Set(['crate_i', 'crate_ii', 'crate_iii', 'cratesurpris
 
 export const createClusterArt = (type: IMarkerType, count: number): MarkerArt => ({
     image: getItemIconUrl(type.key),
-    subImage: !type.noFrame && type.subIcon ? getMarkerSubIconUrl(type.subIcon) : '',
+    subImage: '', // Companion artwork belongs to individual markers, not the collapsed cluster.
     noFrame: Boolean(type.noFrame),
     tier: '',
     count: String(count),
-    progressShape: diamondCrates.has(type.key) ? 'diamond' : undefined,
+    progressShape: diamondCrates.has(type.key) ? 'diamond' : type.noFrame ? 'badge' : undefined,
 });
 
 /** Shared artwork and anchors for the main map and passive preview minimap. */

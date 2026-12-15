@@ -158,17 +158,20 @@ export class CanvasClusterGroup extends L.Layer {
       for (const child of childrenOf(marker)) origins.set(child, position);
     }
     const layout = this.layout(Math.round(map.getZoom())); this.displayed = layout;
-    const desired = new Set<L.Marker>(); this.parents.clear();
+    const desired = new Set<L.Marker>(), expanded = new Set<L.Marker>(); this.parents.clear();
     for (const marker of layout.markers) {
       const members = childrenOf(marker);
       if (marker instanceof CanvasClusterMarker && members.some(child => this.expanded.has(child))) {
-        for (const child of members) { desired.add(child); this.parents.set(child, child); }
+        for (const child of members) { desired.add(child); expanded.add(child); this.parents.set(child, child); }
       } else { desired.add(marker); for (const child of members) this.parents.set(child, marker); }
     }
     if (animate) surface.beginClusterTransition();
     try {
       for (const marker of before) if (!desired.has(marker)) this.display.removeLayer(marker);
-      for (const marker of desired) if (!this.display.hasLayer(marker)) this.display.addLayer(marker);
+      for (const marker of desired) {
+        if (!this.display.hasLayer(marker)) this.display.addLayer(marker);
+        surface.setExpanded(marker, expanded.has(marker));
+      }
       if (animate) {
         for (const marker of desired) {
           let lat = 0, lng = 0, count = 0;

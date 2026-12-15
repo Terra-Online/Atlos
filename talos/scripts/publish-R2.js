@@ -477,8 +477,10 @@ const run = async () => {
   await uploadFiles(resourceFiles.filter(isSharedAsset), remoteObjectInfoIndex);
   await uploadFiles(resourceFiles.filter(file => !isSharedAsset(file)), remoteObjectInfoIndex);
 
-  for (const { source, index } of tileIndexes) {
-    if (index.generated) await reconcileClipObjects(index.expectedClipFiles, source);
+  if (process.env.ATLOS_KEEP_REMOTE_OBJECTS !== '1') {
+    for (const { source, index } of tileIndexes) {
+      if (index.generated) await reconcileClipObjects(index.expectedClipFiles, source);
+    }
   }
 
   await uploadExternalSeoOgImages();

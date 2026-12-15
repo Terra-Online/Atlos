@@ -12,7 +12,7 @@
     "settings": "Impostazioni"
   },
   "mapControls": {
-    "clusterProgress": "Totale {total, number} · Rimanenti {remaining, number}",
+    "clusterProgress": "{total, number} in totale, {remaining, number} rimanenti",
     "mainMap": "Mappa principale",
     "layerPreview": "Anteprima a livelli",
     "satellite": "Modalità satellite",

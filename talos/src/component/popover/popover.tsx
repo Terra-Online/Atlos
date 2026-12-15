@@ -8,6 +8,10 @@ interface Position {
     anchor?: 'element' | 'first-line';
     placement?: 'top' | 'bottom' | 'left' | 'right';
     gap?: number;
+    flip?: boolean;
+    flipGap?: number;
+    /** Screen-space inset from fixed UI that overlaps the tooltip's vertical range. */
+    horizontalBounds?: (top: number, bottom: number) => { left: number; right: number };
 }
 
 interface Props extends Position {
@@ -19,6 +23,8 @@ interface Props extends Position {
     trigger?: 'hover' | 'press';
     variant?: 'text' | 'image';
     wrap?: boolean;
+    onDismiss?: () => void;
+    onExited?: () => void;
 }
 
 type TriggerProps = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> };
@@ -39,19 +45,52 @@ const VIEWPORT_MARGIN = 4;
 const CLOSE_TRANSITION_MS = 120;
 
 function positionPopover({ anchor, element, view, position }: Session) {
-    const { anchor: anchorMode, placement = 'right', gap = 12 } = position;
+    const { anchor: anchorMode, placement = 'right', gap = 12, flip = false, flipGap = gap, horizontalBounds } = position;
     const target = (anchorMode === 'first-line' && anchor.getClientRects()[0]) || anchor.getBoundingClientRect();
-    const { width, height } = element.getBoundingClientRect();
+    const horizontal = flip && (placement === 'left' || placement === 'right');
+    if (horizontal && element.style.maxWidth) element.style.maxWidth = '';
+    let { width, height } = element.getBoundingClientRect();
+    const preferredWidth = width;
+    let leftEdge = VIEWPORT_MARGIN, rightEdge = view.innerWidth - VIEWPORT_MARGIN;
+    let side = placement;
+    if (horizontal) {
+        const constrain = () => {
+            const y = Math.max(VIEWPORT_MARGIN, Math.min(target.top + (target.height - height) / 2, view.innerHeight - height - VIEWPORT_MARGIN));
+            const bounds = horizontalBounds?.(y, y + height);
+            if (bounds) {
+                leftEdge = Math.max(leftEdge, bounds.left + VIEWPORT_MARGIN);
+                rightEdge = Math.min(rightEdge, bounds.right - VIEWPORT_MARGIN);
+            }
+            const before = target.left - (placement === 'left' ? gap : flipGap) - leftEdge;
+            const after = rightEdge - target.right - (placement === 'right' ? gap : flipGap);
+            side = placement;
+            if (side === 'right' && after < preferredWidth && before > after) side = 'left';
+            else if (side === 'left' && before < preferredWidth && after > before) side = 'right';
+            const room = side === 'left' ? before : after;
+            // If neither side fits, wrap on the roomier side before clamping.
+            const wrapWidth = room < preferredWidth ? `${Math.max(40, room)}px` : '';
+            if (element.style.maxWidth !== wrapWidth) {
+                element.style.maxWidth = wrapWidth;
+                ({ width, height } = element.getBoundingClientRect());
+            }
+        };
+        const initialHeight = height;
+        constrain();
+        // Wrapping can move the top/bottom into nearby controls. Preserve the
+        // stricter lane when measuring the taller tooltip a second time.
+        if (horizontalBounds && height > initialHeight) constrain();
+    }
     let left = target.left + (target.width - width) / 2;
     let top = target.top + (target.height - height) / 2;
-    switch (placement) {
-        case 'left': left = target.left - width - gap; break;
-        case 'right': left = target.right + gap; break;
+    const sideGap = side === placement ? gap : flipGap;
+    switch (side) {
+        case 'left': left = target.left - width - sideGap; break;
+        case 'right': left = target.right + sideGap; break;
         case 'top': top = target.top - height - gap; break;
         case 'bottom': top = target.bottom + gap; break;
     }
 
-    const x = `${Math.max(VIEWPORT_MARGIN, Math.min(left, view.innerWidth - width - VIEWPORT_MARGIN))}px`;
+    const x = `${Math.max(VIEWPORT_MARGIN, Math.min(Math.max(left, leftEdge), rightEdge - width))}px`;
     const y = `${Math.max(VIEWPORT_MARGIN, Math.min(top, view.innerHeight - height - VIEWPORT_MARGIN))}px`;
     if (element.style.left !== x) element.style.left = x;
     if (element.style.top !== y) element.style.top = y;
@@ -111,11 +150,16 @@ export default function PopoverTooltip({
     anchor,
     placement,
     gap,
+    flip,
+    flipGap,
+    horizontalBounds,
     disabled = false,
     visible,
     trigger = 'hover',
     variant = 'text',
     wrap = false,
+    onDismiss,
+    onExited,
 }: Props) {
     const id = useId();
     const triggerRef = useRef<HTMLElement | null>(null);
@@ -127,6 +171,7 @@ export default function PopoverTooltip({
     const plainText = typeof content === 'string' || typeof content === 'number' ? String(content) : undefined;
     const text = fontText ?? plainText ?? '';
     const needsFont = variant === 'text' || Boolean(text);
+    const controlledDismiss = visible !== undefined && onDismiss !== undefined;
     const child = children as ReactElement<TriggerProps>;
     const childRef = child.props.ref;
 
@@ -151,14 +196,16 @@ export default function PopoverTooltip({
         const session = sessionRef.current;
         if (!session) {
             setMounted(false);
+            onExited?.();
             return;
         }
         const finish = () => {
             sessionRef.current = null;
             dispose(session);
             setMounted(false);
+            onExited?.();
         };
-        if (immediate) {
+        if (immediate || session.view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
             finish();
         } else if (session.closeTimer === undefined) {
             stopTracking(session);
@@ -166,7 +213,7 @@ export default function PopoverTooltip({
             session.element.classList.add(styles.popoverClose);
             session.closeTimer = session.view.setTimeout(finish, CLOSE_TRANSITION_MS);
         }
-    }, []);
+    }, [onExited]);
 
     const open = useCallback((session: Session) => {
         if (session.stopTracking) return;
@@ -183,8 +230,13 @@ export default function PopoverTooltip({
             return;
         }
         positionPopover(session);
-        trackPosition(session, () => hide(true));
-    }, [hide]);
+        trackPosition(session, () => {
+            // Controlled owners close by changing visible, using the same exit
+            // path as a pointer leave. Event-driven tooltips retain immediate dismissal.
+            if (!controlledDismiss) hide(true);
+            onDismiss?.();
+        });
+    }, [controlledDismiss, hide, onDismiss]);
 
     const show = useCallback(() => {
         const session = sessionRef.current;
@@ -227,7 +279,7 @@ export default function PopoverTooltip({
             if (!wasOpen) hide(true);
         }
 
-        const position = { anchor, placement, gap };
+        const position = { anchor, placement, gap, flip, flipGap, horizontalBounds };
         if (!session) {
             if (!pendingOpen.current) return;
             pendingOpen.current = false;
@@ -248,7 +300,7 @@ export default function PopoverTooltip({
             session.text = text;
             if (session.stopTracking) schedulePosition(session);
         }
-    }, [anchor, children, content, enabled, gap, hide, mounted, needsFont, open, placement, text]);
+    }, [anchor, children, content, enabled, flip, flipGap, gap, hide, horizontalBounds, mounted, needsFont, open, placement, text]);
 
     if (!enabled) return children;
 

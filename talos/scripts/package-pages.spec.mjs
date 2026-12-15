@@ -175,3 +175,13 @@ test('rejects a missing satellite entry before replacing an existing package', a
     await assert.rejects(run(), /satellite/);
     assert.equal(await fs.readFile(path.join(output, 'keep.txt'), 'utf8'), 'previous package');
 });
+
+test('recursive Pages app copies do not publish Finder metadata', async (t) => {
+    const { source, output, run } = await fixture(t, { intel: true });
+    const files = ['.DS_Store', 'intel/assets/.DS_Store', 'me/.DS_Store', 'layer/regions/.DS_Store'];
+    for (const file of files) await fs.writeFile(path.join(source, file), 'finder');
+    await run();
+    assert.ok((await fs.readdir(output, { recursive: true })).every((entry) => path.basename(entry) !== '.DS_Store'));
+    for (const file of files) assert.equal(await fs.readFile(path.join(source, file), 'utf8'), 'finder');
+    for (const dir of ['intel', 'me', 'layer']) await fs.access(path.join(output, dir, 'assets/main.js'));
+});

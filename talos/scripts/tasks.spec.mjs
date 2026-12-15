@@ -4,10 +4,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { describe, test } from 'node:test';
 import { createRunner, ROOT } from './task-runner.mjs';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { parseTask, runTask } from './tasks.mjs';
 import { verifyArtifact, verifyOutput } from './release-artifact.mjs';
 import { archiveImages } from './lib/archive-images.mjs';
@@ -19,6 +20,7 @@ import { distribution, writeProductionReport } from './report-production.mjs';
 import { createProductionServer, readProductionArtifact } from './lib/production-server.mjs';
 import { buildMarkerLookup } from './build-marker-lookup.mjs';
 import { buildClipIndex } from './tile-index.js';
+import { completeSeoOgFullVerification, enqueueSeoOgPublishChanges, readSeoOgPublishQueue } from './seo-og-publish-queue.js';
 import { localBuildCache } from './lib/local-build-cache.mjs';
 import { Worker } from 'node:worker_threads';
 
@@ -30,6 +32,8 @@ test('staged public copies select regional pages, keep independent files and mat
     const file = path.join(directory, 'icon.txt');
     await fs.mkdir(directory, { recursive: true });
     await fs.writeFile(file, 'v1');
+    const finderFiles = ['.DS_Store', 'images/.DS_Store'];
+    for (const finder of finderFiles) await fs.writeFile(path.join(source, finder), 'finder');
     for (const target of ['oss', 'r2']) {
         const pages = path.join(source, 'seo/points', target);
         await fs.mkdir(pages, { recursive: true });
@@ -55,6 +59,11 @@ test('staged public copies select regional pages, keep independent files and mat
     const linked = await copy('with-link');
     assert.ok((await fs.lstat(path.join(linked, 'linked'))).isDirectory());
     assert.equal(await fs.readFile(path.join(linked, 'linked/icon.txt'), 'utf8'), 'v2');
+    for (const output of [regular, cn, linked]) {
+        const entries = await fs.readdir(output, { recursive: true });
+        assert.ok(entries.every((entry) => path.basename(entry) !== '.DS_Store'));
+    }
+    for (const finder of finderFiles) assert.equal(await fs.readFile(path.join(source, finder), 'utf8'), 'finder');
 });
 
 test('point lookup indexes source shards separately from moved positions and archive uniqueness', () => {
@@ -335,6 +344,123 @@ test('skip OG and subset propagate through both site pipelines and shared Worker
     ]);
 });
 
+test('keeping objects still publishes, verifies and snapshots both sites without running asset cleanup', async (t) => {
+    const f = await fixture(t);
+    const cleanup = [];
+    const releaseStore = async (...args) => ({
+        ...await f.releaseStore(...args),
+        deleteAssets: async () => cleanup.push(args[2]),
+    });
+    const deps = { ...f, releaseStore };
+    const expired = 'assets/expired-Ab012345cDef.js';
+    const active = 'assets/main-Ab012345cDef.js';
+    for (const target of ['org', 'cn'])
+        f.states.set(`${target}-prod`, { assets: { active: [active], retired: { [expired]: 1 } } });
+    await runTask(['deploy', '--target', 'all', '--keep-remote-objects'], deps);
+    for (const [target, script] of [['org', 'publish-R2.js'], ['cn', 'deploy-cn-server.sh']]) {
+        const call = f.calls.find(({ args }) => args.includes(`./scripts/${script}`));
+        assert.equal(call.env.ATLOS_KEEP_REMOTE_OBJECTS, '1');
+        assert.equal(call.env.SEO_SKIP_OG_UPLOAD, '0');
+        const state = f.states.get(`${target}-prod`);
+        assert.equal(state.status, 'ready');
+        assert.ok(state.assets.retired[active] > 1);
+        assert.equal(state.assets.retired[expired], 1);
+        await fs.access(path.join(f.root, `.release-work/${target}-prod/published/.atlos-snapshot.json`));
+        await runTask(['publish', '--target', target, '--keep-remote-objects'], deps);
+    }
+    assert.deepEqual(cleanup, []);
+    await runTask(['publish', '--target', 'org'], deps);
+    assert.deepEqual(cleanup, ['org']);
+    await assert.rejects(runTask(['publish', '--keep-remote-objects'], {
+        ...deps, fetch: async () => { throw new Error('live check failed'); },
+    }), /live check failed/);
+    assert.equal(f.states.get('org-prod').status, 'publishing');
+});
+
+test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a normal retry', async (t) => {
+    const { root, write } = await fixture(t);
+    // Run the real publishers, including their OG subprocesses, against local SDK substitutes.
+    for (const file of ['publish-R2.js', 'publish-oss.js', 'publish-seo-og-R2.js', 'publish-seo-og-OSS.js',
+        'release-channel.js', 'tile-index.js', 'seo-og-publish-queue.js', 'lib/shared-assets.mjs', 'lib/cdn-object-policy.mjs'])
+        await write(path.join(root, 'scripts', file), await fs.readFile(new URL(file, import.meta.url)));
+    await write(path.join(root, 'package.json'), '{"type":"module"}');
+    for (const sdk of ['ali-oss', '@aws-sdk/client-s3']) {
+        const dir = path.join(root, 'node_modules', sdk);
+        await write(path.join(dir, 'package.json'), '{"type":"module","exports":"./index.js"}');
+        await write(path.join(dir, 'index.js'), `
+            const stale = prefix => prefix.includes('/seo/og/')
+                ? [prefix + 'region-ES.jpg', prefix + '0000Vuq.jpg'] : [prefix + 'obsolete.webp'];
+            class Command { constructor(input) { this.input = input; } }
+            export class ListObjectsV2Command extends Command {}
+            export class PutObjectCommand extends Command {}
+            export class HeadObjectCommand extends Command {}
+            export class DeleteObjectsCommand extends Command {}
+            export class S3Client {
+                send(command) {
+                    const { Prefix, Key, Delete, Body } = command.input;
+                    if (command instanceof ListObjectsV2Command) return { Contents: stale(Prefix).map(Key => ({ Key })) };
+                    if (command instanceof DeleteObjectsCommand) return this.deleteMulti(Delete.Objects.map(o => o.Key));
+                    if (!(command instanceof PutObjectCommand)) throw new Error('Unexpected request');
+                    Body.resume();
+                    this.put(Key);
+                }
+                listV2({ prefix }) { return { objects: stale(prefix).map(name => ({ name })) }; }
+                deleteMulti(keys) { for (const key of keys) console.log('DELETE', key); }
+                put(key) { console.log('PUT', key); }
+            }
+            export default S3Client;
+        `);
+    }
+    const og = path.join(root, 'og');
+    await write(path.join(og, 'region-WL.jpg'));
+    const dist = path.join(root, 'dist');
+    const sources = ['clips', 'satellite'];
+    const tile = 'WL/1/2_3.webp';
+    const { default: sharp } = await import('sharp');
+    const webp = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'white' } }).webp().toBuffer();
+    const finderFiles = ['.DS_Store', ...sources.flatMap((source) => [
+        `${source}/.DS_Store`, `${source}/WL/1/.DS_Store`,
+    ])];
+    for (const source of sources) await write(path.join(dist, source, tile), webp);
+    await write(path.join(dist, 'index.html'));
+    for (const finder of finderFiles) await write(path.join(dist, finder), 'finder');
+    for (const [script, store] of [['publish-R2.js', 'r2'], ['publish-oss.js', 'oss']]) {
+        const run = (env) => execFileSync(process.execPath, [`./scripts/${script}`], {
+            cwd: root, encoding: 'utf8', env: {
+                PATH: path.dirname(process.execPath), DIST_DIR: 'dist', SEO_OG_OUTPUT_DIR: og, ...env,
+            },
+        }).split(/\r?\n/);
+        await completeSeoOgFullVerification(og);
+        for (const force of ['0', '1']) {
+            await enqueueSeoOgPublishChanges(og, { uploadTokens: ['region-WL'], deleteTokens: ['region-ES'] });
+            const before = await readSeoOgPublishQueue(og);
+            const kept = run({ ATLOS_KEEP_REMOTE_OBJECTS: '1', SEO_OG_FORCE_VERIFY: force });
+            assert.deepEqual(kept.filter(line => line.startsWith('DELETE ')), []);
+            for (const file of ['clips/_index/manifest.v1.json', 'satellite/_index/manifest.v1.json',
+                `seo/og/${store}/region-WL.jpg`, 'index.html'])
+                assert.ok(kept.includes(`PUT prod/${file}`), file);
+            assert.ok(kept.every((line) => !line.includes('.DS_Store')));
+            for (const source of sources) {
+                assert.ok(kept.includes(`PUT prod/${source}/${tile}`));
+                const manifest = JSON.parse(await fs.readFile(path.join(dist, source, '_index/manifest.v1.json'), 'utf8'));
+                assert.deepEqual(manifest.tileFiles, [tile]);
+                assert.deepEqual(await fs.readFile(path.join(dist, source, tile)), webp);
+            }
+            const after = await readSeoOgPublishQueue(og);
+            assert.deepEqual(after.entries, { 'region-ES': before.entries['region-ES'] });
+            assert.equal(after.requiresFullVerification, force === '1');
+            const expected = ['clips/obsolete.webp', 'satellite/obsolete.webp', `seo/og/${store}/region-ES.jpg`];
+            if (force === '1') expected.push(`seo/og/${store}/0000Vuq.jpg`);
+            assert.deepEqual(run({}).filter(line => line.startsWith('DELETE ')).sort(),
+                expected.map(file => `DELETE prod/${file}`).sort());
+            const done = await readSeoOgPublishQueue(og);
+            assert.deepEqual(done.entries, {});
+            assert.equal(done.requiresFullVerification, false);
+        }
+    }
+    for (const finder of finderFiles) assert.equal(await fs.readFile(path.join(dist, finder), 'utf8'), 'finder');
+});
+
 test('explicit all-target deploy builds OG for both targets and independent beta deploy only publishes ORG', async (t) => {
     const f = await fixture(t);
     await runTask(['deploy', '--target', 'all', '--skip-subset'], f);
@@ -449,6 +575,131 @@ test('publish-only refuses wrong channels, missing resources or apps, stale part
     );
 });
 
+test('publish preflight does not count macOS metadata as app assets', async (t) => {
+    const f = await fixture(t);
+    await runTask(['build', '--target', 'cn'], f);
+    const dist = path.join(f.root, 'dist/oss');
+    const assets = path.join(dist, 'assets');
+    const existing = await fs.readdir(assets);
+    await f.write(path.join(assets, '.DS_Store'), 'finder');
+    for (const file of existing) await fs.rename(path.join(assets, file), path.join(dist, file));
+    const publish = () => runTask(['publish', '--target', 'cn', '--keep-remote-objects'], f);
+    await assert.rejects(publish(), /Empty main assets/);
+    assert.equal(f.calls.some(isRemote), false);
+    assert.equal(f.states.size, 0);
+    assert.equal(await fs.readFile(path.join(assets, '.DS_Store'), 'utf8'), 'finder');
+});
+
+test('CN deploy and offline archives exclude Finder metadata without changing their source', async (t) => {
+    const f = await fixture(t);
+    await runTask(['build', '--target', 'cn'], f);
+    const dist = path.join(f.root, 'dist/oss');
+    const bin = path.join(f.root, 'bin');
+    const archive = path.join(f.root, 'cn.zip');
+    const finderFiles = ['.DS_Store', 'files/.DS_Store', 'clips/.DS_Store', 'clips/WL/1/.DS_Store'];
+    for (const file of finderFiles) await f.write(path.join(dist, file), 'finder');
+    const tile = 'WL/1/1_1.webp';
+    const dirty = { version: 1, generatedAt: '2026-11-28', clipFileCount: 3, regions: ['WL'],
+        tileFiles: ['.DS_Store', tile, 'WL/1/.DS_Store'], coverageFiles: ['_index/coverage/WL.v1.json'] };
+    for (const source of ['clips', 'satellite']) {
+        await f.write(path.join(dist, source, tile), 'tile');
+        await f.write(path.join(dist, source, '_index/manifest.v1.json'), JSON.stringify(dirty));
+        await f.write(path.join(dist, source, dirty.coverageFiles[0]), 'scope');
+    }
+    const tools = {
+        scp: '#!/bin/sh\nexec /bin/cp "$1" "$ATLOS_TEST_ARCHIVE"\n',
+        ssh: '#!/bin/sh\nexit 0\n',
+    };
+    for (const [command, content] of Object.entries(tools)) {
+        const file = path.join(bin, command);
+        await f.write(file, content);
+        await fs.chmod(file, 0o755);
+    }
+    // Zip for real; redirect all external commands before running the CN shell.
+    execFileSync('/bin/bash', [fileURLToPath(new URL('./deploy-cn-server.sh', import.meta.url)),
+        '--skip-build', '--server-only', '--dist-dir', dist, '--host', 'test.invalid'], {
+        env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, ATLOS_TEST_ARCHIVE: archive },
+    });
+    const inspect = (file, prefix) => {
+        const entries = execFileSync('unzip', ['-Z1', file], { encoding: 'utf8' }).trim().split('\n');
+        assert.ok(entries.includes(`${prefix}index.html`));
+        assert.ok(entries.every((entry) => !entry.split('/').includes('.DS_Store')));
+        const read = (entry) => execFileSync('unzip', ['-p', file, prefix + entry], { encoding: 'utf8' });
+        for (const source of ['clips', 'satellite']) {
+            assert.equal(read(`${source}/${tile}`), 'tile');
+            assert.equal(read(`${source}/${dirty.coverageFiles[0]}`), 'scope');
+            assert.deepEqual(JSON.parse(read(`${source}/_index/manifest.v1.json`)), {
+                ...dirty, clipFileCount: 1, tileFiles: [tile],
+            });
+        }
+    };
+    inspect(archive, '');
+    const output = path.join(f.root, 'archive');
+    execFileSync(process.execPath, [fileURLToPath(new URL('./package-dist.mjs', import.meta.url)),
+        '--target', 'cn', '--skip-build', '--dist-dir', dist, '--output-dir', output]);
+    const files = await fs.readdir(output);
+    inspect(path.join(output, files.find((file) => file.endsWith('.zip'))), 'dist/');
+    for (const source of ['clips', 'satellite'])
+        assert.equal(await fs.readFile(path.join(dist, source, '_index/manifest.v1.json'), 'utf8'), JSON.stringify(dirty));
+    for (const file of finderFiles) assert.equal(await fs.readFile(path.join(dist, file), 'utf8'), 'finder');
+});
+
+test('CN swaps readable static releases from private ZIP modes and leaves non-public files private', async (t) => {
+    const f = await fixture(t);
+    const dist = path.join(f.root, 'payload');
+    const bin = path.join(f.root, 'bin');
+    const remote = path.join(f.root, 'remote');
+    const live = path.join(remote, 'dist');
+    const tools = {
+        scp: '#!/bin/sh\nexec /bin/cp "$1" "${2#*:}"\n',
+        ssh: '#!/bin/sh\nshift\numask 077\nexec "$@"\n',
+    };
+    for (const [command, content] of Object.entries(tools)) {
+        const file = path.join(bin, command);
+        await f.write(file, content);
+        await fs.chmod(file, 0o755);
+    }
+    await fs.mkdir(remote);
+    const run = () => execFileSync('/bin/bash', [fileURLToPath(new URL('./deploy-cn-server.sh', import.meta.url)),
+        '--skip-build', '--server-only', '--dist-dir', dist, '--host', 'test.invalid', '--remote-dir', remote], {
+        env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+    });
+    const mode = async (file) => (await fs.stat(file)).mode & 0o777;
+    const assets = ['index.html', 'assets/main.js', 'layer/regions/WL/level.bin',
+        'clips/WL/1/1_1.webp', 'files/images/reading_sm2l11m1_pic04'];
+    const privateFiles = ['.atlos-build.json', '.env', 'assets/credentials.json', 'layer/hidden.key'];
+    const build = async (version) => {
+        for (const file of [...assets, ...privateFiles, '.vault/keys.json']) {
+            const at = path.join(dist, file);
+            await f.write(at, version);
+            await fs.chmod(at, 0o600);
+            for (let dir = path.dirname(at); dir !== f.root; dir = path.dirname(dir)) await fs.chmod(dir, 0o700);
+        }
+    };
+    for (const version of ['older rollback', 'next release']) {
+        await build(version);
+        run();
+        assert.equal(await mode(live), 0o755);
+        for (const asset of assets) {
+            assert.equal(await fs.readFile(path.join(live, asset), 'utf8'), version);
+            assert.equal(await mode(path.join(live, asset)), 0o644, asset);
+            assert.equal(await mode(path.dirname(path.join(live, asset))), 0o755, asset);
+            assert.equal(await mode(path.join(dist, asset)), 0o600, asset);
+        }
+        for (const file of privateFiles) assert.equal(await mode(path.join(live, file)), 0o600, file);
+        assert.equal(await mode(path.join(live, '.vault')), 0o700);
+    }
+    // Neither a link in the local zip input nor one carried from an old catalog
+    // may cross the public swap.
+    const link = path.join(dist, 'assets', 'linked.js');
+    await fs.symlink(path.join(dist, 'index.html'), link);
+    assert.throws(run, /CN build contains a link or special file/);
+    await fs.unlink(link);
+    await fs.symlink(path.join(dist, 'index.html'), path.join(live, 'layer/regions/index.json'));
+    assert.throws(run, /Staged CN release contains a link or special file/);
+    assert.equal(await fs.readFile(path.join(live, 'index.html'), 'utf8'), 'next release');
+});
+
 test('publish-only selects each recovery transport without rebuilding', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--target', 'all', '--skip-subset'], f);
@@ -525,6 +776,9 @@ test('local builds reuse only matching source, installed dependencies, environme
     await f.write(dependency, 'foo');
     await f.write(output, 'old');
     await (await inspect()).record(dist);
+    assert.equal((await inspect()).matches, true);
+    await f.write(path.join(f.root, 'src/.DS_Store'), 'finder input');
+    await f.write(path.join(dist, '.DS_Store'), 'finder output');
     assert.equal((await inspect()).matches, true);
     const prior = await fs.stat(source);
     await f.write(source, 'xyz');
@@ -1672,6 +1926,32 @@ test('standard and satellite indexes retain independent coverage and publishing 
     } finally {
         await fs.rm(root, { recursive: true, force: true });
     }
+});
+
+test('tile indexes ignore build time and isolate regional coverage changes', async (t) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-tile-index-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    t.mock.timers.enable({ apis: ['Date'], now: 1700000000000 });
+    const source = 'satellite';
+    const indexDir = path.join(root, source, '_index');
+    for (const region of ['Wuling', 'Valley_4']) {
+        const dir = path.join(root, source, region, 'light', '0');
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(path.join(dir, '0_0.webp'), 'fixture');
+    }
+    const first = await buildClipIndex({ distDir: root, source });
+    const before = await hashFiles(indexDir);
+    t.mock.timers.tick(60000);
+    const second = await buildClipIndex({ distDir: root, source });
+    assert.notEqual(first.generatedAt, second.generatedAt);
+    assert.deepEqual(await hashFiles(indexDir), before);
+
+    await fs.writeFile(path.join(root, source, 'Wuling/light/0/1_0.webp'), 'fixture');
+    await buildClipIndex({ distDir: root, source });
+    const after = await hashFiles(indexDir);
+    assert.equal(after['coverage/Valley_4.v1.json'], before['coverage/Valley_4.v1.json']);
+    assert.notEqual(after['coverage/Wuling.v1.json'], before['coverage/Wuling.v1.json']);
+    assert.notEqual(after['manifest.v1.json'], before['manifest.v1.json']);
 });
 
 test('World builds independently without composing or publishing the main site', async (t) => {

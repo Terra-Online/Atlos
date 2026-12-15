@@ -135,7 +135,7 @@ export const verifyArtifact = async (dir, options, target) => {
             );
         await fs.access(path.join(dir, apps[name], 'index.html'));
         const assets = await fs.readdir(path.join(dir, apps[name], 'assets'));
-        if (!assets.length) throw new Error(`Empty ${name} assets in ${dir}`);
+        if (!assets.some((file) => file !== '.DS_Store')) throw new Error(`Empty ${name} assets in ${dir}`);
     }
     if (!info.sourceOnly) {
         const regionDir = path.join(dir, 'layer/regions');

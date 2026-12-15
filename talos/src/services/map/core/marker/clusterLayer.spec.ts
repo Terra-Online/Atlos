@@ -1,3 +1,5 @@
+import { act } from '@testing-library/react';
+import { installPopover } from '../../../../../test-support/browser';
 import L from 'leaflet';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ClusterLayer } from './clusterLayer';
@@ -11,9 +13,9 @@ import { SceneIcon, getMarkerState, setMarkerState } from '../canvas/markerModel
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import * as records from '@/store/userRecord';
 
-const cleanup: (() => void)[] = [];
-afterEach(() => {
-  for (const run of cleanup.splice(0)) run();
+const cleanup: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const run of cleanup.splice(0)) await run();
   vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
 });
 
@@ -57,10 +59,15 @@ function fixture() {
   return { layer, add, visible, map, flush, markers, parents };
 }
 
-it('dims a cluster only when all its visible members are checked and follows progress changes at the current zoom', () => {
+it('dims a cluster only when all its visible members are checked and follows progress changes at the current zoom', async () => {
+  vi.useFakeTimers();
+  const popover = installPopover();
   const { map, host } = mapFixture();
   const layer = new MarkerLayer(map);
-  cleanup.push(() => { layer.destroy(); map.remove(); host.remove(); });
+  cleanup.push(async () => {
+    await act(async () => { layer.destroy(); map.remove(); host.remove(); await Promise.resolve(); });
+    popover.restore();
+  });
   const progress = vi.spyOn(records, 'getActivePoints').mockReturnValue([]);
   const updateProgress = (ids: string[]) => {
     progress.mockReturnValue(ids);
@@ -89,15 +96,23 @@ it('dims a cluster only when all its visible members are checked and follows pro
   expect(getMarkerState(displayedCluster()).checked).toBe(true);
 
   const proxy = host.querySelector<HTMLButtonElement>('.oem-canvas-semantics button')!;
-  proxy.focus();
-  const detail = () => host.querySelector('.leaflet-tooltip')?.textContent;
-  expect(detail()).toBe('5 total · 0 left');
-  updateProgress(ids.slice(0, 3));
+  act(() => proxy.focus());
+  const detail = () => host.querySelector('[role=tooltip]')?.textContent;
+  expect(detail()).toBe('5 total, 0 left');
+  act(() => updateProgress(ids.slice(0, 3)));
   expect(getMarkerState(displayedCluster()).checked).toBe(false);
   expect(displayedCluster().getIcon()).toMatchObject({ art: { count: '5', progress: 0.6, progressShape: 'diamond' } });
-  expect(detail()).toBe('5 total · 2 left');
-  expect(proxy.getAttribute('aria-label')).toContain('5 total · 2 left');
-  proxy.blur();
+  expect(detail()).toBe('5 total, 2 left');
+  const anchor = host.querySelector('[role=tooltip]')?.previousElementSibling as HTMLElement;
+  const x = map.latLngToContainerPoint(displayedCluster().getLatLng()).x;
+  // Start at the real diamond, then union the pill to x=+24; not the transparent 50px box.
+  expect(parseFloat(anchor.style.left)).toBeCloseTo(x - 17);
+  expect(anchor.style.width).toBe('41px');
+  expect(proxy.getAttribute('aria-label')).toContain('5 total, 2 left');
+  act(() => proxy.blur());
+  expect(host.querySelector('[role=tooltip]')?.hasAttribute('inert')).toBe(true);
+  expect(detail()).toBe('5 total, 2 left');
+  await act(() => vi.advanceTimersByTimeAsync(120));
   expect(detail()).toBeUndefined();
   updateProgress(ids);
   expect(getMarkerState(displayedCluster()).checked).toBe(true);

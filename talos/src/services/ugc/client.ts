@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/store/auth';
+import { isVerifiedAnonymousSession } from '@/services/auth/sessionReadiness';
 import { createMarkerQueue, failedBatchMarkers, listByMarkerIds, runUGCBatches, type MarkerBatchPayload } from './batch';
 import { readUGCError, UGCClientError } from './error';
 import { prepareClientUploadImage, validateUploadImage } from './imageUpload';
@@ -164,14 +165,17 @@ const UGC_UPLOADABLE_CATEGORIES = new Set<UGCUploadableCategory>([
 const imageCache = new ReadCache<ImageCacheEntry>();
 const publicImageCache = new ReadCache<ImageCacheEntry>();
 const commentCache = new ReadCache<CommentCacheEntry>();
+const publicCommentCache = new ReadCache<CommentCacheEntry>();
 const submissionCache = new ReadCache<SubmissionCacheEntry>();
 let commentAccountVersion = useAuthStore.getState().sessionVersion;
 function syncCommentAccount(): number {
     const version = useAuthStore.getState().sessionVersion;
     if (version !== commentAccountVersion) {
         commentCache.clear();
+        publicCommentCache.clear();
         commentAccountVersion = version;
-        queueComments = createCommentQueue(version);
+        queueComments = createCommentQueue(version, false);
+        queuePublicComments = createCommentQueue(version, true);
     }
     return version;
 }
@@ -190,6 +194,7 @@ export const invalidateUGCSubmissionCache = (markerId: string): void => {
 
 export const invalidateUGCCommentCache = (markerId: string): void => {
     commentCache.delete(markerId);
+    publicCommentCache.delete(markerId);
 };
 
 export const peekUGCImages = (markerId: string): UGCImage[] | null => {
@@ -208,13 +213,11 @@ export const peekPublicUGCImages = (markerId: string): UGCImage[] | null => {
     return cached.images;
 };
 
+const commentCacheFor = (publicOnly: boolean) => publicOnly ? publicCommentCache : commentCache;
+
 export const peekUGCComments = (markerId: string): UGCCommentNode[] | null => {
     syncCommentAccount();
-    const cached = commentCache.get(markerId);
-    if (!cached || cached.expiresAt <= Date.now()) {
-        return null;
-    }
-    return cached.comments;
+    return commentCacheFor(isVerifiedAnonymousSession()).get(markerId)?.comments ?? null;
 };
 
 export const peekUGCMyImages = (markerId: string): UGCSubmissionImage[] | null => {
@@ -257,8 +260,16 @@ export async function listPublicUGCImagesByMarkerIds(markerIds: string[]): Promi
 }
 
 export async function listUGCCommentsByMarkerIds(markerIds: string[]): Promise<Record<string, UGCCommentNode[]>> {
-    syncCommentAccount();
-    return listByMarkerIds(markerIds, peekUGCComments, queueComments);
+    const version = syncCommentAccount();
+    const publicOnly = isVerifiedAnonymousSession();
+    const cache = commentCacheFor(publicOnly);
+    const items = await listByMarkerIds(
+        markerIds,
+        (markerId) => cache.get(markerId)?.comments ?? null,
+        publicOnly ? queuePublicComments : queueComments,
+    );
+    assertCommentSession(version, publicOnly);
+    return items;
 }
 
 export async function listUGCMyImages(markerId: string): Promise<UGCSubmissionImage[]> {
@@ -616,12 +627,17 @@ function isUGCUploadableCategory(value: unknown): value is UGCUploadableCategory
 
 // Queue scheduling is shared; permissions, normalization and cache policy remain
 // local to each resource. In particular, mine does not use public partial-result rules.
-async function readMarkerBatch<T>(path: string, publicOnly = false): Promise<MarkerBatchPayload<T>> {
+async function fetchMarkerBatch(path: string, publicOnly: boolean): Promise<Response> {
     const response = await fetch(`${UGC_API_BASE}${path}`, {
         credentials: publicOnly ? 'omit' : 'include',
         ...(publicOnly ? {} : { headers: getAuthHeaders() }),
     });
     if (!response.ok) throw await readUGCError(response);
+    return response;
+}
+
+async function readMarkerBatch<T>(path: string, publicOnly = false): Promise<MarkerBatchPayload<T>> {
+    const response = await fetchMarkerBatch(path, publicOnly);
     return response.json() as Promise<MarkerBatchPayload<T>>;
 }
 
@@ -642,35 +658,42 @@ const queuePublicImages = createMarkerQueue<UGCImage>({
 });
 // Each session gets its own in-flight deduplication. An old queued read must
 // neither use a new account's credentials nor populate its comment cache.
-let queueComments = createCommentQueue(commentAccountVersion);
-function createCommentQueue(version: number) {
-    const assertCurrent = () => {
-        if (useAuthStore.getState().sessionVersion !== version)
-            throw new UGCClientError(
-                'Session changed during comment read.',
-                'SESSION_CHANGED',
-            );
-    };
+let queueComments = createCommentQueue(commentAccountVersion, false);
+let queuePublicComments = createCommentQueue(commentAccountVersion, true);
+
+function assertCommentSession(version: number, publicOnly: boolean): void {
+    if (useAuthStore.getState().sessionVersion !== version || (publicOnly && !isVerifiedAnonymousSession()))
+        throw new UGCClientError('Session changed during comment read.', 'SESSION_CHANGED');
+}
+
+function publicCommentTtl(response: Response, partial: boolean | undefined): number {
+    const directives = (response.headers?.get('cache-control') ?? '').toLowerCase().split(',').map((value) => value.trim());
+    // Serve successful markers from partial or uncacheable responses only to the current caller.
+    if (partial || !directives.includes('public')
+        || directives.some((value) => value === 'private' || value === 'no-store' || value === 'no-cache')) return 0;
+    const seconds = directives.map((value) => /^max-age\s*=\s*"?([0-9]+)"?$/.exec(value)?.[1]).find((value) => value !== undefined);
+    return seconds === undefined ? 0 : Number(seconds) * 1000;
+}
+
+function createCommentQueue(version: number, publicOnly: boolean) {
+    const cache = commentCacheFor(publicOnly);
     return createMarkerQueue<UGCCommentNode>({
         read: async (ids) => {
-            assertCurrent();
-            const payload = await readMarkerBatch<UGCCommentNode>(
-                `/comments?markerIds=${encodeURIComponent(ids.join(','))}&limit=20&replyLimit=10&scope=${batchScope}`,
-            );
-            assertCurrent();
-            return payload;
+            assertCommentSession(version, publicOnly);
+            const query = `markerIds=${encodeURIComponent(ids.join(','))}&limit=20&replyLimit=10&scope=${batchScope}`;
+            const response = await fetchMarkerBatch(`/comments?${query}${publicOnly ? '&publicOnly=1' : ''}`, publicOnly);
+            const payload = await response.json() as MarkerBatchPayload<UGCCommentNode>;
+            assertCommentSession(version, publicOnly);
+            return publicOnly ? { ...payload, cacheTtlMs: publicCommentTtl(response, payload.partial) } : payload;
         },
         normalize: (comment) => comment,
-        store: (markerId, comments) => {
-            assertCurrent();
-            commentCache.set(markerId, {
-                expiresAt:
-                    Date.now() +
-                    (comments.length
-                        ? COMMENT_CACHE_POSITIVE_TTL_MS
-                        : COMMENT_CACHE_EMPTY_TTL_MS),
-                comments,
-            });
+        store: (markerId, comments, responseTtl) => {
+            assertCommentSession(version, publicOnly);
+            const ttl = Math.min(
+                comments.length ? COMMENT_CACHE_POSITIVE_TTL_MS : COMMENT_CACHE_EMPTY_TTL_MS,
+                publicOnly ? (responseTtl ?? 0) : Infinity,
+            );
+            if (ttl > 0) cache.set(markerId, { expiresAt: Date.now() + ttl, comments });
         },
     });
 }

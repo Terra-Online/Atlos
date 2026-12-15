@@ -14,6 +14,7 @@ pnpm check
 pnpm deploy:org                  # ORG / R2
 pnpm deploy:all
 pnpm deploy:all --skip-og
+pnpm deploy:all --keep-remote-objects
 pnpm deploy:cn
 pnpm deploy:org --channel beta
 pnpm deploy:all --dry-run
@@ -24,6 +25,12 @@ then builds/publishes both complete sites in parallel. CN publishes OSS and
 replaces the server's `dist/`. ORG publishes R2 and packages/deploys Pages.
 Only after both sites succeed does it deploy relink. Single-site deployment
 does not deploy shared Workers; search Worker publishing remains explicit.
+
+`--keep-remote-objects` on deploy or publish defers R2/OSS tile, OG and
+release-asset deletions for this run. Uploads (including overwrites), live
+verification, snapshots and release state still run normally. This does not
+change the CN server directory swap, Pages or Worker deployment. Use it on
+each retry; an ordinary later release can delete deferred objects.
 
 `--skip-og` (alias `--skip-seo-og`) disables both generation and upload,
 including old OG output. `--skip-subset` and `--skip-subset-fonts` are legacy
@@ -243,21 +250,34 @@ remain; command channels override `DEPLOY_CHANNEL`.
 Set `PUBLISH_VERBOSE_SKIPS=1` for per-file skip logs. Clip reconciliation,
 `SEO_UPLOAD_POINT_ALIASES` and OG verification run in the upload scripts.
 
-Main Vite URLs use content hashes. The release state records each full
-artifact's top-level hashed `assets/` files, then starts a 14-day retention
-window when a verified full release replaces them. Failed or partial releases
+Main Vite URLs use content hashes. The release state tracks versioned files
+under `assets/` (including font shards), `intel/assets/`, `me/assets/`,
+`layer/assets/`, `layer/regions/` and `layer/dial/`. A verified full release
+starts a 14-day retention window for replaced files. Failed or partial releases
 protect all assets they could have exposed until the next verified full
 release. A rollback through the unified full publish command reuploads the
 artifact and resets retirement for the assets it reactivates. Perform rollbacks
 with the current publishing scripts and the archived build artifact.
 
-Cleanup runs after a verified full publish and only considers recorded
-retirements. Existing objects with unknown retirement times, app bundles,
-shared image directories and font shards remain available. The legacy
-`ASSET_PRUNE_RETENTION_DAYS` override has been removed. Map tile URLs use
+By default, cleanup after a verified full publish considers managed objects
+last modified more than 14 days ago. Recorded retirements must also be at
+least 14 days old. Objects with unknown retirement dates can qualify on
+modification time alone. Active assets, `assets/shared/` and meshes referenced
+by legacy region catalogs are protected. The legacy `ASSET_PRUNE_RETENTION_DAYS`
+override has been removed.
+
+Tiles and OG images are reconciled separately before the site entrypoints
+are published; they do not have that 14-day grace period. Map tile URLs use
 an 11-character base64url `v` query per source and region on the existing object
 paths, encoding the first 64 bits of the tile content digest.
 Replacing a tile in place still replaces the bytes available to an old URL.
+The published `clips/_index/` and `satellite/_index/` JSON files describe
+tile paths and coverage only. Generation time stays in the local build result
+so R2 and OSS can skip unchanged indexes across releases. Finder's
+`.DS_Store` metadata stays local and is omitted from tile indexes, resource
+uploads, Pages packages and release ZIP archives. When repackaging an older
+rollback, its ZIP copies of tile manifests are cleaned without changing the
+source artifact.
 
 Server overrides remain `ATLOS_CN_SSH_HOST` and `ATLOS_CN_REMOTE_DIR`.
 The default remote path is `workspace/atlos-assets/_WORK_DIR/Atlos/talos`.

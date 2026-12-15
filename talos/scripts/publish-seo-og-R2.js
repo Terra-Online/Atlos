@@ -45,6 +45,7 @@ const maxSockets = Number.isFinite(requestedMaxSockets) && requestedMaxSockets >
   ? requestedMaxSockets
   : concurrency;
 const verboseSkips = process.env.PUBLISH_VERBOSE_SKIPS === '1';
+const keepRemoteObjects = process.env.ATLOS_KEEP_REMOTE_OBJECTS === '1';
 const forceFullVerification = process.env.SEO_OG_FORCE_VERIFY === '1';
 const publishStartedAt = Date.now();
 const OG_CACHE_CONTROL = 'public, max-age=3600, must-revalidate';
@@ -218,9 +219,9 @@ async function run() {
 
     console.log(`[publish-seo-og-R2] incremental queue: upload=${uploads.length}, delete=${deletes.length}`);
     if (uploads.length > 0) await uploadFiles(uploads, { verifyRemote: false });
-    if (deletes.length > 0) await deleteImages(deletes);
-    await acknowledgeSeoOgPublishEntries(localDir, queue.entries);
-    console.log(`[publish-seo-og-R2] published ${queuedEntries.length} queued changes.`);
+    if (!keepRemoteObjects && deletes.length > 0) await deleteImages(deletes);
+    await acknowledgeSeoOgPublishEntries(localDir, queue.entries, { uploadsOnly: keepRemoteObjects });
+    console.log(`[publish-seo-og-R2] uploaded ${uploads.length} images, ${keepRemoteObjects ? 'deferred' : 'processed'} ${deletes.length} deletes.`);
     return;
   }
 
@@ -243,9 +244,11 @@ async function run() {
     .map((key) => key.slice(remoteBase.length + 1, -4))
     .filter((token) => SEO_OG_OBJECT_PATTERN.test(token));
   const staleRemoteTokens = staleSeoOgTokens(remoteTokens, localTokens, queue.entries);
-  if (staleRemoteTokens.length > 0) await deleteImages(staleRemoteTokens);
-  await completeSeoOgFullVerification(localDir, queue.entries);
-  console.log(`[publish-seo-og-R2] verified ${files.length} local images, deleted ${staleRemoteTokens.length} stale remote images.`);
+  if (!keepRemoteObjects && staleRemoteTokens.length > 0) await deleteImages(staleRemoteTokens);
+  await completeSeoOgFullVerification(localDir, queue.entries, {
+    uploadsOnly: keepRemoteObjects, localTokens, staleRemoteTokens,
+  });
+  console.log(`[publish-seo-og-R2] verified ${files.length} local images, ${keepRemoteObjects ? 'retained' : 'deleted'} ${staleRemoteTokens.length} stale remote images.`);
 }
 
 run()
