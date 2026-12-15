@@ -173,13 +173,13 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips' } = 
   await fs.emptyDir(indexDir);
   await fs.ensureDir(coverageDir);
 
+  // Keep the timestamp in the build result only: both publishers skip identical index bytes.
   const generatedAt = new Date().toISOString();
   const coverageFiles = [];
 
   for (const region of regions) {
     const payload = {
       version: 1,
-      generatedAt,
       region,
       zooms: compressRegionCoverage(regionCoverageRaw[region]),
     };
@@ -193,7 +193,6 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips' } = 
   const manifestPath = path.resolve(clipsDir, manifestRelativePath);
   const manifest = {
     version: 1,
-    generatedAt,
     clipFileCount: clipFiles.length,
     regions,
     tileFiles: clipFiles,

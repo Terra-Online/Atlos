@@ -258,6 +258,9 @@ shared image directories and font shards remain available. The legacy
 an 11-character base64url `v` query per source and region on the existing object
 paths, encoding the first 64 bits of the tile content digest.
 Replacing a tile in place still replaces the bytes available to an old URL.
+The published `clips/_index/` and `satellite/_index/` JSON files describe
+tile paths and coverage only. Generation time stays in the local build result
+so R2 and OSS can skip unchanged indexes across releases.
 
 Server overrides remain `ATLOS_CN_SSH_HOST` and `ATLOS_CN_REMOTE_DIR`.
 The default remote path is `workspace/atlos-assets/_WORK_DIR/Atlos/talos`.

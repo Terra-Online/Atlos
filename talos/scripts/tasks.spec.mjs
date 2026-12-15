@@ -1674,6 +1674,32 @@ test('standard and satellite indexes retain independent coverage and publishing 
     }
 });
 
+test('tile indexes ignore build time and isolate regional coverage changes', async (t) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-tile-index-'));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    t.mock.timers.enable({ apis: ['Date'], now: 1700000000000 });
+    const source = 'satellite';
+    const indexDir = path.join(root, source, '_index');
+    for (const region of ['Wuling', 'Valley_4']) {
+        const dir = path.join(root, source, region, 'light', '0');
+        await fs.mkdir(dir, { recursive: true });
+        await fs.writeFile(path.join(dir, '0_0.webp'), 'fixture');
+    }
+    const first = await buildClipIndex({ distDir: root, source });
+    const before = await hashFiles(indexDir);
+    t.mock.timers.tick(60000);
+    const second = await buildClipIndex({ distDir: root, source });
+    assert.notEqual(first.generatedAt, second.generatedAt);
+    assert.deepEqual(await hashFiles(indexDir), before);
+
+    await fs.writeFile(path.join(root, source, 'Wuling/light/0/1_0.webp'), 'fixture');
+    await buildClipIndex({ distDir: root, source });
+    const after = await hashFiles(indexDir);
+    assert.equal(after['coverage/Valley_4.v1.json'], before['coverage/Valley_4.v1.json']);
+    assert.notEqual(after['coverage/Wuling.v1.json'], before['coverage/Wuling.v1.json']);
+    assert.notEqual(after['manifest.v1.json'], before['manifest.v1.json']);
+});
+
 test('World builds independently without composing or publishing the main site', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--app', 'world'], f);
