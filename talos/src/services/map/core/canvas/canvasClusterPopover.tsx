@@ -34,11 +34,26 @@ export class CanvasClusterPopover {
         this.render();
     }
 
+    private horizontalBounds = (top: number, bottom: number) => {
+        const view = this.container.ownerDocument.defaultView;
+        let left = 0;
+        const right = view?.innerWidth ?? this.container.clientWidth;
+        const shell = this.container.closest('[data-map-renderer]');
+        for (const control of shell?.querySelectorAll<HTMLElement>('[data-map-left-chrome]') ?? []) {
+            if (control.closest('[aria-hidden="true"], [inert]')) continue;
+            const box = control.getBoundingClientRect();
+            if (box.width > 0 && box.height > 0 && box.bottom > top && box.top < bottom && box.right < right)
+                left = Math.max(left, box.right);
+        }
+        return { left, right };
+    };
+
     private render(): void {
         const anchor = this.anchor;
         if (!anchor) return;
         this.root?.render(
-            <PopoverTooltip content={this.text} visible={this.visible} placement="left" flip gap={4} wrap onDismiss={this.onDismiss}>
+            <PopoverTooltip content={this.text} visible={this.visible} placement="left" flip gap={4} wrap
+                horizontalBounds={this.horizontalBounds} onDismiss={this.onDismiss}>
                 <span aria-hidden="true" style={{
                     position: 'absolute', left: anchor.x, top: anchor.y,
                     width: anchor.width, height: anchor.height,

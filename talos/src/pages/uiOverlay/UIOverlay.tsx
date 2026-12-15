@@ -288,7 +288,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
 
                 {/* Switch Area: wrap both Region and Layer switches */}
                 {!mobileLayout && (
-                    <div className={styles.switchArea}>
+                    <div className={styles.switchArea} data-map-left-chrome>
                         {mapControls ? mapControls(layoutSidebarOpen) : <>
                             <RegionContainer isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} />
                             <LayerSwitch isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
@@ -298,7 +298,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                     </div>
                 )}
                 {mobileLayout && (
-                    <div data-layer-fit className={compactLayers ? `${styles.switchArea} ${styles.compactLayerSwitchArea}` : styles.switchArea}
+                    <div data-layer-fit data-map-left-chrome={!compactLayers ? '' : undefined} className={compactLayers ? `${styles.switchArea} ${styles.compactLayerSwitchArea}` : styles.switchArea}
                         data-snap={compactLayers ? undefined : mobileDrawerSnapIndex ?? 0}>
                         {mapControls ? mapControls(false) : <>
                             <RegionContainer isSidebarOpen={false} onSelectView={onSelectView} />

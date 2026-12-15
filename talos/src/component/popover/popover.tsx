@@ -9,6 +9,8 @@ interface Position {
     placement?: 'top' | 'bottom' | 'left' | 'right';
     gap?: number;
     flip?: boolean;
+    /** Screen-space inset from fixed UI that overlaps the tooltip's vertical range. */
+    horizontalBounds?: (top: number, bottom: number) => { left: number; right: number };
 }
 
 interface Props extends Position {
@@ -41,23 +43,40 @@ const VIEWPORT_MARGIN = 4;
 const CLOSE_TRANSITION_MS = 120;
 
 function positionPopover({ anchor, element, view, position }: Session) {
-    const { anchor: anchorMode, placement = 'right', gap = 12, flip = false } = position;
+    const { anchor: anchorMode, placement = 'right', gap = 12, flip = false, horizontalBounds } = position;
     const target = (anchorMode === 'first-line' && anchor.getClientRects()[0]) || anchor.getBoundingClientRect();
     const horizontal = flip && (placement === 'left' || placement === 'right');
     if (horizontal && element.style.maxWidth) element.style.maxWidth = '';
     let { width, height } = element.getBoundingClientRect();
+    const preferredWidth = width;
+    let leftEdge = VIEWPORT_MARGIN, rightEdge = view.innerWidth - VIEWPORT_MARGIN;
     let side = placement;
     if (horizontal) {
-        const before = target.left - gap - VIEWPORT_MARGIN;
-        const after = view.innerWidth - target.right - gap - VIEWPORT_MARGIN;
-        if (side === 'right' && after < width && before > after) side = 'left';
-        else if (side === 'left' && before < width && after > before) side = 'right';
-        const room = side === 'left' ? before : after;
-        if (room < width) {
-            // When neither side fits, wrap on the roomier side before clamping.
-            element.style.maxWidth = `${Math.max(40, room)}px`;
-            ({ width, height } = element.getBoundingClientRect());
-        }
+        const constrain = () => {
+            const y = Math.max(VIEWPORT_MARGIN, Math.min(target.top + (target.height - height) / 2, view.innerHeight - height - VIEWPORT_MARGIN));
+            const bounds = horizontalBounds?.(y, y + height);
+            if (bounds) {
+                leftEdge = Math.max(leftEdge, bounds.left + VIEWPORT_MARGIN);
+                rightEdge = Math.min(rightEdge, bounds.right - VIEWPORT_MARGIN);
+            }
+            const before = target.left - gap - leftEdge;
+            const after = rightEdge - target.right - gap;
+            side = placement;
+            if (side === 'right' && after < preferredWidth && before > after) side = 'left';
+            else if (side === 'left' && before < preferredWidth && after > before) side = 'right';
+            const room = side === 'left' ? before : after;
+            // If neither side fits, wrap on the roomier side before clamping.
+            const wrapWidth = room < preferredWidth ? `${Math.max(40, room)}px` : '';
+            if (element.style.maxWidth !== wrapWidth) {
+                element.style.maxWidth = wrapWidth;
+                ({ width, height } = element.getBoundingClientRect());
+            }
+        };
+        const initialHeight = height;
+        constrain();
+        // Wrapping can move the top/bottom into nearby controls. Preserve the
+        // stricter lane when measuring the taller tooltip a second time.
+        if (horizontalBounds && height > initialHeight) constrain();
     }
     let left = target.left + (target.width - width) / 2;
     let top = target.top + (target.height - height) / 2;
@@ -68,7 +87,7 @@ function positionPopover({ anchor, element, view, position }: Session) {
         case 'bottom': top = target.bottom + gap; break;
     }
 
-    const x = `${Math.max(VIEWPORT_MARGIN, Math.min(left, view.innerWidth - width - VIEWPORT_MARGIN))}px`;
+    const x = `${Math.max(VIEWPORT_MARGIN, Math.min(Math.max(left, leftEdge), rightEdge - width))}px`;
     const y = `${Math.max(VIEWPORT_MARGIN, Math.min(top, view.innerHeight - height - VIEWPORT_MARGIN))}px`;
     if (element.style.left !== x) element.style.left = x;
     if (element.style.top !== y) element.style.top = y;
@@ -129,6 +148,7 @@ export default function PopoverTooltip({
     placement,
     gap,
     flip,
+    horizontalBounds,
     disabled = false,
     visible,
     trigger = 'hover',
@@ -252,7 +272,7 @@ export default function PopoverTooltip({
             if (!wasOpen) hide(true);
         }
 
-        const position = { anchor, placement, gap, flip };
+        const position = { anchor, placement, gap, flip, horizontalBounds };
         if (!session) {
             if (!pendingOpen.current) return;
             pendingOpen.current = false;
@@ -273,7 +293,7 @@ export default function PopoverTooltip({
             session.text = text;
             if (session.stopTracking) schedulePosition(session);
         }
-    }, [anchor, children, content, enabled, flip, gap, hide, mounted, needsFont, open, placement, text]);
+    }, [anchor, children, content, enabled, flip, gap, hide, horizontalBounds, mounted, needsFont, open, placement, text]);
 
     if (!enabled) return children;
 

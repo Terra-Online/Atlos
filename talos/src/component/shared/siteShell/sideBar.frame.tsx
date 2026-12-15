@@ -137,11 +137,12 @@ const DesktopFrame = ({ children, contentRef, bottomTools, headIcon, onToggle, v
       className={`${styles.sidebarContainer} ${effectiveOpen ? styles.open : ''} ${!visible ? styles.hidden : ''}`}
       data-font-region="sidebar"
       data-sidebar-layout="desktop"
+      data-map-left-chrome
       aria-hidden={!visible}
       inert={!visible}
       style={fixedWidth === undefined ? undefined : { '--sidebar-width': `${fixedWidth}px` } as CSSProperties}
     >
-      {!lockedOpen && <button className={`${styles.sidebarToggle} ${isOpen ? styles.open : ''}`} onClick={toggle} aria-label={isOpen ? t('common.collapse') : t('common.expand')}><SidebarIcon /></button>}
+      {!lockedOpen && <button className={`${styles.sidebarToggle} ${isOpen ? styles.open : ''}`} onClick={toggle} data-map-left-chrome aria-label={isOpen ? t('common.collapse') : t('common.expand')}><SidebarIcon /></button>}
       <div className={`${styles.sidebar} ${effectiveOpen ? styles.open : ''}`}>
         {effectiveOpen && !lockedOpen && <div
           className={`${styles.resizeHandle} ${isResizing ? styles.dragging : ''}`}
