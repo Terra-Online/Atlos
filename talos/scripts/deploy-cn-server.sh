@@ -99,10 +99,7 @@ if [[ "$CHANNEL" != "prod" ]]; then
 fi
 export DEPLOY_CHANNEL="$CHANNEL"
 
-commands=(zip unzip scp ssh)
-if [[ "$SKIP_BUILD" != "1" || "$SERVER_ONLY" != "1" ]]; then
-    commands+=(node)
-fi
+commands=(zip unzip scp ssh node)
 if [[ "$SKIP_BUILD" != "1" ]]; then
     commands+=(pnpm)
 fi
@@ -142,10 +139,27 @@ ARCHIVE_ENTRIES_PATH="${TEMP_DIR}/dist-entries.txt"
 trap 'rm -rf "$TEMP_DIR"' EXIT
 
 echo "==> Packaging ${DIST_DIR} as dist.zip"
+OVERLAY="${TEMP_DIR}/overlay"
+node --input-type=module -e '
+    import { stageCleanTileManifests } from "./scripts/lib/tile-manifest-archive.mjs";
+    await stageCleanTileManifests(...process.argv.slice(1));
+' "$DIST_DIR" "$OVERLAY"
+EXCLUDES=('.DS_Store' '*/.DS_Store' '.DS_Store/*' '*/.DS_Store/*')
+REPLACEMENTS=()
+for source in clips satellite; do
+    entry="$source/_index/manifest.v1.json"
+    if [[ -f "$OVERLAY/$entry" ]]; then
+        EXCLUDES+=("$entry")
+        REPLACEMENTS+=("$entry")
+    fi
+done
 (
     cd "$DIST_DIR"
-    zip -qr "$ARCHIVE_PATH" . -x '.DS_Store' '*/.DS_Store' '.DS_Store/*' '*/.DS_Store/*'
+    zip -qr "$ARCHIVE_PATH" . -x "${EXCLUDES[@]}"
 )
+if [[ -d "$OVERLAY" ]]; then
+    (cd "$OVERLAY" && zip -q "$ARCHIVE_PATH" "${REPLACEMENTS[@]}")
+fi
 
 unzip -Z1 "$ARCHIVE_PATH" > "$ARCHIVE_ENTRIES_PATH"
 

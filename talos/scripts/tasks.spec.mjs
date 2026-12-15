@@ -575,7 +575,7 @@ test('publish-only refuses wrong channels, missing resources or apps, stale part
     );
 });
 
-test('publish preflight rejects metadata-only assets and stale Finder manifest entries', async (t) => {
+test('publish preflight does not count macOS metadata as app assets', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--target', 'cn'], f);
     const dist = path.join(f.root, 'dist/oss');
@@ -585,9 +585,6 @@ test('publish preflight rejects metadata-only assets and stale Finder manifest e
     for (const file of existing) await fs.rename(path.join(assets, file), path.join(dist, file));
     const publish = () => runTask(['publish', '--target', 'cn', '--keep-remote-objects'], f);
     await assert.rejects(publish(), /Empty main assets/);
-    for (const file of existing) await fs.rename(path.join(dist, file), path.join(assets, file));
-    await f.write(path.join(dist, 'clips/_index/manifest.v1.json'), '{"tileFiles":["WL/1/.DS_Store"]}');
-    await assert.rejects(publish(), /Finder metadata in clips tile index/);
     assert.equal(f.calls.some(isRemote), false);
     assert.equal(f.states.size, 0);
     assert.equal(await fs.readFile(path.join(assets, '.DS_Store'), 'utf8'), 'finder');
@@ -601,7 +598,14 @@ test('CN deploy and offline archives exclude Finder metadata without changing th
     const archive = path.join(f.root, 'cn.zip');
     const finderFiles = ['.DS_Store', 'files/.DS_Store', 'clips/.DS_Store', 'clips/WL/1/.DS_Store'];
     for (const file of finderFiles) await f.write(path.join(dist, file), 'finder');
-    await f.write(path.join(dist, 'clips/WL/1/1_1.webp'), 'tile');
+    const tile = 'WL/1/1_1.webp';
+    const dirty = { version: 1, generatedAt: '2026-11-28', clipFileCount: 3, regions: ['WL'],
+        tileFiles: ['.DS_Store', tile, 'WL/1/.DS_Store'], coverageFiles: ['_index/coverage/WL.v1.json'] };
+    for (const source of ['clips', 'satellite']) {
+        await f.write(path.join(dist, source, tile), 'tile');
+        await f.write(path.join(dist, source, '_index/manifest.v1.json'), JSON.stringify(dirty));
+        await f.write(path.join(dist, source, dirty.coverageFiles[0]), 'scope');
+    }
     const tools = {
         scp: '#!/bin/sh\nexec /bin/cp "$1" "$ATLOS_TEST_ARCHIVE"\n',
         ssh: '#!/bin/sh\nexit 0\n',
@@ -619,8 +623,15 @@ test('CN deploy and offline archives exclude Finder metadata without changing th
     const inspect = (file, prefix) => {
         const entries = execFileSync('unzip', ['-Z1', file], { encoding: 'utf8' }).trim().split('\n');
         assert.ok(entries.includes(`${prefix}index.html`));
-        assert.ok(entries.includes(`${prefix}clips/WL/1/1_1.webp`));
         assert.ok(entries.every((entry) => !entry.split('/').includes('.DS_Store')));
+        const read = (entry) => execFileSync('unzip', ['-p', file, prefix + entry], { encoding: 'utf8' });
+        for (const source of ['clips', 'satellite']) {
+            assert.equal(read(`${source}/${tile}`), 'tile');
+            assert.equal(read(`${source}/${dirty.coverageFiles[0]}`), 'scope');
+            assert.deepEqual(JSON.parse(read(`${source}/_index/manifest.v1.json`)), {
+                ...dirty, clipFileCount: 1, tileFiles: [tile],
+            });
+        }
     };
     inspect(archive, '');
     const output = path.join(f.root, 'archive');
@@ -628,6 +639,8 @@ test('CN deploy and offline archives exclude Finder metadata without changing th
         '--target', 'cn', '--skip-build', '--dist-dir', dist, '--output-dir', output]);
     const files = await fs.readdir(output);
     inspect(path.join(output, files.find((file) => file.endsWith('.zip'))), 'dist/');
+    for (const source of ['clips', 'satellite'])
+        assert.equal(await fs.readFile(path.join(dist, source, '_index/manifest.v1.json'), 'utf8'), JSON.stringify(dirty));
     for (const file of finderFiles) assert.equal(await fs.readFile(path.join(dist, file), 'utf8'), 'finder');
 });
 

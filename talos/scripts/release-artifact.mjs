@@ -137,17 +137,6 @@ export const verifyArtifact = async (dir, options, target) => {
         const assets = await fs.readdir(path.join(dir, apps[name], 'assets'));
         if (!assets.some((file) => file !== '.DS_Store')) throw new Error(`Empty ${name} assets in ${dir}`);
     }
-    for (const source of ['clips', 'satellite']) {
-        const manifest = path.join(dir, source, '_index/manifest.v1.json');
-        const raw = await fs.readFile(manifest, 'utf8').catch((error) => {
-            if (error.code === 'ENOENT') return null;
-            throw error;
-        });
-        if (raw === null) continue;
-        const { tileFiles } = JSON.parse(raw);
-        if (tileFiles?.some((file) => file.split('/').includes('.DS_Store')))
-            throw new Error(`Finder metadata in ${source} tile index. Rebuild the artifact before publishing.`);
-    }
     if (!info.sourceOnly) {
         const regionDir = path.join(dir, 'layer/regions');
         const entries = await fs.readdir(regionDir, { withFileTypes: true });

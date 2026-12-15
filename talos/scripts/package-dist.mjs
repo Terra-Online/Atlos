@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { verifyArtifact } from './release-artifact.mjs';
+import { stageCleanTileManifests } from './lib/tile-manifest-archive.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -107,10 +108,12 @@ async function zipArtifact(distDir, zipPath, prune) {
   const workDir = await fs.mkdtemp(path.join(workRoot, 'archive-'));
   const archive = path.join(workDir, 'artifact.zip');
   try {
+    const overlay = path.join(workDir, 'overlay');
+    const replacements = await stageCleanTileManifests(distDir, overlay, 'dist/');
     // Keep the dist/ archive prefix without copying or editing the build.
     await fs.symlink(distDir, path.join(workDir, 'dist'), process.platform === 'win32' ? 'junction' : 'dir');
     const excludes = [
-      '*/.DS_Store', '*/.DS_Store/*',
+      '*/.DS_Store', '*/.DS_Store/*', ...replacements,
       ...prune.removedClipDirs.flatMap((file) => {
         const dir = zipPathPattern(file);
         return [`${dir}/`, `${dir}/*`];
@@ -121,6 +124,8 @@ async function zipArtifact(distDir, zipPath, prune) {
       cwd: workDir,
       stdio: 'inherit',
     });
+    if (replacements.length)
+      execFileSync('zip', ['-q', archive, ...replacements], { cwd: overlay, stdio: 'inherit' });
     await fs.move(archive, zipPath);
   } finally {
     await fs.remove(workDir);
