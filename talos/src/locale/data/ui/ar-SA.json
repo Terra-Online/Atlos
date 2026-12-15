@@ -12,6 +12,7 @@
     "settings": "الإعدادات"
   },
   "mapControls": {
+    "clusterProgress": "المجموع {total, number} · المتبقي {remaining, number}",
     "mainMap": "الخريطة الرئيسية",
     "layerPreview": "معاينة الطبقات",
     "satellite": "وضع القمر الصناعي",

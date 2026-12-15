@@ -12,8 +12,12 @@ export interface CanvasClusterOptions extends L.LayerOptions {
 }
 
 export class CanvasClusterMarker extends ViewportMarker {
+  private collectedCount: number;
+  get collected(): number { return this.collectedCount; }
+
   constructor(readonly group: CanvasClusterGroup, readonly children: readonly L.Marker[], position: L.LatLng, readonly key: string) {
     super(position, { keyboard: true, bubblingMouseEvents: false });
+    this.collectedCount = this.countCollected();
     this.options.icon = group.options.iconCreateFunction(this);
     this.on('click', () => group.expand(this));
   }
@@ -23,8 +27,16 @@ export class CanvasClusterMarker extends ViewportMarker {
     return super.onAdd(map);
   }
   syncCompletion(): void {
-    const completed = this.children.every(child => getMarkerState(child).completed);
+    const collected = this.countCollected();
+    if (this.collectedCount !== collected) {
+      this.collectedCount = collected;
+      this.setIcon(this.group.options.iconCreateFunction(this));
+    }
+    const completed = collected === this.children.length;
     setMarkerState(this, { checked: completed, completed });
+  }
+  private countCollected(): number {
+    return this.children.reduce((sum, child) => sum + Number(getMarkerState(child).completed), 0);
   }
   getChildCount(): number { return this.children.length; }
   getAllChildMarkers(): L.Marker[] { return [...this.children]; }

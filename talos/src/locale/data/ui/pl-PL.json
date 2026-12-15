@@ -12,6 +12,7 @@
     "settings": "Preferencje"
   },
   "mapControls": {
+    "clusterProgress": "Łącznie {total, number} · Pozostało {remaining, number}",
     "mainMap": "Mapa główna",
     "layerPreview": "Podgląd warstw",
     "satellite": "Tryb satelitarny",

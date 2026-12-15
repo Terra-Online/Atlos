@@ -12,6 +12,7 @@
     "settings": "Preferences"
   },
   "mapControls": {
+    "clusterProgress": "{total, number} total · {remaining, number} left",
     "mainMap": "Main map",
     "layerPreview": "Layered preview",
     "satellite": "Satellite mode",

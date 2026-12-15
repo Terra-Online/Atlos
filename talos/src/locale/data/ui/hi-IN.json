@@ -12,6 +12,7 @@
     "settings": "प्राथमिकताएं"
   },
   "mapControls": {
+    "clusterProgress": "कुल {total, number} · शेष {remaining, number}",
     "mainMap": "मुख्य मानचित्र",
     "layerPreview": "परतों का पूर्वावलोकन",
     "satellite": "उपग्रह मोड",

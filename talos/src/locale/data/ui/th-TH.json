@@ -12,6 +12,7 @@
     "settings": "การตั้งค่า"
   },
   "mapControls": {
+    "clusterProgress": "ทั้งหมด {total, number} · เหลือ {remaining, number}",
     "mainMap": "แผนที่หลัก",
     "layerPreview": "ตัวอย่างแบบเลเยอร์",
     "satellite": "โหมดดาวเทียม",

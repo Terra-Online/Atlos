@@ -6,6 +6,7 @@ import type { MarkerArt } from '@/services/map/core/canvas/canvasMarkerPaint';
 
 export const clusterRadius = 60;
 export const clusterMaxZoom = 2;
+const diamondCrates = new Set(['crate_i', 'crate_ii', 'crate_iii', 'cratesurprise', 'cratelocked']);
 
 export const createClusterArt = (type: IMarkerType, count: number): MarkerArt => ({
     image: getItemIconUrl(type.key),
@@ -13,6 +14,7 @@ export const createClusterArt = (type: IMarkerType, count: number): MarkerArt =>
     noFrame: Boolean(type.noFrame),
     tier: '',
     count: String(count),
+    progressShape: diamondCrates.has(type.key) ? 'diamond' : undefined,
 });
 
 /** Shared artwork and anchors for the main map and passive preview minimap. */

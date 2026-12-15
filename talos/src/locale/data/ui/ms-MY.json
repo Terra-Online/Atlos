@@ -12,6 +12,7 @@
     "settings": "Keutamaan"
   },
   "mapControls": {
+    "clusterProgress": "Jumlah {total, number} · Baki {remaining, number}",
     "mainMap": "Peta utama",
     "layerPreview": "Pratonton berlapis",
     "satellite": "Mod satelit",

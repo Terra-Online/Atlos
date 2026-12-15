@@ -12,6 +12,26 @@
     b2: palette.$secondary-accent-4;
     b3: palette.$secondary-accent-5;
     b4: palette.$secondary-accent-6;
+    progressTrack: palette.$grey-1-5;
+    progressShadow: rgba(#111, 0.25);
+    progressFill: palette.$primary-accent-4;
+    countBadge: palette.$primary-accent-4;
+    countBadgeMuted: rgba(palette.$primary-accent-4, 0.9);
+    countShadow: rgba(palette.$black-0, 0.8);
+    countText: palette.$grey-1;
     darkText: palette.$black-0;
     lightText: palette.$white-1;
+}
+
+
+.countBackdrop {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    height: 18px;
+    border-radius: 9px;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(1px);
+    backdrop-filter: blur(1px);
 }

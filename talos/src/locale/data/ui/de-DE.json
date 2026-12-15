@@ -12,6 +12,7 @@
     "settings": "Einstellungen"
   },
   "mapControls": {
+    "clusterProgress": "Insgesamt {total, number} · {remaining, number} übrig",
     "mainMap": "Hauptkarte",
     "layerPreview": "Ebenenvorschau",
     "satellite": "Satellitenmodus",

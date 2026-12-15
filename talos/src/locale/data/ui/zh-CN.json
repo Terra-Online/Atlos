@@ -12,6 +12,7 @@
     "settings": "偏好设置"
   },
   "mapControls": {
+    "clusterProgress": "共 {total, number} 个 · 剩余 {remaining, number} 个",
     "mainMap": "主图",
     "layerPreview": "分层演示",
     "satellite": "卫星模式",
