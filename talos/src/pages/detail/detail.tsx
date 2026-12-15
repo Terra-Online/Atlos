@@ -20,6 +20,7 @@ import { parseArchiveJsonResponse, createArchiveHtmlParserOptions, archiveVisibl
 import { getLoadedRegionMarkers, loadRegionMarkers, MARKER_TYPE_DICT } from '@/data/marker';
 import { usePointShareLink } from '@/pages/share/usePointShareLink';
 import useRegion from '@/store/region';
+import { useAuthStore } from '@/store/auth';
 import { listUGCComments, resolveUGCUploadTarget, type UGCComment, type UGCCommentNode } from '@/services/ugc/client';
 
 import BossIcon from '@/assets/images/category/boss.svg?react';
@@ -162,24 +163,28 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
     const [textModalOpen, setTextModalOpen] = useState(false);
     const [fullTextContent, setFullTextContent] = useState<string | null>(null);
     const [isLoadingFullText, setIsLoadingFullText] = useState(false);
-    const [highlightComment, setHighlightComment] = useState<UGCComment | null>(null);
+    const accountVersion = useAuthStore((state) => state.sessionVersion);
+    const highlightScope = currentPointId ? `general:${currentPointId}:${accountVersion}` : '';
+    const [highlight, setHighlight] = useState<{ scope: string; comment: UGCComment } | null>(null);
+    const highlightComment = highlight?.scope === highlightScope ? highlight.comment : null;
     const highlightComments = useMemo(
         () => highlightComment ? [highlightComment] : [],
         [highlightComment],
     );
     const setHighlightComments = useCallback((action: React.SetStateAction<UGCCommentNode[]>) => {
-        setHighlightComment((current) => {
-            const currentItems = current ? [current] : [];
-            const nextItems = typeof action === 'function' ? action(currentItems) : action;
-            return nextItems[0]?.type === 'comment' ? nextItems[0] : null;
+        setHighlight((current) => {
+            // A translation that finishes after an account change belongs only to its original excerpt.
+            if (current?.scope !== highlightScope) return current;
+            const next = (typeof action === 'function' ? action([current.comment]) : action)[0];
+            return next?.type === 'comment' ? { scope: highlightScope, comment: next } : null;
         });
-    }, []);
+    }, [highlightScope]);
 
     useAutoTrans({
         comments: highlightComments,
         enabled: Boolean(highlightComment),
         locale,
-        scopeKey: currentPointId ? `general:${currentPointId}` : '',
+        scopeKey: highlightScope,
         setComments: setHighlightComments,
     });
 
@@ -205,22 +210,22 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
     }, [isFilesType, currentPoint, locale]);
 
     useEffect(() => {
-        setHighlightComment(null);
+        setHighlight(null);
         if (!currentPointId) return undefined;
 
         let disposed = false;
         void listUGCComments(currentPointId)
             .then((comments) => {
-                if (!disposed) setHighlightComment(getTopRatedComment(comments));
+                if (disposed || useAuthStore.getState().sessionVersion !== accountVersion) return;
+                const comment = getTopRatedComment(comments);
+                if (comment) setHighlight({ scope: highlightScope, comment });
             })
-            .catch(() => {
-                if (!disposed) setHighlightComment(null);
-            });
+            .catch(() => { /* No excerpt for an unavailable read. */ });
 
         return () => {
             disposed = true;
         };
-    }, [currentPointId]);
+    }, [accountVersion, currentPointId, highlightScope]);
 
     const handleOpenFullText = useCallback(async () => {
         if (!currentPoint) return;

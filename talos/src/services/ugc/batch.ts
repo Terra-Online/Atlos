@@ -36,7 +36,7 @@ export async function runUGCBatches<T>(
     await Promise.all(jobs);
 }
 
-export type MarkerBatchPayload<T> = { items: T[] } & (
+export type MarkerBatchPayload<T> = { items: T[]; cacheTtlMs?: number } & (
     | { partial: true; failedMarkerIds: string[] }
     | { partial?: false; failedMarkerIds?: never }
 );
@@ -61,7 +61,7 @@ type Pending<T> = {
 type Options<T> = {
     read: (markerIds: string[]) => Promise<MarkerBatchPayload<T>>;
     normalize: (item: T) => T;
-    store: (markerId: string, items: T[]) => void;
+    store: (markerId: string, items: T[], cacheTtlMs?: number) => void;
 };
 
 export function createMarkerQueue<T extends { markerId: string }>(
@@ -91,7 +91,8 @@ export function createMarkerQueue<T extends { markerId: string }>(
                     return;
                 }
                 const items = grouped.get(markerId) ?? [];
-                options.store(markerId, items);
+                if (payload.cacheTtlMs === undefined) options.store(markerId, items);
+                else options.store(markerId, items, payload.cacheTtlMs);
                 resolve(items);
             });
         } catch (error) {
