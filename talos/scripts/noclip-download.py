@@ -63,14 +63,15 @@ class SplitZip:
         self.cache.mkdir(parents=True, exist_ok=True)
         final_size = int(self.packs[-1]['package_size'])
         take = min(final_size, index_bytes)
-        index = self.cache / f'index-{take}.zip'
+        # ZIP64 locators use absolute offsets in the joined archive. Preserve
+        # that address space with a sparse prefix, retaining only the tail.
+        index = self.cache / f'index-full-{take}.zip'
         if not index.exists():
             tail = fetch_range(self.packs[-1]['url'], final_size - take, take)
             with tempfile.NamedTemporaryFile(dir=self.cache, delete=False) as output:
                 temporary = Path(output.name)
                 try:
-                    output.truncate(final_size)
-                    output.seek(final_size - take)
+                    output.seek(self.total - take)
                     output.write(tail)
                     output.close()
                     # Check the complete central directory before retaining the index.
@@ -135,7 +136,7 @@ class SplitZip:
                 print(f'already verified: {entry.filename}')
                 return
             raise ValueError(f'refusing to replace mismatched file: {destination}')
-        offset = self.starts[-1] + entry.header_offset
+        offset = entry.header_offset
         header = b''.join(self.chunks(offset, LOCAL.size))
         signature, _, flags, method, _, _, _, size, raw_size, name_len, extra_len = LOCAL.unpack(header)
         if signature != b'PK\x03\x04' or flags & 9 or method not in (0, 8):
