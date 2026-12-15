@@ -20,8 +20,11 @@ it('remembers each region independently across fallback and reload', async () =>
     expect(resolveRegionView('unknown-region', 'layers')).toBe('map');
     setRegionView('Dijiang', 'satellite');
     expect(useLayerStore.getState().satellite).toBe(true);
-    expect(resolveRegionView('Weekraid_1', 'satellite')).toBe('map');
+    expect(resolveRegionView('Weekraid_1', 'satellite')).toBe('satellite');
     setRegionView('Weekraid_1', 'satellite');
+    expect(useLayerStore.getState().satellite).toBe(true);
+    expect(resolveRegionView('unknown-region', 'satellite')).toBe('map');
+    setRegionView('unknown-region', 'satellite');
     expect(useLayerStore.getState().satellite).toBe(false);
 
     const stored = localStorage.getItem(storageKey)!;
@@ -33,7 +36,8 @@ it('remembers each region independently across fallback and reload', async () =>
     expect(resolveRegionView('Wuling', 'map')).toBe('layers');
     expect(resolveLayerMode('Wuling')).toBe('mesh');
     expect(resolveRegionView('Dijiang', 'layers')).toBe('satellite');
-    expect(resolveRegionView('Weekraid_1', 'layers')).toBe('map');
+    expect(resolveRegionView('Weekraid_1', 'layers')).toBe('satellite');
+    expect(resolveRegionView('unknown-region', 'layers')).toBe('map');
 
     setRegionView('Valley_4', 'map', false);
     expect(resolveRegionView('Valley_4', 'map')).toBe('layers');

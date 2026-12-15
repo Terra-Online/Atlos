@@ -43,7 +43,7 @@ test('catalog covers the four regions and their subregions', async () => {
     const ship = catalog.find((region) => region.code === 'DJ');
     assert.equal(ship.subregions[0].title.split(ship.name).length, 2);
     assert.notEqual(ship.subregions[0].description, ship.description);
-    assert.equal(catalog.find((region) => region.code === 'ES').views.satellite, undefined);
+    assert.equal(catalog.find((region) => region.code === 'ES').views.satellite.image.split('?')[0], 'satellite-region-ES.jpg');
   }
 
   const serialized = JSON.stringify(catalogs);

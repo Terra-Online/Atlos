@@ -165,7 +165,7 @@ it('keeps standard mode active on floors and when satellite imagery is unavailab
     expect(main.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'mapControls.satellite' }).getAttribute('aria-pressed')).toBe('false');
     act(() => {
-        useRegion.getState().setCurrentRegion('Weekraid_1');
+        useRegion.getState().setCurrentRegion('unknown-region');
         useLayerStore.setState({ currentLayer: 'M' });
     });
     expect(main.getAttribute('aria-pressed')).toBe('true');
@@ -199,6 +199,8 @@ it('offers satellite mode only for covered regions, including regions without fl
     expect(useLayerStore.getState().satellite).toBe(false);
     expect(main.getAttribute('aria-pressed')).toBe('true');
     act(() => useRegion.getState().setCurrentRegion('Weekraid_1'));
+    expect(screen.getByRole('button', { name: 'mapControls.satellite' }).getAttribute('aria-expanded')).toBe('false');
+    act(() => useRegion.getState().setCurrentRegion('unknown-region'));
     expect(screen.queryByRole('button', { name: 'mapControls.satellite' })).toBeNull();
 });
 
@@ -207,7 +209,7 @@ it('shows each supported mode independent of floor choices', () => {
     render(<LayerSwitch isSidebarOpen={false} layerPreview
         selection={{ layers: ['M'], layer: 'M', select: vi.fn() }} />);
     const names = () => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
-    expect(names()).toEqual(['mapControls.layerPreview', 'mapControls.mainMap']);
+    expect(names()).toEqual(['mapControls.satellite', 'mapControls.layerPreview', 'mapControls.mainMap']);
     const preview = screen.getByRole('button', { name: 'mapControls.layerPreview' });
     expect(preview.getAttribute('aria-pressed')).toBe('true');
     expect(preview.hasAttribute('aria-expanded')).toBe(false);
