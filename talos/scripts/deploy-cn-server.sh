@@ -133,6 +133,13 @@ if [[ ! -f "${DIST_DIR}/index.html" ]]; then
     exit 1
 fi
 
+# A regular artifact must not rely on zip dereferencing links or reading devices.
+UNSAFE_ENTRY="$(find "$DIST_DIR" ! -type d ! -type f -print -quit)"
+if [[ -n "$UNSAFE_ENTRY" ]]; then
+    echo "CN build contains a link or special file; refusing to publish: $UNSAFE_ENTRY" >&2
+    exit 1
+fi
+
 TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/atlos-cn-deploy.XXXXXX")"
 ARCHIVE_PATH="${TEMP_DIR}/dist.zip"
 ARCHIVE_ENTRIES_PATH="${TEMP_DIR}/dist-entries.txt"
@@ -186,6 +193,7 @@ set -euo pipefail
 
 remote_dir="$1"
 cd "$remote_dir"
+umask 077
 
 mv -f dist.zip.uploading dist.zip
 rm -rf .dist-next
@@ -201,8 +209,32 @@ fi
 # Old JS still reads same-origin JSON. Carry the original catalog across directory swaps.
 if [[ -f dist/layer/regions/index.json && ! -f .dist-next/dist/layer/regions/index.json ]]; then
     mkdir -p .dist-next/dist/layer/regions
-    cp dist/layer/regions/*.json .dist-next/dist/layer/regions/
+    cp -P dist/layer/regions/*.json .dist-next/dist/layer/regions/
 fi
+
+next=.dist-next/dist
+unsafe_entry="$(find "$next" ! -type d ! -type f -print -quit)"
+if [[ -n "$unsafe_entry" ]]; then
+    echo "Staged CN release contains a link or special file; refusing to swap: $unsafe_entry" >&2
+    exit 1
+fi
+
+# ZIP modes depend on the builder and unzip also observes the server umask.
+# Keep the staging parent private; prepare only the public payload for nginx
+# before the rename. Dot entries and anything outside the known static formats
+# stay private, including release receipts, keys and archive files.
+find "$next" \
+    \( -name '.*' -o -iname 'credentials.*' -o -iname 'secrets.*' \) -prune -exec chmod go-rwx {} + -o \
+    -type d ! -perm 0755 -exec chmod 0755 {} + -o \
+    -type f \( -iname '*.html' -o -iname '*.css' -o -iname '*.js' -o -iname '*.json' \
+        -o -iname '*.webp' -o -iname '*.svg' -o -iname '*.png' -o -iname '*.jpg' \
+        -o -iname '*.jpeg' -o -iname '*.ico' -o -iname '*.gif' -o -iname '*.avif' \
+        -o -iname '*.woff2' -o -iname '*.woff' -o -iname '*.ttf' -o -iname '*.otf' \
+        -o -iname '*.xml' -o -iname '*.txt' -o -iname '*.wasm' -o -iname '*.mp4' -o -iname '*.webm' \
+        -o -path "$next/layer/regions/*.bin" -o -path "$next/layer/dial/*.bin" \
+        -o -path "$next/files/images/reading_*_pic[0-9][0-9]" \) \
+    \( -perm 0644 -o -exec chmod 0644 {} + \) -o \
+    -type f ! -perm 0600 -exec chmod go-rwx {} +
 
 rm -rf dist.previous
 if [[ -d dist ]]; then

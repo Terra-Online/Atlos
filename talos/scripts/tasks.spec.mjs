@@ -644,6 +644,62 @@ test('CN deploy and offline archives exclude Finder metadata without changing th
     for (const file of finderFiles) assert.equal(await fs.readFile(path.join(dist, file), 'utf8'), 'finder');
 });
 
+test('CN swaps readable static releases from private ZIP modes and leaves non-public files private', async (t) => {
+    const f = await fixture(t);
+    const dist = path.join(f.root, 'payload');
+    const bin = path.join(f.root, 'bin');
+    const remote = path.join(f.root, 'remote');
+    const live = path.join(remote, 'dist');
+    const tools = {
+        scp: '#!/bin/sh\nexec /bin/cp "$1" "${2#*:}"\n',
+        ssh: '#!/bin/sh\nshift\numask 077\nexec "$@"\n',
+    };
+    for (const [command, content] of Object.entries(tools)) {
+        const file = path.join(bin, command);
+        await f.write(file, content);
+        await fs.chmod(file, 0o755);
+    }
+    await fs.mkdir(remote);
+    const run = () => execFileSync('/bin/bash', [fileURLToPath(new URL('./deploy-cn-server.sh', import.meta.url)),
+        '--skip-build', '--server-only', '--dist-dir', dist, '--host', 'test.invalid', '--remote-dir', remote], {
+        env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+    });
+    const mode = async (file) => (await fs.stat(file)).mode & 0o777;
+    const assets = ['index.html', 'assets/main.js', 'layer/regions/WL/level.bin',
+        'clips/WL/1/1_1.webp', 'files/images/reading_sm2l11m1_pic04'];
+    const privateFiles = ['.atlos-build.json', '.env', 'assets/credentials.json', 'layer/hidden.key'];
+    const build = async (version) => {
+        for (const file of [...assets, ...privateFiles, '.vault/keys.json']) {
+            const at = path.join(dist, file);
+            await f.write(at, version);
+            await fs.chmod(at, 0o600);
+            for (let dir = path.dirname(at); dir !== f.root; dir = path.dirname(dir)) await fs.chmod(dir, 0o700);
+        }
+    };
+    for (const version of ['older rollback', 'next release']) {
+        await build(version);
+        run();
+        assert.equal(await mode(live), 0o755);
+        for (const asset of assets) {
+            assert.equal(await fs.readFile(path.join(live, asset), 'utf8'), version);
+            assert.equal(await mode(path.join(live, asset)), 0o644, asset);
+            assert.equal(await mode(path.dirname(path.join(live, asset))), 0o755, asset);
+            assert.equal(await mode(path.join(dist, asset)), 0o600, asset);
+        }
+        for (const file of privateFiles) assert.equal(await mode(path.join(live, file)), 0o600, file);
+        assert.equal(await mode(path.join(live, '.vault')), 0o700);
+    }
+    // Neither a link in the local zip input nor one carried from an old catalog
+    // may cross the public swap.
+    const link = path.join(dist, 'assets', 'linked.js');
+    await fs.symlink(path.join(dist, 'index.html'), link);
+    assert.throws(run, /CN build contains a link or special file/);
+    await fs.unlink(link);
+    await fs.symlink(path.join(dist, 'index.html'), path.join(live, 'layer/regions/index.json'));
+    assert.throws(run, /Staged CN release contains a link or special file/);
+    assert.equal(await fs.readFile(path.join(live, 'index.html'), 'utf8'), 'next release');
+});
+
 test('publish-only selects each recovery transport without rebuilding', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--target', 'all', '--skip-subset'], f);
