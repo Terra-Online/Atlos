@@ -41,6 +41,9 @@ describe('Marker artwork', () => {
         const gathering = MARKER_ICON_DICT.ferrium_spot;
         expect(gathering.art.image).toBe('/assets/images/marker/ferrium_spot.webp');
         expect(gathering.art.subImage).toBe('/assets/images/marker/sub/mine_spot.webp');
+        const collapsed = createClusterArt({ key: 'ferrium_spot', category: { main: 'general', sub: 'collection' }, subIcon: 'mine_spot' }, 8);
+        expect(collapsed.image).toBe(gathering.art.image);
+        expect(collapsed.subImage).toBe('');
     });
 
     it('keeps framed and crate gauges on their outlines, and moves other unframed gauges into the badge', () => {

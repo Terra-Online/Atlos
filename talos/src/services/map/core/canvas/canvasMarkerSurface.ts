@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
-import { MarkerPainter, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
+import { MarkerPainter, markerBodyOffset, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { BadgeBackdrops, type BadgeBackdropPosition } from './canvasBadgeBackdrops';
 import { CanvasClusterPopover } from './canvasClusterPopover';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
@@ -20,7 +20,7 @@ interface Entry {
   pulseKeys?: [object, object, object];
   usingPulseLayers?: boolean;
   visible?: boolean;
-  stack: number;
+  expanded?: boolean;
   reveal?: Motion;
   clusterUntil?: number;
 }
@@ -32,8 +32,12 @@ const CELL = 32;
 const MIN_CANVAS_RENDER_RATIO = 2;
 const bounds = (entry: Entry): Rect => ({ x: entry.x - 38, y: entry.y - 54, width: entry.art.subImage ? 104 : 76, height: 94 });
 const intersects = (a: Rect, b: Rect) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
-const compareEntries = (a: Entry, b: Entry) => a.stack - b.stack
+const baseStack = (entry: Entry) => entry.art.count ? 2 : entry.completed ? 0 : 1;
+const compareBase = (a: Entry, b: Entry) => baseStack(a) - baseStack(b)
   || (a.art.count && b.art.count ? a.base.y - b.base.y : 0) || a.order - b.order;
+const compareEntries = (a: Entry, b: Entry) => Number(!!a.expanded) - Number(!!b.expanded) || compareBase(a, b);
+const contains = (rect: Rect, x: number, y: number) =>
+  x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
 
 export function canvasSurface(map: L.Map): CanvasMarkerSurface {
   let surface = surfaces.get(map);
@@ -130,6 +134,7 @@ export class CanvasMarkerSurface {
     const container = map.getContainer();
     container.addEventListener('pointermove', this.pointerMove, true);
     container.addEventListener('pointerleave', this.pointerLeave);
+    container.addEventListener('pointercancel', this.pointerLeave);
     container.addEventListener('pointerdown', this.pointerDown, true);
     container.addEventListener('click', this.click, true);
     container.addEventListener('dblclick', this.doubleClick, true);
@@ -158,7 +163,7 @@ export class CanvasMarkerSurface {
     if (!entry) {
       entry = { marker, art: icon.art, motion: this.motionPool.initial,
         x: NaN, y: NaN, base: this.map.project(marker.getLatLng(), 0), latlng: marker.getLatLng(),
-        order: this.sequence++, completed: false, stack: 1, opacity: 1 };
+        order: this.sequence++, completed: false, opacity: 1 };
       this.entries.set(marker, entry); this.indexArt(entry);
       this.reorder = true; this.indexDirty = true;
       // Leaflet has already admitted the filtered representative. Start visible
@@ -178,7 +183,6 @@ export class CanvasMarkerSurface {
     }
     if (point) {
       (marker as unknown as { _zIndex: number })._zIndex = point.y + (marker.options.zIndexOffset ?? 0);
-      this.updateStack(entry);
       if (!this.animation) {
         const reference = this.map.latLngToLayerPoint(entry.latlng);
         const duration = 0;
@@ -191,6 +195,12 @@ export class CanvasMarkerSurface {
     this.full = true; this.request();
     if (this.focused === entry) this.refreshProxy();
     if (this.detailTarget === entry) this.showDetail(entry);
+  }
+  setExpanded(marker: CanvasMarker, expanded: boolean): void {
+    const entry = this.entries.get(marker);
+    if (!entry || !!entry.expanded === expanded) return;
+    entry.expanded = expanded;
+    this.reorder = true; this.request();
   }
   change(marker: CanvasMarker): void {
     const entry = this.entries.get(marker);
@@ -282,7 +292,7 @@ export class CanvasMarkerSurface {
     const state = getMarkerState(entry.marker);
     if (entry.clusterUntil && state.appearing) setMarkerState(entry.marker, { appearing: false });
     if (entry.clusterUntil && now >= entry.clusterUntil) entry.clusterUntil = undefined;
-    const art = icon.art, tier = state.tier || art.tier;
+    const art = icon.art, tier = state.tier || art.tier, hadCount = Boolean(entry.art.count);
     const urlsChanged = art.image !== entry.art.image || art.subImage !== entry.art.subImage;
     const artChanged = urlsChanged || art.noFrame !== entry.art.noFrame || tier !== entry.art.tier
       || art.count !== entry.art.count || art.progress !== entry.art.progress || art.progressShape !== entry.art.progressShape;
@@ -291,9 +301,8 @@ export class CanvasMarkerSurface {
       entry.art = tier === art.tier ? art : { ...art, tier };
       if (urlsChanged) this.indexArt(entry);
     }
-    const stackChanged = entry.completed !== state.completed;
+    const stackChanged = entry.completed !== state.completed || hadCount !== Boolean(entry.art.count);
     if (stackChanged) { entry.completed = state.completed; this.reorder = true; }
-    this.updateStack(entry);
     const opacity = state.opacity;
     const focused = this.focused === entry && this.proxy === this.proxy.ownerDocument.activeElement;
     const flags = +state.selected | (+state.checked << 1) | (+state.offLayer << 2)
@@ -338,10 +347,6 @@ export class CanvasMarkerSurface {
   }
   private releaseEntry(entry: Entry): void {
     this.batch?.release(entry); this.releasePulse(entry);
-  }
-  private updateStack(entry: Entry): void {
-    const stack = entry.art.count ? 2 : entry.completed ? 0 : 1;
-    if (stack !== entry.stack) { entry.stack = stack; this.reorder = true; }
   }
   private request(): void {
     if (!this.frame && !this.disposed) this.frame = requestAnimationFrame(this.drawFrame);
@@ -398,6 +403,31 @@ export class CanvasMarkerSurface {
     // A point moving out of a cluster may temporarily be outside its final spatial cell.
     for (const entry of this.active) if (intersects(bounds(entry), rect)) found.add(entry);
     return found;
+  }
+  /**
+   * All categories share one Canvas. Draw promoted targets after the ordinary
+   * markers without sorting the entire world for each pointer or focus move.
+   * Non-interactive transition ghosts sit underneath the expanded/live targets.
+   */
+  private *paintOrder(candidates: Entry[]): IterableIterator<Entry | Ghost> {
+    const focused = this.keyboardTarget(), hovered = this.hovered;
+    let paintFocus = false, paintHover = false, pendingGhosts = true;
+    for (const entry of candidates) {
+      if (entry === hovered) { paintHover = true; continue; }
+      if (entry === focused) { paintFocus = true; continue; }
+      if (pendingGhosts && entry.expanded) {
+        yield* this.ghosts.values(); pendingGhosts = false;
+      }
+      yield entry;
+    }
+    if (pendingGhosts) yield* this.ghosts.values();
+    if (paintFocus && focused) yield focused;
+    if (paintHover && hovered) yield hovered;
+  }
+  private ghostPose(ghost: Ghost, now: number, origin: L.Point, scale: number) {
+    const progress = ease((now - ghost.start) / clusterTiming.move, curves.presto);
+    return { x: (ghost.base.x + (ghost.target.x - ghost.base.x) * progress) * scale - origin.x,
+      y: (ghost.base.y + (ghost.target.y - ghost.base.y) * progress) * scale - origin.y, alpha: ghost.alpha * (1 - progress) };
   }
   private draw = (now: number): void => {
     // Some embedded browsers/emulators change DPR without a resolution event.
@@ -533,7 +563,12 @@ export class CanvasMarkerSurface {
         const raster = this.painter.raster(sprite);
         ctx.drawImage(raster.canvas, x + raster.x, y + raster.y, raster.width, raster.height);
       };
-      for (const entry of candidates) {
+      const origin = this.map.getPixelOrigin().add(offset), scale = this.map.getZoomScale(this.map.getZoom(), 0);
+      for (const entry of this.paintOrder(candidates)) {
+        if ('target' in entry) {
+          const { x, y, alpha } = this.ghostPose(entry, now, origin, scale);
+          ctx.globalAlpha = alpha; draw(entry.sprite, x, y); continue;
+        }
         if (!entry.visible) continue;
         // The retained drawing surface already includes a bounded pan buffer.
         // Prepare its candidates, rather than every type in the whole region.
@@ -544,21 +579,10 @@ export class CanvasMarkerSurface {
         const parts = this.pulseParts(entry, now, alpha);
         if (parts) {
           if (parts.underlay) draw(parts.underlay, entry.x, entry.y);
-          draw(this.painter.pulse(entry.motion, now), entry.x, entry.y + (entry.art.noFrame ? entry.motion.shift.target : -16));
+          draw(this.painter.pulse(entry.motion, now), entry.x, entry.y + markerBodyOffset(entry.art));
           draw(parts.overlay, entry.x, entry.y);
         } else draw(entry.sprite ?? (entry.motion.paintActive(now) ? (entry.animatedSprite ??= this.painter.animation(entry.art, entry.motion)).render(now)
           : entry.sprite = this.painter.sprite(entry.art, entry.motion, now)), entry.x, entry.y);
-      }
-      if (this.ghosts.size) {
-        const origin = this.map.getPixelOrigin().add(offset), scale = this.map.getZoomScale(this.map.getZoom(), 0);
-        for (const ghost of this.ghosts.values()) {
-          const progress = ease((now - ghost.start) / clusterTiming.move, curves.presto);
-          const x = (ghost.base.x + (ghost.target.x - ghost.base.x) * progress) * scale - origin.x;
-          const y = (ghost.base.y + (ghost.target.y - ghost.base.y) * progress) * scale - origin.y;
-          ctx.globalAlpha = ghost.alpha * (1 - progress);
-          draw(ghost.sprite, x, y);
-        }
-        ctx.globalAlpha = 1;
       }
       ctx.restore();
     }
@@ -582,7 +606,7 @@ export class CanvasMarkerSurface {
       const badge = this.painter.countBadge(entry.art);
       if (!badge) continue;
       const x = entry.x + badge.x;
-      const y = entry.y + badge.y + (entry.art.noFrame ? entry.motion.shift.value(now) : -16);
+      const y = entry.y + badge.y + markerBodyOffset(entry.art);
       if (intersects({ x, y, width: badge.width, height: badge.height }, view))
         yield { owner: entry, x: x + offset.x, y: y + offset.y, width: badge.width, height: badge.height };
     }
@@ -612,7 +636,12 @@ export class CanvasMarkerSurface {
     }
     const batch = this.batch!;
     batch.begin(this.canvas.width, this.canvas.height, this.renderRatio, candidates.length + 2 * this.active.size + this.ghosts.size, clip);
-    for (const entry of candidates) {
+    const origin = this.map.getPixelOrigin().add(this.canvasOffset ?? L.point(0, 0)), scale = this.map.getZoomScale(this.map.getZoom(), 0);
+    for (const entry of this.paintOrder(candidates)) {
+      if ('target' in entry) {
+        const { x, y, alpha } = this.ghostPose(entry, now, origin, scale);
+        batch.add(entry, entry.sprite, x, y, alpha); continue;
+      }
       if (!entry.visible) continue;
       this.painter.preload(entry.art.image); this.painter.preload(entry.art.subImage);
       if (!this.painter.isArtReady(entry.art)) continue;
@@ -624,7 +653,7 @@ export class CanvasMarkerSurface {
         const keys = entry.pulseKeys ??= [{}, {}, {}];
         if (parts.underlay) batch.add(keys[0], parts.underlay, entry.x, entry.y, 1);
         batch.add(keys[1], this.painter.pulse(entry.motion, now), entry.x,
-          entry.y + (entry.art.noFrame ? entry.motion.shift.target : -16), 1);
+          entry.y + markerBodyOffset(entry.art), 1);
         batch.add(keys[2], parts.overlay, entry.x, entry.y, 1);
       } else {
         if (entry.usingPulseLayers) this.releasePulse(entry);
@@ -632,12 +661,6 @@ export class CanvasMarkerSurface {
           : entry.sprite = this.painter.gpuSprite(entry.art, entry.motion, now));
         batch.add(entry, sprite, entry.x, entry.y, alpha);
       }
-    }
-    const origin = this.map.getPixelOrigin().add(this.canvasOffset ?? L.point(0, 0)), scale = this.map.getZoomScale(this.map.getZoom(), 0);
-    for (const ghost of this.ghosts.values()) {
-      const progress = ease((now - ghost.start) / clusterTiming.move, curves.presto);
-      batch.add(ghost, ghost.sprite, (ghost.base.x + (ghost.target.x - ghost.base.x) * progress) * scale - origin.x,
-        (ghost.base.y + (ghost.target.y - ghost.base.y) * progress) * scale - origin.y, ghost.alpha * (1 - progress));
     }
     batch.end();
   }
@@ -696,18 +719,21 @@ export class CanvasMarkerSurface {
     const target = event.target as Element | null;
     if (target?.nodeType === 1 && target.closest('.leaflet-control,button,input,select,textarea,a,[role="button"],.leaflet-marker-icon')) return undefined;
     const point = this.map.mouseEventToContainerPoint(event).add(this.viewportOffset);
+    const now = performance.now(), focused = this.keyboardTarget();
     let hit: Entry | undefined;
     for (const entry of this.query({ x: point.x, y: point.y, width: 0, height: 0 })) {
-      if (!entry.marker.options.interactive || getMarkerState(entry.marker).opacity === 0) continue;
-      const size = entry.art.noFrame ? 50 : 32;
-      const y = entry.y + (entry.art.noFrame ? entry.motion.shift.value(performance.now()) : -16);
-      const dx = point.x - entry.x, dy = point.y - y;
-      const badge = entry.art.progress === undefined ? undefined : this.painter.countBadge(entry.art);
-      const onBadge = badge && dx >= badge.x && dx <= badge.x + badge.width && dy >= badge.y && dy <= badge.y + badge.height;
-      const onRing = !!entry.art.progress && entry.art.progressShape === undefined
-        && Math.hypot(dx, dy) <= progressRadius(entry.art.noFrame) + 2;
-      if ((onBadge || onRing || Math.abs(dx) <= size / 2 && Math.abs(dy) <= size / 2)
-        && (!hit || compareEntries(entry, hit) > 0)) hit = entry;
+      if (!entry.visible || !entry.marker.options.interactive || getMarkerState(entry.marker).opacity <= 0
+        || (entry.reveal?.value(now) ?? 1) <= 0 || !this.painter.isArtReady(entry.art)) continue;
+      const dx = point.x - entry.x, dy = point.y - entry.y - markerBodyOffset(entry.art);
+      const radius = this.bodyRadius(entry.art);
+      const onBody = entry.art.noFrame ? Math.abs(dx) <= radius && Math.abs(dy) <= radius : Math.hypot(dx, dy) <= radius;
+      const onTip = !entry.art.noFrame && Math.abs(dx) <= 5 && dy >= 18 && dy <= 25;
+      const badge = this.painter.countBadge(entry.art), companion = this.painter.companionBounds(entry.art);
+      if (!onBody && !onTip && !(badge && contains(badge, dx, dy)) && !(companion && contains(companion, dx, dy))) continue;
+      // Keep the lifted marker while the pointer is over its unchanged hit area.
+      // On leaving it, select the next visually topmost marker in the same frame.
+      if (entry === this.hovered) return entry;
+      if (!hit || (entry === focused && hit !== focused) || (hit !== focused && compareEntries(entry, hit) > 0)) hit = entry;
     }
     return hit;
   }
@@ -720,17 +746,23 @@ export class CanvasMarkerSurface {
   private keyboardTarget(): Entry | undefined {
     return this.proxy === this.proxy.ownerDocument.activeElement ? this.focused : undefined;
   }
+  private bodyRadius(art: MarkerArt): number {
+    return art.noFrame ? 25 : art.progress ? progressRadius(false) + 1.5 : 18;
+  }
   private detailAnchor(entry: Entry): Rect {
-    // The tap summary may outlive its cluster while that cluster expands.
+    // A tap summary can outlive its cluster. At that point keep the anchor at
+    // the original icon and do not reserve space for untapped nearby members.
     const current = this.entries.has(entry.marker) && Number.isFinite(entry.x) && Number.isFinite(entry.y);
     const point = current ? L.point(entry.x, entry.y).subtract(this.viewportOffset)
       : this.map.latLngToContainerPoint(entry.latlng);
-    const badge = this.painter.countBadge(entry.art);
-    const radius = entry.art.noFrame ? 25 : progressRadius(false) + 2;
-    const shift = entry.art.noFrame ? entry.motion.shift.value(performance.now()) : -16;
-    // The companion marker is painted 36px right of the body and can be 40px wide.
-    const right = Math.max(radius, (badge?.x ?? 0) + (badge?.width ?? 0), entry.art.subImage ? 57 : 0);
-    return { x: point.x - radius, y: point.y + shift - radius, width: radius + right, height: 2 * radius };
+    const radius = this.bodyRadius(entry.art);
+    let left = -radius, top = -radius, right = radius, bottom = entry.art.noFrame ? radius : 25;
+    for (const part of [this.painter.countBadge(entry.art), current && this.painter.companionBounds(entry.art)]) {
+      if (!part) continue;
+      left = Math.min(left, part.x); top = Math.min(top, part.y);
+      right = Math.max(right, part.x + part.width); bottom = Math.max(bottom, part.y + part.height);
+    }
+    return { x: point.x + left, y: point.y + markerBodyOffset(entry.art) + top, width: right - left, height: bottom - top };
   }
   private positionDetail(): void {
     if (!this.detailTarget || !this.detail) return;
@@ -779,24 +811,25 @@ export class CanvasMarkerSurface {
   private pointerLeave = (): void => { this.pointer = undefined; this.setHovered(undefined); };
   private pointerDown = (event: PointerEvent): void => {
     if (!this.nativeTarget(event)) {
+      const touch = event.pointerType === 'touch';
+      if (touch) this.pointerLeave();
       if (this.detailTimer) this.showDetail();
-      this.pressed = { entry: this.hit(event), x: event.clientX, y: event.clientY, touch: event.pointerType === 'touch' };
+      this.pressed = { entry: this.hit(event), x: event.clientX, y: event.clientY, touch };
     }
   };
   private click = (event: MouseEvent): void => {
     if (this.nativeTarget(event)) return;
+    const pressed = this.pressed;
+    this.pressed = undefined;
     const entry = this.hit(event);
     if (!entry) return;
     // Canvas targets bypass Leaflet's DOM target search, including its drag guard.
-    if ((this.map as L.Map & { _draggableMoved(layer: L.Layer): boolean })._draggableMoved(entry.marker)) {
-      this.pressed = undefined; return;
-    }
-    if (this.pressed && (this.pressed.entry !== entry || Math.hypot(event.clientX - this.pressed.x, event.clientY - this.pressed.y) > 3)) return;
+    if ((this.map as L.Map & { _draggableMoved(layer: L.Layer): boolean })._draggableMoved(entry.marker)) return;
+    if (pressed && (pressed.entry !== entry || Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 3)) return;
     event.stopImmediatePropagation(); event.preventDefault();
-    const touch = this.pressed?.touch;
-    this.dispatch(entry, 'click', event); this.pressed = undefined;
+    this.dispatch(entry, 'click', event);
     // Expansion removes the representative. Keep its tapped summary briefly at the original location.
-    if (touch && entry.art.progress !== undefined) {
+    if (pressed?.touch && entry.art.progress !== undefined) {
       this.showDetail(entry);
       this.detailTimer = setTimeout(() => this.showDetail(), 1800);
     }
@@ -840,9 +873,11 @@ export class CanvasMarkerSurface {
     }
     const delta = ['ArrowRight', 'ArrowDown'].includes(event.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 0;
     if (!delta) return;
-    const entries = this.ordered.filter(entry => entry.marker.options.keyboard && entry.marker.options.interactive);
+    const entries = this.ordered.filter(entry => entry.marker.options.keyboard && entry.marker.options.interactive).sort(compareBase);
     if (!entries.length) return;
     event.preventDefault(); event.stopPropagation();
+    // Arrow navigation takes over from an idle pointer and keeps its own order.
+    this.pointerLeave();
     if (this.focused) this.changed.add(this.focused);
     this.focused = entries[(entries.indexOf(this.focused!) + delta + entries.length) % entries.length];
     this.refreshProxy(); this.showDetail(this.focused); this.changed.add(this.focused); this.request();
@@ -869,6 +904,7 @@ export class CanvasMarkerSurface {
     this.map.off('moveend', this.queueTrim); this.map.off('movestart', this.cancelTrim);
     const container = this.map.getContainer();
     container.removeEventListener('pointermove', this.pointerMove, true); container.removeEventListener('pointerleave', this.pointerLeave);
+    container.removeEventListener('pointercancel', this.pointerLeave);
     container.removeEventListener('pointerdown', this.pointerDown, true); container.removeEventListener('click', this.click, true); container.removeEventListener('dblclick', this.doubleClick, true);
     container.removeEventListener('contextmenu', this.contextMenu, true);
     this.proxy.removeEventListener('keydown', this.keyDown); this.proxy.removeEventListener('click', this.proxyClick);

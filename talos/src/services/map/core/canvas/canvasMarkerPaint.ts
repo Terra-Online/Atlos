@@ -29,10 +29,12 @@ const PROGRESS_TRACK_WIDTH = 2.7;
 const PROGRESS_FILL_WIDTH = 3;
 const FRAME_OUTLINE_RADIUS = 17;
 const FRAME_OUTLINE_WIDTH = 2;
+const COMPANION_X = 36, COMPANION_SIZE = 40;
 const PROGRESS_FRAME_GUTTER = 1.8;
 // Keep the open gauge separate from the continuous OEM marker outline.
 export const progressRadius = (noFrame: boolean) => noFrame ? 25
   : FRAME_OUTLINE_RADIUS + (INNER_PROGRESS_WIDTH + PROGRESS_FILL_WIDTH) / 2 + PROGRESS_FRAME_GUTTER;
+export const markerBodyOffset = (art: MarkerArt) => art.noFrame ? 0 : -16;
 const tierColors: Record<string, { background: string; text: string }> = {
   L1: { background: palette.l1, text: darkText },
   L2: { background: palette.l2, text: darkText },
@@ -153,7 +155,7 @@ export class MarkerPainter {
     const progress = art.progress ?? 0;
     ctx.save();
     ctx.imageSmoothingQuality = 'high';
-    ctx.translate(0, art.noFrame ? motion.shift.value(now) : -16);
+    ctx.translate(0, markerBodyOffset(art));
     if (layer === 'count') { this.paintCount(ctx, art); ctx.restore(); return; }
     if (!art.noFrame && layer !== 'overlay') {
       // Both official shadowed discs are retained, including their separate shadows.
@@ -201,7 +203,7 @@ export class MarkerPainter {
       ctx.fillStyle = accent(motion.border.value(now)); ctx.fill(); ctx.restore();
     }
     if (art.subImage) {
-      ctx.save(); ctx.translate(36, 0); ctx.globalAlpha *= motion.subAlpha.value(now);
+      ctx.save(); ctx.translate(COMPANION_X, 0); ctx.globalAlpha *= motion.subAlpha.value(now);
       const decoration = (url: string, size: number, scale: number, alpha: number) => {
         if (!alpha) return;
         ctx.save(); ctx.globalAlpha *= alpha;
@@ -210,8 +212,7 @@ export class MarkerPainter {
       decoration(this.selectedDecoration, 25, motion.selectedScale.value(now), motion.selectedDecoration.value(now));
       decoration(this.hoverDecoration, 30, motion.hoverScale.value(now), motion.hoverDecoration.value(now));
       if (state.offLayer) ctx.filter = 'grayscale(1)';
-      const size = 40 * motion.subScale.value(now);
-      this.image(ctx, art.subImage, -size / 2, -size / 2, size, size, true); ctx.restore();
+      this.image(ctx, art.subImage, -COMPANION_SIZE / 2, -COMPANION_SIZE / 2, COMPANION_SIZE, COMPANION_SIZE, true); ctx.restore();
     }
     if (art.tier) {
       ctx.save(); ctx.font = this.font;
@@ -228,6 +229,13 @@ export class MarkerPainter {
     if (layer !== 'body') this.paintCount(ctx, art);
     if (state.focus) { ctx.strokeStyle = '#f8f8f8'; ctx.lineWidth = 2; ctx.strokeRect(-size / 2 - 2, -size / 2 - 2, size + 4, size + 4); }
     ctx.restore();
+  }
+  companionBounds(art: MarkerArt) {
+    const image = art.subImage && this.assets.get(art.subImage)?.image;
+    if (!image || !image.naturalWidth || !image.naturalHeight || !this.isReady(art.subImage)) return;
+    const scale = COMPANION_SIZE / Math.max(image.naturalHeight, image.naturalWidth);
+    const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+    return { x: COMPANION_X - width / 2, y: -height / 2, width, height };
   }
   countBadge(art: MarkerArt) {
     if (!art.count) return;
@@ -326,7 +334,7 @@ export class MarkerPainter {
     const state = motion.state!;
     const badgeGauge = art.progressShape === 'badge' ? art.progress ?? 0 : '';
     const key = layer === 'underlay' ? `underlay|${motion.border.target}|${motion.background.target}|${+(art === PROGRESS_FRAME_ART)}`
-      : layer === 'count' ? `count|${art.count}|${+art.noFrame}|${badgeGauge}|${motion.shift.target}|${this.countFont}|${this.fontVersion}`
+      : layer === 'count' ? `count|${art.count}|${+art.noFrame}|${badgeGauge}|${this.countFont}|${this.fontVersion}`
         : `${layer}|${this.artKey(art)}|${motion.kind}|${+state.selected}${+state.checked}${+state.offLayer}${+state.hover}${+state.focus}|${layer === 'body' ? 0 : +state.disappearing}`;
     let sprite = this.sprites.get(key) ?? this.shared?.get(key)?.deref();
     if (sprite) return sprite;
