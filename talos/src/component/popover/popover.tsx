@@ -146,6 +146,7 @@ export default function PopoverTooltip({
     const plainText = typeof content === 'string' || typeof content === 'number' ? String(content) : undefined;
     const text = fontText ?? plainText ?? '';
     const needsFont = variant === 'text' || Boolean(text);
+    const controlledDismiss = visible !== undefined && onDismiss !== undefined;
     const child = children as ReactElement<TriggerProps>;
     const childRef = child.props.ref;
 
@@ -177,7 +178,7 @@ export default function PopoverTooltip({
             dispose(session);
             setMounted(false);
         };
-        if (immediate) {
+        if (immediate || session.view.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
             finish();
         } else if (session.closeTimer === undefined) {
             stopTracking(session);
@@ -202,8 +203,13 @@ export default function PopoverTooltip({
             return;
         }
         positionPopover(session);
-        trackPosition(session, () => { hide(true); onDismiss?.(); });
-    }, [hide, onDismiss]);
+        trackPosition(session, () => {
+            // Controlled owners close by changing visible, using the same exit
+            // path as a pointer leave. Event-driven tooltips retain immediate dismissal.
+            if (!controlledDismiss) hide(true);
+            onDismiss?.();
+        });
+    }, [controlledDismiss, hide, onDismiss]);
 
     const show = useCallback(() => {
         const session = sessionRef.current;

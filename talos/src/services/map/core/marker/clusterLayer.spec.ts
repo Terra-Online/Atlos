@@ -13,9 +13,9 @@ import { SceneIcon, getMarkerState, setMarkerState } from '../canvas/markerModel
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import * as records from '@/store/userRecord';
 
-const cleanup: (() => void)[] = [];
-afterEach(() => {
-  for (const run of cleanup.splice(0)) run();
+const cleanup: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const run of cleanup.splice(0)) await run();
   vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
 });
 
@@ -59,11 +59,15 @@ function fixture() {
   return { layer, add, visible, map, flush, markers, parents };
 }
 
-it('dims a cluster only when all its visible members are checked and follows progress changes at the current zoom', () => {
+it('dims a cluster only when all its visible members are checked and follows progress changes at the current zoom', async () => {
+  vi.useFakeTimers();
   const popover = installPopover();
   const { map, host } = mapFixture();
   const layer = new MarkerLayer(map);
-  cleanup.push(() => { layer.destroy(); map.remove(); host.remove(); popover.restore(); });
+  cleanup.push(async () => {
+    await act(async () => { layer.destroy(); map.remove(); host.remove(); await Promise.resolve(); });
+    popover.restore();
+  });
   const progress = vi.spyOn(records, 'getActivePoints').mockReturnValue([]);
   const updateProgress = (ids: string[]) => {
     progress.mockReturnValue(ids);
@@ -101,6 +105,9 @@ it('dims a cluster only when all its visible members are checked and follows pro
   expect(detail()).toBe('5 total, 2 left');
   expect(proxy.getAttribute('aria-label')).toContain('5 total, 2 left');
   act(() => proxy.blur());
+  expect(host.querySelector('[role=tooltip]')?.hasAttribute('inert')).toBe(true);
+  expect(detail()).toBe('5 total, 2 left');
+  await act(() => vi.advanceTimersByTimeAsync(120));
   expect(detail()).toBeUndefined();
   updateProgress(ids);
   expect(getMarkerState(displayedCluster()).checked).toBe(true);

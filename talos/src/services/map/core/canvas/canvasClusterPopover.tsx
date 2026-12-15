@@ -14,6 +14,7 @@ export class CanvasClusterPopover {
     private root?: Root;
     private text = '';
     private anchor?: Anchor;
+    private visible = false;
 
     constructor(private container: HTMLElement, private onDismiss: () => void) {}
 
@@ -24,18 +25,20 @@ export class CanvasClusterPopover {
             this.container.append(this.host);
             this.root = createRoot(this.host);
         }
-        if (text !== this.text) this.anchor = undefined;
+        const prev = this.anchor;
+        if (this.visible && text === this.text && prev && prev.x === anchor.x && prev.y === anchor.y &&
+            prev.width === anchor.width && prev.height === anchor.height) return;
         this.text = text;
-        this.move(anchor);
+        this.anchor = anchor;
+        this.visible = true;
+        this.render();
     }
 
-    move(anchor: Anchor): void {
-        const prev = this.anchor;
-        if (!this.text || (prev && prev.x === anchor.x && prev.y === anchor.y &&
-            prev.width === anchor.width && prev.height === anchor.height)) return;
-        this.anchor = anchor;
+    private render(): void {
+        const anchor = this.anchor;
+        if (!anchor) return;
         this.root?.render(
-            <PopoverTooltip content={this.text} visible placement="right" flip gap={8} wrap onDismiss={this.onDismiss}>
+            <PopoverTooltip content={this.text} visible={this.visible} placement="right" flip gap={8} wrap onDismiss={this.onDismiss}>
                 <span aria-hidden="true" style={{
                     position: 'absolute', left: anchor.x, top: anchor.y,
                     width: anchor.width, height: anchor.height,
@@ -45,9 +48,10 @@ export class CanvasClusterPopover {
     }
 
     hide(): void {
-        if (this.text) this.root?.render(null);
-        this.text = '';
-        this.anchor = undefined;
+        if (!this.visible) return;
+        this.visible = false;
+        // Keep the shared popover and its last anchor mounted through its own exit.
+        this.render();
     }
 
     dispose(): void {
@@ -56,6 +60,7 @@ export class CanvasClusterPopover {
         this.host = undefined;
         this.text = '';
         this.anchor = undefined;
+        this.visible = false;
         // Leaflet can unload during the parent React tree's cleanup.
         queueMicrotask(() => { root?.unmount(); host?.remove(); });
     }

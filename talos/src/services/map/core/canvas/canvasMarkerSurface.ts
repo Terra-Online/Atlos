@@ -681,6 +681,8 @@ export class CanvasMarkerSurface {
     for (const ghost of this.ghosts.values()) this.batch?.release(ghost);
     this.ghosts.clear();
     this.pressed = undefined; this.setHovered(undefined); this.showDetail();
+    // A region replacement destroys the old anchor; no tooltip should fade over the new map.
+    this.detail?.dispose(); this.detail = undefined;
     this.backdrops?.clear();
     // Retire the previous region before its coordinate space changes.
     // GPU composition also presents into a 2D output. Clearing it directly is

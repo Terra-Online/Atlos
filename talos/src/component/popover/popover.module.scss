@@ -53,6 +53,12 @@
         opacity: 0;
         transition: opacity .12s $moderato-curve;
     }
+
+    @media (prefers-reduced-motion: reduce) {
+        &:popover-open, &.popoverClose {
+            transition: none;
+        }
+    }
 }
 
 :global(.app[data-map-renderer='layers']) .popoverTooltip {
