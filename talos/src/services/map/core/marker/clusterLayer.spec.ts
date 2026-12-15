@@ -103,6 +103,11 @@ it('dims a cluster only when all its visible members are checked and follows pro
   expect(getMarkerState(displayedCluster()).checked).toBe(false);
   expect(displayedCluster().getIcon()).toMatchObject({ art: { count: '5', progress: 0.6, progressShape: 'diamond' } });
   expect(detail()).toBe('5 total, 2 left');
+  const anchor = host.querySelector('[role=tooltip]')?.previousElementSibling as HTMLElement;
+  const x = map.latLngToContainerPoint(displayedCluster().getLatLng()).x;
+  // Start at the real diamond, then union the pill to x=+24; not the transparent 50px box.
+  expect(parseFloat(anchor.style.left)).toBeCloseTo(x - 17);
+  expect(anchor.style.width).toBe('41px');
   expect(proxy.getAttribute('aria-label')).toContain('5 total, 2 left');
   act(() => proxy.blur());
   expect(host.querySelector('[role=tooltip]')?.hasAttribute('inert')).toBe(true);

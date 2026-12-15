@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
-import { MarkerPainter, markerBodyOffset, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
+import { MarkerPainter, diamondProgressExtent, markerBodyOffset, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { BadgeBackdrops, type BadgeBackdropPosition } from './canvasBadgeBackdrops';
 import { CanvasClusterPopover, compactClusterBounds } from './canvasClusterPopover';
 import { DESKTOP_HIT_PADDING, TOUCH_HIT_PADDING, markerHitDistance } from './canvasMarkerHit';
@@ -858,7 +858,13 @@ export class CanvasMarkerSurface {
       : this.map.latLngToContainerPoint(entry.latlng);
     const radius = this.bodyRadius(entry.art);
     const icon = entry.marker.options.icon;
-    const body = entry.art.progressShape === 'badge' && icon instanceof SceneIcon ? compactClusterBounds(icon.label) : undefined;
+    let body = entry.art.progressShape === 'badge' && icon instanceof SceneIcon ? compactClusterBounds(icon.label) : undefined;
+    if (entry.art.progressShape === 'diamond') {
+      // All five chests share the 33px visible diamond inside the 50px sprite.
+      const rail = entry.art.progress ? diamondProgressExtent(50) : 0;
+      const start = Math.max(17, rail), end = Math.max(16, rail);
+      body = { x: -start, y: -start, width: start + end, height: start + 16 };
+    }
     let left = body?.x ?? -radius, top = body?.y ?? -radius;
     let right = body ? body.x + body.width : radius, bottom = body ? body.y + body.height : entry.art.noFrame ? radius : 25;
     for (const part of [this.painter.countBadge(entry.art), current && this.painter.companionBounds(entry.art)]) {
@@ -873,7 +879,7 @@ export class CanvasMarkerSurface {
     const anchor = this.detailAnchor(this.detailTarget);
     const size = this.map.getSize();
     if (intersects(anchor, { x: 0, y: 0, width: size.x, height: size.y }))
-      this.detail.show(this.detailTarget, this.detailText, anchor, this.detailTarget.art.progressShape === 'badge');
+      this.detail.show(this.detailTarget, this.detailText, anchor, this.detailTarget.art.progressShape !== undefined);
     else this.detail.hide();
   }
   private showDetail(entry?: Entry): void {

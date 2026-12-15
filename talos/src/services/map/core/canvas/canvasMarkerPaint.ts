@@ -28,6 +28,7 @@ const PROGRESS_SWEEP = 250 * Math.PI / 180;
 const INNER_PROGRESS_WIDTH = 2.1;
 const PROGRESS_TRACK_WIDTH = 2.7;
 const PROGRESS_FILL_WIDTH = 3;
+const CRATE_ART_SIZE = 84, CRATE_PROGRESS_RADIUS = 26;
 const FRAME_OUTLINE_RADIUS = 17;
 const FRAME_OUTLINE_WIDTH = 2;
 const COMPANION_X = 36, COMPANION_SIZE = 40;
@@ -37,6 +38,8 @@ export const progressRadius = (noFrame: boolean) => noFrame ? 25
   : FRAME_OUTLINE_RADIUS + (INNER_PROGRESS_WIDTH + PROGRESS_FILL_WIDTH) / 2 + PROGRESS_FRAME_GUTTER;
 export const markerFrameRadius = (progress: boolean) => progress
   ? progressRadius(false) + PROGRESS_FILL_WIDTH / 2 : FRAME_OUTLINE_RADIUS + FRAME_OUTLINE_WIDTH / 2;
+// The chest gauge is drawn on the shoulders and top of the diamond.
+export const diamondProgressExtent = (size: number) => CRATE_PROGRESS_RADIUS * size / CRATE_ART_SIZE + PROGRESS_FILL_WIDTH / 2;
 export const markerBodyOffset = (art: MarkerArt) => art.noFrame ? 0 : -16;
 const tierColors: Record<string, { background: string; text: string }> = {
   L1: { background: palette.l1, text: darkText },
@@ -291,7 +294,7 @@ export class MarkerPainter {
   private paintDiamondProgress(ctx: CanvasRenderingContext2D, size: number, progress: number): void {
     ctx.save();
     // The five crate icons share the same diamond in their 84px artwork.
-    const scale = size / 84;
+    const scale = size / CRATE_ART_SIZE;
     ctx.scale(scale, scale);
     ctx.translate(-42, -42);
     // The chest and its class emblem sit in front of the diamond.
@@ -304,7 +307,7 @@ export class MarkerPainter {
     ctx.rect(34, 46, 16, 19);
     ctx.clip('evenodd');
 
-    const radius = 26;
+    const radius = CRATE_PROGRESS_RADIUS;
     // End on the lower sides, before the bottom tip. Both caps and their
     // shadows keep a visible opening even with a full progress stroke.
     const gap = 10;
