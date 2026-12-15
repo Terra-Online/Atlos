@@ -9,6 +9,7 @@ interface Position {
     placement?: 'top' | 'bottom' | 'left' | 'right';
     gap?: number;
     flip?: boolean;
+    flipGap?: number;
     /** Screen-space inset from fixed UI that overlaps the tooltip's vertical range. */
     horizontalBounds?: (top: number, bottom: number) => { left: number; right: number };
 }
@@ -44,7 +45,7 @@ const VIEWPORT_MARGIN = 4;
 const CLOSE_TRANSITION_MS = 120;
 
 function positionPopover({ anchor, element, view, position }: Session) {
-    const { anchor: anchorMode, placement = 'right', gap = 12, flip = false, horizontalBounds } = position;
+    const { anchor: anchorMode, placement = 'right', gap = 12, flip = false, flipGap = gap, horizontalBounds } = position;
     const target = (anchorMode === 'first-line' && anchor.getClientRects()[0]) || anchor.getBoundingClientRect();
     const horizontal = flip && (placement === 'left' || placement === 'right');
     if (horizontal && element.style.maxWidth) element.style.maxWidth = '';
@@ -60,8 +61,8 @@ function positionPopover({ anchor, element, view, position }: Session) {
                 leftEdge = Math.max(leftEdge, bounds.left + VIEWPORT_MARGIN);
                 rightEdge = Math.min(rightEdge, bounds.right - VIEWPORT_MARGIN);
             }
-            const before = target.left - gap - leftEdge;
-            const after = rightEdge - target.right - gap;
+            const before = target.left - (placement === 'left' ? gap : flipGap) - leftEdge;
+            const after = rightEdge - target.right - (placement === 'right' ? gap : flipGap);
             side = placement;
             if (side === 'right' && after < preferredWidth && before > after) side = 'left';
             else if (side === 'left' && before < preferredWidth && after > before) side = 'right';
@@ -81,9 +82,10 @@ function positionPopover({ anchor, element, view, position }: Session) {
     }
     let left = target.left + (target.width - width) / 2;
     let top = target.top + (target.height - height) / 2;
+    const sideGap = side === placement ? gap : flipGap;
     switch (side) {
-        case 'left': left = target.left - width - gap; break;
-        case 'right': left = target.right + gap; break;
+        case 'left': left = target.left - width - sideGap; break;
+        case 'right': left = target.right + sideGap; break;
         case 'top': top = target.top - height - gap; break;
         case 'bottom': top = target.bottom + gap; break;
     }
@@ -149,6 +151,7 @@ export default function PopoverTooltip({
     placement,
     gap,
     flip,
+    flipGap,
     horizontalBounds,
     disabled = false,
     visible,
@@ -276,7 +279,7 @@ export default function PopoverTooltip({
             if (!wasOpen) hide(true);
         }
 
-        const position = { anchor, placement, gap, flip, horizontalBounds };
+        const position = { anchor, placement, gap, flip, flipGap, horizontalBounds };
         if (!session) {
             if (!pendingOpen.current) return;
             pendingOpen.current = false;
@@ -297,7 +300,7 @@ export default function PopoverTooltip({
             session.text = text;
             if (session.stopTracking) schedulePosition(session);
         }
-    }, [anchor, children, content, enabled, flip, gap, hide, horizontalBounds, mounted, needsFont, open, placement, text]);
+    }, [anchor, children, content, enabled, flip, flipGap, gap, hide, horizontalBounds, mounted, needsFont, open, placement, text]);
 
     if (!enabled) return children;
 

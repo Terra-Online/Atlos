@@ -51,7 +51,7 @@ it('lets the shared popover close and reuses the same marker if the pointer come
     expect(host.querySelector('[role="tooltip"]')).toBeNull();
 });
 
-it('prefers the left with a four-pixel gap and flips only when the left side is too narrow', async () => {
+it('uses an eight-pixel gap on the left and four pixels when it flips right', async () => {
     act(() => preview.show(markerOwner, '3 total, 2 left', { ...anchor, x: 320 }));
     const tooltip = host.querySelector<HTMLElement>('[role="tooltip"]')!;
     const marker = host.querySelector('[aria-hidden="true"]')!;
@@ -59,7 +59,7 @@ it('prefers the left with a four-pixel gap and flips only when the left side is 
     setRect(tooltip, 0, 0, 100, 28);
     act(() => { window.dispatchEvent(new Event('resize')); });
     await act(() => vi.advanceTimersToNextFrame());
-    expect(tooltip.style.left).toBe('216px');
+    expect(tooltip.style.left).toBe('212px');
 
     setRect(marker, 16, 100, 36, 40);
     act(() => { window.dispatchEvent(new Event('resize')); });
@@ -87,7 +87,7 @@ it('stays on the visible map when the left sidebar or toolbar would cover the po
     setRect(marker, 620, 270, 36, 36);
     act(() => { window.dispatchEvent(new Event('resize')); });
     await act(() => vi.advanceTimersToNextFrame());
-    expect(tooltip.style.left).toBe('520px');
+    expect(tooltip.style.left).toBe('516px');
 });
 
 it('keeps the old anchor and text through exit, then shows only the newest marker', async () => {
