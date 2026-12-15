@@ -29,7 +29,7 @@ vi.mock('@/services/routing', () => ({
 }));
 vi.mock('@/data/marker', () => ({ findMarkerById: startup.point, loadRegionMarkers: startup.markers, MARKER_TYPE_DICT: { tp_point: {} } }));
 vi.mock('@/services/map/preload', () => ({ preloadMapTiles: startup.tiles }));
-vi.mock('@/data/map', () => ({ SUBREGION_DICT: { WL_11: { bounds: [[0, 0], [64, 128]] } }, REGION_DICT: {
+vi.mock('@/data/map', () => ({ SUBREGION_DICT: { VL_5: { name: 'OP' }, WL_11: { name: 'OD', bounds: [[0, 0], [64, 128]] } }, REGION_DICT: {
     Valley_4: { initialZoom: 2, subregions: ['VL_5'] },
     Wuling: { coordZoom: 2, initialZoom: 2, subregions: ['WL_11'] },
 } }));
@@ -178,7 +178,7 @@ it('opens a region-only home link in the planar map even when the target remembe
     localStorage.setItem('atlos-layer-storage', JSON.stringify({
         state: { regionViews: { Wuling: 'layers' }, layerModes: { Wuling: 'dial' } }, version: 0,
     }));
-    window.history.replaceState(null, '', '/?r=WL&s=WL_11');
+    window.history.replaceState(null, '', '/?r=WL&s=OD');
     await bootstrap();
     expect(startup.render.mock.calls[0]?.[0].props.initialLayerScope).toBeUndefined();
     expect(window.location.pathname + window.location.search).toBe('/');
@@ -256,7 +256,7 @@ it('restores a remembered satellite scope without queuing subregion navigation',
 });
 
 it('queues subregion navigation for an explicit satellite destination', async () => {
-    window.history.replaceState(null, '', '/satellite/?s=WL_11');
+    window.history.replaceState(null, '', '/satellite/?s=OD');
     await bootstrap();
     const { default: useRegion } = await import('@/store/region');
     expect(useRegion.getState()).toMatchObject({

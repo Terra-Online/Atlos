@@ -8,7 +8,7 @@ beforeEach(() => useLayerStore.setState({ satellite: false, currentLayer: 'B2' }
 it('uses the requested standard view and region when returning from the layered preview', () => {
     useLayerStore.setState({ satellite: true });
     useRegion.setState({ currentRegionKey: 'Wuling', currentSubregionKey: 'WL_11' });
-    applyMapEntry({ hostname: 'opendfieldmap.org', pathname: '/', search: '?view=map&r=VL&s=VL_5' });
+    applyMapEntry({ hostname: 'opendfieldmap.org', pathname: '/', search: '?view=map&r=VL&s=OP' });
     expect(useLayerStore.getState()).toMatchObject({ satellite: false, currentLayer: 'M' });
     expect(useRegion.getState()).toMatchObject({
         currentRegionKey: 'Valley_4', currentSubregionKey: 'VL_5', subregionSwitchRequest: 'VL_5',
@@ -16,7 +16,7 @@ it('uses the requested standard view and region when returning from the layered 
 });
 
 it('uses the requested satellite view and discards a subregion from another region', () => {
-    applyMapEntry({ hostname: 'opendfieldmap.org', pathname: '/', search: '?view=satellite&r=VL&s=WL_11' });
+    applyMapEntry({ hostname: 'opendfieldmap.org', pathname: '/', search: '?view=satellite&r=VL&s=OD' });
     expect(useLayerStore.getState()).toMatchObject({ satellite: true, currentLayer: 'M' });
     expect(useRegion.getState()).toMatchObject({ currentRegionKey: 'Valley_4', currentSubregionKey: null });
 });

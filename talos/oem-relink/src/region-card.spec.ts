@@ -42,11 +42,11 @@ const catalogs: RegionCatalogs = {
         description: 'Interactive map of Wuling.',
         image: 'region-WL.jpg',
         subregions: [{
-            id: 'WL_11',
+            id: 'OD',
             name: 'Old Dam',
             title: 'Old Dam - Wuling - Open Endfield Map',
             description: 'Old Dam in Wuling.',
-            image: 'sub-WL_11.jpg',
+            image: 'sub-OD.jpg',
         }],
     }, {
         code: 'VL',
@@ -65,11 +65,11 @@ const catalogs: RegionCatalogs = {
         description: '武陵的终末地互动地图。',
         image: 'region-WL.jpg',
         subregions: [{
-            id: 'WL_11',
+            id: 'OD',
             name: '旧坝',
             title: '旧坝-武陵｜终末地地图集',
             description: '武陵的旧坝。',
-            image: 'sub-WL_11.jpg',
+            image: 'sub-OD.jpg',
         }],
     }],
 };
@@ -95,7 +95,7 @@ const shell = `<!doctype html>
 
 describe('region share cards', () => {
     it('keeps Beta region metadata image-free even on a Pages preview hostname', () => {
-        const url = new URL('https://preview.example.pages.dev/?r=WL&s=WL_11');
+        const url = new URL('https://preview.example.pages.dev/?r=WL&s=OD');
         const card = resolveShareCard(url, catalogs)!;
         const html = applyRegionRewrite(shell, shareRewrite(url, card, 'beta'));
         expect(html).toContain('<title data-region-meta="">Old Dam - Wuling - Open Endfield Map</title>');
@@ -105,10 +105,10 @@ describe('region share cards', () => {
     });
 
     it('rewrites homepage, satellite, and layer requests that carry a region', () => {
-        for (const path of ['/?r=WL&s=WL_11', '/satellite/?r=WL', '/layer/?s=WL_11']) {
+        for (const path of ['/?r=WL&s=OD', '/satellite/?r=WL', '/layer/?s=OD']) {
             const url = new URL(path, 'https://opendfieldmap.org');
             const card = resolveShareCard(url, catalogs);
-            expect(card?.title).toContain(path.includes('WL_11') || path.includes('s=WL_11') ? 'Old Dam' : 'Wuling');
+            expect(card?.title).toContain(path.includes('s=OD') ? 'Old Dam' : 'Wuling');
             expect(card?.canonicalPath).toBeNull();
         }
         expect(resolveShareCard(new URL('https://opendfieldmap.org/'), catalogs)).toBeNull();
@@ -118,7 +118,7 @@ describe('region share cards', () => {
     });
 
     it('keeps a mismatched subregion on the requested region', () => {
-        const card = resolveShareCard(new URL('https://opendfieldmap.org/?r=VL&s=WL_11'), catalogs);
+        const card = resolveShareCard(new URL('https://opendfieldmap.org/?r=VL&s=OD'), catalogs);
         expect(card).toMatchObject({ kind: 'region', code: 'VL', imageFile: 'region-VL.jpg' });
     });
 
@@ -129,8 +129,8 @@ describe('region share cards', () => {
         expect(buildSeoOgImageUrl(url.origin, card!.imageFile)).toBe(
             'https://cdn.opendfieldmap.cn/_dev/endfield/atlos/seo/og/oss/region-WL.jpg',
         );
-        expect(buildSeoOgImageUrl('https://beta.opendfieldmap.org', 'sub-WL_11.jpg')).toBe(
-            'https://cdn.opendfieldmap.org/_beta/endfield/atlos/seo/og/r2/sub-WL_11.jpg',
+        expect(buildSeoOgImageUrl('https://beta.opendfieldmap.org', 'sub-OD.jpg')).toBe(
+            'https://cdn.opendfieldmap.org/_beta/endfield/atlos/seo/og/r2/sub-OD.jpg',
         );
         expect(buildSeoOgImageUrl('https://satellite.opendfieldmap.org', 'region-WL.jpg')).toBe(
             'https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/region-WL.jpg',
@@ -138,18 +138,18 @@ describe('region share cards', () => {
     });
 
     it('writes the region card into the first HTML response and marks the query URL noindex', () => {
-        const url = new URL('https://opendfieldmap.org/?r=WL&s=WL_11');
+        const url = new URL('https://opendfieldmap.org/?r=WL&s=OD');
         const card = resolveShareCard(url, catalogs);
         const html = applyRegionRewrite(shell, shareRewrite(url, card!));
         expect(html).toContain('<title data-region-meta="">Old Dam - Wuling - Open Endfield Map</title>');
         expect(html).toContain('name="description" content="Old Dam in Wuling."');
         expect(html).toContain('property="og:title" content="Old Dam - Wuling - Open Endfield Map"');
         expect(html).toContain('property="og:description" content="Old Dam in Wuling."');
-        expect(html).toContain('property="og:url" content="https://opendfieldmap.org/?r=WL&amp;s=WL_11"');
-        expect(html).toContain('property="og:image" content="https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/sub-WL_11.jpg"');
+        expect(html).toContain('property="og:url" content="https://opendfieldmap.org/?r=WL&amp;s=OD"');
+        expect(html).toContain('property="og:image" content="https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/sub-OD.jpg"');
         expect(html).toContain('property="og:image:width" content="1200"');
         expect(html).toContain('property="og:image:height" content="630"');
-        expect(html).toContain('name="twitter:image" content="https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/sub-WL_11.jpg"');
+        expect(html).toContain('name="twitter:image" content="https://cdn.opendfieldmap.org/_dev/endfield/atlos/seo/og/r2/sub-OD.jpg"');
         expect(html).toContain('name="robots" content="noindex, follow"');
         expect(html).toContain('rel="canonical" href="https://opendfieldmap.org/"');
         expect(html).not.toContain('og_preview.jpg');
@@ -160,13 +160,15 @@ describe('region share cards', () => {
         const home = new URL('https://opendfieldmap.org/?r=WL');
         const pages = ['VL', 'WL'];
         expect(planRegionRequest(home, catalogs, pages).redirect).toBe('https://opendfieldmap.org/r/WL/');
-        const dirty = new URL('https://opendfieldmap.org/?r=WL&s=WL_11');
+        const dirty = new URL('https://opendfieldmap.org/?r=WL&s=OD');
         const planned = planRegionRequest(dirty, catalogs, pages);
         expect(planned.redirect).toBeNull();
         expect(planned.card).toMatchObject({ kind: 'subregion', canonicalPath: '/r/WL/' });
-        const published = [...pages, 'WL_11'];
-        expect(planRegionRequest(dirty, catalogs, published).card?.canonicalPath).toBe('/r/WL_11/');
-        expect(planRegionRequest(new URL('https://opendfieldmap.org/r/WL_11/'), catalogs, published))
+        const published = [...pages, 'WL/OD'];
+        expect(planRegionRequest(new URL('https://opendfieldmap.org/r/WL_11/'), catalogs, published).notFound).toBe(true);
+        expect(resolveShareCard(new URL('https://opendfieldmap.org/?s=WL_11'), catalogs)).toBeNull();
+        expect(planRegionRequest(dirty, catalogs, published).card?.canonicalPath).toBe('/r/WL/OD/');
+        expect(planRegionRequest(new URL('https://opendfieldmap.org/r/WL/OD/'), catalogs, published))
             .toEqual({ redirect: null, notFound: false, card: null });
         const html = applyRegionRewrite(shell, shareRewrite(dirty, planned.card!));
         expect(html).toContain('rel="canonical" href="https://opendfieldmap.org/r/WL/"');

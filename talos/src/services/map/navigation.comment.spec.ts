@@ -8,7 +8,7 @@ vi.mock('@/data/marker', () => ({
     MARKER_TYPE_DICT: { test: { key: 'test', category: { main: 'poi', sub: 'collection' } } },
     findMarkerById: vi.fn(() => Promise.resolve({ id: '1', type: 'test', subregId: 'sub', pos: [1, 2] })),
 }));
-vi.mock('@/data/map', () => ({ REGION_DICT: { Valley_4: { subregions: ['sub'] } } }));
+vi.mock('@/data/map', () => ({ SUBREGION_DICT: { sub: { name: 'HB' } }, REGION_DICT: { Valley_4: { subregions: ['sub'] } } }));
 vi.mock('@/store/region', () => ({
     default: { getState: () => ({
         currentRegionKey: 'Valley_4',

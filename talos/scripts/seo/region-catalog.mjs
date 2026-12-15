@@ -11,11 +11,10 @@ export const coverModes = ['main', 'layer', 'satellite'];
 export const coverFilename = (mode, image) => mode === 'main' ? image : `${mode}-${image}`;
 
 // Existing shared artwork remains a fallback until the corresponding mode is supplied.
-export async function readCover(mode, image) {
+export async function readCover(mode, image, parent) {
   const directory = path.resolve(ROOT, '../seo-og/regions');
   const candidates = [path.join(directory, mode, image), path.join(directory, image)];
-  const parent = image.match(/^sub-([A-Z]{2})_\d+\.jpg$/)?.[1];
-  if (parent) candidates.push(path.join(directory, mode, `region-${parent}.jpg`));
+  if (image.startsWith('sub-')) candidates.push(path.join(directory, mode, `region-${parent}.jpg`));
   for (const file of candidates) {
     try {
       return await readFile(file);
@@ -94,13 +93,16 @@ async function loadAreas() {
 }
 
 function buildLocale(locale, bundle, fallback, regionMap, areas, names) {
+  const used = new Set();
   return REGION_CODES.map(([code, key]) => {
     const region = regionMap[key];
     const name = regionDisplayName(bundle, fallback, code);
     if (!name) throw new Error(`Missing ${locale} name for region ${code}`);
     const text = copyFor(locale, name, '');
     const subregions = (region?.subregions ?? []).map((id) => {
-      const subKey = areas.get(id)?.name;
+      const subKey = areas.get(id)?.name ?? (flatSubregion(bundle, code) ? code : null);
+      if (!subKey || !/^[A-Z]{2}$/.test(subKey) || used.has(subKey)) throw new Error(`Invalid or duplicate area code for ${id}`);
+      used.add(subKey);
       // Dijiang has a single area with the same name as its parent. The flat
       // locale entry uses an English label even in the Chinese source.
       const subName = code === 'DJ' ? name : subregionDisplayName(bundle, fallback, code, subKey);
@@ -110,11 +112,11 @@ function buildLocale(locale, bundle, fallback, regionMap, areas, names) {
         : { title: `${name} Interior - ${SITE_NAME.en}`, description: 'Locate the bridge, central ring, living quarters and collection points aboard OMV Dijiang.' })
         : copyFor(locale, subName, name);
       const entry = {
-        id,
+        id: subKey,
         name: subName,
         title: subText.title,
         description: subText.description,
-        image: `sub-${id}.jpg`,
+        image: `sub-${subKey}.jpg`,
       };
       const jaName = names?.sub.get(id);
       if (jaName) entry.jaName = jaName;
@@ -171,7 +173,7 @@ export async function buildRegionCatalogs() {
           if (mode === 'satellite' && !satellite.regions[region.key]) continue;
           const file = coverFilename(mode, image);
           if (!versions.has(file)) {
-            const cover = await readCover(mode, image);
+            const cover = await readCover(mode, image, region.code);
             versions.set(file, cover ? `?v=${jpegDigest(cover).slice(0, 12)}` : '');
           }
           const url = file + versions.get(file);
@@ -214,6 +216,7 @@ function japaneseNameIndex(ja, regionMap, areas) {
 // the same midpoint as the in-app subregion camera; the rest use the region.
 export function overviewPlacements(catalog, regionMap, areas) {
   const placements = [];
+  const boundsByCode = new Map(Array.from(areas.values(), (area) => [area.name, area.bounds]));
   for (const region of catalog) {
     const mapRegion = regionMap[region.key];
     const regionCenter = [mapRegion.initialCenter.lat, mapRegion.initialCenter.lng];
@@ -224,9 +227,10 @@ export function overviewPlacements(catalog, regionMap, areas) {
       image: region.image,
     });
     for (const sub of region.subregions) {
-      const bounds = areas.get(sub.id)?.bounds;
+      const bounds = boundsByCode.get(sub.id);
       placements.push({
         id: `sub-${sub.id}`,
+        parent: region.code,
         regionKey: region.key,
         center: bounds ? boundsCenter(mapRegion, bounds) : regionCenter,
         image: sub.image,

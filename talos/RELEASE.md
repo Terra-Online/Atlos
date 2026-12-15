@@ -193,8 +193,8 @@ the transport scripts. Worker commands never publish a site; builds never
 publish a Worker.
 
 Place finished bilingual 1200×630 JPEGs under `../seo-og/regions/{main,layer,satellite}/`.
-Each directory takes four regional and twenty area covers, such as
-`region-VL.jpg` and `sub-WL_11.jpg`. Both targets copy the same artwork unchanged.
+Use four region covers and eighteen area covers per mode. Dijiang and Etchspace reuse their region covers for their single areas. Examples include
+`region-VL.jpg` and `sub-OD.jpg`. Both targets copy the same artwork unchanged.
 The build checks the mode-specific file, a legacy shared file directly under
 `regions/`, and then the parent region's cover in the same mode for an area.
 Missing artwork gets a localized map crop. Satellite links without satellite
@@ -315,8 +315,8 @@ transport implementations remain directly callable for focused maintenance.
 ## Region share links
 
 Production publishes four regions and twenty areas at stable paths such as
-`/r/WL/` and `/r/WL_11/`. Each page has a self-canonical link and appears
-once in the sitemap. Parameterized views such as `/layer/?r=WL&s=WL_11`
+`/r/WL/` and `/r/WL/OD/`. Each page has a self-canonical link and appears
+once in the sitemap. Parameterized views such as `/layer/?r=WL&s=OD`
 carry their own preview and canonicalize to the corresponding map page.
 The standard sitemap has 26 URLs including the homepage and Intel.
 

@@ -19,7 +19,7 @@ test('sitemap lists the homepage, intel archive, four regions and twenty real su
     const locs = [...xml.matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
     assert.equal(locs.length, 26);
     assert.equal(new Set(locs).size, 26);
-    for (const route of ['/', '/intel/', '/r/VL/', '/r/WL/', '/r/DJ/', '/r/ES/', '/r/WL_11/']) {
+    for (const route of ['/', '/intel/', '/r/VL/', '/r/WL/', '/r/DJ/', '/r/ES/', '/r/WL/OD/', '/r/WL/WL/', '/r/VL/HB/']) {
         assert.ok(locs.includes(siteUrl + route));
     }
     for (const url of locs.slice(2)) {

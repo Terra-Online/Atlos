@@ -36,7 +36,7 @@ function summary(region, regions, siteUrl, includeIntel) {
     : '';
   const areas = region.subregions.map((sub) => {
     const japanese = alternate(sub, 'span');
-    return `<li><a href="${regionPagePath(sub.id)}">${html(sub.name)}</a>${japanese ? ` (${japanese})` : ''}</li>`;
+    return `<li><a href="${regionPagePath(`${region.code}/${sub.id}`)}">${html(sub.name)}</a>${japanese ? ` (${japanese})` : ''}</li>`;
   }).join('');
   const siblings = regions
     .filter((entry) => !entry.parent && entry.code !== (region.parent?.code ?? region.code))
@@ -84,7 +84,7 @@ export async function writeRegionPages(outDir, regions, options) {
   // The source template is not a built document. Wait for the Vite shell.
   if (!shell || shell.includes('<%')) return [];
   const pages = regions.flatMap((parent) => [parent, ...parent.subregions.map((sub) => ({
-    ...sub, code: sub.id, parent, subregions: [],
+    ...sub, code: `${parent.code}/${sub.id}`, parent, subregions: [],
   }))]);
   for (const region of pages) {
     const directory = path.join(outDir, regionPagePath(region.code).slice(1));

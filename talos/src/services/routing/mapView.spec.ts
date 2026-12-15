@@ -19,7 +19,7 @@ it.each([
 
 it('keeps unrelated parameters and removes the previous view and point scope', () => {
     const url = mapViewUrl('map', {
-        href: 'https://opendfieldmap.org/layer/?view=layers&r=VL&s=VL_5&x=abcdefg&auth_code=code',
+        href: 'https://opendfieldmap.org/layer/?view=layers&r=VL&s=OP&x=abcdefg&auth_code=code',
     });
     expect(url.href).toBe('https://opendfieldmap.org/?auth_code=code');
     expect(mapViewUrl('map', { href: 'https://layer.opendfieldmap.org/layer/' }).pathname).toBe('/layer/');
@@ -41,7 +41,7 @@ it('restores the point with its exact subregion when opening a diorama preview',
     const target = { regionKey: 'Wuling', subregionKey: 'WL_4', pointId: '200100000001' };
     const entry = layerPreviewUrl(target, { href: 'https://opendfieldmap.cn/satellite/?p=21' });
     expect(entry.pathname).toBe('/layer/');
-    expect(entry.search).toBe('?s=WL_4&p=200100000001');
+    expect(entry.search).toBe('?s=MS&p=200100000001');
     expect(readMapScope(entry.searchParams)).toEqual(target);
     expect(readMapView(entry)).toBe('layers');
     expect(mapViewUrl('satellite', entry).search).toBe('');
@@ -59,7 +59,7 @@ it('keeps a saved subregion when restoring a region path without query parameter
     expect(restoreMapEntry({ pathname: '/r/WL/', search: '' }, history)).toEqual({
         entry: history.atlosMap,
     });
-    expect(restoreMapEntry({ pathname: '/r/WL/', search: '?s=WL_1' }, history).explicit?.subregionKey).toBe('WL_1');
+    expect(restoreMapEntry({ pathname: '/r/WL/', search: '?s=JY' }, history).explicit?.subregionKey).toBe('WL_1');
     expect(restoreMapEntry({ pathname: '/r/VL/', search: '' }, history).explicit).toEqual({
         regionKey: 'Valley_4', subregionKey: null,
     });
@@ -96,7 +96,7 @@ it('keeps a region path in the address bar and leaves the homepage alone', () =>
 });
 
 it('retains the Layers destination in history while dropping its launch parameters', () => {
-    window.history.replaceState({ extra: true }, '', '/layer/?r=VL&s=VL_5&p=3400010026');
+    window.history.replaceState({ extra: true }, '', '/layer/?r=VL&s=OP&p=3400010026');
     try {
         const target = { ...scope, pointId: '3400010026' };
         writeMapHistory('layers', target);

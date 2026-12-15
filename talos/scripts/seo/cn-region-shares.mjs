@@ -28,17 +28,21 @@ async function writeShares(distDir) {
       const entries = [[`region-${region.code}`, `r=${region.code}`, region],
         ...region.subregions.map((sub) => [`sub-${sub.id}`, `r=${region.code}&s=${sub.id}`, sub])];
       for (const [id, query, place] of entries) {
-        const code = place.id && regionPages.includes(place.id) ? place.id : region.code;
+        const scopedId = place.id ? `sub-${region.code}-${place.id}` : id;
+        const area = place.id && `${region.code}/${place.id}`;
+        const code = area && regionPages.includes(area) ? area : region.code;
         const canonicalUrl = regionPages.includes(code) ? siteUrl + regionPagePath(code) : undefined;
         const entry = place.views?.[name] ?? place;
-        await fs.writeFile(path.join(dir, `${id}.html`), writeRegionHead(shell, {
+        const html = writeRegionHead(shell, {
           title: entry.title,
           description: entry.description,
           pageUrl: `${siteUrl}${pathname}?${query}`,
           imageUrl: `${seoOgUrlBase}/${entry.image}`,
           canonicalUrl,
           noindex: true,
-        }));
+        });
+        await fs.writeFile(path.join(dir, `${id}.html`), html);
+        if (place.id) await fs.writeFile(path.join(dir, `${scopedId}.html`), html);
       }
     }
   }

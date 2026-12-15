@@ -47,7 +47,7 @@ export async function syncRegionOverviews(sharedFingerprints) {
       overview: true,
       ogImagePath: path.join(seoOgOutputDir, placement.image),
     };
-    const cover = await readCover(placement.mode, placement.original);
+    const cover = await readCover(placement.mode, placement.original, placement.parent);
     if (cover) await validateCover(cover, `${placement.mode}/${placement.original}`);
     const signature = cover ? 'cover:' + jpegDigest(cover) : await buildOverviewSignature(point, sharedFingerprints);
     const prior = previous.entries?.[placement.id];

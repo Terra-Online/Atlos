@@ -20,16 +20,16 @@ export async function readRegionArtifact(dir, channel) {
     if (!parents.includes(region.code)) throw new Error('Invalid region code in release artifact.');
     names.set(region.code, region.name);
     for (const sub of region.subregions) {
-      if (!/^[A-Z]{2}_\d+$/.test(sub.id) || !sub.id.startsWith(region.code + '_')) {
+      if (!/^[A-Z]{2}$/.test(sub.id)) {
         throw new Error('Invalid subregion code in release artifact.');
       }
-      names.set(sub.id, sub.name);
+      names.set(`${region.code}/${sub.id}`, sub.name);
     }
   }
   const codes = new Set([...parents, ...names.keys()]);
   const sitemapPath = path.join(dir, 'sitemap.xml');
   const sitemap = await pathExists(sitemapPath) ? await fs.readFile(sitemapPath, 'utf8') : '';
-  const advertised = [...sitemap.matchAll(/\/r\/([^/<>]+)\/<\/loc>/g)].map((match) => match[1]);
+  const advertised = [...sitemap.matchAll(/\/r\/([^<>]+)\/<\/loc>/g)].map((match) => match[1]);
   const expected = new Set([...(catalog?.regionPages ?? []), ...advertised, ...(advertised.length ? parents : [])]);
   for (const code of expected) {
     if (!codes.has(code)) throw new Error(`Unknown indexable region page ${regionPagePath(code)}`);

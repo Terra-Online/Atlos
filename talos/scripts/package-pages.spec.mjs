@@ -138,17 +138,17 @@ test('packages the region catalog already attached to the site artifact', async 
 
 test('retains subregion pages and rejects a missing destination before replacing Pages output', async (t) => {
     const { source, output, run } = await fixture(t);
-    const regions = [{ code: 'WL', name: 'Wuling', subregions: [{ id: 'WL_11', name: 'Old Dam' }] }];
-    const catalog = { channel: 'prod', catalogs: { en: regions, zh: regions }, regionPages: ['WL', 'WL_11'] };
+    const regions = [{ code: 'WL', name: 'Wuling', subregions: [{ id: 'OD', name: 'Old Dam' }] }];
+    const catalog = { channel: 'prod', catalogs: { en: regions, zh: regions }, regionPages: ['WL', 'WL/OD'] };
     await fs.writeFile(path.join(source, 'region-cards.json'), JSON.stringify(catalog));
     for (const code of catalog.regionPages) {
         await fs.mkdir(path.join(source, 'r', code), { recursive: true });
         await fs.writeFile(path.join(source, 'r', code, 'index.html'), code);
     }
     await run();
-    await fs.rm(path.join(source, 'r/WL_11/index.html'));
-    await assert.rejects(run(), /\/r\/WL_11\//);
-    assert.equal(await fs.readFile(path.join(output, 'r/WL_11/index.html'), 'utf8'), 'WL_11');
+    await fs.rm(path.join(source, 'r/WL/OD/index.html'));
+    await assert.rejects(run(), /\/r\/WL\/OD\//);
+    assert.equal(await fs.readFile(path.join(output, 'r/WL/OD/index.html'), 'utf8'), 'WL/OD');
 });
 
 test('copies indexable region pages and refuses a sitemap that names a missing one', async (t) => {

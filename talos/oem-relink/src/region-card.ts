@@ -96,9 +96,12 @@ export function resolveShareCard(
     const subParam = url.searchParams.get('s')?.trim() ?? '';
     const pathCode = readRegionRouteCode(url.pathname);
     const { byCode, bySub } = indexCatalog(catalogs[catalogLocale(url.origin)]);
-    const subHit = bySub.get(subParam || (!regionParam && pathCode) || '');
-    const subMatches = subHit && (!regionParam || subHit.region.code === regionParam);
-    const region = subMatches ? subHit.region : byCode.get(regionParam || pathCode || '');
+    const [parent, area] = pathCode?.split('/') ?? [];
+    const requested = regionParam || parent;
+    const subHit = bySub.get(subParam || (!regionParam && area) || '');
+    const subMatches = subHit && (!requested || subHit.region.code === requested);
+    if (area && !regionParam && !subParam && !subMatches) return null;
+    const region = subMatches ? subHit.region : byCode.get(requested);
     if (!region) return null;
     const sub = subMatches ? subHit.sub : undefined;
     const entry = sub ?? region;
@@ -106,7 +109,8 @@ export function resolveShareCard(
     const mode = explicit === 'map' ? 'main' : explicit === 'layers' ? 'layer' : explicit === 'satellite' ? 'satellite'
         : url.pathname.startsWith('/layer') ? 'layer' : url.pathname.startsWith('/satellite') ? 'satellite' : 'main';
     const preview = mode === 'main' ? entry : entry.views?.[mode] ?? entry;
-    const canonical = sub && regionPages.includes(sub.id) ? sub.id : region.code;
+    const subPath = sub && `${region.code}/${sub.id}`;
+    const canonical = subPath && regionPages.includes(subPath) ? subPath : region.code;
     return {
         kind: sub ? 'subregion' : 'region',
         code: region.code,
@@ -121,7 +125,7 @@ export function planRegionRequest(url: URL, catalogs: RegionCatalogs, regionPage
     const pathCode = readRegionRouteCode(url.pathname);
     const alternate = url.searchParams.get('r')?.trim();
     const cleanRootQuery = (url.pathname === '/' || url.pathname === '/index.html')
-        && url.searchParams.size === 1 && alternate && regionPages.includes(alternate);
+        && url.searchParams.size === 1 && alternate && /^[A-Z]{2}$/.test(alternate) && regionPages.includes(alternate);
     let redirect = cleanRootQuery ? new URL(regionPagePath(alternate), url).toString() : null;
     if (pathCode && regionPages.includes(pathCode) && !url.pathname.endsWith('/')) {
         const canonical = new URL(url);

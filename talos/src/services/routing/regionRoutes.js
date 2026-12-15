@@ -7,4 +7,4 @@ export const REGION_CODE_MAP = {
 
 export const regionPagePath = (code) => `/r/${code}/`;
 
-export const readRegionRouteCode = (pathname) => pathname.match(/^\/r\/([^/]+)\/?$/)?.[1] ?? null;
+export const readRegionRouteCode = (pathname) => pathname.match(/^\/r\/([^/]+(?:\/[^/]+)?)\/?$/)?.[1] ?? null;

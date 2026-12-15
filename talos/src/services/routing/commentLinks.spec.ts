@@ -7,7 +7,7 @@ vi.mock('@/data/marker', () => ({
     getMarkerSubregion: vi.fn(),
     getUniqueArchivePointId: vi.fn(),
 }));
-vi.mock('@/data/map', () => ({ DEFAULT_REGION: 'Valley_4', REGION_DICT: { Valley_4: { subregions: ['sub'], initialZoom: 1 } } }));
+vi.mock('@/data/map', () => ({ SUBREGION_DICT: { sub: { name: 'HB' } }, DEFAULT_REGION: 'Valley_4', REGION_DICT: { Valley_4: { subregions: ['sub'], initialZoom: 1 } } }));
 vi.mock('@/store/region', () => ({
     default: { getState: () => ({ currentRegionKey: 'Valley_4', setCurrentRegion: vi.fn() }) },
 }));

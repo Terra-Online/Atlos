@@ -56,11 +56,11 @@ describe('oem-relink worker routes', () => {
         expect(queryHtml).toContain('/seo/og/oss/layer-region-WL.jpg');
         expect(queryHtml).toContain('武陵分层地图');
         for (const [path, image] of [
-            ['satellite.oem.re/?r=WL&s=WL_11&theme=dark', 'satellite-sub-WL_11'],
-            ['oem.re/layer/?s=VL_1', 'layer-sub-VL_1'],
-            ['oem.re/r/WL_11/', 'sub-WL_11'],
+            ['satellite.oem.re/?r=WL&s=OD&theme=dark', 'satellite-sub-OD'],
+            ['oem.re/layer/?s=HB', 'layer-sub-HB'],
+            ['oem.re/r/WL/OD/', 'sub-OD'],
             ['oem.re/r/VL/', 'region-VL'],
-            ['satellite.oem.re/?r=ES', 'region-ES'],
+            ['satellite.oem.re/?r=ES', 'satellite-region-ES'],
             ['layer.oem.re/?x=0000Vuq&r=WL', '0000Vuq'],
         ]) {
             const preview = await worker.fetch(new Request(`https://${path}`, { headers }));
@@ -198,16 +198,16 @@ describe('oem-relink worker routes', () => {
 
     it('serves Discord the subregion card and still redirects browsers', async () => {
         const headers = { 'user-agent': 'Discordbot/2.0' };
-        const preview = await worker.fetch(new Request('https://oem.re/?r=WL&s=WL_11', { headers }));
+        const preview = await worker.fetch(new Request('https://oem.re/?r=WL&s=OD', { headers }));
         expect(preview.status).toBe(200);
         expect(preview.headers.get('x-oem-relink-region-preview')).toBe('1');
         const html = await preview.text();
         expect(html).toContain('Old Dam - Wuling - Open Endfield Map');
-        expect(html).toContain('/seo/og/r2/sub-WL_11.jpg');
+        expect(html).toContain('/seo/og/r2/sub-OD.jpg');
 
-        const browser = await worker.fetch(new Request('https://oem.re/?r=WL&s=WL_11'));
+        const browser = await worker.fetch(new Request('https://oem.re/?r=WL&s=OD'));
         expect(browser.status).toBe(302);
-        expect(browser.headers.get('location')).toBe('https://opendfieldmap.org/?r=WL&s=WL_11');
+        expect(browser.headers.get('location')).toBe('https://opendfieldmap.org/?r=WL&s=OD');
     });
 
     it('uses the Chinese region catalog for CN preview bots', async () => {
