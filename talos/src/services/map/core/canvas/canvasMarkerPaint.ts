@@ -11,6 +11,7 @@ export interface AnimatedSprite { render(now: number): Sprite }
 export interface PulseLayers { underlay?: Sprite; overlay: Sprite }
 type PaintLayer = 'all' | 'underlay' | 'overlay' | 'body' | 'count';
 interface Asset { image: HTMLImageElement; ready: boolean; used: number }
+interface Badge { x: number; y: number; width: number; height: number; baseline: number; version: number }
 const MAX_IDLE_IMAGES = 32;
 const MAX_IDLE_IMAGE_BYTES = 8 * 1024 * 1024;
 const WHITE = 'rgb(248,248,248)';
@@ -34,6 +35,8 @@ const PROGRESS_FRAME_GUTTER = 1.8;
 // Keep the open gauge separate from the continuous OEM marker outline.
 export const progressRadius = (noFrame: boolean) => noFrame ? 25
   : FRAME_OUTLINE_RADIUS + (INNER_PROGRESS_WIDTH + PROGRESS_FILL_WIDTH) / 2 + PROGRESS_FRAME_GUTTER;
+export const markerFrameRadius = (progress: boolean) => progress
+  ? progressRadius(false) + PROGRESS_FILL_WIDTH / 2 : FRAME_OUTLINE_RADIUS + FRAME_OUTLINE_WIDTH / 2;
 export const markerBodyOffset = (art: MarkerArt) => art.noFrame ? 0 : -16;
 const tierColors: Record<string, { background: string; text: string }> = {
   L1: { background: palette.l1, text: darkText },
@@ -61,8 +64,9 @@ export class MarkerPainter {
   private framePulses = new Map<string, AnimatedSprite>();
   private pulseFrame = NaN;
   private artKeys = new WeakMap<MarkerArt, string>();
-  private countContext?: CanvasRenderingContext2D;
-  private badges = new WeakMap<MarkerArt, { x: number; y: number; width: number; height: number; baseline: number; version: number }>();
+  private badgeContext?: CanvasRenderingContext2D;
+  private badges = new WeakMap<MarkerArt, Badge>();
+  private tiers = new WeakMap<MarkerArt, Badge>();
   private spriteUrls = new WeakMap<Sprite, readonly string[]>();
   private clusterBodies = new WeakMap<MarkerArt, MarkerArt>();
   private rasterized = new WeakMap<Sprite, number>();
@@ -214,17 +218,16 @@ export class MarkerPainter {
       if (state.offLayer) ctx.filter = 'grayscale(1)';
       this.image(ctx, art.subImage, -COMPANION_SIZE / 2, -COMPANION_SIZE / 2, COMPANION_SIZE, COMPANION_SIZE, true); ctx.restore();
     }
-    if (art.tier) {
+    const tier = this.tierBadge(art);
+    if (tier) {
       ctx.save(); ctx.font = this.font;
-      const metrics = ctx.measureText(art.tier);
-      const width = Math.max(16, metrics.width + 6);
-      const x = art.noFrame ? -width / 2 : 23.2 - width, y = art.noFrame ? -25 : -23.2;
+      const { x, y, width, height, baseline } = tier;
       const colors = tierColors[art.tier];
-      ctx.beginPath(); ctx.roundRect(x, y, width, 16, 8);
+      ctx.beginPath(); ctx.roundRect(x, y, width, height, height / 2);
       ctx.fillStyle = colors?.background ?? 'transparent'; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 4 * this.ratio; ctx.shadowOffsetY = this.ratio;
       ctx.fill(); ctx.shadowColor = 'transparent';
       ctx.fillStyle = colors?.text ?? (art.tier.startsWith('B') ? lightText : darkText); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      ctx.fillText(art.tier, x + width / 2, y + (16 + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2); ctx.restore();
+      ctx.fillText(art.tier, x + width / 2, baseline); ctx.restore();
     }
     if (layer !== 'body') this.paintCount(ctx, art);
     if (state.focus) { ctx.strokeStyle = '#f8f8f8'; ctx.lineWidth = 2; ctx.strokeRect(-size / 2 - 2, -size / 2 - 2, size + 4, size + 4); }
@@ -241,7 +244,7 @@ export class MarkerPainter {
     if (!art.count) return;
     const cached = this.badges.get(art);
     if (cached?.version === this.fontVersion) return cached;
-    const ctx = this.countContext ??= document.createElement('canvas').getContext('2d')!;
+    const ctx = this.badgeContext ??= document.createElement('canvas').getContext('2d')!;
     ctx.font = this.countFont;
     const metrics = ctx.measureText(art.count);
     const gauge = art.progressShape === 'badge';
@@ -251,6 +254,19 @@ export class MarkerPainter {
     const baseline = y + (height + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
     const badge = { x, y, width, height, baseline, version: this.fontVersion };
     this.badges.set(art, badge);
+    return badge;
+  }
+  tierBadge(art: MarkerArt) {
+    if (!art.tier) return;
+    const cached = this.tiers.get(art);
+    if (cached?.version === this.fontVersion) return cached;
+    const ctx = this.badgeContext ??= document.createElement('canvas').getContext('2d')!;
+    ctx.font = this.font;
+    const metrics = ctx.measureText(art.tier), width = Math.max(16, metrics.width + 6), height = 16;
+    const x = art.noFrame ? -width / 2 : 23.2 - width, y = art.noFrame ? -25 : -23.2;
+    const baseline = y + (height + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
+    const badge = { x, y, width, height, baseline, version: this.fontVersion };
+    this.tiers.set(art, badge);
     return badge;
   }
   private paintCount(ctx: CanvasRenderingContext2D, art: MarkerArt): void {

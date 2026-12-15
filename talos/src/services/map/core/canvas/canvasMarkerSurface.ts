@@ -4,6 +4,7 @@ import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } f
 import { MarkerPainter, markerBodyOffset, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { BadgeBackdrops, type BadgeBackdropPosition } from './canvasBadgeBackdrops';
 import { CanvasClusterPopover } from './canvasClusterPopover';
+import { DESKTOP_HIT_PADDING, TOUCH_HIT_PADDING, markerHitDistance } from './canvasMarkerHit';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
 import { HoverOrder, OcclusionComposite } from './canvasOcclusion';
@@ -42,8 +43,6 @@ const baseStack = (entry: Entry) => entry.art.count ? 2 : entry.completed ? 0 : 
 const compareBase = (a: Entry, b: Entry) => baseStack(a) - baseStack(b)
   || (a.art.count && b.art.count ? a.base.y - b.base.y : 0) || a.order - b.order;
 const compareEntries = (a: Entry, b: Entry) => Number(!!a.expanded) - Number(!!b.expanded) || compareBase(a, b);
-const contains = (rect: Rect, x: number, y: number) =>
-  x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
 
 export function canvasSurface(map: L.Map): CanvasMarkerSurface {
   let surface = surfaces.get(map);
@@ -811,28 +810,33 @@ export class CanvasMarkerSurface {
     this.request();
   };
   private zoomEnd = (): void => { this.zooming = false; this.animation = undefined; this.full = true; this.request(); };
-  private hit(event: MouseEvent): Entry | undefined {
+  private hit(event: MouseEvent, touch = 'pointerType' in event && event.pointerType === 'touch'): Entry | undefined {
     if (isRegionSwitching(this.map)) return;
     const target = event.target as Element | null;
     if (target?.nodeType === 1 && target.closest('.leaflet-control,button,input,select,textarea,a,[role="button"],.leaflet-marker-icon')) return undefined;
     const point = this.map.mouseEventToContainerPoint(event).add(this.viewportOffset);
     const now = performance.now(), focused = this.keyboardTarget();
-    let hit: Entry | undefined;
+    const tolerance = touch ? TOUCH_HIT_PADDING : DESKTOP_HIT_PADDING;
+    let solid: Entry | undefined, padded: Entry | undefined, near: Entry | undefined, multipleNear = false;
+    const above = (entry: Entry, other?: Entry) => !other || (other !== this.hovered && (entry === this.hovered
+      || other !== focused && (entry === focused || compareEntries(entry, other) > 0)));
+    // The existing world grid is the broad phase. Only nearby CSS-pixel
+    // silhouettes participate; neither raster density nor shadow effects matter.
     for (const entry of this.query({ x: point.x, y: point.y, width: 0, height: 0 })) {
       if (!entry.visible || !entry.marker.options.interactive || getMarkerState(entry.marker).opacity <= 0
         || (entry.reveal?.value(now) ?? 1) <= 0 || !this.painter.isArtReady(entry.art)) continue;
       const dx = point.x - entry.x, dy = point.y - entry.y - markerBodyOffset(entry.art);
-      const radius = this.bodyRadius(entry.art);
-      const onBody = entry.art.noFrame ? Math.abs(dx) <= radius && Math.abs(dy) <= radius : Math.hypot(dx, dy) <= radius;
-      const onTip = !entry.art.noFrame && Math.abs(dx) <= 5 && dy >= 18 && dy <= 25;
-      const badge = this.painter.countBadge(entry.art), companion = this.painter.companionBounds(entry.art);
-      if (!onBody && !onTip && !(badge && contains(badge, dx, dy)) && !(companion && contains(companion, dx, dy))) continue;
-      // Keep the lifted marker while the pointer is over its unchanged hit area.
-      // On leaving it, select the next visually topmost marker in the same frame.
-      if (entry === this.hovered) return entry;
-      if (!hit || (entry === focused && hit !== focused) || (hit !== focused && compareEntries(entry, hit) > 0)) hit = entry;
+      const distance = markerHitDistance(this.painter, entry.art, dx, dy, entry.motion.arrow.value(now), tolerance);
+      if (distance <= 0) { if (above(entry, solid)) solid = entry; }
+      else if (distance <= DESKTOP_HIT_PADDING) { if (above(entry, padded)) padded = entry; }
+      else if (distance <= tolerance) {
+        if (near) multipleNear = true;
+        else near = entry;
+      }
     }
-    return hit;
+    // A visible body always wins over another icon's padding, even when that
+    // other icon is currently lifted. Touch gets extra leeway only if unambiguous.
+    return solid ?? padded ?? (multipleNear ? undefined : near);
   }
   private dispatch(entry: Entry, type: string, event: Event = new MouseEvent(type)): void {
     // Leaflet's Canvas event adapter retains originalEvent, preclick, marker coordinates,
@@ -923,7 +927,7 @@ export class CanvasMarkerSurface {
     if (this.nativeTarget(event)) return;
     const pressed = this.pressed;
     this.pressed = undefined;
-    const entry = this.hit(event);
+    const entry = this.hit(event, pressed?.touch);
     if (!entry) return;
     // Canvas targets bypass Leaflet's DOM target search, including its drag guard.
     if ((this.map as L.Map & { _draggableMoved(layer: L.Layer): boolean })._draggableMoved(entry.marker)) return;
