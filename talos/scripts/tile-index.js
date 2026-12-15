@@ -20,6 +20,7 @@ const normalizePath = (input) => input.replace(/\\/g, '/');
 const walkFiles = async (dir, baseDir, collector) => {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
+    if (entry.name === '.DS_Store') continue;
     const fullPath = path.resolve(dir, entry.name);
     if (entry.isDirectory()) {
       await walkFiles(fullPath, baseDir, collector);

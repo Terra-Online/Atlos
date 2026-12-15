@@ -273,7 +273,10 @@ paths, encoding the first 64 bits of the tile content digest.
 Replacing a tile in place still replaces the bytes available to an old URL.
 The published `clips/_index/` and `satellite/_index/` JSON files describe
 tile paths and coverage only. Generation time stays in the local build result
-so R2 and OSS can skip unchanged indexes across releases.
+so R2 and OSS can skip unchanged indexes across releases. Finder's
+`.DS_Store` metadata stays local and is omitted from tile indexes, resource
+uploads, Pages packages and release ZIP archives. Rebuild older artifacts
+if their tile manifests still list these files.
 
 Server overrides remain `ATLOS_CN_SSH_HOST` and `ATLOS_CN_REMOTE_DIR`.
 The default remote path is `workspace/atlos-assets/_WORK_DIR/Atlos/talos`.

@@ -26,6 +26,8 @@ test('tile URL versions follow the image bytes per source and region', async (t)
     assert.equal(original.clips.Jinlong, undefined);
     await write('clips/Wuling/1/2_3.webp', 'one');
     await write('clips/_index/manifest.v1.json', 'regenerated');
+    await write('clips/.DS_Store', 'Finder metadata');
+    await write('satellite/Wuling/1/.DS_Store', 'Finder metadata');
     assert.deepEqual(await versions(), original);
 
     // Same key and image size, different bytes.

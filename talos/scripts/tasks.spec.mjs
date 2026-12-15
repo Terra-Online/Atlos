@@ -8,6 +8,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { parseTask, runTask } from './tasks.mjs';
 import { verifyArtifact, verifyOutput } from './release-artifact.mjs';
 import { archiveImages } from './lib/archive-images.mjs';
@@ -31,6 +32,8 @@ test('staged public copies select regional pages, keep independent files and mat
     const file = path.join(directory, 'icon.txt');
     await fs.mkdir(directory, { recursive: true });
     await fs.writeFile(file, 'v1');
+    const finderFiles = ['.DS_Store', 'images/.DS_Store'];
+    for (const finder of finderFiles) await fs.writeFile(path.join(source, finder), 'finder');
     for (const target of ['oss', 'r2']) {
         const pages = path.join(source, 'seo/points', target);
         await fs.mkdir(pages, { recursive: true });
@@ -56,6 +59,11 @@ test('staged public copies select regional pages, keep independent files and mat
     const linked = await copy('with-link');
     assert.ok((await fs.lstat(path.join(linked, 'linked'))).isDirectory());
     assert.equal(await fs.readFile(path.join(linked, 'linked/icon.txt'), 'utf8'), 'v2');
+    for (const output of [regular, cn, linked]) {
+        const entries = await fs.readdir(output, { recursive: true });
+        assert.ok(entries.every((entry) => path.basename(entry) !== '.DS_Store'));
+    }
+    for (const finder of finderFiles) assert.equal(await fs.readFile(path.join(source, finder), 'utf8'), 'finder');
 });
 
 test('point lookup indexes source shards separately from moved positions and archive uniqueness', () => {
@@ -405,8 +413,17 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
     }
     const og = path.join(root, 'og');
     await write(path.join(og, 'region-WL.jpg'));
-    for (const file of ['clips/WL/1/2_3.webp', 'satellite/WL/1/2_3.webp', 'index.html'])
-        await write(path.join(root, 'dist', file));
+    const dist = path.join(root, 'dist');
+    const sources = ['clips', 'satellite'];
+    const tile = 'WL/1/2_3.webp';
+    const { default: sharp } = await import('sharp');
+    const webp = await sharp({ create: { width: 1, height: 1, channels: 3, background: 'white' } }).webp().toBuffer();
+    const finderFiles = ['.DS_Store', ...sources.flatMap((source) => [
+        `${source}/.DS_Store`, `${source}/WL/1/.DS_Store`,
+    ])];
+    for (const source of sources) await write(path.join(dist, source, tile), webp);
+    await write(path.join(dist, 'index.html'));
+    for (const finder of finderFiles) await write(path.join(dist, finder), 'finder');
     for (const [script, store] of [['publish-R2.js', 'r2'], ['publish-oss.js', 'oss']]) {
         const run = (env) => execFileSync(process.execPath, [`./scripts/${script}`], {
             cwd: root, encoding: 'utf8', env: {
@@ -422,6 +439,13 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
             for (const file of ['clips/_index/manifest.v1.json', 'satellite/_index/manifest.v1.json',
                 `seo/og/${store}/region-WL.jpg`, 'index.html'])
                 assert.ok(kept.includes(`PUT prod/${file}`), file);
+            assert.ok(kept.every((line) => !line.includes('.DS_Store')));
+            for (const source of sources) {
+                assert.ok(kept.includes(`PUT prod/${source}/${tile}`));
+                const manifest = JSON.parse(await fs.readFile(path.join(dist, source, '_index/manifest.v1.json'), 'utf8'));
+                assert.deepEqual(manifest.tileFiles, [tile]);
+                assert.deepEqual(await fs.readFile(path.join(dist, source, tile)), webp);
+            }
             const after = await readSeoOgPublishQueue(og);
             assert.deepEqual(after.entries, { 'region-ES': before.entries['region-ES'] });
             assert.equal(after.requiresFullVerification, force === '1');
@@ -434,6 +458,7 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
             assert.equal(done.requiresFullVerification, false);
         }
     }
+    for (const finder of finderFiles) assert.equal(await fs.readFile(path.join(dist, finder), 'utf8'), 'finder');
 });
 
 test('explicit all-target deploy builds OG for both targets and independent beta deploy only publishes ORG', async (t) => {
@@ -550,6 +575,62 @@ test('publish-only refuses wrong channels, missing resources or apps, stale part
     );
 });
 
+test('publish preflight rejects metadata-only assets and stale Finder manifest entries', async (t) => {
+    const f = await fixture(t);
+    await runTask(['build', '--target', 'cn'], f);
+    const dist = path.join(f.root, 'dist/oss');
+    const assets = path.join(dist, 'assets');
+    const existing = await fs.readdir(assets);
+    await f.write(path.join(assets, '.DS_Store'), 'finder');
+    for (const file of existing) await fs.rename(path.join(assets, file), path.join(dist, file));
+    const publish = () => runTask(['publish', '--target', 'cn', '--keep-remote-objects'], f);
+    await assert.rejects(publish(), /Empty main assets/);
+    for (const file of existing) await fs.rename(path.join(dist, file), path.join(assets, file));
+    await f.write(path.join(dist, 'clips/_index/manifest.v1.json'), '{"tileFiles":["WL/1/.DS_Store"]}');
+    await assert.rejects(publish(), /Finder metadata in clips tile index/);
+    assert.equal(f.calls.some(isRemote), false);
+    assert.equal(f.states.size, 0);
+    assert.equal(await fs.readFile(path.join(assets, '.DS_Store'), 'utf8'), 'finder');
+});
+
+test('CN deploy and offline archives exclude Finder metadata without changing their source', async (t) => {
+    const f = await fixture(t);
+    await runTask(['build', '--target', 'cn'], f);
+    const dist = path.join(f.root, 'dist/oss');
+    const bin = path.join(f.root, 'bin');
+    const archive = path.join(f.root, 'cn.zip');
+    const finderFiles = ['.DS_Store', 'files/.DS_Store', 'clips/.DS_Store', 'clips/WL/1/.DS_Store'];
+    for (const file of finderFiles) await f.write(path.join(dist, file), 'finder');
+    await f.write(path.join(dist, 'clips/WL/1/1_1.webp'), 'tile');
+    const tools = {
+        scp: '#!/bin/sh\nexec /bin/cp "$1" "$ATLOS_TEST_ARCHIVE"\n',
+        ssh: '#!/bin/sh\nexit 0\n',
+    };
+    for (const [command, content] of Object.entries(tools)) {
+        const file = path.join(bin, command);
+        await f.write(file, content);
+        await fs.chmod(file, 0o755);
+    }
+    // Zip for real; redirect all external commands before running the CN shell.
+    execFileSync('/bin/bash', [fileURLToPath(new URL('./deploy-cn-server.sh', import.meta.url)),
+        '--skip-build', '--server-only', '--dist-dir', dist, '--host', 'test.invalid'], {
+        env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, ATLOS_TEST_ARCHIVE: archive },
+    });
+    const inspect = (file, prefix) => {
+        const entries = execFileSync('unzip', ['-Z1', file], { encoding: 'utf8' }).trim().split('\n');
+        assert.ok(entries.includes(`${prefix}index.html`));
+        assert.ok(entries.includes(`${prefix}clips/WL/1/1_1.webp`));
+        assert.ok(entries.every((entry) => !entry.split('/').includes('.DS_Store')));
+    };
+    inspect(archive, '');
+    const output = path.join(f.root, 'archive');
+    execFileSync(process.execPath, [fileURLToPath(new URL('./package-dist.mjs', import.meta.url)),
+        '--target', 'cn', '--skip-build', '--dist-dir', dist, '--output-dir', output]);
+    const files = await fs.readdir(output);
+    inspect(path.join(output, files.find((file) => file.endsWith('.zip'))), 'dist/');
+    for (const file of finderFiles) assert.equal(await fs.readFile(path.join(dist, file), 'utf8'), 'finder');
+});
+
 test('publish-only selects each recovery transport without rebuilding', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--target', 'all', '--skip-subset'], f);
@@ -626,6 +707,9 @@ test('local builds reuse only matching source, installed dependencies, environme
     await f.write(dependency, 'foo');
     await f.write(output, 'old');
     await (await inspect()).record(dist);
+    assert.equal((await inspect()).matches, true);
+    await f.write(path.join(f.root, 'src/.DS_Store'), 'finder input');
+    await f.write(path.join(dist, '.DS_Store'), 'finder output');
     assert.equal((await inspect()).matches, true);
     const prior = await fs.stat(source);
     await f.write(source, 'xyz');

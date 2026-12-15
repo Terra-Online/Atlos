@@ -144,13 +144,17 @@ trap 'rm -rf "$TEMP_DIR"' EXIT
 echo "==> Packaging ${DIST_DIR} as dist.zip"
 (
     cd "$DIST_DIR"
-    zip -qr "$ARCHIVE_PATH" .
+    zip -qr "$ARCHIVE_PATH" . -x '.DS_Store' '*/.DS_Store' '.DS_Store/*' '*/.DS_Store/*'
 )
 
 unzip -Z1 "$ARCHIVE_PATH" > "$ARCHIVE_ENTRIES_PATH"
 
 if ! grep -Fxq 'index.html' "$ARCHIVE_ENTRIES_PATH"; then
     echo "dist.zip does not contain index.html at its root." >&2
+    exit 1
+fi
+if grep -Eq '(^|/)\.DS_Store(/|$)' "$ARCHIVE_ENTRIES_PATH"; then
+    echo "dist.zip contains Finder metadata; refusing to publish." >&2
     exit 1
 fi
 if grep -Eq '^(oss|dist/oss)/' "$ARCHIVE_ENTRIES_PATH"; then
