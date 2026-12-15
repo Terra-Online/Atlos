@@ -68,6 +68,25 @@ it('uses an eight-pixel gap on the left and four pixels when it flips right', as
     expect(host.querySelector('[role="tooltip"]')).toBe(tooltip);
 });
 
+it('keeps four pixels on either side for a compact badge, including after a handoff', async () => {
+    act(() => preview.show(markerOwner, '3 total, 2 left', anchor));
+    act(() => preview.show(otherOwner, '6 total, 1 left', { ...anchor, x: 320 }, true));
+    await act(() => vi.advanceTimersByTime(120));
+    const tooltip = host.querySelector<HTMLElement>('[role="tooltip"]')!;
+    const marker = host.querySelector('[aria-hidden="true"]')!;
+    setRect(marker, 320, 100, 40, 40);
+    setRect(tooltip, 0, 0, 100, 28);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    await act(() => vi.advanceTimersToNextFrame());
+    expect(tooltip.textContent).toBe('6 total, 1 left');
+    expect(tooltip.style.left).toBe('216px');
+
+    setRect(marker, 16, 100, 36, 40);
+    act(() => { window.dispatchEvent(new Event('resize')); });
+    await act(() => vi.advanceTimersToNextFrame());
+    expect(tooltip.style.left).toBe('56px');
+});
+
 it('stays on the visible map when the left sidebar or toolbar would cover the popup', async () => {
     host.setAttribute('data-map-renderer', 'map');
     const sidebar = document.createElement('aside'), tools = document.createElement('div');

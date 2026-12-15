@@ -12,7 +12,23 @@ interface Tip {
     owner: object;
     text: string;
     anchor: Anchor;
+    compact: boolean;
 }
+
+// The visible 50px-art bounds from the marker atlas, without transparent
+// padding or shadows. The separately drawn count badge is unioned by the caller.
+const compactBodies: ReadonlyMap<string, Anchor> = new Map(Object.entries({
+    delta_bot: { x: -17, y: -16, width: 32, height: 33 },
+    talosite: { x: -16, y: -14, width: 29, height: 28 },
+    protocol_dl: { x: -14, y: -9, width: 26, height: 19 },
+    protocol_dl_ii: { x: -14, y: -9, width: 26, height: 19 },
+    gear_template: { x: -14, y: -12, width: 27, height: 25 },
+    repair_logic: { x: -13, y: -12, width: 25, height: 25 },
+    gather: { x: -12, y: -12, width: 24, height: 21 },
+    aero_salvage: { x: -17, y: -16, width: 32, height: 33 },
+    guiding_butterflies: { x: -17, y: -15, width: 33, height: 30 },
+}));
+export const compactClusterBounds = (type: string): Anchor | undefined => compactBodies.get(type);
 
 /** Give the shared popover one non-interactive anchor for the current Canvas cluster. */
 export class CanvasClusterPopover {
@@ -24,7 +40,7 @@ export class CanvasClusterPopover {
 
     constructor(private container: HTMLElement, private onDismiss: () => void) {}
 
-    show(owner: object, text: string, anchor: Anchor): void {
+    show(owner: object, text: string, anchor: Anchor, compact = false): void {
         if (!this.root) {
             this.host = this.container.ownerDocument.createElement('div');
             this.host.style.cssText = 'position:absolute;inset:0;pointer-events:none';
@@ -36,15 +52,15 @@ export class CanvasClusterPopover {
             && !this.container.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
             // Fade the current marker at its own location. Moving over any
             // number of markers during exit replaces, rather than queues, the next one.
-            this.queue({ owner, text, anchor });
+            this.queue({ owner, text, anchor, compact });
             this.close();
             return;
         }
         this.queue();
         const prev = current?.anchor;
-        if (this.visible && current?.owner === owner && text === current.text && prev && prev.x === anchor.x && prev.y === anchor.y &&
+        if (this.visible && current?.owner === owner && text === current.text && compact === current.compact && prev && prev.x === anchor.x && prev.y === anchor.y &&
             prev.width === anchor.width && prev.height === anchor.height) return;
-        this.current = { owner, text, anchor };
+        this.current = { owner, text, anchor, compact };
         this.visible = true;
         this.render();
     }
@@ -64,7 +80,7 @@ export class CanvasClusterPopover {
         const next = this.queued;
         this.queue();
         this.current = undefined;
-        if (next) this.show(next.owner, next.text, next.anchor);
+        if (next) this.show(next.owner, next.text, next.anchor, next.compact);
     };
 
     private horizontalBounds = (top: number, bottom: number) => {
@@ -83,9 +99,9 @@ export class CanvasClusterPopover {
 
     private render(): void {
         if (!this.current) return;
-        const { text, anchor } = this.current;
+        const { text, anchor, compact } = this.current;
         this.root?.render(
-            <PopoverTooltip content={text} visible={this.visible} placement="left" flip gap={8} flipGap={4} wrap
+            <PopoverTooltip content={text} visible={this.visible} placement="left" flip gap={compact ? 4 : 8} flipGap={4} wrap
                 horizontalBounds={this.horizontalBounds} onDismiss={this.onDismiss} onExited={this.exited}>
                 <span aria-hidden="true" style={{
                     position: 'absolute', left: anchor.x, top: anchor.y,

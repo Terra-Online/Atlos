@@ -3,7 +3,7 @@ import { isRegionSwitching } from '@/services/map/regionLifecycle';
 import { clusterTiming, curves, MarkerMotion, MarkerMotionPool, Motion, ease } from '@/services/map/core/canvas/canvasMarkerMotion';
 import { MarkerPainter, markerBodyOffset, progressRadius, type MarkerArt, type Sprite, type AnimatedSprite, type PulseLayers } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { BadgeBackdrops, type BadgeBackdropPosition } from './canvasBadgeBackdrops';
-import { CanvasClusterPopover } from './canvasClusterPopover';
+import { CanvasClusterPopover, compactClusterBounds } from './canvasClusterPopover';
 import { DESKTOP_HIT_PADDING, TOUCH_HIT_PADDING, markerHitDistance } from './canvasMarkerHit';
 import { readMarkerStyles } from '@/services/map/core/canvas/canvasMarkerStyle';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
@@ -857,7 +857,10 @@ export class CanvasMarkerSurface {
     const point = current ? L.point(entry.x, entry.y).subtract(this.viewportOffset)
       : this.map.latLngToContainerPoint(entry.latlng);
     const radius = this.bodyRadius(entry.art);
-    let left = -radius, top = -radius, right = radius, bottom = entry.art.noFrame ? radius : 25;
+    const icon = entry.marker.options.icon;
+    const body = entry.art.progressShape === 'badge' && icon instanceof SceneIcon ? compactClusterBounds(icon.label) : undefined;
+    let left = body?.x ?? -radius, top = body?.y ?? -radius;
+    let right = body ? body.x + body.width : radius, bottom = body ? body.y + body.height : entry.art.noFrame ? radius : 25;
     for (const part of [this.painter.countBadge(entry.art), current && this.painter.companionBounds(entry.art)]) {
       if (!part) continue;
       left = Math.min(left, part.x); top = Math.min(top, part.y);
@@ -870,7 +873,7 @@ export class CanvasMarkerSurface {
     const anchor = this.detailAnchor(this.detailTarget);
     const size = this.map.getSize();
     if (intersects(anchor, { x: 0, y: 0, width: size.x, height: size.y }))
-      this.detail.show(this.detailTarget, this.detailText, anchor);
+      this.detail.show(this.detailTarget, this.detailText, anchor, this.detailTarget.art.progressShape === 'badge');
     else this.detail.hide();
   }
   private showDetail(entry?: Entry): void {
