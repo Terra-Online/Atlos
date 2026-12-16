@@ -88,8 +88,7 @@ const qqBrowser = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
 describe('oem-relink worker routes', () => {
     it.each([
         ['oem.re', 'Open Endfield Map', 'https://opendfieldmap.org/og_preview.jpg', 'https://opendfieldmap.org/'],
-        ['beta.oem.re', 'Open Endfield Map Beta', 'beta', 'https://beta.opendfieldmap.org/'],
-        ['blog.oem.re', 'Open Endfield Map Blog', 'blog', 'https://blog.opendfieldmap.org/'],
+        ['beta.oem.re', 'Open Endfield Map', 'https://opendfieldmap.org/og_preview.jpg', 'https://beta.opendfieldmap.org/'],
         ['layer.oem.re', 'Layers · Open Endfield Map', 'layer-en', 'https://opendfieldmap.org/layer/'],
         ['satellite.oem.re', 'Satellite · Open Endfield Map', 'satellite-en', 'https://satellite.opendfieldmap.org/satellite/'],
         ['intel.oem.re', 'Intel Archive · Open Endfield Map', 'intel-en', 'https://opendfieldmap.org/intel/'],
@@ -156,7 +155,7 @@ describe('oem-relink worker routes', () => {
         expect(preview.status).toBe(200);
         const html = await preview.text();
         expect(html).toContain('property="og:title" content="Open Endfield Assistant"');
-        expect(html).toContain('property="og:image" content="https://oem.re/og/domain-v1/assistant.jpg"');
+        expect(html).toContain('property="og:image" content="https://oem.re/og/domain-v1/oea.jpg"');
         expect(html).toContain(`http-equiv="refresh" content="0;url=${stableManifest.url}"`);
 
         for (const request of [
@@ -181,8 +180,19 @@ describe('oem-relink worker routes', () => {
         expect(await crawler.text()).toContain('property="og:image" content="https://opendfieldmap.cn/og_preview.jpg"');
     });
 
+    it('leaves blog links to the blog even for crawlers', async () => {
+        for (const path of ['/', '/posts/?r=WL']) {
+            const response = await worker.fetch(new Request(`https://blog.oem.re${path}`, {
+                headers: { 'user-agent': 'Twitterbot/1.0' },
+            }));
+            expect(response.status).toBe(302);
+            expect(response.headers.get('location')).toBe(`https://blog.opendfieldmap.org${path}`);
+            expect(await response.text()).toBe('');
+        }
+    });
+
     it('serves card images only at the root host and preserves other host routes', async () => {
-        const path = '/og/domain-v1/assistant.jpg';
+        const path = '/og/domain-v1/oea.jpg';
         const fetchAsset = vi.fn().mockResolvedValue(new Response(null, {
             headers: { 'content-type': 'image/jpeg' },
         }));
@@ -203,7 +213,7 @@ describe('oem-relink worker routes', () => {
     });
 
     it('keeps missing card images out of the redirect and preview handlers', async () => {
-        const url = 'https://oem.re/og/domain-v1/blog.jpg';
+        const url = 'https://oem.re/og/domain-v1/oea.jpg';
         for (const method of ['GET', 'HEAD']) {
             const request = new Request(url, { method, headers: { 'user-agent': 'Discordbot/2.0' } });
             const unavailable = await worker.fetch(request);

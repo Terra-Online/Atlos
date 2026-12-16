@@ -406,7 +406,8 @@ export const handleForwardRequest = async (
     const target = resolveTargetOrigin(country, mode, hostDecision);
     const redirectUrl = buildRedirectUrl(requestUrl, target.origin, hostDecision.key);
     const domainPreview = resolveDomainPreview(requestUrl, hostDecision.key, target.origin);
-    const isSocialPreview = forcePreview || isSocialPreviewBot(userAgent, domainPreview !== null);
+    const isSocialPreview = hostDecision.key !== 'blog' &&
+        (forcePreview || isSocialPreviewBot(userAgent, domainPreview !== null));
 
     if (isDebugRequest) {
         const debugProfile = collectDebugProfile(request);
