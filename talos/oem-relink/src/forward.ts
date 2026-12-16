@@ -1,5 +1,6 @@
 import { buildSeoOgImageUrl, resolveTargetChannel, resolveTargetKind } from './og-url';
 import { publicContentDescription } from './content-preview';
+import { readRegionRouteCode } from '../../src/services/routing/regionRoutes.js';
 import { resolveShareCard } from './region-card';
 import { SEO_REGION_CATALOGS } from './region-catalog.generated';
 import {
@@ -364,6 +365,20 @@ const detectCountrySource = (request: Request): CountrySource => {
 };
 
 const buildRedirectUrl = (requestUrl: URL, targetOrigin: string, key: string): string => {
+    // /r/ pages are planar. The other views take the same codes on their entry URLs.
+    if (key === 'satellite' || key === 'layer') {
+        const code = readRegionRouteCode(requestUrl.pathname);
+        if (code && /^[A-Z]{2}(?:\/[A-Z]{2})?$/.test(code)) {
+            const [region, area] = code.split('/');
+            const target = new URL(`/${key}/`, targetOrigin);
+            target.search = requestUrl.search;
+            if (!target.searchParams.get('r')?.trim()) {
+                target.searchParams.set('r', region);
+                if (area && !target.searchParams.get('s')?.trim()) target.searchParams.set('s', area);
+            }
+            return target.href;
+        }
+    }
     if (key === 'satellite' && ['/', '/satellite'].includes(requestUrl.pathname)) {
         return `${targetOrigin}/satellite/${requestUrl.search}`;
     }

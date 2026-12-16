@@ -87,6 +87,27 @@ const qqBrowser = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
 
 describe('oem-relink worker routes', () => {
     it.each([
+        ['satellite', 'CN', 'https://satellite.opendfieldmap.cn'],
+        ['satellite', 'US', 'https://satellite.opendfieldmap.org'],
+        ['layer', 'CN', 'https://opendfieldmap.cn'],
+        ['layer', 'US', 'https://opendfieldmap.org'],
+    ])('opens region paths and renders matching %s cards in %s', async (view, country, origin) => {
+        for (const [path, file] of [['/r/WL', 'region-WL'], ['/r/WL/OD', 'sub-OD'], ['/r/WL/OD/', 'sub-OD']]) {
+            const url = `https://${view}.oem.re${path}?theme=night`;
+            const headers = { 'cf-ipcountry': country };
+            const response = await worker.fetch(new Request(url, { headers }));
+            expect(response.status).toBe(302);
+            const target = new URL(response.headers.get('location')!);
+            expect(target.origin + target.pathname).toBe(`${origin}/${view}/`);
+            expect(target.searchParams.get('r')).toBe('WL');
+            expect(target.searchParams.get('s')).toBe(file === 'sub-OD' ? 'OD' : null);
+            expect(target.searchParams.get('theme')).toBe('night');
+            const card = await worker.fetch(new Request(url, { headers: { ...headers, 'user-agent': 'Twitterbot' } }));
+            expect(await card.text()).toContain(`/${view}-${file}.jpg`);
+        }
+    });
+
+    it.each([
         ['oem.re', 'Open Endfield Map', 'https://opendfieldmap.org/og_preview.jpg', 'https://opendfieldmap.org/'],
         ['beta.oem.re', 'Open Endfield Map', 'https://opendfieldmap.org/og_preview.jpg', 'https://beta.opendfieldmap.org/'],
         ['layer.oem.re', 'Layers · Open Endfield Map', 'layer-en', 'https://opendfieldmap.org/layer/'],
