@@ -425,7 +425,8 @@ const loaderModule = patchModule('loader.js', loader, [
     return meshes;
 }
 
-export async function loadAssets(assetUrl, signal, regionKey) {
+export const packedCatalogVersion = 1;
+export async function loadAssets(assetUrl, signal, regionKey, packed = import.meta.env?.PROD) {
   const j = (p) => fetch(assetUrl(p), { signal }).then(r => {
     if (!r.ok) throw new Error(p + ' returned HTTP ' + r.status);
     return r.json();
@@ -439,7 +440,9 @@ export async function loadAssets(assetUrl, signal, regionKey) {
     signal.throwIfAborted();
     return { scene: catalog.scene, materials: catalog.materials, textures: catalog.textures, meshes, hull: catalog.hull };
   }
-  const panel = Promise.all(['index', 'scene', 'materials'].map((name) => j(name + '.json')));
+  // Production catalogs already contain the common materials and textures.
+  // Local exports remain independent so artists can edit one panel at a time.
+  const panel = !packed && Promise.all(['index', 'scene', 'materials'].map((name) => j(name + '.json')));
   const source = {
     Valley_4: ['atlos-valley.json', /^region01-[a-f0-9]{12}[.]bin$/],
     Wuling: ['atlos-wuling.json', /^region02-[a-f0-9]{12}[.]bin$/],
@@ -450,14 +453,17 @@ export async function loadAssets(assetUrl, signal, regionKey) {
     const meshes = await loadMeshPack(catalog, source[1], assetUrl, signal);
     return { scene: catalog.scene, materials: catalog.materials, textures: catalog.textures, meshes };
   });
-  const [[index, scene, materials], native] = await Promise.all([panel, request]);
+  const [common, native] = await Promise.all([panel, request]);
   signal.throwIfAborted();
+  if (packed && native) return { ...native, nativeRegion: regionKey, vfsWuling: regionKey === 'Wuling' };
+  const fallback = packed && await j('index.json');
+  const [index, scene, materials] = common || [fallback, fallback.scene, fallback.materials];
   const textures = index.textureFiles;
   if (native) return { ...native, materials: { ...materials, ...native.materials },
     textures: { ...textures, ...native.textures },
     nativeRegion: regionKey, vfsWuling: regionKey === 'Wuling' };
   if (regionKey === 'Wuling') {
-    const catalog = await j('atlos-meshes.json');
+    const catalog = packed ? index.legacy : await j('atlos-meshes.json');
     const meshes = await loadMeshPack(catalog, /^meshes-[a-f0-9]{12}[.]bin$/, assetUrl, signal, Object.keys(index.meshBySrc));
     return { scene, materials, textures, meshes, nativeRegion: 'Wuling' };
   }

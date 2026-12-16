@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { DataUtils, DoubleSide, Group, Matrix3, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, TextureLoader,
     Vector2, Vector3 } from 'three';
 import { importModule, setGlobal } from './importModule.ts';
+import { dialCatalogs } from '../scripts/release/dial-release.mjs';
 import { float32ToHalfBits, halfBitsToFloat32Bits } from '../scripts/dial/half-float.mjs';
 
 const loaderUrl = new URL('../.dial-runtime/loader.js', import.meta.url);
@@ -23,6 +25,29 @@ const dialAssets = new URL('../public/dial/assets/', import.meta.url);
 const nativeWulingFile = new URL('atlos-wuling.json', dialAssets);
 const nativeWuling = existsSync(nativeWulingFile) && JSON.parse(readFileSync(nativeWulingFile, 'utf8'));
 const missingWuling = missingRuntime || (!nativeWuling && 'Prepare the native Region02 export first');
+
+test('packed catalogs keep the raw scene, texture overrides and meshes with one JSON per area', { skip: missingWuling }, async t => {
+    const { loadAssets, packedCatalogVersion } = await import(loaderUrl.href);
+    if (!packedCatalogVersion) return t.skip('Regenerate the licensed loader to exercise packed catalogs');
+    const packed = dialCatalogs(fileURLToPath(dialAssets));
+    const requests: string[] = [];
+    let production = false;
+    t.mock.method(globalThis, 'fetch', async (file: string) => {
+        requests.push(file);
+        const raw = production && Object.hasOwn(packed, file) ? packed[file] : readFileSync(new URL(file, dialAssets));
+        return new Response(new Uint8Array(Buffer.from(raw)));
+    });
+    for (const region of ['Wuling', 'Valley_4', 'Weekraid_1']) {
+        const load = () => loadAssets((file: string) => file, new AbortController().signal, region, production);
+        production = false;
+        const original = await load();
+        requests.length = 0;
+        production = true;
+        const compact = await load();
+        assert.deepEqual(compact, original);
+        assert.equal(requests.filter(file => file.endsWith('.json')).length, 1);
+    }
+});
 
 test('Diorama half encoding rounds ties to even and preserves exact Float32 bits', () => {
     const cases: ReadonlyArray<readonly [number, number]> = [

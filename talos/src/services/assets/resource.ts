@@ -19,7 +19,7 @@ export function withTileVersion(url: string): string {
     const versions = __TILE_VERSIONS__[source];
     if (!versions) return url;
     const tile = parseTile(path.slice(end + 1));
-    const version = tile && versions[tileBlock(tile)];
+    const version = tile && (versions[tileBlock(tile)] ?? versions[tile.region]);
     return version ? `${url}?v=${version}` : url;
 }
 

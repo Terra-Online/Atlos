@@ -12,7 +12,7 @@ const sourceDirs = ['src', 'public', 'config', 'scripts', 'vendor', 'patches', '
     'oem-relink', 'oem-search', ...appDirs];
 const packageDirs = ['node_modules', ...sourceDirs.map((dir) => dir + '/node_modules')];
 const generated = new Set([
-    'src/data/marker/stats.json', 'src/data/marker/lookup.json', 'src/data/marker/diff.generated.json',
+    'src/data/marker/stats.json', 'src/data/marker/lookup.json',
 ]);
 
 // A local stat signature includes change time and inode, so restoring mtime or

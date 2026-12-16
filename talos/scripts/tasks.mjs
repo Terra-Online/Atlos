@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { createRunner, finishTasks, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { localBuildCache } from './lib/local-build-cache.mjs';
+import { mapRevisions } from './lib/map-assets.mjs';
 import { isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
 import {
     appReceipt,
@@ -42,7 +43,7 @@ const help = `Usage: pnpm <command> [options]
   node scripts/tasks.mjs ci-build --source-only  (CI runs lint and tests in separate jobs)
   type-check [--app main|intel|user-hub|layers|world|relink|search]
   run test    [--app main|intel|user-hub|layers|world|relink|scripts]
-  data        prepare|check|overrides|intel|locale|tile-coverage|marker-stats|marker-lookup|marker-diff|search-index|relink-preview|seo
+  data        prepare|check|overrides|intel|locale|tile-coverage|markers|marker-diff|search-index|relink-preview|seo
   data fonts  (generate shared immutable shards for all apps)
 Common: --channel prod|beta, --dry-run, --help
 CI source checks/builds: --source-only (omits private Intel icons; artifact cannot be published)
@@ -291,7 +292,7 @@ const prepare = async (runner, options) => {
     }
     const names = appNames(options);
     await finishTasks([
-        ...(names.includes('main') ? [dataTask(runner, 'prepare')] : []),
+        ...(names.includes('main') || names.includes('layers') ? [dataTask(runner, 'prepare')] : []),
         ...(names.includes('intel') ? [dataTask(runner, 'intel')] : []),
         fonts(runner, true),
     ]);
@@ -376,7 +377,8 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
             ...env,
             NODE_ENV: 'production',
             BUILD_OUT_DIR: dir,
-            ATLOS_SITE_FONT_OWNER: work && name !== 'main' ? 'main' : '',
+            ATLOS_SITE_FONT_OWNER: !options.app && name !== 'main' ? 'main' : '',
+            ...(name === 'main' || name === 'layers' ? { ATLOS_MAP_REVISIONS: await runner.mapRevisions() } : {}),
             ...(name === 'user-hub' && runner.env.VITE_AUTH_BASE
                 ? { VITE_AUTH_BASE: runner.env.VITE_AUTH_BASE }
                 : {}),
@@ -724,6 +726,11 @@ const executeTask = async (argv, dependencies = {}) => {
         dryRun: options.dryRun,
     });
     runner.releaseStore = dependencies.releaseStore;
+    // Cache only for this invocation, after data preparation and on a build
+    // cache miss. CN, ORG and both map entrypoints share the same byte scan.
+    let revisions;
+    runner.mapRevisions = () => runner.dryRun || options.sourceOnly ? '' :
+        (revisions ??= mapRevisions(runner.root).then(JSON.stringify));
     runner.fetch = (url, init = {}) =>
         (dependencies.fetch || globalThis.fetch)(url, {
             ...init,

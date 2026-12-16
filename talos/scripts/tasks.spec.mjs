@@ -293,7 +293,7 @@ test('full build delegates font sync once to the catalog without publishing', as
         ...f,
         env: { VITE_AUTH_BASE: 'https://auth.test.invalid' },
     });
-    assert.equal(countScript(f.calls, 'build-marker-version-new.mjs'), 1);
+    assert.equal(countScript(f.calls, 'build-markers.mjs'), 1);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
     assert.equal(
         f.calls.filter(({ command }) => command === 'python3').length,
@@ -666,7 +666,9 @@ test('CN swaps readable static releases from private ZIP modes and leaves non-pu
     const f = await fixture(t);
     const dist = path.join(f.root, 'payload');
     const bin = path.join(f.root, 'bin');
-    const remote = path.join(f.root, 'remote');
+    // Production rejects whitespace in SSH paths, even when the local checkout has spaces.
+    const remote = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-cn-'));
+    t.after(() => fs.rm(remote, { recursive: true, force: true }));
     const live = path.join(remote, 'dist');
     const tools = {
         scp: '#!/bin/sh\nexec /bin/cp "$1" "${2#*:}"\n',
@@ -677,7 +679,6 @@ test('CN swaps readable static releases from private ZIP modes and leaves non-pu
         await f.write(file, content);
         await fs.chmod(file, 0o755);
     }
-    await fs.mkdir(remote);
     const run = () => execFileSync('/bin/bash', [fileURLToPath(new URL('./deploy-cn-server.sh', import.meta.url)),
         '--skip-build', '--server-only', '--dist-dir', dist, '--host', 'test.invalid', '--remote-dir', remote], {
         env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` },
@@ -750,7 +751,8 @@ test('publish-only selects each recovery transport without rebuilding', async (t
 test('CI check builds all targets after preparing types only once and covers standalone tests', async (t) => {
     const f = await fixture(t);
     await runTask(['check', '--build', '--source-only', '--skip-subset'], f);
-    assert.equal(countScript(f.calls, 'build-marker-version-new.mjs'), 1);
+    assert.deepEqual(f.calls.filter(({ args }) => args.includes('./scripts/build-markers.mjs'))
+        .map(({ args }) => args.includes('--check')), [false, true]);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
     assert.equal(f.calls.filter(({ args }) => args.includes('tsc')).length, 7);
     assert.ok(f.calls.some(({ args }) => args.includes('@atlos/layers') && args.includes('test')));
@@ -774,7 +776,8 @@ test('CI check builds all targets after preparing types only once and covers sta
 test('ci-build prepares map data once and stops before building when type checking fails', async (t) => {
     const f = await fixture(t, ({ args }) => args.includes('tsc') && args.includes('oem-relink'));
     await assert.rejects(runTask(['ci-build', '--source-only'], f), /injected failure/);
-    assert.equal(countScript(f.calls, 'build-marker-version-new.mjs'), 1);
+    assert.deepEqual(f.calls.filter(({ args }) => args.includes('./scripts/build-markers.mjs'))
+        .map(({ args }) => args.includes('--check')), [false, true]);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 1);
     const typeChecks = f.calls.filter(({ args }) => args.includes('tsc'));
     assert.equal(typeChecks.length, 7);
@@ -899,6 +902,18 @@ test('data prepare reuses complete search and relink outputs, checks edited inpu
     await prepare();
     assert.equal(countScript(f.calls, 'build-search-index.mjs'), 3);
     assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 2);
+
+    const execute = inputs.execute;
+    inputs.execute = async (command, args, options) => {
+        await execute(command, args, options);
+        if (args.includes('./scripts/generate-tile-coverage.mjs')) {
+            await new Promise(resolve => setImmediate(resolve));
+            await write('src/data/map/satelliteCoverage.json', '{"regions":{"Weekraid_1":{}}}');
+        }
+    };
+    await prepare();
+    assert.equal(countScript(f.calls, 'build-relink-preview.mjs'), 3);
+    assert.equal(countScript(f.calls, 'build-search-index.mjs'), 3);
 });
 
 test('dry-run performs no commands, writes, packaging, or network publication', async (t) => {
@@ -1866,7 +1881,7 @@ test('frozen production preview preserves app routes, rejects missing assets and
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-preview-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     for (const [name, value] of Object.entries({ 'index.html': 'main', 'intel/index.html': 'intel', 'me/index.html': 'hub',
-        'layer/index.html': 'layers', 'layer/regions/index.json': '{}',
+        'layer/index.html': 'layers', 'layer/regions/index.json': '{}', 'satellite/index.html': 'satellite',
         'assets/runtime.js': 'export const ready = true;', '.atlos-build.json': JSON.stringify({ sourceOnly: false,
             apps: ['main', 'intel', 'user-hub', 'layers'], resources: { assetsHost: 'https://cdn.example.test/version' } }) })) {
         await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true });
@@ -1879,6 +1894,9 @@ test('frozen production preview preserves app routes, rejects missing assets and
     const layerRedirect = await fetch(server.origin + '/layer?r=WL', { redirect: 'manual' });
     assert.equal(layerRedirect.headers.get('location'), '/layer/?r=WL');
     assert.equal(await (await fetch(server.origin + '/layer/')).text(), 'layers');
+    const satellite = await fetch(server.origin + '/satellite?r=ES');
+    assert.equal(satellite.url, server.origin + '/satellite/?r=ES');
+    assert.equal(await satellite.text(), 'satellite');
     assert.deepEqual(await (await fetch(server.origin + '/layer/regions/index.json')).json(), {});
     assert.equal((await fetch(server.origin + '/minimap/')).status, 404);
     const asset = await fetch(server.origin + '/assets/runtime.js');

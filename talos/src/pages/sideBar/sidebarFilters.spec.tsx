@@ -29,7 +29,10 @@ vi.mock('@/locale', () => ({ useTranslateGame: () => data.t, useTranslateUI: () 
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: (runs: TextRun[]) => { data.fontRuns(runs); return () => {}; } }));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document }));
 vi.mock('@/devtools/loadDevTool', () => ({ isRecordToolEnabled: () => false }));
-vi.mock('@/data/marker/diff.generated.json', () => ({ default: { types: [['ore', 'point-ore', 1]] } }));
+vi.mock('@/data/marker/stats.json', async original => {
+    const { default: stats } = await original<{ default: typeof import('@/data/marker/stats.json') }>();
+    return { default: { ...stats, additions: { ore: ['point-ore'] } } };
+});
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(),
     // The fixture catalog includes real virtual-scroll rows and a type available only elsewhere.
     MARKER_TYPE_DICT: Object.fromEntries([...data.types, ...Array.from({ length: 20 }, (_, index) => ({ key: `row-${index}`, category: { main: 'normal', sub: 'natural' } }))].map(type => [type.key, type])),

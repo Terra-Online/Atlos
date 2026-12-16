@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { verifyArtifact } from './release-artifact.mjs';
+import { isExcludedClipDir } from './tile-index.js';
 import { stageCleanTileManifests } from './lib/tile-manifest-archive.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -52,10 +53,6 @@ const formatTimestamp = () => {
     now.getHours(),
   )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
 };
-
-const excludedClipDirNames = new Set(['jinlong']);
-
-const isExcludedClipDir = (name) => excludedClipDirNames.has(name.toLowerCase());
 
 const excludedClips = async (distDir) => {
   const clipsDir = path.resolve(distDir, 'clips');

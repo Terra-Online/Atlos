@@ -267,16 +267,26 @@ by legacy region catalogs are protected. The legacy `ASSET_PRUNE_RETENTION_DAYS`
 override has been removed.
 
 Tiles and OG images are reconciled separately before the site entrypoints
-are published; they do not have that 14-day grace period. Map tile URLs use
-an 11-character base64url `v` query on the existing object paths. Production
-builds hash sorted paths and image bytes per 8×8 tile block, separately for
-each source, region, zoom, floor and lighting mode. The normal build and full
-publish pick up replacements and new tiles automatically. Only the changed
-blocks get new revisions. The revision table ships in the client bundle.
+are published. They do not have the 14-day grace period. Both map entries
+use an 11-character base64url `v` query on the existing tile paths. A full
+build reads tile bytes once for revisions across both targets. It hashes
+sorted paths and content per source and region, and per 8×8 block within
+each zoom, floor and lighting mode.
+
+`scripts/tile-baseline.json` is a fixed build input containing matching
+regional and block digests. Keep it out of client bundles and never refresh
+it as a release step. Unchanged blocks reuse the original regional URL.
+Replacements and additions override just their blocks. Removed coordinates
+leave coverage. A new region or more than 64 changed blocks in one source
+and region uses its current whole-region digest instead. Crossing this
+threshold in either direction can invalidate the entire region. Normal
+builds require no previous deployment state or manual edits.
+
 Keep `v` in both CDN cache keys. A resources-only upload cannot switch a
-client to a new revision or coverage. Old clients can still see cached bytes
-or fetch replacements at the same object path. Query versions do not preserve
-historical objects.
+client to a new revision or coverage. Old sessions can still fetch a newer
+image under an older query. Query versions do not preserve historical
+objects or guarantee a clean rollback to a previously used URL.
+
 The published `clips/_index/` and `satellite/_index/` JSON files describe
 tile paths and coverage only. Generation time stays in the local build result
 so R2 and OSS can skip unchanged indexes across releases. Finder's
@@ -293,6 +303,30 @@ are managed in Cloudflare.
 
 After publishing, inspect the main site, Intel, user hub, one point-share page,
 referenced assets and cache headers on the intended production/beta domain.
+
+## Shared build inputs
+
+`pnpm data prepare` validates the manual point log and builds the sidebar
+counts, additions and lazy ID lookup from the same effective rows. Counts
+and progress share position representatives. Additions compare IDs against
+the committed version baseline before deduplication. The sidebar sums the
+subregion counts for larger scopes. Moving a point keeps its original
+lookup shard. `pnpm data check` verifies both generated files.
+
+Use `pnpm data markers` for a focused rebuild. The older `marker-stats` and
+`marker-lookup` names also rebuild both outputs. Only an explicit
+`pnpm data marker-diff` additionally exports the review report to
+`src/data/marker/diff.generated.json` and the current ID/type snapshot
+to `scripts/logs/marker-version-new/`. For a game version transition,
+review the snapshot before committing the next baseline and updating the
+version in `scripts/build-marker-version-new.mjs`. Local logs are never
+used as implicit build inputs.
+
+Search can run while tile coverage is generated. Region previews wait for
+coverage before checking their cache. Main and Layers embed the same
+search revisions, tile revisions and validated region index. Full sites
+emit font catalogs once at the root. Standalone app artifacts keep their
+own dependency manifests for comparison against the published baseline.
 
 ## Command migration
 
@@ -343,8 +377,15 @@ Full regional builds include the Layers application at `/layer/`. Generate its
 region data with `pnpm --filter @atlos/layers data` and prepare the Diorama with
 `pnpm --filter @atlos/layers dial:prepare` from the asset-complete checkout.
 The source-only CI build compiles Layers without the private assets. The CN
-server archive includes the Layers shell, bundles, and region data. On ORG,
-Pages serves the shell and bundles. Both entry bundles pin the region manifest
+server archive includes the Layers shell, bundles, and region data.
+
+The current Diorama loader supports a shared fallback catalog and one
+self-contained catalog for each native region. Full builds combine the
+raw JSON during packaging and hash the published bytes. Older private
+loader exports keep their existing seven-file layout until regenerated
+with `dial:prepare`. Development reads the original exports.
+
+On ORG, Pages serves the shell and bundles. Both entry bundles pin the region manifest
 directory `layer/regions/<content-hash>/`. Both sites load those manifests,
 hashed meshes under `layer/regions/`, and versioned Diorama data under
 `layer/dial/` from the release channel’s resource CDN. Publish the resources

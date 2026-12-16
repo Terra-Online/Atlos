@@ -7,11 +7,31 @@ export const dialAssets = join(import.meta.dirname, '../../public/dial/assets');
 export const runtimeDir = join(import.meta.dirname, '../../.dial-runtime');
 const defaultRegionIndex = join(import.meta.dirname, '../../public/regions/index.json');
 
-function dialVersion(assets) {
+// Assemble only the files used by each view. The raw artist exports and
+// their texture references remain intact for incremental dial:prepare runs.
+export function dialCatalogs(assets) {
+    const read = name => JSON.parse(readFileSync(join(assets, name + '.json'), 'utf8'));
+    const { meshBySrc, textureFiles } = read('index');
+    const materials = read('materials');
+    const catalogs = {
+        'index.json': JSON.stringify({ meshBySrc, textureFiles, materials, scene: read('scene'), legacy: read('atlos-meshes') }),
+    };
+    for (const name of ['atlos-valley', 'atlos-wuling']) {
+        const native = read(name);
+        catalogs[name + '.json'] = JSON.stringify(native && {
+            ...native, materials: { ...materials, ...native.materials },
+            textures: { ...textureFiles, ...native.textures },
+        });
+    }
+    return catalogs;
+}
+
+function dialVersion(assets, catalogs) {
     const files = readdirSync(assets, { recursive: true, withFileTypes: true })
         .filter((entry) => entry.isFile())
         .map((entry) => relative(assets, join(entry.parentPath, entry.name)));
-    return assetVersion(assets, files);
+    if (!catalogs) return assetVersion(assets, files);
+    return assetVersion(assets, files.filter(file => !['scene.json', 'materials.json', 'atlos-meshes.json'].includes(file)), catalogs);
 }
 
 function hasTexture(directory, file) {
@@ -87,10 +107,14 @@ export function dialConfig(
         ['atlos-valley.json', 'atlos-meshes.json', 'scene.json']
             .every((file) => existsSync(join(assets, file))) &&
         dijiangReady(assets, regionIndex);
-    const version = building && ready ? dialVersion(assets) : undefined;
+    // Older licensed runtime exports still require the original seven files.
+    const catalogs = building && ready && readFileSync(join(runtime, 'loader.js'), 'utf8').includes('export const packedCatalogVersion = 1;')
+        ? dialCatalogs(assets) : undefined;
+    const version = building && ready ? dialVersion(assets, catalogs) : undefined;
     return {
         ready,
         version,
+        catalogs,
         entry: join(import.meta.dirname, ready ? '../../src/dial/bridge.ts' : '../../src/dial/dialRuntimeStub.ts'),
         assetBase: version ? joinCdnPath(assetsHost, `layer/dial/${version}/assets`) + '/' : devBase,
     };
