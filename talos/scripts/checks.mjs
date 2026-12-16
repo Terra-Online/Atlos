@@ -7,6 +7,7 @@ const scripts = {
     locale: 'validate-locale-icu.mjs',
     'tile-coverage': 'generate-tile-coverage.mjs',
     markers: 'build-markers.mjs',
+    'marker-diff': 'build-markers.mjs',
     'search-index': 'build-search-index.mjs',
     'relink-preview': 'build-relink-preview.mjs',
     seo: 'build-seo-pages.mjs',
@@ -24,13 +25,12 @@ export const dataTask = async (runner, name = 'check') => {
             '--check',
         ]);
         await runner.run('node', ['./scripts/build-markers.mjs', '--check']);
-    } else if (['marker-stats', 'marker-lookup', 'marker-diff'].includes(name)) {
-        await runner.run('node', ['./scripts/build-markers.mjs', ...(name === 'marker-diff' ? ['--snapshot'] : [])]);
     } else if (scripts[name]) {
         await runner.run(
             'node',
             [
                 `./scripts/${scripts[name]}`,
+                ...(name === 'marker-diff' ? ['--snapshot'] : []),
                 ...(name === 'intel' && runner.env.ATLOS_SOURCE_ONLY === '1'
                     ? ['--source-only']
                     : []),

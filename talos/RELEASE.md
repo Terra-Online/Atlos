@@ -313,8 +313,8 @@ the committed version baseline before deduplication. The sidebar sums the
 subregion counts for larger scopes. Moving a point keeps its original
 lookup shard. `pnpm data check` verifies both generated files.
 
-Use `pnpm data markers` for a focused rebuild. The older `marker-stats` and
-`marker-lookup` names also rebuild both outputs. Only an explicit
+Use `pnpm data markers` for a focused rebuild. It replaces the separate
+`marker-stats` and `marker-lookup` commands. Only an explicit
 `pnpm data marker-diff` additionally exports the review report to
 `src/data/marker/diff.generated.json` and the current ID/type snapshot
 to `scripts/logs/marker-version-new/`. For a game version transition,
@@ -381,9 +381,10 @@ server archive includes the Layers shell, bundles, and region data.
 
 The current Diorama loader supports a shared fallback catalog and one
 self-contained catalog for each native region. Full builds combine the
-raw JSON during packaging and hash the published bytes. Older private
-loader exports keep their existing seven-file layout until regenerated
-with `dial:prepare`. Development reads the original exports.
+raw JSON during packaging and hash only the published files. Regenerate
+outdated private loaders with `dial:prepare` before building. Production
+requires the packed loader. Native Wuling builds omit the unused panel
+mesh. Development reads the original exports.
 
 On ORG, Pages serves the shell and bundles. Both entry bundles pin the region manifest
 directory `layer/regions/<content-hash>/`. Both sites load those manifests,

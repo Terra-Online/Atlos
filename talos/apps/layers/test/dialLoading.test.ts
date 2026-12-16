@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { DataUtils, DoubleSide, Group, Matrix3, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, TextureLoader,
     Vector2, Vector3 } from 'three';
 import { importModule, setGlobal } from './importModule.ts';
-import { dialCatalogs } from '../scripts/release/dial-release.mjs';
+import { dialConfig } from '../scripts/release/dial-release.mjs';
 import { float32ToHalfBits, halfBitsToFloat32Bits } from '../scripts/dial/half-float.mjs';
 
 const loaderUrl = new URL('../.dial-runtime/loader.js', import.meta.url);
@@ -28,12 +27,15 @@ const missingWuling = missingRuntime || (!nativeWuling && 'Prepare the native Re
 
 test('packed catalogs keep the raw scene, texture overrides and meshes with one JSON per area', { skip: missingWuling }, async t => {
     const { loadAssets, packedCatalogVersion } = await import(loaderUrl.href);
-    if (!packedCatalogVersion) return t.skip('Regenerate the licensed loader to exercise packed catalogs');
-    const packed = dialCatalogs(fileURLToPath(dialAssets));
+    assert.equal(packedCatalogVersion, 1);
+    const { catalogs: packed, files } = dialConfig({ building: true, sourceOnly: false, assetsHost: '' });
+    assert.ok(packed);
+    assert.ok(!files.some((file: string) => file.startsWith('meshes-')));
     const requests: string[] = [];
     let production = false;
     t.mock.method(globalThis, 'fetch', async (file: string) => {
         requests.push(file);
+        if (production) assert.ok(Object.hasOwn(packed, file) || files.includes(file), file);
         const raw = production && Object.hasOwn(packed, file) ? packed[file] : readFileSync(new URL(file, dialAssets));
         return new Response(new Uint8Array(Buffer.from(raw)));
     });

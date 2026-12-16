@@ -9,29 +9,49 @@ const defaultRegionIndex = join(import.meta.dirname, '../../public/regions/index
 
 // Assemble only the files used by each view. The raw artist exports and
 // their texture references remain intact for incremental dial:prepare runs.
-export function dialCatalogs(assets) {
+function dialRelease(assets) {
     const read = name => JSON.parse(readFileSync(join(assets, name + '.json'), 'utf8'));
     const { meshBySrc, textureFiles } = read('index');
     const materials = read('materials');
-    const catalogs = {
-        'index.json': JSON.stringify({ meshBySrc, textureFiles, materials, scene: read('scene'), legacy: read('atlos-meshes') }),
+    /** @type {Record<string, string>} */
+    const catalogs = {};
+    /** @type {string[]} */
+    const files = [];
+    const addMesh = (pack, prefix) => {
+        if (!new RegExp('^' + prefix + '-[a-f0-9]{12}[.]bin$').test(pack?.binary))
+            throw new Error('Invalid Diorama mesh reference: ' + prefix);
+        files.push(pack.binary);
     };
-    for (const name of ['atlos-valley', 'atlos-wuling']) {
+    const common = { textureFiles, materials, scene: read('scene') };
+    for (const [name, prefix] of [['atlos-valley', 'region01'], ['atlos-wuling', 'region02']]) {
         const native = read(name);
+        if (native) addMesh(native, prefix);
+        else if (name === 'atlos-wuling') {
+            // Only the optional non-VFS scene uses the original panel mesh.
+            common.legacy = read('atlos-meshes');
+            common.meshBySrc = meshBySrc;
+            addMesh(common.legacy, 'meshes');
+        }
         catalogs[name + '.json'] = JSON.stringify(native && {
             ...native, materials: { ...materials, ...native.materials },
             textures: { ...textureFiles, ...native.textures },
         });
     }
-    return catalogs;
-}
-
-function dialVersion(assets, catalogs) {
-    const files = readdirSync(assets, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => relative(assets, join(entry.parentPath, entry.name)));
-    if (!catalogs) return assetVersion(assets, files);
-    return assetVersion(assets, files.filter(file => !['scene.json', 'materials.json', 'atlos-meshes.json'].includes(file)), catalogs);
+    catalogs['index.json'] = JSON.stringify(common);
+    if (existsSync(join(assets, 'atlos-dijiang.json'))) {
+        const exterior = read('atlos-dijiang');
+        if (exterior) {
+            addMesh(exterior, 'dijiang');
+            files.push('atlos-dijiang.json');
+        }
+    }
+    const textureDir = join(assets, 'textures');
+    const textures = !existsSync(textureDir) ? [] : readdirSync(textureDir, { recursive: true, withFileTypes: true })
+        .filter(entry => entry.isFile())
+        .map(entry => relative(assets, join(entry.parentPath, entry.name)));
+    const version = assetVersion(assets, [...Object.keys(catalogs), ...files, ...textures], catalogs);
+    if (textures.length) files.push('textures');
+    return { version, catalogs, files };
 }
 
 function hasTexture(directory, file) {
@@ -104,17 +124,18 @@ export function dialConfig(
     const ready = !sourceOnly &&
         ['interact.js', 'fxaa.js', 'loader.js', 'materials.js', 'shaders.js']
             .every((file) => existsSync(join(runtime, file))) &&
-        ['atlos-valley.json', 'atlos-meshes.json', 'scene.json']
+        ['atlos-valley.json', 'atlos-wuling.json', 'scene.json', 'materials.json', 'index.json']
             .every((file) => existsSync(join(assets, file))) &&
         dijiangReady(assets, regionIndex);
-    // Older licensed runtime exports still require the original seven files.
-    const catalogs = building && ready && readFileSync(join(runtime, 'loader.js'), 'utf8').includes('export const packedCatalogVersion = 1;')
-        ? dialCatalogs(assets) : undefined;
-    const version = building && ready ? dialVersion(assets, catalogs) : undefined;
+    if (building && ready && !readFileSync(join(runtime, 'loader.js'), 'utf8').includes('export const packedCatalogVersion = 1;'))
+        throw new Error('Outdated Diorama loader. Run pnpm --filter @atlos/layers dial:prepare before building.');
+    const release = building && ready ? dialRelease(assets) : undefined;
+    const version = release?.version;
     return {
         ready,
         version,
-        catalogs,
+        catalogs: release?.catalogs,
+        files: release?.files ?? [],
         entry: join(import.meta.dirname, ready ? '../../src/dial/bridge.ts' : '../../src/dial/dialRuntimeStub.ts'),
         assetBase: version ? joinCdnPath(assetsHost, `layer/dial/${version}/assets`) + '/' : devBase,
     };

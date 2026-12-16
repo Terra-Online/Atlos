@@ -182,10 +182,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                           targets: [
                               { src: regions.filter((file) => file.endsWith('.json')), dest: `regions/${catalog.version}` },
                               { src: regions.filter((file) => file.endsWith('.bin')), dest: 'regions' },
-                              ...(dial.catalogs
-                                  ? [{ src: ['*.bin', 'textures', 'atlos-dijiang.json'].map(file => resolve(dialAssets, file)),
-                                      dest: `dial/${dial.version}/assets` }]
-                                  : [{ src: dialAssets, dest: `dial/${dial.version}` }]),
+                              { src: dial.files.map((file: string) => resolve(dialAssets, file)), dest: `dial/${dial.version}/assets` },
                           ],
                       }),
                   ]
