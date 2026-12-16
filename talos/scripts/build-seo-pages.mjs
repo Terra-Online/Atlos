@@ -6,7 +6,7 @@ import {
   buildFallbackOgSignature, reusableJpeg,
 } from './seo/og.mjs';
 import {
-  collectFingerprints, loadBuildState, removeLegacyFlatPointFiles, mergeScopedBuildState,
+  collectFingerprints, hashSignature, loadBuildState, removeLegacyFlatPointFiles, mergeScopedBuildState,
   writeBuildState, pruneStaleFiles,
 } from './seo/state.mjs';
 import {
@@ -18,7 +18,7 @@ import {
   shouldBuildPointImages, seoOgOutputDir, shouldRefreshOgStateOnly, SEO_STATE_VERSION,
   compactOg, FILE_FINGERPRINT_VERSION, OG_RENDER_SIGNATURE_VERSION, shouldWritePointFiles,
   shouldForcePointFiles, shouldForceImages, shouldForceAllImages, PUBLIC_OUT_DIR,
-  shouldWriteWorkerPreview, deployChannel,
+  shouldWriteWorkerPreview, deployChannel, POINT_HTML_FILE_PATTERN,
 } from './seo/config.mjs';
 import { loadPoints } from './seo/content.mjs';
 import { writePreviewFile, buildHtmlSignature, buildPointHtml } from './seo/documents.mjs';
@@ -133,6 +133,16 @@ async function build() {
     return;
   }
 
+  let pointShell, shellDigest;
+  if (shouldWritePointFiles) {
+    // A standalone data export uses Vite's development entry. A release
+    // always uses the main bundle that belongs to this very artifact.
+    const shell = process.env.SEO_PUBLIC_OUT_DIR
+      ? await fs.readFile(path.join(PUBLIC_OUT_DIR, 'index.html'), 'utf8')
+      : '<!doctype html><html><head><meta charset="utf-8"><meta property="og:type" content="website"></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>';
+    pointShell = shell.replace(/((?:src|href)=["'])\.\//g, '$1/');
+    shellDigest = hashSignature(pointShell);
+  }
   const nextPageState = { version: SEO_STATE_VERSION, entries: {} };
   const nextOgState = {
     version: SEO_STATE_VERSION,
@@ -145,11 +155,11 @@ async function build() {
   for (let index = 0; index < markers.length; index += 1) {
     const point = markers[index];
     if (shouldWritePointFiles) {
-      const htmlSignature = await buildHtmlSignature(point);
+      const htmlSignature = await buildHtmlSignature(point, shellDigest);
       nextPageState.entries[point.token] = { signature: htmlSignature };
       const pageStateSignature = previousPageState.entries?.[point.token]?.signature;
       if (shouldForcePointFiles || pageStateSignature !== htmlSignature || !(await pathExists(point.htmlPath))) {
-        await fs.writeFile(point.htmlPath, buildPointHtml(point));
+        await fs.writeFile(point.htmlPath, buildPointHtml(point, pointShell));
       }
       if (shouldBuildPointImages || shouldForceImages || shouldForceAllImages) {
         const ogSignature = shouldBuildPointImages
@@ -185,7 +195,12 @@ async function build() {
   if (shouldWritePointFiles) {
     const pageState = mergeScopedBuildState(previousPageState, nextPageState, allMarkerTokens);
     await writeBuildState(SEO_PAGE_STATE_FILE, pageState);
-    await pruneStaleFiles(SEO_POINTS_OUT_DIR, '.html', allMarkerTokens, new Set(Object.keys(previousPageState.entries ?? {})));
+    // Standalone Vite builds can copy older exports absent from the local
+    // signature cache. Reconcile only managed point files in the output.
+    const previousTokens = process.env.SEO_PUBLIC_OUT_DIR
+      ? (await fs.readdir(SEO_POINTS_OUT_DIR)).filter(file => POINT_HTML_FILE_PATTERN.test(file)).map(file => file.slice(0, -5))
+      : Object.keys(previousPageState.entries ?? {});
+    await pruneStaleFiles(SEO_POINTS_OUT_DIR, '.html', allMarkerTokens, previousTokens);
   }
   if (shouldBuildPointImages || shouldForceImages || shouldForceAllImages) {
     const activeTokens = allMarkerTokens;

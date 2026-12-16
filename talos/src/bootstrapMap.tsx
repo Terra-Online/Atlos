@@ -19,7 +19,7 @@ import { getInitialNavigationView, prepareInitialNavigation } from '@/services/m
 import { applyMapEntry, applyPlanarView, readMapView } from '@/services/routing/entry';
 import { hasLayerPreview, readMapHistory, readMapScope, readQueryMapView, readRegionPathScope, supportedMapView, writeMapHistory, type MapView } from '@/services/routing/mapView';
 import { readRegionPageCode } from '@/services/routing/path';
-import { PARAM_POINT_TOKEN, SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
+import { SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
 import useRegion from '@/store/region';
 import { resolveLayerMode, resolveRegionView, useLayerStore } from '@/store/layer';
 import { useMarkerStore } from '@/store/marker';
@@ -39,14 +39,6 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         else createRoot(rootElement).render(page);
     };
     const params = new URLSearchParams(window.location.search);
-    const pointToken = params.get('pt');
-    if (pointToken !== null) {
-        if (!params.has(PARAM_POINT_TOKEN)) params.set(PARAM_POINT_TOKEN, pointToken);
-        params.delete('pt');
-        const url = new URL(window.location.href);
-        url.search = params.toString();
-        window.history.replaceState(window.history.state, '', url);
-    }
     const urlState = parseUrlState(window.location);
     const queryView = readQueryMapView(params);
     const urlView = readMapView(window.location);

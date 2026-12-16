@@ -54,7 +54,6 @@ export { LEAFLET_TILE_SIZE };
 export const TILE_IMAGE_SIZE = 500;
 export const OG_PIXEL_RATIO = TILE_IMAGE_SIZE * SAMPLE_TO_WORK_SCALE / LEAFLET_TILE_SIZE;
 export const POINT_HTML_FILE_PATTERN = /^[0-9a-zA-Z]{7}\.html$/;
-export const DEEP_LINK_QUERY_PARAMS = ['imageId', 'commentId'];
 export const buildTarget = process.env.BUILD_TARGET === 'r2' ? 'r2' : 'oss';
 export const SEO_POINTS_OUT_DIR = path.resolve(SEO_POINTS_ROOT_DIR, buildTarget);
 export const deployChannel = getDeployChannel();

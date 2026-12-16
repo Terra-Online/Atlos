@@ -51,10 +51,22 @@ test('point pages stay self-canonical and opt out of indexing', () => {
         description: 'Rope near Central Ring.',
         canonicalUrl: 'https://opendfieldmap.org/0000Vuq/',
         ogImageUrl: 'https://cdn.example/0000Vuq.jpg',
-        spaUrl: 'https://opendfieldmap.org/?x=0000Vuq',
-    });
+    }, '<html><head><link rel="canonical" href="https://opendfieldmap.org/"></head><body><div id="root"></div><script type="module" src="/assets/entry.js"></script></body></html>');
     assert.match(html, /name="robots" content="noindex, follow"/);
     assert.match(html, /rel="canonical" href="https:\/\/opendfieldmap.org\/0000Vuq\/"/);
-    assert.match(html, /https:\/\/opendfieldmap.org\/\?x=0000Vuq/);
+    assert.match(html, /src="\/assets\/entry\.js"/);
+    assert.match(html, /id="root"/);
+    assert.doesNotMatch(html, /\?x=|location\.replace|http-equiv="refresh"/);
     assert.equal(html.includes('rel="canonical" href="https://opendfieldmap.org/"'), false);
+});
+
+test('point descriptions separate qualifiers without renaming the point', () => {
+    const html = buildPointHtml({
+        documentTitle: '储藏箱·中级',
+        description: '位于旧水坝附近的储藏箱·中级。在地图中查看。',
+        canonicalUrl: 'https://opendfieldmap.cn/0000Vuq/',
+        ogImageUrl: 'https://cdn.example/0000Vuq.jpg',
+    }, '<html><head></head><body></body></html>');
+    assert.match(html, /property="og:title" content="储藏箱·中级"/);
+    assert.match(html, /property="og:description" content="位于旧水坝附近的储藏箱（中级）。在地图中查看。"/);
 });

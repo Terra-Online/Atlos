@@ -25,6 +25,7 @@ export const MAP_URL_PARAMS = [
     PARAM_MAP_VIEW,
     PARAM_POINT,
     PARAM_POINT_TOKEN,
+    'pt',
     PARAM_IMAGE,
     PARAM_COMMENT,
     PARAM_COORDINATE,

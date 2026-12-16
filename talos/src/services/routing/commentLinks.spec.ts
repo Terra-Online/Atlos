@@ -36,6 +36,9 @@ it('round trips a comment share URL into navigation', async () => {
         { content: { kind: 'comment', id: 'reply/1' } },
     ));
     expect(url.searchParams.get('commentId')).toBe('reply/1');
+    expect(url.hostname).toBe('oem.re');
+    expect(url.pathname).toMatch(/^\/[a-zA-Z0-9]{7}$/);
+    expect(url.searchParams.has('x')).toBe(false);
     window.history.replaceState({}, '', url.pathname + url.search);
 
     await applyUrlParams();
@@ -43,6 +46,16 @@ it('round trips a comment share URL into navigation', async () => {
     expect(navigateToSharedPoint).toHaveBeenCalledWith(expect.objectContaining({
         pointId: '1',
         content: { kind: 'comment', id: 'reply/1' },
+    }));
+    expect(window.location.search).toBe('');
+});
+
+it.each(['x', 'pt'])('still opens external ?%s links', async (key) => {
+    const url = new URL(generatePointShareUrl({ id: '1', type: 'test', subregId: 'sub' }));
+    window.history.replaceState({}, '', `/?${key}=${url.pathname.slice(1)}&commentId=reply`);
+    await applyUrlParams();
+    expect(navigateToSharedPoint).toHaveBeenCalledWith(expect.objectContaining({
+        pointId: '1', content: { kind: 'comment', id: 'reply' },
     }));
     expect(window.location.search).toBe('');
 });

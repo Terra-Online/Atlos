@@ -4,19 +4,20 @@ import { isMainThread, Worker, workerData } from 'node:worker_threads';
 
 // The staged output is empty. Most releases have tens of thousands of
 // regular files; keep four copy operations in flight on the libuv I/O pool.
-async function copyPublic(source, output, target) {
+async function copyPublic(source, output) {
     const entries = fs.readdirSync(source, { recursive: true, withFileTypes: true });
     const mode = fs.constants.COPYFILE_FICLONE;
+    // SEO renders both the current point metadata and this release's app
+    // entry after Vite. Local exports can still contain retired redirects.
+    const excluded = path.join(source, 'seo', 'points');
     if (entries.some((entry) => !entry.isFile() && !entry.isDirectory())) {
         return fs.promises.cp(source, output, {
             recursive: true, dereference: true, mode,
-            filter: (file) => path.basename(file) !== '.DS_Store',
+            filter: (file) => file !== excluded && path.basename(file) !== '.DS_Store',
         });
     }
     const files = [];
     const directories = [];
-    // Vite removes the other site's point-page directory in writeBundle.
-    const excluded = path.join(source, 'seo', 'points', target === 'r2' ? 'oss' : 'r2');
     const prefix = excluded + path.sep;
     const finderDir = path.sep + '.DS_Store' + path.sep;
     for (const entry of entries) {
@@ -43,7 +44,7 @@ async function copyPublic(source, output, target) {
 }
 
 if (!isMainThread) {
-    await copyPublic(workerData.source, workerData.output, workerData.target);
+    await copyPublic(workerData.source, workerData.output);
 } else {
     const { build } = await import('vite');
     const output = process.argv[2];
@@ -63,7 +64,7 @@ if (!isMainThread) {
                     // Rollup can transform sources while the complete public tree
                     // is copied. Its generated assets still win any name collisions.
                     const worker = new Worker(new URL(import.meta.url), {
-                        workerData: { source, output, target: process.env.BUILD_TARGET },
+                        workerData: { source, output },
                     });
                     copy = new Promise((resolve, reject) => {
                         worker.once('error', reject);

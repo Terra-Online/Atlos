@@ -173,10 +173,6 @@ function pointShareUrl(token) {
   return `${POINT_SHARE_SHORT_ORIGIN}/${encodeURIComponent(token)}`;
 }
 
-function spaPointUrl(token) {
-  return `${siteUrl}/?x=${encodeURIComponent(token)}`;
-}
-
 function pointPageUrl(token) {
   return `${siteUrl}/${encodeURIComponent(token)}/`;
 }
@@ -255,7 +251,6 @@ export async function loadPoints() {
         typeInfo,
         canonicalUrl,
         ogImageUrl,
-        spaUrl: spaPointUrl(token),
         shareUrl: pointShareUrl(token),
         htmlPath: path.resolve(SEO_POINTS_OUT_DIR, `${token}.html`),
         ogImagePath: path.resolve(seoOgOutputDir, `${token}.jpg`),

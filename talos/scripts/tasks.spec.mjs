@@ -24,7 +24,7 @@ import { completeSeoOgFullVerification, enqueueSeoOgPublishChanges, readSeoOgPub
 import { localBuildCache } from './lib/local-build-cache.mjs';
 import { Worker } from 'node:worker_threads';
 
-test('staged public copies select regional pages, keep independent files and materialize links', async (t) => {
+test('staged public copies exclude stale point exports, keep independent files and materialize links', async (t) => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'atlos-public-copy-'));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const source = path.join(root, 'public');
@@ -39,27 +39,25 @@ test('staged public copies select regional pages, keep independent files and mat
         await fs.mkdir(pages, { recursive: true });
         await fs.writeFile(path.join(pages, '1234567.html'), target);
     }
-    async function copy(name, target) {
+    async function copy(name) {
         const output = path.join(root, name);
         await fs.mkdir(output);
         const worker = new Worker(new URL('./build-staged-main.mjs', import.meta.url), {
-            workerData: { source, output, target },
+            workerData: { source, output },
         });
         const [status] = await once(worker, 'exit');
         assert.equal(status, 0);
         return output;
     }
-    const regular = await copy('regular', 'r2');
-    assert.deepEqual(await fs.readdir(path.join(regular, 'seo/points')), ['r2']);
-    const cn = await copy('cn', 'oss');
-    assert.deepEqual(await fs.readdir(path.join(cn, 'seo/points')), ['oss']);
+    const regular = await copy('regular');
     await fs.writeFile(file, 'v2');
     assert.equal(await fs.readFile(path.join(regular, 'images/icon.txt'), 'utf8'), 'v1');
     await fs.symlink(directory, path.join(source, 'linked'), 'junction');
     const linked = await copy('with-link');
     assert.ok((await fs.lstat(path.join(linked, 'linked'))).isDirectory());
     assert.equal(await fs.readFile(path.join(linked, 'linked/icon.txt'), 'utf8'), 'v2');
-    for (const output of [regular, cn, linked]) {
+    for (const output of [regular, linked]) {
+        await assert.rejects(fs.stat(path.join(output, 'seo/points')), { code: 'ENOENT' });
         const entries = await fs.readdir(output, { recursive: true });
         assert.ok(entries.every((entry) => path.basename(entry) !== '.DS_Store'));
     }

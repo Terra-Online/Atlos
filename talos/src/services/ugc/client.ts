@@ -616,9 +616,7 @@ async function updateUGCCommentAction(commentId: string, action: string): Promis
 
 function buildPoiHash(point: IMarkerData): string {
     const token = buildPointShareToken(point);
-    if (!token.startsWith('?')) return token;
-
-    return new URLSearchParams(token.slice(1)).get('x') ?? point.id;
+    return token.startsWith('?') ? point.id : token;
 }
 
 function isUGCUploadableCategory(value: unknown): value is UGCUploadableCategory {

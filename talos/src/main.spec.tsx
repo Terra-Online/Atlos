@@ -25,7 +25,10 @@ vi.mock('@/locale', () => ({ i18nInitPromise: Promise.resolve(), preloadMapFonts
 vi.mock('@/devtools/loadDevTool', () => ({ loadDevTools: startup.devtools }));
 vi.mock('@/services/routing', () => ({
     applyUrlParams: startup.apply, resolveInitialRegion: startup.region,
-    parseUrlState: () => ({ pointToken: new URLSearchParams(window.location.search).get('x'), ...startup.state }),
+    parseUrlState: () => {
+        const params = new URLSearchParams(window.location.search);
+        return { pointToken: params.get('x') ?? params.get('pt'), ...startup.state };
+    },
 }));
 vi.mock('@/data/marker', () => ({ findMarkerById: startup.point, loadRegionMarkers: startup.markers, MARKER_TYPE_DICT: { tp_point: {} } }));
 vi.mock('@/services/map/preload', () => ({ preloadMapTiles: startup.tiles }));

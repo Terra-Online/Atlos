@@ -81,7 +81,7 @@ export const parseUrlState = (location: UrlLocationLike): ParsedUrlState => {
         regionParam,
         subregionKey: subregionId(params.get(PARAM_SUBREGION) ?? (!queryRegion ? pathCode?.split('/')[1] : null), regionParam),
         pointId: params.get(PARAM_POINT),
-        pointToken: params.get(PARAM_POINT_TOKEN)?.trim() || pathPointToken,
+        pointToken: (params.get(PARAM_POINT_TOKEN) ?? params.get('pt'))?.trim() || pathPointToken,
         imageId: params.get(PARAM_IMAGE)?.trim() || null,
         commentId: params.get(PARAM_COMMENT)?.trim() || null,
         typeKey: params.get(PARAM_TYPE)?.trim() || null,

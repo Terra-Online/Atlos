@@ -7,7 +7,6 @@ import {
     PARAM_POINT,
     PARAM_REGION,
     PARAM_SUBREGION,
-    PARAM_POINT_TOKEN,
     PARAM_IMAGE,
     PARAM_COMMENT,
     PARAM_COORDINATE,
@@ -71,22 +70,15 @@ export const generatePointShareShortUrl = (
     point: Pick<IMarkerData, 'id' | 'type' | 'subregId'>,
 ): string => {
     const tokenOrFallback = buildPointShareToken(point);
-    if (tokenOrFallback.startsWith('?')) return tokenOrFallback;
-    const tokenParams = new URLSearchParams();
-    tokenParams.set(PARAM_POINT_TOKEN, tokenOrFallback);
-    return `?${tokenParams.toString()}`;
+    return tokenOrFallback.startsWith('?') ? tokenOrFallback : `/${tokenOrFallback}`;
 };
 
 export const generatePointShareUrl = (
     point: Pick<IMarkerData, 'id' | 'type' | 'subregId'>,
     options: MarkerNavigationOptions = {},
 ): string => {
-    const tokenOrFallback = buildPointShareToken(point);
-    const pointShareOrigin = getPointShareOrigin();
-    const path = tokenOrFallback.startsWith('?')
-        ? tokenOrFallback
-        : encodeURIComponent(tokenOrFallback);
-    const url = new URL(`${pointShareOrigin}/${path}`);
+    const path = generatePointShareShortUrl(point);
+    const url = new URL(path, getPointShareOrigin(options.content));
     if (options.content?.kind === 'image') {
         url.searchParams.set(PARAM_IMAGE, options.content.id);
     } else if (options.content?.kind === 'comment') {

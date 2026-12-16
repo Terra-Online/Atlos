@@ -65,7 +65,6 @@ export function mapViewUrl(view: MapView, location: Pick<Location, 'href'>): URL
     const url = new URL(location.href);
     MAP_URL_PARAMS.forEach((param) => url.searchParams.delete(param));
     url.searchParams.delete('mv');
-    url.searchParams.delete('pt');
     if (view === 'layers') url.pathname = '/layer/';
     else if (view === 'satellite') url.pathname = '/satellite/';
     // Keep view switches on the dedicated Layers entry.

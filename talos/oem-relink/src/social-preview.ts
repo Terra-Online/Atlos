@@ -1,4 +1,4 @@
-import { ROOT_SHORT_DOMAIN } from './host';
+import { ROOT_SHORT_DOMAIN, TARGET_ORG_ORIGIN } from './host';
 
 const BOT_KEYWORDS = [
     'telegrambot',
@@ -13,11 +13,6 @@ export const MAP_DESCRIPTION =
     'Open Endfield Map is an open-source interactive map for Arknights: Endfield.';
 
 const DOMAIN_CARDS: ReadonlyMap<string, { title: string; description: string; image: string }> = new Map([
-    ['@', {
-        title: MAP_TITLE,
-        description: MAP_DESCRIPTION,
-        image: 'map',
-    }],
     ['beta', {
         title: 'Open Endfield Map Beta',
         description: 'Try upcoming map features and improvements before they reach Open Endfield Map.',
@@ -82,12 +77,21 @@ export const isSocialPreviewBot = (userAgent: string, domainPreview: boolean): b
         BOT_KEYWORDS.some((keyword) => normalized.includes(keyword));
 };
 
-export const resolveDomainPreview = (url: URL, key: string): Preview | null => {
+export const buildPreviewImageUrl = (targetOrigin: string): string =>
+    new URL('/og_preview.jpg', targetOrigin).href;
+
+export const resolveDomainPreview = (url: URL, key: string, targetOrigin = TARGET_ORG_ORIGIN): Preview | null => {
     const entry = url.pathname.match(/^\/(satellite|layer|intel)\/?$/)?.[1];
     if (key === '@' && entry) key = entry;
     // Only the dedicated Beta homepage has artwork. Generic Beta links have no cover.
     if (key === 'beta' && (url.pathname !== '/' || url.search)) return null;
-    if (key === '@' && (url.pathname !== '/' || url.search)) return null;
+    if (key === '@') {
+        if (url.pathname !== '/' || url.search) return null;
+        return {
+            title: MAP_TITLE, description: MAP_DESCRIPTION,
+            url: url.href, image: buildPreviewImageUrl(targetOrigin),
+        };
+    }
     if (key === 'oea' && (url.pathname !== '/' || url.search)) return null;
     const card = DOMAIN_CARDS.get(key);
     if (!card) return null;
