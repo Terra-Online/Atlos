@@ -17,7 +17,7 @@ import fs, { existsSync } from 'fs';
 import autoprefixer from 'autoprefixer';
 import { createHtmlPlugin } from 'vite-plugin-html';
 import { isExcludedClipDir } from './scripts/tile-index.js';
-import { entryCard } from './oem-relink/src/social-preview';
+import { entryCard, MAP_DESCRIPTION } from './oem-relink/src/social-preview';
 import {
     getDeployChannel,
     joinCdnPath,
@@ -61,7 +61,7 @@ const siteUrl = channelSiteUrl || defaultSiteUrl;
 const metaInfo = buildTarget === 'r2' 
     ? {
         title: "Open Endfield Map - Arknights: Endfield Interactive Map",
-        description: "Open Endfield Map is an open-source online map for Arknights: Endfield.",
+        description: MAP_DESCRIPTION,
                 ogUrl: siteUrl,
         keywords: "Endfield Map, Arknights: Endfield, Endfield, endfield, Arknights, Atlos, online map, interactive map, full-collection"
       }

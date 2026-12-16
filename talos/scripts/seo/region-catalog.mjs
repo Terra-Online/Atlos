@@ -62,7 +62,7 @@ const subregionDisplayName = (bundle, fallback, code, subKey) => {
   return read(bundle) || read(fallback);
 };
 
-const copyFor = (locale, name, parentName) => {
+const copyFor = (locale, name, parentName, code) => {
   if (locale === 'zh') {
     if (parentName) {
       return {
@@ -78,12 +78,16 @@ const copyFor = (locale, name, parentName) => {
   if (parentName) {
     return {
       title: `${name} - ${parentName} - ${SITE_NAME.en}`,
-      description: `${name} in ${parentName} on the interactive map for Arknights: Endfield.`,
+      description: code === 'WL' || code === 'VL'
+        ? `Find chests and gathering spots in ${name}, ${parentName}. Use the Arknights: Endfield interactive map to track your collection progress.`
+        : `${name} in ${parentName} on the interactive map for Arknights: Endfield.`,
     };
   }
   return {
     title: `${name} Map - ${SITE_NAME.en}`,
-    description: `Interactive map of ${name} in Arknights: Endfield, with its areas and collection points.`,
+    description: code === 'WL'
+      ? 'Explore the Wuling map in Arknights: Endfield. Find chests, Aurylene and resources in Wuling City, Jingyu Valley and the North Wuling Exclusion Zone.'
+      : `Interactive map of ${name} in Arknights: Endfield, with its areas and collection points.`,
   };
 };
 
@@ -98,7 +102,7 @@ function buildLocale(locale, bundle, fallback, regionMap, areas, names) {
     const region = regionMap[key];
     const name = regionDisplayName(bundle, fallback, code);
     if (!name) throw new Error(`Missing ${locale} name for region ${code}`);
-    const text = copyFor(locale, name, '');
+    const text = copyFor(locale, name, '', code);
     const subregions = (region?.subregions ?? []).map((id) => {
       const subKey = areas.get(id)?.name ?? (flatSubregion(bundle, code) ? code : null);
       if (!subKey || !/^[A-Z]{2}$/.test(subKey) || used.has(subKey)) throw new Error(`Invalid or duplicate area code for ${id}`);
@@ -110,7 +114,7 @@ function buildLocale(locale, bundle, fallback, regionMap, areas, names) {
       const subText = id === 'DJ_1' ? (locale === 'zh'
         ? { title: `${name}舰内地图｜${SITE_NAME.zh}`, description: '查看帝江号舰桥、中央环厅与生活区等舱室的位置和收集点。' }
         : { title: `${name} Interior - ${SITE_NAME.en}`, description: 'Locate the bridge, central ring, living quarters and collection points aboard OMV Dijiang.' })
-        : copyFor(locale, subName, name);
+        : copyFor(locale, subName, name, code);
       const entry = {
         id: subKey,
         name: subName,

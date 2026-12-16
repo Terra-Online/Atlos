@@ -1,4 +1,5 @@
 import { ROOT_SHORT_DOMAIN, TARGET_ORG_ORIGIN } from './host';
+import { meta } from '../../src/locale/data/ui/en-US.json';
 
 const BOT_KEYWORDS = [
     'telegrambot',
@@ -9,8 +10,7 @@ const BOT_KEYWORDS = [
 ];
 
 export const MAP_TITLE = 'Open Endfield Map';
-export const MAP_DESCRIPTION =
-    'Open Endfield Map is an open-source interactive map for Arknights: Endfield.';
+export const MAP_DESCRIPTION = meta.description;
 
 const DOMAIN_CARDS: ReadonlyMap<string, { title: string; description: string; image: string }> = new Map([
     ['layer', {
