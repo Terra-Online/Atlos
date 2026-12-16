@@ -19,12 +19,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it('switches satellite imagery without changing the UI or returning to the main map', async () => {
+it.each([false, true])('switches imagery independently and handles a theme change with follow mode %s', async (follow) => {
     const root = document.documentElement;
     const original = root.dataset.theme;
     const prefs = useUiPrefsStore.getState();
     try {
         root.dataset.theme = 'light';
+        prefs.setPrefsSatelliteTheme(follow);
         render(<LayerSwitch isSidebarOpen={false} />);
         const satellite = screen.getByRole('button', { name: 'mapControls.satellite' });
         fireEvent.click(satellite);
@@ -38,7 +39,7 @@ it('switches satellite imagery without changing the UI or returning to the main 
             root.dataset.theme = 'dark';
             await Promise.resolve();
         });
-        expect(useUiPrefsStore.getState().satelliteOverride).toBeUndefined();
+        expect(useUiPrefsStore.getState().satelliteOverride).toBe(follow ? undefined : 'dark');
         fireEvent.click(screen.getByRole('button', { name: 'settings.theme.light' }));
         expect(dark.getAttribute('aria-pressed')).toBe('false');
         expect(root.dataset.theme).toBe('dark');
