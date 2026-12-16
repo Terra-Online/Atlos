@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import {
     apps,
+    targets,
     receipt,
     verifyArtifact,
     resourceConfig,
@@ -21,7 +22,7 @@ const hashFile = async (file) => {
 };
 
 export const hashFiles = async (directory) => {
-    const files = {};
+    const names = [];
     const visit = async (relative) => {
         for (const item of (
             await fs.readdir(path.join(directory, relative), {
@@ -36,15 +37,23 @@ export const hashFiles = async (directory) => {
             if (['.DS_Store', snapshotReceipt, appReceipt].includes(item.name))
                 continue;
             if (item.isDirectory()) await visit(name);
-            else if (item.isFile())
-                files[name] = await hashFile(path.join(directory, name));
+            else if (item.isFile()) names.push(name);
             else throw new Error(`Unsupported release artifact: ${name}`);
         }
     };
     await visit('');
+    const files = Object.fromEntries(names.map(name => [name, null]));
+    const pending = names.values();
+    await Promise.all(Array.from({ length: 8 }, async () => {
+        for (const name of pending) {
+            const file = path.join(directory, name);
+            files[name] = (await fs.stat(file)).size > 4 * 1024 * 1024
+                ? await hashFile(file) : sha256(await fs.readFile(file));
+        }
+    }));
     return files;
 };
-const digest = (files) =>
+export const digest = (files) =>
     sha256(
         JSON.stringify(
             Object.entries(files).sort(([a], [b]) => a.localeCompare(b, 'en')),
@@ -374,15 +383,16 @@ export const composeApp = async (runner, options, target, source, state) => {
         throw new Error(
             'No successful full release baseline. Complete a full publish first.',
         );
-    const baseline = await snapshotPath(runner, target, options.channel);
+    const published = await snapshotPath(runner, target, options.channel);
     let saved;
     try {
-        saved = await json(path.join(baseline, snapshotReceipt));
+        saved = await json(path.join(published, snapshotReceipt));
     } catch {
         throw new Error(
             'Published snapshot is missing on this host. Complete a full publish first.',
         );
     }
+    const baseline = saved.files ? path.join(runner.root, 'dist', targets[target]) : published;
     const baselineFiles = await hashFiles(baseline);
     if (saved.id !== state.id || digest(baselineFiles) !== state.digest)
         throw new Error(
@@ -454,7 +464,7 @@ export const composeApp = async (runner, options, target, source, state) => {
         recursive: true,
         mode: constants.COPYFILE_FICLONE,
     });
-    await fs.rm(path.join(work, snapshotReceipt));
+    await fs.rm(path.join(work, snapshotReceipt), { force: true });
     const destination = path.join(work, apps[options.app]);
     // Keep old hashed chunks so already-open app sessions can finish loading them.
     // Reject collisions instead of changing bytes underneath an immutable URL.
@@ -496,19 +506,35 @@ export const composeApp = async (runner, options, target, source, state) => {
     return work;
 };
 
+// Only trust a local inventory tied to the last successful remote publication.
+// Old snapshots and standalone app releases lack a full object inventory.
+export async function previousInventory(runner, options, target, state) {
+    if (state?.status !== 'ready' || options.reconcile || options.app) return;
+    const published = await snapshotPath(runner, target, options.channel);
+    const saved = await json(path.join(published, snapshotReceipt)).catch(error => {
+        if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    });
+    if (saved?.files && saved.id === state.id && saved.policy === state.policy &&
+        saved.policy === runner.uploadPolicy && digest(saved.files) === state.digest) return saved.files;
+}
+
 export const saveSnapshot = async (runner, options, target, dir, id, files) => {
     const destination = await snapshotPath(runner, target, options.channel);
-    const temporary = `${destination}-${id}`;
+    const temporary = `${destination}-${randomUUID()}`;
     await fs.mkdir(path.dirname(destination), { recursive: true });
-    await fs.cp(dir, temporary, {
-        recursive: true,
-        mode: constants.COPYFILE_FICLONE,
-    });
-    if (digest(await hashFiles(temporary)) !== digest(files))
-        throw new Error(
-            'Release artifact changed while saving its snapshot. Complete a full publish again.',
-        );
-    await writeJson(path.join(temporary, snapshotReceipt), { id });
+    // The regular dist is already a complete site. Only materialize an independent
+    // copy for composed apps and externally supplied, potentially temporary builds.
+    const regular = !options.app && dir === path.join(runner.root, 'dist', targets[target]);
+    const fingerprint = digest(files);
+    if (regular) {
+        await fs.mkdir(temporary);
+        await writeJson(path.join(temporary, snapshotReceipt), { id, files, policy: runner.uploadPolicy });
+    } else {
+        await fs.cp(dir, temporary, { recursive: true, mode: constants.COPYFILE_FICLONE });
+        if (digest(await hashFiles(temporary)) !== fingerprint)
+            throw new Error('Release artifact changed while saving its snapshot. Complete a full publish again.');
+        await writeJson(path.join(temporary, snapshotReceipt), { id });
+    }
     if (
         await fs.stat(destination).then(
             () => true,
@@ -518,5 +544,5 @@ export const saveSnapshot = async (runner, options, target, dir, id, files) => {
         await fs.access(path.join(destination, snapshotReceipt));
     await fs.rm(destination, { recursive: true, force: true });
     await fs.rename(temporary, destination);
-    return { status: 'ready', id, digest: digest(files) };
+    return { status: 'ready', id, digest: fingerprint, policy: runner.uploadPolicy };
 };

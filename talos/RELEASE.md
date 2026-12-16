@@ -13,6 +13,9 @@ or all targets explicitly; `deploy:all` always deploys both sites.
 pnpm check
 pnpm deploy:org                  # ORG / R2
 pnpm deploy:all
+pnpm deploy:all --resume           # continue a failed full deployment
+pnpm deploy:all --verify-live      # request additional HTTP diagnostics
+pnpm deploy:all --reconcile        # audit storage against local outputs
 pnpm deploy:all --skip-og
 pnpm deploy:all --keep-remote-objects
 pnpm deploy:cn
@@ -26,9 +29,36 @@ replaces the server's `dist/`. ORG publishes R2 and packages/deploys Pages.
 Only after both sites succeed does it deploy relink. Single-site deployment
 does not deploy shared Workers; search Worker publishing remains explicit.
 
+### Recovery and storage checks
+
+After an upload, entrypoint switch, finalization or relink failure, repeat the
+same full-site command with `--resume`. Keep the original channel, targets,
+artifact directory and publication flags. For example, an interrupted
+`pnpm run publish --target org` resumes with
+`pnpm run publish --target org --resume`. Starting without `--resume` starts
+a new publication. Build or preparation failures before a site has a
+checkpoint require a fresh run.
+
+The local journal in `.release-work/` records the next step per site.
+A failed upload can retry its storage stage. A completed upload skips directly
+to the CN server swap or Pages deployment. After a successful switch, a
+retry only finalizes the release. Already completed sites are checked against
+the remote release ID and digest. If both sites completed and relink failed,
+only the Worker deploy runs. A changed pending artifact, changed Worker inputs
+or a superseding remote publication invalidates recovery. Standalone apps and
+`--only` transports retain their separate verification rules.
+
+Ordinary releases compare local file hashes against the previous successful
+release. The first publication without a matching inventory performs a full
+scan. Subsequent ones transfer changed files and check removed tile trees.
+Use `--reconcile` after out-of-band storage changes, missing remote objects or
+cache policy repairs. It forces listing and comparison, including OG unless
+`--skip-og` was requested. Local file changes, including same-size replacements,
+need no manual manifest edits.
+
 `--keep-remote-objects` on deploy or publish defers R2/OSS tile, OG and
-release-asset deletions for this run. Uploads (including overwrites), live
-verification, snapshots and release state still run normally. This does not
+release-asset deletions for this run. Uploads (including overwrites), local
+checks and release state still run normally. This does not
 change the CN server directory swap, Pages or Worker deployment. Use it on
 each retry; an ordinary later release can delete deferred objects.
 
@@ -121,9 +151,13 @@ alone is unsupported. App publishing rejects `--only` and `--skip-intel`;
 both resources and entrypoints must be published together. It skips OG work
 and shared Worker deployment, including when targeting both sites.
 
-Each full successful publication saves the complete artifact in
-`.release-work/<target>-<channel>/published`. Remote state records its ID and
-content digest under `<resource-prefix>/_release/<target>-<channel>/state.json`.
+Normal full releases save a hash inventory in
+`.release-work/<target>-<channel>/published/.atlos-snapshot.json` and reuse
+the existing `dist/r2` or `dist/oss` files for app composition. Keep that
+build intact for standalone app releases. Replacing it with a different build
+(including another channel) invalidates this baseline. Composed app releases
+and custom artifact directories still get an independent copy. Remote state
+records the ID and content digest under `<resource-prefix>/_release/<target>-<channel>/state.json`.
 The snapshot is local to the publishing checkout: a different host/checkout,
 missing snapshot, changed file, changed destination, source-only build, or
 failed/transport-only last publication requires a full publish before releasing
@@ -157,11 +191,13 @@ prevent subsequent build/upload/Worker stages from starting. On POSIX systems,
 unresponsive command groups are killed after five seconds; network calls cannot
 keep a cancelled CLI running beyond the six-second shutdown deadline.
 
-Remote state becomes `publishing` before uploads begin and becomes `ready` only
-after entrypoint and entry JS/CSS HTTP/MIME/content checks succeed and the new
-snapshot is saved. A failed release may have partially updated the remote; it
-cannot serve as an app baseline. Complete a full publish to recover; no lock
-cleanup is required. An already submitted Pages deployment or remote SSH
+Remote state becomes `publishing` before uploads begin. After the site
+transport succeeds and the local receipt is saved, the state becomes
+`ready`. The CLI reports these milestones separately. Post-deploy HTTP
+checks run only with `--verify-live`. Failures emit a warning and leave
+the successful publication intact. Standalone composition still requires
+the live baseline to match before changing any remote files. An incomplete
+publication cannot serve as an app baseline. An already submitted Pages deployment or remote SSH
 operation may still complete after the local command is cancelled; cancellation
 does not roll back externally accepted work. A transport-only `--only`
 publication records `partial` and requires a full publish to reestablish a
@@ -259,7 +295,7 @@ release. A rollback through the unified full publish command reuploads the
 artifact and resets retirement for the assets it reactivates. Perform rollbacks
 with the current publishing scripts and the archived build artifact.
 
-By default, cleanup after a verified full publish considers managed objects
+Cleanup runs on full scans or when recorded retirements expire. It considers managed objects
 last modified more than 14 days ago. Recorded retirements must also be at
 least 14 days old. Objects with unknown retirement dates can qualify on
 modification time alone. Active assets, `assets/shared/` and meshes referenced

@@ -6,15 +6,19 @@ import { parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { createRunner, finishTasks, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
+import { openProgress, uploadPolicy, writeChanges } from './release-progress.mjs';
+import { buildClipIndex } from './tile-index.js';
 import { localBuildCache } from './lib/local-build-cache.mjs';
 import { mapRevisions } from './lib/map-assets.mjs';
-import { isManagedAsset, protectReleaseAssets, retireReleaseAssets } from './lib/release-retention.mjs';
+import { isManagedAsset, protectReleaseAssets, retireReleaseAssets, expiredReleaseAssets } from './lib/release-retention.mjs';
 import {
     appReceipt,
     recordApp,
     composeApp,
     collectAppSharedAssets,
     saveSnapshot,
+    digest,
+    previousInventory,
     hashFiles,
     verifyReferences,
     verifyPublishedSharedAssets,
@@ -49,6 +53,8 @@ Common: --channel prod|beta, --dry-run, --help
 CI source checks/builds: --source-only (omits private Intel icons; artifact cannot be published)
 Build/deploy: --skip-intel; --skip-subset/--skip-subset-fonts are accepted legacy no-ops
 Publish/deploy: --skip-og (alias --skip-seo-og), --keep-remote-objects (skip R2/OSS deletions)
+Full publish/deploy: --resume (continue this release), --reconcile (full storage scan)
+Publish/deploy: --verify-live (optional post-deploy HTTP diagnostics)
 Build/publish/package: --dist-dir PATH (single target only)
 Package: --output-dir PATH
 Defaults: build/deploy/publish=org/prod; og=org/build; package=org/prod/archive.
@@ -66,6 +72,7 @@ const schemas = {
         'source-only',
     ],
     deploy: [
+        'resume', 'reconcile', 'verify-live',
         'app',
         'target',
         'channel',
@@ -77,6 +84,7 @@ const schemas = {
         'skip-intel',
     ],
     publish: [
+        'resume', 'reconcile', 'verify-live',
         'app',
         'target',
         'channel',
@@ -109,6 +117,7 @@ const schemas = {
     data: ['app', 'source-only'],
 };
 const flags = new Set([
+    'resume', 'reconcile', 'verify-live',
     'compact',
     'skip-subset',
     'skip-subset-fonts',
@@ -165,6 +174,8 @@ export const parseTask = (argv, env = process.env) => {
     if (values.app && values['skip-intel'])
         throw new Error('--app and --skip-intel cannot be combined.');
     const only = values.only || 'all';
+    if ((values.resume || values.reconcile) && (values.app || only !== 'all'))
+        throw new Error('--resume and --reconcile require a full-site release.');
     if (['deploy', 'publish'].includes(command) && values.app) {
         if (!['intel', 'user-hub'].includes(values.app))
             throw new Error('App publishing supports intel or user-hub only.');
@@ -219,6 +230,9 @@ export const parseTask = (argv, env = process.env) => {
         target,
         channel,
         only,
+        resume: !!values.resume,
+        reconcile: !!values.reconcile,
+        verifyLive: !!values['verify-live'],
         format,
         action,
         compact: !!values.compact,
@@ -545,15 +559,13 @@ const verifyPublish = async (runner, options, target, dir) => {
     return info;
 };
 
-const publishTransports = async (runner, options, target) => {
+const publishTransports = async (runner, options, target, info, changes = '') => {
     const dir = distPath(runner, options, target);
-    const info = await runner.local(
-        `verify ${target}/${options.channel} full-site artifact in ${dir}`,
-        () => verifyPublish(runner, options, target, dir),
-    );
     const env = {
         ...targetEnv(options, target),
         DIST_DIR: dir,
+        ATLOS_RELEASE_CHANGES: changes,
+        ...(options.reconcile ? { SEO_OG_FORCE_VERIFY: '1' } : {}),
         ATLOS_KEEP_REMOTE_OBJECTS: options.keepRemoteObjects ? '1' : '0',
         PUBLISH_APP_PATH: options.app ? apps[options.app] : '',
         PUBLISH_SHARED_ASSETS: JSON.stringify(info?.appVersions?.[options.app]?.sharedAssets || []),
@@ -608,6 +620,15 @@ const publish = async (runner, options, target) => {
         console.log(
             `[release] ${options.app ? 'verify published baseline and compose app' : 'validate full artifact'}, publish and save verified snapshot`,
         );
+        if (options.resume) {
+            console.log('[release] resume only pending stages after checking local and remote release IDs');
+            return;
+        }
+        if (target === 'cn' && !options.app && options.only === 'all') {
+            await publishTransports(runner, { ...options, only: 'oss' }, target);
+            await publishTransports(runner, { ...options, only: 'server' }, target);
+            return;
+        }
         await publishTransports(
             runner,
             options.app
@@ -625,13 +646,24 @@ const publish = async (runner, options, target) => {
         return;
     }
     // Reject invalid artifacts before contacting storage.
-    if (!options.app) await verifyPublish(runner, options, target, dir);
+    const verified = options.app ? undefined : await verifyPublish(runner, options, target, dir);
     const store = await (runner.releaseStore || createReleaseStore)(
         runner,
         options,
         target,
     );
     const previous = await store.read();
+    const step = runner.progress?.sites[target];
+    if (options.resume) {
+        if (!step || !previous || !['upload', 'entry', 'finalize'].includes(step.stage) || step.id !== previous.id)
+            throw new Error(`Cannot resume ${target}: missing checkpoint or remote release changed.`);
+        if (previous.status === 'ready' && previous.digest === step.digest) {
+            console.log(`[release] ${target}: already published, skipping transfers`);
+            return;
+        }
+        if (previous.status !== 'publishing')
+            throw new Error(`Cannot resume ${target}: remote release is no longer pending.`);
+    }
     if (options.app)
         dir = await composeApp(
             runner,
@@ -641,45 +673,97 @@ const publish = async (runner, options, target) => {
             previous,
         );
     if (target === 'cn' && options.app === 'layers') await writeCnRegionShares(runner, options, dir);
-    const info = await verifyArtifact(dir, options, target);
+    const info = verified ?? await verifyPublish(runner, options, target, dir);
     const origin = await siteUrl(runner, options, target);
     const files = await verifyReferences(dir, info, origin);
+    // The storage publishers regenerate these deterministic files. Include them
+    // in the receipt before computing a delta or binding a retry to the artifact.
+    if (runner.progress) {
+        for (const source of ['clips', 'satellite']) {
+            const index = await buildClipIndex({ distDir: dir, source });
+            if (!index.generated) continue;
+            const prefix = source + '/_index/';
+            for (const file of Object.keys(files)) if (file.startsWith(prefix)) delete files[file];
+            const generated = await hashFiles(path.join(dir, prefix));
+            for (const [file, hash] of Object.entries(generated)) files[prefix + file] = hash;
+        }
+    }
     if (options.only === 'pages' || options.only === 'server')
         await verifyPublishedSharedAssets(runner, files, info, origin);
     const assets = Object.keys(files).filter(isManagedAsset);
     const protectedAssets = protectReleaseAssets(previous?.assets, assets);
-    const id = randomUUID();
-    // Once any remote mutation starts, a failed or partial transport must not
-    // leave the previous baseline eligible for another standalone app publish.
-    runner.signal?.throwIfAborted();
-    await store.write({ status: 'publishing', id, assets: protectedAssets });
-    await publishTransports(runner, { ...options, distDir: dir }, target);
+    const fingerprint = digest(files);
+    if (step && step.digest !== fingerprint)
+        throw new Error(`Cannot resume ${target}: artifact changed.`);
+    const id = step?.id ?? randomUUID();
+    const inventory = runner.progress && (!step || step.stage === 'upload')
+        ? await previousInventory(runner, options, target, step ? step.baseline : previous)
+        : undefined;
+    const baseline = step?.baseline ?? (inventory && {
+        id: previous.id, digest: previous.digest, policy: previous.policy, status: previous.status,
+    });
+    const fullScan = !step || step.stage === 'upload' ? !inventory : step.fullScan;
+    const record = stage => runner.progress?.record(target, { stage, digest: fingerprint, id, fullScan, baseline });
+    if (!step) {
+        runner.signal?.throwIfAborted();
+        await store.write({ status: 'publishing', id, assets: protectedAssets });
+        record('upload');
+    }
+    const transport = { ...options, distDir: dir };
+    if (!runner.progress) {
+        await publishTransports(runner, transport, target, info);
+    } else {
+        if (!step || step.stage === 'upload') {
+            const changes = await writeChanges(runner.root, files, inventory);
+            try {
+                await publishTransports(runner, { ...transport, only: target === 'cn' ? 'oss' : 'r2' }, target, info, changes);
+                record('entry');
+            } finally {
+                if (changes) await fs.rm(changes, { force: true });
+            }
+        }
+        if (step?.stage !== 'finalize') {
+            await publishTransports(runner, { ...transport, only: target === 'cn' ? 'server' : 'pages' }, target, info);
+            record('finalize');
+        }
+    }
     if (options.only === 'all') {
-        await verifyLive(runner, dir, info, origin);
+        console.log(`[release] ${target}: site deployed, saving release state`);
         const state = await saveSnapshot(
             runner,
             options,
             target,
             dir,
             id,
-            await hashFiles(dir),
+            files,
         );
         runner.signal?.throwIfAborted();
         const now = Date.now();
-        // Only a verified full-site publish can replace all the entrypoints
-        // that may have become visible during a failed or partial publish.
         state.assets = options.app
             ? protectedAssets
             : retireReleaseAssets(protectedAssets, assets, now);
+        const current = await store.read();
+        if (current?.id !== id || current.status !== 'publishing')
+            throw new Error('Another publication replaced this release. Refusing to finalize it.');
         await store.write(state);
-        // A pre-ledger orphan can expire even when no retirement is due.
-        if (!options.app && !options.keepRemoteObjects) {
+        console.log(`[release] ${target}: ready`);
+        if (options.verifyLive) runner.afterPublish.push(async () => {
+            try {
+                await verifyLive(runner, dir, info, origin);
+                console.log(`[release] ${target}: live verification passed`);
+            } catch (error) {
+                runner.signal?.throwIfAborted();
+                console.warn(`[release] ${target}: site deployed, live verification failed: ${error.message}`);
+            }
+        });
+        if (!options.app && !options.keepRemoteObjects &&
+            (fullScan || expiredReleaseAssets(state.assets, now).length)) runner.afterPublish.push(async () => {
             try {
                 await store.deleteAssets(id);
             } catch (error) {
                 console.warn(`[release] asset cleanup did not complete: ${error.message}`);
             }
-        }
+        });
     } else {
         runner.signal?.throwIfAborted();
         await store.write({ status: 'partial', id, assets: protectedAssets });
@@ -726,6 +810,12 @@ const executeTask = async (argv, dependencies = {}) => {
         dryRun: options.dryRun,
     });
     runner.releaseStore = dependencies.releaseStore;
+    runner.afterPublish = [];
+    const checkpoint = async () => {
+        if (runner.dryRun || options.app || options.only !== 'all') return;
+        runner.uploadPolicy = uploadPolicy(runner.env, options);
+        runner.progress = await openProgress(runner, options);
+    };
     // Cache only for this invocation, after data preparation and on a build
     // cache miss. CN, ORG and both map entrypoints share the same byte scan.
     let revisions;
@@ -750,13 +840,14 @@ const executeTask = async (argv, dependencies = {}) => {
             const caches = new Map(targetNames(options).map((target) => [
                 target, localBuildCache(runner, options, target, distPath(runner, options, target)),
             ]));
-            await prepare(runner, options);
-            if (options.command === 'deploy' && !options.skipOg) {
+            if (!options.resume) await prepare(runner, options);
+            if (options.command === 'deploy' && !options.skipOg && !options.resume) {
                 for (const target of targetNames(options))
                     await og(runner, { ...options, action: 'build' }, target);
             }
+            if (options.command === 'deploy') await checkpoint();
             await sitePipelines(options, async (target) => {
-                await buildSite(runner, options, target, caches.get(target));
+                if (!options.resume) await buildSite(runner, options, target, caches.get(target));
                 if (options.command === 'deploy')
                     await publish(runner, options, target);
             });
@@ -764,17 +855,23 @@ const executeTask = async (argv, dependencies = {}) => {
                 options.command === 'deploy' &&
                 options.target === 'all' &&
                 !options.app
-            )
+            ) {
+                console.log('[release] both sites ready, deploying relink');
                 await runner.run('pnpm', [
                     '--filter',
                     'oem-relink',
                     'run',
                     'deploy',
                 ]);
+                console.log('[release] relink deployed');
+            }
+            runner.progress?.finish();
             break;
         }
         case 'publish':
+            await checkpoint();
             await publish(runner, options, options.target);
+            runner.progress?.finish();
             break;
         case 'package':
             if (!options.skipBuild) {
@@ -849,6 +946,7 @@ const executeTask = async (argv, dependencies = {}) => {
             await lint(runner, options.command === 'lint:fix');
             break;
     }
+    await finishTasks(runner.afterPublish.map(run => run()));
 };
 
 export const runTask = executeTask;
@@ -857,5 +955,14 @@ if (
     process.argv[1] &&
     import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-    runCli((signal) => runTask(process.argv.slice(2), { signal }));
+    runCli(async (signal) => {
+        const args = process.argv.slice(2);
+        try {
+            await runTask(args, { signal });
+        } catch (error) {
+            if (['deploy', 'publish'].includes(args[0]) && !args.some(arg => /^--(app|only|resume)(=|$)/.test(arg)))
+                console.warn('[release] If all sites reached upload, rerun the same command with --resume to continue.');
+            throw error;
+        }
+    });
 }

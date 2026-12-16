@@ -5,6 +5,18 @@ import { extname } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { normalizeObjectKey } from '../tile-index.js';
 
+// Intersect with the publisher's own inventory. A plan must never supply
+// arbitrary filesystem paths or object keys to an uploader.
+export async function selectUploads(files) {
+  const plan = process.env.ATLOS_RELEASE_CHANGES;
+  if (!plan) return { files, reconcile: null };
+  const { changed, reconcile } = JSON.parse(await readFile(plan, 'utf8'));
+  if (!Array.isArray(changed) || !Array.isArray(reconcile)) throw new Error('Invalid release change list.');
+  const keys = new Set(changed);
+  const selected = files.filter(file => keys.has(normalizeObjectKey(file)));
+  return { files: selected, reconcile: new Set(reconcile) };
+}
+
 const REGION_MESH = /^layer\/regions\/[^/]+-[a-f0-9]{12}\.bin$/;
 const REGION_MANIFEST = /^layer\/regions\/[a-f0-9]{16}\/[^/]+\.json$/;
 const DIAL_MESH = /^layer\/dial\/[a-f0-9]{16}\/assets\/[^/]+-[a-f0-9]{12}\.bin$/;

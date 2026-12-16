@@ -342,7 +342,7 @@ test('skip OG and subset propagate through both site pipelines and shared Worker
     ]);
 });
 
-test('keeping objects still publishes, verifies and snapshots both sites without running asset cleanup', async (t) => {
+test('keeping objects saves both release receipts and optional HTTP failures do not invalidate publication', async (t) => {
     const f = await fixture(t);
     const cleanup = [];
     const releaseStore = async (...args) => ({
@@ -369,10 +369,110 @@ test('keeping objects still publishes, verifies and snapshots both sites without
     assert.deepEqual(cleanup, []);
     await runTask(['publish', '--target', 'org'], deps);
     assert.deepEqual(cleanup, ['org']);
-    await assert.rejects(runTask(['publish', '--keep-remote-objects'], {
-        ...deps, fetch: async () => { throw new Error('live check failed'); },
-    }), /live check failed/);
-    assert.equal(f.states.get('org-prod').status, 'publishing');
+    let requests = 0;
+    const offline = { ...deps, fetch: async () => { requests++; throw new Error('live check failed'); } };
+    await runTask(['publish', '--keep-remote-objects'], offline);
+    assert.equal(requests, 0);
+    await runTask(['publish', '--keep-remote-objects', '--verify-live'], offline);
+    assert.equal(requests, 1);
+    assert.equal(f.states.get('org-prod').status, 'ready');
+});
+
+test('a failed Pages deployment resumes after R2 and a failed Worker retries without either site', async (t) => {
+    let reject = 'pages';
+    const f = await fixture(t, ({ args }) => args.includes('deploy') && args.includes(reject));
+    const deploy = ['deploy', '--target', 'all', '--skip-og'];
+    await assert.rejects(runTask(deploy, f), AggregateError);
+    const cn = f.states.get('cn-prod').id;
+    const org = f.states.get('org-prod').id;
+    const resume = [...deploy, '--resume'];
+    f.calls.length = 0;
+    reject = 'oem-relink';
+    await assert.rejects(runTask(resume, f), /injected failure/);
+    assert.equal(f.calls.length, 3);
+    assert.equal(f.calls[0].args[0], './scripts/package-pages.mjs');
+    assert.ok(f.calls[1].args.includes('pages'));
+    assert.ok(f.calls[2].args.includes('oem-relink'));
+    assert.equal(f.states.get('cn-prod').id, cn);
+    assert.equal(f.states.get('org-prod').id, org);
+    assert.equal(f.states.get('org-prod').status, 'ready');
+    f.calls.length = 0;
+    reject = '';
+    await runTask(resume, f);
+    assert.deepEqual(f.calls.map(call => call.args), [['--filter', 'oem-relink', 'run', 'deploy']]);
+    await assert.rejects(runTask(resume, f), /No pending release/);
+});
+
+test('CN retries the server switch without OSS and refuses stale progress', async (t) => {
+    let fail = true;
+    const f = await fixture(t, ({ args }) => fail && args.includes('./scripts/deploy-cn-server.sh'));
+    const deploy = ['deploy', '--target', 'cn'];
+    await assert.rejects(runTask(deploy, f), AggregateError);
+    assert.equal(countScript(f.calls, 'publish-oss.js'), 1);
+    f.calls.length = 0;
+    fail = false;
+    const resume = [...deploy, '--resume'];
+    await assert.rejects(runTask([...resume, '--skip-og'], f), /options or Worker inputs changed/);
+    const previous = f.states.get('cn-prod');
+    f.states.set('cn-prod', { ...previous, id: 'other-release' });
+    await assert.rejects(runTask(resume, f), AggregateError);
+    f.states.set('cn-prod', previous);
+    const file = path.join(f.root, 'dist/oss/index.html');
+    const saved = await fs.readFile(file);
+    await fs.appendFile(file, 'tampered');
+    await assert.rejects(runTask(resume, f), AggregateError);
+    assert.equal(f.calls.length, 0);
+    await fs.writeFile(file, saved);
+    await runTask(resume, f);
+    assert.equal(f.calls.length, 1);
+    assert.ok(f.calls[0].args.includes('--server-only'));
+});
+
+test('a failed ready-state write can finish locally without repeating any upload', async (t) => {
+    const f = await fixture(t);
+    await runTask(['build'], f);
+    const releaseStore = async (...args) => {
+        const store = await f.releaseStore(...args);
+        return { ...store, write: state => {
+            if (state.status === 'ready') throw new Error('storage offline');
+            return store.write(state);
+        } };
+    };
+    await assert.rejects(runTask(['publish'], { ...f, releaseStore }), /storage offline/);
+    f.calls.length = 0;
+    await runTask(['publish', '--resume'], f);
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.states.get('org-prod').status, 'ready');
+});
+
+test('only a trusted previous full release enables incremental publication', async (t) => {
+    const f = await fixture(t);
+    const plans = [];
+    const execute = async (command, args, opts) => {
+        if (args.includes('./scripts/publish-R2.js')) {
+            const plan = opts.env.ATLOS_RELEASE_CHANGES;
+            plans.push(plan ? JSON.parse(await fs.readFile(plan)) : null);
+        }
+        return f.execute(command, args, opts);
+    };
+    const publish = (...args) => runTask(['publish', ...args], { ...f, execute });
+    await runTask(['build'], f);
+    const tile = 'satellite/WL/1/2_3.webp';
+    await f.write(path.join(f.root, 'dist/r2', tile), 'one');
+    await publish();
+    await publish();
+    await f.write(path.join(f.root, 'dist/r2', tile), 'two');
+    await publish();
+    await fs.unlink(path.join(f.root, 'dist/r2', tile));
+    await publish();
+    await publish('--reconcile');
+    f.states.get('org-prod').id = 'another-host';
+    await publish();
+    assert.equal(plans[0], null);
+    assert.deepEqual(plans[1].changed, []);
+    assert.deepEqual(plans[2].changed, [tile]);
+    assert.deepEqual(plans[3].reconcile, ['satellite']);
+    assert.deepEqual(plans.slice(4), [null, null]);
 });
 
 test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a normal retry', async (t) => {
@@ -393,6 +493,7 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
         await write(path.join(dir, 'package.json'), '{"type":"module","exports":"./index.js"}');
         await write(path.join(dir, 'index.js'), `
             const listed = prefix => {
+                if (process.env.ATLOS_RELEASE_CHANGES) throw new Error('Unexpected full listing: ' + prefix);
                 if (prefix.includes('/seo/og/')) return [
                     { name: prefix + 'region-ES.jpg' }, { name: prefix + '0000Vuq.jpg' },
                 ];
@@ -446,6 +547,10 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
             },
         }).split(/\r?\n/);
         await completeSeoOgFullVerification(og);
+        const changes = path.join(root, 'changes.json');
+        await write(changes, JSON.stringify({ changed: ['satellite/' + tile], reconcile: [] }));
+        assert.deepEqual(run({ ATLOS_RELEASE_CHANGES: changes, SEO_SKIP_OG_UPLOAD: '1' })
+            .filter(line => line.startsWith('PUT ') || line.startsWith('DELETE ')), ['PUT prod/satellite/' + tile]);
         for (const force of ['0', '1']) {
             await enqueueSeoOgPublishChanges(og, { uploadTokens: ['region-WL'], deleteTokens: ['region-ES'] });
             const before = await readSeoOgPublishQueue(og);
@@ -1215,7 +1320,9 @@ test('app releases on both hosts preserve other apps and retain previous hashed 
             f.root,
             `.release-work/${target}-prod/published`,
         );
-        let previous = await hashFiles(published);
+        const original = path.join(f.root, 'dist', target === 'org' ? 'r2' : 'oss');
+        let previous = await hashFiles(original);
+        assert.deepEqual(await fs.readdir(published), ['.atlos-snapshot.json']);
         const key = `${target}-prod`;
         const retained = 'layer/assets/previous-SJi3ZfOG.js';
         f.states.get(key).assets.active.push(retained);
@@ -1373,7 +1480,7 @@ test('app publish refuses missing, stale, tampered and wrong-channel baselines w
     );
     await fs.writeFile(appIndex, index);
     await f.write(
-        path.join(f.root, '.release-work/org-prod/published/index.html'),
+        path.join(f.root, 'dist/r2/index.html'),
         'tampered baseline',
     );
     await assert.rejects(
