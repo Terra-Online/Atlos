@@ -62,7 +62,7 @@ const subregionDisplayName = (bundle, fallback, code, subKey) => {
   return read(bundle) || read(fallback);
 };
 
-const copyFor = (locale, name, parentName, code) => {
+const copyFor = (locale, name, parentName) => {
   if (locale === 'zh') {
     if (parentName) {
       return {
@@ -78,16 +78,12 @@ const copyFor = (locale, name, parentName, code) => {
   if (parentName) {
     return {
       title: `${name} - ${parentName} - ${SITE_NAME.en}`,
-      description: code === 'WL' || code === 'VL'
-        ? `Find chests and gathering spots in ${name}, ${parentName}. Use the Arknights: Endfield interactive map to track your collection progress.`
-        : `${name} in ${parentName} on the interactive map for Arknights: Endfield.`,
+      description: `Explore ${name} with Open Endfield Map. Mark the spots you’ve visited and filter the map to find what’s left to collect.`,
     };
   }
   return {
     title: `${name} Map - ${SITE_NAME.en}`,
-    description: code === 'WL'
-      ? 'Explore the Wuling map in Arknights: Endfield. Find chests, Aurylene and resources in Wuling City, Jingyu Valley and the North Wuling Exclusion Zone.'
-      : `Interactive map of ${name} in Arknights: Endfield, with its areas and collection points.`,
+    description: `Explore ${name} in Arknights: Endfield with Open Endfield Map. Use the collection tracker to see what you’ve found and where to go next.`,
   };
 };
 
@@ -102,7 +98,7 @@ function buildLocale(locale, bundle, fallback, regionMap, areas, names) {
     const region = regionMap[key];
     const name = regionDisplayName(bundle, fallback, code);
     if (!name) throw new Error(`Missing ${locale} name for region ${code}`);
-    const text = copyFor(locale, name, '', code);
+    const text = copyFor(locale, name, '');
     const subregions = (region?.subregions ?? []).map((id) => {
       const subKey = areas.get(id)?.name ?? (flatSubregion(bundle, code) ? code : null);
       if (!subKey || !/^[A-Z]{2}$/.test(subKey) || used.has(subKey)) throw new Error(`Invalid or duplicate area code for ${id}`);
@@ -113,8 +109,8 @@ function buildLocale(locale, bundle, fallback, regionMap, areas, names) {
       if (!subName) throw new Error(`Missing ${locale} name for subregion ${id}`);
       const subText = id === 'DJ_1' ? (locale === 'zh'
         ? { title: `${name}舰内地图｜${SITE_NAME.zh}`, description: '查看帝江号舰桥、中央环厅与生活区等舱室的位置和收集点。' }
-        : { title: `${name} Interior - ${SITE_NAME.en}`, description: 'Locate the bridge, central ring, living quarters and collection points aboard OMV Dijiang.' })
-        : copyFor(locale, subName, name, code);
+        : { title: `${name} Interior - ${SITE_NAME.en}`, description: 'Find your way around OMV Dijiang with Open Endfield Map. Check each deck for collection points as you explore the ship.' })
+        : copyFor(locale, subName, name);
       const entry = {
         id: subKey,
         name: subName,

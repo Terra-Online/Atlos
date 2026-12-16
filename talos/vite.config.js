@@ -63,7 +63,7 @@ const metaInfo = buildTarget === 'r2'
         title: "Open Endfield Map - Arknights: Endfield Interactive Map",
         description: MAP_DESCRIPTION,
                 ogUrl: siteUrl,
-        keywords: "Endfield Map, Arknights: Endfield, Endfield, endfield, Arknights, Atlos, online map, interactive map, full-collection"
+        keywords: "Open Endfield Map, Arknights: Endfield, Endfield interactive map, Endfield tracker, collection tracker, Atlos"
       }
     : {
         title: "终末地地图集 - 明日方舟：终末地交互式资源点位地图全集",

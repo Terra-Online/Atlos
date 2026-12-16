@@ -25,7 +25,7 @@ const DOMAIN_CARDS: ReadonlyMap<string, { title: string; description: string; im
     }],
     ['intel', {
         title: 'Intel Archive · Open Endfield Map',
-        description: 'Track Intel Archive collection progress, acquisition methods, and map locations in Arknights: Endfield.',
+        description: 'Use the Intel Archive tracker on Open Endfield Map to see which entries you’re missing in Arknights: Endfield and how to unlock them.',
         image: 'intel-en',
     }],
     ['oea', {
