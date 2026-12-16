@@ -167,7 +167,7 @@ export async function buildRegionCatalogs() {
       for (const entry of [region, ...region.subregions]) {
         const image = entry.image;
         const place = entry.name === region.name ? entry.name :
-          locale === 'zh' ? `${region.name}·${entry.name}` : `${entry.name}, ${region.name}`;
+          locale === 'zh' ? `${region.name}「${entry.name}」` : `${entry.name}, ${region.name}`;
         entry.views = {};
         for (const mode of coverModes) {
           if (mode === 'satellite' && !satellite.regions[region.key]) continue;
@@ -185,7 +185,7 @@ export async function buildRegionCatalogs() {
           entry.views[mode] = locale === 'zh' ? {
             image: url,
             title: `${place}${layer ? '分层地图' : '卫星地图'}｜${SITE_NAME.zh}`,
-            description: layer ? `从三维分层视角探索${place}的地形、建筑结构和通道。` : `从卫星视角俯瞰${place}，查看地貌、建筑布局和道路分布。`,
+            description: layer ? `从三维分层视角探索${place}的地形、建筑结构和通道。` : `从卫星视角俯瞰${place}`,
           } : {
             image: url,
             title: `${place} ${layer ? 'Layers' : 'Satellite'} - ${SITE_NAME.en}`,

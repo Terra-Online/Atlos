@@ -36,6 +36,9 @@ test('catalog covers the four regions and their subregions', async () => {
   assert.equal(wuling.views.satellite.image.split('?')[0], 'satellite-region-WL.jpg');
   assert.match(oldDam.views.layer.title, /Old Dam.*Layers/);
 
+  const dam = catalogs.zh.find(region => region.code === 'WL').subregions.find(sub => sub.id === 'OD');
+  assert.equal(dam.views.satellite.description, '从卫星视角俯瞰武陵「旧水坝」');
+  assert.match(dam.views.layer.description, /武陵「旧水坝」/);
   const etchspace = catalogs.en.find((region) => region.code === 'ES');
   assert.equal(etchspace.subregions[0].name, "Valley's Aberrants");
   assert.equal(catalogs.zh.find((region) => region.code === 'WL').title, '武陵地图｜终末地地图集');
