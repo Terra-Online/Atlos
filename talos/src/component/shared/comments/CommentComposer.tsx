@@ -18,11 +18,13 @@ type Props = Omit<ComponentProps<typeof CommentEditor>, 'ref'> & {
     className?: string;
     replyPreview?: ReactNode;
     replying?: boolean;
+    attachmentPreview?: ReactNode;
+    busy?: boolean;
     sideAction?: ReactNode;
 };
 
 export default function CommentComposer({
-    ref, editorRef, active, submitLabel, className, replyPreview, replying = false, sideAction, ...editorProps
+    ref, editorRef, active, submitLabel, className, replyPreview, replying = false, attachmentPreview, busy, sideAction, ...editorProps
 }: Props) {
     const Editor = useRetryImport(loadEditor, active)?.default;
     const { disabled, emojiEnabled, maxLength, onSubmit, placeholder, value } = editorProps;
@@ -32,6 +34,7 @@ export default function CommentComposer({
         <div
             ref={ref}
             className={classNames(styles.commentInputBar, className)}
+            aria-busy={busy}
             data-comment-input="true"
             data-replying={replying}
         >
@@ -39,6 +42,7 @@ export default function CommentComposer({
                 <div className={styles.commentReplyQuoteShell} data-visible={replying} aria-hidden={!replying}>
                     {replyPreview}
                 </div>
+                {attachmentPreview}
                 <div className={styles.commentInputRow} data-has-action={Boolean(sideAction)}>
                     {Editor ? (
                         <ErrorBoundary>

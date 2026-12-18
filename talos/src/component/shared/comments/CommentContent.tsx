@@ -1,4 +1,5 @@
 import { Fragment, useState, type MouseEvent, type ReactNode } from 'react';
+import classNames from 'classnames';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
 import styles from './CommentContent.module.scss';
@@ -27,21 +28,32 @@ const handleLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
     });
 };
 
-const Spoiler = ({ children }: { children: ReactNode }) => {
+type SpoilerProps = {
+    children: ReactNode;
+    className?: string;
+    revealLabel?: string;
+    preview?: boolean;
+};
+
+export const CommentSpoiler = ({ children, className, revealLabel, preview }: SpoilerProps) => {
     const tUI = useTranslateUI();
     const [revealed, setRevealed] = useState(false);
     const [focused, setFocused] = useState(false);
     const [hovered, setHovered] = useState(false);
-    const label = tUI(revealed ? 'detail.comments.spoilerRevealed' : 'detail.comments.spoilerHidden');
+    const tooltip = revealed
+        ? tUI('detail.comments.spoilerRevealed')
+        : revealLabel ?? tUI('detail.comments.spoilerHidden');
     return (
-        <PopoverTooltip content={label} placement="top" anchor="first-line" gap={8} visible={focused || hovered}>
+        <PopoverTooltip content={tooltip} placement="top" anchor="first-line" gap={8} visible={focused || hovered}>
             <span
-                className={styles.commentSpoiler}
+                className={classNames(styles.commentSpoiler, className, {
+                    [styles.commentSpoilerWithPreview]: preview,
+                })}
                 data-revealed={revealed}
                 role="button"
                 tabIndex={0}
                 aria-expanded={revealed}
-                aria-label="Spoiler"
+                aria-label={revealLabel ?? 'Spoiler'}
                 onMouseEnter={() => setHovered(true)}
                 onMouseLeave={() => setHovered(false)}
                 onFocus={() => setFocused(true)}
@@ -115,7 +127,7 @@ const renderNodes = (nodes: CommentInlineNode[]) => nodes.map((node, index) => {
         case 'boldItalic': return <strong key={key}><em>{children}</em></strong>;
         case 'underline': return <u key={key}>{children}</u>;
         case 'strike': return <s key={key}>{children}</s>;
-        case 'spoiler': return <Spoiler key={key}>{children}</Spoiler>;
+        case 'spoiler': return <CommentSpoiler key={key}>{children}</CommentSpoiler>;
         case 'code': return <code key={key} className={styles.commentMarkdownCode}>{children}</code>;
     }
 });

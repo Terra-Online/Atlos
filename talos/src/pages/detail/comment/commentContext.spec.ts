@@ -34,6 +34,7 @@ it('refreshes a changed version as one body/identity pair and drops the old tran
         ...comment('target'),
         snapshotId: 'A',
         content: 'Published A',
+        attachment: { spoiler: true },
         replyCount: 2,
         score: 10,
         viewerVote: 1 as const,
@@ -55,6 +56,7 @@ it('refreshes a changed version as one body/identity pair and drops the old tran
         viewerVote: 1,
     });
     expect('translatedContent' in result[0] ? result[0].translatedContent : undefined).toBeUndefined();
+    expect('attachment' in result[0] ? result[0].attachment : undefined).toBeUndefined();
 });
 it('keeps an author pending overlay when merging public context for the same content ID', () => {
     const local = {
