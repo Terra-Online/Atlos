@@ -25,10 +25,12 @@
     "native-motion.patch",
     "flight-controls.patch",
     "repack-textures.patch",
+    "dijiang-water.patch",
     "water-visibility.patch",
     "visible-flights.patch",
     "settled-requests.patch",
-    "sky-feedback.patch"
+    "sky-feedback.patch",
+    "dijiang-rooms.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

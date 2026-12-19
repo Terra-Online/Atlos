@@ -1,0 +1,205 @@
+diff --git a/apps/noclip/packer/src/commands/shared-assets.test.ts b/apps/noclip/packer/src/commands/shared-assets.test.ts
+index 51810ca6..63917f46 100644
+--- a/apps/noclip/packer/src/commands/shared-assets.test.ts
++++ b/apps/noclip/packer/src/commands/shared-assets.test.ts
+@@ -9,5 +9,7 @@ import type { BlobRecord } from '@endfield/noclip-format/blob-table';
+ import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
+ import { restoreBootOffsets } from '@endfield/noclip-format/boot';
+-import { type ArchiveInfo, CORE_ARCHIVE } from '@endfield/noclip-format/manifest';
++import { type ArchiveInfo, CORE_ARCHIVE, CORE_PATHS } from '@endfield/noclip-format/manifest';
++import { decodeTextureTable, encodeTextureTable } from '@endfield/noclip-format/texture-table';
++import type { ReadyTexture } from '@endfield/noclip-format/textures';
+ 
+ import { encodeArchive, fromUint8Array, openArchive } from '@mary-ext/czar';
+@@ -121,4 +123,47 @@ it('recompresses only Zstd textures, keeping the next member addressable and ali
+ });
+ 
++it('retains every sampled BC7 mip in a legacy Dijiang wave array, including the packed tail', async (t) => {
++	const root = await temporary(t);
++	const block = (n: number, byte: number) => Buffer.alloc(n, byte);
++	const raw = Buffer.concat([block(64, 1), block(64, 2), block(16, 3), block(16, 4), block(16, 5), block(16, 6)]);
++	const input = await scene(root, 'base01_lv001', [zstdCompressSync(raw)], [0]);
++	input.blobs[0].rawLength = raw.length;
++	input.blobs[0].codec = BlobCodec.Zstd;
++	const wave: ReadyTexture = {
++		status: 'ready', kind: '2d-array', format: 'bc7-rgba-unorm', width: 8, height: 8,
++		depthOrArrayLayers: 2, mipCount: 3, sampler: 0, pieces: [{ blob: 0, firstLevel: 0, levelCount: 3 }],
++	};
++	const testCase = async (name: string, large: number, shared = false, recompress = true) => {
++		const a = structuredClone(input);
++		const config = (layer: number) => ({ values: { smallWaveNormalType: 0, largeWaveNormalType: layer } });
++		const water = { global: { normalMaps: 0, sectors: [] }, configs: [config(0), config(large)] };
++		const table = encodeTextureTable([{
++			addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat',
++			magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', maxAnisotropy: 1, mipBias: 0,
++		}], shared ? [wave, wave] : [wave]);
++		const members = new Map([
++			[CORE_PATHS.water, zstdCompressSync(Buffer.from(JSON.stringify(water)))],
++			[CORE_PATHS.textures, zstdCompressSync(table)],
++		]);
++		const dir = join(root, name);
++		const packed = { ...a, members };
++		await writeSharedAssets(dir, [packed], recompress);
++		const entry = decodeTextureTable(zstdDecompressSync(members.get(CORE_PATHS.textures)!)).entry(0);
++		const blob = a.blobs[0];
++		const ref = a.manifest.archives[blob.archive];
++		assert.ok(ref.role === 'assets');
++		const bytes = await readFile(join(dir, ref.name));
++		const at = ref.dataOffset + blob.offset;
++		const decoded = zstdDecompressSync(bytes.subarray(at, at + blob.length));
++		assert.equal(decoded.length, blob.rawLength);
++		assert.deepEqual(entry, { ...wave, depthOrArrayLayers: large || shared || !recompress ? 2 : 1 });
++		return decoded;
++	};
++	assert.deepEqual(await testCase('one', 0), Buffer.concat([block(64, 1), block(16, 3), block(16, 5)]));
++	assert.deepEqual(await testCase('hidden', 1), raw);
++	assert.deepEqual(await testCase('shared', 0, true), raw);
++	assert.deepEqual(await testCase('original', 0, false, false), raw);
++});
++
+ it('rejects traversal, misaligned offsets and payload corruption without changing the tables', async (t) => {
+ 	const root = await temporary(t);
+diff --git a/apps/noclip/packer/src/commands/shared-assets.ts b/apps/noclip/packer/src/commands/shared-assets.ts
+index 08b96734..2f3abd6b 100644
+--- a/apps/noclip/packer/src/commands/shared-assets.ts
++++ b/apps/noclip/packer/src/commands/shared-assets.ts
+@@ -14,6 +14,10 @@ import {
+ 	archiveName,
+ 	CORE_ARCHIVE_INDEX,
++	CORE_PATHS,
+ 	type PackageManifest,
+ } from '@endfield/noclip-format/manifest';
++import { decodeTextureTable, encodeTextureTable } from '@endfield/noclip-format/texture-table';
++import { textureLevelByteLength } from '@endfield/noclip-format/textures';
++import type { WaterTable } from '@endfield/noclip-format/water';
+ 
+ import { encodeArchiveStream, openArchive, planArchive } from '@mary-ext/czar';
+@@ -30,6 +34,61 @@ interface Scene {
+ 	manifest: Pick<PackageManifest, 'archives' | 'scene'>;
+ 	blobs: BlobRecord[];
++	members?: Map<string, Uint8Array>;
+ }
+ 
++interface SourceBlob extends BlobRecord {
++	/** Original two-layer lengths, one per mip in this wave texture piece. */
++	waveLevels?: number[];
++}
++
++// The extractor already limits new water arrays to their referenced layers.
++// An older Dijiang export predates that rule. Its -5 bias can require the
++// finest mip, so keep every authored block of the sampled layer instead.
++const trimWaveArray = (scene: Scene, blobs: SourceBlob[]): Buffer | undefined => {
++	if (scene.manifest.scene.id !== 'base01_lv001') return;
++	const water = scene.members?.get(CORE_PATHS.water);
++	const textures = scene.members?.get(CORE_PATHS.textures);
++	if (!water || !textures) return;
++	const { global, configs }: WaterTable = JSON.parse(zstdDecompressSync(water).toString());
++	if (!global || global.normalMaps === null || !configs.length) return;
++	const id = global.normalMaps;
++	if (
++		[global.flowMap, global.causticMap, global.rainMap].includes(id) ||
++		global.sectors.some((sector) => sector.texture === id) ||
++		configs.some(({ values }) => values.smallWaveNormalType !== 0 || values.largeWaveNormalType !== 0)
++	) return;
++
++	const table = decodeTextureTable(zstdDecompressSync(textures));
++	const entries = Array.from({ length: table.count }, (_, index) => table.entry(index)!);
++	const wave = entries[id];
++	if (
++		wave?.status !== 'ready' || wave.kind !== '2d-array' || wave.format !== 'bc7-rgba-unorm' ||
++		wave.depthOrArrayLayers !== 2 || !wave.pieces.length
++	) return;
++	// A blob can back other textures and several blobs can name the same archive member.
++	const ids = new Set(wave.pieces.map((piece) => piece.blob));
++	if (
++		ids.size !== wave.pieces.length ||
++		entries.some((entry) => entry !== wave && entry.status === 'ready' && entry.pieces.some((p) => ids.has(p.blob)))
++	) return;
++	for (const blob of ids) {
++		const ref = blobs[blob];
++		if (
++			ref?.kind !== BlobKind.Texture || ref.codec !== BlobCodec.Zstd ||
++			scene.manifest.archives[ref.archive]?.role !== 'assets' ||
++			blobs.some((b) => b !== ref && b.archive === ref.archive && b.offset === ref.offset)
++		) return;
++	}
++	for (const { blob, firstLevel, levelCount } of wave.pieces) {
++		const levels = Array.from({ length: levelCount }, (_, i) => textureLevelByteLength(wave, firstLevel + i));
++		if (levels.reduce((sum, size) => sum + size, 0) !== blobs[blob].rawLength) {
++			throw new Error('invalid wave normal mip lengths');
++		}
++		blobs[blob].waveLevels = levels;
++	}
++	wave.depthOrArrayLayers = 1;
++	return zstdCompressSync(encodeTextureTable(table.samplers, entries));
++};
++
+ interface Member {
+ 	file: string;
+@@ -61,14 +120,24 @@ interface Scratch {
+ }
+ 
+-// Keep the existing codec, mip boundaries and decoded bytes. Spool only wins
+-// so a multi-scene release never needs its textures in memory all at once.
+-const smallerTexture = (data: Buffer, refs: BlobRecord[]) => {
+-	const { rawLength } = refs[0];
+-	if (data.length < 1024 || refs.some((ref) => ref.kind !== BlobKind.Texture ||
++// Recompress individual members so the whole scene need not fit in memory.
++const smallerTexture = (data: Buffer, refs: SourceBlob[]) => {
++	const { rawLength, waveLevels } = refs[0];
++	if ((!waveLevels && data.length < 1024) || refs.some((ref) => ref.kind !== BlobKind.Texture ||
+ 		ref.codec !== BlobCodec.Zstd || ref.rawLength !== rawLength)) return null;
+-	const raw = zstdDecompressSync(data, { maxOutputLength: rawLength });
+-	if (raw.length !== rawLength) throw new Error('invalid texture length');
++	const decoded = zstdDecompressSync(data, { maxOutputLength: rawLength });
++	if (decoded.length !== rawLength) throw new Error('invalid texture length');
++	let raw = decoded;
++	if (waveLevels) {
++		// The tail stores both layers of each mip consecutively, including sub-block levels.
++		let at = 0;
++		raw = Buffer.concat(waveLevels.map((size) => {
++			const layer = decoded.subarray(at, at + size / 2);
++			at += size;
++			return layer;
++		}));
++		refs[0].rawLength = raw.length;
++	}
+ 	const packed = zstdCompressSync(raw, { params: { [constants.ZSTD_c_compressionLevel]: 19 } });
+-	if (packed.length >= data.length) return null;
++	if (!waveLevels && packed.length >= data.length) return null;
+ 	if (!zstdDecompressSync(packed).equals(raw)) throw new Error('texture compression mismatch');
+ 	return packed;
+@@ -80,5 +149,5 @@ const scan = async (
+ 	directory: string,
+ 	info: Extract<ArchiveInfo, { role: 'assets' }>,
+-	records: BlobRecord[],
++	records: SourceBlob[],
+ 	scratch: Scratch | null,
+ ) => {
+@@ -188,5 +257,5 @@ const writePart = async (root: string, members: Member[], archives: ArchiveInfo[
+  * @param root fresh staging directory, with no existing shared directory
+  * @param scenes source directories and owned tables with delivery layers already applied
+- * @param recompress try denser frames on existing Zstd texture members
++ * @param recompress try denser Zstd texture frames and trim provably unused Dijiang wave layers
+  * @throws {Error} on missing or inconsistent input, a changed member or an output collision
+  */
+@@ -199,5 +268,6 @@ export const writeSharedAssets = async (root: string, scenes: Scene[], recompres
+ 	const ordered = scenes.toSorted((a, b) => compareStrings(a.manifest.scene.id, b.manifest.scene.id));
+ 	const members = new Map<string, Member>();
+-	const tables = ordered.map(({ blobs }) => blobs.map((record) => ({ ...record })));
++	const tables: SourceBlob[][] = ordered.map(({ blobs }) => blobs.map((record) => ({ ...record })));
++	const textureTables = recompress ? ordered.map((scene, i) => trimWaveArray(scene, tables[i])) : [];
+ 	const archives: ArchiveInfo[][] = [];
+ 	for (const [index, { directory, manifest }] of ordered.entries()) {
+@@ -249,8 +319,11 @@ export const writeSharedAssets = async (root: string, scenes: Scene[], recompres
+ 	for (const [index, { manifest, blobs }] of ordered.entries()) {
+ 		manifest.archives = archives[index];
++		const textures = textureTables[index];
++		if (textures) ordered[index].members?.set(CORE_PATHS.textures, textures);
+ 		for (const [id, ref] of tables[index].entries()) {
+ 			blobs[id].archive = ref.archive;
+ 			blobs[id].offset = ref.offset;
+ 			blobs[id].length = ref.length;
++			blobs[id].rawLength = ref.rawLength;
+ 		}
+ 	}

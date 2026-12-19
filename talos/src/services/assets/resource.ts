@@ -1,4 +1,5 @@
-/* global __ASSETS_HOST, __APP_VERSION__ */
+/* global __ASSETS_HOST, __APP_VERSION__, __TILE_VERSIONS__ */
+import { parseTile, tileBlock } from '@/data/map/tilePath.js';
 import { resolveFileContentLocale } from '@/lib/i18n/lang';
 
 // Access global objects or environment variables to avoid direct references to potentially undefined variables
@@ -8,7 +9,19 @@ const prefix: string = (typeof __ASSETS_HOST !== 'undefined' && __ASSETS_HOST) ?
 export const getAssetsHostPrefix = (): string => prefix;
 const version:string = (typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__) ? String(__APP_VERSION__) : '';
 
-// No runtime probing/cache needed under new layout
+/** Resolve only concrete tiles. Leaflet templates don't have a block until substitution. */
+export function withTileVersion(url: string): string {
+    if (typeof __TILE_VERSIONS__ === 'undefined') return url;
+    const path = url.slice(prefix.length);
+    const end = path.indexOf('/', 1);
+    const source = path.slice(1, end);
+    if (source !== 'clips' && source !== 'satellite') return url;
+    const versions = __TILE_VERSIONS__[source];
+    if (!versions) return url;
+    const tile = parseTile(path.slice(end + 1));
+    const revision = tile && (versions[tileBlock(tile)] ?? versions[tile.region]);
+    return revision ? `${url}?v=${revision}` : url;
+}
 
 /**
  * Get resource URL with shared resource fallback mechanism
@@ -18,7 +31,10 @@ const version:string = (typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION_
  * @returns {string} - Assembled URL
  */
 export function getResourceUrl(property: string, key: string, ext: string = 'webp'): string {
-    if (property === 'tiles') return `${prefix}${key}${version ? `?v=${version}` : ''}`;
+    if (property === 'tiles') {
+        if (typeof __TILE_VERSIONS__ !== 'undefined') return withTileVersion(prefix + key);
+        return `${prefix}${key}${version ? `?v=${version}` : ''}`;
+    }
 
     // Route per new convention:
     // - marker: all spot icons (地图点位底图) → /assets/images/marker

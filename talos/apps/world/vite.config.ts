@@ -10,7 +10,18 @@ import typegpu from 'unplugin-typegpu/vite';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
-import { getDeployChannel } from '../../scripts/release-channel.js';
+import { getDeployChannel, joinCdnPath } from '../../scripts/release-channel.js';
+
+// Share the main build's tile revisions without shipping its search index.
+function tileVersions(raw: string): string {
+    const revisions: unknown = JSON.parse(raw);
+    const tiles = revisions && typeof revisions === 'object' && 'tiles' in revisions
+        ? revisions.tiles
+        : null;
+    if (!tiles || typeof tiles !== 'object' || !('clips' in tiles) || !('satellite' in tiles))
+        throw new Error('ATLOS_MAP_REVISIONS must include clips and satellite tile revisions');
+    return JSON.stringify({ clips: tiles.clips, satellite: tiles.satellite });
+}
 
 export default defineConfig(async ({ command, mode, isPreview }): Promise<UserConfig> => {
     const root = resolve(import.meta.dirname, '../..');
@@ -19,17 +30,15 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
         throw new Error(
             'Set VITE_WORLD_CATALOG_URL to a verified immutable release before building World',
         );
-    const assetsHost =
-        command === 'serve'
-            ? ''
-            : (
-                  await resourceConfig(
-                      root,
-                      env,
-                      { channel: getDeployChannel() },
-                      'org',
-                  )
-              ).assetsHost;
+    // The minimap shares the main map's CDN keys, even on a standalone host.
+    // Local previews may point to a mirror of those same assets.
+    const building = command === 'build';
+    const assetsHost = building
+        ? joinCdnPath(env.VITE_WORLD_MAP_ASSETS_URL?.trim(), '') ||
+          (await resourceConfig(root, env, { channel: getDeployChannel() }, 'org')).assetsHost
+        : '';
+    if (building && !assetsHost && env.VITE_WORLD_CATALOG_URL?.startsWith('https:') && env.ATLOS_SOURCE_ONLY !== '1')
+        throw new Error('Configure the main map CDN or VITE_WORLD_MAP_ASSETS_URL before building World');
     const devRoutes =
         command === 'serve' && !isPreview
             ? (await import('./dev-route-server')).routeServer
@@ -78,6 +87,9 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
         },
         define: {
             __ASSETS_HOST: JSON.stringify(assetsHost),
+            ...(building && env.ATLOS_MAP_REVISIONS && {
+                __TILE_VERSIONS__: tileVersions(env.ATLOS_MAP_REVISIONS),
+            }),
             __APP_VERSION__: JSON.stringify(env.BUILD_ASSET_VERSION || ''),
         },
         worker: { format: 'es' },
@@ -85,8 +97,8 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
             proxy: {
                 '/clips': 'http://127.0.0.1:5173',
                 '/satellite': 'http://127.0.0.1:5173',
-                // Built World assets are relative to the app's entry point.
-                ...(!isPreview && { '/assets': 'http://127.0.0.1:5173' }),
+                // App chunks and font manifests are local, map artwork is shared.
+                [isPreview ? '/assets/images' : '/assets']: 'http://127.0.0.1:5173',
                 '/oem': 'http://127.0.0.1:5199',
             },
         },

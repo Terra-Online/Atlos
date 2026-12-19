@@ -7,6 +7,11 @@ import {
     type PackageSource,
 } from '@endfield/noclip-viewer/package-source';
 import { transport } from './transport';
+import {
+    regionCatalog,
+    regionMetadata,
+    regionFolder,
+} from '@/services/noclip/regionDelivery';
 import { record } from '@/services/noclip/types';
 
 type Bytes = Uint8Array<ArrayBuffer>;
@@ -99,9 +104,12 @@ export function downloads(limit: number) {
     };
 }
 
-function layout(value: unknown, max: number) {
+function layout(value: unknown, max: number, named: boolean) {
     if (!record(value)) throw new Error('Invalid CDN layout');
-    const result = new Map<string, { digest: string; offsets: Uint32Array }>();
+    const result = new Map<
+        string,
+        { digest: string; offsets: Uint32Array; folder?: string }
+    >();
     for (const [file, row] of Object.entries(value)) {
         if (
             !record(row) ||
@@ -121,7 +129,11 @@ function layout(value: unknown, max: number) {
         }
         if (sum > 0xffffffff || sum !== row.size)
             throw new Error('CDN archive size mismatch');
-        result.set(file, { digest: row.digest, offsets });
+        result.set(file, {
+            digest: row.digest,
+            offsets,
+            folder: named ? regionFolder(row.folder) : undefined,
+        });
     }
     return result;
 }
@@ -202,11 +214,15 @@ export function createDelivery(
     const suffix = /\/releases\/([a-f0-9]{16})\/index-[a-f0-9]{64}\.bin$/.exec(
         url.pathname,
     );
+    const named = record(spec) && spec.version === 3;
     if (
         !record(spec) ||
         (spec.mode !== 'parts' && spec.mode !== 'range') ||
         !record(spec.files) ||
-        suffix?.[1] !== catalog.release ||
+        (named
+            ? spec.mode !== 'range' ||
+              !url.pathname.endsWith('/' + regionCatalog(spec.mount))
+            : suffix?.[1] !== catalog.release) ||
         url.search ||
         url.hash ||
         url.username ||
@@ -216,21 +232,25 @@ export function createDelivery(
     const global =
         spec.version === 1 && isDigest(spec.layout) ? spec.layout : null;
     const layouts =
-        spec.version === 2 && record(spec.layouts) ? spec.layouts : null;
+        (named || spec.version === 2) && record(spec.layouts)
+            ? spec.layouts
+            : null;
     const packages = Object.values(catalog.packages);
     if (
-        !global &&
-        (!layouts ||
-            Object.keys(layouts).length !== packages.length ||
-            packages.some(
-                ({ path }) =>
-                    !Object.hasOwn(layouts, path) || !isDigest(layouts[path]),
-            ))
+        (named && packages.length !== 1) ||
+        (!global &&
+            (!layouts ||
+                Object.keys(layouts).length !== packages.length ||
+                packages.some(
+                    ({ path }) =>
+                        !Object.hasOwn(layouts, path) ||
+                        !isDigest(layouts[path]),
+                )))
     ) {
         throw new Error('CDN package layout mismatch');
     }
-    const root = new URL('../../objects/', url);
     const release = new URL('./', url);
+    const root = named ? release : new URL('../../objects/', url);
     const resolve = (file: string) => {
         const resolved = new URL(file, release);
         if (!resolved.href.startsWith(release.href))
@@ -239,9 +259,10 @@ export function createDelivery(
     };
     const files = spec.files;
     const metadata = (file: string) => {
-        const digest = files[resolve(file)];
+        const key = resolve(file);
+        const digest = files[key];
         if (!isDigest(digest)) throw new Error('Unbound CDN asset');
-        return new URL(digest + '.bin', root);
+        return new URL(named ? regionMetadata(key) : digest + '.bin', root);
     };
     const coarse =
         typeof matchMedia !== 'undefined' &&
@@ -256,17 +277,22 @@ export function createDelivery(
         const prior = indexes.get(digest);
         if (prior) return prior;
         const index = transport
-            .fetch('scene', new URL(digest + '.bin', root), {
-                signal,
-                credentials: 'omit',
-                redirect: 'error',
-            })
+            .fetch(
+                'scene',
+                new URL(named ? 'layout.json' : digest + '.bin', root),
+                {
+                    signal,
+                    credentials: 'omit',
+                    redirect: 'error',
+                },
+            )
             .then(async (response) => {
                 if (response.status !== 200)
                     throw new Error('CDN layout: HTTP ' + response.status);
                 return layout(
                     await response.json(),
                     (useRanges ? 256 : 4) * 2 ** 20,
+                    named,
                 );
             });
         indexes.set(digest, index);
@@ -391,7 +417,9 @@ export function createDelivery(
                         const [i, members] = pending[next++];
                         const start = offsets[i],
                             size = offsets[i + 1] - start;
-                        const name = digest + '/' + start + '-' + size + '.bin';
+                        const name = archive.folder
+                            ? archive.folder + '/' + i + '.bin'
+                            : digest + '/' + start + '-' + size + '.bin';
                         const pieces = members.map((m) => m.range);
                         const chunks = wire
                             ? await wire.readRanges(name, pieces, abort)

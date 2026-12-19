@@ -281,19 +281,62 @@ Verify single and multipart 206 responses or bounded single-range fallback,
 then check actual edge hits and origin bytes separately from the local fixture.
 
 For a sharded build, set `WORLD_DELIVERY_DIRECTORY` to the plan directory and
-`VITE_WORLD_CATALOG_URL` to the URL ending in the receipt's hashed catalog path.
+`VITE_WORLD_CATALOG_URL` to the URL ending in the receipt's catalog path.
 Use that same URL for the main site. Only local HTTP review can use a virtual
 plan. The serving fixture must map each virtual object to the exact slice of
 its source file. HTTPS builds require materialization. Ordinary `index.json`
 catalogs keep their native addresses.
 
-The viewer URL and the catalog URL are independent. The CDN example uses
-`/world/` as the delivery root, so the catalog belongs under
-`/world/releases/` and the immutable payload under `/world/objects/`.
-Keep that prefix when mapping the contents of `public/` to storage. A separate
-viewer host does not require a separate bucket. If sharing a bucket, preserve
-the other origins when extending CORS, and keep its unrelated objects out of
-World upload and retention plans.
+### Regional asset paths
+
+World uses the main channel's existing asset root. For the ORG production
+channel this is `https://cdn.opendfieldmap.org/_dev/endfield/atlos/`.
+Use the same short tile revisions as the main build (`ATLOS_MAP_REVISIONS`).
+The production checkout can generate these with `mapRevisions` in
+`scripts/lib/map-assets.mjs`. A local mirror may supply
+`VITE_WORLD_MAP_ASSETS_URL` pointing at the equivalent Atlos prefix.
+The Pages output contains the app and its compact font set. Never mirror
+the map tiles or icon tree into that output.
+
+| Relative to the shared asset root | Purpose |
+| --- | --- |
+| `clips/Dijiang/{z}/{x}_{y}.webp?v={revision}` | Map tiles from the main app |
+| `satellite/Dijiang/{z}/{x}_{y}.webp?v={revision}` | Satellite tiles from the main app |
+| `assets/images/item/{key}.webp` | Main app point icons |
+| `world/Dijiang/v1/index.json` | Catalog for the map and the viewer |
+| `world/Dijiang/v1/points/DJ_1.json` | Point records and camera poses |
+| `world/Dijiang/v1/navigation.json` | Region and level mappings |
+| `world/Dijiang/v1/boot.bin`, `core.bin`, `layout.json` | Bootstrap, package metadata and archive offsets |
+| `world/Dijiang/v1/assets/{pool}/{part}.bin` | Packed geometry, materials and textures |
+| `world/Dijiang/v1/cells/{x}_{y}_{z}/{part}.bin` | Spatial groups |
+| `world/Dijiang/v1/light/{x}_{z}/{part}.bin` | Irradiance data |
+
+Build a named Range edition locally from a verified scene:
+
+```sh
+node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" \
+  --scene base01_lv001 --mount Dijiang/v1 --flatten-layers --materialize \
+  --out "$LOCAL/dijiang-v1"
+```
+
+Map only its `public/` contents under the shared `world/` prefix. Each
+edition is immutable. Reuse it across app updates. Choose a new edition
+number for changed data or shard boundaries and keep active and rollback
+editions. Part numbers start at zero, with byte lengths in the layout.
+The catalog, layout, points, navigation, boot and core are Brotli encoded
+as recorded by the plan. Shards use identity encoding. Hashes stay in the
+delivery records for verification. Without `--mount`, previous
+`releases/` and `objects/` deliveries are still supported.
+Preserve the other origins when extending CORS and scope uploads and
+retention to World alone.
+
+The Dijiang profile preserves every sampled BC7 wave mip. It drops the
+second wave array layer only when all wave configurations use layer zero
+and the source pieces have no aliases. The viewer uses the existing depth
+feedback to limit nearby prefetch in a settled, fully enclosed cabin and
+to delay first reads of the planet when its shell misses the visible sky.
+Moving, uncertain views fall back conservatively. No new GPU pass or
+readback is required. Do not treat place names as opaque room boundaries.
 
 ## Optional route inputs
 
@@ -402,7 +445,7 @@ node scripts/bench-world-preview.mjs --url http://127.0.0.1:5176/0uQGf5a \
   --out ../.local/research/world-flight --mbps 50 --rounds 3 --flight out --trim 23.3
 ```
 
-For a Dijiang release, use the hashed catalog and delivery directory described
+For a Dijiang release, use the named catalog and delivery directory described
 under Immutable CDN shards. The indoor flight alternates lateral movement for
 30 seconds at a lower speed to keep the camera inside the ship. Use a point
 link to include the target marker, or the root URL for the unmarked hall.

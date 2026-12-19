@@ -44,6 +44,64 @@ const table = {
 const prefix = 'https://cdn.test/world/objects/';
 afterEach(() => vi.unstubAllGlobals());
 
+it('keeps metadata and cross-shard reads inside the selected named edition', async () => {
+    vi.stubGlobal('location', new URL('https://world.test/'));
+    const root = 'https://cdn.test/_dev/endfield/atlos/world/Dijiang/v1/';
+    const url = root + 'index.json';
+    const selected = {
+        ...base,
+        delivery: {
+            version: 3,
+            mode: 'range',
+            mount: 'Dijiang/v1',
+            files: { ...spec.files, 'points/DJ_1.json': core },
+            layouts: { [pack.path]: layout },
+        },
+    };
+    const cdn = createDelivery(selected, url, signal())!;
+    expect(cdn.metadata('packages/scene/core.czar').href).toBe(
+        root + 'core.bin',
+    );
+    expect(cdn.metadata('points/DJ_1.json').href).toBe(
+        root + 'points/DJ_1.json',
+    );
+    expect(() =>
+        createDelivery(selected, url.replace('/v1/', '/v2/'), signal()),
+    ).toThrow('release');
+    const seen: string[] = [];
+    const path = 'packages/' + archive;
+    const respond = (folder: string) =>
+        mockFetch((input, init) => {
+            if (input === root + 'layout.json')
+                return Response.json({ [path]: { ...table[path], folder } });
+            seen.push(input);
+            const first = input.endsWith('/0.bin');
+            expect(init.headers).toEqual({
+                range: first ? 'bytes=3-3' : 'bytes=0-1',
+            });
+            return new Response(first ? 'd' : 'ef', {
+                status: 206,
+                headers: {
+                    'Content-Range': first ? 'bytes 3-3/4' : 'bytes 0-1/4',
+                },
+            });
+        });
+    const range = { offset: 3, length: 3, fileSize: 8 };
+    respond('assets/1');
+    const result = await cdn.source(pack).readRange(archive, range);
+    expect(new TextDecoder().decode(result)).toBe('def');
+    expect(seen.sort()).toEqual([
+        root + 'assets/1/0.bin',
+        root + 'assets/1/1.bin',
+    ]);
+    respond('../another');
+    await expect(
+        createDelivery(selected, url, signal())!
+            .source(pack)
+            .readRange(archive, range),
+    ).rejects.toThrow('folder');
+});
+
 it('only opts in pinned catalogs and never runs a speculative download on creation', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);

@@ -1,6 +1,7 @@
 // Local-only, content-addressed delivery for a verified OEM preview or oem-web release.
 // No credentials, uploads, mutable pointers, source rewrites or directory walks.
 import { createHash, hash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import {
     mkdir,
     mkdtemp,
@@ -16,6 +17,11 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 import { parseArgs } from 'node:util';
+import {
+    regionCatalog,
+    regionMetadata,
+    regionFolder,
+} from '../src/services/noclip/regionDelivery.ts';
 import { selectScene } from './world-scene.mjs';
 
 const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
@@ -109,7 +115,10 @@ async function archivePlan(path, size, starts, target, mode) {
 // verifies every archive again; only public/ is an object-store input.
 export async function materialize(input, output, plan) {
     const root = await realpath(input);
-    for (const [digest, { file, lengths }] of Object.entries(plan.archives)) {
+    if (plan.mount !== undefined) regionCatalog(plan.mount);
+    for (const [digest, { file, lengths, folder: name }] of Object.entries(
+        plan.archives,
+    )) {
         if (
             !/^[a-f0-9]{64}$/.test(digest) ||
             !Array.isArray(lengths) ||
@@ -123,16 +132,23 @@ export async function materialize(input, output, plan) {
         )
             throw new Error('Invalid archive recipe');
         const path = await localFile(root, file);
-        const folder = join(output, 'public', 'objects', digest);
+        const folder = plan.mount
+            ? join(output, 'public', plan.mount, regionFolder(name))
+            : join(output, 'public', 'objects', digest);
         await mkdir(folder, { recursive: true });
         const hasher = createHash('sha256');
         const handle = await open(path, 'r');
         let start = 0;
         try {
-            for (const length of lengths) {
+            for (const [index, length] of lengths.entries()) {
                 const chunk = Buffer.allocUnsafe(Math.min(length, 4 * MiB));
                 const result = await open(
-                    join(folder, start + '-' + length + '.bin'),
+                    join(
+                        folder,
+                        plan.mount
+                            ? index + '.bin'
+                            : start + '-' + length + '.bin',
+                    ),
                     'wx',
                 );
                 try {
@@ -184,9 +200,17 @@ export async function buildDelivery(
         target = mode === 'range' ? defaultRange : 16 * 1024,
         write = false,
         scene: onlyScene,
+        mount,
         flattenLayers = false,
     } = {},
 ) {
+    if (mount !== undefined) {
+        regionCatalog(mount);
+        if (!onlyScene || !write || mode !== 'range')
+            throw new Error(
+                'Named editions require --scene, --materialize and range mode',
+            );
+    }
     if (flattenLayers && (!onlyScene || !write))
         throw new Error('Flattening requires --scene and --materialize');
     if (mode !== 'parts' && mode !== 'range')
@@ -216,9 +240,16 @@ export async function buildDelivery(
                       await readFile(await localFile(root, file), 'utf8'),
                   ),
               );
+    if (mount) checkRegion(mount, companions.get(catalog.navigation));
     await mkdir(dirname(output), { recursive: true });
     await mkdir(output);
-    const options = { mode, target, write, sourceCatalog: sha(original) };
+    const options = {
+        mode,
+        target,
+        write,
+        mount,
+        sourceCatalog: sha(original),
+    };
     if (!flattenLayers)
         return writeDelivery(root, output, catalog, companions, options);
 
@@ -247,7 +278,7 @@ async function writeDelivery(
     output,
     catalog,
     companions,
-    { mode, target, write, sourceCatalog },
+    { mode, target, write, mount, sourceCatalog },
 ) {
     const { readCore } = await importer('oem');
     const { checkBoot } = await importer('oem-boot');
@@ -261,10 +292,9 @@ async function writeDelivery(
     const { layerKinds } = await import(
         load.resolve('@endfield/noclip-format/colour-layer')
     );
-    const objects = join(output, 'public', 'objects');
-    await mkdir(objects, { recursive: true });
     const plan = {
-        version: 1,
+        version: mount ? 2 : 1,
+        mount,
         release: catalog.release,
         source: catalog.source,
         sourceCatalog,
@@ -274,12 +304,15 @@ async function writeDelivery(
         archives: {},
     };
     const files = {};
-    const object = async (bytes, type) => {
+    const object = async (bytes, type, file) => {
         if (!bytes.length || bytes.length > 100_000_000)
             throw new Error('Metadata size outside CDN limits');
         const digest = sha(bytes);
-        const key = 'objects/' + digest + '.bin';
+        const key = mount ? mount + '/' + file : 'objects/' + digest + '.bin';
         if (!plan.metadata[key]) {
+            await mkdir(dirname(join(output, 'public', key)), {
+                recursive: true,
+            });
             await writeFile(join(output, 'public', key), bytes, { flag: 'wx' });
             plan.metadata[key] = { type, encoding: 'br', length: bytes.length };
         }
@@ -299,6 +332,7 @@ async function writeDelivery(
         files[file] = await object(
             body,
             expected ? binary : 'application/json',
+            mount && regionMetadata(file),
         );
     };
     for (const file of [
@@ -313,6 +347,7 @@ async function writeDelivery(
     const layout = {};
     const layouts = {};
     const avifRequired = [];
+    let pool = 0;
     for (const [scene, pack] of Object.entries(catalog.packages)) {
         if (
             !/^\w+$/.test(scene) ||
@@ -373,22 +408,37 @@ async function writeDelivery(
                 target,
                 mode,
             );
+            // Keep cell coordinates readable. Number other archives in
+            // manifest order, never in request or filesystem order.
+            const spatial =
+                /\/(irradiance|shards)\/([-\d_]+)-[a-f0-9]+\.czar$/.exec(file);
+            const folder =
+                mount &&
+                (plan.archives[digest]?.folder ??
+                    (spatial
+                        ? (spatial[1] === 'irradiance' ? 'light/' : 'cells/') +
+                          spatial[2]
+                        : 'assets/' + ++pool));
             addressTable[file] = layout[file] = {
                 digest,
+                folder,
                 size: archive.size,
                 lengths,
             };
-            plan.archives[digest] ??= { file, lengths };
+            plan.archives[digest] ??= { file, lengths, folder };
         }
         layouts[pack.path] = await object(
             compress(json(addressTable)),
             'application/json',
+            'layout.json',
         );
     }
-    const delivery = { version: 2, mode, files, layouts };
+    const delivery = { version: mount ? 3 : 2, mount, mode, files, layouts };
     const body = compress(json({ ...catalog, delivery }));
     if (body.length > 100_000_000) throw new Error('Catalog exceeds 100 MB');
-    const key = 'releases/' + catalog.release + '/index-' + sha(body) + '.bin';
+    const key = mount
+        ? regionCatalog(mount)
+        : 'releases/' + catalog.release + '/index-' + sha(body) + '.bin';
     const path = join(output, 'public', key);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, body, { flag: 'wx' });
@@ -402,11 +452,14 @@ async function writeDelivery(
     const layoutSizes = Object.fromEntries(
         Object.entries(layouts).map(([path, digest]) => [
             path,
-            plan.metadata['objects/' + digest + '.bin'].length,
+            plan.metadata[
+                mount ? mount + '/layout.json' : 'objects/' + digest + '.bin'
+            ].length,
         ]),
     );
     const receipt = {
         catalog: key,
+        ...(mount && { mount, catalogSha256: sha(body) }),
         release: catalog.release,
         source: catalog.source,
         sourceCatalog: plan.sourceCatalog,
@@ -442,18 +495,65 @@ async function writeDelivery(
     return receipt;
 }
 
+function checkRegion(mount, navigation) {
+    const region = mount.split('/')[0];
+    if (
+        !navigation?.routes?.length ||
+        !navigation.routes.every((route) => route.region === region)
+    )
+        throw new Error('Region does not match scene navigation: ' + region);
+}
+
+// Clean URLs carry no archive digest. Reassemble the hash in order from
+// the staged shards so a partial copy or a same-size stale file fails closed.
+async function verifyRegionArchives(root, encoded) {
+    const checked = new Map();
+    for (const row of Object.values(
+        JSON.parse(brotliDecompressSync(encoded)),
+    )) {
+        const folder = regionFolder(row.folder);
+        if (checked.has(folder)) {
+            if (checked.get(folder) !== row.digest)
+                throw new Error('Conflicting regional archive: ' + folder);
+            continue;
+        }
+        const hasher = createHash('sha256');
+        let size = 0;
+        for (const [index, length] of row.lengths.entries()) {
+            const file = await localFile(root, folder + '/' + index + '.bin');
+            let bytes = 0;
+            for await (const chunk of createReadStream(file, {
+                highWaterMark: MiB,
+            })) {
+                hasher.update(chunk);
+                bytes += chunk.length;
+            }
+            if (bytes !== length)
+                throw new Error('Invalid shard size: ' + file);
+            size += bytes;
+        }
+        if (!size || size !== row.size || hasher.digest('hex') !== row.digest)
+            throw new Error('Invalid regional archive: ' + folder);
+        checked.set(folder, row.digest);
+    }
+    if (!checked.size) throw new Error('Missing regional archives');
+}
+
 // The local receipt is private and never part of the public object set.
 // A local HTTP review can use a virtual plan. A production build cannot.
 export async function verifyDelivery(url, directory) {
     const catalog = new URL(url, 'http://localhost/');
     if (catalog.search || catalog.hash || catalog.username || catalog.password)
         throw new Error('World catalogs must use stable public URLs');
-    if (!catalog.pathname.endsWith('.bin')) return;
+    const named = /\/[A-Za-z][\w-]*\/v[1-9]\d*\/index\.json$/.test(
+        catalog.pathname,
+    );
+    if (!named && !catalog.pathname.endsWith('.bin') && !directory) return;
     if (!directory)
         throw new Error(
             'Set WORLD_DELIVERY_DIRECTORY to the verified CDN output',
         );
-    const dir = resolve(directory);
+    const dir = await realpath(directory);
     const receipt = JSON.parse(
         await readFile(join(dir, 'receipt.json'), 'utf8'),
     );
@@ -461,24 +561,30 @@ export async function verifyDelivery(url, directory) {
         receipt.catalog,
     );
     if (
-        !match ||
         !catalog.pathname.endsWith('/' + receipt.catalog) ||
-        receipt.release !== match[1]
+        (named
+            ? receipt.catalog !== regionCatalog(receipt.mount)
+            : !match || receipt.release !== match[1])
     )
         throw new Error('CDN catalog URL and release receipt disagree');
     if (catalog.protocol === 'https:' && !receipt.materialized)
         throw new Error('A delivery plan is not a staged production release');
     const body = await readFile(join(dir, 'public', receipt.catalog));
-    if (sha(body) !== match[2])
+    if (sha(body) !== (named ? receipt.catalogSha256 : match[2]))
         throw new Error('CDN catalog changed after staging');
     const data = JSON.parse(brotliDecompressSync(body));
     const delivery = data.delivery;
     const isDigest = (value) =>
         typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-    const v1 = delivery?.version === 1 && isDigest(delivery.layout);
+    const v1 = !named && delivery?.version === 1 && isDigest(delivery.layout);
     const paths = Object.values(data.packages ?? {}).map((pack) => pack?.path);
-    const v2 =
-        delivery?.version === 2 &&
+    const perScene =
+        (named
+            ? delivery?.version === 3 &&
+              delivery.mount === receipt.mount &&
+              paths.length === 1 &&
+              delivery.mode === 'range'
+            : delivery?.version === 2) &&
         paths.length > 0 &&
         Object.keys(delivery.layouts ?? {}).length === paths.length &&
         paths.every(
@@ -492,19 +598,34 @@ export async function verifyDelivery(url, directory) {
         delivery?.mode !== receipt.mode ||
         data.source?.buildGuid !== receipt.source?.buildGuid ||
         data.source?.contentHash !== receipt.source?.contentHash ||
-        (!v1 && !v2)
+        (!v1 && !perScene)
     )
         throw new Error('CDN source, layout or profile mismatch');
     const digests = new Set(
         v1 ? [delivery.layout] : Object.values(delivery.layouts),
     );
+    const root = join(dir, 'public', named ? receipt.mount : 'objects');
     for (const digest of digests) {
-        if (
-            sha(
-                await readFile(join(dir, 'public', 'objects', digest + '.bin')),
-            ) !== digest
-        )
+        const bytes = await readFile(
+            join(root, named ? 'layout.json' : digest + '.bin'),
+        );
+        if (sha(bytes) !== digest)
             throw new Error('CDN source, layout or profile mismatch');
+        if (named) await verifyRegionArchives(root, bytes);
+    }
+    if (named) {
+        for (const [file, digest] of Object.entries(delivery.files)) {
+            const bytes = await readFile(join(root, regionMetadata(file)));
+            if (sha(bytes) !== digest)
+                throw new Error('CDN metadata mismatch: ' + file);
+            if (file === data.navigation)
+                checkRegion(
+                    receipt.mount,
+                    JSON.parse(brotliDecompressSync(bytes)),
+                );
+        }
+        if (!Object.hasOwn(delivery.files, data.navigation))
+            throw new Error('Missing scene navigation');
     }
     const tables = v1
         ? { layout: delivery.layout }
@@ -515,6 +636,10 @@ export async function verifyDelivery(url, directory) {
         source: receipt.source,
         sourceCatalog: receipt.sourceCatalog,
         ...tables,
+        ...(named && {
+            mount: receipt.mount,
+            catalogSha256: receipt.catalogSha256,
+        }),
         materialized: receipt.materialized,
     };
 }
@@ -529,6 +654,7 @@ if (
             out: { type: 'string' },
             mode: { type: 'string' },
             scene: { type: 'string' },
+            mount: { type: 'string' },
             'flatten-layers': { type: 'boolean' },
             materialize: { type: 'boolean' },
             'target-kib': { type: 'string' },
@@ -536,13 +662,14 @@ if (
     });
     if (positionals.length !== 1 || !values.out)
         throw new Error(
-            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME] [--materialize] [--flatten-layers] [--mode parts|range] [--target-kib N]',
+            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME] [--mount REGION/v1] [--materialize] [--flatten-layers] [--mode parts|range] [--target-kib N]',
         );
     console.log(
         JSON.stringify(
             await buildDelivery(positionals[0], values.out, {
                 mode: values.mode,
                 scene: values.scene,
+                mount: values.mount,
                 flattenLayers: values['flatten-layers'],
                 write: values.materialize,
                 target:

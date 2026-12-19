@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { brotliDecompressSync } from 'node:zlib';
 import { createNetworkTrace } from './lib/network-trace.mjs';
 import { encodePointIdToken } from '../src/services/routing/pointToken.ts';
+import { regionCatalog } from '../src/services/noclip/regionDelivery.ts';
 
 // The production viewer has no development workload API. Drive the same
 // point URL, HUD and keyboard controls a player uses, without route requests.
@@ -99,8 +100,17 @@ async function samplePoints() {
         );
     const bytes = await readFile(values.catalog);
     const catalog = JSON.parse(
-        values.catalog.endsWith('.bin') ? brotliDecompressSync(bytes) : bytes,
+        values.catalog.endsWith('.bin') ||
+            /\/v\d+\/index\.json$/.test(values.catalog)
+            ? brotliDecompressSync(bytes)
+            : bytes,
     );
+    const edition =
+        catalog.delivery?.version === 3
+            ? regionCatalog(catalog.delivery.mount)
+            : undefined;
+    if (edition && !resolve(values.catalog).endsWith('/' + edition))
+        throw new Error('Catalog does not match its region edition');
     const all = Object.keys(catalog.pointIndex)
         .map((id) => {
             const token = encodePointIdToken(id);
@@ -130,6 +140,7 @@ async function samplePoints() {
         zone,
         coverageOnly: i >= count,
         release: catalog.release,
+        edition,
     }));
 }
 const points = await samplePoints();
@@ -310,6 +321,7 @@ function transfer(network) {
         if (row.failed) result.cancelledBytes += row.observedTransferBytes;
         if (
             /\.czar(?:\?|$)/.test(row.url) ||
+            /\/v\d+\/(?:assets|cells|light)\/[\w-]+\/\d+\.bin$/.test(row.url) ||
             /\/objects\/[a-f0-9]{64}\/\d+-\d+\.bin$/.test(row.url)
         ) {
             result.packageBytes += row.observedTransferBytes;
@@ -408,6 +420,13 @@ async function run(context, round, cache, point) {
         uploadThroughput: 2000000,
     });
     const network = createNetworkTrace(cdp);
+    let editionResponse;
+    if (point?.edition) {
+        page.on('response', (response) => {
+            if (new URL(response.url()).pathname.endsWith('/' + point.edition))
+                editionResponse = response;
+        });
+    }
     page.on('pageerror', (e) => result.errors.push(e.message));
     page.on('console', (m) => {
         if (m.type() === 'error' && !m.location().url.endsWith('/favicon.ico'))
@@ -492,6 +511,7 @@ async function run(context, round, cache, point) {
             point &&
             !network.snapshot().some((r) => {
                 const path = new URL(r.url).pathname;
+                if (point.edition) return path.endsWith('/' + point.edition);
                 return (
                     path.endsWith('/' + point.release + '/index.json') ||
                     (path.includes('/releases/' + point.release + '/') &&
@@ -503,6 +523,13 @@ async function run(context, round, cache, point) {
                 'The running viewer does not use the sampled release',
             );
         result.workerEstimate = await workerTransfer(page, network);
+        if (
+            point?.edition &&
+            (await editionResponse?.json())?.release !== point.release
+        )
+            throw new Error(
+                'The running viewer loaded a different regional release',
+            );
         if (cache === 'cold') await capture('settled');
         if (cache === 'cold' && values.flight !== 'none') {
             const baseSpeed = result.open.baseSpeed;

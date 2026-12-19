@@ -17,6 +17,85 @@ import {
 } from './world-cdn.mjs';
 
 const MiB = 1024 ** 2;
+test('named editions isolate a region and validate its catalog, layout and metadata', async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'world-region-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const mount = 'Dijiang/v1';
+    const root = join(dir, 'public', mount);
+    const catalog = mount + '/index.json';
+    const url = 'https://cdn.test/_dev/endfield/atlos/world/' + catalog;
+    const release = 'a'.repeat(16);
+    const source = { buildGuid: 'test', contentHash: 'fixture' };
+    const meta = brotliCompressSync('core');
+    const nav = brotliCompressSync(
+        JSON.stringify({ routes: [{ region: 'Dijiang' }] }),
+    );
+    const bytes = Buffer.from('abcdef');
+    const digest = hash('sha256', bytes);
+    const archive = { folder: 'assets/1', lengths: [2, 4] };
+    const layout = brotliCompressSync(
+        JSON.stringify({ payload: { ...archive, digest, size: bytes.length } }),
+    );
+    const body = brotliCompressSync(
+        JSON.stringify({
+            release,
+            source,
+            packages: { ship: { path: 'packages/ship/' } },
+            navigation: 'navigation.json',
+            delivery: {
+                version: 3,
+                mount,
+                mode: 'range',
+                files: {
+                    'navigation.json': hash('sha256', nav),
+                    'packages/ship/core.czar': hash('sha256', meta),
+                },
+                layouts: { 'packages/ship/': hash('sha256', layout) },
+            },
+        }),
+    );
+    await mkdir(root, { recursive: true });
+    await writeFile(join(root, 'navigation.json'), nav);
+    await writeFile(join(root, 'layout.json'), layout);
+    await writeFile(join(root, 'core.bin'), meta);
+    await writeFile(join(root, 'index.json'), body);
+    await writeFile(
+        join(dir, 'receipt.json'),
+        JSON.stringify({
+            catalog,
+            release,
+            source,
+            mount,
+            mode: 'range',
+            materialized: true,
+            catalogSha256: hash('sha256', body),
+        }),
+    );
+    await writeFile(join(dir, 'payload'), bytes);
+    await materialize(dir, dir, {
+        mount,
+        archives: { [digest]: { file: 'payload', ...archive } },
+    });
+    assert.equal((await verifyDelivery(url, dir)).release, release);
+    await assert.rejects(
+        verifyDelivery(url.replace('/v1/', '/v2/'), dir),
+        /disagree/,
+    );
+    await assert.rejects(
+        verifyDelivery(url.replace('/v1/', '/v01/'), dir),
+        /disagree/,
+    );
+    await writeFile(join(root, 'core.bin'), 'bad');
+    await assert.rejects(verifyDelivery(url, dir), /metadata mismatch/);
+    await assert.rejects(buildDelivery(dir, dir, { mount: '../v1' }), /region/);
+    await writeFile(join(root, 'core.bin'), meta);
+    const part = join(root, 'assets/1/1.bin');
+    assert.deepEqual(await readFile(part), bytes.subarray(2));
+    await writeFile(part, 'oops');
+    await assert.rejects(verifyDelivery(url, dir), /Invalid regional archive/);
+    await rm(part);
+    await assert.rejects(verifyDelivery(url, dir), { code: 'ENOENT' });
+});
 test('a single scene has its own release even for shared point partitions', async () => {
     const original = {
         release: '0123456789abcdef',
