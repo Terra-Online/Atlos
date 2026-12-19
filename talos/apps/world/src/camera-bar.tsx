@@ -10,6 +10,7 @@ import { useLocale, useTranslate, type Lang } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
 import type { TextRun } from '@/locale/fontShards';
 import { CameraShortcuts, type CameraLabels } from './camera-shortcuts';
+import { VirtualJoystick } from './virtual-joystick';
 import { RollingNumber } from './rolling-number';
 import styles from './camera-bar.module.scss';
 
@@ -41,6 +42,9 @@ export function CameraBar({ viewer }: { viewer: Viewer }) {
     }, [locale]);
     const t = useTranslate();
     const labels = t<CameraLabels | undefined>('ui.world.camera');
+    const coarse =
+        typeof matchMedia !== 'undefined' &&
+        matchMedia('(pointer: coarse)').matches;
     const runs = useMemo<TextRun[]>(
         () =>
             labels
@@ -72,61 +76,70 @@ export function CameraBar({ viewer }: { viewer: Viewer }) {
             stats.uploading,
     );
     return (
-        <section
-            ref={fonts}
-            className={styles.bar}
-            aria-label={labels.title}
-            aria-busy={busy}
-            data-mesh-instances={stats.meshInstances}
-            data-textured-draws={stats.texturedDraws}
-            data-failed={stats.failed}
-            data-base-speed={viewer.controls.speed}
-        >
-            <div className={styles.telemetry}>
-                <span className={styles.group}>
-                    <span className={styles.muted}>{labels.coordinates}</span>
-                    {['X', 'Y', 'Z'].map((axis, i) => (
-                        <span key={axis} dir='ltr' className={styles.axis}>
-                            {axis} {reading(position[i].toFixed(1))}
+        <>
+            <section
+                ref={fonts}
+                className={styles.bar}
+                aria-label={labels.title}
+                aria-busy={busy}
+                data-mesh-instances={stats.meshInstances}
+                data-textured-draws={stats.texturedDraws}
+                data-failed={stats.failed}
+                data-base-speed={viewer.controls.speed}
+            >
+                <div className={styles.telemetry}>
+                    <span className={styles.group}>
+                        <span className={styles.muted}>
+                            {labels.coordinates}
                         </span>
-                    ))}
-                </span>
-                <span className={styles.group}>
-                    <span className={styles.muted}>{labels.yaw}</span>
-                    <span className={styles.heading}>
-                        {reading(degrees(yaw))}°
+                        {['X', 'Y', 'Z'].map((axis, i) => (
+                            <span key={axis} dir='ltr' className={styles.axis}>
+                                {axis} {reading(position[i].toFixed(1))}
+                            </span>
+                        ))}
                     </span>
-                </span>
-                <span className={styles.group}>
-                    <span className={styles.muted}>{labels.pitch}</span>
-                    <span className={styles.pitch}>
-                        {reading(degrees(pitch))}°
+                    <span className={styles.group}>
+                        <span className={styles.muted}>{labels.yaw}</span>
+                        <span className={styles.heading}>
+                            {reading(degrees(yaw))}°
+                        </span>
                     </span>
-                </span>
-                <span className={styles.group}>
-                    <span className={styles.muted}>{labels.speed}</span>
-                    <span className={styles.speed}>
-                        {reading(speed.toFixed(0))} m/s
+                    <span className={styles.group}>
+                        <span className={styles.muted}>{labels.pitch}</span>
+                        <span className={styles.pitch}>
+                            {reading(degrees(pitch))}°
+                        </span>
                     </span>
-                </span>
-                <span className={styles.group}>
-                    <span className={styles.muted}>{labels.lens}</span>
-                    <span>
-                        {reading(viewer.camera.focalLength.toFixed(0))} mm
+                    <span className={styles.group}>
+                        <span className={styles.muted}>{labels.speed}</span>
+                        <span className={styles.speed}>
+                            {reading(speed.toFixed(0))} m/s
+                        </span>
                     </span>
-                </span>
-                <span className={styles.group}>
-                    <span className={styles.muted}>{labels.aperture}</span>
-                    <span>f/{reading(viewer.options.aperture.toFixed(1))}</span>
-                </span>
-                {!viewer.options.depthOfField && (
-                    <span className={styles.muted}>{labels.dofOff}</span>
+                    <span className={styles.group}>
+                        <span className={styles.muted}>{labels.lens}</span>
+                        <span>
+                            {reading(viewer.camera.focalLength.toFixed(0))} mm
+                        </span>
+                    </span>
+                    <span className={styles.group}>
+                        <span className={styles.muted}>{labels.aperture}</span>
+                        <span>
+                            f/{reading(viewer.options.aperture.toFixed(1))}
+                        </span>
+                    </span>
+                    {!viewer.options.depthOfField && (
+                        <span className={styles.muted}>{labels.dofOff}</span>
+                    )}
+                </div>
+                {!coarse && (
+                    <CameraShortcuts
+                        surface={viewer.controls.element}
+                        labels={labels}
+                    />
                 )}
-            </div>
-            <CameraShortcuts
-                surface={viewer.controls.element}
-                labels={labels}
-            />
-        </section>
+            </section>
+            {coarse && <VirtualJoystick label={labels.move} />}
+        </>
     );
 }

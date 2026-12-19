@@ -139,6 +139,35 @@
     border-top: 1px solid var(--world-camera-divider);
 }
 
+.joystick {
+    position: fixed;
+    left: max(18px, env(safe-area-inset-left));
+    bottom: max(22px, env(safe-area-inset-bottom));
+    z-index: 5;
+    width: 132px;
+    height: 132px;
+    border: 1px solid rgba($white-0, 0.28);
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba($black-0, 0.16) 0 42%, rgba($black-0, 0.45) 43% 100%);
+    box-shadow: 0 8px 22px rgba($black-0, 0.32), inset 0 0 0 8px rgba($white-0, 0.08);
+    touch-action: none;
+    pointer-events: auto;
+}
+
+.joystickKnob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 54px;
+    height: 54px;
+    translate: -50% -50%;
+    border: 1px solid rgba($white-0, 0.46);
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 28%, rgba($white-0, 0.42), rgba($white-0, 0.14) 48%, rgba($black-0, 0.38));
+    box-shadow: 0 4px 12px rgba($black-0, 0.34), inset 0 1px 2px rgba($white-0, 0.22);
+    pointer-events: none;
+}
+
 .control {
     position: relative;
     z-index: 0;

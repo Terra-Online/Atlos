@@ -182,7 +182,6 @@ export function createBetaWatermark(url: string): Renderer {
         encode(frame) {
             start();
             if (!prepare(frame)) return;
-            const dpr = Math.max(1, globalThis.devicePixelRatio || 1);
             // The source mark already contains a blurred drop shadow. Keep a
             // second in-place pass subtle so the badge stays readable over sky
             // and bright interiors without becoming an opaque black plate.

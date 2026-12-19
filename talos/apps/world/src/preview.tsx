@@ -76,6 +76,9 @@ export const Preview = ({
     const [preset, setPreset] = useState('');
     const [loading, setLoading] = useState(true);
     const [status, setStatus] = useState('Opening OEM preview…');
+    const coarse =
+        typeof matchMedia !== 'undefined' &&
+        matchMedia('(pointer: coarse)').matches;
 
     useEffect(() => {
         const watermark = createBetaWatermark(betaUrl);
@@ -126,7 +129,7 @@ export const Preview = ({
 
     useEffect(() => {
         const abort = new AbortController();
-        const map = mapRoot.current ? createMinimap(mapRoot.current) : null;
+        const map = !coarse && mapRoot.current ? createMinimap(mapRoot.current) : null;
         minimapRef.current = map;
         let framing: AbortController | null = null;
         const saved = readView(viewer.options);
@@ -642,7 +645,7 @@ export const Preview = ({
             viewer.controls.groundHeight = null;
             navigate.current = () => {};
         };
-    }, [viewer, scenes, reply, apply]);
+    }, [coarse, viewer, scenes, reply, apply]);
     return (
         <>
             {area && (
@@ -688,7 +691,9 @@ export const Preview = ({
                     />
                 </Suspense>
             )}
-            <div ref={mapRoot} className='oem-minimap' aria-label='Minimap' />
+            {!coarse && (
+                <div ref={mapRoot} className='oem-minimap' aria-label='Minimap' />
+            )}
             {status && <output className='panel oem-status'>{status}</output>}
             {point && viewer.scene?.pkg.manifest.scene.id === point.scene && (
                 <TargetMarker viewer={viewer} point={point} />
