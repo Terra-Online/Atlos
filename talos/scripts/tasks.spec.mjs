@@ -217,7 +217,7 @@ test('rejects invalid release arguments before any work and accepts pnpm separat
         assert.throws(() => parseTask(args, {}));
 });
 
-test('full build validates frozen fonts once without generating or publishing', async (t) => {
+test('full build delegates font synchronization once to the catalog without publishing', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--target', 'all'], {
         ...f,

@@ -1,6 +1,6 @@
 # Stable font shards
 
-All three apps use one immutable CJK font layout and canonical resource URLs:
+The map, Intel, User Hub, and World use shared CJK font shards at immutable resource URLs:
 `<assetsHost>/assets/fonts/shards/v1/<content-hashed file>`. App builds contain
 a copy of these resources; the task runner also composes them into the
 artifact's shared root. App-only publication requires a full published baseline
@@ -16,38 +16,73 @@ node scripts/fonts/catalog.mjs
 ```
 
 Generation requires `fonttools`, `brotli`, and the private originals under
-`src/assets/fonts_original`. The generated resources and reports live in
-`.cache/font-shards/v1/`; they are not committed. Normal builds verify these
-resources and current UI coverage, without regenerating fonts. Source-only CI
-builds omit private fonts and retain fallback rendering.
+`src/assets/fonts_original`. The catalog command synchronizes and verifies
+`.cache/font-shards/v1/` during `pnpm data fonts` and build preparation. It skips
+shard generation when the tiers, generator inputs, and generated index match
+the last verified snapshot.
+With existing artifacts and no originals, it still verifies the file hashes
+and UI coverage. Source-only CI builds omit private fonts and use fallbacks.
 
-`layout-v1.json` freezes three initial semantic sets per region: UI literals,
-map/region/Intel names, and archive text ordered by document co-occurrence. It
-also pins the original-font digests and the packing profile. ICU extraction uses
-literal branches, without argument names/selectors. Daily text changes and new
-apps never change this snapshot.
+The current catalogs determine the four tiers in each region.
 
-The UI base remains one pack. All current map/region/Intel names beyond the UI
-base fit into one terms pack (about 700–800 characters per region). Reading
-characters form the prose pack: Harmony is the preferred pack for CN/HK and UD
-faces provide the prose pack for JP. CN/HK UD faces keep those glyphs in the
-residual packs, so custom text can still use every glyph from the original cmap
-without downloading a second semantic pack. The residual cmap is packed by
-**actual character count**, targeting 1,024 characters, merging/rebalancing
-tails below 512, with a 1,536-glyph ceiling. Unicode interval width is not a
-size criterion. The four UD weights share partition boundaries where their
-semantic policy is the same; Harmony packs its actual cmap separately. This
-avoids tiny fragments from sparse CJK extensions, compatibility characters and
-private-use blocks.
+1. `base` is one shard per face containing printable ASCII and the ICU literal
+   UI characters from the main, Intel, and User Hub catalogs. World uses the
+   main UI catalog. All in-cmap UI glyphs must be in this shard. ICU argument
+   names and selectors are excluded.
+2. `labels` contains the remaining NFC-normalized game and region names from
+   the main and Intel catalogs.
+3. `reading` contains the remaining archive text glyphs, ordered by document
+   frequency and co-occurrence. Partial checkouts without an archive locale
+   directory use the corresponding checked-in reading seed. Harmony supplies
+   this tier in CN/HK, and UD supplies it in JP.
+4. `full*` covers the remaining cmap, including reading glyphs in CN/HK UD
+   faces. Bucket boundaries come from the original UD weight union or Harmony
+   cmap, before removing semantic glyphs. Packing targets 1,024 glyphs with a
+   512-glyph minimum and 1,536-glyph ceiling before subtraction. Empty buckets
+   disappear and small residual buckets keep their IDs.
 
-Manifest parts use one interned coverage map for both selection and
-`unicode-range`. Older beta manifests may still contain the redundant `range`
-field and remain readable; newly generated manifests omit it.
+`layout-v1.json` pins the font source SHA-256 digests, version, packing
+parameters, and archive fallback seed. A source font change requires a
+deliberate layout/version update. Generation never writes the tracked layout.
+For diagnostics, use `python3 scripts/fonts/generate.py --output <directory>`
+with optional `--face` and `--limit`. The generator computes current tiers by
+default or accepts them as JSON via `--tiers`. It schedules missing shards in
+small batches, using up to 12 workers based on the available CPUs. Use `-j 1`
+for serial generation or `-j N` to set a different worker limit.
 
-A source font change requires a deliberate layout/version update; do not edit
-the published v1 partition to accommodate new UI text. Re-running generation
-checks cached file hashes, leaves unchanged bytes untouched and retains old
-hashed outputs. Diagnostic partial generation requires a temporary output path.
+Each shard cache entry includes the source digest, encoder digest and
+subsetting configuration, fontTools and Brotli versions, and sorted codepoints.
+Cached WOFF2 bytes are verified and unchanged shards keep their URLs. Adding a
+UI character from fixed `full*` buckets changes only `base` and its donor
+`full*` bucket for each affected face. Promotions from `labels` or `reading`
+can also repack those semantic shards. Older hashed files remain available for
+historical releases. The build emits only the current manifest and referenced
+shards.
+Manifest parts share one interned coverage map for both selection and
+`unicode-range`. Older manifests with a redundant `range` field remain readable.
+
+## Private seed
+
+`pnpm data fonts` and `pnpm build` automatically look for a seed under
+`originData/font-shard-seeds/v1/<fontTools>_<Brotli>/` when generating shards.
+The generator checks the local cache first, then validates each seed shard
+against the current original font, glyphs, encoder, and content hash. Missing,
+damaged, or outdated shards fall back to encoding. Seed recovery requires the
+original fonts and the Python toolchain.
+
+To prepare a seed from a machine with private assets, run from `talos` with
+the same `python3` the build uses.
+
+```sh
+toolchain=$(python3 -c 'import fontTools, brotli; print(fontTools.__version__, brotli.__version__, sep="_")')
+python3 scripts/fonts/generate.py --seed .cache/font-shards/v1 \
+  --output "originData/font-shard-seeds/v1/$toolchain"
+```
+
+Distribute `originData/font-shard-seeds/` with the private assets and copy it
+to the same location on the new checkout. Include the hidden `.<region>-<face>.json`
+files and their WOFF2 files. Git ignores the seed directory. Build output is
+assembled from the current verified manifests in `.cache/font-shards/v1/`.
 
 ## Runtime contract
 
@@ -59,9 +94,8 @@ requests independently of application startup. Its metadata is a generated
 module dependency in dev and production, so it does not depend on Vite's client
 installing globals first. Initial locale setup waits for the shell before
 rendering the app.
-`requirements.mjs` resolves each app's own UI text to frozen shard IDs at build
-time; it never regenerates fonts. Shell faces are explicit per app. Map names and
-other apps' catalogs do not enlarge the startup shell. UI requirements include
+`requirements.mjs` resolves each app's UI to its base shards at build time.
+Shell faces are explicit per app. Map names remain separate. UI requirements include
 ICU literal branches. The main map preloads its target region's selector/binder
 names and both zoom label sets through `preloadMapFonts(regionKey)`.
 

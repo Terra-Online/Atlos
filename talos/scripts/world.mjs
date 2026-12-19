@@ -7,6 +7,7 @@ import { hashFiles } from './release-snapshot.mjs';
 import { verifyOutput } from './release-artifact.mjs';
 import { prepare } from './noclip.mjs';
 import { verifyDelivery } from './world-cdn.mjs';
+import { syncFonts } from './fonts/catalog.mjs';
 
 const command = process.argv[2];
 if (!['build', 'deploy'].includes(command)) throw new Error('Use world.mjs build|deploy');
@@ -21,6 +22,8 @@ if (command === 'build') {
     const catalog = process.env.VITE_WORLD_CATALOG_URL || loadEnv('production', ROOT, 'VITE_').VITE_WORLD_CATALOG_URL;
     if (!catalog) throw new Error('Set VITE_WORLD_CATALOG_URL before building World');
     const delivery = await verifyDelivery(catalog, process.env.WORLD_DELIVERY_DIRECTORY);
+    // Standalone World builds bypass the main site's preparation pipeline.
+    if (process.env.ATLOS_SOURCE_ONLY !== '1') await syncFonts({ verifyOnBuild: true });
     await fs.rm(receipt, { force: true });
     await runner.run('pnpm', ['--filter', '@atlos/world', 'exec', 'vite', 'build', '--outDir', output], { BUILD_TARGET: 'r2' });
     await fs.writeFile(receipt, JSON.stringify({ app: 'world', catalog, delivery, renderer: pin, upstream, source: git('rev-parse', 'HEAD'), files: await hashFiles(output) }, null, 2));

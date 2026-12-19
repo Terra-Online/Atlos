@@ -8,16 +8,15 @@ const points = (range) =>
         return [parseInt(start, 16), parseInt(end, 16)];
     });
 export const partsForText = (manifest, face, text) => {
-    const chars = [...new Set([...text, ...text.normalize('NFC')])].map(
+    const chars = new Set([...text, ...text.normalize('NFC')].map(
         (char) => char.codePointAt(0),
-    );
+    ));
     return Object.entries(manifest.faces[face] || {})
-        .filter(([, part]) => {
-            const spans = points(manifest.maps[part.map]);
-            return chars.some((code) =>
-                spans.some(([start, end]) => code >= start && code <= end),
-            );
-        })
+        .filter(([, part]) => points(manifest.maps[part.map]).some(([start, end]) => {
+            for (let point = start; point <= end; point++)
+                if (chars.has(point)) return true;
+            return false;
+        }))
         .map(([key]) => key);
 };
 
