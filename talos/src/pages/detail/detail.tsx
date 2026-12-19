@@ -53,6 +53,7 @@ import { useTranslateGame, useTranslateUI, useLocale } from '@/locale';
 import { SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
 import type { MapScope } from '@/services/routing/mapView';
 import LayerPreview from './LayerPreview';
+import NoclipPreview from './NoclipPreview';
 
 // Category icon mapping
 const CATEGORY_ICON_MAP: Record<string, React.FC<React.SVGProps<SVGSVGElement>>> = {
@@ -702,6 +703,7 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
                                     subregionKey={currentPoint.subregId} regionKey={SUBREGION_TO_REGION_MAP[currentPoint.subregId]}
                                     onOpen={onPreviewLayer} />
                             )}
+                            <NoclipPreview pointId={currentPoint.id} />
                             <div className={styles.detailDivider} data-label={tUI('detail.label.url')}></div>
                             <div className={styles.detailAction} data-act="share">
                                 <PopoverTooltip
