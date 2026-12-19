@@ -32,7 +32,7 @@ import {
     syncTrackerConfBinding,
 } from '@/pages/locator/session';
 import styles from '@/pages/locator/Locator.module.scss';
-import { HeatmapContribution } from './HeatmapContribution';
+import { getHeatmapSave, subscribeHeatmapPreference } from './heatmapSaves';
 import { useRequestOwner } from './useRequestOwner';
 
 const BIND_COUNTDOWN_SECONDS = 5;
@@ -72,9 +72,10 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
     const uid = useAuthStore((state) => state.sessionUser?.uid);
     const captureOwner = useRequestOwner();
     const requestRef = useRef<object | null>(null);
-    const [preferenceReady, setPreferenceReady] = useState(false);
-    const verifiedUid = useRef<string | undefined>(undefined);
-    const bindDisabled = !open || !uid || !preferenceReady || loading || countdown > 0;
+    // A settings save may outlive its panel. Don't start tracking over an unresolved opt-out.
+    const optedOutPending = React.useSyncExternalStore(subscribeHeatmapPreference,
+        () => Boolean(enableLocatorOnBound && uid && getHeatmapSave(uid)?.enabled === false));
+    const bindDisabled = !open || !uid || optedOutPending || loading || countdown > 0;
     const errorText = error ?? '';
     const shouldShowError = open && Boolean(errorText);
     const isErrorRemoved = !shouldShowError;
@@ -91,20 +92,6 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
         setLoading(false);
         setCountdown(BIND_COUNTDOWN_SECONDS);
     }, []);
-
-    const onReadyChange = useCallback((ready: boolean) => {
-        // A save can start before React commits the disabled binding button.
-        verifiedUid.current = ready ? uid : undefined;
-        setPreferenceReady(ready);
-        if (!ready) {
-            requestRef.current = null;
-            setLoading(false);
-        }
-    }, [uid]);
-
-    useLayoutEffect(() => {
-        onReadyChange(false);
-    }, [onReadyChange, open]);
 
     useLayoutEffect(() => {
         reset();
@@ -143,7 +130,7 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
     ) => {
         if (!isCurrent()) return;
         const { expectedUid } = nextFlow;
-        if (expectedUid !== verifiedUid.current || !nextFlow.isSelectionCurrent()) {
+        if (expectedUid !== useAuthStore.getState().sessionUser?.uid || !nextFlow.isSelectionCurrent()) {
             reset();
             setError(t('locator.roles.changed'));
             return;
@@ -215,18 +202,20 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
     }, [accountMode, submitRole, flow, t, roleOptions, selectedRoleKey]);
 
     const handleBind = useCallback(async () => {
-        const expectedUid = verifiedUid.current;
-        if (bindDisabled || !expectedUid || expectedUid !== uid || requestRef.current) return;
+        if (bindDisabled || !uid || requestRef.current) return;
+        const expectedUid = uid;
         const ownerCurrent = captureOwner();
         if (!ownerCurrent()) return;
         const request = {};
         requestRef.current = request;
-        const isCurrent = () => requestRef.current === request && ownerCurrent() && verifiedUid.current === expectedUid;
+        const isCurrent = () => requestRef.current === request && ownerCurrent();
+        const canProceed = () => isCurrent() && (!enableLocatorOnBound || getHeatmapSave(expectedUid)?.enabled !== false);
         setError('');
         setLoading(true);
         try {
-            if (step === 'auth') await bindByToken(expectedUid, isCurrent);
-            else await confirmRole(isCurrent);
+            if (!canProceed()) return;
+            if (step === 'auth') await bindByToken(expectedUid, canProceed);
+            else await confirmRole(canProceed);
         } catch (err) {
             if (!isCurrent()) return;
             setError(err instanceof Error ? err.message : t('locator.errors.bindingFailed'));
@@ -236,7 +225,7 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
                 setLoading(false);
             }
         }
-    }, [bindByToken, bindDisabled, captureOwner, confirmRole, step, t, uid]);
+    }, [bindByToken, bindDisabled, captureOwner, confirmRole, enableLocatorOnBound, step, t, uid]);
 
     const switchMode = useCallback((mode: LocatorAccountMode) => {
         if (loading) return;
@@ -409,9 +398,6 @@ const LocationBinding: React.FC<LocationBindingProps> = ({
                 </div>
 
                 <div className={styles.bindingFooter}>
-                    {open && uid && (
-                        <HeatmapContribution key={uid} onReadyChange={onReadyChange} disabled={loading} />
-                    )}
                     <div className={styles.policyReminder}>
                         <span>{linksTpl(premiseText, { link: providerInfo[accountMode].link })}</span>
                         <span>{t('locator.binding.docsLead')}</span>
