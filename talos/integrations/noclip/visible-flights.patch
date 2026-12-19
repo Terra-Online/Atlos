@@ -1,0 +1,68 @@
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.test.ts b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+index d2cfc600..182359fe 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.test.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+@@ -54,4 +54,34 @@ afterEach(() => {
+ });
+ 
++it('keeps the point flight visible when a reused tab resumes late', (t) => {
++	let now = 0;
++	t.mock.method(performance, 'now', () => now);
++	controls.flyTo({ position: [30, 0, 0], yaw: 1, pitch: 0 });
++	// No animation frame was presented while the popup waited for focus.
++	now = 1250;
++	controls.update(1 / 60);
++	assert.equal(controls.flying, true);
++	assert.ok(camera.position[0] < 1);
++	for (let i = 0; i < 4; i++) {
++		now += 100;
++		controls.update(0.1);
++	}
++	assert.ok(camera.position[0] > 5 && camera.position[0] < 25);
++	assert.ok(camera.position[1] > 4);
++	const midway = [...camera.position];
++	Object.assign(doc, { hidden: true });
++	now += 2000;
++	controls.update(0.1);
++	assert.deepEqual(camera.position, midway);
++	Object.assign(doc, { hidden: false });
++	for (let i = 0; i < 6; i++) {
++		now += 100;
++		controls.update(0.1);
++	}
++	assert.equal(controls.flying, false);
++	assert.ok(Math.abs(camera.position[0] - 30) < 1e-6);
++	assert.ok(Math.abs(camera.position[1]) < 1e-6);
++});
++
+ it('cancels a previous flight before an automatic camera cut', () => {
+ 	controls.flyTo({ position: [100, 100, 100], yaw: 1, pitch: 0.5 });
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.ts b/apps/noclip/viewer/src/scene/noclip-controls.ts
+index 3269cc92..3e6b18da 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.ts
+@@ -40,5 +40,5 @@ interface Flight {
+ 	from: CameraPose;
+ 	to: CameraPose;
+-	start: number;
++	elapsed: number;
+ 	duration: number;
+ 	arc: number;
+@@ -233,5 +233,5 @@ export class NoclipControls {
+ 			from,
+ 			to: pose,
+-			start: performance.now(),
++			elapsed: 0,
+ 			duration: Math.min(3000, 900 + distance * 0.6),
+ 			arc: Math.min(distance * 0.2, 600),
+@@ -257,5 +257,9 @@ export class NoclipControls {
+ 		const flight = this.#flight;
+ 		if (flight !== null) {
+-			const t = Math.min(1, (performance.now() - flight.start) / flight.duration);
++			// A reused tab can receive a point before it gets a frame. Advance
++			// only on visible ticks, using the viewer's bounded simulation delta.
++			if (document.hidden) return moved;
++			flight.elapsed += dt * 1000;
++			const t = Math.min(1, flight.elapsed / flight.duration);
+ 			const s = smootherstep(t);
+ 			for (let i = 0; i < 3; i++) {
