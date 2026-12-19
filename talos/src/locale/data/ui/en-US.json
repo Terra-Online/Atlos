@@ -41,7 +41,7 @@
   "detail": {
     "noclip": {
       "layers": "Diorama preview",
-      "title": "Preview",
+      "title": "Scene preview",
       "open": "3D Preview"
     },
     "stat": {
