@@ -3,6 +3,30 @@ import { createGfxDevice } from '../../../.cache/noclip/apps/noclip/viewer/src/g
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([false, true])('only requests GPU timestamps for diagnostics (%s)', async (profile) => {
+    const device = { lost: new Promise(() => {}), addEventListener: vi.fn() };
+    const requestDevice = vi
+        .fn<(descriptor: GPUDeviceDescriptor) => Promise<typeof device>>()
+        .mockResolvedValue(device);
+    const adapter = {
+        features: new Set(['timestamp-query', 'texture-compression-bc']),
+        limits: {},
+        info: {},
+        requestDevice,
+    };
+    vi.stubGlobal('navigator', {
+        gpu: {
+            requestAdapter: vi.fn().mockResolvedValue(adapter),
+            getPreferredCanvasFormat: () => 'bgra8unorm',
+        },
+    });
+    const gfx = await createGfxDevice(vi.fn(), profile);
+    expect(gfx.features.timestampQuery).toBe(profile);
+    const requested = new Set(requestDevice.mock.calls[0][0].requiredFeatures);
+    expect(requested.has('timestamp-query')).toBe(profile);
+    expect(requested.has('texture-compression-bc')).toBe(true);
+});
+
 it('falls back to the default adapter when the performance preference is unavailable', async () => {
     const device = { lost: new Promise(() => {}), addEventListener: vi.fn() };
     const adapter = { features: new Set(), limits: {}, info: {}, requestDevice: vi.fn().mockResolvedValue(device) };

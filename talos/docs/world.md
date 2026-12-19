@@ -112,11 +112,16 @@ this sidecar continue supporting manual navigation.
 
 ## Camera and inspection panels
 
-Camera movement keeps the native canvas, G-buffer and material detail. With antialiasing
-on, larger targets can shade lighting on a coarser grid during motion, using depth to
-avoid blending across silhouettes. Lighting returns to per-pixel sampling at rest.
-Reflections, ambient occlusion and bloom have their own sampling budgets. Disable the
-optional filter catalog by leaving `VITE_WORLD_FILTERS_URL` empty.
+Camera movement keeps the native canvas, G-buffer, material detail, temporal reconstruction
+and sharpening. Each sustained movement starts with per-pixel lighting. On large canvases
+with antialiasing, missed frame budgets can switch lighting to alternate rows and then
+to one sample per 2 × 2 cell. Depth guides the interpolation at silhouettes. A still
+frame always shades every pixel. Reflections and ambient occlusion have separate sampling
+budgets. Leave `VITE_WORLD_FILTERS_URL` empty to disable the optional filter catalog.
+
+Per-pass GPU timing and readback are tied to the inspection panels. Keep them off
+for public throughput measurements. Frame counts come from the swap chain, and
+an unavailable per-pass time must never be reported as a zero-cost frame.
 
 `src/panel.tsx` owns World panel presentation. The renderer's `PanelProvider` supplies the same
 shell to Preview, scene conditions, display settings and statistics through separate title,

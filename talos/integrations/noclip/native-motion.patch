@@ -1,26 +1,140 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index f273c93c..1b564fc6 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -95,7 +95,7 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 			setViewer(null);
+ 			created?.destroy();
+ 			created = null;
+-		}, abort.signal)
++		}, abort.signal, showSidePanels)
+ 			.then((instance) => {
+ 				// built before the abort, so before any replacement touched the canvas: safe to destroy
+ 				if (abort.signal.aborted || lost) {
+@@ -122,7 +122,7 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 			abort.abort();
+ 			created?.destroy();
+ 		};
+-	}, [hosted, open, attempt, skipInitialRemote]);
++	}, [hosted, open, attempt, skipInitialRemote, showSidePanels]);
+ 
+ 	// the current level lives in the URL, so a reload or a shared link opens over the same level
+ 	useEffect(() => {
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index bbeebb08..8a8b7507 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -38,10 +38,14 @@ export class GfxUnsupportedError extends Error {
+ 
+ /**
+  * @param onLost called once if the device is lost (not after `device.destroy()`)
++ * @param profileGpu enable pass timestamps for the diagnostics panel
+  * @returns the device and its capabilities
+  * @throws {GfxUnsupportedError} without WebGPU or a usable adapter
+  */
+-export const createGfxDevice = async (onLost: (reason: string) => void): Promise<GfxDevice> => {
++export const createGfxDevice = async (
++	onLost: (reason: string) => void,
++	profileGpu = true,
++): Promise<GfxDevice> => {
+ 	if (!('gpu' in navigator)) {
+ 		throw new GfxUnsupportedError(`this browser doesn't support WebGPU`);
+ 	}
+@@ -57,7 +61,7 @@ export const createGfxDevice = async (onLost: (reason: string) => void): Promise
+ 		textureCompressionBc: has('texture-compression-bc'),
+ 		float32Filterable: has('float32-filterable'),
+ 		indirectFirstInstance: has('indirect-first-instance'),
+-		timestampQuery: has('timestamp-query'),
++		timestampQuery: profileGpu && has('timestamp-query'),
+ 		depth32floatStencil8: has('depth32float-stencil8'),
+ 		depthClipControl: has('depth-clip-control'),
+ 		rg11b10ufloatRenderable: has('rg11b10ufloat-renderable'),
 diff --git a/apps/noclip/viewer/src/render/core/post-schema.ts b/apps/noclip/viewer/src/render/core/post-schema.ts
-index 15ff6a8c..bd5be5b0 100644
---- a/apps/noclip/viewer/src/render/core/post-schema.ts	
-+++ b/apps/noclip/viewer/src/render/core/post-schema.ts	
+index 15ff6a8c..bb4c6aeb 100644
+--- a/apps/noclip/viewer/src/render/core/post-schema.ts
++++ b/apps/noclip/viewer/src/render/core/post-schema.ts
 @@ -109,7 +109,7 @@ export const PostSchema = d.struct({
  	splitHighlights: d.vec4f,
  	/** bloom: 1 to take thresholded part out of scene, scatter */
  	bloomShape: d.vec4f,
 -	/** xy = main pass subpixel jitter (NDC) for TAA, z = CAS sharpening, w unused */
-+	/** xy = main pass subpixel jitter (NDC) for TAA, z = CAS sharpening, w = light cell width in pixels */
++	/** xy = main pass subpixel jitter (NDC) for TAA, z = CAS sharpening, w = light grid width per cell (0 for full rate) */
  	jitter: d.vec4f,
  	/** volumetric fog: w = depth it covers (m), 0 when off */
  	froxelSlices: d.vec4f,
+diff --git a/apps/noclip/viewer/src/render/core/settings.test.ts b/apps/noclip/viewer/src/render/core/settings.test.ts
+new file mode 100644
+index 00000000..ae302686
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/core/settings.test.ts
+@@ -0,0 +1,23 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++
++import { MotionLighting } from './settings.ts';
++
++test('lighting ignores a single hitch, preserves fast motion and returns to full rate when still', () => {
++	const lighting = new MotionLighting();
++	let time = 0;
++	for (let i = 0; i < 32; i++) {
++		time += i === 5 ? 100 : 16;
++		assert.equal(lighting.update(true, time), 0);
++	}
++	// A sustained overrun first keeps horizontal detail, then reduces it too.
++	for (let i = 0; i < 8; i++) lighting.update(true, (time += 26));
++	assert.equal(lighting.update(true, (time += 25)), 1);
++	for (let i = 0; i < 8; i++) lighting.update(true, (time += 26));
++	assert.equal(lighting.update(true, (time += 26)), 2);
++	for (let i = 0; i < 60; i++) assert.equal(lighting.update(true, (time += 16)), 2);
++	assert.equal(lighting.update(false, (time += 16)), 0);
++	// A brief input gap should not restart the quality cycle in the middle of a pan.
++	assert.equal(lighting.update(true, (time += 16)), 2);
++	assert.equal(lighting.update(true, (time += 500)), 0);
++});
 diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
-index a58614d0..2da93f27 100644
---- a/apps/noclip/viewer/src/render/core/settings.ts	
-+++ b/apps/noclip/viewer/src/render/core/settings.ts	
-@@ -27,6 +27,8 @@ export type Tonemapper = (typeof TONEMAPPERS)[number];
+index a58614d0..4bd11f3e 100644
+--- a/apps/noclip/viewer/src/render/core/settings.ts
++++ b/apps/noclip/viewer/src/render/core/settings.ts
+@@ -25,8 +25,42 @@ export const TONEMAPPERS = ['game', 'pbr neutral', 'none'] as const;
  
+ export type Tonemapper = (typeof TONEMAPPERS)[number];
+ 
++/**
++ * Keep full lighting while it fits. An eight-frame window filters isolated stalls.
++ * Use a single direction per camera movement so detail never pulses as the GPU
++ * moves back across the budget. Short gaps between input events keep the budget.
++ */
++export class MotionLighting {
++	#step: 0 | 1 | 2 = 0;
++	#last = -Infinity;
++	#frames = 0;
++	#duration = 0;
++
++	update(moving: boolean, nowMs: number): 0 | 1 | 2 {
++		if (!moving) return 0;
++		const elapsed = nowMs - this.#last;
++		this.#last = nowMs;
++		if (elapsed > 300 || elapsed <= 0) {
++			this.#step = 0;
++			this.#frames = this.#duration = 0;
++		} else if (this.#step < 2) {
++			this.#duration += Math.min(elapsed, 1000 / 30);
++			if (++this.#frames === 8) {
++				// Leave a little headroom above 45 frames per second.
++				if (this.#duration > 8 * (1000 / 48)) {
++					this.#step = this.#step === 0 ? 1 : 2;
++				}
++				this.#frames = this.#duration = 0;
++			}
++		}
++		return this.#step;
++	}
++}
++
  /** what the post chain shows; mirrors the viewer's look options */
  export interface PostSettings {
-+	/** Full-resolution movement with temporal antialiasing. */
-+	lightStride?: 2 | 3;
++	/** 0 shades all pixels, 1 every other row, 2 one pixel in each 2×2 cell. */
++	lightStep?: 0 | 1 | 2;
  	/** exposure compensation, EV */
  	exposure: number;
  	depthOfField: boolean;
@@ -37,9 +151,9 @@ index 6a9c9c99..99665f45 100644
  					{ view: scene.emission, loadOp: 'load', storeOp: 'store' },
  					{ view: scene.gbufferA, loadOp: 'load', storeOp: 'store' },
 diff --git a/apps/noclip/viewer/src/render/frame/scene-composer.ts b/apps/noclip/viewer/src/render/frame/scene-composer.ts
-index 0cbb05a7..cc11990a 100644
---- a/apps/noclip/viewer/src/render/frame/scene-composer.ts	
-+++ b/apps/noclip/viewer/src/render/frame/scene-composer.ts	
+index 0cbb05a7..944ed257 100644
+--- a/apps/noclip/viewer/src/render/frame/scene-composer.ts
++++ b/apps/noclip/viewer/src/render/frame/scene-composer.ts
 @@ -24,6 +24,9 @@ import type { VolumetricFog } from '../sky/volumetric-fog.ts';
  import type { TextureBinding } from '../textures/texture-store.ts';
  import type { VerticalOcclusionMap } from '../weather/vertical-occlusion.ts';
@@ -54,7 +168,7 @@ index 0cbb05a7..cc11990a 100644
  	#deferred: DeferredLighting;
  	#composite: Composite;
  	#targets: TextureSet;
-+	#stride = 1;
++	#lightStep = 0;
 +	#lightWidth = 0;
 +	#lightHeight = 0;
 +	#irradiance!: GPUTextureView;
@@ -69,7 +183,7 @@ index 0cbb05a7..cc11990a 100644
 -		this.#composite.resize({ scene, target });
 +		// Allocate once for a moving camera. The depth pass, G-buffer and final color never use this size.
 +		const lightSize: [number, number] =
-+			width * height > LIGHT_GRID_MIN_PIXELS ? [Math.ceil(width / 2), Math.ceil(height / 2)] : [1, 1];
++			width * height > LIGHT_GRID_MIN_PIXELS ? [width, Math.ceil(height / 2)] : [1, 1];
 +		const makeLightView = (label: string) =>
 +			this.#targets
 +				.create({
@@ -85,27 +199,26 @@ index 0cbb05a7..cc11990a 100644
  	}
  
  	/**
-@@ -315,6 +337,19 @@ export class SceneComposer {
+@@ -315,6 +337,18 @@ export class SceneComposer {
  			flowNoise: drifts ? environment.heightFog.flowNoise : null,
  			cloud: this.#celestial.hasCloud,
  		});
-+		this.#stride =
-+			settings.lightStride &&
++		this.#lightStep =
++			settings.lightStep &&
 +			input.width * input.height > LIGHT_GRID_MIN_PIXELS &&
 +			settings.debugView === 'lit' &&
 +			this.#deferred.gridReady
-+				? settings.lightStride
-+				: 1;
-+		this.#data[PostSlot.jitter * 4 + 3] = this.#stride;
-+		if (this.#stride > 1) {
-+			this.#data[PostSlot.jitter * 4 + 2] = 0;
-+			this.#lightWidth = Math.ceil(input.width / this.#stride);
-+			this.#lightHeight = Math.ceil(input.height / this.#stride);
++				? settings.lightStep
++				: 0;
++		this.#data[PostSlot.jitter * 4 + 3] = this.#lightStep;
++		if (this.#lightStep) {
++			this.#lightWidth = Math.ceil(input.width / this.#lightStep);
++			this.#lightHeight = Math.ceil(input.height / 2);
 +		}
  		this.#device.queue.writeBuffer(this.uniforms, 0, this.#data);
  		this.#luts.encode(encoder, settings.sky);
  		if (settings.ao && environment.post.ao !== null) {
-@@ -342,15 +377,27 @@ export class SceneComposer {
+@@ -342,15 +376,27 @@ export class SceneComposer {
  		frameGroup: { group: GPUBindGroup; offset: number },
  		target: GPUTextureView,
  	): void {
@@ -119,9 +232,9 @@ index 0cbb05a7..cc11990a 100644
  		});
  		this.#celestial.encode(pass);
 -		this.#deferred.encode(pass, frameGroup);
-+		if (this.#stride === 1) this.#deferred.encode(pass, frameGroup);
++		if (!this.#lightStep) this.#deferred.encode(pass, frameGroup);
  		pass.end();
-+		if (this.#stride > 1) {
++		if (this.#lightStep) {
 +			const grid = encoder.beginRenderPass({
 +				label: 'surface lighting grid',
 +				colorAttachments: [
@@ -137,9 +250,9 @@ index 0cbb05a7..cc11990a 100644
  	}
  
 diff --git a/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts b/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts
-index d8cc8b76..af4dfc76 100644
---- a/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts	
-+++ b/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts	
+index d8cc8b76..68976050 100644
+--- a/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts
++++ b/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts
 @@ -1,7 +1,7 @@
  /**
   * deferred lighting shader: unpacks the G-buffer, applies high-quality rain wetness and wetness decals,
@@ -288,7 +401,7 @@ index d8cc8b76..af4dfc76 100644
  			);
  		} else {
  			const h = std.normalize(std.add(l, v));
-@@ -490,11 +502,54 @@ export const fsDeferredLighting = tgpu.fragmentFn({
+@@ -490,11 +502,55 @@ export const fsDeferredLighting = tgpu.fragmentFn({
  			}
  			let visibility = d.vec3f(0);
  			if (nDotL > 0 || scatters) {
@@ -343,7 +456,8 @@ index d8cc8b76..af4dfc76 100644
 +})((input) => {
 +	'use gpu';
 +	const post = postUniformLayout.$.post;
-+	const pos = std.add(std.floor(std.mul(input.position.xy, post.jitter.w)), d.vec2f(0.5));
++	const step = d.vec2f(post.jitter.w, 2);
++	const pos = std.add(std.floor(std.mul(input.position.xy, step)), d.vec2f(0.5));
 +	const light = shade(std.min(pos, std.sub(post.viewport.xy, d.vec2f(0.5))), true);
 +	return { diffuse: d.vec4f(light.diffuse), radiance: d.vec4f(light.radiance) };
  });
@@ -1270,32 +1384,6 @@ index e92f3922..9686ab81 100644
  							halfDepth: aoDepthView,
  							ao: aoView,
  							gatherSampler: this.#gatherSampler,
-diff --git a/apps/noclip/viewer/src/render/post/bloom.ts b/apps/noclip/viewer/src/render/post/bloom.ts
-index cfe37cab..02df1f5a 100644
---- a/apps/noclip/viewer/src/render/post/bloom.ts	
-+++ b/apps/noclip/viewer/src/render/post/bloom.ts	
-@@ -25,8 +25,8 @@ import {
- 
- /** the game's cap on bloom levels */
- const BLOOM_MAX_LEVELS = 16;
--/** the game sizes the bloom chain as if the view were at most this many pixels tall */
--const BLOOM_REFERENCE_HEIGHT = 1080;
-+/** Maximum reference height for the low-frequency bloom pyramid */
-+const BLOOM_REFERENCE_HEIGHT = 768;
- 
- /**
-  * @param width the chain's reference width (px)
-@@ -115,8 +115,8 @@ export class Bloom {
- 	}
- 
- 	/**
--	 * (re)creates the levels for a new output size or histories. the game's chain is sized as if the view were
--	 * at most 1080 px tall, its first level at half that size, with as many levels as half-resolution bloom
-+	 * (re)creates the levels for a new output size or histories. the pyramid is sized as if the view were
-+	 * at most BLOOM_REFERENCE_HEIGHT px tall, its first level at half that size, with as many levels as half-resolution bloom
- 	 * gets (quarter resolution runs one fewer)
- 	 *
- 	 * @param input the temporal histories the prefilter reads, and the output size
 diff --git a/apps/noclip/viewer/src/render/post/gtao-shader.ts b/apps/noclip/viewer/src/render/post/gtao-shader.ts
 index 5180e6cd..29a81dcb 100644
 --- a/apps/noclip/viewer/src/render/post/gtao-shader.ts	
@@ -1401,9 +1489,9 @@ index 5180e6cd..29a81dcb 100644
  	return d.vec4f(std.select(1, sum / weight, weight > 0), 0, 0, 1);
  });
 diff --git a/apps/noclip/viewer/src/render/post/screen-space-reflections.ts b/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
-index d4048d1c..fcf077e1 100644
---- a/apps/noclip/viewer/src/render/post/screen-space-reflections.ts	
-+++ b/apps/noclip/viewer/src/render/post/screen-space-reflections.ts	
+index d4048d1c..70184906 100644
+--- a/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
++++ b/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
 @@ -26,10 +26,10 @@ import {
  
  /** byte size of {@link SsrSchema} */
@@ -1413,9 +1501,9 @@ index d4048d1c..fcf077e1 100644
 -/** the game's `ssrRayMarchingSampleCount` at PC high quality */
 -const MARCH_STEPS = 32;
 +/** SSR is filtered temporally. Keep its ray and colour pyramid cost below the full-size material pass. */
-+const DOWNSCALE = 5;
++const DOWNSCALE = 3;
 +/** Ray steps for smooth surfaces (in groups of four) */
-+const MARCH_STEPS = 12;
++const MARCH_STEPS = 20;
  /** the game caps its colour pyramid at this many mips */
  const MAX_MIPS = 7;
  const COLOR_FORMAT: GPUTextureFormat = 'rgba16float';
@@ -1447,9 +1535,9 @@ index d4048d1c..fcf077e1 100644
  		return this.#ensureSized().output;
  	}
 diff --git a/apps/noclip/viewer/src/render/post/ssr-shader.ts b/apps/noclip/viewer/src/render/post/ssr-shader.ts
-index 65a9aabb..c107be0d 100644
---- a/apps/noclip/viewer/src/render/post/ssr-shader.ts	
-+++ b/apps/noclip/viewer/src/render/post/ssr-shader.ts	
+index 65a9aabb..9b714bf8 100644
+--- a/apps/noclip/viewer/src/render/post/ssr-shader.ts
++++ b/apps/noclip/viewer/src/render/post/ssr-shader.ts
 @@ -1,5 +1,5 @@
  /**
 - * screen-space reflections (PC high quality, half render size): `fsSsrMarch` traces mirror rays through the
@@ -1474,7 +1562,7 @@ index 65a9aabb..c107be0d 100644
 -	if (s.roughness >= 0.3) {
 -		steps *= 0.125;
 -	}
-+	const steps = std.select(ssr.march.x, d.f32(4), s.roughness >= 0.3);
++	const steps = std.select(ssr.march.x, d.f32(8), s.roughness >= 0.3);
  	const endRel = std.add(p, std.mul(r, eye));
  	if (std.dot(endRel, post.forward.xyz) <= post.forward.w) {
  		return {
@@ -1487,52 +1575,10 @@ index 65a9aabb..c107be0d 100644
  export const fsSsrResolve = tgpu.fragmentFn({
  	in: { position: d.builtin.position },
  	out: d.vec4f,
-diff --git a/apps/noclip/viewer/src/render/post/taa-shader.ts b/apps/noclip/viewer/src/render/post/taa-shader.ts
-index 23f4e0fd..0c650d61 100644
---- a/apps/noclip/viewer/src/render/post/taa-shader.ts	
-+++ b/apps/noclip/viewer/src/render/post/taa-shader.ts	
-@@ -1,6 +1,6 @@
- /**
-  * temporal antialiasing with upsampling (TAAU): reconstructs the current frame from the 3x3 jittered
-- * neighbourhood with a Blackman-Harris-fit Gaussian, reprojects last frame's output through nearest depth
-+ * neighbourhood (a five-tap cross in motion), reprojects the previous frame through nearest depth
-  * plus dynamic velocity, clips history to the neighbourhood's YCoCg variance box, and blends.
-  *
-  * @module
-@@ -156,6 +156,7 @@ export const fsTaa = tgpu.fragmentFn({
- 	let nearestPx = d.vec2i(center);
- 	for (let y = -1; y <= 1; y++) {
- 		for (let x = -1; x <= 1; x++) {
-+			if (post.jitter.w > 1 && x !== 0 && y !== 0) continue;
- 			const px = std.clamp(std.add(center, d.vec2i(x, y)), d.vec2i(0), maxPx);
- 			const c = compress(std.max(std.textureLoad(taaLayout.$.current, px, 0).rgb, d.vec3f(0)));
- 			const delta = std.mul(std.sub(std.add(d.vec2f(px), d.vec2f(0.5)), p), ratio);
-@@ -201,11 +202,18 @@ export const fsTaa = tgpu.fragmentFn({
- 		return d.vec4f(expand(current), 1);
- 	}
- 
--	const mean = std.div(m1, 9);
--	const sigma = std.sqrt(std.max(std.sub(std.div(m2, 9), std.mul(mean, mean)), d.vec3f(0)));
-+	const samples = std.select(d.f32(9), d.f32(5), post.jitter.w > 1);
-+	const mean = std.div(m1, samples);
-+	const sigma = std.sqrt(std.max(std.sub(std.div(m2, samples), std.mul(mean, mean)), d.vec3f(0)));
- 	const boxLo = std.max(lo, std.sub(mean, std.mul(CLIP_SIGMA, sigma)));
- 	const boxHi = std.min(hi, std.add(mean, std.mul(CLIP_SIGMA, sigma)));
--	const history = fromYcocg(clipToBox(toYcocg(compress(sampleHistory(previousUv))), boxLo, boxHi));
-+	let sample = d.vec3f(0);
-+	if (post.jitter.w > 1) {
-+		sample = std.textureSampleLevel(taaLayout.$.history, taaLayout.$.linearSampler, previousUv, 0).rgb;
-+	} else {
-+		sample = sampleHistory(previousUv);
-+	}
-+	const history = fromYcocg(clipToBox(toYcocg(compress(sample)), boxLo, boxHi));
- 	// when upsampling, the frame counts for less where none of its samples lands near the pixel
- 	const confidence = std.saturate(nearestWeight / std.exp(-FILTER * 0.5));
- 	const blend = taa.params.x * confidence;
 diff --git a/apps/noclip/viewer/src/render/sky/composite-shader.ts b/apps/noclip/viewer/src/render/sky/composite-shader.ts
-index bd41adf5..a2fecdd4 100644
---- a/apps/noclip/viewer/src/render/sky/composite-shader.ts	
-+++ b/apps/noclip/viewer/src/render/sky/composite-shader.ts	
+index bd41adf5..ae70f860 100644
+--- a/apps/noclip/viewer/src/render/sky/composite-shader.ts
++++ b/apps/noclip/viewer/src/render/sky/composite-shader.ts
 @@ -7,6 +7,7 @@
  
  import tgpu, { d, std } from 'typegpu';
@@ -1570,19 +1616,19 @@ index bd41adf5..a2fecdd4 100644
 -	const color = lit.rgb;
  	const eyeDepth = viewDepth(depth);
 +	let color = d.vec3f(0);
-+	if (post.jitter.w <= 1) {
++	if (post.jitter.w === 0) {
 +		color = std.textureLoad(compositeSceneLayout.$.lit, px, 0).rgb;
 +	} else {
 +		color = std.textureLoad(compositeSceneLayout.$.emission, px, 0).xyz;
 +		const model = gbufferShadingModel(std.textureLoad(compositeSceneLayout.$.ga, px, 0));
 +		if (model !== SHADING_UNLIT) {
 +			const albedo = std.textureLoad(compositeSceneLayout.$.gc, px, 0).xyz;
-+			const step = post.jitter.w;
-+			const offset = std.fract(step * 0.5) - 0.5;
++			const step = d.vec2f(post.jitter.w, 2);
++			const offset = d.vec2f((post.jitter.w - 1) * 0.5, 0.5);
 +			const gridSize = d.vec2f(std.textureDimensions(compositeSceneLayout.$.irradiance));
 +			const limit = std.sub(std.ceil(std.div(post.viewport.xy, step)), d.vec2f(0.5));
 +			const samplePos = std.clamp(
-+				std.div(std.add(input.position.xy, d.vec2f(offset)), step),
++				std.div(std.sub(input.position.xy, offset), step),
 +				d.vec2f(0.5),
 +				limit,
 +			);
@@ -1675,46 +1721,65 @@ index bd11f394..8f4b79f5 100644
  		const draws = this.#drawSurfaces(pass, SHADE_KEY, group, context);
  		pass.end();
 diff --git a/apps/noclip/viewer/src/render/water/water-shader.ts b/apps/noclip/viewer/src/render/water/water-shader.ts
-index 3e2b2f44..94b26b61 100644
---- a/apps/noclip/viewer/src/render/water/water-shader.ts	
-+++ b/apps/noclip/viewer/src/render/water/water-shader.ts	
+index 3e2b2f44..6c5b2289 100644
+--- a/apps/noclip/viewer/src/render/water/water-shader.ts
++++ b/apps/noclip/viewer/src/render/water/water-shader.ts
 @@ -75,7 +75,7 @@ export const waterLayout = tgpu
  	})
  	.$idx(2);
  
 -const SSR_STEPS = 32;
-+const SSR_STEPS = 8;
++const SSR_STEPS = 16;
  const SSR_FADE_ON_SCREEN = 0.1;
  const SSR_FADE_MIRROR_MUL = 2;
  const SSR_FADE_MIRROR_ADD = -1;
 diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
-index 30943b97..da42fe92 100644
---- a/apps/noclip/viewer/src/viewer/viewer.ts	
-+++ b/apps/noclip/viewer/src/viewer/viewer.ts	
-@@ -279,6 +279,8 @@ export class Viewer {
+index 30943b97..3f4c580f 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -28,6 +28,7 @@ import { DecodePool } from '../package/decode-pool.ts';
+ import type { PackageSource } from '../package/package-source.ts';
+ import { openViewerPackage } from '../package/viewer-package.ts';
+ import type { ResidentInstances } from '../render/core/resident.ts';
++import { MotionLighting } from '../render/core/settings.ts';
+ import { frameSettings } from '../render/frame/frame-graph.ts';
+ import { SETTLE_FRAMES } from '../render/post/temporal-aa.ts';
+ import { revealRadii } from '../scene-states/fire-seed.ts';
+@@ -279,6 +280,7 @@ export class Viewer {
  	#seenPipelines = 0;
  	/** frames still to render so the temporal antialiasing settles after the view stopped changing */
  	#settleFrames = 0;
-+	#motionStride: 2 | 3 = 3;
-+	#fastFrames = 0;
++	readonly #motionLighting = new MotionLighting();
  	/** the current level's cells, whose content streams right after what's near the camera */
  	#focusCells: Set<string> | null = null;
  	/**
-@@ -1101,6 +1103,17 @@ export class Viewer {
+@@ -363,6 +365,7 @@ export class Viewer {
+ 	 * @param canvas the canvas to render into
+ 	 * @param onLost called if the GPU device is lost
+ 	 * @param signal abandons the creation; once aborted, the canvas is left untouched
++	 * @param profileGpu request per-pass timestamps only if a consumer will show them
+ 	 * @returns a running viewer
+ 	 * @throws {GfxUnsupportedError} without WebGPU
+ 	 * @throws the signal's reason when aborted
+@@ -371,8 +374,9 @@ export class Viewer {
+ 		canvas: HTMLCanvasElement,
+ 		onLost: (reason: string) => void,
+ 		signal: AbortSignal,
++		profileGpu = true,
+ 	): Promise<Viewer> {
+-		const gfx = await createGfxDevice(onLost);
++		const gfx = await createGfxDevice(onLost, profileGpu);
+ 		// a canvas has one WebGPU context, shared by every viewer made on it. an abandoned viewer built anyway
+ 		// would reconfigure that context and then unconfigure it on destroy, blacking out the viewer that
+ 		// replaced it, so drop the device before touching the canvas
+@@ -1101,6 +1105,10 @@ export class Viewer {
  		// keep rendering while the exposure adapts. it meters only while the view changes or settles: water and
  		// particles change what it meters every frame, so a meter that kept running would never let it settle
  		const settings = frameSettings(options, scene !== null, postSettings(options, scene !== null));
-+		// Allow headroom for composition. Increase lighting density only after
-+		// sustained fast movement frames. Never resize the raster or change mip selection.
-+		if (moved && options.antialiasing && options.renderScale === 1) {
-+			const ms = this.#times.frameMs;
-+			this.#fastFrames = ms < 17.5 ? this.#fastFrames + 1 : 0;
-+			if (ms > 19.5) this.#motionStride = 3;
-+			else if (this.#fastFrames >= 32) this.#motionStride = 2;
-+			settings.post.lightStride = this.#motionStride;
-+		} else {
-+			this.#fastFrames = 0;
-+		}
++		settings.post.lightStep = this.#motionLighting.update(
++			moved && options.antialiasing && options.renderScale === 1,
++			time,
++		);
  		const adapting = renderer.post.adaptExposure(settings.post, dt, { metering: changed || settling });
  		const render =
  			changed ||
