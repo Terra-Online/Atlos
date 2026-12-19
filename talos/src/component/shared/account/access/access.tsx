@@ -45,6 +45,7 @@ interface AccessProps {
   isSubmitting: boolean;
   authError: string | null;
   handleOAuthClick: (provider: OAuthProvider) => Promise<void>;
+  onDevQuickLogin?: () => Promise<void>;
   onAutoSubmit?: (payload: { mode: AuthMode; values: AuthValues }) => void | Promise<void>;
   onRequestVerificationCode?: (payload: { email: string; mode: AuthMode }) => Promise<boolean>;
   onRequestPasswordReset?: (payload: { email: string }) => Promise<boolean>;
@@ -89,6 +90,7 @@ const Access = ({
   isSubmitting,
   authError,
   handleOAuthClick,
+  onDevQuickLogin,
   onAutoSubmit,
   onRequestVerificationCode,
   onRequestPasswordReset,
@@ -857,6 +859,21 @@ const Access = ({
               ))}
             </div>
             )}
+
+          {import.meta.env.DEV && onDevQuickLogin && !isResetMode ? (
+            <p className={styles.authSwitchLine}>
+              <button
+                type="button"
+                className={styles.switchModeButton}
+                disabled={isSubmitting}
+                onClick={() => {
+                  void onDevQuickLogin();
+                }}
+              >
+                Dev: 一键本地登录 (Local Test User)
+              </button>
+            </p>
+          ) : null}
 
           <p className={styles.authSwitchLine}>
             <span>{isResetMode ? (t('idcard.auth.backTo')) : (isRegisterMode

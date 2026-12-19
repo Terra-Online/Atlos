@@ -36,6 +36,7 @@ const IDCard = ({ username, id }: { username?: string; id?: string }) => {
     handleAvatarClick,
     handleCloseProfile,
     handleOAuthClick,
+    handleDevQuickLogin,
     handleRequestVerificationCode,
     handleRequestPasswordReset,
     handleAutoSubmit,
@@ -83,6 +84,7 @@ const IDCard = ({ username, id }: { username?: string; id?: string }) => {
         isSubmitting={isSubmitting}
         authError={authError}
         handleOAuthClick={handleOAuthClick}
+        onDevQuickLogin={import.meta.env.DEV ? handleDevQuickLogin : undefined}
         onRequestVerificationCode={handleRequestVerificationCode}
         onRequestPasswordReset={handleRequestPasswordReset}
         onAutoSubmit={handleAutoSubmit}

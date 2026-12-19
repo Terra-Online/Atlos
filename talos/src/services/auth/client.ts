@@ -588,3 +588,32 @@ export const logoutUser = async (): Promise<void> => {
     );
   }
 };
+
+export const devQuickLogin = async (email?: string): Promise<void> => {
+  if (!import.meta.env.DEV) {
+    throw new Error('devQuickLogin is only available in development mode.');
+  }
+
+  const response = await fetch(`${authBase}/__demo/auth/login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(email ? { email } : {}),
+  });
+
+  if (!response.ok) {
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    throw new AuthFlowError(
+      pickApiErrorMessage(payload, `Dev quick login failed (${response.status})`),
+      { status: response.status, code: pickApiErrorCode(payload) },
+    );
+  }
+};

@@ -1,6 +1,7 @@
 export {
     AuthFlowError,
     authClient,
+    devQuickLogin,
     exchangeAuthCode,
     fetchSessionUser,
     getResetPasswordPreview,

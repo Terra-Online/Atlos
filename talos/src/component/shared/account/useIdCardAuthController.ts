@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AuthFlowError,
+  devQuickLogin,
   exchangeAuthCode,
   getResetPasswordPreview,
   getAuthBase,
@@ -592,6 +593,30 @@ export const useIdCardAuthController = () => {
     }
   }, [clearSessionUser]);
 
+  const handleDevQuickLogin = useCallback(async () => {
+    if (!import.meta.env.DEV || isSubmitting) {
+      return;
+    }
+    const signal = uiOwner.current.signal;
+    setAuthError(null);
+    setIsSubmitting(true);
+    try {
+      await devQuickLogin();
+      const confirmedUser = await syncSession({ deferProfileSetup: true });
+      if (signal.aborted) return;
+      setAuthError('200');
+      await waitForPrtsWipeCycle(signal);
+      if (signal.aborted) return;
+      setOpen(false);
+      if (confirmedUser) showProfileSetup(confirmedUser);
+    } catch (error) {
+      if (signal.aborted) return;
+      setAuthError(mapAuthErrorToHint(error, { mode: 'login' }));
+    } finally {
+      if (!signal.aborted) setIsSubmitting(false);
+    }
+  }, [isSubmitting, showProfileSetup, syncSession]);
+
   return {
     authBase,
     open,
@@ -618,6 +643,7 @@ export const useIdCardAuthController = () => {
     handleAvatarClick,
     handleCloseProfile,
     handleOAuthClick,
+    handleDevQuickLogin,
     handleRequestVerificationCode,
     handleRequestPasswordReset,
     handleAutoSubmit,
