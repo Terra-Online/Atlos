@@ -696,6 +696,19 @@ test('publish-only refuses wrong channels, missing resources or apps, stale part
     );
 });
 
+test('ORG Beta keeps both the map and user hub on UAT even with a local auth override', async (t) => {
+    const f = await fixture(t);
+    await runTask(['build', '--target', 'org', '--channel', 'beta'], {
+        ...f,
+        env: { VITE_AUTH_BASE: 'http://localhost:8787' },
+    });
+    const builds = f.calls.filter(({ args }) => args.includes('vite') && args.includes('build'));
+    const main = builds.find(({ args }) => !args.includes('--filter'));
+    const hub = builds.find(({ args }) => args.includes('@atlos/user-hub'));
+    for (const build of [main, hub])
+        assert.equal(build?.env.VITE_AUTH_BASE, 'https://oem-backend-uatenv.cirisus.workers.dev');
+});
+
 test('offline preflight checks built coverage without contacting the release store or publishing', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--channel', 'beta'], f);

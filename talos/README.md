@@ -1,5 +1,7 @@
 # talos
 
+On `uat/test-environment-20261219`, follow the [UAT checklist](UAT.md) for the matching assets, Beta build and account tests.
+
 Use Node 26 and the pinned pnpm version. From `Atlos/talos`, prepare the
 workspace before installing dependencies. Copy the two config templates
 only on first setup. Keep credentials out of Git.
