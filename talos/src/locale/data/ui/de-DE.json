@@ -16,6 +16,35 @@
     "layerSelect": "Ebenenauswahl",
     "locationTracking": "Positionssync"
   },
+  "world": {
+    "camera": {
+      "title": "Kamera und Steuerung",
+      "coordinates": "Koordinaten",
+      "yaw": "Gierwinkel",
+      "pitch": "Neigung",
+      "speed": "Tempo",
+      "lens": "Brennweite",
+      "aperture": "Blende",
+      "dofOff": "Tiefenschärfe aus",
+      "look": "Umsehen",
+      "move": "Bewegen",
+      "up": "Hoch",
+      "down": "Runter",
+      "boost": "Schneller",
+      "slow": "Langsamer",
+      "zoom": "Zoomen",
+      "adjustSpeed": "Tempo ändern",
+      "release": "Maus freigeben",
+      "space": "Leertaste",
+      "shift": "⇧",
+      "tab": "Tab",
+      "ctrl": "Strg",
+      "esc": "Esc",
+      "leftClick": "Linke Maustaste",
+      "rightClick": "Rechte Maustaste",
+      "wheel": "Mausrad"
+    }
+  },
   "trigger": {
     "boundaryMode": "Grenzmodus",
     "clusterMode": "Cluster-Modus",

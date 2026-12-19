@@ -16,6 +16,35 @@
     "layerSelect": "เลือกเลเยอร์",
     "locationTracking": "ซิงก์ตำแหน่ง"
   },
+  "world": {
+    "camera": {
+      "title": "กล้องและการควบคุม",
+      "coordinates": "พิกัด",
+      "yaw": "มุมหมุน",
+      "pitch": "มุมก้มเงย",
+      "speed": "ความเร็ว",
+      "lens": "ทางยาวโฟกัส",
+      "aperture": "รูรับแสง",
+      "dofOff": "ปิดระยะชัดลึก",
+      "look": "มองรอบตัว",
+      "move": "เคลื่อนที่",
+      "up": "ขึ้น",
+      "down": "ลง",
+      "boost": "เร่งความเร็ว",
+      "slow": "ลดความเร็ว",
+      "zoom": "ซูม",
+      "adjustSpeed": "ปรับความเร็ว",
+      "release": "ปล่อยเคอร์เซอร์",
+      "space": "แป้นเว้นวรรค",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "ปุ่มเมาส์ซ้าย",
+      "rightClick": "ปุ่มเมาส์ขวา",
+      "wheel": "ล้อเมาส์"
+    }
+  },
   "trigger": {
     "boundaryMode": "แสดงขอบเขตพื้นที่",
     "clusterMode": "การรวมจุด",

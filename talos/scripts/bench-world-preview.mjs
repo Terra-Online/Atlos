@@ -16,7 +16,7 @@ const { values } = parseArgs({
         out: { type: 'string' },
         rounds: { type: 'string', default: '1' },
         mbps: { type: 'string', default: '50' },
-        trim: { type: 'string', default: '40' },
+        trim: { type: 'string' },
         flight: { type: 'string', default: 'out' },
         'roam-seconds': { type: 'string' },
         seed: { type: 'string', default: '73' },
@@ -29,7 +29,12 @@ const { values } = parseArgs({
 });
 const rounds = Number(values.rounds);
 const mbps = Number(values.mbps);
-const trim = Number(values.trim);
+const trim =
+    values.trim === undefined
+        ? values.flight === 'indoor'
+            ? 1.2
+            : null
+        : Number(values.trim);
 if (
     !values.url ||
     !values.out ||
@@ -47,7 +52,7 @@ if (
     throw new Error(
         'Expected a positive integer round count and a positive bandwidth',
     );
-if (!Number.isFinite(trim) || trim < 0.5 || trim > 5000)
+if (trim !== null && (!Number.isFinite(trim) || trim < 0.5 || trim > 5000))
     throw new Error('Invalid flight speed trim');
 const target = new URL(values.url);
 if (target.searchParams.has('planRoute'))
@@ -153,7 +158,7 @@ async function roam(page, flight, sample) {
         }
         if (key) await page.keyboard.up(key);
     };
-    await hold('e', 3200);
+    await hold('Space', 3200);
     let until = 3200;
     const duration = roamSeconds * 1000;
     while (until < duration) {
@@ -191,9 +196,9 @@ async function cityFlight(page, flight, sample) {
     const canvas = page.locator('canvas.viewport');
     await page.mouse.move(610, 450);
     await page.mouse.down();
-    await page.keyboard.down('e');
+    await page.keyboard.down('Space');
     await page.waitForTimeout(2750);
-    await page.keyboard.up('e');
+    await page.keyboard.up('Space');
     flight.push(await sample());
     await page.keyboard.down('d');
     let turns = 0;
@@ -258,7 +263,7 @@ function installProbe() {
                     row.lastChild.textContent,
                 ]),
             );
-            const camera = document.querySelector('[aria-label="camera"]');
+            const camera = document.querySelector('[data-mesh-instances]');
             const canvas = document.querySelector('canvas.viewport');
             const pose =
                 camera?.textContent ??
@@ -268,7 +273,8 @@ function installProbe() {
                 ms: performance.now(),
                 raster,
                 canvas: canvas && [canvas.width, canvas.height],
-                stream: camera?.hasAttribute('data-mesh-instances')
+                baseSpeed: Number(camera?.dataset.baseSpeed) || 40,
+                stream: camera
                     ? {
                           busy: camera.getAttribute('aria-busy') !== 'false',
                           meshes: Number(camera.dataset.meshInstances),
@@ -499,13 +505,15 @@ async function run(context, round, cache, point) {
         result.workerEstimate = await workerTransfer(page, network);
         if (cache === 'cold') await capture('settled');
         if (cache === 'cold' && values.flight !== 'none') {
-            const speed = values.flight === 'indoor' ? 1.2 : trim;
-            if (speed !== 40) {
+            const baseSpeed = result.open.baseSpeed;
+            const speed = trim ?? baseSpeed;
+            if (speed !== baseSpeed) {
                 // Use the actual Ctrl+wheel control to compare like distances
                 // across builds with different frame pacing.
                 await page.locator('canvas.viewport').dispatchEvent('wheel', {
                     ctrlKey: true,
-                    deltaY: (100 * Math.log(40 / speed)) / Math.log(1.15),
+                    deltaY:
+                        (100 * Math.log(baseSpeed / speed)) / Math.log(1.15),
                 });
             }
             const start = await sample();
@@ -534,7 +542,7 @@ async function run(context, round, cache, point) {
                     }
                 }
             } else {
-                let key = 'e';
+                let key = 'Space';
                 await page.keyboard.down(key);
                 for (const [next, until] of [
                     ['d', 2000],
@@ -560,6 +568,7 @@ async function run(context, round, cache, point) {
             );
             result.frames = frames;
             result.flight = flightStats(flight, frames);
+            result.flight.trim = speed;
             if (turns !== undefined) result.flight.turns = turns;
             const tail = await settle(false);
             result.tail = {
@@ -625,7 +634,7 @@ const report = {
     flight: values.flight,
     ...(values.flight === 'roam' || values.samples ? { seed } : {}),
     ...(values.flight === 'roam' ? { roamSeconds } : {}),
-    trim: values.flight === 'indoor' ? 1.2 : trim,
+    trim,
     runs: [],
 };
 try {

@@ -45,6 +45,8 @@ const planRoute =
     import.meta.env.DEV &&
     new URL(location.href).searchParams.get('planRoute') === 'nearest';
 
+const SHIP_SPEED = 10;
+
 /** existing viewer with an OEM launch bridge and a passive, OEM-owned minimap */
 export const Preview = ({
     viewer,
@@ -115,6 +117,12 @@ export const Preview = ({
         minimapRef.current = map;
         let framing: AbortController | null = null;
         const saved = readView(viewer.options);
+        // Keep the ship's indoor speed independent of the outdoor speed trim.
+        const speeds = {
+            speed: saved?.speed ?? viewer.controls.speed,
+            shipSpeed: saved?.shipSpeed ?? SHIP_SPEED,
+        };
+        let speedKey: keyof typeof speeds = 'speed';
         let resume =
             saved?.route === location.pathname + location.search ? saved : null;
         if (saved) {
@@ -330,7 +338,6 @@ export const Preview = ({
                             viewer.camera.yaw = resume.yaw;
                             viewer.camera.pitch = resume.pitch;
                             viewer.camera.fovY = resume.fovY;
-                            viewer.controls.speed = resume.speed;
                             viewer.setOptions({});
                         } else if (
                             !streaming &&
@@ -354,6 +361,10 @@ export const Preview = ({
                         selected = streaming
                             ? { ...target, tier: request.stream.tier }
                             : target;
+                        speeds[speedKey] = viewer.controls.speed;
+                        speedKey =
+                            target.region === 'Dijiang' ? 'shipSpeed' : 'speed';
+                        viewer.controls.speed = speeds[speedKey];
                         preparing = null;
                         if (restoring && resume) {
                             selected = {
@@ -495,6 +506,7 @@ export const Preview = ({
                 viewer.controls.flying
             )
                 return;
+            speeds[speedKey] = viewer.controls.speed;
             writeView({
                 version: 1,
                 route: location.pathname + location.search,
@@ -507,7 +519,9 @@ export const Preview = ({
                 yaw: viewer.camera.yaw,
                 pitch: viewer.camera.pitch,
                 fovY: viewer.camera.fovY,
-                speed: viewer.controls.speed,
+                speed: speeds.speed,
+                shipSpeed:
+                    speeds.shipSpeed === SHIP_SPEED ? undefined : speeds.shipSpeed,
                 options: displayOptions(viewer.options, viewer.options),
             });
         };

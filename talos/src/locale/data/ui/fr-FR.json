@@ -16,6 +16,35 @@
     "layerSelect": "Sélection de couche",
     "locationTracking": "Synchro position"
   },
+  "world": {
+    "camera": {
+      "title": "Caméra et commandes",
+      "coordinates": "Coordonnées",
+      "yaw": "Lacet",
+      "pitch": "Tangage",
+      "speed": "Vitesse",
+      "lens": "Focale",
+      "aperture": "Ouverture",
+      "dofOff": "Profondeur de champ désactivée",
+      "look": "Regarder",
+      "move": "Se déplacer",
+      "up": "Monter",
+      "down": "Descendre",
+      "boost": "Accélérer",
+      "slow": "Ralentir",
+      "zoom": "Zoom",
+      "adjustSpeed": "Régler la vitesse",
+      "release": "Libérer le curseur",
+      "space": "Espace",
+      "shift": "Maj",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Échap",
+      "leftClick": "Bouton gauche de la souris",
+      "rightClick": "Bouton droit de la souris",
+      "wheel": "Molette"
+    }
+  },
   "trigger": {
     "boundaryMode": "Mode des limites",
     "clusterMode": "Mode de regroupement",

@@ -1,57 +1,30 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useState,
+    useSyncExternalStore,
+} from 'react';
 import { useViewerState, type Viewer } from '@endfield/noclip-viewer/host';
-import { Shortcut, type KeyChip } from '@/component/shortcut';
+import { useLocale, useTranslate, type Lang } from '@/locale';
+import { useFontRegion } from '@/locale/useFontRegion';
+import type { TextRun } from '@/locale/fontShards';
+import { CameraShortcuts, type CameraLabels } from './camera-shortcuts';
+import { RollingNumber } from './rolling-number';
 import styles from './camera-bar.module.scss';
 
-type Control = {
-    label: string;
-    keys: KeyChip[];
-};
-
-const CONTROLS: Control[] = [
-    { label: 'look', keys: [{ label: '', type: 'left-click' }] },
-    {
-        label: 'move',
-        keys: [{ label: 'W' }, { label: 'A' }, { label: 'S' }, { label: 'D' }],
-    },
-    { label: 'up', keys: [{ label: 'E' }, { label: 'R' }] },
-    {
-        label: 'down',
-        keys: [{ label: 'Q' }, { label: 'F' }, { label: 'Shift', size: '2u' }],
-    },
-    { label: 'boost', keys: [{ label: '', type: 'right-click' }] },
-    {
-        label: 'slow',
-        keys: [
-            { label: 'Tab', size: '2u' },
-            { label: 'Alt', size: '2u' },
-        ],
-    },
-    { label: 'zoom', keys: [{ label: '', type: 'wheel' }] },
-    {
-        label: 'speed',
-        keys: [
-            { label: 'Ctrl', size: '2u' },
-            { label: '', type: 'wheel' },
-        ],
-    },
-    { label: 'release', keys: [{ label: 'Esc', size: '2u' }] },
-];
-
-// Telemetry changes throughout a flight. Keep the shortcut tree stable.
-const shortcuts = (
-    <div className={styles.controls}>
-        {CONTROLS.map(({ label, keys }) => (
-            <span key={label} className={styles.control}>
-                <Shortcut keys={keys} scale={0.75} />
-                <span>{label}</span>
-            </span>
-        ))}
-    </div>
-);
-
 const degrees = (radians: number): string =>
-    `${Math.round((radians * 180) / Math.PI)}°`;
+    String(Math.round((radians * 180) / Math.PI));
+
+// These scripts are outside the shared CN/HK/JP packs. Only request the
+// active script's stylesheet and let unicode-range select the font files.
+const noto: Partial<Record<Lang, () => Promise<unknown>>> = {
+    'ar-SA': () => import('@fontsource-variable/noto-sans-arabic/index.css'),
+    'hi-IN': () =>
+        import('@fontsource-variable/noto-sans-devanagari/index.css'),
+    'ko-KR': () => import('@fontsource-variable/noto-sans-kr/index.css'),
+    'th-TH': () => import('@fontsource-variable/noto-sans-thai/index.css'),
+};
 
 export function CameraBar({ viewer }: { viewer: Viewer }) {
     const subscribe = useCallback(
@@ -60,56 +33,100 @@ export function CameraBar({ viewer }: { viewer: Viewer }) {
     );
     useSyncExternalStore(subscribe, () => viewer.statsRevision);
     useViewerState(viewer);
+    const locale = useLocale();
+    useEffect(() => {
+        void noto[locale]?.().catch((error: unknown) =>
+            console.warn('Optional camera font unavailable', error),
+        );
+    }, [locale]);
+    const t = useTranslate();
+    const labels = t<CameraLabels | undefined>('ui.world.camera');
+    const runs = useMemo<TextRun[]>(
+        () =>
+            labels
+                ? [
+                      {
+                          faces: ['h', 'm'],
+                          localized: 'ui',
+                          text: Object.values(labels).join(''),
+                      },
+                  ]
+                : [],
+        [labels],
+    );
+    const fonts = useFontRegion(runs);
+    const [rolling, setRolling] = useState(true);
+    if (!labels) return null;
     const stats = viewer.stats;
+    // Leave headroom above 45 FPS. Separate thresholds prevent switching
+    // on every sample when a busy scene is close to the frame budget.
+    if (rolling && stats.frameMs > 1000 / 48) setRolling(false);
+    else if (!rolling && stats.frameMs < 1000 / 53) setRolling(true);
+    const reading = (value: string) =>
+        rolling ? <RollingNumber value={value} /> : value;
+    const { position, yaw, pitch, speed } = stats.camera;
     const busy = Boolean(
         stats.queued ||
             stats.requestsInFlight ||
             stats.decoding ||
             stats.uploading,
     );
-    const { position, yaw, pitch, speed } = stats.camera;
-    const [x, y, z] = position.map((v) => v.toFixed(1));
     return (
         <section
+            ref={fonts}
             className={styles.bar}
-            aria-label='camera'
+            aria-label={labels.title}
             aria-busy={busy}
             data-mesh-instances={stats.meshInstances}
             data-textured-draws={stats.texturedDraws}
             data-failed={stats.failed}
+            data-base-speed={viewer.controls.speed}
         >
             <div className={styles.telemetry}>
                 <span className={styles.group}>
-                    <span className={styles.muted}>unity</span>
-                    <span>x {x}</span>
-                    <span>y {y}</span>
-                    <span>z {z}</span>
+                    <span className={styles.muted}>{labels.coordinates}</span>
+                    {['X', 'Y', 'Z'].map((axis, i) => (
+                        <span key={axis} dir='ltr' className={styles.axis}>
+                            {axis} {reading(position[i].toFixed(1))}
+                        </span>
+                    ))}
                 </span>
                 <span className={styles.group}>
-                    <span className={styles.muted}>yaw</span>
-                    <span>{degrees(yaw)}</span>
+                    <span className={styles.muted}>{labels.yaw}</span>
+                    <span className={styles.heading}>
+                        {reading(degrees(yaw))}°
+                    </span>
                 </span>
                 <span className={styles.group}>
-                    <span className={styles.muted}>pitch</span>
-                    <span>{degrees(pitch)}</span>
+                    <span className={styles.muted}>{labels.pitch}</span>
+                    <span className={styles.pitch}>
+                        {reading(degrees(pitch))}°
+                    </span>
                 </span>
                 <span className={styles.group}>
-                    <span className={styles.muted}>speed</span>
-                    <span>{speed.toFixed(0)} m/s</span>
+                    <span className={styles.muted}>{labels.speed}</span>
+                    <span className={styles.speed}>
+                        {reading(speed.toFixed(0))} m/s
+                    </span>
                 </span>
                 <span className={styles.group}>
-                    <span className={styles.muted}>lens</span>
-                    <span>{viewer.camera.focalLength.toFixed(0)} mm</span>
+                    <span className={styles.muted}>{labels.lens}</span>
+                    <span>
+                        {reading(viewer.camera.focalLength.toFixed(0))} mm
+                    </span>
                 </span>
                 <span className={styles.group}>
-                    <span className={styles.muted}>aperture</span>
-                    <span>f/{viewer.options.aperture.toFixed(1)}</span>
+                    <span className={styles.muted}>{labels.aperture}</span>
+                    <span>f/{reading(viewer.options.aperture.toFixed(1))}</span>
                 </span>
                 {!viewer.options.depthOfField && (
-                    <span className={styles.muted}>DoF off</span>
+                    <span className={styles.muted}>{labels.dofOff}</span>
                 )}
             </div>
-            {shortcuts}
+            <CameraShortcuts
+                surface={viewer.controls.element}
+                labels={labels}
+            />
         </section>
     );
 }

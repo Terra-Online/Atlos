@@ -9,6 +9,13 @@
 
 $keyCap-unit: 1.25rem;
 
+.space {
+    width: 50%;
+    height: 0.375rem;
+    border: 2px solid currentColor;
+    border-top: 0;
+}
+
 .keyCap {
     transform: scale(var(--key-scale));
     position: relative;
@@ -26,9 +33,13 @@ $keyCap-unit: 1.25rem;
     user-select: none;
     transition: all 0.2s ease;
 
-    &:hover {
+    &:hover, &[data-pressed] {
         background-color: $primary-accent-4;
         color: $grey-1;
+    }
+
+    &[data-pressed] {
+        transition-duration: 0s;
     }
 
     &[data-ch='1u'],
@@ -90,11 +101,14 @@ $keyCap-unit: 1.25rem;
             border-radius: 12px;
             corner-shape: superellipse(1.5);
         }
-        &:hover {
+        &:hover, &[data-pressed] {
             background-color: $grey-1;
             &::after {
                 background-color: $primary-accent-4;
             }
+        }
+        &[data-pressed]::after {
+            transition-duration: 0s;
         }
         &::before {
             border: 1.5px solid $white-1;

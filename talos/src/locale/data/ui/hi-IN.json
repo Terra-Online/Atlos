@@ -16,6 +16,35 @@
     "layerSelect": "परत चयन",
     "locationTracking": "Location Sync"
   },
+  "world": {
+    "camera": {
+      "title": "कैमरा और नियंत्रण",
+      "coordinates": "निर्देशांक",
+      "yaw": "क्षैतिज कोण",
+      "pitch": "झुकाव",
+      "speed": "गति",
+      "lens": "फ़ोकल लंबाई",
+      "aperture": "अपर्चर",
+      "dofOff": "डेप्थ ऑफ़ फ़ील्ड बंद",
+      "look": "चारों ओर देखें",
+      "move": "चलें",
+      "up": "ऊपर",
+      "down": "नीचे",
+      "boost": "गति बढ़ाएँ",
+      "slow": "गति घटाएँ",
+      "zoom": "ज़ूम",
+      "adjustSpeed": "गति बदलें",
+      "release": "कर्सर छोड़ें",
+      "space": "स्पेस बार",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "माउस का बायाँ बटन",
+      "rightClick": "माउस का दायाँ बटन",
+      "wheel": "माउस व्हील"
+    }
+  },
   "trigger": {
     "boundaryMode": "सीमा मोड",
     "clusterMode": "समूह मोड",

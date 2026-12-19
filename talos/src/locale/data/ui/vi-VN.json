@@ -16,6 +16,35 @@
     "layerSelect": "Chọn lớp",
     "locationTracking": "Đồng bộ vị trí"
   },
+  "world": {
+    "camera": {
+      "title": "Máy ảnh và điều khiển",
+      "coordinates": "Tọa độ",
+      "yaw": "Góc xoay",
+      "pitch": "Góc nghiêng",
+      "speed": "Tốc độ",
+      "lens": "Tiêu cự",
+      "aperture": "Khẩu độ",
+      "dofOff": "Tắt độ sâu trường ảnh",
+      "look": "Nhìn",
+      "move": "Di chuyển",
+      "up": "Lên",
+      "down": "Xuống",
+      "boost": "Tăng tốc",
+      "slow": "Giảm tốc",
+      "zoom": "Thu phóng",
+      "adjustSpeed": "Chỉnh tốc độ",
+      "release": "Thả con trỏ",
+      "space": "Phím cách",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "Chuột trái",
+      "rightClick": "Chuột phải",
+      "wheel": "Con lăn chuột"
+    }
+  },
   "trigger": {
     "boundaryMode": "Hiển thị ranh giới khu vực",
     "clusterMode": "Gộp điểm",

@@ -16,6 +16,35 @@
     "layerSelect": "Pilihan lapisan",
     "locationTracking": "Sinkron Lokasi"
   },
+  "world": {
+    "camera": {
+      "title": "Kamera dan kontrol",
+      "coordinates": "Koordinat",
+      "yaw": "Sudut putar",
+      "pitch": "Kemiringan",
+      "speed": "Kecepatan",
+      "lens": "Jarak fokus",
+      "aperture": "Bukaan",
+      "dofOff": "Kedalaman bidang nonaktif",
+      "look": "Lihat",
+      "move": "Bergerak",
+      "up": "Naik",
+      "down": "Turun",
+      "boost": "Percepat",
+      "slow": "Perlambat",
+      "zoom": "Zoom",
+      "adjustSpeed": "Atur kecepatan",
+      "release": "Lepas kursor",
+      "space": "Spasi",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "Tombol kiri mouse",
+      "rightClick": "Tombol kanan mouse",
+      "wheel": "Roda mouse"
+    }
+  },
   "trigger": {
     "boundaryMode": "Mode Batas",
     "clusterMode": "Mode Kluster",

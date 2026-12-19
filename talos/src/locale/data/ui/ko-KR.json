@@ -16,6 +16,35 @@
     "layerSelect": "레이어 선택",
     "locationTracking": "위치 동기화"
   },
+  "world": {
+    "camera": {
+      "title": "카메라 및 조작",
+      "coordinates": "좌표",
+      "yaw": "수평각",
+      "pitch": "수직각",
+      "speed": "속도",
+      "lens": "초점 거리",
+      "aperture": "조리개",
+      "dofOff": "피사계 심도 꺼짐",
+      "look": "시점 조작",
+      "move": "이동",
+      "up": "상승",
+      "down": "하강",
+      "boost": "가속",
+      "slow": "감속",
+      "zoom": "줌",
+      "adjustSpeed": "속도 조절",
+      "release": "커서 해제",
+      "space": "스페이스바",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "마우스 왼쪽 버튼",
+      "rightClick": "마우스 오른쪽 버튼",
+      "wheel": "마우스 휠"
+    }
+  },
   "trigger": {
     "boundaryMode": "경계 모드",
     "clusterMode": "클러스터 모드",

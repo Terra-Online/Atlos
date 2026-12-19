@@ -396,6 +396,18 @@ importers:
       '@endfield/noclip-viewer':
         specifier: workspace:*
         version: link:../../.cache/noclip/apps/noclip/viewer
+      '@fontsource-variable/noto-sans-arabic':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource-variable/noto-sans-devanagari':
+        specifier: 5.3.2
+        version: 5.3.2
+      '@fontsource-variable/noto-sans-kr':
+        specifier: 5.3.2
+        version: 5.3.2
+      '@fontsource-variable/noto-sans-thai':
+        specifier: 5.3.1
+        version: 5.3.1
       '@opendfieldmap/ganglia':
         specifier: workspace:*
         version: link:../../packages/ganglia
@@ -1365,6 +1377,18 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource-variable/noto-sans-arabic@5.3.1':
+    resolution: {integrity: sha512-fNsU9VEq01HZzVZnRr0KBE2RGEFDgTKorjHloJnssqFPxon1edQ5K0IcRyijbe+eFJ351BnzraW4k/VdQmf8fg==}
+
+  '@fontsource-variable/noto-sans-devanagari@5.3.2':
+    resolution: {integrity: sha512-ofAB91kO8Nxt/FbV7GPXBN/KLSC9Gi49/b13jbLMmhYeSxxK+LyAVfiYigFtm0WE0VwAuAv5UMYK5dYxvhjWCQ==}
+
+  '@fontsource-variable/noto-sans-kr@5.3.2':
+    resolution: {integrity: sha512-WdxYhoZ76gVkTyqsRN+9nC+IkfVbeTRmg0lLkm+e7WW4h4bs2wKlRYb8nbbQqKCe+MMwQcYvNgI2vT7lVEsDcw==}
+
+  '@fontsource-variable/noto-sans-thai@5.3.1':
+    resolution: {integrity: sha512-w3kLdkCq+uaRyNgc1b1htsGcAU4xYEg2VaZ/Y85UVhf1X8zh5Pzekv5K6OOORLFkfJTkcJ6EH1gHa9Cufc7/Og==}
 
   '@formatjs/fast-memoize@3.1.7':
     resolution: {integrity: sha512-zXfhLpvA6T7+efdt9JLbBwZ00tT7NsBMDVnDu8rpHeNNv8KfRZAMo2gkG0k9lK/Nzc//3kJ9pImsfuJxk3KhUA==}
@@ -7510,6 +7534,14 @@ snapshots:
       tabbable: 6.5.0
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@fontsource-variable/noto-sans-arabic@5.3.1': {}
+
+  '@fontsource-variable/noto-sans-devanagari@5.3.2': {}
+
+  '@fontsource-variable/noto-sans-kr@5.3.2': {}
+
+  '@fontsource-variable/noto-sans-thai@5.3.1': {}
 
   '@formatjs/fast-memoize@3.1.7': {}
 

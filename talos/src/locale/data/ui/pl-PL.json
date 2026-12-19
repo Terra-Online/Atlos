@@ -16,6 +16,35 @@
     "layerSelect": "Wybór warstwy",
     "locationTracking": "Synchronizacja pozycji"
   },
+  "world": {
+    "camera": {
+      "title": "Kamera i sterowanie",
+      "coordinates": "Współrzędne",
+      "yaw": "Obrót",
+      "pitch": "Pochylenie",
+      "speed": "Prędkość",
+      "lens": "Ogniskowa",
+      "aperture": "Przysłona",
+      "dofOff": "Głębia ostrości wył.",
+      "look": "Rozglądanie",
+      "move": "Ruch",
+      "up": "W górę",
+      "down": "W dół",
+      "boost": "Przyspiesz",
+      "slow": "Zwolnij",
+      "zoom": "Zoom",
+      "adjustSpeed": "Zmień prędkość",
+      "release": "Zwolnij kursor",
+      "space": "Spacja",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "Lewy przycisk myszy",
+      "rightClick": "Prawy przycisk myszy",
+      "wheel": "Kółko myszy"
+    }
+  },
   "trigger": {
     "boundaryMode": "Tryb granic",
     "clusterMode": "Tryb klastrowania",

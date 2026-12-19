@@ -15,6 +15,7 @@ export interface SavedView {
     pitch: number;
     fovY: number;
     speed: number;
+    shipSpeed?: number;
     options: Partial<Options>;
 }
 const KEY = 'world-view';
@@ -112,6 +113,9 @@ export function readView(defaults: Partial<Options>): SavedView | null {
             return null;
         return {
             ...value,
+            shipSpeed: bounded(value.shipSpeed, 0.5, 5000)
+                ? value.shipSpeed
+                : undefined,
             options: displayOptions(value.options, defaults),
         } as SavedView;
     } catch {

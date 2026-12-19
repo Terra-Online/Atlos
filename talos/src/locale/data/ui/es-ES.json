@@ -16,6 +16,35 @@
     "layerSelect": "Selección de capa",
     "locationTracking": "Sincronización de ubicación"
   },
+  "world": {
+    "camera": {
+      "title": "Cámara y controles",
+      "coordinates": "Coordenadas",
+      "yaw": "Giro",
+      "pitch": "Inclinación",
+      "speed": "Velocidad",
+      "lens": "Distancia focal",
+      "aperture": "Apertura",
+      "dofOff": "Profundidad de campo desactivada",
+      "look": "Mirar",
+      "move": "Moverse",
+      "up": "Subir",
+      "down": "Bajar",
+      "boost": "Acelerar",
+      "slow": "Frenar",
+      "zoom": "Zoom",
+      "adjustSpeed": "Ajustar velocidad",
+      "release": "Liberar cursor",
+      "space": "Espacio",
+      "shift": "⇧",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "Botón izquierdo del ratón",
+      "rightClick": "Botón derecho del ratón",
+      "wheel": "Rueda del ratón"
+    }
+  },
   "trigger": {
     "boundaryMode": "Modo de límites",
     "clusterMode": "Modo de agrupamiento",

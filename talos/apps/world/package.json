@@ -11,6 +11,10 @@
   "dependencies": {
     "@endfield/noclip-format": "workspace:*",
     "@endfield/noclip-viewer": "workspace:*",
+    "@fontsource-variable/noto-sans-arabic": "5.3.1",
+    "@fontsource-variable/noto-sans-devanagari": "5.3.2",
+    "@fontsource-variable/noto-sans-kr": "5.3.2",
+    "@fontsource-variable/noto-sans-thai": "5.3.1",
     "@opendfieldmap/ganglia": "workspace:*"
   },
   "devDependencies": {

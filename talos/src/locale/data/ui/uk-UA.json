@@ -16,6 +16,35 @@
     "layerSelect": "Вибір шару",
     "locationTracking": "Синхронізація локації"
   },
+  "world": {
+    "camera": {
+      "title": "Камера й керування",
+      "coordinates": "Координати",
+      "yaw": "Поворот",
+      "pitch": "Нахил",
+      "speed": "Швидкість",
+      "lens": "Фокусна відстань",
+      "aperture": "Діафрагма",
+      "dofOff": "Глибину різкості вимкнено",
+      "look": "Огляд",
+      "move": "Рух",
+      "up": "Угору",
+      "down": "Униз",
+      "boost": "Прискорення",
+      "slow": "Сповільнення",
+      "zoom": "Масштаб",
+      "adjustSpeed": "Зміна швидкості",
+      "release": "Звільнити курсор",
+      "space": "Пробіл",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "Ліва кнопка миші",
+      "rightClick": "Права кнопка миші",
+      "wheel": "Коліщатко миші"
+    }
+  },
   "trigger": {
     "boundaryMode": "Режим кордонів",
     "clusterMode": "Режим кластерів",

@@ -16,6 +16,35 @@
     "layerSelect": "اختيار الطبقة",
     "locationTracking": "مزامنة الموقع"
   },
+  "world": {
+    "camera": {
+      "title": "الكاميرا وعناصر التحكم",
+      "coordinates": "الإحداثيات",
+      "yaw": "الدوران الأفقي",
+      "pitch": "الميل الرأسي",
+      "speed": "السرعة",
+      "lens": "البعد البؤري",
+      "aperture": "فتحة العدسة",
+      "dofOff": "عمق المجال معطّل",
+      "look": "تحريك الكاميرا",
+      "move": "الحركة",
+      "up": "صعود",
+      "down": "هبوط",
+      "boost": "تسريع",
+      "slow": "إبطاء",
+      "zoom": "التكبير والتصغير",
+      "adjustSpeed": "ضبط السرعة",
+      "release": "تحرير المؤشر",
+      "space": "مفتاح المسافة",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "زر الفأرة الأيسر",
+      "rightClick": "زر الفأرة الأيمن",
+      "wheel": "عجلة الفأرة"
+    }
+  },
   "trigger": {
     "boundaryMode": "عرض الحدود",
     "clusterMode": "تجميع النقاط",

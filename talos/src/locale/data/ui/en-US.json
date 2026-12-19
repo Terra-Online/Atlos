@@ -16,6 +16,35 @@
     "layerSelect": "Layer selection",
     "locationTracking": "Location Sync"
   },
+  "world": {
+    "camera": {
+      "title": "Camera and Controls",
+      "coordinates": "Coordinates",
+      "yaw": "Yaw",
+      "pitch": "Pitch",
+      "speed": "Speed",
+      "lens": "Lens",
+      "aperture": "Aperture",
+      "dofOff": "DoF Off",
+      "look": "Look",
+      "move": "Move",
+      "up": "Up",
+      "down": "Down",
+      "boost": "Boost",
+      "slow": "Slow",
+      "zoom": "Zoom",
+      "adjustSpeed": "Speed",
+      "release": "Release",
+      "space": "Space",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "Left Mouse Button",
+      "rightClick": "Right Mouse Button",
+      "wheel": "Mouse Wheel"
+    }
+  },
   "trigger": {
     "boundaryMode": "Boundary Mode",
     "clusterMode": "Cluster Mode",

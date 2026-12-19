@@ -37,8 +37,10 @@
     box-shadow: var(--world-camera-shadow);
     color: var(--world-camera-fg);
     font-family:
-        'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic',
-        'Noto Sans Thai', sans-serif;
+        'HMSans_EN', 'HMSans', 'UD_ShinGo Medium',
+        'Noto Sans Arabic Variable', 'Noto Sans Thai Variable',
+        'Noto Sans Devanagari Variable', 'Noto Sans KR Variable',
+        'Noto Sans', sans-serif;
     font-size: 12px;
     line-height: 1.4;
     pointer-events: auto;
@@ -59,7 +61,68 @@
 .group {
     display: inline-flex;
     align-items: baseline;
-    gap: 6px;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.axis {
+    min-width: 5.7ch;
+}
+
+.heading {
+    min-width: 4.5ch;
+}
+
+.pitch {
+    min-width: 3.5ch;
+}
+
+.speed {
+    min-width: 5.5ch;
+}
+
+.number {
+    display: inline-flex;
+    overflow: clip;
+    vertical-align: bottom;
+    font-variant-numeric: tabular-nums;
+}
+
+// Finish each step before the next camera sample.
+@media (prefers-reduced-motion: no-preference) {
+    .number {
+        --digit-step: 100%;
+
+        &[data-direction='down'] {
+            --digit-step: -100%;
+        }
+
+        [data-from] {
+            position: relative;
+            animation: roll 135ms cubic-bezier(0.3, 0, 0.2, 1);
+
+            &::before {
+                content: attr(data-from) / '';
+                position: absolute;
+                inset: 0;
+                transform: translateY(calc(-1 * var(--digit-step)));
+            }
+        }
+    }
+}
+
+@keyframes roll {
+    0% {
+        transform: translateY(var(--digit-step));
+        filter: blur(0);
+    }
+    36% {
+        filter: blur(0.7px);
+    }
+    100% {
+        transform: translateY(0);
+        filter: blur(0);
+    }
 }
 
 .muted {

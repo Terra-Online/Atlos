@@ -16,6 +16,35 @@
     "layerSelect": "Lagerval",
     "locationTracking": "Platssynk"
   },
+  "world": {
+    "camera": {
+      "title": "Kamera och kontroller",
+      "coordinates": "Koordinater",
+      "yaw": "Vridning",
+      "pitch": "Lutning",
+      "speed": "Hastighet",
+      "lens": "Brännvidd",
+      "aperture": "Bländare",
+      "dofOff": "Skärpedjup av",
+      "look": "Se dig omkring",
+      "move": "Flytta",
+      "up": "Upp",
+      "down": "Ner",
+      "boost": "Öka farten",
+      "slow": "Sakta ner",
+      "zoom": "Zooma",
+      "adjustSpeed": "Ändra hastighet",
+      "release": "Släpp markören",
+      "space": "Mellanslag",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "Vänster musknapp",
+      "rightClick": "Höger musknapp",
+      "wheel": "Mushjul"
+    }
+  },
   "trigger": {
     "boundaryMode": "Gränsläge",
     "clusterMode": "Klusterläge",

@@ -161,12 +161,24 @@ Writes are coalesced at 500 ms, deduplicated, and flushed on page hide; transien
 automatic flights do not overwrite the last stable view. Invalid/blocked storage is optional and
 never blocks opening World. This is one last view per origin, not a per-point history.
 
-Free-flight movement shares the minimap's cached ground sample (100 ms), falling back to the
+The Dijiang interior starts at 10 m/s. Ctrl+wheel adjusts the ship speed independently of
+the outdoor setting. Existing views retain their positions, lenses and outdoor speed.
+
+Outdoor movement shares the minimap's cached ground sample (100 ms), falling back to the
 selected floor elevation where terrain is unavailable. With the default speed trim, cruise eases
 from 10 m/s within 5 m of ground to 50 m/s at 100 m clearance. Ctrl+wheel still adjusts the stored
-speed trim; ordinary cruise stays capped at 50 m/s. Hold Tab/Alt for one-fifth speed or right mouse
-for fivefold boost; slow takes priority when both are held. UI Tab focus navigation remains
-available outside flight. Automatic point/overview flight timings are unchanged.
+speed trim. Ordinary cruise stays capped at 50 m/s. Use Space to ascend and Shift to descend.
+Hold Tab for one-fifth speed or right mouse for fivefold boost. Slow takes priority when both are held.
+Tab still navigates the UI outside flight. Automatic point/overview flight timings are unchanged.
+
+Movement follows physical key positions. The camera bar uses the current keyboard layout for
+the printed letters, independently of the interface language. Where the browser cannot supply a
+layout it starts with WASD and learns each label from an unmodified press. Camera labels live
+in the shared UI catalog and ship in the base font tier. Only changing digits roll, with reduced
+motion following the system setting. Readouts use the renderer's existing 250 ms statistics
+updates. Below 48 smoothed FPS they show fresh numbers directly and resume rolling above
+53 FPS. This affects only the readout. Arabic, Devanagari, Hangul and Thai use local Noto subsets
+loaded when the corresponding interface language is active.
 
 ## Photography
 

@@ -16,6 +16,35 @@
     "layerSelect": "Katman seçimi",
     "locationTracking": "Konum Senkronizasyonu"
   },
+  "world": {
+    "camera": {
+      "title": "Kamera ve kontroller",
+      "coordinates": "Koordinatlar",
+      "yaw": "Yatay açı",
+      "pitch": "Dikey açı",
+      "speed": "Hız",
+      "lens": "Odak uzaklığı",
+      "aperture": "Diyafram",
+      "dofOff": "Alan derinliği kapalı",
+      "look": "Bak",
+      "move": "Hareket et",
+      "up": "Yüksel",
+      "down": "Alçal",
+      "boost": "Hızlan",
+      "slow": "Yavaşla",
+      "zoom": "Yakınlaştır",
+      "adjustSpeed": "Hızı ayarla",
+      "release": "İmleci serbest bırak",
+      "space": "Boşluk",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "Sol fare tuşu",
+      "rightClick": "Sağ fare tuşu",
+      "wheel": "Fare tekerleği"
+    }
+  },
   "trigger": {
     "boundaryMode": "Sınır Modu",
     "clusterMode": "Küme Modu",

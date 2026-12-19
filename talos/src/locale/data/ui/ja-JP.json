@@ -16,6 +16,35 @@
     "layerSelect": "レイヤー選択",
     "locationTracking": "位置同期"
   },
+  "world": {
+    "camera": {
+      "title": "カメラと操作",
+      "coordinates": "座標",
+      "yaw": "ヨー角",
+      "pitch": "ピッチ角",
+      "speed": "速度",
+      "lens": "焦点距離",
+      "aperture": "絞り",
+      "dofOff": "被写界深度オフ",
+      "look": "視点変更",
+      "move": "移動",
+      "up": "上昇",
+      "down": "下降",
+      "boost": "加速",
+      "slow": "減速",
+      "zoom": "ズーム",
+      "adjustSpeed": "速度調整",
+      "release": "カーソル解放",
+      "space": "スペースキー",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "マウス左ボタン",
+      "rightClick": "マウス右ボタン",
+      "wheel": "マウスホイール"
+    }
+  },
   "trigger": {
     "boundaryMode": "エリア境界",
     "clusterMode": "マーカーのグループ化",

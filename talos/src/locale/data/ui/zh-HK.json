@@ -16,6 +16,35 @@
     "layerSelect": "圖層選擇",
     "locationTracking": "啟用位置同步"
   },
+  "world": {
+    "camera": {
+      "title": "相機與操作",
+      "coordinates": "座標",
+      "yaw": "偏航角",
+      "pitch": "俯仰角",
+      "speed": "速度",
+      "lens": "焦距",
+      "aperture": "光圈",
+      "dofOff": "景深關閉",
+      "look": "轉動視角",
+      "move": "移動",
+      "up": "上升",
+      "down": "下降",
+      "boost": "加速",
+      "slow": "減速",
+      "zoom": "縮放",
+      "adjustSpeed": "調速",
+      "release": "釋放滑鼠",
+      "space": "空白鍵",
+      "shift": "Shift",
+      "tab": "Tab",
+      "ctrl": "Ctrl",
+      "esc": "Esc",
+      "leftClick": "滑鼠左鍵",
+      "rightClick": "滑鼠右鍵",
+      "wheel": "滾輪"
+    }
+  },
   "trigger": {
     "boundaryMode": "地區邊界顯示",
     "clusterMode": "點位聚合",

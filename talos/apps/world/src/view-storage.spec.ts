@@ -61,6 +61,17 @@ it('round-trips the full view without changing unrelated storage or rewriting un
     expect(localStorage.getItem('atlos-layer-storage')).toBe('unchanged');
 });
 
+it('keeps the ship speed separate and preserves a valid view when that preference is missing or corrupt', () => {
+    writeView({ ...view, shipSpeed: 12 });
+    expect(readView(defaults)).toMatchObject({ speed: 80, shipSpeed: 12 });
+    for (const shipSpeed of [undefined, -1, 5001]) {
+        writeView({ ...view, shipSpeed });
+        const saved = readView(defaults);
+        expect(saved?.speed).toBe(80);
+        expect(saved?.shipSpeed).toBeUndefined();
+    }
+});
+
 it('rejects corrupt, unsupported and unsafe camera records', () => {
     for (const patch of [
         { version: 2 },

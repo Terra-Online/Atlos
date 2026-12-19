@@ -4,9 +4,11 @@ import { isMac } from '@/platform/platform';
 
 export interface KeyChip {
     label: string;
+    ariaLabel?: string;
     size?: '1u' | '2u' | '3u';
     variant?: 'mod';
-    type?: 'key' | 'left-click' | 'right-click' | 'wheel';
+    type?: 'key' | 'space' | 'left-click' | 'right-click' | 'wheel';
+    pressed?: boolean;
 }
 
 export interface ShortcutEntry {
@@ -30,8 +32,15 @@ export const KeyCap: React.FC<KeyCapProps> = ({ chip }) => {
         : (chip.size ?? '1u');
 
     return (
-        <span className={styles.keyCap} data-ch={size} data-type={chip.type ?? 'key'}>
-            {chip.label}
+        <span
+            className={styles.keyCap}
+            data-ch={size}
+            data-type={chip.type ?? 'key'}
+            data-pressed={chip.pressed || undefined}
+            role={chip.ariaLabel ? 'img' : undefined}
+            aria-label={chip.ariaLabel}
+        >
+            {chip.type === 'space' ? <span className={styles.space} /> : chip.label}
         </span>
     );
 };

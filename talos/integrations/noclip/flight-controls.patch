@@ -1,0 +1,156 @@
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.ts b/apps/noclip/viewer/src/scene/noclip-controls.ts
+index 7a9f95b5..3269cc92 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.ts
+@@ -1,6 +1,6 @@
+ /**
+- * free-flight camera controls: WASD to move, mouse look under pointer lock (or drag), E/R or Space up, Q/F or
+- * C/Shift down, right mouse to boost, Tab/Alt to creep, wheel to zoom, Ctrl+wheel to change the base speed.
++ * free-flight camera controls: WASD to move, mouse look under pointer lock (or drag), Space up,
++ * Shift down, right mouse to boost, Tab to creep, wheel to zoom, Ctrl+wheel to change the base speed.
+  *
+  * @module
+  */
+@@ -24,9 +24,10 @@ const KEYS = {
+ 	back: ['KeyS', 'ArrowDown'],
+ 	right: ['KeyD', 'ArrowRight'],
+ 	left: ['KeyA', 'ArrowLeft'],
+-	up: ['KeyE', 'KeyR', 'Space', 'PageUp'],
+-	down: ['KeyQ', 'KeyF', 'KeyC', 'PageDown', 'ShiftLeft', 'ShiftRight'],
++	up: ['Space', 'PageUp'],
++	down: ['KeyC', 'PageDown', 'ShiftLeft', 'ShiftRight'],
+ };
++const MOVEMENT_KEYS = new Set(Object.values(KEYS).flat());
+ 
+ /** a camera pose to fly to */
+ export interface CameraPose {
+@@ -62,7 +63,8 @@ export class NoclipControls {
+ 	effectiveSpeed = 0;
+ 
+ 	#camera: Camera;
+-	#element: HTMLElement;
++	/** Receives the viewport's mouse and wheel events. */
++	readonly element: HTMLElement;
+ 	#keys = new Set<string>();
+ 	#velocity: Vec3 = [0, 0, 0];
+ 	/** the velocity the keys ask for this update, rewritten each update */
+@@ -79,7 +81,7 @@ export class NoclipControls {
+ 	 */
+ 	constructor(camera: Camera, element: HTMLElement) {
+ 		this.#camera = camera;
+-		this.#element = element;
++		this.element = element;
+ 		const signal = this.#abort.signal;
+ 
+ 		window.addEventListener(
+@@ -91,32 +93,13 @@ export class NoclipControls {
+ 				if (event.code === 'Tab') {
+ 					// preserve focus navigation outside flight, including panel controls.
+ 					const flying =
+-						document.pointerLockElement === element ||
+-						this.#dragging ||
+-						[
+-							'KeyW',
+-							'KeyA',
+-							'KeyS',
+-							'KeyD',
+-							'KeyE',
+-							'KeyR',
+-							'KeyQ',
+-							'KeyF',
+-							'KeyC',
+-							'Space',
+-							'ArrowUp',
+-							'ArrowDown',
+-							'ArrowLeft',
+-							'ArrowRight',
+-							'PageUp',
+-							'PageDown',
+-							'ShiftLeft',
+-							'ShiftRight',
+-						].some((code) => this.#keys.has(code));
++						document.pointerLockElement === element || this.#dragging || this.#keys.size > 0;
+ 					if (!flying) {
+ 						return;
+ 					}
+ 					event.preventDefault();
++				} else if (!MOVEMENT_KEYS.has(event.code)) {
++					return;
+ 				}
+ 				this.#keys.add(event.code);
+ 				if (event.code === 'Space' || event.code.startsWith('Arrow')) {
+@@ -301,7 +284,7 @@ export class NoclipControls {
+ 			const cruise = 10 + 40 * t * t * (3 - 2 * t);
+ 			speed = Math.min(50, cruise * (this.speed / 40));
+ 		}
+-		if (this.#keys.has('Tab') || this.#keys.has('AltLeft') || this.#keys.has('AltRight')) {
++		if (this.#keys.has('Tab')) {
+ 			speed *= CREEP;
+ 		} else if (this.#boosting) {
+ 			speed *= BOOST;
+@@ -349,7 +332,7 @@ export class NoclipControls {
+ 	/** removes the listeners */
+ 	destroy(): void {
+ 		this.#abort.abort();
+-		if (document.pointerLockElement === this.#element) {
++		if (document.pointerLockElement === this.element) {
+ 			document.exitPointerLock();
+ 		}
+ 	}
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.test.ts b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+index 48469114..d2cfc600 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.test.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+@@ -61,6 +61,24 @@ it('cancels a previous flight before an automatic camera cut', () => {
+ 	assert.deepEqual(camera.position, [1, 2, 3]);
+ });
+ 
++it('ascends with Space and ignores retired flight keys without capturing idle Tab', () => {
++	for (const code of ['KeyE', 'KeyR', 'KeyQ', 'KeyF', 'AltLeft', 'AltRight']) {
++		send(win, 'keydown', { code });
++		controls.update(0.1);
++		assert.equal(camera.position[1], 0, code);
++		assert.equal(controls.effectiveSpeed, controls.speed, code);
++		assert.equal(send(win, 'keydown', { code: 'Tab' }).defaultPrevented, false, code);
++		send(win, 'keyup', { code: 'Tab' });
++		send(win, 'keyup', { code });
++	}
++	assert.equal(send(win, 'keydown', { code: 'Space' }).defaultPrevented, true);
++	controls.update(0.1);
++	assert.ok(camera.position[1] > 0);
++	assert.equal(send(win, 'keydown', { code: 'Tab' }).defaultPrevented, true);
++	controls.update(0.1);
++	assert.equal(controls.effectiveSpeed, controls.speed / 5);
++});
++
+ it('makes either shift key descend at base speed, while right mouse boosts held movement', () => {
+ 	for (const code of ['ShiftLeft', 'ShiftRight']) {
+ 		send(win, 'keydown', { code });
+diff --git a/apps/noclip/viewer/src/ui/camera-readout.tsx b/apps/noclip/viewer/src/ui/camera-readout.tsx
+index b7c1da57..13893c79 100644
+--- a/apps/noclip/viewer/src/ui/camera-readout.tsx
++++ b/apps/noclip/viewer/src/ui/camera-readout.tsx
+@@ -13,16 +13,16 @@ export const CameraReadout = ({ viewer }: { viewer: Viewer }) => {
+ 	return (
+ 		<section className="panel camera" aria-label="camera">
+ 			<p>
+-				<span className="muted">unity</span> x {x} · y {y} · z {z} <span className="muted">yaw</span>{' '}
+-				{degrees(yaw)} <span className="muted">pitch</span> {degrees(pitch)}{' '}
+-				<span className="muted">speed</span> {speed.toFixed(0)} m/s · <span className="muted">lens</span>{' '}
+-				{viewer.camera.focalLength.toFixed(0)} mm · <span className="muted">aperture</span> f/
++				<span className="muted">坐标</span> X {x} Y {y} Z {z} <span className="muted">Yaw</span>{' '}
++				{degrees(yaw)} <span className="muted">Pitch</span> {degrees(pitch)}{' '}
++				<span className="muted">Speed</span> {speed.toFixed(0)} m/s <span className="muted">Lens</span>{' '}
++				{viewer.camera.focalLength.toFixed(0)} mm <span className="muted">Aperture</span> f/
+ 				{viewer.options.aperture.toFixed(1)}
+-				{!viewer.options.depthOfField && <span className="muted"> · DoF off</span>}
++				{!viewer.options.depthOfField && <span className="muted"> DoF Off</span>}
+ 			</p>
+ 			<p className="muted small">
+-				click to look · WASD move · E/R up · Q/F/shift down · right mouse boost · tab/alt slow · wheel zoom ·
+-				ctrl+wheel speed · esc release
++				Click to Look / WASD Move / <span aria-label="Space" role="img">␣</span> Up / Shift Down / Right Mouse Boost /
++				Tab Slow / Wheel Zoom / Ctrl+Wheel Speed / Esc Release
+ 			</p>
+ 		</section>
+ 	);
