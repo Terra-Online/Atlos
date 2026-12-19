@@ -6,7 +6,7 @@ export interface KeyChip {
     label: string;
     size?: '1u' | '2u' | '3u';
     variant?: 'mod';
-    type?: 'key' | 'left-click';
+    type?: 'key' | 'left-click' | 'right-click' | 'wheel';
 }
 
 export interface ShortcutEntry {

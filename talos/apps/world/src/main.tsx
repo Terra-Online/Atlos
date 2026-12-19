@@ -8,6 +8,7 @@ import './preview.css';
 import { i18nInitPromise } from '@/locale';
 import { Preview } from './preview';
 import { Panel } from './panel';
+import { CameraBar } from './camera-bar';
 import type { Scenes } from './services/scene';
 
 const search = new URL(location.href).searchParams;
@@ -27,6 +28,7 @@ export async function mount(scenes: Scenes) {
         <StrictMode>
             <PanelProvider component={inspectRoute ? () => null : Panel}>
                 <ViewerApp
+                    showSidePanels={inspectRoute}
                     filtersUrl={
                         import.meta.env.VITE_WORLD_FILTERS_URL as
                             | string
@@ -39,6 +41,7 @@ export async function mount(scenes: Scenes) {
                                 scenes={scenes}
                                 panelRoot={panelRoot}
                             />
+                            {!inspectRoute && <CameraBar viewer={viewer} />}
                             {BenchmarkRoute && (
                                 <Suspense fallback={null}>
                                     <BenchmarkRoute

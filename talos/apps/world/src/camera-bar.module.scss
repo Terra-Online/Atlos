@@ -1,0 +1,90 @@
+@use '@/styles/palette.scss' as *;
+
+:root,
+:root[data-theme='light'] {
+    --world-camera-bg: #{rgba($white-1, 0.82)};
+    --world-camera-border: #{rgba($white-0, 0.78)};
+    --world-camera-shadow:
+        0 10px 28px #{rgba($black-0, 0.22)}, 0 2px 6px #{rgba($black-0, 0.12)};
+    --world-camera-fg: #{$grey-1};
+    --world-camera-muted: #{$grey-2};
+    --world-camera-divider: #{rgba($grey-2, 0.2)};
+}
+
+:root[data-theme='dark'] {
+    --world-camera-bg: #{rgba($black-1, 0.78)};
+    --world-camera-border: #{rgba($white-0, 0.16)};
+    --world-camera-shadow:
+        0 10px 28px #{rgba($black-0, 0.42)}, 0 2px 6px #{rgba($black-0, 0.24)};
+    --world-camera-fg: #{$white-1};
+    --world-camera-muted: #{$mid};
+    --world-camera-divider: #{rgba($white-0, 0.14)};
+}
+
+.bar {
+    position: absolute;
+    bottom: 10px;
+    left: 50%;
+    translate: -50% 0;
+    z-index: 2;
+    isolation: isolate;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    padding: 8px 14px;
+    border: 1px solid var(--world-camera-border);
+    border-radius: 6px;
+    background: var(--world-camera-bg);
+    box-shadow: var(--world-camera-shadow);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: var(--world-camera-fg);
+    font-family:
+        'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic',
+        'Noto Sans Thai', sans-serif;
+    font-size: 12px;
+    line-height: 1.4;
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.telemetry {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: 4px 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.group {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+}
+
+.muted {
+    color: var(--world-camera-muted);
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 6px 14px;
+    padding-top: 6px;
+    border-top: 1px solid var(--world-camera-divider);
+}
+
+.control {
+    position: relative;
+    z-index: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--world-camera-muted);
+    font-size: 11px;
+    white-space: nowrap;
+}
