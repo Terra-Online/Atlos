@@ -31,6 +31,18 @@ struct Vertex {
 
 @fragment fn fs(input: Vertex) -> @location(0) vec4f {
     let sample = textureSample(image, imageSampler, input.uv);
+    if (settings.color.a < 0.5) {
+        let size = vec2f(textureDimensions(image));
+        var blurred = 0.0;
+        for (var y = -3; y <= 3; y++) {
+            for (var x = -3; x <= 3; x++) {
+                let offset = vec2f(f32(x), f32(y)) * 5.0 / size;
+                blurred += textureSample(image, imageSampler, input.uv + offset).a;
+            }
+        }
+        let alpha = blurred / 49.0 * settings.color.a;
+        return vec4f(0, 0, 0, alpha);
+    }
     let alpha = sample.a * settings.color.a;
     return vec4f(sample.rgb * alpha * settings.color.rgb, alpha);
 }

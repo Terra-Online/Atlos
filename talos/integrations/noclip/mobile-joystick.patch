@@ -1,0 +1,48 @@
+--- a/apps/noclip/viewer/src/scene/noclip-controls.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.ts
+@@ -67,6 +67,7 @@
+ 	readonly element: HTMLElement;
+ 	#keys = new Set<string>();
+ 	#velocity: Vec3 = [0, 0, 0];
++	#touchMove: [number, number] = [0, 0];
+ 	/** the velocity the keys ask for this update, rewritten each update */
+ 	readonly #target: Vec3 = [0, 0, 0];
+ 	#flight: Flight | null = null;
+@@ -243,6 +244,16 @@
+ 	cancelFlight(): void {
+ 		this.#flight = null;
+ 		this.#velocity = [0, 0, 0];
++	}
++
++	/** Updates the analog movement vector supplied by a touch joystick. */
++	setTouchMove(value: readonly [number, number]): void {
++		const x = Math.max(-1, Math.min(1, value[0]));
++		const y = Math.max(-1, Math.min(1, value[1]));
++		if (x !== this.#touchMove[0] || y !== this.#touchMove[1]) {
++			this.#touchMove = [x, y];
++			this.#changed = true;
++		}
+ 	}
+ 
+ 	/**
+@@ -274,8 +285,10 @@
+ 			return true;
+ 		}
+ 
+-		const forward = this.#held(KEYS.forward) - this.#held(KEYS.back);
+-		const strafe = this.#held(KEYS.right) - this.#held(KEYS.left);
++		const keyboardForward = this.#held(KEYS.forward) - this.#held(KEYS.back);
++		const keyboardStrafe = this.#held(KEYS.right) - this.#held(KEYS.left);
++		const forward = Math.max(-1, Math.min(1, keyboardForward + this.#touchMove[1]));
++		const strafe = Math.max(-1, Math.min(1, keyboardStrafe + this.#touchMove[0]));
+ 		const lift = this.#held(KEYS.up) - this.#held(KEYS.down);
+ 
+ 		let speed = this.speed;
+@@ -335,6 +348,7 @@
+ 
+ 	/** removes the listeners */
+ 	destroy(): void {
++		this.#touchMove = [0, 0];
+ 		this.#abort.abort();
+ 		if (document.pointerLockElement === this.element) {
+ 			document.exitPointerLock();

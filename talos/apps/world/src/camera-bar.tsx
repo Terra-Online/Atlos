@@ -139,7 +139,7 @@ export function CameraBar({ viewer }: { viewer: Viewer }) {
                     />
                 )}
             </section>
-            {coarse && <VirtualJoystick label={labels.move} />}
+            {coarse && <VirtualJoystick controls={viewer.controls} label={labels.move} />}
         </>
     );
 }
