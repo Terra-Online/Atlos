@@ -60,3 +60,41 @@ index e5c661fe..9d11afa5 100644
 +				now - this.#receivedAt >= SKY_CONFIRM_MS)) {
  				this.#lastSky = now;
  			}
+diff --git a/apps/noclip/viewer/src/viewer/sky-textures.ts b/apps/noclip/viewer/src/viewer/sky-textures.ts
+index 3f85485c..5f59c754 100644
+--- a/apps/noclip/viewer/src/viewer/sky-textures.ts
++++ b/apps/noclip/viewer/src/viewer/sky-textures.ts
+@@ -14,5 +14,5 @@ import type { TextureStore } from '../render/textures/texture-store.ts';
+ import type { WeatherRenderer } from '../render/weather/weather-renderer.ts';
+ import type { Plane } from '../scene/camera.ts';
+-import type { StreamVisibility } from '../streaming/stream-visibility.ts';
++import type { StreamManager } from '../streaming/stream-manager.ts';
+ import {
+ 	type StreamedTexture,
+@@ -48,5 +48,5 @@ const FRAME_TEXTURES: readonly FrameTexture[] = [
+ export const updateSkyTextures = (
+ 	source: {
+-		stream: TextureStream & { readonly visibility: StreamVisibility };
++		stream: TextureStream & Pick<StreamManager, 'visibility' | 'get'>;
+ 		textures: TextureStore;
+ 		flowNoise: number | null;
+@@ -80,5 +80,12 @@ export const updateSkyTextures = (
+ 			return null;
+ 		}
++		const priority = 80;
+ 		if (!look.skyVisible && textures.integrated(id) === 0) {
++			// A window frame can hide the sky mid-transfer. Finish only the
++			// tail already in flight while the view still selects this body.
++			const tail = textures.streamable(id, '2d')?.pieces[0];
++			if (tail && stream.get(tail.blob)?.state === 'fetching') {
++				stream.want(tail.blob, priority);
++			}
+ 			return null;
+ 		}
+@@ -90,5 +97,5 @@ export const updateSkyTextures = (
+ 				? Math.max(0, Math.floor(Math.log2(width / (2 * Math.PI * look.pixelFactor * radius))))
+ 				: 0;
+-		return streamWholeTexture({ stream, textures, id, kind: '2d', priority: 80, level })?.binding ?? null;
++		return streamWholeTexture({ stream, textures, id, kind: '2d', priority, level })?.binding ?? null;
+ 	};
+ 	const cloud = look.panorama ? sky(environment.cloud?.texture ?? null, 1) : null;
