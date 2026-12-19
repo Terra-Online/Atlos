@@ -20,7 +20,8 @@
     "rainbow-bridge-supports.patch",
     "web-preview.patch",
     "world-launch-ui.patch",
-    "cdn-delivery.patch"
+    "cdn-delivery.patch",
+    "render-noops.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

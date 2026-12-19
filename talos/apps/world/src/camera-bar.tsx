@@ -38,6 +38,18 @@ const CONTROLS: Control[] = [
     { label: 'release', keys: [{ label: 'Esc', size: '2u' }] },
 ];
 
+// Telemetry changes throughout a flight. Keep the shortcut tree stable.
+const shortcuts = (
+    <div className={styles.controls}>
+        {CONTROLS.map(({ label, keys }) => (
+            <span key={label} className={styles.control}>
+                <Shortcut keys={keys} scale={0.75} />
+                <span>{label}</span>
+            </span>
+        ))}
+    </div>
+);
+
 const degrees = (radians: number): string =>
     `${Math.round((radians * 180) / Math.PI)}°`;
 
@@ -83,14 +95,7 @@ export function CameraBar({ viewer }: { viewer: Viewer }) {
                     <span className={styles.muted}>DoF off</span>
                 )}
             </div>
-            <div className={styles.controls}>
-                {CONTROLS.map(({ label, keys }) => (
-                    <span key={label} className={styles.control}>
-                        <Shortcut keys={keys} scale={0.75} />
-                        <span>{label}</span>
-                    </span>
-                ))}
-            </div>
+            {shortcuts}
         </section>
     );
 }

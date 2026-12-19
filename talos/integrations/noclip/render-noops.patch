@@ -1,0 +1,196 @@
+diff --git a/apps/noclip/viewer/src/gfx/tgpu-fullscreen.test.ts b/apps/noclip/viewer/src/gfx/tgpu-fullscreen.test.ts
+new file mode 100644
+index 0000000..7506e88
+--- /dev/null
++++ b/apps/noclip/viewer/src/gfx/tgpu-fullscreen.test.ts
+@@ -0,0 +1,34 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++
++import { type TgpuFullscreenPass, encodeTgpuFullscreen } from './tgpu-fullscreen.ts';
++
++test('reuses a fullscreen pass descriptor without keeping an old view or load operation', () => {
++	const frames: { descriptor: GPURenderPassDescriptor; view: GPUTextureView; op: GPULoadOp }[] = [];
++	let drawn = 0;
++	const render = { end() {} };
++	const pipeline = { with: () => ({ draw: (n: number) => { drawn += n; } }) };
++	const pass = {
++		label: 'tone',
++		groups: [],
++		pipeline: { get: () => pipeline },
++		target: {} as GPUTextureView,
++	} as unknown as TgpuFullscreenPass;
++	const encoder = {
++		beginRenderPass(descriptor: GPURenderPassDescriptor) {
++			const [first] = descriptor.colorAttachments;
++			frames.push({ descriptor, view: first!.view as GPUTextureView, op: first!.loadOp });
++			return render;
++		},
++	} as unknown as GPUCommandEncoder;
++	const a = pass.target;
++	assert.equal(encodeTgpuFullscreen(encoder, pass), true);
++	const b = {} as GPUTextureView;
++	pass.target = b;
++	assert.equal(encodeTgpuFullscreen(encoder, pass, 'load'), true);
++	assert.deepEqual(frames.map(({ view, op }) => [view, op]), [[a, 'clear'], [b, 'load']]);
++	assert.equal(frames[0].view, a);
++	assert.equal(frames[1].view, b);
++	assert.equal(frames[0].descriptor, frames[1].descriptor);
++	assert.equal(drawn, 6);
++});
+diff --git a/apps/noclip/viewer/src/gfx/tgpu-fullscreen.ts b/apps/noclip/viewer/src/gfx/tgpu-fullscreen.ts
+--- a/apps/noclip/viewer/src/gfx/tgpu-fullscreen.ts
++++ b/apps/noclip/viewer/src/gfx/tgpu-fullscreen.ts
+@@ -22,6 +22,8 @@ export interface TgpuFullscreenPass {
+ 	targets?: readonly GPUTextureView[];
+ 	/** cached pipeline with {@link groups} pre-bound once compiled */
+ 	bound?: TgpuRenderPipeline;
++	/** WebGPU reads this descriptor synchronously; swapchain views can still change. */
++	descriptor?: GPURenderPassDescriptor & { colorAttachments: GPURenderPassColorAttachment[] };
+ }
+ 
+ /**
+@@ -37,8 +39,8 @@ export const encodeTgpuFullscreen = (
+ 	pass: TgpuFullscreenPass,
+ 	loadOp: GPULoadOp = 'clear',
+ ): boolean => {
+-	const targets = pass.targets ?? (pass.target !== undefined && pass.target !== null ? [pass.target] : null);
+-	if (targets === null || targets.length === 0) {
++	const count = pass.targets?.length ?? Number(pass.target != null);
++	if (count === 0) {
+ 		return false;
+ 	}
+ 	let bound = pass.bound;
+@@ -53,15 +55,26 @@ export const encodeTgpuFullscreen = (
+ 		}
+ 		pass.bound = bound;
+ 	}
+-	const render = encoder.beginRenderPass({
+-		label: pass.label,
+-		colorAttachments: targets.map((view) => ({
+-			view,
+-			loadOp,
+-			storeOp: 'store',
+-			clearValue: [0, 0, 0, 0],
+-		})),
+-	});
++	let descriptor = pass.descriptor;
++	if (descriptor === undefined || descriptor.colorAttachments.length !== count) {
++		descriptor = {
++			label: pass.label,
++			colorAttachments: Array.from({ length: count }, (_, i) => ({
++				view: pass.targets?.[i] ?? pass.target!,
++				loadOp,
++				storeOp: 'store',
++				clearValue: [0, 0, 0, 0],
++			})),
++		};
++		pass.descriptor = descriptor;
++	} else {
++		descriptor.label = pass.label;
++		for (let i = 0; i < count; i++) {
++			descriptor.colorAttachments[i].view = pass.targets?.[i] ?? pass.target!;
++			descriptor.colorAttachments[i].loadOp = loadOp;
++		}
++	}
++	const render = encoder.beginRenderPass(descriptor);
+ 	bound.with(render).draw(3);
+ 	render.end();
+ 	return true;
+diff --git a/apps/noclip/viewer/src/render/core/post-uniforms.ts b/apps/noclip/viewer/src/render/core/post-uniforms.ts
+--- a/apps/noclip/viewer/src/render/core/post-uniforms.ts
++++ b/apps/noclip/viewer/src/render/core/post-uniforms.ts
+@@ -8,11 +8,15 @@
+ 
+ import type { Environment } from '../../environment/environment.ts';
+ import { rowWriter } from '../../gfx/buffers.ts';
+ import type { Camera } from '../../scene/camera.ts';
+ 
+ import { PostSlot } from './post-schema.ts';
+ import { type PostSettings, TONEMAPPERS } from './settings.ts';
+ 
++/** Bloom radiance and threshold subtraction are both scaled by its intensity. */
++export const bloomContributes = (on: boolean, bloom: Environment['post']['bloom']): boolean =>
++	on && (bloom?.intensity ?? 0) !== 0;
++
+ /**
+  * writes the lanes that change only with the environment: the sun, atmosphere, fogs, bloom, AO shape,
+  * vignette, cloud layer and grading. the frame's lanes ({@link writeFrameUniforms}) are left as they are,
+@@ -150,7 +154,7 @@ export const writeFrameUniforms = (out: Float32Array, input: FrameUniformsInput)
+ 		settings.sky ? 1 : 0,
+ 		settings.heightFog && environment.heightFog.enabled ? 1 : 0,
+ 		settings.atmosphereFog ? 1 : 0,
+-		settings.bloom && bloom !== null ? 1 : 0,
++		bloomContributes(settings.bloom, bloom) ? 1 : 0,
+ 	]);
+ 	set(S.froxelSlices, input.froxels?.slices ?? [0, 0, 0, 0]);
+ 	set(S.froxelRange, [input.froxels?.start ?? 0, 0, 0, 0]);
+diff --git a/apps/noclip/viewer/src/render/post/post-process.ts b/apps/noclip/viewer/src/render/post/post-process.ts
+--- a/apps/noclip/viewer/src/render/post/post-process.ts
++++ b/apps/noclip/viewer/src/render/post/post-process.ts
+@@ -6,8 +6,9 @@ import type { Grading } from '../../environment/color-grading.ts';
+ import type { Environment } from '../../environment/environment.ts';
+ import type { LensFlareLook } from '../../environment/lens-flare-look.ts';
+ import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
+ import type { Camera } from '../../scene/camera.ts';
+ import type { StreamedTexture } from '../../streaming/texture-requests.ts';
++import { bloomContributes } from '../core/post-uniforms.ts';
+ import type { SceneTextures } from '../core/render-targets.ts';
+ import { type PostSettings, effectiveSettings, postExposure } from '../core/settings.ts';
+ 
+@@ -377,7 +378,7 @@ export class PostProcess {
+ 				environment.autoExposure,
+ 			);
+ 		}
+-		if (settings.bloom) {
++		if (bloomContributes(settings.bloom, environment.post.bloom)) {
+ 			this.#bloom.encode(encoder, { history: resolved, half: environment.post.bloom?.half ?? true });
+ 		}
+ 		this.#tonemap.encode(encoder, { swapchain, history: resolved, tonemap: settings.tonemapper });
+diff --git a/apps/noclip/viewer/src/render/post/screen-space-reflections.ts b/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
+--- a/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
++++ b/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
+@@ -52,6 +52,7 @@ interface Sized {
+ 	/** per pyramid: the temporal filter into its finest mip (reading the other's), its coarser mips, the resolve */
+ 	chains: [TgpuFullscreenPass[], TgpuFullscreenPass[]];
+ 	clear: GPUTextureView;
++	zeroed: boolean;
+ }
+ 
+ /** half render size reflections; resolve outputs radiance (rgb) and fade (a) for the composite */
+@@ -267,6 +268,7 @@ export class ScreenSpaceReflections {
+ 			march,
+ 			chains: [chain(0), chain(1)],
+ 			clear: output.createView(),
++			zeroed: false,
+ 		};
+ 		// `march.y`: the coarsest mip
+ 		this.#data[25] = mips - 1;
+@@ -288,16 +290,20 @@ export class ScreenSpaceReflections {
+ 		const sized = this.#ensureSized();
+ 		const { camera, look, enabled, previousScene } = input;
+ 		if (!enabled || look === null) {
+-			const pass = encoder.beginRenderPass({
+-				label: 'ssr off',
+-				colorAttachments: [
+-					{ view: sized.clear, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] },
+-				],
+-			});
+-			pass.end();
++			if (!sized.zeroed) {
++				const pass = encoder.beginRenderPass({
++					label: 'ssr off',
++					colorAttachments: [
++						{ view: sized.clear, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] },
++					],
++				});
++				pass.end();
++				sized.zeroed = true;
++			}
+ 			this.#camera.reset();
+ 			return;
+ 		}
++		sized.zeroed = false;
+ 		const f = this.#data;
+ 		this.#camera.write(f, camera, sized.width / sized.height);
+ 		f.set([look.onScreen, look.mirrorMul, look.mirrorAdd, 0], CAMERA_HISTORY_FLOATS);
