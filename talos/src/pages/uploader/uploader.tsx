@@ -14,6 +14,7 @@ import LikeIcon from '@/assets/images/UI/like.svg?react';
 import FlagIcon from '@/assets/images/UI/flag.svg?react';
 import RecallIcon from '@/assets/images/UI/recall.svg?react';
 import { UPLOAD_ACCEPT } from '@/services/ugc/imageUpload';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 import uploadStyles from '@/component/shared/ugc/imageUpload.module.scss';
 import useUGCPointImages, { isPublic } from '@/pages/uploader/useUGCPointImages';
 import useUGCUpload from '@/pages/uploader/useUGCUpload';
@@ -116,7 +117,7 @@ const Uploader = memo(({ point, pointName, active: activeDetail = true }: Props)
         upload: tUI('detail.viewer.uploadAno'),
     }), [tUI]);
     const detailActionBar = useMemo<ActionBarItem[]>(() => {
-        if (!active) return [];
+        if (isProductionReadOnly || !active) return [];
 
         const actions: ActionBarItem[] = [
             {
@@ -183,7 +184,7 @@ const Uploader = memo(({ point, pointName, active: activeDetail = true }: Props)
         handleClick();
     }, [handleClick, interactive]);
 
-    if (!show) return null;
+    if (!show || (isProductionReadOnly && !active)) return null;
 
     return (
         <>
@@ -229,10 +230,10 @@ const Uploader = memo(({ point, pointName, active: activeDetail = true }: Props)
                                         onPointerLeave={handleCarouselLayerPointerLeave}
                                     />
                                 )}
-                                <ActionBar
+                                {!isProductionReadOnly && <ActionBar
                                     className={styles.previewActionBar}
                                     items={detailActionBar}
-                                />
+                                />}
                                 {state === 'pending' && (
                                     <div className={styles.noImage}>
                                         {tUI('detail.uploadPending')}
@@ -262,13 +263,13 @@ const Uploader = memo(({ point, pointName, active: activeDetail = true }: Props)
                     </div>
                 )}
             </div>
-            <input
+            {!isProductionReadOnly && <input
                 ref={inputRef}
                 className={styles.imageInput}
                 type="file"
                 accept={UPLOAD_ACCEPT}
                 onChange={(event) => void upload(event)}
-            />
+            />}
             {error && (
                 <div className={uploadStyles.uploadHint} role="alert">{error}</div>
             )}

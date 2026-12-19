@@ -315,6 +315,7 @@ export default defineConfig({
     ],
     base: assetsHost,
     define: {
+        'import.meta.env.VITE_ORG_BETA': JSON.stringify(isProd && buildTarget === 'r2' && deployChannel === 'beta' ? '1' : '0'),
         __ASSETS_HOST: JSON.stringify(assetsHost),
         ...await mapDefines(__dirname, isProd, catalog),
         'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),

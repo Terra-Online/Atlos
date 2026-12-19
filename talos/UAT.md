@@ -36,12 +36,20 @@ pnpm exec vitest run src/services/http/authRuntime.spec.ts src/services/progress
 
 检查 `dist/uat/.atlos-build.json` 的 `org/beta`、`sourceOnly: false`、四个应用和 Beta CDN 前缀。对照本轮资产，分层清单目录为 `layer/regions/170257f52d107aac`，白模目录为 `layer/dial/2c01b3d0c00f4fa4`。确认主站和用户中心的认证请求都指向 `https://oem-backend-uatenv.cirisus.workers.dev`。预检只校验本地文件和配置，不能证明远端登录成功。
 
-## 3. 下一步联调
+## 3. 在 Beta 切换后端
 
-在已授权的 UAT 环境使用测试账号。开发快捷登录仅在 `pnpm dev` 下可见，默认请求本机 8787 端口。Beta 构建走正常登录。先检查请求目标，再进行账号写入测试。
+只有 `https://beta.opendfieldmap.org` 提供切换。默认使用 UAT；确认切换后当前标签页刷新，站内跳转和刷新保留选择。环境标识会一直显示。标签页之间不会同步切换。无法写入会话存储时保留原环境。两种环境的本地进度和缓存分开，切换不会迁移数据。
+
+PROD 兼容模式只允许匿名查看点位公开评论、公开图片和全局收集统计。登录、个人资料、绑定、实时连接、同步、上传和互动不可用。浏览器只向 Beta 同源 `/beta-api/` 发起这些查询；Cloudflare Access 登录只用于访问 Beta，不会作为生产账号登录。无法读取时不会回退到直连生产 API。返回 UAT 再做已授权的账号联调。
+
+发布 Beta 时保留 `talos/functions/` 和打包生成的 `_routes.json`，通过完整 ORG Beta 发布流程一起更新资源和 Pages。确认 `oem-root-uatenv` 的 `beta` 分支和 Beta 域名的 Access 策略覆盖 `/beta-api/*`。不要单独上传静态目录，不要修改正式站点或后端。
+
+## 4. 下一步联调
+
+在已授权的 UAT 环境使用测试账号。开发快捷登录仅在 `pnpm dev` 下可见，默认请求本机 8787 端口。Beta 的 UAT 模式走正常登录。先检查请求目标，再进行账号写入测试。
 
 - 两个独立会话登录同一测试账号。标记、撤销、重做后刷新另一端核对进度，确认无变化时不重复写入。
 - 验证离线重试和双端修改冲突。退出并切换账号后，旧请求不得把进度写入新会话。导入记录后核对撤销历史已清空。
 - 回报两边的提交、预检结果、失败步骤及脱敏后的请求目标和状态码。没有可用后端或账号时将联调列为待验证。不要把凭证和私有资产提交到 Atlos。
 
-本轮只做构建和验收。发布、部署、切换流量需要另行授权。
+构建和预检不代表获得发布、部署或切换流量的授权。

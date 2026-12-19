@@ -1,6 +1,7 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import { useAuthStore } from '@/store/auth';
 import { getTargetLang } from '@/lib/i18n/lang';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 import type { UGCComment, UGCCommentNode } from '@/services/ugc/client';
 import { flatList, isVisible } from '@/pages/detail/comment/commentsTree';
 import {
@@ -166,7 +167,7 @@ export const useAutoTrans = ({
     const requestRef = useRef('');
 
     useEffect(() => {
-        if (!enabled || !scopeKey) return;
+        if (isProductionReadOnly || !enabled || !scopeKey) return;
 
         const request = getAutoTransRequest(locale);
         if (!request) return;

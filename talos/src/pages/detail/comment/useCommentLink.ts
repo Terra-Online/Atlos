@@ -1,5 +1,6 @@
 import { useEffect, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { useMarkerStore } from '@/store/marker';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 import { getUGCCommentById, type UGCCommentNode } from '@/services/ugc/client';
 import { flatList, isVisible } from '@/pages/detail/comment/commentsTree';
 import { mergeCommentContext } from '@/pages/detail/comment/commentContext';
@@ -54,6 +55,9 @@ export function useCommentLink({ markerId, active, loading, comments, setComment
                 finish();
                 setHighlightedId(request.commentId);
             });
+        } else if (isProductionReadOnly) {
+            // The public feed is the only available comment context.
+            finish();
         } else {
             void getUGCCommentById(markerId, request.commentId).then(context => {
                 if (!isCurrent()) return;

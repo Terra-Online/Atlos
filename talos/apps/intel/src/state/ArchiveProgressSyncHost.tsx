@@ -3,6 +3,7 @@ import SyncConflictModal, { type SyncConflictChoice } from '@main/component/shar
 import { addProgressSyncRequestHandler } from '@main/component/shared/sync/progressSyncController';
 import { useAuthStore } from '@main/store/auth';
 import { useUserRecordStore } from '@main/store/userRecord';
+import { backendKey } from '@main/services/http/backendEnvironment';
 import {
   fetchCloudArchiveProgress,
   ProgressSyncError,
@@ -22,7 +23,7 @@ import {
 } from './archiveProgress';
 
 const AUTO_SYNC_DELAY_MS = 1_500;
-const PENDING_MUTATION_STORAGE_PREFIX = 'talos-archive-progress-pending-mutation:';
+const PENDING_MUTATION_STORAGE_PREFIX = backendKey('talos-archive-progress-pending-mutation:');
 
 type SyncReason = 'startup' | 'auto' | 'manual' | 'visibility' | 'online' | 'conflict';
 type ArchiveProgressBase = Pick<CloudArchiveProgress, 'revision' | 'archiveIndexHash' | 'archiveIds'>;

@@ -131,6 +131,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       ],
     },
     define: {
+      'import.meta.env.VITE_ORG_BETA': JSON.stringify(building && target === 'r2' && channel === 'beta' ? '1' : '0'),
       __INTEL_DEPLOY_CHANNEL__: JSON.stringify(channel),
     },
     server: {

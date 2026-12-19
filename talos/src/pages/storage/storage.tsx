@@ -5,6 +5,7 @@ import parse from 'html-react-parser';
 import TreeMap from '@/pages/storage/treeMap/treeMap';
 import { SquareButton } from '@/component/button/button';
 import { clearAllStorage, clearStorageItem } from '@/services/storageInspector';
+import { backendKey } from '@/services/http/backendEnvironment';
 import { exportMarkerData, importMarkerData, markerFileAccept } from '@/services/markerDataTransfer';
 import { useDevice } from '@/platform/device';
 import { useUserRecordStore } from '@/store/userRecord';
@@ -46,8 +47,8 @@ export const StorageSection: React.FC = () => {
   }, []);
 
   const handleClearMarkersAndFilters = useCallback(async () => {
-    await clearStorageItem(['LocalStorage', 'marker-filter']);
-    await clearStorageItem(['LocalStorage', 'points-storage']);
+    await clearStorageItem(['LocalStorage', backendKey('marker-filter')]);
+    await clearStorageItem(['LocalStorage', backendKey('points-storage')]);
     if (typeof window !== 'undefined') {
       window.location.reload();
       return;

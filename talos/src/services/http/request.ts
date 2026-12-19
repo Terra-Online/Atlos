@@ -1,4 +1,5 @@
 import { requestSessionRevalidation } from '@/services/auth/sessionEvents';
+import { backendFetch } from './backendFetch';
 
 export class HttpRequestError extends Error {
     readonly status: number;
@@ -26,7 +27,7 @@ export const requestJson = async <T,>(
         headers.set('content-type', 'application/json');
     }
 
-    const response = await fetch(`${baseUrl}${path}`, {
+    const response = await backendFetch(`${baseUrl}${path}`, {
         ...init,
         credentials: init.credentials ?? 'include',
         headers,

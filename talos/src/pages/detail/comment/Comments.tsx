@@ -9,6 +9,7 @@ import styles from '@/pages/detail/comment/comments.module.scss';
 import CommentPlaceholder from './CommentPlaceholder';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
 import { useAuthStore } from '@/store/auth';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 import { useLocale, useTranslateUI } from '@/locale';
 import { formatRelativeTime, parseTimestamp } from '@/lib/format/time';
 import { docsLink, linkTpl } from '@/lib/i18n/docsLink';
@@ -201,6 +202,16 @@ const CommentItem = memo(({
     const translationVisible = isTransShown(comment);
     const { copyPointShareUrl, copiedPopupVisible } = usePointShareLink(point, { content: { kind: 'comment', id: comment.id } });
     const actions = useMemo<ActionBarItem[]>(() => {
+        const share: ActionBarItem = {
+            id: 'share',
+            label: copiedPopupVisible ? tUI('common.copied') : tUI('detail.comments.copyLink'),
+            icon: <ShareIcon />,
+            tooltipVisible: copiedPopupVisible ? true : undefined,
+            disabled: !canInteract || !canModerate || comment.id.startsWith('local-comment:'),
+            onClick: () => void copyPointShareUrl(),
+        };
+        if (isProductionReadOnly) return [share];
+
         const items: ActionBarItem[] = [
             {
                 id: 'translate',
@@ -272,14 +283,7 @@ const CommentItem = memo(({
             onClick: () => onReply(comment),
         });
 
-        items.push({
-            id: 'share',
-            label: copiedPopupVisible ? tUI('common.copied') : tUI('detail.comments.copyLink'),
-            icon: <ShareIcon />,
-            tooltipVisible: copiedPopupVisible ? true : undefined,
-            disabled: !canInteract || !canModerate || comment.id.startsWith('local-comment:'),
-            onClick: () => void copyPointShareUrl(),
-        });
+        items.push(share);
 
         return items;
     }, [
@@ -841,7 +845,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                 ></div>
                 <div className={styles.commentRule}>{footerText}</div>
             </div>
-            <AdaptiveLinearBlur
+            {!isProductionReadOnly && <AdaptiveLinearBlur
                 targetRef={commentListRef}
                 visible={blurVisible}
                 side="bottom"
@@ -850,8 +854,8 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                 className={classNames(styles.commentBottomBlur, {
                     [styles.commentBottomBlurVisible]: blurVisible,
                 })}
-            />
-            <CommentComposer
+            />}
+            {!isProductionReadOnly && <CommentComposer
                 ref={inputBarRef}
                 className={styles.commentInputBar}
                 active={active}
@@ -927,7 +931,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                         )}
                     </div>
                 )}
-            />
+            />}
         </section>
     );
 };

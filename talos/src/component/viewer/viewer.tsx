@@ -14,6 +14,7 @@ import RecallIcon from '@/assets/images/UI/recall.svg?react';
 import { useCarousel } from '@/component/carousel/useCarousel';
 import type { UGCImage } from '@/services/ugc/client';
 import ActionBar, { type ActionBarItem } from '@/component/actionBar/ActionBar';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 
 const emptyImages: UGCImage[] = [];
 const getImageKey = (image: UGCImage) => image.id;
@@ -181,7 +182,7 @@ const Viewer: React.FC<ViewerProps> = ({
                     style={{ '--bg': `url(${currentImageUrl})` } as React.CSSProperties}
                 >
                     {!imageLoaded && <div className={styles.viewerSkeleton} aria-hidden="true" />}
-                    <ActionBar className={styles.viewerActionBar} items={viewerActionBar} />
+                    {!isProductionReadOnly && <ActionBar className={styles.viewerActionBar} items={viewerActionBar} />}
                     <img
                         decoding="async"
                         src={currentImageUrl}
@@ -223,7 +224,7 @@ const Viewer: React.FC<ViewerProps> = ({
                         </div>
                     </div>
                     <div className={styles.viewerActions}>
-                        {!ownerActionsOnly && (
+                        {!isProductionReadOnly && !ownerActionsOnly && (
                             <>
                                 <PopoverTooltip content={tUI('detail.viewer.upvote')} placement="top" gap={4}>
                                     <button
@@ -242,7 +243,7 @@ const Viewer: React.FC<ViewerProps> = ({
                                 <span className={styles.viewerActionDivider} aria-hidden="true"></span>
                             </>
                         )}
-                        {!ownerActionsOnly && canFlag && (
+                        {!isProductionReadOnly && !ownerActionsOnly && canFlag && (
                             <PopoverTooltip key={`flag:${currentFlagged ? 'on' : 'off'}`} content={flagLabel} placement="top" gap={4}>
                                 <button
                                     type="button"
@@ -275,7 +276,7 @@ const Viewer: React.FC<ViewerProps> = ({
                                 </button>
                             </PopoverTooltip>
                         )}
-                        {canDelete && (
+                        {!isProductionReadOnly && canDelete && (
                             <>
                                 {!ownerActionsOnly && <span className={styles.viewerActionDivider} aria-hidden="true"></span>}
                                 <PopoverTooltip

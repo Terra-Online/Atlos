@@ -27,6 +27,7 @@ import { DEFAULT_REGION } from '@/data/map';
 import { useAppViewport, useDevice } from '@/platform/device';
 import useRegion from '@/store/region';
 import { GuideTasks } from './tasks';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 
 interface UserGuideProps {
     map?: L.Map;
@@ -120,7 +121,10 @@ const UserGuide = ({ map, visible = true, onReady, keepRegion = false, initialMo
     // Welcome and closed Help never need a demonstration point from another region.
     const desktopSteps = useDesktopGuideSteps(map, visible && isUserGuideOpen && !showIntro && !isMobile);
     const mobileSteps = useMobileGuideSteps(map);
-    const steps = isMobile ? mobileSteps : desktopSteps;
+    const deviceSteps = isMobile ? mobileSteps : desktopSteps;
+    const steps = useMemo(() => isProductionReadOnly
+        ? deviceSteps.filter((step) => !/_(auth|notification|locator-button)$/.test(step.id))
+        : deviceSteps, [deviceSteps]);
     // The first entry is a lightweight first-time hint. Detailed guidance starts
     // at the second entry after the user opens the help control.
     const introStep = steps[0];

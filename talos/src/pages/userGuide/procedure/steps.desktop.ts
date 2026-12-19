@@ -15,6 +15,7 @@ import { previewGuideProgress } from '@/store/guideProgress';
 import useRegion from '@/store/region';
 import { findFirstMarkerByType, MARKER_TYPE_TREE, type IMarkerData, type IMarkerType } from '@/data/marker';
 import { DEFAULT_REGION } from '@/data/map';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 
 import type { GuideStep } from '../tasks';
 export type { GuideStep } from '../tasks';
@@ -312,6 +313,8 @@ export const useDesktopGuideSteps = (map?: L.Map, prepareTarget = true) => {
             disableBeacon: true,
             onNext: () => {
                 setForceLayerSubOpen(false);
+                // The locator step normally opens the example point, but is absent in read-only mode.
+                if (isProductionReadOnly && targetPoint) setCurrentActivePoint(targetPoint);
             },
         },
         {

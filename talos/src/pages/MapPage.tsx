@@ -20,6 +20,7 @@ import { useKeyboardShortcuts } from '@/pages/settings/useShortcuts';
 import { useLocator } from '@/pages/map/useLocator';
 import { useHeatmap } from '@/pages/heatmap/useHeatmap';
 import { noScenes, type Scene } from '@/services/heatmap/scenes';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 import { useIsUserGuideOpen } from '@/store/uiPrefs';
 import { useHasPendingWelcomeGuide } from '@/store/userGuide';
 import { useLocatorStore } from '@/store/locator';
@@ -329,9 +330,11 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
             {uiVisible && (
                 <>
                     <DomainBanner />
-                    <LocatorBanner />
-                    {locatorAuthOpen && <LocationAuth />}
-                    <EndfieldBindingHost />
+                    {!isProductionReadOnly && <>
+                        <LocatorBanner />
+                        {locatorAuthOpen && <LocationAuth />}
+                        <EndfieldBindingHost />
+                    </>}
                 </>
             )}
             <div className='app theme-transition-scope' data-map-renderer={isLayers ? 'layers' : 'map'}
@@ -378,7 +381,7 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
                     onSelectView={selectView}
                     onPrepareLayers={prepareLayers}
                     zoom={isLayers ? layerChrome?.zoom : undefined}
-                    heatmapControls={HEATMAP_VIEWER_ENABLED ? { enabled: showHeatmap, onToggle: setShowHeatmap, heatmap } : undefined}
+                    heatmapControls={HEATMAP_VIEWER_ENABLED && !isProductionReadOnly ? { enabled: showHeatmap, onToggle: setShowHeatmap, heatmap } : undefined}
                 />
                 {/* Sidebar layer - floats over the map */}
                 {!compactLayers && <SideBar

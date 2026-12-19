@@ -7,8 +7,14 @@ import type { IMarkerData } from '@/data/marker';
 import type { UGCComment, UGCCommentSubmission } from '@/services/ugc/client';
 import { installPopover, installResizeObserver } from '../../../../test-support/browser';
 import { deferred } from '../../../../test-support/pages';
+import type * as BackendEnvironment from '@/services/http/backendEnvironment';
 
 const api = vi.hoisted(() => ({ t: (key: string) => key, list: vi.fn(), submit: vi.fn(), edit: vi.fn(), vote: vi.fn(), flag: vi.fn(), auth: vi.fn() }));
+const mode = vi.hoisted(() => ({ readOnly: false }));
+vi.mock('@/services/http/backendEnvironment', async (original) => ({
+    ...await original<typeof BackendEnvironment>(),
+    get isProductionReadOnly() { return mode.readOnly; },
+}));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useLocale: () => 'en-US', getProjectLangNameKey: () => '' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update: () => {}, stop: () => {} }) }));
@@ -26,6 +32,7 @@ let popover: ReturnType<typeof installPopover>;
 const point = (): IMarkerData => ({ id: `comment-ui-${++serial}`, type: 'crate_ii', subregId: 'VL_1', pos: [0, 0], x: 0, y: 0, z: 0, tier: 0 });
 const comment = (markerId: string, own = false): UGCComment => ({ type: 'comment', id: `comment-${markerId}`, markerId, snapshotId: 'original-snapshot', content: 'Original comment', parentId: null, depth: 0, replies: [], score: 2, replyCount: 0, viewerVote: 0, status: 'active', createdAt: '2026-10-27T00:00:00Z', author: { publicUid: own ? 'a' : 'other', nickname: own ? 'A' : 'Other' } });
 beforeEach(() => {
+    mode.readOnly = false;
     vi.clearAllMocks(); installResizeObserver(); useAuthStore.setState({ sessionUser: { uid: 'a', nickname: 'A' } }); useMarkerStore.setState({ commentOpenRequest: null }); api.list.mockResolvedValue([]); api.vote.mockRejectedValue(new Error('offline')); api.flag.mockResolvedValue({ flagged: true });
     popover = installPopover();
     Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: () => {} });
@@ -48,6 +55,18 @@ const type = async (text: string) => {
     await waitFor(() => expect(editor.textContent).toBe(text));
     return editor;
 };
+
+it('keeps public comments and share links but removes the composer, voting, translation and replies in read-only mode', async () => {
+    mode.readOnly = true;
+    useAuthStore.setState({ sessionUser: null });
+    const marker = point();
+    api.list.mockResolvedValue([comment(marker.id)]);
+    render(<Comments point={marker} pointName="Crate" />);
+    await screen.findByText('Original comment');
+    expect(screen.getByRole('button', { name: 'detail.comments.copyLink' })).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: /upvote|downvote|reply|flag|translate/ })).toBeNull();
+});
 
 it('requires authentication for submission, then shows optimistic content and removes it with an actionable failure', async () => {
     useAuthStore.setState({ sessionUser: null }); const marker = point(); render(<Comments point={marker} pointName="Crate" />); await type('Hello map');

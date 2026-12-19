@@ -201,6 +201,7 @@ const writePagesConfigFiles = async (legacyRegionBase, pages) => {
       '/layer/',
       '/layer/index.html',
       '/r/*',
+      ...(channel === 'beta' ? ['/beta-api/*'] : []),
     ],
     exclude: [],
   });

@@ -1,11 +1,12 @@
 import md5 from 'blueimp-md5';
+import { backendKey } from '@/services/http/backendEnvironment';
 import {
     transUGCComments,
     type UGCComment,
     type UGCCommentTrans,
 } from '@/services/ugc/client';
 
-const ATTEMPT_STORAGE_KEY = 'oem:comment-translation-attempts:v1';
+const ATTEMPT_STORAGE_KEY = backendKey('oem:comment-translation-attempts:v1');
 const MAX_ATTEMPTED_KEYS = 2_000;
 const MAX_BATCH_SIZE = 100;
 const TRANSLATION_CACHE_MISS = 'TRANSLATION_CACHE_MISS';

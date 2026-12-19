@@ -32,6 +32,7 @@ import { Shortcut } from '@/component/shortcut';
 import { modKey } from '@/platform/shortcuts';
 import { openOemAccountModal } from '@/component/shared/account/authEvents';
 import { useAuthStore } from '@/store/auth';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 import {
     type NotificationUnreadCounts,
 } from '@/services/notifications/client';
@@ -209,14 +210,14 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
             {(visible || showVisibilityControl) && (
                 <div className={styles.headbarHost}>
                     <HeadBar compact={!visible}>
-                        <HeadItem
+                        {!isProductionReadOnly && <HeadItem
                             icon={LoginIcon}
                             iconScale={0.85}
                             onClick={openOemAccountModal}
                             tooltip={t(sessionUser ? 'headbar.profile' : 'headbar.auth')}
                             disabled={fullModalActionsDisabled}
                             guideKey='auth'
-                        />
+                        />}
                         <HeadItem
                             icon={hideUI}
                             onClick={handleHideUI}
@@ -224,13 +225,13 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                             ariaLabel={`${t('headbar.hideUI')} (${modKey()}+H)`}
                             guideKey='hide-ui'
                         />
-                        <HeadItem
+                        {!isProductionReadOnly && <HeadItem
                             icon={NotificationIcon}
                             onClick={handleNotification}
                             tooltip={t('headbar.notification')}
                             badge={notificationUnread.total > 0}
                             guideKey='notify'
-                        />
+                        />}
                         <HeadItem
                             icon={Darkmode}
                             onClick={handleDarkMode}
@@ -293,7 +294,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                             <RegionContainer isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} />
                             <LayerSwitch isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
                         </>}
-                        <LocatorButton variant="desktop" isSidebarOpen={layoutSidebarOpen} />
+                        {!isProductionReadOnly && <LocatorButton variant="desktop" isSidebarOpen={layoutSidebarOpen} />}
                         {heatmapControls && <HeatmapControls visible={visible} {...heatmapControls} />}
                     </div>
                 )}
@@ -307,7 +308,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                         {heatmapControls && <HeatmapControls visible={visible} mobile {...heatmapControls} />}
                     </div>
                 )}
-                {mobileLayout && <LocatorButton variant="mobile" />}
+                {!isProductionReadOnly && mobileLayout && <LocatorButton variant="mobile" />}
 
                 {/* Filter List: hide on mobile (rendered inside SideBarMobile) */}
                 {!mobileLayout && <FilterListDesktop isSidebarOpen={isSidebarOpen} />}
@@ -325,12 +326,12 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
             />
 
             {/* Notification Modal */}
-            <NotifyModal
+            {!isProductionReadOnly && <NotifyModal
                 open={notifyOpen}
                 onClose={() => setNotifyOpen(false)}
                 onChange={(o) => setNotifyOpen(o)}
                 onUnreadChange={setNotificationUnread}
-            />
+            />}
 
             {/* Settings Modal */}
             <SettingsModal

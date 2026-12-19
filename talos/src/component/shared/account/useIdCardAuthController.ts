@@ -22,8 +22,10 @@ import { OEM_ACCOUNT_OPEN_EVENT, OEM_AUTH_OPEN_EVENT, type OemAuthOpenDetail } f
 import { useAuthStore } from '@/store/auth';
 import { getCachedSession } from '@/services/cache/backend';
 import { pauseSessionRefresh, refreshSessionUser, startSessionRefresh } from '@/services/auth/sessionLifecycle';
+import { backendKey } from '@/services/http/backendEnvironment';
+import { stripAuthCallback } from './authCallback';
 
-const ONCELOGIN = 'onceLogin';
+const ONCELOGIN = backendKey('onceLogin');
 const WIPE_MS = 3333;
 
 const waitForPrtsWipeCycle = async (signal: AbortSignal) => {
@@ -95,13 +97,7 @@ const buildOAuthCallbackUrl = (): string => {
   if (callbackUrl.pathname.endsWith('/intel')) {
     callbackUrl.pathname = `${callbackUrl.pathname}/`;
   }
-  callbackUrl.searchParams.delete('auth_code');
-  callbackUrl.searchParams.delete('error');
-  callbackUrl.searchParams.delete('error_description');
-  callbackUrl.searchParams.delete('state');
-  callbackUrl.searchParams.delete('code');
-  callbackUrl.searchParams.delete('token');
-  callbackUrl.searchParams.delete('email');
+  stripAuthCallback(callbackUrl);
   return callbackUrl.toString();
 };
 

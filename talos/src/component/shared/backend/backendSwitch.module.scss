@@ -1,0 +1,164 @@
+@use '@/styles/palette.scss' as *;
+@use '@/styles/size.scss' as *;
+
+:root, :root[data-theme='light'] {
+    --backend-bg: #{$white-1};
+    --backend-ink: #{$black-1};
+    --backend-panel: #{$white-1};
+    --backend-action: #{$primary-accent-4};
+    --backend-action-ink: #{$black-1};
+    --backend-tag: #{$secondary-accent-3};
+    --backend-tag-ink: #{$white-0};
+    --backend-shadow: 0 2px 6px #{rgba($black-0, 0.32)};
+}
+
+:root[data-theme='dark'] {
+    --backend-bg: #{$black-1};
+    --backend-ink: #{$white-1};
+    --backend-panel: #{$grey-1};
+    --backend-action: #{$primary-accent-4};
+    --backend-action-ink: #{$black-1};
+    --backend-tag: #{$secondary-accent-1};
+    --backend-tag-ink: #{$black-0};
+    --backend-shadow: 0 2px 6px #{rgba($black-0, 0.6)};
+}
+
+.flag, .body, .hub {
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    color: var(--backend-ink);
+    line-height: 1.5;
+}
+
+.flag, .confirm, .cancel {
+    border: 0;
+    border-radius: 4px;
+    box-shadow: var(--backend-shadow);
+    cursor: pointer;
+    font-weight: 700;
+
+    &:focus-visible, &:enabled:hover {
+        outline: 2px solid currentcolor;
+        outline-offset: 2px;
+    }
+}
+
+.flag {
+    position: fixed;
+    z-index: 990;
+    inset-block-start: max(1rem, env(safe-area-inset-top));
+    inset-inline-start: max(1rem, env(safe-area-inset-left));
+    display: inline-flex;
+    align-items: stretch;
+    gap: 0.5rem;
+    padding: 0 0.625rem 0 0;
+    background: var(--backend-bg);
+    font-size: 0.8125rem;
+    line-height: 2rem;
+    white-space: nowrap;
+
+    span {
+        padding: 0 0.5rem;
+        color: var(--backend-tag-ink);
+        background: var(--backend-tag);
+        border-radius: 4px 0 0 4px;
+    }
+
+    &[data-readonly='true'] {
+        color: var(--backend-action-ink);
+        background: var(--backend-action);
+
+        span {
+            background: var(--backend-action-ink);
+            color: var(--backend-action);
+        }
+    }
+
+    &:disabled { cursor: default; }
+
+    &[data-surface='map'] {
+        inset-inline-start: auto;
+        inset-inline-end: max(1rem, env(safe-area-inset-right));
+        inset-block-start: calc(max(1rem, env(safe-area-inset-top)) + 64px);
+
+        @media (width <= $mobile-bp) {
+            // Between the locator and the tool button, below the scope indicator.
+            inset-inline: 0;
+            margin-inline: auto;
+            width: max-content;
+            inset-block-start: calc(2.625rem + env(safe-area-inset-top));
+        }
+    }
+
+    &[data-surface='intel'] {
+        inset-inline-start: auto;
+        inset-inline-end: calc(max(1rem, env(safe-area-inset-right)) + 9rem);
+        inset-block-start: calc(max(1rem, env(safe-area-inset-top)) + 0.75rem);
+
+        @media (width <= $mobile-bp) {
+            inset-inline-start: max(0.75rem, env(safe-area-inset-left));
+            inset-inline-end: auto;
+        }
+    }
+}
+
+// Keep the scrolling Intel grid below the fixed controls.
+[data-app='intel'] :global(.intelMain) {
+    inset-block-start: calc(max(1rem, env(safe-area-inset-top)) + 3.5rem);
+}
+
+.body, .hub section {
+    background: var(--backend-panel);
+    border-inline-start: 4px solid var(--backend-action);
+    padding: 1rem;
+    font-size: 0.9375rem;
+
+    p + p { margin-top: 0.5rem; }
+    [role='alert'] { font-weight: 700; }
+}
+
+.actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+
+.confirm, .cancel {
+    padding: 0.625rem 1rem;
+    font-family: inherit;
+    font-size: inherit;
+    color: var(--backend-ink);
+    background: var(--backend-bg);
+}
+
+.confirm {
+    background: var(--backend-action);
+    color: var(--backend-action-ink);
+}
+
+.hub {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 5rem 1rem 1rem;
+    overflow: auto;
+
+    section {
+        max-width: 24rem;
+        box-shadow: var(--backend-shadow);
+    }
+
+    h1 {
+        margin: 0;
+        font-size: 1.25rem;
+    }
+
+    p { margin: 0.5rem 0 1.25rem; }
+
+    a {
+        margin-inline-start: 1rem;
+        color: inherit;
+    }
+}

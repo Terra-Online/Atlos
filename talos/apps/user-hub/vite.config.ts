@@ -106,6 +106,7 @@ export default defineConfig(async ({ command }) => {
             ],
         },
         define: {
+            'import.meta.env.VITE_ORG_BETA': JSON.stringify(command === 'build' && target === 'r2' && getDeployChannel() === 'beta' ? '1' : '0'),
             // Shared comment rendering must use the main site's resource prefix.
             __ASSETS_HOST: JSON.stringify(assetsHost),
             ...(command === 'build'

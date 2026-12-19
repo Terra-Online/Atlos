@@ -22,6 +22,7 @@ import {
 } from '@intel/data/importContract';
 import { getCollectedIds, useIntelCollection } from '@intel/state/collection';
 import ArchiveProgressSyncHost from '@intel/state/ArchiveProgressSyncHost';
+import { isProductionReadOnly } from '@main/services/http/backendEnvironment';
 import VirtualIntelCard from '@intel/components/intelCard/virtualIntelCard';
 import CategoryFilter from '@intel/components/categoryFilter/categoryFilter';
 import BoxSelection from '@intel/components/boxSelection/boxSelection';
@@ -518,7 +519,7 @@ function App() {
         onClose={() => setImportStatus('none')}
         schema={bannerSchema}
       />
-      <ArchiveProgressSyncHost />
+      {!isProductionReadOnly && <ArchiveProgressSyncHost />}
       <SideBarFrame
         lockedOpen
         fixedWidth={sidebarWidth}

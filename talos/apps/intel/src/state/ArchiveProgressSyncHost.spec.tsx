@@ -47,6 +47,30 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); localStorage.clear(); useAuthStore.setState({ sessionUser: null }); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
+it('does not replay or delete another environment’s archive queue for the same account', async () => {
+    const key = 'talos-archive-progress-pending-mutation:u1';
+    const old = JSON.stringify({ uid: 'u1', archiveIds: ['nar_auto'], payload: {
+        clientMutationId: 'other', archiveIndexHash: 'index', setArchiveIds: ['nar_auto'], clearArchiveIds: [],
+    } });
+    for (const prefix of ['', 'atlos:beta:prod:']) localStorage.setItem(prefix + key, old);
+    // Recreate module-level storage keys as they are initialized on a beta page load.
+    vi.stubEnv('VITE_ORG_BETA', '1');
+    vi.resetModules();
+    try {
+        const { default: BetaArchiveHost } = await import('./ArchiveProgressSyncHost');
+        const { useAuthStore: betaAuth } = await import('@main/store/auth');
+        betaAuth.getState().setSessionUser({ uid: 'u1', nickname: 'Reader' });
+        await settle(() => { render(<BetaArchiveHost />); });
+        expect(api.fetch).toHaveBeenCalledOnce();
+        expect(api.sync).not.toHaveBeenCalled();
+        expect(localStorage.getItem(key)).toBe(old);
+        expect(localStorage.getItem(`atlos:beta:prod:${key}`)).toBe(old);
+    } finally {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+    }
+});
+
 it('skips anonymous/offline startup and never sends map points to archive progress', async () => {
     useAuthStore.setState({ sessionUser: null });
     const view = render(<ArchiveProgressSyncHost />);

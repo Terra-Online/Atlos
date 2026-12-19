@@ -1,4 +1,5 @@
 import { getAuthBase } from '@/services/http/authRuntime';
+import { backendFetch } from '@/services/http/backendFetch';
 import type { UGCImage } from '@/services/ugc/client';
 
 export type { UGCImage } from '@/services/ugc/client';
@@ -26,7 +27,7 @@ export const listRecordToolUGCImages = async (markerId: string): Promise<UGCImag
     const cached = peekRecordToolUGCImages(normalizedId);
     if (cached) return cached;
 
-    const response = await fetch(
+    const response = await backendFetch(
         `${UGC_API_BASE}/images?markerIds=${encodeURIComponent(normalizedId)}&limit=1&scope=prod&publicOnly=1&demoLocal=1`,
         { credentials: 'omit' },
     );

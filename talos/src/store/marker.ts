@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { backendKey } from '@/services/http/backendEnvironment';
 import { useDisplayedPointProgress } from './guideProgress';
 import useRegion from './region';
 import { useEffect, useMemo } from 'react';
@@ -206,7 +207,7 @@ export const useMarkerStore = create<IMarkerStore>()(
             },
         }),
         {
-            name: 'marker-filter',
+            name: backendKey('marker-filter'),
             partialize: (state) => ({ filter: state.filter, selectedPoints: state.selectedPoints }),
             merge: (persisted, current) => {
                 const saved = persisted as Partial<Pick<IMarkerStore, 'filter' | 'selectedPoints'>> | null;

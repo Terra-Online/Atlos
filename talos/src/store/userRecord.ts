@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { useUiPrefsStore } from './uiPrefs';
 import { createConditionalStorage } from '@/platform/storage';
+import { backendKey } from '@/services/http/backendEnvironment';
 
 interface IUserRecordStore {
     activePoints: string[];
@@ -9,8 +10,8 @@ interface IUserRecordStore {
     updatedAt: number;
 }
 
-const STORAGE_KEY = 'points-storage';
-const CHANNEL_NAME = 'atlos-intel-progress';
+const STORAGE_KEY = backendKey('points-storage');
+const CHANNEL_NAME = backendKey('atlos-intel-progress');
 const normalizeIds = (value: unknown): string[] | undefined => Array.isArray(value)
     && value.every((id: unknown) => typeof id === 'string' || typeof id === 'number' && Number.isFinite(id))
     ? value.map(String) : undefined;

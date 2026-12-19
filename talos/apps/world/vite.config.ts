@@ -48,6 +48,7 @@ export default defineConfig(async ({ command, mode }) => {
             dedupe: ['react', 'react-dom'],
         },
         define: {
+            'import.meta.env.VITE_ORG_BETA': JSON.stringify('0'),
             __ASSETS_HOST: JSON.stringify(assetsHost),
             __APP_VERSION__: JSON.stringify(env.BUILD_ASSET_VERSION || ''),
         },

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import SyncConflictModal, { type SyncConflictChoice } from '@/component/shared/sync/conflict';
 import { setProgressSyncRequestHandler } from '@/component/shared/sync/progressSyncController';
 import { useAuthStore } from '@/store/auth';
+import { backendKey } from '@/services/http/backendEnvironment';
 import { useProgressSyncStore, type CloudProgress, type ProgressConflictState } from '@/store/progressSync';
 import { useUserRecordStore } from '@/store/userRecord';
 import { replacePointProgressFromExternal } from '@/store/history';
@@ -25,7 +26,7 @@ import {
 
 const MAX_DIRTY_MS = 60_000;
 const COUNT_FLUSH_THRESHOLD = 10;
-const PENDING_MUTATION_STORAGE_PREFIX = 'talos-progress-pending-mutation:';
+const PENDING_MUTATION_STORAGE_PREFIX = backendKey('talos-progress-pending-mutation:');
 
 type SyncReason = 'startup' | 'auto' | 'manual' | 'visibility' | 'online' | 'conflict';
 type ProgressBase = Pick<CloudProgress, 'revision' | 'markerIndexHash' | 'pointIds' | 'retainedPointIds'>;

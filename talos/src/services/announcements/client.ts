@@ -1,9 +1,11 @@
 import { DOCS_LOCALES, docsLocale, type DocsLocale } from '@/lib/i18n/docsLink';
+import { isOrgBeta, isProductionReadOnly } from '@/services/http/backendEnvironment';
 
 const REMOTE_BASE = 'https://blog.opendfieldmap.org';
 const LOCAL_BASE = 'http://localhost:3000';
 
 export const getAnnouncementApiBase = (): string => {
+    if (isOrgBeta) return REMOTE_BASE;
     const envBase = (import.meta.env.VITE_ANNOUNCEMENT_API_BASE as string | undefined)?.trim().replace(/\/$/, '');
     if (envBase && (import.meta.env.DEV || envBase !== LOCAL_BASE)) return envBase;
 
@@ -264,6 +266,7 @@ const normalizeAnnouncementItem = (raw: unknown, apiBase: string): AnnouncementA
 };
 
 const getAnnouncementApiBases = (): string[] => {
+    if (isProductionReadOnly) return [];
     const preferred = getAnnouncementApiBase();
     if (preferred !== REMOTE_BASE) return [preferred, REMOTE_BASE];
     return import.meta.env.DEV ? [REMOTE_BASE, LOCAL_BASE] : [REMOTE_BASE];

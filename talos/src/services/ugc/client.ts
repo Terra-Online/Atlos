@@ -6,6 +6,9 @@ import { prepareClientUploadImage, validateUploadImage } from './imageUpload';
 import { ReadCache } from './readCache';
 export { UGCClientError } from './error';
 import { getAuthBase, getAuthHeaders } from '@/services/http/authRuntime';
+import { isProductionReadOnly, requireWritableBackend } from '@/services/http/backendEnvironment';
+import { backendFetch } from '@/services/http/backendFetch';
+import { publicImagePath, publicReadPrefix } from '@/services/http/publicReads';
 import { requestJson as requestHttpJson } from '@/services/http/request';
 import { MARKER_TYPE_DICT, type IMarkerData } from '@/data/marker';
 import { buildPointShareToken } from '@/services/routing/share';
@@ -96,7 +99,7 @@ export type UGCCommentContext = {
 export async function getUGCCommentById(markerId: string, commentId: string): Promise<UGCCommentContext> {
     const accountVersion = useAuthStore.getState().sessionVersion;
     const search = new URLSearchParams({ markerId });
-    const response = await fetch(
+    const response = await backendFetch(
         `${UGC_API_BASE}/comments/${encodeURIComponent(commentId)}?${search.toString()}`,
         { credentials: 'include', headers: getAuthHeaders() },
     );
@@ -217,7 +220,7 @@ const commentCacheFor = (publicOnly: boolean) => publicOnly ? publicCommentCache
 
 export const peekUGCComments = (markerId: string): UGCCommentNode[] | null => {
     syncCommentAccount();
-    return commentCacheFor(isVerifiedAnonymousSession()).get(markerId)?.comments ?? null;
+    return commentCacheFor(isProductionReadOnly || isVerifiedAnonymousSession()).get(markerId)?.comments ?? null;
 };
 
 export const peekUGCMyImages = (markerId: string): UGCSubmissionImage[] | null => {
@@ -252,6 +255,7 @@ export async function listUGCComments(markerId: string): Promise<UGCCommentNode[
 }
 
 export async function listUGCImagesByMarkerIds(markerIds: string[]): Promise<Record<string, UGCImage[]>> {
+    if (isProductionReadOnly) return listPublicUGCImagesByMarkerIds(markerIds);
     return listByMarkerIds(markerIds, peekUGCImages, queueImages);
 }
 
@@ -261,7 +265,7 @@ export async function listPublicUGCImagesByMarkerIds(markerIds: string[]): Promi
 
 export async function listUGCCommentsByMarkerIds(markerIds: string[]): Promise<Record<string, UGCCommentNode[]>> {
     const version = syncCommentAccount();
-    const publicOnly = isVerifiedAnonymousSession();
+    const publicOnly = isProductionReadOnly || isVerifiedAnonymousSession();
     const cache = commentCacheFor(publicOnly);
     const items = await listByMarkerIds(
         markerIds,
@@ -282,6 +286,7 @@ export type PointImageLists = { images?: UGCImage[]; myImages?: UGCSubmissionIma
 let pointImageAccount = { uid: '', pending: new Map<string, Promise<PointImageLists>>() };
 
 export function listUGCPointImages(markerId: string, userId?: string): Promise<PointImageLists> {
+    if (isProductionReadOnly) return listPublicUGCImages(markerId).then((images) => ({ images }));
     const uid = userId ?? '';
     if (pointImageAccount.uid !== uid) {
         imageCache.clear();
@@ -304,7 +309,7 @@ async function readPointImages(markerId: string, includeMine: boolean): Promise<
         const scope = import.meta.env.DEV ? 'test' : 'prod';
         const search = new URLSearchParams({ markerId, scope, limit: '6', view: 'detail' });
         if (includeMine) search.set('includeMine', '1');
-        const response = await fetch(`${UGC_API_BASE}/images?${search}`, includeMine
+        const response = await backendFetch(`${UGC_API_BASE}/images?${search}`, includeMine
             ? { credentials: 'include', headers: getAuthHeaders() }
             : { credentials: 'omit' });
         if (includeMine && (response.status === 401 || response.status === 403)) {
@@ -339,7 +344,7 @@ export async function getUGCImageById(markerId: string, imageId: string): Promis
         markerId,
         scope,
     });
-    const response = await fetch(
+    const response = await backendFetch(
         `${UGC_API_BASE}/images/${encodeURIComponent(imageId)}?${search.toString()}`,
         {
             credentials: 'include',
@@ -366,6 +371,7 @@ export async function uploadUGCImage(
     onProgress?: (progress: number) => void,
     onUploadSent?: () => void,
 ): Promise<UGCUploadSubmission> {
+    requireWritableBackend();
     validateUploadImage(file);
     const preparedFile = await prepareClientUploadImage(file, onProgress);
     const formData = new FormData();
@@ -511,7 +517,7 @@ async function deleteUGCSubmission(
     kind: 'comments' | 'images',
     id: string,
 ): Promise<{ authorDeletedAt: string }> {
-    const response = await fetch(
+    const response = await backendFetch(
         `${UGC_API_BASE}/${kind}/${encodeURIComponent(id)}`,
         {
             method: 'DELETE',
@@ -559,7 +565,7 @@ export async function transUGCComments(
 }
 
 async function updateUGCImageAction(imageId: string, action: string): Promise<UGCImageActionPatch> {
-    const response = await fetch(`${UGC_API_BASE}/images/${encodeURIComponent(imageId)}/${action}`, {
+    const response = await backendFetch(`${UGC_API_BASE}/images/${encodeURIComponent(imageId)}/${action}`, {
         method: 'POST',
         credentials: 'include',
         headers: getAuthHeaders(),
@@ -626,7 +632,7 @@ function isUGCUploadableCategory(value: unknown): value is UGCUploadableCategory
 // Queue scheduling is shared; permissions, normalization and cache policy remain
 // local to each resource. In particular, mine does not use public partial-result rules.
 async function fetchMarkerBatch(path: string, publicOnly: boolean): Promise<Response> {
-    const response = await fetch(`${UGC_API_BASE}${path}`, {
+    const response = await backendFetch(`${UGC_API_BASE}${path}`, {
         credentials: publicOnly ? 'omit' : 'include',
         ...(publicOnly ? {} : { headers: getAuthHeaders() }),
     });
@@ -660,7 +666,7 @@ let queueComments = createCommentQueue(commentAccountVersion, false);
 let queuePublicComments = createCommentQueue(commentAccountVersion, true);
 
 function assertCommentSession(version: number, publicOnly: boolean): void {
-    if (useAuthStore.getState().sessionVersion !== version || (publicOnly && !isVerifiedAnonymousSession()))
+    if (useAuthStore.getState().sessionVersion !== version || (publicOnly && !isProductionReadOnly && !isVerifiedAnonymousSession()))
         throw new UGCClientError('Session changed during comment read.', 'SESSION_CHANGED');
 }
 
@@ -707,6 +713,11 @@ const queueSubmissions = createMarkerQueue<UGCSubmissionImage>({
 });
 
 function normalizeUGCImage(image: UGCImage): UGCImage {
+    if (isProductionReadOnly) {
+        const path = publicImagePath(extractObjectPathFromUrl(image.url) ?? '');
+        if (!path) throw new UGCClientError('Unexpected public image path.', 'UGC_ERROR');
+        return { ...image, url: publicReadPrefix + path };
+    }
     if (!import.meta.env.DEV) {
         return image;
     }
@@ -782,6 +793,7 @@ function uploadFormData<T>(
     onUploadSent?: () => void,
 ): Promise<T> {
     return new Promise((resolve, reject) => {
+        requireWritableBackend();
         const xhr = new XMLHttpRequest();
         xhr.open('POST', url);
         xhr.withCredentials = true;

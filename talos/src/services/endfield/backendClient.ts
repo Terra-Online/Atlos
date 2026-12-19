@@ -1,5 +1,6 @@
 import { requestSessionRevalidation } from '@/services/auth/sessionEvents';
 import { getAuthBase } from '@/services/http/authRuntime';
+import { requireWritableBackend } from '@/services/http/backendEnvironment';
 import { requestJson as requestHttpJson } from '@/services/http/request';
 import type { PositionResponse } from './types';
 import { useAuthStore } from '@/store/auth';
@@ -380,6 +381,7 @@ export const openEFPositionSocket = (options: {
     includeBinding?: boolean;
     socketTicket?: string | null;
 } = {}): WebSocket => {
+    requireWritableBackend();
     const url = new URL(`${LOCATOR_API_BASE}/position-stream`);
     if (options.includeBinding) url.searchParams.set('binding', '1');
     if (options.socketTicket) url.searchParams.set('ticket', options.socketTicket);

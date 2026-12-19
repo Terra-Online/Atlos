@@ -8,8 +8,14 @@ import type { UGCImage, UGCSubmissionImage } from '@/services/ugc/client';
 import { installResizeObserver } from '../../../test-support/browser';
 import { deferred } from '../../../test-support/pages';
 import type { UGCImageActionPatch } from '@/services/ugc/client';
+import type * as BackendEnvironment from '@/services/http/backendEnvironment';
 
 const api = vi.hoisted(() => ({ t: (key: string) => key, public: vi.fn(), detail: vi.fn(), byId: vi.fn(), upload: vi.fn(), upvote: vi.fn(), flag: vi.fn(), delete: vi.fn(), auth: vi.fn(), copy: vi.fn() }));
+const mode = vi.hoisted(() => ({ readOnly: false }));
+vi.mock('@/services/http/backendEnvironment', async (original) => ({
+    ...await original<typeof BackendEnvironment>(),
+    get isProductionReadOnly() { return mode.readOnly; },
+}));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useLocale: () => 'en-US' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update: () => {}, stop: () => {} }) }));
@@ -24,12 +30,29 @@ let serial = 0;
 const point = (): IMarkerData => ({ id: `upload-ui-${++serial}`, type: 'crate_ii', subregId: 'VL_1', pos: [0, 0], x: 0, y: 0, z: 0, tier: 0 });
 const image = (markerId: string, id = 'first'): UGCImage => ({ id, markerId, snapshotId: 'image-snapshot', content: `Image ${id}`, url: `/${id}.webp`, createdAt: '2026-10-27T00:00:00Z', status: 'active', upvoteCount: 2, author: { nickname: 'Author', publicUid: 'another-user' } });
 beforeEach(() => {
+    mode.readOnly = false;
     vi.useFakeTimers(); vi.clearAllMocks(); installResizeObserver(); useAuthStore.setState({ sessionUser: { uid: 'user-a', nickname: 'User A' } }); useMarkerStore.setState({ imageOpenRequest: null });
     api.public.mockResolvedValue([]); api.detail.mockResolvedValue({ images: [], myImages: [] }); api.copy.mockResolvedValue(true); api.delete.mockResolvedValue({ authorDeletedAt: '2026-11-09T00:00:00Z' });
     api.upvote.mockResolvedValue({ id: 'first', upvoted: true, upvoteCount: 3 }); api.flag.mockResolvedValue({ id: 'first', flagged: true });
 });
 afterEach(() => { cleanup(); useAuthStore.setState(auth, true); useMarkerStore.setState(markers, true); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const flush = async () => act(async () => { await Promise.resolve(); });
+
+it('keeps public image previews and sharing without requesting personal images or exposing uploads and reactions', async () => {
+    mode.readOnly = true;
+    useAuthStore.setState({ sessionUser: null });
+    const marker = point();
+    api.public.mockResolvedValue([image(marker.id)]);
+    render(<Uploader point={marker} pointName="Crate" />);
+    await flush();
+    expect(api.detail).not.toHaveBeenCalled();
+    expect(document.querySelector('input[type=file]')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'detail.viewer.upvote' })).toBeNull();
+    fireEvent.click(screen.getByAltText('Image first'));
+    const viewer = within(screen.getByRole('dialog'));
+    expect(viewer.getByRole('button', { name: 'Share' })).toBeTruthy();
+    expect(viewer.queryByRole('button', { name: /Upvote|Flag|uploadAno/ })).toBeNull();
+});
 
 it('sends guest upload intent to auth and keeps file/paste handling out of an inactive detail', async () => {
     useAuthStore.setState({ sessionUser: null }); const marker = point();

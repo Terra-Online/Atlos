@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { backendKey } from '@/services/http/backendEnvironment';
 
 export type ProgressSyncStatus =
     | 'idle'
@@ -78,7 +79,7 @@ export const useProgressSyncStore = create<ProgressSyncStore>()(
             })),
         }),
         {
-            name: 'talos-progress-sync',
+            name: backendKey('talos-progress-sync'),
             version: 5,
             migrate: (persistedState) => {
                 const state = persistedState as Partial<ProgressSyncStore> | undefined;

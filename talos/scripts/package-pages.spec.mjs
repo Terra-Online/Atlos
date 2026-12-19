@@ -58,6 +58,7 @@ test('packages the satellite SPA entry without bringing tile resources into Page
     assert.ok(routes.include.includes('/'));
     assert.ok(routes.include.includes('/layer/'));
     assert.equal(routes.include.some((route) => route.startsWith('/assets')), false);
+    assert.equal(routes.include.includes('/beta-api/*'), false);
 });
 
 test('packages app navigation for beta and retires legacy discovery files', async (t) => {
@@ -66,6 +67,9 @@ test('packages app navigation for beta and retires legacy discovery files', asyn
     await run();
     const headers = await fs.readFile(path.join(output, '_headers'), 'utf8');
     assert.match(headers, /^\/\*\n {2}X-Robots-Tag: noindex$/m);
+    const routes = JSON.parse(await fs.readFile(path.join(output, '_routes.json'), 'utf8'));
+    assert.ok(routes.include.includes('/beta-api/*'));
+    assert.equal(routes.include.includes('/*'), false);
     assert.equal(await fs.readFile(path.join(output, 'robots.txt'), 'utf8'), 'User-agent: *\nAllow: /\n');
     for (const file of ['sitemap.xml', 'sitemap-points-1.xml', 'llms.txt'])
         await assert.rejects(fs.stat(path.join(output, file)), { code: 'ENOENT' });

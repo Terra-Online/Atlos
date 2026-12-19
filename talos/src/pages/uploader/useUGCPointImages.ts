@@ -4,10 +4,13 @@ import { useMarkerStore } from '@/store/marker';
 import type { IMarkerData } from '@/data/marker';
 import { UGCClientError } from '@/services/ugc/error';
 import { parseTimestamp } from '@/lib/format/time';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 import {
     getUGCImageById,
+    listPublicUGCImages,
     listUGCPointImages,
     resolveUGCUploadTarget,
+    type PointImageLists,
     type UGCImage,
     type UGCImageActionPatch,
     type UGCSubmissionImage,
@@ -95,11 +98,14 @@ const useUGCPointImages = (point: IMarkerData, enabled: boolean): PointImagesSta
         }
         let disposed = false;
         setLoading(true);
-        void listUGCPointImages(point.id, userId).then((result) => {
+        const read: Promise<PointImageLists> = isProductionReadOnly
+            ? listPublicUGCImages(point.id).then((images) => ({ images }))
+            : listUGCPointImages(point.id, userId);
+        void read.then((result) => {
             if (disposed) return;
             setImages(result.images ?? []);
-            setMyImages(result.myImages ?? []);
-            if (result.images !== undefined && result.myImages !== undefined) {
+            if (!isProductionReadOnly) setMyImages(result.myImages ?? []);
+            if (result.images !== undefined && (isProductionReadOnly || result.myImages !== undefined)) {
                 loadedDetailRef.current = detailKey;
             }
         }).catch(() => undefined).finally(() => {
@@ -175,9 +181,17 @@ const useUGCPointImages = (point: IMarkerData, enabled: boolean): PointImagesSta
         setRequestedImage(null);
         setViewerOpen(false);
         let cancelled = false;
-        void getUGCImageById(point.id, imageId)
+        // A shared image can only be opened if it is in the public feed.
+        const read = isProductionReadOnly
+            ? listPublicUGCImages(point.id).then((images) => images.find((image) => image.id === imageId))
+            : getUGCImageById(point.id, imageId);
+        void read
             .then((image) => {
                 if (cancelled) return;
+                if (!image) {
+                    clearImageOpenRequest();
+                    return;
+                }
                 setMissingPublicIds((current) => {
                     if (!current.has(image.id)) return current;
                     const next = new Set(current);

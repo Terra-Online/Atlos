@@ -4,6 +4,7 @@ import {
     openOemAuthModal,
 } from '@/component/shared/account/authEvents';
 import { getTargetLang } from '@/locale';
+import { backendKey } from '@/services/http/backendEnvironment';
 import type { UGCComment, UGCCommentNode } from '@/services/ugc/client';
 import { clearAllTrans, clearTrans, flatList } from '@/pages/detail/comment/commentsTree';
 import { isSameLangErr } from '@/pages/detail/comment/commentsUtils';
@@ -12,7 +13,7 @@ import {
     requestCommentTranslations,
 } from '@/pages/detail/comment/translationCoordinator';
 
-const PENDING_TRANSLATION_STORAGE_KEY = 'oem:pending-comment-translation:v1';
+const PENDING_TRANSLATION_STORAGE_KEY = backendKey('oem:pending-comment-translation:v1');
 
 type PendingTranslation = {
     commentId: string;

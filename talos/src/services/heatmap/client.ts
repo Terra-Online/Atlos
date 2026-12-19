@@ -1,4 +1,5 @@
 import { getAuthBase } from '@/services/http/authRuntime';
+import { backendFetch } from '@/services/http/backendFetch';
 import { cellSize, gridVersion, tileSize, tileSpan, type Scene } from './scenes';
 
 export const heatmapWindows = ['current', '120d', 'all'] as const;
@@ -46,7 +47,7 @@ async function readPublic(path: string, signal: AbortSignal, cache?: RequestCach
         (endpoint.pathname !== heatmapPath && !endpoint.pathname.startsWith(`${heatmapPath}/`))) {
         throw new Error('Unexpected heatmap URL');
     }
-    const response = await fetch(endpoint, { credentials: 'omit', signal, cache });
+    const response = await backendFetch(endpoint, { credentials: 'omit', signal, cache });
     if (!response.ok) throw new HeatmapHttpError(response.status);
     return response;
 }

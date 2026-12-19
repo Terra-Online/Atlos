@@ -7,8 +7,14 @@ import { getSidebarMaxWidth, useUiPrefsStore } from '@/store/uiPrefs';
 import { translate as t } from '../testFixtures';
 import { installPointerCapture, installResizeObserver } from '../../../../test-support/browser';
 import { COMMENT_EMOJI_IDS, commentEmojiToken } from '@/component/shared/comments/emojiData';
+import type * as BackendEnvironment from '@/services/http/backendEnvironment';
 
 const device = vi.hoisted(() => ({ isMobile: false, width: 1280, height: 800 }));
+const mode = vi.hoisted(() => ({ readOnly: false }));
+vi.mock('@/services/http/backendEnvironment', async (original) => ({
+    ...await original<typeof BackendEnvironment>(),
+    get isProductionReadOnly() { return mode.readOnly; },
+}));
 vi.mock('@/platform/device', async (original) => ({ ...await original<typeof import('@/platform/device')>(), useDevice: () => device, useAppViewport: () => device }));
 vi.mock('@/locale', async () => (await import('../testFixtures')).localeFixture);
 vi.mock('@/locale/useFontRegion', async () => {
@@ -19,6 +25,7 @@ vi.mock('@/platform/pictureInPicture', async () => (await import('../testFixture
 vi.mock('@/component/shared/account/idcard', () => ({ default: () => <div data-testid="account">Account</div> }));
 let restorePointer: () => void;
 beforeEach(() => {
+    mode.readOnly = false;
     device.isMobile = false;
     device.height = 800;
     installResizeObserver();
@@ -26,6 +33,15 @@ beforeEach(() => {
     useUiPrefsStore.setState({ sidebarOpen: true, sidebarWidth: 400, mobileDrawerSnapIndex: 0 });
 });
 afterEach(() => { cleanup(); restorePointer(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it('omits the account session host and feedback action while keeping support available in read-only mode', async () => {
+    mode.readOnly = true;
+    render(<SideBarFrame><p>Filters</p></SideBarFrame>);
+    await act(async () => {});
+    expect(screen.queryByTestId('account')).toBeNull();
+    expect(screen.queryByRole('button', { name: t('feedback.title') })).toBeNull();
+    expect(screen.getByRole('button', { name: t('support.title') })).toBeTruthy();
+});
 
 it('forwards content and bottom tools, persists desktop toggles, and makes a hidden sidebar inert', async () => {
     const content = createRef<HTMLDivElement>();

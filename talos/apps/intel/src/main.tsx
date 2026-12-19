@@ -12,6 +12,7 @@ if (!root) throw new Error('Intel root element is missing.');
 const view = import.meta.env.PROD ? createRoot(root) : undefined;
 const banner = view && <ReleaseBanner entry={import.meta.env.BASE_URL} />;
 view?.render(<StrictMode>{banner}</StrictMode>);
+if (import.meta.env.VITE_ORG_BETA === '1') void import('@main/component/shared/backend/mount').then(({ mountBackendSwitch }) => mountBackendSwitch('intel'));
 
 const layoutFontsReady = Promise.all([
   document.fonts.load("500 1rem 'HMSans_EN'"),

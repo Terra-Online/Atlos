@@ -1,3 +1,7 @@
+import { isOrgBeta, isProductionReadOnly } from './backendEnvironment';
+import { uatOrigin } from './backendFetch';
+import { publicReadPrefix } from './publicReads';
+
 const LOCAL_AUTH_PORT = '8787';
 const PROD_AUTH_BASE = 'https://api.opendfieldmap.org';
 
@@ -10,6 +14,7 @@ const getLocalAuthBase = (): string => {
 };
 
 export const getAuthBase = (): string => {
+    if (isOrgBeta) return isProductionReadOnly ? window.location.origin + publicReadPrefix : uatOrigin;
     const envBase = (import.meta.env.VITE_AUTH_BASE as string | undefined)?.trim();
     if (envBase) return envBase.replace(/\/$/, '');
     if (import.meta.env.PROD) return PROD_AUTH_BASE;

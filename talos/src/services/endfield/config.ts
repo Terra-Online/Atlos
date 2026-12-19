@@ -1,3 +1,5 @@
+import { backendKey } from '@/services/http/backendEnvironment';
+
 export type EFTrackerScope = 'balanced' | 'gatherSpot' | 'collection' | 'manual';
 
 export const EF_TRACKER_SCOPES: readonly EFTrackerScope[] = ['balanced', 'gatherSpot', 'collection', 'manual'];
@@ -19,7 +21,7 @@ export type EFTrackerConf = TrackerPreferences & {
     locatorSync: boolean;
 };
 
-export const LOCATOR_CONFIG_KEY = 'endfield.tracker.config';
+export const LOCATOR_CONFIG_KEY = backendKey('endfield.tracker.config');
 export const LOCATOR_CONFIG_UPDATED_EVENT = 'endfield:tracker-config-updated';
 
 export const isBindingVersion = (value: unknown): value is number =>

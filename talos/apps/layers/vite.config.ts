@@ -224,6 +224,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         },
         optimizeDeps: { entries: ['index.html', 'src/components/surface/LayerSurface.tsx'] },
         define: {
+            'import.meta.env.VITE_ORG_BETA': JSON.stringify(building && org && channel === 'beta' ? '1' : '0'),
             __ASSETS_HOST: JSON.stringify(assetsHost),
             'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
             'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(catalog?.base ?? (building ? '/layer/regions/' : '/regions/')),

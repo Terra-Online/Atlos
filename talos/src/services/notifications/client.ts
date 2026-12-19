@@ -1,4 +1,5 @@
 import { getAuthBase, getAuthHeaders } from '@/services/http/authRuntime';
+import { isProductionReadOnly, requireActiveBackend } from '@/services/http/backendEnvironment';
 import { requestJson as requestHttpJson } from '@/services/http/request';
 
 export const NOTIFICATION_CATEGORIES = ['community', 'system'] as const;
@@ -323,7 +324,7 @@ export const subscribeNotificationLive = ({
     onOpen,
     onRead,
 }: NotificationLiveOptions): (() => void) => {
-    if (typeof WebSocket === 'undefined') return () => undefined;
+    if (isProductionReadOnly || typeof WebSocket === 'undefined') return () => undefined;
 
     let socket: WebSocket | null = null;
     let reconnectTimer: number | undefined;
@@ -416,6 +417,7 @@ export const subscribeNotificationLive = ({
         )
             return;
         const liveUrl = notificationLiveUrl();
+        requireActiveBackend();
         const currentSocket = new WebSocket(liveUrl);
         socket = currentSocket;
         let receivedUpdateSinceConnect = false;

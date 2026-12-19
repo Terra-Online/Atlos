@@ -1,8 +1,9 @@
 import type { SessionUser } from '@/services/auth';
 import type { EFBindingSummary } from '@/services/endfield/backendClient';
 import { isOlderBindingVersion, readEFTrackerConf } from '@/services/endfield/config';
+import { backendKey } from '@/services/http/backendEnvironment';
 
-export const BACKEND_CACHE_KEY = 'talos:backendCache';
+export const BACKEND_CACHE_KEY = backendKey('talos:backendCache');
 export const CACHED_BINDING_UPDATED_EVENT = 'endfield:cached-binding-updated';
 const CACHE_VER = 1;
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;

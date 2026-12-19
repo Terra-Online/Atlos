@@ -2,6 +2,7 @@
 // Supports: localStorage, sessionStorage, cookies, IndexedDB, Cache Storage
 
 import { StateStorage } from 'zustand/middleware';
+import { backendKey, isOrgBeta } from '@/services/http/backendEnvironment';
 import { decodeRecord, encodeRecord } from './record';
 
 // ----- Zustand Storage Helpers -----
@@ -99,13 +100,26 @@ const idbRequest = <T,>(request: IDBRequest<T>): Promise<T> =>
     request.onerror = () => reject(new Error(request.error?.message || 'IDB request failed'));
   });
 
+// Beta tabs share an origin. Only inspect or erase this backend's namespace,
+// never the selector, shared preferences or pre-selector production records.
+const namespace = backendKey('');
+const ownsKey = (key: string) => key.startsWith(namespace);
+
+const clearWebStorage = (storage: Storage) => {
+  if (!isOrgBeta) return storage.clear();
+  for (let i = storage.length - 1; i >= 0; i--) {
+    const key = storage.key(i);
+    if (key && ownsKey(key)) storage.removeItem(key);
+  }
+};
+
 export const clearAllStorage = async () => {
   // Local & Session
-  if (typeof localStorage !== 'undefined') localStorage.clear();
-  if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
+  if (typeof localStorage !== 'undefined') clearWebStorage(localStorage);
+  if (typeof sessionStorage !== 'undefined') clearWebStorage(sessionStorage);
 
-  // Cookies
-  if (typeof document !== 'undefined') {
+  // Browser cookies aren't owned by a beta storage namespace.
+  if (!isOrgBeta && typeof document !== 'undefined') {
     document.cookie.split(';').forEach(c => {
       document.cookie = c.replace(/^ +/, '').replace(/=.*/, '=;expires=' + new Date().toUTCString() + ';path=/');
     });
@@ -116,7 +130,7 @@ export const clearAllStorage = async () => {
     try {
       const dbs = await indexedDB.databases();
       for (const db of dbs) {
-        if (db.name) indexedDB.deleteDatabase(db.name);
+        if (db.name && ownsKey(db.name)) indexedDB.deleteDatabase(db.name);
       }
     } catch (e) {
       console.warn('Failed to clear IndexedDB', e);
@@ -128,7 +142,7 @@ export const clearAllStorage = async () => {
     try {
       const keys = await caches.keys();
       for (const key of keys) {
-        await caches.delete(key);
+        if (ownsKey(key)) await caches.delete(key);
       }
     } catch (e) {
       console.warn('Failed to clear CacheStorage', e);
@@ -139,23 +153,25 @@ export const clearAllStorage = async () => {
 export const clearStorageItem = async (path: string[]) => {
   if (path.length === 0) return;
   const [root, ...rest] = path;
+  if (rest.length && !ownsKey(rest[0])) return;
 
   switch (root) {
     case 'LocalStorage':
       if (rest.length === 0) {
-        if (typeof localStorage !== 'undefined') localStorage.clear();
+        if (typeof localStorage !== 'undefined') clearWebStorage(localStorage);
       } else {
         if (typeof localStorage !== 'undefined') localStorage.removeItem(rest[0]);
       }
       break;
     case 'SessionStorage':
       if (rest.length === 0) {
-        if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
+        if (typeof sessionStorage !== 'undefined') clearWebStorage(sessionStorage);
       } else {
         if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(rest[0]);
       }
       break;
     case 'Cookies':
+      if (isOrgBeta) return;
       if (rest.length === 0) {
          if (typeof document !== 'undefined') {
             document.cookie.split(';').forEach(c => {
@@ -172,7 +188,7 @@ export const clearStorageItem = async (path: string[]) => {
       if (typeof indexedDB === 'undefined') return;
       if (rest.length === 0) {
          const dbs = await indexedDB.databases();
-         for (const db of dbs) { if (db.name) indexedDB.deleteDatabase(db.name); }
+         for (const db of dbs) { if (db.name && ownsKey(db.name)) indexedDB.deleteDatabase(db.name); }
       } else if (rest.length === 1) {
          indexedDB.deleteDatabase(rest[0]);
       } else if (rest.length === 2) {
@@ -193,7 +209,7 @@ export const clearStorageItem = async (path: string[]) => {
       if (typeof caches === 'undefined') return;
       if (rest.length === 0) {
          const keys = await caches.keys();
-         for (const key of keys) await caches.delete(key);
+         for (const key of keys) if (ownsKey(key)) await caches.delete(key);
       } else if (rest.length === 1) {
          await caches.delete(rest[0]);
       } else if (rest.length === 2) {
@@ -218,7 +234,7 @@ const getStorageTree = (storage: Storage | undefined, rootName: string): TreeMap
   if (storage) {
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i);
-      if (!key) continue;
+      if (!key || !ownsKey(key)) continue;
       
       // Whitelist: Hide UserGuide in production to prevent accidental deletion
       if (!isDev && key === 'UserGuide') continue;
@@ -233,7 +249,7 @@ const getStorageTree = (storage: Storage | undefined, rootName: string): TreeMap
 
 const getCookiesTree = (): TreeMapNode => {
   const children: TreeMapNode[] = [];
-  if (typeof document !== 'undefined' && document.cookie) {
+  if (!isOrgBeta && typeof document !== 'undefined' && document.cookie) {
     document.cookie.split(';').forEach(cookie => {
       const trimmed = cookie.trim();
       if (!trimmed) return;
@@ -254,7 +270,7 @@ const getIndexedDBTree = async (): Promise<TreeMapNode> => {
     const databases = await indexedDB.databases();
     
     for (const dbInfo of databases) {
-      if (!dbInfo.name) continue;
+      if (!dbInfo.name || !ownsKey(dbInfo.name)) continue;
       
       const dbNode: TreeMapNode = { name: dbInfo.name, children: [] };
       const db = await idbRequest(indexedDB.open(dbInfo.name));
@@ -287,7 +303,7 @@ const getCacheStorageTree = async (): Promise<TreeMapNode> => {
     const names = await caches.keys();
     
     const cacheNodes = await Promise.all(
-      names.map(async (name) => {
+      names.filter(ownsKey).map(async (name) => {
         const cacheNode: TreeMapNode = { name, children: [] };
         const cache = await caches.open(name);
         const requests = await cache.keys();

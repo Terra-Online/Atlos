@@ -4,6 +4,7 @@ import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import { EntryButton } from '@/component/button/EntryButton';
 import { useDevice, useAppViewport } from '@/platform/device';
 import { useTranslateUI } from '@/locale';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 import {
   SIDEBAR_MIN_WIDTH,
   clampSidebarWidth,
@@ -63,12 +64,14 @@ export const SidebarFooter = ({ mobile = false }: { mobile?: boolean }) => {
         <span className={frameStyles.divide} aria-hidden="true" />
         <div className={frameStyles.footerActions}>
           <button className={frameStyles.supportBtn} type="button" onClick={() => setSupportOpen(true)}>{t('support.title')}</button>
-          <span className={frameStyles.divide} aria-hidden="true" />
-          <button className={frameStyles.supportBtn} type="button" onClick={() => setFeedbackOpen(true)}>{t('feedback.title')}</button>
+          {!isProductionReadOnly && <>
+            <span className={frameStyles.divide} aria-hidden="true" />
+            <button className={frameStyles.supportBtn} type="button" onClick={() => setFeedbackOpen(true)}>{t('feedback.title')}</button>
+          </>}
         </div>
       </div>
       <SupportModal open={supportOpen} onClose={() => setSupportOpen(false)} onChange={setSupportOpen} />
-      <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
+      {!isProductionReadOnly && <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />}
     </>
   );
 };
@@ -76,7 +79,9 @@ export const SidebarFooter = ({ mobile = false }: { mobile?: boolean }) => {
 export const AccountCard = ({ mobile = false }: { mobile?: boolean }) => {
   const t = useTranslateUI();
   const frameStyles = mobile ? mobileStyles : styles;
-  const { value, failed } = useModuleImport(loadIDCard, true);
+  // The card owns session bootstrap, OAuth callbacks and the map sync host.
+  const { value, failed } = useModuleImport(loadIDCard, !isProductionReadOnly);
+  if (isProductionReadOnly) return null;
   const IDCard = value?.default;
   return (
     <div className={frameStyles.idCardContainer}>

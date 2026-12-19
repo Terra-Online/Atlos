@@ -10,4 +10,7 @@ const enforceLocalhostHost = (): boolean => {
     return true;
 };
 
-if (!enforceLocalhostHost()) void bootstrapMap();
+if (!enforceLocalhostHost()) {
+    if (import.meta.env.VITE_ORG_BETA === '1') void import('./component/shared/backend/mount').then(({ mountBackendSwitch }) => mountBackendSwitch());
+    void bootstrapMap();
+}

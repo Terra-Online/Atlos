@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useAuthStore } from '@/store/auth';
 import { useTranslateUI } from '@/locale';
+import { isProductionReadOnly } from '@/services/http/backendEnvironment';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
 import type { IMarkerData } from '@/data/marker';
 import {
@@ -118,8 +119,8 @@ const useUGCUpload = (point: IMarkerData, imageState: PointImagesState): UploadS
         : active
             ? 'hasImage'
             : 'noImage';
-    const canUpload = Boolean(target) && !loading && state !== 'hasImage' && state !== 'pending' && !uploading;
-    const canAppendUpload = Boolean(target) && !loading && !uploading;
+    const canAppendUpload = !isProductionReadOnly && Boolean(target) && !loading && !uploading;
+    const canUpload = canAppendUpload && state === 'noImage';
 
     useEffect(() => {
         if (!pendingLoginUpload || !user) return undefined;

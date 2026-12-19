@@ -3,6 +3,8 @@ import type { SessionUser } from './types';
 import { parseTimestamp, type TimestampInput } from '@/lib/format/time';
 import { getCurrentLocale } from '@/locale';
 import { getAuthBase, getAuthHeaders } from '@/services/http/authRuntime';
+import { isOrgBeta, requireWritableBackend } from '@/services/http/backendEnvironment';
+import { backendFetch } from '@/services/http/backendFetch';
 
 export class AuthFlowError extends Error {
   status?: number;
@@ -24,6 +26,7 @@ export const authClient = createAuthClient({
   baseURL: `${authBase}/auth/v1`,
   fetchOptions: {
     credentials: 'include',
+    ...(isOrgBeta ? { customFetchImpl: backendFetch } : {}),
   },
 });
 
@@ -184,7 +187,7 @@ async function postAuthJson<TResponse>(
     locale,
   };
 
-  const response = await fetch(`${authBase}/auth/v1${path}`, {
+  const response = await backendFetch(`${authBase}/auth/v1${path}`, {
     method: 'POST',
     credentials: 'include',
     headers: {
@@ -227,6 +230,7 @@ interface SessionCheckOptions {
 }
 
 export const fetchSessionUser = async (options: SessionCheckOptions = {}): Promise<SessionUser | null> => {
+  requireWritableBackend();
   const controller = new AbortController();
   const deadline = Date.now() + (options.retry ? 30_000 : 15_000);
   const cancel = () => controller.abort();
@@ -269,7 +273,7 @@ export const fetchSessionUser = async (options: SessionCheckOptions = {}): Promi
 };
 
 const requestSessionUser = async (signal: AbortSignal, allowMigration = true): Promise<SessionUser | null> => {
-  const response = await fetch(`${authBase}/auth/v1/session`, {
+  const response = await backendFetch(`${authBase}/auth/v1/session`, {
     method: 'GET',
     credentials: 'include',
     cache: 'no-store',
@@ -364,6 +368,7 @@ export const startOAuth = async (
   provider: OAuthProvider,
   callbackURL: string,
 ): Promise<{ redirectUrl: string }> => {
+  requireWritableBackend();
   const response = await authClient.signIn.social({
     provider,
     callbackURL,
@@ -465,7 +470,7 @@ export const resetPasswordWithToken = async (
 export const getResetPasswordPreview = async (
   token: string,
 ): Promise<{ email: string }> => {
-  const response = await fetch(`${authBase}/auth/v1/reset-password-preview?token=${encodeURIComponent(token.trim())}`, {
+  const response = await backendFetch(`${authBase}/auth/v1/reset-password-preview?token=${encodeURIComponent(token.trim())}`, {
     method: 'GET',
     credentials: 'include',
     headers: {
@@ -502,7 +507,7 @@ export const getResetPasswordPreview = async (
 };
 
 const patchProfile = async (payloadBody: Record<string, unknown>): Promise<SessionUser> => {
-  const response = await fetch(`${authBase}/auth/v1/profile`, {
+  const response = await backendFetch(`${authBase}/auth/v1/profile`, {
     method: 'PATCH',
     credentials: 'include',
     headers: {
@@ -563,7 +568,7 @@ export const updateProfileNickname = async (
 };
 
 export const logoutUser = async (): Promise<void> => {
-  const response = await fetch(`${authBase}/auth/v1/sign-out`, {
+  const response = await backendFetch(`${authBase}/auth/v1/sign-out`, {
     method: 'POST',
     credentials: 'include',
     headers: {
@@ -594,7 +599,7 @@ export const devQuickLogin = async (email?: string): Promise<void> => {
     throw new Error('devQuickLogin is only available in development mode.');
   }
 
-  const response = await fetch(`${authBase}/__demo/auth/login`, {
+  const response = await backendFetch(`${authBase}/__demo/auth/login`, {
     method: 'POST',
     credentials: 'include',
     headers: {
