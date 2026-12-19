@@ -75,7 +75,10 @@ The project config is `apps/world/wrangler.toml`; see
 The static SPA fallback serves point-token paths. Configure the map with the final viewer
 origin, including the correct mount path. A redirect to another origin breaks the opener's
 origin check. Keep the opener relationship intact on both documents and allow the World
-origin to fetch shared map imagery and fonts.
+origin to fetch shared map imagery.
+World ships its own content-hashed font manifests and the shards covering the
+UI and map labels. They resolve relative to the World entry, even when map
+imagery uses a separate CDN. Shared map manifests remain unchanged.
 World reserves `/assets/` for content-hashed build output, including font shards.
 Pages can reuse these files across visits for a year. Keep mutable entry files outside that prefix.
 

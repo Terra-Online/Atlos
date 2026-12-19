@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
-import { requirements } from './requirements.mjs';
+import { tierCharacters } from './catalog-data.mjs';
+import { partsForText, requirements } from './requirements.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -17,10 +18,9 @@ export const fontVariables = {
 };
 
 const resolveFontAssetUrl = (file, manifestUrl) => {
-    if (manifestUrl.startsWith('/')) {
-        // Vite serves manifests from an origin-relative path during `dev`.
-        // `new URL()` requires an absolute base, while fetch() accepts the
-        // resulting origin-relative shard URL just fine.
+    if (manifestUrl.startsWith('/') || manifestUrl.startsWith('./')) {
+        // Keep Vite's origin-relative dev paths and World's document-relative
+        // production paths. Both fetch and preload resolve them in the page.
         const directory = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
         return `${directory}${file}`;
     }
@@ -131,6 +131,46 @@ export const checkFonts = async (project = root) => {
     return fonts;
 };
 
+// Standalone World has UI and map labels, but no document reader or editable
+// map text. Select by coverage so an older cache can still supply new labels
+// from its residual shards. Never narrow a shared manifest in place.
+export function worldFonts(fonts, { base, labels }) {
+    const index = {};
+    const files = new Set();
+    const manifests = {};
+    const generated = new Map();
+    for (const [region, source] of Object.entries(fonts.manifests)) {
+        const text = base[region] + labels[region];
+        const maps = [];
+        const remap = (id) => {
+            const range = source.maps[id];
+            const found = maps.indexOf(range);
+            return found < 0 ? maps.push(range) - 1 : found;
+        };
+        const faces = {};
+        for (const [face, parts] of Object.entries(source.faces)) {
+            const selected = {};
+            for (const key of partsForText(source, face, text)) {
+                const part = parts[key];
+                selected[key] = { ...part, map: remap(part.map) };
+                if (part.range !== undefined)
+                    selected[key].range = remap(part.range);
+                files.add(part.file);
+            }
+            faces[face] = selected;
+        }
+        const manifest = { ...source, maps, faces };
+        const bytes = Buffer.from(JSON.stringify(manifest));
+        const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 20);
+        const name = `${region}-${hash}.json`;
+        index[region] = name;
+        files.add(name);
+        generated.set(name, bytes);
+        manifests[region] = manifest;
+    }
+    return { directory: fonts.directory, index, files, manifests, generated };
+}
+
 const initialFontPreloadTags = (fonts, metadata) => {
     if (!fonts || !Object.keys(metadata.requirements).length) return [];
     const preloadByRegion = Object.fromEntries(
@@ -233,17 +273,22 @@ export const fontShardsPlugin = (app = 'main') => {
         async config(config, env) {
             const sourceOnly = process.env.ATLOS_SOURCE_ONLY === '1';
             if (!sourceOnly) fonts = await checkFonts();
-            base =
-                env.command === 'serve'
-                    ? ''
-                    : (
-                          await resourceConfig(
-                              root,
-                              process.env,
-                              { channel: getDeployChannel() },
-                              process.env.BUILD_TARGET === 'r2' ? 'org' : 'cn',
-                          )
-                      ).assetsHost;
+            if (env.command === 'serve') base = '';
+            else if (app === 'world') {
+                // The map CDN has full manifests only. Ship the smaller
+                // manifests next to World, at either / or /world/.
+                base = config.base ?? './';
+                if (fonts) fonts = worldFonts(fonts, await tierCharacters());
+            } else {
+                base = (
+                    await resourceConfig(
+                        root,
+                        process.env,
+                        { channel: getDeployChannel() },
+                        process.env.BUILD_TARGET === 'r2' ? 'org' : 'cn',
+                    )
+                ).assetsHost;
+            }
             const manifests = Object.fromEntries(
                 Object.entries(fonts?.index || {}).map(([region, name]) => [
                     region,
@@ -323,7 +368,9 @@ export const fontShardsPlugin = (app = 'main') => {
                 this.emitFile({
                     type: 'asset',
                     fileName: `${shardPath}/${file}`,
-                    source: await fs.readFile(path.join(fonts.directory, file)),
+                    source:
+                        fonts.generated?.get(file) ??
+                        (await fs.readFile(path.join(fonts.directory, file))),
                 });
         },
     };

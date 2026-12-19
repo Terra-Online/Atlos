@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 import postcss from 'postcss';
 import { checkBaseCoverage, literalText, syncFonts, tierCharacters, uiCharacters } from './catalog.mjs';
 import { partsForText, requirements } from './requirements.mjs';
-import { checkFonts, regionFontStyles } from './vite-plugin.mjs';
+import { checkFonts, regionFontStyles, worldFonts } from './vite-plugin.mjs';
 
 test('ICU extraction collects literal branches without argument/selector identifiers', () => {
     const text = literalText(
@@ -100,6 +100,31 @@ test('new catalog characters select existing packs and respect real cmap holes',
     assert.deepEqual(partsForText(manifest, 'r', '一二龘'), ['base', 'remainder']);
     assert.deepEqual(partsForText(manifest, 'r', '三'), []);
     assert.equal(JSON.stringify(manifest), before);
+});
+
+test('World publishes closed, content-named font manifests for UI and map text', () => {
+    const source = {
+        region: 'JP',
+        maps: ['U+4E09', 'U+4E00', 'U+4E8C', 'U+4E8C-4E8D'],
+        faces: { m: {
+            base: { map: 1, file: 'ui.woff2' },
+            reading: { map: 0, file: 'book.woff2' },
+            full7: { map: 2, range: 3, file: 'new-label.woff2' },
+        } },
+    };
+    const original = structuredClone(source);
+    const { generated, files, index } = worldFonts(
+        { manifests: { JP: source } },
+        { base: { JP: '一' }, labels: { JP: '二' } },
+    );
+    const bytes = generated.get(index.JP);
+    assert.equal(index.JP, `JP-${hash20(bytes)}.json`);
+    const result = JSON.parse(bytes);
+    assert.deepEqual(partsForText(result, 'm', '一二三'), ['base', 'full7']);
+    assert.equal(result.maps[result.faces.m.full7.range], 'U+4E8C-4E8D');
+    assert.equal(result.maps.length, 3);
+    assert.deepEqual(files, new Set(['ui.woff2', 'new-label.woff2', index.JP]));
+    assert.deepEqual(source, original);
 });
 
 test('current catalogs provide disjoint tiers and every app selects only base for UI', async () => {
