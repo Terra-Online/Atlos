@@ -52,12 +52,14 @@
 |---|---|---|---|---|
 | P0 | 明确冻结 Layers Three.js、World WebGPU、Noclip Viewer 及其桥接，不在本轮加入兼容层或改动 3D 文案 | apps/layers/src/scene/**、apps/world/**、.cache/noclip/**、integrations/noclip/** | 通过路径审查和 diff 检查确认无改动 | 新版 3D 用户零额外代码和请求 |
 | P0 | 将 `.local/**` 加入 ESLint 显式忽略，保持生成物不参与规则检查 | talos/eslint.config.js | 直接运行 `pnpm exec eslint . --max-warnings=0`，并运行仓库 `pnpm lint` | 仅减少无关扫描，不影响产物 |
+| P0 | 更新 Browserslist 使用的 `caniuse-lite` 数据，消除开发启动时的过期数据提示 | talos/package.json、talos/pnpm-lock.yaml | `pnpm install --frozen-lockfile` 后运行 `pnpm exec browserslist` 和 Vite 构建 | 仅更新开发构建数据，不增加运行时请求 |
 | P1 | 只为 Clipboard、Storage 和 Popover 非 3D 功能建立局部能力检测，不探测 WebGPU 或 Layers WebGL2 | 新增或扩展 `src/platform/capabilities.ts` | Vitest 覆盖 API 缺失、权限拒绝、抛错和重复调用 | 按功能 chunk 延迟加载，不增加主地图首屏探测 |
 | P1 | CompressionStream 缺失时先给出明确导入/导出提示，暂不改变 OEM 记录格式 | `src/platform/storage/record.ts`、相关调用方 | 模拟 CompressionStream/DecompressionStream 缺失，验证错误分类和现有 gzip 路径 | 现代浏览器继续使用现有格式和路径 |
 | P1 | Clipboard 保持现有复制流程和失败文案，本轮不新增分享 API 或改写提示 | `src/platform/clipboard.ts` 及分享调用方 | 权限拒绝、非安全上下文和 API 缺失保持现有测试覆盖 | 成功路径和新版流量均不变 |
 | P1 | 保留 ContextMenu 现有 fallback，只给 PopoverTooltip 和 FloatingActionBar 增加局部 overlay fallback | `component/actionBar/ActionBar.tsx`、`component/popover/popover.tsx` | 移除 `showPopover` 能力后验证悬停、聚焦、点击和关闭 | 现代浏览器继续使用原生 Top Layer |
 | P1 | CN 构建不再预加载 Google Fonts，ORG 构建保持原策略 | `index.html`、Vite HTML 注入配置 | 分别构建 CN 和 ORG，检查 HTML 和字体视觉 | CN 减少一个可能被阻断的外部请求 |
 | P1 | 设置显式 Vite build.target，同步 Browserslist，不引入 legacy bundle | `vite.config.js`、`package.json` | 产物语法检查和支持范围内的 Playwright | 不发送第二份 legacy bundle |
+| P1 | 按当前主入口和冻结 Layers chunk 的实测体积调整 Vite 警告阈值，不改变拆包图 | talos/vite.config.js | 主站构建不再出现 chunk size 提示，产物文件和请求数保持一致 | 只改变构建提示阈值，不影响用户流量 |
 | P2 | 为高影响 CSS 增加静态回退 | 侧栏、过滤器、标记和 World 小地图 SCSS | CSS feature flag、截图对比、旧 Firefox 和 Safari 视觉测试 | 只增加少量 CSS |
 | P2 | 增加按需浏览器诊断面板 | 新增开发工具模块 | 注入不同能力，验证浏览器、GPU、WebGPU 和存储状态 | 通过 DEV 或显式参数加载，不进入生产首屏 |
 | P2 | 扩展跨浏览器、WebView 和 GPU 测试矩阵 | playwright.config.mjs、apps/layers/test、apps/world/src/host | CI 做能力模拟，发布前做真实 Chrome、Edge、Safari、Android WebView 和国产封装浏览器验收 | 不增加生产 polyfill |

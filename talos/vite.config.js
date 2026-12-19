@@ -405,6 +405,10 @@ export default defineConfig({
     },
     build: {
         reportCompressedSize: false,
+        // The current main entry is about 1.14 MB and the frozen Layers chunk
+        // is about 0.87 MB. Keep the warning close to that measured baseline
+        // without changing the chunk graph or adding requests.
+        chunkSizeWarningLimit: 1200,
         outDir: buildOutDir,
         emptyOutDir: true,
         rollupOptions: {
