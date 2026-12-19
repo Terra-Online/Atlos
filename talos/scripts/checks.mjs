@@ -13,17 +13,16 @@ const scripts = {
     seo: 'build-seo-pages.mjs',
 };
 
+const checkCoverage = runner => runner.run('node', ['./scripts/generate-tile-coverage.mjs', '--check']);
+
 export const dataTask = async (runner, name = 'check') => {
     if (name === 'prepare') {
         await dataTask(runner, 'markers');
-        await prepareDerivedData(runner, task => dataTask(runner, task));
+        await prepareDerivedData(runner, task => dataTask(runner, task), checkCoverage(runner));
     } else if (name === 'check') {
         for (const task of ['intel', 'locale'])
             await dataTask(runner, task);
-        await runner.run('node', [
-            './scripts/generate-tile-coverage.mjs',
-            '--check',
-        ]);
+        await checkCoverage(runner);
         await runner.run('node', ['./scripts/build-markers.mjs', '--check']);
     } else if (scripts[name]) {
         await runner.run(

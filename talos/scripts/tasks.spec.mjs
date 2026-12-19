@@ -696,6 +696,26 @@ test('publish-only refuses wrong channels, missing resources or apps, stale part
     );
 });
 
+test('offline preflight checks built coverage without contacting the release store or publishing', async (t) => {
+    const f = await fixture(t);
+    await runTask(['build', '--channel', 'beta'], f);
+    const snapshot = (layer) => JSON.stringify({ version: 1, regions: { WL: { 1: { [layer]: { 1: [1, 1] } } } } });
+    const dist = path.join(f.root, 'dist/r2');
+    await f.write(path.join(f.root, 'src/data/map/tileCoverage.json'), snapshot(''));
+    await f.write(path.join(f.root, 'src/data/map/satelliteCoverage.json'), snapshot('night'));
+    await f.write(path.join(dist, 'clips/WL/1/1_1.webp'));
+    const night = path.join(dist, 'satellite/WL/night/1/1_1.webp');
+    await f.write(night);
+    const offline = () => assert.fail('unexpected remote access');
+    const check = () => runTask(['preflight', '--channel', 'beta'], {
+        ...f, releaseStore: offline, fetch: offline, execute: offline,
+    });
+    await check();
+    await fs.rm(night);
+    await assert.rejects(check(), /Built satellite coverage differs/);
+    await assert.rejects(runTask(['preflight'], f), /target\/channel mismatch/);
+});
+
 test('publish preflight does not count macOS metadata as app assets', async (t) => {
     const f = await fixture(t);
     await runTask(['build', '--target', 'cn'], f);

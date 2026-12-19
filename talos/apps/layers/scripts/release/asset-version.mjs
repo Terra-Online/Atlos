@@ -19,7 +19,7 @@ export function regionManifests(directory) {
     const indexPath = resolve(directory, 'index.json');
     if (!existsSync(indexPath))
         throw new Error(
-            'Layers data is missing. Run pnpm --filter @atlos/layers data.',
+            'Layers data is missing. Run pnpm assets install in Atlos-assets.',
         );
 
     const index = JSON.parse(readFileSync(indexPath, 'utf8'));

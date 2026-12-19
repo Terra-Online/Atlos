@@ -22,13 +22,19 @@
 - 海拔使用各场景实际数据范围，色带由紫经蓝连续过渡到金。地面使用原始导出表面，较长的外露边沿向下延伸，保留清晰的暗色侧面和坡面等高线。分层图从室外和独立场景的常驻摆放读取弹射装置。固定目标按配置高度绘制虚线抛物线，自由或垂直弹射在起点绘制虚线圈。往返高度或端点不同的轨迹分别绘制，重合轨迹共用一条线。蚀像寻遗滑索按互相引用的端点绘制虚线。右下角图例只列出当前区域或楼层显示的设施。正视方向与主站一致，Unity X 向右，Z 向上。
 - 图例名称复用游戏翻译。绳索端点用三角形，电梯停靠点用圆形，跳台和蘑菇端点用正方形。桥梁按展开、放下或连通后的姿态导出，沿原桥面绘制带描边的斜纹，并向下添加薄侧壁和底面。地图和图例在日间使用调色板的 `grey-1`，夜间使用 `white-2`。图例用 SDK 面板的磨砂底板和亮边，并随日夜主题切换。桌面点位详情出现和关闭时，图例用 240 ms 平移避让和归位。日语交接口和图例用 UD 新ゴ Medium。
 
-## 数据和入口来源
+## 安装构建资产
+
+开发、UAT 和全站构建都从私有 Atlos-assets 仓库同步。按[工作区说明](../../README.md)准备依赖，首次安装在私库执行 `pnpm assets install`。分层图使用 `public/regions/`、`public/dial/assets/` 和 `.dial-runtime/`，这三个目录应来自同一次同步。无需配置 `sources.json`。
+
+## 从原始数据重新生成
+
+只有更新原始数据或生成器时才需要以下配置。生成完成后，在私库执行 `pnpm assets refresh --dry-run --prune`，核对变化再同步。
 
 本机解包输入配置与生成的辅助几何侧车统一存放在 Git 忽略的 `data/` 目录（仅追踪模板 `data/sources.template.json`，可通过 `LAYERS_DATA_DIR` 覆盖目录位置）。首次在本机运行数据或提取脚本前，复制 `data/sources.template.json` 为 `data/sources.json` 并填入本机路径（相对路径基于 `data/` 解析，`~/` 展开为用户主目录）；路径解析优先级统一为 `CLI 参数 > 环境变量 > data/sources.json`：
 
 - `sourceData` / `LAYERS_SOURCE_DATA`：解包游戏数据目录
 - `exports` / `LAYERS_EXPORTS`：导航网格与设施导出目录
-- `pointRelease` / `LAYERS_POINT_RELEASE`：点位发布目录
+- `pointRelease` / `LAYERS_POINT_RELEASE`：与地面、设施导出同一构建的 World 发布目录，包含 `index.json` 和 `navigation.json`
 - `dialSource` / `LAYERS_DIAL_SOURCE`：授权的 `webmap3d` 输入目录
 - `valleySource` / `LAYERS_VALLEY_SOURCE`（可选）：四号谷地原生导出目录
 - `wulingSource` / `LAYERS_WULING_SOURCE`（可选）：武陵原生导出目录

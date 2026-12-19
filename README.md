@@ -72,17 +72,8 @@ Shared modules and standalone apps must not import main-site pages. ESLint enfor
 
 ## Getting started
 
-Requirements:
-- Node.js 20+
-- pnpm 10+
-
-```bash
-cd talos 				# 0) Enter working menu
-pnpm install 			# 1) Install deps
-pnpm dev 				# 2) Start dev server
-pnpm run type-check 	# 3) Type check (optional)
-pnpm build 				# 4) Build for production
-```
+Follow the [Talos setup guide](talos/README.md) for the pinned workspace,
+public source checks and full builds with private assets.
 
 ## License
 

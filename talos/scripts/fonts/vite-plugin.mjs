@@ -74,7 +74,7 @@ export const readFonts = async (project = root) => {
     const indexBytes = await fs.readFile(path.join(directory, 'index.json')).catch((error) => {
         if (error.code !== 'ENOENT') throw error;
         throw new Error(
-            'Font shards are missing. Run pnpm data fonts (requires fonts_original).',
+            'Font shards are missing. Run pnpm assets install in Atlos-assets or regenerate with pnpm data fonts.',
         );
     });
     const index = JSON.parse(indexBytes);

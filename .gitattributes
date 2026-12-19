@@ -1,2 +1,4 @@
 # Unified diff context contains a prefix space before blank lines and tab-indented source.
 talos/integrations/noclip/*.patch whitespace=-blank-at-eol,-space-before-tab
+# Coverage checks compare the serialized snapshots byte for byte.
+talos/src/data/map/*Coverage.json text eol=lf

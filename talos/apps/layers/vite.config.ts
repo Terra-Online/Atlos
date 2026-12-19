@@ -123,7 +123,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     const catalog = metadata ? regionCatalog(assetsHost, directory, metadata) : undefined;
     const dial = dialConfig({ building, sourceOnly, assetsHost, devBase: '/dial/assets/' });
     if (building && !sourceOnly && !dial.ready)
-        throw new Error('Layers Diorama files are missing. Run pnpm --filter @atlos/layers dial:prepare.');
+        throw new Error('Layers Diorama files are missing. Run pnpm assets install in Atlos-assets.');
     // CN serves the Layers bundles from OSS. CSS assets must carry the same
     // release prefix as their stylesheet after a browser resolves its URL.
     const base = org ? '/layer/' : joinCdnPath(assetsHost, 'layer') + '/';

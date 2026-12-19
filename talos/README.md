@@ -1,11 +1,25 @@
 # talos
 
-Use Node 20+ and the pinned pnpm version. Copy both config templates under
-`config/` to `config.json` and `config.r2.json`, then configure your local
-targets. Keep credentials out of Git.
+Use Node 26 and the pinned pnpm version. From `Atlos/talos`, prepare the
+workspace before installing dependencies. Copy the two config templates
+only on first setup. Keep credentials out of Git.
 
 ```sh
+cp -n config/config.template.json config/config.json
+cp -n config/config.r2.template.json config/config.r2.json
+node scripts/noclip.mjs prepare
 pnpm install --frozen-lockfile
+```
+
+For a public checkout, run `node scripts/tasks.mjs ci-build --source-only`.
+For a full build or UAT, follow the [private Atlos-assets instructions](https://github.com/Terra-Online/Atlos-assets#install-into-atlos)
+to install or update the assets before starting Talos.
+The installer supplies tiles, icons, archives, fonts, region covers and
+prepared Layers files. Only asset authors need game exports or Layers
+`sources.json`. Configure the target CDN and prefixes for the environment
+you want to compare. See [offline preflight](RELEASE.md#offline-preflight).
+
+```sh
 pnpm dev
 pnpm dev:intel
 pnpm dev:user-hub
@@ -16,7 +30,7 @@ The main dev server proxies the selected app at `/intel/` or `/me/`.
 ## Build and check
 
 ```sh
-pnpm build                             # ORG full site: main, Intel, user hub, SEO
+pnpm build                             # ORG full site including Layers
 pnpm build --target cn                 # CN full site
 pnpm build --target org
 pnpm build --target all                # Prepare data/fonts once for both sites
@@ -35,13 +49,7 @@ pnpm preview --outDir dist/r2
 Outputs remain `dist/oss` (CN) and `dist/r2` (ORG); the default build and
 preview target is ORG. Deployment, publishing, packaging, and OG generation
 also default to ORG/R2. Select CN explicitly; build, deploy and OG also
-support `--target all` for both sites. `--skip-subset` skips font subsetting in all apps;
-`--skip-subset-fonts` remains an alias.
-Font processing caches input signatures and output hashes under `.cache/fonts`.
-Unchanged fonts are skipped; missing or modified outputs are regenerated.
-All apps process fonts in parallel; Intel and user-hub emit WOFF2 only.
-Run `python3 scripts/subset_fonts_test.py` for font cache regression checks
-(requires fonttools and brotli).
+support `--target all` for both sites. Builds use the [shared font catalog](scripts/fonts/README.md).
 Vite reports emitted asset sizes and gzip sizes for each app.
 Point-share OG builds use the web map's label styles and marker painter. Run
 `pnpm exec playwright install chromium` once before generating new artwork.
@@ -109,7 +117,7 @@ and build frontend data from those artifacts.
 ```sh
 pnpm data prepare
 pnpm data check
-pnpm data tile-coverage
+pnpm data tile-coverage   # Only after intentional tile changes
 pnpm data fonts --app intel
 pnpm og --target org
 pnpm worker search check
@@ -119,6 +127,5 @@ pnpm worker search deploy
 `pnpm data --help` lists individual tasks. Unknown CLI values are rejected;
 `--` separators are accepted.
 
-Map tiles and other large/licensed assets are not distributed in this
-repository. For map clips for local preview, contact cirisus at
-`cirisus@outlook.com`.
+Development and builds check existing coverage snapshots. If they differ,
+sync the matching Atlos-assets revision before regenerating any map data.

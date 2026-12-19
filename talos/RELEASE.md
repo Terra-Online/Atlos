@@ -80,6 +80,24 @@ rollback on a failed directory swap. Dry-run prints commands/environment
 overrides without generating, validating, packaging or uploading files; it does
 not prove current artifacts are valid.
 
+## Offline preflight
+
+Install the matching [private build inputs](README.md#talos). In a UAT
+checkout use a separate output directory to preserve any production build.
+
+```sh
+pnpm build --target org --channel beta --dist-dir dist/uat
+pnpm preflight --target org --channel beta --dist-dir dist/uat
+```
+
+Preflight reads an existing full site and runs the local publish checks
+for the receipt, resource destination and bundle references. It also compares
+the packaged tiles with this checkout's coverage snapshots. Use the matching
+source revision. No files are written and no remote state is read or changed.
+This does not verify credentials, live services or the authentication backend.
+For existing production builds use `pnpm preflight --target org` or
+`pnpm preflight --target cn`.
+
 ## Independent publishing and recovery
 
 ```sh
@@ -358,8 +376,9 @@ review the snapshot before committing the next baseline and updating the
 version in `scripts/build-marker-version-new.mjs`. Local logs are never
 used as implicit build inputs.
 
-Search can run while tile coverage is generated. Region previews wait for
-coverage before checking their cache. Main and Layers embed the same
+Development and builds check coverage without rewriting tracked snapshots.
+Only run `pnpm data tile-coverage` to adopt an intentional tile update, then
+review both snapshots and refresh Atlos-assets. Main and Layers embed the same
 search revisions, tile revisions and validated region index. Full sites
 emit font catalogs once at the root. Standalone app artifacts keep their
 own dependency manifests for comparison against the published baseline.
@@ -409,16 +428,16 @@ artifacts fall back to their original static entries when a share file is absent
 
 ## Layers
 
-Full regional builds include the Layers application at `/layer/`. Generate its
-region data with `pnpm --filter @atlos/layers data` and prepare the Diorama with
-`pnpm --filter @atlos/layers dial:prepare` from the asset-complete checkout.
+Full regional builds include the Layers application at `/layer/`. Install
+`public/regions`, `public/dial/assets` and `.dial-runtime` under `apps/layers`
+together from Atlos-assets. [Regeneration](apps/layers/README.md) requires
+the original inputs and is separate from a site build.
 The source-only CI build compiles Layers without the private assets. The CN
 server archive includes the Layers shell, bundles, and region data.
 
 The current Diorama loader supports a shared fallback catalog and one
 self-contained catalog for each native region. Full builds combine the
-raw JSON during packaging and hash only the published files. Regenerate
-outdated private loaders with `dial:prepare` before building. Production
+raw JSON during packaging and hash only the published files. Production
 requires the packed loader. Native Wuling builds omit the unused panel
 mesh. Development reads the original exports.
 

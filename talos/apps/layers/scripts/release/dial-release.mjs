@@ -128,7 +128,7 @@ export function dialConfig(
             .every((file) => existsSync(join(assets, file))) &&
         dijiangReady(assets, regionIndex);
     if (building && ready && !readFileSync(join(runtime, 'loader.js'), 'utf8').includes('export const packedCatalogVersion = 1;'))
-        throw new Error('Outdated Diorama loader. Run pnpm --filter @atlos/layers dial:prepare before building.');
+        throw new Error('Outdated Diorama loader. Sync Atlos-assets or regenerate it with dial:prepare.');
     const release = building && ready ? dialRelease(assets) : undefined;
     const version = release?.version;
     return {

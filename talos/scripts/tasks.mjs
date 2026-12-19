@@ -2,12 +2,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { createRunner, finishTasks, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
 import { openProgress, uploadPolicy, writeChanges } from './release-progress.mjs';
-import { buildClipIndex } from './tile-index.js';
+import { buildClipIndex, buildCompressedTileCoverage } from './tile-index.js';
 import { localBuildCache } from './lib/local-build-cache.mjs';
 import { mapRevisions } from './lib/map-assets.mjs';
 import { isManagedAsset, protectReleaseAssets, retireReleaseAssets, expiredReleaseAssets } from './lib/release-retention.mjs';
@@ -37,6 +37,7 @@ import {
 } from './release-artifact.mjs';
 const help = `Usage: pnpm <command> [options]
   build       [--target cn|org|all] [--app main|intel|user-hub|layers|world]
+  preflight   [--target cn|org] [--channel prod|beta] [--dist-dir PATH]
   deploy:all  [--skip-og] [--skip-subset]
   deploy:cn / deploy:org [--channel prod|beta] [--app intel|user-hub]
   run publish [--target cn|org] [--only oss|r2|server|pages|resources] [--app intel|user-hub]
@@ -61,6 +62,7 @@ Defaults: build/deploy/publish=org/prod; og=org/build; package=org/prod/archive.
 Build and check never deploy. Dry-run only prints commands; it does not validate existing files.`;
 
 const schemas = {
+    preflight: ['target', 'channel', 'dist-dir'],
     build: [
         'target',
         'channel',
@@ -155,7 +157,7 @@ export const parseTask = (argv, env = process.env) => {
         throw new Error(`Unknown channel: ${channel}`);
     if (!['cn', 'org', 'all'].includes(target))
         throw new Error(`Unknown target: ${target}`);
-    if (['publish', 'package'].includes(command) && target === 'all')
+    if (['preflight', 'publish', 'package'].includes(command) && target === 'all')
         throw new Error(`${command} requires a single target.`);
     if (values['dist-dir'] && target === 'all')
         throw new Error('--dist-dir requires a single target.');
@@ -559,6 +561,23 @@ const verifyPublish = async (runner, options, target, dir) => {
     return info;
 };
 
+// Check the packaged tiles, including day/night and floor coverage, without
+// generating publisher indexes or opening a remote release store.
+const preflight = async (runner, options) => {
+    const { target } = options;
+    const dir = distPath(runner, options, target);
+    const info = await verifyPublish(runner, options, target, dir);
+    const origin = await siteUrl(runner, options, target);
+    const files = Object.keys(await verifyReferences(dir, info, origin));
+    for (const [source, snapshot] of [['clips', 'tileCoverage'], ['satellite', 'satelliteCoverage']]) {
+        const expected = JSON.parse(await fs.readFile(path.join(runner.root, 'src/data/map', snapshot + '.json'), 'utf8'));
+        const paths = files.filter(file => file.startsWith(source + '/')).map(file => file.slice(source.length + 1));
+        if (!isDeepStrictEqual(buildCompressedTileCoverage(paths), expected.regions))
+            throw new Error(`Built ${source} coverage differs from ${snapshot}.json. Check Atlos-assets and rebuild.`);
+    }
+    console.log(`[preflight] ${target}/${options.channel}: ${files.length} files, ${info.apps.join(', ')}, ${info.resources.assetsHost}`);
+};
+
 const publishTransports = async (runner, options, target, info, changes = '') => {
     const dir = distPath(runner, options, target);
     const env = {
@@ -868,6 +887,9 @@ const executeTask = async (argv, dependencies = {}) => {
             runner.progress?.finish();
             break;
         }
+        case 'preflight':
+            await runner.local('verify full site and map coverage', () => preflight(runner, options));
+            break;
         case 'publish':
             await checkpoint();
             await publish(runner, options, options.target);
