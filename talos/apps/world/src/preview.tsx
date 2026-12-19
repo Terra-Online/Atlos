@@ -37,6 +37,10 @@ import { connectWorld } from './bridge';
 import { PointConditions } from './point-conditions.tsx';
 import { TargetMarker } from './target-marker.tsx';
 import { readView, writeView, displayOptions } from './view-storage';
+// beta.png is the build-time rasterization of Downloads/beta.svg. WebGPU's
+// image upload path is more reliable with PNG on Edge than embedded SVG data.
+import betaUrl from './assets/downloads/beta.png?url';
+import { createBetaWatermark } from './beta-watermark';
 
 const NearestRoute = import.meta.env.DEV
     ? lazy(() => import('./nearest-route'))
@@ -72,6 +76,15 @@ export const Preview = ({
     const [preset, setPreset] = useState('');
     const [loading, setLoading] = useState(true);
     const [status, setStatus] = useState('Opening OEM preview…');
+
+    useEffect(() => {
+        const watermark = createBetaWatermark(betaUrl);
+        const remove = viewer.addOverlay((frame) => watermark.encode(frame));
+        return () => {
+            remove();
+            watermark.destroy();
+        };
+    }, [viewer]);
     const applyRoute = useCallback(
         (points: [number, number, number][] | null) => {
             minimapRef.current?.setRoute(

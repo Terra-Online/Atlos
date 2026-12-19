@@ -3316,7 +3316,21 @@ index 0000000..26e49dd
 +			include(tail);
 +			colour -= pkg.blobs[tail].length;
 +		}
-+		return [...blobs];
++		// Keep the highest-ranked target group first, then make each small
++		// priority window physically local in the archive. This preserves the
++		// baked screen score while giving the range layer a better chance to
++		// serve the first frame in one bounded request.
++		const ordered = [...blobs];
++		for (let i = 0; i < ordered.length; i += 4) {
++			const block = ordered.slice(i, i + 4).toSorted(
++				(a, b) =>
++					pkg.blobs[a].archive - pkg.blobs[b].archive ||
++					pkg.blobs[a].offset - pkg.blobs[b].offset ||
++					a - b,
++			);
++			ordered.splice(i, block.length, ...block);
++		}
++		return ordered;
 +	};
 +};
 diff --git a/apps/noclip/packer/src/optimize-package.ts b/apps/noclip/packer/src/optimize-package.ts

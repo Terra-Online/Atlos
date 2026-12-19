@@ -29,6 +29,51 @@ const hex = /^[0-9a-f]{64}$/;
 const isDigest = (value: unknown): value is string =>
     typeof value === 'string' && hex.test(value);
 
+// The stream manager already coalesces nearby logical members. Keep a second,
+// physical-shard pass here because one logical read can be split across the
+// 192 MiB CDN objects. A small gap is cheaper than another multipart section,
+// while the span cap prevents a foreground read from pulling a large hole.
+const RANGE_GAP = 64 * 1024;
+const RANGE_SPAN = 2 * 1024 * 1024;
+
+type WirePiece = {
+    index: number;
+    target: number;
+    at: number;
+    range: ByteRange;
+};
+type WireSpan = { range: ByteRange; members: WirePiece[] };
+
+function coalesceWirePieces(pieces: readonly WirePiece[]): WireSpan[] {
+    const spans: WireSpan[] = [];
+    for (const piece of pieces) {
+        const previous = spans.at(-1);
+        const end = piece.range.offset + piece.range.length;
+        if (
+            previous &&
+            piece.range.offset -
+                    (previous.range.offset + previous.range.length) <=
+                RANGE_GAP &&
+            end - previous.range.offset <= RANGE_SPAN
+        ) {
+            previous.range.length = Math.max(
+                previous.range.offset + previous.range.length,
+                end,
+            ) - previous.range.offset;
+            if (piece.range.content) {
+                (previous.range.content ??= []).push(...piece.range.content);
+            }
+            previous.members.push(piece);
+        } else {
+            spans.push({
+                range: { ...piece.range, content: piece.range.content?.slice() },
+                members: [piece],
+            });
+        }
+    }
+    return spans;
+}
+
 // A slot covers the body, not just response headers. Each caller owns its
 // cancellation, but the last one leaving drops even a queued request.
 export function downloads(limit: number) {
@@ -420,35 +465,68 @@ export function createDelivery(
                         const name = archive.folder
                             ? archive.folder + '/' + i + '.bin'
                             : digest + '/' + start + '-' + size + '.bin';
-                        const pieces = members.map((m) => m.range);
+                        const pieces = members.map((m, index) => ({
+                            index,
+                            target: m.index,
+                            at: m.at,
+                            range: m.range,
+                        }));
+                        const spans = wire ? coalesceWirePieces(pieces) : null;
                         const chunks = wire
-                            ? await wire.readRanges(name, pieces, abort)
+                            ? await wire.readRanges(
+                                  name,
+                                  spans!.map((span) => span.range),
+                                  abort,
+                              )
                             : null;
                         const body = wire
                             ? null
                             : await get(
                                   new URL(name, root),
                                   size,
-                                  pieces[0],
+                                  pieces[0].range,
                                   abort,
                               );
-                        for (const [
-                            n,
-                            { index, at, range },
-                        ] of members.entries()) {
-                            const part = chunks
-                                ? chunks[n]
-                                : body!.subarray(
-                                      range.offset,
-                                      range.offset + range.length,
-                                  );
-                            // Worker transfer must not detach cached buffers or a sibling's view.
-                            if (chunks && part.length === ranges[index].length)
-                                result[index] = part;
-                            else
-                                (result[index] ??= new Uint8Array(
-                                    ranges[index].length,
-                                )).set(part, at);
+                        if (chunks) {
+                            for (const [n, span] of spans!.entries()) {
+                                const chunk = chunks[n];
+                                for (const piece of span.members) {
+                                    const at =
+                                        piece.range.offset -
+                                        span.range.offset;
+                                    const part = chunk.subarray(
+                                        at,
+                                        at + piece.range.length,
+                                    );
+                                    // A coalesced span is shared by its members.
+                                    // Copy those views so transferring one result
+                                    // cannot detach a sibling's bytes.
+                                    const target = piece.target;
+                                    if (
+                                        span.members.length === 1 &&
+                                        at === 0 &&
+                                        part.length === chunk.length &&
+                                        piece.at === 0 &&
+                                        part.length === ranges[target].length
+                                    )
+                                        result[target] = part;
+                                    else
+                                        (result[target] ??= new Uint8Array(
+                                            ranges[target].length,
+                                        )).set(new Uint8Array(part), piece.at);
+                                }
+                            }
+                        } else {
+                            for (const piece of pieces) {
+                                const { target, range } = piece;
+                                const part = body!.subarray(
+                                    range.offset,
+                                    range.offset + range.length,
+                                );
+                                (result[target] ??= new Uint8Array(
+                                    ranges[target].length,
+                                )).set(part, members[piece.index].at);
+                            }
                         }
                     }
                 };
