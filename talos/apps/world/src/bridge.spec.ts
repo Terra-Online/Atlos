@@ -26,6 +26,7 @@ it('binds only the opener with an allowed origin and fresh challenge, then check
             }),
         );
     message({ type: 'connect' }, 'https://evil.example');
+    message({ type: 'connect' }, 'https://opendfieldmap.org:8443');
     message({ type: 'connect' }, 'https://opendfieldmap.org', window);
     message({ type: 'connect', nonce: 'stale' });
     message({ type: 'open-point', point: 'too-early' });

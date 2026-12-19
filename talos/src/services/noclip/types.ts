@@ -60,20 +60,29 @@ export const isCameraSample = (v: unknown): v is CameraSample =>
     vector(v.position) &&
     vector(v.forward) &&
     (v.view === undefined || isCameraView(v.view));
-export const isPreviewOrigin = (origin: string): boolean => {
+// A different port is another origin. Only local development uses variable ports.
+function matchesOrigin(origin: string, hosts: string[]): boolean {
     try {
         const url = new URL(origin);
         return (
             url.origin === origin &&
-            ((url.protocol === 'https:' &&
-                ['world.opendfieldmap.org', 'world.oem.re', 'oem-world.pages.dev'].includes(url.hostname)) ||
+            ((url.protocol === 'https:' && !url.port && hosts.includes(url.hostname)) ||
                 (url.protocol === 'http:' &&
                     ['127.0.0.1', 'localhost'].includes(url.hostname)))
         );
     } catch {
         return false;
     }
-};
+}
+
+export const isPreviewOrigin = (origin: string): boolean =>
+    matchesOrigin(origin, [
+        'world.opendfieldmap.org',
+        'world.oem.re',
+        'oem-world.pages.dev',
+        'opendfieldmap.org',
+        'opendfieldmap.cn',
+    ]);
 
 const dictionary = (value: unknown): value is Record<string, string> =>
     record(value) && Object.values(value).every((v) => typeof v === 'string');
@@ -89,12 +98,13 @@ export const isCatalog = (v: unknown): v is Catalog =>
     );
 
 /** Exact main-site origins allowed to control a World window. */
-export const isMapOrigin = (origin: string): boolean => {
-    try {
-        const url = new URL(origin);
-        return url.origin === origin && (
-            (url.protocol === 'https:' && ['opendfieldmap.org', 'opendfieldmap.cn', 'oem.re', 'www.opendfieldmap.org', 'www.opendfieldmap.cn', 'beta.opendfieldmap.org', 'beta.opendfieldmap.cn'].includes(url.hostname)) ||
-            (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))
-        );
-    } catch { return false; }
-};
+export const isMapOrigin = (origin: string): boolean =>
+    matchesOrigin(origin, [
+        'opendfieldmap.org',
+        'opendfieldmap.cn',
+        'oem.re',
+        'www.opendfieldmap.org',
+        'www.opendfieldmap.cn',
+        'beta.opendfieldmap.org',
+        'beta.opendfieldmap.cn',
+    ]);

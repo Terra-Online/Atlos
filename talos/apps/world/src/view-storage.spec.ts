@@ -43,6 +43,14 @@ afterEach(() => {
     localStorage.clear();
 });
 
+it.each(['/world/', '/world/0vQEA7m', '/world/?region=DJ_1'])(
+    'restores the mounted route %s without dropping its base',
+    (route) => {
+        writeView({ ...view, route });
+        expect(readView(defaults)?.route).toBe(route);
+    },
+);
+
 it('round-trips the full view without changing unrelated storage or rewriting unchanged state', () => {
     localStorage.setItem('atlos-layer-storage', 'unchanged');
     const write = vi.spyOn(localStorage, 'setItem');

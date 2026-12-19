@@ -1,8 +1,9 @@
 # World
 
-World is the OEM subordinate app at `apps/world`, titled **World - Open Endfield Map**.
-It has an independent Pages project (`oem-world`), intended for `world.opendfieldmap.org` and
-`world.oem.re`. It is not bundled into either main-site Pages artifact.
+World is the OEM 3D point viewer at `apps/world`, titled **World - Open Endfield Map**.
+It builds independently of the main site. The client accepts both a dedicated origin
+and a `/world/` mount. Main-site builds do not package World or enable its detail action
+automatically. The Pages project name in the local configuration does not provision it.
 
 ## Ownership
 
@@ -10,7 +11,8 @@ Atlos owns the entry, short routes, opener bridge, point conditions, target mark
 controls. The minimap and shared `UIOverlayLayer`/`RegionMenu` run directly in the World document;
 there are no auxiliary iframes. Main-site region selection is never changed by the World camera.
 The same map resource helpers, coordinate transforms, floor handling, background texture and font
-preparation are reused. Scene controls retain the renderer's original panels.
+preparation are reused. The public viewer shows the camera bar and minimap. Route inspection,
+the route worker, workload hooks and the solver server are development tools.
 
 The renderer and extractor are generated from the pinned upstream archive and local patches in
 `integrations/noclip`. `pnpm noclip:prepare` materializes `.cache/noclip`; that ignored directory is a
@@ -24,14 +26,22 @@ resolves the same Atlos React types. World uses TypeScript 7 to match the render
 
 - `/{token}` opens a point, using OEM's existing seven-character point codec.
 - `/?region=DJ_1` opens a subregion overview and clears the point target.
-- `/` opens the initial Valley overview.
+- `/` opens the sole partition of a scoped release or the Valley overview of a full release.
+  Dijiang starts inside the hall without a point marker. Its stored pose is a camera transform.
+  The first frame uses the live 3D renderer.
+
+On the shared site, prefix these paths with `/world`. Redirect `/world` to `/world/`
+and serve World HTML for token links before the map's catch-all rewrite. Its relative
+scripts and styles resolve under the same prefix. Preserve the shared font and map asset URLs.
 
 The source catalog is fixed by `VITE_WORLD_CATALOG_URL`; release and package generations remain
 validated internally. Share links intentionally resolve against the currently deployed catalog.
 Invalid tokens and missing points produce an error. URLs carry no release, catalog, source origin or
 session identifiers. Main-site detail links use `VITE_WORLD_URL` and the same short point codec.
 
-Each main-site tab reuses a separate named World window for position preview and route navigation.
+Each main-site tab opens a named World window from the user's click and reuses it
+for further point previews. The application cannot claim an unrelated shared-link tab.
+Development route inspection uses a separate window.
 World sends a fresh challenge to its actual
 opener, then accepts a session only from an explicitly allowed OEM origin and that exact opener.
 Commands and acknowledgements check origin, source, protocol version, session and challenge. The handshake also carries the main site’s language and satellite preference; these are
@@ -44,8 +54,8 @@ or a closed opener works independently. The initial hello contains only the prot
 Follow the [local development guide](world-development.md) to prepare game inputs,
 start the main site and World, inspect routes and run integration checks.
 
-The independent build writes `dist/world` and a receipt with the renderer pin, catalog and file
-hashes. Main-site full builds exclude World. Its build checks the source pin and uses an immutable
+The independent build writes `dist/world` and a private receipt at `dist/.world-build.json`
+with the renderer pin, catalog and file hashes. Its build checks the source pin and uses an immutable
 catalog; local HTTP-catalog artifacts are reviewable but cannot be deployed by the release command.
 To update the renderer, update the archive and patches together against the latest upstream commit,
 prepare the source and validate the complete World and extractor pipeline. Keep only the current
@@ -58,18 +68,23 @@ compatibility code. The upstream noclip checkout remains unmodified.
 checks the artifact hashes and renderer pin first. It never publishes the main site, game data,
 DNS records or custom-domain bindings. Do not run it without release authorization.
 
-Bind both domains to the World Pages project before setting their DNS records; see
+For a dedicated host, associate the chosen domain with the World Pages project before setting DNS. See
 [Pages custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/).
 The project config is `apps/world/wrangler.toml`; see
 [Pages Wrangler configuration](https://developers.cloudflare.com/pages/functions/wrangler-configuration/).
-The static SPA fallback serves point-token paths. Keep opener communication enabled.
+The static SPA fallback serves point-token paths. Configure the map with the final viewer
+origin, including the correct mount path. A redirect to another origin breaks the opener's
+origin check. Keep the opener relationship intact on both documents and allow the World
+origin to fetch shared map imagery and fonts.
 World reserves `/assets/` for content-hashed build output, including font shards.
 Pages can reuse these files across visits for a year. Keep mutable entry files outside that prefix.
 
-Scene archives, companions and baked views remain in the existing R2/CDN immutable release namespace.
-Apply the renderer repository's R2 CORS configuration including the World origins when publishing
-those data. Upload and verify the complete data release before changing either app's catalog.
-The frontend receipt is independent of data publication; building and local testing do not deploy.
+Scene archives and metadata belong in immutable object storage, separate from the Pages artifact.
+The catalog and its object URLs must share the same delivery root. Allow the actual viewer
+and map origins to read the catalog. Apply the [shard and CORS requirements](world-development.md#immutable-cdn-shards)
+and verify the complete release before changing either app's catalog. Retain every object
+referenced by active or rollback catalogs, including archives shared by multiple generations.
+Building and local testing do not deploy.
 
 ## Automatic roaming
 
@@ -95,7 +110,13 @@ entry evidence; other space remains unresolved. The sidecar is supplied as a pro
 for the matching baked release. Older releases without
 this sidecar continue supporting manual navigation.
 
-## Panels
+## Camera and inspection panels
+
+Camera movement keeps the native canvas, G-buffer and material detail. With antialiasing
+on, larger targets can shade lighting on a coarser grid during motion, using depth to
+avoid blending across silhouettes. Lighting returns to per-pixel sampling at rest.
+Reflections, ambient occlusion and bloom have their own sampling budgets. Disable the
+optional filter catalog by leaving `VITE_WORLD_FILTERS_URL` empty.
 
 `src/panel.tsx` owns World panel presentation. The renderer's `PanelProvider` supplies the same
 shell to Preview, scene conditions, display settings and statistics through separate title,

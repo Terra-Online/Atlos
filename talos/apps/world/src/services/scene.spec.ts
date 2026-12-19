@@ -43,6 +43,57 @@ const companion = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('opens the only shipped region from home without redirecting unknown deep links', async () => {
+    const hallId = '9800000002';
+    const ship = {
+        ...catalog,
+        packages: { map01: catalog.packages.map01 },
+        files: { DJ_1: 'ship.json' },
+        pointIndex: { '1': 'DJ_1', [hallId]: 'DJ_1' },
+        pointScenes: { '1': 'map01', [hallId]: 'map01' },
+    };
+    const data = {
+        ...companion,
+        points: [
+            { ...companion.points[0], region: 'Dijiang', subregion: 'DJ_1' },
+            {
+                ...companion.points[0],
+                id: hallId,
+                region: 'Dijiang',
+                subregion: 'DJ_1',
+                view: {
+                    key: 'noclip-point-view-v7:' + 'b'.repeat(64),
+                    position: [1, 2, 3],
+                    yaw: 0,
+                    pitch: 0,
+                    clear: true,
+                },
+            },
+        ],
+    };
+    vi.stubGlobal('fetch', (input: string) => {
+        if (input.endsWith('index.json')) return Response.json(ship);
+        if (input.endsWith('ship.json')) return Response.json(data);
+        return new Response('data');
+    });
+    const scenes = createScenes({ ...launch, point: '', home: true });
+    const chosen = await scenes.start(scenes.initial).ready;
+    expect(chosen).toMatchObject({
+        target: { id: hallId, subregion: 'DJ_1' },
+        entrance: true,
+    });
+    await expect(scenes.start({ point: '1' }).ready).resolves.toMatchObject({
+        target: { id: '1' },
+        entrance: false,
+    });
+    await expect(scenes.start({ point: '2' }).ready).rejects.toThrow(
+        'not in this OEM release',
+    );
+    await expect(
+        scenes.start({ region: 'Valley_4', subregion: 'VL_1' }).ready,
+    ).rejects.toThrow('not in this OEM release');
+});
+
 it('loads the core before the companion arrives and reuses it for the opener and viewer', async () => {
     const pending = Promise.withResolvers<Response>();
     const requests: string[] = [];

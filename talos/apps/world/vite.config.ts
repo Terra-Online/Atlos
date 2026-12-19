@@ -8,8 +8,8 @@ import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import typegpu from 'unplugin-typegpu/vite';
 import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
+import { bundleReport } from '../../scripts/lib/bundle-report.mjs';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
-import { routeServer } from './dev-route-server';
 import { getDeployChannel } from '../../scripts/release-channel.js';
 
 export default defineConfig(async ({ command, mode, isPreview }): Promise<UserConfig> => {
@@ -30,18 +30,25 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
                       'org',
                   )
               ).assetsHost;
+    const devRoutes =
+        command === 'serve' && !isPreview
+            ? (await import('./dev-route-server')).routeServer
+            : null;
     return {
-        base: '/',
+        // A single browser-only artifact can be mounted at / or /world/.
+        // Point links have one path component relative to the application.
+        base: command === 'build' ? './' : '/',
         // Keep the renderer’s native private fields. Lowering them to WeakMap
         // lookups adds work inside every mesh selection and draw loop.
         build: { target: 'es2022', emptyOutDir: true },
         envDir: root,
         plugins: [
             typegpu(),
+            bundleReport('world'),
             fontShardsPlugin('world'),
             react(),
             svgr(),
-            routeServer(env.WORLD_ROUTING_DIRECTORY, {
+            devRoutes?.(env.WORLD_ROUTING_DIRECTORY, {
                 sceneBinding: sceneCatalog(env.VITE_WORLD_CATALOG_URL),
                 extractor: resolve(root, '.cache/noclip'),
                 config: env.WORLD_GAME_CONFIG,
@@ -78,7 +85,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
             proxy: {
                 '/clips': 'http://127.0.0.1:5173',
                 '/satellite': 'http://127.0.0.1:5173',
-                // A built World serves its own JS, styles and font shards under /assets.
+                // Built World assets are relative to the app's entry point.
                 ...(!isPreview && { '/assets': 'http://127.0.0.1:5173' }),
                 '/oem': 'http://127.0.0.1:5199',
             },

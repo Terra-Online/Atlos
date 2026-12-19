@@ -4,6 +4,17 @@ import { expect, it } from 'vitest';
 import { readLaunch } from './route';
 const catalog =
     'https://cdn.opendfieldmap.org/noclip/releases/fixed/index.json';
+
+it('leaves the main map namespace intact when sharing a World point', () => {
+    const home = new URL('https://opendfieldmap.org/world/');
+    expect(readLaunch(home, catalog).home).toBe(true);
+    home.pathname = pointPath('9800000002', home.pathname);
+    expect(home.pathname).toBe('/world/0Xn5Ku1');
+    expect(readLaunch(home, catalog).point).toBe('9800000002');
+    expect(() =>
+        readLaunch(new URL('/world/other/0Xn5Ku1', home), catalog),
+    ).toThrow('Invalid point token');
+});
 it('uses the configured release even when a share URL supplies deployment parameters', () => {
     const launch = readLaunch(
         new URL(

@@ -1,9 +1,18 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import {
+    afterEach,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+    type Mock,
+} from 'vitest';
 
 vi.mock('@/locale', () => ({ getCurrentLocale: () => 'en-US' }));
 
-describe('preview window lifecycle', () => {
-    const origin = 'https://world.opendfieldmap.org';
+const mounts = ['https://world.oem.re/', '/world/'];
+describe.each(mounts)('preview window at %s', (base) => {
+    const { origin, pathname } = new URL(base, location.href);
     let popup: Window;
     type Post = (
         message: { type: string; point: string },
@@ -11,7 +20,11 @@ describe('preview window lifecycle', () => {
     ) => void;
     let postMessage: Mock<Post>;
     let open: Mock<Window['open']>;
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
     beforeEach(() => {
+        vi.stubEnv('VITE_WORLD_URL', base);
         vi.resetModules();
         postMessage = vi.fn<Post>();
         popup = {
@@ -36,7 +49,9 @@ describe('preview window lifecycle', () => {
         openPreview('1');
         const url = new URL(String(open.mock.calls[0][0]));
         expect(url.search).toBe('');
-        expect(url.pathname).toMatch(/^\/[A-Za-z0-9]{7}$/);
+        expect(url.origin).toBe(origin);
+        expect(url.pathname.startsWith(pathname)).toBe(true);
+        expect(url.pathname.slice(pathname.length)).toMatch(/^[A-Za-z0-9]{7}$/);
         const nonce = 'fresh-challenge';
         openPreview('2');
         expect(open).toHaveBeenCalledTimes(1);
@@ -146,10 +161,8 @@ describe('preview window lifecycle', () => {
             '2',
             '3',
         ]);
-        expect(postMessage.mock.calls.map(([message]) => message.point)).toEqual([
-            undefined,
-            '1',
-            '4',
-        ]);
+        expect(
+            postMessage.mock.calls.map(([message]) => message.point),
+        ).toEqual([undefined, '1', '4']);
     });
 });

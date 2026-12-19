@@ -1,4 +1,5 @@
 import { decodePointIdToken } from '@/services/routing/pointToken';
+import { worldRoot } from '@/services/noclip/route';
 import { REGION_DICT } from '@/data/map';
 
 export interface Launch {
@@ -6,6 +7,7 @@ export interface Launch {
     point: string;
     region: string;
     subregion: string;
+    home?: boolean;
 }
 
 /** Public links describe a destination; the build owns its immutable data catalog. */
@@ -24,7 +26,7 @@ export function readLaunch(url: URL, catalog: string | undefined): Launch {
             ))
     )
         throw new Error('Invalid World data URL');
-    const token = url.pathname === '/' ? null : url.pathname.slice(1);
+    const token = url.pathname.slice(worldRoot(url.pathname).length) || null;
     const decoded = token === null ? null : decodePointIdToken(token);
     if (token !== null && decoded === null)
         throw new Error('Invalid point token');
@@ -35,5 +37,11 @@ export function readLaunch(url: URL, catalog: string | undefined): Launch {
         value.subregions.includes(subregion),
     )?.[0];
     if (!point && !region) throw new Error('Unknown World region');
-    return { catalog: source.href, point, region: region || '', subregion };
+    return {
+        catalog: source.href,
+        point,
+        region: region || '',
+        subregion,
+        home: !point && !url.searchParams.has('region'),
+    };
 }

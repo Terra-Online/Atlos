@@ -122,21 +122,30 @@ export function createScenes(launch: Launch) {
     const select = async (request: SceneRequest, id: number) => {
         const catalog = await index.get(launch.catalog, getCatalog);
         if (id !== revision) return null;
+        // A scoped launch has no Valley overview. Only a bare URL may fall
+        // back to the sole partition; never silently redirect a shared token.
+        const regions = Object.keys(catalog.files);
+        const home = request === initial && launch.home && regions.length === 1;
         const partition =
             'point' in request
                 ? catalog.pointIndex[request.point]
                 : 'stream' in request
                   ? request.stream.route.subregion
-                  : request.subregion;
+                  : home
+                    ? regions[0]
+                    : request.subregion;
         if (!Object.hasOwn(catalog.files, partition))
             throw new Error('point is not in this OEM release');
         const file = catalog.files[partition];
         // Only the companion can authorize a point. A scene hint avoids a
         // network round trip, but may be absent in an older catalog.
+        const packages = Object.keys(catalog.packages);
         const hint =
             'point' in request
                 ? catalog.pointScenes?.[request.point]
-                : undefined;
+                : packages.length === 1
+                  ? packages[0]
+                  : undefined;
         const early =
             hint && Object.hasOwn(catalog.packages, hint)
                 ? prepareCore(catalog, hint)
@@ -146,7 +155,17 @@ export function createScenes(launch: Launch) {
             getNavigation(catalog),
         ]);
         if (id !== revision) return null;
+        // The level's bounding-box centre puts the camera outside the hull.
+        // Use the verified central hall pose for a region visit, without
+        // turning it into a selected point or adding a marker.
+        const entrance =
+            'region' in request && partition === 'DJ_1'
+                ? companion.points.find(
+                      (p) => p.id === '9800000002' && p.view?.clear,
+                  )
+                : undefined;
         const target =
+            entrance ??
             ('stream' in request
                 ? companion.points.find(
                       (p) =>
@@ -161,8 +180,8 @@ export function createScenes(launch: Launch) {
                     : 'stream' in request
                       ? p.scene === request.stream.route.scene &&
                         p.level === request.stream.route.level
-                      : p.subregion === request.subregion &&
-                        (!request.region || p.region === request.region),
+                      : p.subregion === partition &&
+                        (home || !request.region || p.region === request.region),
             );
         if (!target || !Object.hasOwn(catalog.packages, target.scene))
             throw new Error('point has no scene package');
@@ -175,6 +194,7 @@ export function createScenes(launch: Launch) {
             navigation: routes,
             companion,
             target,
+            entrance: !!entrance,
             pack: catalog.packages[target.scene],
             source,
         };

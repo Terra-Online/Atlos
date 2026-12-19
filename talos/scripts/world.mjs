@@ -14,7 +14,8 @@ const output = path.join(ROOT, 'dist/world');
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
 const { identity: pin, upstream } = await prepare();
 const runner = createRunner();
-const receipt = path.join(output, '.world-build.json');
+// Pages uploads the entire output directory. Keep build provenance outside it.
+const receipt = path.join(ROOT, 'dist/.world-build.json');
 if (command === 'build') {
     await verifyOutput(ROOT, output);
     const catalog = process.env.VITE_WORLD_CATALOG_URL || loadEnv('production', ROOT, 'VITE_').VITE_WORLD_CATALOG_URL;
@@ -26,7 +27,6 @@ if (command === 'build') {
 } else {
     const saved = JSON.parse(await fs.readFile(receipt, 'utf8'));
     const files = await hashFiles(output);
-    delete files['.world-build.json'];
     if (typeof saved.catalog !== 'string' || new URL(saved.catalog).protocol !== 'https:')
         throw new Error('Local data artifacts cannot be deployed; build with the production HTTPS catalog');
     const delivery = await verifyDelivery(saved.catalog, process.env.WORLD_DELIVERY_DIRECTORY);

@@ -1,6 +1,5 @@
 import { sceneReference, type SceneRequest, type Scenes } from './services/scene';
 import type { RouteRequest } from './services/routing';
-import { installWorkload } from "./services/workload";
 import { useLayerStore } from '@/store/layer';
 import { getCurrentLocale, setLocale } from '@/locale';
 import type { Navigation } from '@endfield/noclip-format/navigation';
@@ -10,7 +9,7 @@ import {
     destinationKey,
     rebasePosition,
 } from './navigation';
-import { pointPath } from '@/services/noclip/route';
+import { pointPath, worldRoot } from '@/services/noclip/route';
 import {
     type Catalog,
     type Companion,
@@ -42,6 +41,9 @@ import { readView, writeView, displayOptions } from './view-storage';
 const NearestRoute = import.meta.env.DEV
     ? lazy(() => import('./nearest-route'))
     : null;
+const planRoute =
+    import.meta.env.DEV &&
+    new URL(location.href).searchParams.get('planRoute') === 'nearest';
 
 /** existing viewer with an OEM launch bridge and a passive, OEM-owned minimap */
 export const Preview = ({
@@ -53,14 +55,13 @@ export const Preview = ({
     scenes: Scenes;
     panelRoot: HTMLElement | null;
 }) => {
-    const planRoute = useRef(
-        import.meta.env.DEV &&
-            new URL(location.href).searchParams.get('planRoute') === 'nearest',
-    );
     const minimapRef = useRef<ReturnType<typeof createMinimap> | null>(null);
     const mapRoot = useRef<HTMLDivElement>(null);
     const navigate = useRef<(request: SceneRequest) => void>(() => {});
-    const [area, setArea] = useState({ region: 'Valley_4', subregion: '' });
+    const [area, setArea] = useState<{
+        region: string;
+        subregion: string;
+    } | null>(null);
     const channel = useRef<ReturnType<typeof connectWorld> | null>(null);
     const [view, setView] = useState<PointView | null>(null);
     const [point, setPoint] = useState<Point | null>(null);
@@ -117,7 +118,13 @@ export const Preview = ({
         let resume =
             saved?.route === location.pathname + location.search ? saved : null;
         if (saved) {
-            viewer.setOptions(saved.options);
+            // A saved experimental profile must not reduce the default image.
+            viewer.setOptions({
+                ...saved.options,
+                renderScale: 1,
+                textureBias: 0,
+                maxTexels: 0,
+            });
             viewer.camera.fovY = saved.fovY;
             viewer.controls.speed = saved.speed;
         }
@@ -325,7 +332,10 @@ export const Preview = ({
                             viewer.camera.fovY = resume.fovY;
                             viewer.controls.speed = resume.speed;
                             viewer.setOptions({});
-                        } else if (!streaming && pointTarget) {
+                        } else if (
+                            !streaming &&
+                            (pointTarget || selection.entrance)
+                        ) {
                             setStatus('Finding a clear view…');
                             framing = new AbortController();
                             const framed = await viewer.framePoint(
@@ -371,7 +381,7 @@ export const Preview = ({
                             setPoint(goal);
                             setMetadata(companion);
                             // A roaming camera must not rebind the destination's query.
-                            if (planRoute.current && goal) {
+                            if (planRoute && goal) {
                                 setRouteRequest({
                                     ...sceneReference(viewer),
                                     scene: goal.scene,
@@ -385,22 +395,35 @@ export const Preview = ({
                             }
                         }
                         const url = new URL(location.href);
-                        url.pathname = goal ? pointPath(goal.id) : '/';
-                        url.search = goal
-                            ? ''
-                            : new URLSearchParams({
-                                  region: target.subregion,
-                              }).toString();
-                        if(import.meta.env.DEV && new URL(location.href).searchParams.has('benchmark'))url.searchParams.set('benchmark','1');
-                        if (planRoute.current)
+                        url.pathname = goal
+                            ? pointPath(goal.id, url.pathname)
+                            : worldRoot(url.pathname);
+                        const singleArea =
+                            Object.keys(catalog.files).length === 1;
+                        url.search =
+                            goal || singleArea
+                                ? ''
+                                : new URLSearchParams({
+                                      region: target.subregion,
+                                  }).toString();
+                        if (
+                            import.meta.env.DEV &&
+                            new URL(location.href).searchParams.has('benchmark')
+                        )
+                            url.searchParams.set('benchmark', '1');
+                        if (planRoute)
                             url.searchParams.set('planRoute', 'nearest');
                         url.hash = '';
                         history.replaceState(null, '', url);
                         setStatus('');
-                        setArea({
-                            region: selected.region,
-                            subregion: selected.subregion,
-                        });
+                        setArea(
+                            singleArea
+                                ? null
+                                : {
+                                      region: selected.region,
+                                      subregion: selected.subregion,
+                                  },
+                        );
                         minimap();
                     } catch (error) {
                         if (!abort.signal.aborted && !desired) {
@@ -558,11 +581,25 @@ export const Preview = ({
             );
             if (destination) request({ stream: destination });
         }, 150);
-        const stopWorkload = import.meta.env.DEV && new URL(location.href).searchParams.has('benchmark')
-            ? installWorkload(viewer,{select:id=>request({point:id}),current:()=>selected,pending:()=>busy||!!desired,failure:()=>loadError,release:()=>catalog?.release}) : ()=>{};
+        let stopWorkload: (() => void) | undefined;
+        if (
+            import.meta.env.DEV &&
+            new URL(location.href).searchParams.has('benchmark')
+        ) {
+            void import('./services/workload').then(({ installWorkload }) => {
+                if (abort.signal.aborted) return;
+                stopWorkload = installWorkload(viewer, {
+                    select: (id) => request({ point: id }),
+                    current: () => selected,
+                    pending: () => busy || !!desired,
+                    failure: () => loadError,
+                    release: () => catalog?.release,
+                });
+            });
+        }
         void drain();
         return () => {
-            stopWorkload();
+            stopWorkload?.();
             save();
             stopSettings();
             clearInterval(auto);
@@ -581,17 +618,19 @@ export const Preview = ({
     }, [viewer, scenes, reply, apply]);
     return (
         <>
-            <Regions
-                {...area}
-                preparing={loading ? area.region : null}
-                onSelect={(region, subregion) =>
-                    navigate.current({
-                        region,
-                        subregion:
-                            subregion ?? REGION_DICT[region].subregions[0],
-                    })
-                }
-            />
+            {area && (
+                <Regions
+                    {...area}
+                    preparing={loading ? area.region : null}
+                    onSelect={(region, subregion) =>
+                        navigate.current({
+                            region,
+                            subregion:
+                                subregion ?? REGION_DICT[region].subregions[0],
+                        })
+                    }
+                />
+            )}
             {panelRoot &&
                 point &&
                 metadata &&

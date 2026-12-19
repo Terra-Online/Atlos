@@ -6,6 +6,13 @@ afterEach(() => {
     vi.resetModules();
 });
 
+it('keeps the shared-site mount and strips stale point state', async () => {
+    vi.stubEnv('VITE_WORLD_URL', '/world/0vQEA7m?region=DJ_1#old');
+    const { previewLink } = await import('./client');
+    const url = new URL(previewLink('9800000002'));
+    expect(url.href).toBe(location.origin + '/world/0Xn5Ku1');
+});
+
 it('builds nearest-route links from the configured viewer and existing point-token contract', async () => {
     vi.stubEnv(
         'VITE_WORLD_URL',

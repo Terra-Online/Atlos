@@ -33,7 +33,7 @@ export const previewLink = (
     options?: { planRoute: 'nearest' },
 ): string => {
     const url = new URL(viewerUrl, location.href);
-    url.pathname = pointPath(point);
+    url.pathname = pointPath(point, url.pathname);
     url.search = '';
     url.hash = '';
     if (options) url.searchParams.set('planRoute', options.planRoute);
