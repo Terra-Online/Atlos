@@ -1,9 +1,10 @@
-/* global localStorage, document, window, GPUCanvasContext */
+/* global localStorage, document, window, GPUCanvasContext, GPUDevice */
 import { chromium } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { hash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { brotliDecompressSync } from 'node:zlib';
 import { createNetworkTrace } from './lib/network-trace.mjs';
 import { encodePointIdToken } from '../src/services/routing/pointToken.ts';
 
@@ -22,6 +23,8 @@ const { values } = parseArgs({
         catalog: { type: 'string' },
         samples: { type: 'string' },
         headed: { type: 'boolean' },
+        size: { type: 'string', default: '1440x920' },
+        dpr: { type: 'string', default: '1' },
     },
 });
 const rounds = Number(values.rounds);
@@ -30,10 +33,10 @@ const trim = Number(values.trim);
 if (
     !values.url ||
     !values.out ||
-    !['out', 'return', 'city', 'roam', 'none'].includes(values.flight)
+    !['out', 'return', 'city', 'roam', 'indoor', 'none'].includes(values.flight)
 )
     throw new Error(
-        'Supply --url <World point URL> --out <directory> [--flight out|return|city|roam|none] [--trim 40] [--seed 73] [--roam-seconds 60]',
+        'Supply --url <World URL> --out <directory> [--size 3024x1964 --dpr 2] [--flight out|return|city|roam|indoor|none] [--trim 40] [--seed 73] [--roam-seconds 60]',
     );
 if (
     !Number.isSafeInteger(rounds) ||
@@ -51,7 +54,16 @@ if (target.searchParams.has('planRoute'))
     throw new Error('Use a point without route planning');
 const out = resolve(values.out);
 await mkdir(out, { recursive: true });
-const viewport = { width: 1440, height: 920 };
+const dpr = Number(values.dpr);
+const [width, height] = values.size.split('x').map(Number);
+if (
+    !/^\d+x\d+$/.test(values.size) ||
+    !Number.isFinite(dpr) ||
+    dpr <= 0 ||
+    ![width / dpr, height / dpr].every((n) => n > 0 && Number.isSafeInteger(n))
+)
+    throw new Error('Use a physical pixel size divisible by DPR');
+const viewport = { width: width / dpr, height: height / dpr };
 const seed = Number(values.seed);
 const roamSeconds = Number(values['roam-seconds'] ?? 60);
 if (
@@ -59,7 +71,9 @@ if (
     !Number.isSafeInteger(roamSeconds * 1000) ||
     roamSeconds <= 3.2
 )
-    throw new Error('Use --roam-seconds with --flight roam and allow time beyond the initial 3.2-second ascent');
+    throw new Error(
+        'Use --roam-seconds with --flight roam and allow time beyond the initial 3.2-second ascent',
+    );
 if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
     throw new Error('Expected an unsigned 32-bit seed');
 
@@ -73,12 +87,15 @@ async function samplePoints() {
         !values.catalog ||
         !Number.isSafeInteger(count) ||
         count < 1 ||
-        values.flight !== 'none'
+        !['none', 'indoor'].includes(values.flight)
     )
         throw new Error(
-            'Use --catalog <index.json> --samples <count> --flight none',
+            'Use --catalog <index.json or index-HASH.bin> --samples <count> --flight none|indoor',
         );
-    const catalog = JSON.parse(await readFile(values.catalog, 'utf8'));
+    const bytes = await readFile(values.catalog);
+    const catalog = JSON.parse(
+        values.catalog.endsWith('.bin') ? brotliDecompressSync(bytes) : bytes,
+    );
     const all = Object.keys(catalog.pointIndex)
         .map((id) => {
             const token = encodePointIdToken(id);
@@ -151,7 +168,10 @@ async function roam(page, flight, sample) {
         pitch = nextPitch;
         turns++;
         const pause = turns % 5 === 0;
-        until = Math.min(duration, until + (pause ? 450 : 1200 + random() * 2300));
+        until = Math.min(
+            duration,
+            until + (pause ? 450 : 1200 + random() * 2300),
+        );
         await hold(pause ? null : random() < 0.5 ? 'a' : 'd', until);
     }
     await page.mouse.up();
@@ -206,6 +226,14 @@ function installProbe() {
     localStorage.removeItem('world-view');
     performance.setResourceTimingBufferSize(10000);
     const frames = [];
+    let raster;
+    const create = GPUDevice.prototype.createTexture;
+    GPUDevice.prototype.createTexture = function (descriptor) {
+        const texture = create.call(this, descriptor);
+        if (texture.label === 'gbuffer emission')
+            raster = [texture.width, texture.height];
+        return texture;
+    };
     // An overlay may acquire the same swap-chain image again. Count each
     // image only once and exclude refreshes skipped by the GPU queue.
     const acquire = GPUCanvasContext.prototype.getCurrentTexture;
@@ -230,9 +258,24 @@ function installProbe() {
                     row.lastChild.textContent,
                 ]),
             );
-            const pose = document.querySelector('.camera p')?.textContent ?? '';
+            const camera = document.querySelector('[aria-label="camera"]');
+            const canvas = document.querySelector('canvas.viewport');
+            const pose =
+                camera?.textContent ??
+                document.querySelector('.camera p')?.textContent ??
+                '';
             return {
                 ms: performance.now(),
+                raster,
+                canvas: canvas && [canvas.width, canvas.height],
+                stream: camera?.hasAttribute('data-mesh-instances')
+                    ? {
+                          busy: camera.getAttribute('aria-busy') !== 'false',
+                          meshes: Number(camera.dataset.meshInstances),
+                          textured: Number(camera.dataset.texturedDraws),
+                          failed: Number(camera.dataset.failed),
+                      }
+                    : null,
                 repeated,
                 pose,
                 xyz: pose
@@ -259,7 +302,10 @@ function transfer(network) {
         if (!/^https?:/.test(row.url)) continue;
         result.bytes += row.observedTransferBytes;
         if (row.failed) result.cancelledBytes += row.observedTransferBytes;
-        if (/\.czar(?:\?|$)/.test(row.url)) {
+        if (
+            /\.czar(?:\?|$)/.test(row.url) ||
+            /\/objects\/[a-f0-9]{64}\/\d+-\d+\.bin$/.test(row.url)
+        ) {
             result.packageBytes += row.observedTransferBytes;
             result.requests++;
             if (!row.complete && !row.failed) result.pending++;
@@ -336,6 +382,8 @@ async function run(context, round, cache, point) {
     const dir = point ? resolve(out, point.token) : out;
     await mkdir(dir, { recursive: true });
     const base = resolve(dir, round + '-' + cache);
+    const url = point ? new URL(point.token, target) : target;
+    const expectsMarker = /\/[0-9A-Za-z]{7}$/.test(url.pathname);
     const result = {
         point,
         round,
@@ -366,7 +414,7 @@ async function run(context, round, cache, point) {
         const reading = await page.evaluate(() => window.previewProbe.sample());
         const row = { ...reading, ...transfer(network) };
         result.samples.push(row);
-        if (Number.parseInt(row.hud['failed blobs']) > 0)
+        if (row.stream?.failed || Number.parseInt(row.hud['failed blobs']) > 0)
             throw new Error('Failed blob reads');
         return row;
     };
@@ -389,8 +437,16 @@ async function run(context, round, cache, point) {
         while (Date.now() < deadline) {
             const row = await sample();
             const { hud, ms } = row;
-            const meshes = /\([1-9]/.test(hud['instances (meshes)']);
-            const textured = /\([1-9]/.test(hud['draws (textured)']);
+            const meshes = row.stream
+                ? row.stream.meshes > 0
+                : /\([1-9]/.test(hud['instances (meshes)']);
+            const textured = row.stream
+                ? row.stream.textured > 0
+                : /\([1-9]/.test(hud['draws (textured)']);
+            const idle = row.stream
+                ? !row.stream.busy
+                : hud['queued / in flight'] === '0 / 0' &&
+                  hud['decoding / uploading'] === '0 / 0';
             if (opening) {
                 if (row.target) result.events.markerMs ??= ms;
                 if (meshes) result.events.meshMs ??= ms;
@@ -398,10 +454,11 @@ async function run(context, round, cache, point) {
                 if (ms >= shots[0] - 50) await capture('at-' + shots.shift());
             }
             if (
-                hud['queued / in flight'] === '0 / 0' &&
-                hud['decoding / uploading'] === '0 / 0' &&
+                idle &&
+                !row.status &&
                 !row.pending &&
-                (!opening || (row.target && meshes && textured))
+                (!opening ||
+                    ((!expectsMarker || row.target) && meshes && textured))
             ) {
                 if (quiet?.bytes !== row.bytes) quiet = row;
                 if (ms - quiet.ms >= 1000 && !shots.length) return quiet;
@@ -414,18 +471,27 @@ async function run(context, round, cache, point) {
         throw new Error('World did not settle, see the last recorded HUD');
     };
     try {
-        const url = point ? new URL('/' + point.token, target) : target;
         await page.goto(url.href, { waitUntil: 'commit' });
         result.open = await settle(true);
+        for (const size of [result.open.canvas, result.open.raster]) {
+            if (size?.[0] !== width || size?.[1] !== height)
+                throw new Error(
+                    'Expected a native ' +
+                        values.size +
+                        ' canvas and G-buffer, got ' +
+                        size,
+                );
+        }
         if (
             point &&
-            !network
-                .snapshot()
-                .some((r) =>
-                    new URL(r.url).pathname.endsWith(
-                        '/' + point.release + '/index.json',
-                    ),
-                )
+            !network.snapshot().some((r) => {
+                const path = new URL(r.url).pathname;
+                return (
+                    path.endsWith('/' + point.release + '/index.json') ||
+                    (path.includes('/releases/' + point.release + '/') &&
+                        path.endsWith('/' + values.catalog.split('/').at(-1)))
+                );
+            })
         )
             throw new Error(
                 'The running viewer does not use the sampled release',
@@ -433,12 +499,13 @@ async function run(context, round, cache, point) {
         result.workerEstimate = await workerTransfer(page, network);
         if (cache === 'cold') await capture('settled');
         if (cache === 'cold' && values.flight !== 'none') {
-            if (trim !== 40) {
+            const speed = values.flight === 'indoor' ? 1.2 : trim;
+            if (speed !== 40) {
                 // Use the actual Ctrl+wheel control to compare like distances
                 // across builds with different frame pacing.
                 await page.locator('canvas.viewport').dispatchEvent('wheel', {
                     ctrlKey: true,
-                    deltaY: (100 * Math.log(40 / trim)) / Math.log(1.15),
+                    deltaY: (100 * Math.log(40 / speed)) / Math.log(1.15),
                 });
             }
             const start = await sample();
@@ -448,6 +515,24 @@ async function run(context, round, cache, point) {
                 turns = await cityFlight(page, flight, sample);
             } else if (values.flight === 'roam') {
                 turns = await roam(page, flight, sample);
+            } else if (values.flight === 'indoor') {
+                // Short lateral strokes stay in the room. Alternating the
+                // first key cancels drift from small input scheduling delays.
+                for (let step = 0; step < 30; step++) {
+                    const key = ['d', 'a', 'a', 'd'][step % 4];
+                    await page.keyboard.down(key);
+                    try {
+                        do {
+                            await page.waitForTimeout(180);
+                            flight.push(await sample());
+                        } while (
+                            flight.at(-1).ms <
+                            start.ms + (step + 1) * 1000
+                        );
+                    } finally {
+                        await page.keyboard.up(key);
+                    }
+                }
             } else {
                 let key = 'e';
                 await page.keyboard.down(key);
@@ -483,15 +568,23 @@ async function run(context, round, cache, point) {
             };
             await capture('after');
         }
-        const adapter = await page.evaluate(
-            async () => (await navigator.gpu.requestAdapter())?.info?.vendor,
-        );
+        const gpu = await page.evaluate(async () => {
+            const info = (await navigator.gpu.requestAdapter())?.info;
+            return {
+                adapter: info?.vendor,
+                architecture: info?.architecture,
+                fallback: info?.isFallbackAdapter,
+            };
+        });
         return {
             point,
             round,
             cache,
-            adapter,
+            ...gpu,
             settledHud: result.open.hud,
+            stream: result.open.stream,
+            raster: result.open.raster,
+            canvas: result.open.canvas,
             fiveSecondBytes: result.samples.find((s) => s.ms >= 4950)?.bytes,
             events: result.events,
             openMs: result.open.ms,
@@ -520,19 +613,19 @@ async function run(context, round, cache, point) {
 const browser = await chromium.launch({
     channel: 'chrome',
     headless: !values.headed,
-    args: ['--enable-unsafe-webgpu', '--enable-gpu'],
+    args: ['--force-device-scale-factor=' + dpr],
 });
 const report = {
     url: target.href,
     mbps,
     latencyMs: 30,
     viewport,
-    dpr: 1,
+    dpr,
     browser: browser.version(),
     flight: values.flight,
     ...(values.flight === 'roam' || values.samples ? { seed } : {}),
     ...(values.flight === 'roam' ? { roamSeconds } : {}),
-    trim,
+    trim: values.flight === 'indoor' ? 1.2 : trim,
     runs: [],
 };
 try {
@@ -540,7 +633,7 @@ try {
         for (const point of points) {
             const context = await browser.newContext({
                 viewport,
-                deviceScaleFactor: 1,
+                deviceScaleFactor: dpr,
                 locale: 'en-US',
             });
             try {

@@ -370,7 +370,7 @@ It needs the local Chrome installation and WebGPU.
 
 ```sh
 VITE_WORLD_CATALOG_URL="http://127.0.0.1:5176/oem/$RELEASE_ID/index.json" \
-VITE_WORLD_FILTERS_URL="http://127.0.0.1:5199/packages/photo-filters.json" pnpm build --app world
+VITE_WORLD_FILTERS_URL="" pnpm build --app world
 pnpm --filter @atlos/world exec vite preview --host 127.0.0.1 --port 5176 --strictPort --outDir ../../dist/world
 ```
 
@@ -379,8 +379,23 @@ node scripts/bench-world-preview.mjs --url http://127.0.0.1:5176/0uQGf5a \
   --out ../.local/research/world-flight --mbps 50 --rounds 3 --flight out --trim 23.3
 ```
 
-Each round starts with an isolated 1440 × 920 Chrome context at DPR 1 and 30 ms
-latency. The warm visit retains HTTP and IndexedDB caches and clears the last
+For a Dijiang release, use the hashed catalog and delivery directory described
+under Immutable CDN shards. The indoor flight alternates lateral movement for
+30 seconds at a lower speed to keep the camera inside the ship. Use a point
+link to include the target marker, or the root URL for the unmarked hall.
+
+```sh
+node scripts/bench-world-preview.mjs --url http://127.0.0.1:5176/0XX9Dcv \
+  --size 3024x1964 --dpr 2 --flight indoor --mbps 50 \
+  --out ../.local/research/world-indoor
+```
+
+`--size` specifies physical pixels. The probe checks the canvas and G-buffer,
+then counts unique swap-chain textures acquired during motion. This measures
+render throughput in Chrome. It cannot measure physical monitor scanout.
+Use `--size 3840x2160 --dpr 2` for a separate 4K run. Default runs use
+1440 × 920 at DPR 1 and 30 ms latency. Each round opens an isolated context.
+The warm visit retains HTTP and IndexedDB caches and clears the last
 camera pose. Use `--flight none` for opening alone, `out` for 60 seconds of
 upward then lateral movement, or `return` to reverse after 31 seconds.
 Use `--flight city` at the default speed from the Wuling link above for a separate one-minute
@@ -396,7 +411,11 @@ timed, so compare distance and final position as well as bytes. Run paired
 tests serially after encoding finishes to avoid CPU and GPU contention.
 
 Measure random point opens in isolation from flight with the catalog matching
-the running build. Each cold open uses a fresh browser context and the warm
+the running build. Pass the local Brotli-compressed catalog file ending in
+`.bin` for sharded releases. Use `--flight indoor` to add a 30-second motion
+measurement after each cold open. Its following warm load will have the extra
+flight data in cache. Use `--flight none` for comparable cold and warm traffic.
+Each cold open uses a fresh browser context and the warm
 open reuses it. The same seed ranks the same point ids across releases.
 
 ```sh
@@ -406,9 +425,12 @@ node scripts/bench-world-preview.mjs --url http://127.0.0.1:5176/ \
 ```
 
 Exclude `point.coverageOnly` rows from random statistics. They cover scenes
-absent from the sample. Compare first mesh, the 5-second capture, stable
-transfer and the settled HUD separately. The CPU and GPU values in that HUD
-are frame costs, not total load time or operating-system resource totals.
+absent from the sample. Report `bytes` in MiB for cold navigation through the
+first stable interval with a textured scene, a marker for point links, no
+queued work and one second of unchanged transfer. The timestamp is the start
+of that interval. `packageBytes` is the archive subset. Keep the five-second
+capture, motion traffic, warm loads and total staged object size separate.
+The camera bar reports streaming state without opening the development panels.
 
 Free flight can pass through structures or leave the populated region. Inspect
 the 2 s and 5 s captures against the settled frame. Marker and draw counters

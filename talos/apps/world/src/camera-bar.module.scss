@@ -2,7 +2,7 @@
 
 :root,
 :root[data-theme='light'] {
-    --world-camera-bg: #{rgba($white-1, 0.82)};
+    --world-camera-bg: #{rgba($white-1, 0.94)};
     --world-camera-border: #{rgba($white-0, 0.78)};
     --world-camera-shadow:
         0 10px 28px #{rgba($black-0, 0.22)}, 0 2px 6px #{rgba($black-0, 0.12)};
@@ -12,7 +12,7 @@
 }
 
 :root[data-theme='dark'] {
-    --world-camera-bg: #{rgba($black-1, 0.78)};
+    --world-camera-bg: #{rgba($black-1, 0.92)};
     --world-camera-border: #{rgba($white-0, 0.16)};
     --world-camera-shadow:
         0 10px 28px #{rgba($black-0, 0.42)}, 0 2px 6px #{rgba($black-0, 0.24)};
@@ -35,8 +35,6 @@
     border-radius: 6px;
     background: var(--world-camera-bg);
     box-shadow: var(--world-camera-shadow);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
     color: var(--world-camera-fg);
     font-family:
         'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic',

@@ -60,10 +60,24 @@ export function CameraBar({ viewer }: { viewer: Viewer }) {
     );
     useSyncExternalStore(subscribe, () => viewer.statsRevision);
     useViewerState(viewer);
-    const { position, yaw, pitch, speed } = viewer.stats.camera;
+    const stats = viewer.stats;
+    const busy = Boolean(
+        stats.queued ||
+            stats.requestsInFlight ||
+            stats.decoding ||
+            stats.uploading,
+    );
+    const { position, yaw, pitch, speed } = stats.camera;
     const [x, y, z] = position.map((v) => v.toFixed(1));
     return (
-        <section className={styles.bar} aria-label='camera'>
+        <section
+            className={styles.bar}
+            aria-label='camera'
+            aria-busy={busy}
+            data-mesh-instances={stats.meshInstances}
+            data-textured-draws={stats.texturedDraws}
+            data-failed={stats.failed}
+        >
             <div className={styles.telemetry}>
                 <span className={styles.group}>
                     <span className={styles.muted}>unity</span>

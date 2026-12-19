@@ -1,0 +1,1720 @@
+diff --git a/apps/noclip/viewer/src/render/core/post-schema.ts b/apps/noclip/viewer/src/render/core/post-schema.ts
+index 15ff6a8c..bd5be5b0 100644
+--- a/apps/noclip/viewer/src/render/core/post-schema.ts	
++++ b/apps/noclip/viewer/src/render/core/post-schema.ts	
+@@ -109,7 +109,7 @@ export const PostSchema = d.struct({
+ 	splitHighlights: d.vec4f,
+ 	/** bloom: 1 to take thresholded part out of scene, scatter */
+ 	bloomShape: d.vec4f,
+-	/** xy = main pass subpixel jitter (NDC) for TAA, z = CAS sharpening, w unused */
++	/** xy = main pass subpixel jitter (NDC) for TAA, z = CAS sharpening, w = light cell width in pixels */
+ 	jitter: d.vec4f,
+ 	/** volumetric fog: w = depth it covers (m), 0 when off */
+ 	froxelSlices: d.vec4f,
+diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
+index a58614d0..2da93f27 100644
+--- a/apps/noclip/viewer/src/render/core/settings.ts	
++++ b/apps/noclip/viewer/src/render/core/settings.ts	
+@@ -27,6 +27,8 @@ export type Tonemapper = (typeof TONEMAPPERS)[number];
+ 
+ /** what the post chain shows; mirrors the viewer's look options */
+ export interface PostSettings {
++	/** Full-resolution movement with temporal antialiasing. */
++	lightStride?: 2 | 3;
+ 	/** exposure compensation, EV */
+ 	exposure: number;
+ 	depthOfField: boolean;
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index 6a9c9c99..99665f45 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts	
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts	
+@@ -407,6 +407,7 @@ export const encodeFrame = (
+ 			encoder,
+ 			{
+ 				label: 'lit decals',
++				depthStencilAttachment: targets.readOnlyDepthAttachment(),
+ 				colorAttachments: [
+ 					{ view: scene.emission, loadOp: 'load', storeOp: 'store' },
+ 					{ view: scene.gbufferA, loadOp: 'load', storeOp: 'store' },
+diff --git a/apps/noclip/viewer/src/render/frame/scene-composer.ts b/apps/noclip/viewer/src/render/frame/scene-composer.ts
+index 0cbb05a7..cc11990a 100644
+--- a/apps/noclip/viewer/src/render/frame/scene-composer.ts	
++++ b/apps/noclip/viewer/src/render/frame/scene-composer.ts	
+@@ -24,6 +24,9 @@ import type { VolumetricFog } from '../sky/volumetric-fog.ts';
+ import type { TextureBinding } from '../textures/texture-store.ts';
+ import type { VerticalOcclusionMap } from '../weather/vertical-occlusion.ts';
+ 
++// Small canvases are already cheap to light at full rate.
++const LIGHT_GRID_MIN_PIXELS = 2_000_000;
++
+ /** float offset and length of the atmosphere medium uniforms read by transmittance and multi-scattering LUTs */
+ const ATMO_START = PostSlot.planet * 4;
+ const ATMO_END = (PostSlot.groundAlbedo + 1) * 4;
+@@ -68,6 +71,11 @@ export class SceneComposer {
+ 	#deferred: DeferredLighting;
+ 	#composite: Composite;
+ 	#targets: TextureSet;
++	#stride = 1;
++	#lightWidth = 0;
++	#lightHeight = 0;
++	#irradiance!: GPUTextureView;
++	#specular!: GPUTextureView;
+ 	#sized: CompositedTarget | null = null;
+ 	#environment: Environment;
+ 	#fog: VolumetricFog;
+@@ -270,7 +278,21 @@ export class SceneComposer {
+ 			ao: this.#ao.output,
+ 			reflections: this.#reflections.output.createView(),
+ 		});
+-		this.#composite.resize({ scene, target });
++		// Allocate once for a moving camera. The depth pass, G-buffer and final color never use this size.
++		const lightSize: [number, number] =
++			width * height > LIGHT_GRID_MIN_PIXELS ? [Math.ceil(width / 2), Math.ceil(height / 2)] : [1, 1];
++		const makeLightView = (label: string) =>
++			this.#targets
++				.create({
++					label,
++					size: lightSize,
++					format: HDR_FORMAT,
++					usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
++				})
++				.createView();
++		this.#irradiance = makeLightView('diffuse lighting');
++		this.#specular = makeLightView('residual lighting');
++		this.#composite.resize({ scene, target, irradiance: this.#irradiance, specular: this.#specular });
+ 	}
+ 
+ 	/**
+@@ -315,6 +337,19 @@ export class SceneComposer {
+ 			flowNoise: drifts ? environment.heightFog.flowNoise : null,
+ 			cloud: this.#celestial.hasCloud,
+ 		});
++		this.#stride =
++			settings.lightStride &&
++			input.width * input.height > LIGHT_GRID_MIN_PIXELS &&
++			settings.debugView === 'lit' &&
++			this.#deferred.gridReady
++				? settings.lightStride
++				: 1;
++		this.#data[PostSlot.jitter * 4 + 3] = this.#stride;
++		if (this.#stride > 1) {
++			this.#data[PostSlot.jitter * 4 + 2] = 0;
++			this.#lightWidth = Math.ceil(input.width / this.#stride);
++			this.#lightHeight = Math.ceil(input.height / this.#stride);
++		}
+ 		this.#device.queue.writeBuffer(this.uniforms, 0, this.#data);
+ 		this.#luts.encode(encoder, settings.sky);
+ 		if (settings.ao && environment.post.ao !== null) {
+@@ -342,15 +377,27 @@ export class SceneComposer {
+ 		frameGroup: { group: GPUBindGroup; offset: number },
+ 		target: GPUTextureView,
+ 	): void {
+-		// Sky and surfaces write disjoint pixels of the same HDR target.
+-		// Keep them on-tile instead of storing and loading it between draws.
++		// At rest keep sky and surfaces on the same HDR target. During movement
++		// the second pass only needs light coefficients for visible surfaces.
+ 		const pass = encoder.beginRenderPass({
+ 			label: 'deferred lighting',
+ 			colorAttachments: [{ view: target, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }],
+ 		});
+ 		this.#celestial.encode(pass);
+-		this.#deferred.encode(pass, frameGroup);
++		if (this.#stride === 1) this.#deferred.encode(pass, frameGroup);
+ 		pass.end();
++		if (this.#stride > 1) {
++			const grid = encoder.beginRenderPass({
++				label: 'surface lighting grid',
++				colorAttachments: [
++					{ view: this.#irradiance, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' },
++					{ view: this.#specular, loadOp: 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' },
++				],
++			});
++			grid.setViewport(0, 0, this.#lightWidth, this.#lightHeight, 0, 1);
++			this.#deferred.encode(grid, frameGroup, true);
++			grid.end();
++		}
+ 		this.#composite.encode(encoder);
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts b/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts
+index d8cc8b76..af4dfc76 100644
+--- a/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts	
++++ b/apps/noclip/viewer/src/render/lighting/deferred-lighting-shader.ts	
+@@ -1,7 +1,7 @@
+ /**
+  * deferred lighting shader: unpacks the G-buffer, applies high-quality rain wetness and wetness decals,
+  * evaluates sun, shadows, local lights, irradiance volume, local reflection probes, GTAO, and SSR blending,
+- * and writes lit HDR radiance into `scene.lit` (discarding sky pixels so the celestial pass stays intact).
++ * and writes HDR radiance or a diffuse and residual lighting pair for the full-size composite.
+  *
+  * @module
+  */
+@@ -20,7 +20,7 @@ import {
+ 	smithVisibility,
+ } from './shaders/ambient-probes.ts';
+ import { foliageSun, subsurfaceSun } from './shaders/forward-shading.ts';
+-import { localLighting } from './shaders/local-lights.ts';
++import { lightTerms } from './shaders/local-lights.ts';
+ import { sunVisibility } from './shaders/sun-shadow.ts';
+ 
+ /** group 2 bind group layout for deferred lighting: G-buffer, depth, AO, SSR, wetness mask, and linear sampler */
+@@ -357,20 +357,28 @@ const multiBounceRgb = tgpu.fn(
+ 	return std.max(d.vec3f(ao), std.mul(std.add(std.mul(std.add(std.mul(a, ao), b), ao), c), ao));
+ });
+ 
+-/** fragment entrypoint evaluating deferred lighting into `scene.lit` */
+-export const fsDeferredLighting = tgpu.fragmentFn({
+-	in: {
+-		position: d.builtin.position,
+-		uv: d.vec2f,
+-	},
+-	out: d.vec4f,
+-})((input) => {
++const Illumination = d.struct({ diffuse: d.vec4f, radiance: d.vec4f });
++
++const solid = tgpu.fn(
++	[d.vec4f],
++	Illumination,
++)((color) => {
++	'use gpu';
++	return Illumination({ diffuse: d.vec4f(0), radiance: color });
++});
++
++// Both modes evaluate the same materials, light bins and reflection probes at native screen coordinates.
++const shade = tgpu.fn(
++	[d.vec2f, d.bool],
++	Illumination,
++)((coord, split) => {
+ 	'use gpu';
++	const uv = std.mul(coord, postUniformLayout.$.post.viewport.zw);
+ 	const frame = frameLayout.$.frame;
+ 	const post = postUniformLayout.$.post;
+-	const px = d.vec2i(input.position.xy);
++	const px = d.vec2i(coord);
+ 	const depth = std.textureLoad(deferredInputsLayout.$.gbDepth, px, 0);
+-	const ray = viewRay(input.uv);
++	const ray = viewRay(uv);
+ 	const rel = std.mul(ray, viewDepth(std.max(depth, 1e-6)));
+ 	// derivatives must be evaluated in uniform control flow, before the sky discard / unlit early return
+ 	let geoN = d.vec3f(0, 1, 0);
+@@ -379,10 +387,10 @@ export const fsDeferredLighting = tgpu.fragmentFn({
+ 	}
+ 	if (depth <= 0) {
+ 		std.discard();
+-		return d.vec4f(0);
++		return solid(d.vec4f(0));
+ 	}
+ 	if (frame.flags.y === d.u32(7)) {
+-		return d.vec4f(d.vec3f(std.clamp(1 / std.max(std.length(rel), 1), 0, 1)), 1);
++		return solid(d.vec4f(d.vec3f(std.clamp(1 / std.max(std.length(rel), 1), 0, 1)), 1));
+ 	}
+ 	const em = std.textureLoad(deferredInputsLayout.$.gbEmission, px, 0);
+ 	const ga = std.textureLoad(deferredInputsLayout.$.gbA, px, 0);
+@@ -390,7 +398,7 @@ export const fsDeferredLighting = tgpu.fragmentFn({
+ 	const gc = std.textureLoad(deferredInputsLayout.$.gbC, px, 0);
+ 	const unpacked = unpackGbuffer(em, ga, gb, gc);
+ 	if (unpacked.model === SHADING_UNLIT) {
+-		return d.vec4f(em.xyz, 1);
++		return solid(std.select(d.vec4f(em.xyz, 1), d.vec4f(0), split));
+ 	}
+ 
+ 	const s = applyRainWetness(unpacked.surface, rel, geoN, unpacked.porosity);
+@@ -416,16 +424,16 @@ export const fsDeferredLighting = tgpu.fragmentFn({
+ 	const debugView = frame.flags.y;
+ 	if (debugView !== d.u32(0)) {
+ 		if (debugView === d.u32(1)) {
+-			return d.vec4f(s.albedo, 1);
++			return solid(d.vec4f(s.albedo, 1));
+ 		}
+ 		if (debugView === d.u32(2)) {
+-			return d.vec4f(std.add(std.mul(n, 0.5), d.vec3f(0.5)), 1);
++			return solid(d.vec4f(std.add(std.mul(n, 0.5), d.vec3f(0.5)), 1));
+ 		}
+ 		if (debugView === d.u32(3)) {
+-			return d.vec4f(d.vec3f(roughness), 1);
++			return solid(d.vec4f(d.vec3f(roughness), 1));
+ 		}
+ 		if (debugView === d.u32(6)) {
+-			return d.vec4f(d.vec3f(std.dot(s.albedo, LUMINANCE_ROUNDED.$)), 1);
++			return solid(d.vec4f(d.vec3f(std.dot(s.albedo, LUMINANCE_ROUNDED.$)), 1));
+ 		}
+ 	}
+ 
+@@ -438,7 +446,10 @@ export const fsDeferredLighting = tgpu.fragmentFn({
+ 	let ao = s.occlusion;
+ 	let diffuseAo = d.vec3f(s.occlusion);
+ 	if (post.ao.w > 0.5) {
+-		ao = std.min(std.textureLoad(deferredInputsLayout.$.aoTexture, px, 0).x, s.occlusion);
++		ao = std.min(
++			std.textureSampleLevel(deferredInputsLayout.$.aoTexture, deferredInputsLayout.$.linearSampler, uv, 0).x,
++			s.occlusion,
++		);
+ 		diffuseAo = multiBounceRgb(ao, diffuseColor);
+ 	}
+ 	const specularOcclusion = std.clamp(std.pow(nDotV + ao, std.exp2(-16 * roughness - 1)) - 1 + ao, 0, 1);
+@@ -448,7 +459,7 @@ export const fsDeferredLighting = tgpu.fragmentFn({
+ 		ssr = std.textureSampleLevel(
+ 			deferredInputsLayout.$.ssrTexture,
+ 			deferredInputsLayout.$.linearSampler,
+-			input.uv,
++			uv,
+ 			0,
+ 		);
+ 	}
+@@ -456,22 +467,23 @@ export const fsDeferredLighting = tgpu.fragmentFn({
+ 	if (ssr.w < 1) {
+ 		const r = std.normalize(std.mix(std.reflect(std.neg(v), n), n, roughness * roughness));
+ 		const skySpec = std.mul(
+-			sampleReflectionTiled(worldPos, n, r, roughness, irradiance, input.position.xy),
++			sampleReflectionTiled(worldPos, n, r, roughness, irradiance, coord),
+ 			std.mul(ssrWeight, frame.ambient.x),
+ 		);
+ 		specularAmbient = std.mix(skySpec, specularAmbient, ssr.w);
+ 	}
+ 	const ambient = std.add(std.mul(diffuseAmbient, diffuseAo), specularAmbient);
+ 	if (debugView === d.u32(4)) {
+-		return d.vec4f(ambient, 1);
++		return solid(d.vec4f(ambient, 1));
+ 	}
+ 
+ 	let direct = d.vec3f(0);
++	let sunDiffuse = d.vec3f(0);
+ 	if (frame.sun.w > 0) {
+ 		if (s.foliage) {
+ 			direct = std.mul(
+ 				std.mul(foliageSun(s, n, v, l, a2, f0, diffuseColor), frame.sunColor.xyz),
+-				std.mul(sunVisibility(rel, n, input.position.xy), frame.sun.w),
++				std.mul(sunVisibility(rel, n, coord), frame.sun.w),
+ 			);
+ 		} else {
+ 			const h = std.normalize(std.add(l, v));
+@@ -490,11 +502,54 @@ export const fsDeferredLighting = tgpu.fragmentFn({
+ 			}
+ 			let visibility = d.vec3f(0);
+ 			if (nDotL > 0 || scatters) {
+-				visibility = sunVisibility(rel, n, input.position.xy);
++				visibility = sunVisibility(rel, n, coord);
+ 			}
+-			direct = std.mul(direct, std.mul(std.mul(frame.sunColor.xyz, visibility), frame.sun.w));
++			const sun = std.mul(std.mul(frame.sunColor.xyz, visibility), frame.sun.w);
++			direct = std.mul(direct, sun);
++			sunDiffuse = std.mul(std.mul(std.sub(d.vec3f(1), f), sun), nDotL / Math.PI);
+ 		}
+ 	}
+-	direct = std.add(direct, localLighting(s, v, rel, input.position.xy, diffuseColor, f0, roughness));
+-	return d.vec4f(std.max(std.add(std.add(direct, ambient), s.emission), d.vec3f(0)), 1);
++	const local = lightTerms(s, v, rel, coord, diffuseColor, f0, roughness);
++	const total = std.add(std.add(direct, local.radiance), ambient);
++	if (!split) {
++		return solid(d.vec4f(std.max(std.add(total, s.emission), d.vec3f(0)), 1));
++	}
++
++	// Factor out albedo, so fine markings and emissive text are applied at the actual raster resolution.
++	// Bound the coefficient on wet or translucent surfaces to keep the residual non-negative.
++	const diffuse = std.mul(
++		std.add(std.mul(irradiance, diffuseAo), std.add(sunDiffuse, local.diffuse)),
++		1 - s.metallic,
++	);
++	// On metals most reflected energy is tinted by the base map.
++	const reflected = std.div(total, std.add(gc.xyz, d.vec3f(0.04)));
++	const gain = std.min(
++		std.add(diffuse, std.mul(reflected, s.metallic)),
++		std.div(total, std.max(gc.xyz, d.vec3f(1e-4))),
++	);
++	return Illumination({
++		diffuse: d.vec4f(gain, viewDepth(depth)),
++		radiance: d.vec4f(std.max(std.sub(total, std.mul(gain, gc.xyz)), d.vec3f(0)), 1),
++	});
++});
++
++/** Full-rate shading for still frames, small views and diagnostic outputs. */
++export const fsDeferredLighting = tgpu.fragmentFn({
++	in: { position: d.builtin.position, uv: d.vec2f },
++	out: d.vec4f,
++})((input) => {
++	'use gpu';
++	return shade(input.position.xy, false).radiance;
++});
++
++/** Sample the centre pixel of each light cell, clamping partial cells at the far edge. */
++export const fsLightGrid = tgpu.fragmentFn({
++	in: { position: d.builtin.position, uv: d.vec2f },
++	out: { diffuse: d.vec4f, radiance: d.vec4f },
++})((input) => {
++	'use gpu';
++	const post = postUniformLayout.$.post;
++	const pos = std.add(std.floor(std.mul(input.position.xy, post.jitter.w)), d.vec2f(0.5));
++	const light = shade(std.min(pos, std.sub(post.viewport.xy, d.vec2f(0.5))), true);
++	return { diffuse: d.vec4f(light.diffuse), radiance: d.vec4f(light.radiance) };
+ });
+diff --git a/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts b/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
+index ca8a4a50..37b0ddb0 100644
+--- a/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts	
++++ b/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts	
+@@ -15,11 +15,13 @@ import {
+ 	RAIN_WETNESS_BYTES,
+ 	deferredInputsLayout,
+ 	fsDeferredLighting,
++	fsLightGrid,
+ 	rainWetnessLayout,
+ } from './deferred-lighting-shader.ts';
+ 
+ const RAIN_WETNESS_FLOATS = RAIN_WETNESS_BYTES / 4;
+ const PIPELINE_KEY = 'deferred lighting';
++const GRID_KEY = 'surface lighting grid';
+ 
+ /**
+  * deferred lighting pass (deferred-lighting-shader.ts): unpacks the G-buffer and writes lit HDR radiance into
+@@ -75,23 +77,34 @@ export class DeferredLighting {
+ 		this.#wetnessUniforms = createUniformBuffer(device, 'rain wetness uniforms', RAIN_WETNESS_BYTES);
+ 		const module = pipelines.module(
+ 			'deferred lighting',
+-			tgpu.resolve([common.fullScreenTriangle, fsDeferredLighting]),
++			tgpu.resolve([common.fullScreenTriangle, fsDeferredLighting, fsLightGrid]),
+ 		);
+-		void pipelines.prepare(PIPELINE_KEY, () => ({
++		const layout = device.createPipelineLayout({
+ 			label: 'deferred lighting',
+-			layout: device.createPipelineLayout({
+-				label: 'deferred lighting',
+-				bindGroupLayouts: [
+-					frameLayout,
+-					root.unwrap(postUniformLayout),
+-					root.unwrap(deferredInputsLayout),
+-					root.unwrap(rainWetnessLayout),
+-				],
+-			}),
+-			vertex: { module },
+-			fragment: { module, entryPoint: 'fsDeferredLighting', targets: [{ format: HDR_FORMAT }] },
+-			primitive: { topology: 'triangle-list' },
+-		}));
++			bindGroupLayouts: [
++				frameLayout,
++				root.unwrap(postUniformLayout),
++				root.unwrap(deferredInputsLayout),
++				root.unwrap(rainWetnessLayout),
++			],
++		});
++		for (const [key, entryPoint] of [
++			[PIPELINE_KEY, 'fsDeferredLighting'],
++			[GRID_KEY, 'fsLightGrid'],
++		] as const) {
++			void pipelines.prepare(key, () => ({
++				label: key,
++				layout,
++				vertex: { module },
++				fragment: {
++					module,
++					entryPoint,
++					targets:
++						key === GRID_KEY ? [{ format: HDR_FORMAT }, { format: HDR_FORMAT }] : [{ format: HDR_FORMAT }],
++				},
++				primitive: { topology: 'triangle-list' },
++			}));
++		}
+ 		this.#postGroup = root.unwrap(root.createBindGroup(postUniformLayout, { post: postUniforms }));
+ 		this.#noiseView = placeholder(device, 'black', '3d');
+ 		this.#rippleView = placeholder(device, 'black', '2d');
+@@ -240,17 +253,22 @@ export class DeferredLighting {
+ 	}
+ 
+ 	/**
+-	 * encodes the deferred lighting pass into `scene.lit`, preserving sky pixels written by the celestial pass.
++	 * encodes full-rate lighting over the celestial pass, or the two motion lighting targets.
+ 	 *
+-	 * @param pass the shared lighting pass
++	 * @param pass the shared lighting pass or light grid pass
++	 * @param grid true for the two motion targets
+ 	 * @param frameGroup group 0 (`frame`) and its dynamic uniform offset
+ 	 */
+-	encode(pass: GPURenderPassEncoder, frameGroup: { group: GPUBindGroup; offset: number }): void {
++	encode(
++		pass: GPURenderPassEncoder,
++		frameGroup: { group: GPUBindGroup; offset: number },
++		grid = false,
++	): void {
+ 		const sized = this.#sized;
+ 		if (sized === null) {
+ 			throw new Error('deferred lighting used before resize()');
+ 		}
+-		const pipeline = this.#pipelines.get(PIPELINE_KEY);
++		const pipeline = this.#pipelines.get(grid ? GRID_KEY : PIPELINE_KEY);
+ 		if (pipeline === undefined) {
+ 			return;
+ 		}
+@@ -266,6 +284,10 @@ export class DeferredLighting {
+ 		pass.draw(3);
+ 	}
+ 
++	get gridReady(): boolean {
++		return this.#pipelines.get(GRID_KEY) !== undefined;
++	}
++
+ 	/** frees the pass's uniform buffer */
+ 	destroy(): void {
+ 		this.#wetnessUniforms.destroy();
+diff --git a/apps/noclip/viewer/src/render/lighting/shaders/local-lights.ts b/apps/noclip/viewer/src/render/lighting/shaders/local-lights.ts
+index c987a4d4..3e78cd2e 100644
+--- a/apps/noclip/viewer/src/render/lighting/shaders/local-lights.ts	
++++ b/apps/noclip/viewer/src/render/lighting/shaders/local-lights.ts	
+@@ -59,6 +59,11 @@ const localLightAt = tgpu.fn(
+ 	const toLight = std.sub(p.xyz, rel);
+ 	let a = d.vec3f(0);
+ 	let b = d.vec3f(0);
++	const d2 = std.dot(toLight, toLight);
++	const x = d2 * p.w * p.w;
++	if (x >= 1) {
++		return LocalLight({ toLight, attenuation: 0, a, b });
++	}
+ 	let box = d.f32(1);
+ 	if (g.w > 0.5) {
+ 		const q = d.vec4f(std.neg(toLight), 1);
+@@ -76,11 +81,6 @@ const localLightAt = tgpu.fn(
+ 			return LocalLight({ toLight, attenuation: 0, a, b });
+ 		}
+ 	}
+-	const d2 = std.dot(toLight, toLight);
+-	const x = d2 * p.w * p.w;
+-	if (x >= 1) {
+-		return LocalLight({ toLight, attenuation: 0, a, b });
+-	}
+ 	const spot = frameLayout.$.lights[base + d.u32(1)].w < 0.5;
+ 	let tube = d.f32(1);
+ 	const tubeLength = std.select(e.y, d.f32(0), spot);
+@@ -156,39 +156,19 @@ const localLightShadow = tgpu.fn(
+ 	const low = std.add(rect.xy, texel);
+ 	const high = std.sub(std.add(rect.xy, rect.zw), texel);
+ 	const uv = std.add(rect.xy, std.mul(p.xy, rect.zw));
+-	const halfTexel = std.mul(texel, 0.5);
+-	// 4 hardware-bilinear comparison taps at (±0.5, ±0.5) texels form a 3×3 tent filter
+-	const sum =
+-		std.textureSampleCompareLevel(
+-			frameLayout.$.lightShadowMap,
+-			frameLayout.$.shadowSampler,
+-			std.clamp(std.add(uv, d.vec2f(-halfTexel.x, -halfTexel.y)), low, high),
+-			p.z,
+-		) +
+-		std.textureSampleCompareLevel(
+-			frameLayout.$.lightShadowMap,
+-			frameLayout.$.shadowSampler,
+-			std.clamp(std.add(uv, d.vec2f(halfTexel.x, -halfTexel.y)), low, high),
+-			p.z,
+-		) +
+-		std.textureSampleCompareLevel(
+-			frameLayout.$.lightShadowMap,
+-			frameLayout.$.shadowSampler,
+-			std.clamp(std.add(uv, d.vec2f(-halfTexel.x, halfTexel.y)), low, high),
+-			p.z,
+-		) +
+-		std.textureSampleCompareLevel(
+-			frameLayout.$.lightShadowMap,
+-			frameLayout.$.shadowSampler,
+-			std.clamp(std.add(uv, d.vec2f(halfTexel.x, halfTexel.y)), low, high),
+-			p.z,
+-		);
++	// The comparison sampler already filters four adjacent depth values.
++	const shadow = std.textureSampleCompareLevel(
++		frameLayout.$.lightShadowMap,
++		frameLayout.$.shadowSampler,
++		std.clamp(uv, low, high),
++		p.z,
++	);
+ 	let strength = s.y;
+ 	if (spot) {
+ 		const edge = std.min(std.min(p.x, p.y), std.min(1 - p.x, 1 - p.y));
+ 		strength = std.min(strength, std.smoothstep(0, 0.05, std.min((params.z - clip.w) * 0.25, edge)));
+ 	}
+-	return std.mix(1, sum * 0.25, strength);
++	return std.mix(1, shadow, strength);
+ });
+ 
+ /** 1-tap local-light shadow lookup for volumetric fog froxels (temporally filtered, so 3×3 PCF is redundant) */
+@@ -249,6 +229,8 @@ const localLightShadowSingle = tgpu.fn(
+ 	return std.mix(1, vis, strength);
+ });
+ 
++const LightResult = d.struct({ radiance: d.vec3f, diffuse: d.vec3f });
++
+ /**
+  * evaluates direct local lights (point, spot, tube, shadowed) on a surface.
+  *
+@@ -259,22 +241,23 @@ const localLightShadowSingle = tgpu.fn(
+  * @param diffuseColor diffuse albedo (`albedo * (1 - metallic)`)
+  * @param f0 specular reflectance at normal incidence
+  * @param roughness clamped perceptual roughness
+- * @returns accumulated direct local-light radiance
++ * @returns accumulated direct local-light radiance and unmodulated diffuse irradiance
+  */
+-export const localLighting = tgpu.fn(
++export const lightTerms = tgpu.fn(
+ 	[Surface, d.vec3f, d.vec3f, d.vec2f, d.vec3f, d.vec3f, d.f32],
+-	d.vec3f,
++	LightResult,
+ )((s, v, rel, px, diffuseColor, f0, roughness) => {
+ 	'use gpu';
+ 	const n = s.normal;
+ 	const words = lightBinWords(px, rel);
+ 	if (words.x === d.u32(0xffffffff)) {
+-		return d.vec3f(0);
++		return LightResult({ radiance: d.vec3f(0), diffuse: d.vec3f(0) });
+ 	}
+ 	const count = d.u32(frameLayout.$.frame.localLights.x);
+ 	const nDotV = std.clamp(std.dot(n, v), 0, 1);
+ 	const r = std.reflect(std.neg(v), n);
+ 	let sum = d.vec3f(0);
++	let diffuseSum = d.vec3f(0);
+ 	for (let w = d.u32(0); w * d.u32(32) < count; w++) {
+ 		let mask = frameLayout.$.lightBins[words.x + w] & frameLayout.$.lightBins[words.y + w];
+ 		while (mask !== d.u32(0)) {
+@@ -371,9 +354,18 @@ export const localLighting = tgpu.fn(
+ 			const specular = std.clamp(std.mul(lobe, g.x), d.vec3f(0), d.vec3f(1000));
+ 			const contrib = std.add(std.mul(std.add(specular, diffuse), nDotL), through);
+ 			sum = std.add(sum, std.mul(std.mul(contrib, colorAndKind.xyz), light.attenuation * shadow));
++			diffuseSum = std.add(diffuseSum, std.mul(colorAndKind.xyz, light.attenuation * shadow * nDotL));
+ 		}
+ 	}
+-	return std.min(sum, d.vec3f(255));
++	return LightResult({ radiance: std.min(sum, d.vec3f(255)), diffuse: diffuseSum });
++});
++
++export const localLighting = tgpu.fn(
++	[Surface, d.vec3f, d.vec3f, d.vec2f, d.vec3f, d.vec3f, d.f32],
++	d.vec3f,
++)((s, v, rel, px, diffuseColor, f0, roughness) => {
++	'use gpu';
++	return lightTerms(s, v, rel, px, diffuseColor, f0, roughness).radiance;
+ });
+ 
+ /**
+diff --git a/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts b/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts
+index 4fb50eb4..3430e2ba 100644
+--- a/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts	
++++ b/apps/noclip/viewer/src/render/lighting/shaders/sun-shadow.ts	
+@@ -58,8 +58,10 @@ const cascadeShadow = tgpu.fn(
+ 	const radius = frame.shadowPenumbra[cascade];
+ 	let gap = d.f32(0);
+ 	let blockers = d.f32(0);
+-	for (let k = d.u32(0); k < d.u32(16); k++) {
+-		const offset = std.mul(std.mul(rotation, POISSON.$[k]), radius);
++	// Accumulate the sixteen Poisson offsets over four jitter phases.
++	const first = (d.u32(frame.params.w) & d.u32(3)) * d.u32(4);
++	for (let k = d.u32(0); k < d.u32(4); k++) {
++		const offset = std.mul(std.mul(rotation, POISSON.$[first + k]), radius);
+ 		const depths = std.textureGather(
+ 			frameLayout.$.shadowMap,
+ 			frameLayout.$.shadowGatherSampler,
+@@ -73,7 +75,7 @@ const cascadeShadow = tgpu.fn(
+ 	if (blockers === 0) {
+ 		return 1;
+ 	}
+-	const t = 2 * std.clamp(blockers / 64, 0, 1) - 1;
++	const t = 2 * std.clamp(blockers / 16, 0, 1) - 1;
+ 	const s = std.sign(t);
+ 	const u = 1 - s * t;
+ 	const k = std.clamp(gap / blockers / std.max(1 - p.z, 1e-5), 0, 1);
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-order.test.ts b/apps/noclip/viewer/src/render/meshes/draw-order.test.ts
+index bc5ea3f2..d7d8a25d 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-order.test.ts	
++++ b/apps/noclip/viewer/src/render/meshes/draw-order.test.ts	
+@@ -1,9 +1,16 @@
+ import assert from 'node:assert/strict';
+ import { test } from 'node:test';
+ 
+-import { emptyLook, LookFlags, type MaterialLook } from '../../looks/look.ts';
++import {
++	emptyLook,
++	EXTRA_UV1_SHIFT,
++	ExtraLookFlags,
++	LookFlags,
++	type MaterialLook,
++} from '../../looks/look.ts';
+ import type { TextureBinding } from '../textures/texture-store.ts';
+ 
++import { PASS_PHASES } from './draw-ranges.ts';
+ import { drawRangeOf } from './draw-order.ts';
+ 
+ const look = (fields: Partial<MaterialLook>): MaterialLook => ({ ...emptyLook({ drawn: true }), ...fields });
+@@ -34,6 +41,22 @@ test('a look draws in its queue, alpha-tested ones as opaque until their alpha i
+ 	);
+ });
+ 
++test('masked and layered opaque looks keep depth, shadow and colour passes', () => {
++	const context = { castOnly: false, stencil: true, state: ready };
++	const mask = look({
++		flags: LookFlags.TriChannelMask,
++		extraFlags: ExtraLookFlags.TriMaskMap | (1 << EXTRA_UV1_SHIFT),
++	});
++	const layers = LookFlags.ParallaxMap | LookFlags.ParallaxNoiseMap;
++	assert.equal(drawRangeOf(mask, context), 'opaqueLit');
++	assert.equal(drawRangeOf(look({ flags: layers }), context), 'opaque');
++	assert.equal(drawRangeOf(look({ flags: layers | LookFlags.LayerBlend }), context), 'opaquePbr');
++	assert.equal(drawRangeOf(look({ flags: LookFlags.Trunk | LookFlags.MaskMap }), context), 'opaque');
++	for (const pass of ['prepass', 'main', 'shadow', 'lightShadow'] as const) {
++		assert.equal(PASS_PHASES[pass].filter((p) => p.range === 'opaquePbr').length, 1);
++	}
++});
++
+ test('effects wait for all their textures, unlit looks for their base colour', () => {
+ 	const effect = look({ queue: 'refract', flags: LookFlags.Effect, castsShadows: false });
+ 	const waiting = {
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-order.ts b/apps/noclip/viewer/src/render/meshes/draw-order.ts
+index ca0874aa..ae68332d 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-order.ts	
++++ b/apps/noclip/viewer/src/render/meshes/draw-order.ts	
+@@ -5,20 +5,27 @@
+  * @module
+  */
+ 
+-import { GAPS_FLOAT, LookFlags, LookRow, Slot, type MaterialLook } from '../../looks/look.ts';
++import {
++	EXTRA_UV1_SHIFT,
++	ExtraLookFlags,
++	GAPS_FLOAT,
++	LookFlags,
++	LookRow,
++	Slot,
++	type MaterialLook,
++} from '../../looks/look.ts';
+ import type { ListedSpan } from '../instances/instance-renderer.ts';
+ 
+ import type { DrawRange, RangeOrder } from './draw-ranges.ts';
+ import type { MaterialState } from './material-bindings.ts';
+ import type { MeshBucket } from './mesh-buckets.ts';
+ 
+-/** look flags that bail out of the lean `opaqueLit` shader into the full `opaque` uber-shader */
++/** The lean shader handles base, normal and tri-channel mask sampling. */
+ const COMPLEX_OPAQUE_FLAGS =
+ 	LookFlags.Unlit |
+ 	LookFlags.Erosion |
+ 	LookFlags.DetailMap |
+ 	LookFlags.LayerBlend |
+-	LookFlags.TriChannelMask |
+ 	LookFlags.ParallaxMap |
+ 	LookFlags.ParallaxNoiseMap |
+ 	LookFlags.Foliage |
+@@ -31,12 +38,12 @@ const COMPLEX_OPAQUE_FLAGS =
+ 	LookFlags.EmissiveMask;
+ 
+ /**
+- * @returns whether an opaque look uses only base + normal PBR terms and can run the lean `fs_opaque_lit`
++ * @returns whether an opaque look uses only base, normal and tri-channel PBR terms and can run the lean `fs_opaque_lit`
+  *   shader
+  */
+ export const isSimpleOpaqueLit = (look: MaterialLook): boolean =>
+ 	(look.flags & COMPLEX_OPAQUE_FLAGS) === 0 &&
+-	look.extraFlags === 0 &&
++	(look.extraFlags & ~(ExtraLookFlags.TriMaskMap | (1 << EXTRA_UV1_SHIFT))) === 0 &&
+ 	look.stencil === null &&
+ 	look.params[LookRow.emissivePulse + 2] === 0 &&
+ 	look.params[LookRow.foliage + 3] === 0 &&
+@@ -79,7 +86,20 @@ export const drawRangeOf = (
+ 	}
+ 	switch (queue) {
+ 		case 'opaque': {
+-			return (state.simpleOpaque ?? isSimpleOpaqueLit(look)) ? 'opaqueLit' : 'opaque';
++			if (state.simpleOpaque ?? isSimpleOpaqueLit(look)) return 'opaqueLit';
++			// Layer blending reuses the parallax slots for base and normal maps.
++			// Actual parallax requires the extended shader even before textures arrive.
++			const special =
++				LookFlags.Unlit |
++				LookFlags.Erosion |
++				LookFlags.Foliage |
++				LookFlags.FoliageLeaf |
++				LookFlags.Trunk |
++				LookFlags.Effect;
++			const parallax =
++				(look.flags & (LookFlags.ParallaxMap | LookFlags.ParallaxNoiseMap)) !== 0 &&
++				(look.flags & LookFlags.LayerBlend) === 0;
++			return (look.flags & special) !== 0 || parallax || look.stencil !== null ? 'opaque' : 'opaquePbr';
+ 		}
+ 		case 'transparent':
+ 		case 'transparentDepthWrite':
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-ranges.ts b/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
+index 95f2a113..42856be5 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-ranges.ts	
++++ b/apps/noclip/viewer/src/render/meshes/draw-ranges.ts	
+@@ -9,7 +9,7 @@
+ import type { LookQueue } from '../../looks/look.ts';
+ 
+ /** the draws a phase runs over: those of one look queue, or the lean Lit subset of opaque */
+-export type DrawRange = LookQueue | 'opaqueLit';
++export type DrawRange = LookQueue | 'opaqueLit' | 'opaquePbr';
+ 
+ /** how a range's buckets are sorted (comparators in draw-order.ts) */
+ export type RangeOrder = 'pipelineThenNearest' | 'bindings' | 'stencilWritesThenBindings';
+@@ -29,6 +29,7 @@ export interface DrawRangeInfo {
+ export const DRAW_RANGES: readonly DrawRangeInfo[] = [
+ 	// depth-writing draws: early depth testing rewards nearest first
+ 	{ range: 'opaqueLit', order: 'pipelineThenNearest', effect: false },
++	{ range: 'opaquePbr', order: 'pipelineThenNearest', effect: false },
+ 	{ range: 'opaque', order: 'pipelineThenNearest', effect: false },
+ 	{ range: 'cutout', order: 'pipelineThenNearest', effect: false },
+ 	// alpha-tested mesh decals (`HGRP/Lit` `_ZWRITE_OFF`) drawn over opaque/cutout depth without writing depth
+@@ -100,6 +101,7 @@ export const PHASES = {
+ 	},
+ 	prepass: { key: 'mesh/prepass', range: 'opaque', textured: false, shadow: false, streams: 'position' },
+ 	opaqueLit: shading('mesh/opaque-lit', 'opaqueLit'),
++	opaquePbr: shading('mesh/opaque-pbr', 'opaquePbr'),
+ 	opaque: shading('mesh/opaque', 'opaque'),
+ 	cutoutDepth: { key: 'mesh/cutout-depth', range: 'cutout', textured: true, shadow: false, streams: 'uv' },
+ 	cutoutShade: shading('mesh/cutout-shade', 'cutout'),
+@@ -192,9 +194,16 @@ export type EffectPass =
+ /** each pass's phases, in the order they draw */
+ export const PASS_PHASES: Record<MeshPass, readonly DrawPhase[]> = {
+ 	// alpha-tested cut-outs lay down their depth before the terrain too, so it isn't shaded under leaves and grass
+-	prepass: [PHASES.prepassLit, PHASES.prepass, PHASES.cutoutDepth],
++	prepass: [PHASES.prepassLit, { ...PHASES.prepass, range: 'opaquePbr' }, PHASES.prepass, PHASES.cutoutDepth],
+ 	// stencil masks after the surfaces they're tested against
+-	main: [PHASES.opaqueLit, PHASES.opaque, PHASES.cutoutShade, PHASES.cutoutOverlay, PHASES.stencilMask],
++	main: [
++		PHASES.opaqueLit,
++		PHASES.opaquePbr,
++		PHASES.opaque,
++		PHASES.cutoutShade,
++		PHASES.cutoutOverlay,
++		PHASES.stencilMask,
++	],
+ 	// opaque VFXBaseV2 layers, drawn in the main pass with the full lighting frame group
+ 	effectOpaque: [PHASES.effectOpaque],
+ 	// `HGRP/DecalLit` boxes blended directly into the G-buffer after the main pass, before deferred lighting
+@@ -220,8 +229,18 @@ export const PASS_PHASES: Record<MeshPass, readonly DrawPhase[]> = {
+ 	// WaterDecal boxes, drawn into the water's foam before the water draws: those the game depth-tests in front
+ 	// of the scene, then those it tests behind it, then those it doesn't test
+ 	waterFoam: [PHASES.waterFoam, PHASES.waterFoamBehind, PHASES.waterFoamThrough],
+-	shadow: [PHASES.shadowOpaqueLit, PHASES.shadowOpaque, PHASES.shadowCutout],
+-	lightShadow: [PHASES.lightShadowOpaqueLit, PHASES.lightShadowOpaque, PHASES.lightShadowCutout],
++	shadow: [
++		PHASES.shadowOpaqueLit,
++		{ ...PHASES.shadowOpaque, range: 'opaquePbr' },
++		PHASES.shadowOpaque,
++		PHASES.shadowCutout,
++	],
++	lightShadow: [
++		PHASES.lightShadowOpaqueLit,
++		{ ...PHASES.lightShadowOpaque, range: 'opaquePbr' },
++		PHASES.lightShadowOpaque,
++		PHASES.lightShadowCutout,
++	],
+ 	afterDof: [
+ 		PHASES.transparent,
+ 		PHASES.effect,
+diff --git a/apps/noclip/viewer/src/render/meshes/effects/decal-gbuffer.ts b/apps/noclip/viewer/src/render/meshes/effects/decal-gbuffer.ts
+index 4daffb5e..68cf6ede 100644
+--- a/apps/noclip/viewer/src/render/meshes/effects/decal-gbuffer.ts	
++++ b/apps/noclip/viewer/src/render/meshes/effects/decal-gbuffer.ts	
+@@ -364,12 +364,14 @@ export const fsDecalGbuffer = tgpu.fragmentFn({
+ 		gbufferBNoLitDecals(prevGb)
+ 	) {
+ 		std.discard();
++		return { emission: d.vec4f(0), gbufferA: d.vec4f(0), gbufferB: d.vec4f(0), gbufferC: d.vec4f(0) };
+ 	}
+ 	const prevN = gbufferBNormal(prevGb);
+ 	const prevR = prevGb.z;
+ 	const dec = ldDecal(data, rel, relDx, relDy, objectP, uv, objectDx.xz, objectDy.xz, prevN, prevR);
+ 	if (dec.alpha <= 0) {
+ 		std.discard();
++		return { emission: d.vec4f(0), gbufferA: d.vec4f(0), gbufferB: d.vec4f(0), gbufferC: d.vec4f(0) };
+ 	}
+ 	const prevGa = std.textureLoad(effectMaterialLayout.$.fxGbufferA, px, 0);
+ 	const writesAlbedo = fxRow(data.look, d.u32(LD_WRITES)).w > 0.5;
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+index b30d4048..77c7db17 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts	
++++ b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts	
+@@ -36,7 +36,7 @@ import {
+ 	withStencil,
+ } from './pipeline-variants.ts';
+ import { fsOpaqueLit } from './surfaces/lit.ts';
+-import { fsCutoutOverlay, fsOpaque } from './surfaces/surface.ts';
++import { fsCutoutOverlay, fsOpaque, fsOpaquePbr } from './surfaces/surface.ts';
+ import { fsTransparent } from './surfaces/transparent.ts';
+ import {
+ 	fsCutoutDepth,
+@@ -86,6 +86,7 @@ export interface MeshPipelines {
+ /** phases paired with a prepass phase whose depth must match before either draws */
+ const PAIRED_PREPASS: Partial<Record<string, DrawPhase>> = {
+ 	'mesh/opaque-lit': PHASES.prepassLit,
++	'mesh/opaque-pbr': PHASES.prepass,
+ 	'mesh/opaque': PHASES.prepass,
+ 	'mesh/cutout-shade': PHASES.cutoutDepth,
+ };
+@@ -230,6 +231,7 @@ export const prepareMeshPipelines = (
+ 		]),
+ 	);
+ 	const surfaceModule = pipelines.module('mesh-surface', tgpu.resolve([vsMain, fsOpaque, fsCutoutOverlay]));
++	const pbrModule = pipelines.module('mesh-pbr', tgpu.resolve([vsMain, fsOpaquePbr]));
+ 	const transparentModule = pipelines.module('mesh-transparent', tgpu.resolve([vsMain, fsTransparent]));
+ 	const materialLayout = createMaterialLayout(device);
+ 	const meshCoreLayout = device.createPipelineLayout({
+@@ -296,6 +298,10 @@ export const prepareMeshPipelines = (
+ 	// each mask draws through a stencil variant; this one only completes the phase
+ 	describeMesh(PHASES.stencilMask, litModule, { fragment: depthOnly, depthStencil: depthTest });
+ 	describeMesh(PHASES.opaqueLit, litModule, { fragment: shadeLit, depthStencil: depthEqual });
++	describeMesh(PHASES.opaquePbr, pbrModule, {
++		fragment: { module: pbrModule, entryPoint: 'fsOpaquePbr', targets: format.targets },
++		depthStencil: depthEqual,
++	});
+ 	describeMesh(PHASES.opaque, surfaceModule, { fragment: shade, depthStencil: depthEqual });
+ 	describeMesh(PHASES.cutoutDepth, litModule, {
+ 		fragment: { module: litModule, entryPoint: 'fsCutoutDepth', targets: noColor },
+@@ -498,8 +504,8 @@ export const prepareMeshPipelines = (
+ 	describeEffect(PHASES.waterFoamBehind, effectFoamModule, 'fsWaterFoam', foam, 'less', onWater);
+ 	describeEffect(PHASES.waterFoamThrough, effectFoamModule, 'fsWaterFoam', foam, 'always', onWater);
+ 	// `HGRP/DecalLit` boxes blend directly into the G-buffer (emission, gbufferA, gbufferB, gbufferC) before
+-	// deferred lighting. they read scene depth and copies of gbufferA/B as textures, so the pass has no depth
+-	// attachment:
++	// deferred lighting. Test box back faces against read-only, reversed scene depth.
++	// Pixels beyond the box cannot be decal receivers.
+ 	// - emission: additive rgb (alpha kept)
+ 	// - gbufferA / gbufferB: shader blends against copies in 3D/linear space and replaces rgb (alpha kept so
+ 	//   shading model and decal-reject flags stay intact)
+@@ -528,7 +534,7 @@ export const prepareMeshPipelines = (
+ 		effectDecalModule,
+ 		'fsDecalGbuffer',
+ 		[decalEmission, decalGBufferA, decalGBufferB, decalGBufferC],
+-		null,
++		'less-equal',
+ 		{ layout: effectCoreLayout },
+ 	);
+ 	// `HGRP/WetnessDecal` boxes write max-blended wetness into `wetnessMask` (`rg8unorm`), so overlapping
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/layer-parallax.ts b/apps/noclip/viewer/src/render/meshes/surfaces/layer-parallax.ts
+index ba43e6af..afed70db 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/layer-parallax.ts	
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/layer-parallax.ts	
+@@ -22,7 +22,7 @@ import {
+ 	surfaceNormal,
+ } from './common.ts';
+ 
+-export const blendMaskChannel = tgpu.fn(
++const blendMaskChannel = tgpu.fn(
+ 	[Surface, d.f32, d.vec3f, d.f32, d.f32],
+ 	Surface,
+ )((s, w, albedo, roughness, metallic) => {
+@@ -34,6 +34,28 @@ export const blendMaskChannel = tgpu.fn(
+ 	return Surface(out);
+ });
+ 
++/** The mask blends blue, green, then red in both opaque paths. */
++export const blendTriMask = tgpu.fn(
++	[Surface, LookSchema, d.vec3f],
++	Surface,
++)((surface, look, mask) => {
++	'use gpu';
++	let s = Surface(surface);
++	const scale = look.maskScale.xyz;
++	const w = std.mul(
++		std.saturate(
++			std.add(std.mul(scale, 0.5), std.mix(std.neg(scale), d.vec3f(1), std.add(mask, look.maskOffset.xyz))),
++		),
++		d.vec3f(look.maskAlbedo[0].w, look.maskAlbedo[1].w, look.maskAlbedo[2].w),
++	);
++	const roughnesses = look.maskRoughness;
++	const metallics = look.maskMetallic;
++	s = blendMaskChannel(s, w.z, look.maskAlbedo[2].xyz, roughnesses.z, metallics.z);
++	s = blendMaskChannel(s, w.y, look.maskAlbedo[1].xyz, roughnesses.y, metallics.y);
++	s = blendMaskChannel(s, w.x, look.maskAlbedo[0].xyz, roughnesses.x, metallics.x);
++	return Surface(s);
++});
++
+ export const reorientNormal = tgpu.fn(
+ 	[d.vec3f, d.vec3f],
+ 	d.vec3f,
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/lit.ts b/apps/noclip/viewer/src/render/meshes/surfaces/lit.ts
+index 66e4097e..89fd5c30 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/lit.ts	
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/lit.ts	
+@@ -1,7 +1,6 @@
+ /**
+- * lean G-buffer path for plain opaque Lit looks (base + normal only, no mask/emissive/detail/layer/parallax/
+- * foliage/erosion/unlit/dither/gaps); keeps VGPRs low for the ~86% of opaque materials that need nothing
+- * else.
++ * lean G-buffer path for plain opaque Lit looks (base, normal and optional tri-channel mask; no parallax/
++ * foliage/erosion/unlit/dither/gaps); limits register pressure on common indoor surfaces.
+  *
+  * @module
+  */
+@@ -28,6 +27,11 @@ import {
+ 	NORMAL_RAG,
+ 	NORMAL_ROUGHNESS,
+ 	NORMAL_SLOT,
++	TRI_CHANNEL_MASK,
++	EXTRA_TRI_MASK_MAP,
++	EXTRA_TRI_MASK_SLOT,
++	extraFlags,
++	extraSlotUv,
+ 	isFrontFace,
+ 	lookSlot,
+ 	meshDrawLayout,
+@@ -35,6 +39,7 @@ import {
+ 	slotUv,
+ 	surfaceNormal,
+ } from './common.ts';
++import { blendTriMask } from './layer-parallax.ts';
+ 
+ /** fragment entrypoint for plain opaque Lit meshes writing directly to the G-buffer */
+ export const fsOpaqueLit = tgpu.fragmentFn({
+@@ -66,6 +71,13 @@ export const fsOpaqueLit = tgpu.fragmentFn({
+ 		bias,
+ 	);
+ 
++	const extra = extraFlags(draw);
++	const triMask = std.textureSampleBias(
++		meshMaterialLayout.$.triMaskMap,
++		meshMaterialLayout.$.detailSampler,
++		extraSlotUv(id, input.uv, extra, d.u32(EXTRA_TRI_MASK_SLOT)),
++		bias,
++	);
+ 	let albedo = std.clamp(std.mul(std.mul(base.xyz, look.tint.xyz), look.surface2.w), d.vec3f(0), d.vec3f(1));
+ 	if ((flags & d.u32(BASE_MAP)) === d.u32(0)) {
+ 		albedo = d.vec3f(1);
+@@ -89,7 +101,7 @@ export const fsOpaqueLit = tgpu.fragmentFn({
+ 		n = std.normalize(std.add(std.add(std.mul(t, tn.x), std.mul(b, tn.y)), std.mul(n, tn.z)));
+ 	}
+ 
+-	const s = defaultSurface(albedo, n);
++	let s = defaultSurface(albedo, n);
+ 	s.roughness = look.surface.y;
+ 	if (hasNormal && (flags & d.u32(NORMAL_ROUGHNESS)) !== d.u32(0)) {
+ 		s.roughness = std.mix(look.surface.x, look.surface.y, packed.z);
+@@ -102,6 +114,9 @@ export const fsOpaqueLit = tgpu.fragmentFn({
+ 	if ((flags & d.u32(NORMAL_MAP | NORMAL_OCCLUSION)) === d.u32(NORMAL_MAP | NORMAL_OCCLUSION)) {
+ 		s.occlusion = std.mix(1, packed.w, look.surface2.x);
+ 	}
++	if ((flags & d.u32(TRI_CHANNEL_MASK)) !== d.u32(0) && (extra & d.u32(EXTRA_TRI_MASK_MAP)) !== d.u32(0)) {
++		s = blendTriMask(s, look, triMask.xyz);
++	}
+ 	const out = packGbuffer(s, look.detail2.w > 0.5, feedback);
+ 	const vel = dynamicVelocity(input.rel, input.prevRel);
+ 	return {
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/surface.ts b/apps/noclip/viewer/src/render/meshes/surfaces/surface.ts
+index 2e58c648..156a5f2c 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/surface.ts	
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/surface.ts	
+@@ -76,7 +76,7 @@ import {
+ import { erosionSurface, erosionDynamicSurface, sludgeSurface } from './erosion.ts';
+ import { trunkSurface, leafSurface, grassSurface, flowGlow } from './foliage.ts';
+ import {
+-	blendMaskChannel,
++	blendTriMask,
+ 	emissivePulse,
+ 	layerCoverage,
+ 	layerFuzzyEdge,
+@@ -104,12 +104,13 @@ export const SurfaceEval = d.struct({
+  * @param v interpolated vertex data
+  * @param transparent whether this is the forward transparent pass (enables `_USE_FRESNEL`)
+  * @param front geometric front-face flag
++ * @param extended include foliage, erosion, unlit and parallax branches
+  * @returns evaluated surface or unlit colour
+  */
+ export const evalSurface = tgpu.fn(
+-	[MeshVertexData, d.bool, d.bool],
++	[MeshVertexData, d.bool, d.bool, d.bool],
+ 	SurfaceEval,
+-)((v, transparent, front) => {
++)((v, transparent, front, extended) => {
+ 	'use gpu';
+ 	const frame = frameLayout.$.frame;
+ 	const draw = meshDrawLayout.$.draws[v.draw];
+@@ -183,7 +184,7 @@ export const evalSurface = tgpu.fn(
+ 			unlitColor: std.mul(std.select(d.vec3f(0.02), d.vec3f(1, 0.5, 0), stripe), 0.5 + 0.5 * shape),
+ 		});
+ 	}
+-	if ((flags & d.u32(UNLIT)) !== d.u32(0)) {
++	if (extended && (flags & d.u32(UNLIT)) !== d.u32(0)) {
+ 		let c = d.vec3f(look.tint.xyz);
+ 		if ((flags & d.u32(BASE_MAP)) !== d.u32(0)) {
+ 			c = std.mul(c, base.xyz);
+@@ -211,7 +212,7 @@ export const evalSurface = tgpu.fn(
+ 			),
+ 		});
+ 	}
+-	if ((flags & d.u32(EROSION)) !== d.u32(0)) {
++	if (extended && (flags & d.u32(EROSION)) !== d.u32(0)) {
+ 		let s = defaultSurface(d.vec3f(0), d.vec3f(0, 1, 0));
+ 		if (look.emissive2.w > 1.5) {
+ 			s = sludgeSurface(look, v, flags, faceted, front, uv0Dx, uv0Dy);
+@@ -372,21 +373,7 @@ export const evalSurface = tgpu.fn(
+ 		s.occlusion *= std.mix(1, std.mix(1, detail.w, look.detail.x), detailPbr);
+ 	}
+ 	if ((flags & d.u32(TRI_CHANNEL_MASK)) !== d.u32(0) && (extra & d.u32(EXTRA_TRI_MASK_MAP)) !== d.u32(0)) {
+-		const scale = look.maskScale.xyz;
+-		const w = std.mul(
+-			std.saturate(
+-				std.add(
+-					std.mul(scale, 0.5),
+-					std.mix(std.neg(scale), d.vec3f(1), std.add(triMask.xyz, look.maskOffset.xyz)),
+-				),
+-			),
+-			d.vec3f(look.maskAlbedo[0].w, look.maskAlbedo[1].w, look.maskAlbedo[2].w),
+-		);
+-		const roughnesses = look.maskRoughness;
+-		const metallics = look.maskMetallic;
+-		s = blendMaskChannel(s, w.z, look.maskAlbedo[2].xyz, roughnesses.z, metallics.z);
+-		s = blendMaskChannel(s, w.y, look.maskAlbedo[1].xyz, roughnesses.y, metallics.y);
+-		s = blendMaskChannel(s, w.x, look.maskAlbedo[0].xyz, roughnesses.x, metallics.x);
++		s = blendTriMask(s, look, triMask.xyz);
+ 	}
+ 	if (layered) {
+ 		s = layerSurface(s, look, cover, layer, layerBump, layerFacing, layerEdge);
+@@ -420,7 +407,7 @@ export const evalSurface = tgpu.fn(
+ 		strength = std.saturate((mapChannel(flags, mro, look.emissive2.y, baseA, packed, mask) - 0.05) / 0.9);
+ 		emission = std.mul(emissiveColor, strength);
+ 	}
+-	if ((flags & d.u32(FOLIAGE_LEAF)) !== d.u32(0) && look.parallaxColor.w > 0.5) {
++	if (extended && (flags & d.u32(FOLIAGE_LEAF)) !== d.u32(0) && look.parallaxColor.w > 0.5) {
+ 		let vertexN = d.vec3f(n);
+ 		if (std.dot(v.normal, v.normal) > 1e-6) {
+ 			vertexN = std.normalize(v.normal);
+@@ -441,7 +428,7 @@ export const evalSurface = tgpu.fn(
+ 	}
+ 
+ 	const parallaxUsers = d.u32(PARALLAX_MAP | PARALLAX_NOISE_MAP | LAYER_BLEND | VERTEX_OFFSET);
+-	if ((flags & parallaxUsers) === d.u32(PARALLAX_NOISE_MAP)) {
++	if (extended && (flags & parallaxUsers) === d.u32(PARALLAX_NOISE_MAP)) {
+ 		const noiseUv1 = (flags & (d.u32(1) << d.u32(UV1_SHIFT + NOISE_SLOT))) !== d.u32(0);
+ 		const noiseUv = std.select(v.uv.xy, v.uv.zw, noiseUv1);
+ 		const noiseDx = std.select(uv0Dx, uv1Dx, noiseUv1);
+@@ -450,6 +437,7 @@ export const evalSurface = tgpu.fn(
+ 	}
+ 
+ 	if (
++		extended &&
+ 		(flags & d.u32(PARALLAX_MAP | LAYER_BLEND | VERTEX_OFFSET | FOLIAGE)) === d.u32(PARALLAX_MAP) &&
+ 		v.tangent.w !== 0
+ 	) {
+@@ -494,7 +482,7 @@ export const evalSurface = tgpu.fn(
+ 		}
+ 	}
+ 
+-	if ((flags & d.u32(FOLIAGE)) !== d.u32(0)) {
++	if (extended && (flags & d.u32(FOLIAGE)) !== d.u32(0)) {
+ 		s.foliage = true;
+ 		s.transmission = look.surface2.z;
+ 		if ((flags & d.u32(FOLIAGE_LEAF)) !== d.u32(0)) {
+@@ -502,7 +490,7 @@ export const evalSurface = tgpu.fn(
+ 		} else {
+ 			s = grassSurface(s, look, v, std.select(d.f32(1), packed.w, hasNormal));
+ 		}
+-	} else if ((flags & d.u32(TRUNK)) !== d.u32(0)) {
++	} else if (extended && (flags & d.u32(TRUNK)) !== d.u32(0)) {
+ 		s = trunkSurface(s, look, v, baseA);
+ 	} else if ((flags & d.u32(LAYER_BLEND)) === d.u32(0)) {
+ 		s.scatter = d.vec4f(look.foliage);
+@@ -541,48 +529,53 @@ const evalToGbuffer = tgpu.fn(
+ 	return GBufferOut(out);
+ });
+ 
+-/** fragment entrypoint for full-featured opaque and cutout-shade meshes */
+-export const fsOpaque = tgpu.fragmentFn({
+-	in: {
+-		...MeshFragmentIn,
+-		frontFacing: d.builtin.frontFacing,
+-	},
+-	out: GBufferOut.propTypes,
+-})((input) => {
+-	'use gpu';
+-	const v = MeshVertexData({
+-		position: d.vec4f(input.position),
+-		rel: d.vec3f(input.rel),
+-		normal: d.vec3f(input.normal),
+-		tangent: d.vec4f(input.tangent),
+-		uv: d.vec4f(input.uv),
+-		draw: input.draw,
+-		phase: input.phase,
+-		objectPos: d.vec3f(input.objectPos),
+-		color: d.vec4f(input.color),
+-		origin: d.vec3f(input.origin),
+-		fade: input.fade,
+-		mirrored: input.mirrored,
+-		prevRel: d.vec3f(input.prevRel),
++// Different entry points make the material family a compile-time constant.
++// Keep one implementation for all PBR maps and layer blending.
++const opaque = (extended: boolean) =>
++	tgpu.fragmentFn({
++		in: {
++			...MeshFragmentIn,
++			frontFacing: d.builtin.frontFacing,
++		},
++		out: GBufferOut.propTypes,
++	})((input) => {
++		'use gpu';
++		const v = MeshVertexData({
++			position: d.vec4f(input.position),
++			rel: d.vec3f(input.rel),
++			normal: d.vec3f(input.normal),
++			tangent: d.vec4f(input.tangent),
++			uv: d.vec4f(input.uv),
++			draw: input.draw,
++			phase: input.phase,
++			objectPos: d.vec3f(input.objectPos),
++			color: d.vec4f(input.color),
++			origin: d.vec3f(input.origin),
++			fade: input.fade,
++			mirrored: input.mirrored,
++			prevRel: d.vec3f(input.prevRel),
++		});
++		const lookId = lookSlot(meshDrawLayout.$.draws[input.draw]);
++		const feedback = packMipFeedback(lookId, input.uv, input.rel, frameLayout.$.frame.params.y);
++		const ev = evalSurface(v, false, isFrontFace(input.frontFacing, input.mirrored), extended);
++		const out = evalToGbuffer(
++			ev,
++			meshDrawLayout.$.looks[lookId].detail2.w > 0.5,
++			feedback,
++			dynamicVelocity(input.rel, input.prevRel),
++		);
++		return {
++			emission: d.vec4f(out.emission),
++			gbufferA: d.vec4f(out.gbufferA),
++			gbufferB: d.vec4f(out.gbufferB),
++			gbufferC: d.vec4f(out.gbufferC),
++			mipFeedback: d.vec4u(out.mipFeedback),
++			velocity: d.vec4f(out.velocity),
++		};
+ 	});
+-	const lookId = lookSlot(meshDrawLayout.$.draws[input.draw]);
+-	const feedback = packMipFeedback(lookId, input.uv, input.rel, frameLayout.$.frame.params.y);
+-	const ev = evalSurface(v, false, isFrontFace(input.frontFacing, input.mirrored));
+-	const out = evalToGbuffer(
+-		ev,
+-		meshDrawLayout.$.looks[lookId].detail2.w > 0.5,
+-		feedback,
+-		dynamicVelocity(input.rel, input.prevRel),
+-	);
+-	return {
+-		emission: d.vec4f(out.emission),
+-		gbufferA: d.vec4f(out.gbufferA),
+-		gbufferB: d.vec4f(out.gbufferB),
+-		gbufferC: d.vec4f(out.gbufferC),
+-		mipFeedback: d.vec4u(out.mipFeedback),
+-		velocity: d.vec4f(out.velocity),
+-	};
+-});
++
++export const fsOpaque = opaque(true).$name('fsOpaque');
++export const fsOpaquePbr = opaque(false).$name('fsOpaquePbr');
+ 
+ /** fragment entrypoint for alpha-tested overlay surfaces that skip the prepass (`_ZWRITE_OFF`) */
+ export const fsCutoutOverlay = tgpu.fragmentFn({
+@@ -619,7 +612,7 @@ export const fsCutoutOverlay = tgpu.fragmentFn({
+ 		prevRel: d.vec3f(input.prevRel),
+ 	});
+ 	const feedback = packMipFeedback(id, input.uv, input.rel, frame.params.y);
+-	const ev = evalSurface(v, false, isFrontFace(input.frontFacing, input.mirrored));
++	const ev = evalSurface(v, false, isFrontFace(input.frontFacing, input.mirrored), true);
+ 	if (fadeDiscard(input.fade, input.position.xy)) {
+ 		std.discard();
+ 	}
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/transparent.ts b/apps/noclip/viewer/src/render/meshes/surfaces/transparent.ts
+index 6369358d..61a2d366 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/transparent.ts	
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/transparent.ts	
+@@ -67,7 +67,7 @@ export const fsTransparent = tgpu.fragmentFn({
+ 		mirrored: input.mirrored,
+ 		prevRel: d.vec3f(input.prevRel),
+ 	});
+-	const ev = evalSurface(v, true, front);
++	const ev = evalSurface(v, true, front, true);
+ 	let alpha = d.f32(1);
+ 	if ((flags & d.u32(ALPHA_NORMAL)) !== d.u32(0)) {
+ 		if ((flags & d.u32(NORMAL_MAP)) !== d.u32(0)) {
+diff --git a/apps/noclip/viewer/src/render/post/ambient-occlusion.ts b/apps/noclip/viewer/src/render/post/ambient-occlusion.ts
+index e92f3922..9686ab81 100644
+--- a/apps/noclip/viewer/src/render/post/ambient-occlusion.ts	
++++ b/apps/noclip/viewer/src/render/post/ambient-occlusion.ts	
+@@ -21,19 +21,19 @@ const AO_FORMAT: GPUTextureFormat = 'r8unorm';
+ const AO_DEPTH_FORMAT: GPUTextureFormat = 'r32float';
+ 
+ interface Sized {
+-	/** the blurred AO, at full resolution */
++	/** the blurred AO in light-grid space */
+ 	blurred: GPUTextureView;
+ 	/** the reduced depth, the march and the depth-aware blur that upsamples it */
+ 	passes: TgpuFullscreenPass[];
+ }
+ 
+-/** the ground-truth ambient occlusion (gtao-shader.ts): marched at half resolution, blurred back up */
++/** the ground-truth ambient occlusion (gtao-shader.ts): the blur stays at march size */
+ export class AmbientOcclusion {
+ 	#root: TgpuRoot;
+ 	#postGroup: TgpuBindGroup;
+ 	#gatherSampler: GPUSampler;
+ 	#pipelines: Record<'depth' | 'gtao' | 'blur', AsyncPipeline<TgpuRenderPipeline>>;
+-	/** half resolution: view depth, and the AO marched over it; full resolution: the blurred AO */
++	/** View depth, AO and the depth-aware blur share the same grid */
+ 	#targets: TextureSet;
+ 	#sized: Sized | null = null;
+ 
+@@ -73,7 +73,7 @@ export class AmbientOcclusion {
+ 		return this.#sized;
+ 	}
+ 
+-	/** @returns the blurred occlusion at the render size, which the composite reads; valid after {@link resize} */
++	/** @returns the blurred occlusion, sampled in screen UV space by the lighting pass; valid after {@link resize} */
+ 	get output(): GPUTextureView {
+ 		return this.#ensureSized().blurred;
+ 	}
+@@ -108,7 +108,7 @@ export class AmbientOcclusion {
+ 		const aoHeight = Math.max(1, Math.ceil(height / AO_SCALE));
+ 		const aoDepth = texture('ao depth', aoWidth, aoHeight, AO_DEPTH_FORMAT);
+ 		const ao = texture('ao', aoWidth, aoHeight, AO_FORMAT);
+-		const blurred = texture('ao blurred', width, height, AO_FORMAT);
++		const blurred = texture('ao blurred', aoWidth, aoHeight, AO_FORMAT);
+ 		const aoDepthView = aoDepth.createView();
+ 		const aoView = ao.createView();
+ 		const blurredView = blurred.createView();
+@@ -136,7 +136,6 @@ export class AmbientOcclusion {
+ 					groups: [
+ 						this.#postGroup,
+ 						root.createBindGroup(gtaoBlurLayout, {
+-							depth,
+ 							halfDepth: aoDepthView,
+ 							ao: aoView,
+ 							gatherSampler: this.#gatherSampler,
+diff --git a/apps/noclip/viewer/src/render/post/bloom.ts b/apps/noclip/viewer/src/render/post/bloom.ts
+index cfe37cab..02df1f5a 100644
+--- a/apps/noclip/viewer/src/render/post/bloom.ts	
++++ b/apps/noclip/viewer/src/render/post/bloom.ts	
+@@ -25,8 +25,8 @@ import {
+ 
+ /** the game's cap on bloom levels */
+ const BLOOM_MAX_LEVELS = 16;
+-/** the game sizes the bloom chain as if the view were at most this many pixels tall */
+-const BLOOM_REFERENCE_HEIGHT = 1080;
++/** Maximum reference height for the low-frequency bloom pyramid */
++const BLOOM_REFERENCE_HEIGHT = 768;
+ 
+ /**
+  * @param width the chain's reference width (px)
+@@ -115,8 +115,8 @@ export class Bloom {
+ 	}
+ 
+ 	/**
+-	 * (re)creates the levels for a new output size or histories. the game's chain is sized as if the view were
+-	 * at most 1080 px tall, its first level at half that size, with as many levels as half-resolution bloom
++	 * (re)creates the levels for a new output size or histories. the pyramid is sized as if the view were
++	 * at most BLOOM_REFERENCE_HEIGHT px tall, its first level at half that size, with as many levels as half-resolution bloom
+ 	 * gets (quarter resolution runs one fewer)
+ 	 *
+ 	 * @param input the temporal histories the prefilter reads, and the output size
+diff --git a/apps/noclip/viewer/src/render/post/gtao-shader.ts b/apps/noclip/viewer/src/render/post/gtao-shader.ts
+index 5180e6cd..29a81dcb 100644
+--- a/apps/noclip/viewer/src/render/post/gtao-shader.ts	
++++ b/apps/noclip/viewer/src/render/post/gtao-shader.ts	
+@@ -1,6 +1,6 @@
+ /**
+- * ground-truth ambient occlusion (XeGTAO): half-resolution depth downsample, 3-slice horizon march with 4x4
+- * interleaved rotation, and depth-aware 4x4 upsampling blur.
++ * ground-truth ambient occlusion (XeGTAO): reduced depth downsample, 3-slice horizon march with 4x4
++ * interleaved rotation, and depth-aware 4x4 blur.
+  *
+  * @module
+  */
+@@ -11,10 +11,10 @@ import { gbufferBNormal, gbufferBValid } from '../core/gbuffer.ts';
+ import { postUniformLayout, viewDepth } from '../core/post-schema.ts';
+ 
+ /** full-resolution pixels per AO pixel along each axis */
+-export const AO_SCALE = 2;
++export const AO_SCALE = 3;
+ 
+ const SLICES = 3;
+-const STEPS = 3;
++const STEPS = 2;
+ const MAX_RADIUS = 48;
+ 
+ /** bind group layout for `fsAoDepth` */
+@@ -30,20 +30,22 @@ export const gtaoMarchLayout = tgpu.bindGroupLayout({
+ 
+ /** bind group layout for `fsGtaoBlur` */
+ export const gtaoBlurLayout = tgpu.bindGroupLayout({
+-	depth: { texture: d.textureDepth2d() },
+ 	halfDepth: { texture: d.texture2d(d.f32), sampleType: 'unfilterable-float' },
+ 	ao: { texture: d.texture2d(d.f32), sampleType: 'unfilterable-float' },
+ 	gatherSampler: { sampler: 'non-filtering' },
+ });
+ 
+-/** downsamples full-resolution reversed-Z depth to half-resolution linear view depth (0 for sky) */
++/** downsamples full-resolution reversed-Z depth to reduced linear view depth (0 for sky) */
+ export const fsAoDepth = tgpu.fragmentFn({
+ 	in: { position: d.builtin.position },
+ 	out: d.vec4f,
+ })((input) => {
+ 	'use gpu';
+ 	const size = d.vec2i(std.textureDimensions(gtaoDepthLayout.$.depth));
+-	const px = std.min(std.mul(d.vec2i(input.position.xy), AO_SCALE), std.sub(size, d.vec2i(1)));
++	const px = std.min(
++		std.add(std.mul(d.vec2i(input.position.xy), AO_SCALE), d.vec2i(1)),
++		std.sub(size, d.vec2i(1)),
++	);
+ 	const depth = std.textureLoad(gtaoDepthLayout.$.depth, px, 0);
+ 	return d.vec4f(std.select(viewDepth(depth), 0, depth <= 0), 0, 0, 1);
+ });
+@@ -81,7 +83,7 @@ const viewPositionAt = tgpu.fn(
+ 	return viewPosition(px, halfDepthAt(px));
+ });
+ 
+-/** half-resolution XeGTAO horizon march */
++/** reduced XeGTAO horizon march */
+ export const fsGtao = tgpu.fragmentFn({
+ 	in: { position: d.builtin.position },
+ 	out: d.vec4f,
+@@ -97,7 +99,7 @@ export const fsGtao = tgpu.fragmentFn({
+ 	const fullSize = d.vec2i(std.textureDimensions(gtaoMarchLayout.$.gbufferB));
+ 	const gb = std.textureLoad(
+ 		gtaoMarchLayout.$.gbufferB,
+-		std.min(std.mul(px, AO_SCALE), std.sub(fullSize, d.vec2i(1))),
++		std.min(std.add(std.mul(px, AO_SCALE), d.vec2i(1)), std.sub(fullSize, d.vec2i(1))),
+ 		0,
+ 	);
+ 	let n = d.vec3f(0);
+@@ -187,21 +189,18 @@ export const fsGtao = tgpu.fragmentFn({
+ 	return d.vec4f(std.mix(1, ao, post.ao.y), 0, 0, 1);
+ });
+ 
+-/** 4x4 depth-aware box blur upsampling half-resolution AO to full resolution via 4x textureGather */
++/** 4x4 depth-aware box blur in the march grid before hardware bilinear reconstruction */
+ export const fsGtaoBlur = tgpu.fragmentFn({
+ 	in: { position: d.builtin.position },
+ 	out: d.vec4f,
+ })((input) => {
+ 	'use gpu';
+ 	const px = d.vec2i(input.position.xy);
+-	const depth = std.textureLoad(gtaoBlurLayout.$.depth, px, 0);
+-	if (depth <= 0) {
+-		return d.vec4f(1);
+-	}
+-	const z = viewDepth(depth);
++	const z = std.textureLoad(gtaoBlurLayout.$.halfDepth, px, 0).r;
++	if (z <= 0) return d.vec4f(1);
+ 	const thresh = 0.05 * z + 0.1;
+ 	const invSize = std.div(d.vec2f(1), d.vec2f(std.textureDimensions(gtaoBlurLayout.$.ao)));
+-	const center = d.vec2f(d.f32(std.intdiv(px.x, AO_SCALE)), d.f32(std.intdiv(px.y, AO_SCALE)));
++	const center = d.vec2f(px);
+ 	const uv0 = std.mul(std.sub(center, d.vec2f(1)), invSize);
+ 	const uv1 = std.mul(std.add(center, d.vec2f(1)), invSize);
+ 	const zVec = d.vec4f(z);
+@@ -218,6 +217,6 @@ export const fsGtaoBlur = tgpu.fragmentFn({
+ 		sum += std.dot(qa, w);
+ 		weight += std.dot(w, ones);
+ 	}
+-	// no tap at this depth (a thin edge the half-resolution march missed): leave it unoccluded
++	// no tap at this depth (a thin edge the reduced march missed): leave it unoccluded
+ 	return d.vec4f(std.select(1, sum / weight, weight > 0), 0, 0, 1);
+ });
+diff --git a/apps/noclip/viewer/src/render/post/screen-space-reflections.ts b/apps/noclip/viewer/src/render/post/screen-space-reflections.ts
+index d4048d1c..fcf077e1 100644
+--- a/apps/noclip/viewer/src/render/post/screen-space-reflections.ts	
++++ b/apps/noclip/viewer/src/render/post/screen-space-reflections.ts	
+@@ -26,10 +26,10 @@ import {
+ 
+ /** byte size of {@link SsrSchema} */
+ const UNIFORM_BYTES = d.sizeOf(SsrSchema);
+-/** the render size over the passes' size: the game's PC high quality runs every pass at half size */
+-const DOWNSCALE = 2;
+-/** the game's `ssrRayMarchingSampleCount` at PC high quality */
+-const MARCH_STEPS = 32;
++/** SSR is filtered temporally. Keep its ray and colour pyramid cost below the full-size material pass. */
++const DOWNSCALE = 5;
++/** Ray steps for smooth surfaces (in groups of four) */
++const MARCH_STEPS = 12;
+ /** the game caps its colour pyramid at this many mips */
+ const MAX_MIPS = 7;
+ const COLOR_FORMAT: GPUTextureFormat = 'rgba16float';
+@@ -45,7 +45,7 @@ const mip = (source: GPUTexture, level: number): GPUTextureView =>
+ interface Sized {
+ 	width: number;
+ 	height: number;
+-	/** resolved reflection radiance (rgb) and fade (a) at half size */
++	/** resolved reflection radiance (rgb) and fade (a) at march size */
+ 	output: GPUTexture;
+ 	/** march passes, one per TAA history view */
+ 	march: [TgpuFullscreenPass, TgpuFullscreenPass];
+@@ -55,7 +55,7 @@ interface Sized {
+ 	zeroed: boolean;
+ }
+ 
+-/** half render size reflections; resolve outputs radiance (rgb) and fade (a) for the composite */
++/** Reduced reflections; resolve outputs radiance (rgb) and fade (a) for the composite */
+ export class ScreenSpaceReflections {
+ 	#root: TgpuRoot;
+ 	#postGroup: TgpuBindGroup;
+@@ -126,7 +126,7 @@ export class ScreenSpaceReflections {
+ 		return this.#sized;
+ 	}
+ 
+-	/** @returns what the reflections change in the radiance, at half the render size; valid after {@link resize} */
++	/** @returns what the reflections change in the radiance, at march size; valid after {@link resize} */
+ 	get output(): GPUTexture {
+ 		return this.#ensureSized().output;
+ 	}
+diff --git a/apps/noclip/viewer/src/render/post/ssr-shader.ts b/apps/noclip/viewer/src/render/post/ssr-shader.ts
+index 65a9aabb..c107be0d 100644
+--- a/apps/noclip/viewer/src/render/post/ssr-shader.ts	
++++ b/apps/noclip/viewer/src/render/post/ssr-shader.ts	
+@@ -1,5 +1,5 @@
+ /**
+- * screen-space reflections (PC high quality, half render size): `fsSsrMarch` traces mirror rays through the
++ * Temporally filtered screen-space reflections: `fsSsrMarch` traces mirror rays through the
+  * depth buffer into last frame's composited scene, `fsSsrTemporal` filters hit colour and fade over frames,
+  * `fsSsrDownsample` builds a depth-aware pyramid, and `fsSsrResolve` blurs by the reflected cone footprint.
+  *
+@@ -88,7 +88,7 @@ const reflectionSurfaceAt = tgpu.fn(
+ 	});
+ });
+ 
+-/** main pass pixel a half-size texel stands for: the one under its centre */
++/** main pass pixel a march texel stands for: the one under its centre */
+ const fullPx = tgpu.fn(
+ 	[d.vec2i],
+ 	d.vec2i,
+@@ -217,10 +217,7 @@ export const fsSsrMarch = tgpu.fragmentFn({
+ 	const alpha2 = std.pow(s.roughness, 4);
+ 
+ 	const start = d.vec3f(uv, depth);
+-	let steps = std.max(std.ceil(ssr.march.x * std.clamp(2 * std.exp(-0.07 * eye), 0.125, 1)), 32);
+-	if (s.roughness >= 0.3) {
+-		steps *= 0.125;
+-	}
++	const steps = std.select(ssr.march.x, d.f32(4), s.roughness >= 0.3);
+ 	const endRel = std.add(p, std.mul(r, eye));
+ 	if (std.dot(endRel, post.forward.xyz) <= post.forward.w) {
+ 		return {
+@@ -469,7 +466,7 @@ const pyramidColor = tgpu.fn(
+ 	return std.div(color, std.max(weight, 0.01));
+ });
+ 
+-/** resolves reflection radiance (rgb) and fade (a) at half size */
++/** resolves reflection radiance (rgb) and fade (a) at march size */
+ export const fsSsrResolve = tgpu.fragmentFn({
+ 	in: { position: d.builtin.position },
+ 	out: d.vec4f,
+diff --git a/apps/noclip/viewer/src/render/post/taa-shader.ts b/apps/noclip/viewer/src/render/post/taa-shader.ts
+index 23f4e0fd..0c650d61 100644
+--- a/apps/noclip/viewer/src/render/post/taa-shader.ts	
++++ b/apps/noclip/viewer/src/render/post/taa-shader.ts	
+@@ -1,6 +1,6 @@
+ /**
+  * temporal antialiasing with upsampling (TAAU): reconstructs the current frame from the 3x3 jittered
+- * neighbourhood with a Blackman-Harris-fit Gaussian, reprojects last frame's output through nearest depth
++ * neighbourhood (a five-tap cross in motion), reprojects the previous frame through nearest depth
+  * plus dynamic velocity, clips history to the neighbourhood's YCoCg variance box, and blends.
+  *
+  * @module
+@@ -156,6 +156,7 @@ export const fsTaa = tgpu.fragmentFn({
+ 	let nearestPx = d.vec2i(center);
+ 	for (let y = -1; y <= 1; y++) {
+ 		for (let x = -1; x <= 1; x++) {
++			if (post.jitter.w > 1 && x !== 0 && y !== 0) continue;
+ 			const px = std.clamp(std.add(center, d.vec2i(x, y)), d.vec2i(0), maxPx);
+ 			const c = compress(std.max(std.textureLoad(taaLayout.$.current, px, 0).rgb, d.vec3f(0)));
+ 			const delta = std.mul(std.sub(std.add(d.vec2f(px), d.vec2f(0.5)), p), ratio);
+@@ -201,11 +202,18 @@ export const fsTaa = tgpu.fragmentFn({
+ 		return d.vec4f(expand(current), 1);
+ 	}
+ 
+-	const mean = std.div(m1, 9);
+-	const sigma = std.sqrt(std.max(std.sub(std.div(m2, 9), std.mul(mean, mean)), d.vec3f(0)));
++	const samples = std.select(d.f32(9), d.f32(5), post.jitter.w > 1);
++	const mean = std.div(m1, samples);
++	const sigma = std.sqrt(std.max(std.sub(std.div(m2, samples), std.mul(mean, mean)), d.vec3f(0)));
+ 	const boxLo = std.max(lo, std.sub(mean, std.mul(CLIP_SIGMA, sigma)));
+ 	const boxHi = std.min(hi, std.add(mean, std.mul(CLIP_SIGMA, sigma)));
+-	const history = fromYcocg(clipToBox(toYcocg(compress(sampleHistory(previousUv))), boxLo, boxHi));
++	let sample = d.vec3f(0);
++	if (post.jitter.w > 1) {
++		sample = std.textureSampleLevel(taaLayout.$.history, taaLayout.$.linearSampler, previousUv, 0).rgb;
++	} else {
++		sample = sampleHistory(previousUv);
++	}
++	const history = fromYcocg(clipToBox(toYcocg(compress(sample)), boxLo, boxHi));
+ 	// when upsampling, the frame counts for less where none of its samples lands near the pixel
+ 	const confidence = std.saturate(nearestWeight / std.exp(-FILTER * 0.5));
+ 	const blend = taa.params.x * confidence;
+diff --git a/apps/noclip/viewer/src/render/sky/composite-shader.ts b/apps/noclip/viewer/src/render/sky/composite-shader.ts
+index bd41adf5..a2fecdd4 100644
+--- a/apps/noclip/viewer/src/render/sky/composite-shader.ts	
++++ b/apps/noclip/viewer/src/render/sky/composite-shader.ts	
+@@ -7,6 +7,7 @@
+ 
+ import tgpu, { d, std } from 'typegpu';
+ 
++import { gbufferShadingModel, SHADING_UNLIT } from '../core/gbuffer.ts';
+ import { postUniformLayout, viewDepth, viewRay } from '../core/post-schema.ts';
+ 
+ import { skyReadLayout, skyRadiance } from './atmosphere-shader.ts';
+@@ -16,6 +17,11 @@ import { fogOver, froxelsAt } from './fog-shader.ts';
+ export const compositeSceneLayout = tgpu.bindGroupLayout({
+ 	lit: { texture: d.texture2d(d.f32) },
+ 	depth: { texture: d.textureDepth2d() },
++	emission: { texture: d.texture2d(d.f32) },
++	ga: { texture: d.texture2d(d.f32) },
++	gc: { texture: d.texture2d(d.f32) },
++	irradiance: { texture: d.texture2d(d.f32) },
++	specular: { texture: d.texture2d(d.f32) },
+ });
+ 
+ /** group 3 bind group layout for composite: height fog 3D flow noise and repeating sampler */
+@@ -59,8 +65,8 @@ export const fsComposite = tgpu.fragmentFn({
+ 	const depth = std.textureLoad(compositeSceneLayout.$.depth, px, 0);
+ 	const ray = viewRay(input.uv);
+ 	const direction = std.normalize(ray);
+-	const lit = std.textureLoad(compositeSceneLayout.$.lit, px, 0);
+ 	if (depth <= 0) {
++		const lit = std.textureLoad(compositeSceneLayout.$.lit, px, 0);
+ 		// the `clouds` debug view: the raw panorama, unfogged
+ 		if (post.cloud.w > 0.5 && post.cloudShape.w > 0.5) {
+ 			return d.vec4f(lit.rgb, 1);
+@@ -75,8 +81,61 @@ export const fsComposite = tgpu.fragmentFn({
+ 		const fog = fogOver(direction, post.skyFog.x, froxels);
+ 		return d.vec4f(std.add(std.mul(sky, fog.transmittance), fog.inscatter), 1);
+ 	}
+-	const color = lit.rgb;
+ 	const eyeDepth = viewDepth(depth);
++	let color = d.vec3f(0);
++	if (post.jitter.w <= 1) {
++		color = std.textureLoad(compositeSceneLayout.$.lit, px, 0).rgb;
++	} else {
++		color = std.textureLoad(compositeSceneLayout.$.emission, px, 0).xyz;
++		const model = gbufferShadingModel(std.textureLoad(compositeSceneLayout.$.ga, px, 0));
++		if (model !== SHADING_UNLIT) {
++			const albedo = std.textureLoad(compositeSceneLayout.$.gc, px, 0).xyz;
++			const step = post.jitter.w;
++			const offset = std.fract(step * 0.5) - 0.5;
++			const gridSize = d.vec2f(std.textureDimensions(compositeSceneLayout.$.irradiance));
++			const limit = std.sub(std.ceil(std.div(post.viewport.xy, step)), d.vec2f(0.5));
++			const samplePos = std.clamp(
++				std.div(std.add(input.position.xy, d.vec2f(offset)), step),
++				d.vec2f(0.5),
++				limit,
++			);
++			let uv = std.div(samplePos, gridSize);
++			// Avoid mixing a background's light with a foreground silhouette. textureGather
++			// returns the four depths starting at the lower left, counterclockwise.
++			const depths = std.textureGather(3, compositeSceneLayout.$.irradiance, skyReadLayout.$.lutSampler, uv);
++			const delta = std.abs(std.sub(depths, d.vec4f(eyeDepth)));
++			const threshold = std.max(eyeDepth * 0.012, 0.02);
++			if (std.any(std.gt(delta, d.vec4f(threshold)))) {
++				const origin = std.floor(std.sub(samplePos, d.vec2f(0.5)));
++				const frac = std.sub(std.sub(samplePos, origin), d.vec2f(0.5));
++				const bilinear = std.mul(
++					d.vec4f(1 - frac.x, frac.x, frac.x, 1 - frac.x),
++					d.vec4f(frac.y, frac.y, 1 - frac.y, 1 - frac.y),
++				);
++				const taps = std.max(bilinear, d.vec4f(0.002));
++				const denom = std.max(d.vec4f(threshold), delta);
++				const weights = std.div(taps, std.mul(denom, denom));
++				const weighted = std.div(
++					d.vec2f(weights.y + weights.z, weights.x + weights.y),
++					std.max(1e-12, std.dot(weights, d.vec4f(1))),
++				);
++				uv = std.div(std.min(std.add(std.add(origin, d.vec2f(0.5)), weighted), limit), gridSize);
++			}
++			const gain = std.textureSampleLevel(
++				compositeSceneLayout.$.irradiance,
++				skyReadLayout.$.lutSampler,
++				uv,
++				0,
++			);
++			const residual = std.textureSampleLevel(
++				compositeSceneLayout.$.specular,
++				skyReadLayout.$.lutSampler,
++				uv,
++				0,
++			);
++			color = std.add(color, std.add(std.mul(albedo, gain.xyz), residual.xyz));
++		}
++	}
+ 	const distance = std.length(std.mul(ray, eyeDepth));
+ 	const fog = fogOver(
+ 		direction,
+diff --git a/apps/noclip/viewer/src/render/sky/composite.ts b/apps/noclip/viewer/src/render/sky/composite.ts
+index 325a2c1f..9664eb20 100644
+--- a/apps/noclip/viewer/src/render/sky/composite.ts	
++++ b/apps/noclip/viewer/src/render/sky/composite.ts	
+@@ -97,11 +97,21 @@ export class Composite {
+ 	 * @param input the deferred-lit scene (`scene.lit`, holding celestial layers on sky pixels and lit radiance
+ 	 *   on surface pixels), main-pass depth, and the composited target
+ 	 */
+-	resize(input: { scene: SceneTextures; target: GPUTextureView }): void {
++	resize(input: {
++		scene: SceneTextures;
++		target: GPUTextureView;
++		irradiance: GPUTextureView;
++		specular: GPUTextureView;
++	}): void {
+ 		const { scene, target } = input;
+ 		this.#sceneGroup = this.#root.createBindGroup(compositeSceneLayout, {
+ 			lit: scene.lit,
+ 			depth: scene.depth,
++			emission: scene.emission,
++			ga: scene.gbufferA,
++			gc: scene.gbufferC,
++			irradiance: input.irradiance,
++			specular: input.specular,
+ 		});
+ 		this.#pass = {
+ 			label: 'composite',
+diff --git a/apps/noclip/viewer/src/render/water/water-renderer.ts b/apps/noclip/viewer/src/render/water/water-renderer.ts
+index bd11f394..8f4b79f5 100644
+--- a/apps/noclip/viewer/src/render/water/water-renderer.ts	
++++ b/apps/noclip/viewer/src/render/water/water-renderer.ts	
+@@ -225,6 +225,8 @@ export class WaterRenderer {
+ 				vertex,
+ 				fragment: { module, entryPoint: 'fsWater', targets: [{ format: HDR_FORMAT }] },
+ 				primitive,
++				// Both passes use vsWater. Reject hidden water before sampling normals or tracing reflections.
++				depthStencil: { format: WATER_DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'equal' },
+ 			}));
+ 			void pipelines.prepare(`${DEPTH_KEY}/${positionFormat}`, () => ({
+ 				layout,
+@@ -728,6 +730,7 @@ export class WaterRenderer {
+ 		const pass = encoder.beginRenderPass({
+ 			label: 'water',
+ 			colorAttachments: [{ view: target, loadOp: 'load', storeOp: 'store' }],
++			depthStencilAttachment: { view: context.scene.waterDepth, depthReadOnly: true },
+ 		});
+ 		const draws = this.#drawSurfaces(pass, SHADE_KEY, group, context);
+ 		pass.end();
+diff --git a/apps/noclip/viewer/src/render/water/water-shader.ts b/apps/noclip/viewer/src/render/water/water-shader.ts
+index 3e2b2f44..94b26b61 100644
+--- a/apps/noclip/viewer/src/render/water/water-shader.ts	
++++ b/apps/noclip/viewer/src/render/water/water-shader.ts	
+@@ -75,7 +75,7 @@ export const waterLayout = tgpu
+ 	})
+ 	.$idx(2);
+ 
+-const SSR_STEPS = 32;
++const SSR_STEPS = 8;
+ const SSR_FADE_ON_SCREEN = 0.1;
+ const SSR_FADE_MIRROR_MUL = 2;
+ const SSR_FADE_MIRROR_ADD = -1;
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 30943b97..da42fe92 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts	
++++ b/apps/noclip/viewer/src/viewer/viewer.ts	
+@@ -279,6 +279,8 @@ export class Viewer {
+ 	#seenPipelines = 0;
+ 	/** frames still to render so the temporal antialiasing settles after the view stopped changing */
+ 	#settleFrames = 0;
++	#motionStride: 2 | 3 = 3;
++	#fastFrames = 0;
+ 	/** the current level's cells, whose content streams right after what's near the camera */
+ 	#focusCells: Set<string> | null = null;
+ 	/**
+@@ -1101,6 +1103,17 @@ export class Viewer {
+ 		// keep rendering while the exposure adapts. it meters only while the view changes or settles: water and
+ 		// particles change what it meters every frame, so a meter that kept running would never let it settle
+ 		const settings = frameSettings(options, scene !== null, postSettings(options, scene !== null));
++		// Allow headroom for composition. Increase lighting density only after
++		// sustained fast movement frames. Never resize the raster or change mip selection.
++		if (moved && options.antialiasing && options.renderScale === 1) {
++			const ms = this.#times.frameMs;
++			this.#fastFrames = ms < 17.5 ? this.#fastFrames + 1 : 0;
++			if (ms > 19.5) this.#motionStride = 3;
++			else if (this.#fastFrames >= 32) this.#motionStride = 2;
++			settings.post.lightStride = this.#motionStride;
++		} else {
++			this.#fastFrames = 0;
++		}
+ 		const adapting = renderer.post.adaptExposure(settings.post, dt, { metering: changed || settling });
+ 		const render =
+ 			changed ||
