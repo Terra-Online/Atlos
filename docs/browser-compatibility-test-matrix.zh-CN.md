@@ -35,7 +35,7 @@ pnpm exec playwright test --config playwright.config.mjs --project=webkit-mobile
 | 场景 | 模拟方式 | 预期 |
 |---|---|---|
 | Popover 缺失 | 删除 `HTMLElement.prototype.showPopover` 和 `hidePopover` | Tooltip、FloatingActionBar 仍可定位、关闭和响应键盘 |
-| CompressionStream 缺失 | 将 `globalThis.CompressionStream` 和 `DecompressionStream` 设为 `undefined` | 记录导入/导出返回可识别错误，现有 gzip 格式不被改写 |
+| CompressionStream 缺失 | 将 `globalThis.CompressionStream` 和 `DecompressionStream` 设为 `undefined` | 导出普通 JSON，普通 JSON 可再次导入；已有 gzip 导入继续返回可识别错误 |
 | Clipboard 缺失 | 删除 `navigator.clipboard` | 保持现有复制失败文案，不加载 polyfill |
 | CSS 视觉能力缺失 | 使用 Firefox/WebKit 项目和截图对比 | 退化为静态背景、普通圆角和无磨砂效果，内容仍可读 |
 | 离线启动 | 拦截网络后重新加载 | 本轮不承诺离线启动，页面不应注册生产 Service Worker |

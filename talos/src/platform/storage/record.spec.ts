@@ -6,6 +6,13 @@ afterEach(() => {
 });
 
 describe('OEM record compression capability', () => {
+    const readBlobText = (blob: Blob) => new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(new TextDecoder().decode(reader.result as ArrayBuffer));
+        reader.onerror = () => reject(reader.error ?? new Error('Unable to read JSON fallback'));
+        reader.readAsArrayBuffer(blob);
+    });
+
     const readRecordText = (blob: Blob) => new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(new TextDecoder('utf-16le').decode(reader.result as ArrayBuffer));
@@ -20,14 +27,13 @@ describe('OEM record compression capability', () => {
         expect(await decodeRecord(text)).toBe(json);
     });
 
-    it('reports a distinct encode error when CompressionStream is unavailable', async () => {
+    it('exports plain JSON when CompressionStream is unavailable', async () => {
         vi.stubGlobal('CompressionStream', undefined);
 
-        await expect(encodeRecord('{}')).rejects.toMatchObject({
-            name: 'RecordCompressionError',
-            code: 'OEM_RECORD_COMPRESSION_UNAVAILABLE',
-            operation: 'encode',
-        } satisfies Partial<RecordCompressionError>);
+        const json = JSON.stringify({ version: 4, activePoints: ['42'] });
+        const blob = await encodeRecord(json);
+        expect(blob.type).toBe('application/json;charset=utf-8');
+        expect(await readBlobText(blob)).toBe(json);
     });
 
     it('reports a distinct decode error when DecompressionStream is unavailable', async () => {

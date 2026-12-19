@@ -65,7 +65,7 @@ function decodeSyllables(body: string, byteCount: number) {
 
 export async function encodeRecord(json: string): Promise<Blob> {
   if (typeof CompressionStream === 'undefined') {
-    throw new RecordCompressionError('encode');
+    return new Blob([json], { type: 'application/json;charset=utf-8' });
   }
   const gzip = new Response(json).body!.pipeThrough(new CompressionStream('gzip'));
   const bytes = new Uint8Array(await new Response(gzip).arrayBuffer());

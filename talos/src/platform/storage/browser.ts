@@ -409,7 +409,8 @@ export const exportMarkerData = async (
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `OEM-RECORD_${formatDateTime(now)}.oem`;
+  const extension = blob.type.startsWith('application/json') ? 'json' : 'oem';
+  a.download = `OEM-RECORD_${formatDateTime(now)}.${extension}`;
   a.click();
   URL.revokeObjectURL(url);
 };
