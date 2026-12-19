@@ -42,7 +42,7 @@
     "noclip": {
       "layers": "箱庭预览",
       "title": "Preview",
-      "open": "打开 3D 预览"
+      "open": "3D预览"
     },
     "stat": {
       "world": "世界",

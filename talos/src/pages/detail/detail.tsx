@@ -701,9 +701,11 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
                             {onPreviewLayer && (
                                 <LayerPreview key={currentPoint.id} pointId={currentPoint.id}
                                     subregionKey={currentPoint.subregId} regionKey={SUBREGION_TO_REGION_MAP[currentPoint.subregId]}
-                                    onOpen={onPreviewLayer} />
+                                    onOpen={onPreviewLayer}>
+                                    <NoclipPreview pointId={currentPoint.id} compact />
+                                </LayerPreview>
                             )}
-                            <NoclipPreview pointId={currentPoint.id} />
+                            {!onPreviewLayer && <NoclipPreview pointId={currentPoint.id} />}
                             <div className={styles.detailDivider} data-label={tUI('detail.label.url')}></div>
                             <div className={styles.detailAction} data-act="share">
                                 <PopoverTooltip

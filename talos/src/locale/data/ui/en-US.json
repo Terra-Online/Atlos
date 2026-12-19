@@ -42,7 +42,7 @@
     "noclip": {
       "layers": "Diorama preview",
       "title": "Preview",
-      "open": "Open 3D preview"
+      "open": "3D Preview"
     },
     "stat": {
       "world": "World",

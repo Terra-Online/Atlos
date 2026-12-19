@@ -5,7 +5,7 @@ import { openPreview } from '@/services/noclip/preview';
 import type { Catalog } from '@/services/noclip/types';
 import styles from './detail.module.scss';
 
-export default function NoclipPreview({ pointId }: { pointId: string }) {
+export default function NoclipPreview({ pointId, compact = false }: { pointId: string; compact?: boolean }) {
     const t = useTranslateUI();
     const [catalog, setCatalog] = useState<Catalog | null>(null);
     useEffect(() => {
@@ -23,6 +23,24 @@ export default function NoclipPreview({ pointId }: { pointId: string }) {
         };
     }, [pointId]);
     if (!enabled || !catalog?.pointIndex[pointId]) return null;
+    const link = (
+        <a
+            href={previewLink(pointId)}
+            target='_blank'
+            onClick={(event) => {
+                if (openPreview(pointId)) event.preventDefault();
+            }}
+        >
+            {t('detail.noclip.open')}
+        </a>
+    );
+    if (compact)
+        return (
+            <>
+                <span aria-hidden='true'> | </span>
+                {link}
+            </>
+        );
     return (
         <>
             <div
@@ -30,15 +48,7 @@ export default function NoclipPreview({ pointId }: { pointId: string }) {
                 data-label={t('detail.noclip.title')}
             />
             <div className={styles.detailAction} data-act='preview'>
-                <a
-                    href={previewLink(pointId)}
-                    target='_blank'
-                    onClick={(event) => {
-                        if (openPreview(pointId)) event.preventDefault();
-                    }}
-                >
-                    {t('detail.noclip.open')}
-                </a>
+                {link}
             </div>
             {import.meta.env.DEV && (
                 <div className={styles.detailAction} data-act='route'>

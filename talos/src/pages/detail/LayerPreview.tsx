@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslateUI } from '@/locale';
 import { hasLayerPreview, layerPreviewUrl, type MapScope } from '@/services/routing/mapView';
 import { findLayerPointLevel } from '../../../apps/layers/src/model/region';
 import styles from './detail.module.scss';
 
-export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen }: {
+export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen, children }: {
     regionKey: string;
     subregionKey: string;
     pointId: string;
     onOpen: (scope: MapScope) => void;
+    children?: ReactNode;
 }) {
     const t = useTranslateUI();
     const [available, setAvailable] = useState<string>();
@@ -28,7 +30,7 @@ export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen 
     return (
         <>
             <div className={styles.detailDivider} data-label={t('detail.noclip.title')} />
-            <div className={styles.detailAction} data-act="layer-preview">
+            <div className={styles.detailAction} data-act="preview">
                 <a href={layerPreviewUrl(scope, window.location).href} onClick={(event) => {
                     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                     event.preventDefault();
@@ -36,6 +38,7 @@ export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen 
                 }}>
                     {t('detail.noclip.layers')}
                 </a>
+                {children}
             </div>
         </>
     );
