@@ -421,4 +421,68 @@ describe('progress synchronization acknowledgement', () => {
         expect(useUserRecordStore.getState().activePoints).toEqual(['p2', 'legacy']);
         expect(api.sync).not.toHaveBeenCalled();
     });
+
+    it('replays an unacknowledged mutation after remount with the original mutation id without refetching state', async () => {
+        const view = render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(isAlreadySynced()).toBe(true));
+        api.sync.mockRejectedValueOnce(new Error('network interrupted'));
+        act(() => useUserRecordStore.setState({ activePoints: ['p1', 'p2', 'legacy'], updatedAt: 2 }));
+        await act(() => requestProgressSyncNow());
+        expect(useProgressSyncStore.getState().status).toBe('error');
+        const storedPending = localStorage.getItem('talos-progress-pending-mutation:viewer');
+        expect(storedPending).not.toBeNull();
+        if (!storedPending) throw new Error('Expected a persisted pending mutation');
+        const pending = JSON.parse(storedPending) as { payload: ProgressSyncRequestPayload };
+        view.unmount();
+
+        api.fetch.mockClear();
+        render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(isAlreadySynced()).toBe(true));
+        expect(api.fetch).not.toHaveBeenCalled();
+        expect(api.sync).toHaveBeenCalledTimes(2);
+        expect(api.sync.mock.calls[1]?.[0]).toEqual(pending.payload);
+        expect(useUserRecordStore.getState().activePoints).toEqual(['p1', 'p2', 'legacy']);
+        expect(localStorage.getItem('talos-progress-pending-mutation:viewer')).toBeNull();
+    });
+
+    it('opens a conflict without overwriting local progress when a sync revision conflicts', async () => {
+        render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(isAlreadySynced()).toBe(true));
+        act(() => useUserRecordStore.setState({ activePoints: ['p1', 'p2', 'legacy'], updatedAt: 2 }));
+        api.sync.mockRejectedValueOnce(new ProgressSyncError('stale revision', {
+            status: 409, code: 'PROGRESS_REVISION_CONFLICT',
+            current: { ...remote, revision: 'd'.repeat(64), pointIds: ['p2'] },
+        }));
+
+        await act(() => requestProgressSyncNow());
+        expect(useProgressSyncStore.getState()).toMatchObject({
+            status: 'conflict',
+            baseline: { revision: remote.revision },
+            conflict: {
+                localPointIds: ['p1', 'p2'],
+                remotePointIds: ['p2'],
+                remoteProgress: { revision: 'd'.repeat(64), pointIds: ['p2'] },
+            },
+        });
+        expect(useUserRecordStore.getState().activePoints).toEqual(['p1', 'p2', 'legacy']);
+        expect(api.sync).toHaveBeenCalledOnce();
+        expect(localStorage.getItem('talos-progress-pending-mutation:viewer')).toBeNull();
+    });
+
+    it('re-registers a missing manifest and retries the identical mutation', async () => {
+        render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(isAlreadySynced()).toBe(true));
+        expect(api.register).toHaveBeenCalledOnce();
+        act(() => useUserRecordStore.setState({ activePoints: ['p1', 'p2', 'legacy'], updatedAt: 2 }));
+        api.sync.mockRejectedValueOnce(new ProgressSyncError('missing manifest', {
+            status: 409, code: 'PROGRESS_MANIFEST_NOT_REGISTERED',
+        }));
+
+        await act(() => requestProgressSyncNow());
+        await waitFor(() => expect(isAlreadySynced()).toBe(true));
+        expect(api.register).toHaveBeenCalledTimes(2);
+        expect(api.sync).toHaveBeenCalledTimes(2);
+        expect(api.sync.mock.calls[1]?.[0]).toEqual(api.sync.mock.calls[0]?.[0]);
+        expect(localStorage.getItem('talos-progress-pending-mutation:viewer')).toBeNull();
+    });
 });

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { exportMarkerData, importMarkerData } from './markerDataTransfer';
-import { replacePointProgressFromExternal } from '@/store/history';
+import { commitPointProgress, replacePointProgressFromExternal, useHistoryStore } from '@/store/history';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import { useUserRecordStore } from '@/store/userRecord';
 
@@ -9,6 +9,7 @@ const originalProgressPreference = useUiPrefsStore.getState().prefsMarkerProgres
 afterEach(() => {
     useUserRecordStore.setState(original);
     useUiPrefsStore.setState({ prefsMarkerProgressEnabled: originalProgressPreference });
+    useHistoryStore.setState({ past: [], future: [] });
     localStorage.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -120,4 +121,36 @@ it('rejects malformed Intel and damaged records before writing progress', async 
     expect(await importBackup('OEM/1 200\n가')).toBe(false);
     expect(await importBackup('OEM/1 2\n가가')).toBe(false);
     expect(useUserRecordStore.getState()).toBe(snapshot);
+});
+
+it('clears undo and redo history and announces one progress change after a successful import', async () => {
+    useUiPrefsStore.setState({ prefsMarkerProgressEnabled: true });
+    useUserRecordStore.setState({ activePoints: ['existing'], activeArchives: ['nar_existing'], updatedAt: 1 });
+    useHistoryStore.getState().clear();
+    expect(commitPointProgress('collect 42', { collect: ['42'] })).toBe(true);
+    expect(commitPointProgress('collect stale', { collect: ['stale'] })).toBe(true);
+    useHistoryStore.getState().undo();
+    expect(useHistoryStore.getState().canUndo()).toBe(true);
+    expect(useHistoryStore.getState().canRedo()).toBe(true);
+    expect(useUserRecordStore.getState().activePoints).toEqual(['existing', '42']);
+    const postMessage = vi.fn();
+    vi.stubGlobal('BroadcastChannel', class {
+        postMessage = postMessage;
+        close() {}
+    });
+
+    expect(await importBackup(await downloadBackup(['42'], ['nar_mission']))).toBe(true);
+    expect(useUserRecordStore.getState()).toMatchObject({
+        activePoints: ['existing', '42'],
+        activeArchives: ['nar_existing', 'nar_mission'],
+    });
+    expect(useHistoryStore.getState().past).toEqual([]);
+    expect(useHistoryStore.getState().future).toEqual([]);
+    expect(postMessage).toHaveBeenCalledOnce();
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const snapshot = useUserRecordStore.getState();
+    expect(await importBackup('{not-json')).toBe(false);
+    expect(useUserRecordStore.getState()).toBe(snapshot);
+    expect(postMessage).toHaveBeenCalledOnce();
 });

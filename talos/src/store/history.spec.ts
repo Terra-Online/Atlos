@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+    commitMarkerSelection,
     commitPointProgress,
     replacePointProgressFromExternal,
     useHistoryStore,
@@ -128,6 +129,29 @@ describe('point progress history', () => {
         const markerState = useMarkerStore.getState();
         expect(markerState.filter).toEqual(['type-a']);
         expect(markerState.selectedPoints).toEqual(['selected']);
+        expect(markerState.temporarySelectedPoints).toEqual(['temporary']);
+    });
+
+    it('undoes and redoes a highlight without touching point progress, filters, or temporary selection', () => {
+        useMarkerStore.setState({
+            filter: ['type-a'],
+            selectedPoints: ['existing'],
+            temporarySelectedPoints: ['temporary'],
+        });
+        replacePointProgressFromExternal(['point-a']);
+        commitPointProgress('collect', { collect: ['point-b'] });
+
+        expect(commitMarkerSelection('highlight', { select: ['p1', 'p2'] })).toBe(true);
+        useHistoryStore.getState().undo();
+        expect(useMarkerStore.getState().selectedPoints).toEqual(['existing']);
+        expect(activePoints()).toEqual(['point-a', 'point-b']);
+        expect(useHistoryStore.getState().canRedo()).toBe(true);
+
+        useHistoryStore.getState().redo();
+        expect(useMarkerStore.getState().selectedPoints).toEqual(['existing', 'p1', 'p2']);
+        expect(activePoints()).toEqual(['point-a', 'point-b']);
+        const markerState = useMarkerStore.getState();
+        expect(markerState.filter).toEqual(['type-a']);
         expect(markerState.temporarySelectedPoints).toEqual(['temporary']);
     });
 });
