@@ -41,6 +41,12 @@
     backdrop-filter: blur(4px);
 }
 
+@supports not (backdrop-filter: blur(1px)) {
+    .modalMask[data-state="open"] {
+        background: rgba($black-0, 0.72);
+    }
+}
+
 .modalContainer {
     background-color: var(--modal-bg);
     border-radius: 3px;

@@ -213,7 +213,8 @@
     "filtersAndMarkers": "Filters & Marker Data",
     "warning": "<p><strong>Warning:</strong> Clearing storage removes your login state, preferences, and local progress. On your next visit, resources will need to reload and you will need to log in again.</p><p>To confirm, please click the delete button again.</p>",
     "export": "Export Data",
-    "import": "Import Data"
+    "import": "Import Data",
+    "compressionUnsupported": "This browser does not support the compression needed for record import and export. Please use a newer browser."
   },
   "settings": {
     "title": "Settings",

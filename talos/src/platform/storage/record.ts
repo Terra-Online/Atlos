@@ -7,6 +7,20 @@ const headerTag = 0x4f454d02;
 const headerBytes = 8;
 const headerSyllables = Math.ceil(headerBytes * 8 / syllableBits);
 
+export type RecordCompressionOperation = 'encode' | 'decode';
+
+/** Identifies a browser that cannot read or write the OEM gzip record format. */
+export class RecordCompressionError extends Error {
+  readonly code = 'OEM_RECORD_COMPRESSION_UNAVAILABLE';
+  readonly operation: RecordCompressionOperation;
+
+  constructor(operation: RecordCompressionOperation) {
+    super(`OEM record ${operation} requires ${operation === 'encode' ? 'CompressionStream' : 'DecompressionStream'} support.`);
+    this.name = 'RecordCompressionError';
+    this.operation = operation;
+  }
+}
+
 function encodeSyllables(bytes: Uint8Array): string {
   let body = '';
   let buffer = 0;
@@ -50,6 +64,9 @@ function decodeSyllables(body: string, byteCount: number) {
 }
 
 export async function encodeRecord(json: string): Promise<Blob> {
+  if (typeof CompressionStream === 'undefined') {
+    throw new RecordCompressionError('encode');
+  }
   const gzip = new Response(json).body!.pipeThrough(new CompressionStream('gzip'));
   const bytes = new Uint8Array(await new Response(gzip).arrayBuffer());
   const header = new DataView(new ArrayBuffer(headerBytes));
@@ -76,6 +93,9 @@ function readPayload(text: string) {
 }
 
 export async function decodeRecord(text: string): Promise<string> {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new RecordCompressionError('decode');
+  }
   const bytes = readPayload(text);
   const json = new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'));
   return new Response(json).text();

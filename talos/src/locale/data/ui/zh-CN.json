@@ -213,7 +213,8 @@
     "filtersAndMarkers": "筛选器与点位数据",
     "warning": "<p><strong>注意：</strong>清除本地存储会丢失本地登录状态、偏好设置与本地进度；下次访问需重载资源及再次登录。</p><p>如确认，请再次点击删除按钮。</p>",
     "export": "导出数据",
-    "import": "导入数据"
+    "import": "导入数据",
+    "compressionUnsupported": "当前浏览器不支持记录导入导出所需的压缩功能，请使用较新的浏览器。"
   },
   "settings": {
     "title": "偏好设置",

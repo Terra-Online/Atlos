@@ -15,11 +15,12 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-const importBackup = (data: Blob | string, setSelected = vi.fn()) => importMarkerData(data, {
+const importBackup = (data: Blob | string, setSelected = vi.fn(), onError = vi.fn()) => importMarkerData(data, {
     replacePoints: replacePointProgressFromExternal,
     getActivePoints: () => useUserRecordStore.getState().activePoints,
     setFilter: vi.fn(),
     setSelected,
+    onError,
 });
 
 const downloadBackup = async (activePoints: string[], activeArchives: string[], selectedPoints: string[] = []) => {
@@ -120,4 +121,17 @@ it('rejects malformed Intel and damaged records before writing progress', async 
     expect(await importBackup('OEM/1 200\n가')).toBe(false);
     expect(await importBackup('OEM/1 2\n가가')).toBe(false);
     expect(useUserRecordStore.getState()).toBe(snapshot);
+});
+
+it('reports missing decompression support to the import caller', async () => {
+    const content = await downloadBackup(['42'], []);
+    const onError = vi.fn();
+    vi.stubGlobal('DecompressionStream', undefined);
+
+    expect(await importBackup(content, vi.fn(), onError)).toBe(false);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        name: 'RecordCompressionError',
+        code: 'OEM_RECORD_COMPRESSION_UNAVAILABLE',
+        operation: 'decode',
+    }));
 });

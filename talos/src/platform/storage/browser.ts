@@ -2,7 +2,7 @@
 // Supports: localStorage, sessionStorage, cookies, IndexedDB, Cache Storage
 
 import { StateStorage } from 'zustand/middleware';
-import { decodeRecord, encodeRecord } from './record';
+import { decodeRecord, encodeRecord, RecordCompressionError } from './record';
 
 // ----- Zustand Storage Helpers -----
 
@@ -430,6 +430,7 @@ export const importMarkerData = async (
     setSelected: (id: string, value: boolean) => void;
     getActivePoints?: () => string[];
     getFilter?: () => string[];
+    onError?: (error: unknown) => void;
   }
 ): Promise<boolean> => {
   try {
@@ -473,6 +474,10 @@ export const importMarkerData = async (
 
     return true;
   } catch (err) {
+    if (err instanceof RecordCompressionError) {
+      callbacks.onError?.(err);
+      return false;
+    }
     console.error('Failed to import data:', err);
     return false;
   }

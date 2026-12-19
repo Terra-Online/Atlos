@@ -77,6 +77,14 @@ const ActionBar = memo(function ActionBar({ items, className, ariaLabel = 'Actio
 const VIEWPORT_MARGIN = 4;
 const CLOSE_MS = 120;
 
+const hasNativePopover = (element: HTMLElement) =>
+    typeof element.showPopover === 'function' && typeof element.hidePopover === 'function';
+
+const isPopoverOpen = (element: HTMLElement) => {
+    if (!hasNativePopover(element)) return element.dataset.open === 'true';
+    return element.matches(':popover-open');
+};
+
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 const contains = (element: Element | null | undefined, target: EventTarget | null | undefined): boolean => (
     Boolean(target && 'nodeType' in target && element?.contains(target as Node))
@@ -136,19 +144,19 @@ function FloatingLayer({ items, className, ariaLabel = 'Actions', targetRef, sel
         const wasOpen = element.dataset.open === 'true';
         if (!wasOpen && !immediate) return;
         clearPending();
-        element.dataset.open = 'false';
         overlay.current?.dispose();
         overlay.current = null;
         element.setAttribute('inert', '');
         if (wasOpen) setOpen(false);
 
         const finish = () => {
-            element.hidePopover?.();
+            if (hasNativePopover(element) && isPopoverOpen(element)) element.hidePopover();
+            element.dataset.open = 'false';
             element.classList.remove(styles.floatingLayerClosing);
             interaction.current = idle();
             shown.current = null;
         };
-        if (immediate || !element.matches(':popover-open')) {
+        if (immediate || !isPopoverOpen(element)) {
             finish();
         } else {
             element.classList.add(styles.floatingLayerClosing);
@@ -159,12 +167,12 @@ function FloatingLayer({ items, className, ariaLabel = 'Actions', targetRef, sel
 
     const show = useCallback(() => {
         const element = layer.current;
-        if (!element?.showPopover || !element.isConnected) return;
+        if (!element?.isConnected) return;
         if (!targetRef && !current.current.selection) return;
         clearPending();
         element.removeAttribute('inert');
         element.classList.remove(styles.floatingLayerClosing);
-        if (!element.matches(':popover-open')) element.showPopover();
+        if (hasNativePopover(element) && !isPopoverOpen(element)) element.showPopover();
         element.dataset.open = 'true';
         shown.current = element;
         if (!overlay.current) overlay.current = registerOverlay({

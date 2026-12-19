@@ -5,7 +5,7 @@ import parse from 'html-react-parser';
 import TreeMap from '@/pages/storage/treeMap/treeMap';
 import { SquareButton } from '@/component/button/button';
 import { clearAllStorage, clearStorageItem } from '@/services/storageInspector';
-import { exportMarkerData, importMarkerData, markerFileAccept } from '@/services/markerDataTransfer';
+import { exportMarkerData, importMarkerData, markerFileAccept, RecordCompressionError } from '@/services/markerDataTransfer';
 import { useDevice } from '@/platform/device';
 import { useUserRecordStore } from '@/store/userRecord';
 import { replacePointProgressFromExternal } from '@/store/history';
@@ -18,6 +18,7 @@ export const StorageSection: React.FC = () => {
   const [selectedPath, setSelectedPath] = useState<string[] | null>(null);
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [transferError, setTransferError] = useState<string | null>(null);
 
   // Confirmation state
   const [pendingAction, setPendingAction] = useState<'selected' | 'all' | 'markers-filters' | null>(null);
@@ -120,11 +121,22 @@ export const StorageSection: React.FC = () => {
   // Import/Export functionality
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleExport = useCallback(() => {
+  const reportTransferError = useCallback((error: unknown) => {
+    if (error instanceof RecordCompressionError) {
+      setTransferError(t('storage.compressionUnsupported') || 'This browser does not support the compression needed for record import and export.');
+    }
+  }, [t]);
+
+  const handleExport = useCallback(async () => {
+    setTransferError(null);
     const { activePoints, activeArchives } = useUserRecordStore.getState();
     const markerState = useMarkerStore.getState();
-    void exportMarkerData(activePoints, markerState.filter, markerState.selectedPoints, activeArchives);
-  }, []);
+    try {
+      await exportMarkerData(activePoints, markerState.filter, markerState.selectedPoints, activeArchives);
+    } catch (error) {
+      reportTransferError(error);
+    }
+  }, [reportTransferError]);
 
   const handleImport = useCallback(() => {
     fileInputRef.current?.click();
@@ -135,17 +147,19 @@ export const StorageSection: React.FC = () => {
     if (!file) return;
     // Reset input to allow importing the same file again
     e.target.value = '';
+    setTransferError(null);
     const success = await importMarkerData(file, {
       replacePoints: replacePointProgressFromExternal,
       setFilter: useMarkerStore.getState().setFilter,
       setSelected: useMarkerStore.getState().setSelected,
       getActivePoints: () => useUserRecordStore.getState().activePoints,
       getFilter: () => useMarkerStore.getState().filter,
+      onError: reportTransferError,
     });
     if (success && useUiPrefsStore.getState().prefsMarkerProgressEnabled) {
       window.location.reload();
     }
-  }, []);
+  }, [reportTransferError]);
 
   return (
     <div className={styles.section}>
@@ -153,6 +167,7 @@ export const StorageSection: React.FC = () => {
           {parse(t('storage.policy'))}
       </div>
       <div className={styles.storageController} data-device={deviceType}>
+        {transferError && <div className={styles.importError} role="alert">{transferError}</div>}
         <div className={styles.storageMap}>
           <TreeMap onSelect={handleSelect} refreshTrigger={refreshKey} />
         </div>
@@ -180,7 +195,7 @@ export const StorageSection: React.FC = () => {
         </div>
       </div>
       <div className={styles.dataTransfer} data-device={deviceType}>
-        <SquareButton fullWidth onClick={handleExport}>
+        <SquareButton fullWidth onClick={() => { void handleExport(); }}>
           {t('storage.export')}
         </SquareButton>
         <SquareButton fullWidth onClick={handleImport}>

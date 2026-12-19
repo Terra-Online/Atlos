@@ -64,3 +64,26 @@ it('isolates a closing toolbar and cancels that close when its selection reopens
         else Reflect.deleteProperty(prototype, 'hidePopover');
     }
 });
+
+it('uses fixed overlay fallback when the browser has no Popover API', async () => {
+    const show = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
+    const hide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidePopover');
+    Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+    Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+    vi.useFakeTimers();
+    const view = render(<FloatingActionBar selection={new DOMRect(40, 80, 100, 20)} items={[{ id: 'bold', label: 'Bold', icon: 'B' }]} />);
+    try {
+        const toolbar = screen.getByRole('toolbar');
+        expect(toolbar.dataset.open).toBe('true');
+        view.rerender(<FloatingActionBar selection={null} items={[{ id: 'bold', label: 'Bold', icon: 'B' }]} />);
+        await act(() => vi.advanceTimersByTime(200));
+        expect(toolbar.dataset.open).toBe('false');
+    } finally {
+        view.unmount();
+        vi.useRealTimers();
+        if (show) Object.defineProperty(HTMLElement.prototype, 'showPopover', show);
+        else Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+        if (hide) Object.defineProperty(HTMLElement.prototype, 'hidePopover', hide);
+        else Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+    }
+});

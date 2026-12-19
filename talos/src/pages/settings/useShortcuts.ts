@@ -16,7 +16,8 @@ import { replacePointProgressFromExternal, useHistoryStore } from '@/store/histo
 import { useMarkerStore } from '@/store/marker';
 import { useUserRecordStore } from '@/store/userRecord';
 import { useUiPrefsStore } from '@/store/uiPrefs';
-import { exportMarkerData, importMarkerData, markerFileAccept } from '@/services/markerDataTransfer';
+import { exportMarkerData, importMarkerData, markerFileAccept, RecordCompressionError } from '@/services/markerDataTransfer';
+import { translateUI } from '@/locale';
 import type { ZoomMap } from '@/pages/scale/scale';
 /** Build a map of id → hotkey string from config (only entries with a hotkey) */
 function hotkeyFor(id: string): string {
@@ -70,15 +71,29 @@ export function useKeyboardShortcuts(
     }, { ...hotkeyOptions, enableOnFormTags: true }, [shortcutDocument, showUI]);
 
     // ── Export ──
-    const handleExport = useCallback(() => {
+    const reportTransferError = useCallback((error: unknown) => {
+        if (!(error instanceof RecordCompressionError)) return;
+        shortcutDocument.defaultView?.alert(
+            translateUI(
+                'storage.compressionUnsupported',
+                'This browser does not support the compression needed for record import and export.',
+            ),
+        );
+    }, [shortcutDocument]);
+
+    const handleExport = useCallback(async () => {
         const { activePoints, activeArchives } = useUserRecordStore.getState();
         const { filter, selectedPoints } = useMarkerStore.getState();
-        void exportMarkerData(activePoints, filter, selectedPoints, activeArchives);
-    }, []);
+        try {
+            await exportMarkerData(activePoints, filter, selectedPoints, activeArchives);
+        } catch (error) {
+            reportTransferError(error);
+        }
+    }, [reportTransferError]);
 
     useHotkeys(hotkeyFor('exportData'), (e) => {
         e.preventDefault();
-        handleExport();
+        void handleExport();
     }, hotkeyOptions);
 
     // ── Import ──
@@ -89,11 +104,12 @@ export function useKeyboardShortcuts(
             setSelected: useMarkerStore.getState().setSelected,
             getActivePoints: () => useUserRecordStore.getState().activePoints,
             getFilter: () => useMarkerStore.getState().filter,
+            onError: reportTransferError,
         });
         if (success && useUiPrefsStore.getState().prefsMarkerProgressEnabled) {
             window.location.reload();
         }
-    }, []);
+    }, [reportTransferError]);
 
     // Create the hidden file input once and clean it up on unmount.
     useEffect(() => {
