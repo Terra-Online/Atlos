@@ -49,10 +49,9 @@ import { resolveMarkerBulkTargets } from '@/services/map/markerBulkActions';
 import classNames from 'classnames';
 import { useTranslateGame, useTranslateUI, useLocale } from '@/locale';
 
-// Keep the unreleased preview available locally without emitting its production chunk.
-const NoclipPreview = import.meta.env.DEV
-    ? React.lazy(() => import('@/pages/detail/NoclipPreview'))
-    : null;
+// World is a separately deployed viewer. Its catalog gate keeps the detail
+// action absent on builds that do not configure the release.
+const NoclipPreview = React.lazy(() => import('@/pages/detail/NoclipPreview'));
 
 // Category icon mapping
 const CATEGORY_ICON_MAP: Record<string, React.FC<React.SVGProps<SVGSVGElement>>> = {
@@ -688,11 +687,9 @@ export const Detail = ({ inline = false, className }: DetailProps) => {
                                     </div>
                                 </>
                             )}
-                            {NoclipPreview && (
-                                <React.Suspense fallback={null}>
-                                    <NoclipPreview pointId={currentPoint.id} />
-                                </React.Suspense>
-                            )}
+                            <React.Suspense fallback={null}>
+                                <NoclipPreview pointId={currentPoint.id} />
+                            </React.Suspense>
                             <div className={styles.detailDivider} data-label={tUI('detail.label.url')}></div>
                             <div className={styles.detailAction} data-act="share">
                                 <PopoverTooltip

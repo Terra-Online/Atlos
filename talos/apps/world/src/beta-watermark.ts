@@ -183,8 +183,11 @@ export function createBetaWatermark(url: string): Renderer {
             start();
             if (!prepare(frame)) return;
             const dpr = Math.max(1, globalThis.devicePixelRatio || 1);
-            draw(frame, 3 * dpr, 4 * dpr, [0, 0, 0, 0.8], shadowUniform!, shadowGroup!);
-            draw(frame, 0, 0, [1, 1, 1, 1], mainUniform!, mainGroup!);
+            // The source mark already contains a blurred drop shadow. Keep a
+            // second in-place pass subtle so the badge stays readable over sky
+            // and bright interiors without becoming an opaque black plate.
+            draw(frame, 0, 0, [0, 0, 0, 0.35], shadowUniform!, shadowGroup!);
+            draw(frame, 0, 0, [1, 1, 1, 0.88], mainUniform!, mainGroup!);
         },
         destroy() {
             texture?.destroy();
