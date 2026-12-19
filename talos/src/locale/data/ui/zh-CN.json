@@ -41,8 +41,8 @@
   "detail": {
     "noclip": {
       "layers": "箱庭预览",
-      "title": "场景预览",
-      "open": "在3D场景中查看位置"
+      "title": "Preview",
+      "open": "打开 3D 预览"
     },
     "stat": {
       "world": "世界",
