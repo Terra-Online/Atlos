@@ -3,7 +3,7 @@ import { pointPath } from '@/services/noclip/route';
 import { expect, it } from 'vitest';
 import { readLaunch } from './route';
 const catalog =
-    'https://cdn.opendfieldmap.org/noclip/releases/fixed/index.json';
+    'https://cdn.opendfieldmap.org/world/releases/fixed/index.json';
 
 it('leaves the main map namespace intact when sharing a World point', () => {
     const home = new URL('https://opendfieldmap.org/world/');

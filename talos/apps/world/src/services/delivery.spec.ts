@@ -7,7 +7,7 @@ const mockFetch = (reply: (url: string, init: RequestInit) => Response) =>
     );
 const release = 'a'.repeat(16);
 const catalogUrl =
-    'https://cdn.test/noclip/releases/' +
+    'https://cdn.test/world/releases/' +
     release +
     '/index-' +
     'b'.repeat(64) +
@@ -41,7 +41,7 @@ const signal = () => new AbortController().signal;
 const table = {
     ['packages/' + archive]: { digest, lengths: [4, 4], size: 8 },
 };
-const prefix = 'https://cdn.test/noclip/objects/';
+const prefix = 'https://cdn.test/world/objects/';
 afterEach(() => vi.unstubAllGlobals());
 
 it('only opts in pinned catalogs and never runs a speculative download on creation', () => {

@@ -272,6 +272,14 @@ plan. The serving fixture must map each virtual object to the exact slice of
 its source file. HTTPS builds require materialization. Ordinary `index.json`
 catalogs keep their native addresses.
 
+The viewer URL and the catalog URL are independent. The CDN example uses
+`/world/` as the delivery root, so the catalog belongs under
+`/world/releases/` and the immutable payload under `/world/objects/`.
+Keep that prefix when mapping the contents of `public/` to storage. A separate
+viewer host does not require a separate bucket. If sharing a bucket, preserve
+the other origins when extending CORS, and keep its unrelated objects out of
+World upload and retention plans.
+
 ## Optional route inputs
 
 Route planning additionally needs build-bound inputs in `DATA/routing`.
