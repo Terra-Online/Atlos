@@ -9,6 +9,7 @@ import { once } from 'node:events';
 import { brotliCompressSync } from 'node:zlib';
 import { selectScene } from './world-scene.mjs';
 import {
+    buildDelivery,
     materialize,
     partition,
     rangeParts,
@@ -72,6 +73,18 @@ test('a single scene has its own release even for shared point partitions', asyn
     await assert.rejects(slice(), /navigation/);
     data['points.json'].points.shift();
     await assert.rejects(slice(), /partition/);
+});
+
+test('flattening cannot silently drop fallbacks across scenes or leave a virtual plan', async () => {
+    for (const options of [{ scene: 'ship' }, { write: true }]) {
+        await assert.rejects(
+            buildDelivery('source', 'destination', {
+                ...options,
+                flattenLayers: true,
+            }),
+            /--scene and --materialize/,
+        );
+    }
 });
 
 test('the default range layout cuts at 192 MiB and never emits an empty tail', () => {

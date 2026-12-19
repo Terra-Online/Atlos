@@ -246,6 +246,21 @@ This still checks the complete source release. The new catalog, point partitions
 and navigation share a separate release ID. Only the selected package and the
 objects it references go into the delivery. Omit `--scene` for the full release.
 
+For a single scene whose target browsers can decode the existing AVIF layers,
+add `--flatten-layers` to the command with `--scene` and `--materialize`.
+The packer projects the catalog before pooling assets, so the selected scene
+does not carry other scenes' data. It keeps the existing layer payloads and
+omits the native fallback for textures covered by them. It also tries denser
+Zstd frames on already compressed textures, accepting only smaller frames
+that decompress to the same bytes. The receipt lists scenes requiring AVIF
+in `avifRequired`. Omit the flag to keep the original fallback. The source
+preview is unchanged in either case.
+
+Only the materialized objects survive this step. The intermediate web release
+is temporary, so rebuild from the original preview to change the shard size.
+Compare the resulting receipt's total bytes separately from cold transfer,
+GPU texture residency and frame timing on the same route.
+
 For a smaller proxy upload budget, use
 `--target-kib 97280` for 95 MiB shards. The
 [Free proxy upload and cache limits](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)

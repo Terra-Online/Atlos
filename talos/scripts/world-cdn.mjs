@@ -3,9 +3,11 @@
 import { createHash, hash } from 'node:crypto';
 import {
     mkdir,
+    mkdtemp,
     open,
     readFile,
     realpath,
+    rm,
     stat,
     writeFile,
 } from 'node:fs/promises';
@@ -18,6 +20,8 @@ import { selectScene } from './world-scene.mjs';
 
 const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
 const load = createRequire(new URL('package.json', packer));
+const importer = (command) =>
+    import(new URL('src/commands/' + command + '.ts', packer));
 const sha = (data) => hash('sha256', data);
 const MiB = 1024 * 1024;
 const defaultRange = 192 * MiB;
@@ -180,8 +184,11 @@ export async function buildDelivery(
         target = mode === 'range' ? defaultRange : 16 * 1024,
         write = false,
         scene: onlyScene,
+        flattenLayers = false,
     } = {},
 ) {
+    if (flattenLayers && (!onlyScene || !write))
+        throw new Error('Flattening requires --scene and --materialize');
     if (mode !== 'parts' && mode !== 'range')
         throw new Error('Choose parts or range');
     if (mode === 'range') rangeParts(1, target);
@@ -190,21 +197,7 @@ export async function buildDelivery(
     const output = resolve(destination);
     if (output === root || output.startsWith(root + sep))
         throw new Error('Use a fresh destination outside the source release');
-    const importer = (command) =>
-        import(new URL('src/commands/' + command + '.ts', packer));
     const { run: check } = await importer('oem-check');
-    const { readCore } = await importer('oem');
-    const { checkBoot } = await importer('oem-boot');
-    const { openArchive } = await import(load.resolve('@mary-ext/czar'));
-    const { fromFileHandle } = await import(
-        load.resolve('@mary-ext/czar/node')
-    );
-    const { webArchivePath } = await import(
-        load.resolve('@endfield/noclip-format/manifest')
-    );
-    const { layerKinds } = await import(
-        load.resolve('@endfield/noclip-format/colour-layer')
-    );
     const original = await readFile(await localFile(root, 'index.json'));
     const source = JSON.parse(original);
     if (
@@ -225,13 +218,56 @@ export async function buildDelivery(
               );
     await mkdir(dirname(output), { recursive: true });
     await mkdir(output);
+    const options = { mode, target, write, sourceCatalog: sha(original) };
+    if (!flattenLayers)
+        return writeDelivery(root, output, catalog, companions, options);
+
+    // Project first so the web packer never pools assets from excluded scenes.
+    // Its archives exist only until the verified Range objects have been written.
+    const staging = await mkdtemp(join(output, '.web-'));
+    try {
+        const { packWeb } = await importer('oem-web');
+        const { destination: web } = await packWeb(
+            root,
+            staging,
+            catalog,
+            async (path) => companions.get(path),
+            true,
+        );
+        await check([web]);
+        const packed = JSON.parse(await readFile(join(web, 'index.json')));
+        return await writeDelivery(web, output, packed, new Map(), options);
+    } finally {
+        await rm(staging, { recursive: true, force: true });
+    }
+}
+
+async function writeDelivery(
+    root,
+    output,
+    catalog,
+    companions,
+    { mode, target, write, sourceCatalog },
+) {
+    const { readCore } = await importer('oem');
+    const { checkBoot } = await importer('oem-boot');
+    const { openArchive } = await import(load.resolve('@mary-ext/czar'));
+    const { fromFileHandle } = await import(
+        load.resolve('@mary-ext/czar/node')
+    );
+    const { webArchivePath, AUTHORED_AVIF } = await import(
+        load.resolve('@endfield/noclip-format/manifest')
+    );
+    const { layerKinds } = await import(
+        load.resolve('@endfield/noclip-format/colour-layer')
+    );
     const objects = join(output, 'public', 'objects');
     await mkdir(objects, { recursive: true });
     const plan = {
         version: 1,
         release: catalog.release,
         source: catalog.source,
-        sourceCatalog: sha(original),
+        sourceCatalog,
         cacheControl: control,
         chunkType: binary,
         metadata: {},
@@ -276,6 +312,7 @@ export async function buildDelivery(
 
     const layout = {};
     const layouts = {};
+    const avifRequired = [];
     for (const [scene, pack] of Object.entries(catalog.packages)) {
         if (
             !/^\w+$/.test(scene) ||
@@ -288,6 +325,8 @@ export async function buildDelivery(
         await metadata(pack.path + 'core.czar', pack.coreSha256);
         await metadata(pack.path + 'boot.czar', pack.bootSha256);
         const core = await readCore(dir);
+        if (core.requiredFeatures?.includes(AUTHORED_AVIF))
+            avifRequired.push(scene);
         const { info } = await checkBoot(dir, pack.coreSha256, pack.bootSha256);
         const extras = [
             info.layer,
@@ -371,6 +410,7 @@ export async function buildDelivery(
         release: catalog.release,
         source: catalog.source,
         sourceCatalog: plan.sourceCatalog,
+        avifRequired,
         mode,
         target,
         materialized: write,
@@ -489,19 +529,21 @@ if (
             out: { type: 'string' },
             mode: { type: 'string' },
             scene: { type: 'string' },
+            'flatten-layers': { type: 'boolean' },
             materialize: { type: 'boolean' },
             'target-kib': { type: 'string' },
         },
     });
     if (positionals.length !== 1 || !values.out)
         throw new Error(
-            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME] [--materialize] [--mode parts|range] [--target-kib N]',
+            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME] [--materialize] [--flatten-layers] [--mode parts|range] [--target-kib N]',
         );
     console.log(
         JSON.stringify(
             await buildDelivery(positionals[0], values.out, {
                 mode: values.mode,
                 scene: values.scene,
+                flattenLayers: values['flatten-layers'],
                 write: values.materialize,
                 target:
                     values['target-kib'] === undefined

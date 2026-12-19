@@ -23,7 +23,8 @@
     "cdn-delivery.patch",
     "render-noops.patch",
     "native-motion.patch",
-    "flight-controls.patch"
+    "flight-controls.patch",
+    "repack-textures.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

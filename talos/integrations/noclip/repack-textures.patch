@@ -1,0 +1,220 @@
+diff --git a/apps/noclip/packer/src/commands/oem-web.ts b/apps/noclip/packer/src/commands/oem-web.ts
+index df803055..00b86c80 100644
+--- a/apps/noclip/packer/src/commands/oem-web.ts
++++ b/apps/noclip/packer/src/commands/oem-web.ts
+@@ -123,5 +123,5 @@ const writeScene = async (dir: string, source: Scene) => {
+ 
+ const writeCompanions = async (
+-	root: string,
++	read: (path: string) => Promise<unknown>,
+ 	stage: string,
+ 	catalog: Catalog,
+@@ -130,5 +130,5 @@ const writeCompanions = async (
+ ) => {
+ 	for (const path of Object.values(catalog.files)) {
+-		const partition: unknown = JSON.parse(await readFile(join(root, path), 'utf8'));
++		const partition = await read(path);
+ 		if (!isCompanion(partition) || partition.release !== catalog.release) {
+ 			throw new Error('invalid companion: ' + path);
+@@ -156,5 +156,5 @@ const writeCompanions = async (
+ 	}
+ 	if (catalog.navigation) {
+-		const nav: unknown = JSON.parse(await readFile(join(root, catalog.navigation), 'utf8'));
++		const nav = await read(catalog.navigation);
+ 		if (!isNavigation(nav) || !matchesNavigation(nav, catalog)) {
+ 			throw new Error('invalid navigation companion');
+@@ -178,5 +178,16 @@ export const run = async (args: string[]): Promise<void> => {
+ 	const root = resolve(positionals[0]);
+ 	const output = resolve(values.output);
+-	const catalog: unknown = JSON.parse(await readFile(join(root, 'index.json'), 'utf8'));
++	const read = async (path: string): Promise<unknown> => JSON.parse(await readFile(join(root, path), 'utf8'));
++	console.log(JSON.stringify(await packWeb(root, output, await read('index.json'), read)));
++};
++
++/** The catalog and its owned companions may be a projection of a larger verified preview. */
++export const packWeb = async (
++	root: string,
++	output: string,
++	catalog: unknown,
++	read: (path: string) => Promise<unknown>,
++	recompress = false,
++) => {
+ 	if (!isCatalog(catalog) || catalog.framing?.version !== 7 || !Object.keys(catalog.packages).length) {
+ 		throw new Error('expected a complete v7 preview');
+@@ -189,5 +200,5 @@ export const run = async (args: string[]): Promise<void> => {
+ 	const stage = await mkdtemp(join(output, '.web-'));
+ 	try {
+-		await writeSharedAssets(join(stage, 'packages'), [...scenes.values()]);
++		await writeSharedAssets(join(stage, 'packages'), [...scenes.values()], recompress);
+ 		const packages = structuredClone(catalog.packages);
+ 		for (const [name, scene] of scenes) {
+@@ -197,9 +208,9 @@ export const run = async (args: string[]): Promise<void> => {
+ 		const release = hash('sha256', JSON.stringify({ preview: catalog.release, packages })).slice(0, 16);
+ 		const next = { ...catalog, release, packages };
+-		await writeCompanions(root, stage, catalog, next, scenes);
++		await writeCompanions(read, stage, catalog, next, scenes);
+ 		await writeJson(join(stage, 'index.json'), next);
+ 		const destination = join(output, release);
+ 		await rename(stage, destination);
+-		console.log(JSON.stringify({ release, destination }));
++		return { release, destination };
+ 	} finally {
+ 		await rm(stage, { recursive: true, force: true });
+diff --git a/apps/noclip/packer/src/commands/shared-assets.test.ts b/apps/noclip/packer/src/commands/shared-assets.test.ts
+index 2735156a..51810ca6 100644
+--- a/apps/noclip/packer/src/commands/shared-assets.test.ts
++++ b/apps/noclip/packer/src/commands/shared-assets.test.ts
+@@ -4,4 +4,5 @@ import { tmpdir } from 'node:os';
+ import { join } from 'node:path';
+ import { it, type TestContext } from 'node:test';
++import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+ 
+ import type { BlobRecord } from '@endfield/noclip-format/blob-table';
+@@ -91,4 +92,33 @@ it('shares exact stored bytes by scene membership and preserves dense boot ranks
+ });
+ 
++it('recompresses only Zstd textures, keeping the next member addressable and aliases identical', async (t) => {
++	const root = await temporary(t);
++	const block = Buffer.alloc(256 * 1024);
++	for (let i = 0; i < block.length; i++) block[i] = ((i ** 2) >>> 8) ^ ((i % 127) * 7);
++	const raw = Buffer.concat([block, block]);
++	const original = zstdCompressSync(raw, { params: { [constants.ZSTD_c_compressionLevel]: 1 } });
++	const other = Buffer.alloc(4096, 9);
++	const a = await scene(root, 'a', [original, other, original], [0, 1, 2]);
++	for (const index of [0, 2]) {
++		a.blobs[index].rawLength = raw.length;
++		a.blobs[index].codec = BlobCodec.Zstd;
++	}
++	const out = join(root, 'out');
++	await writeSharedAssets(out, [a], true);
++	assert.deepEqual(await readdir(out), ['shared']);
++	const [first, next, alias] = a.blobs;
++	assert.deepEqual(alias, first);
++	assert.equal(first.codec, BlobCodec.Zstd);
++	assert.equal(first.rawLength, raw.length);
++	assert.ok(first.length < original.length);
++	const ref = a.manifest.archives[first.archive];
++	assert.ok(ref.role === 'assets');
++	const bytes = await readFile(join(out, ref.name));
++	const stored = (b: BlobRecord) => bytes.subarray(ref.dataOffset + b.offset, ref.dataOffset + b.offset + b.length);
++	assert.deepEqual(zstdDecompressSync(stored(first)), raw);
++	assert.equal(next.codec, BlobCodec.None);
++	assert.deepEqual(stored(next), other);
++});
++
+ it('rejects traversal, misaligned offsets and payload corruption without changing the tables', async (t) => {
+ 	const root = await temporary(t);
+diff --git a/apps/noclip/packer/src/commands/shared-assets.ts b/apps/noclip/packer/src/commands/shared-assets.ts
+index 6f6046d5..08b96734 100644
+--- a/apps/noclip/packer/src/commands/shared-assets.ts
++++ b/apps/noclip/packer/src/commands/shared-assets.ts
+@@ -1,12 +1,12 @@
+ import { hash } from 'node:crypto';
+ import { createWriteStream } from 'node:fs';
+-import { type FileHandle, mkdir, open, realpath } from 'node:fs/promises';
++import { type FileHandle, mkdir, mkdtempDisposable, open, realpath } from 'node:fs/promises';
+ import { join, sep } from 'node:path';
+ import { pipeline } from 'node:stream/promises';
+-import { crc32 } from 'node:zlib';
++import { constants, crc32, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+ 
+ import { compareStrings } from '@endfield/install/util/compare';
+ import type { BlobRecord } from '@endfield/noclip-format/blob-table';
+-import { blobPath } from '@endfield/noclip-format/blobs';
++import { BlobCodec, BlobKind, blobPath } from '@endfield/noclip-format/blobs';
+ import {
+ 	ARCHIVE_ID_LENGTH,
+@@ -55,4 +55,24 @@ const read = async (handle: FileHandle, position: number, size: number) => {
+ };
+ 
++interface Scratch {
++	file: string;
++	handle: FileHandle;
++	position: number;
++}
++
++// Keep the existing codec, mip boundaries and decoded bytes. Spool only wins
++// so a multi-scene release never needs its textures in memory all at once.
++const smallerTexture = (data: Buffer, refs: BlobRecord[]) => {
++	const { rawLength } = refs[0];
++	if (data.length < 1024 || refs.some((ref) => ref.kind !== BlobKind.Texture ||
++		ref.codec !== BlobCodec.Zstd || ref.rawLength !== rawLength)) return null;
++	const raw = zstdDecompressSync(data, { maxOutputLength: rawLength });
++	if (raw.length !== rawLength) throw new Error('invalid texture length');
++	const packed = zstdCompressSync(raw, { params: { [constants.ZSTD_c_compressionLevel]: 19 } });
++	if (packed.length >= data.length) return null;
++	if (!zstdDecompressSync(packed).equals(raw)) throw new Error('texture compression mismatch');
++	return packed;
++};
++
+ const scan = async (
+ 	members: Map<string, Member>,
+@@ -61,4 +81,5 @@ const scan = async (
+ 	info: Extract<ArchiveInfo, { role: 'assets' }>,
+ 	records: BlobRecord[],
++	scratch: Scratch | null,
+ ) => {
+ 	if (!/^assets\/[\w.-]+\.czar$/.test(info.name)) {
+@@ -89,10 +110,17 @@ const scan = async (
+ 			throw new Error('asset checksum mismatch: ' + file);
+ 		}
+-		const digest = hash('sha256', data);
++		const packed = scratch && smallerTexture(data, refs);
++		const stored = { file, position, size, crc32: checksum };
++		if (scratch && packed) {
++			stored.file = scratch.file;
++			stored.position = scratch.position;
++			stored.size = packed.length;
++			stored.crc32 = crc32(packed);
++			await scratch.handle.writeFile(packed);
++			scratch.position += packed.length;
++		}
++		const digest = hash('sha256', packed ?? data);
+ 		const member = members.getOrInsertComputed(digest, () => ({
+-			file,
+-			position,
+-			size,
+-			crc32: checksum,
++			...stored,
+ 			digest,
+ 			kind: refs[0].kind,
+@@ -101,4 +129,5 @@ const scan = async (
+ 		const uses = member.users.getOrInsertComputed(scene, () => []);
+ 		for (const ref of refs) {
++			ref.length = member.size;
+ 			uses.push(ref);
+ 		}
+@@ -159,7 +188,13 @@ const writePart = async (root: string, members: Member[], archives: ArchiveInfo[
+  * @param root fresh staging directory, with no existing shared directory
+  * @param scenes source directories and owned tables with delivery layers already applied
++ * @param recompress try denser frames on existing Zstd texture members
+  * @throws {Error} on missing or inconsistent input, a changed member or an output collision
+  */
+-export const writeSharedAssets = async (root: string, scenes: Scene[]): Promise<void> => {
++export const writeSharedAssets = async (root: string, scenes: Scene[], recompress = false): Promise<void> => {
++	await mkdir(root, { recursive: true });
++	await using temp = recompress ? await mkdtempDisposable(join(root, '.zstd-')) : null;
++	const file = temp && join(temp.path, 'members');
++	await using handle = file ? await open(file, 'wx') : null;
++	const scratch = handle && file ? { file, handle, position: 0 } : null;
+ 	const ordered = scenes.toSorted((a, b) => compareStrings(a.manifest.scene.id, b.manifest.scene.id));
+ 	const members = new Map<string, Member>();
+@@ -178,5 +213,5 @@ export const writeSharedAssets = async (root: string, scenes: Scene[]): Promise<
+ 			if (info.role === 'assets') {
+ 				if (refs) {
+-					await scan(members, index, base, info, refs);
++					await scan(members, index, base, info, refs, scratch);
+ 				}
+ 				continue;
+@@ -195,5 +230,4 @@ export const writeSharedAssets = async (root: string, scenes: Scene[]): Promise<
+ 	// Boot ranks reconstruct offsets by summing member lengths. Every scene using an
+ 	// archive must therefore reference all its members, with no holes or unrelated data.
+-	await mkdir(root, { recursive: true });
+ 	await mkdir(join(root, 'shared'));
+ 	const groups = Map.groupBy(members.values(), (member) => [...member.users.keys()].join(','));
+@@ -218,4 +252,5 @@ export const writeSharedAssets = async (root: string, scenes: Scene[]): Promise<
+ 			blobs[id].archive = ref.archive;
+ 			blobs[id].offset = ref.offset;
++			blobs[id].length = ref.length;
+ 		}
+ 	}
