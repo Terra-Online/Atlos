@@ -130,13 +130,15 @@
         font-weight: 500;
         line-height: 1.2;
         letter-spacing: -.25px;
-        text-transform: uppercase;
+        text-transform: none;
+        font-variant-caps: small-caps;
         opacity: 0;
         transition: opacity 0.25s $adagio-curve 0.2s;
         strong {
             color: var(--warning-highlight);
             font-family: "Novecento Bold", "Novecento Cyrillic DemiBold", "Novecento Vietnamese Demibold", "UD_ShinGo Bold", "Noto Sans SC", "Noto Sans Arabic", "Noto Sans Thai", sans-serif;
-            text-transform: uppercase;
+            text-transform: none;
+            font-variant-caps: small-caps;
             font-weight: 800;
             font-size: 1rem;
         }

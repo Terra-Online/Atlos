@@ -301,7 +301,8 @@
                     .statLabel {
                         color: $grey-1;
                         margin-right: 2.5px;
-                        text-transform: uppercase;
+                        text-transform: none;
+                        font-variant-caps: small-caps;
                         white-space: nowrap;
                     }
 
@@ -358,7 +359,8 @@
             font-weight: 900;
             line-height: 1;
             color: var(--detail-heading);
-            text-transform: uppercase;
+            text-transform: none;
+            font-variant-caps: small-caps;
             font-family: "Novecento Bold", "Novecento Cyrillic DemiBold", "Novecento Vietnamese DemiBold", "Fedra Sans Pro", "UD_ShinGo Bold", "Noto Sans Arabic", "Noto Sans Thai", sans-serif;
         }
 

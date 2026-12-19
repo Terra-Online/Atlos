@@ -22,7 +22,8 @@ span.keyword {
     font-size: inherit;
     font-family: 'Novecento DemiBold', 'Novecento Cyrillic DemiBold', 'Novecento Vietnamese DemiBold', HMSans_EN, 'UD_ShinGo DemiBold', 'Noto Sans SC', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-feature-settings: "lnum" 1;
-    text-transform: uppercase;
+    text-transform: none;
+    font-variant-caps: small-caps;
     letter-spacing: 0;
     line-height: inherit;
     word-break: break-all;

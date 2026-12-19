@@ -429,7 +429,8 @@ ol.bindStep {
         font-size: 1.1rem;
         font-weight: 900;
         line-height: 1;
-        text-transform: uppercase;
+        text-transform: none;
+        font-variant-caps: small-caps;
     }
     .roleInfo {
         display: flex;
@@ -458,7 +459,8 @@ ol.bindStep {
             .roleServer {
                 font-family: 'Novecento Medium','HMSans_EN', HMSans, 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
                 font-weight: 700;
-                text-transform: uppercase;
+                text-transform: none;
+                font-variant-caps: small-caps;
             }
             .roleUid {
                 font-family: 'Novecento Medium','HMSans_EN', HMSans, 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;

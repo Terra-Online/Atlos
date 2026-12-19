@@ -220,7 +220,8 @@
         margin-left: 1rem;
         word-break: break-all;
         text-overflow: ellipsis;
-        text-transform: uppercase;
+        text-transform: none;
+        font-variant-caps: small-caps;
         line-height: 1.1;
         text-shadow: 0 0 2px $black-1;
         transition: transform .3s .2s;

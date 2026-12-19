@@ -245,7 +245,8 @@
     line-height: 1;
     letter-spacing: -0.5px;
     white-space: nowrap;
-    text-transform: uppercase;
+    text-transform: none;
+    font-variant-caps: small-caps;
     color: var(--viewer-label);
 }
 

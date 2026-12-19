@@ -18,7 +18,7 @@ export default [
       '.pages-dist/**', '.cache/**', '.vite/**', '**/.wrangler/**',
       'performance/**', 'public/**', 'originData/**',
       '**/*.generated.*', 'apps/*/src/data/generated/**',
-      'apps/layers/.dial-runtime/**',
+      'apps/layers/.dial-runtime/**', '.local/**',
     ],
   },
   {

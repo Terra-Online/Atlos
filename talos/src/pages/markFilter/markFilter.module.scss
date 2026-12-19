@@ -81,7 +81,8 @@
     transition: all 0.2s;
     > .filterTitle {
         color: var(--markfilter-title);
-        text-transform: uppercase;
+        text-transform: none;
+        font-variant-caps: small-caps;
         font-weight: 500;
         font-size: 1rem;
         text-shadow: 0 2px 3px var(--markfilter-title-shadow);

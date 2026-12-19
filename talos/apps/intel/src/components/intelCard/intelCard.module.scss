@@ -150,7 +150,8 @@ $card-motion-curve: cubic-bezier(0.22, 1, 0.36, 1);
     font-weight: 700;
     letter-spacing: 0;
     line-height: 1.2;
-    text-transform: uppercase;
+    text-transform: none;
+    font-variant-caps: small-caps;
   }
 
   > span {
@@ -436,7 +437,8 @@ $card-motion-curve: cubic-bezier(0.22, 1, 0.36, 1);
           font-size: 0.75rem;
           line-height: 1.35;
           user-select: none;
-          text-transform: uppercase;
+          text-transform: none;
+          font-variant-caps: small-caps;
         }
       }
     }
