@@ -118,7 +118,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
           data: {
             isBeta: channel === 'beta',
             cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
-            preconnectGoogleFonts: !building || target === 'r2',
+            preconnectGoogleFonts: true,
           },
         },
       }),
@@ -139,6 +139,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
       fs: { allow: [talos] },
     },
     build: {
+      target: 'es2020',
       reportCompressedSize: false,
       outDir: resolve(import.meta.dirname, `../../dist/apps/${target === 'r2' ? 'org' : 'cn'}-${channel}/intel`),
       emptyOutDir: true,

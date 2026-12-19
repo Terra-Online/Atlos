@@ -69,7 +69,7 @@ export default defineConfig(async ({ command }) => {
                 inject: {
                     data: {
                         cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
-                        preconnectGoogleFonts: command === 'serve' || target === 'r2',
+                        preconnectGoogleFonts: true,
                     },
                 },
             }),
@@ -125,6 +125,7 @@ export default defineConfig(async ({ command }) => {
             fs: { allow: [resolve(import.meta.dirname, '../..')] },
         },
         build: {
+            target: 'es2020',
             reportCompressedSize: false,
             outDir: resolve(import.meta.dirname, `../../dist/apps/${target === 'r2' ? 'org' : 'cn'}-${getDeployChannel()}/me`),
             emptyOutDir: true,

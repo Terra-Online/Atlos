@@ -44,6 +44,12 @@
     pointer-events: none;
 }
 
+@supports not (mask-image: url('')) {
+    .PipPlaceholderPattern {
+        opacity: calc(var(--map-pattern-opacity, 1) * .12);
+    }
+}
+
 .PipPlaceholderCard {
     position: absolute;
     left: 50%;

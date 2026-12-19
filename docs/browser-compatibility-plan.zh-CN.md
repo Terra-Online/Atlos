@@ -50,17 +50,17 @@
 
 | 优先级 | 具体修改 | 目标文件 | 测试方案 | 新版流量影响 |
 |---|---|---|---|---|
-| P0 | 明确冻结 Layers Three.js、World WebGPU、Noclip Viewer 及其桥接，不在本轮加入兼容层或改动 3D 文案 | apps/layers/src/scene/**、apps/world/**、.cache/noclip/**、integrations/noclip/** | 通过路径审查和 diff 检查确认无改动 | 新版 3D 用户零额外代码和请求 |
+| P0 | 保持 3D 渲染算法、World WebGPU、Noclip Viewer 和桥接冻结，只允许 Layers 初始化失败显示现有错误状态并重试 | apps/layers/src/scene/**、apps/world/**、.cache/noclip/**、integrations/noclip/** | 通过路径审查和 diff 检查确认渲染核心与 bridge 无改动 | 新版 3D 成功路径零额外请求，失败路径增加局部 Retry |
 | P0 | 将 `.local/**` 加入 ESLint 显式忽略，保持生成物不参与规则检查 | talos/eslint.config.js | 直接运行 `pnpm exec eslint . --max-warnings=0`，并运行仓库 `pnpm lint` | 仅减少无关扫描，不影响产物 |
 | P0 | 更新 Browserslist 使用的 `caniuse-lite` 数据，消除开发启动时的过期数据提示 | talos/package.json、talos/pnpm-lock.yaml | `pnpm install --frozen-lockfile` 后运行 `pnpm exec browserslist` 和 Vite 构建 | 仅更新开发构建数据，不增加运行时请求 |
 | P1 | CompressionStream 缺失时导出普通 JSON，导入同时接受 JSON 和现有 gzip | `src/platform/storage/record.ts`、`src/platform/storage/browser.ts`、相关调用方 | 模拟 CompressionStream/DecompressionStream 缺失，验证 JSON 文件名、JSON 导入和现有 gzip 路径 | 现代浏览器继续使用现有 gzip，旧浏览器不丢失导出能力 |
 | P1 | Clipboard 保持现有复制流程和失败文案，本轮不新增分享 API 或改写提示 | `src/platform/clipboard.ts` 及分享调用方 | 权限拒绝、非安全上下文和 API 缺失保持现有测试覆盖 | 成功路径和新版流量均不变 |
 | P1 | 保留 ContextMenu 现有 fallback，只给 PopoverTooltip 和 FloatingActionBar 增加局部 overlay fallback | `component/actionBar/ActionBar.tsx`、`component/popover/popover.tsx` | 移除 `showPopover` 能力后验证悬停、聚焦、点击和关闭 | 现代浏览器继续使用原生 Top Layer |
-| P1 | CN 构建不再预加载 Google Fonts，ORG 构建保持原策略 | `index.html`、Vite HTML 注入配置 | 分别构建 CN 和 ORG，检查 HTML 和字体视觉 | CN 减少一个可能被阻断的外部请求 |
-| P1 | 设置显式 Vite build.target，同步 Browserslist，不引入 legacy bundle | `vite.config.js`、`package.json` | 产物语法检查和支持范围内的 Playwright | 不发送第二份 legacy bundle |
-| P1 | 按当前主入口和冻结 Layers chunk 的实测体积调整 Vite 警告阈值，不改变拆包图 | talos/vite.config.js | 主站构建不再出现 chunk size 提示，产物文件和请求数保持一致 | 只改变构建提示阈值，不影响用户流量 |
-| P2 | 为主站高影响 CSS 增加静态回退 | `src/styles/mapSurface.scss`、侧栏和 Modal SCSS | CSS feature flag、截图对比、旧 Firefox 和 Safari 视觉测试 | 只增加少量 CSS |
-| P2 | 扩展跨浏览器、WebView 和 GPU 测试矩阵 | `playwright.config.mjs`、`test-support/browser/offline-policy.spec.mjs`、测试矩阵文档 | 自动化覆盖 Chromium、Firefox、WebKit，发布前做真实 Android WebView、iOS WebKit 和国产封装浏览器验收 | 不增加生产 polyfill |
+| P1 | CN 和 ORG 都保留现有 Google Fonts 预加载策略 | `index.html`、各应用 Vite HTML 注入配置 | CN 和 ORG 构建都确认保留 `fonts.googleapis` 预加载 | 保持现有字体请求和视觉策略 |
+| P1 | 主站、Intel、User Hub 和 Layers 设置显式 Vite `build.target`，不引入 legacy bundle | `vite.config.js`、各应用 Vite 配置 | 产物语法检查和支持范围内的 Playwright | 不发送第二份 legacy bundle |
+| P1 | 按当前主入口和 Layers chunk 的实测体积调整 Vite 警告阈值，不改变拆包图 | `talos/vite.config.js`、`apps/layers/vite.config.ts` | 主站和 Layers 构建不再出现 chunk size 提示，产物文件和请求数保持一致 | 只改变构建提示阈值，不影响用户流量 |
+| P2 | 为主站高影响 CSS 增加静态回退 | `src/styles/mapSurface.scss`、Viewer、Region Switch、Notify、Scale、Filter List 和 PiP SCSS | CSS feature flag、截图对比、旧 Firefox 和 Safari 视觉测试 | 只增加少量 CSS |
+| P2 | 扩展跨浏览器、WebView 和 GPU 测试矩阵 | `playwright.config.mjs`、`test-support/browser/offline-policy.spec.mjs`、Clipboard 测试和测试矩阵文档 | 自动化覆盖 Chromium、Firefox、WebKit，发布前做真实 Android WebView、iOS WebKit 和国产封装浏览器验收 | 不增加生产 polyfill |
 | P2 | 明确离线策略并增加验收测试 | `docs/offline-strategy.zh-CN.md`、`test-support/browser/offline-policy.spec.mjs` | 验证 Manifest 存在且生产环境不注册 Service Worker，未来启用前再做缓存清理和版本切换 | 本轮不引入 Service Worker，避免缓存发布风险 |
 
 ## 四、实施阶段
@@ -77,7 +77,7 @@
 |---|---|
 | 主地图新版性能 | Chrome、Edge、Safari、Firefox 的首屏请求和帧循环不因兼容改造增加常驻脚本 |
 | 主地图无 WebGL2 | 瓦片、点位、点击和聚合仍可用，渲染器显示 Canvas 2D |
-| Layers 无 WebGL2 | 本轮只验收现状，不修改 3D 实现；后续 3D 阶段再定义提示和返回入口 |
+| Layers 无 WebGL2 | 初始化失败显示现有错误状态并提供 Retry，仍没有伪造 2D 3D 视图 |
 | World 无 WebGPU | 本轮只验收现状，不修改 WebGPU 实现；后续 3D 阶段再定义提示和返回入口 |
 | GPU context lost | 本轮不改 3D 恢复逻辑，待 3D 优化完成后单独验收 |
 | 剪贴板失败 | 保持现有失败文案和复制流程，本轮不新增手动复制或分享 UI |

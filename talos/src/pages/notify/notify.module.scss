@@ -355,6 +355,17 @@
     }
 }
 
+@supports not (height: 1dvh) {
+    .notifyContent {
+        max-height: calc(80vh - 4.75rem);
+    }
+
+    .notifyContent.withMessages {
+        --notify-list-min-height: 60vh;
+        height: min(72vh, 44rem);
+    }
+}
+
 @media (max-width: $smallmobile-bp) {
     .notifyContent {
         height: calc(var(--notify-list-min-height) + 6.75rem);

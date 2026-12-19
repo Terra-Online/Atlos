@@ -46,6 +46,12 @@
     backdrop-filter: blur(8px);
 }
 
+@supports not (backdrop-filter: blur(1px)) {
+    .viewerOverlay[data-state='open'] {
+        background: rgba($black-0, 0.78);
+    }
+}
+
 .viewerPanel {
     width: min(70dvw, 90rem);
     max-height: 90dvh;
@@ -70,6 +76,21 @@
     transform: scale(1) translateY(0);
     opacity: 1;
     filter: blur(0);
+}
+
+@supports not (height: 1dvh) {
+    .viewerPanel {
+        width: min(70vw, 90rem);
+        max-height: 90vh;
+    }
+
+    .viewerContent {
+        max-height: calc(90vh - 7rem);
+    }
+
+    .viewerImage {
+        max-height: calc(92vh - 7rem);
+    }
 }
 
 .viewerContent {

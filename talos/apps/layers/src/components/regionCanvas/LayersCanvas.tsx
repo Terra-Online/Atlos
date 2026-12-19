@@ -92,6 +92,16 @@ export function LayersCanvas({ compact, region, arrival, pointId, navigation, lo
     const previewScene = useRef<MapScene>(undefined);
     const previewPulse = useRef<{ pointId: string; until: number }>(undefined);
     const [graphicsError, setGraphicsError] = useState<string>();
+    const [graphicsAttempt, setGraphicsAttempt] = useState(0);
+    const retryGraphics = useCallback(() => {
+        activeScene.current?.dispose();
+        activeScene.current = undefined;
+        graphics.current?.dispose();
+        graphics.current = undefined;
+        setMountedScene(undefined);
+        setGraphicsError(undefined);
+        setGraphicsAttempt((attempt) => attempt + 1);
+    }, []);
     const compactLayout = useRef(compact);
     useLayoutEffect(() => {
         if (compactLayout.current === compact) return;
@@ -247,7 +257,7 @@ export function LayersCanvas({ compact, region, arrival, pointId, navigation, lo
             map.dispose();
             onSceneReady(undefined);
         } };
-    }, [entry]);
+    }, [entry, graphicsAttempt]);
     useLayoutEffect(() => () => {
         activeScene.current?.dispose();
         activeScene.current = undefined;
@@ -799,7 +809,7 @@ export function LayersCanvas({ compact, region, arrival, pointId, navigation, lo
                 </div>
                 {(!region || problem) && <div className={styles.status} role={problem ? 'alert' : 'status'}>
                     {problem ? loadFailed : tUI('common.loading')}
-                    {error && <SquareButton onClick={retry}>{retryLabel}</SquareButton>}
+                    {(error || graphicsError) && <SquareButton onClick={error ? retry : retryGraphics}>{retryLabel}</SquareButton>}
                 </div>}
             </div>
         </div>

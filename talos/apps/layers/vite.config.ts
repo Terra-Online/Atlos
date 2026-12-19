@@ -130,7 +130,14 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     return {
         base: building ? base : '/',
         publicDir: building ? false : undefined,
-        build: { emptyOutDir: true, reportCompressedSize: false },
+        build: {
+            emptyOutDir: true,
+            reportCompressedSize: false,
+            target: 'es2020',
+            // Layers currently ships a 1.31 MB entry and an 0.87 MB surface
+            // chunk. Keep the warning close to that measured baseline.
+            chunkSizeWarningLimit: 1400,
+        },
         // Keep Sass compilation off the thread running Rollup's module graph.
         css: building ? { preprocessorMaxWorkers: 2 } : undefined,
         plugins: [
@@ -161,7 +168,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                     data: {
                         isBeta: channel === 'beta',
                         cdnOrigin: URL.canParse(assetsHost) ? new URL(assetsHost).origin : '',
-                        preconnectGoogleFonts: !building || org,
+                        preconnectGoogleFonts: true,
                     },
                 },
             }),

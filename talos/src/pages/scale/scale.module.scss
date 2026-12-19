@@ -112,6 +112,13 @@
     }
 }
 
+@supports not (backdrop-filter: blur(1px)) {
+    .scaleContainer .buttonFrame,
+    .scaleContainer .scalerWrapper {
+        background-color: rgba($white-0, .72);
+    }
+}
+
 // Mobile-specific styles
 .scaleContainerMobile {
     user-select: none;

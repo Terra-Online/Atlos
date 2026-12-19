@@ -249,8 +249,8 @@ export default defineConfig({
                 const data = JSON.parse(code);
                 if (data.detail?.noclip) {
                     // The diorama action is public. Keep other preview labels in development.
-                    const { title, layers } = data.detail.noclip;
-                    data.detail.noclip = { title, layers };
+                    const { title, layers, open } = data.detail.noclip;
+                    data.detail.noclip = { title, layers, open };
                 }
                 return { code: JSON.stringify(data), map: null };
             },
@@ -273,7 +273,7 @@ export default defineConfig({
                     isBeta: deployChannel === 'beta',
                     keywords: metaInfo.keywords,
                     cdnOrigin: URL.canParse(cdnHost) ? new URL(cdnHost).origin : '',
-                    preconnectGoogleFonts: !isProd || buildTarget === 'r2',
+                    preconnectGoogleFonts: true,
                 },
             },
         }),
@@ -404,6 +404,9 @@ export default defineConfig({
         },
     },
     build: {
+        // Keep one modern bundle. Legacy browsers are handled by feature
+        // fallbacks, so no duplicate compatibility bundle is emitted.
+        target: 'es2020',
         reportCompressedSize: false,
         // The current main entry is about 1.14 MB and the frozen Layers chunk
         // is about 0.87 MB. Keep the warning close to that measured baseline
