@@ -30,6 +30,7 @@
     "world:build": "node ./scripts/world.mjs build",
     "world:deploy": "node ./scripts/world.mjs deploy",
     "noclip:prepare": "node ./scripts/noclip.mjs prepare",
+    "bootstrap": "node ./scripts/noclip.mjs prepare && pnpm install",
     "dev:layers": "node ./scripts/dev-layers.mjs"
   },
   "browserslist": [

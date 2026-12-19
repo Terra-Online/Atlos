@@ -1,2 +1,2 @@
 # Unified diff context contains a prefix space before blank lines and tab-indented source.
-talos/integrations/noclip/*.patch whitespace=-blank-at-eol,-space-before-tab
+talos/integrations/noclip/*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab

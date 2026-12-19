@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,7 +33,10 @@ export async function prepare() {
     const manifest = JSON.parse(manifestBytes);
     const archive = await fs.readFile(path.join(input, manifest.archive));
     if (digest(archive) !== manifest.sha256) throw new Error('noclip upstream archive checksum differs');
-    const patches = await Promise.all(manifest.patches.map((name) => fs.readFile(path.join(input, name))));
+    const patches = await Promise.all(manifest.patches.map(async (name) => {
+        const raw = await fs.readFile(path.join(input, name), 'utf8');
+        return Buffer.from(raw.replace(/\r\n/g, '\n'), 'utf8');
+    }));
     const identity = digest(Buffer.concat([manifestBytes, ...patches]));
     const receipt = path.join(directory, '.generated.json');
     try {
@@ -48,8 +52,9 @@ export async function prepare() {
     await fs.mkdir(staging, { recursive: true });
     try {
         execFileSync('tar', ['-xzf', path.join(input, manifest.archive), '-C', staging]);
-        for (const name of manifest.patches) {
-            execFileSync('git', ['apply', '--unsafe-paths', '--directory=' + staging, path.join(input, name)], { cwd: '/tmp' });
+        const applyDir = staging.replace(/\\/g, '/');
+        for (const patch of patches) {
+            execFileSync('git', ['apply', '--unsafe-paths', '--directory=' + applyDir, '-'], { cwd: os.tmpdir(), input: patch });
         }
         const saved = { identity, upstream: manifest.commit, packageVersion: manifest.packageVersion, sourceDigest: await sourceDigest(staging) };
         await fs.writeFile(path.join(staging, '.generated.json'), JSON.stringify(saved, null, 2) + '\n');
