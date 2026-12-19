@@ -12,7 +12,7 @@
     "settings": "Налаштування"
   },
   "mapControls": {
-    "clusterProgress": "Усього {total, number}, залишилося {remaining, number}",
+    "clusterProgress": "Усього {total, number} · Залишилося {remaining, number}",
     "mainMap": "Основна карта",
     "layerPreview": "Пошаровий перегляд",
     "satellite": "Супутниковий режим",
@@ -83,7 +83,7 @@
       "emojiPicker": "Вибрати емодзі",
       "spoilerHidden": "Натисніть, щоб побачити спойлер",
       "spoilerRevealed": "Тепер ви знаєте забагато.",
-      "goToHost": "Перейти на {host}",
+      "goToHost": "Go to {host}",
       "placeholder": "Напишіть щось!",
       "submit": "Опублікувати коментар",
       "actions": "Дії з коментарем",
@@ -234,7 +234,7 @@
       "viewState": "Зберігати вид карти",
       "markerProgress": "Зберігати маркери та прогрес",
       "autoCluster": "Авто-кластеризація",
-      "satelliteTheme": "Супутник день/ніч",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Приховувати відмічені маркери"
     },
     "theme": {
@@ -261,8 +261,8 @@
   },
   "guide": {
     "tip": "Підказка посібника",
-    "welcome": "Ласкаво просимо до <span class=\"keyword\">Open Endfield Map</span>.<br>Ви користуєтеся цією картою вперше. Якщо виникнуть проблеми, натисніть кнопку <span class=\"keyword\">Допомога</span> у правому верхньому куті, і ми надамо докладний посібник із функцій.",
-    "sidebarToggle": "Ця кнопка показує або приховує <span class=\"keyword\">бічну панель</span>.<br>Тут знаходяться найчастіше використовувані фільтри та перемикачі.",
+    "welcome": "Ласкаво просимо до <span class=\"keyword\">Open Endfield Map</span>.<br>Ви користуєтеся цією картою вперше. Якщо виникнуть проблеми, натисніть кнопку <span class=\"keyword\">Допомога</span> у правому верхньому куті, і ми надамо докладний посібник із функцій.</p>",
+    "sidebarToggle": "Натисніть, щоб розгорнути <span class=\"keyword\">бічну панель</span>.<br>Тут знаходяться найчастіше використовувані фільтри та перемикачі.",
     "search": "Ви можете шукати маркери <span class=\"keyword\">мовами, що підтримуються грою</span>.",
     "filterContainer": "Маркери одного типу згруповані у <span class=\"keyword\">фільтр</span>.<br>Натисніть, щоб розгорнути список.",
     "filterSort": "Утримуйте ІКОНКУ зліва від фільтра для <span class=\"keyword\">перетягування</span>.",
@@ -472,7 +472,7 @@
     },
     "errors": {
       "10000": "Сесія синхронізації закінчилася. Будь ласка, прив'яжіть знову.",
-      "10002": "Термін дії сеансу гри минув. Авторизуйте цей акаунт знову.",
+      "10002": "Вхід у гру закінчився. Відв’яжіть Endfield і прив’яжіть знову.",
       "officialMarksBindingChanged": "Активна прив’язка змінилася. Імпортуйте офіційні позначки знову.",
       "19001": "Позиція недоступна. Увійдіть у гру.",
       "19002": "Для синхронізації потрібна авторизація.",
@@ -539,18 +539,18 @@
     "scopeLabel": "Показано лише: {region}"
   },
   "heatmap": {
-    "title": "Теплова карта спільноти",
-    "contribute": "Враховувати мої позиції у грі на тепловій карті",
-    "contributionNote": "Коли почнеться збір даних, налаштування діятиме для всіх персонажів облікового запису. Після вимкнення нові дані не враховуватимуться. Наявні лічильники й мітки для запобігання подвійному підрахунку зберігаються безстроково. Оприлюднюватимуться лише зведені дані.",
-    "timeRange": "Період теплової карти",
-    "current": "Поточна версія",
-    "120d": "120 днів",
-    "all": "За весь час",
-    "about": "Про теплову карту",
-    "joinContribution": "Долучитися",
-    "preferenceError": "Не вдалося завантажити налаштування передачі даних.",
-    "saveError": "Не вдалося підтвердити зміну. Оновіть сторінку для перевірки.",
-    "preferenceChanged": "Налаштування передачі даних змінено в іншому місці. Спробуйте ще раз."
+    "title": "Community heatmap",
+    "contribute": "Include my in-game locations in the heatmap",
+    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Закрити",
@@ -575,7 +575,7 @@
   "announcement": {
     "title": "Сповіщення сайту",
     "empty": "Немає доступних оголошень",
-    "loadFailed": "Не вдалося завантажити оголошення. Спробуйте ще раз."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",

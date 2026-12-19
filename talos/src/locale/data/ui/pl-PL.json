@@ -12,7 +12,7 @@
     "settings": "Preferencje"
   },
   "mapControls": {
-    "clusterProgress": "Łącznie {total, number}, pozostało {remaining, number}",
+    "clusterProgress": "Łącznie {total, number} · Pozostało {remaining, number}",
     "mainMap": "Mapa główna",
     "layerPreview": "Podgląd warstw",
     "satellite": "Tryb satelitarny",
@@ -83,7 +83,7 @@
       "emojiPicker": "Wybierz emoji",
       "spoilerHidden": "Kliknij, aby wyświetlić spoiler",
       "spoilerRevealed": "Teraz wiesz za dużo.",
-      "goToHost": "Przejdź do {host}",
+      "goToHost": "Go to {host}",
       "placeholder": "Napisz coś!",
       "submit": "Opublikuj komentarz",
       "actions": "Akcje komentarza",
@@ -234,7 +234,7 @@
       "viewState": "Zachowaj widok mapy",
       "markerProgress": "Zachowaj znaczniki i postęp",
       "autoCluster": "Automatyczne grupowanie",
-      "satelliteTheme": "Satelita dzień/noc",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Ukryj ukończone znaczniki"
     },
     "theme": {
@@ -261,8 +261,8 @@
   },
   "guide": {
     "tip": "Wskazówka przewodnika",
-    "welcome": "Witaj w <span class=\"keyword\">Open Endfield Map</span>.<br>Korzystasz z tej mapy po raz pierwszy. Jeśli napotkasz problem, kliknij przycisk <span class=\"keyword\">Pomoc</span> w prawym górnym rogu, a otrzymasz szczegółowy przewodnik po funkcjach.",
-    "sidebarToggle": "Użyj tego przycisku, aby pokazać lub ukryć <span class=\"keyword\">panel boczny</span>.<br>Panel boczny zawiera najczęściej używane filtry znaczników i przełączniki powiązane z ich wyświetlaniem.",
+    "welcome": "Witaj w <span class=\"keyword\">Open Endfield Map</span>.<br>Korzystasz z tej mapy po raz pierwszy. Jeśli napotkasz problem, kliknij przycisk <span class=\"keyword\">Pomoc</span> w prawym górnym rogu, a otrzymasz szczegółowy przewodnik po funkcjach.</p>",
+    "sidebarToggle": "Kliknij, aby rozwinąć <span class=\"keyword\">panel boczny</span>.<br>Panel boczny zawiera najczęściej używane filtry znaczników i przełączniki powiązane z ich wyświetlaniem.",
     "search": "Możesz wyszukiwać znaczniki, używając <span class=\"keyword\">języków obsługiwanych przez grę</span>, a następnie wybierać je w wynikach wyszukiwania.",
     "filterContainer": "Znaczniki tego samego typu są zgrupowane w <span class=\"keyword\">filtrze</span>.<br>Kliknij, aby rozwinąć listę znaczników tego typu.",
     "filterSort": "Przytrzymaj ikonę po lewej stronie filtra, aby wejść w <span class=\"keyword\">tryb przeciągania</span>.<br>Możesz uporządkować filtry według swoich potrzeb.",
@@ -472,7 +472,7 @@
     },
     "errors": {
       "10000": "Sesja synchronizacji lokalizacji wygasła. Powiąż ponownie.",
-      "10002": "Twoja sesja w grze wygasła. Autoryzuj ponownie to konto.",
+      "10002": "Logowanie do gry wygasło. Odłącz Endfield i połącz ponownie.",
       "officialMarksBindingChanged": "Aktywne powiązanie uległo zmianie. Zaimportuj oficjalne znaczniki ponownie.",
       "19001": "Pozycja niedostępna. Zaloguj się do gry.",
       "19002": "Synchronizacja lokalizacji wymaga autoryzacji przed startem.",
@@ -539,18 +539,18 @@
     "scopeLabel": "Wyświetlanie tylko: {region}"
   },
   "heatmap": {
-    "title": "Mapa cieplna społeczności",
-    "contribute": "Uwzględniaj moje pozycje w grze na mapie cieplnej",
-    "contributionNote": "Po rozpoczęciu zbierania danych ustawienie obejmie wszystkie postacie na tym koncie. Wyłączenie zatrzyma nowe zgłoszenia. Dotychczasowe liczniki i znaczniki zapobiegające podwójnemu zliczaniu pozostaną zapisane na stałe. Publiczne będą tylko dane zbiorcze.",
-    "timeRange": "Zakres czasu mapy cieplnej",
-    "current": "Bieżąca wersja",
-    "120d": "120 dni",
-    "all": "Cały okres",
-    "about": "O mapie cieplnej",
-    "joinContribution": "Dołącz do współtwórców",
-    "preferenceError": "Nie udało się wczytać ustawienia udostępniania danych.",
-    "saveError": "Nie udało się potwierdzić zmiany. Odśwież, aby sprawdzić.",
-    "preferenceChanged": "Ustawienie udostępniania danych zmieniono w innym miejscu. Spróbuj ponownie."
+    "title": "Community heatmap",
+    "contribute": "Include my in-game locations in the heatmap",
+    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Zamknij",
@@ -575,7 +575,7 @@
   "announcement": {
     "title": "Powiadomienie strony",
     "empty": "Brak dostępnych ogłoszeń",
-    "loadFailed": "Nie udało się wczytać ogłoszeń. Spróbuj ponownie."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",

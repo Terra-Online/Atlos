@@ -12,7 +12,7 @@
     "settings": "偏好设置"
   },
   "mapControls": {
-    "clusterProgress": "共 {total, number} 个，余 {remaining, number} 个",
+    "clusterProgress": "共 {total, number} 个 · 剩余 {remaining, number} 个",
     "mainMap": "主图",
     "layerPreview": "分层演示",
     "satellite": "卫星模式",
@@ -234,7 +234,7 @@
       "viewState": "保存当前视图",
       "markerProgress": "保存点位与筛选器",
       "autoCluster": "点位自动聚合",
-      "satelliteTheme": "切换昼夜卫星图",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "隐藏已完成点位"
     },
     "theme": {
@@ -261,8 +261,8 @@
   },
   "guide": {
     "tip": "指引提示",
-    "welcome": "欢迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>这是您首次使用本地图，若您遇到任何问题，请点击右上角的<span class=\"keyword\">帮助</span>按钮，我们将为您提供详细的功能引导。",
-    "sidebarToggle": "点击此按钮可显示或隐藏<span class=\"keyword\">侧边栏</span>。<br>侧边栏包括您最常用的点位筛选器，以及与点位显示密切相关的开关。",
+    "welcome": "欢迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>这是您首次使用本地图，若您遇到任何问题，请点击右上角的<span class=\"keyword\">帮助</span>按钮，我们将为您提供详细的功能引导。</p>",
+    "sidebarToggle": "点击以展开<span class=\"keyword\">侧边栏</span>。<br>侧边栏包括您最常用的点位筛选器，以及与点位显示密切相关的开关。",
     "search": "您可以用<span class=\"keyword\">游戏本体支持的语言</span>搜索需要检视的点位，并且在搜索结果中选中它们。",
     "filterContainer": "同类型的点位会归类在同一个<span class=\"keyword\">筛选器</span>中。<br>点击以展开对应类型的点位列表。",
     "filterSort": "按住筛选器左侧的ICON，其将进入<span class=\"keyword\">拖拽状态</span>。<br>您可以根据自己的需要排序对您重要的筛选器。",
@@ -472,7 +472,7 @@
     },
     "errors": {
       "10000": "位置同步会话已过期，请重新绑定。",
-      "10002": "游戏登录已过期，请重新授权此账号。",
+      "10002": "游戏登录已过期，请解除终末地绑定后重新绑定。",
       "officialMarksBindingChanged": "当前绑定已更改，请重新导入官方标记。",
       "19001": "无法获取当前位置，请确保已登录游戏。",
       "19002": "位置同步需要授权后才能开始。",
@@ -540,16 +540,16 @@
   },
   "heatmap": {
     "title": "社区热力图",
-    "contribute": "将我的游戏内位置计入热力图",
-    "contributionNote": "热力图开始采集后，此设置对账号下所有角色生效。关闭后停止新增贡献。已有计数和去重标记永久保留，公开时只显示汇总数据。",
+    "contribute": "匿名参与社区热力图",
+    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
     "timeRange": "热力图时间范围",
-    "current": "当前版本",
-    "120d": "120天",
-    "all": "全部时间",
-    "about": "关于热力图",
-    "joinContribution": "加入贡献",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "至今",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
     "preferenceError": "无法读取参与设置。",
-    "saveError": "无法确认更改是否已保存，请刷新查看。",
+    "saveError": "无法保存参与设置。",
     "preferenceChanged": "参与设置已在其他位置更改，请重试。"
   },
   "common": {
@@ -575,7 +575,7 @@
   "announcement": {
     "title": "网站公告",
     "empty": "暂无公告",
-    "loadFailed": "公告加载失败，请重试。"
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "终末地地图集",

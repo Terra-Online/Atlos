@@ -12,7 +12,7 @@
     "settings": "Preferensi"
   },
   "mapControls": {
-    "clusterProgress": "Total {total, number}, tersisa {remaining, number}",
+    "clusterProgress": "Total {total, number} · Tersisa {remaining, number}",
     "mainMap": "Peta utama",
     "layerPreview": "Pratinjau berlapis",
     "satellite": "Mode satelit",
@@ -83,7 +83,7 @@
       "emojiPicker": "Pilih emoji",
       "spoilerHidden": "Klik untuk melihat spoiler",
       "spoilerRevealed": "Sekarang kamu tahu terlalu banyak.",
-      "goToHost": "Buka {host}",
+      "goToHost": "Go to {host}",
       "placeholder": "Tulis sesuatu !",
       "submit": "Kirim komentar",
       "actions": "Aksi komentar",
@@ -234,7 +234,7 @@
       "viewState": "Tampilan peta",
       "markerProgress": "Marker & progres",
       "autoCluster": "Auto-cluster",
-      "satelliteTheme": "Satelit siang/malam",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Sembunyikan titik selesai"
     },
     "theme": {
@@ -261,8 +261,8 @@
   },
   "guide": {
     "tip": "Tips Panduan",
-    "welcome": "Selamat datang di <span class=\"keyword\">Open Endfield Map</span>.<br>Ini adalah pertama kalinya Anda menggunakan peta ini. Jika Anda mengalami masalah, silakan klik tombol <span class=\"keyword\">Bantuan</span> di sudut kanan atas. Kami akan memberikan panduan fitur yang terperinci.",
-    "sidebarToggle": "Gunakan tombol ini untuk menampilkan atau menyembunyikan <span class=\"keyword\">bilah sisi</span>.<br>Bilah sisi mencakup filter penanda yang paling sering Anda gunakan, serta sakelar yang terkait erat dengan tampilan penanda.",
+    "welcome": "Selamat datang di <span class=\"keyword\">Open Endfield Map</span>.<br>Ini adalah pertama kalinya Anda menggunakan peta ini. Jika Anda mengalami masalah, silakan klik tombol <span class=\"keyword\">Bantuan</span> di sudut kanan atas. Kami akan memberikan panduan fitur yang terperinci.</p>",
+    "sidebarToggle": "Klik untuk memperluas <span class=\"keyword\">bilah sisi</span>.<br>Bilah sisi mencakup filter penanda yang paling sering Anda gunakan, serta sakelar yang terkait erat dengan tampilan penanda.",
     "search": "Anda dapat mencari penanda untuk dilihat menggunakan <span class=\"keyword\">bahasa yang didukung oleh game</span> dan memilihnya di hasil pencarian.",
     "filterContainer": "Penanda dengan jenis yang sama dikelompokkan dalam <span class=\"keyword\">filter</span>.<br>Klik untuk memperluas daftar penanda jenis itu.",
     "filterSort": "Tahan IKON di sebelah kiri filter untuk masuk ke <span class=\"keyword\">mode seret</span>.<br>Anda dapat mengurutkan filter yang penting bagi Anda sesuai dengan kebutuhan Anda.",
@@ -472,7 +472,7 @@
     },
     "errors": {
       "10000": "Sesi sinkronisasi lokasi kedaluwarsa. Tautkan lagi.",
-      "10002": "Sesi login game Anda telah kedaluwarsa. Otorisasi ulang akun ini.",
+      "10002": "Login game kedaluwarsa. Lepaskan tautan Endfield lalu tautkan lagi.",
       "officialMarksBindingChanged": "Tautan aktif telah berubah. Impor ulang penanda resmi.",
       "19001": "Posisi tidak tersedia. Silakan masuk ke game.",
       "19002": "Sinkronisasi lokasi memerlukan otorisasi sebelum mulai.",
@@ -539,18 +539,18 @@
     "scopeLabel": "Hanya menampilkan: {region}"
   },
   "heatmap": {
-    "title": "Peta panas komunitas",
-    "contribute": "Sertakan lokasi saya dalam game di peta panas",
-    "contributionNote": "Saat pengumpulan data dimulai, pengaturan ini berlaku untuk semua karakter di akun ini. Menonaktifkannya menghentikan kontribusi baru. Hitungan lama dan penanda pencegah penghitungan ganda disimpan permanen. Hanya data gabungan yang akan dipublikasikan.",
-    "timeRange": "Rentang waktu peta panas",
-    "current": "Versi saat ini",
-    "120d": "120 hari",
-    "all": "Sepanjang waktu",
-    "about": "Tentang peta panas",
-    "joinContribution": "Ikut berkontribusi",
-    "preferenceError": "Pengaturan kontribusi gagal dimuat.",
-    "saveError": "Perubahan belum bisa dikonfirmasi. Muat ulang untuk memeriksa.",
-    "preferenceChanged": "Pengaturan kontribusi diubah di tempat lain. Coba lagi."
+    "title": "Community heatmap",
+    "contribute": "Include my in-game locations in the heatmap",
+    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Tutup",
@@ -575,7 +575,7 @@
   "announcement": {
     "title": "Pemberitahuan Situs",
     "empty": "Tidak ada pengumuman tersedia",
-    "loadFailed": "Pengumuman gagal dimuat. Coba lagi."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Atlas Endfield",

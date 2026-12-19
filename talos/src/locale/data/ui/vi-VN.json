@@ -12,7 +12,7 @@
     "settings": "Cài đặt"
   },
   "mapControls": {
-    "clusterProgress": "Tổng {total, number}, còn {remaining, number}",
+    "clusterProgress": "Tổng {total, number} · Còn {remaining, number}",
     "mainMap": "Bản đồ chính",
     "layerPreview": "Xem trước theo lớp",
     "satellite": "Chế độ vệ tinh",
@@ -83,7 +83,7 @@
       "emojiPicker": "Chọn biểu tượng cảm xúc",
       "spoilerHidden": "Nhấp để xem nội dung tiết lộ cốt truyện",
       "spoilerRevealed": "Giờ bạn biết quá nhiều rồi.",
-      "goToHost": "Đi tới {host}",
+      "goToHost": "Go to {host}",
       "placeholder": "Viết gì đó đi!",
       "submit": "Đăng bình luận",
       "actions": "Thao tác bình luận",
@@ -234,7 +234,7 @@
       "viewState": "Lưu chế độ xem",
       "markerProgress": "Lưu điểm & bộ lọc",
       "autoCluster": "Tự động gom điểm",
-      "satelliteTheme": "Vệ tinh ngày/đêm",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Ẩn điểm đã hoàn thành"
     },
     "theme": {
@@ -261,8 +261,8 @@
   },
   "guide": {
     "tip": "Mẹo hướng dẫn",
-    "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.",
-    "sidebarToggle": "Dùng nút này để hiện hoặc ẩn <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
+    "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.</p>",
+    "sidebarToggle": "Nhấp để mở rộng <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
     "search": "Bạn có thể tìm kiếm các điểm cần xem bằng <span class=\"keyword\">ngôn ngữ được trò chơi hỗ trợ</span> và chọn chúng trong kết quả tìm kiếm.",
     "filterContainer": "Các điểm cùng loại được nhóm trong một <span class=\"keyword\">bộ lọc</span>.<br>Nhấp để mở rộng danh sách điểm thuộc loại đó.",
     "filterSort": "Giữ BIỂU TƯỢNG bên trái bộ lọc để vào <span class=\"keyword\">chế độ kéo</span>.<br>Bạn có thể sắp xếp các bộ lọc quan trọng với mình theo nhu cầu.",
@@ -472,7 +472,7 @@
     },
     "errors": {
       "10000": "Phiên đồng bộ vị trí đã hết hạn. Vui lòng liên kết lại.",
-      "10002": "Phiên đăng nhập trò chơi đã hết hạn. Vui lòng cấp quyền lại cho tài khoản này.",
+      "10002": "Đăng nhập game đã hết hạn. Hãy hủy liên kết Endfield rồi liên kết lại.",
       "officialMarksBindingChanged": "Liên kết hiện tại đã thay đổi. Vui lòng nhập lại các điểm đánh dấu chính thức.",
       "19001": "Không thể lấy vị trí. Hãy đăng nhập vào game.",
       "19002": "Đồng bộ vị trí cần được cho phép trước khi bắt đầu.",
@@ -539,18 +539,18 @@
     "scopeLabel": "Chỉ đang hiển thị: {region}"
   },
   "heatmap": {
-    "title": "Bản đồ nhiệt cộng đồng",
-    "contribute": "Đóng góp vị trí trong trò chơi của tôi cho bản đồ nhiệt",
-    "contributionNote": "Khi bắt đầu thu thập dữ liệu, cài đặt này sẽ áp dụng cho mọi nhân vật trong tài khoản. Tắt để ngừng đóng góp mới. Số liệu đã đếm và thẻ chống đếm trùng được lưu vĩnh viễn. Chỉ dữ liệu tổng hợp sẽ được công khai.",
-    "timeRange": "Khoảng thời gian của bản đồ nhiệt",
-    "current": "Phiên bản hiện tại",
-    "120d": "120 ngày",
-    "all": "Từ trước đến nay",
-    "about": "Giới thiệu về bản đồ nhiệt",
-    "joinContribution": "Tham gia đóng góp",
-    "preferenceError": "Không thể tải cài đặt đóng góp.",
-    "saveError": "Không thể xác nhận thay đổi. Hãy tải lại để kiểm tra.",
-    "preferenceChanged": "Cài đặt đóng góp đã thay đổi ở nơi khác. Hãy thử lại."
+    "title": "Community heatmap",
+    "contribute": "Include my in-game locations in the heatmap",
+    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Đóng",
@@ -575,7 +575,7 @@
   "announcement": {
     "title": "Thông báo trang web",
     "empty": "Không có thông báo nào",
-    "loadFailed": "Không thể tải thông báo. Hãy thử lại."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Atlas Endfield",

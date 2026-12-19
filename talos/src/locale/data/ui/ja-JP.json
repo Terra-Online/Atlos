@@ -12,7 +12,7 @@
     "settings": "環境設定"
   },
   "mapControls": {
-    "clusterProgress": "全{total, number}個、残り{remaining, number}個",
+    "clusterProgress": "全 {total, number} 個 · 残り {remaining, number} 個",
     "mainMap": "メインマップ",
     "layerPreview": "レイヤープレビュー",
     "satellite": "衛星モード",
@@ -83,7 +83,7 @@
       "emojiPicker": "絵文字を選択",
       "spoilerHidden": "クリックしてネタバレを表示",
       "spoilerRevealed": "君のような勘のいいガキは嫌いだよ",
-      "goToHost": "{host} へ移動",
+      "goToHost": "Go to {host}",
       "placeholder": "何か書いてみましょう！",
       "submit": "コメントを投稿",
       "actions": "コメントの操作",
@@ -234,7 +234,7 @@
       "viewState": "現在の表示を保存",
       "markerProgress": "マーカーの進捗を保存",
       "autoCluster": "マーカーを自動でグループ化",
-      "satelliteTheme": "衛星画像の昼夜を切り替える",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "完了済みマーカーを非表示"
     },
     "theme": {
@@ -261,8 +261,8 @@
   },
   "guide": {
     "tip": "ガイドのヒント",
-    "welcome": "<span class=\"keyword\">Open Endfield Map</span>へようこそ。<br>このマップを初めてご利用になる方へ。問題が発生した場合は、右上の<span class=\"keyword\">ヘルプ</span>ボタンをクリックしてください。各機能について詳しくご案内します。",
-    "sidebarToggle": "このボタンで<span class=\"keyword\">サイドバー</span>の表示と非表示を切り替えられます。<br>よく使うマーカーの絞り込みや、マーカー表示に関する設定がまとまっています。",
+    "welcome": "<span class=\"keyword\">Open Endfield Map</span>へようこそ。<br>このマップを初めてご利用になる方へ。問題が発生した場合は、右上の<span class=\"keyword\">ヘルプ</span>ボタンをクリックしてください。各機能について詳しくご案内します。</p>",
+    "sidebarToggle": "クリックすると<span class=\"keyword\">サイドバー</span>が開きます。<br>よく使うマーカーの絞り込みや、マーカー表示に関する設定がまとまっています。",
     "search": "<span class=\"keyword\">ゲームが対応している言語</span>でマーカーを検索し、検索結果から選択できます。",
     "filterContainer": "同じ種類のマーカーは、1つの<span class=\"keyword\">フィルター</span>にまとめられています。<br>クリックすると、その種類のマーカー一覧が開きます。",
     "filterSort": "フィルター左側のアイコンを長押しすると、<span class=\"keyword\">ドラッグ</span>できるようになります。<br>よく使う順に並べ替えてください。",
@@ -472,7 +472,7 @@
     },
     "errors": {
       "10000": "位置同期セッションの有効期限が切れました。再連携してください。",
-      "10002": "ゲームのログイン有効期限が切れました。このアカウントを再認証してください。",
+      "10002": "ゲームのログインが期限切れです。Endfieldの連携を解除して再連携してください。",
       "officialMarksBindingChanged": "現在の連携先が変わりました。公式マーカーを再度インポートしてください。",
       "19001": "位置情報を取得できません。ゲームにログインしてください。",
       "19002": "位置同期を開始するには許可が必要です。",
@@ -539,18 +539,18 @@
     "scopeLabel": "表示中：{region} のみ"
   },
   "heatmap": {
-    "title": "コミュニティヒートマップ",
-    "contribute": "自分のゲーム内の位置情報をヒートマップに提供する",
-    "contributionNote": "データ収集の開始後、この設定はアカウント内の全キャラクターに適用されます。オフにすると以降のデータは集計されません。既存の集計件数と二重集計を防ぐタグは永久に保存されます。公開されるのは集計結果のみです。",
-    "timeRange": "ヒートマップの期間",
-    "current": "現行バージョン",
-    "120d": "120日間",
-    "all": "全期間",
-    "about": "ヒートマップについて",
-    "joinContribution": "データ提供に参加",
-    "preferenceError": "位置情報の提供設定を読み込めませんでした。",
-    "saveError": "変更を確認できませんでした。再読み込みして確認してください。",
-    "preferenceChanged": "別の場所で提供設定が変更されました。もう一度お試しください。"
+    "title": "Community heatmap",
+    "contribute": "Include my in-game locations in the heatmap",
+    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "閉じる",
@@ -575,7 +575,7 @@
   "announcement": {
     "title": "サイトからのお知らせ",
     "empty": "現在、お知らせはありません",
-    "loadFailed": "お知らせを読み込めませんでした。もう一度お試しください。"
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "終末地マップ集",
