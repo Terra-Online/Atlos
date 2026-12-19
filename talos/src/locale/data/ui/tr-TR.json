@@ -16,7 +16,6 @@
     "mainMap": "Ana harita",
     "layerPreview": "Katmanlı önizleme",
     "satellite": "Uydu modu",
-    "layerSelect": "Katman seçimi",
     "locationTracking": "Konum Senkronizasyonu"
   },
   "trigger": {
@@ -145,7 +144,6 @@
   },
   "language": {
     "title": "Dil",
-    "cancel": "İptal",
     "current": "Şu anki",
     "fullSupport": "Tam Desteklenen Diller",
     "fullSupportHint": "Hem arayüz hem de oyun içi içerikler için tam çeviriler.",
@@ -211,7 +209,6 @@
   },
   "storage": {
     "title": "Veriler ve Depolama",
-    "calculating": "Depolama kullanımı hesaplanıyor...",
     "policy": "<p>Giriş oturumunuz için çerezleri, tercihleriniz ve işaretçi ilerlemeniz için LocalStorage’ı, yazı tiplerini önbelleğe almak için de CacheStorage’ı kullanıyoruz. Bu, yüklemeyi hızlandırır ve kısmen çevrimdışı kullanımı destekler. Yerel depolamayı temizlerseniz <span class=\"keyword\">kaynakların yeniden yüklenmesi nedeniyle sonraki ziyaretiniz daha uzun sürebilir</span>; site depolamasını devre dışı bırakırsanız site <span class=\"keyword\">yerel tercihlerinizi ve işaretçi ilerlemenizi otomatik olarak kaydedemez</span>.</p><p>Giriş, işaretçi katkıları ve konum senkronizasyonu gibi özellikler, gerektiğinde ilgili verileri sunucuya gönderir. Yerel depolamayı temizlemek hesabınızı veya sunucudaki verilerinizi silmez.</p>",
     "filtersAndMarkers": "Filtreler ve İşaretçi Verileri",
     "warning": "<p><strong>Uyarı:</strong> Yerel depolamayı temizlediğinizde yerel giriş durumunuz, tercihleriniz ve yerel ilerlemeniz kaybolur. Sonraki ziyaretinizde kaynakların yeniden yüklenmesi ve tekrar giriş yapmanız gerekir.</p><p>Onaylıyorsanız, silme düğmesine tekrar tıklayın.</p>",
@@ -286,14 +283,11 @@
     "subregionSwitch": "Alt bölgeleri göstermek için farenizi ana bölge simgesinin üzerine <span class=\"keyword\">getirin</span>.",
     "layerMain": "<span class=\"keyword\">Ana katmana (M)</span> dönmek için katman simgesine tıklayın.",
     "layerSwitch": "Geçerli bölge için kullanılabilir katmanları görüntülemek için farenizi katman simgesinin üzerine <span class=\"keyword\">getirin</span>.",
-    "pointSelect": "İşaretçiyi <span class=\"keyword\">seçmek</span> için üzerine tıklayın.",
-    "pointMark": "Tamamlandı olarak işaretlemek için işaretçiye tekrar tıklayın.",
     "detail": "Seçilen işaretçi hakkında daha fazla bilgi görüntüleyebilirsiniz.",
     "pointIcon": "İşaretçi simgesine tıklamak onu tamamlandı olarak işaretler.",
     "mobile": {
       "headbar": "Harita ayarları <span class=\"keyword\">sağ üst köşededir</span>.",
       "locator": "<span class=\"keyword\">Konum Senkronizasyonu</span> sol üst köşededir.",
-      "regionLayerSwitch": "Farklı haritalara geçmek için bölge simgelerine dokunun.",
       "divider": "Bu sürüklenebilir bir <span class=\"keyword\">ayırıcıdır</span>.",
       "drawer": "Filtreleri görüntülemek için ekranın altından <span class=\"keyword\">yukarı kaydırın</span>.",
       "selectorSelect": "Belirli bir <span class=\"keyword\">işaretçi seçici</span>."
@@ -305,7 +299,6 @@
     "logintip": "Giriş yapmak için avatara tıklayın.",
     "registip": "Kayıt olmak için avatara tıklayın.",
     "karma": "Karma",
-    "loading": "Yükleniyor",
     "unassigned": "Atanmamış",
     "normal": "Normal",
     "guest": "Misafir",
@@ -400,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Konum senkronizasyonuna bağlanıyor...",
-      "connected": "Konum senkronizasyonu bağlandı."
+      "connecting": "Konum senkronizasyonuna bağlanıyor..."
     },
     "binding": {
       "title": "Hesap Bağlama",
@@ -417,7 +409,6 @@
       },
       "Step2": "Yanıtın tamamını yapıştırın, şartları okuyun ve ardından hesabınızı bağlayın.",
       "changeBinding": "Bağlantıyı Değiştir",
-      "unlink": "Bağlantıyı Kes",
       "bindWithCountdown": "Bağla ve konum senkronizasyonunu etkinleştir ({sec})",
       "bind": "Bağla ve konum senkronizasyonunu etkinleştir",
       "bindOnlyWithCountdown": "Hesabı bağla ({sec})",
@@ -453,16 +444,11 @@
       "featureTitle": "Özellik",
       "trackPoints": "İzleme",
       "centerOnPosition": "Merkezde tut",
-      "heatmap": "Isı haritası",
       "configNote": "Bu özelliği etkinleştirmek, şunları kabul ettiğiniz anlamına gelir: <a href=\"{data}\">Veri Toplama Kontrol Listesi</a> ve diğer şartlar."
     },
     "roles": {
-      "title": "Karakter değiştir",
-      "current": "Geçerli karakter",
       "needsReauth": "Yeniden yetkilendirme gerekiyor",
       "refresh": "Karakter listesini yenile",
-      "authorize": "Yeniden yetkilendir veya başka bir hesap bağla",
-      "back": "Ayarlara dön",
       "empty": "Kayıtlı karakter yok.",
       "refreshFailed": "Karakter listesi yenilenemedi. Daha sonra tekrar deneyin.",
       "partialRefresh": "Bazı hesaplar yenilenemedi. Bu hesapların kayıtlı karakterleri hâlâ kullanılabilir.",
@@ -565,8 +551,6 @@
     "releaseAvailable": "Yeni bir sürüm mevcut.",
     "reload": "Yenile",
     "reloadPage": "Sayfayı yenile",
-    "enable": "Etkinleştir",
-    "disable": "Devre Dışı Bırak",
     "expand": "Genişlet",
     "collapse": "Daralt",
     "copied": "Bağlantı kopyalandı",

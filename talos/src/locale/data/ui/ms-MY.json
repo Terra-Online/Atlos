@@ -16,7 +16,6 @@
     "mainMap": "Peta utama",
     "layerPreview": "Pratonton berlapis",
     "satellite": "Mod satelit",
-    "layerSelect": "Pemilihan lapisan",
     "locationTracking": "Segerak Lokasi"
   },
   "trigger": {
@@ -145,7 +144,6 @@
   },
   "language": {
     "title": "Bahasa",
-    "cancel": "Batal",
     "current": "Kini",
     "fullSupport": "Bahasa Disokong Sepenuhnya",
     "fullSupportHint": "Terjemahan lengkap untuk kedua-dua UI dan kandungan dalam permainan.",
@@ -211,7 +209,6 @@
   },
   "storage": {
     "title": "Data & Storan",
-    "calculating": "Mengira penggunaan storan...",
     "policy": "<p>Kami menggunakan kuki untuk menyimpan sesi log masuk, LocalStorage untuk keutamaan dan kemajuan penanda, serta CacheStorage untuk cache fon. Storan ini mempercepat pemuatan dan menyokong sebahagian penggunaan luar talian. Jika anda mengosongkan storan setempat, <span class=\"keyword\">lawatan seterusnya mungkin mengambil masa lebih lama untuk memuatkan semula sumber</span>; jika anda menyahaktifkan storan laman, laman ini <span class=\"keyword\">tidak dapat menyimpan keutamaan setempat dan kemajuan penanda secara automatik</span>.</p><p>Fungsi seperti log masuk, sumbangan penanda dan penyegerakan lokasi menghantar data berkaitan ke pelayan mengikut keperluan. Mengosongkan storan setempat tidak memadamkan akaun atau data anda pada pelayan.</p>",
     "filtersAndMarkers": "Penapis & Data Penanda",
     "warning": "<p><strong>Amaran:</strong> Mengosongkan storan setempat akan menghilangkan status log masuk setempat, keutamaan dan kemajuan setempat anda. Pada lawatan seterusnya, sumber perlu dimuatkan semula dan anda perlu log masuk semula.</p><p>Untuk mengesahkan, sila klik butang padam sekali lagi.</p>",
@@ -286,14 +283,11 @@
     "subregionSwitch": "<span class=\"keyword\">Layang kursor pada ikon wilayah utama</span> untuk memaparkan sub-wilayah yang tersedia; klik ikon sub-wilayah untuk melompat ke paparan sub-wilayah tersebut.<br>Begitu juga, anda boleh memilih lapisan untuk sesuatu wilayah.",
     "layerMain": "Klik <span class=\"keyword\">ikon lapisan</span> untuk kembali ke <span class=\"keyword\">lapisan utama (M)</span> pada bila-bila masa.",
     "layerSwitch": "<span class=\"keyword\">Layang kursor pada ikon lapisan</span> untuk memaparkan lapisan yang tersedia bagi wilayah semasa; klik lapisan untuk bertukar ke paparan tersebut.<br>Lapisan yang berbeza mungkin menunjukkan <span class=\"keyword\">tingkat atau ketinggian</span> peta yang berbeza, membantu anda meneroka kawasan berbilang aras.",
-    "pointSelect": "Klik penanda untuk memasuki <span class=\"keyword\">status dipilih</span>. Anda akan dapat melihat maklumat penanda.",
-    "pointMark": "Klik penanda sekali lagi untuk menandainya sebagai selesai.",
     "detail": "Anda boleh melihat maklumat khusus tentang penanda yang dipilih, termasuk bilangan penanda jenis ini di <span class=\"keyword\">semua wilayah</span>, <span class=\"keyword\">wilayah utama</span> semasa, dan <span class=\"keyword\">sub-wilayah</span> semasa.",
     "pointIcon": "Mengklik ikon penanda boleh menandainya sebagai selesai.",
     "mobile": {
       "headbar": "Tetapan peta berada di <span class=\"keyword\">bar kanan atas</span>. Ketik ikon kanan atas untuk kembangkan dan lihat lebih banyak pilihan.",
       "locator": "<span class=\"keyword\">Segerak Lokasi</span> berada di penjuru kiri atas.<br>Selepas akaun dipautkan, ketikan pertama akan membuka kapsul dengan pintasan konfigurasi; ketik butang utama sekali lagi ketika terbuka untuk menukar status segerak.",
-      "regionLayerSwitch": "Ketik ikon wilayah untuk tukar antara <span class=\"keyword\">peta sandbox</span>. Tekan lama ikon wilayah untuk paparkan <span class=\"keyword\">sub-wilayah dan lapisan</span>, kemudian pilih pandangan.",
       "divider": "Ini ialah <span class=\"keyword\">pembahagi</span> boleh seret. Seret ke kiri/kanan untuk laras lebar antara carian dan senarai penanda.",
       "drawer": "<span class=\"keyword\">Leret ke atas dari bawah</span> untuk buka laci dan lihat penapis penanda.",
       "selectorSelect": "<span class=\"keyword\">Pemilih penanda</span>. Ketik untuk tukar; penanda terpilih muncul di peta. Anda boleh lihat jumlah dan berapa yang telah ditanda di kawasan ini."
@@ -305,7 +299,6 @@
     "logintip": "Klik avatar untuk log masuk.",
     "registip": "Klik avatar untuk mendaftar.",
     "karma": "Karma",
-    "loading": "Memuatkan...",
     "unassigned": "N/A",
     "normal": "Pengguna",
     "guest": "Tetamu",
@@ -400,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Menyambung ke penyegerakan lokasi...",
-      "connected": "Penyegerakan lokasi disambungkan."
+      "connecting": "Menyambung ke penyegerakan lokasi..."
     },
     "binding": {
       "title": "Paut Akaun",
@@ -417,7 +409,6 @@
       },
       "Step2": "Tampal respons penuh, baca terma, kemudian pautkan akaun.",
       "changeBinding": "Tukar pautan",
-      "unlink": "Nyahpaut",
       "bindWithCountdown": "Paut & aktifkan segerak lokasi ({sec})",
       "bind": "Paut & aktifkan segerak lokasi",
       "bindOnlyWithCountdown": "Pautkan akaun ({sec})",
@@ -453,16 +444,11 @@
       "featureTitle": "Ciri",
       "trackPoints": "Jejak",
       "centerOnPosition": "Di tengah",
-      "heatmap": "Peta haba",
       "configNote": "Mengaktifkan ciri ini bermaksud anda menerima <a href=\"{data}\">Senarai semak pengumpulan data</a> dan terma lain."
     },
     "roles": {
-      "title": "Tukar watak",
-      "current": "Watak semasa",
       "needsReauth": "Kebenaran semula diperlukan",
       "refresh": "Muat semula senarai watak",
-      "authorize": "Berikan kebenaran semula atau pautkan akaun lain",
-      "back": "Kembali ke tetapan",
       "empty": "Tiada watak yang disimpan.",
       "refreshFailed": "Senarai watak tidak dapat dimuat semula. Cuba lagi nanti.",
       "partialRefresh": "Sesetengah akaun tidak dapat dimuat semula. Watak yang disimpan pada akaun tersebut masih tersedia.",
@@ -565,8 +551,6 @@
     "releaseAvailable": "Versi baharu tersedia.",
     "reload": "Muat semula",
     "reloadPage": "Muat semula halaman",
-    "enable": "Dayakan",
-    "disable": "Nyahdayakan",
     "expand": "Kembangkan",
     "collapse": "Runtuhkan",
     "copied": "Pautan disalin",

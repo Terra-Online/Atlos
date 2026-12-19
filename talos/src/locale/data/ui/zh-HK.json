@@ -16,7 +16,6 @@
     "mainMap": "主圖",
     "layerPreview": "分層示範",
     "satellite": "衛星模式",
-    "layerSelect": "圖層選擇",
     "locationTracking": "啟用位置同步"
   },
   "trigger": {
@@ -145,7 +144,6 @@
   },
   "language": {
     "title": "語言",
-    "cancel": "取消",
     "current": "現時",
     "fullSupport": "完整支援的語言",
     "fullSupportHint": "網站介面及遊戲內容均已提供完整翻譯。",
@@ -211,7 +209,6 @@
   },
   "storage": {
     "title": "資料與儲存",
-    "calculating": "正在計算儲存占用…",
     "policy": "<p>我們使用 Cookie 儲存登入工作階段、使用 LocalStorage 儲存偏好設定與標記進度，並使用 CacheStorage 快取字型資源；這些儲存可加快載入並支援部分離線使用。若清除本機儲存，<span class=\"keyword\">下次存取可能需要較長時間重新載入資源</span>；停用網站儲存後，網站<span class=\"keyword\">將無法自動儲存本機偏好設定與標記進度</span>。</p><p>登入、標記貢獻和位置同步等功能會按需要向伺服器傳送相關資料；清除本機儲存不會刪除閣下的帳號或伺服器資料。</p>",
     "filtersAndMarkers": "篩選器與標記資料",
     "warning": "<p><strong>警告：</strong>清除本機儲存會遺失閣下的本機登入狀態、偏好設定與本機進度；下次存取時需重新載入資源及再次登入。</p><p>若確認，請再次點擊刪除按鈕。</p>",
@@ -286,14 +283,11 @@
     "subregionSwitch": "鼠標<span class=\"keyword\">懸浮於主區域圖標</span>可顯示可用的子區域，單擊子區域圖標會跳轉到該子區域視圖。<br>同理，您也可選擇某區域的圖層。",
     "layerMain": "點擊<span class=\"keyword\">圖層圖標</span>可隨時返回<span class=\"keyword\">主圖層（M）</span>。",
     "layerSwitch": "鼠標<span class=\"keyword\">懸浮於圖層圖標</span>可顯示當前區域的可用圖層，點擊圖層即可切換到該視圖。<br>不同的圖層可能顯示地圖的<span class=\"keyword\">不同樓層或高度</span>，幫助您探索多層次區域。",
-    "pointSelect": "單擊點位，點位進入<span class=\"keyword\">選擇狀態</span>。您將可以查看點位的信息。",
-    "pointMark": "再次單擊點位，點位將被標記為完成。",
     "detail": "您可以查看選擇點位的具體信息，包括該類型點位在<span class=\"keyword\">所有區域</span>的數量、當前<span class=\"keyword\">主區域</span>以及當前<span class=\"keyword\">子區域</span>的數量。",
     "pointIcon": "單擊點位圖標可以將其標記為完成狀態。",
     "mobile": {
       "headbar": "與地圖設定相關的開關位於<span class=\"keyword\">右上角頂欄</span>。點擊右上角圖示展開以查看更多選項。",
       "locator": "<span class=\"keyword\">位置同步</span>入口位於左上角。<br>綁定帳戶後，點擊它會先展開為膠囊按鈕，並顯示同步設定入口；展開後再次點擊主按鈕才會切換同步狀態。",
-      "regionLayerSwitch": "點擊區域圖示可切換<span class=\"keyword\">不同的箱庭地圖</span>（主區域）。<br>點擊並按住主區域圖示可顯示可用的<span class=\"keyword\">子區域和圖層</span>，選擇子區域或圖層即可跳轉到對應視圖。",
       "divider": "這是可拖動的<span class=\"keyword\">分隔線</span>。<br>您可以向左或向右拖動分隔線，調整搜尋欄與點位列表的寬度比例，以符合您的使用習慣。",
       "drawer": "從螢幕底部<span class=\"keyword\">向上拉起抽屜</span>，即可檢視與管理點位篩選器。<br>您可以在這裡選擇想要在地圖上顯示的點位類型。",
       "selectorSelect": "具體的<span class=\"keyword\">點位選擇器</span>。點擊可切換選擇狀態，被選擇的點位會出現在地圖上。<br>您可以看到在當前區域此類點位的總數，以及您已標記的數量。"
@@ -305,7 +299,6 @@
     "logintip": "點擊頭像以登入",
     "registip": "點擊頭像以註冊",
     "karma": "Karma",
-    "loading": "載入中",
     "unassigned": "待分配",
     "normal": "認證用戶",
     "guest": "遊客用戶",
@@ -400,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "正在連線位置同步…",
-      "connected": "位置同步已連線。"
+      "connecting": "正在連線位置同步…"
     },
     "binding": {
       "title": "綁定帳户",
@@ -417,7 +409,6 @@
       },
       "Step2": "在下方貼上完整回應，閱讀條款後即可綁定帳戶。",
       "changeBinding": "切換綁定",
-      "unlink": "解除綁定",
       "bindWithCountdown": "綁定並啟用位置同步（{sec}）",
       "bind": "綁定並啟用位置同步",
       "bindOnlyWithCountdown": "綁定帳戶（{sec}）",
@@ -453,16 +444,11 @@
       "featureTitle": "功能",
       "trackPoints": "追蹤點位",
       "centerOnPosition": "角色光標置中",
-      "heatmap": "熱力圖",
       "configNote": "啟用此功能代表你已接受我們的 <a href=\"{data}\">資料收集清單</a> 及其他條款。"
     },
     "roles": {
-      "title": "切換角色",
-      "current": "目前使用",
       "needsReauth": "需要重新授權",
       "refresh": "更新角色列表",
-      "authorize": "前往重新授權或綁定其他帳戶",
-      "back": "返回設定",
       "empty": "暫無已儲存的角色。",
       "refreshFailed": "暫時無法更新角色列表，請稍後再試。",
       "partialRefresh": "部分帳戶未能更新，已保留其角色列表。",
@@ -565,8 +551,6 @@
     "releaseAvailable": "新版本已發布。",
     "reload": "重新載入",
     "reloadPage": "重新載入頁面",
-    "enable": "啟用",
-    "disable": "禁用",
     "expand": "展開",
     "collapse": "收起",
     "copied": "連結已複製",

@@ -16,7 +16,6 @@
     "mainMap": "Mappa principale",
     "layerPreview": "Anteprima a livelli",
     "satellite": "Modalità satellite",
-    "layerSelect": "Selezione livello",
     "locationTracking": "Sincronizzazione posizione"
   },
   "trigger": {
@@ -145,7 +144,6 @@
   },
   "language": {
     "title": "lingua",
-    "cancel": "Annulla",
     "current": "Nunc",
     "fullSupport": "Lingue Completamente Supportate",
     "fullSupportHint": "Traduzioni complete sia per l'interfaccia che per i contenuti di gioco.",
@@ -211,7 +209,6 @@
   },
   "storage": {
     "title": "Dati e archiviazione",
-    "calculating": "Calcolo utilizzo memoria...",
     "policy": "<p>Usiamo i cookie per la tua sessione di accesso, LocalStorage per le preferenze e i progressi dei marcatori e CacheStorage per memorizzare i font nella cache. Questo velocizza il caricamento e permette un uso parziale offline. Se cancelli i dati locali, <span class=\"keyword\">la visita successiva potrebbe richiedere più tempo per ricaricare le risorse</span>; se disattivi l’archiviazione del sito, questo <span class=\"keyword\">non potrà salvare automaticamente le preferenze locali e i progressi dei marcatori</span>.</p><p>Funzioni come l’accesso, i contributi sui marcatori e la sincronizzazione della posizione inviano i dati necessari al server quando serve. Cancellare i dati locali non elimina il tuo account né i dati sul server.</p>",
     "filtersAndMarkers": "Filtri e Dati dei Marcatori",
     "warning": "<p><strong>Attenzione:</strong> Cancellando i dati locali perderai lo stato di accesso locale, le preferenze e i progressi locali. Alla visita successiva dovrai ricaricare le risorse e accedere di nuovo.</p><p>Per confermare, fai di nuovo clic sul pulsante di eliminazione.</p>",
@@ -286,14 +283,11 @@
     "subregionSwitch": "<span class=\"keyword\">Passa il mouse sull'icona della regione principale</span> per mostrare le sottoregioni disponibili; cliccando su un'icona della sottoregione passerai a quella vista della sottoregione.<br>Allo stesso modo, puoi anche selezionare un livello per una regione.",
     "layerMain": "Clicca sull'<span class=\"keyword\">icona del livello</span> per tornare al <span class=\"keyword\">livello principale (M)</span> in qualsiasi momento.",
     "layerSwitch": "<span class=\"keyword\">Passa il mouse sull'icona del livello</span> per visualizzare i livelli disponibili per la regione corrente; clicca su un livello per passare a quella vista.<br>Diversi livelli possono mostrare <span class=\"keyword\">piani o altezze diversi</span> della mappa, aiutandoti a esplorare aree a più livelli.",
-    "pointSelect": "Clicca su un marcatore per entrare nello <span class=\"keyword\">stato selezionato</span>. Potrai visualizzare le informazioni del marcatore.",
-    "pointMark": "Clicca di nuovo sul marcatore per contrassegnarlo come completato.",
     "detail": "Puoi visualizzare informazioni specifiche sul marcatore selezionato, incluso il numero di marcatori di questo tipo in <span class=\"keyword\">tutte le regioni</span>, la <span class=\"keyword\">regione principale</span> corrente e la <span class=\"keyword\">sottoregione</span> corrente.",
     "pointIcon": "Cliccare sull'icona del marcatore può contrassegnarlo come completato.",
     "mobile": {
       "headbar": "Le impostazioni della mappa sono nella <span class=\"keyword\">barra in alto a destra</span>. Tocca l'icona in alto a destra per espandere e vedere altre opzioni.",
       "locator": "<span class=\"keyword\">Sincronizzazione posizione</span> si trova in alto a sinistra.<br>Dopo il collegamento dell’account, il primo tocco espande una capsula con l’accesso alla configurazione; tocca di nuovo il pulsante principale mentre è aperta per attivare o disattivare la sincronizzazione.",
-      "regionLayerSwitch": "Tocca le icone delle regioni per passare tra <span class=\"keyword\">diverse mappe sandbox</span>. Tieni premuta un'icona di regione per mostrare <span class=\"keyword\">sottoregioni e livelli</span>, quindi scegli la vista.",
       "divider": "Questo è un <span class=\"keyword\">divisore</span> trascinabile. Trascinalo a sinistra o a destra per regolare la larghezza tra ricerca e elenco dei marker.",
       "drawer": "<span class=\"keyword\">Scorri verso l'alto dal basso</span> per aprire il cassetto e vedere i filtri dei marker.",
       "selectorSelect": "<span class=\"keyword\">Selettore di marker</span>. Tocca per attivare/disattivare; i marker selezionati appaiono sulla mappa. Puoi vedere il totale e quanti ne hai segnati nell'area attuale."
@@ -305,7 +299,6 @@
     "logintip": "Clicca sull'avatar per accedere.",
     "registip": "Clicca sull'avatar per registrarti",
     "karma": "Karma",
-    "loading": "Caricamento...",
     "unassigned": "Non assegnato",
     "normal": "Verif.",
     "guest": "Ospite",
@@ -400,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Connessione alla sincronizzazione della posizione...",
-      "connected": "Sincronizzazione della posizione connessa."
+      "connecting": "Connessione alla sincronizzazione della posizione..."
     },
     "binding": {
       "title": "Collega account",
@@ -417,7 +409,6 @@
       },
       "Step2": "Incolla la risposta completa, leggi i termini e collega l'account.",
       "changeBinding": "Cambia collegamento",
-      "unlink": "Scollega",
       "bindWithCountdown": "Collega e attiva sync ({sec})",
       "bind": "Collega e attiva sync",
       "bindOnlyWithCountdown": "Collega account ({sec})",
@@ -453,16 +444,11 @@
       "featureTitle": "Funzioni",
       "trackPoints": "Tracciamento",
       "centerOnPosition": "Resta centrato",
-      "heatmap": "Mappa di calore",
       "configNote": "Abilitando questa funzione accetti i nostri <a href=\"{data}\">Checklist raccolta dati</a> e altri termini."
     },
     "roles": {
-      "title": "Cambia personaggio",
-      "current": "Personaggio attuale",
       "needsReauth": "È richiesta una nuova autorizzazione",
       "refresh": "Aggiorna l’elenco dei personaggi",
-      "authorize": "Autorizza di nuovo o collega un altro account",
-      "back": "Torna alle impostazioni",
       "empty": "Nessun personaggio salvato.",
       "refreshFailed": "Impossibile aggiornare l’elenco dei personaggi. Riprova più tardi.",
       "partialRefresh": "Non è stato possibile aggiornare alcuni account. I loro personaggi salvati sono ancora disponibili.",
@@ -565,8 +551,6 @@
     "releaseAvailable": "È disponibile una nuova versione.",
     "reload": "Ricarica",
     "reloadPage": "Ricarica la pagina",
-    "enable": "Abilita",
-    "disable": "Disabilita",
     "expand": "Espandi",
     "collapse": "Comprimi",
     "copied": "Link copiato",

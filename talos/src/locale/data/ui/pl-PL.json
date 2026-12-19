@@ -16,7 +16,6 @@
     "mainMap": "Mapa główna",
     "layerPreview": "Podgląd warstw",
     "satellite": "Tryb satelitarny",
-    "layerSelect": "Wybór warstwy",
     "locationTracking": "Synchronizacja pozycji"
   },
   "trigger": {
@@ -145,7 +144,6 @@
   },
   "language": {
     "title": "Język",
-    "cancel": "Anuluj",
     "current": "Teraz",
     "fullSupport": "W pełni obsługiwane języki",
     "fullSupportHint": "Pełne tłumaczenia interfejsu oraz treści w grze.",
@@ -211,7 +209,6 @@
   },
   "storage": {
     "title": "Dane i przechowywanie",
-    "calculating": "Obliczanie użycia pamięci...",
     "policy": "<p>Używamy plików cookie do przechowywania sesji logowania, LocalStorage do zapisywania preferencji i postępów znaczników oraz CacheStorage do buforowania czcionek. Przyspiesza to ładowanie i pozwala częściowo korzystać ze strony offline. Jeśli wyczyścisz pamięć lokalną, <span class=\"keyword\">następna wizyta może potrwać dłużej z powodu ponownego ładowania zasobów</span>; jeśli wyłączysz przechowywanie danych witryny, strona <span class=\"keyword\">nie będzie mogła automatycznie zapisywać lokalnych preferencji i postępów znaczników</span>.</p><p>Funkcje takie jak logowanie, dodawanie danych znaczników i synchronizacja pozycji wysyłają odpowiednie dane na serwer, gdy jest to potrzebne. Wyczyszczenie pamięci lokalnej nie usuwa Twojego konta ani danych na serwerze.</p>",
     "filtersAndMarkers": "Filtry i dane znaczników",
     "warning": "<p><strong>Uwaga:</strong> Wyczyszczenie pamięci lokalnej usuwa lokalny stan logowania, preferencje i lokalne postępy. Przy następnej wizycie zasoby trzeba będzie załadować ponownie, a Ty będziesz musiał zalogować się jeszcze raz.</p><p>Aby potwierdzić, kliknij ponownie przycisk usuwania.</p>",
@@ -286,14 +283,11 @@
     "subregionSwitch": "<span class=\"keyword\">Najedź курсorem na ikonę głównego regionu</span>, aby wyświetlić dostępne podregiony; kliknięcie ikony podregionu przeniesie widok do tego podregionu.<br>Podobnie możesz także wybrać warstwę dla regionu.",
     "layerMain": "Kliknij <span class=\"keyword\">ikonę warstwy</span>, aby w dowolnym momencie wrócić do <span class=\"keyword\">warstwy głównej (M)</span>.",
     "layerSwitch": "<span class=\"keyword\">Najedź na ikonę warstwy</span>, aby wyświetlić dostępne warstwy dla bieżącego regionu; kliknij warstwę, aby przełączyć widok.<br>Różne warstwy mogą pokazywać <span class=\"keyword\">różne poziomy lub wysokości</span> mapy, co ułatwia eksplorację wielopoziomowych obszarów.",
-    "pointSelect": "Kliknij znacznik, aby przejść do <span class=\"keyword\">stanu wybrania</span>. Będziesz mógł zobaczyć informacje o znaczniku.",
-    "pointMark": "Kliknij znacznik ponownie, aby oznaczyć go jako ukończony.",
     "detail": "Możesz wyświetlić szczegółowe informacje o wybranym znaczniku, w tym liczbę znaczników tego typu we <span class=\"keyword\">wszystkich regionach</span>, w bieżącym <span class=\"keyword\">głównym regionie</span> oraz w bieżącym <span class=\"keyword\">podregionie</span>.",
     "pointIcon": "Kliknięcie ikony znacznika oznacza go jako ukończony.",
     "mobile": {
       "headbar": "Ustawienia mapy są w <span class=\"keyword\">prawym górnym pasku</span>. Stuknij ikonę w prawym górnym rogu, aby rozwinąć i zobaczyć więcej opcji.",
       "locator": "<span class=\"keyword\">Synchronizacja pozycji</span> znajduje się w lewym górnym rogu.<br>Po powiązaniu konta pierwsze stuknięcie rozwija kapsułę ze skrótem do konfiguracji; stuknij główny przycisk ponownie, gdy jest rozwinięta, aby przełączyć synchronizację.",
-      "regionLayerSwitch": "Stuknij ikony regionów, aby przełączać się między <span class=\"keyword\">różnymi mapami sandbox</span>. Przytrzymaj ikonę regionu, aby pokazać <span class=\"keyword\">podregiony i warstwy</span>, a następnie wybierz widok.",
       "divider": "To jest <span class=\"keyword\">separator</span>, który można przeciągać. Przeciągnij w lewo/prawo, aby dopasować szerokość między wyszukiwaniem a listą znaczników.",
       "drawer": "<span class=\"keyword\">Przesuń palcem w górę od dołu</span>, aby otworzyć szufladę i zobaczyć filtry znaczników.",
       "selectorSelect": "<span class=\"keyword\">Selektor znaczników</span>. Stuknij, aby przełączać; wybrane znaczniki pojawią się na mapie. Widzisz łączną liczbę i ile oznaczyłeś w bieżącym obszarze."
@@ -305,7 +299,6 @@
     "logintip": "Kliknij avatar – logowanie.",
     "registip": "Kliknij avatar – rejestracja.",
     "karma": "Karma",
-    "loading": "Ładowanie...",
     "unassigned": "Nie przypisany",
     "normal": "Zwykły",
     "guest": "Gość",
@@ -400,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Łączenie z synchronizacją lokalizacji...",
-      "connected": "Synchronizacja lokalizacji połączona."
+      "connecting": "Łączenie z synchronizacją lokalizacji..."
     },
     "binding": {
       "title": "Powiąż konto",
@@ -417,7 +409,6 @@
       },
       "Step2": "Wklej pełną odpowiedź, przeczytaj warunki i powiąż konto.",
       "changeBinding": "Zmień powiązanie",
-      "unlink": "Odłącz",
       "bindWithCountdown": "Powiąż i włącz synchronizację ({sec})",
       "bind": "Powiąż i włącz synchronizację",
       "bindOnlyWithCountdown": "Połącz konto ({sec})",
@@ -453,16 +444,11 @@
       "featureTitle": "Funkcje",
       "trackPoints": "Śledzenie",
       "centerOnPosition": "Wyśrodkuj gracza",
-      "heatmap": "Mapa cieplna",
       "configNote": "Włączenie tej funkcji oznacza akceptację <a href=\"{data}\">Lista zbierania danych</a> oraz innych warunków."
     },
     "roles": {
-      "title": "Zmień postać",
-      "current": "Obecna postać",
       "needsReauth": "Wymagana ponowna autoryzacja",
       "refresh": "Odśwież listę postaci",
-      "authorize": "Autoryzuj ponownie lub połącz inne konto",
-      "back": "Wróć do ustawień",
       "empty": "Brak zapisanych postaci.",
       "refreshFailed": "Nie udało się odświeżyć listy postaci. Spróbuj ponownie później.",
       "partialRefresh": "Nie udało się odświeżyć niektórych kont. Zapisane na nich postacie są nadal dostępne.",
@@ -565,8 +551,6 @@
     "releaseAvailable": "Dostępna jest nowa wersja.",
     "reload": "Odśwież",
     "reloadPage": "Odśwież stronę",
-    "enable": "Włącz",
-    "disable": "Wyłącz",
     "expand": "Rozwiń",
     "collapse": "Zwiń",
     "copied": "Link skopiowany",
