@@ -15,14 +15,14 @@ import {
 } from './world-cdn.mjs';
 
 const MiB = 1024 ** 2;
-test('the default range layout stays below decimal 100 MB without dropping the tail', () => {
-    const lengths = rangeParts(1_410_029_826);
-    assert.equal(lengths.length, 15);
-    assert.ok(lengths.every((n) => n > 0 && n < 100_000_000));
-    assert.equal(
-        lengths.reduce((a, b) => a + b),
-        1_410_029_826,
-    );
+test('the default range layout cuts at 192 MiB and never emits an empty tail', () => {
+    const limit = 192 * MiB;
+    assert.deepEqual(rangeParts(limit - 1), [limit - 1]);
+    assert.deepEqual(rangeParts(2 * limit), [limit, limit]);
+    assert.deepEqual(rangeParts(1_410_029_826), [
+        ...Array(7).fill(limit),
+        743_682,
+    ]);
 });
 test('member boundaries preserve coverage and bound every Free-tier part', () => {
     assert.deepEqual(

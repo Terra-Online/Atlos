@@ -239,8 +239,9 @@ node --test scripts/world-cdn.test.mjs .cache/noclip/apps/noclip/viewer/src/pack
 node scripts/verify-world-edge.mjs
 ```
 
-The default Range profile uses 95 MiB shards to fit a 100 MB upload budget.
-For direct R2 writes, `--target-kib 262144` allows 256 MiB shards. The
+The default Range profile caps each shard at 192 MiB (201,326,592 bytes)
+for direct R2 uploads. For a smaller proxy upload budget, use
+`--target-kib 97280` for 95 MiB shards. The
 [Free proxy upload and cache limits](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)
 are independent. A [small range](https://developers.cloudflare.com/cache/reference/range-requests/)
 still needs a cacheable complete object. Use `--mode parts` only to compare

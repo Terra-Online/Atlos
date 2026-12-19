@@ -19,7 +19,7 @@ const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
 const load = createRequire(new URL('package.json', packer));
 const sha = (data) => hash('sha256', data);
 const MiB = 1024 * 1024;
-const defaultRange = 95 * MiB;
+const defaultRange = 192 * MiB;
 const maxPart = 4 * MiB;
 const control = 'public, max-age=31536000, immutable, no-transform';
 const binary = 'application/octet-stream';
@@ -65,8 +65,6 @@ export function partition(size, starts, target = 16 * 1024) {
     return lengths;
 }
 
-// 95 MiB fits a decimal 100 MB proxy upload. Direct R2 writes can opt
-// into larger shards without changing the viewer's addressing contract.
 export function rangeParts(size, target = defaultRange) {
     if (
         !Number.isSafeInteger(size) ||
