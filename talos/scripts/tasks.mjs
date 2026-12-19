@@ -259,7 +259,10 @@ const targetNames = (options) =>
 const targetEnv = (options, target) => ({
     BUILD_TARGET: targets[target],
     DEPLOY_CHANNEL: options.channel,
-    VITE_AUTH_BASE: `https://api.opendfieldmap.${target === 'cn' ? 'cn' : 'org'}`,
+    VITE_AUTH_BASE:
+        target === 'org' && options.channel === 'beta'
+            ? 'https://oem-backend-uatenv.cirisus.workers.dev'
+            : `https://api.opendfieldmap.${target === 'cn' ? 'cn' : 'org'}`,
     SEO_SKIP_OG_UPLOAD: options.skipOg ? '1' : '0',
 });
 
@@ -373,7 +376,9 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
             NODE_ENV: 'production',
             BUILD_OUT_DIR: dir,
             ATLOS_SITE_FONT_OWNER: work && name !== 'main' ? 'main' : '',
-            ...(name === 'user-hub' && runner.env.VITE_AUTH_BASE
+            ...(name === 'user-hub' &&
+            runner.env.VITE_AUTH_BASE &&
+            !(target === 'org' && options.channel === 'beta')
                 ? { VITE_AUTH_BASE: runner.env.VITE_AUTH_BASE }
                 : {}),
         };
