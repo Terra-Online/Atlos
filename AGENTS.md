@@ -2,13 +2,6 @@
 
 This file defines the repository's working rules and code review standards for feature development, bug fixes, refactoring, and reviews. Before starting, read any additional instructions in the relevant directories and follow the user's explicit requirements for the current task.
 
-## UAT handoff for `uat/test-environment-20261219`
-
-Continue with the [full-asset UAT checklist](talos/UAT.md). Use the matching
-private Atlos-assets revision, preserve both committed coverage snapshots,
-and run the ORG Beta build and offline preflight before testing progress sync.
-Keep this handoff and the UAT authentication override on the test branch.
-
 ## Working Principles and Scope
 
 Understand the existing implementation before changing it. Inspect relevant entry points, callers, configuration, and working tree status. Establish the task's goal, the behavior that must be preserved, and the permitted scope of change. Prefer `rg` for finding files and searching code; do not infer the entire implementation from filenames or isolated snippets.
