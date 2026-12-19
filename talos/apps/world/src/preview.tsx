@@ -39,7 +39,7 @@ import { TargetMarker } from './target-marker.tsx';
 import { readView, writeView, displayOptions } from './view-storage';
 // beta.png is the build-time rasterization of Downloads/beta.svg. WebGPU's
 // image upload path is more reliable with PNG on Edge than embedded SVG data.
-import betaUrl from './assets/downloads/beta.png?url';
+import betaUrl from './assets/downloads/beta-watermark.png?url';
 import { createBetaWatermark } from './beta-watermark';
 
 const NearestRoute = import.meta.env.DEV
