@@ -41,17 +41,22 @@ function releaseFixture(t: TestContext) {
     const writeIndex = (regions: Record<string, string>) => writeFileSync(regionIndex, JSON.stringify({ version: 2, regions }));
     mkdirSync(join(assets, 'textures/region02'), { recursive: true });
     mkdirSync(runtime);
-    for (const file of ['atlos-valley.json', 'atlos-meshes.json', 'scene.json', catalog.binary,
+    const binary = 'region02-0123456789ab.bin';
+    for (const file of ['index.json', 'materials.json', 'scene.json']) writeFileSync(join(assets, file), '{}');
+    writeFileSync(join(assets, 'atlos-valley.json'), 'null');
+    writeFileSync(join(assets, 'atlos-wuling.json'), JSON.stringify({ binary }));
+    for (const file of [binary, catalog.binary,
         `textures/${linesTexture}`, 'textures/dots.webp', 'textures/extra.webp']) {
         writeFileSync(join(assets, file), '');
     }
     for (const file of ['interact.js', 'fxaa.js', 'loader.js', 'materials.js', 'shaders.js']) {
         writeFileSync(join(runtime, file), '');
     }
+    writeFileSync(join(runtime, 'loader.js'), 'export const packedCatalogVersion = 1;');
     writeCatalog();
     writeIndex({ DJ_1: 'base01_lv001' });
     return {
-        assets, regionIndex, catalog, catalogPath, writeCatalog, writeIndex,
+        assets, runtime, regionIndex, catalog, catalogPath, writeCatalog, writeIndex,
         config: () => dialConfig({ building: true, sourceOnly: false, assetsHost: 'https://cdn.example' },
             { assets, runtime, regionIndex }),
     };
@@ -64,6 +69,25 @@ test('dialConfig validates the Dijiang assets required by the region index', asy
         assert.equal(ready, true);
         assert.match(version!, /^[a-f0-9]{16}$/);
         assert.equal(assetBase, `https://cdn.example/layer/dial/${version}/assets/`);
+    });
+
+    await t.test('requires an upgraded loader instead of silently publishing the old layout', (t) => {
+        const { runtime, config } = releaseFixture(t);
+        writeFileSync(join(runtime, 'loader.js'), 'export function loadAssets() {}');
+        assert.throws(config, /Outdated Diorama loader.*dial:prepare/);
+    });
+
+    await t.test('only includes the panel mesh for a non-VFS Wuling export', (t) => {
+        const { assets, config } = releaseFixture(t);
+        const binary = 'meshes-0123456789ab.bin';
+        writeFileSync(join(assets, 'atlos-meshes.json'), JSON.stringify({ binary }));
+        writeFileSync(join(assets, binary), 'model');
+        const native = config();
+        assert.ok(!native.files.includes(binary));
+        writeFileSync(join(assets, binary), 'changed');
+        assert.equal(config().version, native.version);
+        writeFileSync(join(assets, 'atlos-wuling.json'), 'null');
+        assert.ok(config().files.includes(binary));
     });
 
     await t.test('allows releases without Dijiang in the index', (t) => {

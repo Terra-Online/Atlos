@@ -9,6 +9,7 @@ import {
 } from '../../scripts/release-channel.js';
 import { resourceConfig } from '../../scripts/release-artifact.mjs';
 import { regionCatalog, regionManifests } from './scripts/release/asset-version.mjs';
+import { mapDefines } from '../../scripts/lib/map-assets.mjs';
 import { dialAssets, dialConfig } from './scripts/release/dial-release.mjs';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type UserConfig } from 'vite';
@@ -28,7 +29,7 @@ import type { WorldRegion } from './src/model/world';
 const talos = resolve(import.meta.dirname, '../..');
 
 // Keep the release asset set tied to the index and all reachable portals.
-function releaseRegions(directory: string): string[] {
+function releaseRegions(directory: string, data: ReturnType<typeof regionManifests>): string[] {
     const validCount = (count: number) => Number.isSafeInteger(count) && count >= 0 && count % 3 === 0;
     function matchesGeometry(bytes: Buffer, parts: GeometrySize[]): boolean {
         let offset = 0;
@@ -45,7 +46,7 @@ function releaseRegions(directory: string): string[] {
         return offset === bytes.length;
     }
 
-    const { files: metadata, manifests, world } = regionManifests(directory) as {
+    const { files: metadata, manifests, world } = data as {
         files: string[];
         manifests: Map<string, TerrainSource & LandmarkSource>;
         world: { binary: string; regions: WorldRegion[] };
@@ -106,10 +107,9 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
         ? 'Diorama preview of Arknights: Endfield on Open Endfield Map.'
         : '终末地地图集的箱庭预览，查看《明日方舟：终末地》的分层场景。';
     const sourceOnly = process.env.ATLOS_SOURCE_ONLY === '1';
-    const regions =
-        building && !sourceOnly
-            ? releaseRegions(resolve(import.meta.dirname, 'public/regions'))
-            : [];
+    const directory = resolve(import.meta.dirname, 'public/regions');
+    const metadata = building && !sourceOnly ? regionManifests(directory) : undefined;
+    const regions = metadata ? releaseRegions(directory, metadata) : [];
     const assetsHost = building
         ? (
               await resourceConfig(
@@ -120,10 +120,10 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
               )
           ).assetsHost
         : '';
-    const catalog = regions.length ? regionCatalog(assetsHost) : undefined;
+    const catalog = metadata ? regionCatalog(assetsHost, directory, metadata) : undefined;
     const dial = dialConfig({ building, sourceOnly, assetsHost, devBase: '/dial/assets/' });
     if (building && !sourceOnly && !dial.ready)
-        throw new Error('Layers Diorama files are missing. Run pnpm --filter @atlos/layers dial:prepare.');
+        throw new Error('Layers Diorama files are missing. Run pnpm assets install in Atlos-assets.');
     // CN serves the Layers bundles from OSS. CSS assets must carry the same
     // release prefix as their stylesheet after a browser resolves its URL.
     const base = org ? '/layer/' : joinCdnPath(assetsHost, 'layer') + '/';
@@ -165,6 +165,14 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                     },
                 },
             }),
+            dial.catalogs && {
+                name: 'layers-dial-catalogs',
+                generateBundle() {
+                    for (const [name, source] of Object.entries(dial.catalogs ?? {})) {
+                        this.emitFile({ type: 'asset', fileName: `dial/${dial.version}/assets/${name}`, source });
+                    }
+                },
+            },
             fontShardsPlugin(),
             react(),
             svgr({ esbuildOptions: { sourcemap: false } }),
@@ -174,7 +182,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                           targets: [
                               { src: regions.filter((file) => file.endsWith('.json')), dest: `regions/${catalog.version}` },
                               { src: regions.filter((file) => file.endsWith('.bin')), dest: 'regions' },
-                              { src: dialAssets, dest: `dial/${dial.version}` },
+                              { src: dial.files.map((file: string) => resolve(dialAssets, file)), dest: `dial/${dial.version}/assets` },
                           ],
                       }),
                   ]
@@ -225,7 +233,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                     : '',
             ),
             __APP_VERSION__: JSON.stringify(''),
-            __SEARCH_DOC_VERSIONS__: '{}',
+            ...await mapDefines(talos, building, catalog),
         },
         envDir: talos,
         server: {

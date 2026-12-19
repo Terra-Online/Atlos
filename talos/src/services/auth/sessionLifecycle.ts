@@ -2,6 +2,9 @@ import { useAuthStore } from '@/store/auth';
 import { fetchSessionUser } from './client';
 import type { SessionUser } from './types';
 import { SESSION_REVALIDATE_EVENT } from './sessionEvents';
+import { isSessionRefreshPaused, setAnonymousVersion, setSessionValidating } from './sessionReadiness';
+
+export { pauseSessionRefresh } from './sessionReadiness';
 
 const SESSION_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const SESSION_RETRY_INTERVAL_MS = 60 * 1000;
@@ -10,15 +13,6 @@ let inFlight: { version: number; promise: Promise<SessionUser | null> } | null =
 let lastAttemptAt = Number.NEGATIVE_INFINITY;
 let lastAttemptSucceeded = false;
 let revalidationRequested = false;
-let paused = 0;
-
-export const pauseSessionRefresh = (): (() => void) => {
-    paused += 1;
-    let resumed = false;
-    return () => {
-        if (!resumed) { paused -= 1; resumed = true; }
-    };
-};
 
 export const refreshSessionUser = (expectedEmail?: string): Promise<SessionUser | null> => {
     const version = expectedEmail
@@ -33,25 +27,31 @@ export const refreshSessionUser = (expectedEmail?: string): Promise<SessionUser 
             if (state.sessionVersion !== version) return state.sessionUser;
             if (expectedEmail) state.setSessionUser(user);
             else state.updateSessionUser(user);
+            setAnonymousVersion(!expectedEmail && !user ? version + 1 : undefined);
             lastAttemptSucceeded = true;
             revalidationRequested = false;
             return user;
         })
         .catch((error: unknown) => {
             if (useAuthStore.getState().sessionVersion === version) {
+                setAnonymousVersion();
                 lastAttemptSucceeded = false;
             }
             throw error;
         })
         .finally(() => {
-            if (inFlight?.promise === promise) inFlight = null;
+            if (inFlight?.promise === promise) {
+                inFlight = null;
+                setSessionValidating(false);
+            }
         });
     inFlight = { version, promise };
+    setSessionValidating(true);
     return promise;
 };
 
 export const revalidateSession = (): void => {
-    if (paused > 0) return;
+    if (isSessionRefreshPaused()) return;
     if (typeof document === 'undefined' || document.visibilityState === 'hidden') return;
     if (lastAttemptSucceeded && !useAuthStore.getState().sessionUser) return;
     const minIntervalMs = lastAttemptSucceeded && !revalidationRequested

@@ -1,25 +1,16 @@
 import fs from 'fs-extra';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-
-const TILE_FILE_RE = /^(-?\d+)_(-?\d+)(_[a-z0-9]+)?\.webp$/i;
-
-const parseTile = (file) => {
-  const parts = file.split('/');
-  const [region, mode] = parts;
-  const themed = parts.length === 4 && (mode === 'light' || mode === 'night');
-  if (!themed && parts.length !== 3) return;
-  const zoom = parts.at(-2);
-  const match = parts.at(-1).match(TILE_FILE_RE);
-  if (!/^\d+$/.test(zoom) || !match || (themed && match[3])) return;
-  return { region, zoom, layer: themed ? mode : match[3] ?? '', x: Number(match[1]), y: Number(match[2]) };
-};
+import { parseTile, tileBlock } from '../src/data/map/tilePath.js';
 
 const normalizePath = (input) => input.replace(/\\/g, '/');
+
+export const isExcludedClipDir = (name) => name.toLowerCase() === 'jinlong';
 
 const walkFiles = async (dir, baseDir, collector) => {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
+    if (entry.name === '.DS_Store') continue;
     const fullPath = path.resolve(dir, entry.name);
     if (entry.isDirectory()) {
       await walkFiles(fullPath, baseDir, collector);
@@ -37,8 +28,8 @@ export const collectClipFiles = async (clipsDir) => {
     .sort((a, b) => a.localeCompare(b));
 };
 
-/** Use the tile keys and bytes that the build publishes for each source and region. */
-export const collectTileVersions = async (publicDir, isExcludedRegion) => {
+/** Hash paths and bytes so additions, removals and same-size repairs all change the block. */
+export const collectTileHashes = async (publicDir, isExcludedRegion) => {
   const versions = {};
   for (const source of ['clips', 'satellite']) {
     const directory = path.join(publicDir, source);
@@ -46,24 +37,55 @@ export const collectTileVersions = async (publicDir, isExcludedRegion) => {
     const hashes = new Map();
     const tiles = (await collectClipFiles(directory)).sort().flatMap((file) => {
       const tile = parseTile(file);
-      return tile && !isExcludedRegion(tile.region) ? [{ file, region: tile.region }] : [];
+      return tile && !isExcludedRegion(tile.region) ? [{ file, region: tile.region, block: tileBlock(tile) }] : [];
     });
-    // Read in parallel, but fold the digests in filename order to keep existing revisions.
+    // Parallel reads must not make the revision depend on completion order.
     for (let start = 0; start < tiles.length; start += 64) {
-      const digests = await Promise.all(tiles.slice(start, start + 64).map(async ({ file, region }) => ({
-        file, region, digest: createHash('sha256').update(await fs.readFile(path.join(directory, file))).digest(),
+      const digests = await Promise.all(tiles.slice(start, start + 64).map(async ({ file, region, block }) => ({
+        file, region, block, digest: createHash('sha256').update(await fs.readFile(path.join(directory, file))).digest(),
       })));
-      for (const { file, region, digest } of digests) {
-        if (!hashes.has(region)) hashes.set(region, createHash('sha256'));
-        hashes.get(region).update(`${file}\0`).update(digest);
+      for (const { file, region, block, digest } of digests) {
+        for (const key of [region, block]) {
+          if (!hashes.has(key)) hashes.set(key, createHash('sha256'));
+          hashes.get(key).update(`${file}\0`).update(digest);
+        }
       }
     }
     versions[source] = Object.fromEntries(
-      [...hashes].map(([region, hash]) => [region, hash.digest().subarray(0, 8).toString('base64url')]),
+      [...hashes].map(([block, hash]) => [block, hash.digest().subarray(0, 8).toString('base64url')]),
     );
   }
   return versions;
 };
+
+// A frozen build-only reference preserves already published region URLs.
+// Large redraws and entirely new regions use the current region digest instead
+// of sending a growing override map. Neither case depends on release history.
+export function tileRevisions(current, baseline) {
+  const revisions = {};
+  for (const [source, hashes] of Object.entries(current)) {
+    const base = baseline[source] ?? {};
+    const output = revisions[source] = {};
+    const changes = new Map();
+    for (const [key, digest] of Object.entries(hashes)) {
+      const slash = key.indexOf('/');
+      if (slash < 0) {
+        output[key] = digest;
+      } else if (base[key] !== digest) {
+        const region = key.slice(0, slash);
+        if (!changes.has(region)) changes.set(region, []);
+        changes.get(region).push(key);
+      }
+    }
+    for (const region of Object.keys(output)) {
+      const keys = changes.get(region) ?? [];
+      if (!base[region] || keys.length > 64) continue;
+      output[region] = base[region];
+      for (const key of keys) output[key] = hashes[key];
+    }
+  }
+  return revisions;
+}
 
 const toRanges = (values) => {
   if (values.length === 0) return [];
@@ -173,13 +195,13 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips' } = 
   await fs.emptyDir(indexDir);
   await fs.ensureDir(coverageDir);
 
+  // Keep the timestamp in the build result only: both publishers skip identical index bytes.
   const generatedAt = new Date().toISOString();
   const coverageFiles = [];
 
   for (const region of regions) {
     const payload = {
       version: 1,
-      generatedAt,
       region,
       zooms: compressRegionCoverage(regionCoverageRaw[region]),
     };
@@ -193,7 +215,6 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips' } = 
   const manifestPath = path.resolve(clipsDir, manifestRelativePath);
   const manifest = {
     version: 1,
-    generatedAt,
     clipFileCount: clipFiles.length,
     regions,
     tileFiles: clipFiles,

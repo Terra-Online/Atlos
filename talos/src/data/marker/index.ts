@@ -96,24 +96,25 @@ const loadPromiseMap: Record<string, Promise<IMarkerData[]>> = {};
  */
 export const SUBREGION_MARKS_MAP = loadedSubregionMarksMap;
 
+export const SUBREGION_TYPE_COUNT_MAP: Record<string, Record<string, number>> = markerStats.subregion;
+
+function totalCounts(subregions: string[]) {
+    const totals: Record<string, number> = {};
+    for (const id of subregions) {
+        for (const [type, count] of Object.entries(SUBREGION_TYPE_COUNT_MAP[id] ?? {}))
+            totals[type] = (totals[type] ?? 0) + count;
+    }
+    return totals;
+}
+
+export const REGION_TYPE_COUNT_MAP = Object.fromEntries(Object.entries(REGION_DICT)
+    .map(([region, config]) => [region, totalCounts(config.subregions)]));
+export const WORLD_TYPE_COUNT_MAP = totalCounts(Object.keys(SUBREGION_TYPE_COUNT_MAP));
+
 /** The catalog is a superset; user-facing types must have exported points. */
 export const MARKER_TYPE_DICT: Record<string, IMarkerType> = Object.fromEntries(
-    Object.entries(markerTypeDict).filter(([key]) => (markerStats.world as Record<string, number>)[key] > 0),
+    Object.entries(markerTypeDict).filter(([key]) => WORLD_TYPE_COUNT_MAP[key] > 0),
 );
-
-/**
- * 预计算每个子区域中各类型的数量。
- * 格式: { subregId: { type: count } }
- */
-export const SUBREGION_TYPE_COUNT_MAP = markerStats.subregion as Record<string, Record<string, number>>;
-
-/**
- * 预计算每个大区域中各类型的数量。
- * 格式: { regionKey: { type: count } }
- */
-export const REGION_TYPE_COUNT_MAP = markerStats.region as Record<string, Record<string, number>>;
-
-export const WORLD_TYPE_COUNT_MAP = markerStats.world as Record<string, number>;
 
 export const loadSubregionMarkers = async (subregionId: string): Promise<IMarkerData[]> => {
     if (loadedSubregionMarksMap[subregionId]) {

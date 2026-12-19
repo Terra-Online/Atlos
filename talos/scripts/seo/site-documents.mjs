@@ -37,6 +37,6 @@ ${intel}${regionLinks}
 - ${siteUrl}/me/ is the user center. It is marked noindex.
 - ${siteUrl}/satellite/ is another view of the same map. It is marked noindex.
 - Point share links are marked noindex. They are not listed here.
-${regions.length ? '- Region and subregion share links are omitted. Subregion share cards canonicalize to their region page.\n' : ''}
+${regions.length ? '- Parameterized share links are omitted. Use the listed map pages for indexing.\n' : ''}
 `;
 }

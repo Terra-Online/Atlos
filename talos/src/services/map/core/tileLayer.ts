@@ -38,7 +38,8 @@ class SatelliteLayer extends SmoothTileLayer {
         };
         const stopTheme = subscribeTheme(refresh);
         const stopPrefs = useUiPrefsStore.subscribe((state, previous) => {
-            if (state.prefsSatelliteTheme !== previous.prefsSatelliteTheme) refresh();
+            if (state.prefsSatelliteTheme !== previous.prefsSatelliteTheme ||
+                state.satelliteOverride !== previous.satelliteOverride) refresh();
         });
         this.unsubscribe = () => { stopTheme(); stopPrefs(); };
         return super.onAdd(map);

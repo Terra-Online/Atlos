@@ -42,7 +42,7 @@ for (const source of ['clips', 'satellite']) {
   });
   if (checkOnly || current === serialized) {
     if (current !== serialized) {
-      throw new Error(`${source} coverage snapshot is stale. Run pnpm data tile-coverage.`);
+      throw new Error(`${source} coverage differs from the committed map. Sync Atlos-assets or run pnpm data tile-coverage for an intentional map update.`);
     }
     console.log(`[tile-coverage] ${source} snapshot is current (${files.length} files scanned).`);
   } else {

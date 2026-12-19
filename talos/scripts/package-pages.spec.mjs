@@ -136,6 +136,21 @@ test('packages the region catalog already attached to the site artifact', async 
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(output, 'region-cards.json'), 'utf8')), catalog);
 });
 
+test('retains subregion pages and rejects a missing destination before replacing Pages output', async (t) => {
+    const { source, output, run } = await fixture(t);
+    const regions = [{ code: 'WL', name: 'Wuling', subregions: [{ id: 'OD', name: 'Old Dam' }] }];
+    const catalog = { channel: 'prod', catalogs: { en: regions, zh: regions }, regionPages: ['WL', 'WL/OD'] };
+    await fs.writeFile(path.join(source, 'region-cards.json'), JSON.stringify(catalog));
+    for (const code of catalog.regionPages) {
+        await fs.mkdir(path.join(source, 'r', code), { recursive: true });
+        await fs.writeFile(path.join(source, 'r', code, 'index.html'), code);
+    }
+    await run();
+    await fs.rm(path.join(source, 'r/WL/OD/index.html'));
+    await assert.rejects(run(), /\/r\/WL\/OD\//);
+    assert.equal(await fs.readFile(path.join(output, 'r/WL/OD/index.html'), 'utf8'), 'WL/OD');
+});
+
 test('copies indexable region pages and refuses a sitemap that names a missing one', async (t) => {
     const { source, output, run } = await fixture(t);
     for (const code of ['VL', 'WL', 'DJ', 'ES']) {
@@ -159,4 +174,14 @@ test('rejects a missing satellite entry before replacing an existing package', a
     await fs.writeFile(path.join(output, 'keep.txt'), 'previous package');
     await assert.rejects(run(), /satellite/);
     assert.equal(await fs.readFile(path.join(output, 'keep.txt'), 'utf8'), 'previous package');
+});
+
+test('recursive Pages app copies do not publish Finder metadata', async (t) => {
+    const { source, output, run } = await fixture(t, { intel: true });
+    const files = ['.DS_Store', 'intel/assets/.DS_Store', 'me/.DS_Store', 'layer/regions/.DS_Store'];
+    for (const file of files) await fs.writeFile(path.join(source, file), 'finder');
+    await run();
+    assert.ok((await fs.readdir(output, { recursive: true })).every((entry) => path.basename(entry) !== '.DS_Store'));
+    for (const file of files) assert.equal(await fs.readFile(path.join(source, file), 'utf8'), 'finder');
+    for (const dir of ['intel', 'me', 'layer']) await fs.access(path.join(output, dir, 'assets/main.js'));
 });

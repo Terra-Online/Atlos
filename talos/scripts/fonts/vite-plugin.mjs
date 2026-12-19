@@ -74,7 +74,7 @@ export const readFonts = async (project = root) => {
     const indexBytes = await fs.readFile(path.join(directory, 'index.json')).catch((error) => {
         if (error.code !== 'ENOENT') throw error;
         throw new Error(
-            'Font shards are missing. Run pnpm data fonts (requires fonts_original).',
+            'Font shards are missing. Run pnpm assets install in Atlos-assets or regenerate with pnpm data fonts.',
         );
     });
     const index = JSON.parse(indexBytes);
@@ -166,7 +166,7 @@ export const fontShardsPlugin = (app = 'main') => {
     let fonts;
     let base;
     let building;
-    let sharedBinaries = false;
+    let sharedCatalog = false;
     let scriptBase;
     let metadata = { manifests: {}, requirements: {}, shellFiles: {} };
     const preloadEntry = '/@atlos-font-preload';
@@ -178,7 +178,7 @@ export const fontShardsPlugin = (app = 'main') => {
             scriptBase = config.base;
             // A sibling's public directory may overlap generated shards. Keep
             // Vite's overwrite order if it contains its own shard tree.
-            sharedBinaries = building && process.env.ATLOS_SITE_FONT_OWNER === 'main' &&
+            sharedCatalog = building && process.env.ATLOS_SITE_FONT_OWNER === 'main' &&
                 Boolean(process.env.BUILD_OUT_DIR) && path.resolve(config.root) !== path.resolve(root) &&
                 !(config.publicDir && config.build.copyPublicDir && existsSync(path.join(config.publicDir, shardPath)));
         },
@@ -328,10 +328,9 @@ export const fontShardsPlugin = (app = 'main') => {
             });
         },
         async generateBundle() {
-            if (!fonts) return;
-            // In a staged full build the main app verifies and emits the entire
-            // catalog. Each sibling only publishes its local manifest copies.
-            const files = [...fonts.files].filter((file) => !sharedBinaries || !file.endsWith('.woff2'));
+            // Only separate app builds need private copies for baseline checks.
+            if (!fonts || sharedCatalog) return;
+            const files = [...fonts.files];
             for (let i = 0; i < files.length; i += 32) {
                 const batch = files.slice(i, i + 32);
                 const bytes = await Promise.all(batch.map((file) => readVerifiedFile(fonts.directory, file)));

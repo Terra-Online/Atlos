@@ -53,16 +53,14 @@ export class MarkerMotion {
   readonly border = new Motion(0);
   readonly background = new Motion(0);
   readonly arrow = new Motion(0);
-  readonly shift = new Motion(0);
   readonly invert = new Motion(0);
   readonly grayscale = new Motion(0);
-  readonly subScale = new Motion(1);
   readonly hoverDecoration = new Motion(0);
   readonly selectedDecoration = new Motion(0);
   readonly hoverScale = new Motion(1.2);
   readonly selectedScale = new Motion(1.2);
   private channels: Motion[] = [this.alpha, this.imageAlpha, this.subAlpha, this.ringAlpha, this.ringOffset,
-    this.border, this.background, this.arrow, this.shift, this.invert, this.grayscale, this.subScale,
+    this.border, this.background, this.arrow, this.invert, this.grayscale,
     this.hoverDecoration, this.selectedDecoration, this.hoverScale, this.selectedScale];
   pulseStart = 0;
   fadeStart = 0;
@@ -99,13 +97,11 @@ export class MarkerMotion {
     this.invert.to(+next.selected, now, noFrame && duration ? 300 : 0, curves.standard);
     this.grayscale.to(+(next.offLayer && !(noFrame && next.selected)), now, noFrame && duration ? 300 : 0,
       next.selected ? curves.standard : curves.moderato);
-    this.shift.to(next.hover ? cluster ? -2.5 : -5 : 0, now, next.hover ? 350 : 300, curves.moderato);
     const ringDuration = next.selected ? 125 : next.hover ? 250 : 350;
     this.ringAlpha.to(next.selected ? 1 : next.hover ? cluster ? 0.6 : 0.4 : 0, now, previous ? ringDuration : 0,
       next.selected ? curves.adagio : next.hover ? curves.easeIn : curves.presto);
     this.ringOffset.to(next.selected ? 6 : next.hover ? cluster ? 10 : 8 : 12, now, previous ? ringDuration : 0,
       next.selected ? curves.adagio : next.hover ? curves.easeIn : curves.presto);
-    this.subScale.to(next.hover ? 1.05 : 1, now, 350);
     this.hoverDecoration.to(+(next.hover && !next.selected), now, next.hover || next.selected ? 350 : 500);
     this.selectedDecoration.to(+next.selected, now, 350);
     this.hoverScale.to(next.hover || next.selected ? 1 : 1.2, now, next.hover || next.selected ? 350 : 500);

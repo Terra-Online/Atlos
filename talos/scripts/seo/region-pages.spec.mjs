@@ -8,7 +8,7 @@ const regions = [
     title: 'Wuling Map - Open Endfield Map',
     description: 'Interactive map of Wuling in Arknights: Endfield, with its areas and collection points.',
     image: 'region-WL.jpg',
-    subregions: [{ id: 'WL_11', name: 'Old Dam', title: '', description: '', image: 'sub-WL_11.jpg' }],
+    subregions: [{ id: 'OD', name: 'Old Dam', title: '', description: '', image: 'sub-OD.jpg' }],
   },
   {
     code: 'VL', key: 'Valley_4', name: 'Valley IV',
@@ -54,7 +54,7 @@ test('region pages are indexable, self-canonical, and carry visible text', () =>
   assert.match(page, /property="og:url" content="https:\/\/opendfieldmap\.org\/r\/WL\/"/);
   assert.match(page, /property="og:image" content="https:\/\/cdn\.opendfieldmap\.org\/_dev\/endfield\/atlos\/seo\/og\/r2\/region-WL\.jpg"|property="og:image" content="[^"]+\/region-WL\.jpg"/);
   assert.match(page, /<h1>Wuling Map<\/h1>/);
-  assert.match(page, /<li>Old Dam<\/li>/);
+  assert.match(page, /<li><a href="\/r\/WL\/OD\/">Old Dam<\/a><\/li>/);
   assert.match(page, /href="https:\/\/opendfieldmap\.org\/r\/VL\/"/);
   assert.match(page, /href="https:\/\/opendfieldmap\.org\/intel\/"/);
   assert.match(page, /"@type":"WebPage"/);
@@ -79,7 +79,7 @@ test('region pages are indexable, self-canonical, and carry visible text', () =>
   assert.match(withJapanese, /"alternateName":"武陵"/);
   assert.equal(withJapanese.includes('hreflang'), false);
   assert.equal(withJapanese.includes('rel="alternate"'), false);
-  assert.equal(page.includes('WL_11'), false);
+  assert.doesNotMatch(page, /rel="canonical" href="[^"]*OD/);
   assert.equal(page.includes('og_preview.jpg'), false);
 });
 

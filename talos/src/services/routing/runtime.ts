@@ -18,8 +18,10 @@ const isPointShareCnHostname = (hostname: string): boolean => (
     hostname === POINT_SHARE_CN_HOSTNAME || hostname.endsWith(`.${POINT_SHARE_CN_HOSTNAME}`)
 );
 
-export const getPointShareOrigin = (): string => {
-    if (typeof window !== 'undefined' && isPointShareCnHostname(window.location.hostname)) {
+// Only the short-link Worker can resolve a current public comment or caption
+// at preview time. Plain points and coordinates keep the direct CN entry.
+export const getPointShareOrigin = (content?: MarkerContentTarget): string => {
+    if (!content && typeof window !== 'undefined' && isPointShareCnHostname(window.location.hostname)) {
         return POINT_SHARE_CN_ORIGIN;
     }
 

@@ -1,4 +1,6 @@
 import { buildSeoOgImageUrl, resolveTargetChannel, resolveTargetKind } from './og-url';
+import { publicContentDescription } from './content-preview';
+import { readRegionRouteCode } from '../../src/services/routing/regionRoutes.js';
 import { resolveShareCard } from './region-card';
 import { SEO_REGION_CATALOGS } from './region-catalog.generated';
 import {
@@ -12,7 +14,7 @@ import {
     type CountrySource,
 } from './host';
 import {
-    isSocialPreviewBot, MAP_DESCRIPTION, MAP_TITLE, resolveDomainPreview, socialPreviewResponse,
+    buildPreviewImageUrl, isSocialPreviewBot, MAP_DESCRIPTION, MAP_TITLE, resolveDomainPreview, socialPreviewResponse,
 } from './social-preview';
 import { WORKER_VERSION } from './version';
 
@@ -227,9 +229,6 @@ const collectDebugProfile = (request: Request): UnknownRecord => {
     return profile;
 };
 
-const buildPreviewImageUrl = (targetOrigin: string): string =>
-    new URL('/og_preview.jpg', targetOrigin).toString();
-
 const POINT_TOKEN_PATTERN = /^[0-9a-zA-Z]{7}$/;
 const INTEL_IMPORT_PREFIXES = ['OEA-0-', 'MAE-0-'] as const;
 const escapeRegex = (value: string) =>
@@ -319,9 +318,6 @@ const resolvePreviewLocale = (
     targetKind: 'cn' | 'org',
 ): SeoPointPreviewLocale => (targetKind === 'cn' ? 'zh' : 'en');
 
-const buildPointCanonicalUrl = (targetOrigin: string, token: string): string =>
-    new URL(`/${encodeURIComponent(token)}/`, targetOrigin).toString();
-
 const resolveRegionPreviewForTarget = (
     redirectUrl: string,
     targetOrigin: string,
@@ -346,9 +342,14 @@ const resolvePointPreviewForTarget = async (
     const locale = resolvePreviewLocale(targetKind);
     const preview = await getSeoPointPreview(locale, token);
     if (!preview) return null;
+    const canonical = new URL(`/${token}/`, targetOrigin);
+    const description = resolveTargetChannel(targetOrigin) === 'prod'
+        ? await publicContentDescription(requestUrl.searchParams, canonical, token, targetKind)
+        : undefined;
     return {
         ...preview,
-        url: buildPointCanonicalUrl(targetOrigin, token),
+        description: description ?? preview.description,
+        url: canonical.href,
         image: buildSeoOgImageUrl(targetOrigin, `${encodeURIComponent(token)}.jpg`),
     };
 };
@@ -364,6 +365,20 @@ const detectCountrySource = (request: Request): CountrySource => {
 };
 
 const buildRedirectUrl = (requestUrl: URL, targetOrigin: string, key: string): string => {
+    // /r/ pages are planar. The other views take the same codes on their entry URLs.
+    if (key === 'satellite' || key === 'layer') {
+        const code = readRegionRouteCode(requestUrl.pathname);
+        if (code && /^[A-Z]{2}(?:\/[A-Z]{2})?$/.test(code)) {
+            const [region, area] = code.split('/');
+            const target = new URL(`/${key}/`, targetOrigin);
+            target.search = requestUrl.search;
+            if (!target.searchParams.get('r')?.trim()) {
+                target.searchParams.set('r', region);
+                if (area && !target.searchParams.get('s')?.trim()) target.searchParams.set('s', area);
+            }
+            return target.href;
+        }
+    }
     if (key === 'satellite' && ['/', '/satellite'].includes(requestUrl.pathname)) {
         return `${targetOrigin}/satellite/${requestUrl.search}`;
     }
@@ -405,8 +420,9 @@ export const handleForwardRequest = async (
     const mode = hostDecision.rule?.mode ?? 'geo';
     const target = resolveTargetOrigin(country, mode, hostDecision);
     const redirectUrl = buildRedirectUrl(requestUrl, target.origin, hostDecision.key);
-    const domainPreview = resolveDomainPreview(requestUrl, hostDecision.key);
-    const isSocialPreview = forcePreview || isSocialPreviewBot(userAgent, domainPreview !== null);
+    const domainPreview = resolveDomainPreview(requestUrl, hostDecision.key, target.origin);
+    const isSocialPreview = hostDecision.key !== 'blog' &&
+        (forcePreview || isSocialPreviewBot(userAgent, domainPreview !== null));
 
     if (isDebugRequest) {
         const debugProfile = collectDebugProfile(request);
@@ -488,10 +504,11 @@ export const handleForwardRequest = async (
             requestUrl,
             target.origin,
         );
-        const regionPreview = pointPreview || domainPreview
+        const regionPreview = pointPreview
             ? null
             : resolveRegionPreviewForTarget(redirectUrl, target.origin);
-        const preview = pointPreview ?? domainPreview ?? regionPreview ?? {
+        if (regionPreview && domainPreview) regionPreview.url = domainPreview.url;
+        const preview = pointPreview ?? regionPreview ?? domainPreview ?? {
             title: MAP_TITLE,
             description: MAP_DESCRIPTION,
             url: redirectUrl,
@@ -505,7 +522,7 @@ export const handleForwardRequest = async (
             'x-oem-relink-mode': mode,
             'x-oem-relink-point-preview': pointPreview ? '1' : '0',
             'x-oem-relink-region-preview': regionPreview ? '1' : '0',
-        }, domainPreview !== null && !pointPreview);
+        }, domainPreview !== null && !pointPreview && !regionPreview);
     }
 
     return new Response(null, {

@@ -12,10 +12,10 @@
     "settings": "Einstellungen"
   },
   "mapControls": {
+    "clusterProgress": "{total, number} insgesamt, {remaining, number} übrig",
     "mainMap": "Hauptkarte",
     "layerPreview": "Ebenenvorschau",
     "satellite": "Satellitenmodus",
-    "layerSelect": "Ebenenauswahl",
     "locationTracking": "Positionssync"
   },
   "trigger": {
@@ -144,7 +144,6 @@
   },
   "language": {
     "title": "Sprache",
-    "cancel": "Abbr.",
     "current": "Jetzt",
     "fullSupport": "Vollständig unterstützte Sprachen",
     "fullSupportHint": "Vollständige Übersetzungen für Benutzeroberfläche und Spielinhalte.",
@@ -210,7 +209,6 @@
   },
   "storage": {
     "title": "Daten & Speicher",
-    "calculating": "Speichernutzung wird berechnet...",
     "policy": "<p>Wir verwenden Cookies für Ihre Anmeldesitzung, LocalStorage für Einstellungen und Marker-Fortschritt und CacheStorage zum Zwischenspeichern von Schriftarten. Dies beschleunigt das Laden und ermöglicht die teilweise Offline-Nutzung. Wenn Sie den lokalen Speicher löschen, <span class=\"keyword\">kann Ihr nächster Besuch länger dauern, da Ressourcen erneut geladen werden</span>; wenn Sie den Website-Speicher deaktivieren, kann die Website <span class=\"keyword\">lokale Einstellungen und Marker-Fortschritt nicht mehr automatisch speichern</span>.</p><p>Funktionen wie Anmeldung, Marker-Beiträge und Positionssync senden bei Bedarf die entsprechenden Daten an den Server. Das Löschen des lokalen Speichers löscht weder Ihr Konto noch Ihre Daten auf dem Server.</p>",
     "filtersAndMarkers": "Filter & Markerdaten",
     "warning": "<p><strong>Warnung:</strong> Beim Löschen des lokalen Speichers gehen Ihr lokaler Anmeldestatus, Ihre Einstellungen und Ihr lokaler Fortschritt verloren. Beim nächsten Besuch müssen Ressourcen erneut geladen werden und Sie müssen sich erneut anmelden.</p><p>Wenn Sie sicher sind, klicken Sie bitte erneut auf die Löschen-Schaltfläche.</p>",
@@ -285,14 +283,11 @@
     "subregionSwitch": "<span class=\"keyword\">Fahren Sie mit der Maus über das Hauptregionssymbol</span>, um verfügbare Unterregionen anzuzeigen; durch Klicken auf ein Unterregionssymbol springen Sie zu dieser Unterregionsansicht.<br>Ebenso können Sie auch eine Ebene für eine Region auswählen.",
     "layerMain": "Klicken Sie auf das <span class=\"keyword\">Ebenensymbol</span>, um jederzeit zur <span class=\"keyword\">Hauptebene (M)</span> zurückzukehren.",
     "layerSwitch": "<span class=\"keyword\">Fahren Sie mit der Maus über das Ebenensymbol</span>, um verfügbare Ebenen für die aktuelle Region anzuzeigen; klicken Sie auf eine Ebene, um zu dieser Ansicht zu wechseln.<br>Verschiedene Ebenen können <span class=\"keyword\">verschiedene Stockwerke oder Höhen</span> der Karte anzeigen und helfen Ihnen, mehrstufige Bereiche zu erkunden.",
-    "pointSelect": "Klicken Sie auf eine Markierung, um in den <span class=\"keyword\">ausgewählten Status</span> zu gelangen. Sie können die Informationen der Markierung anzeigen.",
-    "pointMark": "Klicken Sie erneut auf die Markierung, um sie als erledigt zu markieren.",
     "detail": "Sie können spezifische Informationen zur ausgewählten Markierung anzeigen, einschließlich der Anzahl der Markierungen dieses Typs in <span class=\"keyword\">allen Regionen</span>, der aktuellen <span class=\"keyword\">Hauptregion</span> und der aktuellen <span class=\"keyword\">Unterregion</span>.",
     "pointIcon": "Das Klicken auf das Markierungssymbol kann es als erledigt markieren.",
     "mobile": {
       "headbar": "Die Karteneinstellungen findest du in der <span class=\"keyword\">Kopfleiste oben rechts</span>. Tippe rechts oben auf das Symbol, um mehr Optionen einzublenden.",
       "locator": "<span class=\"keyword\">Positionssync</span> befindet sich oben links.<br>Nach der Kontoverknüpfung öffnet ein Tippen zuerst eine Kapsel mit dem Konfig-Eintrag; tippe im geöffneten Zustand erneut auf die Haupttaste, um die Synchronisierung umzuschalten.",
-      "regionLayerSwitch": "Tippe auf Regionssymbole, um zwischen <span class=\"keyword\">verschiedenen Sandbox-Karten</span> zu wechseln. Halte ein Regionssymbol gedrückt, um <span class=\"keyword\">Unterregionen und Ebenen</span> anzuzeigen, und wähle dann eine Ansicht aus.",
       "divider": "Dies ist ein ziehbarer <span class=\"keyword\">Teiler</span>. Ziehe ihn nach links oder rechts, um das Verhältnis zwischen Suche und Marker-Liste anzupassen.",
       "drawer": "<span class=\"keyword\">Wische vom unteren Bildschirmrand nach oben</span>, um die Schublade zu öffnen und die Marker-Filter zu sehen.",
       "selectorSelect": "<span class=\"keyword\">Marker-Auswahl</span>. Tippe zum Umschalten; ausgewählte Marker erscheinen auf der Karte. Du siehst die Gesamtzahl und wie viele du im aktuellen Gebiet markiert hast."
@@ -304,7 +299,6 @@
     "logintip": "Avatar zum Anmelden.",
     "registip": "Avatar zum Registrieren.",
     "karma": "Karma",
-    "loading": "Wird geladen...",
     "unassigned": "Nicht zugewiesen",
     "normal": "Normal",
     "guest": "Gast",
@@ -399,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Verbindung mit der Positionssynchronisierung wird hergestellt...",
-      "connected": "Positionssynchronisierung verbunden."
+      "connecting": "Verbindung mit der Positionssynchronisierung wird hergestellt..."
     },
     "binding": {
       "title": "Konto verbinden",
@@ -416,7 +409,6 @@
       },
       "Step2": "Fügen Sie die vollständige Antwort ein, lesen Sie die Bedingungen und verbinden Sie Ihr Konto.",
       "changeBinding": "Bindung wechseln",
-      "unlink": "Entkoppeln",
       "bindWithCountdown": "Binden & Standortsync aktivieren ({sec})",
       "bind": "Binden & Standortsync aktivieren",
       "bindOnlyWithCountdown": "Konto verknüpfen ({sec})",
@@ -452,16 +444,11 @@
       "featureTitle": "Funktion",
       "trackPoints": "Tracking",
       "centerOnPosition": "Zentriert bleiben",
-      "heatmap": "Heatmap",
       "configNote": "Durch Aktivieren dieser Funktion akzeptieren Sie unsere <a href=\"{data}\">Checkliste zur Datenerfassung</a> und weitere Bedingungen."
     },
     "roles": {
-      "title": "Spielfigur wechseln",
-      "current": "Aktuelle Spielfigur",
       "needsReauth": "Erneute Autorisierung erforderlich",
       "refresh": "Figurenliste aktualisieren",
-      "authorize": "Erneut autorisieren oder anderes Konto verknüpfen",
-      "back": "Zurück zu den Einstellungen",
       "empty": "Keine gespeicherten Spielfiguren.",
       "refreshFailed": "Die Figurenliste konnte nicht aktualisiert werden. Versuche es später erneut.",
       "partialRefresh": "Einige Konten konnten nicht aktualisiert werden. Ihre gespeicherten Spielfiguren sind weiterhin verfügbar.",
@@ -564,8 +551,6 @@
     "releaseAvailable": "Eine neue Version ist verfügbar.",
     "reload": "Neu laden",
     "reloadPage": "Seite neu laden",
-    "enable": "Aktivieren",
-    "disable": "Deaktivieren",
     "expand": "Erweitern",
     "collapse": "Einklappen",
     "copied": "Link kopiert",

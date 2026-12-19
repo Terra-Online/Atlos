@@ -12,10 +12,10 @@
     "settings": "Inställningar"
   },
   "mapControls": {
+    "clusterProgress": "Totalt {total, number}, {remaining, number} kvar",
     "mainMap": "Huvudkarta",
     "layerPreview": "Förhandsvisning av lager",
     "satellite": "Satellitläge",
-    "layerSelect": "Lagerval",
     "locationTracking": "Platssynk"
   },
   "trigger": {
@@ -144,7 +144,6 @@
   },
   "language": {
     "title": "Språk",
-    "cancel": "Avbryt",
     "current": "Vald",
     "fullSupport": "Fullt stödda språk",
     "fullSupportHint": "Fullständiga översättningar för både UI och innehåll i spelet.",
@@ -210,7 +209,6 @@
   },
   "storage": {
     "title": "Data och lagring",
-    "calculating": "Beräknar lagringsanvändning...",
     "policy": "<p>Vi använder cookies för din inloggningssession, LocalStorage för inställningar och markörframsteg samt CacheStorage för att cachelagra typsnitt. Det gör laddningen snabbare och stöder viss användning offline. Om du rensar lokal lagring <span class=\"keyword\">kan nästa besök ta längre tid när resurserna laddas om</span>; om du inaktiverar webbplatsens lagring <span class=\"keyword\">kan webbplatsen inte spara lokala inställningar och markörframsteg automatiskt</span>.</p><p>Funktioner som inloggning, markörbidrag och positionssynkronisering skickar relevanta data till servern vid behov. Att rensa lokal lagring tar inte bort ditt konto eller dina data på servern.</p>",
     "filtersAndMarkers": "Filter & Markördata",
     "warning": "<p><strong>Varning:</strong> Om du rensar lokal lagring försvinner din lokala inloggningsstatus, dina inställningar och dina lokala framsteg. Vid nästa besök behöver resurserna laddas om och du behöver logga in igen.</p><p>Om du vill bekräfta klickar du på raderingsknappen igen.</p>",
@@ -285,14 +283,11 @@
     "subregionSwitch": "<span class=\"keyword\">Hovra över huvudregionsikonen</span> för att visa tillgängliga underregioner; klick på en underregionsikon hoppar till den vyn.<br>På samma sätt kan du också välja ett lager för en region.",
     "layerMain": "Klicka på <span class=\"keyword\">lagerikonen</span> för att återgå till <span class=\"keyword\">huvudlagret (M)</span> när som helst.",
     "layerSwitch": "<span class=\"keyword\">Hovra över lagerikonen</span> för att visa tillgängliga lager för den aktuella regionen; klicka på ett lager för att byta till den vyn.<br>Olika lager kan visa <span class=\"keyword\">olika våningar eller höjder</span> av kartan, vilket hjälper dig att utforska flernivåområden.",
-    "pointSelect": "Klicka på en markör för att gå in i <span class=\"keyword\">valt läge</span>. Du kommer att kunna se markörens information.",
-    "pointMark": "Klicka på markören igen för att markera den som klar.",
     "detail": "Du kan se specifik information om den valda markören, inklusive antalet markörer av denna typ i <span class=\"keyword\">alla regioner</span>, den nuvarande <span class=\"keyword\">huvudregionen</span> och den nuvarande <span class=\"keyword\">underregionen</span>.",
     "pointIcon": "Att klicka på markörikonen kan markera den som klar.",
     "mobile": {
       "headbar": "Inställningar relaterade till kartan finns i <span class=\"keyword\">toppmenyn i övre högra hörnet</span>. Klicka på ikonen uppe till höger för att expandera och se fler alternativ.",
       "locator": "<span class=\"keyword\">Platssynk</span> finns uppe till vänster.<br>När kontot är länkat öppnar första trycket en kapsel med genväg till inställningarna; tryck på huvudknappen igen medan den är öppen för att slå på eller av synken.",
-      "regionLayerSwitch": "Klicka på regionikoner för att växla mellan <span class=\"keyword\">olika sandlådekartor</span> (huvudregioner).<br>Tryck och håll på en huvudregionsikon för att visa tillgängliga <span class=\"keyword\">underregioner och lager</span>, välj sedan en underregion eller ett lager för att hoppa till den vyn.",
       "divider": "Detta är en dragbar <span class=\"keyword\">avdelare</span>.<br>Du kan dra avdelaren åt vänster eller höger för att justera breddförhållandet mellan sökfältet och markörlistan, anpassat efter dina preferenser.",
       "drawer": "<span class=\"keyword\">Svep uppåt från skärmens botten</span> för att öppna lådan och se markörfilter.<br>Här kan du välja vilka markörtyper du vill visa på kartan.",
       "selectorSelect": "Specifik <span class=\"keyword\">markörväljare</span>. Tryck för att växla valstatus; valda markörer kommer att visas på kartan.<br>Du kan se det totala antalet sådana markörer i det aktuella området, samt antalet du har markerat."
@@ -304,7 +299,6 @@
     "logintip": "Klicka avatar – logga in.",
     "registip": "Klicka avatar – registrera.",
     "karma": "Karma",
-    "loading": "Laddar...",
     "unassigned": "Ej tilldelat",
     "normal": "Normal",
     "guest": "Gäst",
@@ -399,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Ansluter till platssynkronisering...",
-      "connected": "Platssynkronisering ansluten."
+      "connecting": "Ansluter till platssynkronisering..."
     },
     "binding": {
       "title": "Koppla konto",
@@ -416,7 +409,6 @@
       },
       "Step2": "Klistra in hela svaret, läs villkoren och koppla kontot.",
       "changeBinding": "Byt koppling",
-      "unlink": "Koppla bort",
       "bindWithCountdown": "Koppla och aktivera sync ({sec})",
       "bind": "Koppla och aktivera sync",
       "bindOnlyWithCountdown": "Länka konto ({sec})",
@@ -452,16 +444,11 @@
       "featureTitle": "Funktioner",
       "trackPoints": "Spårning",
       "centerOnPosition": "Håll centrerad",
-      "heatmap": "Värmekarta",
       "configNote": "Att aktivera funktionen innebär att du accepterar våra <a href=\"{data}\">Checklista för datainsamling</a> och andra villkor."
     },
     "roles": {
-      "title": "Byt karaktär",
-      "current": "Aktuell karaktär",
       "needsReauth": "Ny auktorisering krävs",
       "refresh": "Uppdatera karaktärslistan",
-      "authorize": "Auktorisera på nytt eller länka ett annat konto",
-      "back": "Tillbaka till inställningarna",
       "empty": "Inga sparade karaktärer.",
       "refreshFailed": "Det gick inte att uppdatera karaktärslistan. Försök igen senare.",
       "partialRefresh": "Vissa konton gick inte att uppdatera. Deras sparade karaktärer finns kvar.",
@@ -564,8 +551,6 @@
     "releaseAvailable": "En ny version finns tillgänglig.",
     "reload": "Ladda om",
     "reloadPage": "Ladda om sidan",
-    "enable": "Aktivera",
-    "disable": "Inaktivera",
     "expand": "Expandera",
     "collapse": "Komprimera",
     "copied": "Länken kopierades",

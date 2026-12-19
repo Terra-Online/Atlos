@@ -12,10 +12,10 @@
     "settings": "Ajustes"
   },
   "mapControls": {
+    "clusterProgress": "{total, number} en total, quedan {remaining, number}",
     "mainMap": "Mapa principal",
     "layerPreview": "Vista previa por capas",
     "satellite": "Modo satélite",
-    "layerSelect": "Selección de capa",
     "locationTracking": "Sincronización de ubicación"
   },
   "trigger": {
@@ -144,7 +144,6 @@
   },
   "language": {
     "title": "Idioma",
-    "cancel": "Canc.",
     "current": "Ahora",
     "fullSupport": "Idiomas totalmente compatibles",
     "fullSupportHint": "Traducciones completas para la interfaz y el contenido del juego.",
@@ -210,7 +209,6 @@
   },
   "storage": {
     "title": "Datos y almacenamiento",
-    "calculating": "Calculando uso de almacenamiento...",
     "policy": "<p>Usamos cookies para guardar su sesión, LocalStorage para sus preferencias y el progreso de los marcadores, y CacheStorage para almacenar fuentes en caché. Esto acelera la carga y permite algunas funciones sin conexión. Si borra el almacenamiento local, <span class=\"keyword\">su próxima visita puede tardar más mientras se vuelven a cargar los recursos</span>; si desactiva el almacenamiento del sitio, este <span class=\"keyword\">no podrá guardar automáticamente sus preferencias locales ni el progreso de los marcadores</span>.</p><p>Funciones como el inicio de sesión, las contribuciones de marcadores y la sincronización de ubicación envían los datos correspondientes al servidor cuando es necesario. Borrar el almacenamiento local no elimina su cuenta ni sus datos del servidor.</p>",
     "filtersAndMarkers": "Filtros y datos de marcadores",
     "warning": "<p><strong>Advertencia:</strong> Borrar el almacenamiento local elimina su estado de sesión local, sus preferencias y su progreso local. En su próxima visita deberá volver a cargar los recursos e iniciar sesión de nuevo.</p><p>Para confirmar, haga clic de nuevo en el botón de eliminar.</p>",
@@ -285,14 +283,11 @@
     "subregionSwitch": "<span class=\"keyword\">Pase el mouse sobre el icono de la región principal</span> para mostrar las subregiones disponibles; al hacer clic en un icono de subregión, saltará a esa vista de subregión.<br>Del mismo modo, también puede seleccionar una capa para una región.",
     "layerMain": "Haga clic en el <span class=\"keyword\">icono de capa</span> para volver a la <span class=\"keyword\">capa principal (M)</span> en cualquier momento.",
     "layerSwitch": "<span class=\"keyword\">Pase el mouse sobre el icono de capa</span> para mostrar las capas disponibles para la región actual; haga clic en una capa para cambiar a esa vista.<br>Diferentes capas pueden mostrar <span class=\"keyword\">diferentes pisos o alturas</span> del mapa, ayudándole a explorar áreas de varios niveles.",
-    "pointSelect": "Haga clic en un marcador para ingresar al <span class=\"keyword\">estado seleccionado</span>. Podrá ver la información del marcador.",
-    "pointMark": "Haga clic en el marcador nuevamente para marcarlo como completado.",
     "detail": "Puede ver información específica sobre el marcador seleccionado, incluido el número de marcadores de este tipo en <span class=\"keyword\">todas las regiones</span>, la <span class=\"keyword\">región principal</span> actual y la <span class=\"keyword\">subregión</span> actual.",
     "pointIcon": "Hacer clic en el icono del marcador puede marcarlo como completado.",
     "mobile": {
       "headbar": "Los ajustes del mapa están en la <span class=\"keyword\">barra superior derecha</span>. Toca el icono para desplegar y ver más opciones.",
       "locator": "<span class=\"keyword\">Sincronización de ubicación</span> está en la esquina superior izquierda.<br>Después de vincular la cuenta, al tocarlo se abre primero una cápsula con el acceso a la configuración; toca de nuevo el botón principal mientras está abierta para activar o desactivar la sincronización.",
-      "regionLayerSwitch": "Toca los iconos de región para cambiar entre <span class=\"keyword\">diferentes mapas sandbox</span>. Mantén pulsado un icono de región para mostrar <span class=\"keyword\">subregiones y capas</span>, luego elige una para ir a esa vista.",
       "divider": "Este es un <span class=\"keyword\">separador</span> arrastrable. Arrástralo a izquierda o derecha para ajustar la proporción entre búsqueda y lista de marcadores.",
       "drawer": "<span class=\"keyword\">Desliza hacia arriba desde la parte inferior</span> para abrir el cajón y ver los filtros de marcadores.",
       "selectorSelect": "<span class=\"keyword\">Selector de marcadores</span>. Toca para alternar su estado; los seleccionados aparecerán en el mapa. Puedes ver el total y cuántos has marcado en el área actual."
@@ -304,7 +299,6 @@
     "logintip": "Pulsa el avatar para iniciar sesión",
     "registip": "Pulsa el avatar para registrarte",
     "karma": "Karma",
-    "loading": "Cargando...",
     "unassigned": "No asignado",
     "normal": "Normal",
     "guest": "Invitado",
@@ -399,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Conectando con la sincronización de ubicación...",
-      "connected": "Sincronización de ubicación conectada."
+      "connecting": "Conectando con la sincronización de ubicación..."
     },
     "binding": {
       "title": "Vincular cuenta",
@@ -416,7 +409,6 @@
       },
       "Step2": "Pega la respuesta completa, lee los términos y vincula tu cuenta.",
       "changeBinding": "Cambiar vinculación",
-      "unlink": "Desvincular",
       "bindWithCountdown": "Vincular y activar sincronización ({sec})",
       "bind": "Vincular y activar sincronización",
       "bindOnlyWithCountdown": "Vincular cuenta ({sec})",
@@ -452,16 +444,11 @@
       "featureTitle": "Funciones",
       "trackPoints": "Rastreo",
       "centerOnPosition": "Mantener centrado",
-      "heatmap": "Mapa de calor",
       "configNote": "Al habilitar esta función aceptas nuestras <a href=\"{data}\">Lista de recopilación de datos</a> y otros términos."
     },
     "roles": {
-      "title": "Cambiar de personaje",
-      "current": "Personaje actual",
       "needsReauth": "Hay que volver a autorizar",
       "refresh": "Actualizar lista de personajes",
-      "authorize": "Volver a autorizar o vincular otra cuenta",
-      "back": "Volver a la configuración",
       "empty": "No hay personajes guardados.",
       "refreshFailed": "No se ha podido actualizar la lista de personajes. Inténtalo de nuevo más tarde.",
       "partialRefresh": "No se han podido actualizar algunas cuentas. Sus personajes guardados siguen disponibles.",
@@ -564,8 +551,6 @@
     "releaseAvailable": "Hay una nueva versión disponible.",
     "reload": "Recargar",
     "reloadPage": "Recargar la página",
-    "enable": "Habilitar",
-    "disable": "Deshabilitar",
     "expand": "Expandir",
     "collapse": "Contraer",
     "copied": "Enlace copiado",

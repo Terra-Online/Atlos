@@ -46,9 +46,9 @@ const baseLayers = getTileLayers({ zooms: {} });
 /** Floor availability always follows standard imagery, including in satellite mode. */
 export const getAvailableLayers = (regionId: string) => availableLayers[regionId] ?? baseLayers;
 
-export const hasSatelliteTiles = (regionId: string): boolean =>
+export const hasSatelliteTiles = (regionId: string, layer: '' | 'night' = ''): boolean =>
     Object.values(regions.satellite[regionId] ?? {}).some((zoom) =>
-        Object.values(zoom[''] ?? {}).some((ranges) => ranges.length > 0),
+        Object.values(zoom[layer] ?? {}).some((ranges) => ranges.length > 0),
     );
 
 const isXInRanges = (x: number, ranges: number[]) => {

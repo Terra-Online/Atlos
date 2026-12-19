@@ -6,38 +6,30 @@ const scripts = {
     intel: 'validate-intel-data.mjs',
     locale: 'validate-locale-icu.mjs',
     'tile-coverage': 'generate-tile-coverage.mjs',
-    'marker-stats': 'build-marker-stats.mjs',
-    'marker-lookup': 'build-marker-lookup.mjs',
-    'marker-diff': 'build-marker-version-new.mjs',
+    markers: 'build-markers.mjs',
+    'marker-diff': 'build-markers.mjs',
     'search-index': 'build-search-index.mjs',
     'relink-preview': 'build-relink-preview.mjs',
     seo: 'build-seo-pages.mjs',
 };
 
+const checkCoverage = runner => runner.run('node', ['./scripts/generate-tile-coverage.mjs', '--check']);
+
 export const dataTask = async (runner, name = 'check') => {
     if (name === 'prepare') {
-        const validated = dataTask(runner, 'overrides');
-        const generate = async (task) => {
-            await validated;
-            return dataTask(runner, task);
-        };
-        await finishTasks([
-            ...['tile-coverage', 'marker-stats', 'marker-lookup', 'marker-diff'].map(generate),
-            prepareDerivedData(runner, generate),
-        ]);
+        await dataTask(runner, 'markers');
+        await prepareDerivedData(runner, task => dataTask(runner, task), checkCoverage(runner));
     } else if (name === 'check') {
-        for (const task of ['overrides', 'intel', 'locale'])
+        for (const task of ['intel', 'locale'])
             await dataTask(runner, task);
-        await runner.run('node', [
-            './scripts/generate-tile-coverage.mjs',
-            '--check',
-        ]);
-        await runner.run('node', ['./scripts/build-marker-lookup.mjs', '--check']);
+        await checkCoverage(runner);
+        await runner.run('node', ['./scripts/build-markers.mjs', '--check']);
     } else if (scripts[name]) {
         await runner.run(
             'node',
             [
                 `./scripts/${scripts[name]}`,
+                ...(name === 'marker-diff' ? ['--snapshot'] : []),
                 ...(name === 'intel' && runner.env.ATLOS_SOURCE_ONLY === '1'
                     ? ['--source-only']
                     : []),
@@ -57,8 +49,6 @@ export const dataTask = async (runner, name = 'check') => {
 };
 
 export const prepareTypes = async (runner, app = 'all') => {
-    if (['all', 'main', 'intel', 'user-hub'].includes(app))
-        await dataTask(runner, 'marker-diff');
     if (['all', 'main', 'relink'].includes(app))
         await dataTask(runner, 'relink-preview');
 };

@@ -5,7 +5,7 @@ import path from 'node:path';
 const QUEUE_VERSION = 2;
 // Point tokens stay 7 characters. Region overview files publish on the same
 // queue so a data deploy refreshes them with the point images.
-export const SEO_OG_OBJECT_PATTERN = /^(?:[0-9a-zA-Z]{7}|region-[A-Z]{2}|sub-[A-Z]{2}_\d+)$/;
+export const SEO_OG_OBJECT_PATTERN = /^(?:[0-9a-zA-Z]{7}|(?:(?:layer|satellite)-)?(?:region-[A-Z]{2}|sub-[A-Z]{2}(?:_\d+)?))$/;
 const TOKEN_PATTERN = SEO_OG_OBJECT_PATTERN;
 const POINT_TOKEN_PATTERN = /^[0-9a-zA-Z]{7}$/;
 
@@ -146,39 +146,36 @@ export const enqueueSeoOgPublishChanges = async (
 export const acknowledgeSeoOgPublishEntries = async (
     outputDir,
     processedEntries,
+    { uploadsOnly = false, localTokens, requiresFullVerification } = {},
 ) => {
     const current = await readSeoOgPublishQueue(outputDir);
     const entries = { ...current.entries };
+    let verifyAgain = requiresFullVerification ?? current.requiresFullVerification;
 
     for (const [token, processed] of Object.entries(processedEntries)) {
-        if (entries[token]?.revision === processed.revision) {
-            delete entries[token];
+        if (entries[token]?.revision !== processed.revision) continue;
+        if (uploadsOnly && (processed.action !== 'upload' || (localTokens && !localTokens.has(token)))) {
+            // A later full pass must re-check the catalog before acting on deferred changes.
+            if (localTokens) verifyAgain = true;
+            continue;
         }
+        delete entries[token];
     }
 
     await writeQueue(outputDir, {
         version: QUEUE_VERSION,
-        requiresFullVerification: current.requiresFullVerification,
+        requiresFullVerification: verifyAgain,
         entries,
     });
 };
 
-export const completeSeoOgFullVerification = async (
+export const completeSeoOgFullVerification = (
     outputDir,
     processedEntries = {},
-) => {
-    const current = await readSeoOgPublishQueue(outputDir);
-    const entries = { ...current.entries };
-
-    for (const [token, processed] of Object.entries(processedEntries)) {
-        if (entries[token]?.revision === processed.revision) {
-            delete entries[token];
-        }
-    }
-
-    await writeQueue(outputDir, {
-        version: QUEUE_VERSION,
-        requiresFullVerification: false,
-        entries,
-    });
-};
+    { uploadsOnly = false, localTokens, staleRemoteTokens = [] } = {},
+) => acknowledgeSeoOgPublishEntries(outputDir, processedEntries, {
+    uploadsOnly,
+    localTokens,
+    // A forced scan can find stale objects that have no corresponding queue entry.
+    requiresFullVerification: uploadsOnly && staleRemoteTokens.length > 0,
+});

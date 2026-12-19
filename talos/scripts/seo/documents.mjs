@@ -3,11 +3,15 @@ import path from 'node:path';
 import { hashSignature } from './state.mjs';
 import {
   SEO_STATE_VERSION, buildTarget, defaultLocale, langKey, htmlLang, IMAGE_WIDTH, IMAGE_HEIGHT,
-  SITE_NAME, siteUrl, DEEP_LINK_QUERY_PARAMS, workerPreviewFile, workerPreviewFormat,
+  SITE_NAME, siteUrl, workerPreviewFile, workerPreviewFormat,
 } from './config.mjs';
-import { html } from './text.mjs';
+import { writeRegionHead } from './region-html.mjs';
 
-export async function buildHtmlSignature(point) {
+// Format qualifiers in prose only. Official names, artwork and the image
+// cache keys retain the original game punctuation.
+const descriptionFor = (point) => point.description.replace(/·([^·。》]+)/g, '（$1）');
+
+export async function buildHtmlSignature(point, shellDigest) {
   return hashSignature({
     version: SEO_STATE_VERSION,
     kind: 'html',
@@ -16,20 +20,21 @@ export async function buildHtmlSignature(point) {
     langKey,
     htmlLang,
     title: point.documentTitle,
-    description: point.description,
+    description: descriptionFor(point),
     canonicalUrl: point.canonicalUrl,
     ogImageUrl: point.ogImageUrl,
-    spaUrl: point.spaUrl,
+    shellDigest,
     robots: 'noindex, follow',
   });
 }
 
-export function buildPointHtml(point) {
+export function buildPointHtml(point, shell) {
+  const description = descriptionFor(point);
   const jsonLd = {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
     name: point.documentTitle,
-    description: point.description,
+    description,
     url: point.canonicalUrl,
     image: {
       '@type': 'ImageObject',
@@ -43,59 +48,21 @@ export function buildPointHtml(point) {
       url: siteUrl,
     },
   };
-  const serializedSpaUrl = JSON.stringify(point.spaUrl).replace(/</g, '\\u003c');
-  const forwardDeepLinkScript = `<script>
-    (() => {
-      const target = new URL(${serializedSpaUrl});
-      const source = new URLSearchParams(window.location.search);
-      for (const key of ${JSON.stringify(DEEP_LINK_QUERY_PARAMS)}) {
-        const values = source.getAll(key);
-        if (values.length === 0) continue;
-        target.searchParams.delete(key);
-        values.forEach((value) => target.searchParams.append(key, value));
-      }
-      window.location.replace(target.toString());
-    })();
-  </script>`;
-  return `<!doctype html>
-<html lang="${html(htmlLang)}">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${html(point.documentTitle)}</title>
-  <meta name="description" content="${html(point.description)}" />
-  <meta name="robots" content="noindex, follow" />
-  <link rel="canonical" href="${html(point.canonicalUrl)}" />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="${html(point.documentTitle)}" />
-  <meta property="og:description" content="${html(point.description)}" />
-  <meta property="og:url" content="${html(point.canonicalUrl)}" />
-  <meta property="og:image" content="${html(point.ogImageUrl)}" />
-  <meta property="og:image:width" content="${IMAGE_WIDTH}" />
-  <meta property="og:image:height" content="${IMAGE_HEIGHT}" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="${html(point.documentTitle)}" />
-  <meta name="twitter:description" content="${html(point.description)}" />
-  <meta name="twitter:image" content="${html(point.ogImageUrl)}" />
-  <script type="application/ld+json">${JSON.stringify(jsonLd)}</script>
-  ${forwardDeepLinkScript}
-  <meta http-equiv="refresh" content="0;url=${html(point.spaUrl)}" />
-  <style>
-    html, body { background: #fff; color: #fff; margin: 0; }
-    body { min-height: 100vh; }
-    a { display: block; width: 1px; height: 1px; overflow: hidden; opacity: 0; position: absolute; left: -9999px; top: 0; }
-  </style>
-</head>
-<body>
-  <a href="${html(point.spaUrl)}"></a>
-</body>
-</html>`;
+  // The router consumes the token from the original path, including comment
+  // and image parameters. Start the same app here without another navigation.
+  const page = writeRegionHead(shell, {
+    title: point.documentTitle, description,
+    pageUrl: point.canonicalUrl, canonicalUrl: point.canonicalUrl,
+    imageUrl: point.ogImageUrl, noindex: true,
+  });
+  const structured = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
+  return page.replace(/<\/head>/i, () => `<script type="application/ld+json">${structured}</script></head>`);
 }
 
 function previewData(points) {
   return Object.fromEntries(points.map((point) => [point.token, {
     title: point.documentTitle,
-    description: point.description,
+    description: descriptionFor(point),
   }]));
 }
 

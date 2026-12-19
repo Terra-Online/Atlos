@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { writeRegionCatalogFile } from './seo/region-catalog.mjs';
 import { gzipSync } from 'node:zlib';
 import { createRunner, finishTasks } from './task-runner.mjs';
+import { writeGeneratedText } from './lib/generated-text.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -66,7 +67,7 @@ try {
   ]);
 
   const shards = { zh: compressPreviewShards(zh), en: compressPreviewShards(en) };
-  await fs.writeFile(OUT_FILE, buildGeneratedTs(shards), 'utf8');
+  await writeGeneratedText(OUT_FILE, buildGeneratedTs(shards));
   console.log(`[relink-preview] wrote ${path.relative(ROOT, OUT_FILE)}`);
   console.log(`[relink-preview] zh=${Object.keys(zh).length}, en=${Object.keys(en).length}`);
 } finally {

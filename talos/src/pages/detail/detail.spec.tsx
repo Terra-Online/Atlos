@@ -79,6 +79,23 @@ it('selects the highest-rated nested excerpt and opens real Comments on intent w
     expect(document.querySelector('[data-comment-id="best"][data-highlighted="true"]')).toBeNull();
 });
 
+it('removes an old account’s highlighted comment before reloading the same point', async () => {
+    const stillLoading = deferred<UGCComment[]>();
+    useAuthStore.getState().setSessionUser({ uid: 'owner', nickname: 'Owner' });
+    useMarkerStore.setState({ currentActivePoint: api.loaded[0] });
+    api.comments.mockResolvedValueOnce([{ ...comment('draft', 'Owner-only pending excerpt', 9), status: 'pending_audit' }])
+        .mockReturnValueOnce(stillLoading.promise);
+    render(<Detail inline />);
+    await screen.findByText('Owner-only pending excerpt');
+
+    act(() => useAuthStore.getState().clearSessionUser());
+    expect(screen.queryByText('Owner-only pending excerpt')).toBeNull();
+    expect(api.comments).toHaveBeenCalledTimes(2);
+    expect(api.comments).toHaveBeenLastCalledWith('detail-first');
+    await act(async () => { stillLoading.resolve([comment('public', 'Public excerpt', 3)]); await stillLoading.promise; });
+    await screen.findByText('Public excerpt');
+});
+
 it('aborts stale archive reads and renders full text through the real modal/parser without executable HTML', async () => {
     const file = Object.values(MARKER_TYPE_DICT).find((type) => type.category.main === 'files')!;
     const pending = deferred<Response>(); api.archive.mockReturnValueOnce(pending.promise);

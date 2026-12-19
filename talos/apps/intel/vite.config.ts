@@ -6,7 +6,7 @@ import { fontShardsPlugin } from '../../scripts/fonts/vite-plugin.mjs';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { createHtmlPlugin } from 'vite-plugin-html';
-import { entryImage } from '../../oem-relink/src/social-preview';
+import { entryCard } from '../../oem-relink/src/social-preview';
 import { defineConfig, type UserConfig } from 'vite';
 import { resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -20,6 +20,7 @@ const fontAssetPattern = /\.(?:woff2?|otf|ttf)$/i;
 const siteUrl = target === 'oss'
   ? (channel === 'beta' ? 'https://beta.opendfieldmap.cn' : 'https://opendfieldmap.cn')
   : (channel === 'beta' ? 'https://beta.opendfieldmap.org' : 'https://opendfieldmap.org');
+const intelCard = entryCard('intel');
 const htmlMetadata = target === 'oss'
   ? {
       lang: 'zh-CN',
@@ -29,7 +30,7 @@ const htmlMetadata = target === 'oss'
   : {
       lang: 'en',
       title: 'Intel Archive - Open Endfield Map',
-      description: 'Track Intel Archive collection progress, acquisition methods, and map locations in Arknights: Endfield.',
+      description: intelCard.description,
     };
 
 const intelHtmlMetadataPlugin = (): import('vite').Plugin => ({
@@ -42,7 +43,7 @@ const intelHtmlMetadataPlugin = (): import('vite').Plugin => ({
         ['%INTEL_PAGE_TITLE%', htmlMetadata.title],
         ['%INTEL_PAGE_DESCRIPTION%', htmlMetadata.description],
         ['%INTEL_PAGE_URL%', `${siteUrl}/intel/`],
-        ['%INTEL_OG_IMAGE%', entryImage('intel')],
+        ['%INTEL_OG_IMAGE%', intelCard.image],
       ];
       return pairs.reduce((result, [token, value]) => result.split(token).join(value), html);
     },

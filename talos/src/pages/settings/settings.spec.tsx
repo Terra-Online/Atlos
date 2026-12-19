@@ -49,9 +49,9 @@ it('writes the actual preference store from real triggers and applies explicit o
     fireEvent.click(screen.getByRole('button', { name: 'settings.mapPrefs.hideCompleted' }));
     expect(useUiPrefsStore.getState().prefsHideCompletedMarkers).toBe(true);
     const satellite = screen.getByRole('button', { name: 'settings.mapPrefs.satelliteTheme' });
-    expect(satellite.getAttribute('aria-pressed')).toBe('true');
+    expect(satellite.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(satellite);
-    expect(useUiPrefsStore.getState().prefsSatelliteTheme).toBe(false);
+    expect(useUiPrefsStore.getState().prefsSatelliteTheme).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: /settings.theme.dark/ }));
     expect(useUiPrefsStore.getState().theme).toBe('dark');
     expect(api.applyTheme).toHaveBeenCalledExactlyOnceWith('dark', true);

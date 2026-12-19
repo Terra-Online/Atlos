@@ -7,13 +7,13 @@ import {
     PARAM_POINT,
     PARAM_REGION,
     PARAM_SUBREGION,
-    PARAM_POINT_TOKEN,
     PARAM_IMAGE,
     PARAM_COMMENT,
     PARAM_COORDINATE,
     PARAM_ZOOM,
     REGION_CODE_MAP,
     SUBREGION_TO_REGION_MAP,
+    SUBREGION_CODES,
 } from './protocol';
 import type { MarkerNavigationOptions } from '@/services/map/navigation';
 import { getCurrentLocale, getPointShareOrigin } from './runtime';
@@ -41,7 +41,8 @@ export const generateShareUrl = (): string => {
     if (currentRegionKey) {
         params.set(PARAM_REGION, REGION_CODE_MAP[currentRegionKey] || currentRegionKey);
     }
-    if (currentSubregionKey) params.set(PARAM_SUBREGION, currentSubregionKey);
+    const sub = currentSubregionKey && SUBREGION_CODES.get(currentSubregionKey);
+    if (sub) params.set(PARAM_SUBREGION, sub);
 
     const queryString = params.toString();
     return queryString ? `${baseUrl}?${queryString}` : baseUrl;
@@ -58,7 +59,8 @@ export const buildPointShareToken = (
     if (pointFilter) params.set(PARAM_FILTER, pointFilter);
     const fallbackRegion = SUBREGION_TO_REGION_MAP[point.subregId] || useRegion.getState().currentRegionKey;
     params.set(PARAM_REGION, REGION_CODE_MAP[fallbackRegion] || fallbackRegion);
-    params.set(PARAM_SUBREGION, point.subregId);
+    const sub = SUBREGION_CODES.get(point.subregId);
+    if (sub) params.set(PARAM_SUBREGION, sub);
     params.set(PARAM_POINT, String(point.id));
     const queryString = params.toString();
     return queryString ? `?${queryString}` : '';
@@ -68,22 +70,15 @@ export const generatePointShareShortUrl = (
     point: Pick<IMarkerData, 'id' | 'type' | 'subregId'>,
 ): string => {
     const tokenOrFallback = buildPointShareToken(point);
-    if (tokenOrFallback.startsWith('?')) return tokenOrFallback;
-    const tokenParams = new URLSearchParams();
-    tokenParams.set(PARAM_POINT_TOKEN, tokenOrFallback);
-    return `?${tokenParams.toString()}`;
+    return tokenOrFallback.startsWith('?') ? tokenOrFallback : `/${tokenOrFallback}`;
 };
 
 export const generatePointShareUrl = (
     point: Pick<IMarkerData, 'id' | 'type' | 'subregId'>,
     options: MarkerNavigationOptions = {},
 ): string => {
-    const tokenOrFallback = buildPointShareToken(point);
-    const pointShareOrigin = getPointShareOrigin();
-    const path = tokenOrFallback.startsWith('?')
-        ? tokenOrFallback
-        : encodeURIComponent(tokenOrFallback);
-    const url = new URL(`${pointShareOrigin}/${path}`);
+    const path = generatePointShareShortUrl(point);
+    const url = new URL(path, getPointShareOrigin(options.content));
     if (options.content?.kind === 'image') {
         url.searchParams.set(PARAM_IMAGE, options.content.id);
     } else if (options.content?.kind === 'comment') {

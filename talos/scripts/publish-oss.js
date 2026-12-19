@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from "fs-extra";
 import path from "path";
 import { isSharedAsset } from './lib/shared-assets.mjs';
-import { calculateFileMd5, getCacheControl, needsCacheControlCheck, prepareUploadPayload } from './lib/cdn-object-policy.mjs';
+import { calculateFileMd5, getCacheControl, needsCacheControlCheck, prepareUploadPayload, selectUploads } from './lib/cdn-object-policy.mjs';
 import { getDeployChannel, resolveDeployPrefix } from "./release-channel.js";
 import { buildClipIndex, normalizeObjectKey, toPrefixedObjectKey } from './tile-index.js';
 
@@ -407,18 +407,23 @@ const run = async () => {
     }
   }
 
-  const localFiles = getAllFiles(distDir).filter(shouldUploadLocalFile);
+  const { files: localFiles, reconcile } = await selectUploads(getAllFiles(distDir).filter(shouldUploadLocalFile));
   const htmlFiles = localFiles.filter((file) => file.replace(/\\/g, '/').endsWith('.html'));
   const shellFiles = htmlFiles.filter((file) => file.replace(/\\/g, '/') === 'index.html');
   const documentFiles = htmlFiles.filter((file) => !shellFiles.includes(file));
-  const resourceFiles = localFiles.filter((file) => !htmlFiles.includes(file));
-  const remoteObjectInfoIndex = await buildRemoteObjectInfoIndex(localFiles);
+  const htmlSet = new Set(htmlFiles);
+  const resourceFiles = localFiles.filter(file => !htmlSet.has(file));
+  const remoteObjectInfoIndex = reconcile ? new Map() : await buildRemoteObjectInfoIndex(localFiles);
 
   await uploadFiles(resourceFiles.filter(isSharedAsset), remoteObjectInfoIndex);
   await uploadFiles(resourceFiles.filter(file => !isSharedAsset(file)), remoteObjectInfoIndex);
 
-  for (const { source, index } of tileIndexes) {
-    if (index.generated) await reconcileClipObjects(index.expectedClipFiles, source);
+  if (process.env.ATLOS_KEEP_REMOTE_OBJECTS !== '1') {
+    for (const { source, index } of tileIndexes) {
+      if (index.generated && (!reconcile || reconcile.has(source))) {
+        await reconcileClipObjects(index.expectedClipFiles, source);
+      }
+    }
   }
 
   await uploadExternalSeoOgImages();

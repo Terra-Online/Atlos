@@ -1,18 +1,27 @@
 import path from 'node:path';
+import { readFile, writeFile } from 'node:fs/promises';
 import { enqueueSeoOgPublishChanges } from '../seo-og-publish-queue.js';
 import {
-  deployChannel, SEO_REGION_OG_STATE_FILE, SEO_STATE_VERSION, seoOgOutputDir,
+  deployChannel, IMAGE_HEIGHT, IMAGE_WIDTH, SEO_REGION_OG_STATE_FILE, SEO_STATE_VERSION, seoOgOutputDir,
   shouldBuildImagesOnly, shouldBuildPointImages, shouldForceAllImages, shouldForceImages,
   shouldGenerateImages, shouldRefreshOgStateOnly,
 } from './config.mjs';
-import { loadRegionSource, overviewPlacements } from './region-catalog.mjs';
+import { coverFilename, coverModes, loadRegionSource, overviewPlacements, readCover } from './region-catalog.mjs';
 import { pathExists } from './io.mjs';
+import { jpegDigest } from './jpeg.mjs';
 import { buildOverviewSignature, generateOverviewImage } from './og.mjs';
 import { loadBuildState, pruneStaleFiles, writeBuildState } from './state.mjs';
 
-// Region and subregion cards are painted with the point OG pipeline at build
-// time. A request never renders a JPEG. About two dozen crops is small next
-// to the point batch, so subregion images are included.
+// One finished cover can serve both locales. Only generated output enters
+// the publication queue, so rebuilding or pruning cannot modify the originals.
+async function validateCover(bytes, file) {
+  const { default: sharp } = await import('sharp');
+  const { format, width, height } = await sharp(bytes).metadata();
+  if (format !== 'jpeg' || width !== IMAGE_WIDTH || height !== IMAGE_HEIGHT) {
+    throw new Error(`Expected a ${IMAGE_WIDTH}×${IMAGE_HEIGHT} JPEG at ${file}`);
+  }
+}
+
 export async function syncRegionOverviews(sharedFingerprints) {
   const rendering = deployChannel === 'prod' && shouldGenerateImages && (
     shouldBuildImagesOnly || shouldBuildPointImages || shouldForceImages || shouldForceAllImages || shouldRefreshOgStateOnly
@@ -20,13 +29,17 @@ export async function syncRegionOverviews(sharedFingerprints) {
   if (!rendering) return;
 
   const { catalogs, regionMap, areas } = await loadRegionSource();
-  const placements = overviewPlacements(catalogs.en, regionMap, areas);
+  const placements = overviewPlacements(catalogs.en, regionMap, areas).flatMap((base) =>
+    coverModes.map((mode) => ({
+      ...base, mode, original: base.image, baseId: base.id,
+      id: coverFilename(mode, base.id), image: coverFilename(mode, base.image),
+    })));
   const previous = await loadBuildState(SEO_REGION_OG_STATE_FILE);
   const next = { version: SEO_STATE_VERSION, entries: {} };
   const uploadIds = [];
   for (const placement of placements) {
     const point = {
-      id: placement.id,
+      id: placement.baseId,
       regionKey: placement.regionKey,
       region: regionMap[placement.regionKey],
       marker: { pos: placement.center, tier: 0 },
@@ -34,11 +47,16 @@ export async function syncRegionOverviews(sharedFingerprints) {
       overview: true,
       ogImagePath: path.join(seoOgOutputDir, placement.image),
     };
-    const signature = await buildOverviewSignature(point, sharedFingerprints);
+    const cover = await readCover(placement.mode, placement.original, placement.parent);
+    if (cover) await validateCover(cover, `${placement.mode}/${placement.original}`);
+    const signature = cover ? 'cover:' + jpegDigest(cover) : await buildOverviewSignature(point, sharedFingerprints);
     const prior = previous.entries?.[placement.id];
     const exists = await pathExists(point.ogImagePath);
     if (shouldRefreshOgStateOnly) {
       if (!exists) throw new Error(`Cannot refresh region OG state: ${placement.image} is missing.`);
+      if (cover && !cover.equals(await readFile(point.ogImagePath))) {
+        throw new Error(`Rebuild ${placement.image} before refreshing its state: the original has changed.`);
+      }
       next.entries[placement.id] = prior?.signature === signature ? prior : { signature };
       continue;
     }
@@ -46,7 +64,8 @@ export async function syncRegionOverviews(sharedFingerprints) {
       next.entries[placement.id] = prior;
       continue;
     }
-    const digest = await generateOverviewImage(point);
+    if (cover) await writeFile(point.ogImagePath, cover);
+    const digest = cover ? jpegDigest(cover) : await generateOverviewImage(point);
     next.entries[placement.id] = digest ? { signature, jpegDigest: digest } : { signature };
     uploadIds.push(placement.id);
   }

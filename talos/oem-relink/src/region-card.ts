@@ -1,21 +1,22 @@
 import { buildSeoOgImageUrl, resolveTargetChannel, type TargetChannel } from './og-url';
 import { readRegionRouteCode, regionPagePath } from '../../src/services/routing/regionRoutes.js';
 
-export type CatalogSubregion = {
-    id: string;
-    name: string;
+type Metadata = {
     title: string;
     description: string;
     image: string;
 };
 
-export type CatalogRegion = {
+type Place = Metadata & {
+    name: string;
+    views?: Partial<Record<'layer' | 'satellite', Metadata>>;
+};
+
+export type CatalogSubregion = Place & { id: string };
+
+export type CatalogRegion = Place & {
     code: string;
     key: string;
-    name: string;
-    title: string;
-    description: string;
-    image: string;
     subregions: CatalogSubregion[];
 };
 
@@ -83,9 +84,8 @@ const indexCatalog = (entries: CatalogRegion[]) => {
     return { byCode, bySub };
 };
 
-// Query-string region links are share cards. The static /r/{code}/ pages, once
-// they exist, stay the indexable documents. A region path with no extra
-// place parameter is left alone so its own head is not replaced.
+// Short links also need metadata for clean paths. Pages serves the static
+// document directly for those paths in planRegionRequest.
 export function resolveShareCard(
     url: URL,
     catalogs: RegionCatalogs,
@@ -94,23 +94,30 @@ export function resolveShareCard(
     if (!isRegionSharePath(url.pathname)) return null;
     const regionParam = url.searchParams.get('r')?.trim() ?? '';
     const subParam = url.searchParams.get('s')?.trim() ?? '';
-    if (!regionParam && !subParam) return null;
     const pathCode = readRegionRouteCode(url.pathname);
-    if (pathCode && !subParam && (!regionParam || regionParam === pathCode)) return null;
-
     const { byCode, bySub } = indexCatalog(catalogs[catalogLocale(url.origin)]);
-    const subHit = subParam ? bySub.get(subParam) : undefined;
-    const subMatches = subHit && (!regionParam || subHit.region.code === regionParam);
-    const region = subMatches ? subHit.region : regionParam ? byCode.get(regionParam) : subHit?.region;
+    const [parent, area] = pathCode?.split('/') ?? [];
+    const requested = regionParam || parent;
+    const subHit = bySub.get(subParam || (!regionParam && area) || '');
+    const subMatches = subHit && (!requested || subHit.region.code === requested);
+    if (area && !regionParam && !subParam && !subMatches) return null;
+    const region = subMatches ? subHit.region : byCode.get(requested);
     if (!region) return null;
     const sub = subMatches ? subHit.sub : undefined;
+    const entry = sub ?? region;
+    const explicit = url.searchParams.get('view') ?? url.searchParams.get('mv');
+    const mode = explicit === 'map' ? 'main' : explicit === 'layers' ? 'layer' : explicit === 'satellite' ? 'satellite'
+        : url.pathname.startsWith('/layer') ? 'layer' : url.pathname.startsWith('/satellite') ? 'satellite' : 'main';
+    const preview = mode === 'main' ? entry : entry.views?.[mode] ?? entry;
+    const subPath = sub && `${region.code}/${sub.id}`;
+    const canonical = subPath && regionPages.includes(subPath) ? subPath : region.code;
     return {
         kind: sub ? 'subregion' : 'region',
         code: region.code,
-        title: sub?.title ?? region.title,
-        description: sub?.description ?? region.description,
-        imageFile: sub?.image ?? region.image,
-        canonicalPath: regionPages.includes(region.code) ? regionPagePath(region.code) : null,
+        title: preview.title,
+        description: preview.description,
+        imageFile: preview.image,
+        canonicalPath: regionPages.includes(canonical) ? regionPagePath(canonical) : null,
     };
 }
 
@@ -118,7 +125,7 @@ export function planRegionRequest(url: URL, catalogs: RegionCatalogs, regionPage
     const pathCode = readRegionRouteCode(url.pathname);
     const alternate = url.searchParams.get('r')?.trim();
     const cleanRootQuery = (url.pathname === '/' || url.pathname === '/index.html')
-        && url.searchParams.size === 1 && alternate && regionPages.includes(alternate);
+        && url.searchParams.size === 1 && alternate && /^[A-Z]{2}$/.test(alternate) && regionPages.includes(alternate);
     let redirect = cleanRootQuery ? new URL(regionPagePath(alternate), url).toString() : null;
     if (pathCode && regionPages.includes(pathCode) && !url.pathname.endsWith('/')) {
         const canonical = new URL(url);
@@ -126,10 +133,12 @@ export function planRegionRequest(url: URL, catalogs: RegionCatalogs, regionPage
         redirect = canonical.toString();
     }
     const notFound = Boolean(pathCode && regionPages.length && !regionPages.includes(pathCode));
+    const staticPage = pathCode && !url.searchParams.has('s') && (!alternate || alternate === pathCode)
+        && !url.searchParams.has('view') && !url.searchParams.has('mv');
     return {
         redirect,
         notFound,
-        card: redirect || notFound ? null : resolveShareCard(url, catalogs, regionPages),
+        card: redirect || notFound || staticPage ? null : resolveShareCard(url, catalogs, regionPages),
     };
 }
 

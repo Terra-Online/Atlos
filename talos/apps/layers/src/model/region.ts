@@ -192,7 +192,9 @@ interface Request<T> {
     readers: number;
 }
 
-let regionIndex: RegionIndex | undefined;
+// Both production entries pin the validated region index to their catalog.
+// The dev server can replace the index independently of the bundle.
+let regionIndex: RegionIndex | undefined = typeof __LAYER_INDEX__ !== 'undefined' ? __LAYER_INDEX__ ?? undefined : undefined;
 const manifests = new Map<string, Manifest>();
 const recentRegions = new Map<string, Region>();
 const recentLandmarks = new Map<string, ArrayBuffer>();

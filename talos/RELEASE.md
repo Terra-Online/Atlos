@@ -13,7 +13,11 @@ or all targets explicitly; `deploy:all` always deploys both sites.
 pnpm check
 pnpm deploy:org                  # ORG / R2
 pnpm deploy:all
+pnpm deploy:all --resume           # continue a failed full deployment
+pnpm deploy:all --verify-live      # request additional HTTP diagnostics
+pnpm deploy:all --reconcile        # audit storage against local outputs
 pnpm deploy:all --skip-og
+pnpm deploy:all --keep-remote-objects
 pnpm deploy:cn
 pnpm deploy:org --channel beta
 pnpm deploy:all --dry-run
@@ -24,6 +28,39 @@ then builds/publishes both complete sites in parallel. CN publishes OSS and
 replaces the server's `dist/`. ORG publishes R2 and packages/deploys Pages.
 Only after both sites succeed does it deploy relink. Single-site deployment
 does not deploy shared Workers; search Worker publishing remains explicit.
+
+### Recovery and storage checks
+
+After an upload, entrypoint switch, finalization or relink failure, repeat the
+same full-site command with `--resume`. Keep the original channel, targets,
+artifact directory and publication flags. For example, an interrupted
+`pnpm run publish --target org` resumes with
+`pnpm run publish --target org --resume`. Starting without `--resume` starts
+a new publication. Build or preparation failures before a site has a
+checkpoint require a fresh run.
+
+The local journal in `.release-work/` records the next step per site.
+A failed upload can retry its storage stage. A completed upload skips directly
+to the CN server swap or Pages deployment. After a successful switch, a
+retry only finalizes the release. Already completed sites are checked against
+the remote release ID and digest. If both sites completed and relink failed,
+only the Worker deploy runs. A changed pending artifact, changed Worker inputs
+or a superseding remote publication invalidates recovery. Standalone apps and
+`--only` transports retain their separate verification rules.
+
+Ordinary releases compare local file hashes against the previous successful
+release. The first publication without a matching inventory performs a full
+scan. Subsequent ones transfer changed files and check removed tile trees.
+Use `--reconcile` after out-of-band storage changes, missing remote objects or
+cache policy repairs. It forces listing and comparison, including OG unless
+`--skip-og` was requested. Local file changes, including same-size replacements,
+need no manual manifest edits.
+
+`--keep-remote-objects` on deploy or publish defers R2/OSS tile, OG and
+release-asset deletions for this run. Uploads (including overwrites), local
+checks and release state still run normally. This does not
+change the CN server directory swap, Pages or Worker deployment. Use it on
+each retry; an ordinary later release can delete deferred objects.
 
 `--skip-og` (alias `--skip-seo-og`) disables both generation and upload,
 including old OG output. `--skip-subset` and `--skip-subset-fonts` are legacy
@@ -42,6 +79,24 @@ external upload remains published if its peer fails. Server replacement retains
 rollback on a failed directory swap. Dry-run prints commands/environment
 overrides without generating, validating, packaging or uploading files; it does
 not prove current artifacts are valid.
+
+## Offline preflight
+
+Install the matching [private build inputs](README.md#talos). In a UAT
+checkout use a separate output directory to preserve any production build.
+
+```sh
+pnpm build --target org --channel beta --dist-dir dist/uat
+pnpm preflight --target org --channel beta --dist-dir dist/uat
+```
+
+Preflight reads an existing full site and runs the local publish checks
+for the receipt, resource destination and bundle references. It also compares
+the packaged tiles with this checkout's coverage snapshots. Use the matching
+source revision. No files are written and no remote state is read or changed.
+This does not verify credentials, live services or the authentication backend.
+For existing production builds use `pnpm preflight --target org` or
+`pnpm preflight --target cn`.
 
 ## Independent publishing and recovery
 
@@ -114,9 +169,13 @@ alone is unsupported. App publishing rejects `--only` and `--skip-intel`;
 both resources and entrypoints must be published together. It skips OG work
 and shared Worker deployment, including when targeting both sites.
 
-Each full successful publication saves the complete artifact in
-`.release-work/<target>-<channel>/published`. Remote state records its ID and
-content digest under `<resource-prefix>/_release/<target>-<channel>/state.json`.
+Normal full releases save a hash inventory in
+`.release-work/<target>-<channel>/published/.atlos-snapshot.json` and reuse
+the existing `dist/r2` or `dist/oss` files for app composition. Keep that
+build intact for standalone app releases. Replacing it with a different build
+(including another channel) invalidates this baseline. Composed app releases
+and custom artifact directories still get an independent copy. Remote state
+records the ID and content digest under `<resource-prefix>/_release/<target>-<channel>/state.json`.
 The snapshot is local to the publishing checkout: a different host/checkout,
 missing snapshot, changed file, changed destination, source-only build, or
 failed/transport-only last publication requires a full publish before releasing
@@ -150,11 +209,13 @@ prevent subsequent build/upload/Worker stages from starting. On POSIX systems,
 unresponsive command groups are killed after five seconds; network calls cannot
 keep a cancelled CLI running beyond the six-second shutdown deadline.
 
-Remote state becomes `publishing` before uploads begin and becomes `ready` only
-after entrypoint and entry JS/CSS HTTP/MIME/content checks succeed and the new
-snapshot is saved. A failed release may have partially updated the remote; it
-cannot serve as an app baseline. Complete a full publish to recover; no lock
-cleanup is required. An already submitted Pages deployment or remote SSH
+Remote state becomes `publishing` before uploads begin. After the site
+transport succeeds and the local receipt is saved, the state becomes
+`ready`. The CLI reports these milestones separately. Post-deploy HTTP
+checks run only with `--verify-live`. Failures emit a warning and leave
+the successful publication intact. Standalone composition still requires
+the live baseline to match before changing any remote files. An incomplete
+publication cannot serve as an app baseline. An already submitted Pages deployment or remote SSH
 operation may still complete after the local command is cancelled; cancellation
 does not roll back externally accepted work. A transport-only `--only`
 publication records `partial` and requires a full publish to reestablish a
@@ -184,6 +245,18 @@ OG output remains `../seo-og/oss` and `../seo-og/r2`. Incremental queues,
 empty-directory deletion protection and full verification options remain in
 the transport scripts. Worker commands never publish a site; builds never
 publish a Worker.
+
+Place finished bilingual 1200×630 JPEGs under `../seo-og/regions/{main,layer,satellite}/`.
+Use four region covers and eighteen area covers per mode. Dijiang and Etchspace reuse their region covers for their single areas. Examples include
+`region-VL.jpg` and `sub-OD.jpg`. Both targets copy the same artwork unchanged.
+The build checks the mode-specific file, a legacy shared file directly under
+`regions/`, and then the parent region's cover in the same mode for an area.
+Missing artwork gets a localized map crop. Satellite links without satellite
+coverage use the main map card. Day and night share one satellite cover.
+Run `pnpm og --target all` to rebuild images. Rebuild both sites and relink
+after changing covers to propagate the image digest in the preview URLs.
+The generated `oss/` and `r2/` directories use flat filenames with a
+`layer-` or `satellite-` prefix for alternate views.
 
 ## Offline packages
 
@@ -231,21 +304,50 @@ remain; command channels override `DEPLOY_CHANNEL`.
 Set `PUBLISH_VERBOSE_SKIPS=1` for per-file skip logs. Clip reconciliation,
 `SEO_UPLOAD_POINT_ALIASES` and OG verification run in the upload scripts.
 
-Main Vite URLs use content hashes. The release state records each full
-artifact's top-level hashed `assets/` files, then starts a 14-day retention
-window when a verified full release replaces them. Failed or partial releases
+Main Vite URLs use content hashes. The release state tracks versioned files
+under `assets/` (including font shards), `intel/assets/`, `me/assets/`,
+`layer/assets/`, `layer/regions/` and `layer/dial/`. A verified full release
+starts a 14-day retention window for replaced files. Failed or partial releases
 protect all assets they could have exposed until the next verified full
 release. A rollback through the unified full publish command reuploads the
 artifact and resets retirement for the assets it reactivates. Perform rollbacks
 with the current publishing scripts and the archived build artifact.
 
-Cleanup runs after a verified full publish and only considers recorded
-retirements. Existing objects with unknown retirement times, app bundles,
-shared image directories and font shards remain available. The legacy
-`ASSET_PRUNE_RETENTION_DAYS` override has been removed. Map tile URLs use
-an 11-character base64url `v` query per source and region on the existing object
-paths, encoding the first 64 bits of the tile content digest.
-Replacing a tile in place still replaces the bytes available to an old URL.
+Cleanup runs on full scans or when recorded retirements expire. It considers managed objects
+last modified more than 14 days ago. Recorded retirements must also be at
+least 14 days old. Objects with unknown retirement dates can qualify on
+modification time alone. Active assets, `assets/shared/` and meshes referenced
+by legacy region catalogs are protected. The legacy `ASSET_PRUNE_RETENTION_DAYS`
+override has been removed.
+
+Tiles and OG images are reconciled separately before the site entrypoints
+are published. They do not have the 14-day grace period. Both map entries
+use an 11-character base64url `v` query on the existing tile paths. A full
+build reads tile bytes once for revisions across both targets. It hashes
+sorted paths and content per source and region, and per 8×8 block within
+each zoom, floor and lighting mode.
+
+`scripts/tile-baseline.json` is a fixed build input containing matching
+regional and block digests. Keep it out of client bundles and never refresh
+it as a release step. Unchanged blocks reuse the original regional URL.
+Replacements and additions override just their blocks. Removed coordinates
+leave coverage. A new region or more than 64 changed blocks in one source
+and region uses its current whole-region digest instead. Crossing this
+threshold in either direction can invalidate the entire region. Normal
+builds require no previous deployment state or manual edits.
+
+Keep `v` in both CDN cache keys. A resources-only upload cannot switch a
+client to a new revision or coverage. Old sessions can still fetch a newer
+image under an older query. Query versions do not preserve historical
+objects or guarantee a clean rollback to a previously used URL.
+
+The published `clips/_index/` and `satellite/_index/` JSON files describe
+tile paths and coverage only. Generation time stays in the local build result
+so R2 and OSS can skip unchanged indexes across releases. Finder's
+`.DS_Store` metadata stays local and is omitted from tile indexes, resource
+uploads, Pages packages and release ZIP archives. When repackaging an older
+rollback, its ZIP copies of tile manifests are cleaned without changing the
+source artifact.
 
 Server overrides remain `ATLOS_CN_SSH_HOST` and `ATLOS_CN_REMOTE_DIR`.
 The default remote path is `workspace/atlos-assets/_WORK_DIR/Atlos/talos`.
@@ -255,6 +357,31 @@ are managed in Cloudflare.
 
 After publishing, inspect the main site, Intel, user hub, one point-share page,
 referenced assets and cache headers on the intended production/beta domain.
+
+## Shared build inputs
+
+`pnpm data prepare` validates the manual point log and builds the sidebar
+counts, additions and lazy ID lookup from the same effective rows. Counts
+and progress share position representatives. Additions compare IDs against
+the committed version baseline before deduplication. The sidebar sums the
+subregion counts for larger scopes. Moving a point keeps its original
+lookup shard. `pnpm data check` verifies both generated files.
+
+Use `pnpm data markers` for a focused rebuild. It replaces the separate
+`marker-stats` and `marker-lookup` commands. Only an explicit
+`pnpm data marker-diff` additionally exports the review report to
+`src/data/marker/diff.generated.json` and the current ID/type snapshot
+to `scripts/logs/marker-version-new/`. For a game version transition,
+review the snapshot before committing the next baseline and updating the
+version in `scripts/build-marker-version-new.mjs`. Local logs are never
+used as implicit build inputs.
+
+Development and builds check coverage without rewriting tracked snapshots.
+Only run `pnpm data tile-coverage` to adopt an intentional tile update, then
+review both snapshots and refresh Atlos-assets. Main and Layers embed the same
+search revisions, tile revisions and validated region index. Full sites
+emit font catalogs once at the root. Standalone app artifacts keep their
+own dependency manifests for comparison against the published baseline.
 
 ## Command migration
 
@@ -276,6 +403,12 @@ transport implementations remain directly callable for focused maintenance.
 
 ## Region share links
 
+Production publishes four regions and twenty areas at stable paths such as
+`/r/WL/` and `/r/WL/OD/`. Each page has a self-canonical link and appears
+once in the sitemap. Parameterized views such as `/layer/?r=WL&s=OD`
+carry their own preview and canonicalize to the corresponding map page.
+The standard sitemap has 26 URLs including the homepage and Intel.
+
 The ORG Pages package reads the region catalog shipped with the site artifact.
 Legacy artifacts without that catalog keep their original navigation.
 Beta region previews carry text and `noindex` without image metadata.
@@ -284,7 +417,10 @@ CN production builds include prerendered share HTML under `seo/region-shares/`.
 To enable it on the origin, install `config/nginx/atlos-region-seo.conf` in
 `/etc/nginx/conf.d/`, and the other two files from that directory in
 `/etc/nginx/snippets/`. Include `snippets/atlos-region-locations.conf` in the
-HTTPS map and satellite server blocks. The exact entry locations work alongside
+HTTPS map and satellite server blocks. When the satellite host already redirects
+`/` to `/satellite/`, keep that redirect and omit the conflicting exact root
+location from its snippet. Update both snippets for the new subregion paths.
+The exact entry locations work alongside
 the existing asset and SEO point locations. Run `nginx -t` before reloading.
 Verify through the CN CDN that the query parameters reach the origin and that
 distinct region and subregion URLs receive their corresponding HTML. Legacy
@@ -292,12 +428,20 @@ artifacts fall back to their original static entries when a share file is absent
 
 ## Layers
 
-Full regional builds include the Layers application at `/layer/`. Generate its
-region data with `pnpm --filter @atlos/layers data` and prepare the Diorama with
-`pnpm --filter @atlos/layers dial:prepare` from the asset-complete checkout.
+Full regional builds include the Layers application at `/layer/`. Install
+`public/regions`, `public/dial/assets` and `.dial-runtime` under `apps/layers`
+together from Atlos-assets. [Regeneration](apps/layers/README.md) requires
+the original inputs and is separate from a site build.
 The source-only CI build compiles Layers without the private assets. The CN
-server archive includes the Layers shell, bundles, and region data. On ORG,
-Pages serves the shell and bundles. Both entry bundles pin the region manifest
+server archive includes the Layers shell, bundles, and region data.
+
+The current Diorama loader supports a shared fallback catalog and one
+self-contained catalog for each native region. Full builds combine the
+raw JSON during packaging and hash only the published files. Production
+requires the packed loader. Native Wuling builds omit the unused panel
+mesh. Development reads the original exports.
+
+On ORG, Pages serves the shell and bundles. Both entry bundles pin the region manifest
 directory `layer/regions/<content-hash>/`. Both sites load those manifests,
 hashed meshes under `layer/regions/`, and versioned Diorama data under
 `layer/dial/` from the release channel’s resource CDN. Publish the resources

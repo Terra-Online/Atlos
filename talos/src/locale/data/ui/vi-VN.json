@@ -12,10 +12,10 @@
     "settings": "Cài đặt"
   },
   "mapControls": {
+    "clusterProgress": "Tổng {total, number}, còn {remaining, number}",
     "mainMap": "Bản đồ chính",
     "layerPreview": "Xem trước theo lớp",
     "satellite": "Chế độ vệ tinh",
-    "layerSelect": "Chọn lớp",
     "locationTracking": "Đồng bộ vị trí"
   },
   "trigger": {
@@ -144,7 +144,6 @@
   },
   "language": {
     "title": "Ngôn ngữ",
-    "cancel": "Hủy",
     "current": "Hiện",
     "fullSupport": "Ngôn ngữ hỗ trợ đầy đủ",
     "fullSupportHint": "Cung cấp bản dịch đầy đủ cho UI và nội dung trong game.",
@@ -210,7 +209,6 @@
   },
   "storage": {
     "title": "Dữ liệu & Lưu trữ",
-    "calculating": "Đang tính toán dung lượng lưu trữ...",
     "policy": "<p>Chúng tôi dùng cookie để lưu phiên đăng nhập, LocalStorage để lưu tùy chọn và tiến trình đánh dấu, cùng CacheStorage để lưu phông chữ vào bộ nhớ đệm. Các bộ nhớ này giúp tải nhanh hơn và hỗ trợ một phần chức năng ngoại tuyến. Nếu bạn xóa bộ nhớ cục bộ, <span class=\"keyword\">lần truy cập tiếp theo có thể mất nhiều thời gian hơn để tải lại tài nguyên</span>; nếu tắt bộ nhớ của trang web, trang web <span class=\"keyword\">sẽ không thể tự động lưu tùy chọn cục bộ và tiến trình đánh dấu</span>.</p><p>Các chức năng như đăng nhập, đóng góp điểm đánh dấu và đồng bộ vị trí sẽ gửi dữ liệu tương ứng đến máy chủ khi cần. Xóa bộ nhớ cục bộ không xóa tài khoản hay dữ liệu của bạn trên máy chủ.</p>",
     "filtersAndMarkers": "Bộ lọc & Dữ liệu điểm",
     "warning": "<p><strong>Chú ý:</strong> Xóa bộ nhớ cục bộ sẽ làm mất trạng thái đăng nhập cục bộ, tùy chọn và tiến trình cục bộ của bạn. Lần truy cập tiếp theo, bạn cần tải lại tài nguyên và đăng nhập lại.</p><p>Nếu bạn đã chắc chắn, vui lòng nhấn lại nút «Xóa».</p>",
@@ -285,14 +283,11 @@
     "subregionSwitch": "<span class=\"keyword\">Di chuột qua biểu tượng khu vực chính</span> để hiển thị các khu vực con có sẵn; nhấp vào biểu tượng khu vực con sẽ chuyển đến chế độ xem khu vực con đó.<br>Tương tự, bạn cũng có thể chọn một lớp cho một khu vực.",
     "layerMain": "Nhấp vào <span class=\"keyword\">biểu tượng lớp</span> để quay lại <span class=\"keyword\">lớp chính (M)</span> bất kỳ lúc nào.",
     "layerSwitch": "<span class=\"keyword\">Di chuột qua biểu tượng lớp</span> để hiển thị các lớp có sẵn cho khu vực hiện tại; nhấp vào lớp để chuyển sang chế độ xem đó.<br>Các lớp khác nhau có thể hiển thị <span class=\"keyword\">các tầng hoặc độ cao khác nhau</span> của bản đồ, giúp bạn khám phá các khu vực nhiều cấp độ.",
-    "pointSelect": "Nhấp vào một điểm để vào <span class=\"keyword\">trạng thái đã chọn</span>. Bạn sẽ có thể xem thông tin của điểm.",
-    "pointMark": "Nhấp vào điểm một lần nữa để đánh dấu là hoàn thành.",
     "detail": "Bạn có thể xem thông tin cụ thể về điểm đã chọn, bao gồm số lượng điểm loại này trong <span class=\"keyword\">tất cả các khu vực</span>, <span class=\"keyword\">khu vực chính</span> hiện tại và <span class=\"keyword\">khu vực con</span> hiện tại.",
     "pointIcon": "Nhấp vào biểu tượng điểm có thể đánh dấu nó là hoàn thành.",
     "mobile": {
       "headbar": "Cài đặt bản đồ nằm ở <span class=\"keyword\">thanh trên bên phải</span>. Chạm vào biểu tượng ở góc trên bên phải để mở rộng và xem thêm tùy chọn.",
       "locator": "<span class=\"keyword\">Đồng bộ vị trí</span> nằm ở góc trên bên trái.<br>Sau khi liên kết tài khoản, chạm một lần sẽ mở một nút dạng capsule có lối vào cấu hình; khi đang mở, chạm lại nút chính để bật hoặc tắt đồng bộ.",
-      "regionLayerSwitch": "Chạm vào biểu tượng vùng để chuyển giữa <span class=\"keyword\">các bản đồ sandbox</span>. Nhấn giữ biểu tượng vùng để hiển thị <span class=\"keyword\">phân vùng và lớp</span>, sau đó chọn chế độ xem.",
       "divider": "Đây là <span class=\"keyword\">thanh chia</span> có thể kéo. Kéo sang trái/phải để điều chỉnh độ rộng giữa tìm kiếm và danh sách điểm đánh dấu.",
       "drawer": "<span class=\"keyword\">Vuốt lên từ dưới cùng màn hình</span> để mở ngăn kéo và xem bộ lọc điểm đánh dấu.",
       "selectorSelect": "<span class=\"keyword\">Trình chọn điểm đánh dấu</span>. Chạm để bật/tắt; các điểm đã chọn sẽ hiển thị trên bản đồ. Bạn có thể xem tổng số và số lượng đã đánh dấu trong khu vực hiện tại."
@@ -304,7 +299,6 @@
     "logintip": "Nhấn avatar để đăng nhập.",
     "registip": "Nhấn avatar để đăng ký.",
     "karma": "Karma",
-    "loading": "Đang tải...",
     "unassigned": "Không gán",
     "normal": "Thành viên",
     "guest": "Khách",
@@ -399,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Đang kết nối đồng bộ vị trí...",
-      "connected": "Đã kết nối đồng bộ vị trí."
+      "connecting": "Đang kết nối đồng bộ vị trí..."
     },
     "binding": {
       "title": "Liên kết tài khoản",
@@ -416,7 +409,6 @@
       },
       "Step2": "Dán phản hồi đầy đủ, đọc điều khoản rồi liên kết tài khoản.",
       "changeBinding": "Đổi liên kết",
-      "unlink": "Hủy liên kết",
       "bindWithCountdown": "Liên kết và bật đồng bộ ({sec})",
       "bind": "Liên kết và bật đồng bộ",
       "bindOnlyWithCountdown": "Liên kết tài khoản ({sec})",
@@ -452,16 +444,11 @@
       "featureTitle": "Tính năng",
       "trackPoints": "Theo dõi",
       "centerOnPosition": "Giữ ở giữa",
-      "heatmap": "Bản đồ nhiệt",
       "configNote": "Bật tính năng này đồng nghĩa bạn chấp nhận <a href=\"{data}\">Danh sách thu thập dữ liệu</a> và các điều khoản khác."
     },
     "roles": {
-      "title": "Đổi nhân vật",
-      "current": "Nhân vật hiện tại",
       "needsReauth": "Cần cấp quyền lại",
       "refresh": "Làm mới danh sách nhân vật",
-      "authorize": "Cấp quyền lại hoặc liên kết tài khoản khác",
-      "back": "Quay lại cài đặt",
       "empty": "Chưa có nhân vật nào được lưu.",
       "refreshFailed": "Không thể làm mới danh sách nhân vật. Vui lòng thử lại sau.",
       "partialRefresh": "Không thể làm mới một số tài khoản. Các nhân vật đã lưu của những tài khoản đó vẫn còn.",
@@ -564,8 +551,6 @@
     "releaseAvailable": "Đã có phiên bản mới.",
     "reload": "Tải lại",
     "reloadPage": "Tải lại trang",
-    "enable": "Bật",
-    "disable": "Tắt",
     "expand": "Mở rộng",
     "collapse": "Thu gọn",
     "copied": "Đã sao chép liên kết",

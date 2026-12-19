@@ -3,13 +3,15 @@ import { MarkerMotion, curves, ease } from '@/services/map/core/canvas/canvasMar
 import palette from './canvasMarkerPalette.module.scss';
 
 export interface MarkerArt {
-  image: string; subImage: string; noFrame: boolean; tier: string; count?: string;
+  image: string; subImage: string; noFrame: boolean; tier: string; count?: string; progress?: number;
+  progressShape?: 'diamond' | 'badge';
 }
 export interface Sprite { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; version?: number; parts?: readonly Sprite[] }
 export interface AnimatedSprite { render(now: number): Sprite }
 export interface PulseLayers { underlay?: Sprite; overlay: Sprite }
 type PaintLayer = 'all' | 'underlay' | 'overlay' | 'body' | 'count';
 interface Asset { image: HTMLImageElement; ready: boolean; used: number }
+interface Badge { x: number; y: number; width: number; height: number; baseline: number; version: number }
 const MAX_IDLE_IMAGES = 32;
 const MAX_IDLE_IMAGE_BYTES = 8 * 1024 * 1024;
 const WHITE = 'rgb(248,248,248)';
@@ -18,8 +20,27 @@ const WHITE = 'rgb(248,248,248)';
 const isRaster = (url: string) => !url || /^data:image\/(?:png|jpe?g|webp|avif)[;,]/i.test(url)
   || /\.(?:png|jpe?g|webp|avif)$/i.test(url.split(/[?#]/, 1)[0]);
 const FRAME_ART: MarkerArt = { image: '', subImage: '', noFrame: false, tier: '' };
+const PROGRESS_FRAME_ART: MarkerArt = { ...FRAME_ART, progress: 1 };
 const accent = (value: number) => `rgb(${248 + 7 * value},${248 - 52 * value},${248 - 208 * value})`;
 const { darkText, lightText } = palette;
+const PROGRESS_START = 145 * Math.PI / 180;
+const PROGRESS_SWEEP = 250 * Math.PI / 180;
+const INNER_PROGRESS_WIDTH = 2.1;
+const PROGRESS_TRACK_WIDTH = 2.7;
+const PROGRESS_FILL_WIDTH = 3;
+const CRATE_ART_SIZE = 84, CRATE_PROGRESS_RADIUS = 26;
+const FRAME_OUTLINE_RADIUS = 17;
+const FRAME_OUTLINE_WIDTH = 2;
+const COMPANION_X = 36, COMPANION_SIZE = 40;
+const PROGRESS_FRAME_GUTTER = 1.8;
+// Keep the open gauge separate from the continuous OEM marker outline.
+export const progressRadius = (noFrame: boolean) => noFrame ? 25
+  : FRAME_OUTLINE_RADIUS + (INNER_PROGRESS_WIDTH + PROGRESS_FILL_WIDTH) / 2 + PROGRESS_FRAME_GUTTER;
+export const markerFrameRadius = (progress: boolean) => progress
+  ? progressRadius(false) + PROGRESS_FILL_WIDTH / 2 : FRAME_OUTLINE_RADIUS + FRAME_OUTLINE_WIDTH / 2;
+// The chest gauge is drawn on the shoulders and top of the diamond.
+export const diamondProgressExtent = (size: number) => CRATE_PROGRESS_RADIUS * size / CRATE_ART_SIZE + PROGRESS_FILL_WIDTH / 2;
+export const markerBodyOffset = (art: MarkerArt) => art.noFrame ? 0 : -16;
 const tierColors: Record<string, { background: string; text: string }> = {
   L1: { background: palette.l1, text: darkText },
   L2: { background: palette.l2, text: darkText },
@@ -46,6 +67,9 @@ export class MarkerPainter {
   private framePulses = new Map<string, AnimatedSprite>();
   private pulseFrame = NaN;
   private artKeys = new WeakMap<MarkerArt, string>();
+  private badgeContext?: CanvasRenderingContext2D;
+  private badges = new WeakMap<MarkerArt, Badge>();
+  private tiers = new WeakMap<MarkerArt, Badge>();
   private spriteUrls = new WeakMap<Sprite, readonly string[]>();
   private clusterBodies = new WeakMap<MarkerArt, MarkerArt>();
   private rasterized = new WeakMap<Sprite, number>();
@@ -128,16 +152,17 @@ export class MarkerPainter {
       ctx.drawImage(image, (image.naturalWidth - sw) / 2, (image.naturalHeight - sh) / 2, sw, sh, x, y, width, height);
     } else ctx.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
   }
-  private circle(ctx: CanvasRenderingContext2D, radius: number, fill?: string, stroke?: string) {
+  private circle(ctx: CanvasRenderingContext2D, radius: number, fill?: string, stroke?: string, width = FRAME_OUTLINE_WIDTH) {
     ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2);
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
-    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
   }
   paint(ctx: CanvasRenderingContext2D, art: MarkerArt, motion: MarkerMotion, now: number, layer: PaintLayer = 'all'): void {
     const state = motion.state!;
+    const progress = art.progress ?? 0;
     ctx.save();
     ctx.imageSmoothingQuality = 'high';
-    ctx.translate(0, art.noFrame ? motion.shift.value(now) : -16);
+    ctx.translate(0, markerBodyOffset(art));
     if (layer === 'count') { this.paintCount(ctx, art); ctx.restore(); return; }
     if (!art.noFrame && layer !== 'overlay') {
       // Both official shadowed discs are retained, including their separate shadows.
@@ -146,7 +171,14 @@ export class MarkerPainter {
       this.circle(ctx, 14, WHITE);
       this.circle(ctx, 14, accent(motion.background.value(now)));
       ctx.restore();
-      this.circle(ctx, 17, undefined, accent(motion.border.value(now)));
+      ctx.save();
+      if (progress > 0) {
+        ctx.shadowColor = palette.progressShadow;
+        ctx.shadowBlur = this.ratio;
+      }
+      this.circle(ctx, FRAME_OUTLINE_RADIUS, undefined, accent(motion.border.value(now)),
+        progress > 0 ? INNER_PROGRESS_WIDTH : FRAME_OUTLINE_WIDTH);
+      ctx.restore();
     }
     if (layer === 'underlay') { ctx.restore(); return; }
     if ((layer === 'all' || layer === 'body') && (!art.noFrame || state.pulsing)) {
@@ -163,6 +195,10 @@ export class MarkerPainter {
     const size = art.noFrame ? 50 : 32;
     this.image(ctx, art.image, -size / 2, -size / 2, size, size, art.noFrame);
     ctx.restore();
+    if (progress > 0 && art.progressShape !== 'badge') {
+      if (art.progressShape === 'diamond') this.paintDiamondProgress(ctx, size, progress);
+      else this.paintCircleProgress(ctx, progressRadius(art.noFrame), progress);
+    }
     if (!art.noFrame) {
       ctx.save();
       const selected = motion.arrow.value(now);
@@ -174,7 +210,7 @@ export class MarkerPainter {
       ctx.fillStyle = accent(motion.border.value(now)); ctx.fill(); ctx.restore();
     }
     if (art.subImage) {
-      ctx.save(); ctx.translate(36, 0); ctx.globalAlpha *= motion.subAlpha.value(now);
+      ctx.save(); ctx.translate(COMPANION_X, 0); ctx.globalAlpha *= motion.subAlpha.value(now);
       const decoration = (url: string, size: number, scale: number, alpha: number) => {
         if (!alpha) return;
         ctx.save(); ctx.globalAlpha *= alpha;
@@ -183,45 +219,141 @@ export class MarkerPainter {
       decoration(this.selectedDecoration, 25, motion.selectedScale.value(now), motion.selectedDecoration.value(now));
       decoration(this.hoverDecoration, 30, motion.hoverScale.value(now), motion.hoverDecoration.value(now));
       if (state.offLayer) ctx.filter = 'grayscale(1)';
-      const size = 40 * motion.subScale.value(now);
-      this.image(ctx, art.subImage, -size / 2, -size / 2, size, size, true); ctx.restore();
+      this.image(ctx, art.subImage, -COMPANION_SIZE / 2, -COMPANION_SIZE / 2, COMPANION_SIZE, COMPANION_SIZE, true); ctx.restore();
     }
-    if (art.tier) {
+    const tier = this.tierBadge(art);
+    if (tier) {
       ctx.save(); ctx.font = this.font;
-      const metrics = ctx.measureText(art.tier);
-      const width = Math.max(16, metrics.width + 6);
-      const x = art.noFrame ? -width / 2 : 23.2 - width, y = art.noFrame ? -25 : -23.2;
+      const { x, y, width, height, baseline } = tier;
       const colors = tierColors[art.tier];
-      ctx.beginPath(); ctx.roundRect(x, y, width, 16, 8);
+      ctx.beginPath(); ctx.roundRect(x, y, width, height, height / 2);
       ctx.fillStyle = colors?.background ?? 'transparent'; ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 4 * this.ratio; ctx.shadowOffsetY = this.ratio;
       ctx.fill(); ctx.shadowColor = 'transparent';
       ctx.fillStyle = colors?.text ?? (art.tier.startsWith('B') ? lightText : darkText); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      ctx.fillText(art.tier, x + width / 2, y + (16 + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2); ctx.restore();
+      ctx.fillText(art.tier, x + width / 2, baseline); ctx.restore();
     }
     if (layer !== 'body') this.paintCount(ctx, art);
     if (state.focus) { ctx.strokeStyle = '#f8f8f8'; ctx.lineWidth = 2; ctx.strokeRect(-size / 2 - 2, -size / 2 - 2, size + 4, size + 4); }
     ctx.restore();
   }
+  companionBounds(art: MarkerArt) {
+    const image = art.subImage && this.assets.get(art.subImage)?.image;
+    if (!image || !image.naturalWidth || !image.naturalHeight || !this.isReady(art.subImage)) return;
+    const scale = COMPANION_SIZE / Math.max(image.naturalHeight, image.naturalWidth);
+    const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+    return { x: COMPANION_X - width / 2, y: -height / 2, width, height };
+  }
+  countBadge(art: MarkerArt) {
+    if (!art.count) return;
+    const cached = this.badges.get(art);
+    if (cached?.version === this.fontVersion) return cached;
+    const ctx = this.badgeContext ??= document.createElement('canvas').getContext('2d')!;
+    ctx.font = this.countFont;
+    const metrics = ctx.measureText(art.count);
+    const gauge = art.progressShape === 'badge';
+    const width = gauge ? Math.max(22, metrics.width + 11) : Math.max(18, metrics.width + 8);
+    const height = gauge ? width : 18;
+    const x = (art.noFrame ? 24 : 25) - width, y = art.noFrame ? -25 : -26;
+    const baseline = y + (height + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
+    const badge = { x, y, width, height, baseline, version: this.fontVersion };
+    this.badges.set(art, badge);
+    return badge;
+  }
+  tierBadge(art: MarkerArt) {
+    if (!art.tier) return;
+    const cached = this.tiers.get(art);
+    if (cached?.version === this.fontVersion) return cached;
+    const ctx = this.badgeContext ??= document.createElement('canvas').getContext('2d')!;
+    ctx.font = this.font;
+    const metrics = ctx.measureText(art.tier), width = Math.max(16, metrics.width + 6), height = 16;
+    const x = art.noFrame ? -width / 2 : 23.2 - width, y = art.noFrame ? -25 : -23.2;
+    const baseline = y + (height + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2;
+    const badge = { x, y, width, height, baseline, version: this.fontVersion };
+    this.tiers.set(art, badge);
+    return badge;
+  }
   private paintCount(ctx: CanvasRenderingContext2D, art: MarkerArt): void {
     if (art.count) {
       ctx.save(); ctx.font = this.countFont;
-      const metrics = ctx.measureText(art.count);
-      const width = Math.max(18, metrics.width + 8);
-      const x = (art.noFrame ? 23 : 24) - width, y = art.noFrame ? -23 : -24;
-      ctx.beginPath(); ctx.roundRect(x, y, width, 18, 9);
-      ctx.fillStyle = art.noFrame ? 'rgba(255,196,40,0.9)' : '#ffc428';
-      ctx.shadowColor = 'rgba(0,0,0,0.8)'; ctx.shadowOffsetX = -this.ratio; ctx.shadowOffsetY = this.ratio; ctx.shadowBlur = 2 * this.ratio;
-      ctx.fill(); ctx.shadowColor = 'transparent'; ctx.fillStyle = '#333'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
-      ctx.fillText(art.count, x + width / 2, y + (18 + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2); ctx.restore();
+      const { x, y, width, height, baseline } = this.countBadge(art)!;
+      const gauge = art.progressShape === 'badge';
+      ctx.beginPath(); ctx.roundRect(x, y, width, height, height / 2);
+      ctx.fillStyle = gauge ? palette.progressBadge : art.noFrame ? palette.countBadgeMuted : palette.countBadge;
+      ctx.shadowColor = palette.countShadow; ctx.shadowOffsetX = -this.ratio; ctx.shadowOffsetY = this.ratio; ctx.shadowBlur = 2 * this.ratio;
+      ctx.fill(); ctx.shadowColor = 'transparent';
+      if (gauge) {
+        ctx.save();
+        ctx.translate(x + width / 2, y + height / 2);
+        this.paintCircleProgress(ctx, (width - 6) / 2, art.progress ?? 0, palette.badgeTrack);
+        ctx.restore();
+      }
+      ctx.fillStyle = gauge ? lightText : palette.countText; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+      ctx.fillText(art.count, x + width / 2, baseline); ctx.restore();
     }
+  }
+  private paintDiamondProgress(ctx: CanvasRenderingContext2D, size: number, progress: number): void {
+    ctx.save();
+    // The five crate icons share the same diamond in their 84px artwork.
+    const scale = size / CRATE_ART_SIZE;
+    ctx.scale(scale, scale);
+    ctx.translate(-42, -42);
+    // The chest and its class emblem sit in front of the diamond.
+    ctx.beginPath();
+    ctx.rect(0, 0, 84, 84);
+    ctx.rect(20, 28, 44, 27);
+    ctx.clip('evenodd');
+    ctx.beginPath();
+    ctx.rect(0, 0, 84, 84);
+    ctx.rect(34, 46, 16, 19);
+    ctx.clip('evenodd');
+
+    const radius = CRATE_PROGRESS_RADIUS;
+    // End on the lower sides, before the bottom tip. Both caps and their
+    // shadows keep a visible opening even with a full progress stroke.
+    const gap = 10;
+    const endY = 42 + radius - gap;
+    ctx.beginPath();
+    ctx.moveTo(42 - gap, endY);
+    ctx.lineTo(42 - radius, 42);
+    ctx.lineTo(42, 42 - radius);
+    ctx.lineTo(42 + radius, 42);
+    ctx.lineTo(42 + gap, endY);
+    this.strokeProgress(ctx, progress, (4 * radius - 2 * gap) * Math.SQRT2, scale);
+    ctx.restore();
+  }
+  private paintCircleProgress(ctx: CanvasRenderingContext2D, radius: number, progress: number, track?: string): void {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, PROGRESS_START, PROGRESS_START + PROGRESS_SWEEP);
+    this.strokeProgress(ctx, progress, radius * PROGRESS_SWEEP, 1, track);
+    ctx.restore();
+  }
+  private strokeProgress(ctx: CanvasRenderingContext2D, progress: number, length: number, scale: number, track = palette.progressTrack): void {
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = PROGRESS_TRACK_WIDTH / scale;
+    ctx.strokeStyle = track;
+    ctx.shadowColor = palette.progressShadow;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = this.ratio;
+    ctx.shadowBlur = 1.9 * this.ratio;
+    ctx.stroke();
+
+    if (progress <= 0) return;
+    ctx.lineWidth = PROGRESS_FILL_WIDTH / scale;
+    ctx.strokeStyle = palette.progressFill;
+    ctx.shadowBlur = 2.3 * this.ratio;
+    if (progress < 1) ctx.setLineDash([progress * length, length]);
+    ctx.stroke();
   }
   sprite(art: MarkerArt, motion: MarkerMotion, now: number): Sprite {
     return this.cachedSprite(art, motion, now, 'all');
   }
   private cachedSprite(art: MarkerArt, motion: MarkerMotion, now: number, layer: PaintLayer): Sprite {
     const state = motion.state!;
-    const key = layer === 'underlay' ? `underlay|${motion.border.target}|${motion.background.target}`
-      : layer === 'count' ? `count|${art.count}|${+art.noFrame}|${motion.shift.target}|${this.countFont}|${this.fontVersion}`
+    const badgeGauge = art.progressShape === 'badge' ? art.progress ?? 0 : '';
+    const key = layer === 'underlay' ? `underlay|${motion.border.target}|${motion.background.target}|${+(art === PROGRESS_FRAME_ART)}`
+      : layer === 'count' ? `count|${art.count}|${+art.noFrame}|${badgeGauge}|${this.countFont}|${this.fontVersion}`
         : `${layer}|${this.artKey(art)}|${motion.kind}|${+state.selected}${+state.checked}${+state.offLayer}${+state.hover}${+state.focus}|${layer === 'body' ? 0 : +state.disappearing}`;
     let sprite = this.sprites.get(key) ?? this.shared?.get(key)?.deref();
     if (sprite) return sprite;
@@ -260,7 +392,10 @@ export class MarkerPainter {
     const cached = this.sprites.get(key) ?? this.shared?.get(key)?.deref();
     if (cached) return cached;
     let bodyArt = this.clusterBodies.get(art);
-    if (!bodyArt) { bodyArt = { ...art, count: undefined }; this.clusterBodies.set(art, bodyArt); }
+    if (!bodyArt) {
+      bodyArt = { ...art, count: undefined, progress: art.progressShape === 'badge' ? undefined : art.progress };
+      this.clusterBodies.set(art, bodyArt);
+    }
     const body = this.cachedSprite(bodyArt, motion, now, 'body');
     const badge = this.cachedSprite(art, motion, now, 'count');
     // The canvas supplies an identity and dimensions; pixels stay on the GPU.
@@ -283,7 +418,8 @@ export class MarkerPainter {
   pulseLayers(art: MarkerArt, motion: MarkerMotion, now: number): PulseLayers {
     // Keep the authored order: shadow/frame, ring, then image/arrow/badges.
     // The caller only uses these layers at group opacity 1 and a settled pose.
-    return { underlay: art.noFrame ? undefined : this.cachedSprite(FRAME_ART, motion, now, 'underlay'),
+    const frame = (art.progress ?? 0) > 0 ? PROGRESS_FRAME_ART : FRAME_ART;
+    return { underlay: art.noFrame ? undefined : this.cachedSprite(frame, motion, now, 'underlay'),
       overlay: this.cachedSprite(art, motion, now, 'overlay') };
   }
   beginFrame(now: number): void {

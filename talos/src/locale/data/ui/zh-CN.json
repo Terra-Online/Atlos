@@ -12,10 +12,10 @@
     "settings": "偏好设置"
   },
   "mapControls": {
+    "clusterProgress": "共 {total, number} 个，余 {remaining, number} 个",
     "mainMap": "主图",
     "layerPreview": "分层演示",
     "satellite": "卫星模式",
-    "layerSelect": "图层选择",
     "locationTracking": "启用位置同步"
   },
   "trigger": {
@@ -144,7 +144,6 @@
   },
   "language": {
     "title": "语言",
-    "cancel": "取消",
     "current": "当前",
     "fullSupport": "完全支持的语言",
     "fullSupportHint": "网站界面及游戏内容均已提供完整翻译。",
@@ -210,7 +209,6 @@
   },
   "storage": {
     "title": "数据与存储",
-    "calculating": "计算存储占用中…",
     "policy": "<p>我们使用 Cookie 储存登录会话，使用 LocalStorage 储存偏好设置与点位进度，并使用 CacheStorage 缓存字体资源；这些储存可加速加载并支持部分离线使用。若清除本地存储，<span class=\"keyword\">下次访问可能需要更长时间以重载资源</span>；关闭网站存储后，网站<span class=\"keyword\">将无法自动保存本地偏好和点位进度</span>。</p><p>登录、点位贡献和位置同步等功能会按需向服务器发送相应数据；清除本地存储不会删除您的账号或服务器数据。</p>",
     "filtersAndMarkers": "筛选器与点位数据",
     "warning": "<p><strong>注意：</strong>清除本地存储会丢失本地登录状态、偏好设置与本地进度；下次访问需重载资源及再次登录。</p><p>如确认，请再次点击删除按钮。</p>",
@@ -285,14 +283,11 @@
     "subregionSwitch": "鼠标<span class=\"keyword\">悬浮于主区域图标</span>可显示可用的子区域，单击子区域图标会跳转到该子区域视图。<br>同理，您也可选择某区域的图层。",
     "layerMain": "点击<span class=\"keyword\">图层图标</span>可随时返回<span class=\"keyword\">主图层 [M]</span>。",
     "layerSwitch": "鼠标<span class=\"keyword\">悬浮于图层图标</span>可显示当前区域的可用图层，点击图层即可切换到该视图。<br>不同的图层可能显示地图的<span class=\"keyword\">不同楼层或高度</span>，帮助您探索多层次区域。",
-    "pointSelect": "单击点位，点位进入<span class=\"keyword\">选择状态</span>。您将可以查看点位的信息。",
-    "pointMark": "再次单击点位，点位将被标记为完成。",
     "detail": "您可以查看选择点位的具体信息，包括该类型点位在<span class=\"keyword\">所有区域</span>的数量、当前<span class=\"keyword\">主区域</span>以及当前<span class=\"keyword\">子区域</span>的数量。",
     "pointIcon": "单击点位图标可以将其标记为完成状态。",
     "mobile": {
       "headbar": "与地图设置有关的开关位于<span class=\"keyword\">右上角的顶栏</span>。点击右上角图标展开查看更多选项。",
       "locator": "<span class=\"keyword\">位置同步</span>入口位于左上角。<br>绑定账号后，点击它会先展开为胶囊按钮，您可以从这里进入位置同步配置；展开后再次点击主按钮才会切换同步状态。",
-      "regionLayerSwitch": "点击区域图标可以切换<span class=\"keyword\">不同的箱庭地图</span>（主区域）。<br>点击并按住主区域图标可显示可用的<span class=\"keyword\">子区域和图层</span>，选择子区域或图层跳转到对应视图。",
       "divider": "这是可拖动的<span class=\"keyword\">分割线</span>。<br>您可以向左或向右拖动分割线，来调节搜索栏和点位列表的宽度比例，以适应您的使用习惯。",
       "drawer": "从屏幕底部<span class=\"keyword\">向上拉起抽屉</span>，可以查看和管理点位筛选器。<br>您可以在这里选择您想要在地图上显示的点位类型。",
       "selectorSelect": "具体的<span class=\"keyword\">点位选择器</span>。点击以切换选择状态，被选择的点位会出现在地图上。<br>您可以看到在当前区域此类点位的总数，以及您已经标记的数量。"
@@ -304,7 +299,6 @@
     "logintip": "点击头像以登录",
     "registip": "点击头像以注册",
     "karma": "Karma",
-    "loading": "加载中",
     "unassigned": "待分配",
     "normal": "认证用户",
     "guest": "游客用户",
@@ -399,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "正在启动位置同步…",
-      "connected": "位置同步已开启。"
+      "connecting": "正在启动位置同步…"
     },
     "binding": {
       "title": "绑定账号",
@@ -416,7 +409,6 @@
       },
       "Step2": "在下方粘贴全文，阅读我们的条款与声明后，您可以绑定账号。",
       "changeBinding": "切换绑定",
-      "unlink": "解除绑定",
       "bindWithCountdown": "绑定并启用位置同步（{sec}）",
       "bind": "绑定并启用位置同步",
       "bindOnlyWithCountdown": "绑定账号（{sec}）",
@@ -452,16 +444,11 @@
       "featureTitle": "功能",
       "trackPoints": "追踪点位",
       "centerOnPosition": "角色光标居中",
-      "heatmap": "热力图",
       "configNote": "启用此功能表明您已接受我们的 <a href=\"{data}\">信息收集清单</a> 与其他条款。"
     },
     "roles": {
-      "title": "切换角色",
-      "current": "当前使用",
       "needsReauth": "需重新授权",
       "refresh": "刷新角色列表",
-      "authorize": "前往重新授权或绑定其他账号",
-      "back": "返回配置",
       "empty": "暂无已保存的角色。",
       "refreshFailed": "暂时无法刷新角色列表，请稍后重试。",
       "partialRefresh": "部分账号未能刷新，已保留其角色列表。",
@@ -564,8 +551,6 @@
     "releaseAvailable": "新版本已发布。",
     "reload": "刷新",
     "reloadPage": "刷新页面",
-    "enable": "启用",
-    "disable": "禁用",
     "expand": "展开",
     "collapse": "收起",
     "copied": "链接已复制",

@@ -513,7 +513,7 @@ it('reopens settings instead of starting tracking with an unresolved opt-out aft
     };
     await retryActivation();
     expect(screen.getByRole('dialog', { name: 'locator.config.title' })).toBeTruthy();
-    expect(api.heatmapPreference).toHaveBeenCalledTimes(2);
+    expect(api.heatmapPreference).toHaveBeenCalledOnce();
     expect(readEFTrackerConf()).toMatchObject({ enabled: false, locatorSync: false });
     expect(api.position).not.toHaveBeenCalled();
 
@@ -592,23 +592,17 @@ it('discards a delayed heatmap opt-out reply after the session owner changes', a
     await act(async () => { expect(await enableSession()).toBe(true); });
 });
 
-it.each(['confirmed', 'lost reply', 'superseded'])('refetches after a pending heatmap save on reopening before allowing binding (%s)', async (outcome) => {
+it.each(['confirmed', 'lost reply', 'superseded'])('refetches after a pending heatmap save on reopening settings (%s)', async (outcome) => {
     const pending = deferred<HeatmapPreference>();
     const reread = deferred<HeatmapPreference>();
-    const ready = vi.fn();
     const off = { enabled: false, revision: 1, noticeVersion: 'heatmap-v1' };
     api.saveHeatmapPreference.mockReturnValueOnce(pending.promise);
-    const view = render(<HeatmapContribution onReadyChange={ready} />);
+    const view = render(<HeatmapContribution />);
     await settleRoles();
-    expect(ready).toHaveBeenLastCalledWith(true);
-    act(() => {
-        click('heatmap.contribute');
-        expect(ready).toHaveBeenLastCalledWith(false);
-    });
+    click('heatmap.contribute');
     view.unmount();
     api.heatmapPreference.mockReturnValueOnce(reread.promise);
-    const reopened = vi.fn();
-    render(<HeatmapContribution onReadyChange={reopened} />);
+    render(<HeatmapContribution />);
     await settleRoles();
     expect(api.heatmapPreference).toHaveBeenCalledOnce();
     expect(screen.queryByRole('button', { name: 'heatmap.contribute' })).toBeNull();
@@ -618,21 +612,19 @@ it.each(['confirmed', 'lost reply', 'superseded'])('refetches after a pending he
         await pending.promise.catch(() => undefined);
     });
     expect(api.heatmapPreference).toHaveBeenCalledTimes(2);
-    expect(reopened).not.toHaveBeenCalledWith(true);
+    expect(screen.queryByRole('button', { name: 'heatmap.contribute' })).toBeNull();
     const revision = outcome === 'superseded' ? 2 : 0;
     await act(async () => {
         reread.resolve(outcome === 'confirmed' ? off : { ...off, enabled: true, revision });
         await reread.promise;
     });
     if (outcome !== 'confirmed') {
-        expect(reopened).not.toHaveBeenCalledWith(true);
         expect(screen.getByText('heatmap.preferenceChanged')).toBeTruthy();
         expect(await enableSession()).toBeUndefined();
         api.saveHeatmapPreference.mockResolvedValueOnce({ ...off, revision: revision + 1 });
         await clickAndFlush('heatmap.contribute');
     }
     expect(screen.getByRole('button', { name: 'heatmap.contribute', pressed: false })).toBeTruthy();
-    expect(reopened).toHaveBeenLastCalledWith(true);
 });
 
 it('blocks an open binding form during a settings save for the same account only', async () => {
@@ -645,23 +637,24 @@ it('blocks an open binding form during a settings save for the same account only
     expect(bind().disabled).toBe(false);
     fireEvent.click(within(settings.container).getByRole('button', { name: 'heatmap.contribute' }));
     expect(bind().disabled).toBe(true);
-    expect(api.heatmapPreference).toHaveBeenCalledTimes(2);
+    expect(api.heatmapPreference).toHaveBeenCalledOnce();
     settings.unmount();
     act(() => useAuthStore.getState().setSessionUser({ uid: 'b', nickname: 'B' }));
     await advanceCountdown();
-    expect(api.heatmapPreference).toHaveBeenLastCalledWith('b', expect.any(AbortSignal));
     expect(bind().disabled).toBe(false);
     await act(async () => { expect(await enableSession()).toBe(true); });
     await act(async () => {
         pending.resolve({ enabled: false, revision: 1, noticeVersion: 'heatmap-v1' });
         await pending.promise;
     });
-    expect(api.heatmapPreference).toHaveBeenCalledTimes(3);
-    expect(screen.getByRole('button', { name: 'heatmap.contribute', pressed: true })).toBeTruthy();
+    expect(api.heatmapPreference).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/heatmap\./)).toBeNull();
     api.heatmapPreference.mockResolvedValueOnce({ enabled: false, revision: 1, noticeVersion: 'heatmap-v1' });
     act(() => useAuthStore.getState().setSessionUser({ uid: fixtureUid, nickname: 'Fixture' }));
     await advanceCountdown();
-    expect(screen.getByRole('button', { name: 'heatmap.contribute', pressed: false })).toBeTruthy();
+    expect(bind().disabled).toBe(true);
+    render(<HeatmapContribution />);
+    await settleRoles();
     expect(bind().disabled).toBe(false);
 });
 

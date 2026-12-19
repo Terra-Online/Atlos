@@ -1,4 +1,4 @@
-import diffData from './diff.generated.json';
+import markerStats from './stats.json';
 import { MARKER_TYPE_DICT, type IMarkerType } from './index';
 import { getLoadedRegionMarkers } from './index';
 import useRegion from '@/store/region';
@@ -30,18 +30,9 @@ export const VERSION_NEW_FILTER_CONFIGS = [
     },
 ] satisfies VersionNewFilterConfig[];
 
-type VersionNewGeneratedData = {
-    types?: [string, ...Array<string | number>][];
-};
-
-const generatedData = diffData as unknown as VersionNewGeneratedData;
-
 export const VERSION_NEW_TYPE_MAP: Record<string, VersionNewDiffType> = Object.fromEntries(
-    (generatedData.types ?? []).filter((row) => row.length >= 2).map(([key, ...rest]) => {
-        const count = Number(rest[rest.length - 1] ?? 0);
-        const markerIds = rest.slice(0, -1).map(String);
-        return [key, { key, markerIds, count }];
-    }),
+    Object.entries<string[]>(markerStats.additions).map(([key, markerIds]) =>
+        [key, { key, markerIds, count: markerIds.length }]),
 );
 
 export const getVersionNewType = (typeKey: string): VersionNewDiffType | undefined =>

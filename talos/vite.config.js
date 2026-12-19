@@ -4,7 +4,7 @@ import { buildSourcemaps } from './scripts/lib/build-sourcemaps.mjs';
 import { archiveImagesPlugin } from './scripts/lib/archive-images.mjs';
 import { planarAssetsPlugin } from './scripts/lib/planar-assets.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
-import { getSearchDocVersions } from './scripts/lib/search-doc-versions.mjs';
+import { mapDefines } from './scripts/lib/map-assets.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
 import { regionCatalog } from './apps/layers/scripts/release/asset-version.mjs';
 import { dialConfig } from './apps/layers/scripts/release/dial-release.mjs';
@@ -16,8 +16,8 @@ import { resolve } from 'path';
 import fs, { existsSync } from 'fs';
 import autoprefixer from 'autoprefixer';
 import { createHtmlPlugin } from 'vite-plugin-html';
-import { collectTileVersions } from './scripts/tile-index.js';
-import { entryCard } from './oem-relink/src/social-preview';
+import { isExcludedClipDir } from './scripts/tile-index.js';
+import { entryCard, MAP_DESCRIPTION } from './oem-relink/src/social-preview';
 import {
     getDeployChannel,
     joinCdnPath,
@@ -61,9 +61,9 @@ const siteUrl = channelSiteUrl || defaultSiteUrl;
 const metaInfo = buildTarget === 'r2' 
     ? {
         title: "Open Endfield Map - Arknights: Endfield Interactive Map",
-        description: "Open Endfield Map is an open-source online map for Arknights: Endfield.",
+        description: MAP_DESCRIPTION,
                 ogUrl: siteUrl,
-        keywords: "Endfield Map, Arknights: Endfield, Endfield, endfield, Arknights, Atlos, online map, interactive map, full-collection"
+        keywords: "Open Endfield Map, Arknights: Endfield, Endfield interactive map, Endfield tracker, collection tracker, Atlos"
       }
     : {
         title: "终末地地图集 - 明日方舟：终末地交互式资源点位地图全集",
@@ -82,17 +82,10 @@ const assetsHost = isProd
     : '';
 const dial = dialConfig({ building: isProd, sourceOnly: process.env.ATLOS_SOURCE_ONLY === '1', assetsHost });
 
-const searchDocVersions = getSearchDocVersions(resolve(__dirname, 'public/search/docs'));
-const excludedClipDirNames = new Set(['jinlong']);
+const catalog = isProd && process.env.ATLOS_SOURCE_ONLY !== '1' ? regionCatalog(assetsHost) : undefined;
 const scriptExts = new Set(['.py', '.sh', '.js', '.mjs', '.ts', '.bash', '.zsh']);
 const historicalMarkerDataPattern = /src\/data\/marker\/data\/\d{8}\//;
 
-const isExcludedClipDir = (name) => excludedClipDirNames.has(name.toLowerCase());
-const tileVersions = isProd && process.env.ATLOS_SOURCE_ONLY !== '1'
-    ? collectTileVersions(resolve(__dirname, 'public'), isExcludedClipDir)
-    : undefined;
-// Vite can fail before it reaches the hook that awaits the original promise.
-tileVersions?.catch(() => {});
 
 const stableFontAssetFamilies = new Set(['Fedra', 'Novecento', 'UD_ShinGo', 'Harmony']);
 const fontAssetExtPattern = /\.(?:woff2?|otf|ttf)$/i;
@@ -267,20 +260,6 @@ export default defineConfig({
         sharedAssetsPlugin(assetsHost),
         startupProbe(),
         fontShardsPlugin(),
-        tileVersions && {
-            name: 'atlos-tile-versions',
-            config: {
-                order: 'post',
-                async handler(config) {
-                    // Hash while other config hooks load fonts and start staged copying.
-                    // Fill the default before Vite applies environment-level defines.
-                    const versions = await tileVersions;
-                    if (config.define?.__TILE_VERSIONS__ === undefined) {
-                        return { define: { __TILE_VERSIONS__: JSON.stringify(versions) } };
-                    }
-                },
-            },
-        },
         react(),
         // SVGR returns map: null even when its esbuild transform produces a map.
         svgr({ esbuildOptions: { sourcemap: false } }),
@@ -337,12 +316,9 @@ export default defineConfig({
     base: assetsHost,
     define: {
         __ASSETS_HOST: JSON.stringify(assetsHost),
-        __TILE_VERSIONS__: tileVersions ? undefined : '{}',
-        __SEARCH_DOC_VERSIONS__: JSON.stringify(searchDocVersions),
+        ...await mapDefines(__dirname, isProd, catalog),
         'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
-        'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(
-            isProd && process.env.ATLOS_SOURCE_ONLY !== '1' ? regionCatalog(assetsHost).base : '/layer/regions/',
-        ),
+        'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(catalog?.base ?? '/layer/regions/'),
         'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
             isProd ? joinCdnPath(assetsHost, 'layer/regions') + '/' : '',
         ),

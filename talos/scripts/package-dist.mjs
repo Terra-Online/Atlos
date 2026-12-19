@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { verifyArtifact } from './release-artifact.mjs';
+import { isExcludedClipDir } from './tile-index.js';
+import { stageCleanTileManifests } from './lib/tile-manifest-archive.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,10 +54,6 @@ const formatTimestamp = () => {
   )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
 };
 
-const excludedClipDirNames = new Set(['jinlong']);
-
-const isExcludedClipDir = (name) => excludedClipDirNames.has(name.toLowerCase());
-
 const excludedClips = async (distDir) => {
   const clipsDir = path.resolve(distDir, 'clips');
   const removed = {
@@ -73,6 +71,7 @@ const excludedClips = async (distDir) => {
   const walk = async (dir) => {
     const entries = await fs.readdir(dir, { withFileTypes: true });
     for (const entry of entries) {
+      if (entry.name === '.DS_Store') continue;
       const fullPath = path.resolve(dir, entry.name);
       if (entry.isDirectory()) {
         await walk(fullPath);
@@ -88,6 +87,7 @@ const excludedClips = async (distDir) => {
 
   const clipEntries = await fs.readdir(clipsDir, { withFileTypes: true });
   for (const entry of clipEntries) {
+    if (entry.name === '.DS_Store') continue;
     const fullPath = path.resolve(clipsDir, entry.name);
     const relative = path.relative(distDir, fullPath).replace(/\\/g, '/');
     if (!entry.isDirectory()) removed.removedLooseFiles.push(relative);
@@ -105,19 +105,24 @@ async function zipArtifact(distDir, zipPath, prune) {
   const workDir = await fs.mkdtemp(path.join(workRoot, 'archive-'));
   const archive = path.join(workDir, 'artifact.zip');
   try {
+    const overlay = path.join(workDir, 'overlay');
+    const replacements = await stageCleanTileManifests(distDir, overlay, 'dist/');
     // Keep the dist/ archive prefix without copying or editing the build.
     await fs.symlink(distDir, path.join(workDir, 'dist'), process.platform === 'win32' ? 'junction' : 'dir');
     const excludes = [
+      '*/.DS_Store', '*/.DS_Store/*', ...replacements,
       ...prune.removedClipDirs.flatMap((file) => {
         const dir = zipPathPattern(file);
         return [`${dir}/`, `${dir}/*`];
       }),
       ...[...prune.removedLooseFiles, ...prune.removedScripts].map(zipPathPattern),
     ];
-    execFileSync('zip', ['-1qr', archive, 'dist', ...(excludes.length ? ['-x', ...excludes] : [])], {
+    execFileSync('zip', ['-1qr', archive, 'dist', '-x', ...excludes], {
       cwd: workDir,
       stdio: 'inherit',
     });
+    if (replacements.length)
+      execFileSync('zip', ['-q', archive, ...replacements], { cwd: overlay, stdio: 'inherit' });
     await fs.move(archive, zipPath);
   } finally {
     await fs.remove(workDir);

@@ -22,14 +22,18 @@ const tasks = {
     'relink-preview': {
         inputs: [
             'scripts/build-relink-preview.mjs',
+            'scripts/lib/generated-text.mjs',
             'scripts/build-seo-pages.mjs',
             'scripts/release-channel.js',
             'scripts/task-runner.mjs',
             'scripts/seo/',
+            '../seo-og/regions/',
+            'src/services/routing/regionRoutes.js',
             'config/config.json',
             'config/config.r2.json',
             'src/data/map/label/labels.json',
             'src/data/map/tiles.js',
+            'src/data/map/satelliteCoverage.json',
             'src/data/marker/deduplication.js',
             'src/lib/i18n/ruby.js',
             'src/locale/data/region/',
@@ -76,9 +80,9 @@ async function digest(root, input) {
 
 // A receipt is reusable only when both source content and every output match.
 // Direct generator commands remain available to force generation.
-export async function prepareDerivedData(runner, run) {
-    if (runner.dryRun)
-        return finishTasks(Object.keys(tasks).map(run));
+export async function prepareDerivedData(runner, run, coverage) {
+    // The region card catalog reads satelliteCoverage, including when deciding
+    // whether to reuse an earlier build. Search has no dependency on tiles.
     const { root, env } = runner;
     const directory = path.join(root, '.cache/prepare-data');
     const options = Object.entries(env).filter(([key]) =>
@@ -92,6 +96,8 @@ export async function prepareDerivedData(runner, run) {
     };
     const before = snapshot();
     await finishTasks(Object.entries(tasks).map(async ([name, { inputs, outputs }]) => {
+        if (name === 'relink-preview') await coverage;
+        if (runner.dryRun) return run(name);
         const receipt = path.join(directory, name + '.json');
         const sources = [...sharedInputs, ...inputs];
         const identity = (values) => hash(JSON.stringify([process.versions, options, sources, values]));

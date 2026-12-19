@@ -7,14 +7,9 @@ import { confirmHeatmapSave, getHeatmapSave, setCachedHeatmapPreference, startHe
 import { useRequestOwner } from './useRequestOwner';
 import styles from './Locator.module.scss';
 
-type Props = {
-    disabled?: boolean;
-    onReadyChange?: (ready: boolean) => void;
-};
-
 const subscribers = new Set<(uid: string, save: HeatmapSave) => void>();
 
-export function HeatmapContribution({ disabled = false, onReadyChange }: Props) {
+export function HeatmapContribution() {
     const t = useTranslateUI();
     const uid = useAuthStore((state) => state.sessionUser?.uid);
     const captureOwner = useRequestOwner('owner');
@@ -27,21 +22,12 @@ export function HeatmapContribution({ disabled = false, onReadyChange }: Props) 
     const feedback = useRef<HTMLDivElement>(null);
     const revealFeedback = useRef(false);
 
-    // Only follow a save or retry started here. Initial and background reads
-    // must leave the user's place in the binding instructions alone.
+    // Only scroll to feedback for a save or retry started here.
     useLayoutEffect(() => {
         if (!revealFeedback.current) return;
         feedback.current?.scrollIntoView?.({ block: 'nearest', behavior: 'instant' });
         if (!busy) revealFeedback.current = false;
     }, [busy, notice]);
-
-    const confirmed = busy || notice ? undefined : preference;
-    const readyListener = useRef(onReadyChange);
-    useLayoutEffect(() => {
-        readyListener.current = onReadyChange;
-        onReadyChange?.(Boolean(confirmed));
-    }, [onReadyChange, confirmed]);
-    useLayoutEffect(() => () => readyListener.current?.(false), []);
 
     useEffect(() => {
         if (!uid) return;
@@ -52,7 +38,6 @@ export function HeatmapContribution({ disabled = false, onReadyChange }: Props) 
         const reload = (account: string, save: HeatmapSave) => {
             if (account !== uid || request.current === save || !owner()) return;
             request.current = save;
-            readyListener.current?.(false);
             setBusy(true);
             setAttempt((value) => value + 1);
         };
@@ -93,12 +78,11 @@ export function HeatmapContribution({ disabled = false, onReadyChange }: Props) 
 
     const update = async (enabled: boolean) => {
         const owner = captureOwner();
-        if (!uid || disabled || !preference || request.current || !owner() || getHeatmapSave(uid)?.pending) return;
+        if (!uid || !preference || request.current || !owner() || getHeatmapSave(uid)?.pending) return;
         const { save, pending } = startHeatmapSave(uid, enabled, preference.revision);
         request.current = save;
         revealFeedback.current = true;
         const current = () => request.current === save && owner();
-        onReadyChange?.(false);
         setBusy(true);
         setNotice('');
         try {
@@ -131,7 +115,7 @@ export function HeatmapContribution({ disabled = false, onReadyChange }: Props) 
     const label = t('heatmap.contribute');
     return <div className={styles.heatmapPreference} aria-busy={busy}>
         <div ref={feedback} className={styles.heatmapFeedback}>
-            {preference && <Trigger isActive={preference.enabled} onToggle={(enabled) => { void update(enabled); }} disabled={busy || disabled}
+            {preference && <Trigger isActive={preference.enabled} onToggle={(enabled) => { void update(enabled); }} disabled={busy}
                 label={label} className={styles.featureTrigger} />}
             <div role="status">
                 {!preference && `${label} · `}

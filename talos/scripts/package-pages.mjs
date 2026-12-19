@@ -45,6 +45,7 @@ const customDomain = values['custom-domain'] || defaults.customDomain;
 const distDir = path.resolve(ROOT, distDirArg);
 const outputDir = path.resolve(ROOT, outputDirArg);
 const seoPointsDir = path.resolve(distDir, 'seo/points/r2');
+const excludeFinderMetadata = (file) => path.basename(file) !== '.DS_Store';
 const tokenPattern = /^[0-9a-zA-Z]{7}\.html$/;
 
 const copyIfExists = async (relativePath) => {
@@ -133,7 +134,7 @@ const copyIntelApp = async () => {
   if (!(await fs.pathExists(path.resolve(source, 'index.html')))) {
     throw new Error(`${path.relative(ROOT, source)}/index.html does not exist. Run the Intel R2 build first.`);
   }
-  await fs.copy(source, path.resolve(outputDir, 'intel'));
+  await fs.copy(source, path.resolve(outputDir, 'intel'), { filter: excludeFinderMetadata });
 };
 
 const copyUserHubApp = async () => {
@@ -141,7 +142,7 @@ const copyUserHubApp = async () => {
   if (!(await fs.pathExists(path.resolve(source, 'index.html')))) {
     throw new Error(`${path.relative(ROOT, source)}/index.html does not exist. Run the user hub build first.`);
   }
-  await fs.copy(source, path.resolve(outputDir, 'me'));
+  await fs.copy(source, path.resolve(outputDir, 'me'), { filter: excludeFinderMetadata });
 };
 
 const writePagesConfigFiles = async (legacyRegionBase, pages) => {
@@ -290,6 +291,7 @@ const redirectRegions = regionBase && new URL(regionBase, sameOriginRegions).hre
 const dialDir = path.join(layersDir, 'dial');
 await fs.copy(layersDir, path.resolve(outputDir, 'layer'), {
   filter: async (file) => {
+    if (!excludeFinderMetadata(file)) return false;
     const parent = path.dirname(file);
     if (redirectRegions && file === regionsDir) return false;
     if (parent === regionsDir && path.extname(file) === '.bin') return false;

@@ -10,6 +10,7 @@ import {
     PARAM_ZOOM,
     PARAM_REGION,
     PARAM_SUBREGION,
+    subregionId,
     PARAM_TYPE,
     REGION_CODE_REVERSE,
     MAP_URL_PARAMS,
@@ -68,7 +69,7 @@ export const parseUrlState = (location: UrlLocationLike): ParsedUrlState => {
     const pathPointToken = getPathPointToken(location.pathname);
     const pathCode = readRegionPageCode(location.pathname);
     const queryRegion = params.get(PARAM_REGION);
-    const regionParam = queryRegion || pathCode;
+    const regionParam = queryRegion || pathCode?.split('/')[0] || null;
 
     return {
         hasMapUrlState: Boolean(pathPointToken || pathCode || MAP_URL_PARAMS.some((param) => params.has(param))),
@@ -78,9 +79,9 @@ export const parseUrlState = (location: UrlLocationLike): ParsedUrlState => {
         filterKeys: parseFilterParam(params.get(PARAM_FILTER)),
         regionKey: regionParam ? (REGION_CODE_REVERSE[regionParam] || regionParam) : null,
         regionParam,
-        subregionKey: params.get(PARAM_SUBREGION),
+        subregionKey: subregionId(params.get(PARAM_SUBREGION) ?? (!queryRegion ? pathCode?.split('/')[1] : null), regionParam),
         pointId: params.get(PARAM_POINT),
-        pointToken: params.get(PARAM_POINT_TOKEN)?.trim() || pathPointToken,
+        pointToken: (params.get(PARAM_POINT_TOKEN) ?? params.get('pt'))?.trim() || pathPointToken,
         imageId: params.get(PARAM_IMAGE)?.trim() || null,
         commentId: params.get(PARAM_COMMENT)?.trim() || null,
         typeKey: params.get(PARAM_TYPE)?.trim() || null,

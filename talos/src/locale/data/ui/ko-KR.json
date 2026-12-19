@@ -12,10 +12,10 @@
     "settings": "설정"
   },
   "mapControls": {
+    "clusterProgress": "전체 {total, number}개, 남은 {remaining, number}개",
     "mainMap": "기본 지도",
     "layerPreview": "레이어 미리보기",
     "satellite": "위성 모드",
-    "layerSelect": "레이어 선택",
     "locationTracking": "위치 동기화"
   },
   "trigger": {
@@ -144,7 +144,6 @@
   },
   "language": {
     "title": "언어",
-    "cancel": "취소",
     "current": "현재",
     "fullSupport": "완전 지원 언어",
     "fullSupportHint": "UI 및 게임 내 콘텐츠 모두 완전한 번역 제공.",
@@ -210,7 +209,6 @@
   },
   "storage": {
     "title": "데이터 및 저장소",
-    "calculating": "저장소 사용량 계산 중…",
     "policy": "<p>로그인 세션은 Cookie에, 환경 설정과 마커 진행 상황은 LocalStorage에 저장하고, 글꼴은 CacheStorage에 캐시합니다. 이를 통해 로딩 속도를 높이고 일부 기능을 오프라인에서도 사용할 수 있습니다. 로컬 저장소를 지우면 <span class=\"keyword\">다음 방문 시 리소스를 다시 불러오는 데 더 오래 걸릴 수 있습니다</span>. 사이트 저장소를 비활성화하면 <span class=\"keyword\">로컬 환경 설정과 마커 진행 상황을 자동으로 저장할 수 없습니다</span>.</p><p>로그인, 마커 기여, 위치 동기화 등의 기능은 필요에 따라 관련 데이터를 서버로 전송합니다. 로컬 저장소를 지워도 계정이나 서버 데이터는 삭제되지 않습니다.</p>",
     "filtersAndMarkers": "필터 및 마커 데이터",
     "warning": "<p><strong>주의:</strong> 로컬 저장소를 지우면 로컬 로그인 상태, 환경 설정 및 로컬 진행 상황이 사라집니다. 다음 방문 시 리소스를 다시 불러오고 로그인해야 합니다.</p><p>계속하려면 삭제 버튼을 다시 클릭해 주세요.</p>",
@@ -285,14 +283,11 @@
     "subregionSwitch": "마우스를 <span class=\"keyword\">주 구역 아이콘 위에 올리면</span> 사용 가능한 하위 구역이 표시되며, 하위 구역 아이콘을 클릭하면 해당 하위 구역 뷰로 이동합니다.<br>마찬가지로 특정 구역의 레이어를 선택할 수도 있습니다.",
     "layerMain": "<span class=\"keyword\">레이어 아이콘</span>을 클릭하면 언제든지 <span class=\"keyword\">메인 레이어(M)</span>로 돌아갈 수 있습니다.",
     "layerSwitch": "<span class=\"keyword\">레이어 아이콘에 마우스를 올려</span> 현재 지역의 사용 가능한 레이어를 표시하고, 레이어를 클릭하면 해당 뷰로 전환됩니다.<br>다른 레이어는 맵의 <span class=\"keyword\">다른 층 또는 높이</span>를 보여줄 수 있어 다층 지역을 탐색하는 데 도움이 됩니다.",
-    "pointSelect": "마커를 클릭하면 마커가 <span class=\"keyword\">선택 상태</span>가 됩니다. 마커의 정보를 확인할 수 있습니다.",
-    "pointMark": "마커를 다시 클릭하면 완료로 표시됩니다.",
     "detail": "선택한 마커의 구체적인 정보를 확인할 수 있습니다. 여기에는 <span class=\"keyword\">모든 구역</span>, 현재 <span class=\"keyword\">주 구역</span> 및 현재 <span class=\"keyword\">하위 구역</span>의 해당 유형 마커 수가 포함됩니다.",
     "pointIcon": "마커 아이콘을 클릭하여 완료 상태로 표시할 수 있습니다.",
     "mobile": {
       "headbar": "지도 설정은 <span class=\"keyword\">오른쪽 상단 헤더</span>에 있습니다. 오른쪽 상단 아이콘을 눌러 펼치고 더 많은 옵션을 확인하세요.",
       "locator": "<span class=\"keyword\">위치 동기화</span>는 왼쪽 위에 있습니다.<br>계정을 연동한 뒤 탭하면 먼저 설정 진입 버튼이 있는 캡슐이 펼쳐집니다. 펼쳐진 상태에서 메인 버튼을 다시 탭하면 동기화가 전환됩니다.",
-      "regionLayerSwitch": "지역 아이콘을 눌러 <span class=\"keyword\">다른 샌드박스 맵</span>으로 전환합니다. 지역 아이콘을 길게 눌러 <span class=\"keyword\">하위 지역과 레이어</span>를 표시하고 원하는 뷰를 선택하세요.",
       "divider": "이것은 드래그 가능한 <span class=\"keyword\">구분선</span>입니다. 검색창과 마커 목록의 폭 비율을 좌우로 드래그해 조절하세요.",
       "drawer": "화면 하단에서 <span class=\"keyword\">위로 스와이프</span>하여 서랍을 열고 마커 필터를 확인하세요.",
       "selectorSelect": "<span class=\"keyword\">마커 선택기</span>입니다. 탭하여 선택을 전환하면 선택된 마커가 지도에 표시됩니다. 현재 지역의 총 개수와 완료한 개수를 볼 수 있습니다."
@@ -304,7 +299,6 @@
     "logintip": "아바타로 로그인.",
     "registip": "아바타로 가입.",
     "karma": "카르마",
-    "loading": "로딩 중…",
     "unassigned": "미할당",
     "normal": "인증 유저",
     "guest": "방문 유저",
@@ -399,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "위치 동기화에 연결 중...",
-      "connected": "위치 동기화에 연결됨."
+      "connecting": "위치 동기화에 연결 중..."
     },
     "binding": {
       "title": "계정 연동",
@@ -416,7 +409,6 @@
       },
       "Step2": "응답 전체를 붙여넣고 약관을 확인한 후 계정을 연동해 주세요.",
       "changeBinding": "연동 변경",
-      "unlink": "연동 해제",
       "bindWithCountdown": "연동 후 위치 동기화 활성화 ({sec})",
       "bind": "연동 후 위치 동기화 활성화",
       "bindOnlyWithCountdown": "계정 연결 ({sec})",
@@ -452,16 +444,11 @@
       "featureTitle": "기능",
       "trackPoints": "마커 추적",
       "centerOnPosition": "중앙 고정",
-      "heatmap": "히트맵",
       "configNote": "이 기능을 활성화하면 <a href=\"{data}\">개인정보 수집 및 이용 안내</a> 및 기타 약관에 동의한 것으로 간주됩니다."
     },
     "roles": {
-      "title": "캐릭터 전환",
-      "current": "사용 중",
       "needsReauth": "재인증 필요",
       "refresh": "캐릭터 목록 새로고침",
-      "authorize": "다시 인증하거나 다른 계정 연동",
-      "back": "설정으로 돌아가기",
       "empty": "저장된 캐릭터가 없습니다.",
       "refreshFailed": "캐릭터 목록을 새로고침하지 못했습니다. 잠시 후 다시 시도해 주세요.",
       "partialRefresh": "일부 계정의 정보를 새로고침하지 못했습니다. 해당 계정의 저장된 캐릭터는 그대로 표시됩니다.",
@@ -564,8 +551,6 @@
     "releaseAvailable": "새 버전을 사용할 수 있습니다.",
     "reload": "새로고침",
     "reloadPage": "페이지 새로고침",
-    "enable": "활성화",
-    "disable": "비활성화",
     "expand": "펼치기",
     "collapse": "접기",
     "copied": "링크가 복사되었습니다",

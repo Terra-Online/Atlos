@@ -5,11 +5,11 @@ import { joinCdnPath } from '../../../../scripts/release-channel.js';
 
 const directory = join(import.meta.dirname, '../../public/regions');
 
-export function assetVersion(root, files) {
+export function assetVersion(root, files, generated = {}) {
     const hash = createHash('sha256');
     for (const name of files.sort()) {
         hash.update(name + '\0');
-        hash.update(createHash('sha256').update(readFileSync(join(root, name))).digest());
+        hash.update(createHash('sha256').update(generated[name] ?? readFileSync(join(root, name))).digest());
     }
     return hash.digest('hex').slice(0, 16);
 }
@@ -19,7 +19,7 @@ export function regionManifests(directory) {
     const indexPath = resolve(directory, 'index.json');
     if (!existsSync(indexPath))
         throw new Error(
-            'Layers data is missing. Run pnpm --filter @atlos/layers data.',
+            'Layers data is missing. Run pnpm assets install in Atlos-assets.',
         );
 
     const index = JSON.parse(readFileSync(indexPath, 'utf8'));
@@ -65,11 +65,11 @@ export function regionManifests(directory) {
         new Set(world.regions.map(({ subregion }) => subregion)).size !== world.regions.length ||
         world.regions.some(({ level, subregion }) => index.regions[subregion] !== level))
         throw new Error('Layers overview does not match the region index.');
-    return { files: ['index.json', 'world.json', ...manifests.keys()].sort(), manifests, world };
+    return { files: ['index.json', 'world.json', ...manifests.keys()].sort(), manifests, world, regions: index.regions };
 }
 
 // Both entry bundles pin metadata-only edits too. Geometry has its own content hashes.
-export function regionCatalog(assetsHost, root = directory) {
-    const version = assetVersion(root, regionManifests(root).files);
-    return { version, base: joinCdnPath(assetsHost, `layer/regions/${version}`) + '/' };
+export function regionCatalog(assetsHost, root = directory, metadata = regionManifests(root)) {
+    const version = assetVersion(root, metadata.files);
+    return { version, regions: metadata.regions, base: joinCdnPath(assetsHost, `layer/regions/${version}`) + '/' };
 }

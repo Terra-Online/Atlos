@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { useLayerStore } from '@/store/layer';
 import { LayerSwitch } from '@/component/layerSwitch/layerSwitch';
 import useRegion from '@/store/region';
+import { useUiPrefsStore } from '@/store/uiPrefs';
 
 vi.mock('@/platform/device', async (original) => ({
     ...await original<typeof import('@/platform/device')>(),
@@ -17,6 +18,40 @@ beforeEach(() => {
     useLayerStore.setState({ currentLayer: 'M', satellite: false });
 });
 afterEach(cleanup);
+
+it.each([false, true])('switches imagery independently and handles a theme change with follow mode %s', async (follow) => {
+    const root = document.documentElement;
+    const original = root.dataset.theme;
+    const prefs = useUiPrefsStore.getState();
+    try {
+        root.dataset.theme = 'light';
+        prefs.setPrefsSatelliteTheme(follow);
+        render(<LayerSwitch isSidebarOpen={false} />);
+        const satellite = screen.getByRole('button', { name: 'mapControls.satellite' });
+        fireEvent.click(satellite);
+        fireEvent.click(satellite);
+        expect(satellite.getAttribute('aria-pressed')).toBe('true');
+        const dark = screen.getByRole('button', { name: 'settings.theme.dark' });
+        fireEvent.click(dark);
+        expect(dark.getAttribute('aria-pressed')).toBe('true');
+        expect(root.dataset.theme).toBe('light');
+        await act(async () => {
+            root.dataset.theme = 'dark';
+            await Promise.resolve();
+        });
+        expect(useUiPrefsStore.getState().satelliteOverride).toBe(follow ? undefined : 'dark');
+        fireEvent.click(screen.getByRole('button', { name: 'settings.theme.light' }));
+        expect(dark.getAttribute('aria-pressed')).toBe('false');
+        expect(root.dataset.theme).toBe('dark');
+        fireEvent.keyDown(dark, { key: 'Escape' });
+        expect(satellite.getAttribute('aria-expanded')).toBe('false');
+    } finally {
+        cleanup();
+        if (original === undefined) delete root.dataset.theme;
+        else root.dataset.theme = original;
+        useUiPrefsStore.setState(prefs, true);
+    }
+});
 
 it('prepares Layers on intent and hands the current scope to the page for a mode switch', () => {
     const onPrepareLayers = vi.fn();
@@ -131,7 +166,7 @@ it('keeps standard mode active on floors and when satellite imagery is unavailab
     expect(main.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'mapControls.satellite' }).getAttribute('aria-pressed')).toBe('false');
     act(() => {
-        useRegion.getState().setCurrentRegion('Weekraid_1');
+        useRegion.getState().setCurrentRegion('unknown-region');
         useLayerStore.setState({ currentLayer: 'M' });
     });
     expect(main.getAttribute('aria-pressed')).toBe('true');
@@ -154,6 +189,7 @@ it('offers satellite mode only for covered regions, including regions without fl
     expect(screen.getByRole('button', { name: 'mapControls.satellite' }).getAttribute('aria-pressed')).toBe('false');
     act(() => useRegion.getState().setCurrentRegion('Dijiang'));
     const satellite = screen.getByRole('button', { name: 'mapControls.satellite' });
+    expect(satellite.hasAttribute('aria-expanded')).toBe(false);
     const main = screen.getByRole('button', { name: 'mapControls.mainMap' });
     expect(main.getAttribute('aria-pressed')).toBe('true');
     act(() => useLayerStore.setState({ currentLayer: 'B1' }));
@@ -164,6 +200,8 @@ it('offers satellite mode only for covered regions, including regions without fl
     expect(useLayerStore.getState().satellite).toBe(false);
     expect(main.getAttribute('aria-pressed')).toBe('true');
     act(() => useRegion.getState().setCurrentRegion('Weekraid_1'));
+    expect(screen.getByRole('button', { name: 'mapControls.satellite' }).getAttribute('aria-expanded')).toBe('false');
+    act(() => useRegion.getState().setCurrentRegion('unknown-region'));
     expect(screen.queryByRole('button', { name: 'mapControls.satellite' })).toBeNull();
 });
 
@@ -172,7 +210,7 @@ it('shows each supported mode independent of floor choices', () => {
     render(<LayerSwitch isSidebarOpen={false} layerPreview
         selection={{ layers: ['M'], layer: 'M', select: vi.fn() }} />);
     const names = () => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
-    expect(names()).toEqual(['mapControls.layerPreview', 'mapControls.mainMap']);
+    expect(names()).toEqual(['mapControls.satellite', 'mapControls.layerPreview', 'mapControls.mainMap']);
     const preview = screen.getByRole('button', { name: 'mapControls.layerPreview' });
     expect(preview.getAttribute('aria-pressed')).toBe('true');
     expect(preview.hasAttribute('aria-expanded')).toBe(false);

@@ -338,7 +338,6 @@ async function build() {
   const indexManifest = {
     version: MANIFEST_VERSION,
     locales: [],
-    builtAt: new Date().toISOString(),
   }
 
   const v2ByDigest = new Map()

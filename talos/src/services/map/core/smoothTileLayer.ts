@@ -1,4 +1,5 @@
 import L from 'leaflet';
+import { withTileVersion } from '@/services/assets/resource';
 import {
     hasTileInCoverage,
     type RegionTileCoverage,
@@ -81,6 +82,10 @@ export class SmoothTileLayer extends L.TileLayer {
             }
         };
         return events;
+    }
+
+    override getTileUrl(coords: L.Coords): string {
+        return withTileVersion(super.getTileUrl(coords));
     }
 
     override createTile(coords: L.Coords, done: L.DoneCallback): HTMLImageElement {

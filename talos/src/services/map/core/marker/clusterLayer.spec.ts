@@ -1,3 +1,5 @@
+import { act } from '@testing-library/react';
+import { installPopover } from '../../../../../test-support/browser';
 import L from 'leaflet';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ClusterLayer } from './clusterLayer';
@@ -11,9 +13,9 @@ import { SceneIcon, getMarkerState, setMarkerState } from '../canvas/markerModel
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import * as records from '@/store/userRecord';
 
-const cleanup: (() => void)[] = [];
-afterEach(() => {
-  for (const run of cleanup.splice(0)) run();
+const cleanup: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const run of cleanup.splice(0)) await run();
   vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
 });
 
@@ -57,17 +59,22 @@ function fixture() {
   return { layer, add, visible, map, flush, markers, parents };
 }
 
-it('dims a cluster only when all its visible members are checked and follows progress changes at the current zoom', () => {
+it('dims a cluster only when all its visible members are checked and follows progress changes at the current zoom', async () => {
+  vi.useFakeTimers();
+  const popover = installPopover();
   const { map, host } = mapFixture();
   const layer = new MarkerLayer(map);
-  cleanup.push(() => { layer.destroy(); map.remove(); host.remove(); });
+  cleanup.push(async () => {
+    await act(async () => { layer.destroy(); map.remove(); host.remove(); await Promise.resolve(); });
+    popover.restore();
+  });
   const progress = vi.spyOn(records, 'getActivePoints').mockReturnValue([]);
   const updateProgress = (ids: string[]) => {
     progress.mockReturnValue(ids);
     layer.updateCollectedPoints(ids);
   };
   const subregId = REGION_DICT.Valley_4.subregions[0];
-  const ids = ['first-crate', 'second-crate'];
+  const ids = Array.from({ length: 5 }, (_, i) => `crate-${i}`);
   const points: IMarkerData[] = ids.map((id, x) => ({
     id, type: 'crate_ii', subregId, pos: [0, x], x, y: 0, z: 0, tier: 0,
   }));
@@ -75,7 +82,7 @@ it('dims a cluster only when all its visible members are checked and follows pro
     const clusters: CanvasClusterMarker[] = [];
     map.eachLayer(candidate => { if (candidate instanceof CanvasClusterMarker) clusters.push(candidate); });
     expect(clusters).toHaveLength(1);
-    expect(clusters[0].getChildCount()).toBe(2);
+    expect(clusters[0].getChildCount()).toBe(5);
     return clusters[0];
   };
 
@@ -88,8 +95,25 @@ it('dims a cluster only when all its visible members are checked and follows pro
   map.setZoom(0);
   expect(getMarkerState(displayedCluster()).checked).toBe(true);
 
-  updateProgress([ids[0]]);
+  const proxy = host.querySelector<HTMLButtonElement>('.oem-canvas-semantics button')!;
+  act(() => proxy.focus());
+  const detail = () => host.querySelector('[role=tooltip]')?.textContent;
+  expect(detail()).toBe('5 total, 0 left');
+  act(() => updateProgress(ids.slice(0, 3)));
   expect(getMarkerState(displayedCluster()).checked).toBe(false);
+  expect(displayedCluster().getIcon()).toMatchObject({ art: { count: '5', progress: 0.6, progressShape: 'diamond' } });
+  expect(detail()).toBe('5 total, 2 left');
+  const anchor = host.querySelector('[role=tooltip]')?.previousElementSibling as HTMLElement;
+  const x = map.latLngToContainerPoint(displayedCluster().getLatLng()).x;
+  // Start at the real diamond, then union the pill to x=+24; not the transparent 50px box.
+  expect(parseFloat(anchor.style.left)).toBeCloseTo(x - 17);
+  expect(anchor.style.width).toBe('41px');
+  expect(proxy.getAttribute('aria-label')).toContain('5 total, 2 left');
+  act(() => proxy.blur());
+  expect(host.querySelector('[role=tooltip]')?.hasAttribute('inert')).toBe(true);
+  expect(detail()).toBe('5 total, 2 left');
+  await act(() => vi.advanceTimersByTimeAsync(120));
+  expect(detail()).toBeUndefined();
   updateProgress(ids);
   expect(getMarkerState(displayedCluster()).checked).toBe(true);
 
@@ -97,6 +121,7 @@ it('dims a cluster only when all its visible members are checked and follows pro
   updateProgress([]);
   map.setZoom(0);
   expect(getMarkerState(displayedCluster()).checked).toBe(false);
+  expect(displayedCluster().getIcon()).toMatchObject({ art: { count: '5', progress: 0 } });
 });
 
 it('starts new filter clusters at zero opacity on their first canvas paint', () => {

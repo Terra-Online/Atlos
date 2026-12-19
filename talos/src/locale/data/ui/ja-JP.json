@@ -12,10 +12,10 @@
     "settings": "環境設定"
   },
   "mapControls": {
+    "clusterProgress": "全{total, number}個、残り{remaining, number}個",
     "mainMap": "メインマップ",
     "layerPreview": "レイヤープレビュー",
     "satellite": "衛星モード",
-    "layerSelect": "レイヤー選択",
     "locationTracking": "位置同期"
   },
   "trigger": {
@@ -144,7 +144,6 @@
   },
   "language": {
     "title": "言語",
-    "cancel": "中止",
     "current": "現在",
     "fullSupport": "完全対応",
     "fullSupportHint": "UIとゲーム内コンテンツの両方に完全な翻訳を提供。",
@@ -210,7 +209,6 @@
   },
   "storage": {
     "title": "データとストレージ",
-    "calculating": "ストレージ使用量を計算中…",
     "policy": "<p>ログインセッションには Cookie、環境設定やマーカーの進捗には LocalStorage、フォントのキャッシュには CacheStorage を使用しています。これらは読み込みを高速化し、一部機能のオフライン利用を可能にします。ローカルストレージを消去すると、<span class=\"keyword\">次回のアクセス時にリソースの再読み込みで時間がかかる場合があります</span>。サイトのストレージを無効にすると、<span class=\"keyword\">端末内の設定やマーカーの進捗を自動保存できなくなります</span>。</p><p>ログイン、マーカーの投稿、位置同期などの機能は、必要に応じて関連データをサーバーに送信します。ローカルストレージを消去しても、アカウントやサーバー上のデータは削除されません。</p>",
     "filtersAndMarkers": "フィルターとマーカーデータ",
     "warning": "<p><strong>注意：</strong>ローカルストレージを消去すると、端末内のログイン状態、環境設定、進捗が失われます。次回のアクセス時にはリソースの再読み込みと再ログインが必要です。</p><p>よろしければ、削除ボタンをもう一度クリックしてください。</p>",
@@ -285,14 +283,11 @@
     "subregionSwitch": "<span class=\"keyword\">メインエリアのアイコンにカーソルを合わせる</span>と、サブエリアの一覧が表示されます。アイコンをクリックすると、そのサブエリアへ移動します。<br>同じ操作でエリアのレイヤーも選べます。",
     "layerMain": "<span class=\"keyword\">レイヤーアイコン</span>をクリックすると、いつでも<span class=\"keyword\">メインレイヤー（M）</span>に戻れます。",
     "layerSwitch": "<span class=\"keyword\">レイヤーアイコンにカーソルを合わせる</span>と、現在のエリアで利用できるレイヤーが表示されます。クリックすると、そのレイヤーへ切り替わります。<br>レイヤーごとに<span class=\"keyword\">異なる階層や高さ</span>が表示されるため、立体的なエリアの探索に便利です。",
-    "pointSelect": "マーカーをクリックすると<span class=\"keyword\">選択状態</span>になり、詳しい情報が表示されます。",
-    "pointMark": "もう一度クリックすると、マーカーを完了済みにできます。",
     "detail": "選択したマーカーの情報と、同じ種類のマーカーが<span class=\"keyword\">全エリア</span>、現在の<span class=\"keyword\">メインエリア</span>、現在の<span class=\"keyword\">サブエリア</span>にそれぞれ何件あるかを確認できます。",
     "pointIcon": "マーカーのアイコンをクリックして、完了済みにできます。",
     "mobile": {
       "headbar": "マップの設定は<span class=\"keyword\">右上のトップバー</span>にあります。右上のアイコンをタップすると、ほかの項目も表示されます。",
       "locator": "<span class=\"keyword\">位置同期</span>は左上にあります。<br>アカウント連携後にタップすると、まず同期設定への入口が表示されます。展開した状態でもう一度メインボタンをタップすると、同期のオン・オフが切り替わります。",
-      "regionLayerSwitch": "エリアのアイコンをタップすると、別の<span class=\"keyword\">サンドボックスマップ</span>に切り替わります。<br>長押しすると<span class=\"keyword\">サブエリアとレイヤー</span>が表示され、移動先を選べます。",
       "divider": "<span class=\"keyword\">区切り線</span>を左右にドラッグすると、検索欄とマーカー一覧の幅を調整できます。",
       "drawer": "画面下から<span class=\"keyword\">上にスワイプ</span>するとドロワーが開き、マーカーの絞り込みが表示されます。<br>ここで、マップに表示するマーカーの種類を選べます。",
       "selectorSelect": "<span class=\"keyword\">マーカーセレクター</span>をタップすると、表示するマーカーを切り替えられます。現在のエリアにある総数と、完了済みの数も確認できます。"
@@ -304,7 +299,6 @@
     "logintip": "アバターでログイン！",
     "registip": "アバターで登録！",
     "karma": "カルマ",
-    "loading": "読み込み中",
     "unassigned": "未設定",
     "normal": "通常",
     "guest": "ゲスト",
@@ -399,8 +393,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "位置情報の同期に接続中...",
-      "connected": "位置情報の同期に接続しました！"
+      "connecting": "位置情報の同期に接続中..."
     },
     "binding": {
       "title": "アカウント連携",
@@ -416,7 +409,6 @@
       },
       "Step2": "レスポンス全文を貼り付け、規約を確認したうえでアカウントを連携してください。",
       "changeBinding": "連携を変更",
-      "unlink": "連携解除",
       "bindWithCountdown": "連携して位置同期をオン（{sec}）",
       "bind": "連携して位置同期をオン",
       "bindOnlyWithCountdown": "アカウントを連携（{sec}）",
@@ -452,16 +444,11 @@
       "featureTitle": "機能",
       "trackPoints": "マーカー追跡",
       "centerOnPosition": "中央に固定",
-      "heatmap": "ヒートマップ",
       "configNote": "この機能をオンにすると、<a href=\"{data}\">データ収集項目</a>およびその他の規約に同意したものとみなされます。"
     },
     "roles": {
-      "title": "キャラクターを切り替え",
-      "current": "使用中",
       "needsReauth": "再認証が必要",
       "refresh": "キャラクター一覧を更新",
-      "authorize": "再認証するか別のアカウントを連携",
-      "back": "設定に戻る",
       "empty": "保存済みのキャラクターはありません。",
       "refreshFailed": "キャラクター一覧を更新できませんでした。時間をおいてもう一度お試しください。",
       "partialRefresh": "一部のアカウントを更新できませんでした。保存済みのキャラクターは引き続き選択できます。",
@@ -564,8 +551,6 @@
     "releaseAvailable": "新しいバージョンが公開されました。",
     "reload": "再読み込み",
     "reloadPage": "ページを再読み込み",
-    "enable": "有効",
-    "disable": "無効",
     "expand": "展開",
     "collapse": "折りたたむ",
     "copied": "リンクをコピーしました",

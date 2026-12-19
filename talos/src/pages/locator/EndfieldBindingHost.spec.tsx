@@ -22,11 +22,8 @@ afterEach(() => {
 it('discards a pending import on account change and preserves a new request across session refresh', async () => {
     vi.useFakeTimers();
     installResizeObserver();
-    const preference = { enabled: false, revision: 1, noticeVersion: 'heatmap-v1' };
     const role = { serverId: 2, roleId: 'second-role', nickname: 'Second', level: 1, serverName: 'Europe', serverType: 'official', isDefault: true };
     const network = vi.fn<typeof fetch>()
-        .mockResolvedValueOnce(Response.json({ ...preference, uid: 'first' }))
-        .mockResolvedValueOnce(Response.json({ ...preference, uid: 'second' }))
         .mockResolvedValueOnce(Response.json({ flowId: 'flow', roles: [role] }))
         .mockResolvedValueOnce(Response.json({ binding: { ...role, provider: 'skport', bound: true, enabled: true, bindingVersion: 1 } }));
     vi.stubGlobal('fetch', network);
@@ -40,7 +37,7 @@ it('discards a pending import on account change and preserves a new request acro
     act(() => useAuthStore.getState().setSessionUser({ uid: 'second', nickname: 'Second' }));
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(network).toHaveBeenCalledOnce();
+    expect(network).not.toHaveBeenCalled();
 
     act(() => requestEndfieldBinding({ enableLocator: false, onBound: second }));
     act(() => useAuthStore.getState().updateSessionUser({ uid: 'second', nickname: 'Updated' }));

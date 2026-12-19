@@ -1,4 +1,5 @@
-import { ROOT_SHORT_DOMAIN } from './host';
+import { ROOT_SHORT_DOMAIN, TARGET_ORG_ORIGIN } from './host';
+import { meta } from '../../src/locale/data/ui/en-US.json';
 
 const BOT_KEYWORDS = [
     'telegrambot',
@@ -9,25 +10,9 @@ const BOT_KEYWORDS = [
 ];
 
 export const MAP_TITLE = 'Open Endfield Map';
-export const MAP_DESCRIPTION =
-    'Open Endfield Map is an open-source interactive map for Arknights: Endfield.';
+export const MAP_DESCRIPTION = meta.description;
 
 const DOMAIN_CARDS: ReadonlyMap<string, { title: string; description: string; image: string }> = new Map([
-    ['@', {
-        title: MAP_TITLE,
-        description: MAP_DESCRIPTION,
-        image: 'map',
-    }],
-    ['beta', {
-        title: 'Open Endfield Map Beta',
-        description: 'Try upcoming map features and improvements before they reach Open Endfield Map.',
-        image: 'beta',
-    }],
-    ['blog', {
-        title: 'Open Endfield Map Blog',
-        description: 'Read project news, release notes, and guides from Open Endfield Map.',
-        image: 'blog',
-    }],
     ['layer', {
         title: 'Layers · Open Endfield Map',
         description: 'Explore 3D terrain, floors, and dioramas from Arknights: Endfield.',
@@ -40,13 +25,13 @@ const DOMAIN_CARDS: ReadonlyMap<string, { title: string; description: string; im
     }],
     ['intel', {
         title: 'Intel Archive · Open Endfield Map',
-        description: 'Track Intel Archive collection progress, acquisition methods, and map locations in Arknights: Endfield.',
+        description: 'Use the Intel Archive tracker on Open Endfield Map to see which entries you’re missing in Arknights: Endfield and how to unlock them.',
         image: 'intel-en',
     }],
     ['oea', {
         title: 'Open Endfield Assistant',
         description: 'Download the Windows assistant to scan your archive collection and import it into Open Endfield Map.',
-        image: 'assistant',
+        image: 'oea',
     }],
 ]);
 
@@ -82,12 +67,22 @@ export const isSocialPreviewBot = (userAgent: string, domainPreview: boolean): b
         BOT_KEYWORDS.some((keyword) => normalized.includes(keyword));
 };
 
-export const resolveDomainPreview = (url: URL, key: string): Preview | null => {
+export const buildPreviewImageUrl = (targetOrigin: string): string =>
+    new URL('/og_preview.jpg', targetOrigin).href;
+
+export const resolveDomainPreview = (url: URL, key: string, targetOrigin = TARGET_ORG_ORIGIN): Preview | null => {
     const entry = url.pathname.match(/^\/(satellite|layer|intel)\/?$/)?.[1];
     if (key === '@' && entry) key = entry;
-    // Only the dedicated Beta homepage has artwork. Generic Beta links have no cover.
-    if (key === 'beta' && (url.pathname !== '/' || url.search)) return null;
-    if (key === '@' && (url.pathname !== '/' || url.search)) return null;
+    if (key === '@' || key === 'beta') {
+        if (url.pathname !== '/' || url.search) return null;
+        // Beta builds omit og_preview.jpg. Use the corresponding production site.
+        const home = new URL(targetOrigin);
+        home.hostname = home.hostname.replace(/^beta\./, '');
+        return {
+            title: MAP_TITLE, description: MAP_DESCRIPTION,
+            url: url.href, image: buildPreviewImageUrl(home.origin),
+        };
+    }
     if (key === 'oea' && (url.pathname !== '/' || url.search)) return null;
     const card = DOMAIN_CARDS.get(key);
     if (!card) return null;
