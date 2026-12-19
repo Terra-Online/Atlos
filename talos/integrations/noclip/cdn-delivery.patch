@@ -1,0 +1,370 @@
+diff --git a/apps/noclip/docs/viewer/loading.md b/apps/noclip/docs/viewer/loading.md
+index d388656..6dee48a 100644
+--- a/apps/noclip/docs/viewer/loading.md
++++ b/apps/noclip/docs/viewer/loading.md
+@@ -15,8 +15,10 @@ multi-range reads over HTTP:
+ - sends `Range: bytes=a-b,c-d,…` and parses `multipart/byteranges` responses by each part's
+   `Content-Range` (tolerating server reordering or merging).
+ - some hosts return the whole file or a single range instead (e.g. Amazon S3; nginx and Apache
+-  return multipart; others unsurveyed). on the first non-multipart response, the reader drops the
+-  body unread and permanently falls back to one request per range.
++  return multipart; others unsurveyed). one probe negotiates multipart. on refusal the reader drops the
++  body, uses bounded single reads for one minute, then tries multipart again. whole files, probes,
++  multipart and single reads on a source share eight FIFO slots (four with a
++  coarse pointer), held until body completion. rate limits, missing objects and server failures do not fan out.
+ - cross-origin hosts must allow the `Range` request header in CORS preflight (single-range requests
+   skip preflight).
+ 
+diff --git a/apps/noclip/viewer/src/package/package-source.test.ts b/apps/noclip/viewer/src/package/package-source.test.ts
+index 861a9db..1cfdcdc 100644
+--- a/apps/noclip/viewer/src/package/package-source.test.ts
++++ b/apps/noclip/viewer/src/package/package-source.test.ts
+@@ -362,3 +362,105 @@ it('keeps injected transport metadata for multipart reads and their single-range
+ 		}
+ 	}
+ });
++
++it('limits simultaneous single-range fallback bodies and negotiates multipart only once', async () => {
++	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
++	Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://viewer.test/') });
++	try {
++		const ranges = Array.from({ length: 16 }, (_, i) => ({ offset: 32 * i, length: 1, fileSize: 512 }));
++		let active = 0;
++		let peak = 0;
++		let attempts = 0;
++		const source = httpSource('/release/', async (_url, init) => {
++			const header = new Headers(init.headers).get('range')!;
++			if (header.includes(',')) {
++				attempts++;
++				await new Promise((resolve) => setTimeout(resolve, 5));
++				return new Response(null, { status: 416 });
++			}
++			const offset = Number(header.split('=')[1].split('-')[0]);
++			peak = Math.max(++active, peak);
++			return new Response(new ReadableStream<Uint8Array>({
++				async start(controller) {
++					await new Promise((resolve) => setTimeout(resolve, 2));
++					active--;
++					controller.enqueue(Uint8Array.of(offset / 32));
++					controller.close();
++				},
++			}), { status: 206, headers: { 'content-range': 'bytes ' + offset + '-' + offset + '/512' } });
++		});
++		const parts = await Promise.all(Array.from({ length: 5 }, () => source.readRanges('assets.czar', ranges)));
++		assert.equal(attempts, 1);
++		assert.equal(peak, 8);
++		for (const row of parts) {
++			assert.deepEqual(row.map((bytes) => bytes[0]), ranges.map((_, index) => index));
++		}
++		let requests = 0;
++		const busy = httpSource('/release/', async () => {
++			requests++;
++			return new Response(null, { status: 429 });
++		});
++		await assert.rejects(busy.readRanges('assets.czar', ranges), /HTTP 429/);
++		assert.equal(requests, 1);
++	} finally {
++		if (previous) {
++			Object.defineProperty(globalThis, 'location', previous);
++		} else {
++			Reflect.deleteProperty(globalThis, 'location');
++		}
++	}
++});
++
++it('shares FIFO permits across whole files, single ranges and negotiated multipart until bodies settle', async () => {
++	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
++	Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://viewer.test/') });
++	const probe = Promise.withResolvers<void>();
++	const drain = Promise.withResolvers<void>();
++	try {
++		const ranges = [0, 32].map((offset) => ({ offset, length: 1, fileSize: 33 }));
++		const calls: string[] = [];
++		const source = httpSource('/preview/', async (url, init) => {
++			const range = new Headers(init.headers).get('range');
++			const multi = !!range?.includes(',');
++			calls.push(url.pathname.split('/').at(-1)!);
++			const gate = calls.length === 1 ? probe : drain;
++			const text = multi ? '--b\r\nContent-Range: bytes 0-0/33\r\n\r\na\r\n--b\r\nContent-Range: bytes 32-32/33\r\n\r\nb\r\n--b--\r\n' : 'a';
++			const headers = new Headers();
++			if (multi) headers.set('Content-Type', 'multipart/byteranges; boundary=b');
++			else if (range) headers.set('Content-Range', 'bytes 0-0/33');
++			return new Response(new ReadableStream<Uint8Array>({
++				async start(controller) {
++					await gate.promise;
++					controller.enqueue(new TextEncoder().encode(text));
++					controller.close();
++				},
++			}), { status: range ? 206 : 200, headers });
++		});
++		const first = source.readRanges('probe', ranges);
++		const stop = new AbortController();
++		const waiting = source.readRanges('waiting', ranges, stop.signal);
++		stop.abort();
++		await assert.rejects(waiting, { name: 'AbortError' });
++		assert.deepEqual(calls, ['probe']);
++		probe.resolve();
++		await first;
++		const batch = Array.from({ length: 8 }, (_, i) => source.readRanges('batch' + i, ranges));
++		const file = source.readFile('core');
++		const cancel = new AbortController();
++		const queued = source.readRanges('cancelled', ranges, cancel.signal);
++		const single = source.readRange('single', ranges[0]);
++		cancel.abort();
++		await assert.rejects(queued, { name: 'AbortError' });
++		// Headers have been returned, but all eight multipart bodies are blocked.
++		await new Promise<void>((resolve) => setImmediate(resolve));
++		assert.equal(calls.length, 9);
++		drain.resolve();
++		await Promise.all([...batch, file, single]);
++		assert.deepEqual(calls.slice(9), ['core', 'single']);
++	} finally {
++		probe.resolve();
++		drain.resolve();
++		if (previous) Object.defineProperty(globalThis, 'location', previous);
++		else Reflect.deleteProperty(globalThis, 'location');
++	}
++});
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index 052ccb1..0164a21 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -379,6 +379,7 @@ export const httpSource = (
+ 	const fetchOk = async (path: string, init: RequestInit, range?: ByteRange): Promise<Response> => {
+ 		const response = await fetcher(resolveArchive(path), init, range);
+ 		if (!response.ok) {
++			void response.body?.cancel().catch(() => {});
+ 			throw new Error(`${path}: HTTP ${response.status}`);
+ 		}
+ 		return response;
+@@ -386,9 +387,57 @@ export const httpSource = (
+ 	/**
+ 	 * whether the server answers a request for several ranges with one part each. some hosts answer with the
+ 	 * whole file, one range or an error instead, and a cross-origin one that doesn't allow the header fails the
+-	 * request: the first request settles it
++	 * request: let one probe settle it, then periodically recheck a refusal
+ 	 */
+ 	let multiRange: 'untried' | 'answered' | 'refused' = 'untried';
++	let refresh = 0;
++	let probe: Promise<void> | undefined;
++	// Reserve one FIFO slot per response body, including the capability probe.
++	// A resume keeps its slot. A refused batch must release it before single reads.
++	const limit = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 4 : 8;
++	const waiting: (() => void)[] = [];
++	let active = 0;
++	const limited = async <T>(signal: AbortSignal | undefined, read: () => Promise<T>): Promise<T> => {
++		signal?.throwIfAborted();
++		if (active < limit) {
++			active++;
++		} else {
++			await new Promise<void>((resolve, reject) => {
++				const start = () => {
++					signal?.removeEventListener('abort', cancel);
++					resolve();
++				};
++				const cancel = () => {
++					const index = waiting.indexOf(start);
++					if (index >= 0) waiting.splice(index, 1);
++					reject(signal?.reason);
++				};
++				signal?.addEventListener('abort', cancel, { once: true });
++				waiting.push(start);
++			});
++		}
++		try {
++			signal?.throwIfAborted();
++			return await read();
++		} finally {
++			const next = waiting.shift();
++			if (next) next();
++			else active--;
++		}
++	};
++	// A cancelled subscriber must not wait for another selection's slow probe.
++	const waitForProbe = (pending: Promise<void>, signal?: AbortSignal) => {
++		if (!signal) return pending;
++		signal.throwIfAborted();
++		return new Promise<void>((resolve, reject) => {
++			const cancel = () => reject(signal.reason);
++			signal.addEventListener('abort', cancel, { once: true });
++			void pending.then(() => {
++				signal.removeEventListener('abort', cancel);
++				resolve();
++			});
++		});
++	};
+ 	const partial = partialReads();
+ 	const source: PackageSource = {
+ 		label: base,
+@@ -400,10 +449,10 @@ export const httpSource = (
+ 			return IMMUTABLE_ARCHIVE.test(path) || (pinned && SHARED_ARCHIVE.test(path)) ? cacheUrl(path) : null;
+ 		},
+ 		async readFile(path, signal) {
+-			const read = async () => {
++			const read = () => limited(signal, async () => {
+ 				const response = await fetchOk(path, { signal });
+ 				return new Uint8Array(await response.arrayBuffer());
+-			};
++			});
+ 			const digest =
+ 				path === CORE_ARCHIVE ? release?.coreSha256 : path === BOOT_ARCHIVE ? release?.bootSha256 : undefined;
+ 			if (!pinned || !digest) {
+@@ -444,58 +493,95 @@ export const httpSource = (
+ 					return r.length === spans[i].length ? parts[i] : parts[i].slice(at, at + r.length);
+ 				});
+ 			}
+-			const single = (): Promise<Uint8Array<ArrayBuffer>[]> =>
+-				Promise.all(ranges.map((range) => source.readRange(path, range, signal)));
+-			if (multiRange === 'refused' || ranges.length < 2) {
++			const single = async () => {
++				const values: Uint8Array<ArrayBuffer>[] = [];
++				let next = 0;
++				const work = async () => {
++					while (next < ranges.length) {
++						const index = next++;
++						// oxlint-disable-next-line no-await-in-loop -- keep the fallback bounded
++						values[index] = await source.readRange(path, ranges[index], signal);
++					}
++				};
++				await Promise.all(Array.from({ length: Math.min(limit, ranges.length) }, work));
++				return values;
++			};
++			signal?.throwIfAborted();
++			if (ranges.length < 2) {
+ 				return single();
+ 			}
+-			const response = await fetcher(
+-				resolveArchive(path),
+-				{
+-					signal,
+-					headers: {
+-						range: `bytes=${ranges.map(({ offset, length }) => `${offset}-${offset + length - 1}`).join(',')}`,
+-					},
+-				},
+-				{ content: ranges.flatMap((range) => range.content ?? []) },
+-			).catch((err: unknown) => {
+-				// from a server that has answered in parts, a failure is the network's
+-				if (multiRange === 'answered' || signal?.aborted === true) {
+-					throw err;
+-				}
+-				return null;
+-			});
+-			const boundary =
+-				response?.status === 206
+-					? /^multipart\/byteranges;.*\bboundary="?([^";]+)"?/i.exec(
+-							response.headers.get('content-type') ?? '',
+-						)
+-					: null;
+-			if (response === null || boundary === null) {
+-				if (multiRange === 'answered' && response?.ok === false) {
+-					throw new Error(`${path}: HTTP ${response.status}`);
+-				}
+-				if (multiRange === 'untried') {
+-					multiRange = 'refused';
++			while (probe) {
++				// oxlint-disable-next-line no-await-in-loop -- a cancelled probe can be replaced
++				await waitForProbe(probe, signal);
++				signal?.throwIfAborted();
++			}
++			if (multiRange === 'refused') {
++				if (Date.now() < refresh) {
++					return single();
+ 				}
+-				// the whole file, or one range of it: not worth reading to its end. the single reads report
+-				// whatever is really wrong
+-				void response?.body?.cancel().catch(() => {});
+-				return single();
++				multiRange = 'untried';
++			}
++			const checking = multiRange === 'untried' ? Promise.withResolvers<void>() : null;
++			if (checking) {
++				probe = checking.promise;
+ 			}
+-			multiRange = 'answered';
+-			const parts = parseByteRanges(new Uint8Array(await response.arrayBuffer()), boundary[1]);
+-			return ranges.map(({ offset, length, fileSize }) => {
+-				// a server may send the ranges in another order, or merge neighbours into one part
+-				const part = parts.find((p) => p.offset <= offset && offset + length <= p.offset + p.bytes.length);
+-				if (part === undefined) {
+-					throw new Error(`${path}: no part of the response holds ${length} bytes at ${offset}`);
++			const multipart = async () => {
++				const response = await fetcher(
++					resolveArchive(path),
++					{
++						signal,
++						headers: {
++							range: `bytes=${ranges.map(({ offset, length }) => `${offset}-${offset + length - 1}`).join(',')}`,
++						},
++					},
++					{ content: ranges.flatMap((range) => range.content ?? []) },
++				).catch((err: unknown) => {
++					// from a server that has answered in parts, a failure is the network's
++					if (multiRange === 'answered' || signal?.aborted === true) {
++						throw err;
++					}
++					return null;
++				});
++				const boundary =
++					response?.status === 206
++						? /^multipart\/byteranges;.*\bboundary="?([^";]+)"?/i.exec(
++								response.headers.get('content-type') ?? '',
++							)
++						: null;
++				if (response === null || boundary === null) {
++					void response?.body?.cancel().catch(() => {});
++					// a missing archive, overload or rate limit is not a capability refusal.
++					// never turn it into a burst of per-member retries.
++					if (response && ![200, 206, 400, 405, 416, 501].includes(response.status)) {
++						throw new Error(`${path}: HTTP ${response.status}`);
++					}
++					multiRange = 'refused';
++					refresh = Date.now() + 60_000;
++					return null;
+ 				}
+-				if (part.fileSize !== null) {
+-					checkSize(path, part.fileSize, fileSize);
++				multiRange = 'answered';
++				const parts = parseByteRanges(new Uint8Array(await response.arrayBuffer()), boundary[1]);
++				return ranges.map(({ offset, length, fileSize }) => {
++					// a server may send the ranges in another order, or merge neighbours into one part
++					const part = parts.find((p) => p.offset <= offset && offset + length <= p.offset + p.bytes.length);
++					if (part === undefined) {
++						throw new Error(`${path}: no part of the response holds ${length} bytes at ${offset}`);
++					}
++					if (part.fileSize !== null) {
++						checkSize(path, part.fileSize, fileSize);
++					}
++					return part.bytes.slice(offset - part.offset, offset - part.offset + length);
++				});
++			};
++			try {
++				const result = await limited(signal, multipart);
++				return result ?? single();
++			} finally {
++				if (checking) {
++					probe = undefined;
++					checking.resolve();
+ 				}
+-				return part.bytes.slice(offset - part.offset, offset - part.offset + length);
+-			});
++			}
+ 		},
+ 		async readRange(path, range, signal) {
+ 			const { offset, length, fileSize } = range;
+@@ -529,7 +615,7 @@ export const httpSource = (
+ 				void response.body?.cancel().catch(() => {});
+ 				// The server stopped exposing range metadata. Discard the prefix
+ 				// and retry the original interval without mixing representations.
+-				return source.readRange(path, range, signal);
++				return networkRead(path, range, signal);
+ 			}
+ 			if (reported !== null) {
+ 				const span = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(reported.trim());
+@@ -570,5 +656,7 @@ export const httpSource = (
+ 			return bytes;
+ 		},
+ 	};
++	const networkRead = source.readRange;
++	source.readRange = (path, range, signal) => limited(signal, () => networkRead(path, range, signal));
+ 	return source;
+ };

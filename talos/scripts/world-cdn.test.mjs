@@ -1,0 +1,315 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { hash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { brotliCompressSync } from 'node:zlib';
+import {
+    materialize,
+    partition,
+    rangeParts,
+    verifyDelivery,
+} from './world-cdn.mjs';
+
+const MiB = 1024 ** 2;
+test('the default range layout stays below decimal 100 MB without dropping the tail', () => {
+    const lengths = rangeParts(1_410_029_826);
+    assert.equal(lengths.length, 15);
+    assert.ok(lengths.every((n) => n > 0 && n < 100_000_000));
+    assert.equal(
+        lengths.reduce((a, b) => a + b),
+        1_410_029_826,
+    );
+});
+test('member boundaries preserve coverage and bound every Free-tier part', () => {
+    assert.deepEqual(
+        partition(100, [7, 17, 20, 29, 32, 86], 16),
+        [7, 13, 12, 54, 14],
+    );
+    assert.deepEqual(partition(11 * MiB, [10, 10 * MiB]), [
+        10,
+        4 * MiB,
+        4 * MiB,
+        2 * MiB - 10,
+        MiB,
+    ]);
+    assert.deepEqual(rangeParts(513 * MiB, 256 * MiB), [
+        256 * MiB,
+        256 * MiB,
+        MiB,
+    ]);
+    assert.throws(() => rangeParts(MiB, 257 * MiB));
+    assert.throws(() => partition(42, [13, 12]));
+    assert.throws(() => partition(42, [44]));
+    assert.throws(() => partition(42, [], 0));
+});
+
+test('materializes immutable body slices, including a multi-buffer member, and detects source drift', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'world-delivery-'));
+    try {
+        const data = Buffer.alloc(5 * MiB + 100, 75);
+        data[4 * MiB + 54] = 42;
+        const digest = hash('sha256', data);
+        const lengths = [20, 5 * MiB, 80];
+        const plan = { archives: { [digest]: { file: 'payload', lengths } } };
+        await writeFile(join(root, 'payload'), data);
+        await materialize(root, join(root, 'a'), plan);
+        let at = 0;
+        for (const n of lengths) {
+            const path = join(
+                root,
+                'a',
+                'public',
+                'objects',
+                digest,
+                at + '-' + n + '.bin',
+            );
+            assert.deepEqual(await readFile(path), data.subarray(at, at + n));
+            at += n;
+        }
+        await assert.rejects(
+            materialize(root, join(root, 'a'), plan),
+            /EEXIST/,
+        );
+        await mkdir(join(root, 'b'));
+        data[0]++;
+        await writeFile(join(root, 'payload'), data);
+        await assert.rejects(
+            materialize(root, join(root, 'b'), plan),
+            /Source changed/,
+        );
+    } finally {
+        await rm(root, { recursive: true, force: true });
+    }
+});
+
+// This is deliberately a local HTTP model, NOT a measurement of Cloudflare.
+// It shows why two identical 206 responses alone do not identify fill policy.
+test('one immutable fixture: cold, same span, different block, multipart and whole GET', async () => {
+    const data = Buffer.alloc(3 * MiB, 23);
+    const key = hash('sha256', data) + '.bin';
+    const counts = [];
+    for (const mode of ['whole', 'aligned']) {
+        const cache = new Map();
+        let gets = 0,
+            bytes = 0;
+        const server = createServer((req, res) => {
+            assert.equal(req.url, '/' + key);
+            const range = req.headers.range;
+            const spans = range
+                ? range
+                      .slice(6)
+                      .split(',')
+                      .map((part) => part.split('-').map(Number))
+                : [[0, data.length - 1]];
+            const before = gets;
+            const width = mode === 'whole' ? data.length : MiB;
+            for (const [start, end] of spans) {
+                for (
+                    let i = Math.floor(start / width);
+                    i <= Math.floor(end / width);
+                    i++
+                ) {
+                    if (!cache.has(i)) {
+                        const block = data.subarray(i * width, (i + 1) * width);
+                        cache.set(i, block);
+                        gets++;
+                        bytes += block.length;
+                    }
+                }
+            }
+            const read = ([start, end]) => {
+                const first = Math.floor(start / width);
+                const pieces = [];
+                for (let i = first; i <= Math.floor(end / width); i++)
+                    pieces.push(cache.get(i));
+                return Buffer.concat(pieces).subarray(
+                    start % width,
+                    end + 1 - first * width,
+                );
+            };
+            const cr = ([a, b]) => 'bytes ' + a + '-' + b + '/' + data.length;
+            let body;
+            if (spans.length === 1) {
+                body = read(spans[0]);
+                if (range) res.setHeader('Content-Range', cr(spans[0]));
+            } else {
+                res.setHeader(
+                    'Content-Type',
+                    'multipart/byteranges; boundary=part',
+                );
+                body = Buffer.concat([
+                    ...spans.flatMap((span) => [
+                        Buffer.from(
+                            '--part\r\nContent-Range: ' + cr(span) + '\r\n\r\n',
+                        ),
+                        read(span),
+                        Buffer.from('\r\n'),
+                    ]),
+                    Buffer.from('--part--\r\n'),
+                ]);
+            }
+            res.writeHead(range ? 206 : 200, {
+                'Content-Length': body.length,
+                'X-Model-Cache': gets > before ? 'MISS' : 'HIT',
+            });
+            res.end(body);
+        });
+        server.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+        try {
+            const url = 'http://127.0.0.1:' + server.address().port + '/' + key;
+            const result = [];
+            for (const range of [
+                '0-9',
+                '0-9',
+                '1048576-1048585',
+                '20-29,2097152-2097161',
+                null,
+                null,
+            ]) {
+                const response = await fetch(
+                    url,
+                    range ? { headers: { Range: 'bytes=' + range } } : {},
+                );
+                assert.equal(response.status, range ? 206 : 200);
+                const body = Buffer.from(await response.arrayBuffer());
+                if (range?.includes(',')) {
+                    assert.match(
+                        response.headers.get('content-type'),
+                        /^multipart\/byteranges/,
+                    );
+                    assert.equal(
+                        body.toString('latin1').split('Content-Range: ').length,
+                        3,
+                    );
+                } else if (range) {
+                    assert.deepEqual(body, data.subarray(0, 10));
+                } else {
+                    assert.deepEqual(body, data);
+                }
+                result.push([
+                    response.headers.get('x-model-cache'),
+                    gets,
+                    bytes,
+                ]);
+            }
+            counts.push(result);
+        } finally {
+            server.close();
+            await once(server, 'close');
+        }
+    }
+    assert.deepEqual(
+        counts[0].map((r) => r[1]),
+        [1, 1, 1, 1, 1, 1],
+    );
+    assert.deepEqual(
+        counts[1].map((r) => r[1]),
+        [1, 1, 2, 3, 3, 3],
+    );
+    assert.deepEqual(
+        counts.map((rows) => rows[1]),
+        [
+            ['HIT', 1, data.length],
+            ['HIT', 1, MiB],
+        ],
+    );
+});
+
+test('binds the entry URL, release and layout; a plan cannot enable a production build', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'world-receipt-'));
+    try {
+        const release = 'a'.repeat(16);
+        const source = { buildGuid: 'test', contentHash: 'fixture' };
+        const encoded = brotliCompressSync('{}');
+        const layout = hash('sha256', encoded);
+        const mode = 'parts';
+        const body = brotliCompressSync(
+            JSON.stringify({
+                release,
+                source,
+                delivery: { version: 1, layout, mode },
+            }),
+        );
+        const catalog =
+            'releases/' + release + '/index-' + hash('sha256', body) + '.bin';
+        const rx = { release, source, catalog, mode, materialized: false };
+        const url = 'http://localhost:9901/' + catalog;
+        const layoutPath = join(dir, 'public/objects', layout + '.bin');
+        await mkdir(join(dir, 'public/objects'), { recursive: true });
+        await mkdir(join(dir, 'public/releases', release), { recursive: true });
+        await writeFile(join(dir, 'receipt.json'), JSON.stringify(rx));
+        await writeFile(join(dir, 'public', catalog), body);
+        await writeFile(layoutPath, encoded);
+        assert.equal((await verifyDelivery(url, dir)).release, release);
+        await assert.rejects(
+            verifyDelivery(url.replace(release, 'b'.repeat(16)), dir),
+            /disagree/,
+        );
+        await assert.rejects(verifyDelivery(url + '?clock=99', dir), /stable/);
+        await assert.rejects(
+            verifyDelivery('https://cdn.test/' + catalog, dir),
+            /not a staged/,
+        );
+        await writeFile(layoutPath, 'tampered');
+        await assert.rejects(verifyDelivery(url, dir), /mismatch/);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('verifies every scene table in a v2 receipt, not just the default scene', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'world-scene-layout-'));
+    try {
+        const release = 'a'.repeat(16);
+        const source = { buildGuid: 'test', contentHash: 'fixture' };
+        const mode = 'parts';
+        const packages = {
+            a: { path: 'packages/a/' },
+            b: { path: 'packages/b/' },
+        };
+        const layouts = {};
+        await mkdir(join(dir, 'public/objects'), { recursive: true });
+        for (const { path } of Object.values(packages)) {
+            const body = brotliCompressSync(JSON.stringify({ scene: path }));
+            const digest = hash('sha256', body);
+            layouts[path] = digest;
+            await writeFile(join(dir, 'public/objects', digest + '.bin'), body);
+        }
+        const body = brotliCompressSync(
+            JSON.stringify({
+                release,
+                source,
+                packages,
+                delivery: { version: 2, mode, layouts },
+            }),
+        );
+        const catalog =
+            'releases/' + release + '/index-' + hash('sha256', body) + '.bin';
+        const url = 'https://cdn.test/' + catalog;
+        await mkdir(join(dir, 'public/releases', release), { recursive: true });
+        await writeFile(join(dir, 'public', catalog), body);
+        await writeFile(
+            join(dir, 'receipt.json'),
+            JSON.stringify({
+                release,
+                source,
+                catalog,
+                mode,
+                materialized: true,
+            }),
+        );
+        assert.deepEqual((await verifyDelivery(url, dir)).layouts, layouts);
+        await writeFile(
+            join(dir, 'public/objects', layouts['packages/b/'] + '.bin'),
+            'wrong scene',
+        );
+        await assert.rejects(verifyDelivery(url, dir), /mismatch/);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});

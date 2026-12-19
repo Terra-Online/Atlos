@@ -1,3 +1,4 @@
+import { createDelivery } from './delivery';
 import { transport } from './transport';
 import {
     isNavigation,
@@ -68,10 +69,15 @@ export function createScenes(launch: Launch) {
     const core = currentAsset<PackageSource>();
     const companions = new Map<string, Companion>();
     let revision = 0;
+    let delivery: ReturnType<typeof createDelivery> = null;
+    const resource = (file: string) =>
+        delivery?.metadata(file) ?? new URL(file, launch.catalog);
 
     const getCatalog = async (signal: AbortSignal) => {
         const value = await read(new URL(launch.catalog), signal);
         if (!isCatalog(value)) throw new Error('OEM release mismatch');
+        signal.throwIfAborted();
+        delivery = createDelivery(value, launch.catalog, signal);
         return value;
     };
 
@@ -79,7 +85,7 @@ export function createScenes(launch: Launch) {
         const file = catalog.navigation;
         if (!file) return null;
         return navigation.get(file, async (signal) => {
-            const data = await read(new URL(file, launch.catalog), signal);
+            const data = await read(resource(file), signal);
             if (!isNavigation(data) || !matchesNavigation(data, catalog))
                 throw new Error('navigation does not match OEM release');
             return data;
@@ -90,7 +96,7 @@ export function createScenes(launch: Launch) {
         return partitionFile.get(file, async (signal) => {
             const cached = companions.get(file);
             if (cached) return cached;
-            const value = await read(new URL(file, launch.catalog), signal);
+            const value = await read(resource(file), signal);
             signal.throwIfAborted();
             if (!isCompanion(value) || value.release !== catalog.release)
                 throw new Error('OEM companion mismatch');
@@ -102,12 +108,14 @@ export function createScenes(launch: Launch) {
     const prepareCore = (catalog: Catalog, scene: string) =>
         core.get(scene, async (signal) => {
             const pack = catalog.packages[scene];
-            const source = httpSource(
-                new URL(pack.path, launch.catalog).href,
-                (input, init, range) =>
-                    transport.fetch('scene', input, init, range?.content),
-                pack,
-            );
+            const source =
+                delivery?.source(pack) ??
+                httpSource(
+                    new URL(pack.path, launch.catalog).href,
+                    (input, init, range) =>
+                        transport.fetch('scene', input, init, range?.content),
+                    pack,
+                );
             return preloadPackage(source, signal);
         });
 

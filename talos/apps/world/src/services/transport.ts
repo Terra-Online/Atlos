@@ -73,7 +73,9 @@ export function createTransport(
                 typeof input === 'string'
                     ? new URL(
                           input,
-                          typeof location === 'undefined' ? undefined : location.href,
+                          typeof location === 'undefined'
+                              ? undefined
+                              : location.href,
                       ).href
                     : input.href;
             // Only the development workload reads transfer snapshots. Let the
@@ -113,7 +115,8 @@ export function createTransport(
                         ? 'routing'
                         : url.endsWith('.json')
                           ? 'catalogue'
-                          : url.endsWith('/core.czar') || url.endsWith('/boot.czar')
+                          : url.endsWith('/core.czar') ||
+                              url.endsWith('/boot.czar')
                             ? 'scene-core'
                             : content.length
                               ? Array.from(
@@ -134,7 +137,9 @@ export function createTransport(
             try {
                 const response = await fetcher(url, init);
                 row.status = response.status;
-                row.serverCache = response.headers.get('x-route-cache');
+                row.serverCache =
+                    response.headers.get('cf-cache-status') ??
+                    response.headers.get('x-route-cache');
                 row.rangeFallback = !!range && response.status === 200;
                 const reader = response.body?.getReader();
                 if (!reader) {

@@ -13,11 +13,15 @@ export function readLaunch(url: URL, catalog: string | undefined): Launch {
     if (!catalog) throw new Error('World data release is not configured');
     const source = new URL(catalog, url);
     if (
-        source.protocol !== 'https:' &&
-        !(
-            source.protocol === 'http:' &&
-            ['localhost', '127.0.0.1'].includes(source.hostname)
-        )
+        source.username ||
+        source.password ||
+        source.search ||
+        source.hash ||
+        (source.protocol !== 'https:' &&
+            !(
+                source.protocol === 'http:' &&
+                ['localhost', '127.0.0.1'].includes(source.hostname)
+            ))
     )
         throw new Error('Invalid World data URL');
     const token = url.pathname === '/' ? null : url.pathname.slice(1);

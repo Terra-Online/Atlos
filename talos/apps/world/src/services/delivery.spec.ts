@@ -1,0 +1,286 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { createDelivery, downloads } from './delivery';
+
+const mockFetch = (reply: (url: string, init: RequestInit) => Response) =>
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+        Promise.resolve(reply(url, init)),
+    );
+const release = 'a'.repeat(16);
+const catalogUrl =
+    'https://cdn.test/noclip/releases/' +
+    release +
+    '/index-' +
+    'b'.repeat(64) +
+    '.bin';
+const layout = 'c'.repeat(64);
+const digest = 'd'.repeat(64);
+const archive = 'shared/assets-0123456789abcdef.czar';
+const pack = {
+    path: 'packages/scene/',
+    generation: 'e'.repeat(32),
+    version: 2,
+};
+const core = 'f'.repeat(64);
+const base = {
+    format: 'oem-noclip' as const,
+    version: 1 as const,
+    release,
+    source: { buildGuid: 'test', contentHash: 'test' },
+    packages: { scene: pack },
+    pointIndex: {},
+    files: {},
+};
+const spec = {
+    version: 1,
+    mode: 'parts',
+    files: { 'packages/scene/core.czar': core },
+    layout,
+};
+const catalog = { ...base, delivery: spec };
+const signal = () => new AbortController().signal;
+const table = {
+    ['packages/' + archive]: { digest, lengths: [4, 4], size: 8 },
+};
+const prefix = 'https://cdn.test/noclip/objects/';
+afterEach(() => vi.unstubAllGlobals());
+
+it('only opts in pinned catalogs and never runs a speculative download on creation', () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    expect(createDelivery(base, catalogUrl, signal())).toBeNull();
+    expect(() =>
+        createDelivery(catalog, catalogUrl + '?ts=1234', signal()),
+    ).toThrow('release');
+    expect(() =>
+        createDelivery(
+            catalog,
+            catalogUrl.replace(release, '1'.repeat(16)),
+            signal(),
+        ),
+    ).toThrow('release');
+    const cdn = createDelivery(catalog, catalogUrl, signal())!;
+    expect(cdn.metadata('packages/scene/core.czar').href).toBe(
+        prefix + core + '.bin',
+    );
+    expect(() => cdn.metadata('../other')).toThrow('path');
+    expect(() => cdn.metadata('unknown')).toThrow('Unbound');
+    expect(fetch).not.toHaveBeenCalled();
+});
+
+it('fetches immutable whole objects only, reassembles crossing reads and reuses siblings', async () => {
+    vi.stubGlobal('location', new URL('https://world.test/'));
+    const requests: string[] = [];
+    mockFetch((input, init) => {
+        expect(init.credentials).toBe('omit');
+        expect(new Headers(init.headers).has('range')).toBe(false);
+        requests.push(input);
+        if (input === prefix + core + '.bin') return new Response('core');
+        if (input === prefix + layout + '.bin') return Response.json(table);
+        return new Response(input.endsWith('/0-4.bin') ? 'abcd' : 'efgh');
+    });
+    const source = createDelivery(catalog, catalogUrl, signal())!.source(pack);
+    const [a, b] = await source.readRanges(archive, [
+        { offset: 0, length: 1, fileSize: 8 },
+        { offset: 2, length: 5, fileSize: 8 },
+    ]);
+    const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+    expect(decode(a)).toBe('a');
+    structuredClone(a.buffer, { transfer: [a.buffer] });
+    expect(decode(b)).toBe('cdefg');
+    expect(
+        decode(
+            await source.readRange(archive, {
+                offset: 1,
+                length: 1,
+                fileSize: 8,
+            }),
+        ),
+    ).toBe('b');
+    expect(decode(await source.readFile('core.czar'))).toBe('core');
+    expect(requests).toEqual([
+        prefix + layout + '.bin',
+        prefix + digest + '/0-4.bin',
+        prefix + digest + '/4-4.bin',
+        prefix + core + '.bin',
+    ]);
+    await expect(
+        source.readRange(archive, { offset: 0, length: 1, fileSize: 7 }),
+    ).rejects.toThrow('Stale');
+});
+
+it('preserves the logical address when a negotiated range read crosses shards', async () => {
+    vi.stubGlobal('location', new URL('https://world.test/'));
+    const calls: string[] = [];
+    mockFetch((input, init) => {
+        if (input === prefix + layout + '.bin') return Response.json(table);
+        const first = input.endsWith('/0-4.bin');
+        expect(init.headers).toEqual({
+            range: first ? 'bytes=3-3' : 'bytes=0-1',
+        });
+        calls.push(input.slice(-7));
+        return new Response(first ? 'd' : 'ef', {
+            status: 206,
+            headers: { 'Content-Range': first ? 'bytes 3-3/4' : 'bytes 0-1/4' },
+        });
+    });
+    const rangeCatalog = { ...catalog, delivery: { ...spec, mode: 'range' } };
+    const source = createDelivery(rangeCatalog, catalogUrl, signal())!.source(
+        pack,
+    );
+    const result = await source.readRange(archive, {
+        offset: 3,
+        length: 3,
+        fileSize: 8,
+    });
+    expect(new TextDecoder().decode(result)).toBe('def');
+    expect(calls.sort()).toEqual(['0-4.bin', '4-4.bin']);
+});
+
+it.each([
+    { status: 200, span: null },
+    { status: 206, span: null },
+    { status: 206, span: 'bytes 1-2/*' },
+    { status: 206, span: 'bytes 1-2/4', encoding: 'br' },
+])(
+    'cancels invalid CDN singles before consuming a shard ($status, $span)',
+    async ({ status, span, encoding }) => {
+        vi.stubGlobal('location', new URL('https://world.test/'));
+        const cancel = vi.fn();
+        const pull = vi.fn(
+            (controller: ReadableStreamDefaultController<Uint8Array>) => {
+                controller.enqueue(
+                    new TextEncoder().encode(status === 200 ? 'abcd' : 'bc'),
+                );
+                controller.close();
+            },
+        );
+        mockFetch((input) => {
+            if (input === prefix + layout + '.bin') return Response.json(table);
+            const body = new ReadableStream<Uint8Array>(
+                { pull, cancel },
+                { highWaterMark: 0 },
+            );
+            return new Response(body, {
+                status,
+                headers: {
+                    ...(span ? { 'Content-Range': span } : {}),
+                    ...(encoding ? { 'Content-Encoding': encoding } : {}),
+                },
+            });
+        });
+        const rangeCatalog = {
+            ...catalog,
+            delivery: { ...spec, mode: 'range' },
+        };
+        const source = createDelivery(
+            rangeCatalog,
+            catalogUrl,
+            signal(),
+        )!.source(pack);
+        await expect(
+            source.readRange(archive, { offset: 1, length: 2, fileSize: 8 }),
+        ).rejects.toThrow('Invalid CDN single range');
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(pull).not.toHaveBeenCalled();
+    },
+);
+
+it('rejects a truncated part, retries on next demand and never caches a partial response', async () => {
+    let attempts = 0;
+    mockFetch((input) => {
+        if (input === prefix + layout + '.bin') return Response.json(table);
+        return new Response(++attempts === 1 ? 'x' : 'abcd');
+    });
+    const source = createDelivery(catalog, catalogUrl, signal())!.source(pack);
+    const read = () =>
+        source.readRange(archive, { offset: 0, length: 1, fileSize: 8 });
+    await expect(read()).rejects.toThrow('length mismatch');
+    expect(await read()).toEqual(new Uint8Array([97]));
+    expect(attempts).toBe(2);
+});
+
+it('shares a body, lets a subscriber leave and cancels the last queued subscriber', async () => {
+    const get = downloads(1);
+    const first = new AbortController();
+    const waiting = new AbortController();
+    const pending = Promise.withResolvers<Uint8Array<ArrayBuffer>>();
+    const load = vi.fn((signal: AbortSignal) => {
+        expect(signal.aborted).toBe(false);
+        return pending.promise;
+    });
+    const a = get('a', load, first.signal);
+    const b = get('a', load);
+    const c = get('b', load, waiting.signal);
+    first.abort();
+    waiting.abort();
+    await expect(a).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(c).rejects.toMatchObject({ name: 'AbortError' });
+    pending.resolve(new Uint8Array([3]));
+    expect(await b).toEqual(new Uint8Array([3]));
+    expect(load).toHaveBeenCalledTimes(1);
+});
+
+it.each([4, 8])(
+    'holds at most %s slots across concurrent batches',
+    async (limit) => {
+        const get = downloads(limit);
+        let running = 0,
+            peak = 0;
+        await Promise.all(
+            Array.from({ length: 30 }, (_, i) =>
+                get(String(i), async () => {
+                    peak = Math.max(peak, ++running);
+                    await new Promise((resolve) => setTimeout(resolve, 1));
+                    running--;
+                    return new Uint8Array(1);
+                }),
+            ),
+        );
+        expect(peak).toBe(limit);
+    },
+);
+
+it('loads only the selected package address table, once per shared table', async () => {
+    const secondary = { ...pack, path: 'packages/other/' };
+    const other = '1'.repeat(64);
+    const selected = {
+        ...base,
+        packages: { scene: pack, other: secondary },
+        delivery: {
+            version: 2,
+            mode: 'parts',
+            files: spec.files,
+            layouts: { [pack.path]: layout, [secondary.path]: other },
+        },
+    };
+    const seen: string[] = [];
+    mockFetch((input) => {
+        seen.push(input);
+        if (input === prefix + layout + '.bin') return Response.json(table);
+        if (input === prefix + other + '.bin') return Response.json(table);
+        return new Response('abcd');
+    });
+    const cdn = createDelivery(selected, catalogUrl, signal())!;
+    expect(seen).toEqual([]);
+    const range = { offset: 0, length: 1, fileSize: 8 };
+    await expect(cdn.source(pack).readRange(archive, range)).resolves.toEqual(
+        new Uint8Array([97]),
+    );
+    await cdn.source(pack).readRange(archive, range);
+    expect(seen).toEqual([
+        prefix + layout + '.bin',
+        prefix + digest + '/0-4.bin',
+    ]);
+    await cdn.source(secondary).readRange(archive, range);
+    expect(seen.at(-1)).toBe(prefix + other + '.bin');
+    const mismatch = {
+        ...selected,
+        delivery: {
+            ...selected.delivery,
+            layouts: { [pack.path]: layout },
+        },
+    };
+    expect(() => createDelivery(mismatch, catalogUrl, signal())).toThrow(
+        'layout',
+    );
+});

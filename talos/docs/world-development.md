@@ -228,6 +228,43 @@ Keep the ordinary preview when native fallback is needed. Test byte ranges,
 cache eligibility, cross-scene reuse and first-open request counts on the
 actual serving path before choosing this option.
 
+### Immutable CDN shards
+
+Use the verified preview or shared web release as input. From `talos/`, generate a
+private plan in a fresh directory without duplicating the large archives:
+
+```sh
+node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" --out "$LOCAL/world-range"
+node --test scripts/world-cdn.test.mjs .cache/noclip/apps/noclip/viewer/src/package/package-source.test.ts
+node scripts/verify-world-edge.mjs
+```
+
+The default Range profile uses 95 MiB shards to fit a 100 MB upload budget.
+For direct R2 writes, `--target-kib 262144` allows 256 MiB shards. The
+[Free proxy upload and cache limits](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)
+are independent. A [small range](https://developers.cloudflare.com/cache/reference/range-requests/)
+still needs a cacheable complete object. Use `--mode parts` only to compare
+whole-object GETs on hosts without Range support. Small objects can multiply
+requests and delay startup.
+
+For staging, use a new output directory with `--materialize` and allow space
+for the payload reported by the plan. Wait for the completed receipt. Only
+`public/` contains public objects. Keep the plan and receipt private.
+The original release stays intact. Serve metadata with its recorded content
+type and Brotli encoding, binary shards with identity encoding, and both with
+their exact lengths. Apply the plan's immutable cache policy only to successful
+responses. Allow GET, HEAD and Range preflight from the intended origins.
+Expose Content-Range, Content-Length, Content-Encoding, ETag and CF-Cache-Status.
+Verify single and multipart 206 responses or bounded single-range fallback,
+then check actual edge hits and origin bytes separately from the local fixture.
+
+For a sharded build, set `WORLD_DELIVERY_DIRECTORY` to the plan directory and
+`VITE_WORLD_CATALOG_URL` to the URL ending in the receipt's hashed catalog path.
+Use that same URL for the main site. Only local HTTP review can use a virtual
+plan. The serving fixture must map each virtual object to the exact slice of
+its source file. HTTPS builds require materialization. Ordinary `index.json`
+catalogs keep their native addresses.
+
 ## Optional route inputs
 
 Route planning additionally needs build-bound inputs in `DATA/routing`.
@@ -306,7 +343,7 @@ The [environment example](../.env.world.example) lists the frontend variables.
 
 World proxies `/oem` to port 5199 so the viewer's immutable same-origin range cache
 can serve repeated visits. The point preview opens at `http://127.0.0.1:5176/POINT_TOKEN`.
-It uses the viewer panels for conditions, photography, filters and display settings.
+Normal launches show the camera bar and shortcuts without the inspection panels.
 
 For local route inspection, select a point in the catalog and choose **Route
 Navigation**. It opens `http://127.0.0.1:5176/POINT_TOKEN?planRoute=nearest`.
