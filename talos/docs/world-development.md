@@ -240,7 +240,13 @@ node scripts/verify-world-edge.mjs
 ```
 
 The default Range profile caps each shard at 192 MiB (201,326,592 bytes)
-for direct R2 uploads. For a smaller proxy upload budget, use
+for direct R2 uploads. To stage just Dijiang, run
+`node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" --scene base01_lv001 --out "$LOCAL/world-dijiang" --materialize`.
+This still checks the complete source release. The new catalog, point partitions
+and navigation share a separate release ID. Only the selected package and the
+objects it references go into the delivery. Omit `--scene` for the full release.
+
+For a smaller proxy upload budget, use
 `--target-kib 97280` for 95 MiB shards. The
 [Free proxy upload and cache limits](https://developers.cloudflare.com/cache/concepts/default-cache-behavior/)
 are independent. A [small range](https://developers.cloudflare.com/cache/reference/range-requests/)

@@ -14,6 +14,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 import { parseArgs } from 'node:util';
+import { selectScene } from './world-scene.mjs';
 
 const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
 const load = createRequire(new URL('package.json', packer));
@@ -178,6 +179,7 @@ export async function buildDelivery(
         mode = 'range',
         target = mode === 'range' ? defaultRange : 16 * 1024,
         write = false,
+        scene: onlyScene,
     } = {},
 ) {
     if (mode !== 'parts' && mode !== 'range')
@@ -203,17 +205,24 @@ export async function buildDelivery(
     const { layerKinds } = await import(
         load.resolve('@endfield/noclip-format/colour-layer')
     );
-    const catalog = JSON.parse(
-        await readFile(await localFile(root, 'index.json'), 'utf8'),
-    );
+    const original = await readFile(await localFile(root, 'index.json'));
+    const source = JSON.parse(original);
     if (
-        catalog.release !== basename(root) ||
-        !/^[a-f0-9]{16}$/.test(catalog.release) ||
-        catalog.framing?.version !== 7 ||
-        'delivery' in catalog
+        source.release !== basename(root) ||
+        !/^[a-f0-9]{16}$/.test(source.release) ||
+        source.framing?.version !== 7 ||
+        'delivery' in source
     )
         throw new Error('Select the original, pinned v7 release directory');
     await check([root]);
+    const { catalog, companions } =
+        onlyScene === undefined
+            ? { catalog: source, companions: new Map() }
+            : await selectScene(source, onlyScene, async (file) =>
+                  JSON.parse(
+                      await readFile(await localFile(root, file), 'utf8'),
+                  ),
+              );
     await mkdir(dirname(output), { recursive: true });
     await mkdir(output);
     const objects = join(output, 'public', 'objects');
@@ -222,7 +231,7 @@ export async function buildDelivery(
         version: 1,
         release: catalog.release,
         source: catalog.source,
-        sourceCatalog: sha(await readFile(join(root, 'index.json'))),
+        sourceCatalog: sha(original),
         cacheControl: control,
         chunkType: binary,
         metadata: {},
@@ -241,7 +250,9 @@ export async function buildDelivery(
         return digest;
     };
     const metadata = async (file, expected) => {
-        const plain = await readFile(await localFile(root, file));
+        const plain = companions.has(file)
+            ? json(companions.get(file))
+            : await readFile(await localFile(root, file));
         if (expected && sha(plain) !== expected)
             throw new Error('Package changed: ' + file);
         const body = expected
@@ -477,18 +488,20 @@ if (
         options: {
             out: { type: 'string' },
             mode: { type: 'string' },
+            scene: { type: 'string' },
             materialize: { type: 'boolean' },
             'target-kib': { type: 'string' },
         },
     });
     if (positionals.length !== 1 || !values.out)
         throw new Error(
-            'world-cdn.mjs <release> --out <fresh directory> [--materialize] [--mode parts|range] [--target-kib N]',
+            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME] [--materialize] [--mode parts|range] [--target-kib N]',
         );
     console.log(
         JSON.stringify(
             await buildDelivery(positionals[0], values.out, {
                 mode: values.mode,
+                scene: values.scene,
                 write: values.materialize,
                 target:
                     values['target-kib'] === undefined

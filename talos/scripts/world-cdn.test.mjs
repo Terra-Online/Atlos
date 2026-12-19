@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { brotliCompressSync } from 'node:zlib';
+import { selectScene } from './world-scene.mjs';
 import {
     materialize,
     partition,
@@ -15,6 +16,64 @@ import {
 } from './world-cdn.mjs';
 
 const MiB = 1024 ** 2;
+test('a single scene has its own release even for shared point partitions', async () => {
+    const original = {
+        release: '0123456789abcdef',
+        packages: { ship: { generation: 's' }, city: { generation: 'c' } },
+        files: { shared: 'points.json', inland: 'city.json' },
+        pointScenes: { 1: 'ship', 2: 'city', 3: 'city' },
+        pointIndex: { 1: 'shared', 2: 'shared', 3: 'inland' },
+        framing: { version: 7, points: 3 },
+        navigation: 'navigation.json',
+    };
+    const ship = { scene: 'ship', subregion: 'shared' };
+    const city = { scene: 'city', subregion: 'shared' };
+    const data = {
+        'points.json': {
+            release: original.release,
+            points: [
+                { ...ship, id: '1', view: [1, 2, 3] },
+                { ...city, id: '2' },
+            ],
+        },
+        'navigation.json': {
+            release: original.release,
+            generations: { ship: 's', city: 'c' },
+            routes: [city, ship],
+        },
+    };
+    const read = (name) => data[name];
+    const slice = () => selectScene(original, 'ship', read);
+    const { catalog, companions } = await slice();
+    assert.notEqual(catalog.release, original.release);
+    assert.equal((await slice()).catalog.release, catalog.release);
+    assert.deepEqual(catalog.files, { shared: 'points.json' });
+    assert.deepEqual(catalog.pointScenes, { 1: 'ship' });
+    assert.deepEqual(catalog.pointIndex, { 1: 'shared' });
+    assert.equal(catalog.framing.points, 1);
+    assert.deepEqual(Object.keys(catalog.packages), ['ship']);
+    assert.deepEqual(companions.get('navigation.json'), {
+        release: catalog.release,
+        routes: [ship],
+        generations: { ship: 's' },
+    });
+    assert.deepEqual(companions.get('points.json'), {
+        release: catalog.release,
+        points: [data['points.json'].points[0]],
+    });
+    assert.equal(data['points.json'].points.length, 2);
+    data['points.json'].points[0].view[0]++;
+    assert.notEqual((await slice()).catalog.release, catalog.release);
+    await assert.rejects(
+        selectScene(original, 'missing', read),
+        /indexed scene/,
+    );
+    data['navigation.json'].routes.pop();
+    await assert.rejects(slice(), /navigation/);
+    data['points.json'].points.shift();
+    await assert.rejects(slice(), /partition/);
+});
+
 test('the default range layout cuts at 192 MiB and never emits an empty tail', () => {
     const limit = 192 * MiB;
     assert.deepEqual(rangeParts(limit - 1), [limit - 1]);
