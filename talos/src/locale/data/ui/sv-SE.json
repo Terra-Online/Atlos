@@ -12,7 +12,7 @@
     "settings": "Inställningar"
   },
   "mapControls": {
-    "clusterProgress": "Totalt {total, number}, {remaining, number} kvar",
+    "clusterProgress": "Totalt {total, number} · {remaining, number} kvar",
     "mainMap": "Huvudkarta",
     "layerPreview": "Förhandsvisning av lager",
     "satellite": "Satellitläge",
@@ -83,7 +83,7 @@
       "emojiPicker": "Välj en emoji",
       "spoilerHidden": "Klicka för att visa spoilern",
       "spoilerRevealed": "Nu vet du för mycket.",
-      "goToHost": "Gå till {host}",
+      "goToHost": "Go to {host}",
       "placeholder": "Skriv något!",
       "submit": "Publicera kommentar",
       "actions": "Kommentarsåtgärder",
@@ -234,7 +234,7 @@
       "viewState": "Behåll kartvy",
       "markerProgress": "Behåll markörer & framsteg",
       "autoCluster": "Auto-klustring",
-      "satelliteTheme": "Satellit dag/natt",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Dölj slutförda punkter"
     },
     "theme": {
@@ -261,8 +261,8 @@
   },
   "guide": {
     "tip": "Guidetips",
-    "welcome": "Välkommen till <span class=\"keyword\">Open Endfield Map</span>.<br>Det här är första gången du använder kartan. Om du stöter på problem kan du klicka på knappen <span class=\"keyword\">Hjälp</span> uppe till höger, så får du en detaljerad guide till funktionerna.",
-    "sidebarToggle": "Använd den här knappen för att visa eller dölja <span class=\"keyword\">sidofältet</span>.<br>Sidofältet innehåller dina mest använda markörfilter och reglage som är nära relaterade till markörvisning.",
+    "welcome": "Välkommen till <span class=\"keyword\">Open Endfield Map</span>.<br>Det här är första gången du använder kartan. Om du stöter på problem kan du klicka på knappen <span class=\"keyword\">Hjälp</span> uppe till höger, så får du en detaljerad guide till funktionerna.</p>",
+    "sidebarToggle": "Klicka för att expandera <span class=\"keyword\">sidofältet</span>.<br>Sidofältet innehåller dina mest använda markörfilter och reglage som är nära relaterade till markörvisning.",
     "search": "Du kan söka efter markörer att visa med hjälp av <span class=\"keyword\">språk som stöds av spelet</span> och välja dem i sökresultaten.",
     "filterContainer": "Markörer av samma typ grupperas i ett <span class=\"keyword\">filter</span>.<br>Klicka för att expandera listan över markörer av den typen.",
     "filterSort": "Håll ner IKONEN till vänster om filtret för att gå in i <span class=\"keyword\">dragläge</span>.<br>Du kan sortera filtren som är viktiga för dig enligt dina behov.",
@@ -472,7 +472,7 @@
     },
     "errors": {
       "10000": "Plats-synkningen har löpt ut. Koppla igen.",
-      "10002": "Din spelinloggning har löpt ut. Auktorisera kontot på nytt.",
+      "10002": "Spelinloggningen har löpt ut. Koppla från Endfield och koppla igen.",
       "officialMarksBindingChanged": "Den aktiva länkningen har ändrats. Importera officiella markeringar igen.",
       "19001": "Positionen är inte tillgänglig. Logga in i spelet.",
       "19002": "Plats-synk kräver godkännande innan start.",
@@ -539,18 +539,18 @@
     "scopeLabel": "Visar endast: {region}"
   },
   "heatmap": {
-    "title": "Spelarnas värmekarta",
-    "contribute": "Ta med mina positioner i spelet på värmekartan",
-    "contributionNote": "När insamlingen börjar gäller inställningen alla karaktärer på kontot. Om du stänger av den stoppas nya bidrag. Befintliga antal och taggar som förhindrar dubbelräkning sparas permanent. Bara sammanställda uppgifter kommer att visas offentligt.",
-    "timeRange": "Tidsperiod för värmekartan",
-    "current": "Aktuell version",
-    "120d": "120 dagar",
-    "all": "Hela perioden",
-    "about": "Om värmekartan",
-    "joinContribution": "Börja bidra",
-    "preferenceError": "Det gick inte att läsa in din delningsinställning.",
-    "saveError": "Ändringen kunde inte bekräftas. Ladda om för att kontrollera.",
-    "preferenceChanged": "Din delningsinställning har ändrats på annat håll. Försök igen."
+    "title": "Community heatmap",
+    "contribute": "Include my in-game locations in the heatmap",
+    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Stäng",
@@ -575,7 +575,7 @@
   "announcement": {
     "title": "Webbplatsmeddelande",
     "empty": "Inga meddelanden tillgängliga",
-    "loadFailed": "Det gick inte att läsa in meddelanden. Försök igen."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Endfield Kartsamling",

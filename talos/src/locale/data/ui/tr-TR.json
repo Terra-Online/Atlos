@@ -12,7 +12,7 @@
     "settings": "Tercihler"
   },
   "mapControls": {
-    "clusterProgress": "Toplam {total, number}, kalan {remaining, number}",
+    "clusterProgress": "Toplam {total, number} · Kalan {remaining, number}",
     "mainMap": "Ana harita",
     "layerPreview": "Katmanlı önizleme",
     "satellite": "Uydu modu",
@@ -83,7 +83,7 @@
       "emojiPicker": "Emoji seç",
       "spoilerHidden": "Spoiler içeriğini görmek için tıklayın",
       "spoilerRevealed": "Artık çok fazla şey biliyorsun.",
-      "goToHost": "{host} sitesine git",
+      "goToHost": "Go to {host}",
       "placeholder": "Bir şeyler yazın!",
       "submit": "Yorum gönder",
       "actions": "Yorum işlemleri",
@@ -234,7 +234,7 @@
       "viewState": "Harita görünümünü koru",
       "markerProgress": "İşaretçi ve ilerlemeyi koru",
       "autoCluster": "Otomatik kümeleme",
-      "satelliteTheme": "Gece/gündüz uydu",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "İşaretlenmişleri gizle"
     },
     "theme": {
@@ -261,8 +261,8 @@
   },
   "guide": {
     "tip": "Rehber İpucu",
-    "welcome": "<span class=\"keyword\">Open Endfield Map</span>'e hoş geldiniz.<br>Bu haritayı ilk kez kullanıyorsunuz. Herhangi bir sorunla karşılaşırsanız sağ üst köşedeki <span class=\"keyword\">Yardım</span> düğmesine tıklayın; size özellikler hakkında ayrıntılı bir rehber sunacağız.",
-    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> göstermek veya gizlemek için bu düğmeyi kullanın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
+    "welcome": "<span class=\"keyword\">Open Endfield Map</span>'e hoş geldiniz.<br>Bu haritayı ilk kez kullanıyorsunuz. Herhangi bir sorunla karşılaşırsanız sağ üst köşedeki <span class=\"keyword\">Yardım</span> düğmesine tıklayın; size özellikler hakkında ayrıntılı bir rehber sunacağız.</p>",
+    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> genişletmek için tıklayın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
     "search": "Oyunda desteklenen dilleri kullanarak arama yapabilirsiniz.",
     "filterContainer": "Aynı türdeki işaretçiler bir <span class=\"keyword\">filtrede</span> gruplandırılır.",
     "filterSort": "<span class=\"keyword\">Sürükle modu</span> için filtrenin solundaki SİMGE'ye basılı tutun.",
@@ -472,7 +472,7 @@
     },
     "errors": {
       "10000": "Konum senkronizasyon oturumu sona erdi. Lütfen tekrar bağlayın.",
-      "10002": "Oyun oturumunuzun süresi doldu. Bu hesabı yeniden yetkilendirin.",
+      "10002": "Oyun girişinin süresi doldu. Endfield bağlantısını kaldırıp yeniden bağlayın.",
       "officialMarksBindingChanged": "Etkin bağlantı değişti. Resmî işaretleri yeniden içe aktarın.",
       "19001": "Konum kullanılamıyor. Lütfen oyuna giriş yapın.",
       "19002": "Konum senkronizasyonunun başlamadan önce yetkilendirmeye ihtiyacı var.",
@@ -539,18 +539,18 @@
     "scopeLabel": "Yalnızca gösterilen: {region}"
   },
   "heatmap": {
-    "title": "Topluluk ısı haritası",
-    "contribute": "Oyun içindeki konumlarımı ısı haritasına dahil et",
-    "contributionNote": "Veri toplama başladığında bu ayar hesaptaki tüm karakterler için geçerli olacak. Kapatırsanız yeni katkılar durur. Mevcut sayımlar ve çift sayımı önleyen etiketler kalıcı olarak saklanır. Yalnızca toplu veriler yayımlanacak.",
-    "timeRange": "Isı haritası zaman aralığı",
-    "current": "Mevcut sürüm",
-    "120d": "120 gün",
-    "all": "Tüm zamanlar",
-    "about": "Isı haritası hakkında",
-    "joinContribution": "Katkıda bulun",
-    "preferenceError": "Katkı ayarınız yüklenemedi.",
-    "saveError": "Değişiklik doğrulanamadı. Kontrol etmek için yeniden yükleyin.",
-    "preferenceChanged": "Katkı ayarınız başka bir yerde değiştirildi. Tekrar deneyin."
+    "title": "Community heatmap",
+    "contribute": "Include my in-game locations in the heatmap",
+    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Kapat",
@@ -575,7 +575,7 @@
   "announcement": {
     "title": "Site Bildirimi",
     "empty": "Duyuru bulunmamaktadır",
-    "loadFailed": "Duyurular yüklenemedi. Tekrar deneyin."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",
