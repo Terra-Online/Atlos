@@ -1,0 +1,62 @@
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index a774e980..96b418a8 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -192,4 +192,28 @@ it('waits for depth after a cached foreground upload even when the network is al
+ });
+ 
++it('does not stretch brief gaps across repeated traversals of the same depth sample', () => {
++	const camera = new Camera();
++	const visibility = new StreamVisibility();
++	const sky = (time: number) => {
++		const gap = sample(camera, time);
++		gap.depth[2] = 0;
++		return gap;
++	};
++	visibility.update(camera, null, true, 0, undefined, 1);
++	visibility.update(camera, sample(camera, 480), false, 500, undefined, 1);
++	// Two readbacks saw a gap 97 ms apart. The next CPU tick is still
++	// looking at the second result when the wall becomes visible again.
++	const second = sky(5361);
++	visibility.update(camera, sky(5264), false, 5357, undefined, 1);
++	visibility.update(camera, second, false, 5454, undefined, 1);
++	visibility.update(camera, second, false, 5502, undefined, 1);
++	assert.equal(visibility.skyVisible, false);
++	visibility.update(camera, sample(camera, 5457), false, 5552, undefined, 1);
++	assert.equal(visibility.skyVisible, false);
++	visibility.update(camera, sky(5600), false, 5680, undefined, 1);
++	visibility.update(camera, sky(5770), false, 5850, undefined, 1);
++	assert.equal(visibility.skyVisible, true);
++});
++
+ it('lets the foreground settle before sky fetches and falls back when feedback is unavailable', () => {
+ 	const camera = new Camera();
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index e5c661fe..9d11afa5 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -35,4 +35,5 @@ export class StreamVisibility {
+ 	#lastSky = -Infinity;
+ 	#sample: DepthSample | null = null;
++	#receivedAt = -Infinity;
+ 	#lastValid = -Infinity;
+ 	#start = -1;
+@@ -189,4 +190,5 @@ export class StreamVisibility {
+ 		if (this.#sample !== depth) {
+ 			this.#sample = depth;
++			this.#receivedAt = now;
+ 			this.#scaleX = Math.hypot(matrix[0], matrix[4], matrix[8]);
+ 			this.#scaleY = scaleY;
+@@ -222,7 +224,10 @@ export class StreamVisibility {
+ 		} else {
+ 			if (this.#firstSky < 0) {
+-				this.#firstSky = now;
++				this.#firstSky = depth.time;
+ 			}
+-			if (!this.pending && now - this.#firstSky >= SKY_CONFIRM_MS) {
++			// Traversals can reuse a depth readback for several frames. Count
++			// actual sky coverage, with a fallback if the readback stops advancing.
++			if (!this.pending && (depth.time - this.#firstSky >= SKY_CONFIRM_MS ||
++				now - this.#receivedAt >= SKY_CONFIRM_MS)) {
+ 				this.#lastSky = now;
+ 			}

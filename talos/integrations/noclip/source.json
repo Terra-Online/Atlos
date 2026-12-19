@@ -26,7 +26,9 @@
     "flight-controls.patch",
     "repack-textures.patch",
     "water-visibility.patch",
-    "visible-flights.patch"
+    "visible-flights.patch",
+    "settled-requests.patch",
+    "sky-feedback.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

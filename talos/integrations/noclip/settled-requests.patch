@@ -1,0 +1,79 @@
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+new file mode 100644
+index 00000000..4abd46e1
+--- /dev/null
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -0,0 +1,49 @@
++import assert from 'node:assert/strict';
++import { it } from 'node:test';
++import { setImmediate } from 'node:timers/promises';
++
++import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
++
++import { DecodePool } from '../package/decode-pool.ts';
++import type { ViewerPackage } from '../package/viewer-package.ts';
++
++import type { ResidencyHandlers } from './residency.ts';
++import { StreamManager } from './stream-manager.ts';
++
++it('clears the last cancelled read from stats without another traversal', async () => {
++	// Stop at the range boundary. An aborted read must never reach a worker or GPU handler.
++	const blobs: ViewerPackage['blobs'] = [
++		{ kind: BlobKind.Texture, codec: BlobCodec.None, archive: 1, offset: 0, length: 64, rawLength: 64 },
++	];
++	const source: Pick<ViewerPackage['source'], 'readRanges'> = {
++		readRanges: (_path, _ranges, signal) => new Promise((_, reject) => {
++			assert.ok(signal);
++			signal.addEventListener('abort', () => reject(signal.reason), { once: true });
++		}),
++	};
++	const pkg = {
++		manifest: { archives: [{ name: 'core.czar' }, { name: 'assets/test.czar' }] },
++		blobs,
++		source,
++		blobRange: (index: number) => {
++			assert.equal(index, 0);
++			return { archive: 1, path: 'assets/test.czar', start: 128, length: 64, archiveSize: 192 };
++		},
++	} as ViewerPackage;
++	const stream = new StreamManager(pkg, new DecodePool(0), {} as ResidencyHandlers, {
++		budgetBytes: 1024, maxRequests: 1, uploadBytesPerFrame: 1024,
++	});
++	const textures = { coarseAnchor: () => null };
++	stream.beginFrame(1);
++	stream.want(0, 1);
++	stream.update(textures);
++	assert.equal(stream.stats.requestsInFlight, 1);
++	assert.equal(stream.loading, true);
++	stream.beginFrame(50);
++	stream.update(textures);
++	await setImmediate();
++	assert.equal(stream.loading, false);
++	assert.equal(stream.stats.failed, 0);
++	assert.equal(stream.stats.requestsInFlight, 0);
++	stream.destroy();
++});
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 95c23a0e..65fdba38 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -503,5 +503,4 @@ export class StreamManager {
+ 		const stats = this.stats;
+ 		stats.queued = this.#queued.size + this.#queuedCore.size;
+-		stats.requestsInFlight = this.#inFlight.size;
+ 		stats.uploading = this.#uploads.length;
+ 	}
+@@ -856,4 +855,5 @@ export class StreamManager {
+ 		const request = { items: members, bytes: requested, abort: new AbortController(), retry };
+ 		this.#inFlight.add(request);
++		this.stats.requestsInFlight = this.#inFlight.size;
+ 		this.#fetching += members.length;
+ 		this.#read(
+@@ -912,4 +912,7 @@ export class StreamManager {
+ 			.finally(() => {
+ 				this.#inFlight.delete(request);
++				// A cancelled final read can leave the stream idle. No further
++				// traversal is guaranteed to refresh the HUD's request count.
++				this.stats.requestsInFlight = this.#inFlight.size;
+ 				this.#fetching -= members.length;
+ 			});
