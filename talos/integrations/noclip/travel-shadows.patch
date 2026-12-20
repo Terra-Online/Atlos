@@ -1,0 +1,245 @@
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index 4aeae98e..ebc0c55b 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -196,7 +196,8 @@ export class ShadowLayerCache {
+ 	readonly #draw: boolean[] = Array.from({ length: SHADOW_LAYERS }, () => false);
+ 
+ 	/** marks the casters changed: a new selection was prepared */
+-	invalidate(): void {
++	invalidate(newTarget = false): void {
++		if (newTarget) this.#farFit.fill(Number.NaN);
+ 		this.#stale = true;
+ 		this.#farStale = true;
+ 	}
+@@ -208,7 +209,7 @@ export class ShadowLayerCache {
+ 	 */
+ 	update(
+ 		layers: ShadowMap['layers'],
+-		frame: { shadows: boolean; skinned: boolean; compiling: boolean },
++		frame: { shadows: boolean; skinned: boolean; compiling: boolean; reused: number },
+ 	): readonly boolean[] {
+ 		const draw = this.#draw;
+ 		if (!frame.shadows) {
+@@ -231,7 +232,7 @@ export class ShadowLayerCache {
+ 					moved = true;
+ 				}
+ 			}
+-			draw[i] = baseSharp || moved;
++			draw[i] = (baseSharp || moved) && (frame.reused & (1 << i)) === 0;
+ 		}
+ 		const fit = layers[far].fit;
+ 		let farDraw = this.#farStale && this.#farAge + 1 >= FAR_LAYER_INTERVAL;
+@@ -243,7 +244,7 @@ export class ShadowLayerCache {
+ 		}
+ 		draw[far] = farDraw;
+ 		// pipelines still compiling would leave casters out
+-		this.#stale = frame.compiling;
++		this.#stale = frame.compiling || frame.reused !== 0;
+ 		if (farDraw) {
+ 			this.#farAge = 0;
+ 			this.#farStale = frame.compiling;
+@@ -305,6 +306,7 @@ export const encodeFrame = (
+ 		});
+ 	}
+ 	const drawShadows = systems.shadowLayers.update(systems.shadowMap.layers, {
++		reused: systems.shadowMap.reused,
+ 		shadows: settings.shadows,
+ 		skinned,
+ 		compiling: context.compiling,
+diff --git a/apps/noclip/viewer/src/render/lighting/shadow-map.ts b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+index 3d652b97..0f684811 100644
+--- a/apps/noclip/viewer/src/render/lighting/shadow-map.ts
++++ b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+@@ -62,21 +62,42 @@ interface ShadowLayer {
+ 	fit: Float64Array;
+ }
+ 
++interface ShadowTarget {
++	texture: GPUTexture;
++	view: GPUTextureView;
++	views: GPUTextureView[];
++}
++
+ /** owns the shadow map and fits its layers */
+ export class ShadowMap {
+ 	readonly format: GPUTextureFormat;
+ 	/** whether shadow pipelines clamp depth past the near plane (`depth-clip-control`) */
+ 	readonly unclippedDepth: boolean;
+-	readonly texture: GPUTexture;
+-	/** sampled view of all layers */
+-	readonly view: GPUTextureView;
+-	/** attachment view per layer */
+-	readonly views: GPUTextureView[];
++	readonly #device: GPUDevice;
++	readonly #full: ShadowTarget;
++	#small?: ShadowTarget;
++	#active: ShadowTarget;
++
++	get texture(): GPUTexture {
++		return this.#active.texture;
++	}
++
++	get view(): GPUTextureView {
++		return this.#active.view;
++	}
++
++	get views(): GPUTextureView[] {
++		return this.#active.views;
++	}
++
+ 	/** depth comparison, for the far layer's grid */
+ 	readonly sampler: GPUSampler;
+ 	/** raw depth reads, for the sharp cascades' gathers */
+ 	readonly gatherSampler: GPUSampler;
+ 	readonly layers: ShadowLayer[];
++	/** Sharp layers still using the previous draw's world-space depth. */
++	reused = 0;
++	#lastTravel = -2;
+ 	/** the fitted layers' volumes, updated by {@link fit} */
+ 	readonly volumes: ShadowLayerVolumes = {
+ 		axes: new Float64Array(9),
+@@ -103,16 +124,8 @@ export class ShadowMap {
+ 	constructor(device: GPUDevice, { depthClipControl = false }: { depthClipControl?: boolean } = {}) {
+ 		this.unclippedDepth = depthClipControl;
+ 		this.format = depthClipControl ? SUN_SHADOW_FORMAT_16 : SUN_SHADOW_FORMAT_32;
+-		this.texture = device.createTexture({
+-			label: 'shadow map',
+-			size: [SHADOW_SIZE, SHADOW_SIZE, SHADOW_LAYERS],
+-			format: this.format,
+-			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+-		});
+-		this.view = this.texture.createView({ dimension: '2d-array' });
+-		this.views = Array.from({ length: SHADOW_LAYERS }, (_, i) =>
+-			this.texture.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }),
+-		);
++		this.#device = device;
++		this.#full = this.#active = this.#allocate(SHADOW_SIZE);
+ 		this.sampler = sampler(device, { ...LINEAR_CLAMP, compare: 'less-equal' });
+ 		this.gatherSampler = sampler(device, {});
+ 		this.layers = Array.from({ length: SHADOW_LAYERS }, () => ({
+@@ -123,9 +136,34 @@ export class ShadowMap {
+ 		}));
+ 	}
+ 
+-	/** @returns bytes of the shadow map */
++	#allocate(size: number): ShadowTarget {
++		const texture = this.#device.createTexture({
++			label: 'shadow map',
++			size: [size, size, SHADOW_LAYERS],
++			format: this.format,
++			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
++		});
++		return {
++			texture,
++			view: texture.createView({ dimension: '2d-array' }),
++			views: Array.from({ length: SHADOW_LAYERS }, (_, i) =>
++				texture.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }),
++			),
++		};
++	}
++
++	/** Allocate the smaller map only on demand. A switch requires new bindings and fresh depth in all layers. */
++	setTravelSize(reduced: boolean): boolean {
++		const next = reduced ? (this.#small ??= this.#allocate(SHADOW_SIZE / 2)) : this.#full;
++		if (next === this.#active) return false;
++		this.#active = next;
++		this.#lastTravel = -2;
++		return true;
++	}
++
+ 	get bytes(): number {
+-		return SHADOW_SIZE * SHADOW_SIZE * (this.format === 'depth16unorm' ? 2 : 4) * SHADOW_LAYERS;
++		const texels = this.#full.texture.width ** 2 + (this.#small?.texture.width ?? 0) ** 2;
++		return texels * (this.format === 'depth16unorm' ? 2 : 4) * SHADOW_LAYERS;
+ 	}
+ 
+ 	/**
+@@ -134,8 +172,10 @@ export class ShadowMap {
+ 	 * @param camera the camera
+ 	 * @param aspect viewport width / height
+ 	 * @param towardsSun unit vector towards the sun
++	 * @param travel consecutive rendered traversal index during sustained movement
++	 * @param canopy stagger nearby tree shadows as well in a dense moving view
+ 	 */
+-	fit(camera: Camera, aspect: number, towardsSun: Vec3): void {
++	fit(camera: Camera, aspect: number, towardsSun: Vec3, travel = -2, canopy = false): void {
+ 		const forward = camera.forward();
+ 		const tanY = Math.tan(camera.fovY / 2);
+ 		const tanX = tanY * aspect;
+@@ -145,7 +185,12 @@ export class ShadowMap {
+ 		const x = normalize(cross(reference, z));
+ 		const y = cross(z, x);
+ 		const eye = camera.position;
+-		this.volumes.axes.set([...x, ...y, ...z]);
++		const axes = this.volumes.axes;
++		const consecutive = travel >= 0 && travel === this.#lastTravel + 1 &&
++			axes[6] === z[0] && axes[7] === z[1] && axes[8] === z[2];
++		this.#lastTravel = travel;
++		this.reused = 0;
++		axes.set([...x, ...y, ...z]);
+ 		let near = camera.near;
+ 		for (let i = 0; i < SHADOW_LAYERS; i++) {
+ 			const far = SPLITS[i];
+@@ -163,15 +208,29 @@ export class ShadowMap {
+ 				radius = Math.ceil(Math.max(radiusFar, radiusNear));
+ 				world = [eye[0] + forward[0] * center, eye[1] + forward[1] * center, eye[2] + forward[2] * center];
+ 			}
+-			const texel = (2 * radius) / SHADOW_SIZE;
++			const texel = (2 * radius) / this.texture.width;
+ 			// snap the centre to whole texels in world space, the far layer's to its grid first
+ 			const snap = (value: number): number => {
+ 				const cell = farLayer ? Math.round(value / FAR_SNAP) * FAR_SNAP : value;
+ 				return Math.round(cell / texel) * texel;
+ 			};
+-			const sx = snap(dot(world, x));
+-			const sy = snap(dot(world, y));
+-			const sz = farLayer ? Math.round(dot(world, z) / FAR_SNAP) * FAR_SNAP : dot(world, z);
++			let sx = snap(dot(world, x));
++			let sy = snap(dot(world, y));
++			let sz = farLayer ? Math.round(dot(world, z) / FAR_SNAP) * FAR_SNAP : dot(world, z);
++			// Stagger the middle cascades. The dense tree pass can also hold
++			// the nearest cascade for one frame. A
++			// turn, zoom or sun change that shifts coverage invalidates reuse.
++			// Rebuild both relative matrices from the held WORLD fit below.
++			const hold = canopy ? (i === 0 ? travel % 2 !== 0 : travel % 8 !== i) : i > 0 && travel % 5 !== i;
++			if (consecutive && !farLayer && hold) {
++				const held = this.layers[i].fit;
++				if (held[3] === radius && Math.hypot(sx - held[0], sy - held[1], sz - held[2]) < radius * (canopy ? 0.12 : 0.075)) {
++					sx = held[0];
++					sy = held[1];
++					sz = held[2];
++					this.reused |= 1 << i;
++				}
++			}
+ 			const c: Vec3 = [
+ 				x[0] * sx + y[0] * sy + z[0] * sz - eye[0],
+ 				x[1] * sx + y[1] * sy + z[1] * sz - eye[1],
+@@ -209,6 +268,7 @@ export class ShadowMap {
+ 
+ 	/** frees the shadow map */
+ 	destroy(): void {
+-		this.texture.destroy();
++		this.#full.texture.destroy();
++		this.#small?.texture.destroy();
+ 	}
+ }
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 98bf2943..659e5995 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1190,7 +1190,13 @@ export class Viewer {
+ 			// once a frame, for both the mesh selection, which groups instances by the layers they reach, and the
+ 			// shadow passes
+ 			const { width, height } = renderer.targets;
+-			renderer.shadows.fit(this.camera, width / height, look.environment.sunDirection);
++			const reduced = visibility?.wuling === true && pressure;
++			if (renderer.shadows.setTravelSize(reduced)) {
++				renderer.bindings.rebuild();
++				renderer.frame.shadowLayers.invalidate(true);
++			}
++			const travel = reduced && render && traverse && moved && elapsed < 0.065;
++			renderer.shadows.fit(this.camera, width / height, look.environment.sunDirection, travel ? this.#frame : undefined, canopy);
+ 		}
+ 		if (scene !== null && traverse) {
+ 			this.#frame++;

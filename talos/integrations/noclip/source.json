@@ -40,7 +40,12 @@
     "valley-materials.patch",
     "camera-input.patch",
     "obstructed-views.patch",
-    "wuling-materials.patch"
+    "wuling-materials.patch",
+    "wuling-flight.patch",
+    "travel-shadows.patch",
+    "leaf-shading.patch",
+    "travel-lod.patch",
+    "wuling-transfers.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

@@ -412,6 +412,29 @@ the Hub and Origin Lodespring can use a second motion budget of 2.7 and
 3.1 megapixels respectively, subject to the minimum render scale.
 The canvas and temporal history stay at output resolution.
 
+Wuling uses the same slow-frame detector. After sustained overruns the
+motion budgets are 1.72 megapixels in Qingbo Stockade, 2.12 in Jingyu
+Valley, Wuling City and Old Dam, 2.5 in levels 4, 7 and 10, 2.9 in levels
+5 and 8, 3.3 in levels 6 and 9 and 3.1 in the three independent scenes.
+These are targets subject to the render-scale floor. Keep the configured
+texture caps and full plant density. Only interior thresholds of adjacent
+mesh LODs move. Grass clusters retain their cutoffs.
+
+Under pressure the renderer lazily binds a 1024-pixel sun shadow map.
+Normally the nearest cascade updates every moving frame. The two middle
+cascades can reuse their world-space fit for up to four frames while
+coverage and sun direction remain stable. In Qingbo Stockade the nearest
+cascade can hold for one frame and the middle two for up to seven. The
+village also uses bilinear TAA history and limits the off-screen sun
+caster sweep to three metres during sustained motion, while visible geometry
+keeps its full shadow volume. A target switch invalidates all layers. Dense
+outdoor cells use reflection probes in place of screen-space reflections
+during reduced-resolution travel. After 750 ms without active camera input
+the normal quality settings apply again. Brief gaps in stationary mip
+feedback keep a large Wuling texture request alive for up to 30 frames.
+This grace period also covers turns inside the independent scenes.
+Include post-flight transfers in comparisons.
+
 To serve multiple named editions, point `VITE_WORLD_CATALOG_URL` and
 `WORLD_DELIVERY_DIRECTORY` at the primary edition. Set
 `WORLD_ADDITIONAL_DELIVERIES` to a JSON array of local delivery directories

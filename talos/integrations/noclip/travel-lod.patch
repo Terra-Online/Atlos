@@ -1,0 +1,118 @@
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index 79848b12..aee982c1 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -91,6 +91,8 @@ export interface MeshView {
+ 	viewportHeight: number;
+ 	/** cull instances smaller than this, px */
+ 	minPixels: number;
++	/** Prefer a coarser mesh where two authored LODs meet. The last visible band never gets shorter. */
++	motionLods?: boolean;
+ 	/** progressive grass foliage density multiplier in [0, 1]; defaults to 1 */
+ 	foliageDensity?: number;
+ 	/** mip levels coarser than needed to stream material textures at (0 for full detail; each halves their size) */
+@@ -194,6 +196,27 @@ const canWaitForSample = (bucket: MeshBucket): boolean => {
+ 	);
+ };
+ 
++// Only move shared boundaries between drawable LODs. Keep the object's
++// original reach and the detail of anything over a quarter of the screen.
++// CPU selection, streaming priority and the indirect shader use these same bands.
++const motionBands = (slots: ChainSlot[]): ChainSlot[] => {
++	if (slots.length < 2 || slots.some((s) => !s.gpuCullable || s.hiddenBy !== null)) return slots;
++	const shifted = new Map<number, number>();
++	for (const s of slots) {
++		const edge = s.minSquared;
++		if (edge <= 0 || edge >= 0.25 ** 2 || s.shadowOnly || shifted.has(edge)) continue;
++		if (slots.some((other) => !other.shadowOnly && other.lod !== s.lod && other.maxSquared === edge)) {
++			shifted.set(edge, (edge * 2) / (1 + edge * 16));
++		}
++	}
++	if (!shifted.size) return slots;
++	return slots.map((slot) => {
++		const minSquared = shifted.get(slot.minSquared) ?? slot.minSquared;
++		const maxSquared = shifted.get(slot.maxSquared) ?? slot.maxSquared;
++		return { ...slot, minSquared, maxSquared, maxRelative: Math.sqrt(maxSquared) };
++	});
++};
++
+ /** @returns a number standing for the view options {@link slotHidden} reads */
+ const slotFilterKey = (view: MeshView): number =>
+ 	(view.unsupportedMaterials ? 1 : 0) | (view.missingContent ? 2 : 0);
+@@ -312,6 +335,7 @@ export class MeshSelector {
+ 	#firstDraw = new WeakMap<MeshBucket, number>();
+ 	#particles: ParticleField;
+ 	#buckets: MeshBuckets;
++	readonly #motionSlots = new WeakMap<ChainSlot[], ChainSlot[]>();
+ 	#frame = 0;
+ 	/** per geometry: the frame {@link #geometryReady} last looked it up */
+ 	#checkedFrame: Int32Array;
+@@ -465,7 +489,7 @@ export class MeshSelector {
+ 			shadowLayers: view.shadowLayers,
+ 		});
+ 		const reachScale = pixelFactor / viewportHeight;
+-		const filter = slotFilterKey(view);
++		const filter = slotFilterKey(view) | (view.motionLods ? 4 : 0);
+ 		const foliageDensity = view.foliageDensity ?? 1;
+ 
+ 		const selectSpan = (
+@@ -552,7 +576,13 @@ export class MeshSelector {
+ 			const oz = (this.#oz = instances.origin[2] - eye[2]);
+ 			const block = this.#blockOf(instances);
+ 			if (block.filter !== filter) {
+-				block.slots = block.allSlots.map((slots) => slots.filter((slot) => !slotHidden(slot, view)));
++				block.slots = block.allSlots.map((slots, r) => {
++					// Never change a grass cluster's cutoff or the distance bands of effects.
++					if (view.motionLods && foliageClusters === null && block.origins[r] === null) {
++						slots = this.#motionSlots.getOrInsertComputed(slots, motionBands);
++					}
++					return slots.filter((slot) => !slotHidden(slot, view));
++				});
+ 				// effect distance bands, particles and the queues drawn in order stay on the CPU
+ 				block.gpuRuns = Uint8Array.from(block.slots, (slots, r) =>
+ 					slots.length > 0 && block.origins[r] === null && slots.every((slot) => slot.gpuCullable) ? 1 : 0,
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index 33a45304..610bcd70 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -19,6 +19,8 @@ import type { FrameTimes } from './stats.ts';
+ /** what one traversal selects for */
+ export interface TraversalInput {
+ 	camera: Camera;
++	motionLods: boolean;
++	canopy: boolean;
+ 	options: ViewerOptions;
+ 	settings: FrameSettings;
+ 	look: EnvironmentLook;
+@@ -139,7 +141,9 @@ export class Traversal {
+ 				? offscreenCasters(
+ 						planes,
+ 						environment.sunDirection,
+-						renderer.shadows.volumes,
++						// Keep off-screen casters immediately beside the view while moving
++						// through the village. Visible geometry keeps its full shadow volume.
++						input.canopy ? { ...renderer.shadows.volumes, reach: 3 } : renderer.shadows.volumes,
+ 						renderer.lights.shadows.casterSpheres(),
+ 					)
+ 				: null,
+@@ -170,6 +174,7 @@ export class Traversal {
+ 				pixelFactor: view.pixelFactor,
+ 				viewportHeight: targets.outputHeight,
+ 				minPixels: options.minBoxPixels,
++				motionLods: input.motionLods,
+ 				foliageDensity: options.foliageDensity,
+ 				textureBias: options.textureBias + this.textureReduction.levels,
+ 				unsupportedMaterials: options.unsupportedMaterials,
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 2e18ceba..81c11eb7 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1205,6 +1205,8 @@ export class Viewer {
+ 			this.#frame++;
+ 			traversal.run(scene, {
+ 				camera: this.camera,
++				canopy,
++				motionLods: pressure && flight && visibility?.wuling === true && visibility.outdoor,
+ 				options,
+ 				settings,
+ 				look,

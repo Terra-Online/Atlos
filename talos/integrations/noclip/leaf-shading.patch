@@ -1,0 +1,236 @@
+diff --git a/apps/noclip/viewer/src/render/meshes/draw-ranges.ts b/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
+index 42856be5..28794ee9 100644
+--- a/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
++++ b/apps/noclip/viewer/src/render/meshes/draw-ranges.ts
+@@ -104,6 +104,7 @@ export const PHASES = {
+ 	opaquePbr: shading('mesh/opaque-pbr', 'opaquePbr'),
+ 	opaque: shading('mesh/opaque', 'opaque'),
+ 	cutoutDepth: { key: 'mesh/cutout-depth', range: 'cutout', textured: true, shadow: false, streams: 'uv' },
++	foliageShade: shading('mesh/foliage-shade', 'cutout'),
+ 	cutoutShade: shading('mesh/cutout-shade', 'cutout'),
+ 	cutoutOverlay: shading('mesh/cutout-overlay', 'cutoutOverlay'),
+ 	stencilMask: {
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+index 77c7db17..c2831c68 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+@@ -36,7 +36,7 @@ import {
+ 	withStencil,
+ } from './pipeline-variants.ts';
+ import { fsOpaqueLit } from './surfaces/lit.ts';
+-import { fsCutoutOverlay, fsOpaque, fsOpaquePbr } from './surfaces/surface.ts';
++import { fsCutoutOverlay, fsFoliage, fsOpaque, fsOpaquePbr } from './surfaces/surface.ts';
+ import { fsTransparent } from './surfaces/transparent.ts';
+ import {
+ 	fsCutoutDepth,
+@@ -88,6 +88,7 @@ const PAIRED_PREPASS: Partial<Record<string, DrawPhase>> = {
+ 	'mesh/opaque-lit': PHASES.prepassLit,
+ 	'mesh/opaque-pbr': PHASES.prepass,
+ 	'mesh/opaque': PHASES.prepass,
++	'mesh/foliage-shade': PHASES.cutoutDepth,
+ 	'mesh/cutout-shade': PHASES.cutoutDepth,
+ };
+ 
+@@ -231,6 +232,7 @@ export const prepareMeshPipelines = (
+ 		]),
+ 	);
+ 	const surfaceModule = pipelines.module('mesh-surface', tgpu.resolve([vsMain, fsOpaque, fsCutoutOverlay]));
++	const foliageModule = pipelines.module('mesh-foliage', tgpu.resolve([vsMain, fsFoliage]));
+ 	const pbrModule = pipelines.module('mesh-pbr', tgpu.resolve([vsMain, fsOpaquePbr]));
+ 	const transparentModule = pipelines.module('mesh-transparent', tgpu.resolve([vsMain, fsTransparent]));
+ 	const materialLayout = createMaterialLayout(device);
+@@ -307,6 +309,10 @@ export const prepareMeshPipelines = (
+ 		fragment: { module: litModule, entryPoint: 'fsCutoutDepth', targets: noColor },
+ 		depthStencil: depthWrite,
+ 	});
++	describeMesh(PHASES.foliageShade, foliageModule, {
++		fragment: { module: foliageModule, entryPoint: 'fsFoliage', targets: format.targets },
++		depthStencil: depthEqual,
++	});
+ 	describeMesh(PHASES.cutoutShade, surfaceModule, { fragment: shade, depthStencil: depthEqual });
+ 	describeMesh(PHASES.cutoutOverlay, surfaceModule, {
+ 		fragment: { module: surfaceModule, entryPoint: 'fsCutoutOverlay', targets: format.targets },
+@@ -586,6 +592,7 @@ export const prepareMeshPipelines = (
+ 		PHASES.opaque,
+ 		PHASES.cutoutDepth,
+ 		PHASES.cutoutShade,
++		PHASES.foliageShade,
+ 		PHASES.shadowOpaque,
+ 	]) {
+ 		resolve(phase.key, HOT_VARIANT, null);
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index d6a64184..96db28ee 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -2,7 +2,7 @@ import type { TgpuRoot } from 'typegpu';
+ 
+ import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
+ import { SwayKind, SwayRow } from '../../looks/lit-look.ts';
+-import type { LookStencil } from '../../looks/look.ts';
++import { LookFlags, type LookStencil } from '../../looks/look.ts';
+ import type { DecodedGeometry } from '../../package/decode-protocol.ts';
+ import type { Camera } from '../../scene/camera.ts';
+ import { SHADOW_LAYERS } from '../../scene/shadow-volumes.ts';
+@@ -31,6 +31,7 @@ import {
+ 	type EffectPass,
+ 	type MeshPass,
+ 	PASS_PHASES,
++	PHASES,
+ 	SORTED_RANGES,
+ 	type SurfacePass,
+ } from './draw-ranges.ts';
+@@ -73,7 +74,11 @@ interface SortedDraw {
+ 	phase: DrawPhase;
+ }
+ 
++// Test the authored flags. Residency may still turn off a missing base or normal map.
++const FOLIAGE = LookFlags.BaseMap | LookFlags.NormalMap | LookFlags.NormalRoughness | LookFlags.Foliage;
++
+ interface PreparedDraw {
++	foliage: boolean;
+ 	afterDof: boolean;
+ 	geometry: ResidentGeometry;
+ 	indexCount: number;
+@@ -792,9 +797,14 @@ export class MeshRenderer {
+ 		const material = info.effect ? null : state.group;
+ 		const effect = info.effect ? state : null;
+ 		const variant = bucket.cullIndex * 4 + resident.formatVariant;
++		const foliage =
++			info.range === 'cutout' &&
++			look.extraFlags === 0 &&
++			(look.flags === FOLIAGE || look.flags === (FOLIAGE | LookFlags.FoliageLeaf));
+ 		const vertexTextured = look.params[SwayRow.kind] === SwayKind.Mushroom;
+ 		if (draw === undefined) {
+ 			draw = {
++				foliage,
+ 				afterDof: look.afterDof !== null,
+ 				geometry: resident,
+ 				indexCount: range.indexCount,
+@@ -816,6 +826,7 @@ export class MeshRenderer {
+ 			};
+ 			this.#draws[d] = draw;
+ 		} else {
++			draw.foliage = foliage;
+ 			draw.afterDof = look.afterDof !== null;
+ 			draw.geometry = resident;
+ 			draw.indexCount = range.indexCount;
+@@ -1071,6 +1082,9 @@ export class MeshRenderer {
+ 		if (draw.material === null || count === 0) {
+ 			return false;
+ 		}
++		if (phase === PHASES.cutoutShade && draw.foliage) {
++			phase = PHASES.foliageShade;
++		}
+ 		// each phase has its own pipelines and reads its own vertex streams
+ 		if (phase !== state.phase) {
+ 			state.phase = phase;
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/surface.ts b/apps/noclip/viewer/src/render/meshes/surfaces/surface.ts
+index 156a5f2c..bc521d9d 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/surface.ts
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/surface.ts
+@@ -41,6 +41,8 @@ import {
+ 	UV1_SHIFT,
+ 	EROSION,
+ 	HAS_COLORS,
++	HAS_NORMALS,
++	HAS_TANGENTS,
+ 	FOLIAGE_LEAF,
+ 	VERTEX_OFFSET,
+ 	TRUNK,
+@@ -107,15 +109,20 @@ export const SurfaceEval = d.struct({
+  * @param extended include foliage, erosion, unlit and parallax branches
+  * @returns evaluated surface or unlit colour
+  */
+-export const evalSurface = tgpu.fn(
++const surface = (foliage: boolean) => tgpu.fn(
+ 	[MeshVertexData, d.bool, d.bool, d.bool],
+ 	SurfaceEval,
+ )((v, transparent, front, extended) => {
+ 	'use gpu';
+ 	const frame = frameLayout.$.frame;
+ 	const draw = meshDrawLayout.$.draws[v.draw];
+-	const flags = std.bitcast(d.f32, d.u32)(draw.offset.w);
+-	const extra = extraFlags(draw);
++	const bound = std.bitcast(d.f32, d.u32)(draw.offset.w);
++	// In the two-map variant only residency, the leaf model and vertex streams vary.
++	const flags = foliage
++		? (bound & d.u32(BASE_MAP | NORMAL_MAP | FOLIAGE_LEAF | HAS_COLORS | HAS_NORMALS | HAS_TANGENTS)) |
++			d.u32(FOLIAGE | NORMAL_ROUGHNESS)
++		: bound;
++	const extra = foliage ? d.u32(0) : extraFlags(draw);
+ 	const id = lookSlot(draw);
+ 	const look = meshDrawLayout.$.looks[id];
+ 	const relDx = std.dpdx(v.rel);
+@@ -134,31 +141,31 @@ export const evalSurface = tgpu.fn(
+ 		slotUv(id, v.uv, flags, d.u32(NORMAL_SLOT)),
+ 		bias,
+ 	);
+-	const mask = std.textureSampleBias(
++	const mask = foliage ? d.vec4f(0) : std.textureSampleBias(
+ 		meshMaterialLayout.$.maskMap,
+ 		meshMaterialLayout.$.detailSampler,
+ 		slotUv(id, v.uv, flags, d.u32(MASK_SLOT)),
+ 		bias,
+ 	);
+-	const glow = std.textureSampleBias(
++	const glow = foliage ? d.vec4f(0) : std.textureSampleBias(
+ 		meshMaterialLayout.$.emissiveMap,
+ 		meshMaterialLayout.$.baseSampler,
+ 		slotUv(id, v.uv, flags, d.u32(EMISSIVE_SLOT)),
+ 		bias,
+ 	);
+-	const detail = std.textureSampleBias(
++	const detail = foliage ? d.vec4f(0) : std.textureSampleBias(
+ 		meshMaterialLayout.$.detailMap,
+ 		meshMaterialLayout.$.detailSampler,
+ 		slotUv(id, v.uv, flags, d.u32(DETAIL_SLOT)),
+ 		bias,
+ 	);
+-	const triMask = std.textureSampleBias(
++	const triMask = foliage ? d.vec4f(0) : std.textureSampleBias(
+ 		meshMaterialLayout.$.triMaskMap,
+ 		meshMaterialLayout.$.detailSampler,
+ 		extraSlotUv(id, v.uv, extra, d.u32(EXTRA_TRI_MASK_SLOT)),
+ 		bias,
+ 	);
+-	const overlayMask = std.textureSampleBias(
++	const overlayMask = foliage ? d.vec4f(0) : std.textureSampleBias(
+ 		meshMaterialLayout.$.overlayMaskMap,
+ 		meshMaterialLayout.$.detailSampler,
+ 		extraSlotUv(id, v.uv, extra, d.u32(EXTRA_OVERLAY_MASK_SLOT)),
+@@ -516,6 +523,9 @@ export const evalSurface = tgpu.fn(
+ 	return SurfaceEval({ surface: Surface(s), unlit: false, unlitColor: d.vec3f(0) });
+ });
+ 
++export const evalSurface = surface(false);
++const evalFoliage = surface(true);
++
+ const evalToGbuffer = tgpu.fn(
+ 	[SurfaceEval, d.bool, d.u32, d.vec2f],
+ 	GBufferOut,
+@@ -531,7 +541,7 @@ const evalToGbuffer = tgpu.fn(
+ 
+ // Different entry points make the material family a compile-time constant.
+ // Keep one implementation for all PBR maps and layer blending.
+-const opaque = (extended: boolean) =>
++const opaque = (extended: boolean, evaluate = evalSurface) =>
+ 	tgpu.fragmentFn({
+ 		in: {
+ 			...MeshFragmentIn,
+@@ -557,7 +567,7 @@ const opaque = (extended: boolean) =>
+ 		});
+ 		const lookId = lookSlot(meshDrawLayout.$.draws[input.draw]);
+ 		const feedback = packMipFeedback(lookId, input.uv, input.rel, frameLayout.$.frame.params.y);
+-		const ev = evalSurface(v, false, isFrontFace(input.frontFacing, input.mirrored), extended);
++		const ev = evaluate(v, false, isFrontFace(input.frontFacing, input.mirrored), extended);
+ 		const out = evalToGbuffer(
+ 			ev,
+ 			meshDrawLayout.$.looks[lookId].detail2.w > 0.5,
+@@ -575,6 +585,7 @@ const opaque = (extended: boolean) =>
+ 	});
+ 
+ export const fsOpaque = opaque(true).$name('fsOpaque');
++export const fsFoliage = opaque(true, evalFoliage).$name('fsFoliage');
+ export const fsOpaquePbr = opaque(false).$name('fsOpaquePbr');
+ 
+ /** fragment entrypoint for alpha-tested overlay surfaces that skip the prepass (`_ZWRITE_OFF`) */
