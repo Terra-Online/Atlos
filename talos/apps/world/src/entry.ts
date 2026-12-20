@@ -1,4 +1,5 @@
 import favicon from '../../../public/favicon.svg?url';
+import { isWindowsChrome } from '@/platform/platform';
 import { readLaunch } from './route';
 import { createScenes } from './services/scene';
 import { transport } from './services/transport';
@@ -22,10 +23,13 @@ async function boot() {
         import.meta.env.VITE_WORLD_CATALOG_URL as string | undefined,
     );
     const scenes = createScenes(launch, __WORLD_EDITIONS__);
-    if ('gpu' in navigator) scenes.start(scenes.initial);
+    // A freeze was reported on Chrome 158.0.8127.109. Windows Chrome usually
+    // exposes only its milestone, so pause before probing the adapter there.
+    const guardOnOpen = isWindowsChrome(158);
+    if (!guardOnOpen && 'gpu' in navigator) scenes.start(scenes.initial);
     try {
         const { mount } = await import('./main');
-        await mount(scenes);
+        await mount(scenes, guardOnOpen);
     } catch (error) {
         scenes.stop();
         throw error;

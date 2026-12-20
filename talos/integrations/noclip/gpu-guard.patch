@@ -1,26 +1,28 @@
 diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
-index 48c684b3..7ab2d58b 100644
+index 48c684b3..aa6b7a0d 100644
 --- a/apps/noclip/viewer/src/app.tsx
 +++ b/apps/noclip/viewer/src/app.tsx
-@@ -30,6 +30,8 @@ const setParam = (name: string, value: string | null): void => {
+@@ -30,6 +30,10 @@ const setParam = (name: string, value: string | null): void => {
  
  /** optional handoff state when entering 3D mode from the lightweight panoramic tour */
  export interface AppProps {
 +	/** The host can pause before any device allocation on guarded adapters. */
 +	guardPrompt?: (start: () => void) => ReactNode;
++	/** Pause before even probing an adapter on affected browsers. */
++	guardOnOpen?: boolean;
  	overlay?: (viewer: Viewer, panel: HTMLElement | null) => ReactNode;
  	filtersUrl?: string;
  	/** mounts the right dock and bottom camera readout, including their subscriptions and host portal; on by default */
-@@ -42,7 +44,7 @@ export interface AppProps {
+@@ -42,7 +46,7 @@ export interface AppProps {
  	onBackToTour?: () => void;
  }
  
 -export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
-+export const App = ({ guardPrompt, overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
++export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
  	const hosted = overlay !== undefined;
  	const canvasRef = useRef<HTMLCanvasElement>(null);
  	const appliedInitialCamera = useRef(false);
-@@ -50,6 +52,8 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+@@ -50,6 +54,8 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
  	const [error, setError] = useState<string | null>(null);
  	const [attempt, setAttempt] = useState(0);
  	const recovery = useRef(false);
@@ -29,7 +31,15 @@ index 48c684b3..7ab2d58b 100644
  	const [current, setCurrent] = useState<OpenPackage | null>(null);
  	const [status, setStatus] = useState('');
  	const [pointPanelRoot, setPointPanelRoot] = useState<HTMLDivElement | null>(null);
-@@ -89,6 +93,7 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+@@ -86,9 +92,15 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 			return;
+ 		}
+ 		// StrictMode mounts this effect twice in development, so the first creation is aborted mid-flight
++		if (guardOnOpen && guardPrompt && !approved.current) {
++			setPaused(true);
++			setError(null);
++			return;
++		}
  		const abort = new AbortController();
  		let created: Viewer | null = null;
  		let deadline: number | undefined;
@@ -37,7 +47,7 @@ index 48c684b3..7ab2d58b 100644
  		const stopDeadline = (): void => {
  			window.clearTimeout(deadline);
  			document.removeEventListener('visibilitychange', armDeadline);
-@@ -100,9 +105,9 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+@@ -100,9 +112,9 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
  			setViewer(null);
  			created?.destroy();
  			created = null;
@@ -50,23 +60,33 @@ index 48c684b3..7ab2d58b 100644
  				recovery.current = true;
  				setAttempt(value => value + 1);
  			} else {
-@@ -118,7 +123,14 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+@@ -118,7 +130,15 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
  			document.addEventListener('visibilitychange', armDeadline);
  			armDeadline();
  		}
 -		Viewer.create(canvas, (reason) => fail(`the GPU device was lost: ${reason}`), abort.signal, showSidePanels, recovery.current)
-+		Viewer.create(canvas, (reason) => fail(reason, false), abort.signal, showSidePanels, recovery.current, (guarded) => {
++		Viewer.create(canvas, (reason) => fail(reason, false), abort.signal, showSidePanels, recovery.current || approved.current, (guarded) => {
 +			allocating = true;
 +			if (guarded && guardPrompt && !approved.current) {
 +				stopDeadline();
 +				setPaused(true);
 +				abort.abort();
 +			}
++			return approved.current;
 +		})
  			.then((instance) => {
  				// built before the abort, so before any replacement touched the canvas: safe to destroy
  				stopDeadline();
-@@ -163,12 +175,18 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+@@ -145,7 +165,7 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 			abort.abort();
+ 			created?.destroy();
+ 		};
+-	}, [hosted, open, attempt, skipInitialRemote, showSidePanels]);
++	}, [hosted, open, attempt, skipInitialRemote, showSidePanels, guardPrompt, guardOnOpen]);
+ 
+ 	// the current level lives in the URL, so a reload or a shared link opens over the same level
+ 	useEffect(() => {
+@@ -163,12 +183,18 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
  	return (
  		<main className={`viewer-app${hosted ? ' hosted-viewer' : ''}`}>
  			<canvas key={attempt} ref={canvasRef} className="viewport" tabIndex={-1} />
@@ -86,7 +106,7 @@ index 48c684b3..7ab2d58b 100644
  					}}>Retry viewer</button>
  				</div>
 diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
-index bde783c2..8c171e91 100644
+index bde783c2..3b927d21 100644
 --- a/apps/noclip/viewer/src/gfx/device.ts
 +++ b/apps/noclip/viewer/src/gfx/device.ts
 @@ -1,3 +1,4 @@
@@ -106,7 +126,7 @@ index bde783c2..8c171e91 100644
  	profileGpu = true,
  	defaultAdapter = false,
  	signal?: AbortSignal,
-+	beforeDevice?: (guarded: boolean) => void,
++	beforeDevice?: (guarded: boolean) => boolean | void,
  ): Promise<GfxDevice> => {
  	if (!('gpu' in navigator)) {
  		throw new GfxUnsupportedError(`this browser doesn't support WebGPU`);
@@ -116,7 +136,7 @@ index bde783c2..8c171e91 100644
  
 +	const info = adapter.info;
 +	const guarded = guardedAdapter(info);
-+	beforeDevice?.(guarded);
++	const forceGuard = beforeDevice?.(guarded);
 +	signal?.throwIfAborted();
  	const has = (feature: GPUFeatureName): boolean => adapter.features.has(feature);
  	const features: GfxFeatures = {
@@ -133,7 +153,7 @@ index bde783c2..8c171e91 100644
  
 -	const info = adapter.info;
  	return {
-+		guarded,
++		guarded: guarded || forceGuard === true,
  		device,
  		root: tgpu.initFromDevice({ device }),
  		features,
@@ -142,6 +162,118 @@ index bde783c2..8c171e91 100644
  		presentationFormat: navigator.gpu.getPreferredCanvasFormat(),
  	};
  };
+diff --git a/apps/noclip/viewer/src/gfx/pipeline-cache.ts b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+index bcd234de..d6d3ff88 100644
+--- a/apps/noclip/viewer/src/gfx/pipeline-cache.ts
++++ b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+@@ -11,14 +11,26 @@ export interface AsyncPipeline<P> {
+ export class PipelineCache {
+ 	#device: GPUDevice;
+ 	#modules = new Map<string, GPUShaderModule>();
+-	#render = new Compiled<GPURenderPipeline>();
+-	#compute = new Compiled<GPUComputePipeline>();
+-	#tgpuRender = new Compiled<TgpuRenderPipeline>();
+-	#tgpuCompute = new Compiled<TgpuComputePipeline>();
++	readonly #queue: CompilationQueue;
++	readonly #render: Compiled<GPURenderPipeline>;
++	readonly #compute: Compiled<GPUComputePipeline>;
++	readonly #tgpuRender: Compiled<TgpuRenderPipeline>;
++	readonly #tgpuCompute: Compiled<TgpuComputePipeline>;
+ 
+-	/** @param device the device */
+-	constructor(device: GPUDevice) {
++	constructor(device: GPUDevice, guarded: boolean, onError: (reason: string) => void) {
+ 		this.#device = device;
++		// All four kinds can compile together during startup. Give them one
++		// shared limit so they cannot each fill the driver's compilation queue.
++		this.#queue = new CompilationQueue(guarded ? 3 : 12, onError);
++		this.#render = new Compiled(this.#queue);
++		this.#compute = new Compiled(this.#queue);
++		this.#tgpuRender = new Compiled(this.#queue);
++		this.#tgpuCompute = new Compiled(this.#queue);
++		void device.lost.then(() => this.destroy());
++	}
++
++	destroy(): void {
++		this.#queue.stop();
+ 	}
+ 
+ 	/**
+@@ -135,22 +147,70 @@ export class PipelineCache {
+ 	}
+ }
+ 
++class CompilationQueue {
++	#slots: number;
++	#stopped = false;
++	readonly #waiting: (() => void)[] = [];
++	readonly #onError: (reason: string) => void;
++
++	constructor(limit: number, onError: (reason: string) => void) {
++		this.#slots = limit;
++		this.#onError = onError;
++	}
++
++	stop(): void {
++		this.#stopped = true;
++		for (const wake of this.#waiting.splice(0)) wake();
++	}
++
++	async run<P>(compile: () => Promise<P>): Promise<P> {
++		if (!this.#stopped && this.#slots === 0) {
++			await new Promise<void>(resolve => this.#waiting.push(resolve));
++		} else {
++			this.#slots--;
++		}
++		if (this.#stopped) throw new DOMException('Viewer closed', 'AbortError');
++		try {
++			return await compile();
++		} catch (error) {
++			if (!this.#stopped) {
++				this.stop();
++				this.#onError('GPU pipeline compilation failed. Rendering has stopped.');
++			}
++			throw error;
++		} finally {
++			const wake = this.#waiting.shift();
++			if (wake) wake();
++			else this.#slots++;
++		}
++	}
++}
++
+ /** one kind of pipeline: those compiled, and those compiling */
+ class Compiled<P> {
+ 	readonly ready = new Map<string, P>();
+ 	readonly pending = new Map<string, Promise<P>>();
++	readonly #queue: CompilationQueue;
++
++	constructor(queue: CompilationQueue) {
++		this.#queue = queue;
++	}
+ 
+ 	prepare(key: string, compile: () => Promise<P>): Promise<P> {
+ 		const pipeline = this.ready.get(key);
+ 		if (pipeline !== undefined) {
+ 			return Promise.resolve(pipeline);
+ 		}
+-		return this.pending.getOrInsertComputed(key, () =>
+-			compile().then((compiled) => {
++		return this.pending.getOrInsertComputed(key, () => {
++			const pending = this.#queue.run(compile).then((compiled) => {
+ 				this.ready.set(key, compiled);
+ 				this.pending.delete(key);
+ 				return compiled;
+-			}),
+-		);
++			});
++			// Fire-and-forget users poll get(). The queue already reported a failure;
++			// return the original rejection to consumers that actually await it.
++			void pending.catch(() => {});
++			return pending;
++		});
+ 	}
+ }
 diff --git b/apps/noclip/viewer/src/gfx/workload.ts b/apps/noclip/viewer/src/gfx/workload.ts
 new file mode 100644
 index 00000000..18039758
@@ -217,6 +349,78 @@ index 4ac0bfe1..3771d79a 100644
  		const scale = motionPixels === undefined ? this.renderScale :
  			Math.min(this.renderScale, Math.max(minScale, Math.sqrt(motionPixels / (outputWidth * outputHeight))));
  		const width = Math.max(1, Math.round(outputWidth * scale));
+diff --git a/apps/noclip/viewer/src/render/lighting/light-shadows.ts b/apps/noclip/viewer/src/render/lighting/light-shadows.ts
+index 10834960..56d10f9c 100644
+--- a/apps/noclip/viewer/src/render/lighting/light-shadows.ts
++++ b/apps/noclip/viewer/src/render/lighting/light-shadows.ts
+@@ -28,11 +28,12 @@ export class LightShadows extends ShadowTiles {
+ 	 * @param root the TypeGPU root
+ 	 * @param pipelines the pipeline cache
+ 	 */
+-	constructor(root: TgpuRoot, pipelines: PipelineCache) {
++	constructor(root: TgpuRoot, pipelines: PipelineCache, disabled = false) {
+ 		super();
+ 		this.texture = root.device.createTexture({
+ 			label: 'local light shadows',
+-			size: [ATLAS_SIZE, ATLAS_SIZE],
++			// Even when shadows are locked off, the shared frame bindings require a depth view.
++			size: disabled ? [1, 1] : [ATLAS_SIZE, ATLAS_SIZE],
+ 			format: SHADOW_FORMAT,
+ 			usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+ 		});
+@@ -47,7 +48,7 @@ export class LightShadows extends ShadowTiles {
+ 
+ 	/** @returns bytes of the atlas (16-bit depth) */
+ 	get bytes(): number {
+-		return ATLAS_SIZE * ATLAS_SIZE * 2;
++		return this.texture.width * this.texture.height * 2;
+ 	}
+ 
+ 	/**
+diff --git a/apps/noclip/viewer/src/render/lighting/local-lights.ts b/apps/noclip/viewer/src/render/lighting/local-lights.ts
+index cb1b98cc..507791f8 100644
+--- a/apps/noclip/viewer/src/render/lighting/local-lights.ts
++++ b/apps/noclip/viewer/src/render/lighting/local-lights.ts
+@@ -80,10 +80,10 @@ export class LocalLights {
+ 	 * @param root the TypeGPU root
+ 	 * @param pipelines the pipeline cache
+ 	 */
+-	constructor(root: TgpuRoot, pipelines: PipelineCache) {
++	constructor(root: TgpuRoot, pipelines: PipelineCache, disableShadows = false) {
+ 		const device = root.device;
+ 		this.#device = device;
+-		this.shadows = new LightShadows(root, pipelines);
++		this.shadows = new LightShadows(root, pipelines, disableShadows);
+ 		this.lightBuffer = device.createBuffer({
+ 			label: 'local lights',
+ 			size: this.#lightData.byteLength,
+diff --git a/apps/noclip/viewer/src/render/lighting/shadow-map.ts b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+index 0f684811..d8654671 100644
+--- a/apps/noclip/viewer/src/render/lighting/shadow-map.ts
++++ b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+@@ -121,11 +121,11 @@ export class ShadowMap {
+ 	 * @param device the device
+ 	 * @param options `depthClipControl` enables 16-bit depth with near-plane clamping
+ 	 */
+-	constructor(device: GPUDevice, { depthClipControl = false }: { depthClipControl?: boolean } = {}) {
++	constructor(device: GPUDevice, { depthClipControl = false, disabled = false }: { depthClipControl?: boolean; disabled?: boolean } = {}) {
+ 		this.unclippedDepth = depthClipControl;
+ 		this.format = depthClipControl ? SUN_SHADOW_FORMAT_16 : SUN_SHADOW_FORMAT_32;
+ 		this.#device = device;
+-		this.#full = this.#active = this.#allocate(SHADOW_SIZE);
++		this.#full = this.#active = this.#allocate(disabled ? 1 : SHADOW_SIZE);
+ 		this.sampler = sampler(device, { ...LINEAR_CLAMP, compare: 'less-equal' });
+ 		this.gatherSampler = sampler(device, {});
+ 		this.layers = Array.from({ length: SHADOW_LAYERS }, () => ({
+@@ -154,7 +154,7 @@ export class ShadowMap {
+ 
+ 	/** Allocate the smaller map only on demand. A switch requires new bindings and fresh depth in all layers. */
+ 	setTravelSize(reduced: boolean): boolean {
+-		const next = reduced ? (this.#small ??= this.#allocate(SHADOW_SIZE / 2)) : this.#full;
++		const next = reduced && this.#full.texture.width > 1 ? (this.#small ??= this.#allocate(SHADOW_SIZE / 2)) : this.#full;
+ 		if (next === this.#active) return false;
+ 		this.#active = next;
+ 		this.#lastTravel = -2;
 diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
 index 2d7d06d2..deb2a223 100644
 --- a/apps/noclip/viewer/src/streaming/stream-manager.ts
@@ -349,17 +553,49 @@ index 81d740ee..a91fc613 100644
  				this.#waiting = null;
  				render?.();
 diff --git a/apps/noclip/viewer/src/viewer/renderer.ts b/apps/noclip/viewer/src/viewer/renderer.ts
-index 71c5fc4b..f90b9004 100644
+index 71c5fc4b..80e3fd4c 100644
 --- a/apps/noclip/viewer/src/viewer/renderer.ts
 +++ b/apps/noclip/viewer/src/viewer/renderer.ts
-@@ -147,6 +147,7 @@ export class Renderer {
+@@ -141,15 +141,16 @@ export class Renderer {
+ 	 * @param look the environment to start with
+ 	 * @param near the camera's near plane, m
+ 	 */
+-	constructor(gfx: GfxDevice, canvas: HTMLCanvasElement, look: EnvironmentLook, near: number) {
++	constructor(gfx: GfxDevice, canvas: HTMLCanvasElement, look: EnvironmentLook, near: number, onError: (reason: string) => void) {
+ 		const device = gfx.device;
+ 		this.device = device;
  		this.root = gfx.root;
  		this.targets = new RenderTargets(device, canvas, gfx.presentationFormat, {
  			stencil: gfx.features.depth32floatStencil8,
 +			guarded: gfx.guarded,
  		});
  		this.#layouts = createBindLayouts(device);
- 		this.pipelines = new PipelineCache(device);
+-		this.pipelines = new PipelineCache(device);
++		this.pipelines = new PipelineCache(device, gfx.guarded, onError);
+ 		// the main pass's frame, one per shadow layer, one for a local light's shadow tile, and one for vertical occlusion
+ 		const alignment = device.limits.minUniformBufferOffsetAlignment;
+ 		this.#ring = new UniformRing(
+@@ -157,10 +158,10 @@ export class Renderer {
+ 			Math.ceil(FRAME_UNIFORM_BYTES / alignment) * alignment * (3 + SHADOW_LAYERS),
+ 			3,
+ 		);
+-		this.shadows = new ShadowMap(device, { depthClipControl: gfx.features.depthClipControl });
++		this.shadows = new ShadowMap(device, { depthClipControl: gfx.features.depthClipControl, disabled: gfx.guarded });
+ 		this.verticalOcclusion = new VerticalOcclusionMap(device);
+ 		this.irradiance = new IrradianceVolume(this.root, this.pipelines);
+-		this.lights = new LocalLights(this.root, this.pipelines);
++		this.lights = new LocalLights(this.root, this.pipelines, gfx.guarded);
+ 		this.reflectionProbes = new ReflectionProbes(device, { bc: gfx.features.textureCompressionBc });
+ 		this.bindings = new FrameBindings(device, {
+ 			coreLayout: this.#layouts.frameCore,
+@@ -477,6 +478,7 @@ export class Renderer {
+ 
+ 	/** frees the renderers, the targets and the device */
+ 	destroy(): void {
++		this.pipelines.destroy();
+ 		for (const system of this.#owned) {
+ 			system.destroy();
+ 		}
 diff --git a/apps/noclip/viewer/src/viewer/scene-loader.ts b/apps/noclip/viewer/src/viewer/scene-loader.ts
 index bfc6910f..ca9f8c2c 100644
 --- a/apps/noclip/viewer/src/viewer/scene-loader.ts
@@ -387,7 +623,7 @@ index bfc6910f..ca9f8c2c 100644
  	terrain.setSplat(manifest.terrain?.splat ?? null);
  	stream.pin(coreBlobs(pkg, { surfaces: terrain.surfaces }));
 diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
-index 7d90c85a..87fe3a3a 100644
+index 7d90c85a..a4b1ac6b 100644
 --- a/apps/noclip/viewer/src/viewer/viewer.ts
 +++ b/apps/noclip/viewer/src/viewer/viewer.ts
 @@ -22,6 +22,7 @@ import { KeyedEventEmitter } from '@mary-ext/simple-event-emitter';
@@ -398,7 +634,18 @@ index 7d90c85a..87fe3a3a 100644
  import { type GfxDevice, createGfxDevice } from '../gfx/device.ts';
  import { compareStrings } from '../math/compare.ts';
  import { DecodePool } from '../package/decode-pool.ts';
-@@ -333,6 +334,7 @@ export class Viewer {
+@@ -267,6 +268,10 @@ export class Viewer {
+ 	readonly camera = new Camera();
+ 	readonly controls: NoclipControls;
+ 	readonly options: ViewerOptions = structuredClone(DEFAULT_OPTIONS);
++
++	get guarded(): boolean {
++		return this.#gfx.guarded;
++	}
+ 	stats: ViewerStats;
+ 	/** bumped when the package, the options or the current level change; a cheap snapshot for the UI */
+ 	stateRevision = 0;
+@@ -333,6 +338,7 @@ export class Viewer {
  	 */
  	#time = 0;
  	readonly #frameQueue: FrameQueue;
@@ -406,7 +653,7 @@ index 7d90c85a..87fe3a3a 100644
  	/** the wind clock (`Frame.wind.x`), which advances with {@link #time} at the wind's rate */
  	#windClock = 0;
  	/**
-@@ -341,7 +343,7 @@ export class Viewer {
+@@ -341,7 +347,7 @@ export class Viewer {
  	 */
  	readonly #onVisibilityChange = (): void => {
  		if (document.visibilityState === 'visible') {
@@ -415,7 +662,7 @@ index 7d90c85a..87fe3a3a 100644
  			this.#dirty = true;
  		} else {
  			this.#frameQueue.cancel();
-@@ -352,9 +354,11 @@ export class Viewer {
+@@ -352,9 +358,11 @@ export class Viewer {
  		this.#raf = requestAnimationFrame(this.#onFrame);
  		// A GPU completion can wake a blocked tick before the browser delivers
  		// an older animation callback. Rendering both submits frames in pairs.
@@ -430,7 +677,7 @@ index 7d90c85a..87fe3a3a 100644
  	};
  	/** rewrites a row a water volume floats, made once */
  	readonly #writeFloater = (resident: ResidentInstances, row: number): void => {
-@@ -366,7 +370,8 @@ export class Viewer {
+@@ -366,9 +374,10 @@ export class Viewer {
  	};
  
  	private constructor(gfx: GfxDevice, canvas: HTMLCanvasElement, onLost: (reason: string) => void) {
@@ -438,20 +685,23 @@ index 7d90c85a..87fe3a3a 100644
 +		this.#frameQueue = new FrameQueue(() => onLost('GPU work timed out. Rendering has stopped.'), gfx.guarded);
 +		limitOptions(this.options, gfx.guarded);
  		this.#gfx = gfx;
- 		const renderer = new Renderer(gfx, canvas, this.#environment.look, this.camera.near);
+-		const renderer = new Renderer(gfx, canvas, this.#environment.look, this.camera.near);
++		const renderer = new Renderer(gfx, canvas, this.#environment.look, this.camera.near, onLost);
  		this.#renderer = renderer;
-@@ -402,8 +407,9 @@ export class Viewer {
+ 		this.#traversal = new Traversal(renderer);
+ 		this.#pool = new DecodePool(Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) >> 1)));
+@@ -402,8 +411,9 @@ export class Viewer {
  		signal: AbortSignal,
  		profileGpu = true,
  		defaultAdapter = false,
-+		beforeDevice?: (guarded: boolean) => void,
++		beforeDevice?: (guarded: boolean) => boolean | void,
  	): Promise<Viewer> {
 -		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal);
 +		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal, beforeDevice);
  		// a canvas has one WebGPU context, shared by every viewer made on it. an abandoned viewer built anyway
  		// would reconfigure that context and then unconfigure it on destroy, blacking out the viewer that
  		// replaced it, so drop the device before touching the canvas
-@@ -467,6 +473,7 @@ export class Viewer {
+@@ -467,6 +477,7 @@ export class Viewer {
  			meshes: renderer.meshes,
  			irradiance: renderer.irradiance,
  			waterLevels: this.#waterLevels,
@@ -459,7 +709,7 @@ index 7d90c85a..87fe3a3a 100644
  			budgetBytes: this.options.budgetMiB * 2 ** 20,
  			maxTexels: this.options.maxTexels,
  		});
-@@ -939,6 +946,7 @@ export class Viewer {
+@@ -939,6 +950,7 @@ export class Viewer {
  			}
  		}
  		Object.assign(this.options, patch);

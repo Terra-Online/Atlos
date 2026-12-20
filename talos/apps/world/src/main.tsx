@@ -23,13 +23,14 @@ const inspectRoute =
 
 const guardPrompt = (start: () => void) => <GraphicsGuard start={start} />;
 
-export async function mount(scenes: Scenes) {
+export async function mount(scenes: Scenes, guardOnOpen: boolean) {
     const root = createRoot(document.getElementById('root')!);
     root.render(
         <StrictMode>
             <PanelProvider component={inspectRoute ? () => null : Panel}>
                 <ViewerApp
                     guardPrompt={guardPrompt}
+                    guardOnOpen={guardOnOpen}
                     showSidePanels={inspectRoute}
                     filtersUrl={
                         import.meta.env.VITE_WORLD_FILTERS_URL as

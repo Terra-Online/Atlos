@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { isWindowsChrome } from '@/platform/platform';
 import { createGfxDevice } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/device';
 import { guardedAdapter, limitOptions, outputSize } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/workload';
 import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/options';
@@ -6,6 +7,25 @@ import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/v
 afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+});
+
+it('recognizes reduced Windows Chrome versions without mistaking Edge or a different OS for Chrome 158', () => {
+    const ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/158.0.0.0 Safari/537.36';
+    vi.stubGlobal('navigator', { userAgent: ua });
+    expect(isWindowsChrome(158)).toBe(true);
+    vi.stubGlobal('navigator', { userAgent: ua + ' Edg/158.0.0.0' });
+    expect(isWindowsChrome(158)).toBe(false);
+    const identify = (platform: string, brand: string, version: string) => {
+        vi.stubGlobal('navigator', {
+            userAgent: ua,
+            userAgentData: { platform, brands: [{ brand, version }] },
+        });
+        return isWindowsChrome(158);
+    };
+    expect(identify('Windows', 'Google Chrome', '158.0.8127.109')).toBe(true);
+    expect(identify('Windows', 'Microsoft Edge', '158')).toBe(false);
+    expect(identify('Windows', 'Google Chrome', '159')).toBe(false);
+    expect(identify('macOS', 'Google Chrome', '158')).toBe(false);
 });
 
 it('pauses a guarded adapter before requesting any device', async () => {

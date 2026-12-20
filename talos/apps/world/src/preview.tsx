@@ -541,7 +541,10 @@ export const Preview = ({
                 speed: speeds.speed,
                 shipSpeed:
                     speeds.shipSpeed === SHIP_SPEED ? undefined : speeds.shipSpeed,
-                options: displayOptions(viewer.options, viewer.options),
+                // Keep temporary GPU limits out of the next unrestricted session.
+                options: viewer.guarded
+                    ? saved?.options ?? {}
+                    : displayOptions(viewer.options, viewer.options),
             });
         };
         const scheduleSave = () => {
