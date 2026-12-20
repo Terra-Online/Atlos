@@ -5,6 +5,7 @@
     --headbar-icon-fill: #{$white-1};
     --headbar-icon-active-fill: #{$primary-accent-4};
     --headbar-bg: #{rgba($white-0, 0.1)};
+    --headbar-icon-shadow: #{rgba($black-0, 0.6)};
     --darkmode-rotate: rotate3d(0, 0, 0, 0deg);
 
     --badge-bg: #{$primary-accent-6};
@@ -115,6 +116,14 @@
     }
 }
 
+@mixin highlighted-icon {
+    filter: drop-shadow(0 0 1.75px var(--headbar-icon-shadow));
+
+    svg {
+        fill: var(--headbar-icon-active-fill);
+    }
+}
+
 // noinspection Stylelint
 .headbarIcon,
 .toggleIcon {
@@ -126,7 +135,7 @@
     background: transparent;
     width: 100%;
     height: 100%;
-    filter: drop-shadow(0 0 2.5px rgba(0, 0, 0, 0.6));
+    filter: drop-shadow(0 0 2.5px var(--headbar-icon-shadow));
     --headbar-icon-scale: 1;
 
     svg {
@@ -137,12 +146,14 @@
         transform: scale(var(--headbar-icon-scale));
     }
 
-    &:hover,
     .headbarItem.active & {
-        filter: drop-shadow(0 0 1.75px rgba(0, 0, 0, 0.6));
+        @include highlighted-icon;
+    }
 
-        svg {
-            fill: var(--headbar-icon-active-fill);
+    // Touch browsers can leave :hover matched after the second tap closes a panel.
+    @media (hover: hover) {
+        &:hover {
+            @include highlighted-icon;
         }
     }
 }
