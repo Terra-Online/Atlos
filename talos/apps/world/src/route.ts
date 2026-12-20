@@ -1,6 +1,7 @@
 import { decodePointIdToken } from '@/services/routing/pointToken';
 import { worldRoot } from '@/services/noclip/route';
 import { REGION_DICT } from '@/data/map';
+import { canonicalPointId } from '@/data/marker/pointId';
 
 export interface Launch {
     catalog: string;
@@ -30,7 +31,7 @@ export function readLaunch(url: URL, catalog: string | undefined): Launch {
     const decoded = token === null ? null : decodePointIdToken(token);
     if (token !== null && decoded === null)
         throw new Error('Invalid point token');
-    const point = decoded ?? '';
+    const point = decoded === null ? '' : canonicalPointId(decoded);
     const subregion =
         url.searchParams.get('region') || REGION_DICT.Valley_4.subregions[0];
     const region = Object.entries(REGION_DICT).find(([, value]) =>

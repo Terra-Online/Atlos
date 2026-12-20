@@ -27,6 +27,12 @@ it('uses the configured release even when a share URL supplies deployment parame
     expect(launch.point).toBe('123');
     expect(launch.catalog).toBe(catalog);
 });
+it('resolves legacy Ruan Yi links before selecting the Wuling edition', () => {
+    const old = new URL('https://world.oem.re/0V8vZjS');
+    expect(readLaunch(old, catalog).point).toBe('68000000001');
+    expect(pointPath(readLaunch(old, catalog).point)).toBe('/0eG1hdS');
+});
+
 it('opens an overview from the short region link or default entry', () => {
     expect(
         readLaunch(new URL('https://world.oem.re/?region=DJ_1'), catalog),

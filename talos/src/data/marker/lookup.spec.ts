@@ -3,6 +3,15 @@ import lookup from './lookup.json';
 
 beforeEach(() => vi.resetModules());
 
+it('opens old Ruan Yi links at the same manual boss marker as new links', async () => {
+    const markers = await import('./index');
+    expect(await markers.getMarkerSubregion('23300000261')).toBe('WL_3');
+    const point = await markers.findMarkerById('23300000261');
+    expect(point).toMatchObject({ id: '68000000001', type: 'ruan_yi', subregId: 'WL_3' });
+    expect(point).toBe(await markers.findMarkerById('68000000001'));
+    expect(lookup.points).not.toHaveProperty('23300000261');
+});
+
 it('loads only the owning source shard for a shared point and reuses that result', async () => {
     const markers = await import('./index');
     const id = '2100500004';

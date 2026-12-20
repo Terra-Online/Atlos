@@ -4,6 +4,7 @@ import filesData from '../files.json';
 import { REGION_DICT } from '@/data/map';
 import manualOverrides from './manual/overrides.json';
 import { applyMarkerOverrides } from './overrides.js';
+import { canonicalPointId } from './pointId';
 
 export interface IMarkerData {
     id: string;
@@ -196,7 +197,7 @@ export const getWorldMarkerTypes = (): Promise<ReadonlyMap<string, string>> => w
 /** Resolve a share's region before downloading its point data. */
 export const getMarkerSubregion = async (pointId: string): Promise<string | null> => {
     const lookup = await loadLookup();
-    const id = String(pointId);
+    const id = canonicalPointId(pointId);
     if (!Object.prototype.hasOwnProperty.call(lookup.points, id)) return null;
     return lookup.moved[id] ?? lookup.subregions[lookup.points[id]];
 };
@@ -209,7 +210,7 @@ export const getUniqueArchivePointId = async (typeKey: string): Promise<string |
 };
 
 export const findMarkerById = async (pointId: string): Promise<IMarkerData | null> => {
-    const id = String(pointId);
+    const id = canonicalPointId(pointId);
     const lookup = await loadLookup();
     const shard = Object.prototype.hasOwnProperty.call(lookup.points, id)
         ? lookup.points[id]
