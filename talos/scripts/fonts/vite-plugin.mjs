@@ -27,10 +27,23 @@ const resolveFontAssetUrl = (file, manifestUrl) => {
     return new URL(file, manifestUrl).href;
 };
 
-// Preserve each declaration's existing family order, including Latin faces.
-// Rewriting only font-family avoids changing @font-face definitions or strings.
-export const regionFontStyles = () => ({
+export const regionFontStyles = (app = 'main') => ({
     postcssPlugin: 'atlos-region-fonts',
+    // World already requires WebGPU. Drop legacy encodings of the same face
+    // before Vite resolves their URLs, keeping the complete family stack.
+    Once(root, { list }) {
+        if (app !== 'world') return;
+        root.walkAtRules('font-face', (face) => {
+            face.walkDecls('src', (src) => {
+                const [first, ...rest] = list.comma(src.value);
+                if (!first || !/format\(['"]?woff2['"]?\)$/i.test(first)) return;
+                const keep = rest.filter(
+                    (item) => !/format\(['"]?(?:woff|truetype|opentype)['"]?\)$/i.test(item),
+                );
+                if (keep.length !== rest.length) src.value = [first, ...keep].join(', ');
+            });
+        });
+    },
     Declaration(declaration) {
         if (
             declaration.prop !== 'font-family' ||
@@ -327,7 +340,7 @@ export const fontShardsPlugin = (app = 'main') => {
                     'Font regions require inline PostCSS configuration.',
                 );
             return {
-                css: { postcss: { plugins: [regionFontStyles()] } },
+                css: { postcss: { plugins: [regionFontStyles(app)] } },
             };
         },
         configureServer(server) {

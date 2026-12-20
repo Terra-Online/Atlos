@@ -37,6 +37,18 @@ test('region variables preserve family precedence and face definitions', async (
     assert.match(result.css, /var\(--font-b, "OEM-pending-b"\)/);
 });
 
+test('only World omits legacy encodings when a WOFF2 face comes first', async () => {
+    const css = `@font-face{src:url(a.woff2) format("woff2"),url(a.woff) format("woff"),url(a.ttf) format("truetype")}
+@font-face{src:url(b.otf) format("opentype")}`;
+    const render = (app) => postcss([regionFontStyles(app)]).process(css, { from: undefined });
+    assert.equal((await render('main')).css, css);
+    assert.equal(
+        (await render('world')).css,
+        `@font-face{src:url(a.woff2) format("woff2")}
+@font-face{src:url(b.otf) format("opentype")}`,
+    );
+});
+
 test('build validation rejects modified immutable resources and partial diagnostics', async (t) => {
     const directory = await fs.mkdtemp(
         path.join(os.tmpdir(), 'atlos-font-contract-'),
