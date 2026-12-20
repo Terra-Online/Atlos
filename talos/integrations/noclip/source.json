@@ -32,7 +32,8 @@
     "sky-feedback.patch",
     "dijiang-rooms.patch",
     "mobile-joystick.patch",
-    "dijiang-interactives.patch"
+    "dijiang-interactives.patch",
+    "display-overlay.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

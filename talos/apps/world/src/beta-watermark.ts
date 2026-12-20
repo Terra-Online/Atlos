@@ -1,10 +1,9 @@
 import type { OverlayFrame } from '@endfield/noclip-viewer/host';
 import betaUrl from './assets/downloads/beta.svg?url';
 
-const BLUR = 15;
-const OFFSET_Y = 4;
-// Canvas shadowBlur is twice the Gaussian sigma. Give both axes four
-// standard deviations and reserve the downward displacement separately.
+const BLUR = 10;
+// Canvas shadowBlur is twice the Gaussian sigma. Keep four standard
+// deviations of transparent padding on every side.
 const PAD = 2 * BLUR;
 
 const shader = /* wgsl */ `
@@ -53,12 +52,11 @@ function rasterize(image: HTMLImageElement, width: number, scale: number) {
     const pad = Math.ceil(PAD * scale);
     const canvas = document.createElement('canvas');
     canvas.width = width + 2 * pad;
-    canvas.height = height + 2 * pad + Math.ceil(OFFSET_Y * scale);
+    canvas.height = height + 2 * pad;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.shadowColor = '#000';
     ctx.shadowBlur = BLUR * scale;
-    ctx.shadowOffsetY = OFFSET_Y * scale;
     ctx.drawImage(image, pad, pad, width, height);
     return canvas;
 }
@@ -91,7 +89,11 @@ export function createBetaWatermark(bar: HTMLElement | null) {
     if (bar) resize.observe(bar);
 
     return {
-        encode(frame: OverlayFrame) {
+        encode(
+            this: void,
+            pass: GPURenderPassEncoder,
+            frame: Pick<OverlayFrame, 'device' | 'format' | 'width' | 'height'>,
+        ) {
             if (!image.complete || !image.naturalWidth) return;
             const scale = frame.width / window.innerWidth;
             const width = Math.round(Math.min(180 * scale, frame.width * 0.24));
@@ -138,12 +140,6 @@ export function createBetaWatermark(bar: HTMLElement | null) {
                     ? Math.ceil((barHeight + 10) * scale)
                     : 0;
             if (w > frame.width || h + bottom > frame.height) return;
-            const pass = frame.encoder.beginRenderPass({
-                label: 'World beta watermark',
-                colorAttachments: [
-                    { view: frame.target, loadOp: 'load', storeOp: 'store' },
-                ],
-            });
             pass.setViewport(
                 frame.width - w,
                 frame.height - h - bottom,
@@ -155,7 +151,6 @@ export function createBetaWatermark(bar: HTMLElement | null) {
             pass.setPipeline(gpu.pipeline);
             pass.setBindGroup(0, badge.group);
             pass.draw(4);
-            pass.end();
         },
         destroy() {
             resize.disconnect();

@@ -83,7 +83,7 @@ export const Preview = ({
 
     useEffect(() => {
         const watermark = createBetaWatermark(bar);
-        const remove = viewer.addOverlay((frame) => watermark.encode(frame));
+        const remove = viewer.setDisplayOverlay(watermark.encode);
         return () => {
             remove();
             watermark.destroy();

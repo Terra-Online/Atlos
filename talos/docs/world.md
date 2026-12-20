@@ -15,8 +15,9 @@ preparation are reused. The public viewer shows the camera bar and, on fine poin
 On touch devices, a press in the left movement area anchors the analog stick. Its direction
 indicator follows movement beyond the dead zone. The three shapes use the proportions of the
 common JoystickPanel sprites and ship as CSS and SVG without a remote image dependency.
-The beta mark draws into the WebGPU output after tonemapping. Keep its SVG free of embedded
-shadows so the entire silhouette can cast one shadow with transparent space around it.
+The beta mark draws last in the tonemap pass, so it shares the output attachment without a
+second full-frame load. Keep its SVG free of embedded shadows so the entire silhouette casts
+one shadow with transparent space around it. Multi-pass overlays still run afterwards.
 Route inspection, the route worker, workload hooks and the solver server are development tools.
 
 The renderer and extractor are generated from the pinned upstream archive and local patches in
