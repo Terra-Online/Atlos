@@ -338,6 +338,12 @@ to delay first reads of the planet when its shell misses the visible sky.
 Moving, uncertain views fall back conservatively. No new GPU pass or
 readback is required. Do not treat place names as opaque room boundaries.
 
+The Dijiang bridge console is a server-created interactive. For offline display,
+show it during and after its activation quest, except while the story supplies
+its replacement. Keep the other late spawns independent and the limited-time
+photo spots off by default. These visibility rules belong to the scene data.
+Rebake the point views and build a new immutable edition when changing them.
+
 ## Optional route inputs
 
 Route planning additionally needs build-bound inputs in `DATA/routing`.

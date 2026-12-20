@@ -1,0 +1,134 @@
+diff --git a/apps/noclip/packer/src/game/interactives/interactive-row.test.ts b/apps/noclip/packer/src/game/interactives/interactive-row.test.ts
+new file mode 100644
+index 00000000..0f42e9fc
+--- /dev/null
++++ b/apps/noclip/packer/src/game/interactives/interactive-row.test.ts
+@@ -0,0 +1,46 @@
++import assert from 'node:assert/strict';
++import { it } from 'node:test';
++
++import { conditionVisible } from '@endfield/noclip-format/conditions';
++
++import { GameState } from '../state/game-state.ts';
++
++import { nexusVisibility, RowSwitches } from './interactive-row.ts';
++
++it('shows the bridge console without enabling other late spawns or overlapping the mission replacement', () => {
++	const gate = nexusVisibility(new GameState(), {
++		alternatives: [[{ control: 'created:base01_lv001', mask: 2 }, { control: 'other', mask: 2 }]],
++	});
++	const shown = (quest: number, mission: number, other = 1) =>
++		conditionVisible(gate, { 'quest:e1m10_q#18': quest, 'mission:e12m5d5': mission, other });
++	assert.equal(shown(0, 0), false);
++	assert.equal(shown(2, 0), true);
++	assert.equal(shown(3, 3), true);
++	assert.equal(shown(3, 2), false);
++	assert.equal(shown(3, 3, 0), false);
++});
++
++it('keeps event photo markers opt-in even when the component override is absent', () => {
++	const switches = new RowSwitches(new Set());
++	const spot = {
++		created: null,
++		levelId: 'base01_lv001',
++		levelTag: 0,
++		path: '',
++		row: {
++			template: 'int_activity_snap_shot',
++			id: 9800220004n,
++			createState: 0,
++			position: [0, 0, 0] as [number, number, number],
++			rotation: [0, 0, 0] as [number, number, number],
++			scale: [1, 1, 1] as [number, number, number],
++			modelScale: 0,
++			isLocked: false,
++			properties: [],
++			componentProperties: new Map(),
++		},
++	};
++	assert.deepEqual(switches.of(spot), ['activity:snapshot']);
++	assert.equal(switches.activities()[0].default, 0);
++	assert.deepEqual(switches.of({ ...spot, row: { ...spot.row, template: 'int_campfire_v2' } }), []);
++});
+diff --git a/apps/noclip/packer/src/game/interactives/interactive-row.ts b/apps/noclip/packer/src/game/interactives/interactive-row.ts
+index 54e54ea5..bb047351 100644
+--- a/apps/noclip/packer/src/game/interactives/interactive-row.ts
++++ b/apps/noclip/packer/src/game/interactives/interactive-row.ts
+@@ -5,5 +5,5 @@ import type { RowPath } from '@endfield/noclip-format/instances';
+ import type { StructureModel } from '../dynamic/dynamic-structures.ts';
+ import type { PrefabPose } from '../prefabs/prefab.ts';
+-import { allOf, type Alternatives } from '../state/game-state.ts';
++import { allOf, type Alternatives, type GameState } from '../state/game-state.ts';
+ import {
+ 	type DraftControl,
+@@ -83,5 +83,6 @@ export class RowSwitches {
+ 			switches.push(created);
+ 		}
+-		if (row.componentProperties.has(ACTIVITY_SNAPSHOT_COMPONENT)) {
++		// Some LevelData exports place the event template without the component override.
++		if (row.template === 'int_activity_snap_shot' || row.componentProperties.has(ACTIVITY_SNAPSHOT_COMPONENT)) {
+ 			switches.push(ACTIVITY_CONTROL_ID);
+ 			this.#activity = true;
+@@ -142,4 +143,33 @@ export const rowGate = (
+ };
+ 
++/**
++ * Show the server-created bridge terminal from its activation quest onwards.
++ * @param game scene story controls
++ * @param visibility the terminal's authored gates, including the generic late-spawn switch
++ * @returns the same gates with the server switch replaced by the activation and story checks
++ */
++export const nexusVisibility = (game: GameState, visibility: Visibility): Visibility => {
++	// e12m5d5 places a separate version of the console on the same pedestal.
++	const active = game.requirements({
++		kind: 'all',
++		reverse: false,
++		conditions: [
++			{
++				kind: 'any',
++				reverse: false,
++				conditions: [
++					{ kind: 'quest', id: 'e1m10_q#18', compare: 0, target: 2 },
++					{ kind: 'quest', id: 'e1m10_q#18', compare: 0, target: 3 },
++				],
++			},
++			{ kind: 'mission', id: 'e12m5d5', compare: 1, target: 2 },
++		],
++	});
++	const other = visibility.alternatives.map((terms) =>
++		terms.filter(({ control }) => control !== 'created:base01_lv001'),
++	);
++	return { alternatives: allOf(active, other) };
++};
++
+ /** a placed row with a model, and where the models it places go */
+ export class InteractiveRow {
+diff --git a/apps/noclip/packer/src/pipeline/discover/interactives.ts b/apps/noclip/packer/src/pipeline/discover/interactives.ts
+index a3bb1465..f12ee473 100644
+--- a/apps/noclip/packer/src/pipeline/discover/interactives.ts
++++ b/apps/noclip/packer/src/pipeline/discover/interactives.ts
+@@ -25,4 +25,5 @@ import {
+ 	loadInteractiveFacilities,
+ } from '../../game/interactives/interactive-facilities.ts';
++import { nexusVisibility } from '../../game/interactives/interactive-row.ts';
+ import {
+ 	activationCondition,
+@@ -314,6 +315,17 @@ export const collectInteractives = async (
+ 		fireSeed = { control: control.id, radii };
+ 	}
++	// Resolve story controls outside the memoized loader, including on cache hits.
++	let facilityModels = facilities.models;
++	if (scene.id === 'base01_lv001') {
++		facilityModels = facilityModels.map((model) => {
++			if (model.logicId !== '9800000003' ||
++				facilities.placements.get(model.logicId)?.template !== 'int_spacestation_center_controller') {
++				return model;
++			}
++			return { ...model, visibility: nexusVisibility(scene.game, model.visibility) };
++		});
++	}
+ 	return {
+-		facilityModels: facilities.models,
++		facilityModels,
+ 		cabinModels: cabins.models,
+ 		standIns: facilities.standIns,

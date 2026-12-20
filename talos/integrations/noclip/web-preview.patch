@@ -3190,7 +3190,7 @@ new file mode 100644
 index 0000000..26e49dd
 --- /dev/null
 +++ b/apps/noclip/packer/src/game/first-view.ts
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,142 @@
 +import { FOCUS_BYTES, FOCUS_MEMBERS } from '@endfield/noclip-format/oem';
 +
 +import { Slot } from '../../../viewer/src/looks/look.ts';
