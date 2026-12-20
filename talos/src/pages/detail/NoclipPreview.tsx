@@ -1,29 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslateUI } from '@/locale';
-import { enabled, loadCatalog, previewLink } from '@/services/noclip/client';
+import { loadCatalog, previewLink } from '@/services/noclip/client';
 import { openPreview } from '@/services/noclip/preview';
 import type { Catalog } from '@/services/noclip/types';
 import styles from './detail.module.scss';
 
-export default function NoclipPreview({ pointId, compact = false }: { pointId: string; compact?: boolean }) {
+export default function NoclipPreview({ pointId, regionKey, children }: {
+    pointId: string;
+    regionKey: string;
+    children?: ReactNode;
+}) {
     const t = useTranslateUI();
     const [catalog, setCatalog] = useState<Catalog | null>(null);
     useEffect(() => {
         let live = true;
-        if (enabled)
-            void loadCatalog()
-                .then((value) => {
-                    if (live) setCatalog(value);
-                })
-                .catch(() => {
-                    if (live) setCatalog(null);
-                });
+        void loadCatalog(regionKey)
+            ?.then((value) => {
+                if (live) setCatalog(value);
+            })
+            .catch(() => {
+                if (live) setCatalog(null);
+            });
         return () => {
             live = false;
         };
-    }, [pointId]);
-    if (!enabled || !catalog?.pointIndex[pointId]) return null;
-    const link = (
+    }, [regionKey]);
+    const available = Boolean(catalog?.pointIndex[pointId]);
+    if (!available && !children) return null;
+    const link = available && (
         <a
             href={previewLink(pointId)}
             target='_blank'
@@ -34,13 +38,6 @@ export default function NoclipPreview({ pointId, compact = false }: { pointId: s
             {t('detail.noclip.open')}
         </a>
     );
-    if (compact)
-        return (
-            <>
-                <span aria-hidden='true'> | </span>
-                {link}
-            </>
-        );
     return (
         <>
             <div
@@ -48,9 +45,11 @@ export default function NoclipPreview({ pointId, compact = false }: { pointId: s
                 data-label={t('detail.noclip.title')}
             />
             <div className={styles.detailAction} data-act='preview'>
+                {children}
+                {children && available && <span aria-hidden='true'> | </span>}
                 {link}
             </div>
-            {import.meta.env.DEV && (
+            {available && import.meta.env.DEV && (
                 <div className={styles.detailAction} data-act='route'>
                     <a
                         href={previewLink(pointId, { planRoute: 'nearest' })}

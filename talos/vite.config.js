@@ -316,6 +316,15 @@ export default defineConfig({
     base: assetsHost,
     define: {
         __ASSETS_HOST: JSON.stringify(assetsHost),
+        // World publishes independent, immutable regional catalogs on ORG.
+        ...(isProd && buildTarget === 'r2' && deployChannel === 'prod' && {
+            'import.meta.env.VITE_WORLD_URL': JSON.stringify('https://world.oem.re/'),
+            'import.meta.env.VITE_WORLD_CATALOGS': JSON.stringify({
+                Valley_4: joinCdnPath(assetsHost, 'world/Valley_4/v3/index.json'),
+                Dijiang: joinCdnPath(assetsHost, 'world/Dijiang/v2/index.json'),
+            }),
+            'import.meta.env.VITE_WORLD_CATALOG_URL': JSON.stringify(''),
+        }),
         ...await mapDefines(__dirname, isProd, catalog),
         'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
         'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(catalog?.base ?? '/layer/regions/'),
