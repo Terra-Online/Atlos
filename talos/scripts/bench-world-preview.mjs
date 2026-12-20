@@ -420,11 +420,19 @@ async function run(context, round, cache, point) {
         uploadThroughput: 2000000,
     });
     const network = createNetworkTrace(cdp);
-    let editionResponse;
+    let editionRelease;
     if (point?.edition) {
         page.on('response', (response) => {
-            if (new URL(response.url()).pathname.endsWith('/' + point.edition))
-                editionResponse = response;
+            if (!new URL(response.url()).pathname.endsWith('/' + point.edition)) return;
+            // A large cold open can evict the catalog body from CDP before
+            // the scene settles. Read it while it is still in the inspector.
+            editionRelease = response.json().then(
+                (catalog) => catalog?.release,
+                (error) => {
+                    result.errors.push(error.message);
+                    return null;
+                },
+            );
         });
     }
     page.on('pageerror', (e) => result.errors.push(e.message));
@@ -523,10 +531,7 @@ async function run(context, round, cache, point) {
                 'The running viewer does not use the sampled release',
             );
         result.workerEstimate = await workerTransfer(page, network);
-        if (
-            point?.edition &&
-            (await editionResponse?.json())?.release !== point.release
-        )
+        if (point?.edition && (await editionRelease) !== point.release)
             throw new Error(
                 'The running viewer loaded a different regional release',
             );
