@@ -129,20 +129,22 @@ diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/view
 index 052ccb1..0164a21 100644
 --- a/apps/noclip/viewer/src/package/package-source.ts
 +++ b/apps/noclip/viewer/src/package/package-source.ts
-@@ -17,2 +17,4 @@ export interface PackageSource {
+@@ -17,2 +17,6 @@ export interface PackageSource {
  	label: string;
 +	/** Optional parallel range budget for a cold scene, supplied by the CDN host. */
 +	openingRequests?: number;
++	/** Optional limit on speculative reads while the camera travels quickly. */
++	cruise?: { requests: number; bytes: number };
  	/** only set for a catalog which pins both the boot transport and the full core */
-@@ -350,2 +352,3 @@
+@@ -350,2 +354,3 @@
   * @param release identity from a trusted immutable catalog, allowing public CDN range reuse
 + * @param limit simultaneous response bodies allowed by the delivery host
   * @returns a source issuing one HTTP range request per read, or per several where the server answers
-@@ -356,2 +359,3 @@ export const httpSource = (
+@@ -356,2 +361,3 @@ export const httpSource = (
  	release?: { generation: string; coreSha256?: string; bootSha256?: string },
 +	limit: 4 | 8 | 32 | 96 = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 4 : 8,
  ): PackageSource => {
-@@ -379,6 +383,7 @@ export const httpSource = (
+@@ -379,6 +385,7 @@ export const httpSource = (
  	const fetchOk = async (path: string, init: RequestInit, range?: ByteRange): Promise<Response> => {
  		const response = await fetcher(resolveArchive(path), init, range);
  		if (!response.ok) {
@@ -150,7 +152,7 @@ index 052ccb1..0164a21 100644
  			throw new Error(`${path}: HTTP ${response.status}`);
  		}
  		return response;
-@@ -386,9 +391,56 @@ export const httpSource = (
+@@ -386,9 +393,56 @@ export const httpSource = (
  	/**
  	 * whether the server answers a request for several ranges with one part each. some hosts answer with the
  	 * whole file, one range or an error instead, and a cross-origin one that doesn't allow the header fails the
@@ -208,7 +210,7 @@ index 052ccb1..0164a21 100644
  	const partial = partialReads();
  	const source: PackageSource = {
  		label: base,
-@@ -400,10 +452,10 @@ export const httpSource = (
+@@ -400,10 +454,10 @@ export const httpSource = (
  			return IMMUTABLE_ARCHIVE.test(path) || (pinned && SHARED_ARCHIVE.test(path)) ? cacheUrl(path) : null;
  		},
  		async readFile(path, signal) {
@@ -221,7 +223,7 @@ index 052ccb1..0164a21 100644
  			const digest =
  				path === CORE_ARCHIVE ? release?.coreSha256 : path === BOOT_ARCHIVE ? release?.bootSha256 : undefined;
  			if (!pinned || !digest) {
-@@ -444,58 +496,95 @@ export const httpSource = (
+@@ -444,58 +498,95 @@ export const httpSource = (
  					return r.length === spans[i].length ? parts[i] : parts[i].slice(at, at + r.length);
  				});
  			}
@@ -363,7 +365,7 @@ index 052ccb1..0164a21 100644
  		},
  		async readRange(path, range, signal) {
  			const { offset, length, fileSize } = range;
-@@ -529,7 +618,7 @@ export const httpSource = (
+@@ -529,7 +620,7 @@ export const httpSource = (
  				void response.body?.cancel().catch(() => {});
  				// The server stopped exposing range metadata. Discard the prefix
  				// and retry the original interval without mixing representations.
@@ -372,7 +374,7 @@ index 052ccb1..0164a21 100644
  			}
  			if (reported !== null) {
  				const span = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(reported.trim());
-@@ -570,5 +659,7 @@ export const httpSource = (
+@@ -570,5 +661,7 @@ export const httpSource = (
  			return bytes;
  		},
  	};

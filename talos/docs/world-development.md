@@ -341,20 +341,35 @@ delivery records for verification. Without `--mount`, previous
 Preserve the other origins when extending CORS and scope uploads and
 retention to World alone.
 
-Desktop named editions use up to 96 simultaneous CDN response bodies while
-opening a scene. Normal scheduling resumes at the first idle frame or fast
-camera movement, with 32 logical reads. Touch devices keep four network
-slots. HTTP/2 stream availability, the number of visible assets and the
-decode backlog can all keep the measured concurrency below these ceilings.
+Named editions allow 96 simultaneous range response bodies on desktop and
+32 with a coarse primary pointer. Legacy editions retain eight and four,
+respectively. The opening scheduler uses the named edition's limit until
+the first idle frame or fast camera movement. Normal streaming allows 32
+logical reads. Fast travel on a touch device temporarily targets eight reads.
+Each can combine up to 32 ranges or span multiple CDN shards.
+Available HTTP streams, visible assets and the decode backlog can all keep
+measured concurrency below these ceilings.
 
 The opening scheduler gives the point's baked focus up to 240 ms of exclusive
 access, then prioritizes terrain and instance lists, geometry and coarse
 texture coverage over fine mips. The foreground window targets 4 MiB. For
 refinement, the window targets 1.3 seconds of observed network delivery,
-clamped to 6–36 MiB. Cache hits do
-not increase it. Measure the time to a recognizable scene in addition to
+clamped to 6–12 MiB on touch and 6–36 MiB on desktop. Cache hits do not
+increase it. The undecoded queue target stays at 384 blobs on touch and
+can reach 512 during desktop opening. After opening, fast travel targets
+1 MiB on touch or 2 MiB on desktop. Ordinary refinement targets 6 MiB.
+These are scheduling budgets. A single large range or urgent foreground mesh
+can cross a budget. Measure the time to a recognizable scene in addition to
 the time to settle. A larger window can delay the last missing surfaces
 on a slower link even if all bytes arrive sooner.
+
+In Valley IV a fast turn restarts the wait for finer mip levels. Textures
+already loaded stay available and stopping immediately admits the sampled
+levels after the travel hold. The motion raster returns to the selected
+scale as the controls coast to rest. After two slow eight-frame windows,
+the Hub and Origin Lodespring can use a second motion budget of 2.7 and
+3.1 megapixels respectively, subject to the minimum render scale.
+The canvas and temporal history stay at output resolution.
 
 To serve multiple named editions, point `VITE_WORLD_CATALOG_URL` and
 `WORLD_DELIVERY_DIRECTORY` at the primary edition. Set

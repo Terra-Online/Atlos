@@ -2,7 +2,7 @@ diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/nocl
 index 4abd46e1..168a9f96 100644
 --- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
 +++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
-@@ -10,6 +10,53 @@ import type { ViewerPackage } from '../package/viewer-package.ts';
+@@ -10,6 +10,102 @@ import type { ViewerPackage } from '../package/viewer-package.ts';
  import type { ResidencyHandlers } from './residency.ts';
  import { StreamManager } from './stream-manager.ts';
  
@@ -48,6 +48,55 @@ index 4abd46e1..168a9f96 100644
 +		stream.visibility.cruising = false;
 +		draw(51);
 +		assert.deepEqual(reads, ['instances', 'mesh', 'tail', 'fine']);
++	} finally {
++		stream.destroy();
++	}
++});
++
++it('bounds touch refinement and restores the normal queue after fast travel', async () => {
++	const MiB = 2 ** 20;
++	const blobs: ViewerPackage['blobs'] = Array.from({ length: 32 }, (_, i) => {
++		const length = i < 16 ? MiB : 1024;
++		return { kind: BlobKind.Texture, codec: BlobCodec.None, archive: i + 1, offset: 0, length, rawLength: length };
++	});
++	const source: Pick<ViewerPackage['source'], 'openingRequests' | 'cruise' | 'readRanges'> = {
++		openingRequests: 32,
++		cruise: { requests: 8, bytes: MiB },
++		readRanges: (_path, _ranges, signal) => new Promise((_, reject) => {
++			signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
++		}),
++	};
++	const pkg = {
++		manifest: { archives: Array.from({ length: blobs.length + 1 }, (_, i) => ({ name: String(i) })) },
++		blobs, source,
++		blobRange(index: number) {
++			const { archive, length } = blobs[index];
++			return { archive, path: String(archive), start: 0, length, archiveSize: length };
++		},
++	} as ViewerPackage;
++	const stream = new StreamManager(pkg, new DecodePool(0), {} as ResidencyHandlers, {
++		budgetBytes: 64 * MiB, maxRequests: 32, uploadBytesPerFrame: MiB,
++	});
++	const draw = (frame: number, first: number, count: number) => {
++		stream.beginFrame(frame);
++		for (let i = first; i < first + count; i++) stream.want(i, 1);
++		stream.update({ coarseAnchor: () => null });
++		return stream.stats.requestsInFlight;
++	};
++	try {
++		// Simulate a very fast link. Each outstanding read holds 1 MiB.
++		stream.stats.downloadedBytes = 100 * MiB;
++		stream.visibility.pending = true;
++		assert.equal(draw(1, 0, 16), 4);
++		stream.visibility.pending = false;
++		assert.equal(draw(2, 0, 16), 12);
++		stream.visibility.cruising = true;
++		draw(40, 0, 0);
++		await setImmediate();
++		// Small reads hit the travel slot limit before the byte window.
++		assert.equal(draw(41, 16, 16), 8);
++		stream.visibility.cruising = false;
++		assert.equal(draw(42, 16, 16), 16);
 +	} finally {
 +		stream.destroy();
 +	}
@@ -127,7 +176,7 @@ index 9ad3c5d6..3504f893 100644
  	}
  
  	/**
-@@ -668,6 +689,18 @@ export class StreamManager {
+@@ -668,6 +689,20 @@ export class StreamManager {
  		}
  	}
  
@@ -140,18 +189,22 @@ index 9ad3c5d6..3504f893 100644
 +		if (this.visibility.pending) return REQUEST_BYTES * 2;
 +		const seconds = Math.max(1, (performance.now() - this.#openedAt) / 1000);
 +		const target = 1.3 * this.stats.downloadedBytes / seconds;
-+		return Math.min(36 * 2 ** 20, Math.max(6 * 2 ** 20, target));
++		// Allow 384 KiB per opening slot (12 MiB on touch, 36 MiB on desktop).
++		const ceiling = this.#openingRequests * 384 * 1024;
++		return Math.max(6 * 2 ** 20, Math.min(ceiling, target));
 +	}
 +
  	#dispatch(): void {
  		const focus = this.#firstView;
  		// Rank the whole view once the initial rows can compete together. Otherwise
-@@ -721,17 +754,19 @@ export class StreamManager {
+@@ -721,17 +756,23 @@ export class StreamManager {
  			this.#decodeCore(item);
  		}
  		this.#queuedCore.clear();
-+		const maxRequests = this.#openingRequests || this.options.maxRequests;
-+		const backlog = this.#openingRequests ? 512 : MAX_UNDECODED;
++		const cruise = this.visibility.cruising ? this.#package.source.cruise : undefined;
++		const maxRequests = this.#openingRequests || (cruise?.requests ?? this.options.maxRequests);
++		// Only the extra desktop slots need a larger undecoded queue.
++		const backlog = maxRequests > this.options.maxRequests ? 512 : MAX_UNDECODED;
  		if (
  			this.#queued.size === 0 ||
 -			this.#inFlight.size >= this.options.maxRequests ||
@@ -165,11 +218,13 @@ index 9ad3c5d6..3504f893 100644
  		const interactive = this.visibility.pending || this.visibility.cruising;
  		const requestLimit = interactive ? FOREGROUND_READ_BYTES : REQUEST_BYTES;
 -		const windowBytes = interactive ? REQUEST_BYTES : REQUEST_BYTES * 3;
-+		const windowBytes = this.#openingRequests ? this.#openingWindow() : interactive ? REQUEST_BYTES : REQUEST_BYTES * 3;
++		const windowBytes = this.#openingRequests
++			? this.#openingWindow()
++			: cruise?.bytes ?? (interactive ? REQUEST_BYTES : REQUEST_BYTES * 3);
  		// Leave room for small reads behind a large panorama. Avoid rebuilding
  		// the priority heap and resolving ranges while the window is full.
  		let reading = 0;
-@@ -751,13 +786,13 @@ export class StreamManager {
+@@ -751,13 +792,13 @@ export class StreamManager {
  			if (this.#firstView && !this.#firstView.blobs.has(item.blob)) {
  				continue;
  			}
@@ -185,7 +240,7 @@ index 9ad3c5d6..3504f893 100644
  		const reads = this.#coalescer.reads(blobs, priorities, this.#isQueued, slots * REQUEST_RANGES);
  		// the reads come most wanted first. each joins the request open on its archive, or opens one while a
  		// slot is free; one that fits neither stays queued
-@@ -765,7 +800,7 @@ export class StreamManager {
+@@ -765,7 +806,7 @@ export class StreamManager {
  		const requests: RangeRequest[] = [];
  		let undecoded = this.#fetched.size + this.#fetching;
  		for (const read of reads) {

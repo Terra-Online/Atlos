@@ -237,16 +237,16 @@ index ae302686..1bcbd2aa 100644
 +	const hub = { id: 'map01_lv001', instances: 240_000 };
 +	for (let t = 0; t <= 200; t += 25) lighting.update(true, t);
 +	lighting.valleyPixels(200, hub);
-+	assert.equal(lighting.hubPressure, false);
++	assert.equal(lighting.underPressure, false);
 +	for (let t = 225; t <= 400; t += 25) lighting.update(true, t);
 +	lighting.valleyPixels(400, hub);
-+	assert.equal(lighting.hubPressure, true);
++	assert.equal(lighting.underPressure, true);
 +	lighting.update(true, 750);
 +	lighting.valleyPixels(750, hub);
-+	assert.equal(lighting.hubPressure, true);
++	assert.equal(lighting.underPressure, true);
 +	lighting.update(false, 1600);
 +	assert.equal(lighting.valleyPixels(1600, hub), undefined);
-+	assert.equal(lighting.hubPressure, false);
++	assert.equal(lighting.underPressure, false);
 +});
 diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
 index 92dbcd30..c6eda9fa 100644
@@ -264,11 +264,11 @@ index 92dbcd30..c6eda9fa 100644
 +	#pixels = Infinity;
  	#frames = 0;
  	#duration = 0;
-+	#hubPressure = false;
++	#underPressure = false;
 +
-+	/** Only the Hub can take a second, smaller raster after missing the first budget. */
-+	get hubPressure(): boolean {
-+		return this.#hubPressure;
++	/** A second slow window allows dense sectors to use a smaller motion raster. */
++	get underPressure(): boolean {
++		return this.#underPressure;
 +	}
 +
 +	/** Give sparse Valley sectors a sharper motion image. Once reduced, don't oscillate on a cell edge. */
@@ -277,7 +277,7 @@ index 92dbcd30..c6eda9fa 100644
 +		const instances = level?.instances ?? 0;
 +		// A long frame can reset the lighting window before the movement hold
 +		// expires. Don't reallocate the large targets twice during that gap.
-+		if (level?.id === 'map01_lv001' && this.#step === 2) this.#hubPressure = true;
++		if (this.#step === 2) this.#underPressure = true;
 +		// Valley Pass looks into the Hub before the camera crosses its cell boundary.
 +		const dense = level?.id === 'map01_lv002' || instances > 180_000;
 +		// The plateau and research park carry over 100K instances each. The
@@ -291,7 +291,7 @@ index 92dbcd30..c6eda9fa 100644
  	update(moving: boolean, nowMs: number): 0 | 1 | 2 {
 +		if (nowMs >= this.#holdUntil) {
 +			this.#pixels = Infinity;
-+			this.#hubPressure = false;
++			this.#underPressure = false;
 +		}
  		if (!moving) return 0;
  		const elapsed = nowMs - this.#last;
@@ -388,6 +388,66 @@ index c45b14ae..8aa20729 100644
 -		this.#camera.reset();
  	}
  
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.test.ts b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+index 99b12a55..7c07e439 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.test.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+@@ -71,4 +71,26 @@ it('hands keys and touch input to a dialog without restoring stale movement', ()
+ });
+ 
++it('keeps rendering inertia without extending the motion budget after release', () => {
++	controls.setTouchMove([1, 0]);
++	controls.update(0.1);
++	assert.equal(controls.coasting, false);
++	controls.setTouchMove([0, 0]);
++	controls.update(0.02);
++	const released = [...camera.position];
++	assert.equal(controls.update(0.02), true);
++	assert.equal(controls.coasting, true);
++	assert.notDeepEqual(camera.position, released);
++
++	send(win, 'keydown', { code: 'KeyW' });
++	controls.update(0.02);
++	assert.equal(controls.coasting, false);
++	send(win, 'keyup', { code: 'KeyW' });
++	controls.update(0.02);
++	assert.equal(controls.coasting, true);
++	controls.flyTo({ position: [30, 0, 0], yaw: 1, pitch: 0 });
++	controls.update(0.02);
++	assert.equal(controls.coasting, false);
++});
++
+ it('keeps the point flight visible when a reused tab resumes late', (t) => {
+ 	let now = 0;
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.ts b/apps/noclip/viewer/src/scene/noclip-controls.ts
+index 4fd64bbb..a4c5ccde 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.ts
+@@ -62,4 +62,6 @@ export class NoclipControls {
+ 	/** speed applied in the last update, m/s */
+ 	effectiveSpeed = 0;
++	/** The last update moved only because input velocity was decaying. */
++	coasting = false;
+ 
+ 	#camera: Camera;
+@@ -277,4 +279,5 @@ export class NoclipControls {
+ 	update(dt: number): boolean {
+ 		const camera = this.#camera;
++		this.coasting = false;
+ 		let moved = this.#changed;
+ 		this.#changed = false;
+@@ -337,4 +340,5 @@ export class NoclipControls {
+ 			}
+ 		}
++		const released = !moved && magnitude === 0;
+ 		const blend = 1 - Math.exp(-dt / SMOOTHING);
+ 		for (let i = 0; i < 3; i++) {
+@@ -348,4 +352,5 @@ export class NoclipControls {
+ 			}
+ 		}
++		this.coasting = released && moved;
+ 		return moved;
+ 	}
 diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
 index a2bc066e..7ddbb79b 100644
 --- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
@@ -426,23 +486,26 @@ index a2bc066e..7ddbb79b 100644
 +						look.queue === 'opaque' && this.#stream.visibility.valley,
  					);
  				} else {
-@@ -710,4 +714,5 @@ export class MeshSelector {
+@@ -710,4 +714,6 @@ export class MeshSelector {
  		this.#textures.flush({
  			cruiseTime: visibility.cruising ? now : undefined,
 +			flyby: visibility.flyby,
++			lastPan: visibility.lastPan,
  			foregroundPending: visibility.pending,
  		});
 diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
 index 82f28c18..0cd255e8 100644
 --- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
 +++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
-@@ -26,4 +26,5 @@ const MAX_FEEDBACK_MOTION = 6;
+@@ -26,4 +26,7 @@ const MAX_FEEDBACK_MOTION = 6;
  export class StreamVisibility {
  	readonly #ship: boolean;
 +	readonly valley: boolean;
++	/** Last fast pan, in the same clock as the mip feedback. */
++	lastPan = -Infinity;
  	#rayWindow: { centre: Vec3; radius: number; padding: number; open: boolean } | null = null;
  	/** Longest possible visible distance from the current eye, in metres. */
-@@ -63,4 +64,10 @@ export class StreamVisibility {
+@@ -63,4 +66,10 @@ export class StreamVisibility {
  	constructor(scene?: string) {
  		this.#ship = scene === 'base01_lv001';
 +		this.valley = scene === 'map01';
@@ -453,17 +516,22 @@ index 82f28c18..0cd255e8 100644
 +		return this.valley && this.cruising;
  	}
  
-@@ -76,5 +83,5 @@ export class StreamVisibility {
+@@ -76,5 +85,5 @@ export class StreamVisibility {
  	/** A stationary camera also needs a traversal when a deferred choice matures. */
  	get awaitingFeedback(): boolean {
 -		return this.#reviewing || this.#sampling || this.pending || (this.#firstSky >= 0 && !this.skyVisible);
 +		return this.#reviewing || this.#sampling || this.pending || this.flyby || (this.#firstSky >= 0 && !this.skyVisible);
  	}
  
-@@ -145,5 +152,5 @@ export class StreamVisibility {
- 				if (Number.isFinite(this.#poseTime) && (distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS) ||
- 					sweep > Math.max(0.01, camera.fovY * dt / 1000))) {
+@@ -143,7 +152,8 @@ export class StreamVisibility {
+ 					camera.pitch - pose[4],
+ 				) : 0;
+-				if (Number.isFinite(this.#poseTime) && (distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS) ||
+-					sweep > Math.max(0.01, camera.fovY * dt / 1000))) {
 -					this.#cruiseUntil = now + CRUISE_HOLD_MS;
++				const pan = sweep > Math.max(0.01, camera.fovY * dt / 1000);
++				if (Number.isFinite(this.#poseTime) && (distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS) || pan)) {
++					if (pan) this.lastPan = now;
 +					this.#cruiseUntil = now + (this.valley ? 450 : CRUISE_HOLD_MS);
  				}
  			}
@@ -471,7 +539,7 @@ diff --git a/apps/noclip/viewer/src/streaming/texture-requests.test.ts b/apps/no
 index ad361193..621563be 100644
 --- a/apps/noclip/viewer/src/streaming/texture-requests.test.ts
 +++ b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
-@@ -142,4 +142,73 @@ it('promotes persistent detail during flight and restores full detail immediatel
+@@ -142,4 +142,89 @@ it('promotes persistent detail during flight and restores full detail immediatel
  });
  
 +it('merges speculative Valley tails with real samples in either order', () => {
@@ -507,6 +575,22 @@ index ad361193..621563be 100644
 +	assert.equal(request(10, true, 2400), 0);
 +	assert.equal(request(12, true, 2400), 2);
 +	assert.equal(request(13, false, 10), 0);
++});
++
++it('does not carry fine mip demand through a fast pan onto a different view', () => {
++	const { made, finest } = requests({ blends: true });
++	const ask = (frame: number, now: number, lastPan?: number) => {
++		made.beginFrame(frame);
++		made.forPixels(0, 2048, 1, 2500);
++		made.flush({ cruiseTime: now, flyby: true, lastPan });
++		return finest();
++	};
++	assert.equal(ask(1, 0), 2);
++	assert.equal(ask(2, 1300), 2);
++	// The material ID can be shared by both sides of a turn.
++	assert.equal(ask(3, 1600, 1500), 2);
++	assert.equal(ask(4, 3100, 1500), 1);
++	assert.equal(ask(5, 4100, 1500), 0);
 +});
 +
 +it('does not promote a passing 2K sample using time spent at 512 or 1K in the Valley', () => {
@@ -568,7 +652,7 @@ index 65fc5d1a..e69ba0cd 100644
 +	#higherSince = new Float64Array(0);
  	#pending: number[] = [];
  
-@@ -144,5 +153,9 @@ export class TextureRequests {
+@@ -144,5 +153,10 @@ export class TextureRequests {
  	 * @param phase focus on the first useful draw or refine according to dwell time during flight
  	 */
 -	flush(phase: { cruiseTime?: number; foregroundPending?: boolean } = {}): void {
@@ -576,10 +660,11 @@ index 65fc5d1a..e69ba0cd 100644
 +		cruiseTime?: number;
 +		foregroundPending?: boolean;
 +		flyby?: boolean;
++		lastPan?: number;
 +	} = {}): void {
  		const { cruiseTime, foregroundPending } = phase;
  		for (const id of this.#pending) {
-@@ -162,7 +175,17 @@ export class TextureRequests {
+@@ -162,7 +176,20 @@ export class TextureRequests {
  					this.#fineSince[id] = -Infinity;
  				} else {
 -					const since = Math.min(this.#fineSince[id], cruiseTime);
@@ -592,14 +677,17 @@ index 65fc5d1a..e69ba0cd 100644
 +						// A single readback can linger across two feedback windows. Promote nearby
 +						// materials sooner and always lift the cap while demand persists in flight.
 +						const near = this.#reqPriority[id] >= 2048;
-+						const limit = this.#sustainedLimit(id, excess, cruiseTime, since, near);
++						// Feedback from the previous direction may still name the same
++						// material. Keep resident levels, but time new upgrades in this view.
++						const visibleSince = Math.max(since, phase.lastPan ?? -Infinity);
++						const limit = this.#sustainedLimit(id, excess, cruiseTime, visibleSince, near);
 +						const cap = Math.min(entry.mipCount - 1, Math.ceil(this.#log2Side[id]) - limit);
 +						const ready = entry.pieces[this.#textures.integrated(id) - 1]?.firstLevel ?? cap;
 +						level = Math.max(level, Math.min(cap, ready));
 +					} else if (since !== -Infinity) {
  						const passing = cruiseTime - since < PROMOTE_MS && !canSynthesizeMips(entry);
  						level = Math.min(entry.mipCount - 1, level + excess + Number(passing));
-@@ -175,4 +198,20 @@ export class TextureRequests {
+@@ -175,4 +202,20 @@ export class TextureRequests {
  	}
  
 +	/** Largest requested side (log2) with continuous evidence at that level. */
@@ -620,7 +708,7 @@ index 65fc5d1a..e69ba0cd 100644
 +
  	/** ensures per-texture caches cover `id` */
  	#grow(id: number): void {
-@@ -190,4 +229,7 @@ export class TextureRequests {
+@@ -190,4 +233,7 @@ export class TextureRequests {
  		fineSince.set(this.#fineSince);
  		this.#fineSince = fineSince;
 +		const higherSince = new Float64Array(next * FINE_MS.length).fill(Infinity);
@@ -628,13 +716,13 @@ index 65fc5d1a..e69ba0cd 100644
 +		this.#higherSince = higherSince;
  		const log2Side = new Float32Array(next);
  		log2Side.set(this.#log2Side);
-@@ -268,4 +310,4 @@ export class TextureRequests {
+@@ -268,4 +314,4 @@ export class TextureRequests {
 -	forUnseen(id: number, pixels: number, uvScale: number, priority: number): void {
 +	forUnseen(id: number, pixels: number, uvScale: number, priority: number, tailOnly = false): void {
  		const entry = this.#entry2d(id);
  		if (entry === null) {
  			return;
-@@ -283,5 +325,7 @@ export class TextureRequests {
+@@ -283,5 +329,7 @@ export class TextureRequests {
  		);
 -		this.#request(id, entry, level, priority);
 +		// A speculative opaque draw needs just its packed tail. Real feedback
@@ -723,7 +811,7 @@ diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/vi
 index 3fd88077..dd8e2709 100644
 --- a/apps/noclip/viewer/src/viewer/viewer.ts
 +++ b/apps/noclip/viewer/src/viewer/viewer.ts
-@@ -1083,6 +1083,18 @@ export class Viewer {
+@@ -1083,6 +1083,23 @@ export class Viewer {
  			this.#dirty = true;
  		}
 -		const resized = renderer.targets.update();
@@ -731,20 +819,25 @@ index 3fd88077..dd8e2709 100644
 +		const nativeAA = this.options.antialiasing && this.options.renderScale === 1;
 +		const valley = this.scene?.pkg.manifest.scene.id === 'map01' && this.options.antialiasing &&
 +			!this.options.depthOfField && this.options.debugView === 'lit';
-+		const lightStep = this.#motionLighting.update(moved && (nativeAA || valley), time);
++		// Count the release hold while velocity eases out. The remaining motion
++		// still updates the camera, visibility and temporal history every frame.
++		const lightStep = this.#motionLighting.update(moved && !this.controls.coasting && (nativeAA || valley), time);
 +		const changedLevel = this.#followCameraLevel();
 +		// Keep the user's scale as a ceiling. TAA reconstructs the native output and
 +		// still views automatically return to the chosen raster and detail distance.
 +		const pixels = valley ? this.#motionLighting.valleyPixels(time, this.#level) : undefined;
-+		const hub = this.level === 'map01_lv001';
-+		const pressure = hub && pixels !== undefined && this.#motionLighting.hubPressure;
-+		const resized = pressure ? renderer.targets.update(2_700_000, 0.675) : renderer.targets.update(pixels);
++		const pressure = pixels !== undefined && this.#motionLighting.underPressure;
++		const resized = pressure && this.level === 'map01_lv001'
++			? renderer.targets.update(2_700_000, 0.675)
++			: pressure && this.level === 'map01_lv006'
++				? renderer.targets.update(3_100_000, 0.7)
++				: renderer.targets.update(pixels);
 +		const flight = pixels !== undefined &&
 +			renderer.targets.height < Math.round(renderer.targets.outputHeight * renderer.targets.renderScale);
 +		this.#blendEnvironment({ force: changedLevel, dt });
  		this.#times.span('controls');
  		const scene = this.scene;
-@@ -1131,8 +1143,12 @@ export class Viewer {
+@@ -1131,8 +1148,12 @@ export class Viewer {
  		// particles change what it meters every frame, so a meter that kept running would never let it settle
  		const settings = frameSettings(options, scene !== null, postSettings(options, scene !== null));
 -		settings.post.lightStep = this.#motionLighting.update(

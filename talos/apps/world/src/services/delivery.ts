@@ -313,10 +313,10 @@ export function createDelivery(
     const coarse =
         typeof matchMedia !== 'undefined' &&
         matchMedia('(pointer: coarse)').matches;
-    // The viewer uses the extra slots only during initial scene coverage.
-    // Keep the existing touch and legacy transport limits.
-    const openingRequests = named && !coarse ? 96 : undefined;
-    const limit = coarse ? 4 : openingRequests ?? 8;
+    // Named range editions multiplex small reads. Touch can fill the normal
+    // stream queue without taking the extra desktop opening slots.
+    const openingRequests = named ? (coarse ? 32 : 96) : undefined;
+    const limit = openingRequests ?? (coarse ? 4 : 8);
     const get = chunks(limit);
     const useRanges = spec.mode === 'range';
     const indexes = new Map<string, Promise<ReturnType<typeof layout>>>();
@@ -539,6 +539,8 @@ export function createDelivery(
             return {
                 ...source,
                 openingRequests,
+                // After release, fill in fine detail at the normal rate.
+                cruise: named && coarse ? { requests: 8, bytes: 1024 * 1024 } : undefined,
                 readRanges,
                 async readRange(path, range, abort) {
                     return (await readRanges(path, [range], abort))[0];
