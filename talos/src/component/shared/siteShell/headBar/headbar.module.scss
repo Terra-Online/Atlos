@@ -207,6 +207,15 @@
         width: 152px; // 3 * 48px + 2 * 4px gap
         height: 152px; // 3 * 48px + 2 * 4px gap
 
+        // The toggle and up to two actions fill one row.
+        &:not(:has(.headbarItem:nth-of-type(4))) {
+            height: 48px;
+
+            .headbarGrid {
+                grid-template-rows: 48px;
+            }
+        }
+
         .toggleIcon {
             grid-column: 3;
             grid-row: 1;

@@ -1,7 +1,6 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ViewerApp, PanelProvider } from '@endfield/noclip-viewer/host';
-import '@endfield/noclip-viewer/style.css';
 import '@/styles/global.scss';
 import './style.scss';
 import './preview.css';

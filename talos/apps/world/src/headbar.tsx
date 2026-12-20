@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { Viewer } from '@endfield/noclip-viewer/host';
-import { HeadItem } from '@/component/shared/siteShell/headBar/headBar';
-import HeadBarDesktop from '@/component/shared/siteShell/headBar/headBar.desktop';
+import { HeadBar, HeadItem } from '@/component/shared/siteShell/headBar/headBar';
 import LanguageIcon from '@/assets/logos/i18n.svg?react';
 import ConfigIcon from '@/assets/images/UI/config.svg?react';
 import { useTranslateUI } from '@/locale';
@@ -31,7 +30,6 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
     const title = t('world.graphics.title');
     if (!title) return null;
 
-    // Two actions fit in the site's horizontal pill even on a phone.
     return (
         <div
             className='world-headbar'
@@ -39,13 +37,12 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
                 if (event.code === 'Space') event.stopPropagation();
             }}
         >
-            <HeadBarDesktop>
+            <HeadBar>
                 <HeadItem
                     icon={LanguageIcon}
                     tooltip={t('headbar.language')}
                     guideKey='language'
                     onClick={() => show('language')}
-                    active={open && dialog === 'language'}
                 />
                 <HeadItem
                     icon={ConfigIcon}
@@ -53,9 +50,8 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
                     tooltip={title}
                     guideKey='graphics'
                     onClick={() => show('graphics')}
-                    active={open && dialog === 'graphics'}
                 />
-            </HeadBarDesktop>
+            </HeadBar>
             <Suspense fallback={null}>
                 {dialog === 'language' && (
                     <Language open={open} onClose={close} />

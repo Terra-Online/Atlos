@@ -1,3 +1,6 @@
+/* Viewer defaults such as button:hover must not override the shared site controls. */
+@import url('@endfield/noclip-viewer/style.css') layer(viewer);
+
 .oem-minimap {
     position: absolute;
     top: 8px;
