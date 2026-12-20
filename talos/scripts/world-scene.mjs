@@ -1,21 +1,27 @@
 import { hash } from 'node:crypto';
 
-// Project a checked v7 release onto one scene without copying its large archives.
+// Project a checked v7 release onto the selected scenes without copying archives.
 // Shared partitions can contain points in several scenes, so filtering only the
 // package table would leave reachable tokens referring to missing packages.
-export async function selectScene(source, scene, read) {
+export async function selectScene(source, selection, read) {
+    const names = selection.split(',');
+    const selected = new Set(names);
     if (
-        !Object.hasOwn(source.packages, scene) ||
+        selected.size !== names.length ||
+        names.some((name) => !Object.hasOwn(source.packages, name)) ||
         !source.pointScenes ||
         !source.navigation
     )
-        throw new Error('Expected an indexed scene with navigation: ' + scene);
-    const pack = source.packages[scene];
+        throw new Error('Expected an indexed scene with navigation: ' + selection);
+    const packages = Object.fromEntries(
+        Object.entries(source.packages).filter(([name]) => selected.has(name)),
+    );
     const pointScenes = Object.fromEntries(
-        Object.entries(source.pointScenes).filter(([, name]) => name === scene),
+        Object.entries(source.pointScenes).filter(([, name]) => selected.has(name)),
     );
     const ids = Object.keys(pointScenes);
-    if (!ids.length) throw new Error('Scene has no indexed points: ' + scene);
+    if (new Set(Object.values(pointScenes)).size !== selected.size)
+        throw new Error('Scene has no indexed points: ' + selection);
     const pointIndex = Object.fromEntries(
         ids.map((id) => [id, source.pointIndex[id]]),
     );
@@ -25,11 +31,12 @@ export async function selectScene(source, scene, read) {
     for (const region of new Set(Object.values(pointIndex))) {
         const file = source.files[region];
         const partition = await read(file);
-        const points = partition.points.filter((p) => p.scene === scene);
+        const points = partition.points.filter((p) => selected.has(p.scene));
         if (partition.release !== source.release || !points.length)
             throw new Error('Mismatched point partition: ' + file);
         for (const point of points) {
-            if (seen.has(point.id) || pointIndex[point.id] !== region)
+            if (seen.has(point.id) || pointIndex[point.id] !== region ||
+                pointScenes[point.id] !== point.scene)
                 throw new Error('Mismatched point index: ' + point.id);
             seen.add(point.id);
         }
@@ -37,28 +44,32 @@ export async function selectScene(source, scene, read) {
         companions.set(file, { ...partition, points });
     }
     if (seen.size !== ids.length)
-        throw new Error('Incomplete scene point coverage: ' + scene);
+        throw new Error('Incomplete scene point coverage: ' + selection);
 
     const navigation = await read(source.navigation);
     const routes = navigation.routes.filter(
-        (r) => r.scene === scene && Object.hasOwn(files, r.subregion),
+        (r) => selected.has(r.scene) && Object.hasOwn(files, r.subregion),
+    );
+    const generations = Object.fromEntries(
+        Object.entries(packages).map(([name, pack]) => [name, pack.generation]),
     );
     if (
         navigation.release !== source.release ||
-        navigation.generations[scene] !== pack.generation ||
-        Object.keys(files).some(
-            (key) => !routes.some((r) => r.subregion === key),
+        names.some((name) => navigation.generations[name] !== generations[name]) ||
+        ids.some(
+            (id) => !routes.some((r) =>
+                r.scene === pointScenes[id] && r.subregion === pointIndex[id]),
         )
     )
-        throw new Error('Incomplete scene navigation: ' + scene);
+        throw new Error('Incomplete scene navigation: ' + selection);
     companions.set(source.navigation, {
         ...navigation,
         routes,
-        generations: { [scene]: pack.generation },
+        generations,
     });
     const catalog = {
         ...source,
-        packages: { [scene]: pack },
+        packages,
         pointIndex,
         pointScenes,
         files,

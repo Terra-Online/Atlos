@@ -6,11 +6,23 @@ export function regionCatalog(mount: unknown): string {
     return mount + '/index.json';
 }
 
-export function regionMetadata(file: string): string {
+// Keep existing single-scene URLs stable. A shared region needs one boot,
+// core and layout per package, even when scenes use the same point partition.
+function packagePrefix(path: string, multiple: boolean): string {
+    if (!/^packages\/\w+\/$/.test(path))
+        throw new Error('Invalid region package path');
+    return multiple ? path : '';
+}
+
+export function regionLayout(path: string, multiple: boolean): string {
+    return packagePrefix(path, multiple) + 'layout.json';
+}
+
+export function regionMetadata(file: string, multiple = false): string {
     if (/^(?:points\/[\w-]+|navigation)\.json$/.test(file)) return file;
-    const match = /^packages\/\w+\/(core|boot)\.czar$/.exec(file);
+    const match = /^(packages\/\w+\/)(core|boot)\.czar$/.exec(file);
     if (!match) throw new Error('Invalid region metadata path');
-    return match[1] + '.bin';
+    return packagePrefix(match[1], multiple) + match[2] + '.bin';
 }
 
 export function regionFolder(folder: unknown): string {

@@ -9,6 +9,7 @@ import {
 import { transport } from './transport';
 import {
     regionCatalog,
+    regionLayout,
     regionMetadata,
     regionFolder,
 } from '@/services/noclip/regionDelivery';
@@ -283,7 +284,7 @@ export function createDelivery(
             : null;
     const packages = Object.values(catalog.packages);
     if (
-        (named && packages.length !== 1) ||
+        (named && !packages.length) ||
         (!global &&
             (!layouts ||
                 Object.keys(layouts).length !== packages.length ||
@@ -308,7 +309,7 @@ export function createDelivery(
         const key = resolve(file);
         const digest = files[key];
         if (!isDigest(digest)) throw new Error('Unbound CDN asset');
-        return new URL(named ? regionMetadata(key) : digest + '.bin', root);
+        return new URL(named ? regionMetadata(key, packages.length > 1) : digest + '.bin', root);
     };
     const coarse =
         typeof matchMedia !== 'undefined' &&
@@ -328,7 +329,10 @@ export function createDelivery(
         const index = transport
             .fetch(
                 'scene',
-                new URL(named ? 'layout.json' : digest + '.bin', root),
+                new URL(
+                    named ? regionLayout(pack.path, packages.length > 1) : digest + '.bin',
+                    root,
+                ),
                 {
                     signal,
                     credentials: 'omit',

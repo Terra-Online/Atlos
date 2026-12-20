@@ -143,6 +143,42 @@ it('keeps metadata and cross-shard reads inside the selected named edition', asy
     ).rejects.toThrow('folder');
 });
 
+it('isolates named scene metadata while sharing a regional point partition', async () => {
+    vi.stubGlobal('location', new URL('https://world.test/'));
+    const root = 'https://cdn.test/world/Wuling/v1/';
+    const interior = { ...pack, path: 'packages/interior/' };
+    const selected = {
+        ...base,
+        packages: { scene: pack, interior },
+        delivery: {
+            version: 3,
+            mode: 'range',
+            mount: 'Wuling/v1',
+            files: {
+                ...spec.files,
+                'packages/interior/core.czar': '1'.repeat(64),
+                'points/WL_2.json': '2'.repeat(64),
+            },
+            layouts: { [pack.path]: layout, [interior.path]: '3'.repeat(64) },
+        },
+    };
+    const seen: string[] = [];
+    mockFetch((input) => {
+        seen.push(input);
+        if (input === root + 'packages/interior/layout.json')
+            return Response.json({
+                ['packages/' + archive]: { digest, lengths: [1], size: 1, folder: 'assets/1' },
+            });
+        return new Response('x', { status: 206, headers: { 'Content-Range': 'bytes 0-0/1' } });
+    });
+    const cdn = createDelivery(selected, root + 'index.json', signal())!;
+    expect(cdn.metadata('points/WL_2.json').href).toBe(root + 'points/WL_2.json');
+    for (const { path } of [pack, interior])
+        expect(cdn.metadata(path + 'core.czar').href).toBe(root + path + 'core.bin');
+    await cdn.source(interior).readRange(archive, { offset: 0, length: 1, fileSize: 1 });
+    expect(seen).toEqual([root + 'packages/interior/layout.json', root + 'assets/1/0.bin']);
+});
+
 it('only opts in pinned catalogs and never runs a speculative download on creation', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);

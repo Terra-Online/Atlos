@@ -247,13 +247,13 @@ The default Range profile caps each shard at 192 MiB (201,326,592 bytes)
 for direct R2 uploads. To stage just Dijiang, run
 `node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" --scene base01_lv001 --out "$LOCAL/world-dijiang" --materialize`.
 This still checks the complete source release. The new catalog, point partitions
-and navigation share a separate release ID. Only the selected package and the
-objects it references go into the delivery. Omit `--scene` for the full release.
+and navigation share a separate release ID. Only the selected packages and the
+objects they reference go into the delivery. Omit `--scene` for the full release.
 
-For a single scene whose target browsers can decode the existing AVIF layers,
+For scenes whose target browsers can decode the existing AVIF layers,
 add `--flatten-layers` to the command with `--scene` and `--materialize`.
-The packer projects the catalog before pooling assets, so the selected scene
-does not carry other scenes' data. It keeps the existing layer payloads and
+The packer projects the catalog before pooling assets across selected scenes.
+It keeps the existing layer payloads and
 omits the native fallback for textures covered by them. It also tries denser
 Zstd frames on already compressed textures, accepting only smaller frames
 that decompress to the same bytes. The receipt lists scenes requiring AVIF
@@ -333,6 +333,22 @@ node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" \
   --scene base01_lv001 --mount Dijiang/v1 --flatten-layers --materialize \
   --out "$LOCAL/dijiang-v1"
 ```
+
+Wuling includes three independent scenes. Two share point partitions with
+the outdoor package. Stage the four packages together to keep one routing
+entry per subregion and let identical archive members share storage.
+
+```sh
+node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" \
+  --scene map02,indie_dg005,indie_dg007,indie_dg016 \
+  --mount Wuling/v1 --flatten-layers --materialize --out "$LOCAL/wuling-v1"
+```
+
+In a multi-scene mount, `packages/{scene}/` holds that scene's `boot.bin`,
+`core.bin` and `layout.json`. The viewer fetches only the selected table.
+Cell and light folder names start with the scene ID and an underscore to
+disambiguate equal coordinates. The point and navigation files stay at
+the regional paths. Single-scene mounts retain their existing layout.
 
 Map only its `public/` contents under the shared `world/` prefix. Each
 edition is immutable. Reuse it across app updates. Choose a new edition

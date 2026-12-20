@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { brotliCompressSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { selectScene } from './world-scene.mjs';
 import {
     buildDelivery,
@@ -93,6 +93,27 @@ test('named editions isolate a region and validate its catalog, layout and metad
     await assert.rejects(verifyDelivery(url, dir), /metadata mismatch/);
     await assert.rejects(buildDelivery(dir, dir, { mount: '../v1' }), /region/);
     await writeFile(join(root, 'core.bin'), meta);
+    // Both scenes share the same archive. Each address table and boot path
+    // must still be checked, including identical content at different URLs.
+    const multi = JSON.parse(brotliDecompressSync(body));
+    multi.packages.room = { path: 'packages/room/' };
+    for (const { path } of Object.values(multi.packages)) {
+        multi.delivery.layouts[path] = hash('sha256', layout);
+        multi.delivery.files[path + 'core.czar'] = hash('sha256', meta);
+        await mkdir(join(root, path), { recursive: true });
+        await writeFile(join(root, path, 'layout.json'), layout);
+        await writeFile(join(root, path, 'core.bin'), meta);
+    }
+    const multiBody = brotliCompressSync(JSON.stringify(multi));
+    const receipt = JSON.parse(await readFile(join(dir, 'receipt.json')));
+    receipt.catalogSha256 = hash('sha256', multiBody);
+    await writeFile(join(root, 'index.json'), multiBody);
+    await writeFile(join(dir, 'receipt.json'), JSON.stringify(receipt));
+    assert.equal((await verifyDelivery(url, dir)).release, release);
+    const room = join(root, 'packages/room/layout.json');
+    await writeFile(room, 'bad');
+    await assert.rejects(verifyDelivery(url, dir), /layout/);
+    await writeFile(room, layout);
     const part = join(root, 'assets/1/1.bin');
     assert.deepEqual(await readFile(part), bytes.subarray(2));
     await writeFile(part, 'oops');
@@ -146,6 +167,19 @@ test('a single scene has its own release even for shared point partitions', asyn
         points: [data['points.json'].points[0]],
     });
     assert.equal(data['points.json'].points.length, 2);
+    const inland = { ...city, subregion: 'inland' };
+    data['city.json'] = {
+        release: original.release,
+        points: [{ ...inland, id: '3' }],
+    };
+    data['navigation.json'].routes.unshift(inland);
+    const both = await selectScene(original, 'city,ship', read);
+    assert.deepEqual(both.catalog.pointScenes, original.pointScenes);
+    assert.deepEqual(both.catalog.files, original.files);
+    assert.deepEqual(both.companions.get('points.json').points, data['points.json'].points);
+    assert.deepEqual(both.companions.get('navigation.json').routes, [inland, city, ship]);
+    assert.equal((await selectScene(original, 'ship,city', read)).catalog.release, both.catalog.release);
+    await assert.rejects(selectScene(original, 'city,city', read), /indexed scene/);
     data['points.json'].points[0].view[0]++;
     assert.notEqual((await slice()).catalog.release, catalog.release);
     await assert.rejects(

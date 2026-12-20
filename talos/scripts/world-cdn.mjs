@@ -19,6 +19,7 @@ import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
 import { parseArgs } from 'node:util';
 import {
     regionCatalog,
+    regionLayout,
     regionMetadata,
     regionFolder,
 } from '../src/services/noclip/regionDelivery.ts';
@@ -296,6 +297,7 @@ async function writeDelivery(
     const { layerKinds } = await import(
         load.resolve('@endfield/noclip-format/colour-layer')
     );
+    const multiple = Object.keys(catalog.packages).length > 1;
     const plan = {
         version: mount ? 2 : 1,
         mount,
@@ -313,6 +315,8 @@ async function writeDelivery(
             throw new Error('Metadata size outside CDN limits');
         const digest = sha(bytes);
         const key = mount ? mount + '/' + file : 'objects/' + digest + '.bin';
+        if (mount && plan.metadata[key])
+            throw new Error('Duplicate region metadata: ' + key);
         if (!plan.metadata[key]) {
             await mkdir(dirname(join(output, 'public', key)), {
                 recursive: true,
@@ -336,7 +340,7 @@ async function writeDelivery(
         files[file] = await object(
             body,
             expected ? binary : 'application/json',
-            mount && regionMetadata(file),
+            mount && regionMetadata(file, multiple),
         );
     };
     for (const file of [
@@ -421,6 +425,7 @@ async function writeDelivery(
                 (plan.archives[digest]?.folder ??
                     (spatial
                         ? (spatial[1] === 'irradiance' ? 'light/' : 'cells/') +
+                          (multiple ? scene + '_' : '') +
                           spatial[2]
                         : 'assets/' + ++pool));
             addressTable[file] = layout[file] = {
@@ -434,7 +439,7 @@ async function writeDelivery(
         layouts[pack.path] = await object(
             compress(json(addressTable)),
             'application/json',
-            'layout.json',
+            mount && regionLayout(pack.path, multiple),
         );
     }
     const delivery = { version: mount ? 3 : 2, mount, mode, files, layouts };
@@ -457,7 +462,7 @@ async function writeDelivery(
         Object.entries(layouts).map(([path, digest]) => [
             path,
             plan.metadata[
-                mount ? mount + '/layout.json' : 'objects/' + digest + '.bin'
+                mount ? mount + '/' + regionLayout(path, multiple) : 'objects/' + digest + '.bin'
             ].length,
         ]),
     );
@@ -510,14 +515,16 @@ function checkRegion(mount, navigation) {
 
 // Clean URLs carry no archive digest. Reassemble the hash in order from
 // the staged shards so a partial copy or a same-size stale file fails closed.
-async function verifyRegionArchives(root, encoded) {
-    const checked = new Map();
-    for (const row of Object.values(
-        JSON.parse(brotliDecompressSync(encoded)),
-    )) {
+async function verifyRegionArchives(root, encoded, checked) {
+    const rows = Object.values(JSON.parse(brotliDecompressSync(encoded)));
+    if (!rows.length) throw new Error('Missing regional archives');
+    for (const row of rows) {
         const folder = regionFolder(row.folder);
         if (checked.has(folder)) {
-            if (checked.get(folder) !== row.digest)
+            const previous = checked.get(folder);
+            if (previous.digest !== row.digest || previous.size !== row.size ||
+                previous.lengths.length !== row.lengths.length ||
+                previous.lengths.some((n, i) => n !== row.lengths[i]))
                 throw new Error('Conflicting regional archive: ' + folder);
             continue;
         }
@@ -538,9 +545,8 @@ async function verifyRegionArchives(root, encoded) {
         }
         if (!size || size !== row.size || hasher.digest('hex') !== row.digest)
             throw new Error('Invalid regional archive: ' + folder);
-        checked.set(folder, row.digest);
+        checked.set(folder, row);
     }
-    if (!checked.size) throw new Error('Missing regional archives');
 }
 
 // The local receipt is private and never part of the public object set.
@@ -586,7 +592,6 @@ export async function verifyDelivery(url, directory) {
         (named
             ? delivery?.version === 3 &&
               delivery.mount === receipt.mount &&
-              paths.length === 1 &&
               delivery.mode === 'range'
             : delivery?.version === 2) &&
         paths.length > 0 &&
@@ -605,21 +610,21 @@ export async function verifyDelivery(url, directory) {
         (!v1 && !perScene)
     )
         throw new Error('CDN source, layout or profile mismatch');
-    const digests = new Set(
-        v1 ? [delivery.layout] : Object.values(delivery.layouts),
-    );
+    const multiple = paths.length > 1;
+    const checked = new Map();
     const root = join(dir, 'public', named ? receipt.mount : 'objects');
-    for (const digest of digests) {
+    const layouts = v1 ? [['', delivery.layout]] : Object.entries(delivery.layouts);
+    for (const [path, digest] of layouts) {
         const bytes = await readFile(
-            join(root, named ? 'layout.json' : digest + '.bin'),
+            join(root, named ? regionLayout(path, multiple) : digest + '.bin'),
         );
         if (sha(bytes) !== digest)
             throw new Error('CDN source, layout or profile mismatch');
-        if (named) await verifyRegionArchives(root, bytes);
+        if (named) await verifyRegionArchives(root, bytes, checked);
     }
     if (named) {
         for (const [file, digest] of Object.entries(delivery.files)) {
-            const bytes = await readFile(join(root, regionMetadata(file)));
+            const bytes = await readFile(join(root, regionMetadata(file, multiple)));
             if (sha(bytes) !== digest)
                 throw new Error('CDN metadata mismatch: ' + file);
             if (file === data.navigation)
@@ -711,7 +716,7 @@ if (
     });
     if (positionals.length !== 1 || !values.out)
         throw new Error(
-            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME] [--mount REGION/v1] [--materialize] [--flatten-layers] [--compact-materials] [--mode parts|range] [--target-kib N]',
+            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME[,NAME...]] [--mount REGION/v1] [--materialize] [--flatten-layers] [--compact-materials] [--mode parts|range] [--target-kib N]',
         );
     console.log(
         JSON.stringify(
