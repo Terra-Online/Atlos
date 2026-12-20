@@ -1,12 +1,10 @@
 import L from 'leaflet';
 import { TILE_SIZE } from '@/data/map/tiles';
-import {
-    getTileResourceUrl,
-    type TileSource,
-} from '@/services/assets/resource';
+import type { TileSource } from '@/services/assets/resource';
 import {
     getMaxTileZoom,
     getRegionTileCoverage,
+    mapTileUrl,
 } from '@/services/map/tileCoverage';
 import { SmoothTileLayer } from './smoothTileLayer';
 
@@ -19,7 +17,7 @@ export const createMapTileLayer = (
 ): L.TileLayer => {
     const coverage = getRegionTileCoverage(region, source);
     return new SmoothTileLayer(
-        getTileResourceUrl(`${region}/{z}/{x}_{y}${suffix}.webp`, source),
+        mapTileUrl(region, source, `{z}/{x}_{y}${suffix}.webp`),
         {
             tileSize: TILE_SIZE,
             noWrap: true,

@@ -1,7 +1,6 @@
 import fs from 'fs-extra';
 import path from 'node:path';
-
-const TILE_FILE_RE = /^(-?\d+)_(-?\d+)(_[a-z0-9]+)?\.webp$/i;
+import { parseTile } from '../src/data/map/tilePath.js';
 
 const normalizePath = (input) => input.replace(/\\/g, '/');
 
@@ -93,24 +92,15 @@ const collectTileData = (clipFiles) => {
   const regionCoverage = {};
 
   clipFiles.forEach((filePath) => {
-    const parts = filePath.split('/');
-    if (parts.length !== 3) return;
-
-    const [region, zoom, fileName] = parts;
-    if (!/^\d+$/.test(zoom)) return;
-
-    const match = fileName.match(TILE_FILE_RE);
-    if (!match) return;
-
-    const x = Number(match[1]);
-    const y = Number(match[2]);
-    const suffix = match[3] ?? '';
+    const tile = parseTile(filePath);
+    if (!tile) return;
+    const { region, zoom, x, y, layer } = tile;
 
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
 
     const zoomCoverage = (regionCoverage[region] ??= {});
     const layerCoverage = (zoomCoverage[zoom] ??= {});
-    const rowCoverage = (layerCoverage[suffix] ??= {});
+    const rowCoverage = (layerCoverage[layer] ??= {});
     const row = (rowCoverage[String(y)] ??= []);
     row.push(x);
   });

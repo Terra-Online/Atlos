@@ -1,6 +1,6 @@
 import tileCoverageData from '@/data/map/tileCoverage.json';
 import satelliteCoverageData from '@/data/map/satelliteCoverage.json';
-import type { TileSource } from '@/services/assets/resource';
+import { getTileResourceUrl, type TileSource } from '@/services/assets/resource';
 import { getTileLayers } from '@/data/map/tiles';
 
 export { getMaxTileZoom } from '@/data/map/tiles';
@@ -16,9 +16,27 @@ interface TileCoverageData {
     regions: Record<string, Record<string, ZoomTileCoverage>>;
 }
 
+// The minimap receives the satellite toggle, but no separate night imagery
+// preference. Use the standard day tiles for bounds and keep flat URLs valid.
+const satellite = satelliteCoverageData as TileCoverageData;
+const themed = new Set(Object.keys(satellite.regions).filter((region) =>
+    Object.values(satellite.regions[region]).some((layers) => layers.light),
+));
+const satelliteRegions = Object.fromEntries(Object.entries(satellite.regions).map(([region, levels]) => [
+    region,
+    Object.fromEntries(Object.entries(levels).map(([z, layers]) =>
+        [z, layers.light ? { ...layers, '': layers.light } : layers],
+    )),
+]));
+
+export const mapTileUrl = (region: string, source: TileSource, path: string) => {
+    const directory = source === 'satellite' && themed.has(region) ? 'light/' : '';
+    return getTileResourceUrl(`${region}/${directory}${path}`, source);
+};
+
 const coverageData: Record<TileSource, TileCoverageData> = {
     clips: tileCoverageData as TileCoverageData,
-    satellite: satelliteCoverageData as TileCoverageData,
+    satellite: { ...satellite, regions: satelliteRegions },
 };
 
 export const getRegionTileCoverage = (regionId: string, source: TileSource = 'clips'): RegionTileCoverage => {

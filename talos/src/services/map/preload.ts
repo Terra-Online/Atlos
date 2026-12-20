@@ -3,8 +3,7 @@ import { REGION_DICT } from '@/data/map';
 import { TILE_SIZE } from '@/data/map/tiles';
 import useViewState from '@/store/viewState';
 import { useLayerStore, getLayerTileSuffix } from '@/store/layer';
-import { getTileResourceUrl } from '@/services/assets/resource';
-import { getAvailableLayers, getMaxTileZoom, getRegionTileCoverage, hasTileInCoverage, resolveTileSource } from './tileCoverage';
+import { getAvailableLayers, getMaxTileZoom, getRegionTileCoverage, hasTileInCoverage, mapTileUrl, resolveTileSource } from './tileCoverage';
 import type { IMapView } from './types';
 
 /** Warm only a few original-resolution tiles at the expected view center.
@@ -29,7 +28,7 @@ export function preloadMapTiles(regionId: string, view?: IMapView): () => void {
     for (const suffix of suffixes) {
         for (const [dx, dy] of [[0, 0], [neighborX, 0], [0, neighborY], [neighborX, neighborY]]) {
             if (!hasTileInCoverage(coverage, zoom, x + dx, y + dy, suffix)) continue;
-            const url = getTileResourceUrl(`${regionId}/${zoom}/${x + dx}_${y + dy}${suffix}.webp`, source);
+            const url = mapTileUrl(regionId, source, `${zoom}/${x + dx}_${y + dy}${suffix}.webp`);
             const image = document.createElement('img');
             image.decoding = 'async';
             image.fetchPriority = 'low';
