@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { loadEnv } from 'vite';
 import { execFileSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
 import { createRunner, ROOT } from './task-runner.mjs';
 import { hashFiles } from './release-snapshot.mjs';
 import { verifyOutput } from './release-artifact.mjs';
@@ -28,6 +29,11 @@ if (command === 'build') {
     await runner.run('pnpm', ['--filter', '@atlos/world', 'exec', 'vite', 'build', '--outDir', output], { BUILD_TARGET: 'r2' });
     await fs.writeFile(receipt, JSON.stringify({ app: 'world', catalog, delivery, renderer: pin, upstream, source: git('rev-parse', 'HEAD'), files: await hashFiles(output) }, null, 2));
 } else {
+    // A release checkout can be detached. Wrangler would infer "HEAD" as a preview branch.
+    const { values: { branch } } = parseArgs({
+        args: process.argv.slice(3),
+        options: { branch: { type: 'string' } },
+    });
     const saved = JSON.parse(await fs.readFile(receipt, 'utf8'));
     const files = await hashFiles(output);
     if (typeof saved.catalog !== 'string' || new URL(saved.catalog).protocol !== 'https:')
@@ -37,5 +43,7 @@ if (command === 'build') {
         throw new Error('World CDN receipt changed; rebuild the frontend');
     if (saved.app !== 'world' || saved.renderer !== pin || JSON.stringify(saved.files) !== JSON.stringify(files))
         throw new Error('World artifact changed or renderer pin differs; rebuild before deploying');
-    await runner.run('pnpm', ['exec', 'wrangler', 'pages', 'deploy', output, '--project-name', 'oem-world'], {}, path.join(ROOT, 'apps/world'));
+    const args = ['exec', 'wrangler', 'pages', 'deploy', output, '--project-name', 'oem-world'];
+    if (branch) args.push('--branch', branch);
+    await runner.run('pnpm', args, {}, path.join(ROOT, 'apps/world'));
 }

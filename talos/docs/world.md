@@ -73,6 +73,9 @@ compatibility code. The upstream noclip checkout remains unmodified.
 `pnpm world:deploy` explicitly uploads the verified World artifact to its own Pages project. It
 checks the artifact hashes and renderer pin first. It never publishes the main site, game data,
 DNS records or custom-domain bindings. Do not run it without release authorization.
+For production from a detached commit in the original checkout, use
+`pnpm world:deploy --branch main` to target the World Pages production branch explicitly.
+Omitting the flag keeps Wrangler's Git branch detection.
 
 For a dedicated host, associate the chosen domain with the World Pages project before setting DNS. See
 [Pages custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/).
