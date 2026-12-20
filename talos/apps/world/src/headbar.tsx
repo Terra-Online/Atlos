@@ -1,30 +1,27 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { Viewer } from '@endfield/noclip-viewer/host';
-import { HeadBar, HeadItem } from '@/component/shared/siteShell/headBar/headBar';
+import {
+    HeadBar,
+    HeadItem,
+} from '@/component/shared/siteShell/headBar/headBar';
 import LanguageIcon from '@/assets/logos/i18n.svg?react';
 import ConfigIcon from '@/assets/images/UI/config.svg?react';
 import { useTranslateUI } from '@/locale';
 
 const Language = lazy(() => import('@/component/shared/language/language'));
-const Graphics = lazy(() => import('./graphics-modal'));
-
-type Dialog = 'language' | 'graphics';
+const Graphics = lazy(() => import('./graphics-panel'));
 
 export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
     const t = useTranslateUI();
-    const [dialog, setDialog] = useState<Dialog>();
-    const [open, setOpen] = useState(false);
-    const show = (next: Dialog) => {
-        setDialog(next);
-        setOpen(true);
-    };
-    const close = () => setOpen(false);
+    // Defer each import until first use. Keep the panel's scroll position on close.
+    const [language, setLanguage] = useState<boolean>();
+    const [graphics, setGraphics] = useState<boolean>();
 
     useEffect(() => {
-        if (!open) return;
+        if (!language) return;
         viewer.controls.setInputEnabled(false);
         return () => viewer.controls.setInputEnabled(true);
-    }, [open, viewer]);
+    }, [language, viewer]);
 
     // The viewer and the initial locale load in parallel.
     const title = t('world.graphics.title');
@@ -42,22 +39,28 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
                     icon={LanguageIcon}
                     tooltip={t('headbar.language')}
                     guideKey='language'
-                    onClick={() => show('language')}
+                    onClick={() => setLanguage(true)}
                 />
                 <HeadItem
                     icon={ConfigIcon}
                     iconScale={0.84}
                     tooltip={title}
                     guideKey='graphics'
-                    onClick={() => show('graphics')}
+                    active={graphics}
+                    onClick={() => setGraphics((open) => !open)}
                 />
             </HeadBar>
             <Suspense fallback={null}>
-                {dialog === 'language' && (
-                    <Language open={open} onClose={close} />
+                {language !== undefined && (
+                    <Language
+                        open={language}
+                        onClose={() => setLanguage(false)}
+                    />
                 )}
-                {dialog === 'graphics' && (
-                    <Graphics viewer={viewer} open={open} onClose={close} />
+            </Suspense>
+            <Suspense fallback={null}>
+                {graphics !== undefined && (
+                    <Graphics viewer={viewer} open={graphics} />
                 )}
             </Suspense>
         </div>

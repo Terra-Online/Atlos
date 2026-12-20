@@ -137,7 +137,8 @@
         transform: scale(var(--headbar-icon-scale));
     }
 
-    &:hover {
+    &:hover,
+    .headbarItem.active & {
         filter: drop-shadow(0 0 1.75px rgba(0, 0, 0, 0.6));
 
         svg {

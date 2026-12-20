@@ -126,10 +126,12 @@ this sidecar continue supporting manual navigation.
 
 ## Camera and inspection panels
 
-The two World toolbar actions use the main site's language picker and a large graphics
-dialog. The preset selector and switches share the site settings controls. Changing a
-slider applies its discrete step immediately. A custom mix deselects the presets.
-During a dialog, flight input is released and suspended, including the touch stick.
+The toolbar uses the main site's language picker and a graphics panel in the right
+dock. The graphics button stays highlighted while the panel is open. Select it again
+to slide the panel away. The panel retains its scroll position and applies changes
+immediately. Changing individual settings can put the preset selector in custom mode.
+Flight stays available outside the panel. The language dialog suspends flight input,
+including the touch stick, until closed.
 The public viewer keeps completed progression and open traversal on point and region
 changes. Graphics preferences never override a quest or a facility.
 

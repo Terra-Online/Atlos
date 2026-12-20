@@ -392,3 +392,77 @@ $section:
         }
     }
 }
+
+// The toolbar owns this dock. Keep the header in place while its controls scroll.
+.viewer-app.hosted-viewer .dock.right.world-graphics {
+    --graphics-top: calc(max(1rem, env(safe-area-inset-top, 0px)) + 84px);
+    --graphics-right: max(1rem, env(safe-area-inset-right, 0px));
+
+    top: var(--graphics-top);
+    right: var(--graphics-right);
+    // Keep the region switcher clear of the leftmost checkbox on narrow displays.
+    width: min(344px, calc(100% - 72px - var(--graphics-right)));
+    max-height: calc(100% - var(--graphics-top) - 94px);
+    padding: 0;
+    overflow: visible;
+    transform: translateX(0);
+    transition: transform 300ms $standard-curve;
+
+    &[inert] {
+        transform: translateX(calc(100% + var(--graphics-right) + 48px));
+        visibility: hidden;
+        transition: transform 300ms $standard-curve, visibility 0s 300ms;
+    }
+
+    @starting-style {
+        transform: translateX(calc(100% + var(--graphics-right) + 48px));
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        &, &[inert] {
+            transition: none;
+        }
+    }
+
+    @media (max-height: 540px) and (pointer: coarse) {
+        max-height: calc(100% - var(--graphics-top) - 64px);
+    }
+
+    .world-panel {
+        min-height: 0;
+        flex-shrink: 1;
+    }
+
+    .world-panel-header {
+        flex-shrink: 0;
+    }
+
+    .world-panel-actions {
+        max-width: 54%;
+    }
+
+    .panel-body {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: thin;
+        padding-block: 6px;
+    }
+
+    fieldset {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px;
+        padding-block: 6px;
+        overflow-wrap: anywhere;
+    }
+
+    .slider {
+        grid-column: 1 / -1;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(52px, auto);
+        padding-block: 5px;
+
+        > label {
+            grid-column: auto;
+        }
+    }
+}
