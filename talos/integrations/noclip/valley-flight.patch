@@ -33,32 +33,41 @@ index 1b339fd6..eccf4bd0 100644
  		this.width = width;
  		this.height = height;
 diff --git a/apps/noclip/viewer/src/render/core/settings.test.ts b/apps/noclip/viewer/src/render/core/settings.test.ts
-index ae302686..68a2918e 100644
+index ae302686..ce007e86 100644
 --- a/apps/noclip/viewer/src/render/core/settings.test.ts
 +++ b/apps/noclip/viewer/src/render/core/settings.test.ts
-@@ -22,2 +22,17 @@ test('lighting ignores a single hitch, preserves fast motion and returns to full
+@@ -22,2 +22,21 @@ test('lighting ignores a single hitch, preserves fast motion and returns to full
  	assert.equal(lighting.update(true, (time += 500)), 0);
  });
 +
 +test('the movement budget needs sustained pressure and expires even without another input', () => {
 +	const lighting = new MotionLighting();
++	const hub = { id: 'map01_lv001', instances: 240_000 };
++	const pass = { id: 'map01_lv002', instances: 36_000 };
++	const quarry = { id: 'map01_lv003', instances: 24_000 };
 +	for (let t = 0; t < 200; t += 25) lighting.update(true, t);
-+	assert.equal(lighting.valleyPixels(175, 240_000), undefined);
++	assert.equal(lighting.valleyPixels(175, hub), undefined);
 +	lighting.update(true, 200);
-+	const open = lighting.valleyPixels(200, 24_000);
-+	const dense = lighting.valleyPixels(200, 240_000);
++	const open = lighting.valleyPixels(200, quarry);
++	const dense = lighting.valleyPixels(200, hub);
 +	assert.ok(open && dense && dense < open);
 +	assert.equal(lighting.update(false, 240), 0);
-+	assert.equal(lighting.valleyPixels(650, 24_000), dense);
-+	assert.equal(lighting.valleyPixels(1000, 24_000), undefined);
++	assert.equal(lighting.valleyPixels(650, quarry), dense);
++	assert.equal(lighting.valleyPixels(1000, quarry), undefined);
 +	for (let t = 1100; t <= 1300; t += 25) lighting.update(true, t);
-+	assert.equal(lighting.valleyPixels(1300, 24_000), open);
++	assert.equal(lighting.valleyPixels(1300, quarry), open);
++	assert.equal(lighting.valleyPixels(1300, pass), dense);
 +});
 diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
-index 92dbcd30..bf11e80c 100644
+index 92dbcd30..38d3c9c7 100644
 --- a/apps/noclip/viewer/src/render/core/settings.ts
 +++ b/apps/noclip/viewer/src/render/core/settings.ts
-@@ -34,8 +34,19 @@ export class MotionLighting {
+@@ -1,2 +1,4 @@
++import type { LevelInfo } from '@endfield/noclip-format/manifest';
++
+ /**
+  * what the viewer shows instead of the lit image, in the order of their `Frame.flags.y` codes: material
+@@ -34,8 +36,22 @@ export class MotionLighting {
  	#step: 0 | 1 | 2 = 0;
  	#last = -Infinity;
 +	#holdUntil = -Infinity;
@@ -67,9 +76,12 @@ index 92dbcd30..bf11e80c 100644
  	#duration = 0;
  
 +	/** Give sparse Valley sectors a sharper motion image. Once reduced, don't oscillate on a cell edge. */
-+	valleyPixels(nowMs: number, instances: number): number | undefined {
++	valleyPixels(nowMs: number, level: Pick<LevelInfo, 'id' | 'instances'> | null): number | undefined {
 +		if (nowMs >= this.#holdUntil) return undefined;
-+		const budget = instances > 180_000 ? 1_600_000 : instances > 50_000 ? 2_200_000 : 3_000_000;
++		const instances = level?.instances ?? 0;
++		// Valley Pass looks into the Hub before the camera crosses its cell boundary.
++		const dense = level?.id === 'map01_lv002' || instances > 180_000;
++		const budget = dense ? 1_600_000 : instances > 50_000 ? 2_200_000 : 3_000_000;
 +		this.#pixels = Math.min(budget, this.#pixels);
 +		return this.#pixels;
 +	}
@@ -78,7 +90,7 @@ index 92dbcd30..bf11e80c 100644
 +		if (nowMs >= this.#holdUntil) this.#pixels = Infinity;
  		if (!moving) return 0;
  		const elapsed = nowMs - this.#last;
-@@ -54,4 +65,6 @@ export class MotionLighting {
+@@ -54,4 +70,6 @@ export class MotionLighting {
  			}
  		}
 +		// A turn between two strokes can last longer than the light grid's reset window.
@@ -221,7 +233,7 @@ index 33a45304..c4e0f5ee 100644
  				textureBias: options.textureBias + this.textureReduction.levels,
  				unsupportedMaterials: options.unsupportedMaterials,
 diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
-index 3fd88077..6eb45585 100644
+index 3fd88077..8f7071c5 100644
 --- a/apps/noclip/viewer/src/viewer/viewer.ts
 +++ b/apps/noclip/viewer/src/viewer/viewer.ts
 @@ -1083,5 +1083,12 @@ export class Viewer {
@@ -234,7 +246,7 @@ index 3fd88077..6eb45585 100644
 +		const lightStep = this.#motionLighting.update(moved && (nativeAA || valley), time);
 +		// Keep the user's scale as a ceiling. TAA reconstructs the native output and
 +		// still views automatically return to the chosen raster and detail distance.
-+		const pixels = valley ? this.#motionLighting.valleyPixels(time, this.#level?.instances ?? 0) : undefined;
++		const pixels = valley ? this.#motionLighting.valleyPixels(time, this.#level) : undefined;
 +		const resized = renderer.targets.update(pixels);
  		this.#blendEnvironment({ force: this.#followCameraLevel(), dt });
  		this.#times.span('controls');

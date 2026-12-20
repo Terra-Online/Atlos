@@ -147,8 +147,9 @@ budgets. Leave `VITE_WORLD_FILTERS_URL` empty to disable the optional filter cat
 
 In Valley IV with temporal AA, sustained slow frames can also reduce the scene raster,
 foliage and distant detail during movement. The selected render scale is an upper bound.
-The motion budget depends on the active level's instance count and can only decrease
-within one flight. After a short pause the renderer restores the chosen resolution and
+The motion budget follows the active level's instance count. Valley Pass shares the
+Hub's tighter limit because the approach can show both areas. Within a flight the
+budget can only decrease. After a short pause the renderer restores the chosen resolution and
 detail. Photography with depth of field bypasses this adjustment. Fast flybys defer
 high-resolution material requests until the view settles. Include post-flight traffic
 when comparing builds.
