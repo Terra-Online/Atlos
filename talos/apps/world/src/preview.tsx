@@ -428,7 +428,7 @@ export const Preview = ({
                             ? pointPath(goal.id, url.pathname)
                             : worldRoot(url.pathname);
                         const singleArea =
-                            Object.keys(catalog.files).length === 1;
+                            (scenes.subregions?.length ?? Object.keys(catalog.files).length) === 1;
                         url.search =
                             goal || singleArea
                                 ? ''
@@ -654,6 +654,7 @@ export const Preview = ({
             {area && (
                 <Regions
                     {...area}
+                    available={scenes.subregions}
                     preparing={loading ? area.region : null}
                     onSelect={(region, subregion) =>
                         navigate.current({

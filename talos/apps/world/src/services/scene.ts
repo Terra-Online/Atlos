@@ -58,8 +58,20 @@ function currentAsset<T>() {
     };
 }
 
-/** One immutable release per World window. Only retain the current core. */
-export function createScenes(launch: Launch) {
+/** The build verifies every catalog. The default one owns points absent from the lookup. */
+interface Edition {
+    catalog: string;
+    subregions: string[];
+    points: string[];
+}
+
+export function createScenes(launch: Launch, editions: Edition[] = []) {
+    const subregions = new Map<string, string>();
+    const points = new Map<string, string>();
+    for (const edition of editions) {
+        for (const region of edition.subregions) subregions.set(region, edition.catalog);
+        for (const id of edition.points) points.set(id, edition.catalog);
+    }
     const initial: SceneRequest = launch.point
         ? { point: launch.point }
         : { region: launch.region, subregion: launch.subregion };
@@ -69,15 +81,25 @@ export function createScenes(launch: Launch) {
     const core = currentAsset<PackageSource>();
     const companions = new Map<string, Companion>();
     let revision = 0;
+    let active = launch.catalog;
     let delivery: ReturnType<typeof createDelivery> = null;
     const resource = (file: string) =>
-        delivery?.metadata(file) ?? new URL(file, launch.catalog);
+        delivery?.metadata(file) ?? new URL(file, active);
+
+    const clear = () => {
+        core.clear();
+        index.clear();
+        navigation.clear();
+        partitionFile.clear();
+        companions.clear();
+        delivery = null;
+    };
 
     const getCatalog = async (signal: AbortSignal) => {
-        const value = await read(new URL(launch.catalog), signal);
+        const value = await read(new URL(active), signal);
         if (!isCatalog(value)) throw new Error('OEM release mismatch');
         signal.throwIfAborted();
-        delivery = createDelivery(value, launch.catalog, signal);
+        delivery = createDelivery(value, active, signal);
         return value;
     };
 
@@ -111,7 +133,7 @@ export function createScenes(launch: Launch) {
             const source =
                 delivery?.source(pack) ??
                 httpSource(
-                    new URL(pack.path, launch.catalog).href,
+                    new URL(pack.path, active).href,
                     (input, init, range) =>
                         transport.fetch('scene', input, init, range?.content),
                     pack,
@@ -120,7 +142,17 @@ export function createScenes(launch: Launch) {
         });
 
     const select = async (request: SceneRequest, id: number) => {
-        const catalog = await index.get(launch.catalog, getCatalog);
+        const url = ('point' in request
+            ? points.get(request.point)
+            : subregions.get('stream' in request ? request.stream.route.subregion : request.subregion)
+        ) ?? launch.catalog;
+        if (url !== active) {
+            // Different editions reuse names such as navigation.json. Cancel
+            // old work before it can install a companion from another release.
+            clear();
+            active = url;
+        }
+        const catalog = await index.get(active, getCatalog);
         if (id !== revision) return null;
         // A scoped launch has no Valley overview. Only a bare URL may fall
         // back to the sole partition; never silently redirect a shared token.
@@ -202,6 +234,7 @@ export function createScenes(launch: Launch) {
 
     return {
         initial,
+        subregions: subregions.size ? [...subregions.keys()] : undefined,
         start(request: SceneRequest) {
             const id = ++revision;
             const ready = select(request, id);
@@ -218,11 +251,7 @@ export function createScenes(launch: Launch) {
             queueMicrotask(() => {
                 if (id !== revision) return;
                 revision++;
-                core.clear();
-                index.clear();
-                navigation.clear();
-                partitionFile.clear();
-                companions.clear();
+                clear();
             });
         },
     };

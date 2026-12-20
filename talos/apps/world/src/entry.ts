@@ -3,6 +3,8 @@ import { readLaunch } from './route';
 import { createScenes } from './services/scene';
 import { transport } from './services/transport';
 
+declare const __WORLD_EDITIONS__: Parameters<typeof createScenes>[1];
+
 // World has its own Vite root. Bundle the shared map icon for both dev and preview.
 const icon = document.createElement('link');
 icon.rel = 'icon';
@@ -19,7 +21,7 @@ async function boot() {
         url,
         import.meta.env.VITE_WORLD_CATALOG_URL as string | undefined,
     );
-    const scenes = createScenes(launch);
+    const scenes = createScenes(launch, __WORLD_EDITIONS__);
     if ('gpu' in navigator) scenes.start(scenes.initial);
     try {
         const { mount } = await import('./main');

@@ -341,6 +341,16 @@ delivery records for verification. Without `--mount`, previous
 Preserve the other origins when extending CORS and scope uploads and
 retention to World alone.
 
+To serve multiple named editions, point `VITE_WORLD_CATALOG_URL` and
+`WORLD_DELIVERY_DIRECTORY` at the primary edition. Set
+`WORLD_ADDITIONAL_DELIVERIES` to a JSON array of local delivery directories
+for both build and deploy. For example, with Valley IV as the primary edition,
+pass `["/absolute/path/to/dijiang-v2"]`. Each catalog lives under the same
+World prefix. Builds check the game build and reject overlapping subregions
+or point IDs. Only secondary point IDs and the regional mapping are bundled.
+Point links open the owning catalog directly. Switching catalogs releases the
+old core and companions even when the filenames match.
+
 The Dijiang and Valley IV profiles preserve every sampled BC7 wave mip. They drop the
 second wave array layer only when all wave configurations use layer zero
 and the source pieces have no aliases. The Dijiang viewer uses the existing depth

@@ -7,7 +7,7 @@ import { createRunner, ROOT } from './task-runner.mjs';
 import { hashFiles } from './release-snapshot.mjs';
 import { verifyOutput } from './release-artifact.mjs';
 import { prepare } from './noclip.mjs';
-import { verifyDelivery } from './world-cdn.mjs';
+import { verifyEditions } from './world-cdn.mjs';
 import { syncFonts } from './fonts/catalog.mjs';
 
 const command = process.argv[2];
@@ -18,15 +18,20 @@ const { identity: pin, upstream } = await prepare();
 const runner = createRunner();
 // Pages uploads the entire output directory. Keep build provenance outside it.
 const receipt = path.join(ROOT, 'dist/.world-build.json');
+const verify = (url) => verifyEditions(url, process.env.WORLD_DELIVERY_DIRECTORY,
+    JSON.parse(process.env.WORLD_ADDITIONAL_DELIVERIES || '[]'));
 if (command === 'build') {
     await verifyOutput(ROOT, output);
     const catalog = process.env.VITE_WORLD_CATALOG_URL || loadEnv('production', ROOT, 'VITE_').VITE_WORLD_CATALOG_URL;
     if (!catalog) throw new Error('Set VITE_WORLD_CATALOG_URL before building World');
-    const delivery = await verifyDelivery(catalog, process.env.WORLD_DELIVERY_DIRECTORY);
+    const { delivery, editions } = await verify(catalog);
     // Standalone World builds bypass the main site's preparation pipeline.
     if (process.env.ATLOS_SOURCE_ONLY !== '1') await syncFonts({ verifyOnBuild: true });
     await fs.rm(receipt, { force: true });
-    await runner.run('pnpm', ['--filter', '@atlos/world', 'exec', 'vite', 'build', '--outDir', output], { BUILD_TARGET: 'r2' });
+    await runner.run('pnpm', ['--filter', '@atlos/world', 'exec', 'vite', 'build', '--outDir', output], {
+        BUILD_TARGET: 'r2',
+        WORLD_EDITIONS: JSON.stringify(editions),
+    });
     await fs.writeFile(receipt, JSON.stringify({ app: 'world', catalog, delivery, renderer: pin, upstream, source: git('rev-parse', 'HEAD'), files: await hashFiles(output) }, null, 2));
 } else {
     // A release checkout can be detached. Wrangler would infer "HEAD" as a preview branch.
@@ -38,7 +43,7 @@ if (command === 'build') {
     const files = await hashFiles(output);
     if (typeof saved.catalog !== 'string' || new URL(saved.catalog).protocol !== 'https:')
         throw new Error('Local data artifacts cannot be deployed; build with the production HTTPS catalog');
-    const delivery = await verifyDelivery(saved.catalog, process.env.WORLD_DELIVERY_DIRECTORY);
+    const { delivery } = await verify(saved.catalog);
     if (JSON.stringify(saved.delivery) !== JSON.stringify(delivery))
         throw new Error('World CDN receipt changed; rebuild the frontend');
     if (saved.app !== 'world' || saved.renderer !== pin || JSON.stringify(saved.files) !== JSON.stringify(files))

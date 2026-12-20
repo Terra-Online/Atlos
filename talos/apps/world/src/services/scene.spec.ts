@@ -94,6 +94,40 @@ it('opens the only shipped region from home without redirecting unknown deep lin
     ).rejects.toThrow('not in this OEM release');
 });
 
+it('isolates regional catalogs even when companions share file names and switches back by point', async () => {
+    const url = 'https://data.test/ship/v2/index.json';
+    const other = {
+        ...catalog,
+        release: 'ship',
+        files: { DJ_1: 'points.json' },
+        pointIndex: { '3': 'DJ_1' },
+        pointScenes: { '3': 'map02' },
+    };
+    const target = { ...companion.points[1], id: '3', region: 'Dijiang', subregion: 'DJ_1' };
+    const reads: string[] = [];
+    vi.stubGlobal('fetch', (input: string) => {
+        reads.push(input);
+        if (input === url) return Response.json(other);
+        if (input === launch.catalog) return Response.json(catalog);
+        if (input.endsWith('/ship/v2/points.json'))
+            return Response.json({ ...companion, release: 'ship', points: [target] });
+        if (input.endsWith('/points.json')) return Response.json(companion);
+        return new Response('data');
+    });
+    const scenes = createScenes({ ...launch, point: '3' }, [
+        { catalog: launch.catalog, subregions: ['VL_1'], points: [] },
+        { catalog: url, subregions: ['DJ_1'], points: ['3'] },
+    ]);
+    expect(scenes.subregions).toEqual(['VL_1', 'DJ_1']);
+    expect((await scenes.start(scenes.initial).ready)?.target.id).toBe('3');
+    expect(reads).not.toContain(launch.catalog);
+    expect((await scenes.start({ point: '1' }).ready)?.target.id).toBe('1');
+    const visit = scenes.start({ region: 'Dijiang', subregion: 'DJ_1' });
+    expect((await visit.ready)?.target.id).toBe('3');
+    await expect(scenes.start({ region: 'Valley_4', subregion: 'VL_2' }).ready)
+        .rejects.toThrow('not in this OEM release');
+});
+
 it('loads the core before the companion arrives and reuses it for the opener and viewer', async () => {
     const pending = Promise.withResolvers<Response>();
     const requests: string[] = [];

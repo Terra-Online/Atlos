@@ -648,6 +648,50 @@ export async function verifyDelivery(url, directory) {
     };
 }
 
+// Keep each regional mount immutable. Only the secondary point IDs are needed
+// in Pages to choose a catalog before making any scene requests.
+export async function verifyEditions(url, primary, extra = []) {
+    if (!Array.isArray(extra) || !extra.every((dir) => typeof dir === 'string' && dir))
+        throw new Error('WORLD_ADDITIONAL_DELIVERIES must be a JSON array of delivery directories');
+    const delivery = await verifyDelivery(url, primary);
+    if (!extra.length) return { delivery, editions: [] };
+    if (!delivery?.mount) throw new Error('Multiple editions require named regional deliveries');
+
+    const editions = [];
+    const additional = [];
+    const partitions = new Set();
+    const points = new Set();
+    for (const directory of [primary, ...extra]) {
+        const { mount } = JSON.parse(await readFile(join(directory, 'receipt.json'), 'utf8'));
+        const file = regionCatalog(mount);
+        const catalog = new URL('../../' + file, url).href;
+        const first = editions.length === 0;
+        const verified = first ? delivery : await verifyDelivery(catalog, directory);
+        if (verified.source.buildGuid !== delivery.source.buildGuid ||
+            verified.source.contentHash !== delivery.source.contentHash)
+            throw new Error('Regional catalogs use different game builds');
+        const encoded = await readFile(join(directory, 'public', file));
+        if (sha(encoded) !== verified.catalogSha256)
+            throw new Error('Regional catalog changed during verification');
+        const data = JSON.parse(brotliDecompressSync(encoded));
+        const subregions = Object.keys(data.files);
+        const ids = Object.keys(data.pointIndex);
+        if (!ids.length || !subregions.length) throw new Error('Empty regional release');
+        for (const key of subregions) {
+            if (partitions.has(key)) throw new Error('Duplicate subregion: ' + key);
+            partitions.add(key);
+        }
+        for (const id of ids) {
+            if (points.has(id) || !Object.hasOwn(data.files, data.pointIndex[id]))
+                throw new Error('Ambiguous regional point: ' + id);
+            points.add(id);
+        }
+        editions.push({ catalog, subregions, points: first ? [] : ids });
+        if (!first) additional.push(verified);
+    }
+    return { delivery: { ...delivery, additional }, editions };
+}
+
 if (
     process.argv[1] &&
     resolve(process.argv[1]) === fileURLToPath(import.meta.url)

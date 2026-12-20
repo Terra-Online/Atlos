@@ -151,13 +151,15 @@ const SubregionSwitch: React.FC<SubregionSwitchProps> = ({
 };
 
 /** Shared OEM region controls; embedding hosts own selection and loading. */
-export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpen, preparing, onSelect, onPreload }: {
+export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpen, preparing, onSelect, onPreload, available }: {
     currentRegionKey: string;
     currentSubregionKey: string | null;
     isSidebarOpen: boolean;
     preparing: string | null;
     onSelect: (region: string, subregion?: string) => void;
     onPreload?: (region: string) => void;
+    /** Published subregions for hosts serving a partial map. */
+    available?: readonly string[];
 }) => {
     const tGame = useTranslateGame();
     const { isMobile } = useDevice();
@@ -168,10 +170,16 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
         onSelect(key, subregion);
     };
     const openRegionKey = menu.activeKey ?? (forceRegionSubOpen ? currentRegionKey : null);
-    const regionIndex = useMemo(
-        () => Object.keys(REGION_DICT).indexOf(currentRegionKey),
-        [currentRegionKey],
+    const regions = useMemo(
+        () => Object.entries(REGION_DICT).flatMap(([key, region]) => {
+            const subregions = available
+                ? region.subregions.filter((id) => available.includes(id))
+                : region.subregions;
+            return subregions.length ? [{ key, subregions }] : [];
+        }),
+        [available],
     );
+    const regionIndex = regions.findIndex(({ key }) => key === currentRegionKey);
     return (
         <div
             ref={menu.ref}
@@ -186,12 +194,12 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
                 className={styles.indicator}
                 style={getContainerStyle(regionIndex, true, isMobile)}
             ></div>
-            {Object.entries(REGION_DICT).map(([key, region]) => {
+            {regions.map(({ key, subregions }) => {
                 const Icon: React.FC = REGION_ICON_DICT[key];
                 const regionCode = REGION_I18N_CODE[key] ?? key;
                 const regionName = tGame(`region.${regionCode}.main`) || key;
                 const subRegionIndex = currentSubregionKey
-                    ? region.subregions.indexOf(currentSubregionKey)
+                    ? subregions.indexOf(currentSubregionKey)
                     : -1;
                 return (
                     <PopoverTooltip
@@ -216,16 +224,16 @@ export const RegionMenu = ({ currentRegionKey, currentSubregionKey, isSidebarOpe
                                 onPointerEnter={() => onPreload?.(key)}
                                 onFocus={() => onPreload?.(key)}
                                 onPointerDown={() => onPreload?.(key)}
-                                onClick={() => selectRegion(key)}
+                                onClick={() => selectRegion(key, available ? subregions[0] : undefined)}
                             >
                                 <div className={styles.icon}><Icon /></div>
                             </IconButton>
-                            {region.subregions.length > 1 && (
+                            {subregions.length > 1 && (
                                 <SubregionSwitch
                                     open={openRegionKey === key}
                                     selectedIndex={subRegionIndex}
                                     isMobile={isMobile}
-                                    items={region.subregions.map((subregion) => {
+                                    items={subregions.map((subregion) => {
                                         const subKey = SUBREGION_DICT[subregion]?.name;
                                         const fullName = subKey ? tGame(`region.${regionCode}.sub.${subKey}.name`) : subregion;
                                         const shortName = (() => {

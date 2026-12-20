@@ -86,6 +86,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
             dedupe: ['react', 'react-dom'],
         },
         define: {
+            __WORLD_EDITIONS__: env.WORLD_EDITIONS || '[]',
             __ASSETS_HOST: JSON.stringify(assetsHost),
             ...(building && env.ATLOS_MAP_REVISIONS && {
                 __TILE_VERSIONS__: tileVersions(env.ATLOS_MAP_REVISIONS),

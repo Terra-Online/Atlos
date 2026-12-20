@@ -14,6 +14,7 @@ import {
     partition,
     rangeParts,
     verifyDelivery,
+    verifyEditions,
 } from './world-cdn.mjs';
 
 const MiB = 1024 ** 2;
@@ -41,6 +42,8 @@ test('named editions isolate a region and validate its catalog, layout and metad
             release,
             source,
             packages: { ship: { path: 'packages/ship/' } },
+            files: { DJ_1: 'points/DJ_1.json' },
+            pointIndex: { '3': 'DJ_1' },
             navigation: 'navigation.json',
             delivery: {
                 version: 3,
@@ -77,6 +80,7 @@ test('named editions isolate a region and validate its catalog, layout and metad
         archives: { [digest]: { file: 'payload', ...archive } },
     });
     assert.equal((await verifyDelivery(url, dir)).release, release);
+    await assert.rejects(verifyEditions(url, dir, [dir]), /Duplicate subregion/);
     await assert.rejects(
         verifyDelivery(url.replace('/v1/', '/v2/'), dir),
         /disagree/,
