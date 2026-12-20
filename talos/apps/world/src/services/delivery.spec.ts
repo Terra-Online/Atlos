@@ -194,35 +194,35 @@ it('preserves the logical address when a negotiated range read crosses shards', 
     expect(calls.sort()).toEqual(['0-4.bin', '4-4.bin']);
 });
 
-it('coalesces nearby members inside one Range shard and restores separate results', async () => {
+it('merges adjacent members without downloading a 50 kB hole or changing caller order', async () => {
     vi.stubGlobal('location', new URL('https://world.test/'));
     const size = 256 * 1024;
-    const bytes = new Uint8Array(50_002);
-    bytes.set([97, 98], 0);
-    bytes.set([99, 100], 50_000);
-    const path = 'packages/' + archive;
     const wide = {
-        [path]: { digest, lengths: [size], size },
+        ['packages/' + archive]: { digest, lengths: [size], size },
     };
-    const headers: string[] = [];
+    const headers: RequestInit['headers'][] = [];
     mockFetch((input, init) => {
         if (input === prefix + layout + '.bin') return Response.json(wide);
-        const range =
-            init.headers && 'range' in init.headers
-                ? String((init.headers as Record<string, unknown>).range)
-                : new Headers(init.headers).get('range');
-        expect(range).not.toBeNull();
-        const value = range!;
-        headers.push(value);
-        const [, first, last] = /^bytes=(\d+)-(\d+)$/.exec(value)!;
-        const start = Number(first);
-        const end = Number(last);
-        return new Response(bytes.subarray(start, end + 1), {
-            status: 206,
-            headers: {
-                'Content-Range': `bytes ${start}-${end}/${size}`,
+        headers.push(init.headers);
+        // The CDN may return the two parts in a different order.
+        return new Response(
+            [
+                '--part',
+                `Content-Range: bytes 50000-50001/${size}`,
+                '',
+                'cd',
+                '--part',
+                `Content-Range: bytes 0-17/${size}`,
+                '',
+                'ab..............ef',
+                '--part--',
+                '',
+            ].join('\r\n'),
+            {
+                status: 206,
+                headers: { 'Content-Type': 'multipart/byteranges; boundary=part' },
             },
-        });
+        );
     });
     const selected = {
         ...catalog,
@@ -230,14 +230,17 @@ it('coalesces nearby members inside one Range shard and restores separate result
     };
     const source = createDelivery(selected, catalogUrl, signal())!.source(pack);
     const result = await source.readRanges(archive, [
-        { offset: 0, length: 2, fileSize: size },
         { offset: 50_000, length: 2, fileSize: size },
+        { offset: 16, length: 2, fileSize: size },
+        { offset: 0, length: 2, fileSize: size },
     ]);
+    expect(headers).toEqual([{ range: 'bytes=0-17,50000-50001' }]);
     expect(result.map((part) => Array.from(part))).toEqual([
-        [97, 98],
         [99, 100],
+        [101, 102],
+        [97, 98],
     ]);
-    expect(headers).toEqual(['bytes=0-50001']);
+    expect(result[1].buffer).not.toBe(result[2].buffer);
 });
 
 it.each([

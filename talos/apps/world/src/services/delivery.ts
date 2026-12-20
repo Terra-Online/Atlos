@@ -31,20 +31,21 @@ const isDigest = (value: unknown): value is string =>
 
 // The stream manager already coalesces nearby logical members. Keep a second,
 // physical-shard pass here because one logical read can be split across the
-// 192 MiB CDN objects. A small gap is cheaper than another multipart section,
-// while the span cap prevents a foreground read from pulling a large hole.
-const RANGE_GAP = 64 * 1024;
+// 192 MiB CDN objects. Separate parts share one HTTP request, so only read
+// across small gaps comparable to the multipart headers and alignment.
+const RANGE_GAP = 256;
 const RANGE_SPAN = 2 * 1024 * 1024;
 
 type WirePiece = {
-    index: number;
     target: number;
     at: number;
     range: ByteRange;
 };
 type WireSpan = { range: ByteRange; members: WirePiece[] };
 
-function coalesceWirePieces(pieces: readonly WirePiece[]): WireSpan[] {
+function coalesceWirePieces(pieces: WirePiece[]): WireSpan[] {
+    // The shard owns this list. Preserve caller order through each target index.
+    pieces.sort((a, b) => a.range.offset - b.range.offset);
     const spans: WireSpan[] = [];
     for (const piece of pieces) {
         const previous = spans.at(-1);
@@ -412,8 +413,7 @@ export function createDelivery(
                         'Unbound CDN archive: ' + path,
                     );
                 const { offsets, digest } = archive;
-                type Piece = { index: number; at: number; range: ByteRange };
-                const groups = new Map<number, Piece[]>();
+                const groups = new Map<number, WirePiece[]>();
                 for (const [index, range] of ranges.entries()) {
                     const { offset, length, fileSize } = range;
                     if (
@@ -441,7 +441,7 @@ export function createDelivery(
                         const last = Math.min(end, offset + length);
                         const parts = groups.get(i) ?? [];
                         parts.push({
-                            index,
+                            target: index,
                             at: first - offset,
                             range: {
                                 offset: first - start,
@@ -459,18 +459,12 @@ export function createDelivery(
                 const worker = async () => {
                     while (next < pending.length) {
                         abort?.throwIfAborted();
-                        const [i, members] = pending[next++];
+                        const [i, pieces] = pending[next++];
                         const start = offsets[i],
                             size = offsets[i + 1] - start;
                         const name = archive.folder
                             ? archive.folder + '/' + i + '.bin'
                             : digest + '/' + start + '-' + size + '.bin';
-                        const pieces = members.map((m, index) => ({
-                            index,
-                            target: m.index,
-                            at: m.at,
-                            range: m.range,
-                        }));
                         const spans = wire ? coalesceWirePieces(pieces) : null;
                         const chunks = wire
                             ? await wire.readRanges(
@@ -513,7 +507,7 @@ export function createDelivery(
                                     else
                                         (result[target] ??= new Uint8Array(
                                             ranges[target].length,
-                                        )).set(new Uint8Array(part), piece.at);
+                                        )).set(part, piece.at);
                                 }
                             }
                         } else {
@@ -525,7 +519,7 @@ export function createDelivery(
                                 );
                                 (result[target] ??= new Uint8Array(
                                     ranges[target].length,
-                                )).set(part, members[piece.index].at);
+                                )).set(part, piece.at);
                             }
                         }
                     }

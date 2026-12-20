@@ -277,6 +277,9 @@ type and Brotli encoding, binary shards with identity encoding, and both with
 their exact lengths. Apply the plan's immutable cache policy only to successful
 responses. Allow GET, HEAD and Range preflight from the intended origins.
 Expose Content-Range, Content-Length, Content-Encoding, ETag and CF-Cache-Status.
+Adjacent reads can include short alignment gaps. More distant reads within
+one shard share a multipart request without transferring the intervening bytes.
+Compare requested ranges and transferred bytes as well as HTTP request counts.
 Verify single and multipart 206 responses or bounded single-range fallback,
 then check actual edge hits and origin bytes separately from the local fixture.
 

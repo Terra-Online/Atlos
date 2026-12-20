@@ -1,7 +1,7 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { REGION_DICT } from '@/data/map';
-import { findMarkerById, MARKER_TYPE_DICT } from '@/data/marker';
+import { findMarkerById, loadSubregionMarkers, MARKER_TYPE_DICT } from '@/data/marker';
 import { createMapTileLayer } from '@/services/map/core/tileLayer';
 import { resolveTileSource } from '@/services/map/tileCoverage';
 import type { TileSource } from '@/services/assets/resource';
@@ -173,7 +173,13 @@ export function createMinimap(element: HTMLElement) {
             disposeArtwork?.();
             disposeArtwork = null;
             target = null;
-            void findMarkerById(goal.id)
+            // The companion already identifies the shard. Only moved or
+            // missing markers need the full map's point-to-shard lookup.
+            void loadSubregionMarkers(goal.subregion)
+                .then((markers) =>
+                    markers.find((marker) => marker.id === goal.id) ??
+                    findMarkerById(goal.id),
+                )
                 .then((marker) => {
                     // A newer target or page teardown may arrive while its data loads.
                     if (targetPoint !== goal || !marker) return;
