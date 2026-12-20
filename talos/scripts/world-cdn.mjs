@@ -184,7 +184,7 @@ export async function materialize(input, output, plan) {
     }
 }
 
-async function localFile(root, file) {
+export async function localFile(root, file) {
     if (!/^[\w./-]+$/.test(file) || file.startsWith('/') || file.includes('..'))
         throw new Error('Unsafe release path');
     const path = await realpath(join(root, file));

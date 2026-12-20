@@ -344,11 +344,23 @@ node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" \
 ```
 
 Wuling includes three independent scenes. Two share point partitions with
-the outdoor package. Stage the four packages together to keep one routing
-entry per subregion and let identical archive members share storage.
+the outdoor package. Refresh a verified v7 preview against the current map
+before staging. Run from `talos` on the same volume as the preview. The
+script hard-links complete scene archives, applies local position overrides
+and refreshes the cameras of moved, missing or obstructed points. Set
+`WULING_PREVIEW` to the directory printed after the release check.
+
+The seven manual Wuling bosses use IDs 68000000001 through 68000000007.
+They identify locations. The preview does not assert that an encounter is
+running. The original Ruan Yi map link resolves to 68000000001. Its former
+ID 23300000261 is a bamboo raft in the client and contributes no boss state.
+
+Stage the four packages together to keep one routing entry per subregion
+and let identical archive members share storage.
 
 ```sh
-node scripts/world-cdn.mjs "$DATA/releases/$PREVIEW_ID" \
+node scripts/world-wuling.mjs "$DATA/releases/$PREVIEW_ID" "$LOCAL/wuling-previews"
+node scripts/world-cdn.mjs "$WULING_PREVIEW" \
   --scene map02,indie_dg005,indie_dg007,indie_dg016 \
   --mount Wuling/v1 --flatten-layers --materialize --out "$LOCAL/wuling-v1"
 ```
