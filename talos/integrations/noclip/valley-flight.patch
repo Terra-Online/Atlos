@@ -88,7 +88,7 @@ index 4a78028b..0feaa8f4 100644
  			outRow++;
  		}
 +		if (individual) {
-+			// Hub grass records the mean scaled renderer size for a cluster. Its
++			// Valley grass records the mean scaled renderer size for a cluster. Its
 +			// quantization box can span a whole field and is not an individual LOD.
 +			const size = totalScale > 0 ? (cluster.rendererHalfSize * cluster.instanceCount) / totalScale : 0;
 +			for (let i = start; i < outRow; i++) {
@@ -257,7 +257,7 @@ index 92dbcd30..c6eda9fa 100644
 +
  /**
   * what the viewer shows instead of the lit image, in the order of their `Frame.flags.y` codes: material
-@@ -34,8 +36,34 @@ export class MotionLighting {
+@@ -34,8 +36,37 @@ export class MotionLighting {
  	#step: 0 | 1 | 2 = 0;
  	#last = -Infinity;
 +	#holdUntil = -Infinity;
@@ -280,7 +280,10 @@ index 92dbcd30..c6eda9fa 100644
 +		if (level?.id === 'map01_lv001' && this.#step === 2) this.#hubPressure = true;
 +		// Valley Pass looks into the Hub before the camera crosses its cell boundary.
 +		const dense = level?.id === 'map01_lv002' || instances > 180_000;
-+		const budget = dense ? 3_350_000 : instances > 50_000 ? 3_900_000 : 4_500_000;
++		// The plateau and research park carry over 100K instances each. The
++		// mines need more shading headroom than the much sparser quarry.
++		const heavy = instances > 100_000 || (instances > 50_000 && this.#step === 2);
++		const budget = dense ? 3_350_000 : heavy ? 3_550_000 : instances > 50_000 ? 3_900_000 : 4_500_000;
 +		this.#pixels = Math.min(budget, this.#pixels);
 +		return this.#pixels;
 +	}
@@ -292,7 +295,7 @@ index 92dbcd30..c6eda9fa 100644
 +		}
  		if (!moving) return 0;
  		const elapsed = nowMs - this.#last;
-@@ -54,4 +82,6 @@ export class MotionLighting {
+@@ -54,4 +85,6 @@ export class MotionLighting {
  			}
  		}
 +		// A turn between two strokes can last longer than the light grid's reset window.
@@ -389,18 +392,44 @@ diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/vi
 index a2bc066e..7ddbb79b 100644
 --- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
 +++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
-@@ -94,4 +94,6 @@ export interface MeshView {
- 	/** progressive grass foliage density multiplier in [0, 1]; defaults to 1 */
- 	foliageDensity?: number;
-+	/** Wait for sustained demand per fine mip during fast travel. */
-+	sustainedMips?: boolean;
- 	/** mip levels coarser than needed to stream material textures at (0 for full detail; each halves their size) */
- 	textureBias: number;
-@@ -710,4 +712,6 @@ export class MeshSelector {
+@@ -366,4 +366,5 @@ export class MeshSelector {
+ 	readonly #textureSlots = new WeakMap<MaterialLook, {
+ 		indices: Uint8Array;
++		feedback: Int8Array;
+ 		frame: number;
+ 		material: number;
+@@ -664,9 +665,11 @@ export class MeshSelector {
+ 				}
+-				activeSlots = { indices: Uint8Array.from(indices), frame: -1, material: -1, pixels: 0 };
++				// UV feedback mapping depends on the material, never on the camera.
++				const feedback = Int8Array.from(indices, (i) => feedbackSet(look, i));
++				activeSlots = { indices: Uint8Array.from(indices), feedback, frame: -1, material: -1, pixels: 0 };
+ 				this.#textureSlots.set(look, activeSlots);
+ 			}
+-			// All buckets of a sampled material share one feedback result. At
+-			// equal or smaller projected size no slot can gain priority or detail.
+-			if (sampled) {
++			// Opaque buckets also share the same fallback before feedback.
++			// Cutouts can still need separate alpha-only requests.
++			if (sampled || look.queue === 'opaque') {
+ 				if (activeSlots.frame === frame && activeSlots.material === bucket.material &&
+ 					bucket.pixels <= activeSlots.pixels) {
+@@ -685,4 +688,4 @@ export class MeshSelector {
+ 				}
+-				const set = feedbackSet(look, i);
++				const set = activeSlots.feedback[k];
+ 				if (mips === null || set < 0) {
+ 					this.#textures.forPixels(texture, bucket.pixels * texturePixels, look.uvScales[i], bucket.pixels);
+@@ -697,4 +700,5 @@ export class MeshSelector {
+ 						scale,
+ 						bucket.pixels * CASTER_PRIORITY,
++						look.queue === 'opaque' && this.#stream.visibility.valley,
+ 					);
+ 				} else {
+@@ -710,4 +714,5 @@ export class MeshSelector {
  		this.#textures.flush({
  			cruiseTime: visibility.cruising ? now : undefined,
 +			flyby: visibility.flyby,
-+			sustainedMips: view.sustainedMips,
  			foregroundPending: visibility.pending,
  		});
 diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
@@ -410,18 +439,18 @@ index 82f28c18..0cd255e8 100644
 @@ -26,4 +26,5 @@ const MAX_FEEDBACK_MOTION = 6;
  export class StreamVisibility {
  	readonly #ship: boolean;
-+	readonly #valley: boolean;
++	readonly valley: boolean;
  	#rayWindow: { centre: Vec3; radius: number; padding: number; open: boolean } | null = null;
  	/** Longest possible visible distance from the current eye, in metres. */
 @@ -63,4 +64,10 @@ export class StreamVisibility {
  	constructor(scene?: string) {
  		this.#ship = scene === 'base01_lv001';
-+		this.#valley = scene === 'map01';
++		this.valley = scene === 'map01';
 +	}
 +
 +	/** Outdoor turns expose many short-lived materials, including ones seen at an earlier stop. */
 +	get flyby(): boolean {
-+		return this.#valley && this.cruising;
++		return this.valley && this.cruising;
  	}
  
 @@ -76,5 +83,5 @@ export class StreamVisibility {
@@ -435,39 +464,57 @@ index 82f28c18..0cd255e8 100644
  				if (Number.isFinite(this.#poseTime) && (distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS) ||
  					sweep > Math.max(0.01, camera.fovY * dt / 1000))) {
 -					this.#cruiseUntil = now + CRUISE_HOLD_MS;
-+					this.#cruiseUntil = now + (this.#valley ? 450 : CRUISE_HOLD_MS);
++					this.#cruiseUntil = now + (this.valley ? 450 : CRUISE_HOLD_MS);
  				}
  			}
 diff --git a/apps/noclip/viewer/src/streaming/texture-requests.test.ts b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
 index ad361193..621563be 100644
 --- a/apps/noclip/viewer/src/streaming/texture-requests.test.ts
 +++ b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
-@@ -142,4 +142,55 @@ it('promotes persistent detail during flight and restores full detail immediatel
+@@ -142,4 +142,73 @@ it('promotes persistent detail during flight and restores full detail immediatel
  });
  
++it('merges speculative Valley tails with real samples in either order', () => {
++	const { made, finest } = requests({ blends: true });
++	const unseen = () => made.forUnseen(0, 4096, 1, 1, true);
++	const visible = () => made.forFootprint(0, 44, 1, 0, 1);
++	made.beginFrame(1);
++	unseen();
++	made.flush();
++	assert.equal(finest(), 5);
++	for (const frame of [2, 3]) {
++		made.beginFrame(frame);
++		if (frame === 2) unseen();
++		visible();
++		if (frame === 3) unseen();
++		made.flush();
++		assert.equal(finest(), 0);
++	}
++});
++
 +it('resolves sustained Valley detail in flight and resets demand after losing sight of a surface', () => {
 +	const { made, finest } = requests({ blends: true });
 +	const request = (frame: number, flyby: boolean, priority: number) => {
 +		made.beginFrame(frame);
 +		made.forPixels(1, 2048, 1, priority);
-+		made.flush({ cruiseTime: flyby ? frame * 100 : undefined, flyby });
++		made.flush({ cruiseTime: flyby ? frame * 300 : undefined, flyby });
 +		return finest();
 +	};
 +	assert.equal(request(1, false, 10), 0);
 +	assert.equal(request(2, true, 10), 3);
-+	for (let frame = 3; frame < 6; frame++) assert.equal(request(frame, true, 2400), 2);
-+	for (let frame = 6; frame < 10; frame++) assert.equal(request(frame, true, 2400), 1);
++	for (let frame = 3; frame < 7; frame++) assert.equal(request(frame, true, 2400), 2);
++	for (let frame = 7; frame < 10; frame++) assert.equal(request(frame, true, 2400), 1);
 +	assert.equal(request(10, true, 2400), 0);
 +	assert.equal(request(12, true, 2400), 2);
 +	assert.equal(request(13, false, 10), 0);
 +});
 +
-+it('does not promote a passing 2K sample using time spent at 512 or 1K in the Hub', () => {
++it('does not promote a passing 2K sample using time spent at 512 or 1K in the Valley', () => {
 +	const { made, finest } = requests({ blends: true });
 +	const ask = (frame: number, now: number | undefined, size: number) => {
 +		made.beginFrame(frame);
 +		made.forPixels(0, size, 1, 2500);
-+		made.flush({ cruiseTime: now, flyby: now !== undefined, sustainedMips: true });
++		made.flush({ cruiseTime: now, flyby: now !== undefined });
 +		return finest();
 +	};
 +	assert.equal(ask(1, 0, 512), 2);
@@ -481,12 +528,12 @@ index ad361193..621563be 100644
 +	assert.equal(ask(10, 10500, 2048), 2);
 +});
 +
-+it('keeps fleeting distant Hub surfaces coarse but finishes persistent ones before stopping', () => {
++it('keeps fleeting distant Valley surfaces coarse but finishes persistent ones before stopping', () => {
 +	const { made, finest } = requests({ blends: true });
 +	const ask = (frame: number, now: number) => {
 +		made.beginFrame(frame);
 +		made.forPixels(0, 2048, 1, 500);
-+		made.flush({ cruiseTime: now, flyby: true, sustainedMips: true });
++		made.flush({ cruiseTime: now, flyby: true });
 +		return finest();
 +	};
 +	assert.equal(ask(1, 0), 3);
@@ -521,7 +568,7 @@ index 65fc5d1a..e69ba0cd 100644
 +	#higherSince = new Float64Array(0);
  	#pending: number[] = [];
  
-@@ -144,5 +153,10 @@ export class TextureRequests {
+@@ -144,5 +153,9 @@ export class TextureRequests {
  	 * @param phase focus on the first useful draw or refine according to dwell time during flight
  	 */
 -	flush(phase: { cruiseTime?: number; foregroundPending?: boolean } = {}): void {
@@ -529,11 +576,10 @@ index 65fc5d1a..e69ba0cd 100644
 +		cruiseTime?: number;
 +		foregroundPending?: boolean;
 +		flyby?: boolean;
-+		sustainedMips?: boolean;
 +	} = {}): void {
  		const { cruiseTime, foregroundPending } = phase;
  		for (const id of this.#pending) {
-@@ -162,7 +176,23 @@ export class TextureRequests {
+@@ -162,7 +175,17 @@ export class TextureRequests {
  					this.#fineSince[id] = -Infinity;
  				} else {
 -					const since = Math.min(this.#fineSince[id], cruiseTime);
@@ -546,20 +592,14 @@ index 65fc5d1a..e69ba0cd 100644
 +						// A single readback can linger across two feedback windows. Promote nearby
 +						// materials sooner and always lift the cap while demand persists in flight.
 +						const near = this.#reqPriority[id] >= 2048;
-+						const dwell = cruiseTime - since;
-+						const delay = near ? 400 : PROMOTE_MS;
-+						if (phase.sustainedMips || dwell < delay * 2) {
-+							const limit = phase.sustainedMips
-+								? this.#sustainedLimit(id, excess, cruiseTime, since, near)
-+								: (near ? CRUISE_LOG2 : UNSEEN_LOG2) + Number(dwell >= delay);
-+							const cap = Math.min(entry.mipCount - 1, Math.ceil(this.#log2Side[id]) - limit);
-+							const ready = entry.pieces[this.#textures.integrated(id) - 1]?.firstLevel ?? cap;
-+							level = Math.max(level, Math.min(cap, ready));
-+						}
++						const limit = this.#sustainedLimit(id, excess, cruiseTime, since, near);
++						const cap = Math.min(entry.mipCount - 1, Math.ceil(this.#log2Side[id]) - limit);
++						const ready = entry.pieces[this.#textures.integrated(id) - 1]?.firstLevel ?? cap;
++						level = Math.max(level, Math.min(cap, ready));
 +					} else if (since !== -Infinity) {
  						const passing = cruiseTime - since < PROMOTE_MS && !canSynthesizeMips(entry);
  						level = Math.min(entry.mipCount - 1, level + excess + Number(passing));
-@@ -175,4 +205,20 @@ export class TextureRequests {
+@@ -175,4 +198,20 @@ export class TextureRequests {
  	}
  
 +	/** Largest requested side (log2) with continuous evidence at that level. */
@@ -580,7 +620,7 @@ index 65fc5d1a..e69ba0cd 100644
 +
  	/** ensures per-texture caches cover `id` */
  	#grow(id: number): void {
-@@ -190,4 +236,7 @@ export class TextureRequests {
+@@ -190,4 +229,7 @@ export class TextureRequests {
  		fineSince.set(this.#fineSince);
  		this.#fineSince = fineSince;
 +		const higherSince = new Float64Array(next * FINE_MS.length).fill(Infinity);
@@ -588,6 +628,21 @@ index 65fc5d1a..e69ba0cd 100644
 +		this.#higherSince = higherSince;
  		const log2Side = new Float32Array(next);
  		log2Side.set(this.#log2Side);
+@@ -268,4 +310,4 @@ export class TextureRequests {
+-	forUnseen(id: number, pixels: number, uvScale: number, priority: number): void {
++	forUnseen(id: number, pixels: number, uvScale: number, priority: number, tailOnly = false): void {
+ 		const entry = this.#entry2d(id);
+ 		if (entry === null) {
+ 			return;
+@@ -283,5 +325,7 @@ export class TextureRequests {
+ 		);
+-		this.#request(id, entry, level, priority);
++		// A speculative opaque draw needs just its packed tail. Real feedback
++		// still wins through the ordinary finest-level merge in #request.
++		this.#request(id, entry, tailOnly ? entry.pieces[0].firstLevel : level, priority);
+ 	}
+ 
+ 	/**
 diff --git a/apps/noclip/viewer/src/viewer/scene-loader.ts b/apps/noclip/viewer/src/viewer/scene-loader.ts
 index efaf51af..24555da7 100644
 --- a/apps/noclip/viewer/src/viewer/scene-loader.ts
@@ -604,7 +659,7 @@ index efaf51af..24555da7 100644
 +import { levelCellIds } from '../scene/level-pose.ts';
  import { type TileTree, buildTileTree } from '../scene/tile-tree.ts';
  import { MeshSelector } from '../streaming/mesh-selection.ts';
-@@ -31,10 +31,15 @@ import { visibleCloth } from './visible-cloth.ts';
+@@ -31,10 +31,19 @@ import { visibleCloth } from './visible-cloth.ts';
  
  /**
 - * @returns what the rows of each instance blob are: rows of HLOD blocks take their tier from the refs that
@@ -618,18 +673,22 @@ index efaf51af..24555da7 100644
  	const spans = new Map<number, TierSpan[]>();
 +	// Bind the LOD policy to the owning cells. Crossing the level boundary must
 +	// not change the bounds of a block already in memory or awaiting decode.
-+	const hub = pkg.manifest.levels.find((level) => level.id === 'map01_lv001');
-+	const cells = hub && levelCellIds(pkg.manifest, hub);
++	const cells = new Set<string>();
++	if (pkg.manifest.scene.id === 'map01') {
++		for (const level of pkg.manifest.levels) {
++			for (const id of levelCellIds(pkg.manifest, level)) cells.add(id);
++		}
++	}
 +	const perPlant = new Set<number>();
  	for (const node of tree.nodes) {
  		for (const ref of node.hlod) {
-@@ -46,12 +51,16 @@ const instanceRowKinds = (tree: TileTree, global: readonly ContentRef[]): Map<nu
+@@ -46,12 +55,16 @@ const instanceRowKinds = (tree: TileTree, global: readonly ContentRef[]): Map<nu
  			list.push({ first: ref.first, count: ref.count, tier: ref.tier });
  		}
-+		const hubCell = node.cellId !== null && cells?.has(node.cellId);
++		const valleyCell = node.cellId !== null && cells.has(node.cellId);
  		for (const ref of [...node.detail, ...node.conditional]) {
  			kinds.set(ref.blob, RowKind.Detail);
-+			if (hubCell && pkg.blobs[ref.blob].kind === BlobKind.Foliage) {
++			if (valleyCell && pkg.blobs[ref.blob].kind === BlobKind.Foliage) {
 +				perPlant.add(ref.blob);
 +			}
  		}
@@ -642,14 +701,14 @@ index efaf51af..24555da7 100644
 +	return { kinds, perPlant };
  };
  
-@@ -159,5 +168,5 @@ export const openScene = (pkg: ViewerPackage, deps: SceneDeps): LoadedScene => {
+@@ -159,5 +172,5 @@ export const openScene = (pkg: ViewerPackage, deps: SceneDeps): LoadedScene => {
  		},
  	);
 -	const rowKinds = instanceRowKinds(tree, pkg.tree.global);
 +	const { kinds, perPlant } = instanceLayout(tree, pkg);
  	const cloth = visibleCloth(pkg, instances, deps.loadCloth);
  	const stream: StreamManager = new StreamManager(
-@@ -192,5 +201,9 @@ export const openScene = (pkg: ViewerPackage, deps: SceneDeps): LoadedScene => {
+@@ -192,5 +205,9 @@ export const openScene = (pkg: ViewerPackage, deps: SceneDeps): LoadedScene => {
  			},
  			instances: {
 -				job: (blob, stored) => instanceJob(pkg.blobs[blob].kind, stored, rowKinds.get(blob) ?? []),
@@ -660,52 +719,6 @@ index efaf51af..24555da7 100644
 +				},
  				upload: (_blob, decoded) => {
  					// the decode worker doesn't hold the chains or cloth table
-diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
-index 33a45304..4f3fde22 100644
---- a/apps/noclip/viewer/src/viewer/traversal.ts
-+++ b/apps/noclip/viewer/src/viewer/traversal.ts
-@@ -21,4 +21,8 @@ export interface TraversalInput {
- 	camera: Camera;
- 	options: ViewerOptions;
-+	/** Only shorten detail range in areas where a raster change can also change geometry. */
-+	reduceDetail: boolean;
-+	/** The Hub has dense grass and many overlapping industrial materials. */
-+	hub: boolean;
- 	settings: FrameSettings;
- 	look: EnvironmentLook;
-@@ -124,5 +128,7 @@ export class Traversal {
- 		stream.beginFrame(input.index);
- 		this.seenVersion = stream.version;
--		// screen-space sizes are measured in output pixels, so the render scale trades shading only, not detail
-+		// Keep CPU and GPU thresholds together. In the Hub, changing the raster must
-+		// not switch whole HLOD cells or select a shorter prefix of each grass cluster.
-+		const viewportHeight = input.reduceDetail ? targets.height : targets.outputHeight;
- 		const aspect = targets.outputWidth / targets.outputHeight;
- 		const planes = camera.frustumPlanes(aspect, this.#planes);
-@@ -134,5 +140,5 @@ export class Traversal {
- 			terrainFeedback: options.wireframe ? null : mips,
- 			foregroundPending: stream.visibility.pending,
--			pixelFactor: camera.pixelFactor(targets.outputHeight),
-+			pixelFactor: camera.pixelFactor(viewportHeight),
- 			// with the lights whose shadow tiles wait for their casters, which this selection then covers
- 			casters: shadows
-@@ -151,4 +157,5 @@ export class Traversal {
- 			{
- 				...options,
-+				detailDistance: input.reduceDetail ? Math.min(options.detailDistance, 96) : options.detailDistance,
- 				terrainSurface: options.terrainSurface && terrain.surfaces,
- 				terrainSplat: options.terrainSplat && terrain.surfaces,
-@@ -169,7 +176,8 @@ export class Traversal {
- 				planes: view.planes,
- 				pixelFactor: view.pixelFactor,
--				viewportHeight: targets.outputHeight,
-+				viewportHeight,
- 				minPixels: options.minBoxPixels,
--				foliageDensity: options.foliageDensity,
-+				foliageDensity: input.reduceDetail ? options.foliageDensity * 0.65 : options.foliageDensity,
-+				sustainedMips: input.hub,
- 				textureBias: options.textureBias + this.textureReduction.levels,
- 				unsupportedMaterials: options.unsupportedMaterials,
 diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
 index 3fd88077..dd8e2709 100644
 --- a/apps/noclip/viewer/src/viewer/viewer.ts
@@ -738,9 +751,9 @@ index 3fd88077..dd8e2709 100644
 -			moved && options.antialiasing && options.renderScale === 1,
 -			time,
 -		);
-+		// Keep the extra foliage in the Hub. Once the frame budget has been
++		// Keep the full Valley foliage. Once the frame budget has been
 +		// missed, spend fewer samples on lighting instead of its silhouettes.
-+		settings.post.lightStep = nativeAA ? (hub && flight && moved ? 2 : lightStep) : 0;
++		settings.post.lightStep = nativeAA ? (flight && moved ? 2 : lightStep) : 0;
 +		if (flight) {
 +			// Spend the motion budget on material detail instead of long reflection rays.
 +			settings.post.fastReflections = true;
@@ -748,10 +761,3 @@ index 3fd88077..dd8e2709 100644
 +		}
  		const adapting = renderer.post.adaptExposure(settings.post, dt, { metering: changed || settling });
  		const render =
-@@ -1176,4 +1192,6 @@ export class Viewer {
- 				camera: this.camera,
- 				options,
-+				reduceDetail: flight && !hub,
-+				hub,
- 				settings,
- 				look,

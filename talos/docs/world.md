@@ -159,13 +159,18 @@ reflection rays and increase contrast-adaptive sharpening. Changing only the sce
 raster preserves the native-size temporal history. Photography with depth of field
 bypasses automatic scaling.
 
-The Hub keeps the selected foliage density, detail range and screen-space LOD
-thresholds during flight. Its grass blocks use each plant's transform and the
-renderer size stored in the cluster, so plants can change LOD independently.
-Other Valley areas can reduce foliage and detail distance with the scene raster.
+All six Valley areas keep the selected foliage density, detail range and screen-space
+LOD thresholds during flight. Grass blocks in the levels' cells use each plant's
+transform and the renderer size stored in the cluster, so plants can change LOD
+independently. The initial shading budgets are 3.35 million pixels for the Hub and
+Pass, 3.55 million for the plateau and research park, 3.9 million for the mines and
+4.5 million for the quarry. The mines can step down to 3.55 million if slow frames
+persist. The lowest budget reached holds until movement settles. When the GPU has
+not yet sampled an opaque surface, only prefetch its coarsest packed texture levels.
+Requests from visible surfaces sharing the same texture take precedence.
 
 Fast flybys start newly visible materials at coarse levels, promote nearby surfaces
-sooner and allow the full requested detail during continued movement. In the Hub,
+sooner and allow the full requested detail during continued movement. In Valley IV,
 each finer mip needs sustained demand at its own resolution. A brief close-up of
 a distant material cannot reuse time spent requesting its coarse levels. A short
 pause restores the chosen resolution and requests the remaining detail. Include
