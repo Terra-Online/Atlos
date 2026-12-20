@@ -1,4 +1,5 @@
 import { memo, useEffect, useState } from 'react';
+import { flightKey } from '@endfield/noclip-viewer/controls';
 import { Shortcut, type KeyChip } from '@/component/shortcut';
 import styles from './camera-bar.module.scss';
 
@@ -92,7 +93,7 @@ function useInputs(surface: HTMLElement) {
                     event.target.matches('input,textarea,select'))
             )
                 return;
-            const { code } = event;
+            const code = flightKey(event);
             if (
                 movement.includes(code) &&
                 !event.altKey &&
@@ -110,7 +111,7 @@ function useInputs(surface: HTMLElement) {
             update(code, true);
         };
         window.addEventListener('keydown', keyDown, { signal });
-        window.addEventListener('keyup', (event) => update(event.code, false), {
+        window.addEventListener('keyup', (event) => update(flightKey(event), false), {
             signal,
             capture: true,
         });

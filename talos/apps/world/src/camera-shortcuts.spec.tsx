@@ -40,6 +40,14 @@ it('tracks simultaneous flight keys, dual modifiers and loss of focus', () => {
     expect(w.hasAttribute('data-pressed')).toBe(true);
     fireEvent.blur(window);
     expect(w.hasAttribute('data-pressed')).toBe(false);
+    fireEvent.keyDown(window, { code: 'Unidentified', key: ' ' });
+    fireEvent.keyDown(window, { code: 'Shift', key: 'Shift', location: 2 });
+    expect(space.hasAttribute('data-pressed')).toBe(true);
+    expect(shift.hasAttribute('data-pressed')).toBe(true);
+    fireEvent.keyUp(window, { key: ' ' });
+    fireEvent.keyUp(window, { code: 'ShiftRight' });
+    expect(space.hasAttribute('data-pressed')).toBe(false);
+    expect(shift.hasAttribute('data-pressed')).toBe(false);
 });
 
 it('lights only the viewport mouse action and expires wheel feedback', () => {

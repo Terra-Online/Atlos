@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { Viewer } from '@endfield/noclip-viewer/host';
+import { flightKey } from '@endfield/noclip-viewer/controls';
 import {
     HeadBar,
     HeadItem,
@@ -30,8 +31,21 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
     return (
         <div
             className='world-headbar'
+            onClick={(event) => {
+                // Mouse dismissal should hand Space back to flight. Keyboard
+                // activation keeps focus on the button for normal navigation.
+                if (
+                    graphics &&
+                    event.detail > 0 &&
+                    event.target instanceof Element &&
+                    event.target.closest('button[data-guide="graphics"]')
+                )
+                    viewer.controls.element.focus({ preventScroll: true });
+            }}
             onKeyDown={(event) => {
-                if (event.code === 'Space') event.stopPropagation();
+                const code = flightKey(event.nativeEvent);
+                if (code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight')
+                    event.stopPropagation();
             }}
         >
             <HeadBar>

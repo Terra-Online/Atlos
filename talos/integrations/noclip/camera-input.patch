@@ -1,0 +1,147 @@
+diff --git a/apps/noclip/viewer/package.json b/apps/noclip/viewer/package.json
+index 9a934dde..daf6870c 100644
+--- a/apps/noclip/viewer/package.json
++++ b/apps/noclip/viewer/package.json
+@@ -5,6 +5,7 @@
+ 	"type": "module",
+ 	"exports": {
+ 		"./host": "./src/host.ts",
++		"./controls": "./src/scene/noclip-controls.ts",
+ 		"./package-source": "./src/package/package-source.ts",
+ 		"./style.css": "./src/app.css"
+ 	},
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 1b564fc6..885ee843 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -139,7 +139,7 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 
+ 	return (
+ 		<main className={`viewer-app${hosted ? ' hosted-viewer' : ''}`}>
+-			<canvas ref={canvasRef} className="viewport" />
++			<canvas ref={canvasRef} className="viewport" tabIndex={-1} />
+ 			{error !== null && (
+ 				<div className="panel error" role="alert">
+ 					<h2>can't start the viewer</h2>
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.test.ts b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+index 7c07e439..8110d767 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.test.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.test.ts
+@@ -7,6 +7,7 @@ import { NoclipControls } from './noclip-controls.ts';
+ 
+ class Element extends EventTarget {
+ 	clientHeight = 800;
++	focus(): void {}
+ 	setPointerCapture(): void {}
+ 	requestPointerLock(): undefined {
+ 		return undefined;
+@@ -15,7 +16,7 @@ class Element extends EventTarget {
+ class TypingElement {
+ 	value = '';
+ }
+-const names = ['window', 'document', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement'];
++const names = ['window', 'document', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLSelectElement'];
+ const original = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+ let win: EventTarget;
+ let doc: EventTarget & { pointerLockElement: Element | null };
+@@ -34,6 +35,7 @@ beforeEach(() => {
+ 	Object.assign(globalThis, {
+ 		window: win,
+ 		document: doc,
++		HTMLElement: Element,
+ 		HTMLInputElement: TypingElement,
+ 		HTMLTextAreaElement: TypingElement,
+ 		HTMLSelectElement: TypingElement,
+@@ -148,6 +150,24 @@ it('ascends with Space and ignores retired flight keys without capturing idle Ta
+ 	assert.equal(controls.effectiveSpeed, controls.speed / 5);
+ });
+ 
++it('uses key values for missing vertical codes without swallowing composition or mixing Shift sides', () => {
++	assert.equal(send(win, 'keydown', { code: 'Space', isComposing: true }).defaultPrevented, false);
++	controls.update(0.1);
++	assert.equal(camera.position[1], 0);
++	assert.equal(send(win, 'keydown', { code: 'Unidentified', key: ' ' }).defaultPrevented, true);
++	controls.update(0.1);
++	const y = camera.position[1];
++	assert.ok(y > 0);
++	send(win, 'keyup', { code: '', key: 'Spacebar' });
++	send(win, 'keydown', { code: '', key: 'Shift', location: 1 });
++	send(win, 'keydown', { code: 'Shift', location: 2 });
++	send(win, 'keyup', { code: 'ShiftLeft' });
++	controls.update(0.1);
++	assert.ok(camera.position[1] < y);
++	send(win, 'keyup', { code: 'ShiftRight' });
++	assert.equal(send(win, 'keydown', { code: 'Tab' }).defaultPrevented, false);
++});
++
+ it('makes either shift key descend at base speed, while right mouse boosts held movement', () => {
+ 	for (const code of ['ShiftLeft', 'ShiftRight']) {
+ 		send(win, 'keydown', { code });
+diff --git a/apps/noclip/viewer/src/scene/noclip-controls.ts b/apps/noclip/viewer/src/scene/noclip-controls.ts
+index a4c5ccde..33fb4f5a 100644
+--- a/apps/noclip/viewer/src/scene/noclip-controls.ts
++++ b/apps/noclip/viewer/src/scene/noclip-controls.ts
+@@ -47,7 +47,16 @@ interface Flight {
+ const isTyping = (target: EventTarget | null): boolean =>
+ 	target instanceof HTMLInputElement ||
+ 	target instanceof HTMLTextAreaElement ||
+-	target instanceof HTMLSelectElement;
++	target instanceof HTMLSelectElement ||
++	(target instanceof HTMLElement && target.isContentEditable);
++
++/** Some input methods report only a key value or an unsided Shift. Prefer physical codes. */
++export function flightKey({ code, key, location }: KeyboardEvent): string {
++	if (code && code !== 'Unidentified' && code !== 'Shift') return code;
++	if (code === 'Shift' || key === 'Shift') return location === 2 ? 'ShiftRight' : 'ShiftLeft';
++	if (key === ' ' || key === 'Spacebar' || key === 'Space') return 'Space';
++	return code;
++}
+ 
+ const smootherstep = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
+ 
+@@ -91,10 +100,12 @@ export class NoclipControls {
+ 		window.addEventListener(
+ 			'keydown',
+ 			(event) => {
+-				if (!this.#inputEnabled || isTyping(event.target) || event.metaKey || event.ctrlKey || event.defaultPrevented) {
++				if (!this.#inputEnabled || isTyping(event.target) || event.isComposing ||
++					event.metaKey || event.ctrlKey || event.defaultPrevented) {
+ 					return;
+ 				}
+-				if (event.code === 'Tab') {
++				const code = flightKey(event);
++				if (code === 'Tab') {
+ 					// preserve focus navigation outside flight, including panel controls.
+ 					const flying =
+ 						document.pointerLockElement === element || this.#dragging || this.#keys.size > 0;
+@@ -102,17 +113,18 @@ export class NoclipControls {
+ 						return;
+ 					}
+ 					event.preventDefault();
+-				} else if (!MOVEMENT_KEYS.has(event.code)) {
++				} else if (!MOVEMENT_KEYS.has(code)) {
+ 					return;
+ 				}
+-				this.#keys.add(event.code);
+-				if (event.code === 'Space' || event.code.startsWith('Arrow')) {
++				this.#keys.add(code);
++				if (code === 'Space' || code.startsWith('Arrow')) {
+ 					event.preventDefault();
+ 				}
+ 			},
+ 			{ signal },
+ 		);
+-		window.addEventListener('keyup', (event) => this.#keys.delete(event.code), { signal });
++		// A focused panel can stop propagation after the key went down over the canvas.
++		window.addEventListener('keyup', (event) => this.#keys.delete(flightKey(event)), { capture: true, signal });
+ 		const release = () => {
+ 			this.#keys.clear();
+ 			this.#boosting = false;
+@@ -158,6 +170,7 @@ export class NoclipControls {
+ 				if (!this.#inputEnabled || event.button !== 0) {
+ 					return;
+ 				}
++				element.focus({ preventScroll: true });
+ 				this.#dragging = true;
+ 				element.setPointerCapture(event.pointerId);
+ 				if (document.pointerLockElement !== element) {
