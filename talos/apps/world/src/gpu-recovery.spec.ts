@@ -45,6 +45,34 @@ it('fails with recovery guidance after two unavailable adapters without looping'
     expect(requestAdapter).toHaveBeenCalledTimes(2);
 });
 
+it('requests only the default adapter on a recovery attempt', async () => {
+    const device = { lost: new Promise(() => {}), addEventListener: vi.fn() };
+    const adapter = { features: new Set(), limits: {}, info: {}, requestDevice: vi.fn().mockResolvedValue(device) };
+    const requestAdapter = vi.fn().mockResolvedValue(adapter);
+    vi.stubGlobal('navigator', { gpu: { requestAdapter, getPreferredCanvasFormat: () => 'bgra8unorm' } });
+    await createGfxDevice(vi.fn(), false, true);
+    expect(requestAdapter.mock.calls).toEqual([[]]);
+});
+
+it('reports a stalled full queue only after sustained visible refreshes without a completion', async () => {
+    const { FrameQueue } = await import('../../../.cache/noclip/apps/noclip/viewer/src/viewer/frame-queue');
+    const stalled = vi.fn();
+    const frames = new FrameQueue(stalled);
+    const render = vi.fn();
+    const queue = { onSubmittedWorkDone: () => new Promise<undefined>(() => {}) };
+    frames.submitted(queue);
+    frames.submitted(queue);
+    frames.request(render, 1);
+    frames.request(render, 4000);
+    frames.cancel();
+    frames.request(render, 100000);
+    expect(stalled).not.toHaveBeenCalled();
+    frames.request(render, 106100);
+    frames.request(render, 107100);
+    expect(stalled).toHaveBeenCalledTimes(1);
+    expect(render).not.toHaveBeenCalled();
+});
+
 it('does not retry or hide a device allocation failure', async () => {
     const requestDevice = vi.fn().mockRejectedValue(new Error('allocation failed'));
     const requestAdapter = vi.fn().mockResolvedValue({ features: new Set(), limits: {}, requestDevice });
