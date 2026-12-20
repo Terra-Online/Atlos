@@ -1,5 +1,10 @@
 @use '@/styles/mapSurface.scss' as surface;
 
+* {
+    -webkit-user-select: none;
+    user-select: none;
+}
+
 html,
 body,
 #root {
