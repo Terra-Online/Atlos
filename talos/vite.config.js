@@ -322,6 +322,7 @@ export default defineConfig({
             'import.meta.env.VITE_WORLD_CATALOGS': JSON.stringify({
                 Valley_4: joinCdnPath(assetsHost, 'world/Valley_4/v3/index.json'),
                 Dijiang: joinCdnPath(assetsHost, 'world/Dijiang/v2/index.json'),
+                Wuling: joinCdnPath(assetsHost, 'world/Wuling/v1/index.json'),
             }),
             'import.meta.env.VITE_WORLD_CATALOG_URL': JSON.stringify(''),
         }),
