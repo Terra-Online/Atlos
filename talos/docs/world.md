@@ -150,18 +150,26 @@ to one sample per 2 × 2 cell. Depth guides the interpolation at silhouettes. A 
 frame always shades every pixel. Reflections and ambient occlusion have separate sampling
 budgets. Leave `VITE_WORLD_FILTERS_URL` empty to disable the optional filter catalog.
 
-In Valley IV with temporal AA, sustained slow frames can also reduce the scene raster,
-foliage and distant detail during movement. The selected render scale is an upper bound.
-Automatic scaling stops at 75% of the output dimensions unless the user has
-selected a lower scale. During this adjustment the renderer uses fewer reflection
-steps and increases contrast-adaptive sharpening. The motion budget follows the
-active level's instance count. Valley Pass shares the Hub's limit because the
-approach can show both areas. Photography with depth of field bypasses this adjustment.
+In Valley IV, sustained slow frames with temporal AA can reduce the scene raster
+during movement. The selected render scale is an upper bound. Automatic scaling
+normally stops at 75% of the output dimensions. Valley Pass shares the Hub's
+initial budget because the approach can show both areas. If the Hub still misses
+the frame budget, it can use a second step down to 67.5%. Both steps shorten
+reflection rays and increase contrast-adaptive sharpening. Changing only the scene
+raster preserves the native-size temporal history. Photography with depth of field
+bypasses automatic scaling.
+
+The Hub keeps the selected foliage density, detail range and screen-space LOD
+thresholds during flight. Its grass blocks use each plant's transform and the
+renderer size stored in the cluster, so plants can change LOD independently.
+Other Valley areas can reduce foliage and detail distance with the scene raster.
 
 Fast flybys start newly visible materials at coarse levels, promote nearby surfaces
-sooner and allow the full requested detail during continued movement. After a short
-pause the renderer restores the chosen resolution and requests the remaining detail.
-Include post-flight traffic when comparing builds.
+sooner and allow the full requested detail during continued movement. In the Hub,
+each finer mip needs sustained demand at its own resolution. A brief close-up of
+a distant material cannot reuse time spent requesting its coarse levels. A short
+pause restores the chosen resolution and requests the remaining detail. Include
+post-flight traffic when comparing builds.
 
 Per-pass GPU timing and readback are tied to the inspection panels. Keep them off
 for public throughput measurements. Frame counts come from the swap chain, and

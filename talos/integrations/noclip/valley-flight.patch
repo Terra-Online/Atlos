@@ -1,29 +1,202 @@
+diff --git a/apps/noclip/viewer/src/content/foliage-rows.test.ts b/apps/noclip/viewer/src/content/foliage-rows.test.ts
+index 4fa663bf..c40e4948 100644
+--- a/apps/noclip/viewer/src/content/foliage-rows.test.ts
++++ b/apps/noclip/viewer/src/content/foliage-rows.test.ts
+@@ -10,7 +10,36 @@ import { RowFlags } from '@endfield/noclip-format/instances';
+ 
+ import { buildFoliageRows } from './foliage-rows.ts';
+-import { ROW_WORDS, RowKind, RowWord } from './instance-rows.ts';
++import { CULL_FLOATS, ROW_LOD_SIZE_MASK, ROW_LOD_SIZE_SHIFT, ROW_WORDS, RowKind, RowWord } from './instance-rows.ts';
+ 
+ describe('buildFoliageRows', () => {
++	it('uses separate plant positions and scaled LOD sizes without changing the cluster population', () => {
++		const origin: [number, number, number] = [64, 0, 0];
++		const center: [number, number, number] = [0, 0, 0];
++		const halfExtents: [number, number, number] = [8, 2, 4];
++		const instances = new Uint8Array(FOLIAGE_INSTANCE_BYTES * 2);
++		for (const i of [0, 1]) {
++			const s = i + 1;
++			const matrix = Float32Array.of(s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 60 + i * 8, 0, 0, 1);
++			packFoliageInstance(instances, i * FOLIAGE_INSTANCE_BYTES, matrix, origin, center, halfExtents);
++		}
++		const cluster = { chain: 0, firstInstance: 0, instanceCount: 2, center, halfExtents, rendererHalfSize: 1.5 };
++		const block = { origin, instances, clusters: [cluster] };
++		const original = buildFoliageRows(block).built;
++		const { built } = buildFoliageRows(block, true);
++		assert.deepEqual(built.runs, original.runs);
++		assert.deepEqual(built.foliageClusters, original.foliageClusters);
++		const row = new Float32Array(built.rows.buffer);
++		for (const i of [0, 1]) {
++			const at = i * ROW_WORDS;
++			assert.ok(Math.abs(row[at + 12] - (8 * i - 4)) < 0.001);
++			const bits = (built.rows[at + RowWord.info] >>> ROW_LOD_SIZE_SHIFT) & ROW_LOD_SIZE_MASK;
++			assert.equal(new Float16Array(Uint16Array.of(bits).buffer)[0], i + 1);
++			assert.equal(built.cull[i * CULL_FLOATS + 1], i + 1);
++			assert.equal(original.cull[i * CULL_FLOATS + 1], 8);
++		}
++		cluster.rendererHalfSize = 0;
++		assert.deepEqual(buildFoliageRows(block, true).built, original);
++	});
++
+ 	it('expands foliage clusters into GPU instance rows, coalesces chain runs, and tracks mirroring', () => {
+ 		const origin: [number, number, number] = [64, 0, -64];
+diff --git a/apps/noclip/viewer/src/content/foliage-rows.ts b/apps/noclip/viewer/src/content/foliage-rows.ts
+index 4a78028b..0feaa8f4 100644
+--- a/apps/noclip/viewer/src/content/foliage-rows.ts
++++ b/apps/noclip/viewer/src/content/foliage-rows.ts
+@@ -13,5 +13,5 @@ import {
+ import { RowFlags } from '@endfield/noclip-format/instances';
+ 
+-import { CULL_FLOATS, type InstanceRows, ROW_WORDS, RowKind, RowWord } from './instance-rows.ts';
++import { CULL_FLOATS, type InstanceRows, ROW_WORDS, RowKind, RowWord, setLodHalfSize } from './instance-rows.ts';
+ 
+ const ROW_WHITE = 0xffff_ffff;
+@@ -23,7 +23,11 @@ const u32Bits = new Uint32Array(f32Bits.buffer);
+  *
+  * @param block decoded foliage cluster block (with global chain indices)
++ * @param perPlant use the renderer's size and each plant's position for LOD and culling
+  * @returns GPU-ready instance rows and per-row handedness flags for `buildRowBounds`
+  */
+-export const buildFoliageRows = (block: FoliageBlock): { built: InstanceRows; rowFlags: Uint8Array } => {
++export const buildFoliageRows = (
++	block: FoliageBlock,
++	perPlant = false,
++): { built: InstanceRows; rowFlags: Uint8Array } => {
+ 	let count = 0;
+ 	let nonEmpty = 0;
+@@ -62,4 +66,7 @@ export const buildFoliageRows = (block: FoliageBlock): { built: InstanceRows; ro
+ 		const radius = Math.sqrt(ex * ex + ey * ey + ez * ez);
+ 		const maxExtent = Math.max(ex, ey, ez);
++		const start = outRow;
++		const individual = perPlant && cluster.rendererHalfSize > 0 && Number.isFinite(cluster.rendererHalfSize);
++		let totalScale = 0;
+ 
+ 		for (let k = 0; k < cluster.instanceCount; k++) {
+@@ -86,6 +93,38 @@ export const buildFoliageRows = (block: FoliageBlock): { built: InstanceRows; ro
+ 			cull[outRow * CULL_FLOATS] = radius;
+ 			cull[outRow * CULL_FLOATS + 1] = maxExtent;
++			if (individual) {
++				const scale = Math.max(
++					Math.hypot(f32[at], f32[at + 4], f32[at + 8]),
++					Math.hypot(f32[at + 1], f32[at + 5], f32[at + 9]),
++					Math.hypot(f32[at + 2], f32[at + 6], f32[at + 10]),
++				);
++				// Borrow the LOD slot until the cluster's mean scale is known.
++				cull[outRow * CULL_FLOATS + 1] = scale;
++				totalScale += scale;
++			}
+ 			outRow++;
+ 		}
++		if (individual) {
++			// Hub grass records the mean scaled renderer size for a cluster. Its
++			// quantization box can span a whole field and is not an individual LOD.
++			const size = totalScale > 0 ? (cluster.rendererHalfSize * cluster.instanceCount) / totalScale : 0;
++			for (let i = start; i < outRow; i++) {
++				const half = size * cull[i * CULL_FLOATS + 1];
++				cull[i * CULL_FLOATS + 1] = maxExtent;
++				if (!Number.isFinite(half) || half <= 0) continue;
++				const at = i * ROW_WORDS;
++				f32[at + 12] = f32[at + 3];
++				f32[at + 13] = f32[at + 7];
++				f32[at + 14] = f32[at + 11];
++				// Pivots are at the roots. Keep a conservative sphere for tilted
++				// cards and wind, independent of the authored LOD thresholds.
++				const extent = Math.fround(half * 1.5);
++				f32[at + 16] = extent;
++				f32[at + 17] = extent;
++				f32[at + 18] = extent;
++				cull[i * CULL_FLOATS] = Math.sqrt(3) * extent;
++				setLodHalfSize(rows, cull, i, half);
++			}
++		}
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/content/instance-rows.ts b/apps/noclip/viewer/src/content/instance-rows.ts
+index 3bf03adb..085d6bb3 100644
+--- a/apps/noclip/viewer/src/content/instance-rows.ts
++++ b/apps/noclip/viewer/src/content/instance-rows.ts
+@@ -147,4 +147,15 @@ const lodHalf = new Float16Array(1);
+ const lodHalfWord = new Uint16Array(lodHalf.buffer);
+ 
++/** Round through f16 so CPU selection and GPU culling use the same LOD half-size. */
++export const setLodHalfSize = (rows: Uint32Array, cull: Float32Array, row: number, halfSize: number): void => {
++	if (!(halfSize > 0)) return;
++	lodHalf[0] = Math.min(halfSize, F16_MAX);
++	const halfBits = lodHalfWord[0];
++	if (halfBits !== 0) {
++		cull[row * CULL_FLOATS + 1] = lodHalf[0];
++		rows[row * ROW_WORDS + RowWord.info] |= halfBits << ROW_LOD_SIZE_SHIFT;
++	}
++};
++
+ /**
+  * marks GPU-simulated cloth rows in their info and custom words, in place, from the package's cloth table
+@@ -382,15 +393,5 @@ export const buildInstanceRows = (block: InstanceBlock, kinds: RowKinds): Instan
+ 		for (let k = 0; k < lodRows.length; k++) {
+ 			const refSize = lodValues[k * LOD_GROUP_FLOATS + 3];
+-			if (refSize > 0) {
+-				// round through f16 so CPU selection and GPU culling see the exact same LOD half-size
+-				lodHalf[0] = Math.min(refSize * 0.5, F16_MAX);
+-				const halfBits = lodHalfWord[0];
+-				if (halfBits !== 0) {
+-					const row = lodRows[k];
+-					cull[row * CULL_FLOATS + 1] = lodHalf[0];
+-					rows[row * ROW_WORDS + RowWord.info] =
+-						(rows[row * ROW_WORDS + RowWord.info] | (halfBits << ROW_LOD_SIZE_SHIFT)) >>> 0;
+-				}
+-			}
++			setLodHalfSize(rows, cull, lodRows[k], refSize * 0.5);
+ 		}
+ 	}
+diff --git a/apps/noclip/viewer/src/package/decode-data.ts b/apps/noclip/viewer/src/package/decode-data.ts
+index 448813a9..5abf668a 100644
+--- a/apps/noclip/viewer/src/package/decode-data.ts
++++ b/apps/noclip/viewer/src/package/decode-data.ts
+@@ -592,5 +592,5 @@ const handle = (
+ 			let rowFlags: Uint8Array | undefined;
+ 			if (request.foliage) {
+-				const expanded = buildFoliageRows(decodeFoliageBlock(raw, chainIndex));
++				const expanded = buildFoliageRows(decodeFoliageBlock(raw, chainIndex), request.perPlant);
+ 				built = expanded.built;
+ 				rowFlags = expanded.rowFlags;
+diff --git a/apps/noclip/viewer/src/package/decode-protocol.ts b/apps/noclip/viewer/src/package/decode-protocol.ts
+index 1a5add00..29941711 100644
+--- a/apps/noclip/viewer/src/package/decode-protocol.ts
++++ b/apps/noclip/viewer/src/package/decode-protocol.ts
+@@ -32,5 +32,5 @@ export type DecodeRequest =
+ 	| (RequestBase & { kind: 'layer' })
+ 	/** without `rowKinds`, the rows are tier 0 HLOD rows; `foliage: true` decodes a `.fol` cluster block */
+-	| (RequestBase & { kind: 'instances'; rowKinds?: RowKinds; foliage?: true })
++	| (RequestBase & { kind: 'instances'; rowKinds?: RowKinds; foliage?: true; perPlant?: boolean })
+ 	| (RequestBase & { kind: 'geometry' })
+ 	| (RequestBase & { kind: 'texture'; jump?: MipJump })
 diff --git a/apps/noclip/viewer/src/render/core/render-targets.ts b/apps/noclip/viewer/src/render/core/render-targets.ts
-index 1b339fd6..112d6afb 100644
+index 1b339fd6..4ac0bfe1 100644
 --- a/apps/noclip/viewer/src/render/core/render-targets.ts
 +++ b/apps/noclip/viewer/src/render/core/render-targets.ts
-@@ -229,7 +229,8 @@ export class RenderTargets {
+@@ -229,7 +229,9 @@ export class RenderTargets {
  	 * call once per frame before rendering.
  	 *
 +	 * @param motionPixels optional scene pixel budget during sustained movement. TAA and the canvas stay native.
++	 * @param minScale lower bound for automatic scaling, never overriding a smaller user-selected scale
  	 * @returns whether either size changed
  	 */
 -	update(): boolean {
-+	update(motionPixels?: number): boolean {
++	update(motionPixels?: number, minScale = 0.75): boolean {
  		const max = this.#device.limits.maxTextureDimension2D;
  		const [cssWidth, cssHeight] = this.#cssSize;
-@@ -240,6 +241,8 @@ export class RenderTargets {
+@@ -240,6 +242,8 @@ export class RenderTargets {
  		const outputWidth = Math.max(1, Math.min(max, Math.round(devicePixelWidth)));
  		const outputHeight = Math.max(1, Math.min(max, Math.round(devicePixelHeight)));
 -		const width = Math.max(1, Math.round(outputWidth * this.renderScale));
 -		const height = Math.max(1, Math.round(outputHeight * this.renderScale));
 +		const scale = motionPixels === undefined ? this.renderScale :
-+			Math.min(this.renderScale, Math.max(0.75, Math.sqrt(motionPixels / (outputWidth * outputHeight))));
++			Math.min(this.renderScale, Math.max(minScale, Math.sqrt(motionPixels / (outputWidth * outputHeight))));
 +		const width = Math.max(1, Math.round(outputWidth * scale));
 +		const height = Math.max(1, Math.round(outputHeight * scale));
  		if (
  			width === this.width &&
-@@ -253,6 +256,6 @@ export class RenderTargets {
+@@ -253,6 +257,6 @@ export class RenderTargets {
  		this.outputWidth = outputWidth;
  		this.outputHeight = outputHeight;
 -		this.#canvas.width = outputWidth;
@@ -33,10 +206,10 @@ index 1b339fd6..112d6afb 100644
  		this.width = width;
  		this.height = height;
 diff --git a/apps/noclip/viewer/src/render/core/settings.test.ts b/apps/noclip/viewer/src/render/core/settings.test.ts
-index ae302686..ce007e86 100644
+index ae302686..1bcbd2aa 100644
 --- a/apps/noclip/viewer/src/render/core/settings.test.ts
 +++ b/apps/noclip/viewer/src/render/core/settings.test.ts
-@@ -22,2 +22,21 @@ test('lighting ignores a single hitch, preserves fast motion and returns to full
+@@ -22,2 +22,38 @@ test('lighting ignores a single hitch, preserves fast motion and returns to full
  	assert.equal(lighting.update(true, (time += 500)), 0);
  });
 +
@@ -58,8 +231,25 @@ index ae302686..ce007e86 100644
 +	assert.equal(lighting.valleyPixels(1300, quarry), open);
 +	assert.equal(lighting.valleyPixels(1300, pass), dense);
 +});
++
++test('a brief pause does not bounce the Hub raster back to a larger size', () => {
++	const lighting = new MotionLighting();
++	const hub = { id: 'map01_lv001', instances: 240_000 };
++	for (let t = 0; t <= 200; t += 25) lighting.update(true, t);
++	lighting.valleyPixels(200, hub);
++	assert.equal(lighting.hubPressure, false);
++	for (let t = 225; t <= 400; t += 25) lighting.update(true, t);
++	lighting.valleyPixels(400, hub);
++	assert.equal(lighting.hubPressure, true);
++	lighting.update(true, 750);
++	lighting.valleyPixels(750, hub);
++	assert.equal(lighting.hubPressure, true);
++	lighting.update(false, 1600);
++	assert.equal(lighting.valleyPixels(1600, hub), undefined);
++	assert.equal(lighting.hubPressure, false);
++});
 diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
-index 92dbcd30..1262b576 100644
+index 92dbcd30..c6eda9fa 100644
 --- a/apps/noclip/viewer/src/render/core/settings.ts
 +++ b/apps/noclip/viewer/src/render/core/settings.ts
 @@ -1,2 +1,4 @@
@@ -67,44 +257,150 @@ index 92dbcd30..1262b576 100644
 +
  /**
   * what the viewer shows instead of the lit image, in the order of their `Frame.flags.y` codes: material
-@@ -34,8 +36,22 @@ export class MotionLighting {
+@@ -34,8 +36,34 @@ export class MotionLighting {
  	#step: 0 | 1 | 2 = 0;
  	#last = -Infinity;
 +	#holdUntil = -Infinity;
 +	#pixels = Infinity;
  	#frames = 0;
  	#duration = 0;
- 
++	#hubPressure = false;
++
++	/** Only the Hub can take a second, smaller raster after missing the first budget. */
++	get hubPressure(): boolean {
++		return this.#hubPressure;
++	}
++
 +	/** Give sparse Valley sectors a sharper motion image. Once reduced, don't oscillate on a cell edge. */
 +	valleyPixels(nowMs: number, level: Pick<LevelInfo, 'id' | 'instances'> | null): number | undefined {
 +		if (nowMs >= this.#holdUntil) return undefined;
 +		const instances = level?.instances ?? 0;
++		// A long frame can reset the lighting window before the movement hold
++		// expires. Don't reallocate the large targets twice during that gap.
++		if (level?.id === 'map01_lv001' && this.#step === 2) this.#hubPressure = true;
 +		// Valley Pass looks into the Hub before the camera crosses its cell boundary.
 +		const dense = level?.id === 'map01_lv002' || instances > 180_000;
 +		const budget = dense ? 3_350_000 : instances > 50_000 ? 3_900_000 : 4_500_000;
 +		this.#pixels = Math.min(budget, this.#pixels);
 +		return this.#pixels;
 +	}
-+
+ 
  	update(moving: boolean, nowMs: number): 0 | 1 | 2 {
-+		if (nowMs >= this.#holdUntil) this.#pixels = Infinity;
++		if (nowMs >= this.#holdUntil) {
++			this.#pixels = Infinity;
++			this.#hubPressure = false;
++		}
  		if (!moving) return 0;
  		const elapsed = nowMs - this.#last;
-@@ -54,4 +70,6 @@ export class MotionLighting {
+@@ -54,4 +82,6 @@ export class MotionLighting {
  			}
  		}
 +		// A turn between two strokes can last longer than the light grid's reset window.
 +		if (this.#step > 0 || nowMs < this.#holdUntil) this.#holdUntil = nowMs + 750;
  		return this.#step;
  	}
+diff --git a/apps/noclip/viewer/src/render/post/post-process.ts b/apps/noclip/viewer/src/render/post/post-process.ts
+index f1c444ea..ea97e965 100644
+--- a/apps/noclip/viewer/src/render/post/post-process.ts
++++ b/apps/noclip/viewer/src/render/post/post-process.ts
+@@ -56,4 +56,5 @@ const sameGrading = (a: Grading, b: Grading): boolean =>
+ interface Sized {
+ 	version: number;
++	histories: readonly GPUTexture[];
+ 	historyViews: [GPUTextureView, GPUTextureView];
+ 	composited: GPUTextureView;
+@@ -296,14 +297,17 @@ export class PostProcess {
+ 		});
+ 		const histories = this.#taa.histories;
+-		const historyViews: [GPUTextureView, GPUTextureView] = [
+-			histories[0].createView(),
+-			histories[1].createView(),
+-		];
++		// Bloom and tone mapping only consume the native-size TAA output.
++		let historyViews: [GPUTextureView, GPUTextureView];
++		if (current?.histories === histories) {
++			historyViews = current.historyViews;
++		} else {
++			historyViews = [histories[0].createView(), histories[1].createView()];
++			this.#bloom.resize({ histories, outputWidth, outputHeight });
++			this.#tonemap.resize({ histories, bloom: this.#bloom.result });
++		}
+ 		this.#lightShafts.resize({ scene, composited, width, height });
+ 		this.#lensFlares.resize({ scene, composited });
+-		this.#bloom.resize({ histories, outputWidth, outputHeight });
+-		this.#tonemap.resize({ histories, bloom: this.#bloom.result });
+ 		this.#focus?.release();
+-		this.#sized = { version: scene.version, historyViews, composited, compositedTexture: input.compositedTexture, depth: scene.depth };
++		this.#sized = { version: scene.version, histories, historyViews, composited, compositedTexture: input.compositedTexture, depth: scene.depth };
+ 		return { resized: true, historyViews };
+ 	}
+diff --git a/apps/noclip/viewer/src/render/post/temporal-aa.ts b/apps/noclip/viewer/src/render/post/temporal-aa.ts
+index c45b14ae..8aa20729 100644
+--- a/apps/noclip/viewer/src/render/post/temporal-aa.ts
++++ b/apps/noclip/viewer/src/render/post/temporal-aa.ts
+@@ -122,5 +122,6 @@ export class TemporalAA {
+ 
+ 	/**
+-	 * (re)creates the history for new sizes or inputs; the history starts afresh.
++	 * Rebind the current frame's inputs. History lives at output size, so changing
++	 * only the scene raster can keep the last sharp frame and its camera transform.
+ 	 *
+ 	 * @param input the composited scene and the depth at the render size, and both sizes
+@@ -135,14 +136,23 @@ export class TemporalAA {
+ 		outputHeight: number;
+ 	}): void {
+-		this.#release();
+ 		const { scene, depth, velocity, width, height, outputWidth, outputHeight } = input;
+-		const history = (i: number): GPUTexture =>
+-			this.#targets.create({
+-				label: `taa history ${i}`,
+-				size: [outputWidth, outputHeight],
+-				format: this.#format,
+-			});
+-		const pair: [GPUTexture, GPUTexture] = [history(0), history(1)];
+-		const views: [GPUTextureView, GPUTextureView] = [pair[0].createView(), pair[1].createView()];
++		const previous = this.#sized;
++		let pair: [GPUTexture, GPUTexture];
++		let views: [GPUTextureView, GPUTextureView];
++		if (previous && previous.history[0].width === outputWidth && previous.history[0].height === outputHeight) {
++			pair = previous.history;
++			views = previous.views;
++		} else {
++			this.#release();
++			this.#camera.reset();
++			const history = (i: number): GPUTexture =>
++				this.#targets.create({
++					label: `taa history ${i}`,
++					size: [outputWidth, outputHeight],
++					format: this.#format,
++				});
++			pair = [history(0), history(1)];
++			views = [pair[0].createView(), pair[1].createView()];
++		}
+ 		const makePass = (read: GPUTextureView, target: GPUTextureView): TgpuFullscreenPass => ({
+ 			label: 'taa',
+@@ -168,5 +178,4 @@ export class TemporalAA {
+ 			passes: [makePass(views[1], views[0]), makePass(views[0], views[1])],
+ 		};
+-		this.#camera.reset();
+ 	}
+ 
 diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
-index a2bc066e..d7a3c6be 100644
+index a2bc066e..7ddbb79b 100644
 --- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
 +++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
-@@ -710,4 +710,5 @@ export class MeshSelector {
+@@ -94,4 +94,6 @@ export interface MeshView {
+ 	/** progressive grass foliage density multiplier in [0, 1]; defaults to 1 */
+ 	foliageDensity?: number;
++	/** Wait for sustained demand per fine mip during fast travel. */
++	sustainedMips?: boolean;
+ 	/** mip levels coarser than needed to stream material textures at (0 for full detail; each halves their size) */
+ 	textureBias: number;
+@@ -710,4 +712,6 @@ export class MeshSelector {
  		this.#textures.flush({
  			cruiseTime: visibility.cruising ? now : undefined,
 +			flyby: visibility.flyby,
++			sustainedMips: view.sustainedMips,
  			foregroundPending: visibility.pending,
  		});
 diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
@@ -143,10 +439,10 @@ index 82f28c18..0cd255e8 100644
  				}
  			}
 diff --git a/apps/noclip/viewer/src/streaming/texture-requests.test.ts b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
-index ad361193..de1eecdc 100644
+index ad361193..621563be 100644
 --- a/apps/noclip/viewer/src/streaming/texture-requests.test.ts
 +++ b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
-@@ -142,4 +142,21 @@ it('promotes persistent detail during flight and restores full detail immediatel
+@@ -142,4 +142,55 @@ it('promotes persistent detail during flight and restores full detail immediatel
  });
  
 +it('resolves sustained Valley detail in flight and resets demand after losing sight of a surface', () => {
@@ -166,20 +462,78 @@ index ad361193..de1eecdc 100644
 +	assert.equal(request(13, false, 10), 0);
 +});
 +
++it('does not promote a passing 2K sample using time spent at 512 or 1K in the Hub', () => {
++	const { made, finest } = requests({ blends: true });
++	const ask = (frame: number, now: number | undefined, size: number) => {
++		made.beginFrame(frame);
++		made.forPixels(0, size, 1, 2500);
++		made.flush({ cruiseTime: now, flyby: now !== undefined, sustainedMips: true });
++		return finest();
++	};
++	assert.equal(ask(1, 0, 512), 2);
++	assert.equal(ask(2, 5000, 2048), 2);
++	assert.equal(ask(3, 6100, 1024), 2);
++	assert.equal(ask(4, 6800, 2048), 1);
++	assert.equal(ask(5, 8100, 2048), 1);
++	assert.equal(ask(6, 9500, 2048), 0);
++	assert.equal(ask(8, 9800, 2048), 2);
++	assert.equal(ask(9, undefined, 2048), 0);
++	assert.equal(ask(10, 10500, 2048), 2);
++});
++
++it('keeps fleeting distant Hub surfaces coarse but finishes persistent ones before stopping', () => {
++	const { made, finest } = requests({ blends: true });
++	const ask = (frame: number, now: number) => {
++		made.beginFrame(frame);
++		made.forPixels(0, 2048, 1, 500);
++		made.flush({ cruiseTime: now, flyby: true, sustainedMips: true });
++		return finest();
++	};
++	assert.equal(ask(1, 0), 3);
++	assert.equal(ask(2, 1500), 3);
++	assert.equal(ask(3, 2500), 2);
++	assert.equal(ask(4, 4200), 1);
++	assert.equal(ask(5, 6000), 0);
++});
++
  it('requests down to the level a footprint samples, rounded as the sampler picks levels', () => {
  	const nearest = requests({ blends: false });
 diff --git a/apps/noclip/viewer/src/streaming/texture-requests.ts b/apps/noclip/viewer/src/streaming/texture-requests.ts
-index 65fc5d1a..87bdff6e 100644
+index 65fc5d1a..e69ba0cd 100644
 --- a/apps/noclip/viewer/src/streaming/texture-requests.ts
 +++ b/apps/noclip/viewer/src/streaming/texture-requests.ts
-@@ -144,5 +144,5 @@ export class TextureRequests {
+@@ -103,4 +103,12 @@ const UNSEEN_LOG2 = Math.log2(UNSEEN_TEXELS);
+ const CRUISE_LOG2 = Math.log2(512);
+ const PROMOTE_MS = 900;
++// Start a separate clock for each large level. A 512 px material can stay in
++// view for minutes while asking for 2K for just one feedback window.
++const PASSING_MS = 2100;
++const FINE_MS = [
++	{ near: 1400, far: 3800 }, // 1K
++	{ near: 2400, far: 5500 }, // 2K
++	{ near: 3400, far: 7200 }, // 4K and up
++];
+ 
+ /** requests textures of one texture store, deduplicating repeated requests within a frame */
+@@ -119,4 +127,5 @@ export class TextureRequests {
+ 	#reqPriority = new Float32Array(0);
+ 	#fineSince = new Float64Array(0);
++	#higherSince = new Float64Array(0);
+ 	#pending: number[] = [];
+ 
+@@ -144,5 +153,10 @@ export class TextureRequests {
  	 * @param phase focus on the first useful draw or refine according to dwell time during flight
  	 */
 -	flush(phase: { cruiseTime?: number; foregroundPending?: boolean } = {}): void {
-+	flush(phase: { cruiseTime?: number; foregroundPending?: boolean; flyby?: boolean } = {}): void {
++	flush(phase: {
++		cruiseTime?: number;
++		foregroundPending?: boolean;
++		flyby?: boolean;
++		sustainedMips?: boolean;
++	} = {}): void {
  		const { cruiseTime, foregroundPending } = phase;
  		for (const id of this.#pending) {
-@@ -162,7 +162,21 @@ export class TextureRequests {
+@@ -162,7 +176,23 @@ export class TextureRequests {
  					this.#fineSince[id] = -Infinity;
  				} else {
 -					const since = Math.min(this.#fineSince[id], cruiseTime);
@@ -194,8 +548,10 @@ index 65fc5d1a..87bdff6e 100644
 +						const near = this.#reqPriority[id] >= 2048;
 +						const dwell = cruiseTime - since;
 +						const delay = near ? 400 : PROMOTE_MS;
-+						if (dwell < delay * 2) {
-+							const limit = (near ? CRUISE_LOG2 : UNSEEN_LOG2) + Number(dwell >= delay);
++						if (phase.sustainedMips || dwell < delay * 2) {
++							const limit = phase.sustainedMips
++								? this.#sustainedLimit(id, excess, cruiseTime, since, near)
++								: (near ? CRUISE_LOG2 : UNSEEN_LOG2) + Number(dwell >= delay);
 +							const cap = Math.min(entry.mipCount - 1, Math.ceil(this.#log2Side[id]) - limit);
 +							const ready = entry.pieces[this.#textures.integrated(id) - 1]?.firstLevel ?? cap;
 +							level = Math.max(level, Math.min(cap, ready));
@@ -203,77 +559,188 @@ index 65fc5d1a..87bdff6e 100644
 +					} else if (since !== -Infinity) {
  						const passing = cruiseTime - since < PROMOTE_MS && !canSynthesizeMips(entry);
  						level = Math.min(entry.mipCount - 1, level + excess + Number(passing));
+@@ -175,4 +205,20 @@ export class TextureRequests {
+ 	}
+ 
++	/** Largest requested side (log2) with continuous evidence at that level. */
++	#sustainedLimit(id: number, excess: number, now: number, since: number, near: boolean): number {
++		let limit = near || now - since >= PASSING_MS ? CRUISE_LOG2 : UNSEEN_LOG2;
++		for (let i = 0; i < FINE_MS.length; i++) {
++			const slot = id * FINE_MS.length + i;
++			// `since` restarts after a stop or a missed traversal. A coarser
++			// sample clears only the timers above its own resolution.
++			const start = i < excess ? Math.max(since, Math.min(now, this.#higherSince[slot])) : Infinity;
++			this.#higherSince[slot] = start;
++			if (now - start >= (near ? FINE_MS[i].near : FINE_MS[i].far)) {
++				limit = CRUISE_LOG2 + (i === FINE_MS.length - 1 ? excess : i + 1);
++			}
++		}
++		return limit;
++	}
++
+ 	/** ensures per-texture caches cover `id` */
+ 	#grow(id: number): void {
+@@ -190,4 +236,7 @@ export class TextureRequests {
+ 		fineSince.set(this.#fineSince);
+ 		this.#fineSince = fineSince;
++		const higherSince = new Float64Array(next * FINE_MS.length).fill(Infinity);
++		higherSince.set(this.#higherSince);
++		this.#higherSince = higherSince;
+ 		const log2Side = new Float32Array(next);
+ 		log2Side.set(this.#log2Side);
+diff --git a/apps/noclip/viewer/src/viewer/scene-loader.ts b/apps/noclip/viewer/src/viewer/scene-loader.ts
+index efaf51af..24555da7 100644
+--- a/apps/noclip/viewer/src/viewer/scene-loader.ts
++++ b/apps/noclip/viewer/src/viewer/scene-loader.ts
+@@ -2,5 +2,4 @@ import { AnimationKind, type AnimationBlob } from '@endfield/noclip-format/anima
+ import { BlobKind } from '@endfield/noclip-format/blobs';
+ import { CORE_ARCHIVE_INDEX } from '@endfield/noclip-format/manifest';
+-import type { ContentRef } from '@endfield/noclip-format/tree';
+ 
+ import {
+@@ -23,4 +22,5 @@ import { TextureStore } from '../render/textures/texture-store.ts';
+ import type { WaterLevels } from '../scene-states/water-levels.ts';
+ import type { GroundSource } from '../scene/ground.ts';
++import { levelCellIds } from '../scene/level-pose.ts';
+ import { type TileTree, buildTileTree } from '../scene/tile-tree.ts';
+ import { MeshSelector } from '../streaming/mesh-selection.ts';
+@@ -31,10 +31,15 @@ import { visibleCloth } from './visible-cloth.ts';
+ 
+ /**
+- * @returns what the rows of each instance blob are: rows of HLOD blocks take their tier from the refs that
+- *   slice them
++ * @returns row kinds per blob, including the HLOD tier of each span, and foliage
++ *   blocks that use per-plant bounds
+  */
+-const instanceRowKinds = (tree: TileTree, global: readonly ContentRef[]): Map<number, RowKinds> => {
++const instanceLayout = (tree: TileTree, pkg: ViewerPackage) => {
+ 	const kinds = new Map<number, RowKinds>();
+ 	const spans = new Map<number, TierSpan[]>();
++	// Bind the LOD policy to the owning cells. Crossing the level boundary must
++	// not change the bounds of a block already in memory or awaiting decode.
++	const hub = pkg.manifest.levels.find((level) => level.id === 'map01_lv001');
++	const cells = hub && levelCellIds(pkg.manifest, hub);
++	const perPlant = new Set<number>();
+ 	for (const node of tree.nodes) {
+ 		for (const ref of node.hlod) {
+@@ -46,12 +51,16 @@ const instanceRowKinds = (tree: TileTree, global: readonly ContentRef[]): Map<nu
+ 			list.push({ first: ref.first, count: ref.count, tier: ref.tier });
+ 		}
++		const hubCell = node.cellId !== null && cells?.has(node.cellId);
+ 		for (const ref of [...node.detail, ...node.conditional]) {
+ 			kinds.set(ref.blob, RowKind.Detail);
++			if (hubCell && pkg.blobs[ref.blob].kind === BlobKind.Foliage) {
++				perPlant.add(ref.blob);
++			}
+ 		}
+ 	}
+-	for (const ref of global) {
++	for (const ref of pkg.tree.global) {
+ 		kinds.set(ref.blob, RowKind.Global);
+ 	}
+-	return kinds;
++	return { kinds, perPlant };
+ };
+ 
+@@ -159,5 +168,5 @@ export const openScene = (pkg: ViewerPackage, deps: SceneDeps): LoadedScene => {
+ 		},
+ 	);
+-	const rowKinds = instanceRowKinds(tree, pkg.tree.global);
++	const { kinds, perPlant } = instanceLayout(tree, pkg);
+ 	const cloth = visibleCloth(pkg, instances, deps.loadCloth);
+ 	const stream: StreamManager = new StreamManager(
+@@ -192,5 +201,9 @@ export const openScene = (pkg: ViewerPackage, deps: SceneDeps): LoadedScene => {
+ 			},
+ 			instances: {
+-				job: (blob, stored) => instanceJob(pkg.blobs[blob].kind, stored, rowKinds.get(blob) ?? []),
++				job: (blob, stored) => {
++					const job = instanceJob(pkg.blobs[blob].kind, stored, kinds.get(blob) ?? []);
++					if (perPlant.has(blob)) job.perPlant = true;
++					return job;
++				},
+ 				upload: (_blob, decoded) => {
+ 					// the decode worker doesn't hold the chains or cloth table
 diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
-index 33a45304..c4e0f5ee 100644
+index 33a45304..4f3fde22 100644
 --- a/apps/noclip/viewer/src/viewer/traversal.ts
 +++ b/apps/noclip/viewer/src/viewer/traversal.ts
-@@ -21,4 +21,6 @@ export interface TraversalInput {
+@@ -21,4 +21,8 @@ export interface TraversalInput {
  	camera: Camera;
  	options: ViewerOptions;
-+	/** Use the motion raster for detail selection only under sustained frame pressure. */
-+	flight: boolean;
++	/** Only shorten detail range in areas where a raster change can also change geometry. */
++	reduceDetail: boolean;
++	/** The Hub has dense grass and many overlapping industrial materials. */
++	hub: boolean;
  	settings: FrameSettings;
  	look: EnvironmentLook;
-@@ -124,5 +126,7 @@ export class Traversal {
+@@ -124,5 +128,7 @@ export class Traversal {
  		stream.beginFrame(input.index);
  		this.seenVersion = stream.version;
 -		// screen-space sizes are measured in output pixels, so the render scale trades shading only, not detail
-+		// Manual render scale changes shading only. Flight LOD follows the temporary raster,
-+		// including GPU instance thresholds, so CPU and GPU select the same detail.
-+		const viewportHeight = input.flight ? targets.height : targets.outputHeight;
++		// Keep CPU and GPU thresholds together. In the Hub, changing the raster must
++		// not switch whole HLOD cells or select a shorter prefix of each grass cluster.
++		const viewportHeight = input.reduceDetail ? targets.height : targets.outputHeight;
  		const aspect = targets.outputWidth / targets.outputHeight;
  		const planes = camera.frustumPlanes(aspect, this.#planes);
-@@ -134,5 +138,5 @@ export class Traversal {
+@@ -134,5 +140,5 @@ export class Traversal {
  			terrainFeedback: options.wireframe ? null : mips,
  			foregroundPending: stream.visibility.pending,
 -			pixelFactor: camera.pixelFactor(targets.outputHeight),
 +			pixelFactor: camera.pixelFactor(viewportHeight),
  			// with the lights whose shadow tiles wait for their casters, which this selection then covers
  			casters: shadows
-@@ -151,4 +155,5 @@ export class Traversal {
+@@ -151,4 +157,5 @@ export class Traversal {
  			{
  				...options,
-+				detailDistance: input.flight ? Math.min(options.detailDistance, 96) : options.detailDistance,
++				detailDistance: input.reduceDetail ? Math.min(options.detailDistance, 96) : options.detailDistance,
  				terrainSurface: options.terrainSurface && terrain.surfaces,
  				terrainSplat: options.terrainSplat && terrain.surfaces,
-@@ -169,7 +174,7 @@ export class Traversal {
+@@ -169,7 +176,8 @@ export class Traversal {
  				planes: view.planes,
  				pixelFactor: view.pixelFactor,
 -				viewportHeight: targets.outputHeight,
 +				viewportHeight,
  				minPixels: options.minBoxPixels,
 -				foliageDensity: options.foliageDensity,
-+				foliageDensity: input.flight ? options.foliageDensity * 0.65 : options.foliageDensity,
++				foliageDensity: input.reduceDetail ? options.foliageDensity * 0.65 : options.foliageDensity,
++				sustainedMips: input.hub,
  				textureBias: options.textureBias + this.textureReduction.levels,
  				unsupportedMaterials: options.unsupportedMaterials,
 diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
-index 3fd88077..dbe0f4d6 100644
+index 3fd88077..dd8e2709 100644
 --- a/apps/noclip/viewer/src/viewer/viewer.ts
 +++ b/apps/noclip/viewer/src/viewer/viewer.ts
-@@ -1083,5 +1083,14 @@ export class Viewer {
+@@ -1083,6 +1083,18 @@ export class Viewer {
  			this.#dirty = true;
  		}
 -		const resized = renderer.targets.update();
+-		this.#blendEnvironment({ force: this.#followCameraLevel(), dt });
 +		const nativeAA = this.options.antialiasing && this.options.renderScale === 1;
 +		const valley = this.scene?.pkg.manifest.scene.id === 'map01' && this.options.antialiasing &&
 +			!this.options.depthOfField && this.options.debugView === 'lit';
 +		const lightStep = this.#motionLighting.update(moved && (nativeAA || valley), time);
++		const changedLevel = this.#followCameraLevel();
 +		// Keep the user's scale as a ceiling. TAA reconstructs the native output and
 +		// still views automatically return to the chosen raster and detail distance.
 +		const pixels = valley ? this.#motionLighting.valleyPixels(time, this.#level) : undefined;
-+		const resized = renderer.targets.update(pixels);
++		const hub = this.level === 'map01_lv001';
++		const pressure = hub && pixels !== undefined && this.#motionLighting.hubPressure;
++		const resized = pressure ? renderer.targets.update(2_700_000, 0.675) : renderer.targets.update(pixels);
 +		const flight = pixels !== undefined &&
 +			renderer.targets.height < Math.round(renderer.targets.outputHeight * renderer.targets.renderScale);
- 		this.#blendEnvironment({ force: this.#followCameraLevel(), dt });
++		this.#blendEnvironment({ force: changedLevel, dt });
  		this.#times.span('controls');
-@@ -1131,8 +1140,10 @@ export class Viewer {
+ 		const scene = this.scene;
+@@ -1131,8 +1143,12 @@ export class Viewer {
  		// particles change what it meters every frame, so a meter that kept running would never let it settle
  		const settings = frameSettings(options, scene !== null, postSettings(options, scene !== null));
 -		settings.post.lightStep = this.#motionLighting.update(
 -			moved && options.antialiasing && options.renderScale === 1,
 -			time,
 -		);
-+		settings.post.lightStep = nativeAA ? lightStep : 0;
++		// Keep the extra foliage in the Hub. Once the frame budget has been
++		// missed, spend fewer samples on lighting instead of its silhouettes.
++		settings.post.lightStep = nativeAA ? (hub && flight && moved ? 2 : lightStep) : 0;
 +		if (flight) {
 +			// Spend the motion budget on material detail instead of long reflection rays.
 +			settings.post.fastReflections = true;
@@ -281,9 +748,10 @@ index 3fd88077..dbe0f4d6 100644
 +		}
  		const adapting = renderer.post.adaptExposure(settings.post, dt, { metering: changed || settling });
  		const render =
-@@ -1176,4 +1187,5 @@ export class Viewer {
+@@ -1176,4 +1192,6 @@ export class Viewer {
  				camera: this.camera,
  				options,
-+				flight,
++				reduceDetail: flight && !hub,
++				hub,
  				settings,
  				look,
