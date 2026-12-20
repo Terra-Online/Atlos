@@ -138,12 +138,20 @@ antialiasing uses one bilinear history sample, high uses five-tap Catmull-Rom. S
 screen-space reflections use ten steps on glossy surfaces, high uses twenty. Texture
 limits apply to new requests and leave resident detail available until eviction.
 
-Camera movement keeps the native canvas, G-buffer, material detail, temporal reconstruction
-and sharpening. Each sustained movement starts with per-pixel lighting. On large canvases
+Camera movement keeps the native canvas, temporal reconstruction and sharpening.
+Each sustained movement starts with per-pixel lighting. On large canvases
 with antialiasing, missed frame budgets can switch lighting to alternate rows and then
 to one sample per 2 × 2 cell. Depth guides the interpolation at silhouettes. A still
 frame always shades every pixel. Reflections and ambient occlusion have separate sampling
 budgets. Leave `VITE_WORLD_FILTERS_URL` empty to disable the optional filter catalog.
+
+In Valley IV with temporal AA, sustained slow frames can also reduce the scene raster,
+foliage and distant detail during movement. The selected render scale is an upper bound.
+The motion budget depends on the active level's instance count and can only decrease
+within one flight. After a short pause the renderer restores the chosen resolution and
+detail. Photography with depth of field bypasses this adjustment. Fast flybys defer
+high-resolution material requests until the view settles. Include post-flight traffic
+when comparing builds.
 
 Per-pass GPU timing and readback are tied to the inspection panels. Keep them off
 for public throughput measurements. Frame counts come from the swap chain, and

@@ -1,0 +1,257 @@
+diff --git a/apps/noclip/viewer/src/render/core/render-targets.ts b/apps/noclip/viewer/src/render/core/render-targets.ts
+index 1b339fd6..eccf4bd0 100644
+--- a/apps/noclip/viewer/src/render/core/render-targets.ts
++++ b/apps/noclip/viewer/src/render/core/render-targets.ts
+@@ -229,7 +229,8 @@ export class RenderTargets {
+ 	 * call once per frame before rendering.
+ 	 *
++	 * @param motionPixels optional scene pixel budget during sustained movement. TAA and the canvas stay native.
+ 	 * @returns whether either size changed
+ 	 */
+-	update(): boolean {
++	update(motionPixels?: number): boolean {
+ 		const max = this.#device.limits.maxTextureDimension2D;
+ 		const [cssWidth, cssHeight] = this.#cssSize;
+@@ -240,6 +241,8 @@ export class RenderTargets {
+ 		const outputWidth = Math.max(1, Math.min(max, Math.round(devicePixelWidth)));
+ 		const outputHeight = Math.max(1, Math.min(max, Math.round(devicePixelHeight)));
+-		const width = Math.max(1, Math.round(outputWidth * this.renderScale));
+-		const height = Math.max(1, Math.round(outputHeight * this.renderScale));
++		const scale = motionPixels === undefined ? this.renderScale :
++			Math.min(this.renderScale, Math.max(0.5, Math.sqrt(motionPixels / (outputWidth * outputHeight))));
++		const width = Math.max(1, Math.round(outputWidth * scale));
++		const height = Math.max(1, Math.round(outputHeight * scale));
+ 		if (
+ 			width === this.width &&
+@@ -253,6 +256,6 @@ export class RenderTargets {
+ 		this.outputWidth = outputWidth;
+ 		this.outputHeight = outputHeight;
+-		this.#canvas.width = outputWidth;
+-		this.#canvas.height = outputHeight;
++		if (this.#canvas.width !== outputWidth) this.#canvas.width = outputWidth;
++		if (this.#canvas.height !== outputHeight) this.#canvas.height = outputHeight;
+ 		this.width = width;
+ 		this.height = height;
+diff --git a/apps/noclip/viewer/src/render/core/settings.test.ts b/apps/noclip/viewer/src/render/core/settings.test.ts
+index ae302686..68a2918e 100644
+--- a/apps/noclip/viewer/src/render/core/settings.test.ts
++++ b/apps/noclip/viewer/src/render/core/settings.test.ts
+@@ -22,2 +22,17 @@ test('lighting ignores a single hitch, preserves fast motion and returns to full
+ 	assert.equal(lighting.update(true, (time += 500)), 0);
+ });
++
++test('the movement budget needs sustained pressure and expires even without another input', () => {
++	const lighting = new MotionLighting();
++	for (let t = 0; t < 200; t += 25) lighting.update(true, t);
++	assert.equal(lighting.valleyPixels(175, 240_000), undefined);
++	lighting.update(true, 200);
++	const open = lighting.valleyPixels(200, 24_000);
++	const dense = lighting.valleyPixels(200, 240_000);
++	assert.ok(open && dense && dense < open);
++	assert.equal(lighting.update(false, 240), 0);
++	assert.equal(lighting.valleyPixels(650, 24_000), dense);
++	assert.equal(lighting.valleyPixels(1000, 24_000), undefined);
++	for (let t = 1100; t <= 1300; t += 25) lighting.update(true, t);
++	assert.equal(lighting.valleyPixels(1300, 24_000), open);
++});
+diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
+index 92dbcd30..bf11e80c 100644
+--- a/apps/noclip/viewer/src/render/core/settings.ts
++++ b/apps/noclip/viewer/src/render/core/settings.ts
+@@ -34,8 +34,19 @@ export class MotionLighting {
+ 	#step: 0 | 1 | 2 = 0;
+ 	#last = -Infinity;
++	#holdUntil = -Infinity;
++	#pixels = Infinity;
+ 	#frames = 0;
+ 	#duration = 0;
+ 
++	/** Give sparse Valley sectors a sharper motion image. Once reduced, don't oscillate on a cell edge. */
++	valleyPixels(nowMs: number, instances: number): number | undefined {
++		if (nowMs >= this.#holdUntil) return undefined;
++		const budget = instances > 180_000 ? 1_600_000 : instances > 50_000 ? 2_200_000 : 3_000_000;
++		this.#pixels = Math.min(budget, this.#pixels);
++		return this.#pixels;
++	}
++
+ 	update(moving: boolean, nowMs: number): 0 | 1 | 2 {
++		if (nowMs >= this.#holdUntil) this.#pixels = Infinity;
+ 		if (!moving) return 0;
+ 		const elapsed = nowMs - this.#last;
+@@ -54,4 +65,6 @@ export class MotionLighting {
+ 			}
+ 		}
++		// A turn between two strokes can last longer than the light grid's reset window.
++		if (this.#step > 0 || nowMs < this.#holdUntil) this.#holdUntil = nowMs + 750;
+ 		return this.#step;
+ 	}
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index a2bc066e..d7a3c6be 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -710,4 +710,5 @@ export class MeshSelector {
+ 		this.#textures.flush({
+ 			cruiseTime: visibility.cruising ? now : undefined,
++			flyby: visibility.flyby,
+ 			foregroundPending: visibility.pending,
+ 		});
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index 82f28c18..0cd255e8 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -26,4 +26,5 @@ const MAX_FEEDBACK_MOTION = 6;
+ export class StreamVisibility {
+ 	readonly #ship: boolean;
++	readonly #valley: boolean;
+ 	#rayWindow: { centre: Vec3; radius: number; padding: number; open: boolean } | null = null;
+ 	/** Longest possible visible distance from the current eye, in metres. */
+@@ -63,4 +64,10 @@ export class StreamVisibility {
+ 	constructor(scene?: string) {
+ 		this.#ship = scene === 'base01_lv001';
++		this.#valley = scene === 'map01';
++	}
++
++	/** Outdoor turns expose many short-lived materials, including ones seen at an earlier stop. */
++	get flyby(): boolean {
++		return this.#valley && this.cruising;
+ 	}
+ 
+@@ -76,5 +83,5 @@ export class StreamVisibility {
+ 	/** A stationary camera also needs a traversal when a deferred choice matures. */
+ 	get awaitingFeedback(): boolean {
+-		return this.#reviewing || this.#sampling || this.pending || (this.#firstSky >= 0 && !this.skyVisible);
++		return this.#reviewing || this.#sampling || this.pending || this.flyby || (this.#firstSky >= 0 && !this.skyVisible);
+ 	}
+ 
+@@ -145,5 +152,5 @@ export class StreamVisibility {
+ 				if (Number.isFinite(this.#poseTime) && (distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS) ||
+ 					sweep > Math.max(0.01, camera.fovY * dt / 1000))) {
+-					this.#cruiseUntil = now + CRUISE_HOLD_MS;
++					this.#cruiseUntil = now + (this.#valley ? 450 : CRUISE_HOLD_MS);
+ 				}
+ 			}
+diff --git a/apps/noclip/viewer/src/streaming/texture-requests.test.ts b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
+index ad361193..47f5ea55 100644
+--- a/apps/noclip/viewer/src/streaming/texture-requests.test.ts
++++ b/apps/noclip/viewer/src/streaming/texture-requests.test.ts
+@@ -142,4 +142,18 @@ it('promotes persistent detail during flight and restores full detail immediatel
+ });
+ 
++it('defers newly exposed fine mips on a Valley flyby, then returns to the requested footprint', () => {
++	const { made, finest } = requests({ blends: true });
++	const request = (frame: number, flyby: boolean, priority: number) => {
++		made.beginFrame(frame);
++		made.forPixels(1, 2048, 1, priority);
++		made.flush({ cruiseTime: flyby ? frame * 100 : undefined, flyby });
++		return finest();
++	};
++	assert.equal(request(1, false, 10), 0);
++	assert.equal(request(2, true, 10), 3);
++	assert.equal(request(3, true, 2400), 2);
++	assert.equal(request(4, false, 10), 0);
++});
++
+ it('requests down to the level a footprint samples, rounded as the sampler picks levels', () => {
+ 	const nearest = requests({ blends: false });
+diff --git a/apps/noclip/viewer/src/streaming/texture-requests.ts b/apps/noclip/viewer/src/streaming/texture-requests.ts
+index 65fc5d1a..43250c61 100644
+--- a/apps/noclip/viewer/src/streaming/texture-requests.ts
++++ b/apps/noclip/viewer/src/streaming/texture-requests.ts
+@@ -144,5 +144,5 @@ export class TextureRequests {
+ 	 * @param phase focus on the first useful draw or refine according to dwell time during flight
+ 	 */
+-	flush(phase: { cruiseTime?: number; foregroundPending?: boolean } = {}): void {
++	flush(phase: { cruiseTime?: number; foregroundPending?: boolean; flyby?: boolean } = {}): void {
+ 		const { cruiseTime, foregroundPending } = phase;
+ 		for (const id of this.#pending) {
+@@ -169,4 +169,12 @@ export class TextureRequests {
+ 					}
+ 				}
++				if (phase.flyby) {
++					// The previous stop can have primed the dwell timer for a tiny, distant use.
++					// Don't promote it to a 2K texture on a single pass. Retain resident finer levels.
++					const limit = this.#reqPriority[id] >= 2048 ? CRUISE_LOG2 : UNSEEN_LOG2;
++					const cap = Math.min(entry.mipCount - 1, Math.ceil(this.#log2Side[id]) - limit);
++					const ready = entry.pieces[this.#textures.integrated(id) - 1]?.firstLevel ?? cap;
++					level = Math.max(level, Math.min(cap, ready));
++				}
+ 				requestPieces(this.#stream, this.#textures, id, entry, level, this.#reqPriority[id]);
+ 			}
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index 33a45304..c4e0f5ee 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -21,4 +21,6 @@ export interface TraversalInput {
+ 	camera: Camera;
+ 	options: ViewerOptions;
++	/** Use the motion raster for detail selection only under sustained frame pressure. */
++	flight: boolean;
+ 	settings: FrameSettings;
+ 	look: EnvironmentLook;
+@@ -124,5 +126,7 @@ export class Traversal {
+ 		stream.beginFrame(input.index);
+ 		this.seenVersion = stream.version;
+-		// screen-space sizes are measured in output pixels, so the render scale trades shading only, not detail
++		// Manual render scale changes shading only. Flight LOD follows the temporary raster,
++		// including GPU instance thresholds, so CPU and GPU select the same detail.
++		const viewportHeight = input.flight ? targets.height : targets.outputHeight;
+ 		const aspect = targets.outputWidth / targets.outputHeight;
+ 		const planes = camera.frustumPlanes(aspect, this.#planes);
+@@ -134,5 +138,5 @@ export class Traversal {
+ 			terrainFeedback: options.wireframe ? null : mips,
+ 			foregroundPending: stream.visibility.pending,
+-			pixelFactor: camera.pixelFactor(targets.outputHeight),
++			pixelFactor: camera.pixelFactor(viewportHeight),
+ 			// with the lights whose shadow tiles wait for their casters, which this selection then covers
+ 			casters: shadows
+@@ -151,4 +155,5 @@ export class Traversal {
+ 			{
+ 				...options,
++				detailDistance: input.flight ? Math.min(options.detailDistance, 96) : options.detailDistance,
+ 				terrainSurface: options.terrainSurface && terrain.surfaces,
+ 				terrainSplat: options.terrainSplat && terrain.surfaces,
+@@ -169,7 +174,7 @@ export class Traversal {
+ 				planes: view.planes,
+ 				pixelFactor: view.pixelFactor,
+-				viewportHeight: targets.outputHeight,
++				viewportHeight,
+ 				minPixels: options.minBoxPixels,
+-				foliageDensity: options.foliageDensity,
++				foliageDensity: input.flight ? options.foliageDensity * 0.65 : options.foliageDensity,
+ 				textureBias: options.textureBias + this.textureReduction.levels,
+ 				unsupportedMaterials: options.unsupportedMaterials,
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 3fd88077..6eb45585 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1083,5 +1083,12 @@ export class Viewer {
+ 			this.#dirty = true;
+ 		}
+-		const resized = renderer.targets.update();
++		const nativeAA = this.options.antialiasing && this.options.renderScale === 1;
++		const valley = this.scene?.pkg.manifest.scene.id === 'map01' && this.options.antialiasing &&
++			!this.options.depthOfField && this.options.debugView === 'lit';
++		const lightStep = this.#motionLighting.update(moved && (nativeAA || valley), time);
++		// Keep the user's scale as a ceiling. TAA reconstructs the native output and
++		// still views automatically return to the chosen raster and detail distance.
++		const pixels = valley ? this.#motionLighting.valleyPixels(time, this.#level?.instances ?? 0) : undefined;
++		const resized = renderer.targets.update(pixels);
+ 		this.#blendEnvironment({ force: this.#followCameraLevel(), dt });
+ 		this.#times.span('controls');
+@@ -1131,8 +1138,5 @@ export class Viewer {
+ 		// particles change what it meters every frame, so a meter that kept running would never let it settle
+ 		const settings = frameSettings(options, scene !== null, postSettings(options, scene !== null));
+-		settings.post.lightStep = this.#motionLighting.update(
+-			moved && options.antialiasing && options.renderScale === 1,
+-			time,
+-		);
++		settings.post.lightStep = nativeAA ? lightStep : 0;
+ 		const adapting = renderer.post.adaptExposure(settings.post, dt, { metering: changed || settling });
+ 		const render =
+@@ -1176,4 +1180,6 @@ export class Viewer {
+ 				camera: this.camera,
+ 				options,
++				flight: pixels !== undefined &&
++					renderer.targets.height < Math.round(renderer.targets.outputHeight * renderer.targets.renderScale),
+ 				settings,
+ 				look,

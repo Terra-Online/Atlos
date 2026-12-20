@@ -166,6 +166,17 @@ test('flattening cannot silently drop fallbacks across scenes or leave a virtual
     }
 });
 
+test('the reduced material edition must be an explicit Valley web pack', async () => {
+    for (const options of [{ scene: 'map01' }, { scene: 'base01_lv001', flattenLayers: true }]) {
+        await assert.rejects(
+            buildDelivery('source', 'destination', {
+                ...options, write: true, compactMaterials: true,
+            }),
+            /--scene map01 and --flatten-layers/,
+        );
+    }
+});
+
 test('the default range layout cuts at 192 MiB and never emits an empty tail', () => {
     const limit = 192 * MiB;
     assert.deepEqual(rangeParts(limit - 1), [limit - 1]);

@@ -202,8 +202,11 @@ export async function buildDelivery(
         scene: onlyScene,
         mount,
         flattenLayers = false,
+        compactMaterials = false,
     } = {},
 ) {
+    if (compactMaterials && (onlyScene !== 'map01' || !flattenLayers))
+        throw new Error('Compact materials require --scene map01 and --flatten-layers');
     if (mount !== undefined) {
         regionCatalog(mount);
         if (!onlyScene || !write || mode !== 'range')
@@ -264,6 +267,7 @@ export async function buildDelivery(
             catalog,
             async (path) => companions.get(path),
             true,
+            compactMaterials,
         );
         await check([web]);
         const packed = JSON.parse(await readFile(join(web, 'index.json')));
@@ -656,13 +660,14 @@ if (
             scene: { type: 'string' },
             mount: { type: 'string' },
             'flatten-layers': { type: 'boolean' },
+            'compact-materials': { type: 'boolean' },
             materialize: { type: 'boolean' },
             'target-kib': { type: 'string' },
         },
     });
     if (positionals.length !== 1 || !values.out)
         throw new Error(
-            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME] [--mount REGION/v1] [--materialize] [--flatten-layers] [--mode parts|range] [--target-kib N]',
+            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME] [--mount REGION/v1] [--materialize] [--flatten-layers] [--compact-materials] [--mode parts|range] [--target-kib N]',
         );
     console.log(
         JSON.stringify(
@@ -671,6 +676,7 @@ if (
                 scene: values.scene,
                 mount: values.mount,
                 flattenLayers: values['flatten-layers'],
+                compactMaterials: values['compact-materials'],
                 write: values.materialize,
                 target:
                     values['target-kib'] === undefined

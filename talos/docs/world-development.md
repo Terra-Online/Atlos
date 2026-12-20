@@ -256,6 +256,14 @@ that decompress to the same bytes. The receipt lists scenes requiring AVIF
 in `avifRequired`. Omit the flag to keep the original fallback. The source
 preview is unchanged in either case.
 
+For an optional smaller Valley IV edition, use `--scene map01 --flatten-layers
+--compact-materials --mount Valley_4/v2 --materialize` with a fresh output directory.
+This limits ordinary opaque material maps to their authored 1024-pixel mip where
+available. The removed levels are absent even at the highest texture setting. No
+retained colour data is transcoded. A texture also used for a cutout, an emissive
+surface, a decal or weather keeps its full resolution. To retain the full material
+resolution, omit `--compact-materials` and select a different edition.
+
 Only the materialized objects survive this step. The intermediate web release
 is temporary, so rebuild from the original preview to change the shard size.
 Compare the resulting receipt's total bytes separately from cold transfer,
@@ -333,9 +341,9 @@ delivery records for verification. Without `--mount`, previous
 Preserve the other origins when extending CORS and scope uploads and
 retention to World alone.
 
-The Dijiang profile preserves every sampled BC7 wave mip. It drops the
+The Dijiang and Valley IV profiles preserve every sampled BC7 wave mip. They drop the
 second wave array layer only when all wave configurations use layer zero
-and the source pieces have no aliases. The viewer uses the existing depth
+and the source pieces have no aliases. The Dijiang viewer uses the existing depth
 feedback to limit nearby prefetch in a settled, fully enclosed cabin and
 to delay first reads of the planet when its shell misses the visible sky.
 Moving, uncertain views fall back conservatively. No new GPU pass or
