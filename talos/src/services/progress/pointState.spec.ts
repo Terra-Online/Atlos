@@ -9,6 +9,13 @@ import {
 } from './pointState';
 
 describe('progress point acknowledgement', () => {
+    it('keeps an old Ruan Yi completion without generating a spurious sync patch', () => {
+        const prior = ['23300000261'];
+        const current = ['68000000001'];
+        expect(buildPointPatch(prior, current)).toEqual({ setPointIds: [], clearPointIds: [] });
+        expect(splitByKnownPointIds([...prior, ...current], new Set(current))).toEqual({ known: current, unknown: [] });
+    });
+
     it('ignores order, duplicates, and whitespace consistently with server normalization', () => {
         expect(arePointSetsEqual([' p1 ', 'p2', 'p1', ''], ['p2', 'p1'])).toBe(true);
         expect(buildPointPatch([' p1 '], ['p1', 'p1'])).toEqual({ setPointIds: [], clearPointIds: [] });
