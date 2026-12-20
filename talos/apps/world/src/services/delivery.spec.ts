@@ -76,10 +76,11 @@ it.each([false, true])('shares the named CDN body budget across reads (coarse %s
         return new Response(body, { status: 206, headers: { 'Content-Range': 'bytes 0-0/8' } });
     });
     const source = createDelivery(selected, root + 'index.json', signal())!.source(pack);
-    await Promise.all(Array.from({ length: 40 }, () =>
+    expect(source.openingRequests).toBe(coarse ? undefined : 96);
+    await Promise.all(Array.from({ length: 100 }, () =>
         source.readRange(archive, { offset: 0, length: 1, fileSize: 8 }),
     ));
-    expect(peak).toBe(coarse ? 4 : 32);
+    expect(peak).toBe(coarse ? 4 : 96);
     expect(active).toBe(0);
 });
 

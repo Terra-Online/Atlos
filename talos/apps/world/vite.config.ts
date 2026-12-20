@@ -55,6 +55,33 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
             typegpu(),
             bundleReport('world'),
             fontShardsPlugin('world'),
+            {
+                name: 'world-startup',
+                apply: 'build',
+                transformIndexHtml: {
+                    order: 'post',
+                    handler(_html, { bundle }) {
+                        // Both regional catalogs use the same origin. Start the
+                        // connection without guessing which one owns the token.
+                        const url = env.VITE_WORLD_CATALOG_URL;
+                        const renderer = Object.values(bundle ?? {}).find(
+                            (chunk) => chunk.type === 'chunk' && chunk.isDynamicEntry &&
+                                chunk.moduleIds.includes(resolve(root, 'apps/world/src/main.tsx')),
+                        );
+                        const attrs = { crossorigin: '', media: '(pointer: fine)' };
+                        return [
+                            ...(url?.startsWith('https://') ? [{
+                                tag: 'link',
+                                attrs: { ...attrs, rel: 'preconnect', href: new URL(url).origin },
+                            }] : []),
+                            ...(renderer ? [{
+                                tag: 'link',
+                                attrs: { ...attrs, rel: 'modulepreload', href: './' + renderer.fileName },
+                            }] : []),
+                        ];
+                    },
+                },
+            },
             react(),
             svgr(),
             devRoutes?.(env.WORLD_ROUTING_DIRECTORY, {

@@ -36,6 +36,7 @@
     "display-overlay.patch",
     "graphics-settings.patch",
     "valley-flight.patch",
+    "opening-requests.patch",
     "valley-materials.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",

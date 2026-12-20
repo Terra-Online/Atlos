@@ -1,0 +1,227 @@
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index 4abd46e1..168a9f96 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -10,6 +10,53 @@ import type { ViewerPackage } from '../package/viewer-package.ts';
+ import type { ResidencyHandlers } from './residency.ts';
+ import { StreamManager } from './stream-manager.ts';
+ 
++it('prioritizes drawable coverage on open and retires the burst when travel starts', async () => {
++	const reads: string[] = [];
++	const blobs: ViewerPackage['blobs'] = [BlobKind.Texture, BlobKind.Geometry, BlobKind.Texture, BlobKind.Instances].map((kind, i) => ({
++		kind, codec: BlobCodec.None, archive: i + 1, offset: 0,
++		length: i === 0 ? 131072 : 64, rawLength: i === 0 ? 131072 : 64,
++	}));
++	const source: Pick<ViewerPackage['source'], 'readRanges' | 'openingRequests'> = {
++		openingRequests: 3,
++		readRanges: (path, _ranges, signal) => new Promise((_, reject) => {
++			reads.push(path);
++			signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
++		}),
++	};
++	const pkg = {
++		manifest: { archives: ['core', 'fine', 'mesh', 'tail', 'instances'].map((name) => ({ name })) },
++		blobs, source,
++		blobRange(index: number) {
++			const { archive, length } = blobs[index];
++			return { archive, path: this.manifest.archives[archive].name, start: 0, length, archiveSize: length };
++		},
++	} as ViewerPackage;
++	const stream = new StreamManager(pkg, new DecodePool(0), {} as ResidencyHandlers, {
++		budgetBytes: 1024 ** 2, maxRequests: 1, uploadBytesPerFrame: 1024,
++	});
++	const draw = (frame: number) => {
++		stream.beginFrame(frame);
++		stream.want(0, 9000);
++		stream.want(1, 20);
++		stream.want(2, 10);
++		stream.want(3, 1);
++		stream.update({ coarseAnchor: () => null });
++	};
++	try {
++		draw(1);
++		assert.deepEqual(reads, ['instances', 'mesh', 'tail']);
++		stream.visibility.cruising = true;
++		stream.beginFrame(50);
++		stream.update({ coarseAnchor: () => null });
++		await setImmediate();
++		stream.visibility.cruising = false;
++		draw(51);
++		assert.deepEqual(reads, ['instances', 'mesh', 'tail', 'fine']);
++	} finally {
++		stream.destroy();
++	}
++});
++
+ it('clears the last cancelled read from stats without another traversal', async () => {
+ 	// Stop at the range boundary. An aborted read must never reach a worker or GPU handler.
+ 	const blobs: ViewerPackage['blobs'] = [
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 9ad3c5d6..3504f893 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -124,6 +124,19 @@ const REQUEST_BYTES = 2 * 1024 * 1024;
+ const FOREGROUND_READ_BYTES = 256 * 1024;
+ /** Above screen-space priorities, below the pinned core. */
+ const FOCUS_PRIORITY = 1e9;
++const COVERAGE_PRIORITY = FOCUS_PRIORITY / 100;
++
++// Loading terrain pages and instance lists reveals the next set of visible
++// meshes. Keep those dependencies ahead of one-off draws and large fine mips.
++const openingPriority = (item: ContentItem): number => {
++	const kind = item.kind;
++	if (kind === BlobKind.TerrainHeights || kind === BlobKind.TerrainSurface ||
++		kind === BlobKind.TerrainSplat || kind === BlobKind.Instances) {
++		return item.priority + 2 * COVERAGE_PRIORITY;
++	}
++	if (kind !== BlobKind.Texture || item.coarseTexture) return item.priority + COVERAGE_PRIORITY;
++	return item.priority;
++};
+ 
+ /**
+  * extra LRU frames granted to non-texture blobs (geometry, instances, terrain) before they evict ahead of
+@@ -207,6 +220,9 @@ export class StreamManager {
+ 	version = 0;
+ 
+ 	#package: ViewerPackage;
++	/** A named CDN can overlap small reads until the first view settles or the camera leaves. */
++	#openingRequests: number;
++	readonly #openedAt = performance.now();
+ 	#blobCache?: Promise<BlobCache | null>;
+ 	#archiveKeys: (string | null)[];
+ 	#pool: DecodePool;
+@@ -281,7 +297,8 @@ export class StreamManager {
+ 	 */
+ 	constructor(pkg: ViewerPackage, pool: DecodePool, handlers: ResidencyHandlers, options: StreamOptions) {
+ 		this.#package = pkg;
+-		this.visibility = new StreamVisibility(pkg.manifest.scene?.id);
++		this.#openingRequests = pkg.source.openingRequests ?? 0;
++		this.visibility = new StreamVisibility(pkg.manifest.scene?.id, this.#openingRequests ? 2000 : undefined);
+ 		this.#pool = pool;
+ 		this.#handlers = handlers;
+ 		this.options = options;
+@@ -342,7 +359,9 @@ export class StreamManager {
+ 		this.#firstView = {
+ 			blobs,
+ 			nearby: new Map(),
+-			until: performance.now() + 700,
++			// Give the baked point a head start without blocking the surrounding
++			// terrain for another round trip on a multiplexed connection.
++			until: performance.now() + (this.#openingRequests ? 240 : 700),
+ 			remaining: FOCUS_BYTES,
+ 		};
+ 	}
+@@ -495,6 +514,7 @@ export class StreamManager {
+ 	 * @param textures checks the continuity of cold mip chains
+ 	 */
+ 	update(textures: Pick<TextureStore, 'coarseAnchor'>): void {
++		if (this.visibility.cruising) this.#openingRequests = 0;
+ 		this.#cancelStale();
+ 		this.#dispatch();
+ 		this.#startDecodes();
+@@ -504,6 +524,7 @@ export class StreamManager {
+ 		const stats = this.stats;
+ 		stats.queued = this.#queued.size + this.#queuedCore.size;
+ 		stats.uploading = this.#uploads.length;
++		if (this.#openingRequests && this.idle) this.#openingRequests = 0;
+ 	}
+ 
+ 	/**
+@@ -668,6 +689,18 @@ export class StreamManager {
+ 		}
+ 	}
+ 
++	/**
++	 * Admit small foreground reads in parallel first. During refinement allow
++	 * roughly a second of observed network delivery, bounded to avoid queueing
++	 * large textures far ahead of the camera. Cache hits do not earn credit.
++	 */
++	#openingWindow(): number {
++		if (this.visibility.pending) return REQUEST_BYTES * 2;
++		const seconds = Math.max(1, (performance.now() - this.#openedAt) / 1000);
++		const target = 1.3 * this.stats.downloadedBytes / seconds;
++		return Math.min(36 * 2 ** 20, Math.max(6 * 2 ** 20, target));
++	}
++
+ 	#dispatch(): void {
+ 		const focus = this.#firstView;
+ 		// Rank the whole view once the initial rows can compete together. Otherwise
+@@ -721,17 +754,19 @@ export class StreamManager {
+ 			this.#decodeCore(item);
+ 		}
+ 		this.#queuedCore.clear();
++		const maxRequests = this.#openingRequests || this.options.maxRequests;
++		const backlog = this.#openingRequests ? 512 : MAX_UNDECODED;
+ 		if (
+ 			this.#queued.size === 0 ||
+-			this.#inFlight.size >= this.options.maxRequests ||
+-			this.#fetched.size + this.#fetching >= MAX_UNDECODED
++			this.#inFlight.size >= maxRequests ||
++			this.#fetched.size + this.#fetching >= backlog
+ 		) {
+ 			return;
+ 		}
+ 
+ 		const interactive = this.visibility.pending || this.visibility.cruising;
+ 		const requestLimit = interactive ? FOREGROUND_READ_BYTES : REQUEST_BYTES;
+-		const windowBytes = interactive ? REQUEST_BYTES : REQUEST_BYTES * 3;
++		const windowBytes = this.#openingRequests ? this.#openingWindow() : interactive ? REQUEST_BYTES : REQUEST_BYTES * 3;
+ 		// Leave room for small reads behind a large panorama. Avoid rebuilding
+ 		// the priority heap and resolving ranges while the window is full.
+ 		let reading = 0;
+@@ -751,13 +786,13 @@ export class StreamManager {
+ 			if (this.#firstView && !this.#firstView.blobs.has(item.blob)) {
+ 				continue;
+ 			}
+-			priorities[blobs.length] = item.priority;
++			priorities[blobs.length] = this.#openingRequests ? openingPriority(item) : item.priority;
+ 			blobs.push(item.blob);
+ 		}
+ 		if (blobs.length === 0) {
+ 			return;
+ 		}
+-		const slots = this.options.maxRequests - this.#inFlight.size;
++		const slots = maxRequests - this.#inFlight.size;
+ 		const reads = this.#coalescer.reads(blobs, priorities, this.#isQueued, slots * REQUEST_RANGES);
+ 		// the reads come most wanted first. each joins the request open on its archive, or opens one while a
+ 		// slot is free; one that fits neither stays queued
+@@ -765,7 +800,7 @@ export class StreamManager {
+ 		const requests: RangeRequest[] = [];
+ 		let undecoded = this.#fetched.size + this.#fetching;
+ 		for (const read of reads) {
+-			if (undecoded >= MAX_UNDECODED || reading >= windowBytes) {
++			if (undecoded >= backlog || reading >= windowBytes) {
+ 				break;
+ 			}
+ 			const shard = this.#shardRange(read.members[0]);
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index ce7ec258..64eca952 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -42,6 +42,7 @@ export class StreamVisibility {
+ 	#lastValid = -Infinity;
+ 	#start = -1;
+ 	#settled = false;
++	readonly #foregroundTimeout: number;
+ 	#farthest = Infinity;
+ 	#firstOpening = 0;
+ 	#motion = 0;
+@@ -61,7 +62,8 @@ export class StreamVisibility {
+ 	#reviewing = false;
+ 	#sampling = false;
+ 
+-	constructor(scene?: string) {
++	constructor(scene?: string, foregroundTimeout = 3000) {
++		this.#foregroundTimeout = foregroundTimeout;
+ 		this.#ship = scene === 'base01_lv001';
+ 		this.valley = scene === 'map01';
+ 	}
+@@ -246,7 +248,7 @@ export class StreamVisibility {
+ 		if (!busy && !this.#reviewing && age > FIRST_SAMPLE_MS) {
+ 			this.#settled = true;
+ 		}
+-		this.pending = !this.#settled && age < 3000;
++		this.pending = !this.#settled && age < this.#foregroundTimeout;
+ 		if (Number.isFinite(this.horizon)) {
+ 			this.#firstSky = -1;
+ 		} else {

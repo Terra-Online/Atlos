@@ -341,6 +341,21 @@ delivery records for verification. Without `--mount`, previous
 Preserve the other origins when extending CORS and scope uploads and
 retention to World alone.
 
+Desktop named editions use up to 96 simultaneous CDN response bodies while
+opening a scene. Normal scheduling resumes at the first idle frame or fast
+camera movement, with 32 logical reads. Touch devices keep four network
+slots. HTTP/2 stream availability, the number of visible assets and the
+decode backlog can all keep the measured concurrency below these ceilings.
+
+The opening scheduler gives the point's baked focus up to 240 ms of exclusive
+access, then prioritizes terrain and instance lists, geometry and coarse
+texture coverage over fine mips. The foreground window targets 4 MiB. For
+refinement, the window targets 1.3 seconds of observed network delivery,
+clamped to 6–36 MiB. Cache hits do
+not increase it. Measure the time to a recognizable scene in addition to
+the time to settle. A larger window can delay the last missing surfaces
+on a slower link even if all bytes arrive sooner.
+
 To serve multiple named editions, point `VITE_WORLD_CATALOG_URL` and
 `WORLD_DELIVERY_DIRECTORY` at the primary edition. Set
 `WORLD_ADDITIONAL_DELIVERIES` to a JSON array of local delivery directories
