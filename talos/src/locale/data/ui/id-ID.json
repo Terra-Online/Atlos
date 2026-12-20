@@ -17,6 +17,10 @@
     "locationTracking": "Sinkron Lokasi"
   },
   "world": {
+    "guard": {
+      "message": "Tampilan 3D tidak dimulai otomatis untuk mengurangi risiko GPU macet. Jika perangkat ini pernah macet, tutup tab ini.",
+      "start": "Mulai dalam mode beban rendah (30 FPS)"
+    },
     "graphics": {
       "title": "Pengaturan grafis",
       "preset": "Prasetel",

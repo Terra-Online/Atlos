@@ -13,6 +13,14 @@ body,
     margin: 0;
     overflow: hidden;
 }
+.world-guard {
+    display: grid;
+    gap: 12px;
+    width: min(90%, 380px);
+    padding: 18px;
+    font-size: 14px;
+    line-height: 1.6;
+}
 .world-regions {
     --region-menu-top: 236px;
 }

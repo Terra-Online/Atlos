@@ -17,6 +17,10 @@
     "locationTracking": "Synchronizacja pozycji"
   },
   "world": {
+    "guard": {
+      "message": "Automatyczny start widoku 3D został wstrzymany, aby zmniejszyć ryzyko zawieszenia karty graficznej. Jeśli urządzenie już się zawiesiło, zamknij tę kartę.",
+      "start": "Uruchom z mniejszym obciążeniem (30 FPS)"
+    },
     "graphics": {
       "title": "Ustawienia grafiki",
       "preset": "Profil",

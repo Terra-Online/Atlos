@@ -17,6 +17,10 @@
     "locationTracking": "启用位置同步"
   },
   "world": {
+    "guard": {
+      "message": "为降低显卡卡死风险，已暂停自动启动 3D。如果这台设备之前出现过卡死，请关闭此页。",
+      "start": "以低负载模式启动（30 FPS）"
+    },
     "graphics": {
       "title": "画质设定",
       "preset": "画质预设",

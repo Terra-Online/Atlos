@@ -17,6 +17,10 @@
     "locationTracking": "Location Sync"
   },
   "world": {
+    "guard": {
+      "message": "Automatic 3D startup is paused to reduce the risk of a GPU freeze. If this device has frozen before, close this tab.",
+      "start": "Start in low-load mode (30 FPS)"
+    },
     "graphics": {
       "title": "Graphics Settings",
       "preset": "Preset",

@@ -17,6 +17,10 @@
     "locationTracking": "Segerak Lokasi"
   },
   "world": {
+    "guard": {
+      "message": "Permulaan 3D automatik dijeda bagi mengurangkan risiko GPU tergantung. Jika peranti ini pernah tergantung, tutup tab ini.",
+      "start": "Mulakan dengan beban rendah (30 FPS)"
+    },
     "graphics": {
       "title": "Tetapan grafik",
       "preset": "Pratetap",

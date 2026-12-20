@@ -17,6 +17,10 @@
     "locationTracking": "Platssynk"
   },
   "world": {
+    "guard": {
+      "message": "Automatisk 3D-start är pausad för att minska risken att grafikkortet låser sig. Stäng fliken om enheten har låst sig tidigare.",
+      "start": "Starta med låg belastning (30 FPS)"
+    },
     "graphics": {
       "title": "Grafikinställningar",
       "preset": "Förval",

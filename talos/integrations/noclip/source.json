@@ -46,7 +46,8 @@
     "leaf-shading.patch",
     "travel-lod.patch",
     "device-stall.patch",
-    "wuling-transfers.patch"
+    "wuling-transfers.patch",
+    "gpu-guard.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

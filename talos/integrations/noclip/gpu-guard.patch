@@ -1,0 +1,469 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 48c684b3..7ab2d58b 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -30,6 +30,8 @@ const setParam = (name: string, value: string | null): void => {
+ 
+ /** optional handoff state when entering 3D mode from the lightweight panoramic tour */
+ export interface AppProps {
++	/** The host can pause before any device allocation on guarded adapters. */
++	guardPrompt?: (start: () => void) => ReactNode;
+ 	overlay?: (viewer: Viewer, panel: HTMLElement | null) => ReactNode;
+ 	filtersUrl?: string;
+ 	/** mounts the right dock and bottom camera readout, including their subscriptions and host portal; on by default */
+@@ -42,7 +44,7 @@ export interface AppProps {
+ 	onBackToTour?: () => void;
+ }
+ 
+-export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
++export const App = ({ guardPrompt, overlay, filtersUrl, initialCamera, skipInitialRemote = false, onBackToTour, showSidePanels = true }: AppProps = {}) => {
+ 	const hosted = overlay !== undefined;
+ 	const canvasRef = useRef<HTMLCanvasElement>(null);
+ 	const appliedInitialCamera = useRef(false);
+@@ -50,6 +52,8 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 	const [error, setError] = useState<string | null>(null);
+ 	const [attempt, setAttempt] = useState(0);
+ 	const recovery = useRef(false);
++	const approved = useRef(false);
++	const [paused, setPaused] = useState(false);
+ 	const [current, setCurrent] = useState<OpenPackage | null>(null);
+ 	const [status, setStatus] = useState('');
+ 	const [pointPanelRoot, setPointPanelRoot] = useState<HTMLDivElement | null>(null);
+@@ -89,6 +93,7 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 		const abort = new AbortController();
+ 		let created: Viewer | null = null;
+ 		let deadline: number | undefined;
++		let allocating = false;
+ 		const stopDeadline = (): void => {
+ 			window.clearTimeout(deadline);
+ 			document.removeEventListener('visibilitychange', armDeadline);
+@@ -100,9 +105,9 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 			setViewer(null);
+ 			created?.destroy();
+ 			created = null;
+-			// A hosted session can reopen its point from the URL. Try one fresh
+-			// canvas on the default adapter. Never loop on an unsupported device.
+-			if (hosted && retry && !recovery.current) {
++			// Only an adapter lookup can be retried automatically. Starting another
++			// device after a stall or allocation failure can hang the same driver twice.
++			if (hosted && retry && !allocating && !recovery.current) {
+ 				recovery.current = true;
+ 				setAttempt(value => value + 1);
+ 			} else {
+@@ -118,7 +123,14 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 			document.addEventListener('visibilitychange', armDeadline);
+ 			armDeadline();
+ 		}
+-		Viewer.create(canvas, (reason) => fail(`the GPU device was lost: ${reason}`), abort.signal, showSidePanels, recovery.current)
++		Viewer.create(canvas, (reason) => fail(reason, false), abort.signal, showSidePanels, recovery.current, (guarded) => {
++			allocating = true;
++			if (guarded && guardPrompt && !approved.current) {
++				stopDeadline();
++				setPaused(true);
++				abort.abort();
++			}
++		})
+ 			.then((instance) => {
+ 				// built before the abort, so before any replacement touched the canvas: safe to destroy
+ 				stopDeadline();
+@@ -163,12 +175,18 @@ export const App = ({ overlay, filtersUrl, initialCamera, skipInitialRemote = fa
+ 	return (
+ 		<main className={`viewer-app${hosted ? ' hosted-viewer' : ''}`}>
+ 			<canvas key={attempt} ref={canvasRef} className="viewport" tabIndex={-1} />
++			{paused && guardPrompt?.(() => {
++				approved.current = true;
++				setPaused(false);
++				setAttempt(value => value + 1);
++			})}
+ 			{error !== null && (
+ 				<div className="panel error" role="alert">
+ 					<h2>can't start the viewer</h2>
+ 					<p>{error}</p>
+ 					<button type="button" onClick={() => {
+ 						recovery.current = false;
++						approved.current = false;
+ 						setAttempt(value => value + 1);
+ 					}}>Retry viewer</button>
+ 				</div>
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index bde783c2..8c171e91 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -1,3 +1,4 @@
++import { guardedAdapter } from './workload.ts';
+ import { definite } from '@mary-ext/array-fns';
+ import tgpu, { type TgpuRoot } from 'typegpu';
+ 
+@@ -21,6 +22,7 @@ export interface GfxFeatures {
+ 
+ /** a ready device plus what it supports */
+ export interface GfxDevice {
++	guarded: boolean;
+ 	device: GPUDevice;
+ 	/** TypeGPU root wrapping {@link device} for typed schemas, bind groups and pipelines */
+ 	root: TgpuRoot;
+@@ -49,6 +51,7 @@ export const createGfxDevice = async (
+ 	profileGpu = true,
+ 	defaultAdapter = false,
+ 	signal?: AbortSignal,
++	beforeDevice?: (guarded: boolean) => void,
+ ): Promise<GfxDevice> => {
+ 	if (!('gpu' in navigator)) {
+ 		throw new GfxUnsupportedError(`this browser doesn't support WebGPU`);
+@@ -62,6 +65,10 @@ export const createGfxDevice = async (
+ 		throw new GfxUnsupportedError(`no WebGPU adapter is available. Retry after closing other 3D tabs; if this persists, restart the browser.`);
+ 	}
+ 
++	const info = adapter.info;
++	const guarded = guardedAdapter(info);
++	beforeDevice?.(guarded);
++	signal?.throwIfAborted();
+ 	const has = (feature: GPUFeatureName): boolean => adapter.features.has(feature);
+ 	const features: GfxFeatures = {
+ 		textureCompressionBc: has('texture-compression-bc'),
+@@ -123,14 +130,18 @@ export const createGfxDevice = async (
+ 		.catch(() => {});
+ 	device.addEventListener('uncapturederror', (event) => {
+ 		console.error('webgpu:', event.error.message);
++		if ((typeof GPUOutOfMemoryError !== 'undefined' && event.error instanceof GPUOutOfMemoryError) ||
++			(typeof GPUInternalError !== 'undefined' && event.error instanceof GPUInternalError)) {
++			onLost(event.error.message || 'GPU allocation or internal error');
++		}
+ 	});
+ 
+-	const info = adapter.info;
+ 	return {
++		guarded,
+ 		device,
+ 		root: tgpu.initFromDevice({ device }),
+ 		features,
+-		adapterName: definite([info.vendor, info.architecture, info.description]).join(' '),
++		adapterName: definite([info?.vendor, info?.architecture, info?.description]).join(' '),
+ 		presentationFormat: navigator.gpu.getPreferredCanvasFormat(),
+ 	};
+ };
+diff --git b/apps/noclip/viewer/src/gfx/workload.ts b/apps/noclip/viewer/src/gfx/workload.ts
+new file mode 100644
+index 00000000..18039758
+--- /dev/null
++++ b/apps/noclip/viewer/src/gfx/workload.ts
+@@ -0,0 +1,28 @@
++import type { ViewerOptions } from '../viewer/options.ts';
++
++// WebGPU limit values describe what an adapter accepts, not the memory currently
++// available to a tab. Bound the output too: temporal history follows the canvas.
++export function guardedAdapter(info: Partial<GPUAdapterInfo> | undefined): boolean {
++	const name = [info?.vendor, info?.description, info?.architecture].join(' ');
++	return !info?.vendor?.trim() || !!info.isFallbackAdapter ||
++		/\b(?:amd|ati|radeon|advanced micro devices|(?:0x)?1002|swiftshader|llvmpipe)\b/i.test(name);
++}
++
++export function outputSize(w: number, h: number, limit: number, guarded: boolean): [number, number] {
++	const pixels = guarded ? 1280 * 720 : 6_000_000;
++	const side = Math.min(limit, guarded ? 1600 : 4096);
++	const scale = Math.min(1, side / Math.max(w, h), Math.sqrt(pixels / (w * h)));
++	return [Math.max(1, Math.floor(w * scale)), Math.max(1, Math.floor(h * scale))];
++}
++
++// Apply after restoring preferences and after every preset change.
++export function limitOptions(options: ViewerOptions, guarded: boolean): void {
++	options.budgetMiB = Math.min(options.budgetMiB, guarded ? 384 : 1024);
++	if (!guarded) return;
++	options.maxTexels = Math.min(options.maxTexels || 1024, 1024);
++	options.detailDistance = Math.min(options.detailDistance, 80);
++	options.shadows = options.localShadows = options.cloudShadows = false;
++	options.reflections = options.ao = options.depthOfField = false;
++	options.bloom = options.continuous = false;
++	options.fastAntialiasing = true;
++}
+diff --git a/apps/noclip/viewer/src/render/core/render-targets.ts b/apps/noclip/viewer/src/render/core/render-targets.ts
+index 4ac0bfe1..3771d79a 100644
+--- a/apps/noclip/viewer/src/render/core/render-targets.ts
++++ b/apps/noclip/viewer/src/render/core/render-targets.ts
+@@ -1,3 +1,4 @@
++import { outputSize } from '../../gfx/workload.ts';
+ import { KEEP, PREMULTIPLIED_OVER } from '../../gfx/blend.ts';
+ 
+ /** the main pass target the meshes report into (`Shaded.mip_feedback` in frame-core.ts) */
+@@ -134,6 +135,7 @@ export class RenderTargets {
+ 
+ 	#device: GPUDevice;
+ 	#canvas: HTMLCanvasElement;
++	readonly #guarded: boolean;
+ 	#observer: ResizeObserver;
+ 	#cssSize: [width: number, height: number] = [1, 1];
+ 	#devicePixelSize: [width: number, height: number] | null = null;
+@@ -177,9 +179,10 @@ export class RenderTargets {
+ 		device: GPUDevice,
+ 		canvas: HTMLCanvasElement,
+ 		colorFormat: GPUTextureFormat,
+-		{ stencil }: { stencil: boolean },
++		{ stencil, guarded = false }: { stencil: boolean; guarded?: boolean },
+ 	) {
+ 		this.#device = device;
++		this.#guarded = guarded;
+ 		this.#canvas = canvas;
+ 		this.colorFormat = colorFormat;
+ 		this.format = {
+@@ -239,8 +242,9 @@ export class RenderTargets {
+ 			cssWidth * devicePixelRatio,
+ 			cssHeight * devicePixelRatio,
+ 		];
+-		const outputWidth = Math.max(1, Math.min(max, Math.round(devicePixelWidth)));
+-		const outputHeight = Math.max(1, Math.min(max, Math.round(devicePixelHeight)));
++		const [outputWidth, outputHeight] = outputSize(
++			Math.max(1, Math.round(devicePixelWidth)), Math.max(1, Math.round(devicePixelHeight)), max, this.#guarded,
++		);
+ 		const scale = motionPixels === undefined ? this.renderScale :
+ 			Math.min(this.renderScale, Math.max(minScale, Math.sqrt(motionPixels / (outputWidth * outputHeight))));
+ 		const width = Math.max(1, Math.round(outputWidth * scale));
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 2d7d06d2..deb2a223 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -83,6 +83,8 @@ export interface StreamStats {
+ 
+ /** tunables */
+ export interface StreamOptions {
++	/** Do not allow opening or cruise bursts to bypass the conservative slot limit. */
++	guarded?: boolean;
+ 	/** GPU byte budget for streamed content (pinned content counts towards it but is never evicted) */
+ 	budgetBytes: number;
+ 	/** shard range reads in flight at most */
+@@ -297,7 +299,7 @@ export class StreamManager {
+ 	 */
+ 	constructor(pkg: ViewerPackage, pool: DecodePool, handlers: ResidencyHandlers, options: StreamOptions) {
+ 		this.#package = pkg;
+-		this.#openingRequests = pkg.source.openingRequests ?? 0;
++		this.#openingRequests = Math.min(pkg.source.openingRequests ?? 0, options.guarded ? options.maxRequests : Infinity);
+ 		this.visibility = new StreamVisibility(pkg.manifest.scene?.id, this.#openingRequests ? 2000 : undefined);
+ 		this.#pool = pool;
+ 		this.#handlers = handlers;
+@@ -761,7 +763,7 @@ export class StreamManager {
+ 			this.#decodeCore(item);
+ 		}
+ 		this.#queuedCore.clear();
+-		const cruise = this.visibility.cruising ? this.#package.source.cruise : undefined;
++		const cruise = !this.options.guarded && this.visibility.cruising ? this.#package.source.cruise : undefined;
+ 		const maxRequests = this.#openingRequests || (cruise?.requests ?? this.options.maxRequests);
+ 		// Only the extra desktop slots need a larger undecoded queue.
+ 		const backlog = maxRequests > this.options.maxRequests ? 512 : MAX_UNDECODED;
+@@ -1096,7 +1098,7 @@ export class StreamManager {
+ 		for (; next < uploads.length && uploaded < this.options.uploadBytesPerFrame; next++) {
+ 			const item = uploads[next];
+ 			// pinned uploads sort first and aren't timed
+-			if (!item.pinned && uploaded > 0 && performance.now() > deadline) {
++			if ((!item.pinned || this.options.guarded) && uploaded > 0 && performance.now() > deadline) {
+ 				break;
+ 			}
+ 			const decoded = item.decoded;
+diff --git a/apps/noclip/viewer/src/viewer/frame-queue.ts b/apps/noclip/viewer/src/viewer/frame-queue.ts
+index 81d740ee..a91fc613 100644
+--- a/apps/noclip/viewer/src/viewer/frame-queue.ts
++++ b/apps/noclip/viewer/src/viewer/frame-queue.ts
+@@ -1,16 +1,21 @@
++const STALL_MS = 1250;
++
+ /** Bound CPU submission when animation outpaces the GPU. */
+ export class FrameQueue {
+ 	#pending = 0;
+-	#blockedSince: number | null = null;
++	#deadline?: ReturnType<typeof setTimeout>;
++	#stopped = false;
+ 	readonly #onStall?: () => void;
+ 
+-	constructor(onStall?: () => void) {
++	readonly #limit: number;
++	constructor(onStall?: () => void, guarded = false) {
++		this.#limit = guarded ? 1 : 2;
+ 		this.#onStall = onStall;
+ 	}
+ 	#waiting: (() => void) | null = null;
+ 
+ 	get full(): boolean {
+-		return this.#pending >= 2;
++		return this.#pending >= this.#limit;
+ 	}
+ 
+ 	/**
+@@ -19,17 +24,10 @@ export class FrameQueue {
+ 	 *
+ 	 * @param render render one tick of the simulation
+ 	 */
+-	request(render: () => void, refresh = performance.now()): void {
++	request(render: () => void): void {
++		if (this.#stopped) return;
++		if (this.#pending) this.#watch();
+ 		if (this.full) {
+-			// Some drivers never settle the queue promises or report device loss.
+-			// Count visible, blocked refreshes only. An idle scene has no deadline.
+-			this.#blockedSince ??= refresh;
+-			if (refresh - this.#blockedSince >= 6000) {
+-				this.#blockedSince = Infinity;
+-				this.#waiting = null;
+-				this.#onStall?.();
+-				return;
+-			}
+ 			this.#waiting = render;
+ 		} else {
+ 			render();
+@@ -38,17 +36,38 @@ export class FrameQueue {
+ 
+ 	/** Drop a pending draw before hiding the page or releasing the device. */
+ 	cancel(): void {
+-		this.#blockedSince = null;
++		this.#clearDeadline();
+ 		this.#waiting = null;
+ 	}
+ 
++	#clearDeadline(): void {
++		clearTimeout(this.#deadline);
++		this.#deadline = undefined;
++	}
++
++	// A GPU hang can stop animation callbacks as well. Never require another
++	// refresh to detect it, and never wake a late deferred draw after cutoff.
++	#watch(): void {
++		if (!this.#onStall || this.#deadline !== undefined || document.hidden) return;
++		this.#deadline = setTimeout(() => {
++			this.cancel();
++			if (document.hidden || !this.#pending) return;
++			this.#stopped = true;
++			this.#onStall?.();
++		}, STALL_MS);
++	}
++
+ 	/** @param queue the GPU queue with this frame's work already enqueued */
+ 	submitted(queue: Pick<GPUQueue, 'onSubmittedWorkDone'>): void {
+ 		this.#pending++;
++		this.#watch();
+ 		void queue.onSubmittedWorkDone().then(
+ 			() => {
+ 				this.#pending--;
+-				this.#blockedSince = null;
++				const watching = this.#deadline !== undefined;
++				this.#clearDeadline();
++				if (this.#stopped) return;
++				if (watching && this.#pending) this.#watch();
+ 				const render = this.#waiting;
+ 				this.#waiting = null;
+ 				render?.();
+diff --git a/apps/noclip/viewer/src/viewer/renderer.ts b/apps/noclip/viewer/src/viewer/renderer.ts
+index 71c5fc4b..f90b9004 100644
+--- a/apps/noclip/viewer/src/viewer/renderer.ts
++++ b/apps/noclip/viewer/src/viewer/renderer.ts
+@@ -147,6 +147,7 @@ export class Renderer {
+ 		this.root = gfx.root;
+ 		this.targets = new RenderTargets(device, canvas, gfx.presentationFormat, {
+ 			stencil: gfx.features.depth32floatStencil8,
++			guarded: gfx.guarded,
+ 		});
+ 		this.#layouts = createBindLayouts(device);
+ 		this.pipelines = new PipelineCache(device);
+diff --git a/apps/noclip/viewer/src/viewer/scene-loader.ts b/apps/noclip/viewer/src/viewer/scene-loader.ts
+index bfc6910f..ca9f8c2c 100644
+--- a/apps/noclip/viewer/src/viewer/scene-loader.ts
++++ b/apps/noclip/viewer/src/viewer/scene-loader.ts
+@@ -128,6 +128,7 @@ export interface LoadedScene {
+ 
+ /** the long-lived systems a scene streams into */
+ export interface SceneDeps {
++	guarded: boolean;
+ 	loadCloth: Parameters<typeof visibleCloth>[2];
+ 	/** invalidate any selection made while a deferred particle table was pending */
+ 	particlesReady: () => void;
+@@ -252,7 +253,12 @@ export const openScene = (pkg: ViewerPackage, deps: SceneDeps): LoadedScene => {
+ 				release: () => {},
+ 			},
+ 		},
+-		{ budgetBytes: deps.budgetBytes, maxRequests: 32, uploadBytesPerFrame: 24 * 2 ** 20 },
++		{
++			budgetBytes: deps.budgetBytes,
++			maxRequests: deps.guarded ? 8 : 32,
++			guarded: deps.guarded,
++			uploadBytesPerFrame: (deps.guarded ? 4 : 12) * 2 ** 20,
++		},
+ 	);
+ 	terrain.setSplat(manifest.terrain?.splat ?? null);
+ 	stream.pin(coreBlobs(pkg, { surfaces: terrain.surfaces }));
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 7d90c85a..87fe3a3a 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -22,6 +22,7 @@ import { KeyedEventEmitter } from '@mary-ext/simple-event-emitter';
+ import { ROW_BYTES, ROW_WORDS } from '../content/instance-rows.ts';
+ import { type AppliedVolume, sameApplied } from '../environment/blend.ts';
+ import { windClockRate } from '../environment/environment.ts';
++import { limitOptions } from '../gfx/workload.ts';
+ import { type GfxDevice, createGfxDevice } from '../gfx/device.ts';
+ import { compareStrings } from '../math/compare.ts';
+ import { DecodePool } from '../package/decode-pool.ts';
+@@ -333,6 +334,7 @@ export class Viewer {
+ 	 */
+ 	#time = 0;
+ 	readonly #frameQueue: FrameQueue;
++	#nextRefresh = 0;
+ 	/** the wind clock (`Frame.wind.x`), which advances with {@link #time} at the wind's rate */
+ 	#windClock = 0;
+ 	/**
+@@ -341,7 +343,7 @@ export class Viewer {
+ 	 */
+ 	readonly #onVisibilityChange = (): void => {
+ 		if (document.visibilityState === 'visible') {
+-			this.#lastTime = 0;
++			this.#lastTime = this.#nextRefresh = 0;
+ 			this.#dirty = true;
+ 		} else {
+ 			this.#frameQueue.cancel();
+@@ -352,9 +354,11 @@ export class Viewer {
+ 		this.#raf = requestAnimationFrame(this.#onFrame);
+ 		// A GPU completion can wake a blocked tick before the browser delivers
+ 		// an older animation callback. Rendering both submits frames in pairs.
+-		if (refresh > this.#lastTime && !document.hidden) {
+-			this.#frameQueue.request(this.#tick, refresh);
+-		}
++		if (document.hidden || refresh <= this.#lastTime || refresh < this.#nextRefresh - 0.25) return;
++		// Pace refresh slots, not measured GPU time. Do not catch up after a long gap.
++		const interval = 1000 / (this.#gfx.guarded ? 30 : 60);
++		this.#nextRefresh = (refresh - this.#nextRefresh >= interval ? refresh : this.#nextRefresh) + interval;
++		this.#frameQueue.request(this.#tick);
+ 	};
+ 	/** rewrites a row a water volume floats, made once */
+ 	readonly #writeFloater = (resident: ResidentInstances, row: number): void => {
+@@ -366,7 +370,8 @@ export class Viewer {
+ 	};
+ 
+ 	private constructor(gfx: GfxDevice, canvas: HTMLCanvasElement, onLost: (reason: string) => void) {
+-		this.#frameQueue = new FrameQueue(() => onLost('the GPU queue stopped responding'));
++		this.#frameQueue = new FrameQueue(() => onLost('GPU work timed out. Rendering has stopped.'), gfx.guarded);
++		limitOptions(this.options, gfx.guarded);
+ 		this.#gfx = gfx;
+ 		const renderer = new Renderer(gfx, canvas, this.#environment.look, this.camera.near);
+ 		this.#renderer = renderer;
+@@ -402,8 +407,9 @@ export class Viewer {
+ 		signal: AbortSignal,
+ 		profileGpu = true,
+ 		defaultAdapter = false,
++		beforeDevice?: (guarded: boolean) => void,
+ 	): Promise<Viewer> {
+-		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal);
++		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal, beforeDevice);
+ 		// a canvas has one WebGPU context, shared by every viewer made on it. an abandoned viewer built anyway
+ 		// would reconfigure that context and then unconfigure it on destroy, blacking out the viewer that
+ 		// replaced it, so drop the device before touching the canvas
+@@ -467,6 +473,7 @@ export class Viewer {
+ 			meshes: renderer.meshes,
+ 			irradiance: renderer.irradiance,
+ 			waterLevels: this.#waterLevels,
++			guarded: this.#gfx.guarded,
+ 			budgetBytes: this.options.budgetMiB * 2 ** 20,
+ 			maxTexels: this.options.maxTexels,
+ 		});
+@@ -939,6 +946,7 @@ export class Viewer {
+ 			}
+ 		}
+ 		Object.assign(this.options, patch);
++		limitOptions(this.options, this.#gfx.guarded);
+ 		this.options.aperture = Number.isFinite(this.options.aperture)
+ 			? Math.min(32, Math.max(1.4, this.options.aperture))
+ 			: DEFAULT_OPTIONS.aperture;

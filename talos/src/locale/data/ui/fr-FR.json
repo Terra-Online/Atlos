@@ -17,6 +17,10 @@
     "locationTracking": "Synchro position"
   },
   "world": {
+    "guard": {
+      "message": "Le démarrage automatique de la 3D est suspendu pour limiter le risque de blocage du GPU. Si cet appareil a déjà cessé de répondre, fermez cet onglet.",
+      "start": "Démarrer en mode allégé (30 IPS)"
+    },
     "graphics": {
       "title": "Paramètres graphiques",
       "preset": "Préréglage",

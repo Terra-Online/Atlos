@@ -17,6 +17,10 @@
     "locationTracking": "Sincronizzazione posizione"
   },
   "world": {
+    "guard": {
+      "message": "L’avvio automatico del 3D è sospeso per ridurre il rischio di blocco della GPU. Se il dispositivo si è già bloccato, chiudi questa scheda.",
+      "start": "Avvia a carico ridotto (30 FPS)"
+    },
     "graphics": {
       "title": "Impostazioni grafiche",
       "preset": "Profilo",

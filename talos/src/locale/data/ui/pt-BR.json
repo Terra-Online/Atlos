@@ -17,6 +17,10 @@
     "locationTracking": "Sinc. de Localização"
   },
   "world": {
+    "guard": {
+      "message": "O início automático do 3D foi pausado para reduzir o risco de travamento da GPU. Se este dispositivo já travou, feche esta aba.",
+      "start": "Iniciar com carga reduzida (30 FPS)"
+    },
     "graphics": {
       "title": "Configurações gráficas",
       "preset": "Predefinição",

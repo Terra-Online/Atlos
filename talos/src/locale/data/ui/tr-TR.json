@@ -17,6 +17,10 @@
     "locationTracking": "Konum Senkronizasyonu"
   },
   "world": {
+    "guard": {
+      "message": "GPU donma riskini azaltmak için 3D görünümün otomatik başlatılması duraklatıldı. Bu cihaz daha önce donduysa bu sekmeyi kapatın.",
+      "start": "Düşük yük modunda başlat (30 FPS)"
+    },
     "graphics": {
       "title": "Grafik ayarları",
       "preset": "Ön ayar",

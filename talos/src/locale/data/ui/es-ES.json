@@ -17,6 +17,10 @@
     "locationTracking": "Sincronización de ubicación"
   },
   "world": {
+    "guard": {
+      "message": "El inicio automático de la vista 3D se ha pausado para reducir el riesgo de bloqueo de la GPU. Si este dispositivo ya se ha bloqueado, cierra esta pestaña.",
+      "start": "Iniciar en modo de baja carga (30 FPS)"
+    },
     "graphics": {
       "title": "Ajustes gráficos",
       "preset": "Preajuste",

@@ -17,6 +17,10 @@
     "locationTracking": "위치 동기화"
   },
   "world": {
+    "guard": {
+      "message": "GPU 멈춤 위험을 줄이기 위해 3D 자동 실행을 일시 중지했습니다. 이 기기에서 이전에 멈춤 현상이 발생한 경우 이 탭을 닫으세요.",
+      "start": "저부하 모드로 시작 (30 FPS)"
+    },
     "graphics": {
       "title": "그래픽 설정",
       "preset": "프리셋",

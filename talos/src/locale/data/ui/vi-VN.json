@@ -17,6 +17,10 @@
     "locationTracking": "Đồng bộ vị trí"
   },
   "world": {
+    "guard": {
+      "message": "Đã tạm dừng tự động mở chế độ 3D để giảm nguy cơ treo GPU. Nếu thiết bị này từng bị treo, hãy đóng thẻ này.",
+      "start": "Khởi động ở chế độ tải thấp (30 FPS)"
+    },
     "graphics": {
       "title": "Cài đặt đồ họa",
       "preset": "Thiết lập",

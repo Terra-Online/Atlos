@@ -17,6 +17,10 @@
     "locationTracking": "啟用位置同步"
   },
   "world": {
+    "guard": {
+      "message": "為減低顯示卡當機風險，已暫停自動啟動 3D。如這部裝置曾經當機，請關閉此頁。",
+      "start": "以低負載模式啟動（30 FPS）"
+    },
     "graphics": {
       "title": "畫質設定",
       "preset": "畫質預設",

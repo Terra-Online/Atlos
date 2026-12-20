@@ -382,6 +382,19 @@ delivery records for verification. Without `--mount`, previous
 Preserve the other origins when extending CORS and scope uploads and
 retention to World alone.
 
+World checks adapter information before requesting a GPU device. AMD, software
+fallbacks and adapters with no vendor string require a manual start on each
+launch. Guarded mode limits output to 921,600 pixels and a 1,600 px long edge,
+paces at 30 Hz with one frame in flight, and limits streamed textures to 1,024 px.
+The guarded stream targets 384 MiB of residency and 4 MiB of uploads per frame
+with eight read slots. Pinned resources and indivisible blobs can exceed these
+targets. They do not measure total VRAM. Normal output is capped at 6 million
+pixels, a 4,096 px edge, 60 Hz and two frames in flight. A visible GPU queue
+with no progress for 1.25 seconds stops the viewer, including when animation
+callbacks stop. Hidden time does not count. Only an adapter lookup can trigger
+automatic recovery. Device loss, allocation failure and stalled work need an
+explicit retry. JavaScript cannot preempt already submitted commands.
+
 Named editions allow 96 simultaneous range response bodies on desktop and
 32 with a coarse primary pointer. Legacy editions retain eight and four,
 respectively. The opening scheduler uses the named edition's limit until

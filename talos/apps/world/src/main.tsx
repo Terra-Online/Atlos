@@ -5,6 +5,7 @@ import '@/styles/global.scss';
 import './style.scss';
 import './preview.css';
 import { i18nInitPromise } from '@/locale';
+import { GraphicsGuard } from './graphics-guard';
 import { Preview } from './preview';
 import { Panel } from './panel';
 import type { Scenes } from './services/scene';
@@ -20,12 +21,15 @@ const inspectRoute =
     BenchmarkRoute !== null ||
     (import.meta.env.DEV && search.get('planRoute') === 'nearest');
 
+const guardPrompt = (start: () => void) => <GraphicsGuard start={start} />;
+
 export async function mount(scenes: Scenes) {
     const root = createRoot(document.getElementById('root')!);
     root.render(
         <StrictMode>
             <PanelProvider component={inspectRoute ? () => null : Panel}>
                 <ViewerApp
+                    guardPrompt={guardPrompt}
                     showSidePanels={inspectRoute}
                     filtersUrl={
                         import.meta.env.VITE_WORLD_FILTERS_URL as

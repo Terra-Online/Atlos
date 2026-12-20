@@ -1,7 +1,43 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { createGfxDevice } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/device';
+import { guardedAdapter, limitOptions, outputSize } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/workload';
+import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/options';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+});
+
+it('pauses a guarded adapter before requesting any device', async () => {
+    const abort = new AbortController();
+    const requestDevice = vi.fn();
+    const adapter = { info: { vendor: 'amd' }, requestDevice };
+    vi.stubGlobal('navigator', { gpu: { requestAdapter: vi.fn().mockResolvedValue(adapter) } });
+    await expect(createGfxDevice(vi.fn(), false, false, abort.signal, guarded => {
+        if (guarded) abort.abort();
+    })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(requestDevice).not.toHaveBeenCalled();
+    expect(guardedAdapter({ vendor: '0x1002' })).toBe(true);
+    expect(guardedAdapter({ vendor: 'unknown', description: 'Radeon RX' })).toBe(true);
+    expect(guardedAdapter({ vendor: 'Advanced Micro Devices, Inc.' })).toBe(true);
+    expect(guardedAdapter({ vendor: '' })).toBe(true);
+    expect(guardedAdapter({ vendor: 'apple' })).toBe(false);
+});
+
+it('caps both canvas axes and area even for large or rotated displays', () => {
+    for (const [w, h] of [[7680, 4320], [4320, 7680], [17000, 200], [100, 17000]]) {
+        for (const guarded of [true, false]) {
+            const [x, y] = outputSize(w, h, 8192, guarded);
+            expect(x * y).toBeLessThanOrEqual(guarded ? 921600 : 6000000);
+            expect(Math.max(x, y)).toBeLessThanOrEqual(guarded ? 1600 : 4096);
+            expect(Math.abs(x / w - y / h)).toBeLessThanOrEqual(1 / Math.min(w, h));
+        }
+    }
+    expect(outputSize(3024, 1964, 8192, false)).toEqual([3024, 1964]);
+    const options = { ...DEFAULT_OPTIONS, budgetMiB: 2048, shadows: true, maxTexels: 0 };
+    limitOptions(options, true);
+    expect(options).toMatchObject({ budgetMiB: 384, shadows: false, maxTexels: 1024 });
+});
 
 it.each([false, true])('only requests GPU timestamps for diagnostics (%s)', async (profile) => {
     const device = { lost: new Promise(() => {}), addEventListener: vi.fn() };
@@ -54,21 +90,28 @@ it('requests only the default adapter on a recovery attempt', async () => {
     expect(requestAdapter.mock.calls).toEqual([[]]);
 });
 
-it('reports a stalled full queue only after sustained visible refreshes without a completion', async () => {
+it('stops without another animation callback and ignores hidden time and late completions', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('document', { hidden: false });
     const { FrameQueue } = await import('../../../.cache/noclip/apps/noclip/viewer/src/viewer/frame-queue');
     const stalled = vi.fn();
-    const frames = new FrameQueue(stalled);
+    const frames = new FrameQueue(stalled, true);
     const render = vi.fn();
-    const queue = { onSubmittedWorkDone: () => new Promise<undefined>(() => {}) };
-    frames.submitted(queue);
-    frames.submitted(queue);
-    frames.request(render, 1);
-    frames.request(render, 4000);
+    let done!: () => void;
+    const pending = new Promise<undefined>(resolve => { done = () => resolve(undefined); });
+    frames.submitted({ onSubmittedWorkDone: () => pending });
+    expect(frames.full).toBe(true);
+    frames.request(render);
+    vi.advanceTimersByTime(1000);
     frames.cancel();
-    frames.request(render, 100000);
+    vi.advanceTimersByTime(100000);
+    frames.request(render);
+    vi.advanceTimersByTime(1200);
     expect(stalled).not.toHaveBeenCalled();
-    frames.request(render, 106100);
-    frames.request(render, 107100);
+    vi.advanceTimersByTime(60);
+    done();
+    await pending;
+    frames.request(render);
     expect(stalled).toHaveBeenCalledTimes(1);
     expect(render).not.toHaveBeenCalled();
 });

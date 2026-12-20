@@ -17,6 +17,10 @@
     "locationTracking": "位置同期"
   },
   "world": {
+    "guard": {
+      "message": "GPU のフリーズを防ぐため、3D の自動起動を停止しました。この端末で以前フリーズした場合は、このタブを閉じてください。",
+      "start": "低負荷モードで起動（30 FPS）"
+    },
     "graphics": {
       "title": "画質設定",
       "preset": "プリセット",
