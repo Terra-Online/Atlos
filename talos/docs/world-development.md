@@ -105,6 +105,10 @@ written. Parallel workers must own disjoint scene/subregion pairs. Run the
 unfiltered command once to assemble the release. Set `RELEASE_ID` to its new
 ID and run `oem-check` on that directory. Confirm the number of indexed points
 and views matches the source. A fallback camera can still have an obstruction.
+When the standard bearings are blocked, the offline preview pass tries finer
+headings at 10, 12 and 15 metres before using an environment view. To refresh
+old fallback checkpoints, use `--preview --rebuild --points <ids>` before
+assembling the release. Existing clear views need no extra search.
 Configure World and its opener to use the same release.
 
 ### Optional AVIF base colour

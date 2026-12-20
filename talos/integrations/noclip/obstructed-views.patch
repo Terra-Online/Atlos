@@ -1,0 +1,22 @@
+diff --git a/apps/noclip/viewer/src/scene/point-preview.ts b/apps/noclip/viewer/src/scene/point-preview.ts
+index ecbb1dbf..c7d11e97 100644
+--- a/apps/noclip/viewer/src/scene/point-preview.ts
++++ b/apps/noclip/viewer/src/scene/point-preview.ts
+@@ -174,5 +174,16 @@ export const pointPreview = async (
+ 			});
+ 		}
+ 	}
+-	return finish(initial.clear ? initial : pointPose(target, initialTriangles, ground));
++	if (initial.clear) return finish(initial);
++	// The offline preview pass has the wider triangle set and time to search
++	// between the normal bearings. Keep the same lens and clearance tests.
++	if (focus) {
++		const alternate = pointPose(target, initialTriangles, ground, {
++			context: false,
++			headings: Array.from({ length: 64 }, (_, index) => index * Math.PI / 32),
++			distances: [10, 12, 15],
++		});
++		if (alternate.clear) return finish(alternate);
++	}
++	return finish(pointPose(target, initialTriangles, ground));
+ };
