@@ -45,6 +45,9 @@ python3 scripts/noclip-download.py --links /data/client-links.json \
 ```
 
 The script downloads the tail of the final part to read the central directory.
+The cached index is sparse. Its logical length matches the full ZIP so that
+ZIP64 directory offsets are valid across parts. Use a filesystem that supports
+sparse files to avoid allocating space for the missing prefix.
 If that directory is larger than the default 8 MiB, increase `--index-bytes`
 (for example `33554432`). It then downloads only the ranges for selected files,
 including entries crossing part boundaries. The CDN must support HTTP Range
@@ -114,7 +117,7 @@ python3 scripts/noclip-download-test.py
 python3 scripts/noclip-download.py --help
 ```
 
-The offline regression fixture covers split-boundary reads, verified reuse,
+The offline regression fixture covers ZIP64 directory offsets, split-boundary reads, verified reuse,
 overwrite refusal, traversal rejection, corrupt output rejection and a server
 ignoring Range. Live client completeness must still be checked by `init`, `pack`
 and `oem-check` against your own matching dataset.
