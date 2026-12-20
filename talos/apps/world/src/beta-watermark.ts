@@ -1,7 +1,7 @@
 import type { OverlayFrame } from '@endfield/noclip-viewer/host';
 import betaUrl from './assets/downloads/beta.svg?url';
 
-const BLUR = 10;
+const BLUR = 6;
 // Canvas shadowBlur is twice the Gaussian sigma. Keep four standard
 // deviations of transparent padding on every side.
 const PAD = 2 * BLUR;
