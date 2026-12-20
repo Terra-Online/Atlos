@@ -39,7 +39,8 @@
     "opening-requests.patch",
     "valley-materials.patch",
     "camera-input.patch",
-    "obstructed-views.patch"
+    "obstructed-views.patch",
+    "wuling-materials.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

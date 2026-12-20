@@ -268,6 +268,15 @@ retained colour data is transcoded. A texture also used for a cutout, an emissiv
 surface, a decal or weather keeps its full resolution. To retain the full material
 resolution, omit `--compact-materials` and select a different edition.
 
+For Wuling, `--flatten-layers` also trims unused 2D textures in `map02`,
+`indie_dg005`, `indie_dg007` and `indie_dg016`. The packer protects every
+integer reference in the material table and the texture indices used by
+the environment, water and cloth. It skips packages with binary animation
+streams. Only unshared high mips above an existing 256-pixel level are
+eligible. Retained levels keep their encoding and blob IDs. The viewer
+can still request every mip of a referenced material. Recheck the reference
+sources before enabling this optimization on a new package format.
+
 Only the materialized objects survive this step. The intermediate web release
 is temporary, so rebuild from the original preview to change the shard size.
 Compare the resulting receipt's total bytes separately from cold transfer,
