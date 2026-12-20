@@ -126,6 +126,18 @@ this sidecar continue supporting manual navigation.
 
 ## Camera and inspection panels
 
+The two World toolbar actions use the main site's language picker and a large graphics
+dialog. The preset selector and switches share the site settings controls. Changing a
+slider applies its discrete step immediately. A custom mix deselects the presets.
+During a dialog, flight input is released and suspended, including the touch stick.
+The public viewer keeps completed progression and open traversal on point and region
+changes. Graphics preferences never override a quest or a facility.
+
+Standard shadows keep sun shadows. High also shadows the local lights. Standard temporal
+antialiasing uses one bilinear history sample, high uses five-tap Catmull-Rom. Standard
+screen-space reflections use ten steps on glossy surfaces, high uses twenty. Texture
+limits apply to new requests and leave resident detail available until eviction.
+
 Camera movement keeps the native canvas, G-buffer, material detail, temporal reconstruction
 and sharpening. Each sustained movement starts with per-pixel lighting. On large canvases
 with antialiasing, missed frame budgets can switch lighting to alternate rows and then
@@ -165,7 +177,9 @@ heading follow each display frame independently of the lower-frequency terrain s
 
 World persists one latest view in `localStorage["world-view"]`, with an internal `version: 1`.
 It contains the public route, release/scene/level/floor, camera position/orientation/FOV, movement
-speed and portable display options. It is separate from shared map preferences and the renderer's
+speed and portable display options. The optional `graphics` flag distinguishes records
+saved with the graphics picker from older experiments with reduced resolution or capped
+textures. It is separate from shared map preferences and the renderer's
 `noclip-point-view-v7:*` algorithm cache. Neither is migrated or overwritten. Scene environment
 IDs and story overrides are intentionally excluded. Matching routes/releases resume the saved
 camera after loading (including a scene reached by roaming); other links use their own target

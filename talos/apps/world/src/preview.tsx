@@ -38,6 +38,7 @@ import { PointConditions } from './point-conditions.tsx';
 import { TargetMarker } from './target-marker.tsx';
 import { readView, writeView, displayOptions } from './view-storage';
 import { CameraBar } from './camera-bar';
+import { WorldHeadBar } from './headbar';
 import { createBetaWatermark } from './beta-watermark';
 
 const NearestRoute = import.meta.env.DEV
@@ -143,12 +144,12 @@ export const Preview = ({
         let resume =
             saved?.route === location.pathname + location.search ? saved : null;
         if (saved) {
-            // A saved experimental profile must not reduce the default image.
+            // Only records written with the graphics picker can opt into lower resolution.
             viewer.setOptions({
                 ...saved.options,
-                renderScale: 1,
+                renderScale: saved.graphics ? saved.options.renderScale ?? 1 : 1,
                 textureBias: 0,
-                maxTexels: 0,
+                maxTexels: saved.graphics ? saved.options.maxTexels ?? 0 : 0,
             });
             viewer.camera.fovY = saved.fovY;
             viewer.controls.speed = saved.speed;
@@ -526,6 +527,7 @@ export const Preview = ({
             speeds[speedKey] = viewer.controls.speed;
             writeView({
                 version: 1,
+                graphics: true,
                 route: location.pathname + location.search,
                 release: catalog.release,
                 scene: selected.scene,
@@ -697,6 +699,7 @@ export const Preview = ({
             )}
             {status && <output className='panel oem-status'>{status}</output>}
             {showCamera && <CameraBar viewer={viewer} onBar={setBar} />}
+            {showCamera && <WorldHeadBar viewer={viewer} />}
             {point && viewer.scene?.pkg.manifest.scene.id === point.scene && (
                 <TargetMarker viewer={viewer} point={point} />
             )}

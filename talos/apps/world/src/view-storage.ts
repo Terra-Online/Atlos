@@ -4,6 +4,7 @@ import { record, vector } from '@/services/noclip/types';
 type Options = Viewer['options'];
 export interface SavedView {
     version: 1;
+    graphics?: true;
     route: string;
     release: string;
     scene: string;
@@ -113,6 +114,7 @@ export function readView(defaults: Partial<Options>): SavedView | null {
             return null;
         return {
             ...value,
+            graphics: value.graphics === true ? true : undefined,
             shipSpeed: bounded(value.shipSpeed, 0.5, 5000)
                 ? value.shipSpeed
                 : undefined,

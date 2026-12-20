@@ -1,0 +1,146 @@
+@use '@/styles/palette.scss' as *;
+@use '@/styles/curves.scss' as *;
+
+:root,
+:root[data-theme='light'] {
+    --graphics-rail: #{$mid};
+    --graphics-stop: #{$grey-2};
+    --graphics-marker: #{$primary-accent-4};
+    --graphics-edge: #{$grey-1};
+    --graphics-focus: #{$secondary-accent-3};
+    --graphics-shadow: 0 1px 1.2px #{rgba($black-0, 0.34)};
+    --graphics-hidden: 0;
+}
+
+:root[data-theme='dark'] {
+    --graphics-rail: #{$grey-1-5};
+    --graphics-stop: #{$white-2};
+    --graphics-focus: #{$primary-accent-4};
+}
+
+.content {
+    font-family:
+        'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic',
+        'Noto Sans Thai', sans-serif;
+    overscroll-behavior: contain;
+
+    section {
+        margin-top: 0.5rem;
+    }
+}
+
+.row {
+    display: grid;
+    grid-template-columns: 30% 1fr 19%;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 2rem;
+    padding-inline: 0.5rem;
+}
+
+.value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.slider {
+    position: relative;
+    display: block;
+    min-width: 0;
+    height: 2rem;
+    direction: ltr;
+
+    input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        opacity: var(--graphics-hidden);
+        cursor: pointer;
+        touch-action: pan-y;
+        appearance: none;
+    }
+
+    input::-webkit-slider-thumb {
+        width: 12px;
+        height: 100%;
+        appearance: none;
+    }
+
+    input::-moz-range-thumb {
+        width: 12px;
+        height: 100%;
+        border: none;
+    }
+
+    input:focus-visible + .track {
+        outline: 2px solid var(--graphics-focus);
+        outline-offset: 5px;
+    }
+
+    &:hover .cursor,
+    &:focus-within .cursor {
+        transform: translateY(-2.5px);
+    }
+}
+
+.track {
+    position: absolute;
+    inset-inline: 6px;
+    top: calc(50% + 4px);
+    height: 4px;
+    border-radius: 2px;
+    pointer-events: none;
+    background: linear-gradient(
+        to right,
+        var(--graphics-marker) var(--progress),
+        var(--graphics-rail) var(--progress)
+    );
+}
+
+.tick {
+    position: absolute;
+    top: 50%;
+    width: 2px;
+    height: 8px;
+    translate: -50% -50%;
+    background: var(--graphics-stop);
+}
+
+.cursor {
+    position: absolute;
+    bottom: 100%;
+    left: var(--progress);
+    width: 10px;
+    height: 17px;
+    overflow: visible;
+    translate: -50% 0;
+    fill: var(--graphics-marker);
+    stroke: var(--graphics-edge);
+    stroke-width: 1.3;
+    stroke-linejoin: miter;
+    filter: drop-shadow(var(--graphics-shadow));
+    transition:
+        left 0.16s $standard-curve,
+        transform 0.2s $standard-curve;
+}
+
+@media (max-width: 520px) {
+    .row {
+        grid-template-columns: 1fr auto;
+        gap: 0;
+        padding-top: 0.5rem;
+    }
+
+    .slider {
+        grid-area: 2 / 1 / 3 / -1;
+        height: 2.6rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cursor {
+        transition: none;
+    }
+}

@@ -11,6 +11,13 @@ body,
 .world-regions {
     --region-menu-top: 236px;
 }
+.world-headbar {
+    display: contents;
+
+    > * {
+        z-index: 10;
+    }
+}
 .oem-minimap.leaflet-container {
     @include surface.map-surface;
     overflow: hidden;
