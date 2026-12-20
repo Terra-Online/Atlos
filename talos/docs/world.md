@@ -138,8 +138,10 @@ changes. Graphics preferences never override a quest or a facility.
 
 Standard shadows keep sun shadows. High also shadows the local lights. Standard temporal
 antialiasing uses one bilinear history sample, high uses five-tap Catmull-Rom. Standard
-screen-space reflections use ten steps on glossy surfaces, high uses twenty. Texture
-limits apply to new requests and leave resident detail available until eviction.
+screen-space reflections use ten steps on glossy surfaces, high uses twenty at rest.
+High texture quality permits the finest available mip for the sampled footprint.
+It cannot restore levels omitted by a compact material edition. Texture limits
+apply to new requests and leave resident detail available until eviction.
 
 Camera movement keeps the native canvas, temporal reconstruction and sharpening.
 Each sustained movement starts with per-pixel lighting. On large canvases
@@ -150,12 +152,16 @@ budgets. Leave `VITE_WORLD_FILTERS_URL` empty to disable the optional filter cat
 
 In Valley IV with temporal AA, sustained slow frames can also reduce the scene raster,
 foliage and distant detail during movement. The selected render scale is an upper bound.
-The motion budget follows the active level's instance count. Valley Pass shares the
-Hub's tighter limit because the approach can show both areas. Within a flight the
-budget can only decrease. After a short pause the renderer restores the chosen resolution and
-detail. Photography with depth of field bypasses this adjustment. Fast flybys defer
-high-resolution material requests until the view settles. Include post-flight traffic
-when comparing builds.
+Automatic scaling stops at 75% of the output dimensions unless the user has
+selected a lower scale. During this adjustment the renderer uses fewer reflection
+steps and increases contrast-adaptive sharpening. The motion budget follows the
+active level's instance count. Valley Pass shares the Hub's limit because the
+approach can show both areas. Photography with depth of field bypasses this adjustment.
+
+Fast flybys start newly visible materials at coarse levels, promote nearby surfaces
+sooner and allow the full requested detail during continued movement. After a short
+pause the renderer restores the chosen resolution and requests the remaining detail.
+Include post-flight traffic when comparing builds.
 
 Per-pass GPU timing and readback are tied to the inspection panels. Keep them off
 for public throughput measurements. Frame counts come from the swap chain, and
