@@ -313,7 +313,9 @@ export function createDelivery(
     const coarse =
         typeof matchMedia !== 'undefined' &&
         matchMedia('(pointer: coarse)').matches;
-    const limit = coarse ? 4 : 8;
+    // Named CDN shards support multiplexed Range reads. Let the stream
+    // manager's 32 slots fill while retaining its byte and decode budgets.
+    const limit = coarse ? 4 : named ? 32 : 8;
     const get = chunks(limit);
     const useRanges = spec.mode === 'range';
     const indexes = new Map<string, Promise<ReturnType<typeof layout>>>();
@@ -397,7 +399,7 @@ export function createDelivery(
                           );
                       }
                       return response;
-                  })
+                  }, undefined, limit)
                 : null;
             const readRanges: PackageSource['readRanges'] = async (
                 path,

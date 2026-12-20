@@ -44,6 +44,45 @@ const table = {
 const prefix = 'https://cdn.test/world/objects/';
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([false, true])('shares the named CDN body budget across reads (coarse %s)', async (coarse) => {
+    vi.stubGlobal('location', new URL('https://world.test/'));
+    vi.stubGlobal('matchMedia', () => ({ matches: coarse }));
+    const mount = 'Valley_4/v3';
+    const root = 'https://cdn.test/world/' + mount + '/';
+    const selected = {
+        ...base,
+        delivery: {
+            version: 3, mode: 'range', mount, files: spec.files,
+            layouts: { [pack.path]: layout },
+        },
+    };
+    let active = 0;
+    let peak = 0;
+    mockFetch((url) => {
+        if (url.endsWith('/layout.json'))
+            return Response.json({
+                ['packages/' + archive]: { digest, lengths: [8], size: 8, folder: 'assets/1' },
+            });
+        peak = Math.max(peak, ++active);
+        const body = new ReadableStream<Uint8Array>({
+            start(controller) {
+                setTimeout(() => {
+                    controller.enqueue(Uint8Array.of(1));
+                    controller.close();
+                    active--;
+                }, 2);
+            },
+        });
+        return new Response(body, { status: 206, headers: { 'Content-Range': 'bytes 0-0/8' } });
+    });
+    const source = createDelivery(selected, root + 'index.json', signal())!.source(pack);
+    await Promise.all(Array.from({ length: 40 }, () =>
+        source.readRange(archive, { offset: 0, length: 1, fileSize: 8 }),
+    ));
+    expect(peak).toBe(coarse ? 4 : 32);
+    expect(active).toBe(0);
+});
+
 it('keeps metadata and cross-shard reads inside the selected named edition', async () => {
     vi.stubGlobal('location', new URL('https://world.test/'));
     const root = 'https://cdn.test/_dev/endfield/atlos/world/Dijiang/v1/';

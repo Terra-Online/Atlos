@@ -10,7 +10,7 @@ index d388656..6dee48a 100644
 -  body unread and permanently falls back to one request per range.
 +  return multipart; others unsurveyed). one probe negotiates multipart. on refusal the reader drops the
 +  body, uses bounded single reads for one minute, then tries multipart again. whole files, probes,
-+  multipart and single reads on a source share eight FIFO slots (four with a
++  multipart and single reads on a source share a bounded FIFO (default eight slots, four with a
 +  coarse pointer), held until body completion. rate limits, missing objects and server failures do not fan out.
  - cross-origin hosts must allow the `Range` request header in CORS preflight (single-range requests
    skip preflight).
@@ -129,7 +129,15 @@ diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/view
 index 052ccb1..0164a21 100644
 --- a/apps/noclip/viewer/src/package/package-source.ts
 +++ b/apps/noclip/viewer/src/package/package-source.ts
-@@ -379,6 +379,7 @@ export const httpSource = (
+@@ -350,2 +350,3 @@
+  * @param release identity from a trusted immutable catalog, allowing public CDN range reuse
++ * @param limit simultaneous response bodies allowed by the delivery host
+  * @returns a source issuing one HTTP range request per read, or per several where the server answers
+@@ -356,2 +357,3 @@ export const httpSource = (
+ 	release?: { generation: string; coreSha256?: string; bootSha256?: string },
++	limit: 4 | 8 | 32 = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 4 : 8,
+ ): PackageSource => {
+@@ -379,6 +381,7 @@ export const httpSource = (
  	const fetchOk = async (path: string, init: RequestInit, range?: ByteRange): Promise<Response> => {
  		const response = await fetcher(resolveArchive(path), init, range);
  		if (!response.ok) {
@@ -137,7 +145,7 @@ index 052ccb1..0164a21 100644
  			throw new Error(`${path}: HTTP ${response.status}`);
  		}
  		return response;
-@@ -386,9 +387,57 @@ export const httpSource = (
+@@ -386,9 +389,56 @@ export const httpSource = (
  	/**
  	 * whether the server answers a request for several ranges with one part each. some hosts answer with the
  	 * whole file, one range or an error instead, and a cross-origin one that doesn't allow the header fails the
@@ -149,7 +157,6 @@ index 052ccb1..0164a21 100644
 +	let probe: Promise<void> | undefined;
 +	// Reserve one FIFO slot per response body, including the capability probe.
 +	// A resume keeps its slot. A refused batch must release it before single reads.
-+	const limit = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 4 : 8;
 +	const waiting: (() => void)[] = [];
 +	let active = 0;
 +	const limited = async <T>(signal: AbortSignal | undefined, read: () => Promise<T>): Promise<T> => {
@@ -196,7 +203,7 @@ index 052ccb1..0164a21 100644
  	const partial = partialReads();
  	const source: PackageSource = {
  		label: base,
-@@ -400,10 +449,10 @@ export const httpSource = (
+@@ -400,10 +450,10 @@ export const httpSource = (
  			return IMMUTABLE_ARCHIVE.test(path) || (pinned && SHARED_ARCHIVE.test(path)) ? cacheUrl(path) : null;
  		},
  		async readFile(path, signal) {
@@ -209,7 +216,7 @@ index 052ccb1..0164a21 100644
  			const digest =
  				path === CORE_ARCHIVE ? release?.coreSha256 : path === BOOT_ARCHIVE ? release?.bootSha256 : undefined;
  			if (!pinned || !digest) {
-@@ -444,58 +493,95 @@ export const httpSource = (
+@@ -444,58 +494,95 @@ export const httpSource = (
  					return r.length === spans[i].length ? parts[i] : parts[i].slice(at, at + r.length);
  				});
  			}
@@ -351,7 +358,7 @@ index 052ccb1..0164a21 100644
  		},
  		async readRange(path, range, signal) {
  			const { offset, length, fileSize } = range;
-@@ -529,7 +615,7 @@ export const httpSource = (
+@@ -529,7 +616,7 @@ export const httpSource = (
  				void response.body?.cancel().catch(() => {});
  				// The server stopped exposing range metadata. Discard the prefix
  				// and retry the original interval without mixing representations.
@@ -360,7 +367,7 @@ index 052ccb1..0164a21 100644
  			}
  			if (reported !== null) {
  				const span = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(reported.trim());
-@@ -570,5 +656,7 @@ export const httpSource = (
+@@ -570,5 +657,7 @@ export const httpSource = (
  			return bytes;
  		},
  	};
