@@ -1,14 +1,14 @@
 import type { OverlayFrame } from '@endfield/noclip-viewer/host';
+import betaUrl from './assets/downloads/beta.svg?url';
+
+const BLUR = 15;
+const OFFSET_Y = 4;
+// Canvas shadowBlur is twice the Gaussian sigma. Give both axes four
+// standard deviations and reserve the downward displacement separately.
+const PAD = 2 * BLUR;
 
 const shader = /* wgsl */ `
-struct Settings {
-    viewport: vec4f,
-    quad: vec4f,
-    color: vec4f,
-};
-@group(0) @binding(0) var<uniform> settings: Settings;
-@group(0) @binding(1) var imageSampler: sampler;
-@group(0) @binding(2) var image: texture_2d<f32>;
+@group(0) @binding(0) var image: texture_2d<f32>;
 
 struct Vertex {
     @builtin(position) position: vec4f,
@@ -16,202 +16,150 @@ struct Vertex {
 };
 
 @vertex fn vs(@builtin(vertex_index) index: u32) -> Vertex {
-    let corners = array<vec2f, 6>(
-        vec2f(0, 0), vec2f(1, 0), vec2f(0, 1),
-        vec2f(0, 1), vec2f(1, 0), vec2f(1, 1),
-    );
-    let corner = corners[index];
-    let pixel = settings.viewport.zw + settings.quad.zw + corner * settings.quad.xy;
-    let ndc = vec2f(pixel.x / settings.viewport.x * 2 - 1, 1 - pixel.y / settings.viewport.y * 2);
-    var out: Vertex;
-    out.position = vec4f(ndc, 0, 1);
-    out.uv = corner;
-    return out;
+    let corner = vec2f(f32(index & 1u), f32(index >> 1u));
+    return Vertex(vec4f(corner * vec2f(2, -2) + vec2f(-1, 1), 0, 1), corner);
 }
 
 @fragment fn fs(input: Vertex) -> @location(0) vec4f {
-    let sample = textureSample(image, imageSampler, input.uv);
-    if (settings.color.a < 0.5) {
-        let size = vec2f(textureDimensions(image));
-        var blurred = 0.0;
-        for (var y = -3; y <= 3; y++) {
-            for (var x = -3; x <= 3; x++) {
-                let offset = vec2f(f32(x), f32(y)) * 5.0 / size;
-                blurred += textureSample(image, imageSampler, input.uv + offset).a;
-            }
-        }
-        let alpha = blurred / 49.0 * settings.color.a;
-        return vec4f(0, 0, 0, alpha);
-    }
-    let alpha = sample.a * settings.color.a;
-    return vec4f(sample.rgb * alpha * settings.color.rgb, alpha);
+    return textureLoad(image, vec2i(input.uv * vec2f(textureDimensions(image))), 0);
 }
 `;
 
-type Renderer = {
-    encode(frame: OverlayFrame): void;
-    destroy(): void;
-};
+function createPipeline(device: GPUDevice, format: GPUTextureFormat) {
+    const label = 'World beta watermark';
+    const module = device.createShaderModule({ label, code: shader });
+    const blend = {
+        srcFactor: 'one',
+        dstFactor: 'one-minus-src-alpha',
+    } as const;
+    return device.createRenderPipeline({
+        label,
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vs' },
+        primitive: { topology: 'triangle-strip' },
+        fragment: {
+            module,
+            entryPoint: 'fs',
+            targets: [{ format, blend: { color: blend, alpha: blend } }],
+        },
+    });
+}
 
-/** Draws the beta mark into the WebGPU swapchain after tonemapping. */
-export function createBetaWatermark(url: string): Renderer {
-    let bitmap: ImageBitmap | null = null;
-    let load: Promise<void> | null = null;
-    let failed = false;
-    let device: GPUDevice | null = null;
-    let texture: GPUTexture | null = null;
-    let sampler: GPUSampler | null = null;
-    let shadowUniform: GPUBuffer | null = null;
-    let mainUniform: GPUBuffer | null = null;
-    let pipeline: GPURenderPipeline | null = null;
-    let shadowGroup: GPUBindGroup | null = null;
-    let mainGroup: GPUBindGroup | null = null;
-    let format: GPUTextureFormat | null = null;
+/** Composite the entire badge once at output resolution, including BETA BY. */
+function rasterize(image: HTMLImageElement, width: number, scale: number) {
+    const height = Math.round(
+        (width * image.naturalHeight) / image.naturalWidth,
+    );
+    const pad = Math.ceil(PAD * scale);
+    const canvas = document.createElement('canvas');
+    canvas.width = width + 2 * pad;
+    canvas.height = height + 2 * pad + Math.ceil(OFFSET_Y * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.shadowColor = '#000';
+    ctx.shadowBlur = BLUR * scale;
+    ctx.shadowOffsetY = OFFSET_Y * scale;
+    ctx.drawImage(image, pad, pad, width, height);
+    return canvas;
+}
 
-    const start = () => {
-        if (load || bitmap || failed) return;
-        load = fetch(url, { credentials: 'same-origin' })
-            .then((response) => {
-                if (!response.ok) throw new Error(`watermark: HTTP ${response.status}`);
-                return response.blob();
-            })
-            .then(async (blob) => {
-                bitmap = await createImageBitmap(blob);
-            })
-            .catch((error: unknown) => {
-                failed = true;
-                console.warn('beta watermark unavailable', error);
-            });
-    };
-
-    const prepare = (frame: OverlayFrame) => {
-        if (!bitmap) return false;
-        if (
-            device === frame.device &&
-            format === frame.format &&
-            texture &&
-            pipeline &&
-            shadowGroup &&
-            mainGroup
-        )
-            return true;
-        texture?.destroy();
-        device = frame.device;
-        format = frame.format;
-        texture = device.createTexture({
-            label: 'World beta watermark',
-            size: [bitmap.width, bitmap.height, 1],
-            format: 'rgba8unorm',
-            usage:
-                GPUTextureUsage.TEXTURE_BINDING |
-                GPUTextureUsage.COPY_DST |
-                GPUTextureUsage.RENDER_ATTACHMENT,
-        });
-        device.queue.copyExternalImageToTexture(
-            { source: bitmap },
-            { texture },
-            [bitmap.width, bitmap.height],
-        );
-        sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
-        shadowUniform = device.createBuffer({
-            label: 'World beta watermark shadow uniforms',
-            size: 48,
-            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-        });
-        mainUniform = device.createBuffer({
-            label: 'World beta watermark uniforms',
-            size: 48,
-            usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-        });
-        const module = device.createShaderModule({ label: 'World beta watermark shader', code: shader });
-        pipeline = device.createRenderPipeline({
-            label: 'World beta watermark',
-            layout: 'auto',
-            vertex: { module, entryPoint: 'vs' },
-            fragment: {
-                module,
-                entryPoint: 'fs',
-                targets: [{
-                    format,
-                    blend: {
-                        color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
-                        alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
-                    },
-                }],
-            },
-        });
-        const layout = pipeline.getBindGroupLayout(0);
-        const imageView = texture.createView();
-        const makeGroup = (buffer: GPUBuffer) =>
-            device!.createBindGroup({
-                layout,
-                entries: [
-                    { binding: 0, resource: { buffer } },
-                    { binding: 1, resource: sampler! },
-                    { binding: 2, resource: imageView },
-                ],
-            });
-        shadowGroup = makeGroup(shadowUniform);
-        mainGroup = makeGroup(mainUniform);
-        return true;
-    };
-
-    const draw = (
-        frame: OverlayFrame,
-        offsetX: number,
-        offsetY: number,
-        color: readonly [number, number, number, number],
-        uniform: GPUBuffer,
-        group: GPUBindGroup,
-    ) => {
-        if (!device || !pipeline) return;
-        const dpr = Math.max(1, globalThis.devicePixelRatio || 1);
-        const width = Math.min(180 * dpr, frame.width * 0.24);
-        const height = width * (bitmap!.height / bitmap!.width);
-        const margin = 22 * dpr;
-        device.queue.writeBuffer(uniform, 0, new Float32Array([
-            frame.width,
-            frame.height,
-            frame.width - width - margin,
-            frame.height - height - margin,
-            width,
-            height,
-            offsetX,
-            offsetY,
-            ...color,
-        ]));
-        const pass = frame.encoder.beginRenderPass({
-            label: 'World beta watermark',
-            colorAttachments: [{ view: frame.target, loadOp: 'load', storeOp: 'store' }],
-        });
-        pass.setPipeline(pipeline);
-        pass.setBindGroup(0, group);
-        pass.draw(6);
-        pass.end();
-    };
+/** Keep the mark in the captured WebGPU frame even when the HUD is hidden. */
+export function createBetaWatermark(bar: HTMLElement | null) {
+    const image = new Image();
+    image.src = betaUrl;
+    let gpu:
+        | {
+              device: GPUDevice;
+              format: GPUTextureFormat;
+              pipeline: GPURenderPipeline;
+          }
+        | undefined;
+    let badge:
+        | {
+              texture: GPUTexture;
+              group: GPUBindGroup;
+              width: number;
+              scale: number;
+          }
+        | undefined;
+    let barWidth = 0;
+    let barHeight = 0;
+    const resize = new ResizeObserver(() => {
+        barWidth = bar?.offsetWidth ?? 0;
+        barHeight = bar?.offsetHeight ?? 0;
+    });
+    if (bar) resize.observe(bar);
 
     return {
-        encode(frame) {
-            start();
-            if (!prepare(frame)) return;
-            // The source mark already contains a blurred drop shadow. Keep a
-            // second in-place pass subtle so the badge stays readable over sky
-            // and bright interiors without becoming an opaque black plate.
-            draw(frame, 0, 0, [0, 0, 0, 0.35], shadowUniform!, shadowGroup!);
-            draw(frame, 0, 0, [1, 1, 1, 0.88], mainUniform!, mainGroup!);
+        encode(frame: OverlayFrame) {
+            if (!image.complete || !image.naturalWidth) return;
+            const scale = frame.width / window.innerWidth;
+            const width = Math.round(Math.min(180 * scale, frame.width * 0.24));
+            if (width < 1) return;
+            const { device, format } = frame;
+            if (gpu?.device !== device || gpu.format !== format) {
+                badge?.texture.destroy();
+                badge = undefined;
+                gpu = {
+                    device,
+                    format,
+                    pipeline: createPipeline(device, format),
+                };
+            }
+            if (badge?.width !== width || badge.scale !== scale) {
+                const canvas = rasterize(image, width, scale);
+                if (!canvas) return;
+                badge?.texture.destroy();
+                const texture = device.createTexture({
+                    label: 'World beta watermark',
+                    size: [canvas.width, canvas.height],
+                    format: 'rgba8unorm',
+                    usage:
+                        GPUTextureUsage.TEXTURE_BINDING |
+                        GPUTextureUsage.COPY_DST |
+                        GPUTextureUsage.RENDER_ATTACHMENT,
+                });
+                device.queue.copyExternalImageToTexture(
+                    { source: canvas },
+                    { texture, premultipliedAlpha: true },
+                    [canvas.width, canvas.height],
+                );
+                const group = device.createBindGroup({
+                    layout: gpu.pipeline.getBindGroupLayout(0),
+                    entries: [{ binding: 0, resource: texture.createView() }],
+                });
+                badge = { texture, group, width, scale };
+            }
+
+            const { width: w, height: h } = badge.texture;
+            const clearance = (frame.width - barWidth * scale) / 2;
+            const bottom =
+                barWidth && clearance < w
+                    ? Math.ceil((barHeight + 10) * scale)
+                    : 0;
+            if (w > frame.width || h + bottom > frame.height) return;
+            const pass = frame.encoder.beginRenderPass({
+                label: 'World beta watermark',
+                colorAttachments: [
+                    { view: frame.target, loadOp: 'load', storeOp: 'store' },
+                ],
+            });
+            pass.setViewport(
+                frame.width - w,
+                frame.height - h - bottom,
+                w,
+                h,
+                0,
+                1,
+            );
+            pass.setPipeline(gpu.pipeline);
+            pass.setBindGroup(0, badge.group);
+            pass.draw(4);
+            pass.end();
         },
         destroy() {
-            texture?.destroy();
-            shadowUniform?.destroy();
-            mainUniform?.destroy();
-            bitmap?.close();
-            bitmap = null;
-            texture = null;
-            shadowUniform = null;
-            mainUniform = null;
-            shadowGroup = null;
-            mainGroup = null;
-            pipeline = null;
+            resize.disconnect();
+            badge?.texture.destroy();
         },
     };
 }

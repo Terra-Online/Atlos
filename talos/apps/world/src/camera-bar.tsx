@@ -27,7 +27,13 @@ const noto: Partial<Record<Lang, () => Promise<unknown>>> = {
     'th-TH': () => import('@fontsource-variable/noto-sans-thai/index.css'),
 };
 
-export function CameraBar({ viewer }: { viewer: Viewer }) {
+export function CameraBar({
+    viewer,
+    onBar,
+}: {
+    viewer: Viewer;
+    onBar: (element: HTMLElement | null) => void;
+}) {
     const subscribe = useCallback(
         (listener: () => void) => viewer.subscribe('stats', listener),
         [viewer],
@@ -59,6 +65,13 @@ export function CameraBar({ viewer }: { viewer: Viewer }) {
         [labels],
     );
     const fonts = useFontRegion(runs);
+    const attach = useCallback(
+        (element: HTMLElement | null) => {
+            fonts(element);
+            onBar(element);
+        },
+        [fonts, onBar],
+    );
     const [rolling, setRolling] = useState(true);
     if (!labels) return null;
     const stats = viewer.stats;
@@ -78,7 +91,7 @@ export function CameraBar({ viewer }: { viewer: Viewer }) {
     return (
         <>
             <section
-                ref={fonts}
+                ref={attach}
                 className={styles.bar}
                 aria-label={labels.title}
                 aria-busy={busy}

@@ -8,7 +8,6 @@ import './preview.css';
 import { i18nInitPromise } from '@/locale';
 import { Preview } from './preview';
 import { Panel } from './panel';
-import { CameraBar } from './camera-bar';
 import type { Scenes } from './services/scene';
 
 const search = new URL(location.href).searchParams;
@@ -40,8 +39,8 @@ export async function mount(scenes: Scenes) {
                                 viewer={viewer}
                                 scenes={scenes}
                                 panelRoot={panelRoot}
+                                showCamera={!inspectRoute}
                             />
-                            {!inspectRoute && <CameraBar viewer={viewer} />}
                             {BenchmarkRoute && (
                                 <Suspense fallback={null}>
                                     <BenchmarkRoute

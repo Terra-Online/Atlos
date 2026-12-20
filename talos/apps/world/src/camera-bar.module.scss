@@ -1,5 +1,19 @@
 @use '@/styles/palette.scss' as *;
 
+// JoystickPanel uses the same translucent overlays on both map themes.
+:root,
+:root[data-theme='light'],
+:root[data-theme='dark'] {
+    --world-stick-base: #{rgba($white-0, 0.15)};
+    --world-stick-rim: #{rgba($white-0, 0.3)};
+    --world-stick-edge: #{rgba($mid, 0.2)};
+    --world-stick-ring: #{rgba($white-0, 0.1)};
+    --world-stick-shade: #{rgba($black-0, 0.16)};
+    --world-stick-arrow: #{$white-0};
+    --world-stick-hidden: 0;
+    --world-stick-visible: 1;
+}
+
 :root,
 :root[data-theme='light'] {
     --world-camera-bg: #{rgba($white-1, 0.94)};
@@ -146,50 +160,53 @@
     pointer-events: auto;
 }
 
+// Relative dimensions follow bg_joystick (328), arrow_joystick (352) and
+// icon_joystick (144). The artwork's transparent margins are part of the fit.
 .joystick {
     position: absolute;
-    z-index: 1;
     translate: -50% -50%;
     width: 132px;
-    height: 132px;
-    border: 1px solid rgba($white-0, 0.28);
-    border-radius: 50%;
+    aspect-ratio: 1;
     background: radial-gradient(
-        circle,
-        rgba($black-0, 0.16) 0 42%,
-        rgba($black-0, 0.45) 43% 100%
+        circle closest-side,
+        var(--world-stick-base) 84%,
+        var(--world-stick-edge) 94%,
+        var(--world-stick-rim) 95% 97%,
+        transparent 98%
     );
-    box-shadow:
-        0 8px 22px rgba($black-0, 0.32),
-        inset 0 0 0 8px rgba($white-0, 0.08);
     transition: opacity 0.18s ease;
-    opacity: 0;
+    opacity: var(--world-stick-hidden);
     pointer-events: none;
 }
 
 .joystickActive {
-    opacity: 1;
+    opacity: var(--world-stick-visible);
 }
 
+.joystickArrow,
 .joystickKnob {
     position: absolute;
     left: 50%;
     top: 50%;
-    width: 54px;
-    height: 54px;
     translate: -50% -50%;
-    border: 1px solid rgba($white-0, 0.46);
-    border-radius: 50%;
+}
+
+.joystickArrow {
+    width: calc(100% * 352 / 328);
+    fill: var(--world-stick-arrow);
+    filter: drop-shadow(0 2px 2px var(--world-stick-shade));
+}
+
+.joystickKnob {
+    width: calc(100% * 144 / 328);
+    fill: var(--world-stick-rim);
     background: radial-gradient(
-        circle at 35% 28%,
-        rgba($white-0, 0.42),
-        rgba($white-0, 0.14) 48%,
-        rgba($black-0, 0.38)
+        circle closest-side,
+        var(--world-stick-rim) 55%,
+        var(--world-stick-ring) 56% 63%,
+        var(--world-stick-shade) 64%,
+        transparent 82%
     );
-    box-shadow:
-        0 4px 12px rgba($black-0, 0.34),
-        inset 0 1px 2px rgba($white-0, 0.22);
-    pointer-events: none;
 }
 
 .control {

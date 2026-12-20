@@ -37,9 +37,7 @@ import { connectWorld } from './bridge';
 import { PointConditions } from './point-conditions.tsx';
 import { TargetMarker } from './target-marker.tsx';
 import { readView, writeView, displayOptions } from './view-storage';
-// beta.png is the build-time rasterization of Downloads/beta.svg. WebGPU's
-// image upload path is more reliable with PNG on Edge than embedded SVG data.
-import betaUrl from './assets/downloads/beta-watermark.png?url';
+import { CameraBar } from './camera-bar';
 import { createBetaWatermark } from './beta-watermark';
 
 const NearestRoute = import.meta.env.DEV
@@ -56,11 +54,14 @@ export const Preview = ({
     viewer,
     scenes,
     panelRoot,
+    showCamera,
 }: {
     viewer: Viewer;
     scenes: Scenes;
     panelRoot: HTMLElement | null;
+    showCamera: boolean;
 }) => {
+    const [bar, setBar] = useState<HTMLElement | null>(null);
     const minimapRef = useRef<ReturnType<typeof createMinimap> | null>(null);
     const mapRoot = useRef<HTMLDivElement>(null);
     const navigate = useRef<(request: SceneRequest) => void>(() => {});
@@ -81,13 +82,13 @@ export const Preview = ({
         matchMedia('(pointer: coarse)').matches;
 
     useEffect(() => {
-        const watermark = createBetaWatermark(betaUrl);
+        const watermark = createBetaWatermark(bar);
         const remove = viewer.addOverlay((frame) => watermark.encode(frame));
         return () => {
             remove();
             watermark.destroy();
         };
-    }, [viewer]);
+    }, [viewer, bar]);
     const applyRoute = useCallback(
         (points: [number, number, number][] | null) => {
             minimapRef.current?.setRoute(
@@ -695,6 +696,7 @@ export const Preview = ({
                 <div ref={mapRoot} className='oem-minimap' aria-label='Minimap' />
             )}
             {status && <output className='panel oem-status'>{status}</output>}
+            {showCamera && <CameraBar viewer={viewer} onBar={setBar} />}
             {point && viewer.scene?.pkg.manifest.scene.id === point.scene && (
                 <TargetMarker viewer={viewer} point={point} />
             )}

@@ -11,8 +11,13 @@ Atlos owns the entry, short routes, opener bridge, point conditions, target mark
 controls. The minimap and shared `UIOverlayLayer`/`RegionMenu` run directly in the World document;
 there are no auxiliary iframes. Main-site region selection is never changed by the World camera.
 The same map resource helpers, coordinate transforms, floor handling, background texture and font
-preparation are reused. The public viewer shows the camera bar and minimap. Route inspection,
-the route worker, workload hooks and the solver server are development tools.
+preparation are reused. The public viewer shows the camera bar and, on fine pointers, the minimap.
+On touch devices, a press in the left movement area anchors the analog stick. Its direction
+indicator follows movement beyond the dead zone. The three shapes use the proportions of the
+common JoystickPanel sprites and ship as CSS and SVG without a remote image dependency.
+The beta mark draws into the WebGPU output after tonemapping. Keep its SVG free of embedded
+shadows so the entire silhouette can cast one shadow with transparent space around it.
+Route inspection, the route worker, workload hooks and the solver server are development tools.
 
 The renderer and extractor are generated from the pinned upstream archive and local patches in
 `integrations/noclip`. `pnpm noclip:prepare` materializes `.cache/noclip`; that ignored directory is a
