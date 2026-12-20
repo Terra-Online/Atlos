@@ -1,6 +1,6 @@
 import { useId, useMemo } from 'react';
 import { useViewerState, type Viewer } from '@endfield/noclip-viewer/host';
-import { useTranslate } from '@/locale';
+import { useLocale, useTranslate } from '@/locale';
 import {
     matches,
     preset,
@@ -70,19 +70,20 @@ export default function GraphicsPanel({
     open: boolean;
 }) {
     useViewerState(viewer);
+    const presetName = useId();
     const t = useTranslate()<Labels>('ui.world.graphics');
-    const groups = useMemo(() => sections(t), [t]);
+    const locale = useLocale();
+    const groups = useMemo(() => sections(t, locale), [t, locale]);
     const levels = useMemo(() => {
         const rows = groups.flatMap((group) => group.rows);
-        return [t.performance, t.balanced, t.quality].map((label, i) => ({
-            label,
-            patch: preset(rows, i),
-        }));
+        return (['performance', 'balanced', 'quality'] as const).map(
+            (value, i) => ({
+                value,
+                label: t[value],
+                patch: preset(rows, i),
+            }),
+        );
     }, [groups, t]);
-    const active = levels.findIndex(({ patch }) =>
-        matches(viewer.options, patch),
-    );
-
     return (
         <div
             className='dock right world-graphics'
@@ -95,26 +96,25 @@ export default function GraphicsPanel({
                 className='settings'
                 collapsible={false}
                 actions={
-                    <select
+                    <div
+                        className='world-panel-segments'
+                        role='radiogroup'
                         aria-label={t.preset}
-                        value={active}
-                        onChange={(event) =>
-                            viewer.setOptions(
-                                levels[Number(event.currentTarget.value)].patch,
-                            )
-                        }
                     >
-                        {active < 0 && (
-                            <option value={-1} disabled>
-                                {t.custom}
-                            </option>
-                        )}
-                        {levels.map(({ label }, index) => (
-                            <option key={index} value={index}>
-                                {label}
-                            </option>
+                        {levels.map(({ value, label, patch }) => (
+                            <label key={value}>
+                                <input
+                                    type='radio'
+                                    name={presetName}
+                                    value={value}
+                                    autoComplete='off'
+                                    checked={matches(viewer.options, patch)}
+                                    onChange={() => viewer.setOptions(patch)}
+                                />
+                                <span dir='auto'>{label}</span>
+                            </label>
                         ))}
-                    </select>
+                    </div>
                 }
             >
                 {groups.map(({ title, rows }) => (

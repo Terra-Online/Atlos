@@ -1,4 +1,5 @@
 import type { Viewer } from '@endfield/noclip-viewer/host';
+import type { Lang } from '@/lib/i18n/lang';
 
 export type Labels =
     typeof import('@/locale/data/ui/en-US.json').world.graphics;
@@ -22,7 +23,18 @@ type Toggle =
     | 'autoExposure'
     | 'vignette';
 
-export function sections(t: Labels): { title: string; rows: Setting[] }[] {
+export function sections(
+    t: Labels,
+    locale: Lang,
+): { title: string; rows: Setting[] }[] {
+    const scale = new Intl.NumberFormat(locale, { style: 'percent' });
+    const distance = new Intl.NumberFormat(locale, {
+        style: 'unit',
+        unit: 'meter',
+    });
+    const compensation = new Intl.NumberFormat(locale, {
+        signDisplay: 'exceptZero',
+    });
     const toggle = (key: Toggle, presets: Setting['presets']): Setting => ({
         title: t[key],
         steps: [
@@ -38,7 +50,7 @@ export function sections(t: Labels): { title: string; rows: Setting[] }[] {
                 {
                     title: t.resolution,
                     steps: [67, 75, 85, 100].map((percent) => [
-                        percent + '%',
+                        scale.format(percent / 100),
                         { renderScale: percent / 100 },
                     ]),
                     presets: [0, 2, 3],
@@ -73,7 +85,7 @@ export function sections(t: Labels): { title: string; rows: Setting[] }[] {
                 {
                     title: t.detail,
                     steps: [80, 120, 160].map((detailDistance) => [
-                        detailDistance + ' m',
+                        distance.format(detailDistance),
                         { detailDistance },
                     ]),
                     presets: [0, 1, 2],
@@ -151,7 +163,7 @@ export function sections(t: Labels): { title: string; rows: Setting[] }[] {
                     steps: Array.from({ length: 17 }, (_, i) => {
                         const exposure = (i - 8) / 2;
                         return [
-                            (exposure > 0 ? '+' : '') + exposure + ' EV',
+                            compensation.format(exposure) + ' EV',
                             { exposure },
                         ];
                     }),

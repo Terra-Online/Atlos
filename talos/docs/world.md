@@ -129,7 +129,8 @@ this sidecar continue supporting manual navigation.
 The toolbar uses the main site's language picker and a graphics panel in the right
 dock. The graphics button stays highlighted while the panel is open. Select it again
 to slide the panel away. The panel retains its scroll position and applies changes
-immediately. Changing individual settings can put the preset selector in custom mode.
+immediately. The three preset segments use the current display language. A custom
+mix clears the selected segment without changing the other options.
 Flight stays available outside the panel. The language dialog suspends flight input,
 including the touch stick, until closed.
 The public viewer keeps completed progression and open traversal on point and region

@@ -1,9 +1,33 @@
 import { expect, it } from 'vitest';
 import { world } from '@/locale/data/ui/en-US.json';
+import { world as chinese } from '@/locale/data/ui/zh-CN.json';
+import { world as german } from '@/locale/data/ui/de-DE.json';
 import { matches, preset, sections } from './graphics';
 import { displayOptions } from './view-storage';
 
-const rows = sections(world.graphics).flatMap((group) => group.rows);
+const rows = sections(world.graphics, 'en-US').flatMap((group) => group.rows);
+
+it('localizes distances and fractional exposure without changing the selected graphics values', () => {
+    const zh = sections(chinese.graphics, 'zh-CN').flatMap(
+        (group) => group.rows,
+    );
+    const de = sections(german.graphics, 'de-DE').flatMap(
+        (group) => group.rows,
+    );
+    expect(
+        zh
+            .find((row) => row.title === chinese.graphics.detail)
+            ?.steps.at(-1)?.[0],
+    ).toContain('米');
+    const exposure = de.find((row) => row.title === german.graphics.exposure);
+    expect(
+        exposure?.steps.find(([, patch]) => patch.exposure === 0.5)?.[0],
+    ).toContain('+0,5');
+    for (const index of [0, 1, 2]) {
+        expect(preset(zh, index)).toEqual(preset(rows, index));
+        expect(preset(de, index)).toEqual(preset(rows, index));
+    }
+});
 
 it('applies each preset without changing camera, scene or progression and recognizes custom mixes', () => {
     const high = preset(rows, 2);

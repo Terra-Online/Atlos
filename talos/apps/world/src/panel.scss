@@ -1,6 +1,19 @@
 @use '@/styles/palette.scss' as *;
 @use '@/styles/curves.scss' as *;
 
+// The SDK panel uses the same light surface over either map theme.
+:root,
+:root[data-theme='light'],
+:root[data-theme='dark'] {
+    --world-segments-bg: #{rgba($white-0, 0.68)};
+    --world-segments-hover: #{rgba($white-0, 0.54)};
+    --world-segments-hover-shadow: 0 2px 5px #{rgba($black-0, 0.1)};
+    --world-segments-selected: #{rgba($white-0, 0.82)};
+    --world-segments-selected-shadow: 0 1px 3px #{rgba($black-0, 0.12)};
+    --world-segments-muted: #{$grey-2};
+    --world-segments-focus: #{$primary-accent-6};
+}
+
 // Keep roles centralized while emitting font-family declarations for Atlos's
 // existing font-shard plugin to bind to each content owner's prepared aliases.
 $reading:
@@ -272,7 +285,62 @@ $section:
             background: rgba($white-0, 0.54);
         }
     }
-    input[type='checkbox'] {
+    // The SDK demo's .demoSegments and toggles use the same diamond indicator.
+    .world-panel-segments {
+        min-height: 31px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--panel-border);
+        border-radius: 5px;
+        background: var(--world-segments-bg);
+
+        // Longer translated labels need a different share of the available width.
+        &:not(:lang(zh)) {
+            grid-template-columns: repeat(3, auto);
+        }
+
+        label {
+            min-width: 0;
+            min-height: 27px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background-color 0.18s ease, box-shadow 0.18s ease;
+
+            &:hover {
+                background: var(--world-segments-hover);
+                box-shadow: var(--world-segments-hover-shadow);
+            }
+
+            &:has(input:checked) {
+                background: var(--world-segments-selected);
+                box-shadow: var(--world-segments-selected-shadow);
+            }
+        }
+
+        span {
+            color: var(--world-segments-muted);
+            font-size: 12px;
+            line-height: 1;
+            transition: color 0.2s ease;
+        }
+
+        input:checked + span {
+            color: var(--text);
+        }
+
+        input:focus-visible + span {
+            color: var(--world-segments-focus);
+        }
+    }
+    input[type='checkbox'],
+    .world-panel-segments input {
         appearance: none;
         position: relative;
         flex: 0 0 14px;
@@ -284,6 +352,7 @@ $section:
         background: rgba($white-0, 0.46);
         transform: rotate(45deg);
         cursor: pointer;
+        transition: border-color 0.18s ease, background-color 0.18s ease;
         &::before {
             content: '';
             position: absolute;
@@ -291,6 +360,7 @@ $section:
             border-radius: 1px;
             background: $primary-accent-5;
             transform: scale(0);
+            transition: transform 0.18s $presto-curve;
         }
         &:checked {
             border-color: rgba($primary-accent-6, 0.82);
@@ -299,6 +369,9 @@ $section:
         &:checked::before {
             transform: scale(1);
         }
+    }
+    .world-panel-segments input {
+        margin: 0;
     }
     .slider {
         grid-template-columns: minmax(0, 1fr) 64px;
@@ -371,7 +444,11 @@ $section:
 }
 @media (prefers-reduced-motion: reduce) {
     .world-panel-disclosure::before,
-    .world-panel summary::before {
+    .world-panel summary::before,
+    .world-panel input[type='checkbox'],
+    .world-panel input[type='checkbox']::before,
+    .world-panel .world-panel-segments :is(label, span, input),
+    .world-panel .world-panel-segments input::before {
         transition: none;
     }
 }
@@ -401,7 +478,7 @@ $section:
     top: var(--graphics-top);
     right: var(--graphics-right);
     // Keep the region switcher clear of the leftmost checkbox on narrow displays.
-    width: min(344px, calc(100% - 72px - var(--graphics-right)));
+    width: min(272px, calc(100% - 72px - var(--graphics-right)));
     max-height: calc(100% - var(--graphics-top) - 94px);
     padding: 0;
     overflow: visible;
@@ -431,38 +508,72 @@ $section:
     .world-panel {
         min-height: 0;
         flex-shrink: 1;
+        font-size: 11px;
     }
 
     .world-panel-header {
         flex-shrink: 0;
+        flex-wrap: wrap;
+        gap: 4px 6px;
+        min-height: 38px;
+        padding: 4px 9px;
+
+        h2 {
+            font-size: 12px;
+        }
     }
 
     .world-panel-actions {
-        max-width: 54%;
+        display: block;
+        flex: 1 0 14rem;
+        max-width: 100%;
+
+        // Short labels can share the title row. Let longer presets take the next line.
+        &:is(:lang(zh), :lang(ja), :lang(ko)) {
+            flex-basis: 10rem;
+        }
     }
 
     .panel-body {
         overflow-y: auto;
         overscroll-behavior: contain;
         scrollbar-width: thin;
-        padding-block: 6px;
+        padding: 6px 9px;
+        gap: 4px;
     }
 
     fieldset {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 5px;
-        padding-block: 6px;
+        gap: 4px;
+        padding-block: 4px;
         overflow-wrap: anywhere;
+    }
+
+    legend,
+    .toggle,
+    .slider > label {
+        font-size: 11px;
+    }
+
+    .toggle {
+        padding-inline: 5px;
+        min-height: 26px;
     }
 
     .slider {
         grid-column: 1 / -1;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(52px, auto);
-        padding-block: 5px;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(40px, auto);
+        gap: 6px;
+        padding: 3px 7px;
 
         > label {
             grid-column: auto;
+        }
+
+        > output {
+            max-width: 72px;
+            white-space: normal;
         }
     }
 }
