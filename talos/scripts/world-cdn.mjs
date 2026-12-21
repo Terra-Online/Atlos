@@ -23,7 +23,7 @@ import {
     regionMetadata,
     regionFolder,
 } from '../src/services/noclip/regionDelivery.ts';
-import { selectScene } from './world-scene.mjs';
+import { joinCatalogs, selectScene } from './world-scene.mjs';
 import { packIndex } from '../apps/world/src/services/edition.ts';
 
 const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
@@ -296,84 +296,140 @@ export async function buildDelivery(
     }
 }
 
-// Rebuild an immutable named edition without re-extracting game data. Only
-// verified, materialized web archives are valid sources. Reassemble split
-// archives in private staging, keeping the original publication read-only.
-export async function repackDelivery(input, destination, mount, cache) {
-    const root = await realpath(input);
+async function readEdition(root, destination, mount, shared) {
     const receipt = JSON.parse(await readFile(join(root, 'receipt.json'), 'utf8'));
-    regionCatalog(mount);
-    if (mount === receipt.mount || mount.split('/')[0] !== receipt.mount?.split('/')[0])
+    const file = regionCatalog(receipt.mount);
+    const region = receipt.mount.split('/')[0];
+    if (mount === receipt.mount || (shared ? region === 'Shared' : mount.split('/')[0] !== region))
         throw new Error('Use a fresh edition of the same region');
     const output = await stagingPath(root, destination);
-    const file = regionCatalog(receipt.mount);
     const verified = await verifyDelivery('/' + file, root);
     if (!verified.materialized || verified.mode !== 'range')
         throw new Error('Repacking requires materialized range data');
-    const from = join(root, 'public', receipt.mount);
     const original = await readFile(join(root, 'public', file));
+    if (sha(original) !== verified.catalogSha256) throw new Error('Changed input: ' + file);
     const { delivery, ...catalog } = JSON.parse(brotliDecompressSync(original));
+    const { isCatalog } = await import(load.resolve('@endfield/noclip-format/oem'));
+    if (!isCatalog(catalog) || !/^[0-9a-f]{16}$/.test(catalog.release) || catalog.release !== verified.release)
+        throw new Error('Invalid input release');
+    return {
+        output,
+        from: join(root, 'public', receipt.mount),
+        digest: verified.catalogSha256,
+        catalog,
+        delivery,
+    };
+}
+
+async function restoreEdition({ catalog, delivery, from }, source, restored, release) {
     const multiple = Object.keys(catalog.packages).length > 1;
+    const { isNavigation, matchesNavigation } = await import(load.resolve('@endfield/noclip-format/navigation'));
+    let navigation;
+    for (const [key, digest] of Object.entries(delivery.files)) {
+        const encoded = await readFile(await localFile(from, regionMetadata(key, multiple)));
+        if (sha(encoded) !== digest) throw new Error('Changed input: ' + key);
+        const path = join(source, key);
+        let decoded = brotliDecompressSync(encoded);
+        if (key === catalog.navigation) {
+            navigation = JSON.parse(decoded);
+            if (!isNavigation(navigation) || !matchesNavigation(navigation, catalog))
+                throw new Error('Invalid input navigation');
+            continue;
+        }
+        if (key.endsWith('.json') && release !== catalog.release) {
+            const data = JSON.parse(decoded);
+            if (data.release !== catalog.release) throw new Error('Mismatched partition: ' + key);
+            decoded = json({ ...data, release });
+        }
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, decoded, { flag: 'wx' });
+        if (key.endsWith('.czar')) await writeFile(path + '.br', encoded, { flag: 'wx' });
+    }
+    if (!navigation) throw new Error('Missing scene navigation');
+    for (const [pack, digest] of Object.entries(delivery.layouts)) {
+        const encoded = await readFile(await localFile(from, regionLayout(pack, multiple)));
+        if (sha(encoded) !== digest) throw new Error('Changed layout: ' + pack);
+        for (const [key, row] of Object.entries(JSON.parse(brotliDecompressSync(encoded)))) {
+            if (!/^packages\/(?:shared|\w+\/(?:shards|assets|irradiance))\/[\w.-]+\.czar$/.test(key))
+                throw new Error('Unexpected archive path: ' + key);
+            if (restored.has(key)) {
+                if (restored.get(key) !== row.digest) throw new Error('Inconsistent shared archive: ' + key);
+                continue;
+            }
+            const path = join(source, key);
+            await mkdir(dirname(path), { recursive: true });
+            const folder = regionFolder(row.folder);
+            const handle = await open(path, 'wx');
+            const hasher = createHash('sha256');
+            try {
+                for (const [i, length] of row.lengths.entries()) {
+                    const part = await localFile(from, folder + '/' + i + '.bin');
+                    let bytes = 0;
+                    for await (const chunk of createReadStream(part, { highWaterMark: MiB })) {
+                        hasher.update(chunk);
+                        bytes += chunk.length;
+                        await handle.writeFile(chunk);
+                    }
+                    if (bytes !== length) throw new Error('Changed shard: ' + part);
+                }
+            } finally {
+                await handle.close();
+            }
+            if (hasher.digest('hex') !== row.digest) throw new Error('Changed archive: ' + key);
+            restored.set(key, row.digest);
+        }
+    }
+    return navigation;
+}
+
+// Reassemble verified web editions in private staging. Pooling by member hash
+// across all scenes gives a shared archive one address and one browser cache key.
+export async function repackDelivery(input, destination, mount, cache) {
+    regionCatalog(mount);
+    const paths = Array.isArray(input) ? input : [input];
+    if (paths.length === 0 || (paths.length > 1 && !mount.startsWith('Shared/')))
+        throw new Error('Multiple input editions require --mount Shared/vN');
+    const inputs = [];
+    for (const path of paths)
+        inputs.push(await readEdition(await realpath(path), destination, mount, paths.length > 1));
+    const sourceCatalog = inputs.length === 1 ? inputs[0].digest : sha(json(inputs.map((part) => part.digest)));
+    const catalog = inputs.length === 1
+        ? inputs[0].catalog
+        : joinCatalogs(inputs.map((part) => part.catalog), sourceCatalog.slice(0, 16));
     const { run: check } = await importer('oem-check');
     const { packWeb } = await importer('oem-web');
+    const { output } = inputs[0];
+    if (inputs.some((part) => part.output !== output))
+        throw new Error('Repack destination changed during verification');
     await mkdir(dirname(output), { recursive: true });
     await mkdir(output);
     const scratch = await mkdtemp(join(output, '.repack-'));
     try {
         const source = join(scratch, catalog.release);
-        if (!/^[0-9a-f]{16}$/.test(catalog.release) || catalog.release !== verified.release)
-            throw new Error('Invalid input release');
         await mkdir(source);
         await writeFile(join(source, 'index.json'), json(catalog), { flag: 'wx' });
-        for (const [key, digest] of Object.entries(delivery.files)) {
-            const encoded = await readFile(await localFile(from, regionMetadata(key, multiple)));
-            if (sha(encoded) !== digest) throw new Error('Changed input: ' + key);
-            const path = join(source, key);
-            await mkdir(dirname(path), { recursive: true });
-            await writeFile(path, brotliDecompressSync(encoded), { flag: 'wx' });
-            if (key.endsWith('.czar')) await writeFile(path + '.br', encoded, { flag: 'wx' });
-        }
         const restored = new Map();
-        for (const [pack, digest] of Object.entries(delivery.layouts)) {
-            const encoded = await readFile(await localFile(from, regionLayout(pack, multiple)));
-            if (sha(encoded) !== digest) throw new Error('Changed layout: ' + pack);
-            for (const [key, row] of Object.entries(JSON.parse(brotliDecompressSync(encoded)))) {
-                if (!/^packages\/(?:shared|\w+\/(?:shards|assets|irradiance))\/[\w.-]+\.czar$/.test(key))
-                    throw new Error('Unexpected archive path: ' + key);
-                if (restored.has(key)) {
-                    if (restored.get(key) !== row.digest) throw new Error('Inconsistent shared archive: ' + key);
-                    continue;
-                }
-                const path = join(source, key);
-                await mkdir(dirname(path), { recursive: true });
-                const folder = regionFolder(row.folder);
-                const handle = await open(path, 'wx');
-                const hasher = createHash('sha256');
-                try {
-                    for (const [i, length] of row.lengths.entries()) {
-                        const part = await localFile(from, folder + '/' + i + '.bin');
-                        let bytes = 0;
-                        for await (const chunk of createReadStream(part, { highWaterMark: MiB })) {
-                            hasher.update(chunk);
-                            bytes += chunk.length;
-                            await handle.writeFile(chunk);
-                        }
-                        if (bytes !== length) throw new Error('Changed shard: ' + part);
-                    }
-                } finally {
-                    await handle.close();
-                }
-                if (hasher.digest('hex') !== row.digest) throw new Error('Changed archive: ' + key);
-                restored.set(key, row.digest);
-            }
-        }
+        const maps = [];
+        for (const entry of inputs)
+            maps.push(await restoreEdition(entry, source, restored, catalog.release));
+        const navigation = {
+            ...maps[0],
+            release: catalog.release,
+            generations: Object.assign({}, ...maps.map((map) => map.generations)),
+            routes: maps.flatMap((map) => map.routes),
+        };
+        checkRegion(mount, navigation);
+        await writeFile(join(source, catalog.navigation), json(navigation), { flag: 'wx' });
         await check([source]);
         const read = async (key) => JSON.parse(await readFile(await localFile(source, key), 'utf8'));
         const { destination: web } = await packWeb(source, scratch, catalog, read, false, false, { cache });
         await check([web]);
+        // Release the temporary input before materializing up to another
+        // whole copy. All input editions remain outside this private scratch.
+        await rm(source, { recursive: true });
         const next = JSON.parse(await readFile(join(web, 'index.json'), 'utf8'));
         return await writeDelivery(web, output, next, new Map(), {
-            mount, mode: 'range', target: defaultRange, write: true, sourceCatalog: sha(original),
+            mount, mode: 'range', target: defaultRange, write: true, sourceCatalog,
         });
     } finally {
         await rm(scratch, { recursive: true, force: true });
@@ -608,6 +664,13 @@ async function writeDelivery(
 
 function checkRegion(mount, navigation) {
     const region = mount.split('/')[0];
+    if (region === 'Shared') {
+        const regions = new Set(navigation?.routes?.map((route) => route.region));
+        if (regions.size < 2 || [...regions].some((name) =>
+            typeof name !== 'string' || name === 'Shared' || !/^[A-Za-z][\w-]*$/.test(name)))
+            throw new Error('Shared delivery requires multiple named regions');
+        return;
+    }
     if (
         !navigation?.routes?.length ||
         !navigation.routes.every((route) => route.region === region)
@@ -761,7 +824,8 @@ export async function verifyEditions(url, primary, extra = []) {
     if (!Array.isArray(extra) || !extra.every((dir) => typeof dir === 'string' && dir))
         throw new Error('WORLD_ADDITIONAL_DELIVERIES must be a JSON array of delivery directories');
     const delivery = await verifyDelivery(url, primary);
-    if (!extra.length) return { delivery, editions: [] };
+    if (!extra.length && (!delivery?.mount?.startsWith('Shared/') || !URL.canParse(url)))
+        return { delivery, editions: [] };
     if (!delivery?.mount) throw new Error('Multiple editions require named regional deliveries');
 
     const editions = [];
@@ -819,16 +883,16 @@ if (
             'target-kib': { type: 'string' },
         },
     });
-    if (positionals.length !== 1 || !values.out)
+    if (!positionals.length || (!values.repack && positionals.length !== 1) || !values.out)
         throw new Error(
-            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME[,NAME...]] [--mount REGION/v1] [--materialize] [--flatten-layers] [--compact-materials] [--mode parts|range] [--target-kib N] or --repack --mount REGION/v2 [--block-cache DIR]',
+            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME[,NAME...]] [--mount REGION/v1] [--materialize] [--flatten-layers] [--compact-materials] [--mode parts|range] [--target-kib N] or <edition> [<edition> ...] --repack --mount REGION/v2 --out DIR [--block-cache DIR]',
         );
     if (values.repack && (values.scene || values.mode || values['flatten-layers'] ||
         values['compact-materials'] || values['target-kib'] || !values.mount))
         throw new Error('Repack a complete edition into a new --mount');
     if (values['block-cache'] && !values.repack) throw new Error('--block-cache needs --repack');
     const receipt = values.repack
-        ? await repackDelivery(positionals[0], values.out, values.mount, values['block-cache'])
+        ? await repackDelivery(positionals, values.out, values.mount, values['block-cache'])
         : await buildDelivery(positionals[0], values.out, {
               mode: values.mode,
               scene: values.scene,

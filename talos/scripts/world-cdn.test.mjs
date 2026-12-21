@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
-import { selectScene } from './world-scene.mjs';
+import { joinCatalogs, selectScene } from './world-scene.mjs';
 import { packIndex, unpackIndex } from '../apps/world/src/services/edition.ts';
 import {
     buildDelivery,
@@ -36,6 +36,33 @@ test('bundled launch tables preserve large IDs, mixed scenes and delivery digest
         [{ '01': 'partition' }, { '01': 'a' }],
         [{ 1: 'partition' }, { 1: 'unknown' }],
     ]) assert.equal(packIndex({ ...catalog, pointIndex, pointScenes }), undefined);
+});
+
+test('shared releases bind each point to its original region, game build and scene', () => {
+    const part = (id, name) => ({
+        source: { buildGuid: 'game', contentHash: 'content' },
+        framing: { profile: 'completed', version: 7, points: 1 },
+        release: id,
+        navigation: 'navigation.json',
+        files: { [name]: 'points/' + name + '.json' },
+        packages: { [name]: { path: 'packages/' + name + '/' } },
+        pointIndex: { [id]: name },
+        pointScenes: { [id]: name },
+    });
+    const a = part('3', 'ship');
+    const b = part('68000000001', 'valley');
+    const full = joinCatalogs([a, b], 'preview');
+    assert.equal(full.framing.points, 2);
+    assert.equal(full.release, 'preview');
+    assert.equal(full.pointScenes[3], 'ship');
+    assert.equal(full.pointIndex['68000000001'], 'valley');
+    assert.deepEqual(a, part('3', 'ship'));
+    const merge = (patch) => joinCatalogs([a, { ...b, ...patch }], 'other');
+    assert.throws(() => merge({ source: { ...b.source, contentHash: 'older' } }), /different game/);
+    assert.throws(() => merge({ pointScenes: { 68000000001: 'ship' } }), /Unbound/);
+    assert.throws(() => merge({ files: { valley: a.files.ship } }), /Duplicate partition/);
+    assert.throws(() => merge(part('4', 'ship')), /Overlapping packages/);
+    assert.throws(() => merge(part('3', 'valley')), /Overlapping pointIndex/);
 });
 
 test('named editions isolate a region and validate its catalog, layout and metadata', async (t) => {
@@ -100,6 +127,7 @@ test('named editions isolate a region and validate its catalog, layout and metad
         archives: { [digest]: { file: 'payload', ...archive } },
     });
     assert.equal((await verifyDelivery(url, dir)).release, release);
+    await assert.rejects(repackDelivery([dir, dir], dir + '-new', 'Dijiang/v2'), /Shared/);
     for (const next of [mount, 'Valley_4/v2'])
         await assert.rejects(repackDelivery(dir, dir + '-new', next), /fresh edition/);
     const nested = join(dir, 'nested', 'edition');

@@ -298,6 +298,31 @@ and base01_lv001 packages can lose unreferenced detail above 128 pixels.
 The earlier reference checks also protect texture pieces in baked focus lists.
 Repacking cannot recover levels already absent in the input.
 
+To pool several materialized regional editions, pass their staging roots
+in navigation order and choose a fresh `Shared/vN` mount. All inputs must
+come from the same game build with v7 completed views, disjoint scene IDs,
+point IDs and subregions. The packer preserves each route's actual region.
+
+```sh
+node scripts/world-cdn.mjs "$LOCAL/valley-v4" "$LOCAL/dijiang-v3" "$LOCAL/wuling-v2" \
+  --repack --mount Shared/v2 --out "$LOCAL/shared-v2" --block-cache "$LOCAL/blocks"
+```
+
+The common geometry and texture archives contain one copy of each stored
+member. Grouping these members by likely use avoids splitting a cold view
+across every combination of owners. A scene may reference only some members
+of a shared archive. Boot layout v2 lists such archives in `sparse` and
+keeps their original byte offsets. Other records retain the v1 dense rank
+encoding. Build and ship the matching viewer with these archives. Check
+both boot and full-core offsets and compare the decoded payloads before
+switching. A smaller total archive size does not predict cold transfer.
+
+For a single shared mount, set `VITE_WORLD_CATALOG_URL` to its HTTPS
+`index.json`, `WORLD_DELIVERY_DIRECTORY` to the staging root and
+`WORLD_ADDITIONAL_DELIVERIES` to `[]` for both build and deploy. The
+verified point table is embedded in the build. Retain the old mounts for
+already-open pages and rollback.
+
 Only the materialized objects survive this step. The intermediate web release
 is temporary. Use the original preview to change source texture policy.
 Compare the resulting receipt's total bytes separately from cold transfer,

@@ -58,7 +58,8 @@
     "motion-resolve.patch",
     "decal-footprint.patch",
     "weather-flow.patch",
-    "compact-lit.patch"
+    "compact-lit.patch",
+    "shared-ranges.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2
