@@ -136,6 +136,12 @@ dock. The graphics button stays highlighted while the panel is open. Select it a
 to slide the panel away. The panel retains its scroll position and applies changes
 immediately. The three preset segments use the current display language. A custom
 mix clears the selected segment without changing the other options.
+Height and volumetric fog share a pass. Atmospheric haze and drifting fog
+have separate switches. Disabling volume fog suspends drift without erasing
+its setting. Terrain detail, foliage density, sky, weather, water, animation,
+local environments and tone mapping are available alongside the lighting controls.
+Exposure compensation runs from −4.00 to +4.00 EV in 0.01 EV increments.
+Quality presets preserve exposure, depth of field, aperture and focus distance.
 Flight stays available outside the panel. The language dialog suspends flight input,
 including the touch stick, until closed.
 The public viewer keeps completed progression and open traversal on point and region

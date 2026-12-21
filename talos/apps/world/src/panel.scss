@@ -559,6 +559,16 @@ $section:
     .toggle {
         padding-inline: 5px;
         min-height: 26px;
+
+        &:has(input:disabled) {
+            color: var(--world-segments-muted);
+            cursor: default;
+        }
+    }
+
+    // Keep the range track still as the sign and the digit count change.
+    fieldset:last-child .slider {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) 5.5em;
     }
 
     .slider {

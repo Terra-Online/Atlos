@@ -10,11 +10,21 @@ type Step = [string, Patch];
 export interface Setting {
     title: string;
     steps: Step[];
+    requires?: Toggle;
     /** Index of the step used by each preset, from performance to high. */
     presets: [number, number, number];
 }
 
 type Toggle =
+    | 'terrainSplat'
+    | 'sky'
+    | 'heightFog'
+    | 'atmosphereFog'
+    | 'flowNoise'
+    | 'weather'
+    | 'water'
+    | 'animate'
+    | 'environmentVolumes'
     | 'cloudShadows'
     | 'localLights'
     | 'irradiance'
@@ -32,11 +42,13 @@ export function sections(
         style: 'unit',
         unit: 'meter',
     });
-    const compensation = new Intl.NumberFormat(locale, {
-        signDisplay: 'exceptZero',
-    });
-    const toggle = (key: Toggle, presets: Setting['presets']): Setting => ({
+    const toggle = (
+        key: Toggle,
+        presets: Setting['presets'],
+        requires?: Toggle,
+    ): Setting => ({
         title: t[key],
+        requires,
         steps: [
             [t.off, { [key]: false }],
             [t.on, { [key]: true }],
@@ -90,6 +102,15 @@ export function sections(
                     ]),
                     presets: [0, 1, 2],
                 },
+                {
+                    title: t.foliageDensity,
+                    steps: [0, 0.25, 0.5, 0.75, 1].map((foliageDensity) => [
+                        scale.format(foliageDensity),
+                        { foliageDensity },
+                    ]),
+                    presets: [2, 4, 4],
+                },
+                toggle('terrainSplat', [0, 1, 1]),
             ],
         },
         {
@@ -111,6 +132,19 @@ export function sections(
             ],
         },
         {
+            title: t.environment,
+            rows: [
+                toggle('sky', [1, 1, 1]),
+                toggle('weather', [1, 1, 1]),
+                toggle('heightFog', [1, 1, 1]),
+                toggle('atmosphereFog', [1, 1, 1]),
+                toggle('flowNoise', [0, 1, 1], 'heightFog'),
+                toggle('water', [1, 1, 1]),
+                toggle('animate', [1, 1, 1]),
+                toggle('environmentVolumes', [1, 1, 1]),
+            ],
+        },
+        {
             title: t.effects,
             rows: [
                 {
@@ -126,52 +160,28 @@ export function sections(
                     presets: [0, 1, 2],
                 },
                 {
-                    title: t.fog,
+                    title: t.tonemapper,
                     steps: [
-                        [
-                            t.off,
-                            {
-                                heightFog: false,
-                                atmosphereFog: false,
-                                flowNoise: false,
-                            },
-                        ],
-                        [
-                            t.standard,
-                            {
-                                heightFog: true,
-                                atmosphereFog: true,
-                                flowNoise: false,
-                            },
-                        ],
-                        [
-                            t.high,
-                            {
-                                heightFog: true,
-                                atmosphereFog: true,
-                                flowNoise: true,
-                            },
-                        ],
+                        [t.off, { tonemapper: 'none' }],
+                        [t.neutral, { tonemapper: 'pbr neutral' }],
+                        [t.game, { tonemapper: 'game' }],
                     ],
-                    presets: [1, 2, 2],
+                    presets: [2, 2, 2],
                 },
                 toggle('bloom', [0, 1, 1]),
                 toggle('vignette', [1, 1, 1]),
                 toggle('autoExposure', [1, 1, 1]),
-                {
-                    title: t.exposure,
-                    steps: Array.from({ length: 17 }, (_, i) => {
-                        const exposure = (i - 8) / 2;
-                        return [
-                            compensation.format(exposure) + ' EV',
-                            { exposure },
-                        ];
-                    }),
-                    presets: [8, 8, 8],
-                },
             ],
         },
     ];
+}
+
+export function exposureFormat(locale: Lang) {
+    return new Intl.NumberFormat(locale, {
+        signDisplay: 'exceptZero',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
 }
 
 export function matches(options: Patch, patch: Patch) {

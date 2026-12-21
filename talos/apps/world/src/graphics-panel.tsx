@@ -2,13 +2,57 @@ import { useId, useMemo } from 'react';
 import { useViewerState, type Viewer } from '@endfield/noclip-viewer/host';
 import { useLocale, useTranslate } from '@/locale';
 import {
+    exposureFormat,
     matches,
     preset,
     sections,
     type Labels,
     type Setting,
 } from './graphics';
+import type { CameraLabels } from './camera-shortcuts';
 import { Panel } from './panel';
+
+function Slider({
+    title,
+    min = 0,
+    max,
+    step = 1,
+    value,
+    text,
+    onChange,
+}: {
+    title: string;
+    min?: number;
+    max: number;
+    step?: number;
+    value: number;
+    text: string;
+    onChange: (value: number) => void;
+}) {
+    const id = useId();
+    return (
+        <div className='slider'>
+            <label htmlFor={id} dir='auto'>
+                {title}
+            </label>
+            <input
+                id={id}
+                type='range'
+                min={min}
+                max={max}
+                step={step}
+                value={value}
+                aria-valuetext={text}
+                onChange={(event) =>
+                    onChange(event.currentTarget.valueAsNumber)
+                }
+            />
+            <output htmlFor={id} dir='auto'>
+                {text}
+            </output>
+        </div>
+    );
+}
 
 function Control({
     row,
@@ -19,8 +63,7 @@ function Control({
     viewer: Viewer;
     custom: string;
 }) {
-    const id = useId();
-    const { title, steps } = row;
+    const { title, steps, requires } = row;
     const index = steps.findIndex(([, patch]) =>
         matches(viewer.options, patch),
     );
@@ -31,6 +74,7 @@ function Control({
                 <input
                     type='checkbox'
                     checked={index === 1}
+                    disabled={requires && !viewer.options[requires]}
                     onChange={(event) =>
                         apply(Number(event.currentTarget.checked))
                     }
@@ -39,26 +83,82 @@ function Control({
             </label>
         );
     }
-    const value = steps[index]?.[0] ?? custom;
     return (
-        <div className='slider'>
-            <label htmlFor={id} dir='auto'>
-                {title}
-            </label>
-            <input
-                id={id}
-                type='range'
-                min={0}
-                max={steps.length - 1}
-                step={1}
-                value={Math.max(index, 0)}
-                aria-valuetext={value}
-                onChange={(event) => apply(event.currentTarget.valueAsNumber)}
+        <Slider
+            title={title}
+            max={steps.length - 1}
+            value={Math.max(index, 0)}
+            text={steps[index]?.[0] ?? custom}
+            onChange={apply}
+        />
+    );
+}
+
+function Lens({ viewer, t }: { viewer: Viewer; t: Labels }) {
+    const locale = useLocale();
+    const camera = useTranslate()<CameraLabels>('ui.world.camera');
+    const ev = useMemo(() => exposureFormat(locale), [locale]);
+    const distance = useMemo(
+        () =>
+            new Intl.NumberFormat(locale, {
+                style: 'unit',
+                unit: 'meter',
+                maximumFractionDigits: 2,
+            }),
+        [locale],
+    );
+    const { exposure, depthOfField, aperture, focusDistance } = viewer.options;
+    return (
+        <fieldset>
+            <legend dir='auto'>{t.photography}</legend>
+            <Slider
+                title={t.exposure}
+                min={-4}
+                max={4}
+                step={0.01}
+                value={exposure}
+                text={ev.format(exposure) + ' EV'}
+                onChange={(value) => viewer.setOptions({ exposure: value })}
             />
-            <output htmlFor={id} dir='auto'>
-                {value}
-            </output>
-        </div>
+            <label className='toggle'>
+                <input
+                    type='checkbox'
+                    checked={depthOfField}
+                    onChange={(event) =>
+                        viewer.setOptions({
+                            depthOfField: event.currentTarget.checked,
+                        })
+                    }
+                />
+                <span dir='auto'>{t.depthOfField}</span>
+            </label>
+            {depthOfField && (
+                <>
+                    <Slider
+                        title={camera.aperture}
+                        min={1.4}
+                        max={32}
+                        step={0.1}
+                        value={aperture}
+                        text={'f/' + aperture.toFixed(1)}
+                        onChange={(value) =>
+                            viewer.setOptions({ aperture: value })
+                        }
+                    />
+                    <Slider
+                        title={t.focusDistance}
+                        min={-1}
+                        max={4}
+                        step={0.01}
+                        value={Math.log10(focusDistance)}
+                        text={distance.format(focusDistance)}
+                        onChange={(value) =>
+                            viewer.setOptions({ focusDistance: 10 ** value })
+                        }
+                    />
+                </>
+            )}
+        </fieldset>
     );
 }
 
@@ -130,6 +230,7 @@ export default function GraphicsPanel({
                         ))}
                     </fieldset>
                 ))}
+                <Lens viewer={viewer} t={t} />
             </Panel>
         </div>
     );
