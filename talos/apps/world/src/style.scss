@@ -1,14 +1,5 @@
 @use '@/styles/mapSurface.scss' as surface;
 
-// Either persistent blur forces an extra composite over the animated canvas.
-// Keep the shared surfaces and leave the flyouts' backdrop filters intact.
-:root,
-:root[data-theme='light'],
-:root[data-theme='dark'] {
-    --regswitch-backdrop-filter: none;
-    --headbar-backdrop-filter: none;
-}
-
 * {
     -webkit-user-select: none;
     user-select: none;
