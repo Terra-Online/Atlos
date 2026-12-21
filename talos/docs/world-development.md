@@ -760,6 +760,58 @@ estimate for worker responses missing from the page's CDP trace. Save each run
 in a different directory. Vite preview does not apply the Pages `_headers` policy.
 Check the deployed host separately for asset caching and byte-range support.
 
+### World release measurements, 2026-12-21
+
+World deployed `d314d2c6` with `Shared/v2` (`6daef39fdbf82356`). The baseline
+was `8af6f3ef`. The independent regional packages occupied 17.664 GB.
+Repacking by co-visibility, reversible texture and probe transforms and
+pruning unreferenced mip levels brought this to 15.836 GB. Cross-region
+deduplication brought it to 13.560 GB. Retiring superseded packages removed
+47.676 GB from the World prefix, leaving 483 active objects and the three
+ORG lookup catalogs. These storage figures use decimal GB.
+
+Chrome 159 on a 16 GB M2 Pro replayed 22 fixed routes across 21 levels at
+3024 × 1964, with a local HTTP/2 server limited to 180 Mbps and 75 ms
+latency. Each route ran for 24–25 seconds after settling. Means give each
+route equal weight. Transfer counts include interrupted reads and the tail
+after stopping.
+
+| Measure | Baseline | Release |
+| --- | ---: | ---: |
+| Mean FPS | 50.65 | 50.93 |
+| Lowest route mean FPS | 44.74 | 46.74 |
+| Mean of route P99 frame intervals (ms) | 35.15 | 33.17 |
+| Frames over 50 ms, all routes | 53 | 24 |
+| One-second windows at or below 45 FPS, out of 536 | 93 | 82 |
+| Cold scene transfer (MiB) | 114.21 | 105.84 |
+| Flight transfer (MiB) | 174.62 | 166.26 |
+
+In a separate 21-point, 1440 × 900 test at 1 Gbps and 80 ms, mean time to
+80% visual similarity fell from 2.02 to 1.62 s and mean time to settle
+from 3.17 to 2.66 s. Completed range reads plus preflights fell from 564
+to 276. For similarity, sample every 220 ms, compare a 108 × 70 center
+crop to the settled frame and require two consecutive samples in which
+at least 80% of pixels have mean absolute RGB difference at most 16.
+Public tests use real CDN responses and must be reported separately.
+
+The initial shared layout scattered a cold view across too many archives.
+Grouping by actual use reduced 444 completed requests to 284 in an
+intermediate comparison. Pushing sky and water reads later while keeping
+more data in flight lost 1.47 FPS across eight routes. Disabling all
+proxy boxes added 6.47 MiB on one slow Wuling City load. Retaining only
+already visible partial foreground reduced median time to 80% similarity
+from 4.40 to 2.85 s across three pairs with selected instance reads delayed
+by 2.4 s at point `0kR2Os1`.
+
+The Hub power station is a separate stationary test. At X −457.3, Y 214.7,
+Z −473.4, yaw 61°, pitch −43°, the animated depth updated on all 1,284
+frames over 30.22 s. This view averaged 42.49 FPS with no new scene reads.
+Profile the static work repeated for each animation tick before changing
+shadow resolution or cadence. Recheck the extra geometry at `0c2C8ns`
+(+9.00 MiB total), fine-edge shimmer over water, and the intermittent
+long-flight slowdown on real devices. Desktop touch emulation cannot
+establish mobile GPU performance.
+
 ## Validate the changed boundary
 
 For World integration:
