@@ -1,0 +1,129 @@
+diff --git a/apps/noclip/viewer/src/render/lighting/shadow-map.ts b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+index dc8f5d68..45605ceb 100644
+--- a/apps/noclip/viewer/src/render/lighting/shadow-map.ts
++++ b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+@@ -155,7 +155,7 @@ export class ShadowMap {
+ 
+ 	/** Allocate the smaller map only on demand. A switch requires new bindings and fresh depth in all layers. */
+ 	setTravelSize(reduced: boolean): boolean {
+-		const next = reduced && this.#full.texture.width > 1 ? (this.#small ??= this.#allocate(SHADOW_SIZE / 2)) : this.#full;
++		const next = reduced && this.#full.texture.width > 1 ? (this.#small ??= this.#allocate((SHADOW_SIZE * 5) / 8)) : this.#full;
+ 		if (next === this.#active) return false;
+ 		this.#farBase?.texture.destroy();
+ 		this.#farBase = undefined;
+@@ -246,11 +246,10 @@ export class ShadowMap {
+ 			let sx = snap(dot(world, x));
+ 			let sy = snap(dot(world, y));
+ 			let sz = farLayer ? Math.round(dot(world, z) / FAR_SNAP) * FAR_SNAP : dot(world, z);
+-			// Stagger the middle cascades. The dense tree pass can also hold
+-			// the nearest cascade for one frame. A
+-			// turn, zoom or sun change that shifts coverage invalidates reuse.
+-			// Rebuild both relative matrices from the held WORLD fit below.
+-			const hold = canopy ? (i === 0 ? travel % 2 !== 0 : travel % 8 !== i) : i > 0 && travel % 5 !== i;
++			// Stagger shadow draws during travel. A turn, zoom or sun change that
++			// shifts coverage invalidates reuse. Rebuild both camera-relative
++			// matrices from the held world fit, never from last frame's eye.
++			const hold = i === 0 ? travel % 2 !== 0 : travel % (canopy ? 8 : 6) !== i;
+ 			if (consecutive && !farLayer && hold) {
+ 				const held = this.layers[i].fit;
+ 				if (held[3] === radius && Math.hypot(sx - held[0], sy - held[1], sz - held[2]) < radius * (canopy ? 0.12 : 0.075)) {
+diff --git a/apps/noclip/viewer/src/render/post/taa-shader.ts b/apps/noclip/viewer/src/render/post/taa-shader.ts
+index 7aa9983f..fac6d686 100644
+--- a/apps/noclip/viewer/src/render/post/taa-shader.ts
++++ b/apps/noclip/viewer/src/render/post/taa-shader.ts
+@@ -126,6 +126,18 @@ const clipToBox = tgpu.fn(
+ 	return std.select(c, std.add(center, std.div(offset, reach)), reach > 1);
+ });
+ 
++// The Gaussian is separable. Clamp the axis samples before computing
++// distance, including the duplicate edge taps in the original filter.
++const axisWeights = tgpu.fn(
++	[d.i32, d.i32, d.f32, d.f32, d.f32],
++	d.vec3f,
++)((center, limit, p, ratio, falloff) => {
++	'use gpu';
++	const samples = std.clamp(std.add(d.vec3f(d.f32(center)), d.vec3f(-1, 0, 1)), d.vec3f(0), d.vec3f(d.f32(limit)));
++	const delta = std.mul(std.add(samples, d.vec3f(0.5 - p)), ratio);
++	return std.exp(std.mul(std.mul(delta, delta), -falloff));
++});
++
+ /** fragment entrypoint for temporal antialiasing resolve */
+ export const fsTaa = tgpu.fragmentFn({
+ 	in: { uv: d.vec2f },
+@@ -152,7 +164,9 @@ export const fsTaa = tgpu.fragmentFn({
+ 	const center = d.vec2i(std.floor(std.sub(p, std.select(d.vec2f(0), d.vec2f(0.5), compact))));
+ 	const first = std.select(d.i32(-1), d.i32(0), compact);
+ 	// Soften the falloff over the smaller support to keep thin edges stable across jitter.
+-	const filter = std.select(d.f32(FILTER), d.f32(1.45), compact);
++	const filter = std.select(d.f32(FILTER), d.f32(1.56), compact);
++	const wx = axisWeights(center.x, maxPx.x, p.x, ratio.x, filter);
++	const wy = axisWeights(center.y, maxPx.y, p.y, ratio.y, filter);
+ 
+ 	let sum = d.vec3f(0);
+ 	let weight = d.f32(0);
+@@ -167,8 +181,7 @@ export const fsTaa = tgpu.fragmentFn({
+ 		for (let x = first; x <= 1; x++) {
+ 			const px = std.clamp(std.add(center, d.vec2i(x, y)), d.vec2i(0), maxPx);
+ 			const c = compress(std.max(std.textureLoad(taaLayout.$.current, px, 0).rgb, d.vec3f(0)));
+-			const delta = std.mul(std.sub(std.add(d.vec2f(px), d.vec2f(0.5)), p), ratio);
+-			const w = std.exp(-filter * std.dot(delta, delta));
++			const w = wx[x + 1] * wy[y + 1];
+ 			sum = std.add(sum, std.mul(c, w));
+ 			weight += w;
+ 			nearestWeight = std.max(nearestWeight, w);
+@@ -213,11 +226,21 @@ export const fsTaa = tgpu.fragmentFn({
+ 	const count = std.select(d.f32(9), d.f32(4), compact);
+ 	const mean = std.div(m1, count);
+ 	const sigma = std.sqrt(std.max(std.sub(std.div(m2, count), std.mul(mean, mean)), d.vec3f(0)));
+-	const boxLo = std.max(lo, std.sub(mean, std.mul(CLIP_SIGMA, sigma)));
+-	const boxHi = std.min(hi, std.add(mean, std.mul(CLIP_SIGMA, sigma)));
++	// Four jittered taps can miss a narrow edge present one frame ago.
++	// Allow a small amount of local variance beyond the sampled extrema.
++	// A flat surface still rejects a disocclusion with different shading.
++	const spread = std.mul(std.select(d.f32(CLIP_SIGMA), d.f32(1.45), compact), sigma);
++	const slack = std.select(d.vec3f(0), std.add(d.vec3f(0.0015), std.mul(sigma, 0.22)), compact);
++	const boxLo = std.sub(std.max(lo, std.sub(mean, spread)), slack);
++	const boxHi = std.add(std.min(hi, std.add(mean, spread)), slack);
+ 	const history = fromYcocg(clipToBox(toYcocg(compress(sampleHistory(previousUv))), boxLo, boxHi));
+ 	// when upsampling, the frame counts for less where none of its samples lands near the pixel
+ 	const confidence = std.saturate(nearestWeight / std.exp(-filter * 0.5));
+-	const blend = taa.params.x * confidence;
++	// A fast reprojected edge should respond to newly uncovered detail;
++	// static pixels and subpixel jitter keep the long, smooth history.
++	const motion = std.length(std.mul(std.sub(previousUv, input.uv), taa.input.xy));
++	const contrast = std.abs(luminanceRounded(std.sub(history, current)));
++	const response = std.saturate((motion - 1) * 0.12) * std.saturate(contrast * 8);
++	const blend = std.mix(taa.params.x, 0.16, response) * confidence;
+ 	return d.vec4f(expand(std.mix(history, current, blend)), 1);
+ });
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 92a8c36b..e1eb7363 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1183,17 +1183,17 @@ export class Viewer {
+ 			// In the busiest outdoor cells use the existing reflection probes during
+ 			// sustained motion. Leave ambient occlusion, water and TAA intact.
+ 			if (pressure && visibility?.wuling && pixels <= 2_500_000) settings.post.reflections = false;
+-			// The dam and the wharf benefit from a smaller reconstruction kernel,
+-			// but still need the original caster reach and near-shadow cadence.
+-			const compact = pressure && (this.level === 'map02_lv004' || this.level === 'map02_lv011') &&
+-				renderer.targets.outputHeight >= renderer.targets.height * 1.5;
+-			if (canopy || compact) {
+-				settings.post.fastAntialiasing = true;
+-				settings.post.compactReconstruction = true;
+-			}
++			// Only narrow the current sample grid under sustained load. The
++			// resolve shader still requires at least 1.5x upscaling in both axes.
++			// Preserve the selected history filter, including the guarded preset.
++			settings.post.compactReconstruction = pressure && visibility?.wuling === true;
+ 			settings.post.sharpen = 0.45;
+ 		}
+-		const adapting = renderer.post.adaptExposure(settings.post, dt, { metering: changed || settling });
++		// Forget provisional exposure while the first surfaces come in.
++		const opening = visibility?.pending && !visibility.cruising;
++		const adapting = renderer.post.adaptExposure(settings.post, opening ? Math.min(dt * 4, 0.12) : dt, {
++			metering: changed || settling,
++		});
+ 		const render =
+ 			changed ||
+ 			settling ||

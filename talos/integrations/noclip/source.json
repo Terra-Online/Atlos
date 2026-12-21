@@ -53,7 +53,12 @@
     "flight-detail.patch",
     "block-planes.patch",
     "spatial-delivery.patch",
-    "range-streaming.patch"
+    "range-streaming.patch",
+    "shadow-culling.patch",
+    "motion-resolve.patch",
+    "decal-footprint.patch",
+    "weather-flow.patch",
+    "compact-lit.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

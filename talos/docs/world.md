@@ -168,13 +168,23 @@ Pass, 3.55 million for the plateau and research park, 3.9 million for the mines 
 persist. The lowest budget reached holds until movement settles. When the GPU has
 not yet sampled an opaque surface, only prefetch its coarsest packed texture levels.
 Requests from visible surfaces sharing the same texture take precedence.
+Lit decals report the projected UV gradients of surviving fragments to the
+same feedback buffer. Small surfaces can refine without pulling the finest
+texture level of the entire projection box.
 
 Fast flybys start newly visible materials at coarse levels, promote nearby surfaces
-sooner and allow the full requested detail during continued movement. In Valley IV,
+sooner and allow the full requested detail during continued movement. Outdoors,
 each finer mip needs sustained demand at its own resolution. A brief close-up of
 a distant material cannot reuse time spent requesting its coarse levels. A short
 pause restores the chosen resolution and requests the remaining detail. Include
-post-flight traffic when comparing builds.
+post-flight traffic and cancelled response bytes when comparing builds.
+
+The selector tests the frustum swept along the sun direction before
+requesting off-screen casters. It keeps local-light coverage and uses the
+existing depth feedback to identify possible receivers. Only simple opaque
+materials without vertex displacement take the shorter vertex shader.
+Transparent rain and snow fragments can skip lighting work after coverage
+has fallen to zero. Motion does not change the selected grass density.
 
 Per-pass GPU timing and readback are tied to the inspection panels. Keep them off
 for public throughput measurements. Frame counts come from the swap chain, and

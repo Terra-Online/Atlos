@@ -474,19 +474,23 @@ the Hub and Origin Lodespring can use a second motion budget of 2.7 and
 The canvas and temporal history stay at output resolution.
 
 Wuling uses the same slow-frame detector. After sustained overruns the
-motion budgets are 1.72 megapixels in Qingbo Stockade, 2.12 in Jingyu
-Valley, Wuling City and Old Dam, 2.5 in levels 4, 7 and 10, 2.9 in levels
+motion budgets are 1.72 megapixels in Qingbo Stockade, 2.12 in levels
+1, 2, 4 and 11, 2.5 in levels 7 and 10, 2.9 in levels
 5 and 8, 3.3 in levels 6 and 9 and 3.1 in the three independent scenes.
 These are targets subject to the render-scale floor. Keep the configured
 texture caps and full plant density. Only interior thresholds of adjacent
 mesh LODs move. Grass clusters retain their cutoffs.
 
-Under pressure the renderer lazily binds a 1024-pixel sun shadow map.
-Normally the nearest cascade updates every moving frame. The two middle
-cascades can reuse their world-space fit for up to four frames while
-coverage and sun direction remain stable. In Qingbo Stockade the nearest
-cascade can hold for one frame and the middle two for up to seven. The
-village also uses bilinear TAA history and limits the off-screen sun
+Under pressure in Wuling the renderer lazily binds a 1280-pixel sun shadow
+map. Normal views retain 2048 pixels. During sustained, budget-limited
+travel outdoors, the nearest cascade can reuse its depth for one frame,
+the middle two for up to five frames or seven in Qingbo Stockade.
+Reuse requires a stable world-space fit and sun direction. A rotating
+caster still updates the separate animated depth on top of the cached far
+layer. Wuling upscales of at least 1.5× under pressure use the nearest
+four jittered samples and a slightly expanded variance bound to preserve
+thin edges. The selected history filter still applies. High quality uses
+Catmull-Rom and standard uses bilinear filtering. The village limits the off-screen sun
 caster sweep to three metres during sustained motion, while visible geometry
 keeps its full shadow volume. A target switch invalidates all layers. Dense
 outdoor cells use reflection probes in place of screen-space reflections

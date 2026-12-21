@@ -1,0 +1,232 @@
+diff --git a/apps/noclip/viewer/src/render/core/bind-layouts.ts b/apps/noclip/viewer/src/render/core/bind-layouts.ts
+index 0cb4c534..257bcb83 100644
+--- a/apps/noclip/viewer/src/render/core/bind-layouts.ts
++++ b/apps/noclip/viewer/src/render/core/bind-layouts.ts
+@@ -128,6 +128,7 @@ export const createBindLayouts = (device: GPUDevice): BindLayouts => {
+ 			{ binding: 4, visibility: FRAGMENT, sampler: { type: 'filtering' } },
+ 			// the look table, by the draw's slot
+ 			storage(5, VERTEX | FRAGMENT),
++			{ binding: 6, visibility: FRAGMENT, buffer: { type: 'storage' } },
+ 		],
+ 	});
+ 	return {
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index 5015698b..dc351714 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -436,9 +436,6 @@ export const encodeFrame = (
+ 		pass.end();
+ 	}
+ 	const scene = targets.scene;
+-	if (settings.scene) {
+-		meshes.encodeMipFeedback(encoder, { view: scene.mipFeedback, width, height });
+-	}
+ 	// `HGRP/DecalLit` boxes blend directly into the G-buffer before AO, SSR and deferred lighting
+ 	if (sceneCore !== null && meshes.has('decals')) {
+ 		const copies = targets.copyGBufferAB(encoder);
+@@ -465,6 +462,9 @@ export const encodeFrame = (
+ 		});
+ 		pass.end();
+ 	}
++	if (settings.scene) {
++		meshes.encodeMipFeedback(encoder, { view: scene.mipFeedback, width, height });
++	}
+ 	// `HGRP/WetnessDecal` boxes max-blend into `wetnessMask`; lazily allocate it and skip clearing while zeroed
+ 	{
+ 		const hasWetness = sceneCore !== null && meshes.has('wetnessDecals');
+diff --git a/apps/noclip/viewer/src/render/meshes/effects/common.ts b/apps/noclip/viewer/src/render/meshes/effects/common.ts
+index ef6253fe..5092d3cd 100644
+--- a/apps/noclip/viewer/src/render/meshes/effects/common.ts
++++ b/apps/noclip/viewer/src/render/meshes/effects/common.ts
+@@ -23,6 +23,7 @@ export const effectDrawLayout = tgpu
+ 		froxels: { texture: d.texture3d(d.f32) },
+ 		lutSampler: { sampler: 'filtering' },
+ 		looks: { storage: d.arrayOf(d.arrayOf(d.vec4f, 48)), access: 'readonly' },
++		mipSteps: { storage: d.arrayOf(d.atomic(d.u32)), access: 'mutable' },
+ 	})
+ 	.$idx(2);
+ 
+diff --git a/apps/noclip/viewer/src/render/meshes/effects/decal-gbuffer.ts b/apps/noclip/viewer/src/render/meshes/effects/decal-gbuffer.ts
+index 68cf6ede..87961c57 100644
+--- a/apps/noclip/viewer/src/render/meshes/effects/decal-gbuffer.ts
++++ b/apps/noclip/viewer/src/render/meshes/effects/decal-gbuffer.ts
+@@ -24,6 +24,7 @@ import {
+ 	EffectVertexData,
+ 	FX_TINT,
+ 	FX_UV,
++	effectDrawLayout,
+ 	effectMaterialLayout,
+ 	fxRow,
+ 	fxSceneDepth,
+@@ -317,6 +318,21 @@ const wdWetness = tgpu.fn(
+ 	return wet * mask * std.saturate(1 - std.abs(p.z) * 2 + row.z);
+ });
+ 
++/** One quarter-mip report per look and UV transform, shared with the surface reduction. */
++const decalFootprint = tgpu.fn(
++	[d.u32, d.vec2f, d.vec2f, d.vec2f],
++	d.Void,
++)((at, scale, dx, dy) => {
++	'use gpu';
++	const x = std.mul(dx, scale);
++	const y = std.mul(dy, scale);
++	const length2 = std.max(std.dot(x, x), std.dot(y, y));
++	const steps = d.u32(std.clamp(std.ceil(-2 * std.log2(std.max(length2, 1e-30))), 0, 126)) + 1;
++	if (steps > std.atomicLoad(effectDrawLayout.$.mipSteps[at])) {
++		std.atomicMax(effectDrawLayout.$.mipSteps[at], steps);
++	}
++});
++
+ /** fragment entrypoint for `HGRP/DecalLit` blended directly into the G-buffer */
+ export const fsDecalGbuffer = tgpu.fragmentFn({
+ 	in: EffectFragmentIn,
+@@ -373,6 +389,12 @@ export const fsDecalGbuffer = tgpu.fragmentFn({
+ 		std.discard();
+ 		return { emission: d.vec4f(0), gbufferA: d.vec4f(0), gbufferB: d.vec4f(0), gbufferC: d.vec4f(0) };
+ 	}
++	// Placement UVs can differ per instance. Only surviving fragments
++	// know the footprint on the receiver, especially on slanted surfaces.
++	const pbrScale = std.select(fxRow(data.look, d.u32(FX_UV + 1)).xy, data.placementUv.xy,
++		fxRow(data.look, d.u32(LD_PBR_PLACED)).x > 0.5);
++	decalFootprint(data.look * 2, data.placementUv.xy, objectDx.xz, objectDy.xz);
++	decalFootprint(data.look * 2 + 1, pbrScale, objectDx.xz, objectDy.xz);
+ 	const prevGa = std.textureLoad(effectMaterialLayout.$.fxGbufferA, px, 0);
+ 	const writesAlbedo = fxRow(data.look, d.u32(LD_WRITES)).w > 0.5;
+ 	const wet = fxRow(data.look, d.u32(LD_PBR_PLACED));
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index d3981fb8..6bb6caff 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -190,6 +190,7 @@ export class MeshRenderer {
+ 	#looks: LookTable;
+ 	/** which mip levels the main pass sampled of each look slot's textures */
+ 	#mips: MipFeedback;
++	#feedbackBuffer: GPUBuffer;
+ 	/**
+ 	 * how finely the frames just drawn sampled a material's textures, by material id; -1 for a material the
+ 	 * main pass drew no pixel of
+@@ -330,12 +331,13 @@ export class MeshRenderer {
+ 		this.#layouts = layouts;
+ 		this.#fog = fog;
+ 		this.#looks = new LookTable(device);
++		this.#mips = new MipFeedback(root, pipelines);
++		this.#feedbackBuffer = this.#mips.reserve(0);
+ 		this.#drawGroup = this.#createDrawGroup();
+ 		this.#culler = features.indirectFirstInstance
+ 			? new InstanceCuller(root, pipelines, () => ({ ...instances.buffers, drawIds: this.#drawIds }))
+ 			: null;
+ 		this.#pyramid = new DepthPyramid(root, pipelines);
+-		this.#mips = new MipFeedback(root, pipelines);
+ 		this.#meshPipelines = prepareMeshPipelines(device, layouts, pipelines, format, shadow);
+ 		this.#materials = new MaterialBindings(
+ 			device,
+@@ -398,6 +400,7 @@ export class MeshRenderer {
+ 				{ binding: 3, resource: this.#fog.froxels },
+ 				{ binding: 4, resource: this.#fog.sampler },
+ 				{ binding: 5, resource: { buffer: this.#looks.buffer } },
++				{ binding: 6, resource: { buffer: this.#feedbackBuffer } },
+ 			],
+ 		});
+ 	}
+@@ -487,6 +490,7 @@ export class MeshRenderer {
+ 			occlusion: boolean;
+ 		},
+ 	): void {
++		this.#mips.begin(encoder, this.#looks.count);
+ 		const previous = this.#previous;
+ 		this.#history.write(previous, frame.camera, frame.aspect);
+ 		const culler = this.#culler;
+@@ -661,7 +665,9 @@ export class MeshRenderer {
+ 		this.#drawCount = d;
+ 		this.#prepareSorted();
+ 		this.#looks.flush();
+-		if (this.#looks.version !== this.#looksVersion) {
++		const buffer = this.#mips.reserve(this.#looks.count);
++		if (buffer !== this.#feedbackBuffer || this.#looks.version !== this.#looksVersion) {
++			this.#feedbackBuffer = buffer;
+ 			this.#drawGroup = this.#createDrawGroup();
+ 		}
+ 		if (d > 0) {
+diff --git a/apps/noclip/viewer/src/render/textures/mip-feedback.ts b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
+index f0976f09..e022b8ec 100644
+--- a/apps/noclip/viewer/src/render/textures/mip-feedback.ts
++++ b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
+@@ -164,6 +164,18 @@ export class MipFeedback implements MipSteps {
+ 		return (this.#capacity === 0 ? 0 : feedbackBytes(this.#capacity) * (1 + READBACKS)) + 16;
+ 	}
+ 
++	/** Decals contribute directly, without overwriting the surface below them. */
++	reserve(looks: number): GPUBuffer {
++		if (this.#seen === null || looks > this.#capacity) this.#grow(looks);
++		if (!this.#seen) throw new Error('Missing mip feedback storage');
++		return this.#seen;
++	}
++
++	/** Clear before the first fragment contributes. Reduction then merges the opaque pass. */
++	begin(encoder: GPUCommandEncoder, looks: number): void {
++		if (this.#seen && looks) encoder.clearBuffer(this.#seen, 0, feedbackBytes(looks));
++	}
++
+ 	/** forgets every report, when the look table's slots name other materials */
+ 	reset(): void {
+ 		this.#generation++;
+@@ -249,9 +261,6 @@ export class MipFeedback implements MipSteps {
+ 		if (pipeline === undefined || looks === 0) {
+ 			return;
+ 		}
+-		if (looks > this.#capacity) {
+-			this.#grow(looks);
+-		}
+ 		const seen = this.#seen;
+ 		const readback = this.#idle.pop();
+ 		if (seen === null || readback === undefined) {
+@@ -277,7 +286,6 @@ export class MipFeedback implements MipSteps {
+ 			looks, stride,
+ 		});
+ 		const bytes = feedbackBytes(looks);
+-		encoder.clearBuffer(seen, 0, bytes);
+ 		const pass = encoder.beginComputePass({ label: KEY });
+ 		pipeline
+ 			.with(this.#group)
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index f992d149..a54fa0b0 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -12,6 +12,7 @@ import {
+ 	chainReach,
+ 	setGroupReaches,
+ } from '../content/row-groups.ts';
++import { DecalLitRow } from '../looks/effects/lit-decal.ts';
+ import { LayerBlendRow, SwayKind, SwayRow } from '../looks/lit-look.ts';
+ import {
+ 	alphaTextureOf,
+@@ -158,6 +159,10 @@ const bandPixels = (slot: ChainSlot, viewportHeight: number): number => slot.max
+ // match the UV sources in surfaces/surface.ts. the two extra mask slots
+ // use their own flag word. world-space parallax instead samples a fixed LOD.
+ const feedbackSet = (look: MaterialLook, slot: number): number => {
++	if (look.queue === 'litDecal') {
++		if (slot === 0 || (slot === 1 && !look.params[DecalLitRow.water])) return slot;
++		return -1;
++	}
+ 	if (slot < Slot.Parallax) {
+ 		return (look.flags >> (UV1_SHIFT + slot)) & 1;
+ 	}
+@@ -644,7 +649,8 @@ export class MeshSelector {
+ 			if (gpu === null && bucket.rows.every((rows) => rows.length === 0)) {
+ 				continue;
+ 			}
+-			const mips = sampledInMainPass(look) ? view.mips : null;
++			const decal = look.queue === 'litDecal';
++			const mips = decal || sampledInMainPass(look) ? view.mips : null;
+ 			const feedback = gpu?.feedback;
+ 			const recent = view.mips !== null && feedback != null && now - feedback.time < 250;
+ 			const sampled = mips !== null && mips.steps(bucket.material, 0) >= 0;
+@@ -726,7 +732,7 @@ export class MeshSelector {
+ 					continue;
+ 				}
+ 				const steps = mips.steps(bucket.material, set);
+-				const scale = look.uvScales[i === Slot.ParallaxNoise ? Slot.Parallax : i];
++				const scale = decal ? 1 : look.uvScales[i === Slot.ParallaxNoise ? Slot.Parallax : i];
+ 				if (steps < 0) {
+ 					// a visible, sampled material always outranks speculative tails.
+ 					this.#textures.forUnseen(
