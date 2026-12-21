@@ -49,7 +49,8 @@
     "wuling-transfers.patch",
     "gpu-guard.patch",
     "rotor-shadows.patch",
-    "range-throughput.patch"
+    "range-throughput.patch",
+    "flight-detail.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2
