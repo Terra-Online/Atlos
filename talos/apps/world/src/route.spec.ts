@@ -1,9 +1,9 @@
 import { encodePointIdToken } from '@/services/routing/pointToken';
 import { pointPath } from '@/services/noclip/route';
 import { expect, it } from 'vitest';
-import { readLaunch } from './route';
-const catalog =
-    'https://cdn.opendfieldmap.org/world/releases/fixed/index.json';
+import { areaPath, readLaunch } from './route';
+import { REGION_DICT } from '@/data/map';
+const catalog = 'https://cdn.opendfieldmap.org/world/releases/fixed/index.json';
 
 it('leaves the main map namespace intact when sharing a World point', () => {
     const home = new URL('https://opendfieldmap.org/world/');
@@ -40,12 +40,52 @@ it('opens an overview from the short region link or default entry', () => {
     expect(readLaunch(new URL('https://world.oem.re/'), catalog).region).toBe(
         'Valley_4',
     );
-    expect(() =>
-        readLaunch(new URL('https://world.oem.re/?region=invalid'), catalog),
-    ).toThrow('Unknown World region');
+    for (const query of [
+        '?region=invalid',
+        '?region=',
+        '?region=__proto__',
+        '?region=WL_2&region=VL_1',
+        'rBadArea',
+    ]) {
+        expect(
+            readLaunch(new URL('https://world.oem.re/' + query), catalog),
+        ).toMatchObject({
+            region: 'Valley_4',
+            subregion: 'VL_1',
+            point: '',
+            home: true,
+        });
+    }
     expect(() =>
         readLaunch(new URL('https://world.oem.re/'), undefined),
     ).toThrow('not configured');
+});
+
+it('round-trips distinct overview links without publishing internal area identifiers', () => {
+    const links = new Set<string>();
+    for (const [region, entry] of Object.entries(REGION_DICT)) {
+        for (const subregion of entry.subregions) {
+            const path = areaPath(subregion, '/world/0Xn5Ku1');
+            expect(path.startsWith('/world/')).toBe(true);
+            expect(path).not.toContain(subregion);
+            expect(path).not.toContain('?');
+            expect(links.has(path)).toBe(false);
+            links.add(path);
+            const link = new URL(path, 'https://opendfieldmap.org');
+            expect(readLaunch(link, catalog)).toMatchObject({
+                region,
+                subregion,
+                point: '',
+            });
+        }
+    }
+    expect(areaPath('VL_1')).toBe('/');
+    expect(
+        readLaunch(
+            new URL('https://world.oem.re/0Xn5Ku1?region=invalid'),
+            catalog,
+        ).point,
+    ).toBe('9800000002');
 });
 
 it('round-trips OEM short tokens and rejects invalid tokens instead of selecting a different point', () => {

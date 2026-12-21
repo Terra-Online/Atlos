@@ -199,6 +199,20 @@ it('opens the only shipped region from home without redirecting unknown deep lin
     ).rejects.toThrow('not in this OEM release');
 });
 
+it('falls back on an unavailable initial area but never retargets a bad point or an explicit selection', async () => {
+    vi.stubGlobal('fetch', (input: string) => {
+        if (input.endsWith('index.json')) return Response.json(catalog);
+        if (input.endsWith('points.json')) return Response.json(companion);
+        return new Response('core');
+    });
+    const scenes = createScenes({ ...launch, point: '', region: 'Weekraid_1', subregion: 'ES_1' });
+    const result = await scenes.start(scenes.initial).ready;
+    expect(result?.target.subregion).toBe('VL_1');
+    await expect(scenes.start({ region: 'Weekraid_1', subregion: 'ES_1' }).ready)
+        .rejects.toThrow('not in this OEM release');
+    await expect(scenes.start({ point: '999' }).ready).rejects.toThrow('not in this OEM release');
+});
+
 it('isolates regional catalogs even when companions share file names and switches back by point', async () => {
     const url = 'https://data.test/ship/v2/index.json';
     const other = {

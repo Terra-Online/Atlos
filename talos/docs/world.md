@@ -31,7 +31,10 @@ resolves the same Atlos React types. World uses TypeScript 7 to match the render
 ## Links and communication
 
 - `/{token}` opens a point, using OEM's existing seven-character point codec.
-- `/?region=DJ_1` opens a subregion overview and clears the point target.
+- `/r{token}` opens an overview and clears the target. The code is derived from a stable
+  area key. The default overview uses the bare host. Old `/?region=DJ_1` links work and
+  normalize in place. Unknown, ambiguous and unpublished areas open the default region
+  or a scoped release's own overview. A point path takes precedence over query parameters.
 - `/` opens the sole partition of a scoped release or the Valley overview of a full release.
   Dijiang starts inside the hall without a point marker. Its stored pose is a camera transform.
   The first frame uses the live 3D renderer.
@@ -77,6 +80,8 @@ For production from a detached commit in the original checkout, use
 `pnpm world:deploy --branch main` to target the World Pages production branch explicitly.
 Omitting the flag keeps Wrangler's Git branch detection.
 
+Production serves `world.opendfieldmap.org` and `world.oem.re` directly from the same
+Pages project. Keep both origins in the CDN's CORS rules while both links are in use.
 For a dedicated host, associate the chosen domain with the World Pages project before setting DNS. See
 [Pages custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/).
 The project config is `apps/world/wrangler.toml`; see

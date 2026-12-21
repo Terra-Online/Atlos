@@ -97,7 +97,7 @@ export function readView(defaults: Partial<Options>): SavedView | null {
                 (k) => typeof value[k] === 'string',
             ) ||
             typeof value.route !== 'string' ||
-            !/^\/(?:world\/)?(?:[A-Za-z0-9]{7})?(?:\?region=[A-Za-z0-9_]+)?$/.test(
+            !/^\/(?:world\/)?(?:[A-Za-z0-9]{7}|r[A-Za-z0-9]{7})?(?:\?region=[A-Za-z0-9_]+)?$/.test(
                 value.route,
             ) ||
             !vector(value.position) ||

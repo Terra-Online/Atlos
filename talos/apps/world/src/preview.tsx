@@ -10,6 +10,7 @@ import {
     rebasePosition,
 } from './navigation';
 import { pointPath, worldRoot } from '@/services/noclip/route';
+import { areaPath, savedPath } from './route';
 import {
     type Catalog,
     type Companion,
@@ -142,7 +143,9 @@ export const Preview = ({
         };
         let speedKey: keyof typeof speeds = 'speed';
         let resume =
-            saved?.route === location.pathname + location.search ? saved : null;
+            saved && savedPath(saved.route) === savedPath(location.pathname + location.search)
+                ? saved
+                : null;
         if (saved) {
             // Only records written with the graphics picker can opt into lower resolution.
             viewer.setOptions({
@@ -424,17 +427,14 @@ export const Preview = ({
                             }
                         }
                         const url = new URL(location.href);
-                        url.pathname = goal
-                            ? pointPath(goal.id, url.pathname)
-                            : worldRoot(url.pathname);
                         const singleArea =
                             (scenes.subregions?.length ?? Object.keys(catalog.files).length) === 1;
-                        url.search =
-                            goal || singleArea
-                                ? ''
-                                : new URLSearchParams({
-                                      region: target.subregion,
-                                  }).toString();
+                        url.pathname = goal
+                            ? pointPath(goal.id, url.pathname)
+                            : singleArea
+                              ? worldRoot(url.pathname)
+                              : areaPath(target.subregion, url.pathname);
+                        url.search = '';
                         if (
                             import.meta.env.DEV &&
                             new URL(location.href).searchParams.has('benchmark')

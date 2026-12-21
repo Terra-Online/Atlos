@@ -43,7 +43,7 @@ afterEach(() => {
     localStorage.clear();
 });
 
-it.each(['/world/', '/world/0vQEA7m', '/world/?region=DJ_1'])(
+it.each(['/world/', '/world/0vQEA7m', '/world/?region=DJ_1', '/world/r0vQEA7m'])(
     'restores the mounted route %s without dropping its base',
     (route) => {
         writeView({ ...view, route });

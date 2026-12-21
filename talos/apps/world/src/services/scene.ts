@@ -20,7 +20,7 @@ import {
     type PackageSource,
 } from '@endfield/noclip-viewer/package-source';
 import type { Destination } from '../navigation';
-import type { Launch } from '../route';
+import { defaultArea, type Launch } from '../route';
 
 export type SceneRequest =
     | { point: string }
@@ -169,17 +169,17 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
         }
         const catalog = await index.get(active, getCatalog);
         if (id !== revision) return null;
-        // A scoped launch has no Valley overview. Only a bare URL may fall
-        // back to the sole partition; never silently redirect a shared token.
-        const regions = Object.keys(catalog.files);
-        const home = request === initial && launch.home && regions.length === 1;
+        // A region can be valid on the main map but absent from this release.
+        // Only recover an initial overview. Never retarget points or live navigation.
+        const home = request === initial && 'region' in request &&
+            (launch.home || !Object.hasOwn(catalog.files, request.subregion));
         const partition =
             'point' in request
                 ? catalog.pointIndex[request.point]
                 : 'stream' in request
                   ? request.stream.route.subregion
                   : home
-                    ? regions[0]
+                    ? (Object.hasOwn(catalog.files, defaultArea) ? defaultArea : Object.keys(catalog.files)[0])
                     : request.subregion;
         if (!Object.hasOwn(catalog.files, partition))
             throw new Error('point is not in this OEM release');
