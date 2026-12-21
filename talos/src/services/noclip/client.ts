@@ -1,3 +1,4 @@
+import { REGION_DICT } from '@/data/map';
 import { pointPath } from './route';
 import { isCatalog, type Catalog } from './types';
 
@@ -5,8 +6,7 @@ const catalogUrl = import.meta.env.VITE_WORLD_CATALOG_URL as string | undefined;
 export const viewerUrl =
     (import.meta.env.VITE_WORLD_URL as string | undefined) ||
     'https://world.opendfieldmap.org/';
-const regional = import.meta.env.VITE_WORLD_CATALOGS as Record<string, string> | undefined;
-const requests = new Map<string, Promise<Catalog>>();
+let pending: Promise<Catalog> | undefined;
 
 const json = async (url: string): Promise<unknown> => {
     const response = await fetch(url);
@@ -14,21 +14,17 @@ const json = async (url: string): Promise<unknown> => {
     return response.json();
 };
 export const loadCatalog = (region: string): Promise<Catalog> | undefined => {
-    const url = regional ? regional[region] : catalogUrl;
-    if (!url) return;
-    const cached = requests.get(url);
-    if (cached) return cached;
-    const request = json(url)
+    if (!catalogUrl || !Object.prototype.hasOwnProperty.call(REGION_DICT, region)) return;
+    pending ??= json(catalogUrl)
         .then((v) => {
             if (!isCatalog(v)) throw new Error('Invalid 3D release');
             return v;
         })
         .catch((error: unknown) => {
-            requests.delete(url);
+            pending = undefined;
             throw error;
         });
-    requests.set(url, request);
-    return request;
+    return pending;
 };
 
 export const previewLink = (

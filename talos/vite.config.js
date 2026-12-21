@@ -316,15 +316,12 @@ export default defineConfig({
     base: assetsHost,
     define: {
         __ASSETS_HOST: JSON.stringify(assetsHost),
-        // World publishes independent, immutable regional catalogs on ORG.
+        // The shared index is also the one used to build the standalone viewer.
         ...(isProd && buildTarget === 'r2' && deployChannel === 'prod' && {
-            'import.meta.env.VITE_WORLD_URL': JSON.stringify('https://world.oem.re/'),
-            'import.meta.env.VITE_WORLD_CATALOGS': JSON.stringify({
-                Valley_4: joinCdnPath(assetsHost, 'world/Valley_4/v3/index.json'),
-                Dijiang: joinCdnPath(assetsHost, 'world/Dijiang/v2/index.json'),
-                Wuling: joinCdnPath(assetsHost, 'world/Wuling/v1/index.json'),
-            }),
-            'import.meta.env.VITE_WORLD_CATALOG_URL': JSON.stringify(''),
+            'import.meta.env.VITE_WORLD_URL': JSON.stringify('https://world.opendfieldmap.org/'),
+            'import.meta.env.VITE_WORLD_CATALOG_URL': JSON.stringify(
+                joinCdnPath(assetsHost, 'world/Shared/v2/index.json'),
+            ),
         }),
         ...await mapDefines(__dirname, isProd, catalog),
         'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { encodePointIdToken } from '@/services/routing/pointToken';
 
 afterEach(() => {
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     vi.resetModules();
 });
@@ -31,4 +32,23 @@ it('preserves the normal point preview URL without route planning', async () => 
     expect(url.pathname).toBe('/' + encodePointIdToken('37900210001'));
     expect(url.search).toBe('');
     expect(url.hash).toBe('');
+});
+
+it('coalesces regional previews on one shared catalog and retries a failed download', async () => {
+    const url = 'https://assets.test/combined/index.json';
+    vi.stubEnv('VITE_WORLD_CATALOG_URL', url);
+    const data = {
+        format: 'oem-noclip', version: 1, release: 'shared',
+        files: { DJ_1: 'points/DJ_1.json', VL_1: 'points/VL_1.json', WL_2: 'points/WL_2.json' },
+        pointIndex: { '1': 'DJ_1', '2': 'VL_1', '3': 'WL_2' },
+    };
+    const get = vi.fn()
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(Response.json(data));
+    vi.stubGlobal('fetch', get);
+    const { loadCatalog } = await import('./client');
+    await expect(loadCatalog('Valley_4')).rejects.toThrow('503');
+    const results = await Promise.all(['Dijiang', 'Valley_4', 'Wuling'].map(loadCatalog));
+    expect(results).toEqual([data, data, data]);
+    expect(get.mock.calls).toEqual([[url], [url]]);
 });

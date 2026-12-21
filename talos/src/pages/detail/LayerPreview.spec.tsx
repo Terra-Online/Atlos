@@ -1,5 +1,5 @@
-import { act, render, screen } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { findLayerPointLevel } from '../../../apps/layers/src/model/region';
 import { loadCatalog } from '@/services/noclip/client';
 import { deferred } from '../../../test-support/pages';
@@ -11,6 +11,8 @@ vi.mock('@/services/noclip/client', async (original) => ({
     ...await original<typeof import('@/services/noclip/client')>(),
     loadCatalog: vi.fn(),
 }));
+
+afterEach(cleanup);
 
 it('shows World while the Diorama lookup is pending and keeps it when no layer exists', async () => {
     const layer = deferred<string | undefined>();
@@ -28,4 +30,17 @@ it('shows World while the Diorama lookup is pending and keeps it when no layer e
     expect(screen.getByRole('link', { name: 'detail.noclip.open' })).toBe(link);
     expect(screen.queryByRole('link', { name: 'detail.noclip.layers' })).toBeNull();
     expect(screen.queryByText('|')).toBeNull();
+});
+
+it('does not reuse a shared point ID in a different region', async () => {
+    vi.mocked(findLayerPointLevel).mockResolvedValue(undefined);
+    vi.mocked(loadCatalog).mockResolvedValue({
+        format: 'oem-noclip', version: 1, release: 'shared',
+        files: { VL_1: 'points/VL_1.json' }, pointIndex: { '2100420192': 'VL_1' },
+    });
+    await act(async () => {
+        render(<LayerPreview pointId="2100420192" subregionKey="ES_1" regionKey="Weekraid_1" onOpen={vi.fn()} />);
+        await Promise.resolve();
+    });
+    expect(screen.queryByRole('link', { name: 'detail.noclip.open' })).toBeNull();
 });

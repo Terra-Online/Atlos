@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslateUI } from '@/locale';
+import { SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
 import { loadCatalog, previewLink } from '@/services/noclip/client';
 import { openPreview } from '@/services/noclip/preview';
 import type { Catalog } from '@/services/noclip/types';
@@ -25,7 +26,8 @@ export default function NoclipPreview({ pointId, regionKey, children }: {
             live = false;
         };
     }, [regionKey]);
-    const available = Boolean(catalog?.pointIndex[pointId]);
+    const area = catalog?.pointIndex[pointId];
+    const available = !!area && SUBREGION_TO_REGION_MAP[area] === regionKey;
     if (!available && !children) return null;
     const link = available && (
         <a
