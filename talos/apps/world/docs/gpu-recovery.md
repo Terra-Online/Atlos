@@ -1,11 +1,29 @@
 # GPU loss and startup recovery
 
-A null adapter is a browser-level startup failure, not a route-search error. The reported sequence was a frozen view during planning, followed by persistent null adapters after reload. No GPU crash log was captured, so the precise cause remains unconfirmed.
+## Startup
 
-Animated route overlays keep the full scene rendering even while the camera is stationary. The viewer now limits outstanding rendered frames to two using queue completion promises, instead of continuing to submit when the GPU falls behind. This bounds submission pressure; it does not prevent a single expensive frame from triggering a driver failure.
+World pauses before adapter lookup and scene preloading on Windows Chrome 158. After adapter lookup, a fallback adapter, a missing vendor name, AMD or a recognized software renderer also requires explicit startup. Both prompts lead to guarded rendering. Saved display preferences survive the temporary limits.
 
-Startup tries the preferred high-performance adapter, then the browser default if the first returns null. It does not loop on allocation failures. A failed viewer constructor destroys its device. Device loss stops and destroys the viewer, removes its overlays, and exposes a manual Retry viewer action. A device lost during initialization cannot later be installed as the active viewer.
+A visible startup attempt has an eight-second deadline. A failed adapter lookup may retry once with the browser default. Once device allocation begins, a timeout, allocation failure, device loss, uncaptured out-of-memory error or internal GPU error stops the attempt. The next start requires a user action. A failed viewer constructor destroys its device.
 
-If retries still return null, fully exit and reopen the affected browser. Page reload cannot repair a browser GPU process that remains unavailable. Capture the device-loss console message and browser GPU diagnostics if it recurs; do not assume that a successful restart establishes the root cause.
+## Workload limits
 
-Validation covers fallback selection, bounded failure, allocation-error propagation and outstanding-frame release after completion/rejection. Type checking and a development build also pass. The user's freeze has not been reproduced in a live planning session.
+| Resource | Standard | Guarded |
+| --- | ---: | ---: |
+| Output pixel ceiling | 6,000,000 | 921,600 |
+| Maximum output edge | 4,096 px | 1,600 px |
+| Target frame ceiling | 60 Hz | 30 Hz |
+| Outstanding rendered frames | 2 | 1 |
+| Concurrent pipeline compilation jobs | 12 | 3 |
+| Stream residency target | 1,024 MiB | 384 MiB |
+| Upload budget per frame | 12 MiB | 4 MiB |
+
+The output also respects the device's texture dimension limit. Guarded rendering disables sun and local shadows, cloud shadows, ambient occlusion, reflections, depth of field and bloom. It caps the target mip side at 1,024 texels and the detail distance at 80 m. Pinned resources, in-use geometry, indivisible uploads and single-piece texture tails can exceed streaming targets. Render targets, browser allocations and driver memory are separate.
+
+Network response slots are independent of GPU submissions. Guarded mode limits both logical streaming requests and named CDN range bodies to eight, including single-range fallback. Opening and travel bursts cannot override these limits. The additional cache for interrupted, ETag-validated shard reads stays off in this mode.
+
+## Recovery and diagnosis
+
+The viewer defers the newest refresh until a frame completes. If a visible queue makes no progress for 1,250 ms, it stops further submission and exposes manual recovery. The timer runs on the page and cannot preempt work already submitted to the GPU or run while the browser itself is hung. Hidden pages pause submission and disarm the timer.
+
+For repeat reports collect the exact browser version, operating system, adapter and driver, the failing point, the device-loss reason and a GPU process log from the affected session. A null adapter alone does not establish a driver failure. If adapter lookup keeps failing after a loss, fully exit and reopen the browser before retrying.

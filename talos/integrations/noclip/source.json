@@ -48,7 +48,8 @@
     "device-stall.patch",
     "wuling-transfers.patch",
     "gpu-guard.patch",
-    "rotor-shadows.patch"
+    "rotor-shadows.patch",
+    "range-throughput.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

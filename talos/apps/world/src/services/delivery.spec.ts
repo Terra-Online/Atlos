@@ -76,14 +76,95 @@ it.each([false, true])('shares the named CDN body budget across reads (coarse %s
         return new Response(body, { status: 206, headers: { 'Content-Range': 'bytes 0-0/8' } });
     });
     const source = createDelivery(selected, root + 'index.json', signal())!.source(pack);
-    expect(source.openingRequests).toBe(coarse ? 32 : 96);
-    expect(source.cruise).toEqual(coarse ? { requests: 8, bytes: 1024 * 1024 } : undefined);
-    await Promise.all(Array.from({ length: 100 }, () =>
+    expect(source.openingRequests).toBe(coarse ? 48 : 96);
+    expect(source.cruise).toEqual({
+        requests: coarse ? 16 : 64,
+        bytes: (coarse ? 2 : 4) * 2 ** 20,
+    });
+    const burst = () => Promise.all(Array.from({ length: 160 }, () =>
         source.readRange(archive, { offset: 0, length: 1, fileSize: 8 }),
     ));
-    expect(peak).toBe(coarse ? 32 : 96);
+    await burst();
+    expect(peak).toBe(coarse ? 48 : 96);
+    expect(active).toBe(0);
+    peak = 0;
+    source.limitRequests?.(8);
+    await burst();
+    expect(peak).toBe(8);
     expect(active).toBe(0);
 });
+
+it.each(['same', 'weak', 'changed', 'guarded'])(
+    'resumes only verified prefixes of interrupted named ranges (%s)',
+    async (mode) => {
+        vi.stubGlobal('location', new URL('https://world.test/'));
+        const mount = 'Wuling/v1';
+        const selected = {
+            ...base,
+            delivery: {
+                version: 3, mode: 'range', mount, files: spec.files,
+                layouts: { [pack.path]: layout },
+            },
+        };
+        const length = 256 * 1024;
+        const received = 96 * 1024;
+        const range = { offset: 64, length, fileSize: length + 128 };
+        const abort = new AbortController();
+        const starts: number[] = [];
+        mockFetch((url, init) => {
+            if (url.endsWith('/layout.json')) {
+                return Response.json({
+                    ['packages/' + archive]: {
+                        digest, lengths: [range.fileSize], size: range.fileSize, folder: 'assets/1',
+                    },
+                });
+            }
+            const headers = init.headers;
+            const header = headers && 'range' in headers ? headers.range : '';
+            expect(header).toMatch(/^bytes=\d+-\d+$/);
+            const start = Number(header.slice(6).split('-')[0]);
+            starts.push(start);
+            const end = range.offset + length - 1;
+            let sent = false;
+            const body = new ReadableStream<Uint8Array>({
+                pull(controller) {
+                    if (sent) {
+                        abort.abort();
+                        controller.error(abort.signal.reason);
+                    } else if (starts.length === 1) {
+                        sent = true;
+                        controller.enqueue(new Uint8Array(received).fill(1));
+                    } else {
+                        controller.enqueue(new Uint8Array(end + 1 - start).fill(2));
+                        controller.close();
+                    }
+                },
+            }, { highWaterMark: 0 });
+            return new Response(body, {
+                status: 206,
+                headers: {
+                    'Content-Range': `bytes ${start}-${end}/${range.fileSize}`,
+                    ETag: mode === 'weak' ? 'W/"old"' :
+                        mode === 'changed' && starts.length > 1 ? '"new"' : '"old"',
+                },
+            });
+        });
+        const url = 'https://cdn.test/world/' + mount + '/index.json';
+        const source = createDelivery(selected, url, signal())!.source(pack);
+        if (mode === 'guarded') source.limitRequests?.(8);
+        await expect(source.readRange(archive, range, abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+        const retry = source.readRange(archive, range, signal());
+        const resume = mode === 'changed' || mode === 'same';
+        if (mode === 'changed') {
+            await expect(retry).rejects.toThrow('range identity changed');
+        } else {
+            const bytes = await retry;
+            expect(bytes.length).toBe(length);
+            expect(bytes.every((value, i) => value === (resume && i < received ? 1 : 2))).toBe(true);
+        }
+        expect(starts).toEqual([range.offset, range.offset + (resume ? received : 0)]);
+    },
+);
 
 it('keeps metadata and cross-shard reads inside the selected named edition', async () => {
     vi.stubGlobal('location', new URL('https://world.test/'));
