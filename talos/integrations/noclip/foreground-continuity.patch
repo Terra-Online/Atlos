@@ -1,0 +1,75 @@
+diff --git a/apps/noclip/viewer/src/streaming/selection.test.ts b/apps/noclip/viewer/src/streaming/selection.test.ts
+index 87900eda..044562e4 100644
+--- a/apps/noclip/viewer/src/streaming/selection.test.ts
++++ b/apps/noclip/viewer/src/streaming/selection.test.ts
+@@ -380,6 +380,26 @@ it('keeps drawing the HLOD in place of a refinement still loading, then the refi
+ 		selector.run(view, options, null).instances.map((r) => r.fade),
+ 		[0, 0],
+ 	);
++
++	// A near tile has a parent proxy, but the first view already drew its left half.
++	resident.add(1);
++	resident.delete(3);
++	const draw = (foregroundPending: boolean, retainForeground: boolean) =>
++		selector.run({ ...view, foregroundPending, retainForeground }, options, null)
++			.instances.map(({ item, fade }) => [item.blob, fade]);
++	assert.deepEqual(draw(true, true), [[2, 0]]);
++	for (let i = 0; i < 3; i++) {
++		assert.deepEqual(draw(false, true), [[2, 0]]);
++	}
++	resident.add(3);
++	assert.deepEqual(draw(false, true), [[2, 0], [3, 0]]);
++	// Retention must not start again after completion or prevent fallback on a stalled load.
++	resident.delete(3);
++	assert.deepEqual(draw(false, true), [[1, 0]]);
++	view.dt = 0;
++	assert.deepEqual(draw(true, true), [[2, 0]]);
++	view.dt = 1 / 60;
++	assert.deepEqual(draw(false, false), [[1, 0]]);
+ });
+ 
+ it('streams what is near the camera first, then the focused cells, then the rest by screen error', () => {
+diff --git a/apps/noclip/viewer/src/streaming/selection.ts b/apps/noclip/viewer/src/streaming/selection.ts
+index 9a6385b1..69baf621 100644
+--- a/apps/noclip/viewer/src/streaming/selection.ts
++++ b/apps/noclip/viewer/src/streaming/selection.ts
+@@ -87,6 +87,8 @@ export interface SelectionView {
+ 	terrainFeedback?: Pick<MipSteps, 'terrainVisible'> | null;
+ 	/** While foreground meshes load, require positive terrain coverage before pinning layer textures. */
+ 	foregroundPending?: boolean;
++	/** Let an already visible partial refinement finish while stationary and still streaming. */
++	retainForeground?: boolean;
+ 	/** viewport pixel factor, see {@link Camera.pixelFactor} */
+ 	pixelFactor: number;
+ 	/** instance content in this volume is selected too, at off-screen priority; `null` for none */
+@@ -797,9 +799,15 @@ export class Selector {
+ 			}
+ 			return true;
+ 		}
+-		// During a point launch a single late neighbour can make the parent
+-		// replace the actual foreground with the bounding box of a whole block.
+-		if (!hasHlod || (view.foregroundPending && distance <= 32 && out.length > mark)) {
++		if (!hasHlod) {
++			return false;
++		}
++		// The foreground deadline can expire before a neighbouring instance list arrives.
++		// Keep detail we already showed instead of replacing it with a whole block's proxy.
++		// A complete tile that later loses a child must still use the usual fallback.
++		const continuing = view.retainForeground && !this.#jumped && wasRefined && !seen;
++		if ((view.foregroundPending || continuing) && distance <= 32 && out.length > mark) {
++			this.#refinedFrame[node.index] = frame;
+ 			return false;
+ 		}
+ 		// the refinement isn't resident yet: keep showing this node's HLOD meanwhile, in its place
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index 385423e0..89c083b9 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -137,6 +137,7 @@ export class Traversal {
+ 			planes,
+ 			terrainFeedback: options.wireframe ? null : mips,
+ 			foregroundPending: stream.visibility.pending,
++			retainForeground: stream.loading && !stream.visibility.cruising && !stream.saturated && stream.stats.failed === 0,
+ 			pixelFactor: camera.pixelFactor(targets.outputHeight),
+ 			// with the lights whose shadow tiles wait for their casters, which this selection then covers
+ 			casters: shadows

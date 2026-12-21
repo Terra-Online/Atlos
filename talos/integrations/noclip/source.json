@@ -65,7 +65,8 @@
     "travel-start.patch",
     "foreground-flow.patch",
     "listed-runs.patch",
-    "focus-flight.patch"
+    "focus-flight.patch",
+    "foreground-continuity.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

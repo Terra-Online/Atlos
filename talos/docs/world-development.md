@@ -320,8 +320,15 @@ switching. A smaller total archive size does not predict cold transfer.
 For a single shared mount, set `VITE_WORLD_CATALOG_URL` to its HTTPS
 `index.json`, `WORLD_DELIVERY_DIRECTORY` to the staging root and
 `WORLD_ADDITIONAL_DELIVERIES` to `[]` for both build and deploy. The
-verified point table is embedded in the build. Retain the old mounts for
-already-open pages and rollback.
+verified point table is embedded in the build. Keep previous mounts through
+verification. Before retiring them, compare the live viewer and point-entry
+URLs with the new catalog. The ORG point controls still read `index.json`
+from Dijiang/v2, Valley_4/v3 and Wuling/v1. Preserve those small catalogs
+while they are referenced. Check their point IDs and areas against the
+shared catalog. Dry-run an explicit removal list checked against the release
+receipts, then verify the retained objects and open real points after removal.
+Older tabs may need to reload. Restoring a retired viewer requires restoring
+its assets first.
 
 Only the materialized objects survive this step. The intermediate web release
 is temporary. Use the original preview to change source texture policy.
@@ -473,7 +480,12 @@ heights and instance lists can overlap this phase. When that lead ends, open
 the queue to other requests and let the point's in-flight meshes and masks
 finish. Their instance lists may still be in transit. Fast movement or a turn
 ends this grace period. The data still uses the normal decode and upload
-budgets. A tile already sampled by the GPU can start loading its surface
+budgets. While a stationary view is still loading, keep an incomplete
+foreground already shown within 32 metres across the end of the initial
+window. A delayed neighbouring list can otherwise replace the whole block
+with a proxy. Travel, a camera jump, saturation or a failed read ends this
+extension. Completed tiles retain their normal fallback on later eviction.
+A tile already sampled by the GPU can start loading its surface
 layers while nearby meshes load.
 Tiles without coverage still wait for foreground occluders.
 
