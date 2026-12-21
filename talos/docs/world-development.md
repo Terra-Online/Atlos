@@ -469,8 +469,12 @@ Available HTTP streams, visible assets and the decode backlog can all keep
 measured concurrency below these ceilings.
 
 The baked focus leads for up to 60 ms on desktop and 100 ms on touch. Terrain
-heights and instance lists can overlap this phase. A tile already sampled by
-the GPU can start loading its surface layers while nearby meshes load.
+heights and instance lists can overlap this phase. When that lead ends, open
+the queue to other requests and let the point's in-flight meshes and masks
+finish. Their instance lists may still be in transit. Fast movement or a turn
+ends this grace period. The data still uses the normal decode and upload
+budgets. A tile already sampled by the GPU can start loading its surface
+layers while nearby meshes load.
 Tiles without coverage still wait for foreground occluders.
 
 The first wave targets 12 MiB on desktop and 8 MiB on touch, in batches of
@@ -491,6 +495,11 @@ minimum to 8 MiB. Cache hits do not raise that estimate. At most 768 or
 opening, ordinary refinement targets 20 MiB or 12 MiB respectively. Flight
 starts at 4 MiB on desktop or 2 MiB on touch, can double on a sustained
 fast link, and briefly halves after a substantial cancellation.
+
+With at least 20 queued items, four active reads and recent delivery, wait
+for room to batch a refill. The threshold is one eighth of the window or
+1 MiB, whichever is smaller. Stop waiting when a queue drains, the number
+of active reads falls below four or no delivery sample arrives for 250 ms.
 
 During fast outdoor motion the viewer checks for meshes leaving the frustum
 and confirms large mip requests against sustained demand. When the queue

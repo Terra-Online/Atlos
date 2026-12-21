@@ -1,0 +1,138 @@
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index 9ac10f55..95ed8eec 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -152,6 +152,70 @@ function queuedStream(entries: [string, BlobKind, number][], guarded = false) {
+ 	return { stream, reads, limits, draw, transfers, finish };
+ }
+ 
++it('releases the opening queue without cancelling a slow point mesh until departure', async (t) => {
++	let now = 0;
++	t.mock.method(performance, 'now', () => now);
++	const { stream, reads, draw, finish } = queuedStream([
++		['background', BlobKind.Geometry, 1024],
++		['wall', BlobKind.Geometry, 16384],
++		['mask', BlobKind.Texture, 4096],
++	]);
++	try {
++		stream.startView([1, 2], { canPrime: () => true });
++		draw(100);
++		assert.deepEqual(reads, ['wall', 'mask']);
++		// The instance list is still missing at the end of the 100 ms
++		// focus interval. Ordinary reads now have access to the queue.
++		now = 120;
++		draw(100);
++		assert.deepEqual(reads, ['wall', 'mask', 'background']);
++		for (let i = 0; i < 40; i++) {
++			now += 20;
++			draw();
++		}
++		await setImmediate();
++		assert.equal(stream.get(0)?.state, 'idle');
++		assert.equal(stream.stats.requestsInFlight, 2);
++		finish.get('mask')!();
++		await setImmediate();
++		assert.equal(stream.get(2)?.state, 'fetched');
++		stream.visibility.cruising = true;
++		for (let i = 0; i < 5; i++) draw();
++		await setImmediate();
++		assert.equal(stream.get(1)?.state, 'idle');
++		assert.equal(stream.stats.requestsInFlight, 0);
++		assert.equal(reads.length, 3);
++	} finally {
++		stream.destroy();
++	}
++});
++
++it('batches a busy opening refill but lets a stalled link spend the remaining window', (t) => {
++	let now = 0;
++	t.mock.method(performance, 'now', () => now);
++	const { stream, reads, draw, transfers } = queuedStream(
++		Array.from({ length: 32 }, (_, i) => [String(i), BlobKind.Geometry, i < 6 ? 2 ** 20 : 4096]),
++	);
++	const tick = () => draw(...Array.from({ length: 32 }, (_, i) => 100 - i));
++	try {
++		stream.visibility.pending = true;
++		tick();
++		assert.equal(reads.length, 6);
++		const prefix = transfers.get(reads[0]);
++		assert.ok(prefix);
++		prefix.responding = true;
++		prefix.received = 128 * 1024;
++		now = 25;
++		tick();
++		assert.equal(reads.length, 6);
++		now = 300;
++		tick();
++		assert.equal(reads.length, 32);
++	} finally {
++		stream.destroy();
++	}
++});
++
+ it('starts at full capacity and adjusts outstanding bytes only after a network sample', async (t) => {
+ 	let now = 0;
+ 	t.mock.method(performance, 'now', () => now);
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 647fb0f9..2d482adf 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -257,6 +257,8 @@ export class StreamManager {
+ 		until: number;
+ 		remaining: number;
+ 	} | null = null;
++	/** Already admitted first-view reads that still need their instance lists to arrive. */
++	#finishingFocus?: Set<number>;
+ 	#dispatchTime = Infinity;
+ 	#recoveringUntil = 0;
+ 	#refill?: ReturnType<typeof setTimeout>;
+@@ -452,15 +454,35 @@ export class StreamManager {
+ 	beginFrame(frame: number): void {
+ 		this.#frame = frame;
+ 		this.#lastSelection = performance.now();
++		if (this.visibility.cruising && this.#rangeWindow) {
++			this.#firstView = null;
++			this.#finishingFocus = undefined;
++		}
+ 		const focus = this.#firstView;
+ 		if (focus) {
+ 			let rank = 0;
+ 			for (const id of focus.blobs) {
+ 				this.want(id, FOCUS_PRIORITY - rank++);
+ 			}
+-			if (performance.now() >= focus.until) {
++			if (this.#lastSelection >= focus.until) {
++				// Open the queue to the rest of the scene, even if no
++				// response has arrived yet. Until the instance lists load,
++				// ordinary traversal cannot ask for these meshes and masks.
++				if (this.#rangeWindow && this.#openingRequests) this.#finishingFocus = focus.blobs;
+ 				this.#firstView = null;
+ 			}
++		} else if (this.#finishingFocus) {
++			// Finish only work that actually started. Never requeue a
++			// failed hint, pin a resident asset or change the byte budget.
++			for (const id of this.#finishingFocus) {
++				const state = this.#items[id]?.state;
++				if (state === 'fetching' || state === 'fetched' || state === 'decoding' || state === 'uploading') {
++					this.want(id, FOCUS_PRIORITY);
++				} else {
++					this.#finishingFocus.delete(id);
++				}
++			}
++			if (!this.#finishingFocus.size) this.#finishingFocus = undefined;
+ 		}
+ 	}
+ 
+@@ -918,6 +940,12 @@ export class StreamManager {
+ 		if (reading >= windowBytes) return;
+ 
+ 		const n = this.#queued.size;
++		// Rebuilding a busy queue for every freed packet fragments one
++		// multipart read into many tiny requests. Keep at least 7/8 of
++		// the window busy. Let sparse queues and stalled links through.
++		if (this.#rangeWindow && n >= 20 && this.#inFlight.size >= 4 &&
++			this.#lastSelection - this.#recentAt < 250 &&
++			windowBytes - reading < Math.min(windowBytes / 8, REQUEST_BYTES / 2)) return;
+ 		if (this.#queuedPriorities.length < n) {
+ 			this.#queuedPriorities = new Float64Array(Math.max(n, this.#queuedPriorities.length * 2));
+ 		}
