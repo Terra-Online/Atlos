@@ -28,7 +28,7 @@ index dc8f5d68..45605ceb 100644
  				const held = this.layers[i].fit;
  				if (held[3] === radius && Math.hypot(sx - held[0], sy - held[1], sz - held[2]) < radius * (canopy ? 0.12 : 0.075)) {
 diff --git a/apps/noclip/viewer/src/render/post/taa-shader.ts b/apps/noclip/viewer/src/render/post/taa-shader.ts
-index 7aa9983f..fac6d686 100644
+index 7aa9983f..c5eeb8fa 100644
 --- a/apps/noclip/viewer/src/render/post/taa-shader.ts
 +++ b/apps/noclip/viewer/src/render/post/taa-shader.ts
 @@ -126,6 +126,18 @@ const clipToBox = tgpu.fn(
@@ -55,7 +55,7 @@ index 7aa9983f..fac6d686 100644
  	const first = std.select(d.i32(-1), d.i32(0), compact);
  	// Soften the falloff over the smaller support to keep thin edges stable across jitter.
 -	const filter = std.select(d.f32(FILTER), d.f32(1.45), compact);
-+	const filter = std.select(d.f32(FILTER), d.f32(1.56), compact);
++	const filter = std.select(d.f32(FILTER), d.f32(1.51), compact);
 +	const wx = axisWeights(center.x, maxPx.x, p.x, ratio.x, filter);
 +	const wy = axisWeights(center.y, maxPx.y, p.y, ratio.y, filter);
  
@@ -81,7 +81,7 @@ index 7aa9983f..fac6d686 100644
 +	// Allow a small amount of local variance beyond the sampled extrema.
 +	// A flat surface still rejects a disocclusion with different shading.
 +	const spread = std.mul(std.select(d.f32(CLIP_SIGMA), d.f32(1.45), compact), sigma);
-+	const slack = std.select(d.vec3f(0), std.add(d.vec3f(0.0015), std.mul(sigma, 0.22)), compact);
++	const slack = std.select(d.vec3f(0), std.add(d.vec3f(0.003), std.mul(sigma, 0.37)), compact);
 +	const boxLo = std.sub(std.max(lo, std.sub(mean, spread)), slack);
 +	const boxHi = std.add(std.min(hi, std.add(mean, spread)), slack);
  	const history = fromYcocg(clipToBox(toYcocg(compress(sampleHistory(previousUv))), boxLo, boxHi));
