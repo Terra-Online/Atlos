@@ -1,0 +1,92 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index aa6b7a0d..0f607a18 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -126,7 +126,7 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 			window.clearTimeout(deadline);
+ 			if (!document.hidden) deadline = window.setTimeout(() => fail('WebGPU initialization timed out'), 8000);
+ 		}
+-		if (hosted) {
++		if (hosted && guardPrompt) {
+ 			document.addEventListener('visibilitychange', armDeadline);
+ 			armDeadline();
+ 		}
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 3b927d21..0894a8d7 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -66,8 +66,9 @@ export const createGfxDevice = async (
+ 	}
+ 
+ 	const info = adapter.info;
+-	const guarded = guardedAdapter(info);
+-	const forceGuard = beforeDevice?.(guarded);
++	// Some browsers deliberately omit adapter identity. Only a host opting
++	// into a reduced workload should change device budgets or frame pacing.
++	const guarded = beforeDevice?.(guardedAdapter(info)) === true;
+ 	signal?.throwIfAborted();
+ 	const has = (feature: GPUFeatureName): boolean => adapter.features.has(feature);
+ 	const features: GfxFeatures = {
+@@ -137,7 +138,7 @@ export const createGfxDevice = async (
+ 	});
+ 
+ 	return {
+-		guarded: guarded || forceGuard === true,
++		guarded,
+ 		device,
+ 		root: tgpu.initFromDevice({ device }),
+ 		features,
+diff --git a/apps/noclip/viewer/src/gfx/workload.ts b/apps/noclip/viewer/src/gfx/workload.ts
+index 18039758..1fb6bbb4 100644
+--- a/apps/noclip/viewer/src/gfx/workload.ts
++++ b/apps/noclip/viewer/src/gfx/workload.ts
+@@ -9,16 +9,15 @@ export function guardedAdapter(info: Partial<GPUAdapterInfo> | undefined): boole
+ }
+ 
+ export function outputSize(w: number, h: number, limit: number, guarded: boolean): [number, number] {
+-	const pixels = guarded ? 1280 * 720 : 6_000_000;
+-	const side = Math.min(limit, guarded ? 1600 : 4096);
+-	const scale = Math.min(1, side / Math.max(w, h), Math.sqrt(pixels / (w * h)));
++	const side = guarded ? Math.min(limit, 1600) : limit;
++	const scale = Math.min(1, side / Math.max(w, h), guarded ? Math.sqrt((1280 * 720) / (w * h)) : 1);
+ 	return [Math.max(1, Math.floor(w * scale)), Math.max(1, Math.floor(h * scale))];
+ }
+ 
+ // Apply after restoring preferences and after every preset change.
+ export function limitOptions(options: ViewerOptions, guarded: boolean): void {
+-	options.budgetMiB = Math.min(options.budgetMiB, guarded ? 384 : 1024);
+ 	if (!guarded) return;
++	options.budgetMiB = Math.min(options.budgetMiB, 384);
+ 	options.maxTexels = Math.min(options.maxTexels || 1024, 1024);
+ 	options.detailDistance = Math.min(options.detailDistance, 80);
+ 	options.shadows = options.localShadows = options.cloudShadows = false;
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index e2510ae6..8366d33b 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -360,10 +360,12 @@ export class Viewer {
+ 		this.#raf = requestAnimationFrame(this.#onFrame);
+ 		// A GPU completion can wake a blocked tick before the browser delivers
+ 		// an older animation callback. Rendering both submits frames in pairs.
+-		if (document.hidden || refresh <= this.#lastTime || refresh < this.#nextRefresh - 0.25) return;
+-		// Pace refresh slots, not measured GPU time. Do not catch up after a long gap.
+-		const interval = 1000 / (this.#gfx.guarded ? 30 : 60);
+-		this.#nextRefresh = (refresh - this.#nextRefresh >= interval ? refresh : this.#nextRefresh) + interval;
++		if (document.hidden || refresh <= this.#lastTime) return;
++		if (this.#gfx.guarded) {
++			if (refresh < this.#nextRefresh - 0.25) return;
++			const interval = 1000 / 30;
++			this.#nextRefresh = (refresh - this.#nextRefresh >= interval ? refresh : this.#nextRefresh) + interval;
++		}
+ 		this.#frameQueue.request(this.#tick);
+ 	};
+ 	/** rewrites a row a water volume floats, made once */
+@@ -376,7 +378,7 @@ export class Viewer {
+ 	};
+ 
+ 	private constructor(gfx: GfxDevice, canvas: HTMLCanvasElement, onLost: (reason: string) => void) {
+-		this.#frameQueue = new FrameQueue(() => onLost('GPU work timed out. Rendering has stopped.'), gfx.guarded);
++		this.#frameQueue = new FrameQueue(gfx.guarded ? () => onLost('GPU work timed out. Rendering has stopped.') : undefined, gfx.guarded);
+ 		limitOptions(this.options, gfx.guarded);
+ 		this.#gfx = gfx;
+ 		const renderer = new Renderer(gfx, canvas, this.#environment.look, this.camera.near, onLost);

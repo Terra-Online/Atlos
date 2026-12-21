@@ -44,17 +44,41 @@ it('pauses a guarded adapter before requesting any device', async () => {
     expect(guardedAdapter({ vendor: 'apple' })).toBe(false);
 });
 
-it('caps both canvas axes and area even for large or rotated displays', () => {
+it.each([{ vendor: '' }, { vendor: 'amd' }, { isFallbackAdapter: true }])(
+    'uses normal mode unless the host opts in for %j',
+    async info => {
+        const device = { lost: new Promise(() => {}), addEventListener: vi.fn() };
+        const adapter = {
+            info,
+            features: new Set(),
+            limits: {},
+            requestDevice: vi.fn().mockResolvedValue(device),
+        };
+        vi.stubGlobal('navigator', {
+            gpu: { requestAdapter: vi.fn().mockResolvedValue(adapter), getPreferredCanvasFormat: () => 'bgra8unorm' },
+        });
+        const result = await createGfxDevice(vi.fn());
+        expect(result.guarded).toBe(false);
+        expect(adapter.requestDevice).toHaveBeenCalledTimes(1);
+        const optIn = await createGfxDevice(vi.fn(), false, false, undefined, () => true);
+        expect(optIn.guarded).toBe(true);
+    },
+);
+
+it('uses the native output and device limits unless low workload was explicitly requested', () => {
     for (const [w, h] of [[7680, 4320], [4320, 7680], [17000, 200], [100, 17000]]) {
         for (const guarded of [true, false]) {
             const [x, y] = outputSize(w, h, 8192, guarded);
-            expect(x * y).toBeLessThanOrEqual(guarded ? 921600 : 6000000);
-            expect(Math.max(x, y)).toBeLessThanOrEqual(guarded ? 1600 : 4096);
+            if (guarded) expect(x * y).toBeLessThanOrEqual(921600);
+            if (guarded) expect(Math.max(x, y)).toBeLessThanOrEqual(1600);
+            else expect(Math.max(x, y)).toBe(Math.min(8192, Math.max(w, h)));
             expect(Math.abs(x / w - y / h)).toBeLessThanOrEqual(1 / Math.min(w, h));
         }
     }
     expect(outputSize(3024, 1964, 8192, false)).toEqual([3024, 1964]);
     const options = { ...DEFAULT_OPTIONS, budgetMiB: 2048, shadows: true, maxTexels: 0 };
+    limitOptions(options, false);
+    expect(options).toMatchObject({ budgetMiB: 2048, shadows: true, maxTexels: 0 });
     limitOptions(options, true);
     expect(options).toMatchObject({ budgetMiB: 384, shadows: false, maxTexels: 1024 });
 });

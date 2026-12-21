@@ -440,27 +440,16 @@ delivery records for verification. Without `--mount`, previous
 Preserve the other origins when extending CORS and scope uploads and
 retention to World alone.
 
-Windows Chrome 158 pauses before adapter lookup and scene preload because of
-a reported freeze on 158.0.8127.109. This precaution uses the exposed browser
-milestone. It does not establish a driver or browser cause. Other versions
-follow the adapter check. Manual startup always applies the guarded limits,
-even if the default adapter differs from the one returned on the first probe.
-
-World checks adapter information before requesting a GPU device. AMD, software
-fallbacks and adapters with no vendor string require a manual start on each
-launch. Guarded mode limits output to 921,600 pixels and a 1,600 px long edge,
-paces at 30 Hz with one frame in flight, and limits streamed textures to 1,024 px.
-The guarded stream targets 384 MiB of residency and 4 MiB of uploads per frame
-with eight read slots. Pinned resources and indivisible blobs can exceed these
-targets. They do not measure total VRAM. Normal output is capped at 6 million
-pixels, a 4,096 px edge, 60 Hz and two frames in flight. A visible GPU queue
-with no progress for 1.25 seconds stops the viewer, including when animation
-callbacks stop. Hidden time does not count. Only an adapter lookup can trigger
-automatic recovery. Device loss, allocation failure and stalled work need an
-explicit retry. JavaScript cannot preempt already submitted commands. Async
-render and compute pipeline compilation shares a single queue with 12 slots
-normally and 3 when guarded. Guarded mode binds placeholder depth views for
-the two disabled shadow maps and preserves previous display preferences.
+World starts on the browser's available WebGPU adapter. Browser versions,
+vendor strings (including empty values on Firefox) and software fallback
+flags do not request confirmation or override the selected graphics options.
+The host can opt into a separate reduced workload in a future build. World
+does not enable that path, the 8 s initialization cutoff, the 1.25 s queue
+watchdog, the 60 Hz ceiling or the additional canvas and residency limits.
+The drawing buffer respects the adapter's texture limit. The normal
+two-frame queue and shared shader compilation queue pace GPU submissions.
+Actual device loss or allocation failure still stops the current viewer and
+offers an explicit retry.
 
 Named editions allow 96 simultaneous range response bodies on desktop and
 48 with a coarse primary pointer. Legacy editions retain eight and four,
