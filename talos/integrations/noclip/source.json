@@ -62,7 +62,8 @@
     "shared-ranges.patch",
     "opening-batches.patch",
     "pass-bindings.patch",
-    "travel-start.patch"
+    "travel-start.patch",
+    "foreground-flow.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

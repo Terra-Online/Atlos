@@ -469,18 +469,26 @@ Available HTTP streams, visible assets and the decode backlog can all keep
 measured concurrency below these ceilings.
 
 The baked focus leads for up to 60 ms on desktop and 100 ms on touch. Terrain
-heights and instance lists can overlap this phase. Foreground reads target
-12 MiB on desktop and 8 MiB on touch, in batches of 1 MiB and 512 KiB
-respectively. With enough throughput and idle decode and upload capacity,
+heights and instance lists can overlap this phase. A tile already sampled by
+the GPU can start loading its surface layers while nearby meshes load.
+Tiles without coverage still wait for foreground occluders.
+
+The first wave targets 12 MiB on desktop and 8 MiB on touch, in batches of
+1 MiB and 512 KiB respectively. Throughput measurement starts at the first
+network response. After a sample, foreground reads target 650 ms of delivery
+within 6–12 MiB on desktop or 4–8 MiB on touch. Slower links can then
+admit new visible surfaces sooner as the initial reads complete.
+With enough throughput and idle decode and upload capacity,
 valid depth feedback can release full detail at 680 ms. Small views with
 an empty demand queue and little pending work can advance at 400 ms.
 The ordinary timeouts are 1050 ms on desktop and 1200 ms on touch.
 Unverified or stale depth uses a separate fallback.
 
 Opening refinement uses observed throughput within 20–48 MiB on desktop
-and 12–20 MiB on touch. Cache hits do not raise that estimate. At most
-768 or 384 compressed blobs respectively are targeted during opening. After
-opening, ordinary refinement targets the bottom of each interval. Flight
+and 12–20 MiB on touch. A measured rate below 18 MiB/s lowers the opening
+minimum to 8 MiB. Cache hits do not raise that estimate. At most 768 or
+384 compressed blobs respectively are targeted during opening. After
+opening, ordinary refinement targets 20 MiB or 12 MiB respectively. Flight
 starts at 4 MiB on desktop or 2 MiB on touch, can double on a sustained
 fast link, and briefly halves after a substantial cancellation.
 
