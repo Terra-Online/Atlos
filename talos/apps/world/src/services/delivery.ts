@@ -320,12 +320,12 @@ export function createDelivery(
     const openingRequests = named ? (coarse ? 48 : 96) : undefined;
     const rangeWindow = named
         ? {
-              foreground: 6 * MiB,
-              detail: (coarse ? 12 : 16) * MiB,
-              burst: (coarse ? 16 : 36) * MiB,
+              foreground: (coarse ? 6 : 8) * MiB,
+              detail: (coarse ? 12 : 20) * MiB,
+              burst: (coarse ? 20 : 48) * MiB,
               batch: MiB / 2,
-              focusMs: 100,
-              foregroundMs: 1400,
+              focusMs: coarse ? 100 : 60,
+              foregroundMs: coarse ? 1200 : 1050,
           }
         : undefined;
     const limit = openingRequests ?? (coarse ? 4 : 8);
@@ -458,6 +458,7 @@ export function createDelivery(
                                 length: last - first,
                                 fileSize: end - start,
                                 content: range.content,
+                                progress: range.progress,
                             },
                         });
                         groups.set(i, parts);

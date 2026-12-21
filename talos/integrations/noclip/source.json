@@ -52,7 +52,8 @@
     "range-throughput.patch",
     "flight-detail.patch",
     "block-planes.patch",
-    "spatial-delivery.patch"
+    "spatial-delivery.patch",
+    "range-streaming.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

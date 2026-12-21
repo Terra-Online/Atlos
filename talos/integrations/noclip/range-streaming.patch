@@ -1,0 +1,707 @@
+diff --git a/apps/noclip/viewer/src/package/blob-cache.ts b/apps/noclip/viewer/src/package/blob-cache.ts
+index da187511..59abf081 100644
+--- a/apps/noclip/viewer/src/package/blob-cache.ts
++++ b/apps/noclip/viewer/src/package/blob-cache.ts
+@@ -51,6 +51,29 @@ const trim = (pieces: IDBObjectStore, info: IDBObjectStore, total: number): void
+ const blobCache = (db: IDBDatabase): BlobCache => {
+ 	let closed = false;
+ 	let writable = true;
++	// Missing keys should not queue behind hundreds of writes on a cold flight.
++	// The index is a hint only. Positive hits still read and validate the bytes,
++	// and an oversized store falls back to ordinary IDB reads.
++	const limit = 16_384;
++	// Another tab can populate the same cache. After the opening burst
++	// let it supply subsequent misses through ordinary IDB transactions.
++	const hintsUntil = performance.now() + 15_000;
++	let hints: Set<string> | undefined = new Set();
++	let indexed = false;
++	try {
++		const keys = db.transaction('pieces', 'readonly').objectStore('pieces').getAllKeys(undefined, limit + 1);
++		keys.onsuccess = () => {
++			if (!hints || keys.result.length > limit) {
++				hints = undefined;
++				return;
++			}
++			for (const key of keys.result) if (typeof key === 'string') hints.add(key);
++			if (hints.size > limit) hints = undefined;
++			else indexed = true;
++		};
++	} catch {
++		hints = undefined;
++	}
+ 	db.onversionchange = () => {
+ 		closed = true;
+ 		db.close();
+@@ -62,7 +85,9 @@ const blobCache = (db: IDBDatabase): BlobCache => {
+ 		read(keys) {
+ 			const { promise, resolve } = Promise.withResolvers<(ArrayBuffer | undefined)[]>();
+ 			const miss = () => resolve(keys.map(() => undefined));
+-			if (closed || keys.length === 0) {
++			if (hints && performance.now() >= hintsUntil) hints = undefined;
++			const known = hints;
++			if (closed || keys.length === 0 || (indexed && known && !keys.some((key) => known.has(key)))) {
+ 				miss();
+ 				return promise;
+ 			}
+@@ -101,6 +126,7 @@ const blobCache = (db: IDBDatabase): BlobCache => {
+ 						continue;
+ 					}
+ 					// put snapshots synchronously. only a subrange needs a copy to exclude adjacent bytes.
++					if (hints && hints.add(key).size > limit) hints = undefined;
+ 					const { buffer, byteOffset, byteLength } = bytes;
+ 					pieces.put(
+ 						byteLength === buffer.byteLength ? buffer : buffer.slice(byteOffset, byteOffset + byteLength),
+diff --git a/apps/noclip/viewer/src/package/package-source.test.ts b/apps/noclip/viewer/src/package/package-source.test.ts
+index 1cfdcdc4..dbd8ce9e 100644
+--- a/apps/noclip/viewer/src/package/package-source.test.ts
++++ b/apps/noclip/viewer/src/package/package-source.test.ts
+@@ -442,9 +442,13 @@ it('shares FIFO permits across whole files, single ranges and negotiated multipa
+ 		stop.abort();
+ 		await assert.rejects(waiting, { name: 'AbortError' });
+ 		assert.deepEqual(calls, ['probe']);
++		const batch = Array.from({ length: 8 }, (_, i) => source.readRanges('batch' + i, ranges));
++		// The first response has headers but no bytes. Keep its permit while
++		// starting the other seven bodies without another round trip.
++		await new Promise<void>((resolve) => setImmediate(resolve));
++		assert.deepEqual(calls, ['probe', ...Array.from({ length: 7 }, (_, i) => 'batch' + i)]);
+ 		probe.resolve();
+ 		await first;
+-		const batch = Array.from({ length: 8 }, (_, i) => source.readRanges('batch' + i, ranges));
+ 		const file = source.readFile('core');
+ 		const cancel = new AbortController();
+ 		const queued = source.readRanges('cancelled', ranges, cancel.signal);
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index 8e505fc2..9dac1247 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -79,6 +79,8 @@ export interface ByteRange {
+ 	fileSize: number;
+ 	/** Stored blob bytes by semantic kind; excludes coalescing gaps and HTTP overhead. */
+ 	content?: { kind: string; bytes: number }[];
++	/** Optional scheduling hint, shared by all spans of a single logical read. */
++	progress?: { responding: boolean; received: number };
+ }
+ 
+ /**
+@@ -549,6 +551,12 @@ export const httpSource = (
+ 			if (checking) {
+ 				probe = checking.promise;
+ 			}
++			const releaseProbe = () => {
++				if (checking && probe === checking.promise) {
++					probe = undefined;
++					checking.resolve();
++				}
++			};
+ 			const multipart = async () => {
+ 				const response = await fetcher(
+ 					resolveArchive(path),
+@@ -584,6 +592,11 @@ export const httpSource = (
+ 					return null;
+ 				}
+ 				multiRange = 'answered';
++				const progress = ranges[0]?.progress;
++				if (progress) progress.responding = true;
++				// Once the server confirms multipart, other batches can use spare
++				// slots while this response still occupies its own body permit.
++				releaseProbe();
+ 				const parts = parseByteRanges(new Uint8Array(await response.arrayBuffer()), boundary[1]);
+ 				return ranges.map(({ offset, length, fileSize }) => {
+ 					// a server may send the ranges in another order, or merge neighbours into one part
+@@ -601,10 +614,7 @@ export const httpSource = (
+ 				const result = await limited(signal, multipart);
+ 				return result ?? single();
+ 			} finally {
+-				if (checking) {
+-					probe = undefined;
+-					checking.resolve();
+-				}
++				releaseProbe();
+ 			}
+ 		},
+ 		async readRange(path, range, signal) {
+@@ -656,8 +666,11 @@ export const httpSource = (
+ 				}
+ 			}
+ 			const verified = immutable || (etag !== null && /^"[^"]+"$/.test(etag));
++			const progress = range.progress;
++			if (progress) progress.responding = true;
+ 			if (key && verified && signal && reported && response.body && !response.headers.has('content-encoding')) {
+ 				const part = prefix ?? { bytes: new Uint8Array(length), filled: 0, etag };
++				if (progress) progress.received += filled;
+ 				const reader = response.body.getReader();
+ 				try {
+ 					for (;;) {
+@@ -666,6 +679,7 @@ export const httpSource = (
+ 						if (chunk.done) break;
+ 						part.bytes.set(chunk.value, part.filled);
+ 						part.filled += chunk.value.byteLength;
++						if (progress) progress.received += chunk.value.byteLength;
+ 					}
+ 					if (part.filled !== length) throw new Error(`${path}: truncated range at ${offset}`);
+ 					return part.bytes;
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index aee982c1..572dd5a4 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -1681,7 +1681,9 @@ export class MeshSelector {
+ 			const ready = blob !== null && this.#stream.isReady(blob);
+ 			// Don't memoize a deferral: a later instance of this exact mesh may
+ 			// be visible. Already resident geometry always follows render culling.
+-			if (!ready && this.#occluded(x, y, z, radius, layer, inView)) {
++			if (!ready && (this.#occluded(x, y, z, radius, layer, inView) ||
++				(inView && priority < 512 && blob !== null &&
++					this.#stream.visibility.departing(geometry, x, y, z, radius) && (this.#stream.get(blob)?.state ?? 'idle') === 'idle'))) {
+ 				this.#ready[geometry] = 0;
+ 				return false;
+ 			}
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index e7bba9aa..95c69c50 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -4,6 +4,7 @@ import { setImmediate } from 'node:timers/promises';
+ 
+ import { BlobCodec, BlobKind } from '@endfield/noclip-format/blobs';
+ 
++import type { ByteRange } from '../package/package-source.ts';
+ import { DecodePool } from '../package/decode-pool.ts';
+ import type { ViewerPackage } from '../package/viewer-package.ts';
+ 
+@@ -111,6 +112,7 @@ function queuedStream(entries: [string, BlobKind, number][], guarded = false) {
+ 	const MiB = 2 ** 20;
+ 	const reads: string[] = [];
+ 	const limits: number[] = [];
++	const transfers = new Map<string, ByteRange['progress']>();
+ 	const blobs = entries.map(([, kind, length], i) => ({
+ 		kind, codec: BlobCodec.None, archive: i + 1, offset: 0, length, rawLength: length,
+ 	}));
+@@ -122,8 +124,9 @@ function queuedStream(entries: [string, BlobKind, number][], guarded = false) {
+ 			batch: MiB / 2, focusMs: 100, foregroundMs: 1400,
+ 		},
+ 		limitRequests: count => { limits.push(count); },
+-		readRanges: (path, _ranges, signal) => new Promise((_, reject) => {
++		readRanges: (path, ranges, signal) => new Promise((_, reject) => {
+ 			reads.push(path);
++			transfers.set(path, ranges[0].progress);
+ 			signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+ 		}),
+ 	};
+@@ -144,7 +147,7 @@ function queuedStream(entries: [string, BlobKind, number][], guarded = false) {
+ 		priorities.forEach((priority, i) => stream.want(i, priority));
+ 		stream.update({ coarseAnchor: () => null });
+ 	};
+-	return { stream, reads, limits, draw };
++	return { stream, reads, limits, draw, transfers };
+ }
+ 
+ it('overlaps large detail ranges after flight without overriding the guarded stream budget', () => {
+@@ -193,6 +196,47 @@ it('confirms transient flyby requests without holding nearby meshes or texture t
+ 	}
+ });
+ 
++it('credits received bytes without releasing a permit or exceeding the bounded flight window', () => {
++	const { stream, reads, draw, transfers } = queuedStream(
++		Array.from({ length: 6 }, (_, i) => [String(i), BlobKind.Geometry, 2 ** 20]),
++	);
++	try {
++		stream.visibility.cruising = true;
++		const tick = () => draw(950, 900, 850, 800, 750, 700);
++		tick();
++		assert.equal(reads.length, 4);
++		for (const key of reads) {
++			const progress = transfers.get(key);
++			assert.ok(progress);
++			progress.responding = true;
++			progress.received = 900 * 1024;
++		}
++		tick();
++		assert.equal(reads.length, 5);
++		assert.equal(stream.stats.requestsInFlight, 5);
++	} finally {
++		stream.destroy();
++	}
++});
++
++it('confirms a short-lived large mip even on an idle link, then releases it on stopping', (t) => {
++	let now = 0;
++	t.mock.method(performance, 'now', () => now);
++	const { stream, reads, draw } = queuedStream([['detail', BlobKind.Texture, 2 ** 20]]);
++	try {
++		stream.visibility.cruising = true;
++		draw(500);
++		now = 90;
++		draw(500);
++		assert.deepEqual(reads, []);
++		stream.visibility.cruising = false;
++		draw(500);
++		assert.deepEqual(reads, ['detail']);
++	} finally {
++		stream.destroy();
++	}
++});
++
+ it('reopens the travel window after a turn cancels a large mesh', async (t) => {
+ 	let now = 0;
+ 	t.mock.method(performance, 'now', () => now);
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 39666ae0..04edb3e4 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -257,17 +257,39 @@ export class StreamManager {
+ 		until: number;
+ 		remaining: number;
+ 	} | null = null;
+-	#confirmedBefore = Infinity;
++	#dispatchTime = Infinity;
+ 	#recoveringUntil = 0;
++	#refill?: ReturnType<typeof setTimeout>;
++	#lastSelection = -Infinity;
++	#fetchedBytes = 0;
++	#recentBytes = 0;
++	#recentAt = performance.now();
++	#deliveryRate = 0;
+ 	#isQueued = (blob: number): boolean => {
+ 		const item = this.#items[blob];
+ 		if (item?.state !== 'queued') return false;
+-		if (this.#firstView) return this.#firstView.blobs.has(blob);
+-		if (item.pinned || item.queuedAt === undefined || item.queuedAt <= this.#confirmedBefore) return true;
+-		// The same test applies to coalesced neighbours and to seeds. A
+-		// projected size increase can promote a mesh immediately.
+-		if (item.kind === BlobKind.Geometry) return item.priority >= 512;
+-		return item.kind !== BlobKind.Texture || item.coarseTexture;
++		if (this.#firstView) {
++			if (this.#firstView.blobs.has(blob)) return true;
++			// The point's surface gets first pick. Only overlap prerequisites
++			// before it can occlude speculative geometry behind it.
++			return !!this.#rangeWindow && !!this.#openingRequests &&
++				(item.kind === BlobKind.Instances || item.kind === BlobKind.TerrainHeights || item.pinned);
++		}
++		if (item.pinned || item.queuedAt === undefined || this.#dispatchTime === Infinity) return true;
++		const age = this.#dispatchTime - item.queuedAt;
++		if (item.kind === BlobKind.Geometry) {
++			if (item.priority >= 512 || !this.#inFlight.size) return true;
++			return age >= (item.priority < 128 ? 140 : FLYBY_CONFIRM_MS);
++		}
++		if (item.kind !== BlobKind.Texture || item.coarseTexture) return true;
++		const bytes = this.#package.blobs[blob].length;
++		if (bytes <= FOREGROUND_READ_BYTES) return !this.#inFlight.size || age >= FLYBY_CONFIRM_MS;
++		// Don't spend the rest of a turn fetching an expensive level for
++		// one sample. A fast delivery rate shortens the confirmation, and
++		// leaving cruise clears it even when no other read is in flight.
++		const rate = Math.max(6 * 2 ** 20, this.#deliveryRate);
++		const delay = Math.min(420, FLYBY_CONFIRM_MS + 3500 * bytes / rate);
++		return age >= delay;
+ 	};
+ 	/** the ready, unpinned items: what eviction picks from */
+ 	#evictable = new Set<ContentItem>();
+@@ -288,7 +310,13 @@ export class StreamManager {
+ 	#uploads: ContentItem[] = [];
+ 	/** the uploads a frame deferred, reused */
+ 	#deferred: ContentItem[] = [];
+-	#inFlight = new Set<{ items: ContentItem[]; bytes: number; abort: AbortController; retry: boolean }>();
++	#inFlight = new Set<{
++		items: ContentItem[];
++		bytes: number;
++		abort: AbortController;
++		retry: boolean;
++		progress?: ByteRange['progress'];
++	}>();
+ 	/** cancels the decodes still queued in the pool when the stream is destroyed */
+ 	#decodes = new AbortController();
+ 	/** core reads and decodes under way */
+@@ -423,6 +451,7 @@ export class StreamManager {
+ 	/** @param frame the new frame number, larger than the last; call before the traversal */
+ 	beginFrame(frame: number): void {
+ 		this.#frame = frame;
++		this.#lastSelection = performance.now();
+ 		const focus = this.#firstView;
+ 		if (focus) {
+ 			let rank = 0;
+@@ -541,7 +570,16 @@ export class StreamManager {
+ 	 */
+ 	update(textures: Pick<TextureStore, 'coarseAnchor'>): void {
+ 		if (this.visibility.cruising) this.#openingRequests = 0;
++		if (this.#openingRequests && this.#rangeWindow && this.visibility.pending &&
++			this.stats.downloadedBytes >= this.#rangeWindow.foreground && this.#deliveryRate >= 16 * 2 ** 20 &&
++			this.#fetched.size < 64 && this.#uploadingBytes < this.options.uploadBytesPerFrame) {
++			this.visibility.refineEarly();
++		}
+ 		this.#cancelStale();
++		if (this.#refill !== undefined) {
++			clearTimeout(this.#refill);
++			this.#refill = undefined;
++		}
+ 		this.#dispatch();
+ 		this.#startDecodes();
+ 		this.#upload();
+@@ -622,6 +660,7 @@ export class StreamManager {
+ 	/** aborts requests, cancels queued decodes and frees all GPU content */
+ 	destroy(): void {
+ 		this.#destroyed = true;
++		clearTimeout(this.#refill);
+ 		for (const request of this.#inFlight) {
+ 			request.abort.abort();
+ 		}
+@@ -630,6 +669,7 @@ export class StreamManager {
+ 			this.#pool.release(fetched.bytes);
+ 		}
+ 		this.#fetched.clear();
++		this.#fetchedBytes = 0;
+ 		this.#uploads.length = 0;
+ 		this.#uploadingBytes = 0;
+ 		for (const item of this.#items) {
+@@ -707,11 +747,17 @@ export class StreamManager {
+ 			// Use the decode deadline there. Outdoor travel still cancels promptly.
+ 			const textureFrames = this.visibility.wuling && (!this.visibility.outdoor || !this.visibility.cruising) && request.bytes >= 512 * 1024
+ 				? STALE_FRAMES : 10;
++			// A short turn can hide a mesh until the next depth readback. Once
++			// response headers arrive, let small batches finish instead of
++			// throwing away their bodies and requesting them again on return.
++			const progress = request.progress;
++			const almostDone = progress && progress.received >= request.bytes * 0.7;
++			const grace = progress?.responding && (request.bytes <= FOREGROUND_READ_BYTES || almostDone);
++			const meshFrames = request.retry ? 10 : grace ? 5 : 2;
++			const detailFrames = almostDone ? Math.max(15, textureFrames) : textureFrames;
+ 			if (
+-				request.items.every(
+-					(item) =>
+-						!item.pinned && item.wantedFrame < this.#frame - (item.kind === BlobKind.Texture ? textureFrames : request.retry ? 10 : 2),
+-				)
++				request.items.every((item) => !item.pinned &&
++					item.wantedFrame < this.#frame - (item.kind === BlobKind.Texture ? detailFrames : meshFrames))
+ 			) {
+ 				for (const item of request.items) {
+ 					if (item.kind === BlobKind.Geometry) item.cancelledFrame = this.#frame;
+@@ -735,11 +781,26 @@ export class StreamManager {
+ 		const minimum = window?.detail ?? REQUEST_BYTES * 3;
+ 		if (!this.#openingRequests) return minimum;
+ 		const seconds = Math.max(1, (performance.now() - this.#openedAt) / 1000);
+-		const target = 1.3 * this.stats.downloadedBytes / seconds;
++		const target = Math.max(1.3 * this.stats.downloadedBytes / seconds, this.#deliveryRate * 0.5);
+ 		const ceiling = window?.burst ?? this.#openingRequests * 384 * 1024;
+ 		return Math.max(minimum, Math.min(ceiling, target));
+ 	}
+ 
++	/**
++	 * Responses arrive in bursts between animation frames. Refill a freed
++	 * window once for that burst, without running another traversal or
++	 * uploading anything. A hidden tab or a slow GPU stops earning refills.
++	 */
++	#scheduleRefill(): void {
++		if (this.#refill !== undefined || !this.#rangeWindow || this.#destroyed ||
++			this.#queued.size === 0 || this.#saturated || this.stats.packageChanged) return;
++		this.#refill = setTimeout(() => {
++			this.#refill = undefined;
++			if (!this.#destroyed && !this.#saturated && !this.stats.packageChanged &&
++				this.#queued.size && performance.now() - this.#lastSelection < 36) this.#dispatch();
++		}, 3);
++	}
++
+ 	#dispatch(): void {
+ 		const focus = this.#firstView;
+ 		// Rank the whole view once the initial rows can compete together. Otherwise
+@@ -809,12 +870,33 @@ export class StreamManager {
+ 			this.visibility.pending ? this.#rangeWindow?.batch ?? FOREGROUND_READ_BYTES : REQUEST_BYTES;
+ 		const travelBytes = cruise && this.#rangeWindow && performance.now() < this.#recoveringUntil
+ 			? cruise.bytes / 2 : cruise?.bytes ?? REQUEST_BYTES;
+-		const windowBytes = this.visibility.cruising ? travelBytes : this.#readWindow();
++		const spare = cruise && this.#rangeWindow && performance.now() >= this.#recoveringUntil &&
++			this.#lastSelection - this.#recentAt < 500 && this.#lastSelection - this.visibility.lastPan > 300 && this.#fetched.size < 64 &&
++			this.#uploadingBytes < this.options.uploadBytesPerFrame;
++		const windowBytes = this.visibility.cruising
++			? spare ? Math.min(2 * travelBytes, Math.max(travelBytes, this.#deliveryRate * 0.23)) : travelBytes
++			: this.#readWindow();
++		// Fetched compressed data is additional to decoded GPU work. A thread
++		// waiting to upload cannot absorb an unlimited queue of HTTP responses.
++		if (this.#rangeWindow && this.#fetchedBytes > Math.max(windowBytes, 8 * 2 ** 20)) return;
+ 		// Leave room for small reads behind a large panorama. Avoid rebuilding
+ 		// the priority heap and resolving ranges while the window is full.
+ 		let reading = 0;
++		let credit = 0;
++		const room = windowBytes - 2 * FOREGROUND_READ_BYTES;
+ 		for (const request of this.#inFlight) {
+-			reading += Math.min(request.bytes, windowBytes - 2 * FOREGROUND_READ_BYTES);
++			const charge = Math.min(request.bytes, room);
++			reading += charge;
++			// Verified prefixes and received chunks don't occupy bandwidth.
++			// Keep a charge for every unfinished response and cap the sum of
++			// those discounts so slow decodes cannot create a second window.
++			if (request.progress) {
++				const left = Math.max(0, request.bytes - request.progress.received);
++				credit += Math.min(charge * 0.5, Math.max(0, charge - left));
++			}
++		}
++		if (this.#rangeWindow && this.#fetched.size < 64 && this.#uploadingBytes < this.options.uploadBytesPerFrame) {
++			reading -= Math.min(credit, windowBytes * 0.33, 4 * 2 ** 20, Math.max(0, this.#rangeWindow.burst - windowBytes));
+ 		}
+ 		if (reading >= windowBytes) return;
+ 
+@@ -825,8 +907,7 @@ export class StreamManager {
+ 		const blobs = this.#queuedBlobs;
+ 		const priorities = this.#queuedPriorities;
+ 		blobs.length = 0;
+-		this.#confirmedBefore = this.visibility.flyby && this.#inFlight.size > 0
+-			? performance.now() - FLYBY_CONFIRM_MS : Infinity;
++		this.#dispatchTime = this.visibility.flyby ? performance.now() : Infinity;
+ 		for (const item of this.#queued) {
+ 			if (!this.#isQueued(item.blob)) {
+ 				continue;
+@@ -912,6 +993,15 @@ export class StreamManager {
+ 			const parts = await this.#package.source.readRanges(shard.path, missing, signal);
+ 			for (const bytes of parts) {
+ 				this.stats.downloadedBytes += bytes.byteLength;
++				this.#recentBytes += bytes.byteLength;
++			}
++			const now = performance.now();
++			const elapsed = now - this.#recentAt;
++			if (elapsed >= 125) {
++				const rate = this.#recentBytes * 1000 / elapsed;
++				this.#deliveryRate = elapsed > 1000 ? rate : Math.max(this.#deliveryRate * 0.8, rate);
++				this.#recentBytes = 0;
++				this.#recentAt = now;
+ 			}
+ 			return parts;
+ 		};
+@@ -933,7 +1023,8 @@ export class StreamManager {
+ 		const members = reads.flatMap((read) => read.members);
+ 		const retry = members.some(item =>
+ 			item.cancelledFrame !== undefined && this.#frame - item.cancelledFrame <= STALE_FRAMES);
+-		const request = { items: members, bytes: requested, abort: new AbortController(), retry };
++		const progress = this.#rangeWindow ? { responding: false, received: 0 } : undefined;
++		const request = { items: members, bytes: requested, abort: new AbortController(), retry, progress };
+ 		this.#inFlight.add(request);
+ 		this.stats.requestsInFlight = this.#inFlight.size;
+ 		this.#fetching += members.length;
+@@ -943,6 +1034,7 @@ export class StreamManager {
+ 				offset: start,
+ 				length: end - start,
+ 				fileSize: shard.archiveSize,
++				progress,
+ 				content: part.map((item) => {
+ 					const range = this.#shardRange(item.blob);
+ 					return { kind: RESIDENT_KINDS[item.kind] ?? 'other', bytes: range.end - range.start };
+@@ -996,6 +1088,7 @@ export class StreamManager {
+ 				// traversal is guaranteed to refresh the HUD's request count.
+ 				this.stats.requestsInFlight = this.#inFlight.size;
+ 				this.#fetching -= members.length;
++				if (!request.abort.signal.aborted) this.#scheduleRefill();
+ 			});
+ 	}
+ 
+@@ -1020,9 +1113,19 @@ export class StreamManager {
+ 		}
+ 		item.state = 'fetched';
+ 		this.#fetched.set(item, fetched);
++		this.#fetchedBytes += fetched.length;
+ 		this.stats.decoding++;
+ 	}
+ 
++	/** Never fill the GPU with detail for the previous direction after a fast pan. */
++	#obsolete(item: ContentItem): boolean {
++		if (item.pinned) return false;
++		const turned = this.visibility.flyby && this.#lastSelection - this.visibility.lastPan < 650;
++		const transient = turned && (item.kind === BlobKind.Geometry ||
++			(item.kind === BlobKind.Texture && !item.coarseTexture));
++		return this.#saturated || item.wantedFrame < this.#frame - (transient ? 8 : STALE_FRAMES);
++	}
++
+ 	/** hands fetched blobs to the free decode slots, most wanted first, dropping the ones nobody wants any more */
+ 	#startDecodes(): void {
+ 		const fetched = this.#fetched;
+@@ -1037,9 +1140,10 @@ export class StreamManager {
+ 		ready.length = 0;
+ 		for (const [item, bytes] of fetched) {
+ 			// while saturated, unpinned content would only be dropped once decoded
+-			if (!item.pinned && (item.wantedFrame < this.#frame - STALE_FRAMES || this.#saturated)) {
++			if (this.#obsolete(item)) {
+ 				this.#pool.release(bytes.bytes);
+ 				fetched.delete(item);
++				this.#fetchedBytes -= bytes.length;
+ 				item.state = 'idle';
+ 				this.stats.decoding--;
+ 			} else {
+@@ -1062,6 +1166,7 @@ export class StreamManager {
+ 				continue;
+ 			}
+ 			fetched.delete(item);
++			this.#fetchedBytes -= data.length;
+ 			this.stats.decoding--;
+ 			this.#decode(item, data);
+ 		}
+@@ -1139,7 +1244,7 @@ export class StreamManager {
+ 				continue;
+ 			}
+ 			// content nobody wants any more isn't worth the space, nor is anything unpinned while saturated
+-			if (!item.pinned && (item.wantedFrame < this.#frame - STALE_FRAMES || this.#saturated)) {
++			if (this.#obsolete(item)) {
+ 				item.decoded = null;
+ 				item.state = 'idle';
+ 				this.#uploadingBytes -= this.#package.blobs[item.blob].rawLength;
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index 3ed1a723..e74b0590 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -332,3 +332,23 @@ it('delays flyby refinement on outdoor Wuling pans while keeping indoor reads re
+ 		assert.equal(view.flyby, false);
+ 	}
+ });
++
++it('only postpones departing meshes, expires a bad prediction and ignores a camera cut', () => {
++	const camera = new Camera();
++	const v = new StreamVisibility('map02');
++	const tick = (now: number, angle: number) => {
++		camera.yaw = angle;
++		v.update(camera, null, true, now, undefined, 1, 1);
++	};
++	tick(10, Math.PI * 2 - 0.08);
++	tick(30, 0);
++	assert.equal(v.departing(7, -25, 0, 80, 2), true);
++	assert.equal(v.departing(7, 40, 0, 80, 2), false);
++	assert.equal(v.departing(8, -5, 0, 12, 1), false);
++	for (let ms = 50; ms <= 270; ms += 20) tick(ms, (ms - 30) * 0.004);
++	assert.equal(v.departing(7, -25, 0, 80, 2), false);
++	tick(290, -2);
++	assert.equal(v.departing(9, -25, 0, 80, 2), false);
++	tick(310, -2);
++	assert.equal(v.departing(9, -25, 0, 80, 2), false);
++});
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index acedf865..6e656daf 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -2,7 +2,7 @@ import type { Vec3 } from '@endfield/noclip-format/values';
+ 
+ import type { DepthSample } from '../render/meshes/depth-pyramid.ts';
+ import type { MipSteps } from '../render/textures/mip-feedback.ts';
+-import type { Camera } from '../scene/camera.ts';
++import { Camera, type Plane } from '../scene/camera.ts';
+ import type { ShadowLayerVolumes } from '../scene/shadow-volumes.ts';
+ 
+ // A newly opened view must get a chance to draw its nearby occluders before
+@@ -22,8 +22,9 @@ const MAX_FEEDBACK_MOTION = 6;
+ export const isOutdoor = (id?: string): boolean => id === 'map01' || id === 'map02';
+ 
+ /**
+- * Conservative screen coverage for scheduling missing content. Never used to drop a resident draw: an
+- * uploading object's temporary box can write depth.
++ * Conservative screen coverage for scheduling missing content. Upload
++ * placeholders can write depth, so a camera-visible resident surface must
++ * keep drawing. Only offscreen casters use the expanded receiver envelope.
+  */
+ export class StreamVisibility {
+ 	readonly #ship: boolean;
+@@ -49,7 +50,12 @@ export class StreamVisibility {
+ 	#lastValid = -Infinity;
+ 	#start = -1;
+ 	#settled = false;
+-	readonly #foregroundTimeout: number;
++	#foregroundTimeout: number;
++
++	/** Stop deferring detail when a fast link and the decoders have cleared the first wave. */
++	refineEarly(): void {
++		this.#foregroundTimeout = Math.min(this.#foregroundTimeout, 680);
++	}
+ 	#farthest = Infinity;
+ 	#firstOpening = 0;
+ 	#motion = 0;
+@@ -64,6 +70,10 @@ export class StreamVisibility {
+ 	#depthAfter = -Infinity;
+ 	#pose = new Float64Array(6);
+ 	#poseTime = -Infinity;
++	readonly #future = new Camera();
++	readonly #planes: Plane[] = [];
++	#predict = false;
++	readonly #postponed = new Map<number, number>();
+ 	#cruiseUntil = -Infinity;
+ 	#changedAt = -Infinity;
+ 	#reviewing = false;
+@@ -130,6 +140,7 @@ export class StreamVisibility {
+ 	 * @param now monotonic frame time
+ 	 * @param shadows light-space basis and fitted layer spheres when directional shadows are enabled
+ 	 * @param revision content revision when using asynchronous feedback
++	 * @param aspect output aspect for predicting the overlap of consecutive views
+ 	 */
+ 	update(
+ 		camera: Camera,
+@@ -138,7 +149,9 @@ export class StreamVisibility {
+ 		now: number,
+ 		shadows?: ShadowLayerVolumes,
+ 		revision?: number,
++		aspect?: number,
+ 	): void {
++		this.#predict = false;
+ 		this.horizon = Infinity;
+ 		this.#sampling = false;
+ 		// After the last move or upload the next feedback can be for an entirely
+@@ -162,6 +175,21 @@ export class StreamVisibility {
+ 				const pan = sweep > Math.max(0.01, camera.fovY * dt / 1000);
+ 				if (Number.isFinite(this.#poseTime) && (distance > Math.max(0.02, dt * CRUISE_METRES_PER_MS) || pan)) {
+ 					if (pan) this.lastPan = now;
++					if (aspect && this.outdoor && dt >= 5 && now - this.#poseTime <= 100 &&
++						distance < 12 && sweep < 0.7 && pose[5] === camera.fovY) {
++						// Look ahead by one network round trip plus decode. Bound both
++						// extrapolations, and never treat a camera cut as a velocity.
++						const advance = Math.min(220 / dt, 20 / Math.max(0.01, distance), 0.85 / Math.max(0.01, sweep));
++						const next = this.#future;
++						const yaw = camera.yaw - pose[3];
++						next.fovY = camera.fovY;
++						next.yaw = camera.yaw + Math.atan2(Math.sin(yaw), Math.cos(yaw)) * advance;
++						next.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, camera.pitch + (camera.pitch - pose[4]) * advance));
++						const shift = next.position;
++						for (let i = 0; i < 3; i++) shift[i] = (eye[i] - pose[i]) * advance;
++						next.frustumPlanes(aspect, this.#planes);
++						this.#predict = true;
++					}
+ 					// A short pause between Wuling turns must not start a burst of
+ 					// 2K refinements while the motion raster is still in use.
+ 					const hold = this.outdoor ? (this.wuling ? 750 : 450) : CRUISE_HOLD_MS;
+@@ -184,6 +212,7 @@ export class StreamVisibility {
+ 				this.#changedAt = now;
+ 			}
+ 		}
++		if (!this.#predict && this.#postponed.size > 0) this.#postponed.clear();
+ 		this.cruising = now < this.#cruiseUntil;
+ 		this.#reviewing = now - this.#changedAt < MAX_AGE_MS;
+ 		if (this.#start < 0) {
+@@ -283,6 +312,29 @@ export class StreamVisibility {
+ 		this.skyVisible = !this.pending && now - this.#lastSky < MAX_AGE_MS;
+ 	}
+ 
++	/**
++	 * Only postpone a new, small projected mesh that will leave the frame
++	 * before a response can arrive. A second instance inside the forecast
++	 * can still request it immediately. A bad estimate costs at most 220 ms.
++	 */
++	departing(id: number, x: number, y: number, z: number, radius: number): boolean {
++		if (!this.#predict || x * x + y * y + z * z <= (radius + 18) ** 2) return false;
++		const shift = this.#future.position;
++		x -= shift[0];
++		y -= shift[1];
++		z -= shift[2];
++		for (let i = 0; i < this.#planes.length; i++) {
++			const p = this.#planes[i];
++			if (p[0] * x + p[1] * y + p[2] * z + p[3] < -radius - 1) {
++				const since = this.#postponed.get(id);
++				if (since !== undefined) return this.#poseTime - since < 220;
++				this.#postponed.set(id, this.#poseTime);
++				return true;
++			}
++		}
++		return false;
++	}
++
+ 	/**
+ 	 * Project the visible receivers into the sun's frame. For each depth cell, every receiver lies between the
+ 	 * eye and the farthest corner of the cell at its minimum reverse-Z. Use four transverse intervals so one
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index 0e1bd77b..385423e0 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -123,6 +123,7 @@ export class Traversal {
+ 			performance.now(),
+ 			settings.shadows ? renderer.shadows.volumes : undefined,
+ 			mips !== null || depth !== undefined ? stream.version : undefined,
++			targets.outputWidth / targets.outputHeight,
+ 		);
+ 		stream.beginFrame(input.index);
+ 		this.seenVersion = stream.version;

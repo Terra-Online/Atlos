@@ -61,23 +61,32 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
                 transformIndexHtml: {
                     order: 'post',
                     handler(_html, { bundle }) {
-                        // Both regional catalogs use the same origin. Start the
+                        // The regional catalogs share an origin. Start the
                         // connection without guessing which one owns the token.
                         const url = env.VITE_WORLD_CATALOG_URL;
                         const renderer = Object.values(bundle ?? {}).find(
                             (chunk) => chunk.type === 'chunk' && chunk.isDynamicEntry &&
                                 chunk.moduleIds.includes(resolve(root, 'apps/world/src/main.tsx')),
                         );
-                        const attrs = { crossorigin: '', media: '(pointer: fine)' };
+                        // The font preload entry and renderer share a static
+                        // import. Discover it and the renderer CSS with the
+                        // document so neither serializes launch behind a second RTT.
+                        const main = renderer?.type === 'chunk' ? renderer : null;
+                        const modules = main ? [main.fileName, ...main.imports] : [];
+                        const styles = main?.viteMetadata?.importedCss ?? [];
                         return [
                             ...(url?.startsWith('https://') ? [{
                                 tag: 'link',
-                                attrs: { ...attrs, rel: 'preconnect', href: new URL(url).origin },
+                                attrs: { crossorigin: '', rel: 'preconnect', href: new URL(url).origin },
                             }] : []),
-                            ...(renderer ? [{
+                            ...modules.map((name) => ({
                                 tag: 'link',
-                                attrs: { ...attrs, rel: 'modulepreload', href: './' + renderer.fileName },
-                            }] : []),
+                                attrs: { crossorigin: '', rel: 'modulepreload', href: './' + name },
+                            })),
+                            ...Array.from(styles, (name) => ({
+                                tag: 'link',
+                                attrs: { crossorigin: '', rel: 'preload', as: 'style', href: './' + name },
+                            })),
                         ];
                     },
                 },

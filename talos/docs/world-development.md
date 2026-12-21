@@ -431,22 +431,35 @@ normally and 3 when guarded. Guarded mode binds placeholder depth views for
 the two disabled shadow maps and preserves previous display preferences.
 
 Named editions allow 96 simultaneous range response bodies on desktop and
-32 with a coarse primary pointer. Legacy editions retain eight and four,
+48 with a coarse primary pointer. Legacy editions retain eight and four,
 respectively. The opening scheduler uses the named edition's limit until
 the first idle frame or fast camera movement. Normal streaming allows 32
-logical reads. Fast travel on a touch device temporarily targets eight reads.
+logical reads. Fast travel targets 64 on desktop and 16 with a coarse pointer.
 Each can combine up to 32 ranges or span multiple CDN shards.
 Available HTTP streams, visible assets and the decode backlog can all keep
 measured concurrency below these ceilings.
 
-The opening scheduler gives the point's baked focus up to 240 ms of exclusive
-access, then prioritizes terrain and instance lists, geometry and coarse
-texture coverage over fine mips. The foreground window targets 4 MiB. For
-refinement, the window targets 1.3 seconds of observed network delivery,
-clamped to 6–12 MiB on touch and 6–36 MiB on desktop. Cache hits do not
-increase it. The undecoded queue target stays at 384 blobs on touch and
-can reach 512 during desktop opening. After opening, fast travel targets
-1 MiB on touch or 2 MiB on desktop. Ordinary refinement targets 6 MiB.
+The baked focus leads for up to 60 ms on desktop and 100 ms on touch. Terrain
+heights and instance lists can overlap this phase. Foreground reads target
+8 MiB on desktop and 6 MiB on touch. With enough network delivery and idle
+decode and upload capacity, the first depth feedback can release full detail
+at 680 ms, before the usual 1050 ms desktop or 1200 ms touch timeout.
+Unverified or stale depth uses a separate fallback.
+
+Opening refinement uses observed throughput within 20–48 MiB on desktop
+and 12–20 MiB on touch. Cache hits do not raise that estimate. At most
+768 or 384 compressed blobs respectively are targeted during opening. After
+opening, ordinary refinement targets the bottom of each interval. Flight
+starts at 4 MiB on desktop or 2 MiB on touch, can double on a sustained
+fast link, and briefly halves after a substantial cancellation.
+
+During fast outdoor motion the viewer checks for meshes leaving the frustum
+and confirms large mip requests against sustained demand. When the queue
+has room, verified prefixes and partial transfers can free up to one third
+of the byte window, capped at 4 MiB. The HTTP permit stays occupied through
+the body. Decode and upload limits remain separate. A bounded key snapshot
+avoids queuing known misses behind IndexedDB writes during the first 15 s.
+Positive hits still go through the usual storage and integrity checks.
 These are scheduling budgets. A single large range or urgent foreground mesh
 can cross a budget. Measure the time to a recognizable scene in addition to
 the time to settle. A larger window can delay the last missing surfaces
@@ -487,10 +500,11 @@ To serve multiple named editions, point `VITE_WORLD_CATALOG_URL` and
 `WORLD_DELIVERY_DIRECTORY` at the primary edition. Set
 `WORLD_ADDITIONAL_DELIVERIES` to a JSON array of local delivery directories
 for both build and deploy. For example, with Valley IV as the primary edition,
-pass `["/absolute/path/to/dijiang-v2"]`. Each catalog lives under the same
+pass `["/absolute/path/to/dijiang-v3", "/absolute/path/to/wuling-v2"]`.
+Each catalog lives under the same
 World prefix. Builds check the game build and reject overlapping subregions
-or point IDs. Only secondary point IDs and the regional mapping are bundled.
-Point links open the owning catalog directly. Switching catalogs releases the
+or point IDs. Launch tables for compatible verified editions are bundled.
+Point links select the owning catalog directly. Switching catalogs releases the
 old core and companions even when the filenames match.
 
 The Dijiang and Valley IV profiles preserve every sampled BC7 wave mip. They drop the

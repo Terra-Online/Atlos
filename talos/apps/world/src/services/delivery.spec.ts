@@ -152,13 +152,19 @@ it.each(['same', 'weak', 'changed', 'guarded'])(
         const url = 'https://cdn.test/world/' + mount + '/index.json';
         const source = createDelivery(selected, url, signal())!.source(pack);
         if (mode === 'guarded') source.limitRequests?.(8);
-        await expect(source.readRange(archive, range, abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
-        const retry = source.readRange(archive, range, signal());
+        const progress = { responding: false, received: 0 };
+        await expect(source.readRange(archive, { ...range, progress }, abort.signal))
+            .rejects.toMatchObject({ name: 'AbortError' });
         const resume = mode === 'changed' || mode === 'same';
+        expect(progress.received).toBe(resume ? received : 0);
+        const next = { responding: false, received: 0 };
+        const retry = source.readRange(archive, { ...range, progress: next }, signal());
         if (mode === 'changed') {
             await expect(retry).rejects.toThrow('range identity changed');
+            expect(next.received).toBe(0);
         } else {
             const bytes = await retry;
+            expect(next.received).toBe(resume ? length : 0);
             expect(bytes.length).toBe(length);
             expect(bytes.every((value, i) => value === (resume && i < received ? 1 : 2))).toBe(true);
         }
