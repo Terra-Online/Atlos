@@ -7,6 +7,11 @@ settings:
 overrides:
   '@opendfieldmap/ganglia': workspace:*
 
+patchedDependencies:
+  typegpu@0.12.12:
+    hash: 09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1
+    path: patches/typegpu@0.12.12.patch
+
 importers:
 
   .:
@@ -209,7 +214,7 @@ importers:
         version: 16.0.0(postcss@8.5.6)(stylelint@16.24.0(typescript@5.8.3))
       typegpu:
         specifier: ^0.12.11
-        version: 0.12.12
+        version: 0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1)
       typescript:
         specifier: ^5.8.3
         version: 5.8.3
@@ -218,7 +223,7 @@ importers:
         version: 8.43.0(eslint@9.22.0)(typescript@5.8.3)
       unplugin-typegpu:
         specifier: ^0.12.9
-        version: 0.12.9(acorn@8.14.1)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(typegpu@0.12.12)(vite@6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1))
+        version: 0.12.9(acorn@8.14.1)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(typegpu@0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1))(vite@6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1))
       vite:
         specifier: ^6.2.0
         version: 6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1)
@@ -314,7 +319,7 @@ importers:
         version: 19.3.1(react@19.3.1)
       typegpu:
         specifier: ^0.12.11
-        version: 0.12.12
+        version: 0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1)
       zstddec:
         specifier: 0.3.4
         version: 0.3.4
@@ -336,7 +341,7 @@ importers:
         version: 3.0.2
       unplugin-typegpu:
         specifier: ^0.12.9
-        version: 0.12.9(acorn@8.15.0)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(typegpu@0.12.12)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1))
+        version: 0.12.9(acorn@8.15.0)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(typegpu@0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1))
       vite:
         specifier: ^8.3.8
         version: 8.3.8(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1)
@@ -12292,7 +12297,7 @@ snapshots:
 
   typed-binary@4.3.5: {}
 
-  typegpu@0.12.12:
+  typegpu@0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1):
     dependencies:
       tinyest: 0.3.4
       tsover-runtime: 0.0.7
@@ -12383,7 +12388,7 @@ snapshots:
 
   universalify@2.0.1: {}
 
-  unplugin-typegpu@0.12.9(acorn@8.14.1)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(typegpu@0.12.12)(vite@6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1)):
+  unplugin-typegpu@0.12.9(acorn@8.14.1)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(typegpu@0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1))(vite@6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1)):
     dependencies:
       '@babel/parser': 7.29.19
       '@babel/traverse': 7.29.18
@@ -12397,7 +12402,7 @@ snapshots:
       picomatch: 4.0.7
       tinyest: 0.3.4
       tinyest-for-wgsl: 0.4.4(@babel/types@7.29.18)(acorn@8.14.1)
-      typegpu: 0.12.12
+      typegpu: 0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1)
       unplugin: 3.7.0(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(vite@6.2.1(@types/node@22.16.5)(lightningcss@1.33.0)(sass@1.85.1)(terser@5.44.1))
     transitivePeerDependencies:
       - '@farmfe/core'
@@ -12413,7 +12418,7 @@ snapshots:
       - vite
       - webpack
 
-  unplugin-typegpu@0.12.9(acorn@8.15.0)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(typegpu@0.12.12)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1)):
+  unplugin-typegpu@0.12.9(acorn@8.15.0)(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(typegpu@0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1))(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1)):
     dependencies:
       '@babel/parser': 7.29.19
       '@babel/traverse': 7.29.18
@@ -12427,7 +12432,7 @@ snapshots:
       picomatch: 4.0.7
       tinyest: 0.3.4
       tinyest-for-wgsl: 0.4.4(@babel/types@7.29.18)(acorn@8.15.0)
-      typegpu: 0.12.12
+      typegpu: 0.12.12(patch_hash=09135761e42b32aef137b86a1876209e2e524f98ffa66a596d2bc9cd265106b1)
       unplugin: 3.7.0(esbuild@0.28.1)(rolldown@1.2.19)(rollup@4.35.0)(vite@8.3.8(@types/node@24.19.2)(esbuild@0.28.1)(sass@1.85.1)(terser@5.44.1))
     transitivePeerDependencies:
       - '@farmfe/core'

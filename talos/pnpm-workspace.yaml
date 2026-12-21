@@ -11,3 +11,7 @@ packages:
   - .cache/noclip/packages/formats
   - .cache/noclip/packages/install
   - packages/ganglia
+
+# 0.12.12 exposes d.invariant but omits it from the vertex output union.
+patchedDependencies:
+  typegpu@0.12.12: patches/typegpu@0.12.12.patch

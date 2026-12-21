@@ -1,0 +1,8 @@
+diff --git a/builtin.d.ts b/builtin.d.ts
+--- a/builtin.d.ts
++++ b/builtin.d.ts
+@@ -46,3 +46,3 @@
+ export type AnyVertexInputBuiltin = BuiltinVertexIndex | BuiltinInstanceIndex;
+-export type AnyVertexOutputBuiltin = BuiltinClipDistances | BuiltinPosition;
++export type AnyVertexOutputBuiltin = BuiltinClipDistances | BuiltinPosition | ReturnType<typeof import('./data/attributes.ts').invariant>;
+ export type AnyFragmentInputBuiltin = BuiltinPosition | BuiltinFrontFacing | BuiltinPrimitiveIndex | BuiltinSampleIndex | BuiltinSampleMask | BuiltinSubgroupInvocationId | BuiltinSubgroupSize;

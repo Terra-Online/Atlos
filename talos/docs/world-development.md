@@ -451,6 +451,14 @@ two-frame queue and shared shader compilation queue pace GPU submissions.
 Actual device loss or allocation failure still stops the current viewer and
 offers an explicit retry.
 
+The opaque, cutout and water color passes compare against the prepass
+with exact depth equality. Keep `@invariant` on the position outputs of
+both vertex stages, including compact lighting and LOD fades. Leave it off
+fragment inputs. To check a shader change, compare the two light-colored
+floor plates and the doorway at Dijiang point `0Xn5Ku1` in Firefox and
+Chromium. A mismatch can leave black tiles even when all assets load
+and the page reports no validation errors.
+
 Named editions allow 96 simultaneous range response bodies on desktop and
 48 with a coarse primary pointer. Legacy editions retain eight and four,
 respectively. The opening scheduler uses the named edition's limit until

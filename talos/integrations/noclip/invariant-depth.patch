@@ -1,0 +1,106 @@
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/common.ts b/apps/noclip/viewer/src/render/meshes/surfaces/common.ts
+index 981d0846..1ef91ceb 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/common.ts
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/common.ts
+@@ -171,9 +171,10 @@ export const MeshVertexIn = {
+ 	color: d.location(5, d.vec4f),
+ };
+ 
+-/** inter-stage varyings between `vsMain` and surface fragment shaders */
++// The depth and shading passes compare depth for exact equality. Keep clip-space
++// arithmetic invariant in every vertex variant, including foliage and fading LODs.
+ export const MeshVertexOut = {
+-	position: d.builtin.position,
++	position: d.invariant(d.builtin.position),
+ 	rel: d.location(0, d.vec3f),
+ 	normal: d.location(1, d.vec3f),
+ 	tangent: d.location(2, d.vec4f),
+@@ -190,7 +191,7 @@ export const MeshVertexOut = {
+ 
+ /** Plain Lit consumes no object coordinates, origin, colour or fade after the depth pass. */
+ export const LitVaryings = {
+-	position: MeshVertexOut.position,
++	position: d.builtin.position,
+ 	rel: MeshVertexOut.rel,
+ 	normal: MeshVertexOut.normal,
+ 	tangent: MeshVertexOut.tangent,
+@@ -247,7 +248,7 @@ export const CutoutDepthIn = {
+ };
+ 
+ export const FadeDepthOut = {
+-	position: d.builtin.position,
++	position: d.invariant(d.builtin.position),
+ 	fade: d.location(0, d.interpolate('flat', d.u32)),
+ };
+ 
+@@ -257,7 +258,7 @@ export const FadeDepthIn = {
+ };
+ 
+ export const CutoutDepthOut = {
+-	position: d.builtin.position,
++	position: d.invariant(d.builtin.position),
+ 	uv: d.location(3, d.vec4f),
+ 	draw: d.location(4, d.interpolate('flat', d.u32)),
+ 	color: d.location(7, d.vec4f),
+diff --git a/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts b/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
+index 7cf8ab4f..58f7b04c 100644
+--- a/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
++++ b/apps/noclip/viewer/src/render/meshes/surfaces/vertex.ts
+@@ -55,7 +55,7 @@ import { clothSkin, clothSkinPrev, instanceRel, instancePrevRel, vertexOffsetAt,
+  */
+ export const vsLit = tgpu.vertexFn({
+ 	in: { ...MeshVertexIn, ii: d.builtin.instanceIndex },
+-	out: LitVaryings,
++	out: { ...LitVaryings, position: MeshVertexOut.position },
+ })((input) => {
+ 	'use gpu';
+ 	const entry = meshInstancesLayout.$.list[input.ii];
+@@ -204,7 +204,7 @@ export const vsMain = tgpu.vertexFn({
+ /** position-only vertex entrypoint for opaque depth prepass and shadow passes */
+ export const vsDepth = tgpu.vertexFn({
+ 	in: { ...DepthIn, ii: d.builtin.instanceIndex },
+-	out: { position: d.builtin.position },
++	out: { position: MeshVertexOut.position },
+ })((input) => {
+ 	'use gpu';
+ 	const draw = meshDrawLayout.$.draws[meshDrawLayout.$.drawIds[input.ii]];
+diff --git a/apps/noclip/viewer/src/render/water/water-shader.ts b/apps/noclip/viewer/src/render/water/water-shader.ts
+index 27fa2889..20e1b21a 100644
+--- a/apps/noclip/viewer/src/render/water/water-shader.ts
++++ b/apps/noclip/viewer/src/render/water/water-shader.ts
+@@ -143,7 +143,7 @@ const rgbToHsv = tgpu.fn(
+ 	return d.vec3f(std.abs(q.z + (q.w - q.y) / (6 * diff + 1e-4)), diff / (q.x + 1e-4), q.x);
+ });
+ 
+-const WaterVertexOut = {
++const WaterVaryings = {
+ 	position: d.builtin.position,
+ 	rel: d.vec3f,
+ 	normal: d.vec3f,
+@@ -157,7 +157,7 @@ export const vsWater = tgpu.vertexFn({
+ 		normal: d.location(1, d.vec2f),
+ 		ii: d.builtin.instanceIndex,
+ 	},
+-	out: WaterVertexOut,
++	out: { ...WaterVaryings, position: d.invariant(d.builtin.position) },
+ })((input) => {
+ 	'use gpu';
+ 	const post = postUniformLayout.$.post;
+@@ -187,7 +187,7 @@ export const vsWater = tgpu.vertexFn({
+ 
+ /** fragment entrypoint writing the nearest visible water surface's depth */
+ export const fsWaterDepth = tgpu.fragmentFn({
+-	in: WaterVertexOut,
++	in: WaterVaryings,
+ 	out: d.Void,
+ })((input) => {
+ 	'use gpu';
+@@ -250,7 +250,7 @@ const columnInscatter = tgpu.fn(
+ 
+ /** fragment entrypoint shading water surfaces over the composited HDR scene */
+ export const fsWater = tgpu.fragmentFn({
+-	in: WaterVertexOut,
++	in: WaterVaryings,
+ 	out: d.vec4f,
+ })((input) => {
+ 	'use gpu';
