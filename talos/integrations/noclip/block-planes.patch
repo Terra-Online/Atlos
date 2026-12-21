@@ -1,0 +1,302 @@
+diff --git a/apps/noclip/format/src/bc7-planes.test.ts b/apps/noclip/format/src/bc7-planes.test.ts
+new file mode 100644
+index 00000000..7dc04078
+--- /dev/null
++++ b/apps/noclip/format/src/bc7-planes.test.ts
+@@ -0,0 +1,41 @@
++import assert from 'node:assert/strict';
++import { it } from 'node:test';
++import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
++
++import { decodeBc7, splitBc7 } from './bc7-planes.ts';
++import { probePlanes } from './probe-planes.ts';
++
++it('round-trips every bit in all eight BC7 modes, even from a sliced range', () => {
++	const input = Buffer.alloc(16 * 8 * 128);
++	for (let i = 0; i < input.length / 16; i++) {
++		const mode = i % 8;
++		const bit = i >>> 3;
++		input[i * 16] = 1 << mode;
++		if (bit > mode) input[i * 16 + (bit >>> 3)] |= 1 << (bit & 7);
++	}
++	const planes = splitBc7(input);
++	assert(planes);
++	const data = Buffer.concat([Buffer.alloc(7), zstdCompressSync(planes)]);
++	data.writeUInt32LE(planes.length, 3);
++	const read = (bytes: Uint8Array, length: number) => zstdDecompressSync(bytes, { maxOutputLength: length });
++	assert.deepEqual(Buffer.from(decodeBc7(data.subarray(3), input.length, read)), input);
++});
++
++it('retains reserved blocks and prevents invalid planes from sizing a decode', () => {
++	assert.equal(splitBc7(new Uint8Array(16)), null);
++	assert.equal(splitBc7(new Uint8Array(15)), null);
++	const bytes = Buffer.alloc(5);
++	bytes.writeUInt32LE(0xffffffff);
++	assert.throws(() => decodeBc7(bytes, 16, () => assert.fail()), /plane size/);
++	bytes.writeUInt32LE(18);
++	assert.throws(() => decodeBc7(bytes, 16, () => new Uint8Array(18).fill(8)), /mode/);
++	assert.throws(() => decodeBc7(bytes, 16, () => new Uint8Array(18)), /inconsistent/);
++});
++
++it('keeps probe deltas, modulo wraps and a partial last row reversible', () => {
++	const cell = Uint8Array.from({ length: 413 }, (_, i) => (i * 71) ^ (i >>> 3));
++	for (const stride of [4, 16]) {
++		assert.deepEqual(probePlanes(probePlanes(cell, stride, false), stride, true), cell);
++	}
++	assert.throws(() => probePlanes(cell, 0, true), /stride/);
++});
+diff --git a/apps/noclip/format/src/bc7-planes.ts b/apps/noclip/format/src/bc7-planes.ts
+new file mode 100644
+index 00000000..40a6dcf8
+--- /dev/null
++++ b/apps/noclip/format/src/bc7-planes.ts
+@@ -0,0 +1,152 @@
++/**
++ * Lossless BC7 preprocessing for web archives. A mode byte per 16-byte block
++ * precedes all endpoint planes, then all selector/partition planes, then
++ * whole index bytes. Each section is grouped by mode. No bits are requantized.
++ */
++const layouts = [
++	// partition or rotation bits, number of endpoints, RGB bits, alpha bits, p-bits
++	[4, 6, 4, 0, 6],
++	[6, 4, 6, 0, 2],
++	[6, 6, 5, 0, 0],
++	[6, 4, 7, 0, 4],
++	[3, 2, 5, 6, 0],
++	[2, 2, 7, 8, 0],
++	[0, 2, 7, 7, 2],
++	[6, 4, 5, 5, 4],
++].map(([prefix, count, bits, alpha, p]) => {
++	const fields = count * (alpha ? 4 : 3);
++	const extra = 1 + Number(prefix > 0) + Number(p > 0);
++	return { prefix, count, bits, alpha, p, fields, extra };
++});
++
++// Keep intermediate buffers in decode workers bounded independently of the
++// renderer's resident budget. Larger pieces retain the original codec.
++const MAX_RAW = 4 * 1024 * 1024;
++
++const layout = (modes: Uint8Array) => {
++	const counts = new Uint32Array(8);
++	for (let i = 0; i < modes.length; i++) {
++		const m = modes[i];
++		if (m >= counts.length) throw new Error('invalid BC7 mode');
++		counts[m]++;
++	}
++	let colors = modes.length;
++	for (let m = 0; m < counts.length; m++) colors += counts[m] * layouts[m].fields;
++	let rest = colors;
++	for (let m = 0; m < counts.length; m++) rest += counts[m] * layouts[m].extra;
++	let start = modes.length;
++	const groups = layouts.map((spec, m) => {
++		const { prefix, count, bits, alpha, p } = spec;
++		const length = counts[m];
++		const begin = m + 1 + prefix;
++		const end = begin + count * (3 * bits + alpha) + p;
++		const indexBytes = (128 - end) >>> 3;
++		const group = { ...spec, begin, end, indexBytes, length, at: start, aux: colors, indices: rest };
++		start += length * spec.fields;
++		colors += length * spec.extra;
++		rest += length * indexBytes;
++		return group;
++	});
++	return { groups, size: rest };
++};
++
++const read = (data: Uint8Array, block: number, bit: number, bits: number) => {
++	const i = block + (bit >>> 3);
++	return ((data[i] | (data[i + 1] << 8)) >>> (bit & 7)) & ((1 << bits) - 1);
++};
++
++/** Return null for unsupported sizes or reserved BC7 modes, preserving the original frame. */
++export const splitBc7 = (raw: Uint8Array): Uint8Array<ArrayBuffer> | null => {
++	if (raw.length === 0 || raw.length % 16 || raw.length > MAX_RAW) return null;
++	const modes = new Uint8Array(raw.length / 16);
++	for (let i = 0; i < modes.length; i++) {
++		const byte = raw[i * 16];
++		if (!byte) return null;
++		modes[i] = 31 - Math.clz32(byte & -byte);
++	}
++	const { groups, size } = layout(modes);
++	const planes = new Uint8Array(size);
++	planes.set(modes);
++	for (let i = 0; i < modes.length; i++) {
++		const block = i * 16;
++		const mode = modes[i];
++		const g = groups[mode];
++		const { bits, count, length, alpha } = g;
++		const mask = (1 << bits) - 1;
++		const at = g.at++;
++		for (let j = 0; j < count; j++) {
++			const first = g.begin + bits * j;
++			const green = read(raw, block, first + bits * count, bits);
++			planes[at + j * length] = (read(raw, block, first, bits) - green) & mask;
++			planes[at + (j + count) * length] = green;
++			planes[at + (j + 2 * count) * length] = (read(raw, block, first + 2 * bits * count, bits) - green) & mask;
++			if (alpha) planes[at + (j + 3 * count) * length] = read(raw, block, g.begin + 3 * count * bits + alpha * j, alpha);
++		}
++		let aux = g.aux++;
++		if (g.prefix) {
++			planes[aux] = read(raw, block, mode + 1, g.prefix);
++			aux += length;
++		}
++		if (g.p) {
++			planes[aux] = read(raw, block, g.end - g.p, g.p);
++			aux += length;
++		}
++		planes[aux] = raw[block + (g.end >>> 3)] >>> (g.end & 7);
++		for (let j = 16 - g.indexBytes; j < 16; j++) planes[g.indices++] = raw[block + j];
++	}
++	return planes;
++};
++
++const write = (data: Uint8Array, block: number, bit: number, value: number) => {
++	const i = block + (bit >>> 3);
++	const bits = value << (bit & 7);
++	data[i] |= bits;
++	data[i + 1] |= bits >>> 8;
++};
++
++/** Reject corrupt size fields before passing an allocation size to the zstd decoder. */
++export const decodeBc7 = (
++	frame: Uint8Array,
++	rawLength: number,
++	decompress: (bytes: Uint8Array, length: number) => Uint8Array,
++): Uint8Array<ArrayBuffer> => {
++	if (frame.length < 5 || rawLength <= 0 || rawLength > MAX_RAW || rawLength % 16 !== 0) {
++		throw new Error('invalid BC7 frame');
++	}
++	const length = new DataView(frame.buffer, frame.byteOffset, 4).getUint32(0, true);
++	if (length < rawLength || length > 2 * rawLength) throw new Error('invalid BC7 plane size');
++	const planes = decompress(frame.subarray(4), length);
++	const modes = planes.subarray(0, rawLength / 16);
++	const { groups, size } = layout(modes);
++	if (planes.length !== length || size !== length) throw new Error('inconsistent BC7 planes');
++	const raw = new Uint8Array(rawLength);
++	for (let i = 0; i < modes.length; i++) {
++		const block = i * 16;
++		const mode = modes[i];
++		const g = groups[mode];
++		const { bits, count, length: stride, alpha } = g;
++		const mask = (1 << bits) - 1;
++		const at = g.at++;
++		raw[block] = 1 << mode;
++		for (let j = 0; j < count; j++) {
++			const first = g.begin + bits * j;
++			const green = planes[at + (j + count) * stride];
++			write(raw, block, first, (planes[at + j * stride] + green) & mask);
++			write(raw, block, first + count * bits, green);
++			write(raw, block, first + 2 * count * bits, (planes[at + (j + 2 * count) * stride] + green) & mask);
++			if (alpha) write(raw, block, g.begin + 3 * count * bits + alpha * j, planes[at + (j + 3 * count) * stride]);
++		}
++		let aux = g.aux++;
++		if (g.prefix) {
++			write(raw, block, mode + 1, planes[aux]);
++			aux += stride;
++		}
++		if (g.p) {
++			write(raw, block, g.end - g.p, planes[aux]);
++			aux += stride;
++		}
++		raw[block + (g.end >>> 3)] |= planes[aux] << (g.end & 7);
++		for (let j = 16 - g.indexBytes; j < 16; j++) raw[block + j] = planes[g.indices++];
++	}
++	return raw;
++};
+diff --git a/apps/noclip/format/src/blobs.ts b/apps/noclip/format/src/blobs.ts
+index 9965ab8b..c4b3dcbb 100644
+--- a/apps/noclip/format/src/blobs.ts
++++ b/apps/noclip/format/src/blobs.ts
+@@ -73,6 +73,10 @@ export const BlobCodec = {
+ 	Zstd: 1,
+ 	/** AVIF-encoded RGBA8 texture piece container; see `avif-texture` */
+ 	Avif: 2,
++	/** planar BC7 data in a zstd frame prefixed with its decoded u32le length */
++	Bc7Planes: 3,
++	/** byte-plane layout tag and zstd frame for unchanged irradiance cells */
++	ProbePlanes: 4,
+ } as const;
+ 
+ export type BlobCodec = (typeof BlobCodec)[keyof typeof BlobCodec];
+diff --git a/apps/noclip/format/src/manifest.ts b/apps/noclip/format/src/manifest.ts
+index a9914c5a..78d0f3dc 100644
+--- a/apps/noclip/format/src/manifest.ts
++++ b/apps/noclip/format/src/manifest.ts
+@@ -47,8 +47,10 @@ export const CORE_ARCHIVE_INDEX = 0;
+ export const SHARED_ASSETS = 'oem-shared-assets';
+ /** These packages contain AVIF as the sole representation of some authored texture levels. */
+ export const AUTHORED_AVIF = 'oem-authored-avif';
++export const PROBE_PLANES = 'oem-probe-planes';
++export const BC7_PLANES = 'oem-bc7-planes';
+ /** Features understood by the OEM web reader and packager. */
+-export const WEB_FEATURES: ReadonlySet<string> = new Set([SHARED_ASSETS, AUTHORED_AVIF]);
++export const WEB_FEATURES: ReadonlySet<string> = new Set([SHARED_ASSETS, AUTHORED_AVIF, BC7_PLANES, PROBE_PLANES]);
+ 
+ /**
+  * fixed member paths inside {@link CORE_ARCHIVE}. `.zst` members are one zstd frame each (the JSON shrinks
+diff --git a/apps/noclip/format/src/probe-planes.ts b/apps/noclip/format/src/probe-planes.ts
+new file mode 100644
+index 00000000..b3e6a4fe
+--- /dev/null
++++ b/apps/noclip/format/src/probe-planes.ts
+@@ -0,0 +1,23 @@
++// Probe cells contain a spatial hash followed by 16-byte L1 coefficients.
++// Transform the complete byte stream, preserving any partial row at the end.
++// Different bakes compress better as words or as differences between probes.
++export const probePlanes = (src: Uint8Array, stride: number, decode: boolean): Uint8Array<ArrayBuffer> => {
++	if (stride !== 4 && stride !== 16) throw new Error('invalid probe plane stride');
++	const end = src.length - src.length % stride;
++	const out = new Uint8Array(src.length);
++	let at = 0;
++	for (let channel = 0; channel < stride; channel++) {
++		let prev = 0;
++		for (let i = channel; i < end; i += stride) {
++			if (decode) {
++				out[i] = src[at++] + prev;
++				if (stride === 16) prev = out[i];
++			} else {
++				out[at++] = src[i] - prev;
++				if (stride === 16) prev = src[i];
++			}
++		}
++	}
++	out.set(src.subarray(end), end);
++	return out;
++};
+diff --git a/apps/noclip/viewer/src/package/decode-data.ts b/apps/noclip/viewer/src/package/decode-data.ts
+index 5abf668a..86abc635 100644
+--- a/apps/noclip/viewer/src/package/decode-data.ts
++++ b/apps/noclip/viewer/src/package/decode-data.ts
+@@ -8,6 +8,7 @@ import {
+ 	parseAvifTexture,
+ 	rgbaMipChainBytes,
+ } from '@endfield/noclip-format/avif-texture';
++import { decodeBc7 } from '@endfield/noclip-format/bc7-planes';
+ import { BlobCodec } from '@endfield/noclip-format/blobs';
+ import { unpackColourMips } from '@endfield/noclip-format/colour-layer';
+ import { decodeFoliageBlock } from '@endfield/noclip-format/foliage';
+@@ -23,6 +24,7 @@ import {
+ 	VertexAttribute,
+ } from '@endfield/noclip-format/geometry';
+ import { decodeInstanceBlock } from '@endfield/noclip-format/instances';
++import { probePlanes } from '@endfield/noclip-format/probe-planes';
+ import { decodeHeightPage, decodeSplatPage, decodeSurfacePage } from '@endfield/noclip-format/terrain';
+ 
+ import { MeshoptDecoder } from 'meshoptimizer/decoder';
+@@ -211,6 +213,16 @@ const unwrapSync = (request: DecodeRequest, data: ArrayBuffer): { kind: 'ready';
+ 		case BlobCodec.Zstd: {
+ 			return { kind: 'ready', unwrapped: { raw: decompressZstd(stored, request.rawLength), owned: true } };
+ 		}
++		case BlobCodec.Bc7Planes: {
++			return { kind: 'ready', unwrapped: { raw: decodeBc7(stored, request.rawLength, decompressZstd), owned: true } };
++		}
++		case BlobCodec.ProbePlanes: {
++			if (request.kind !== 'irradiance' || stored.length < 2 || request.rawLength > 4 * 2 ** 20) {
++				throw new Error('invalid lighting cell');
++			}
++			const planes = decompressZstd(stored.subarray(1), request.rawLength);
++			return { kind: 'ready', unwrapped: { raw: probePlanes(planes, stored[0], true), owned: true } };
++		}
+ 		case BlobCodec.Avif: {
+ 			// copy out synchronously before awaiting async createImageBitmap so later buffer releases cannot detach it
+ 			return { kind: 'avif', stored: stored.slice() };

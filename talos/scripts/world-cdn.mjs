@@ -24,6 +24,7 @@ import {
     regionFolder,
 } from '../src/services/noclip/regionDelivery.ts';
 import { selectScene } from './world-scene.mjs';
+import { packIndex } from '../apps/world/src/services/edition.ts';
 
 const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
 const load = createRequire(new URL('package.json', packer));
@@ -193,6 +194,25 @@ export async function localFile(root, file) {
     return path;
 }
 
+// Resolve the existing ancestor before creating directories. The two arguments
+// may reach the same tree through different symlinks (e.g. /var on macOS).
+async function stagingPath(root, destination) {
+    const output = resolve(destination);
+    let ancestor = output;
+    for (;;) {
+        try {
+            const path = join(await realpath(ancestor), relative(ancestor, output));
+            if (path === root || path.startsWith(root + sep))
+                throw new Error('Use a fresh destination outside the source release');
+            return path;
+        } catch (error) {
+            const parent = dirname(ancestor);
+            if (error.code !== 'ENOENT' || parent === ancestor) throw error;
+            ancestor = parent;
+        }
+    }
+}
+
 export async function buildDelivery(
     input,
     destination,
@@ -222,9 +242,7 @@ export async function buildDelivery(
     if (mode === 'range') rangeParts(1, target);
     else partition(1, [], target);
     const root = await realpath(input);
-    const output = resolve(destination);
-    if (output === root || output.startsWith(root + sep))
-        throw new Error('Use a fresh destination outside the source release');
+    const output = await stagingPath(root, destination);
     const { run: check } = await importer('oem-check');
     const original = await readFile(await localFile(root, 'index.json'));
     const source = JSON.parse(original);
@@ -275,6 +293,90 @@ export async function buildDelivery(
         return await writeDelivery(web, output, packed, new Map(), options);
     } finally {
         await rm(staging, { recursive: true, force: true });
+    }
+}
+
+// Rebuild an immutable named edition without re-extracting game data. Only
+// verified, materialized web archives are valid sources. Reassemble split
+// archives in private staging, keeping the original publication read-only.
+export async function repackDelivery(input, destination, mount, cache) {
+    const root = await realpath(input);
+    const receipt = JSON.parse(await readFile(join(root, 'receipt.json'), 'utf8'));
+    regionCatalog(mount);
+    if (mount === receipt.mount || mount.split('/')[0] !== receipt.mount?.split('/')[0])
+        throw new Error('Use a fresh edition of the same region');
+    const output = await stagingPath(root, destination);
+    const file = regionCatalog(receipt.mount);
+    const verified = await verifyDelivery('/' + file, root);
+    if (!verified.materialized || verified.mode !== 'range')
+        throw new Error('Repacking requires materialized range data');
+    const from = join(root, 'public', receipt.mount);
+    const original = await readFile(join(root, 'public', file));
+    const { delivery, ...catalog } = JSON.parse(brotliDecompressSync(original));
+    const multiple = Object.keys(catalog.packages).length > 1;
+    const { run: check } = await importer('oem-check');
+    const { packWeb } = await importer('oem-web');
+    await mkdir(dirname(output), { recursive: true });
+    await mkdir(output);
+    const scratch = await mkdtemp(join(output, '.repack-'));
+    try {
+        const source = join(scratch, catalog.release);
+        if (!/^[0-9a-f]{16}$/.test(catalog.release) || catalog.release !== verified.release)
+            throw new Error('Invalid input release');
+        await mkdir(source);
+        await writeFile(join(source, 'index.json'), json(catalog), { flag: 'wx' });
+        for (const [key, digest] of Object.entries(delivery.files)) {
+            const encoded = await readFile(await localFile(from, regionMetadata(key, multiple)));
+            if (sha(encoded) !== digest) throw new Error('Changed input: ' + key);
+            const path = join(source, key);
+            await mkdir(dirname(path), { recursive: true });
+            await writeFile(path, brotliDecompressSync(encoded), { flag: 'wx' });
+            if (key.endsWith('.czar')) await writeFile(path + '.br', encoded, { flag: 'wx' });
+        }
+        const restored = new Map();
+        for (const [pack, digest] of Object.entries(delivery.layouts)) {
+            const encoded = await readFile(await localFile(from, regionLayout(pack, multiple)));
+            if (sha(encoded) !== digest) throw new Error('Changed layout: ' + pack);
+            for (const [key, row] of Object.entries(JSON.parse(brotliDecompressSync(encoded)))) {
+                if (!/^packages\/(?:shared|\w+\/(?:shards|assets|irradiance))\/[\w.-]+\.czar$/.test(key))
+                    throw new Error('Unexpected archive path: ' + key);
+                if (restored.has(key)) {
+                    if (restored.get(key) !== row.digest) throw new Error('Inconsistent shared archive: ' + key);
+                    continue;
+                }
+                const path = join(source, key);
+                await mkdir(dirname(path), { recursive: true });
+                const folder = regionFolder(row.folder);
+                const handle = await open(path, 'wx');
+                const hasher = createHash('sha256');
+                try {
+                    for (const [i, length] of row.lengths.entries()) {
+                        const part = await localFile(from, folder + '/' + i + '.bin');
+                        let bytes = 0;
+                        for await (const chunk of createReadStream(part, { highWaterMark: MiB })) {
+                            hasher.update(chunk);
+                            bytes += chunk.length;
+                            await handle.writeFile(chunk);
+                        }
+                        if (bytes !== length) throw new Error('Changed shard: ' + part);
+                    }
+                } finally {
+                    await handle.close();
+                }
+                if (hasher.digest('hex') !== row.digest) throw new Error('Changed archive: ' + key);
+                restored.set(key, row.digest);
+            }
+        }
+        await check([source]);
+        const read = async (key) => JSON.parse(await readFile(await localFile(source, key), 'utf8'));
+        const { destination: web } = await packWeb(source, scratch, catalog, read, false, false, { cache });
+        await check([web]);
+        const next = JSON.parse(await readFile(join(web, 'index.json'), 'utf8'));
+        return await writeDelivery(web, output, next, new Map(), {
+            mount, mode: 'range', target: defaultRange, write: true, sourceCatalog: sha(original),
+        });
+    } finally {
+        await rm(scratch, { recursive: true, force: true });
     }
 }
 
@@ -653,8 +755,8 @@ export async function verifyDelivery(url, directory) {
     };
 }
 
-// Keep each regional mount immutable. Only the secondary point IDs are needed
-// in Pages to choose a catalog before making any scene requests.
+// A named mount has a pinned catalog digest. Keep the URL lookup for
+// unindexed previews and embed verified launch tables for full editions.
 export async function verifyEditions(url, primary, extra = []) {
     if (!Array.isArray(extra) || !extra.every((dir) => typeof dir === 'string' && dir))
         throw new Error('WORLD_ADDITIONAL_DELIVERIES must be a JSON array of delivery directories');
@@ -691,7 +793,8 @@ export async function verifyEditions(url, primary, extra = []) {
                 throw new Error('Ambiguous regional point: ' + id);
             points.add(id);
         }
-        editions.push({ catalog, subregions, points: first ? [] : ids });
+        const index = packIndex(data);
+        editions.push({ catalog, subregions, points: index || first ? [] : ids, index });
         if (!first) additional.push(verified);
     }
     return { delivery: { ...delivery, additional }, editions };
@@ -709,6 +812,8 @@ if (
             scene: { type: 'string' },
             mount: { type: 'string' },
             'flatten-layers': { type: 'boolean' },
+            repack: { type: 'boolean' },
+            'block-cache': { type: 'string' },
             'compact-materials': { type: 'boolean' },
             materialize: { type: 'boolean' },
             'target-kib': { type: 'string' },
@@ -716,24 +821,25 @@ if (
     });
     if (positionals.length !== 1 || !values.out)
         throw new Error(
-            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME[,NAME...]] [--mount REGION/v1] [--materialize] [--flatten-layers] [--compact-materials] [--mode parts|range] [--target-kib N]',
+            'world-cdn.mjs <release> --out <fresh directory> [--scene NAME[,NAME...]] [--mount REGION/v1] [--materialize] [--flatten-layers] [--compact-materials] [--mode parts|range] [--target-kib N] or --repack --mount REGION/v2 [--block-cache DIR]',
         );
-    console.log(
-        JSON.stringify(
-            await buildDelivery(positionals[0], values.out, {
-                mode: values.mode,
-                scene: values.scene,
-                mount: values.mount,
-                flattenLayers: values['flatten-layers'],
-                compactMaterials: values['compact-materials'],
-                write: values.materialize,
-                target:
-                    values['target-kib'] === undefined
-                        ? undefined
-                        : Number(values['target-kib']) * 1024,
-            }),
-            null,
-            2,
-        ),
-    );
+    if (values.repack && (values.scene || values.mode || values['flatten-layers'] ||
+        values['compact-materials'] || values['target-kib'] || !values.mount))
+        throw new Error('Repack a complete edition into a new --mount');
+    if (values['block-cache'] && !values.repack) throw new Error('--block-cache needs --repack');
+    const receipt = values.repack
+        ? await repackDelivery(positionals[0], values.out, values.mount, values['block-cache'])
+        : await buildDelivery(positionals[0], values.out, {
+              mode: values.mode,
+              scene: values.scene,
+              mount: values.mount,
+              flattenLayers: values['flatten-layers'],
+              compactMaterials: values['compact-materials'],
+              write: values.materialize,
+              target:
+                  values['target-kib'] === undefined
+                      ? undefined
+                      : Number(values['target-kib']) * 1024,
+          });
+    console.log(JSON.stringify(receipt, null, 2));
 }

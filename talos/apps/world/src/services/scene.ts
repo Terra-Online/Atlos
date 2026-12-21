@@ -1,4 +1,5 @@
 import { createDelivery } from './delivery';
+import { unpackIndex, type PackedIndex } from './edition';
 import { loadMetadata, transport } from './transport';
 import {
     isNavigation,
@@ -65,14 +66,19 @@ interface Edition {
     catalog: string;
     subregions: string[];
     points: string[];
+    index?: PackedIndex;
 }
 
 export function createScenes(launch: Launch, editions: Edition[] = []) {
     const subregions = new Map<string, string>();
     const points = new Map<string, string>();
+    const bundled = new Map<string, Catalog>();
     for (const edition of editions) {
         for (const region of edition.subregions) subregions.set(region, edition.catalog);
-        for (const id of edition.points) points.set(id, edition.catalog);
+        const catalog = edition.index && unpackIndex(edition.index);
+        if (catalog) bundled.set(edition.catalog, catalog);
+        for (const id of catalog ? Object.keys(catalog.pointIndex) : edition.points)
+            points.set(id, edition.catalog);
     }
     const initial: SceneRequest = launch.point
         ? { point: launch.point }
@@ -98,7 +104,7 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
     };
 
     const getCatalog = async (signal: AbortSignal) => {
-        const value = await read(new URL(active), signal);
+        const value = bundled.get(active) ?? await read(new URL(active), signal);
         if (!isCatalog(value)) throw new Error('OEM release mismatch');
         signal.throwIfAborted();
         delivery = createDelivery(value, active, signal);

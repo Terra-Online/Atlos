@@ -8,16 +8,36 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { selectScene } from './world-scene.mjs';
+import { packIndex, unpackIndex } from '../apps/world/src/services/edition.ts';
 import {
     buildDelivery,
     materialize,
     partition,
     rangeParts,
+    repackDelivery,
     verifyDelivery,
     verifyEditions,
 } from './world-cdn.mjs';
 
 const MiB = 1024 ** 2;
+test('bundled launch tables preserve large IDs, mixed scenes and delivery digests', () => {
+    const catalog = {
+        packages: { a: {}, b: {} },
+        pointIndex: { 68000000003: 'shared', 0: 'shared', 1: 'shared', 4: 'other', 68000000001: 'shared' },
+        pointScenes: { 68000000003: 'a', 0: 'a', 1: 'b', 4: 'a', 68000000001: 'a' },
+        delivery: { layouts: { a: 'digest' } },
+    };
+    const encoded = JSON.stringify(packIndex(catalog));
+    assert.deepEqual(unpackIndex(JSON.parse(encoded)), catalog);
+    for (const [pointIndex, pointScenes] of [
+        [{ 1: 'partition' }, undefined],
+        [{ 1: 'partition' }, { 1: 'a', 2: 'a' }],
+        [{ 1: 'partition' }, { 2: 'a' }],
+        [{ '01': 'partition' }, { '01': 'a' }],
+        [{ 1: 'partition' }, { 1: 'unknown' }],
+    ]) assert.equal(packIndex({ ...catalog, pointIndex, pointScenes }), undefined);
+});
+
 test('named editions isolate a region and validate its catalog, layout and metadata', async (t) => {
     const dir = await mkdtemp(join(tmpdir(), 'world-region-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
@@ -80,6 +100,11 @@ test('named editions isolate a region and validate its catalog, layout and metad
         archives: { [digest]: { file: 'payload', ...archive } },
     });
     assert.equal((await verifyDelivery(url, dir)).release, release);
+    for (const next of [mount, 'Valley_4/v2'])
+        await assert.rejects(repackDelivery(dir, dir + '-new', next), /fresh edition/);
+    const nested = join(dir, 'nested', 'edition');
+    await assert.rejects(repackDelivery(dir, nested, 'Dijiang/v2'), /outside the source/);
+    await assert.rejects(readFile(join(dir, 'nested')), { code: 'ENOENT' });
     await assert.rejects(verifyEditions(url, dir, [dir]), /Duplicate subregion/);
     await assert.rejects(
         verifyDelivery(url.replace('/v1/', '/v2/'), dir),
@@ -118,6 +143,7 @@ test('named editions isolate a region and validate its catalog, layout and metad
     assert.deepEqual(await readFile(part), bytes.subarray(2));
     await writeFile(part, 'oops');
     await assert.rejects(verifyDelivery(url, dir), /Invalid regional archive/);
+    await assert.rejects(repackDelivery(dir, dir + '-new', 'Dijiang/v2'), /Invalid regional archive/);
     await rm(part);
     await assert.rejects(verifyDelivery(url, dir), { code: 'ENOENT' });
 });

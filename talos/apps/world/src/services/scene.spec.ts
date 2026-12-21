@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { packIndex } from './edition';
 import { createScenes } from './scene';
 
 const launch = {
@@ -8,8 +9,8 @@ const launch = {
     subregion: 'VL_1',
 };
 const catalog = {
-    format: 'oem-noclip',
-    version: 1,
+    format: 'oem-noclip' as const,
+    version: 1 as const,
     release: 'test',
     source: { buildGuid: 'build', contentHash: 'content' },
     packages: {
@@ -44,6 +45,26 @@ const companion = {
 afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+});
+
+it('starts a mixed partition from its bundled edition without fetching an index', async () => {
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', (input: string) => {
+        seen.push(input);
+        if (input.endsWith('points.json')) return Response.json(companion);
+        return new Response('core');
+    });
+    const scenes = createScenes({ ...launch, point: '2' }, [{
+        catalog: launch.catalog,
+        index: packIndex(catalog),
+        points: [],
+        subregions: ['VL_1'],
+    }]);
+    const result = await scenes.start(scenes.initial).ready;
+    expect(result?.target.scene).toBe('map02');
+    expect(seen.some((url) => url.endsWith('index.json'))).toBe(false);
+    expect(seen.some((url) => url.includes('/map02/'))).toBe(true);
+    expect(seen.some((url) => url.includes('/map01/'))).toBe(false);
 });
 
 it('shares retries after a disconnected catalog request without restarting the scene', async () => {

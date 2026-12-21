@@ -277,8 +277,29 @@ eligible. Retained levels keep their encoding and blob IDs. The viewer
 can still request every mip of a referenced material. Recheck the reference
 sources before enabling this optimization on a new package format.
 
+For an existing materialized, flattened Range edition, the packer can instead
+read the private receipt and its complete public tree. Choose a fresh destination
+and a new edition of the same region. For example, given the original Valley IV
+v3 staging directory, run this from `talos/` with the pinned packer installed.
+
+```sh
+node scripts/world-cdn.mjs "$LOCAL/valley-v3" --repack --mount Valley_4/v4 --out "$LOCAL/valley-v4"
+```
+
+The repack validates the source, reconstructs the web release in scratch
+storage and emits materialized 192 MiB shards. It groups small mip levels and
+geometry by their use at baked points and nearby views. Those samples determine
+ordering only. Packages keep the same point coverage and can still load views
+outside the samples. The viewer decodes the new BC7 and probe layouts back to
+the original bytes. The packer accepts a smaller member only after verifying
+its reconstruction, including trials read from an optional private
+`--block-cache DIR` keyed by the SHA-256 of the encoded input. Legacy map01
+and base01_lv001 packages can lose unreferenced detail above 128 pixels.
+The earlier reference checks also protect texture pieces in baked focus lists.
+Repacking cannot recover levels already absent in the input.
+
 Only the materialized objects survive this step. The intermediate web release
-is temporary, so rebuild from the original preview to change the shard size.
+is temporary. Use the original preview to change source texture policy.
 Compare the resulting receipt's total bytes separately from cold transfer,
 GPU texture residency and frame timing on the same route.
 
@@ -293,7 +314,12 @@ requests and delay startup.
 For staging, use a new output directory with `--materialize` and allow space
 for the payload reported by the plan. Wait for the completed receipt. Only
 `public/` contains public objects. Keep the plan and receipt private.
-The original release stays intact. Serve metadata with its recorded content
+The original release stays intact. For multi-region builds, the verified
+catalogs are bundled into World with delta-coded point IDs, grouped by
+partition and scene. This removes a launch round trip. An edition without a
+complete numeric point-to-scene mapping uses its original catalog URL.
+Keep publishing each catalog for other consumers and rollback.
+Serve metadata with its recorded content
 type and Brotli encoding, binary shards with identity encoding, and both with
 their exact lengths. Apply the plan's immutable cache policy only to successful
 responses. Allow GET, HEAD and Range preflight from the intended origins.
