@@ -504,7 +504,11 @@ the Hub and Origin Lodespring can use a second motion budget of 2.7 and
 3.1 megapixels respectively, subject to the minimum render scale.
 The canvas and temporal history stay at output resolution.
 
-Wuling uses the same slow-frame detector. After sustained overruns the
+Wuling uses the same slow-frame detector. In a loaded outdoor view, at
+least four active frame intervals averaging 32 ms or more (each capped
+at 60 ms) can skip the intermediate allocation. This avoids creating
+two complete sets of targets within the first second of a slow flight.
+Guarded rendering keeps the ordinary timing. After sustained overruns the
 motion budgets are 1.72 megapixels in Qingbo Stockade, 2.12 in levels
 1, 2, 4 and 11, 2.5 in levels 7 and 10, 2.9 in levels
 5 and 8, 3.3 in levels 6 and 9 and 3.1 in the three independent scenes.
