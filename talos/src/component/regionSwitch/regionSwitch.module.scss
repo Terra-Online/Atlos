@@ -45,7 +45,7 @@ $mobile-indicator-height: 0.48rem;
         position: absolute;
         inset: 0;
         background-color: var(--regswitch-bg);
-        backdrop-filter: blur(8px);
+        backdrop-filter: var(--regswitch-backdrop-filter, blur(8px));
         border-radius: 3px;
         z-index: 0;
         pointer-events: none;
