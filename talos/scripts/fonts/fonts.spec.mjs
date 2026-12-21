@@ -230,6 +230,30 @@ async function fontSyncFixture(t) {
     return { dir, directory, options, write, buildFixture };
 }
 
+test('World isolates its shell and localized region names from the shared font cache', async (t) => {
+    const { options, directory, write, buildFixture } = await fontSyncFixture(t);
+    await write('src/locale/data/ui/zh-HK.json', JSON.stringify({
+        world: { camera: '鏡頭' }, language: { title: '語言' }, sidebar: '倉庫',
+    }));
+    await write('src/locale/data/region/zh-TW.json', JSON.stringify({
+        r: { main: '帝江', sub: { zone: { name: '舊水壩', short: '壩', description: '註解' } } },
+    }));
+    const shared = await syncFonts({ ...options, runGenerate: buildFixture });
+    const standalone = () => syncFonts({
+        ...options, world: true,
+        runGenerate: async (args) => {
+            for (const char of '鏡頭語言帝江舊水壩-°') assert.ok(args.tiers.base.HK.includes(char));
+            assert.doesNotMatch(args.tiers.base.HK, /[倉庫註解]/);
+            await buildFixture(args);
+        },
+    });
+    assert.notEqual((await standalone()).directory, directory);
+    assert.equal((await standalone()).regenerated, false);
+    const after = await syncFonts({ ...options, runGenerate: buildFixture });
+    assert.equal(after.regenerated, false);
+    assert.deepEqual(shared.index, after.index);
+});
+
 test('syncFonts skips warm generation, invalidates changed inputs, and heals missing or corrupt shards', async (t) => {
     const { options, directory, write, buildFixture } = await fontSyncFixture(t);
     let shard;

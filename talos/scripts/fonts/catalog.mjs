@@ -11,6 +11,7 @@ import {
     regions,
     tierCharacters,
     uiCharacters,
+    worldCharacters,
 } from './catalog-data.mjs';
 import { partsForText } from './requirements.mjs';
 
@@ -116,10 +117,11 @@ export async function syncFonts({
     toolchain,
     lockTimeoutMs = 120_000,
     verifyOnBuild = false,
+    world = false,
 } = {}) {
     projectRoot = path.resolve(projectRoot);
     const { checkFonts, readFonts } = await import('./vite-plugin.mjs');
-    const directory = path.join(projectRoot, '.cache/font-shards/v1');
+    const directory = path.join(projectRoot, world ? '.cache/world-fonts/v1' : '.cache/font-shards/v1');
     const marker = path.join(directory, '.tiers.json');
     const indexFile = path.join(directory, 'index.json');
     const originalsDir = path.join(projectRoot, 'src/assets/fonts_original');
@@ -133,7 +135,9 @@ export async function syncFonts({
             : path.join(root, 'scripts/fonts/generate.py');
 
     const [tiers, layoutHash, generatorHash, originals] = await Promise.all([
-        tierCharacters(projectRoot),
+        world
+            ? worldCharacters(projectRoot).then((base) => ({ base, labels: {}, reading: {} }))
+            : tierCharacters(projectRoot),
         sha256File(layoutPath),
         sha256File(generatorPath),
         optional(fs.stat(originalsDir)),
@@ -157,7 +161,7 @@ export async function syncFonts({
         });
 
     const verify = async (checkBytes = true) => {
-        const checked = await (checkBytes ? checkFonts(projectRoot) : readFonts(projectRoot));
+        const checked = await (checkBytes ? checkFonts : readFonts)(projectRoot, directory);
         if (!checkBytes)
             await Promise.all([...checked.files].map((file) => fs.access(path.join(directory, file))));
         checkBaseCoverage(checked.manifests, tiers.base);
@@ -205,7 +209,7 @@ export async function syncFonts({
                     '--output', directory,
                     '--tiers', inputFile,
                     '--index-out', generatedIndexFile,
-                    ...(hasSeed ? ['--seed', seed] : []),
+                    ...(world ? ['--limit', '1'] : hasSeed ? ['--seed', seed] : []),
                 ],
                 { cwd: projectRoot },
             );

@@ -74,8 +74,7 @@ export const regionFontStyles = (app = 'main') => ({
     },
 });
 
-export const readFonts = async (project = root) => {
-    const directory = path.join(project, '.cache/font-shards/v1');
+export const readFonts = async (project = root, directory = path.join(project, '.cache/font-shards/v1')) => {
     const index = JSON.parse(
         await fs
             .readFile(path.join(directory, 'index.json'), 'utf8')
@@ -121,8 +120,8 @@ export const readFonts = async (project = root) => {
     }
     return { directory, index, files, manifests };
 };
-export const checkFonts = async (project = root) => {
-    const fonts = await readFonts(project);
+export const checkFonts = async (project = root, directory) => {
+    const fonts = await readFonts(project, directory);
     const files = [...fonts.files];
     for (let index = 0; index < files.length; index += 64) {
         await Promise.all(
@@ -182,6 +181,20 @@ export function worldFonts(fonts, { base, labels }) {
         manifests[region] = manifest;
     }
     return { directory: fonts.directory, index, files, manifests, generated };
+}
+
+// Keep World's subset in a separate cache. A shared site's base also contains
+// all editor, account and reader UI and cannot be pruned in place.
+async function standaloneFonts(fonts) {
+    const originals = await fs.stat(path.join(root, 'src/assets/fonts_original'))
+        .catch((error) => {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+        });
+    if (!originals?.isDirectory()) return worldFonts(fonts, await tierCharacters());
+    // catalog.mjs also loads the validators here from its CLI entry point.
+    const { syncFonts } = await import('./catalog.mjs');
+    return syncFonts({ world: true });
 }
 
 const initialFontPreloadTags = (fonts, metadata) => {
@@ -291,7 +304,7 @@ export const fontShardsPlugin = (app = 'main') => {
                 // The map CDN has full manifests only. Ship the smaller
                 // manifests next to World, at either / or /world/.
                 base = config.base ?? './';
-                if (fonts) fonts = worldFonts(fonts, await tierCharacters());
+                if (fonts) fonts = await standaloneFonts(fonts);
             } else {
                 base = (
                     await resourceConfig(

@@ -1,6 +1,6 @@
 # Stable font shards
 
-The map, Intel, User Hub, and World use shared CJK font shards at immutable resource URLs:
+The map, Intel and User Hub use shared CJK font shards at immutable resource URLs:
 `<assetsHost>/assets/fonts/shards/v1/<content-hashed file>`. App builds contain
 a copy of these resources; the task runner also composes them into the
 artifact's shared root. App-only publication requires a full published baseline
@@ -23,11 +23,18 @@ the last verified snapshot.
 With existing artifacts and no originals, it still verifies the file hashes
 and UI coverage. Source-only CI builds omit private fonts and use fallbacks.
 
-The current catalogs determine the four tiers in each region.
+World serves content-hashed fonts from its own origin. With the originals
+present, its build uses a separate `.cache/world-fonts/v1/` index and a single
+base shard per face. It includes the viewer controls, language picker, shared
+UI and the localized region names and abbreviations. Without originals, a
+verified shared cache can supply the broader UI and label shards. The same
+locking, invalidation and file verification apply to both caches.
+
+The shared catalogs determine the four tiers in each region.
 
 1. `base` is one shard per face containing printable ASCII and the ICU literal
-   UI characters from the main, Intel, and User Hub catalogs. World uses the
-   main UI catalog. All in-cmap UI glyphs must be in this shard. ICU argument
+   UI characters from the main, Intel, and User Hub catalogs. All in-cmap UI
+   glyphs must be in this shard. ICU argument
    names and selectors are excluded.
 2. `labels` contains the remaining NFC-normalized game and region names from
    the main and Intel catalogs.
