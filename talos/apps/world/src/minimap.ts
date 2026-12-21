@@ -32,6 +32,8 @@ import {
     targetEdge,
 } from '@/services/noclip/view';
 
+const IMAGE_RETRY_MS = 800;
+
 export type Sample = CameraSample & { tracking: boolean; target: Point | null };
 export function createMinimap(element: HTMLElement) {
     const map = prepareContinuousMap(
@@ -77,8 +79,22 @@ export function createMinimap(element: HTMLElement) {
         if (!visible && map.hasLayer(routeLine)) routeLine.remove();
         return visible;
     };
-    const tileLayer = (region: string, source: TileSource, suffix: string) =>
-        createMapTileLayer(region, source, suffix, 5).addTo(map);
+    const tileLayer = (region: string, source: TileSource, suffix: string) => {
+        const layer = createMapTileLayer(region, source, suffix, 5);
+        // A brief CDN disconnect otherwise leaves the transparent error tile
+        // in place until the user leaves this floor. Retry only attached tiles.
+        const retried = new WeakSet<HTMLImageElement>();
+        layer.on('tileerror', ({ tile, coords }) => {
+            if (!(tile instanceof HTMLImageElement) || retried.has(tile)) return;
+            retried.add(tile);
+            const url = layer.getTileUrl(coords);
+            window.setTimeout(() => {
+                if (tile.isConnected && tile.src === layer.options.errorTileUrl)
+                    tile.src = url;
+            }, IMAGE_RETRY_MS);
+        });
+        return layer.addTo(map);
+    };
     const zoomBands = new MinimapZoom();
     const zoomTransition = new ZoomTransition();
     const tracker = createTrackerMarker('locator', L.latLng(0, 0));
@@ -206,6 +222,7 @@ export function createMinimap(element: HTMLElement) {
                         Math.ceil(Math.max(2, window.devicePixelRatio || 1)),
                         () => paint(),
                     );
+                    painter.imageRetryDelay = IMAGE_RETRY_MS;
                     const paint = () => {
                         const sprite = painter.sprite(icon.art, motion, 0);
                         sprite.canvas.style.cssText = `position:absolute;left:${sprite.x}px;top:${sprite.y}px;width:${sprite.width}px;height:${sprite.height}px;`;

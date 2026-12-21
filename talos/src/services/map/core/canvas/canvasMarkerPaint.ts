@@ -41,6 +41,8 @@ export class MarkerPainter {
   private disposed = false;
   hoverDecoration = '';
   selectedDecoration = '';
+  /** One delayed retry for standalone 2D artwork. Zero keeps the map's normal loading policy. */
+  imageRetryDelay = 0;
   font = '700 10.5px sans-serif';
   countFont = '700 11.5px sans-serif';
   fontVersion = 0;
@@ -87,7 +89,16 @@ export class MarkerPainter {
         this.invalidate(url);
       };
       image.onerror = () => {
-        if (this.disposed || this.assets.get(url) !== asset || !this.require2D) return;
+        if (this.disposed || this.assets.get(url) !== asset) return;
+        if (!this.require2D) {
+          if (this.imageRetryDelay > 0) {
+            image.onerror = null;
+            setTimeout(() => {
+              if (!this.disposed && this.assets.get(url)?.image === image) image.src = url;
+            }, this.imageRetryDelay);
+          }
+          return;
+        }
         // Preserve existing URL support when a host image does not grant CORS texture access.
         const fallback = new Image(); fallback.decoding = 'async'; fallback.fetchPriority = image.fetchPriority; asset!.image = fallback;
         load(fallback, () => {

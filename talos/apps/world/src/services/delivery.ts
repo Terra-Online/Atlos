@@ -6,7 +6,7 @@ import {
     type ByteRange,
     type PackageSource,
 } from '@endfield/noclip-viewer/package-source';
-import { transport } from './transport';
+import { loadMetadata, transport } from './transport';
 import {
     regionCatalog,
     regionLayout,
@@ -337,28 +337,20 @@ export function createDelivery(
         if (!isDigest(digest)) throw new Error('Unbound CDN package layout');
         const prior = indexes.get(digest);
         if (prior) return prior;
-        const index = transport
-            .fetch(
-                'scene',
-                new URL(
-                    named ? regionLayout(pack.path, packages.length > 1) : digest + '.bin',
-                    root,
-                ),
-                {
-                    signal,
-                    credentials: 'omit',
-                    redirect: 'error',
-                },
-            )
-            .then(async (response) => {
-                if (response.status !== 200)
-                    throw new Error('CDN layout: HTTP ' + response.status);
-                return layout(
-                    await response.json(),
-                    (useRanges ? 256 : 4) * 2 ** 20,
-                    named,
-                );
+        const address = new URL(
+            named ? regionLayout(pack.path, packages.length > 1) : digest + '.bin',
+            root,
+        );
+        const index = loadMetadata(signal, async () => {
+            const response = await transport.fetch('scene', address, {
+                signal,
+                credentials: 'omit',
+                redirect: 'error',
             });
+            if (response.status !== 200)
+                throw new Error('CDN layout: HTTP ' + response.status);
+            return response.json();
+        }).then((data) => layout(data, (useRanges ? 256 : 4) * 2 ** 20, named));
         indexes.set(digest, index);
         // A superseded selection may never reach its first archive read.
         // Failed work is not sticky when the user opens the same scene again.

@@ -1,5 +1,5 @@
 import { createDelivery } from './delivery';
-import { transport } from './transport';
+import { loadMetadata, transport } from './transport';
 import {
     isNavigation,
     matchesNavigation,
@@ -26,10 +26,12 @@ export type SceneRequest =
     | { region: string; subregion: string }
     | { stream: Destination };
 
-async function read(url: URL, signal: AbortSignal): Promise<unknown> {
-    const response = await transport.fetch('scene', url, { signal });
-    if (!response.ok) throw new Error(`Scene data: HTTP ${response.status}`);
-    return response.json();
+function read(url: URL, signal: AbortSignal): Promise<unknown> {
+    return loadMetadata(signal, async () => {
+        const response = await transport.fetch('scene', url, { signal });
+        if (!response.ok) throw new Error(`Scene data: HTTP ${response.status}`);
+        return response.json();
+    });
 }
 
 // The URL, the opener and StrictMode can all ask for the same bytes. A newer

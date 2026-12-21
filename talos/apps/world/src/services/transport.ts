@@ -1,3 +1,5 @@
+import { retryLoad } from '@/lib/async/retryLoad';
+
 export type Channel = 'scene' | 'routing';
 export interface Transfer {
     id: number;
@@ -183,3 +185,17 @@ export function createTransport(
 }
 
 export const transport = createTransport(undefined, false);
+
+// A dropped connection can take out the entire first view before any range
+// requests exist. Only retry these small, idempotent reads. The streaming
+// queue already retries its own ranges and must not multiply those attempts.
+export function loadMetadata(signal: AbortSignal, read: () => Promise<unknown>) {
+    let retries = 0;
+    return retryLoad(read, {
+        signal,
+        onRetry(error) {
+            if (!(error instanceof TypeError) || retries >= 2) throw error;
+            retries++;
+        },
+    });
+}

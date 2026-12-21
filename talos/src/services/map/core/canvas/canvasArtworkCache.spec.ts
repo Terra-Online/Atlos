@@ -5,6 +5,30 @@ const art = (i: number) => ({ image: '', subImage: '', noFrame: false, tier: `L$
 const pose = () => { const pool = new MarkerMotionPool(); return pool.transition(pool.initial, 0, 0, false, false); };
 
 describe('Shared immutable artwork', () => {
+  it('retries standalone images once and drops retired targets before retrying', () => {
+    vi.useFakeTimers();
+    const NativeImage = Image, images: HTMLImageElement[] = [];
+    vi.stubGlobal('Image', class extends NativeImage {
+      constructor() { super(); images.push(this); }
+    });
+    const painter = new MarkerPainter(2, () => {});
+    try {
+      painter.imageRetryDelay = 100;
+      painter.preload('/target.webp');
+      const request = vi.spyOn(images[0], 'src', 'set');
+      images[0].dispatchEvent(new Event('error'));
+      vi.advanceTimersByTime(100);
+      images[0].dispatchEvent(new Event('error'));
+      vi.advanceTimersByTime(200);
+      expect(request).toHaveBeenCalledExactlyOnceWith('/target.webp');
+      painter.preload('/retired.webp');
+      const retired = vi.spyOn(images[1], 'src', 'set');
+      images[1].dispatchEvent(new Event('error'));
+      painter.retainAssets(new Set());
+      vi.advanceTimersByTime(200);
+      expect(retired).not.toHaveBeenCalled();
+    } finally { painter.dispose(); vi.useRealTimers(); vi.unstubAllGlobals(); }
+  });
   it('promotes buffered art entering view without restarting its request or decode', async () => {
     const NativeImage = Image, images: HTMLImageElement[] = [];
     let deliver: () => void = () => {};

@@ -41,7 +41,63 @@ const companion = {
     })),
 };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+});
+
+it('shares retries after a disconnected catalog request without restarting the scene', async () => {
+    vi.useFakeTimers();
+    let tries = 0;
+    let cores = 0;
+    vi.stubGlobal('fetch', (input: string) => {
+        if (input.endsWith('index.json')) {
+            if (++tries <= 2) return Promise.reject(new TypeError('Failed to fetch'));
+            return Promise.resolve(Response.json(catalog));
+        }
+        if (input.endsWith('points.json')) return Promise.resolve(Response.json(companion));
+        cores++;
+        return Promise.resolve(new Response('data'));
+    });
+    const scenes = createScenes(launch);
+    const early = scenes.start(scenes.initial);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tries).toBe(1);
+    const viewer = scenes.start(scenes.initial);
+    await vi.runAllTimersAsync();
+    expect(await early.ready).toBeNull();
+    expect((await viewer.ready)?.target.id).toBe('1');
+    expect(tries).toBe(3);
+    expect(cores).toBe(1);
+});
+
+it('bounds connection retries and stops them when the scene is abandoned', async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    vi.stubGlobal('fetch', fetch);
+    const scenes = createScenes(launch);
+    const failed = expect(scenes.start(scenes.initial).ready).rejects.toThrow('Failed to fetch');
+    await vi.advanceTimersByTimeAsync(5000);
+    await failed;
+    expect(fetch).toHaveBeenCalledTimes(3);
+
+    fetch.mockClear();
+    const cancelled = expect(scenes.start(scenes.initial).ready)
+        .rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(0);
+    scenes.stop();
+    await vi.advanceTimersByTimeAsync(5000);
+    await cancelled;
+    expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('reports an HTTP refusal without replaying the catalog request', async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 403 }));
+    vi.stubGlobal('fetch', fetch);
+    const scenes = createScenes(launch);
+    await expect(scenes.start(scenes.initial).ready).rejects.toThrow('403');
+    expect(fetch).toHaveBeenCalledOnce();
+});
 
 it('opens the only shipped region from home without redirecting unknown deep links', async () => {
     const hallId = '9800000002';
