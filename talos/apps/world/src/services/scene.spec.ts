@@ -67,6 +67,34 @@ it('starts a mixed partition from its bundled edition without fetching an index'
     expect(seen.some((url) => url.includes('/map01/'))).toBe(false);
 });
 
+it.each([false, true])('preloads a shared region only for a unique scene (mixed %s)', async (mixed) => {
+    const pending = Promise.withResolvers<Response>();
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', (input: string) => {
+        seen.push(input);
+        if (input.endsWith('points.json')) return pending.promise;
+        return new Response('core');
+    });
+    const scenes = createScenes({ ...launch, point: '' }, [{
+        catalog: launch.catalog,
+        index: packIndex({
+            ...catalog,
+            pointScenes: { ...catalog.pointScenes, '2': mixed ? 'map02' : 'map01' },
+        }),
+        points: [],
+        subregions: ['VL_1'],
+    }]);
+    const chosen = scenes.start(scenes.initial);
+    await vi.waitFor(() => expect(seen.some((url) => url.endsWith('points.json'))).toBe(true));
+    expect(seen.filter((url) => url.includes('/map01/'))).toHaveLength(mixed ? 0 : 1);
+    pending.resolve(Response.json(mixed ? companion : {
+        ...companion, points: [companion.points[0]],
+    }));
+    expect((await chosen.ready)?.target.scene).toBe('map01');
+    expect(seen.filter((url) => url.includes('/map01/'))).toHaveLength(1);
+    expect(seen.some((url) => url.includes('/map02/'))).toBe(false);
+});
+
 it('shares retries after a disconnected catalog request without restarting the scene', async () => {
     vi.useFakeTimers();
     let tries = 0;

@@ -320,10 +320,10 @@ export function createDelivery(
     const openingRequests = named ? (coarse ? 48 : 96) : undefined;
     const rangeWindow = named
         ? {
-              foreground: (coarse ? 6 : 8) * MiB,
+              foreground: (coarse ? 8 : 12) * MiB,
               detail: (coarse ? 12 : 20) * MiB,
               burst: (coarse ? 20 : 48) * MiB,
-              batch: MiB / 2,
+              batch: coarse ? MiB / 2 : MiB,
               focusMs: coarse ? 100 : 60,
               foregroundMs: coarse ? 1200 : 1050,
           }
@@ -407,7 +407,10 @@ export function createDelivery(
                           );
                       }
                       return response;
-                  }, undefined, limit, { resumeByETag: named })
+                  }, undefined, limit, {
+                      resumeByETag: named,
+                      parallelProbe: named,
+                  })
                 : null;
             const readRanges: PackageSource['readRanges'] = async (
                 path,

@@ -71,10 +71,17 @@ interface Edition {
 
 export function createScenes(launch: Launch, editions: Edition[] = []) {
     const subregions = new Map<string, string>();
+    const singleScene = new Map<string, string | null>();
     const points = new Map<string, string>();
     const bundled = new Map<string, Catalog>();
     for (const edition of editions) {
         for (const region of edition.subregions) subregions.set(region, edition.catalog);
+        // A shared edition contains several scenes even when the chosen
+        // subregion needs only one. Mixed partitions must wait for a target.
+        for (const [partition, scene] of edition.index?.groups ?? []) {
+            const previous = singleScene.get(partition);
+            singleScene.set(partition, previous === undefined || previous === scene ? scene : null);
+        }
         const catalog = edition.index && unpackIndex(edition.index);
         if (catalog) bundled.set(edition.catalog, catalog);
         for (const id of catalog ? Object.keys(catalog.pointIndex) : edition.points)
@@ -185,7 +192,7 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
                 ? catalog.pointScenes?.[request.point]
                 : packages.length === 1
                   ? packages[0]
-                  : undefined;
+                  : singleScene.get(partition);
         const early =
             hint && Object.hasOwn(catalog.packages, hint)
                 ? prepareCore(catalog, hint)

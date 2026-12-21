@@ -461,14 +461,20 @@ respectively. The opening scheduler uses the named edition's limit until
 the first idle frame or fast camera movement. Normal streaming allows 32
 logical reads. Fast travel targets 64 on desktop and 16 with a coarse pointer.
 Each can combine up to 32 ranges or span multiple CDN shards.
+The first four real multipart requests can overlap on a named host. Other
+batches wait for confirmation from one of them. A legacy host or a guarded
+eight-slot budget probes once. A refused probe still falls back to single
+ranges within the same body limit.
 Available HTTP streams, visible assets and the decode backlog can all keep
 measured concurrency below these ceilings.
 
 The baked focus leads for up to 60 ms on desktop and 100 ms on touch. Terrain
 heights and instance lists can overlap this phase. Foreground reads target
-8 MiB on desktop and 6 MiB on touch. With enough network delivery and idle
-decode and upload capacity, the first depth feedback can release full detail
-at 680 ms, before the usual 1050 ms desktop or 1200 ms touch timeout.
+12 MiB on desktop and 8 MiB on touch, in batches of 1 MiB and 512 KiB
+respectively. With enough throughput and idle decode and upload capacity,
+valid depth feedback can release full detail at 680 ms. Small views with
+an empty demand queue and little pending work can advance at 400 ms.
+The ordinary timeouts are 1050 ms on desktop and 1200 ms on touch.
 Unverified or stale depth uses a separate fallback.
 
 Opening refinement uses observed throughput within 20–48 MiB on desktop
@@ -533,7 +539,9 @@ pass `["/absolute/path/to/dijiang-v3", "/absolute/path/to/wuling-v2"]`.
 Each catalog lives under the same
 World prefix. Builds check the game build and reject overlapping subregions
 or point IDs. Launch tables for compatible verified editions are bundled.
-Point links select the owning catalog directly. Switching catalogs releases the
+Point links select the owning catalog directly. For a region link, the
+bundled index can start the only matching scene alongside its companion.
+Mixed partitions wait for the companion. Switching catalogs releases the
 old core and companions even when the filenames match.
 
 The Dijiang and Valley IV profiles preserve every sampled BC7 wave mip. They drop the
