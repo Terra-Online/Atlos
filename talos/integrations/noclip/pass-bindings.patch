@@ -1,0 +1,112 @@
+diff --git a/apps/noclip/viewer/src/render/meshes/material-bindings.ts b/apps/noclip/viewer/src/render/meshes/material-bindings.ts
+index 26a2781c..c28e4fbb 100644
+--- a/apps/noclip/viewer/src/render/meshes/material-bindings.ts
++++ b/apps/noclip/viewer/src/render/meshes/material-bindings.ts
+@@ -12,6 +12,7 @@ import {
+ import type { TextureBinding, TextureStore } from '../textures/texture-store.ts';
+ 
+ import { isSimpleOpaqueLit } from './draw-order.ts';
++import type { MeshPass } from './draw-ranges.ts';
+ 
+ /** the main pass's outputs that scene effects read, as `SceneTextures` holds them */
+ export interface EffectInputs {
+@@ -89,8 +90,9 @@ export class MaterialBindings {
+ 	#states: (MaterialState | undefined)[] = [];
+ 	/** scratch for the versions a material group is looked up by */
+ 	#versions: number[] = SLOTS.map(() => -1);
+-	/** effect bind groups by material id, over their slots' and volume's binding versions and the inputs' */
+-	#effectGroups = new BindGroupCache<number>();
++	// Decals and wetness can share a material while sampling different depth or
++	// G-buffer views. A single entry per material would evict its sibling every pass.
++	#effectGroups = new Map<MeshPass, BindGroupCache<number>>();
+ 	#effectParts: number[] = [...Array.from({ length: EFFECT_SLOT_COUNT }, () => -1), -1, -1];
+ 	/** stands in for the main pass's outputs while effects draw into them, as opaque layers do */
+ 	readonly mainPassStandIns: EffectInputs;
+@@ -217,11 +219,12 @@ export class MaterialBindings {
+ 	}
+ 
+ 	/**
++	 * @param pass which set of render targets the material samples
+ 	 * @param effect an effect material's slot bindings
+ 	 * @param inputs this frame's main pass outputs
+ 	 * @returns the effect material's bind group over its slots' current bindings and the outputs
+ 	 */
+-	effectGroup({ material, slots, volume }: EffectMaterial, inputs: EffectInputs): GPUBindGroup {
++	effectGroup(pass: MeshPass, { material, slots, volume }: EffectMaterial, inputs: EffectInputs): GPUBindGroup {
+ 		// the slots' versions, then the volume's and the inputs'
+ 		const parts = this.#effectParts;
+ 		for (let i = 0; i < EFFECT_SLOT_COUNT; i++) {
+@@ -229,7 +232,12 @@ export class MaterialBindings {
+ 		}
+ 		parts[EFFECT_SLOT_COUNT] = volume?.version ?? -1;
+ 		parts[EFFECT_SLOT_COUNT + 1] = inputs.version;
+-		return this.#effectGroups.get(material, parts, () =>
++		let groups = this.#effectGroups.get(pass);
++		if (!groups) {
++			groups = new BindGroupCache<number>();
++			this.#effectGroups.set(pass, groups);
++		}
++		return groups.get(material, parts, () =>
+ 			this.#device.createBindGroup({
+ 				label: `effect material ${material}`,
+ 				layout: this.#effectLayout,
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index 6bb6caff..c1809f6f 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -982,7 +982,7 @@ export class MeshRenderer {
+ 			for (let i = range.start; i < range.end; i++) {
+ 				const draw = this.#draws[i];
+ 				if (draw.effect !== null) {
+-					draw.material = this.#materials.effectGroup(draw.effect, inputs);
++					draw.material = this.#materials.effectGroup(which, draw.effect, inputs);
+ 				}
+ 			}
+ 		}
+diff --git a/apps/noclip/viewer/src/render/water/water-renderer.ts b/apps/noclip/viewer/src/render/water/water-renderer.ts
+index caefc3c1..7bdf11f5 100644
+--- a/apps/noclip/viewer/src/render/water/water-renderer.ts
++++ b/apps/noclip/viewer/src/render/water/water-renderer.ts
+@@ -189,8 +189,9 @@ export class WaterRenderer {
+ 	#sectorSlots = Array.from({ length: SECTOR_GRID * SECTOR_GRID }, () => ({ id: -1, version: -1 }));
+ 	/** copies to issue into {@link #sectorAtlas} before the water shading pass */
+ 	#pendingSectorCopies: SectorCopy[] = [];
+-	/** Depth and shading share bindings unless the foam pass supplies a texture. */
+-	#groups = new BindGroupCache<boolean>();
++	// TAA alternates its history views. Keep the foam and depth bindings
++	// for each live history without retaining old render targets after resize.
++	#groups = new WeakMap<GPUTextureView, BindGroupCache<boolean>>();
+ 
+ 	/**
+ 	 * @param root the TypeGPU root
+@@ -268,7 +269,7 @@ export class WaterRenderer {
+ 			slot.version = -1;
+ 		}
+ 		this.#pendingSectorCopies.length = 0;
+-		this.#groups.clear();
++		this.#groups = new WeakMap();
+ 		this.clear();
+ 		if (table === null || table.configs.length === 0) {
+ 			return;
+@@ -542,14 +543,19 @@ export class WaterRenderer {
+ 		const parts = [
+ 			context.version,
+ 			context.background,
+-			reflectionScene,
++			context.scene.depth,
+ 			this.#normals,
+ 			this.#flow,
+ 			this.#caustics,
+ 			foam,
+ 			sectorFlow,
+ 		];
+-		return this.#groups.get(context.foam, parts, () =>
++		let groups = this.#groups.get(reflectionScene);
++		if (!groups) {
++			groups = new BindGroupCache<boolean>();
++			this.#groups.set(reflectionScene, groups);
++		}
++		return groups.get(context.foam, parts, () =>
+ 			this.#createGroup(context, configs, foam, sectorFlow, reflectionScene),
+ 		);
+ 	}
