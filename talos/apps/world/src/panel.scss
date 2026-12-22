@@ -537,9 +537,13 @@ $section:
     .panel-body {
         overflow-y: auto;
         overscroll-behavior: contain;
-        scrollbar-width: thin;
+        scrollbar-width: none;
         padding: 6px 9px;
         gap: 4px;
+
+        &::-webkit-scrollbar {
+            display: none;
+        }
     }
 
     fieldset {
