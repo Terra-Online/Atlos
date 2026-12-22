@@ -1,0 +1,150 @@
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+index 18d490ed..bb61aaff 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-renderer.ts
+@@ -197,7 +197,7 @@ export class MeshRenderer {
+ 	 */
+ 	readonly mips: MipSteps = {
+ 		coverage: (since, now) => this.#mips.coverage(since, now),
+-		terrainVisible: (node) => this.#mips.terrainVisible(node),
++		terrainVisible: (node, confirmed) => this.#mips.terrainVisible(node, confirmed),
+ 		steps: (material, set) => {
+ 			const slot = this.#looks.slotOf(material);
+ 			return slot < 0 ? -1 : this.#mips.steps(slot, set);
+diff --git a/apps/noclip/viewer/src/render/textures/mip-feedback.ts b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
+index cbc04f31..ccd04bbd 100644
+--- a/apps/noclip/viewer/src/render/textures/mip-feedback.ts
++++ b/apps/noclip/viewer/src/render/textures/mip-feedback.ts
+@@ -97,8 +97,8 @@ export interface MipSteps {
+ 	 * @returns whether fresh feedback covers every pixel offset of the current view
+ 	 */
+ 	coverage(since: number, now: number): 'complete' | 'pending' | 'unavailable';
+-	/** Whether a recent sample hit a terrain node, or null while feedback is unavailable. */
+-	terrainVisible(node: number): boolean | null;
++	/** Recent coverage, or null without feedback. Require two successive hits for expensive first-view materials. */
++	terrainVisible(node: number, confirmed?: boolean): boolean | null;
+ 	/**
+ 	 * @param look what the implementation keeps its materials by: {@link MipFeedback} a slot of the look table,
+ 	 *   `MeshRenderer.mips` a material id
+@@ -134,6 +134,8 @@ export class MipFeedback implements MipSteps {
+ 	#older = new Uint8Array(0);
+ 	#terrain = new Uint32Array(TERRAIN_WORDS);
+ 	#previousTerrain = new Uint32Array(TERRAIN_WORDS);
++	#lastTerrain = new Uint32Array(TERRAIN_WORDS);
++	#confirmedTerrain = new Uint32Array(TERRAIN_WORDS);
+ 	#lastRead = -Infinity;
+ 	#outstandingSince: number | null = null;
+ 	#lastSweep = -Infinity;
+@@ -181,6 +183,8 @@ export class MipFeedback implements MipSteps {
+ 		this.reviewSurfaces(false);
+ 		this.#terrain.fill(0);
+ 		this.#previousTerrain.fill(0);
++		this.#lastTerrain.fill(0);
++		this.#confirmedTerrain.fill(0);
+ 		this.#lastRead = -Infinity;
+ 	}
+ 
+@@ -232,13 +236,14 @@ export class MipFeedback implements MipSteps {
+ 		return done ? 'complete' : 'pending';
+ 	}
+ 
+-	terrainVisible(node: number): boolean | null {
++	terrainVisible(node: number, confirmed = false): boolean | null {
+ 		if (performance.now() - this.#lastRead > WINDOW_MS) {
+ 			return null;
+ 		}
+ 		const bit = node & (TERRAIN_BITS - 1);
+ 		const index = bit >>> 5;
+-		return ((this.#terrain[index] | this.#previousTerrain[index]) & (1 << (bit & 31))) !== 0;
++		const seen = confirmed ? this.#confirmedTerrain[index] : this.#terrain[index] | this.#previousTerrain[index];
++		return (seen & (1 << (bit & 31))) !== 0;
+ 	}
+ 
+ 	steps(look: number, set: number): number {
+@@ -361,7 +366,10 @@ export class MipFeedback implements MipSteps {
+ 			}
+ 		}
+ 		for (let i = 0; i < TERRAIN_WORDS; i++) {
+-			this.#terrain[i] |= reports[end + i];
++			const visible = reports[end + i];
++			this.#confirmedTerrain[i] = visible & this.#lastTerrain[i];
++			this.#lastTerrain[i] = visible;
++			this.#terrain[i] |= visible;
+ 		}
+ 		this.#windowReadbacks++;
+ 		if (this.#windowReadbacks >= WINDOW_READBACKS && now - this.#windowStart >= WINDOW_MS) {
+diff --git a/apps/noclip/viewer/src/streaming/selection.test.ts b/apps/noclip/viewer/src/streaming/selection.test.ts
+index 21d536d0..b94f2fbd 100644
+--- a/apps/noclip/viewer/src/streaming/selection.test.ts
++++ b/apps/noclip/viewer/src/streaming/selection.test.ts
+@@ -57,14 +57,15 @@ it('keeps hidden terrain geometry but streams surfaces and layer inputs only for
+ 		reached: [],
+ 	};
+ 	const requests: number[] = [];
++	let splat: ContentItem | undefined;
+ 	const selector = new Selector(
+ 		tree,
+ 		{
+ 			want(blob) {
+ 				requests.push(blob);
+-				return { blob } as ContentItem;
++				return blob === 2 ? null : ({ blob } as ContentItem);
+ 			},
+-			get: () => undefined,
++			get: (blob) => (blob === 2 ? splat : undefined),
+ 			markUsed: () => false,
+ 			isReady: () => false,
+ 		},
+@@ -101,6 +102,26 @@ it('keeps hidden terrain geometry but streams surfaces and layer inputs only for
+ 	selector.run({ ...opening, terrainFeedback: { terrainVisible: (id) => id === 0 } }, options, null);
+ 	assert.deepEqual(requests, [0, 1, 2, 3]);
+ 	requests.length = 0;
++	// A gap during loading may reveal a tile briefly. Its surface is
++	// useful immediately, but wait for two hits before pinning layers.
++	const brief = { terrainVisible: (id: number, confirmed = false) => id === 0 && !confirmed };
++	selector.run({ ...opening, terrainFeedback: brief }, options, null);
++	assert.deepEqual(requests, [0, 1, 3]);
++
++	// Idle selection admits a sparsely sampled tile. Its own fetch
++	// keeps the stream busy and must not cause its cancellation.
++	requests.length = 0;
++	selector.run({ ...view, terrainFeedback: brief }, options, null);
++	assert.deepEqual(requests, [0, 1, 2, 3]);
++	splat = { blob: 2, state: 'fetching' } as ContentItem;
++	requests.length = 0;
++	selector.run({ ...view, retainForeground: true, terrainFeedback: brief }, options, null);
++	assert.deepEqual(requests, [0, 1, 2, 3]);
++	requests.length = 0;
++	selector.run({ ...view, retainForeground: true, terrainFeedback: { terrainVisible: () => false } }, options, null);
++	assert.deepEqual(requests, [0, 3]);
++	splat = undefined;
++	requests.length = 0;
+ 	selector.run(view, options, null);
+ 	assert.deepEqual(requests, [0, 1, 2, 3, 4]);
+ 
+diff --git a/apps/noclip/viewer/src/streaming/selection.ts b/apps/noclip/viewer/src/streaming/selection.ts
+index 8894b5cb..822336b6 100644
+--- a/apps/noclip/viewer/src/streaming/selection.ts
++++ b/apps/noclip/viewer/src/streaming/selection.ts
+@@ -912,12 +912,16 @@ export class Selector {
+ 			}
+ 		}
+ 		let detail: ContentItem | null = null;
+-		if (inView && options.terrainSplat && node.terrainSplat !== null && distance < DETAIL_DISTANCE) {
++		if (inView && !subdivide && options.terrainSplat && node.terrainSplat !== null && distance < DETAIL_DISTANCE) {
+ 			const blob = node.terrainSplat.blob;
+-			// A sampled tile can start the second round trip for its layer
+-			// textures while nearby meshes load. Without valid coverage,
+-			// preserve the ordinary wait for foreground occluders.
+-			if (visible === true || (!view.foregroundPending && visible !== false) || this.#stream.isReady(blob)) {
++			// A gap in an incoming building can reveal the ground for a single
++			// frame. Require two hits to start a splat page during loading.
++			// The read itself sets retainForeground. Once admitted, use normal
++			// coverage or an isolated hit can repeatedly start and cancel it.
++			const state = this.#stream.get(blob)?.state ?? 'idle';
++			const confirm = state === 'idle' && (view.foregroundPending || view.retainForeground);
++			const sampled = confirm ? view.terrainFeedback?.terrainVisible(node.index, true) : visible;
++			if (state === 'ready' || sampled === true || (!view.foregroundPending && sampled !== false)) {
+ 				detail = this.#stream.want(blob, priority);
+ 			}
+ 		}
