@@ -71,7 +71,8 @@
     "invariant-depth.patch",
     "opening-ranges.patch",
     "foreground.patch",
-    "stable-shadows.patch"
+    "stable-shadows.patch",
+    "opening-sky.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

@@ -519,6 +519,14 @@ an empty demand queue and little pending work can advance at 400 ms.
 The ordinary timeouts are 1050 ms on desktop and 1200 ms on touch.
 Unverified or stale depth uses a separate fallback.
 
+At a stationary outdoor opening, a gap behind missing geometry can
+look like sky. When at most 1% of depth cells are open, allow up to
+650 ms beyond the foreground window for that gap to close. This applies
+only to a first sky request. The viewer can present and refine the scene
+throughout. A larger opening, a moving camera or an empty queue allows
+the usual sky check immediately. Compare the occluded Hub view
+`0Y5XNfi` with the nearby outdoor view `0sbwizy`.
+
 Opening refinement uses observed throughput within 20–48 MiB on desktop
 and 12–20 MiB on touch. A measured rate below 18 MiB/s lowers the opening
 minimum to 8 MiB. Cache hits do not raise that estimate. At most 768 or
