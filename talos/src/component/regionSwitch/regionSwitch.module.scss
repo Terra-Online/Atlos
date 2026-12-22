@@ -215,8 +215,7 @@ $mobile-indicator-height: 0.48rem;
     position: relative;
     .subregName {
         font-family: "Novecento Bold", "Novecento Cyrillic DemiBold", "UD_ShinGo DemiBold", sans-serif;
-        text-transform: none;
-        font-variant-caps: small-caps;
+        text-transform: uppercase;
         font-weight: 700;
         font-size: 1.25rem;
         color: var(--regswitch-icon-off);

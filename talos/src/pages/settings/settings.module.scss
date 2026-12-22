@@ -275,8 +275,7 @@
     line-height: 1;
     display: flex;
     align-self: center;
-    text-transform: none;
-    font-variant-caps: small-caps;
+    text-transform: uppercase;
     padding-left: 6px;
     transform: translateY(-2px);
     text-align: left;
@@ -305,8 +304,7 @@
     font-size: .85rem;
     font-family: 'Novecento Bold', 'Lang Origin', 'Novecento Cyrillic DemiBold', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-weight: 900;
-    text-transform: none;
-    font-variant-caps: small-caps;
+    text-transform: uppercase;
     height: 20px;
     width: fit-content;
     line-height: 1;

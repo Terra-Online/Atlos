@@ -153,8 +153,7 @@
     background: var(--panel-tab-bg);
     cursor: pointer;
     line-height: 1;
-    text-transform: none;
-    font-variant-caps: small-caps;
+    text-transform: uppercase;
     box-shadow: 0 2px 3px rgba($black-0, 0.25);
     overflow: hidden;
     transition: filter 0.16s ease, opacity 0.16s ease, background-color 0.16s ease;
@@ -232,8 +231,7 @@
     font-size: 1.125rem;
     font-weight: 900;
     line-height: 1.5;
-    text-transform: none;
-    font-variant-caps: small-caps;
+    text-transform: uppercase;
     flex-shrink: 0;
     overflow-wrap: break-word;
     hyphens: auto;

@@ -190,8 +190,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: flex-start;
-    text-transform: none;
-    font-variant-caps: small-caps;
+    text-transform: uppercase;
     line-height: 1;
     font-size: 0.8rem;
     font-family: 'Novecento Medium', 'Novecento Cyrillic Medium', 'Novecento Vietnamese Medium', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai',
@@ -238,8 +237,7 @@
     color: var(--lang-actived-tag-text);
     font-family: 'Novecento Bold', 'Lang Origin', 'Novecento Cyrillic DemiBold','Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-weight: 900;
-    text-transform: none;
-    font-variant-caps: small-caps;
+    text-transform: uppercase;
     transition:
         opacity .4s $moderato-curve,
         max-width .3s $moderato-curve;
