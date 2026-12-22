@@ -37,6 +37,19 @@ it.each(['layer.opendfieldmap.cn', 'layer.opendfieldmap.org'])('opens Layers fro
     expect(readMapView(new URL(`https://${host}.example.com/`))).toBe('map');
 });
 
+it('links ORG dioramas by point only, without carrying private query data across origins', () => {
+    const target = { regionKey: 'Wuling', subregionKey: 'WL_10', pointId: '37900010119' };
+    const link = layerPreviewUrl(target, { href: 'https://opendfieldmap.org/?s=SP&auth_code=secret#private' });
+    expect(link.href).toBe('https://layer.opendfieldmap.org/0GxBmzc');
+    expect(readMapView(link)).toBe('layers');
+    expect(readMapView(new URL(link.href + '/'))).toBe('layers');
+    expect(readMapView(new URL(link.href + '?view=map'))).toBe('map');
+    expect(readMapView(new URL('https://opendfieldmap.org/0GxBmzc'))).toBe('map');
+    expect(readMapView(new URL('https://layer.opendfieldmap.org/other/0GxBmzc'))).toBe('map');
+    expect(layerPreviewUrl(target, { href: 'https://opendfieldmap.cn/' }).href)
+        .toBe('https://opendfieldmap.cn/layer/?s=SP&p=37900010119');
+});
+
 it('restores the point with its exact subregion when opening a diorama preview', () => {
     const target = { regionKey: 'Wuling', subregionKey: 'WL_4', pointId: '200100000001' };
     const entry = layerPreviewUrl(target, { href: 'https://opendfieldmap.cn/satellite/?p=21' });

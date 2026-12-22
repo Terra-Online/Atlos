@@ -1,5 +1,5 @@
 import type { MarkerContentTarget } from '@/services/map/navigation';
-import { getPathPointToken } from './path';
+import { getRootPointToken } from './path';
 import { decodePointIdToken } from './pointToken';
 import { PARAM_COMMENT, PARAM_IMAGE, PARAM_POINT_TOKEN } from './protocol';
 
@@ -40,8 +40,8 @@ export const getPointShareContent = (
 export const readShortPointLink = (url: URL) => {
     if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.port ||
         url.username || url.password || !POINT_SHARE_HOSTS.has(url.hostname)) return null;
-    const token = getPathPointToken(url.pathname);
-    if (!token || (url.pathname !== `/${token}` && url.pathname !== `/${token}/`)) return null;
+    const token = getRootPointToken(url.pathname);
+    if (!token) return null;
 
     const pointId = decodePointIdToken(url.searchParams.get(PARAM_POINT_TOKEN)?.trim() || token);
     if (!pointId) return null;

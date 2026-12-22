@@ -25,14 +25,21 @@ export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen 
     }, [regionKey, subregionKey, pointId, canOpen]);
 
     const scope = { regionKey, subregionKey, pointId };
+    const link = onOpen && available === pointId ? layerPreviewUrl(scope, window.location) : null;
+    const external = link && link.origin !== window.location.origin;
     return (
         <NoclipPreview pointId={pointId} regionKey={regionKey}>
-            {onOpen && available === pointId && (
-                <a href={layerPreviewUrl(scope, window.location).href} onClick={(event) => {
-                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault();
-                    onOpen(scope);
-                }}>
+            {onOpen && link && (
+                <a
+                    href={link.href}
+                    target={external ? '_blank' : undefined}
+                    rel={external ? 'noopener' : undefined}
+                    onClick={external ? undefined : (event) => {
+                        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        onOpen(scope);
+                    }}
+                >
                     {t('detail.noclip.layers')}
                 </a>
             )}

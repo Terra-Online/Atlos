@@ -1,6 +1,7 @@
 import { REGION_DICT } from '@/data/map';
 import { hasSatelliteTiles } from '@/services/map/tileCoverage';
-import { readRegionPageCode } from './path';
+import { getRootPointToken, readRegionPageCode } from './path';
+import { encodePointIdToken } from './pointToken';
 import { regionPagePath } from './regionRoutes.js';
 import { MAP_URL_PARAMS, PARAM_MAP_VIEW, PARAM_POINT, PARAM_REGION, PARAM_SUBREGION, REGION_CODE_MAP, REGION_CODE_REVERSE, SUBREGION_TO_REGION_MAP, SUBREGION_CODES, subregionId } from './protocol';
 
@@ -8,6 +9,14 @@ export type MapView = 'map' | 'satellite' | 'layers';
 export type PreviewMode = 'region' | 'mesh' | 'dial';
 export type MapScope = { regionKey: string; subregionKey: string | null; pointId?: string; layerMode?: PreviewMode };
 type MapEntry = { view: MapView; scope: MapScope };
+
+const layersOrigin = 'https://layer.opendfieldmap.org';
+const previewOrigins = new Set([
+    'https://opendfieldmap.org',
+    'https://www.opendfieldmap.org',
+    'https://satellite.opendfieldmap.org',
+    layersOrigin,
+]);
 
 export const isLayersHost = (hostname: string): boolean =>
     /^layer\.opendfieldmap\.(?:cn|org)\.?$/i.test(hostname);
@@ -76,6 +85,9 @@ export function layerPreviewUrl(scope: MapScope, location: Pick<Location, 'href'
     const url = mapViewUrl('layers', location);
     const sub = scope.subregionKey && SUBREGION_CODES.get(scope.subregionKey);
     if (scope.subregionKey && sub && SUBREGION_TO_REGION_MAP[scope.subregionKey] === scope.regionKey) {
+        const token = scope.pointId && encodePointIdToken(scope.pointId);
+        // Only the point travels to the other origin. Never forward login parameters or fragments.
+        if (token && previewOrigins.has(url.origin)) return new URL('/' + token, layersOrigin);
         url.searchParams.set(PARAM_SUBREGION, sub);
         if (scope.pointId) url.searchParams.set(PARAM_POINT, scope.pointId);
     } else {
@@ -94,6 +106,11 @@ export function readMapHistory(state: unknown): MapEntry | undefined {
 /** Keep navigation context on this history entry so the visible URL stays shareable as a view. */
 export function writeMapHistory(view: MapView, scope: MapScope, replace = true): void {
     const url = mapViewUrl(view, window.location);
+    // Preserve an explicit point link, without turning remembered selections on the home URL into links.
+    if (view === 'layers' && url.origin === layersOrigin && scope.pointId && getRootPointToken(window.location.pathname)) {
+        const token = encodePointIdToken(scope.pointId);
+        if (token) url.pathname = '/' + token;
+    }
     // A region page stays a region page. The homepage is not promoted into one.
     const currentPage = readRegionPageCode(window.location.pathname);
     if (view === 'map' && !isLayersHost(url.hostname) && currentPage) {
