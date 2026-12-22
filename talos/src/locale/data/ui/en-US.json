@@ -42,7 +42,18 @@
     "noclip": {
       "layers": "Diorama preview",
       "title": "Scene preview",
-      "open": "3D Preview"
+      "open": "3D Preview",
+      "notice": {
+        "title": "3D Preview",
+        "unknown": "Loading and exploring scenes can use a lot of data. Wi-Fi is recommended.",
+        "cellular": "You’re on mobile data. Loading and exploring scenes can use a lot of data. Consider switching to Wi-Fi.",
+        "connected": "3D Preview downloads large scene files.",
+        "offline": "You appear to be offline. Check your connection before continuing.",
+        "compatibility": "3D Preview is still in development. On some browsers or devices, scenes may fail to load, appear blank or display incorrectly. For best results, update your browser and enable hardware acceleration.",
+        "device": "Real-time rendering can heat up your device, drain the battery or cause stuttering. You can lower the graphics quality in the top right or close the preview to return to the map.",
+        "cancel": "Cancel",
+        "continue": "Continue"
+      }
     },
     "stat": {
       "world": "World",
@@ -526,8 +537,8 @@
   },
   "heatmap": {
     "title": "Community heatmap",
-    "contribute": "Include my in-game locations in the heatmap",
-    "contributionNote": "When collection starts, this setting will apply to all characters on this account. Turning it off stops future contributions. Existing counts and tags used to prevent double counting are kept permanently. Only totals will be public.",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
     "timeRange": "Heatmap time range",
     "current": "Current version",
     "120d": "120 days",

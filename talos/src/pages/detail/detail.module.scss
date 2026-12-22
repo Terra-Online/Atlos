@@ -2,6 +2,23 @@
 @use '@/styles/curves.scss' as *;
 @use 'sass:color';
 
+.previewNotice {
+    display: grid;
+    gap: 0.85rem;
+    padding: 0.35rem 0.5rem 0.5rem;
+
+    p {
+        margin: 0;
+        line-height: 1.5;
+    }
+
+    > div {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.5rem;
+    }
+}
+
 :root {
     --map-detail-right: 1rem;
     --map-detail-width: 25.5rem;
@@ -301,8 +318,7 @@
                     .statLabel {
                         color: $grey-1;
                         margin-right: 2.5px;
-                        text-transform: none;
-                        font-variant-caps: small-caps;
+                        text-transform: uppercase;
                         white-space: nowrap;
                     }
 
