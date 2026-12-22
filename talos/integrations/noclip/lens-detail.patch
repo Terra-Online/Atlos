@@ -1,0 +1,64 @@
+diff --git a/apps/noclip/viewer/src/streaming/selection.test.ts b/apps/noclip/viewer/src/streaming/selection.test.ts
+index c2d95762..386a78f5 100644
+--- a/apps/noclip/viewer/src/streaming/selection.test.ts
++++ b/apps/noclip/viewer/src/streaming/selection.test.ts
+@@ -681,8 +681,9 @@ it('cross-fades HLOD and detail with complementary fade codes, reverses mid-fade
+ 		terrainPixels: 3,
+ 		hlodTiers: [true, true, true],
+ 	};
+-	const step = (distance: number, dt: number, waiting = false) => {
++	const step = (distance: number, dt: number, waiting = false, lens?: number) => {
+ 		const camera = new Camera();
++		if (lens !== undefined) camera.fovY = 2 * Math.atan(12 / lens);
+ 		camera.position = [32, 32, -distance];
+ 		const sel = selector.run({ camera, planes: [], pixelFactor: 1000, casters: null, dt }, options, null);
+ 		if (waiting) {
+@@ -699,6 +700,10 @@ it('cross-fades HLOD and detail with complementary fade codes, reverses mid-fade
+ 
+ 	// initial frame outside ring: HLOD only, opaque
+ 	assert.deepEqual(step(170, 0.05), { fading: false, rows: [[1, 0]] });
++	assert.deepEqual(step(480, 0, false, 32).rows, [[1, 0]]);
++	assert.deepEqual(step(480, 0, false, 250).rows, [[2, 0]]);
++	assert.deepEqual(step(720, 0, false, 250).rows, [[1, 0]]);
++	assert.deepEqual(step(170, 0).rows, [[1, 0]]);
+ 	// cross into 160 m: detail fades in, HLOD fades out with complementary codes
+ 	const entering = step(155, 0.05);
+ 	assert.equal(entering.fading, true);
+diff --git a/apps/noclip/viewer/src/streaming/selection.ts b/apps/noclip/viewer/src/streaming/selection.ts
+index 86f3d7ee..480242e8 100644
+--- a/apps/noclip/viewer/src/streaming/selection.ts
++++ b/apps/noclip/viewer/src/streaming/selection.ts
+@@ -291,6 +291,7 @@ export class Selector {
+ 	#jumped = true;
+ 	/** fade progress increment for this frame */
+ 	#fadeStep = 1;
++	#zoom = 1;
+ 	/** coarsest nodes that hold a terrain page, collected once from the tree */
+ 	readonly #terrainRoots: TileNode[] = [];
+ 	readonly #tileBounds: Bounds[] = [];
+@@ -400,6 +401,11 @@ export class Selector {
+ 		const fadeStep = view.dt > 0 ? Math.min(view.dt, 0.1) / FADE_DURATION : 1;
+ 		this.#jumped = jumped;
+ 		this.#fadeStep = fadeStep;
++		// A narrower lens sees a smaller solid angle. Grow the reach of the
++		// visible cone by its cube root, keeping ordinary lenses and shadows
++		// at the configured world distances. Never scale grass or effect bands.
++		const lens = view.camera.focalLength;
++		this.#zoom = lens > 32 ? Math.min(4, (lens / 32) ** (2 / 3)) : 1;
+ 		if (jumped) {
+ 			this.#hlodFades.clear();
+ 			this.#conditionalFades.clear();
+@@ -765,7 +771,12 @@ export class Selector {
+ 		// a leaf refines even without detail of its own (`apps/noclip/docs/viewer/streaming.md#instance-selection`)
+ 		const canRefine = !leaf || options.detail;
+ 		const slack = wasRefined ? UNREFINE_SLACK : 0;
+-		const refine = canRefine && distance < hlodRing(tier, options.detailDistance, leaf) + slack;
++		const ring = hlodRing(tier, options.detailDistance, leaf);
++		// Large effects inflate node.bounds. A parent that only casts a shadow
++		// or overhangs a screen edge must not pull in an entire high-detail tile.
++		const refine = canRefine && (distance < ring + slack ||
++			(this.#zoom > 1 && inView && distance < ring * this.#zoom + slack &&
++				boxInFrustum(view.planes, bounds.min, bounds.max, view.camera.position)));
+ 		const canFade = !this.#jumped && seen && (hasHlod || leaf);
+ 
+ 		const hlodFades = this.#hlodFades;
