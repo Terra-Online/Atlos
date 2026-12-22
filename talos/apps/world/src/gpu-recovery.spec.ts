@@ -138,6 +138,18 @@ it('requests only the default adapter on a recovery attempt', async () => {
     expect(gfx.guarded).toBe(false);
 });
 
+it.each([true, false])('explicit GPU-loss retry requests an alternate adapter (available %s)', async available => {
+    const requestDevice = vi.fn().mockResolvedValue({ lost: new Promise(() => {}), addEventListener: vi.fn() });
+    const adapter = { requestDevice, features: new Set(), limits: { maxColorAttachmentBytesPerSample: 64 } };
+    const requestAdapter = vi.fn().mockResolvedValueOnce(available ? adapter : null).mockResolvedValue(adapter);
+    vi.stubGlobal('navigator', { gpu: { requestAdapter, getPreferredCanvasFormat: () => 'bgra8unorm' } });
+    const gfx = await createGfxDevice(vi.fn(), false, 'low-power');
+    expect(requestAdapter.mock.calls).toEqual([[{ powerPreference: 'low-power' }], ...(available ? [] : [[]])]);
+    expect(requestDevice).toHaveBeenCalledTimes(1);
+    expect(requestDevice).toHaveBeenCalledWith({ requiredFeatures: [], requiredLimits: {} });
+    expect(gfx.recovery).toBe(true);
+});
+
 it('ignores late texture capabilities from an abandoned adapter', async () => {
     const first = Promise.withResolvers<{ features: Set<string> }>();
     const device = { lost: new Promise(() => {}), addEventListener: vi.fn() };

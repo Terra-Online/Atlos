@@ -1,0 +1,161 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 0d71a173..2aced202 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useCallback, type ReactNode, useRef, useState } from 'react';
+ 
+-import { GfxUnsupportedError, isDeviceRemoval } from './gfx/device.ts';
++import { GfxUnsupportedError, isDeviceRemoval, NoAdapterError } from './gfx/device.ts';
+ import { sourceFromParam } from './package/dev-packages.ts';
+ import type { PackageSource } from './package/package-source.ts';
+ import type { TourCameraPose } from './tour/tour-math.ts';
+@@ -53,7 +53,7 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 	const [viewer, setViewer] = useState<Viewer | null>(null);
+ 	const [error, setError] = useState<string | null>(null);
+ 	const [attempt, setAttempt] = useState(0);
+-	const recovery = useRef(false);
++	const recovery = useRef<boolean | 'low-power'>(false);
+ 	const approved = useRef(false);
+ 	const [paused, setPaused] = useState(false);
+ 	const [current, setCurrent] = useState<OpenPackage | null>(null);
+@@ -105,7 +105,7 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 			window.clearTimeout(deadline);
+ 			document.removeEventListener('visibilitychange', armDeadline);
+ 		};
+-		const fail = (reason: string, retry = true): void => {
++		const fail = (reason: string, retry = true, noAdapter = false): void => {
+ 			if (abort.signal.aborted) return;
+ 			abort.abort();
+ 			stopDeadline();
+@@ -119,9 +119,10 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 				recovery.current = true;
+ 				setAttempt(value => value + 1);
+ 			} else {
+-				// An explicit retry gets a fresh canvas and the browser's default
+-				// adapter. Never downscale or blacklist a working device on startup.
+-				recovery.current = hosted && (allocating || removed);
++				// A manual retry after device loss should not immediately
++				// request the same discrete GPU that just stopped responding.
++				recovery.current = hosted && (removed || noAdapter || (allocating && recovery.current))
++					? 'low-power' : hosted && allocating;
+ 				setError(reason);
+ 			}
+ 		};
+@@ -162,7 +163,7 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 				}
+ 			})
+ 			.catch((err: unknown) => {
+-				fail(describeError(err), !(err instanceof GfxUnsupportedError));
++				fail(describeError(err), !(err instanceof GfxUnsupportedError), err instanceof NoAdapterError);
+ 			});
+ 		return () => {
+ 			stopDeadline();
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 077ccba2..44b3dd8b 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -40,6 +40,11 @@ export class GfxUnsupportedError extends Error {
+ 	override name = 'GfxUnsupportedError';
+ }
+ 
++/** No adapter is a discovery failure, not a broken shader or a failed allocation. */
++export class NoAdapterError extends GfxUnsupportedError {
++	override name = 'NoAdapterError';
++}
++
+ /** Dawn can surface a removed D3D device through a validation error first. */
+ export const isDeviceRemoval = (message: string): boolean =>
+ 	/\b(?:0x887a000[567]|DXGI_ERROR_DEVICE_(?:HUNG|REMOVED|RESET))\b/i.test(message);
+@@ -47,7 +52,7 @@ export const isDeviceRemoval = (message: string): boolean =>
+ /**
+  * @param onLost called once if the device is lost (not after `device.destroy()`)
+  * @param profileGpu enable pass timestamps for the diagnostics panel
+- * @param defaultAdapter use the browser's own choice on a recovery attempt
++ * @param defaultAdapter use the default adapter or an explicit low-power retry
+  * @param signal abandon a slow adapter before requesting another device
+  * @returns the device and its capabilities
+  * @throws {GfxUnsupportedError} without WebGPU or a usable adapter
+@@ -55,20 +60,33 @@ export const isDeviceRemoval = (message: string): boolean =>
+ export const createGfxDevice = async (
+ 	onLost: (reason: string) => void,
+ 	profileGpu = true,
+-	defaultAdapter = false,
++	defaultAdapter: boolean | 'low-power' = false,
+ 	signal?: AbortSignal,
+ 	beforeDevice?: (guarded: boolean) => boolean | void,
+ ): Promise<GfxDevice> => {
+-	if (!('gpu' in navigator)) {
++	if (!navigator.gpu) {
+ 		throw new GfxUnsupportedError(`this browser doesn't support WebGPU`);
+ 	}
+ 	// A performance preference can fail even when the browser's default adapter is usable.
+-	let adapter = await takeAdapter(defaultAdapter);
+-	signal?.throwIfAborted();
+-	adapter ??= await navigator.gpu.requestAdapter();
++	let adapter = await takeAdapter(!!defaultAdapter);
++	let preference: GPUPowerPreference | 'default' = 'high-performance';
+ 	signal?.throwIfAborted();
+-	if (adapter === null) {
+-		throw new GfxUnsupportedError(`no WebGPU adapter is available. Retry after closing other 3D tabs; if this persists, restart the browser.`);
++	if (defaultAdapter === 'low-power') {
++		// Some hybrid systems expose a second working adapter. This is only
++		// a preference and must never start a retry loop after device removal.
++		preference = 'low-power';
++		adapter = await navigator.gpu.requestAdapter({ powerPreference: preference });
++		signal?.throwIfAborted();
++	}
++	if (!adapter) {
++		preference = 'default';
++		adapter = await navigator.gpu.requestAdapter();
++		signal?.throwIfAborted();
++	}
++	if (!adapter) {
++		throw new NoAdapterError(defaultAdapter === 'low-power'
++			? 'WebGPU returned no adapter, including the low-power option. Check browser hardware acceleration and restart the browser.'
++			: 'No WebGPU adapter is available. Retry to request a low-power GPU. If this persists, restart the browser.');
+ 	}
+ 
+ 	const info = adapter.info;
+@@ -112,7 +130,9 @@ export const createGfxDevice = async (
+ 	const limits = adapter.limits;
+ 	const device = await adapter.requestDevice({
+ 		requiredFeatures,
+-		requiredLimits: {
++		// After device removal a manual retry can run entirely within the
++		// core device limits. Do not ask a second GPU for the first one's maxima.
++		requiredLimits: defaultAdapter === 'low-power' ? {} : {
+ 			maxBufferSize: limits.maxBufferSize,
+ 			maxStorageBufferBindingSize: limits.maxStorageBufferBindingSize,
+ 			maxTextureArrayLayers: limits.maxTextureArrayLayers,
+@@ -133,7 +153,7 @@ export const createGfxDevice = async (
+ 		reported = true;
+ 		console.error('WebGPU stopped', {
+ 			adapter: info?.description || info?.vendor || 'unreported',
+-			preference: defaultAdapter ? 'default' : 'high-performance',
++			preference,
+ 			reason,
+ 		});
+ 		onLost(reason);
+@@ -156,7 +176,7 @@ export const createGfxDevice = async (
+ 
+ 	return {
+ 		guarded,
+-		recovery: defaultAdapter,
++		recovery: !!defaultAdapter,
+ 		device,
+ 		root: tgpu.initFromDevice({ device }),
+ 		features,
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index df90cd79..fdbe426b 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -417,7 +417,7 @@ export class Viewer {
+ 		onLost: (reason: string) => void,
+ 		signal: AbortSignal,
+ 		profileGpu = true,
+-		defaultAdapter = false,
++		defaultAdapter: boolean | 'low-power' = false,
+ 		beforeDevice?: (guarded: boolean) => boolean | void,
+ 	): Promise<Viewer> {
+ 		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal, beforeDevice);
