@@ -1,13 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { loadEnv } from 'vite';
+import { build, loadEnv } from 'vite';
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { createRunner, ROOT } from './task-runner.mjs';
 import { hashFiles } from './release-snapshot.mjs';
 import { verifyOutput } from './release-artifact.mjs';
 import { prepare } from './noclip.mjs';
-import { openingRanges, verifyEditions } from './world-cdn.mjs';
+import { documentHints, openingRanges, verifyEditions } from './world-cdn.mjs';
 import { syncFonts } from './fonts/catalog.mjs';
 
 const command = process.argv[2];
@@ -21,12 +21,34 @@ const receipt = path.join(ROOT, 'dist/.world-build.json');
 const primary = process.env.WORLD_DELIVERY_DIRECTORY;
 const additional = JSON.parse(process.env.WORLD_ADDITIONAL_DELIVERIES || '[]');
 const verify = (url) => verifyEditions(url, primary, additional);
+
+async function preloadScript(hints) {
+    if (!hints) return;
+    const built = await build({
+        configFile: false,
+        publicDir: false,
+        logLevel: 'error',
+        resolve: { alias: { '@': path.join(ROOT, 'src') } },
+        define: { __WORLD_HINTS__: JSON.stringify(hints) },
+        build: {
+            target: 'es2022',
+            write: false,
+            lib: { entry: path.join(ROOT, 'apps/world/src/early.ts'), formats: ['iife'], name: 'worldEarly' },
+        },
+    });
+    const chunks = (Array.isArray(built) ? built : [built]).flatMap((bundle) => bundle.output);
+    if (chunks.length !== 1 || chunks[0].type !== 'chunk')
+        throw new Error('World preload must be a single inline script');
+    return chunks[0].code.replace(/<\/script/gi, '<\\/script');
+}
+
 if (command === 'build') {
     await verifyOutput(ROOT, output);
     const catalog = process.env.VITE_WORLD_CATALOG_URL || loadEnv('production', ROOT, 'VITE_').VITE_WORLD_CATALOG_URL;
     if (!catalog) throw new Error('Set VITE_WORLD_CATALOG_URL before building World');
     const { delivery, editions } = await verify(catalog);
     const openings = await openingRanges(editions, [primary, ...additional]);
+    const early = await preloadScript(documentHints(editions));
     // Standalone World builds bypass the main site's preparation pipeline.
     if (process.env.ATLOS_SOURCE_ONLY !== '1') await syncFonts({ verifyOnBuild: true });
     await fs.rm(receipt, { force: true });
@@ -34,6 +56,11 @@ if (command === 'build') {
         BUILD_TARGET: 'r2',
         WORLD_EDITIONS: JSON.stringify(editions),
     });
+    if (early) {
+        const page = path.join(output, 'index.html');
+        const html = await fs.readFile(page, 'utf8');
+        await fs.writeFile(page, html.replace('</head>', () => `<script>${early}</script></head>`));
+    }
     for (const [name, bytes] of openings)
         await fs.writeFile(path.join(output, name), bytes, { flag: 'wx' });
     await fs.writeFile(receipt, JSON.stringify({ app: 'world', catalog, delivery, renderer: pin, upstream, source: git('rev-parse', 'HEAD'), files: await hashFiles(output) }, null, 2));

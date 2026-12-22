@@ -298,6 +298,10 @@ export function createDelivery(
     }
     const release = new URL('./', url);
     const root = named ? release : new URL('../../objects/', url);
+    // Anonymous preload links use "same-origin". This still omits cookies
+    // on the CDN and lets the layout and boot consume the HTML requests.
+    const metadataCredentials = named && url.origin !== window.location.origin
+        ? 'same-origin' : 'omit';
     const resolve = (file: string) => {
         const resolved = new URL(file, release);
         if (!resolved.href.startsWith(release.href))
@@ -344,7 +348,7 @@ export function createDelivery(
         const index = loadMetadata(signal, async () => {
             const response = await transport.fetch('scene', address, {
                 signal,
-                credentials: 'omit',
+                credentials: metadataCredentials,
                 redirect: 'error',
             });
             if (response.status !== 200)
@@ -368,7 +372,7 @@ export function createDelivery(
                 (input, init) =>
                     transport.fetch('scene', metadata(input.href), {
                         ...init,
-                        credentials: 'omit',
+                        credentials: metadataCredentials,
                         redirect: 'error',
                     }),
                 pack,

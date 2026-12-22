@@ -84,7 +84,11 @@
     "terrain-feedback.patch",
     "lod-continuity.patch",
     "area-openings.patch",
-    "lens-detail.patch"
+    "lens-detail.patch",
+    "open-device.patch",
+    "camera-dependencies.patch",
+    "decode-batches.patch",
+    "open-parse.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

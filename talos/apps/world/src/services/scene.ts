@@ -1,7 +1,7 @@
 import { createDelivery } from './delivery';
 import { opening } from './opening';
-import { readView } from '../view-storage';
-import { unpackIndex, type PackedIndex } from './edition';
+import { restoringView } from '../view-storage';
+import { openingFile, unpackIndex, type Openings, type PackedIndex } from './edition';
 import { loadMetadata, transport } from './transport';
 import {
     isNavigation,
@@ -23,7 +23,7 @@ import {
     type PackageSource,
 } from '@endfield/noclip-viewer/package-source';
 import type { Destination } from '../navigation';
-import { defaultArea, savedPath, type Launch } from '../route';
+import { defaultArea, type Launch } from '../route';
 
 export type SceneRequest =
     | { point: string }
@@ -65,12 +65,11 @@ function currentAsset<T>() {
 }
 
 /** The build verifies every catalog. The default one owns points absent from the lookup. */
-interface Edition {
+interface Edition extends Openings {
     catalog: string;
     subregions: string[];
     points: string[];
     index?: PackedIndex;
-    openings?: Record<string, string>;
     overviews?: Record<string, { scene: string; level: string; focus: number[] }>;
 }
 
@@ -159,13 +158,12 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
                     pack,
                 );
             // A restored free camera can be far from the default view.
-            const file = editions.find((e) => e.catalog === active)?.openings?.[scene];
-            if (file && focus && source.openingRequests) {
-                const saved = initialLoad && readView({});
-                if (!saved || saved.release !== catalog.release ||
-                    savedPath(saved.route) !== savedPath(location.pathname + location.search)) {
-                    source = preloadRanges(source, opening(file, pack.generation, focus(), signal), signal);
-                }
+            const edition = editions.find((e) => e.catalog === active);
+            const point = initialLoad && 'point' in initial ? initial.point : undefined;
+            const file = edition && openingFile(edition, scene, point);
+            if (file && focus && source.openingRequests && !(initialLoad && restoringView(catalog.release))) {
+                const batches = opening(file, pack.generation, focus, signal, point, source.rangeWindow?.batch);
+                source = preloadRanges(source, batches, signal);
             }
             return preloadPackage(source, signal);
         });

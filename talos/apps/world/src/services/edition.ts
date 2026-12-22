@@ -2,6 +2,19 @@ import type { Catalog } from '@endfield/noclip-format/oem';
 
 type Group = [partition: string, scene: string, deltas: number[]];
 
+export interface Openings {
+    openings?: Record<string, string>;
+    pages?: Record<string, [lastId: number, file: string][]>;
+}
+
+// Pages use the same ID order as the baked views. Only a catalog match
+// can select a scene. The page itself must still contain the exact ID.
+export function openingFile(edition: Openings, scene: string, point?: string) {
+    if (point && edition.pages?.[scene])
+        return edition.pages[scene].find(([last]) => Number(point) <= last)?.[1];
+    return edition.openings?.[scene];
+}
+
 export interface PackedIndex {
     data: Omit<Catalog, 'pointIndex' | 'pointScenes'>;
     groups: Group[];

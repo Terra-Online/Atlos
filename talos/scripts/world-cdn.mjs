@@ -819,6 +819,34 @@ export async function verifyDelivery(url, directory) {
     };
 }
 
+async function nearbyPlans(root, data, pack, manifest, core, blobs, parts, paths) {
+    const encoded = await readFile(join(root, regionLayout(pack.path, Object.keys(data.packages).length > 1)));
+    if (sha(encoded) !== data.delivery.layouts[pack.path]) throw new Error('Unbound opening layout');
+    const layout = JSON.parse(brotliDecompressSync(encoded));
+    const { openingGeometry } = await importer('web-layout');
+    const members = new Map();
+    for (const path of [paths.chains, paths.geometries, paths.tree])
+        members.set(path, await core.get(path).bytes());
+    const local = new Map();
+    const offset = core.files[0].position;
+    for (const file of core.files) {
+        if (file.path.startsWith('blobs/')) local.set(file.position - offset, await file.bytes());
+    }
+    return openingGeometry({ manifest, blobs, members, core: local }, parts, async (name) => {
+        const row = layout[pack.path + name];
+        const folder = regionFolder(row.folder);
+        const chunks = [];
+        for (const [id, size] of row.lengths.entries()) {
+            const chunk = await readFile(await localFile(root, folder + '/' + id + '.bin'));
+            if (chunk.length !== size) throw new Error('Incomplete opening shard: ' + name);
+            chunks.push(chunk);
+        }
+        const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+        if (sha(bytes) !== row.digest) throw new Error('Changed opening shard: ' + name);
+        return bytes;
+    });
+}
+
 // Organize visible members for points and area entrances. The viewer still validates
 // and opens the pinned boot, and never depends on a hint for correctness.
 export async function openingRanges(editions, directories) {
@@ -836,6 +864,8 @@ export async function openingRanges(editions, directories) {
         const { openArchive, fromUint8Array } = await import(load.resolve('@mary-ext/czar'));
         const { CORE_PATHS } = await import(load.resolve('@endfield/noclip-format/manifest'));
         const { decodeBlobTable } = await import(load.resolve('@endfield/noclip-format/blob-table'));
+        const { decodeTextureTable } = await import(load.resolve('@endfield/noclip-format/texture-table'));
+        const { TEXTURE_FORMATS } = await import(load.resolve('@endfield/noclip-format/textures'));
         const { BlobKind } = await import(load.resolve('@endfield/noclip-format/blobs'));
         const { validFocus } = await import(load.resolve('@endfield/noclip-format/oem'));
         const views = new Map();
@@ -845,11 +875,12 @@ export async function openingRanges(editions, directories) {
             if (!views.has(scene)) views.set(scene, []);
             views.get(scene).push(focus);
         }
+        const partitions = [];
         for (const file of new Set(Object.values(data.files))) {
-            for (const point of JSON.parse(await read(file)).points) {
-                if (!point.view?.focus?.length) continue;
-                if (!views.has(point.scene)) views.set(point.scene, []);
-                views.get(point.scene).push(point.view.focus);
+            const part = JSON.parse(await read(file));
+            partitions.push(part);
+            for (const point of part.points) {
+                if (point.view?.focus?.length && !views.has(point.scene)) views.set(point.scene, []);
             }
         }
         for (const [scene, lists] of views) {
@@ -857,30 +888,101 @@ export async function openingRanges(editions, directories) {
             const bytes = await read(pack.path + 'core.czar');
             if (sha(bytes) !== pack.coreSha256) throw new Error('Unbound opening archive: ' + scene);
             const core = await openArchive(fromUint8Array(bytes));
-            const { archives } = JSON.parse(zstdDecompressSync(await core.get(CORE_PATHS.manifest).bytes()));
+            const manifest = JSON.parse(zstdDecompressSync(await core.get(CORE_PATHS.manifest).bytes()));
+            const { archives } = manifest;
             const blobs = decodeBlobTable(await core.get(CORE_PATHS.blobs).bytes());
-            const groups = new Map();
-            const ids = new Set();
-            for (const list of lists) {
-                if (!validFocus(list, blobs)) throw new Error('Invalid opening view: ' + scene);
-                for (const id of list) ids.add(id);
+            const textures = decodeTextureTable(zstdDecompressSync(await core.get(CORE_PATHS.textures).bytes()));
+            // Only independent, aligned BC tails are safe to read before the
+            // first material pass. The viewer checks BC support separately.
+            const tails = new Set();
+            for (let n = 0; n < textures.count; n++) {
+                if (!textures.pieceCount(n)) continue;
+                const entry = textures.entry(n);
+                if (entry?.status !== 'ready' || entry.kind !== '2d') continue;
+                const format = TEXTURE_FORMATS[entry.format];
+                if (format?.blockWidth > 1 && entry.width % format.blockWidth === 0 &&
+                    entry.height % format.blockHeight === 0) tails.add(textures.pieceBlob(n, 0));
             }
-            for (const id of ids) {
-                const { kind, archive, offset, length } = blobs[id];
-                const info = archives[archive];
-                // Color and mask mips must wait for the actual device format check.
-                if (kind === BlobKind.Texture || info.role === 'core') continue;
-                if (!groups.has(archive)) groups.set(archive, [info.name, info.size, []]);
-                groups.get(archive)[2].push(id, info.dataOffset + offset, length);
+            const build = (lists, nearby, focus) => {
+                const groups = new Map();
+                const ids = new Set();
+                for (const list of lists) {
+                    if (!validFocus(list, blobs)) throw new Error('Invalid opening view: ' + scene);
+                    for (const id of list) ids.add(id);
+                }
+                for (const list of Object.values(nearby ?? {}))
+                    for (const id of list) ids.add(id);
+                for (const id of ids) {
+                    const { kind, archive, offset, length } = blobs[id];
+                    const info = archives[archive];
+                    if (info.role === 'core' || (kind === BlobKind.Texture && !tails.has(id))) continue;
+                    if (!groups.has(archive)) groups.set(archive, [info.name, info.size, []]);
+                    const group = groups.get(archive);
+                    const entries = kind === BlobKind.Texture ? (group[3] ??= []) : group[2];
+                    entries.push(id, info.dataOffset + offset, length);
+                }
+                if (!groups.size) return;
+                const payload = json({ generation: pack.generation, groups: [...groups.values()], nearby, focus });
+                const name = 'assets/opening-' + sha(payload).slice(0, 20) + '.json';
+                files.set(name, payload);
+                return name;
+            };
+            const area = build(lists);
+            if (area) (edition.openings ??= {})[scene] = area;
+
+            // One short page per run of IDs. Nearby points share the member
+            // address table without making a single visit read the entire scene.
+            const parts = partitions.filter(part => part.points.some(p => p.scene === scene));
+            const plans = await nearbyPlans(root, data, pack, manifest, core, blobs, parts, CORE_PATHS);
+            const points = parts.flatMap(part => part.points)
+                .filter(p => p.scene === scene && p.view?.focus?.length)
+                .sort((a, b) => Number(a.id) - Number(b.id));
+            const pages = [];
+            for (let at = 0; at < points.length; at += 96) {
+                const chunk = points.slice(at, at + 96);
+                const nearby = {};
+                for (const point of chunk) {
+                    let room = 2 * MiB;
+                    const extra = [];
+                    for (const id of plans.get(point.id) ?? []) {
+                        if (extra.length >= 96) break;
+                        if (blobs[id].length > room) continue;
+                        room -= blobs[id].length;
+                        extra.push(id);
+                    }
+                    nearby[point.id] = extra;
+                }
+                // The companion still authorizes the point. Bind its exact focal IDs
+                // to this content-addressed page to overlap prefetch with that read.
+                const focus = Object.fromEntries(chunk.map(p => [p.id, p.view.focus]));
+                const file = build(Object.values(focus), nearby, focus);
+                if (file) pages.push([Number(chunk.at(-1).id), file]);
             }
-            if (!groups.size) continue;
-            const payload = json({ generation: pack.generation, groups: [...groups.values()] });
-            const name = 'assets/opening-' + sha(payload).slice(0, 20) + '.json';
-            (edition.openings ??= {})[scene] = name;
-            files.set(name, payload);
+            if (pages.length) (edition.pages ??= {})[scene] = pages;
         }
     }
     return files;
+}
+
+// Let the document discover the selected package before the entry module arrives.
+// Generate only immutable, named paths from the same verified edition as the viewer.
+export function documentHints(editions) {
+    if (editions.length !== 1) return;
+    const { catalog, index, overviews, openings, pages } = editions[0];
+    if (index?.data.delivery?.version !== 3) return;
+    const { files, navigation, packages } = index.data;
+    const multiple = Object.keys(packages).length > 1;
+    const scenes = {};
+    for (const [key, pack] of Object.entries(packages)) {
+        if (!pack.bootSha256) continue;
+        scenes[key] = [
+            regionMetadata(pack.path + 'boot.czar', multiple),
+            regionLayout(pack.path, multiple),
+        ];
+    }
+    const areas = Object.fromEntries(Object.entries(overviews ?? {})
+        .map(([key, view]) => [key, view.scene]));
+    return { catalog, release: index.data.release, groups: index.groups, files, navigation, scenes, areas, openings, pages };
 }
 
 // A named mount has a pinned catalog digest. Keep the URL lookup for

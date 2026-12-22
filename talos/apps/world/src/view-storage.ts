@@ -1,5 +1,6 @@
 import type { Viewer } from '@endfield/noclip-viewer/host';
 import { record, vector } from '@/services/noclip/types';
+import { savedPath } from './route';
 
 type Options = Viewer['options'];
 export interface SavedView {
@@ -123,6 +124,13 @@ export function readView(defaults: Partial<Options>): SavedView | null {
     } catch {
         return null;
     }
+}
+
+/** A saved camera can be far away from the point's default position. */
+export function restoringView(release: string): boolean {
+    const saved = readView({});
+    return saved?.release === release &&
+        savedPath(saved.route) === savedPath(location.pathname + location.search);
 }
 
 export function writeView(value: SavedView): void {

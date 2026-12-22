@@ -2,6 +2,7 @@ import favicon from '../../../public/favicon.svg?url';
 import { readLaunch } from './route';
 import { createScenes } from './services/scene';
 import { transport } from './services/transport';
+import { prepareAdapter } from '@endfield/noclip-viewer/package-source';
 
 declare const __WORLD_EDITIONS__: Parameters<typeof createScenes>[1];
 
@@ -22,10 +23,11 @@ async function boot() {
         import.meta.env.VITE_WORLD_CATALOG_URL as string | undefined,
     );
     const scenes = createScenes(launch, __WORLD_EDITIONS__);
-    if ('gpu' in navigator) scenes.start(scenes.initial);
+    if ('gpu' in navigator) prepareAdapter();
+    const initial = 'gpu' in navigator ? scenes.start(scenes.initial) : undefined;
     try {
         const { mount } = await import('./main');
-        await mount(scenes);
+        await mount(scenes, initial);
     } catch (error) {
         scenes.stop();
         throw error;

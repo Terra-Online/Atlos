@@ -1,6 +1,6 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ViewerApp, PanelProvider } from '@endfield/noclip-viewer/host';
+import { ViewerApp, PanelProvider, prepareViewerPackage } from '@endfield/noclip-viewer/host';
 import '@/styles/global.scss';
 import './style.scss';
 import './preview.css';
@@ -20,7 +20,11 @@ const inspectRoute =
     BenchmarkRoute !== null ||
     (import.meta.env.DEV && search.get('planRoute') === 'nearest');
 
-export async function mount(scenes: Scenes) {
+export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']>) {
+    // Normal selection owns retries, errors and any subsequent navigation.
+    void initial?.ready.then((selection) => {
+        if (selection?.source.rangeWindow) prepareViewerPackage(selection.source);
+    }, () => {});
     const root = createRoot(document.getElementById('root')!);
     root.render(
         <StrictMode>

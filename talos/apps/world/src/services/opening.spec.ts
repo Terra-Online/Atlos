@@ -1,6 +1,8 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { FOCUS_BYTES } from '@endfield/noclip-format/oem';
-import { openingBatches } from './opening';
+import { opening, openingBatches } from './opening';
+import { transport } from './transport';
+import { openingFile } from './edition';
 
 const generation = 'a'.repeat(32);
 const table = {
@@ -21,6 +23,55 @@ it('prefetches only baked members, in archive order with no duplicate reads', ()
             ],
         },
     ]);
+});
+
+it('starts aligned mip tails only with confirmed device support and shares the byte limit', () => {
+    const mixed = { generation, groups: [['cells', 64, [8, 32, 12], [9, 0, 16]]] };
+    expect(openingBatches(mixed, generation, [8, 9])[0].ranges).toEqual([
+        { offset: 32, length: 12, fileSize: 64 },
+    ]);
+    expect(openingBatches(mixed, generation, [8, 9], true)[0].ranges).toEqual([
+        { offset: 0, length: 16, fileSize: 64 },
+        { offset: 32, length: 12, fileSize: 64 },
+    ]);
+    const excess = { generation, groups: [['cells', FOCUS_BYTES + 1, [1, 0, 1], [2, 1, FOCUS_BYTES]]] };
+    expect(openingBatches(excess, generation, [1, 2], true)).toEqual([]);
+});
+
+it('preloads only the selected ID page and keeps nearby reads separate from the target', () => {
+    const edition = {
+        pages: { valley: [[11, 'first'], [26, 'last']] as [number, string][] },
+        openings: { valley: 'overview' },
+    };
+    expect(openingFile(edition, 'valley')).toBe('overview');
+    expect(openingFile(edition, 'valley', '11')).toBe('first');
+    expect(openingFile(edition, 'valley', '12')).toBe('last');
+    expect(openingFile(edition, 'valley', '27')).toBeUndefined();
+    const page = { ...table, nearby: { '12': [8, 7, 6, 7] } };
+    const primary = openingBatches(table, generation, [8]);
+    expect(openingBatches(page, generation, [8], true, '13', 8)).toEqual(primary);
+    expect(openingBatches(page, generation, [8], true, '12', 4)).toEqual([
+        ...primary, { path: 'cells', ranges: [{ offset: 0, length: 4, fileSize: 64 }] },
+    ]);
+});
+
+it('can start a pinned point before its companion and only falls back for a missing ID', async () => {
+    vi.stubGlobal('document', { baseURI: 'https://world.test/' });
+    const fetch = vi.spyOn(transport, 'fetch').mockImplementation(() =>
+        Promise.resolve(Response.json({ ...table, focus: { '12': [8] } })));
+    const fallback = vi.fn(() => [6]);
+    const signal = new AbortController().signal;
+    try {
+        const page = 'assets/opening-test.json';
+        expect(await opening(page, generation, fallback, signal, '12')).toEqual(openingBatches(table, generation, [8]));
+        expect(await opening(page, 'stale', fallback, signal, '12')).toEqual([]);
+        expect(fallback).not.toHaveBeenCalled();
+        expect(await opening(page, generation, fallback, signal, '13')).toEqual(openingBatches(table, generation, [6]));
+        expect(fallback).toHaveBeenCalledTimes(1);
+    } finally {
+        fetch.mockRestore();
+        vi.unstubAllGlobals();
+    }
 });
 
 it('discards stale, out-of-bounds or oversized opening hints', () => {

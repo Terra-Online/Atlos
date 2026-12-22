@@ -1,0 +1,54 @@
+diff --git a/apps/noclip/viewer/src/host.ts b/apps/noclip/viewer/src/host.ts
+index 30edd9fc..aa7ad82f 100644
+--- a/apps/noclip/viewer/src/host.ts
++++ b/apps/noclip/viewer/src/host.ts
+@@ -2,6 +2,7 @@
+ export { App as ViewerApp } from './app.tsx';
+ export { Viewer, type OverlayFrame } from './viewer/viewer.ts';
+ export { httpSource } from './package/package-source.ts';
++export { prepareViewerPackage } from './package/viewer-package.ts';
+ export { useViewerState } from './ui/use-viewer.ts';
+ export { Panel, PanelProvider, type PanelProps } from './ui/panel.tsx';
+ export { boxInFrustum } from './scene/camera.ts';
+diff --git a/apps/noclip/viewer/src/package/viewer-package.ts b/apps/noclip/viewer/src/package/viewer-package.ts
+index 29b1acef..8c7cb917 100644
+--- a/apps/noclip/viewer/src/package/viewer-package.ts
++++ b/apps/noclip/viewer/src/package/viewer-package.ts
+@@ -151,6 +151,19 @@ const tables = (archive: Awaited<ReturnType<typeof openArchive>>, name: string)
+ 	return { member, optionalMember, json, particles };
+ };
+ 
++// Metadata can finish while WebGPU is still being initialized. The opened
++// package contains mutable residency state, so only one load may claim it.
++const prepared = new WeakMap<PackageSource, Promise<ViewerPackage>>();
++
++export function prepareViewerPackage(source: PackageSource): void {
++	if (!source.boot || prepared.has(source)) return;
++	const job = readPackage(source, () => {});
++	prepared.set(source, job);
++	void job.catch(() => {
++		if (prepared.get(source) === job) prepared.delete(source);
++	});
++}
++
+ /**
+  * reads and validates the core archive and decodes its tables.
+  *
+@@ -162,6 +175,17 @@ const tables = (archive: Awaited<ReturnType<typeof openArchive>>, name: string)
+ export const openViewerPackage = async (
+ 	source: PackageSource,
+ 	onProgress: (phase: string) => void,
++): Promise<ViewerPackage> => {
++	const job = prepared.get(source);
++	if (!job) return readPackage(source, onProgress);
++	prepared.delete(source);
++	onProgress('decoding tables');
++	return job;
++};
++
++const readPackage = async (
++	source: PackageSource,
++	onProgress: (phase: string) => void,
+ ): Promise<ViewerPackage> => {
+ 	if (source.boot) {
+ 		try {

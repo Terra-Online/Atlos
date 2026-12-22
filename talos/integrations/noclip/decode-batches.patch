@@ -1,0 +1,392 @@
+diff --git a/apps/noclip/viewer/src/package/decode-pool.test.ts b/apps/noclip/viewer/src/package/decode-pool.test.ts
+index b59e629d..c623f1fc 100644
+--- a/apps/noclip/viewer/src/package/decode-pool.test.ts
++++ b/apps/noclip/viewer/src/package/decode-pool.test.ts
+@@ -8,25 +8,27 @@ import type { WorkerMessage } from './decode-protocol.ts';
+ 
+ /** records what the pool posts, and answers when told to */
+ class FakeWorker extends EventTarget {
+ 	static made: FakeWorker[] = [];
++	packets: { messages: WorkerMessage[]; transfer: unknown[] }[] = [];
+ 	posted: { message: WorkerMessage; transfer: unknown[] }[] = [];
+ 
+ 	constructor() {
+ 		super();
+ 		FakeWorker.made.push(this);
+ 	}
+ 
+-	postMessage(message: WorkerMessage, transfer: unknown[]): void {
+-		this.posted.push({ message, transfer });
++	postMessage(message: WorkerMessage | WorkerMessage[], transfer: unknown[]): void {
++		if (Array.isArray(message)) this.packets.push({ messages: message, transfer });
++		else this.posted.push({ message, transfer });
+ 	}
+ 
+ 	terminate(): void {}
+ 
+ 	/** answers a decode request as a decoded texture */
+ 	answer(id: number): void {
+ 		this.dispatchEvent(
+-			new MessageEvent('message', { data: { id, kind: 'texture', data: new ArrayBuffer(0) } }),
++			new MessageEvent('message', { data: [{ id, kind: 'texture', data: new ArrayBuffer(0) }] }),
+ 		);
+ 	}
+ }
+ 
+@@ -121,4 +123,31 @@ it('keeps a job for a full worker queued while others go to idle workers', () =>
+ 	pool.release(read);
+ 	assert.equal(types(first).at(-1), 'release');
+ 	pool.destroy();
+ });
++it('groups small reads with their transfers and balances workers by outstanding bytes', async () => {
++	FakeWorker.made = [];
++	const pool = new DecodePool(2);
++	const [first, second] = FakeWorker.made;
++	const signal = new AbortController().signal;
++	const large = new SharedBytes(new ArrayBuffer(2 ** 20), 1);
++	const shared = new SharedBytes(new ArrayBuffer(32), 2);
++	const tiny = new SharedBytes(new ArrayBuffer(8), 1);
++	const jobs = [];
++	pool.run(job(large, 0, large.data.byteLength), signal);
++	pool.batch(() => {
++		jobs.push(pool.run(job(shared, 0, 16), signal));
++		jobs.push(pool.run(job(shared, 16, 16), signal));
++		jobs.push(pool.run(job(tiny, 0, 8), signal));
++	});
++	assert.equal(first.packets.length, 0);
++	assert.equal(second.packets.length, 1);
++	const { messages, transfer } = second.packets[0];
++	assert.deepEqual(messages.map(m => m.type), ['buffer', 'decode', 'decode', 'buffer', 'decode']);
++	assert.deepEqual(transfer, [shared.data, tiny.data]);
++	const replies = messages.flatMap(m => m.type === 'decode' ?
++		[{ id: m.request.id, kind: 'texture', data: new ArrayBuffer(0) }] : []);
++	second.dispatchEvent(new MessageEvent('message', { data: replies.reverse() }));
++	assert.equal((await Promise.all(jobs)).length, 3);
++	assert.equal(pool.free, 2 * POSTED_PER_WORKER - 1);
++	pool.destroy();
++});
+diff --git a/apps/noclip/viewer/src/package/decode-pool.ts b/apps/noclip/viewer/src/package/decode-pool.ts
+index 97ccc5fa..935832da 100644
+--- a/apps/noclip/viewer/src/package/decode-pool.ts
++++ b/apps/noclip/viewer/src/package/decode-pool.ts
+@@ -79,9 +79,15 @@ interface Queued {
+ 	resolve: (value: Decoded) => void;
+ 	reject: (reason: unknown) => void;
+ }
+ 
++interface Packet {
++	messages: WorkerMessage[];
++	transfer: Transferable[];
++}
++
+ interface Pending {
++	cost: number;
+ 	kind: DecodeJob['kind'];
+ 	resolve: (value: Decoded) => void;
+ 	reject: (reason: Error) => void;
+ 	worker: number;
+@@ -90,8 +96,11 @@ interface Pending {
+ /** runs {@link DecodeRequest}s on worker threads */
+ export class DecodePool {
+ 	#workers: Worker[] = [];
+ 	#busy: number[] = [];
++	#load: number[] = [];
++	#packets: Packet[] = [];
++	#batching = false;
+ 	#queue: Queued[] = [];
+ 	#jobs = new Map<number, Pending>();
+ 	/** signals whose abort drops their queued jobs */
+ 	#watched = new WeakSet<AbortSignal>();
+@@ -104,15 +113,20 @@ export class DecodePool {
+ 			const worker = new Worker(new URL('./decode-worker.ts', import.meta.url), {
+ 				type: 'module',
+ 				name: `decode-${i}`,
+ 			});
+-			worker.addEventListener('message', (event: MessageEvent<DecodeResponse>) => this.#settle(event.data));
++			worker.addEventListener('message', (event: MessageEvent<DecodeResponse[]>) => {
++				for (const response of event.data) this.#settle(response);
++				this.#post();
++			});
+ 			worker.addEventListener('error', (event) => {
+ 				console.error('decode worker:', event.message);
+ 				this.#failWorker(i, new Error(event.message || 'decode worker error'));
+ 			});
+ 			this.#workers.push(worker);
+ 			this.#busy.push(0);
++			this.#load.push(0);
++			this.#packets.push({ messages: [], transfer: [] });
+ 		}
+ 	}
+ 
+ 	/**
+@@ -189,8 +203,23 @@ export class DecodePool {
+ 		this.#queue = [];
+ 		this.#jobs.clear();
+ 	}
+ 
++	/**
++	 * Post a synchronous group of reads together, preserving transfer and
++	 * release order. Do not defer the last partial packet to a timer or frame.
++	 */
++	batch(submit: () => void): void {
++		if (this.#batching) return submit();
++		this.#batching = true;
++		try {
++			submit();
++		} finally {
++			this.#batching = false;
++			for (let i = 0; i < this.#packets.length; i++) this.#flush(i);
++		}
++	}
++
+ 	/** hands queued jobs to workers with room, in queue order except where a job's worker is full */
+ 	#post(): void {
+ 		let kept = 0;
+ 		for (const job of this.#queue) {
+@@ -205,18 +234,15 @@ export class DecodePool {
+ 	}
+ 
+ 	/** @returns the worker a job on these bytes can be posted to now, or -1 */
+ 	#workerFor(bytes: SharedBytes): number {
+-		let worker = bytes.worker;
+-		if (worker < 0) {
+-			worker = 0;
+-			for (let i = 1; i < this.#workers.length; i++) {
+-				if (this.#busy[i] < this.#busy[worker]) {
+-					worker = i;
+-				}
+-			}
++		if (bytes.worker >= 0) return this.#busy[bytes.worker] < POSTED_PER_WORKER ? bytes.worker : -1;
++		let worker = -1;
++		for (let i = 0; i < this.#workers.length; i++) {
++			if (this.#busy[i] >= POSTED_PER_WORKER) continue;
++			if (worker < 0 || this.#load[i] < this.#load[worker]) worker = i;
+ 		}
+-		return this.#busy[worker] < POSTED_PER_WORKER ? worker : -1;
++		return worker;
+ 	}
+ 
+ 	#start(job: Queued, worker: number): void {
+ 		const { bytes, ...fields } = job.request;
+@@ -227,15 +253,37 @@ export class DecodePool {
+ 		}
+ 		bytes.users--;
+ 		const id = this.#nextId++;
+ 		this.#busy[worker]++;
+-		this.#jobs.set(id, { kind: fields.kind, resolve: job.resolve, reject: job.reject, worker });
++		// A multi-megabyte AVIF or block texture occupies a worker longer
++		// than a small instance list. Retain a per-job cost for tiny reads.
++		const cost = 16384 + fields.rawLength;
++		this.#load[worker] += cost;
++		this.#jobs.set(id, { kind: fields.kind, cost, resolve: job.resolve, reject: job.reject, worker });
+ 		const request: DecodeRequest = { ...fields, id, buffer: bytes.id, last: bytes.users === 0 };
+ 		this.#send(worker, { type: 'decode', request });
+ 	}
+ 
+ 	#send(worker: number, message: WorkerMessage, transfer: Transferable[] = []): void {
+-		this.#workers[worker].postMessage(message, transfer);
++		if (!this.#batching) {
++			this.#workers[worker].postMessage(message, transfer);
++			return;
++		}
++		const packet = this.#packets[worker];
++		packet.messages.push(message);
++		packet.transfer.push(...transfer);
++		// Always keep the buffer with its first decode. Bound one worker task
++		// so a burst of small objects cannot hold later responses for a frame.
++		if (message.type === 'decode' && (packet.messages.length >= 24 || message.request.rawLength >= 512 * 1024)) {
++			this.#flush(worker);
++		}
++	}
++
++	#flush(worker: number): void {
++		const packet = this.#packets[worker];
++		if (!packet.messages.length) return;
++		this.#workers[worker].postMessage(packet.messages, packet.transfer);
++		this.#packets[worker] = { messages: [], transfer: [] };
+ 	}
+ 
+ 	/** rejects and drops the queued jobs whose signal was aborted */
+ 	#dropAborted(): void {
+@@ -259,8 +307,9 @@ export class DecodePool {
+ 				failed.push(job);
+ 			}
+ 		}
+ 		this.#busy[worker] = 0;
++		this.#load[worker] = 0;
+ 		for (const job of failed) {
+ 			job.reject(error);
+ 		}
+ 		this.#post();
+@@ -272,9 +321,9 @@ export class DecodePool {
+ 			return;
+ 		}
+ 		this.#jobs.delete(response.id);
+ 		this.#busy[job.worker]--;
+-		this.#post();
++		this.#load[job.worker] -= job.cost;
+ 		if (response.kind === 'error') {
+ 			job.reject(new Error(response.message));
+ 		} else if (response.kind !== job.kind) {
+ 			job.reject(new Error(`decode worker answered a ${job.kind} job with ${response.kind}`));
+diff --git a/apps/noclip/viewer/src/package/decode-worker.ts b/apps/noclip/viewer/src/package/decode-worker.ts
+index 69b20295..49903c5e 100644
+--- a/apps/noclip/viewer/src/package/decode-worker.ts
++++ b/apps/noclip/viewer/src/package/decode-worker.ts
+@@ -3,8 +3,24 @@ import type { DecodeRequest, DecodeResponse, WorkerMessage } from './decode-prot
+ 
+ /** buffers sent by the pool, by id, until no request reads them */
+ const buffers = new Map<number, ArrayBuffer>();
+ 
++// Coalesce responses that became ready in this turn without waiting for
++// asynchronous bitmap jobs in the same packet.
++let answers: DecodeResponse[] = [];
++let transfers: Transferable[] = [];
++function respond(response: DecodeResponse, transfer: Transferable[] = []) {
++	answers.push(response);
++	transfers.push(...transfer);
++	if (answers.length !== 1) return;
++	queueMicrotask(() => {
++		// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a worker posting to its owner
++		self.postMessage(answers, { transfer: transfers });
++		answers = [];
++		transfers = [];
++	});
++}
++
+ const decode = async (request: DecodeRequest): Promise<void> => {
+ 	try {
+ 		const data = buffers.get(request.buffer);
+ 		if (request.last) {
+@@ -13,21 +29,18 @@ const decode = async (request: DecodeRequest): Promise<void> => {
+ 		if (data === undefined) {
+ 			throw new Error(`decode request reads buffer ${request.buffer}, which this worker doesn't hold`);
+ 		}
+ 		const { response, transfer } = await decodeData(request, data, chainIndex);
+-		// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a worker posting to its owner
+-		self.postMessage(response, { transfer });
++		respond(response, transfer);
+ 	} catch (err) {
+ 		const response: DecodeResponse = { id: request.id, kind: 'error', message: String(err) };
+-		// oxlint-disable-next-line unicorn/require-post-message-target-origin -- a worker posting to its owner
+-		self.postMessage(response);
++		respond(response);
+ 	}
+ };
+ 
+ let chainIndex = new Map<bigint, number>();
+ 
+-self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
+-	const message = event.data;
++function processMessage(message: WorkerMessage) {
+ 	switch (message.type) {
+ 		case 'chains': {
+ 			const next = new Map<bigint, number>();
+ 			for (let i = 0; i < message.hashes.length; i++) {
+@@ -51,5 +64,13 @@ self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
+ 			void decode(message.request);
+ 			return;
+ 		}
+ 	}
++}
++
++self.addEventListener('message', (event: MessageEvent<WorkerMessage | WorkerMessage[]>) => {
++	if (Array.isArray(event.data)) {
++		for (const item of event.data) processMessage(item);
++	} else {
++		processMessage(event.data);
++	}
+ });
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index ce864833..a85e56ea 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -261,8 +261,9 @@ export class StreamManager {
+ 	#finishingFocus?: Set<number>;
+ 	#dispatchTime = Infinity;
+ 	#recoveringUntil = 0;
+ 	#refill?: ReturnType<typeof setTimeout>;
++	#decodesPending = false;
+ 	#lastSelection = -Infinity;
+ 	#fetchedBytes = 0;
+ 	#recentBytes = 0;
+ 	#recentAt = performance.now();
+@@ -818,8 +819,14 @@ export class StreamManager {
+ 			// Fill the first wave immediately. After a delivery sample, avoid
+ 			// queueing a full window of meshes ahead of late visible surfaces
+ 			// when that window would take seconds to drain.
+ 			if (!this.#openingRequests || !this.#deliveryRate) return window.foreground;
++			// A fast first response may outrun the small foreground window.
++			// Borrow detail capacity only while workers and uploads have slack.
++			if (this.#deliveryRate > window.foreground * 4 && this.#pool.free > 0 &&
++				this.#fetched.size < 32 && this.#decodingBytes + this.#uploadingBytes < DECODED_BACKLOG_BYTES / 2) {
++				return Math.min(window.detail, this.#deliveryRate / 4);
++			}
+ 			return Math.min(window.foreground, Math.max(window.foreground / 2, this.#deliveryRate * 0.65));
+ 		}
+ 		const minimum = window?.detail ?? REQUEST_BYTES * 3;
+ 		if (!this.#openingRequests) return minimum;
+@@ -1214,24 +1221,30 @@ export class StreamManager {
+ 		if (ready.length === 0) {
+ 			return;
+ 		}
+ 		if (ready.length > 1) {
+-			ready.sort((a, b) => b.priority - a.priority);
++			const opening = this.#openingRequests && this.#rangeWindow;
++			ready.sort((a, b) => opening ? openingPriority(b) - openingPriority(a) : b.priority - a.priority);
+ 		}
+-		for (let i = 0; i < ready.length; i++) {
+-			if (this.#pool.free <= 0 || this.#uploadingBytes + this.#decodingBytes >= DECODED_BACKLOG_BYTES) {
+-				break;
+-			}
+-			const item = ready[i];
+-			const data = fetched.get(item);
+-			if (data === undefined) {
+-				continue;
++		this.#pool.batch(() => {
++			for (let i = 0; i < ready.length; i++) {
++				if (this.#pool.free <= 0 || this.#uploadingBytes + this.#decodingBytes >= DECODED_BACKLOG_BYTES) {
++					break;
++				}
++				const item = ready[i];
++				const data = fetched.get(item);
++				if (data === undefined) {
++					continue;
++				}
++				fetched.delete(item);
++				this.#fetchedBytes -= data.length;
++				this.stats.decoding--;
++				this.#decode(item, data);
+ 			}
+-			fetched.delete(item);
+-			this.#fetchedBytes -= data.length;
+-			this.stats.decoding--;
+-			this.#decode(item, data);
+-		}
++		});
++		// A download can be waiting on the compressed backlog even though
++		// there are no outstanding HTTP completions to wake the scheduler.
++		if (this.#queued.size && !this.#saturated) this.#scheduleRefill();
+ 		ready.length = 0;
+ 	}
+ 
+ 	#decode(item: ContentItem, fetched: FetchedBytes): void {
+@@ -1271,9 +1284,17 @@ export class StreamManager {
+ 			.finally(() => {
+ 				this.#working--;
+ 				this.#decodingBytes -= record.rawLength;
+ 				this.stats.decoding--;
+-				this.#startDecodes();
++				// One worker response can release many slots. Order the waiting
++				// jobs once after all completions in this turn have been applied.
++				if (this.#fetched.size && !this.#decodesPending && !this.#destroyed) {
++					this.#decodesPending = true;
++					queueMicrotask(() => {
++						this.#decodesPending = false;
++						if (!this.#destroyed) this.#startDecodes();
++					});
++				}
+ 			});
+ 	}
+ 
+ 	#fail(item: ContentItem, err: unknown): void {

@@ -1,0 +1,66 @@
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 0894a8d7..a117b240 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -1,4 +1,5 @@
+ import { guardedAdapter } from './workload.ts';
++import { takeAdapter } from './preferred-adapter.ts';
+ import { definite } from '@mary-ext/array-fns';
+ import tgpu, { type TgpuRoot } from 'typegpu';
+ 
+@@ -57,7 +58,7 @@ export const createGfxDevice = async (
+ 		throw new GfxUnsupportedError(`this browser doesn't support WebGPU`);
+ 	}
+ 	// A performance preference can fail even when the browser's default adapter is usable.
+-	let adapter = defaultAdapter ? null : await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
++	let adapter = await takeAdapter(defaultAdapter);
+ 	signal?.throwIfAborted();
+ 	adapter ??= await navigator.gpu.requestAdapter();
+ 	signal?.throwIfAborted();
+diff --git a/apps/noclip/viewer/src/gfx/preferred-adapter.ts b/apps/noclip/viewer/src/gfx/preferred-adapter.ts
+new file mode 100644
+index 00000000..41231b94
+--- /dev/null
++++ b/apps/noclip/viewer/src/gfx/preferred-adapter.ts
+@@ -0,0 +1,29 @@
++// A WebGPU adapter can only back one successful requestDevice call. Hand
++// the first request to the renderer once and let retries discover a new one.
++let pending: Promise<GPUAdapter | null> | undefined;
++let bc = false;
++let attempt = 0;
++const preferred = async () => navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
++
++/** Start the viewer's preferred adapter discovery alongside package metadata. */
++export function prepareAdapter(): void {
++	if (pending || !navigator.gpu) return;
++	const id = ++attempt;
++	bc = false;
++	pending = preferred().then((adapter) => {
++		if (id === attempt) bc = adapter?.features.has('texture-compression-bc') ?? false;
++		return adapter;
++	}).catch(() => null);
++}
++
++/** Never delay geometry hints for a device decision. */
++export const canWarmBlocks = (): boolean => bc;
++
++export function takeAdapter(defaultAdapter: boolean): Promise<GPUAdapter | null> {
++	const first = pending;
++	pending = undefined;
++	if (!defaultAdapter && first) return first;
++	attempt++;
++	bc = false;
++	return defaultAdapter ? Promise.resolve(null) : preferred();
++}
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index 2dc8b69e..87de3eb9 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -10,6 +10,7 @@ import {
+ 
+ import { openBlobCache } from './blob-cache.ts';
+ import { readBlobRanges, readCachedCore } from './cached-blob-reads.ts';
++export { prepareAdapter, canWarmBlocks } from '../gfx/preferred-adapter.ts';
+ 
+ /** random access to a package's files by package-relative path */
+ export interface PackageSource {
