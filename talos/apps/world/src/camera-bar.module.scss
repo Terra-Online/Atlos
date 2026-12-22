@@ -35,6 +35,14 @@
     --world-camera-divider: #{rgba($white-0, 0.14)};
 }
 
+.bar[hidden] {
+    display: none;
+    // Keep the touch area live while the stick artwork is hidden.
+    + .joystickSurface .joystick {
+        visibility: hidden;
+    }
+}
+
 .bar {
     position: absolute;
     bottom: 10px;

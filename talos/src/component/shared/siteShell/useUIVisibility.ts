@@ -32,7 +32,7 @@ export const useUIVisibility = () => {
             if (!isUIVisibilityShortcut(event)) return;
             event.preventDefault();
             event.stopPropagation();
-            toggleUI();
+            if (!event.repeat) toggleUI();
         };
 
         const bindShortcut = () => {

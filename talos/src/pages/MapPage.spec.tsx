@@ -79,6 +79,7 @@ it('coordinates UI visibility and guide readiness without unmounting the map', a
     expect(screen.getByTestId('sidebar').dataset.visible).toBe('false');
     expect(screen.queryByText('Domain notice')).toBeNull();
     fireEvent.keyDown(document, { key: 'h', ctrlKey: true });
+    fireEvent.keyDown(document, { key: 'h', ctrlKey: true, repeat: true });
     expect(screen.getByTestId('overlay').dataset.visible).toBe('true');
     expect(screen.getByText('Domain notice')).toBeTruthy();
     expect(screen.getByTestId('map')).toBe(map);

@@ -131,6 +131,11 @@ this sidecar continue supporting manual navigation.
 
 ## Camera and inspection panels
 
+Use the leftmost eye button or Ctrl+H (⌘H on macOS) to hide the controls,
+minimap, and target. The compact eye button or Escape restores the interface.
+Touch movement remains active while the stick is hidden. The beta mark stays
+in the scene.
+
 The toolbar uses the main site's language picker and a graphics panel in the right
 dock. The graphics button stays highlighted while the panel is open. Select it again
 to slide the panel away. The panel retains its scroll position and applies changes

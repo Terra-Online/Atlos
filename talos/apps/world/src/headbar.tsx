@@ -6,17 +6,39 @@ import {
     HeadItem,
 } from '@/component/shared/siteShell/headBar/headBar';
 import LanguageIcon from '@/assets/logos/i18n.svg?react';
+import HideUI from '@/assets/logos/hideUI.svg?react';
+import { Shortcut } from '@/component/shortcut';
+import { modKey } from '@/platform/shortcuts';
 import ConfigIcon from '@/assets/images/UI/config.svg?react';
 import { useTranslateUI } from '@/locale';
 
 const Language = lazy(() => import('@/component/shared/language/language'));
 const Graphics = lazy(() => import('./graphics-panel'));
 
-export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
+export function WorldHeadBar({
+    viewer,
+    visible,
+    onToggle,
+}: {
+    viewer: Viewer;
+    visible: boolean;
+    onToggle: () => void;
+}) {
     const t = useTranslateUI();
     // Defer each import until first use. Keep the panel's scroll position on close.
     const [language, setLanguage] = useState<boolean>();
     const [graphics, setGraphics] = useState<boolean>();
+
+    useEffect(() => {
+        if (visible) return;
+        setLanguage(undefined);
+        setGraphics(undefined);
+        const restore = (event: KeyboardEvent) => {
+            if (event.key === 'Escape' && !event.repeat) onToggle();
+        };
+        document.addEventListener('keydown', restore, true);
+        return () => document.removeEventListener('keydown', restore, true);
+    }, [visible, onToggle]);
 
     useEffect(() => {
         if (!language) return;
@@ -27,6 +49,7 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
     // The viewer and the initial locale load in parallel.
     const title = t('world.graphics.title');
     if (!title) return null;
+    const toggleLabel = t(visible ? 'headbar.hideUI' : 'settings.shortcuts.toggleUI');
 
     return (
         <div
@@ -34,12 +57,9 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
             onClick={(event) => {
                 // Mouse dismissal should hand Space back to flight. Keyboard
                 // activation keeps focus on the button for normal navigation.
-                if (
-                    graphics &&
-                    event.detail > 0 &&
-                    event.target instanceof Element &&
-                    event.target.closest('button[data-guide="graphics"]')
-                )
+                if (event.detail <= 0 || !(event.target instanceof Element)) return;
+                const action = event.target.closest('button')?.dataset.guide;
+                if (action === 'hide-ui' || (action === 'graphics' && graphics))
                     viewer.controls.element.focus({ preventScroll: true });
             }}
             onKeyDown={(event) => {
@@ -48,7 +68,20 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
                     event.stopPropagation();
             }}
         >
-            <HeadBar>
+            <HeadBar compact={!visible}>
+                <HeadItem
+                    icon={HideUI}
+                    tooltip={
+                        <span>
+                            {toggleLabel}{'\u2002'}
+                            <Shortcut keys={[{ label: modKey(), variant: 'mod' }, { label: 'H' }]} scale={0.72} />
+                        </span>
+                    }
+                    ariaLabel={`${toggleLabel} (${modKey()}+H)`}
+                    guideKey='hide-ui'
+                    active={!visible}
+                    onClick={onToggle}
+                />
                 <HeadItem
                     icon={LanguageIcon}
                     tooltip={t('headbar.language')}
@@ -65,7 +98,7 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
                 />
             </HeadBar>
             <Suspense fallback={null}>
-                {language !== undefined && (
+                {visible && language !== undefined && (
                     <Language
                         open={language}
                         onClose={() => setLanguage(false)}
@@ -73,7 +106,7 @@ export function WorldHeadBar({ viewer }: { viewer: Viewer }) {
                 )}
             </Suspense>
             <Suspense fallback={null}>
-                {graphics !== undefined && (
+                {visible && graphics !== undefined && (
                     <Graphics viewer={viewer} open={graphics} />
                 )}
             </Suspense>

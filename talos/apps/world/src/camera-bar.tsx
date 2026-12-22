@@ -30,9 +30,11 @@ const noto: Partial<Record<Lang, () => Promise<unknown>>> = {
 export function CameraBar({
     viewer,
     onBar,
+    hidden = false,
 }: {
     viewer: Viewer;
     onBar: (element: HTMLElement | null) => void;
+    hidden?: boolean;
 }) {
     const subscribe = useCallback(
         (listener: () => void) => viewer.subscribe('stats', listener),
@@ -92,6 +94,7 @@ export function CameraBar({
         <>
             <section
                 ref={attach}
+                hidden={hidden}
                 className={styles.bar}
                 aria-label={labels.title}
                 aria-busy={busy}

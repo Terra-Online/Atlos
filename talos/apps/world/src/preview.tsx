@@ -1,6 +1,7 @@
 import { sceneReference, type SceneRequest, type Scenes } from './services/scene';
 import type { RouteRequest } from './services/routing';
 import { useLayerStore } from '@/store/layer';
+import { useUIVisibility } from '@/component/shared/siteShell/useUIVisibility';
 import { getCurrentLocale, setLocale } from '@/locale';
 import type { Navigation } from '@endfield/noclip-format/navigation';
 import {
@@ -64,6 +65,8 @@ export const Preview = ({
     showCamera: boolean;
 }) => {
     const [bar, setBar] = useState<HTMLElement | null>(null);
+    const { uiVisible, toggleUI } = useUIVisibility();
+    const visible = !showCamera || uiVisible;
     const minimapRef = useRef<ReturnType<typeof createMinimap> | null>(null);
     const mapRoot = useRef<HTMLDivElement>(null);
     const navigate = useRef<(request: SceneRequest) => void>(() => {});
@@ -654,7 +657,7 @@ export const Preview = ({
     }, [coarse, viewer, scenes, reply, apply]);
     return (
         <>
-            {area && (
+            {visible && area && (
                 <Regions
                     {...area}
                     available={scenes.subregions}
@@ -668,7 +671,7 @@ export const Preview = ({
                     }
                 />
             )}
-            {panelRoot &&
+            {visible && panelRoot &&
                 point &&
                 metadata &&
                 createPortal(
@@ -699,12 +702,12 @@ export const Preview = ({
                 </Suspense>
             )}
             {!coarse && (
-                <div ref={mapRoot} className='oem-minimap' aria-label='Minimap' />
+                <div ref={mapRoot} hidden={!visible} className='oem-minimap' aria-label='Minimap' />
             )}
             {status && <output className='panel oem-status'>{status}</output>}
-            {showCamera && <CameraBar viewer={viewer} onBar={setBar} />}
-            {showCamera && <WorldHeadBar viewer={viewer} />}
-            {point && viewer.scene?.pkg.manifest.scene.id === point.scene && (
+            {showCamera && <CameraBar viewer={viewer} onBar={setBar} hidden={!visible} />}
+            {showCamera && <WorldHeadBar viewer={viewer} visible={visible} onToggle={toggleUI} />}
+            {visible && point && viewer.scene?.pkg.manifest.scene.id === point.scene && (
                 <TargetMarker viewer={viewer} point={point} />
             )}
         </>

@@ -21,7 +21,7 @@ import { useMapMultiSelect } from '@/services/map/selection/useMapMultiSelect';
 import { useLocator } from '@/pages/map/useLocator';
 import { useIsUserGuideOpen } from '@/store/uiPrefs';
 import { useLocatorStore } from '@/store/locator';
-import { useUIVisibility } from '@/pages/uiOverlay/useUIVisibility';
+import { useUIVisibility } from '@/component/shared/siteShell/useUIVisibility';
 import { observeProgressStorage } from '@/store/userRecord';
 import { useHistoryStore } from '@/store/history';
 
