@@ -42,7 +42,18 @@
     "noclip": {
       "layers": "Podgląd 3D",
       "title": "Podgląd sceny",
-      "open": "Zobacz lokalizację w scenie 3D"
+      "open": "Zobacz lokalizację w scenie 3D",
+      "notice": {
+        "title": "Podgląd 3D",
+        "unknown": "Wczytywanie i zwiedzanie scen może zużywać dużo danych. Zalecamy Wi-Fi.",
+        "cellular": "Korzystasz z danych komórkowych. Wczytywanie scen i lot nad mapą mogą zużywać dużo danych. Najlepiej połącz się z Wi-Fi.",
+        "connected": "Podgląd 3D wymaga pobierania dużych plików.",
+        "offline": "Wygląda na to, że nie masz połączenia z internetem. Sprawdź połączenie.",
+        "compatibility": "Podgląd 3D jest wciąż rozwijany. Na niektórych urządzeniach i w niektórych przeglądarkach scena może się nie wczytać lub wyświetlać się błędnie. Zaktualizuj przeglądarkę i włącz przyspieszenie sprzętowe.",
+        "device": "Urządzenie może się nagrzewać, bateria szybciej rozładowywać, a obraz zacinać. Obniż jakość grafiki w prawym górnym rogu lub zamknij podgląd, aby wrócić do mapy.",
+        "cancel": "Anuluj",
+        "continue": "Dalej"
+      }
     },
     "stat": {
       "world": "Świat",

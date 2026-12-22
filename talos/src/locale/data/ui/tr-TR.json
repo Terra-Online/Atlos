@@ -42,7 +42,18 @@
     "noclip": {
       "layers": "3D önizleme",
       "title": "Sahne önizlemesi",
-      "open": "Konumu 3D sahnede görüntüle"
+      "open": "Konumu 3D sahnede görüntüle",
+      "notice": {
+        "title": "3B Önizleme",
+        "unknown": "Sahneleri yüklemek ve keşfetmek yüksek miktarda veri tüketebilir. Wi-Fi kullanmanızı öneririz.",
+        "cellular": "Mobil veri kullanıyorsunuz. Sahne yüklemek ve uçmak çok veri tüketebilir. Mümkünse önce Wi-Fi ağına bağlanın.",
+        "connected": "3B önizleme büyük sahne dosyaları indirir.",
+        "offline": "Çevrimdışı görünüyorsunuz. Devam etmeden önce bağlantınızı kontrol edin.",
+        "compatibility": "3B önizleme hâlâ geliştirme aşamasında. Bazı tarayıcı veya cihazlarda sahne yüklenmeyebilir, ekran siyah kalabilir veya görüntü bozulabilir. Tarayıcınızı güncelleyin ve donanım hızlandırmayı açın.",
+        "device": "Cihazınız ısınabilir, pil daha hızlı tükenebilir veya görüntü takılabilir. Sağ üstten grafik kalitesini düşürebilir ya da önizlemeyi kapatıp haritaya dönebilirsiniz.",
+        "cancel": "İptal",
+        "continue": "Devam et"
+      }
     },
     "stat": {
       "world": "Dünya",

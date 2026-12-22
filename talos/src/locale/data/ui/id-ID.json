@@ -42,7 +42,18 @@
     "noclip": {
       "layers": "Pratinjau 3D",
       "title": "Pratinjau adegan",
-      "open": "Lihat lokasi dalam adegan 3D"
+      "open": "Lihat lokasi dalam adegan 3D",
+      "notice": {
+        "title": "Pratinjau 3D",
+        "unknown": "Memuat dan menjelajahi area bisa menghabiskan banyak data. Sebaiknya gunakan Wi-Fi.",
+        "cellular": "Anda memakai data seluler. Memuat area dan terbang bisa menghabiskan banyak kuota. Sebaiknya sambungkan ke Wi-Fi dahulu.",
+        "connected": "Pratinjau 3D mengunduh berkas berukuran besar.",
+        "offline": "Anda tampaknya sedang offline. Periksa koneksi sebelum melanjutkan.",
+        "compatibility": "Pratinjau 3D masih dikembangkan. Di beberapa browser atau perangkat, area mungkin gagal dimuat, layar menjadi hitam, atau tampilan bermasalah. Perbarui browser dan aktifkan akselerasi perangkat keras.",
+        "device": "Perangkat bisa memanas, baterai lebih cepat habis, atau gerakan tersendat. Turunkan kualitas grafis di kanan atas atau tutup pratinjau untuk kembali ke peta.",
+        "cancel": "Batal",
+        "continue": "Lanjut"
+      }
     },
     "stat": {
       "world": "Dunia",

@@ -42,7 +42,18 @@
     "noclip": {
       "layers": "3D-förhandsvisning",
       "title": "Förhandsvisning av scen",
-      "open": "Visa platsen i 3D-scenen"
+      "open": "Visa platsen i 3D-scenen",
+      "notice": {
+        "title": "3D-vy",
+        "unknown": "Att läsa in och utforska scener kan förbruka mycket data. Vi rekommenderar wifi.",
+        "cellular": "Du använder mobildata. Att läsa in scener och flyga runt kan dra mycket data. Anslut helst till wifi först.",
+        "connected": "3D-vyn laddar ner stora scenfiler.",
+        "offline": "Du verkar vara offline. Kontrollera anslutningen innan du fortsätter.",
+        "compatibility": "3D-vyn är under utveckling. På vissa enheter eller i vissa webbläsare kan scener visas fel, förbli svarta eller inte laddas alls. Uppdatera webbläsaren och aktivera maskinvaruacceleration.",
+        "device": "Enheten kan bli varm, batteriet kan ta slut snabbare och bilden kan hacka. Sänk grafikkvaliteten uppe till höger eller stäng vyn för att återgå till kartan.",
+        "cancel": "Avbryt",
+        "continue": "Fortsätt"
+      }
     },
     "stat": {
       "world": "Världen",
