@@ -1,0 +1,464 @@
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+index e5b25b34..97a20bee 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-buckets.ts
+@@ -2,5 +2,5 @@ import type { GeometryIndex } from '@endfield/noclip-format/geometry-table';
+ import { type Chain, ChainDrawFlags, DrawRole } from '@endfield/noclip-format/instances';
+ 
+-import { LookFlags, type MaterialLook } from '../../looks/look.ts';
++import { alphaTextureOf, LookFlags, type MaterialLook } from '../../looks/look.ts';
+ import { type LazyMaterialLooks, unsupportedLook } from '../../looks/material-looks.ts';
+ import { SHADOW_LAYERS } from '../../scene/shadow-volumes.ts';
+@@ -88,4 +88,6 @@ export interface ChainSlot {
+ 	submesh: number;
+ 	material: number;
++	/** First alpha sample needed to draw a visible cutout, independent of geometry residency. */
++	mask: number | null;
+ 	/** whether it casts into any shadow layer: its material casts, and its draw flags let it cast into one */
+ 	castsShadows: boolean;
+@@ -363,4 +365,5 @@ export class MeshBuckets {
+ 					submesh: draw.submesh,
+ 					material,
++					mask: !shadowOnly && look.queue === 'cutout' ? alphaTextureOf(look) : null,
+ 					castsShadows,
+ 					castsRealtime,
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index be4fcfa7..5d69b37d 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -69,5 +69,5 @@ import {
+ } from '../scene/shadow-volumes.ts';
+ 
+-import type { InstanceRange } from './selection.ts';
++import { type InstanceRange, rangeFade } from './selection.ts';
+ import type { StreamManager } from './stream-manager.ts';
+ import { TextureRequests } from './texture-requests.ts';
+@@ -380,4 +380,6 @@ export class MeshSelector {
+ 	/** the current range's 8-bit transition fade code (0 = opaque) */
+ 	#fade = 0;
++	/** Only incoming rows can hold the outgoing cover. */
++	#handoff: InstanceRange['handoff'];
+ 	/** what each resident block's selection reuses, built on its first selection */
+ 	readonly #blocks = new WeakMap<ResidentInstances, SelectedBlock>();
+@@ -580,5 +582,6 @@ export class MeshSelector {
+ 		};
+ 
+-		for (const { item, first, count, fade } of ranges) {
++		for (const range of ranges) {
++			const { item, first, count, fade, handoff } = range;
+ 			const instances = item.resident;
+ 			if (instances?.kind !== 'instances') {
+@@ -589,5 +592,6 @@ export class MeshSelector {
+ 				continue;
+ 			}
+-			this.#fade = fade;
++			this.#fade = rangeFade(range);
++			this.#handoff = fade > 0 && fade < 128 ? handoff : undefined;
+ 			const ox = (this.#ox = instances.origin[0] - eye[0]);
+ 			const oy = (this.#oy = instances.origin[1] - eye[1]);
+@@ -1031,4 +1035,5 @@ export class MeshSelector {
+ 				}
+ 				candidates[count++] = slot;
++				if (!castOnly && (slots.length > 1 || this.#handoff) && this.#maskPending(slot)) ready = false;
+ 				const slotPriority = Math.min(priority, bandPixels(slot, viewportHeight) * scale);
+ 				const geom = slot.geometry;
+@@ -1059,10 +1064,5 @@ export class MeshSelector {
+ 				continue;
+ 			}
+-			if (!ready) {
+-				if (block.boxes[r] === 1 && !castOnly) {
+-					this.#selectRows(instances, runFirst, runEnd, inside, block);
+-				}
+-				continue;
+-			}
++			if (!ready && (castOnly || (!block.boxes[r] && slots.length === 1))) continue;
+ 
+ 			// gather row spans for this run (single span at full density, thinned cluster spans when < 1)
+@@ -1093,4 +1093,11 @@ export class MeshSelector {
+ 				continue;
+ 			}
++			if (!ready) {
++				// Preserve the chosen foliage density when switching to resident LODs.
++				for (let i = 0; i < spans.length; i += 2) {
++					this.#selectRows(instances, spans[i], spans[i + 1], inside, block, r * 3);
++				}
++				continue;
++			}
+ 
+ 			const segment = this.#segment;
+@@ -1285,5 +1292,5 @@ export class MeshSelector {
+ 					isReady = false;
+ 				}
+-				if (!isReady) {
++				if (!isReady || (!castOnly && this.#handoff && this.#maskPending(slot))) {
+ 					if (blockBoxes[run] === 1 && !castOnly) {
+ 						this.#selectRows(instances, first, end, groupInside, block, run * 3);
+@@ -1313,4 +1320,5 @@ export class MeshSelector {
+ 			let count = 0;
+ 			let ready = true;
++			let masked = false;
+ 			for (let i = 0; i < slots.length; i++) {
+ 				const slot = slots[i];
+@@ -1319,4 +1327,5 @@ export class MeshSelector {
+ 				}
+ 				candidates[count++] = slot;
++				if (!castOnly && this.#maskPending(slot)) masked = true;
+ 				const cap = slot.maxRelative * viewportHeight * scale;
+ 				const slotPriority = priority < cap ? priority : cap;
+@@ -1350,5 +1359,5 @@ export class MeshSelector {
+ 			// rows with no LOD resident draw their box, which only listed rows can
+ 			const chain = instances.runs[run * 3];
+-			if (!ready && blockBoxes[run] === 1 && !castOnly && this.#needsBox(chain, slots, count)) {
++			if (masked || (!ready && blockBoxes[run] === 1 && !castOnly && this.#needsBox(chain, slots, count))) {
+ 				this.#selectRows(instances, first, end, groupInside, block, run * 3);
+ 				continue;
+@@ -1622,4 +1631,6 @@ export class MeshSelector {
+ 				let pendingCount = 0;
+ 				let ready = true;
++				let masked = false;
++				let requested = false;
+ 				let lod = -1;
+ 				for (let s = 0; s < slots.length; s++) {
+@@ -1635,5 +1646,17 @@ export class MeshSelector {
+ 					if (this.#geometryReady(slot.geometry, priority, frame, x, y, z, radius, layer, !castOnly)) {
+ 						pending[pendingCount++] = slot;
++						if (!castOnly && slot.mask !== null && this.#maskPending(slot)) {
++							// Drawing a stand-in bypasses the normal material request. Warm the
++							// incoming mask's tail explicitly so it can take over next frame.
++							this.#textures.forUnseen(slot.mask, priority, 1, priority, true);
++							const blob = this.#geometries.blob(slot.geometry);
++							if (blob !== null) this.#stream.foregroundCutout(blob, slot.mask, priority);
++							masked = true;
++						}
+ 					} else {
++						if (this.#handoff && !slot.shadowOnly && this.#checkedFrame[slot.geometry] === frame) {
++							const blob = this.#geometries.blob(slot.geometry);
++							if (blob !== null && this.#stream.get(blob)?.state !== 'failed') requested = true;
++						}
+ 						// A single missing slot holds the whole LOD at its placeholder.
+ 						if (!castOnly && distance - radius < 24) {
+@@ -1650,6 +1673,12 @@ export class MeshSelector {
+ 				}
+ 				const row = instances.alloc.start + i;
+-				if (!ready) {
+-					pendingCount = this.#residentLod(runs[r], slots, lod, { castOnly });
++				if (!ready || masked) {
++					const alternate = this.#residentLod(runs[r], slots, lod, { castOnly });
++					if (alternate === 0 && this.#handoff && box && !castOnly && !this.#stream.saturated &&
++						(requested || (masked && !this.#stream.stats.failed))) {
++						this.#handoff.waiting = true;
++					}
++					// Without a replacement, let draw-order suppress just the masked surfaces.
++					if (!ready || alternate > 0) pendingCount = alternate;
+ 					if (pendingCount === 0) {
+ 						if (box && !castOnly) {
+@@ -1827,11 +1856,7 @@ export class MeshSelector {
+ 		if (standIn.frame !== this.#frame) {
+ 			standIn.frame = this.#frame;
+-			const count = this.#findResidentLod(slots, wanted, castOnly);
+-			standIn.slots.length = 0;
+-			for (let p = 0; p < count; p++) {
+-				standIn.slots.push(this.#pending[p]);
+-				this.#keepGeometry(this.#pending[p].geometry);
+-			}
+-			return count;
++			// A failed lookup must leave the wanted LOD's drawable slots intact.
++			standIn.slots.length = this.#findResidentLod(slots, wanted, castOnly, standIn.slots);
++			for (const slot of standIn.slots) this.#keepGeometry(slot.geometry);
+ 		}
+ 		const pending = this.#pending;
+@@ -1843,10 +1868,9 @@ export class MeshSelector {
+ 
+ 	/** {@link #residentLod}'s search, uncached and without marking the stand-in's geometry used */
+-	#findResidentLod(slots: readonly ChainSlot[], wanted: number, castOnly: boolean): number {
++	#findResidentLod(slots: readonly ChainSlot[], wanted: number, castOnly: boolean, pending: ChainSlot[]): number {
+ 		let maxLod = 0;
+ 		for (const slot of slots) {
+ 			maxLod = Math.max(maxLod, slot.lod);
+ 		}
+-		const pending = this.#pending;
+ 		for (let step = 1; step <= Math.max(wanted, maxLod - wanted); step++) {
+ 			for (let side = 0; side < 2; side++) {
+@@ -1861,5 +1885,5 @@ export class MeshSelector {
+ 						continue;
+ 					}
+-					if (!this.#geometryResident(slot.geometry)) {
++					if (!this.#geometryResident(slot.geometry) || (!castOnly && this.#maskPending(slot))) {
+ 						resident = false;
+ 						break;
+@@ -1875,4 +1899,8 @@ export class MeshSelector {
+ 	}
+ 
++	#maskPending(slot: ChainSlot): boolean {
++		return slot.mask !== null && this.#textures.waitingForMask(slot.mask);
++	}
++
+ 	/** whether a geometry is resident, without requesting it or marking it used */
+ 	#geometryResident(geometry: number): boolean {
+diff --git a/apps/noclip/viewer/src/streaming/selection.test.ts b/apps/noclip/viewer/src/streaming/selection.test.ts
+index b94f2fbd..c2d95762 100644
+--- a/apps/noclip/viewer/src/streaming/selection.test.ts
++++ b/apps/noclip/viewer/src/streaming/selection.test.ts
+@@ -14,4 +14,5 @@ import {
+ 	encodeFadeOut,
+ 	hlodRing,
++	rangeFade,
+ 	reachUnloadMargin,
+ } from './selection.ts';
+@@ -681,11 +682,17 @@ it('cross-fades HLOD and detail with complementary fade codes, reverses mid-fade
+ 		hlodTiers: [true, true, true],
+ 	};
+-	const step = (distance: number, dt: number) => {
++	const step = (distance: number, dt: number, waiting = false) => {
+ 		const camera = new Camera();
+ 		camera.position = [32, 32, -distance];
+ 		const sel = selector.run({ camera, planes: [], pixelFactor: 1000, casters: null, dt }, options, null);
++		if (waiting) {
++			const handoff = sel.instances[0].handoff;
++			assert.ok(handoff);
++			handoff.waiting = true; // missing in-view geometry, discovered after instance selection
++			assert.equal(sel.fading, false);
++		}
+ 		return {
+ 			fading: sel.fading,
+-			rows: sel.instances.map(({ item, fade }) => [item.blob, fade]),
++			rows: sel.instances.map((range) => [range.item.blob, rangeFade(range)]),
+ 		};
+ 	};
+@@ -723,4 +730,26 @@ it('cross-fades HLOD and detail with complementary fade codes, reverses mid-fade
+ 	assert.deepEqual(step(900, 0), { fading: false, rows: [[1, 0]] });
+ 	assert.deepEqual(step(100, 0), { fading: false, rows: [[2, 0]] });
++
++	// The old representation stays opaque even if the new list or its meshes take longer than a fade.
++	const coarse = items.get(1)!;
++	const fine = items.get(2)!;
++	items.delete(1);
++	step(150, 0.05);
++	for (let i = 0; i < 6; i++) assert.deepEqual(step(185, 0.1).rows, [[2, 0]]);
++	items.set(1, coarse);
++	for (let i = 0; i < 6; i++) assert.deepEqual(step(185, 0.1, true).rows[1], [2, 0]);
++	for (let i = 0; i < 4; i++) step(185, 0.1);
++	assert.deepEqual(step(185, 0.05).rows, [[1, 0]]);
++	for (let i = 0; i < 6; i++) assert.deepEqual(step(155, 0.1, true).rows[1], [1, 0]);
++	const resumed = step(155, 0.05);
++	assert.equal(resumed.rows[0][1] + resumed.rows[1][1] - 128, 128);
++
++	// Losing either side mid-transition must never leave an unpaired dither.
++	items.delete(2);
++	assert.deepEqual(step(155, 0.05).rows, [[1, 0]]);
++	items.set(2, fine);
++	assert.equal(step(155, 0.05).rows.length, 2);
++	items.delete(1);
++	assert.deepEqual(step(155, 0.05), { fading: false, rows: [[2, 0]] });
+ });
+ 
+diff --git a/apps/noclip/viewer/src/streaming/selection.ts b/apps/noclip/viewer/src/streaming/selection.ts
+index 822336b6..86f3d7ee 100644
+--- a/apps/noclip/viewer/src/streaming/selection.ts
++++ b/apps/noclip/viewer/src/streaming/selection.ts
+@@ -68,4 +68,11 @@ export interface InstanceRange {
+ 	 */
+ 	fade: number;
++	/** Shared by an incoming range and the coverage drawn after it. */
++	handoff?: FadeState;
++}
++
++/** Mesh selection visits the incoming ranges first, so a late draw keeps its cover opaque this frame. */
++export function rangeFade(range: InstanceRange): number {
++	return range.fade > 128 && range.handoff?.waiting ? 0 : range.fade;
+ }
+ 
+@@ -178,4 +185,6 @@ interface FadeState {
+ 	/** progress in `(0, 1)` */
+ 	progress: number;
++	/** The incoming instance list was ready but still lacked a visible mesh or cutout. */
++	waiting?: boolean;
+ }
+ 
+@@ -183,4 +192,9 @@ interface FadeState {
+ const advanceFades = (fades: Map<number, FadeState>, step: number): void => {
+ 	for (const [key, state] of fades) {
++		if (state.waiting) {
++			// Freeze rather than restarting a partially visible incoming model.
++			state.waiting = false;
++			continue;
++		}
+ 		state.progress += step;
+ 		if (state.progress >= 1) {
+@@ -244,5 +258,5 @@ const stepFade = (
+ /** the traversal for one package */
+ export class Selector {
+-	readonly selection: Selection = { patches: [], instances: [], visited: 0, fading: false };
++	readonly selection: Selection;
+ 	#tree: TileTree;
+ 	#stream: Pick<StreamManager, 'want' | 'get' | 'markUsed' | 'isReady'>;
+@@ -296,4 +310,17 @@ export class Selector {
+ 		rootSize: number,
+ 	) {
++		const hlod = this.#hlodFades;
++		const conditional = this.#conditionalFades;
++		const reached = this.#reachedFades;
++		this.selection = {
++			patches: [], instances: [], visited: 0,
++			get fading() {
++				if (conditional.size || reached.size) return true;
++				for (const state of hlod.values()) {
++					if (!state.waiting) return true;
++				}
++				return false;
++			},
++		};
+ 		this.#tree = tree;
+ 		this.#stream = stream;
+@@ -412,6 +439,4 @@ export class Selector {
+ 			this.#reached(view);
+ 		}
+-		selection.fading =
+-			this.#hlodFades.size > 0 || this.#conditionalFades.size > 0 || this.#reachedFades.size > 0;
+ 		return selection;
+ 	}
+@@ -609,4 +634,5 @@ export class Selector {
+ 			range.count = ref.count;
+ 			range.fade = fade;
++			range.handoff = undefined;
+ 		}
+ 		out.push(range);
+@@ -744,58 +770,57 @@ export class Selector {
+ 
+ 		const hlodFades = this.#hlodFades;
+-		const fadeState = hlodFades.size > 0 ? hlodFades.get(node.index) : undefined;
+-		if (fadeState !== undefined) {
+-			if (fadeState.toShown !== refine) {
+-				fadeState.toShown = refine;
+-				fadeState.progress = Math.max(this.#fadeStep, 1 - fadeState.progress);
+-			}
+-			if (fadeState.toShown) {
+-				this.#refinedFrame[node.index] = frame;
++		let state = hlodFades.size > 0 ? hlodFades.get(node.index) : undefined;
++		if (state && state.toShown !== refine) {
++			state.toShown = refine;
++			state.progress = Math.max(this.#fadeStep, 1 - state.progress);
++		} else if (!state && canFade && wasRefined !== refine && this.#fadeStep < 1) {
++			state = { toShown: refine, progress: this.#fadeStep };
++		}
++
++		const mark = out.length;
++		if (state) {
++			const incoming = parentFade || encodeFadeIn(state.progress);
++			const cover = parentFade || encodeFadeOut(1 - state.progress);
++			// Always emit the destination first. Its drawability is known only during mesh selection.
++			const ready = refine
++				? this.#emitRefined(node, view, options, leaf, priority, incoming)
++				: !hasHlod || this.#emitHlod(node, options, priority, incoming);
++			const split = out.length;
++			const covered = refine
++				? !hasHlod || this.#emitHlod(node, options, priority, ready ? cover : parentFade)
++				: this.#emitRefined(node, view, options, leaf, priority, ready ? cover : parentFade);
++			if (ready && covered) {
++				if (refine) this.#refinedFrame[node.index] = frame;
++				hlodFades.set(node.index, state);
++				if (inView && hasHlod && !parentFade && split > mark && out.length > split) {
++					for (let i = mark; i < out.length; i++) out[i].handoff = state;
++				}
++				return true;
+ 			}
+-			let refinedFade: number;
+-			let hlodFade: number;
+-			if (parentFade !== 0) {
+-				refinedFade = parentFade;
+-				hlodFade = parentFade;
+-			} else if (fadeState.toShown) {
+-				refinedFade = encodeFadeIn(fadeState.progress);
+-				hlodFade = encodeFadeOut(1 - fadeState.progress);
+-			} else {
+-				refinedFade = encodeFadeOut(1 - fadeState.progress);
+-				hlodFade = encodeFadeIn(fadeState.progress);
++
++			// A range can be evicted or become newly visible half-way through the dissolve.
++			// Never leave the only drawable side at a fractional opacity.
++			hlodFades.delete(node.index);
++			if (ready) out.length = split;
++			const keepPartial = !ready && refine && view.foregroundPending && distance <= 32 && split > mark;
++			if (keepPartial) out.length = split;
++			else if (!ready && covered && refine && hasHlod) this.#keepHlod(mark, split);
++			for (let i = mark; i < out.length; i++) {
++				out[i].fade = parentFade;
++				out[i].handoff = undefined;
+ 			}
+-			this.#emitRefined(node, view, options, leaf, priority, refinedFade);
+-			if (hasHlod) {
+-				this.#emitHlod(node, options, priority, hlodFade);
++			if (keepPartial || (refine && ready) || (!refine && !ready && covered)) {
++				this.#refinedFrame[node.index] = frame;
+ 			}
+-			return true;
++			return !keepPartial && (ready || (covered && (!refine || hasHlod)));
+ 		}
+ 
+ 		if (!refine) {
+-			if (canFade && wasRefined && this.#fadeStep < 1) {
+-				const hlodFade = parentFade !== 0 ? parentFade : encodeFadeIn(this.#fadeStep);
+-				if (!hasHlod || this.#emitHlod(node, options, priority, hlodFade)) {
+-					hlodFades.set(node.index, { toShown: false, progress: this.#fadeStep });
+-					const refinedFade = parentFade !== 0 ? parentFade : encodeFadeOut(1 - this.#fadeStep);
+-					this.#emitRefined(node, view, options, leaf, priority, refinedFade);
+-					return true;
+-				}
+-			}
+ 			return !hasHlod || this.#emitHlod(node, options, priority, parentFade);
+ 		}
+ 
+-		const startFadeIn = canFade && !wasRefined && this.#fadeStep < 1;
+-		const refinedFade = startFadeIn && parentFade === 0 ? encodeFadeIn(this.#fadeStep) : parentFade;
+-		const mark = out.length;
+-		const complete = this.#emitRefined(node, view, options, leaf, priority, refinedFade);
++		const complete = this.#emitRefined(node, view, options, leaf, priority, parentFade);
+ 		if (complete) {
+ 			this.#refinedFrame[node.index] = frame;
+-			if (startFadeIn) {
+-				hlodFades.set(node.index, { toShown: true, progress: this.#fadeStep });
+-				if (hasHlod) {
+-					const hlodFade = parentFade !== 0 ? parentFade : encodeFadeOut(1 - this.#fadeStep);
+-					this.#emitHlod(node, options, priority, hlodFade);
+-				}
+-			}
+ 			return true;
+ 		}
+@@ -816,4 +841,10 @@ export class Selector {
+ 			return false;
+ 		}
++		this.#keepHlod(mark, end);
++		return true;
++	}
++
++	#keepHlod(mark: number, end: number): void {
++		const out = this.selection.instances;
+ 		// the pooled objects stay at their positions, so the HLOD's values move down into them
+ 		for (let from = end, to = mark; from < out.length; from++, to++) {
+@@ -822,7 +853,7 @@ export class Selector {
+ 			out[to].count = out[from].count;
+ 			out[to].fade = out[from].fade;
++			out[to].handoff = undefined;
+ 		}
+ 		out.length = mark + (out.length - end);
+-		return true;
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index e8fadb12..c5a3d367 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -172,5 +172,4 @@ export class Traversal {
+ 		);
+ 		this.visited = selection.visited;
+-		this.fadingShown = selection.fading;
+ 		// spinning and riding rows move before instances are culled and listed by where they are
+ 		this.movingShown = this.#moveRows(selection.instances, stream, input.time);
+@@ -206,4 +205,7 @@ export class Traversal {
+ 			});
+ 		}
++		// An opaque cover waiting on the stream needs neither fresh shadow maps nor
++		// animation frames. A residency change wakes traversal when the mesh arrives.
++		this.fadingShown = selection.fading;
+ 		this.particlesShown = meshSelection?.particles ?? false;
+ 		if (meshSelection && !input.showBounds) this.movingShown = meshSelection.moving;

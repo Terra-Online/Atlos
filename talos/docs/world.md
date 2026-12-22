@@ -194,6 +194,13 @@ Lit decals report the projected UV gradients of surviving fragments to the
 same feedback buffer. Small surfaces can refine without pulling the finest
 texture level of the entire projection box.
 
+During a switch between a coarse tile and its detailed instances, World draws
+the incoming set first. If an in-view surface is still waiting for its geometry
+or cutout mask, the previous tile stays opaque. A complete resident LOD can
+cover an individual mesh while the requested LOD loads. The dissolve resumes
+when the replacement can draw. Cold starts without a resident mesh do not
+introduce a placeholder box.
+
 Fast flybys start newly visible materials at coarse levels, promote nearby surfaces
 sooner and allow the full requested detail during continued movement. Outdoors,
 each finer mip needs sustained demand at its own resolution. A brief close-up of
