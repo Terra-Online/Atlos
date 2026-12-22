@@ -1,8 +1,8 @@
 diff --git a/apps/noclip/viewer/src/viewer/frame-queue.test.ts b/apps/noclip/viewer/src/viewer/frame-queue.test.ts
-index b426155b..0456c5bf 100644
+index b426155b..bbc80e32 100644
 --- a/apps/noclip/viewer/src/viewer/frame-queue.test.ts
 +++ b/apps/noclip/viewer/src/viewer/frame-queue.test.ts
-@@ -50,3 +50,55 @@ it('never calls a deferred renderer after cancellation or device loss', async ()
+@@ -50,3 +50,106 @@ it('never calls a deferred renderer after cancellation or device loss', async ()
  		assert.equal(frames.full, false);
  	}
  });
@@ -58,8 +58,59 @@ index b426155b..0456c5bf 100644
 +	assert.equal(frames.full, false);
 +	await finish(16);
 +});
++
++it('does not infer sustained headroom from batched completion callbacks', async (t) => {
++	let now = 100;
++	t.mock.method(performance, 'now', () => now);
++	const frames = new FrameQueue();
++	const draw = () => {
++		const done = Promise.withResolvers<void>();
++		frames.submitted({ onSubmittedWorkDone: () => done.promise });
++		return done;
++	};
++	for (let i = 0; i < 6; i++) {
++		frames.request(() => {
++			const first = draw();
++			const second = draw();
++			first.resolve();
++			second.resolve();
++		});
++		await Promise.resolve();
++		now += 16;
++	}
++	const first = draw();
++	const second = draw();
++	frames.request(() => assert.fail('batched callbacks must not unlock a third slot'));
++	assert.ok(frames.full);
++	frames.cancel();
++	first.resolve();
++	second.resolve();
++});
++
++it('restores two slots after the backlog clears and a fast frame completes', async (t) => {
++	let now = 100;
++	t.mock.method(performance, 'now', () => now);
++	const frames = new FrameQueue();
++	const submit = () => {
++		const done = Promise.withResolvers<void>();
++		frames.submitted({ onSubmittedWorkDone: () => done.promise });
++		return done;
++	};
++	const slow = submit();
++	now += 150;
++	slow.resolve();
++	await slow.promise;
++	const recovered = submit();
++	assert.ok(frames.full);
++	now += 16;
++	recovered.resolve();
++	await recovered.promise;
++	const next = submit();
++	assert.equal(frames.full, false);
++	next.resolve();
++});
 diff --git a/apps/noclip/viewer/src/viewer/frame-queue.ts b/apps/noclip/viewer/src/viewer/frame-queue.ts
-index 300dc2e8..31460211 100644
+index 300dc2e8..1c9d6c87 100644
 --- a/apps/noclip/viewer/src/viewer/frame-queue.ts
 +++ b/apps/noclip/viewer/src/viewer/frame-queue.ts
 @@ -7,9 +7,16 @@ export class FrameQueue {
@@ -104,7 +155,7 @@ index 300dc2e8..31460211 100644
  		if (this.#pending) this.#watch();
  		if (this.full) {
  			this.#waiting = render;
-@@ -40,6 +61,34 @@ export class FrameQueue {
+@@ -40,6 +61,39 @@ export class FrameQueue {
  	cancel(): void {
  		this.#clearDeadline();
  		this.#waiting = null;
@@ -121,12 +172,14 @@ index 300dc2e8..31460211 100644
 +		const latency = now - start;
 +		const step = now - this.#completed;
 +		this.#completed = now;
-+		if (latency > Math.max(80, this.#interval * 5)) {
++		const budget = Math.max(80, this.#interval * 5);
++		if (latency > budget) {
 +			this.#limit = 1;
 +			this.#stable = 0;
 +		} else if (this.#limit === 1) {
-+			this.#stable = latency < 40 ? this.#stable + 1 : 0;
-+			if (this.#stable >= 3) {
++			// A fully drained queue with room for two frames can overlap CPU and GPU
++			// work again. Waiting for several serial frames adds a hitch after uploads.
++			if (!this.#pending && latency < budget / 2) {
 +				this.#limit = 2;
 +				this.#stable = 0;
 +			}
@@ -134,12 +187,15 @@ index 300dc2e8..31460211 100644
 +			this.#limit = 2;
 +			this.#stable = 0;
 +		} else {
-+			this.#stable = step <= this.#interval * 1.25 ? Math.min(8, this.#stable + 1) : 0;
++			// Completions delivered together after a busy main thread do not show
++			// sustainable throughput. Borrow only when completions track refreshes.
++			const steady = step >= this.#interval * 0.5 && step <= this.#interval * 1.1;
++			this.#stable = steady ? Math.min(8, this.#stable + 1) : 0;
 +		}
  	}
  
  	#clearDeadline(): void {
-@@ -63,6 +112,8 @@ export class FrameQueue {
+@@ -63,6 +117,8 @@ export class FrameQueue {
  	submitted(queue: Pick<GPUQueue, 'onSubmittedWorkDone'>): void {
  		this.#pending++;
  		this.#watch();
@@ -148,7 +204,7 @@ index 300dc2e8..31460211 100644
  		void queue.onSubmittedWorkDone().then(
  			() => {
  				this.#pending--;
-@@ -70,6 +121,9 @@ export class FrameQueue {
+@@ -70,6 +126,9 @@ export class FrameQueue {
  				this.#clearDeadline();
  				if (this.#stopped) return;
  				if (watching && this.#pending) this.#watch();
