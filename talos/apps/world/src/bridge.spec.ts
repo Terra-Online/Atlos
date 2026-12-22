@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { connectWorld } from './bridge';
 
 afterEach(() => vi.unstubAllGlobals());
-it('binds only the opener with an allowed origin and fresh challenge, then checks every command', () => {
+it.each(['https://opendfieldmap.org', 'https://layer.opendfieldmap.org'])('binds only the challenged opener on %s and checks every point change', (host) => {
     const postMessage =
         vi.fn<
             (message: { nonce: string; type: string }, origin: string) => void
@@ -15,7 +15,7 @@ it('binds only the opener with an allowed origin and fresh challenge, then check
     const nonce = postMessage.mock.calls[0][0].nonce;
     const message = (
         data: object,
-        origin = 'https://opendfieldmap.org',
+        origin = host,
         source = opener,
     ) =>
         window.dispatchEvent(
@@ -26,8 +26,9 @@ it('binds only the opener with an allowed origin and fresh challenge, then check
             }),
         );
     message({ type: 'connect' }, 'https://evil.example');
-    message({ type: 'connect' }, 'https://opendfieldmap.org:8443');
-    message({ type: 'connect' }, 'https://opendfieldmap.org', window);
+    message({ type: 'connect' }, host + ':8443');
+    message({ type: 'connect' }, host + '.example.com');
+    message({ type: 'connect' }, host, window);
     message({ type: 'connect', nonce: 'stale' });
     message({ type: 'open-point', point: 'too-early' });
     expect(select).not.toHaveBeenCalled();
@@ -41,6 +42,9 @@ it('binds only the opener with an allowed origin and fresh challenge, then check
         locale: 'zh-CN',
     });
     expect(postMessage.mock.lastCall?.[0].type).toBe('connected');
+    expect(postMessage.mock.lastCall?.[1]).toBe(host);
+    const other = host === 'https://opendfieldmap.org' ? 'https://layer.opendfieldmap.org' : 'https://opendfieldmap.org';
+    message({ type: 'open-point', point: 'different-origin' }, other);
     message({ type: 'open-point', point: 'wrong-session', session: 'other' });
     message({ type: 'open-point', point: 'wrong-nonce', nonce: 'old' });
     message({ type: 'open-point', point: 'target' });

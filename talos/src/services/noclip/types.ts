@@ -97,10 +97,11 @@ export const isCatalog = (v: unknown): v is Catalog =>
         (path) => /^[A-Za-z0-9_/-]+\.json$/.test(path) && !path.startsWith('/'),
     );
 
-/** Exact main-site origins allowed to control a World window. */
+/** Exact map and diorama origins allowed to control their own World window. */
 export const isMapOrigin = (origin: string): boolean =>
     matchesOrigin(origin, [
         'opendfieldmap.org',
+        'layer.opendfieldmap.org',
         'opendfieldmap.cn',
         'oem.re',
         'www.opendfieldmap.org',

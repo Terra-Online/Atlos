@@ -48,7 +48,7 @@ validated internally. Share links intentionally resolve against the currently de
 Invalid tokens and missing points produce an error. URLs carry no release, catalog, source origin or
 session identifiers. Main-site detail links use `VITE_WORLD_URL` and the same short point codec.
 
-Each main-site tab opens a named World window from the user's click and reuses it
+Each main-site or `layer.opendfieldmap.org` tab opens a named World window from the user's click and reuses it
 for further point previews. The application cannot claim an unrelated shared-link tab.
 Development route inspection uses a separate window.
 World sends a fresh challenge to its actual
