@@ -1,0 +1,414 @@
+diff --git a/apps/noclip/viewer/src/content/row-groups.ts b/apps/noclip/viewer/src/content/row-groups.ts
+index f87838c8..d9e2159a 100644
+--- a/apps/noclip/viewer/src/content/row-groups.ts
++++ b/apps/noclip/viewer/src/content/row-groups.ts
+@@ -61,5 +61,5 @@ const RIDE_BASE_FLOATS = 6;
+  * finitely bounded and GPU-cullable at all times
+  */
+-const sweptCentersOf = (spins: RowSpins | null, rides: RowRides | null): Map<number, SweptCenter> | null => {
++export const sweptCentersOf = (spins: RowSpins | null, rides: RowRides | null): Map<number, SweptCenter> | null => {
+ 	if (spins === null && rides === null) {
+ 		return null;
+diff --git a/apps/noclip/viewer/src/render/frame/frame-graph.ts b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+index 7d0fa5b2..70e877a7 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-graph.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-graph.ts
+@@ -175,4 +175,5 @@ const MAIN_PASS: readonly MainPassStep[] = [
+ /** frames the far layer may keep casters that changed before it's drawn again with them */
+ const FAR_LAYER_INTERVAL = 8;
++const WIDE_LAYER = SHADOW_LAYERS - 2;
+ 
+ /**
+@@ -188,8 +189,12 @@ export class ShadowLayerCache {
+ 	splitFar = false;
+ 	drawAnimatedFar = false;
++	/** At most one extra depth image, for the broadest sharp cascade only. */
++	splitWide = false;
++	#steady = 0;
+ 	/** the casters changed, or the sharp cascades weren't drawn last frame */
+ 	#stale = true;
+ 	/** the casters changed since the far layer was drawn, or it must be drawn */
+ 	#farStale = true;
++	#moving = 0;
+ 	/** frames since the far layer was drawn */
+ 	#farAge = 0;
+@@ -201,4 +206,10 @@ export class ShadowLayerCache {
+ 	readonly #draw: boolean[] = Array.from({ length: SHADOW_LAYERS }, () => false);
+ 
++	/** CPU-driven rows share the static depth pass. Also clear the previous pose on exit. */
++	markMoving(mask: number): void {
++		this.#moving |= mask;
++		if (mask & (1 << (SHADOW_LAYERS - 1))) this.#farStale = true;
++	}
++
+ 	/** marks the casters changed: a new selection was prepared */
+ 	invalidate(newTarget = false): void {
+@@ -215,10 +226,13 @@ export class ShadowLayerCache {
+ 	update(
+ 		layers: ShadowMap['layers'],
+-		frame: { shadows: boolean; skinned: boolean; animatedLayers: number; compiling: boolean; reused: number },
++		frame: { shadows: boolean; skinned: boolean; animatedLayers: number; compiling: boolean; reused: number; cacheWide: boolean },
+ 	): readonly boolean[] {
+ 		const draw = this.#draw;
+ 		this.drawAnimatedFar = false;
+ 		if (!frame.shadows) {
++			this.splitWide = false;
+ 			this.splitFar = false;
++			this.#moving = 0;
++			this.#steady = 0;
+ 			draw.fill(false);
+ 			this.#stale = true;
+@@ -228,5 +242,7 @@ export class ShadowLayerCache {
+ 		}
+ 		const far = SHADOW_LAYERS - 1;
+-		const animated = frame.skinned ? frame.animatedLayers : 0;
++		const moving = this.#moving;
++		const animated = moving | (frame.skinned ? frame.animatedLayers : 0);
++		this.#moving = 0;
+ 		const renders = this.#renders;
+ 		for (let i = 0; i < far; i++) {
+@@ -243,5 +259,16 @@ export class ShadowLayerCache {
+ 			// A deliberately held travel cascade keeps both its fit and depth.
+ 			// The animated far overlay below is independent of those holds.
+-			draw[i] = (this.#stale || moved || (animated & bit) !== 0) && (frame.reused & bit) === 0;
++			const changed = this.#stale || moved || (moving & bit) !== 0;
++			if (i === WIDE_LAYER) {
++				// A CPU transform or crossfade lives in the base pass. Rebuild
++				// on every such change, even when the view matrix is fixed.
++				const reuse = frame.cacheWide && !changed && !frame.compiling && !frame.reused && (animated & bit) !== 0;
++				this.#steady = reuse ? Math.min(4, this.#steady + 1) : 0;
++				const split = this.#steady === 4;
++				draw[i] = (changed || this.splitWide !== split || (!split && (animated & bit) !== 0)) && (frame.reused & bit) === 0;
++				this.splitWide = split;
++			} else {
++				draw[i] = (changed || (animated & bit) !== 0) && (frame.reused & bit) === 0;
++			}
+ 		}
+ 		const fit = layers[far].fit;
+@@ -321,4 +348,7 @@ export const encodeFrame = (
+ 	}
+ 	const drawShadows = systems.shadowLayers.update(systems.shadowMap.layers, {
++		// Bound the extra depth image to 8 MiB. Keep the single-pass path for
++		// 32-bit depth, where a full-surface restore costs twice as much.
++		cacheWide: systems.shadowMap.format === 'depth16unorm',
+ 		reused: systems.shadowMap.reused,
+ 		shadows: settings.shadows,
+@@ -332,5 +362,6 @@ export const encodeFrame = (
+ 				return;
+ 			}
+-			const split = i === SHADOW_LAYERS - 1 && systems.shadowLayers.splitFar;
++			const split = i === SHADOW_LAYERS - 1 ? systems.shadowLayers.splitFar :
++				i === WIDE_LAYER && systems.shadowLayers.splitWide;
+ 			const pass = beginPass(
+ 				encoder,
+@@ -339,5 +370,5 @@ export const encodeFrame = (
+ 					colorAttachments: [],
+ 					depthStencilAttachment: {
+-						view: split ? systems.shadowMap.farBase : systems.shadowMap.views[i],
++						view: split ? systems.shadowMap.base(i) : systems.shadowMap.views[i],
+ 						depthClearValue: 1,
+ 						depthLoadOp: 'clear',
+@@ -355,21 +386,22 @@ export const encodeFrame = (
+ 	}
+ 
+-	if (systems.shadowLayers.drawAnimatedFar) {
+-		const far = SHADOW_LAYERS - 1;
+-		systems.shadowMap.restoreFar(encoder);
++	for (let i = WIDE_LAYER; i < SHADOW_LAYERS; i++) {
++		const outer = i === SHADOW_LAYERS - 1;
++		if (!(outer ? systems.shadowLayers.drawAnimatedFar : systems.shadowLayers.splitWide)) continue;
++		systems.shadowMap.restoreBase(encoder, i);
+ 		const pass = beginPass(
+ 			encoder,
+ 			{
+-				label: 'animated far shadow',
++				label: outer ? 'animated far shadow' : 'animated wide shadow',
+ 				colorAttachments: [],
+ 				depthStencilAttachment: {
+-					view: systems.shadowMap.views[far],
++					view: systems.shadowMap.views[i],
+ 					depthLoadOp: 'load',
+ 					depthStoreOp: 'store',
+ 				},
+ 			},
+-			{ group: context.frameCore.group, offset: context.shadowOffsets[far] },
++			{ group: context.frameCore.group, offset: context.shadowOffsets[i] },
+ 		);
+-		draws += meshes.encodeShadow(pass, far, 'animated');
++		draws += meshes.encodeShadow(pass, i, 'animated');
+ 		pass.end();
+ 	}
+diff --git a/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts b/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
+index 83192263..f5b0ec7a 100644
+--- a/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
++++ b/apps/noclip/viewer/src/render/frame/shadow-layers.test.ts
+@@ -12,5 +12,5 @@ test('stationary skinned casters refresh their shadows without redrawing the far
+ 		fit: new Float64Array([0, 0, 0, 1]),
+ 	}));
+-	const frame = { shadows: true, skinned: true, animatedLayers: 0b1100, compiling: false, reused: 0 };
++	const frame = { shadows: true, skinned: true, animatedLayers: 0b1100, compiling: false, reused: 0, cacheWide: false };
+ 	const step = () => cache.update(layers, frame);
+ 	assert.deepEqual(step(), [true, true, true, true]);
+@@ -46,2 +46,49 @@ test('stationary skinned casters refresh their shadows without redrawing the far
+ 	assert.equal(cache.drawAnimatedFar, true);
+ });
++
++test('only reuses broad static depth after a stable fit and redraws a CPU caster on entry or exit', () => {
++	const cache = new ShadowLayerCache();
++	const layers = Array.from({ length: 4 }, () => ({
++		sphere: [0, 0, 0, 1] as [number, number, number, number],
++		render: new Float32Array(16),
++		sample: new Float32Array(16),
++		fit: new Float64Array([0, 0, 0, 1]),
++	}));
++	const frame = { shadows: true, skinned: true, animatedLayers: 0b1100, compiling: false, reused: 0, cacheWide: true };
++	const step = () => cache.update(layers, frame);
++	const settle = () => {
++		for (let i = 0; i < 8; i++) step();
++		assert.equal(cache.splitWide, true);
++		assert.equal(cache.drawAnimatedFar, true);
++		assert.deepEqual(step(), [false, false, false, false]);
++	};
++
++	settle();
++	cache.markMoving(0b0010);
++	assert.deepEqual(step(), [false, true, false, false]);
++	assert.equal(cache.splitWide, true);
++	cache.markMoving(0b0100);
++	assert.deepEqual(step(), [false, false, true, false]);
++	assert.equal(cache.splitWide, false);
++	settle();
++	layers[2].render[12] = 0.5;
++	assert.equal(step()[2], true);
++	assert.equal(cache.splitWide, false);
++	settle();
++	frame.reused = 0b0100;
++	assert.equal(step()[2], false);
++	assert.equal(cache.splitWide, false);
++	frame.reused = 0;
++	assert.equal(step()[2], true);
++	settle();
++	// The old image must never survive removal of the last skinned caster.
++	frame.animatedLayers = 0;
++	assert.deepEqual(step(), [false, false, true, true]);
++	assert.equal(cache.splitWide, false);
++	assert.equal(cache.drawAnimatedFar, false);
++	frame.animatedLayers = 0b1100;
++	settle();
++	cache.invalidate(true);
++	assert.deepEqual(step(), [true, true, true, true]);
++	assert.equal(cache.splitWide, false);
++});
+diff --git a/apps/noclip/viewer/src/render/lighting/shadow-map.ts b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+index 2a13b8b0..c198ab0f 100644
+--- a/apps/noclip/viewer/src/render/lighting/shadow-map.ts
++++ b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+@@ -78,5 +78,5 @@ export class ShadowMap {
+ 	#small?: ShadowTarget;
+ 	#active: ShadowTarget;
+-	#farBase?: { texture: GPUTexture; view: GPUTextureView };
++	readonly #bases = new Map<number, { texture: GPUTexture; view: GPUTextureView }>();
+ 
+ 	get texture(): GPUTexture {
+@@ -155,6 +155,6 @@ export class ShadowMap {
+ 		const next = reduced && this.#full.texture.width > 1 ? (this.#small ??= this.#allocate((SHADOW_SIZE * 5) / 8)) : this.#full;
+ 		if (next === this.#active) return false;
+-		this.#farBase?.texture.destroy();
+-		this.#farBase = undefined;
++		for (const base of this.#bases.values()) base.texture.destroy();
++		this.#bases.clear();
+ 		this.#active = next;
+ 		this.#lastTravel = -2;
+@@ -162,25 +162,25 @@ export class ShadowMap {
+ 	}
+ 
+-	/** Keep static depth separate only for views with animated far casters. */
+-	get farBase(): GPUTextureView {
+-		if (this.#farBase === undefined) {
++	/** Allocate only layers where static and animated casters draw separately. */
++	base(layer: number): GPUTextureView {
++		return this.#bases.getOrInsertComputed(layer, () => {
+ 			const size = this.texture.width;
+ 			const texture = this.#device.createTexture({
+-				label: 'static far shadow',
++				label: `static shadow ${layer}`,
+ 				size: [size, size],
+ 				format: this.format,
+ 				usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+ 			});
+-			this.#farBase = { texture, view: texture.createView() };
+-		}
+-		return this.#farBase.view;
++			return { texture, view: texture.createView() };
++		}).view;
+ 	}
+ 
+ 	/** Restore unoccluded depth before each pose so moving shadows leave no trail. */
+-	restoreFar(encoder: GPUCommandEncoder): void {
+-		if (!this.#farBase) throw new Error('Missing static far shadow');
++	restoreBase(encoder: GPUCommandEncoder, layer: number): void {
++		const base = this.#bases.get(layer);
++		if (!base) throw new Error('Missing static shadow depth');
+ 		encoder.copyTextureToTexture(
+-			{ texture: this.#farBase.texture },
+-			{ texture: this.texture, origin: [0, 0, SHADOW_LAYERS - 1] },
++			{ texture: base.texture },
++			{ texture: this.texture, origin: [0, 0, layer] },
+ 			[this.texture.width, this.texture.height, 1],
+ 		);
+@@ -189,5 +189,5 @@ export class ShadowMap {
+ 	get bytes(): number {
+ 		const texels = this.#full.texture.width ** 2 + (this.#small?.texture.width ?? 0) ** 2;
+-		const base = (this.#farBase?.texture.width ?? 0) ** 2;
++		const base = this.#bases.size * this.texture.width ** 2;
+ 		return (texels * SHADOW_LAYERS + base) * (this.format === 'depth16unorm' ? 2 : 4);
+ 	}
+@@ -296,5 +296,5 @@ export class ShadowMap {
+ 		this.#full.texture.destroy();
+ 		this.#small?.texture.destroy();
+-		this.#farBase?.texture.destroy();
++		for (const base of this.#bases.values()) base.texture.destroy();
+ 	}
+ }
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index 7d93a5b8..be4fcfa7 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -12,4 +12,5 @@ import {
+ 	chainReach,
+ 	setGroupReaches,
++	sweptCentersOf,
+ } from '../content/row-groups.ts';
+ import { DecalLitRow } from '../looks/effects/lit-decal.ts';
+@@ -81,4 +82,7 @@ export interface MeshSelection {
+ 	/** whether any drawn particle system casts shadows */
+ 	shadowParticles: boolean;
++	/** Animated rows that can enter the view or cast into it, including their full range of motion. */
++	moving: boolean;
++	movingLayers: number;
+ 	/** the rows left for the GPU to cull, whose buckets are among {@link buckets} too */
+ 	gpu: GpuCullWork;
+@@ -256,4 +260,5 @@ const casterLayerBits = (slot: ChainSlot, first: number, maxSquared: number): nu
+ /** what a resident block's selection reuses from frame to frame */
+ interface SelectedBlock {
++	sweeps: ReturnType<typeof sweptCentersOf>;
+ 	/** its row groups' bounds, from `buildRowGroups`, their reaches set */
+ 	groups: Float32Array;
+@@ -331,4 +336,6 @@ export class MeshSelector {
+ 		particles: false,
+ 		shadowParticles: false,
++		moving: false,
++		movingLayers: 0,
+ 		gpu: gpuCullWork(),
+ 	};
+@@ -451,4 +458,6 @@ export class MeshSelector {
+ 		selection.particles = false;
+ 		selection.shadowParticles = false;
++		selection.moving = false;
++		selection.movingLayers = 0;
+ 		const work = selection.gpu;
+ 		work.itemCount = 0;
+@@ -609,4 +618,5 @@ export class MeshSelector {
+ 			}
+ 			const end = first + count;
++			if (block.sweeps || instances.motions) this.#trackMotion(instances, block, first, end, view);
+ 			if (foliageClusters !== null && view.gpuCulling) {
+ 				if (this.#cullFoliageBlock(instances, block, first, end, foliageClusters, foliageDensity)) {
+@@ -766,4 +776,43 @@ export class MeshSelector {
+ 	}
+ 
++	// A tree reference can include a whole city's spinning props. Test the
++	// swept sphere (not this pose) so an offscreen rotor can still cast or
++	// come into view without the camera waking the selector again.
++	#trackMotion(instances: ResidentInstances, block: SelectedBlock, first: number, end: number, view: MeshView): void {
++		const selection = this.selection;
++		if (instances.motions != null) {
++			// Keyframed clips have no swept bounds.
++			selection.moving = true;
++			selection.movingLayers = (1 << SHADOW_LAYERS) - 1;
++			return;
++		}
++		if (!block.sweeps) return;
++		const { pixelFactor, viewportHeight, minPixels, shadowLayers } = view;
++		for (const [row, center] of block.sweeps) {
++			if (row < first || row >= end) continue;
++			const x = this.#ox + center[0];
++			const y = this.#oy + center[1];
++			const z = this.#oz + center[2];
++			const radius = instances.cull[row * CULL_FLOATS];
++			const reach = radius + center[3];
++			const visible = sphereInPlanes(this.#planes, this.#planeFloats, x, y, z, reach);
++			if (!visible && !inCasterVolume(this.#casterPlanes, this.#casterFloats, this.#lightCasters, x, y, z, reach)) continue;
++			const nearest = Math.max(0.1, Math.sqrt(x * x + y * y + z * z) - center[3]);
++			if (radius * pixelFactor < nearest * minPixels) continue;
++			const run = firstRunAt(instances.runs, row) / 3;
++			const slots = block.slots[run];
++			if (!slots.length) continue;
++			const size = instances.cull[row * CULL_FLOATS + 1];
++			const upper = (2 * size * pixelFactor / (nearest * viewportHeight)) ** 2;
++			if (block.origins[run] === null && !slots.some((s) => s.minSquared < upper)) continue;
++			const layer = shadowLayers && block.runCasts[run]
++				? firstShadowLayer(shadowLayers, x, y, z, reach) : SHADOW_LAYERS;
++			let bits = 0;
++			for (const slot of slots) bits |= casterLayerBits(slot, layer, upper);
++			selection.movingLayers |= bits;
++			selection.moving ||= visible || bits !== 0 || sphereTouchesSpheres(this.#lightCasters, x, y, z, reach);
++		}
++	}
++
+ 	/** @returns what the block's selection reuses, built on first use */
+ 	#blockOf(instances: ResidentInstances): SelectedBlock {
+@@ -852,4 +901,5 @@ export class MeshSelector {
+ 				: [0, 0, 0, Infinity, Infinity];
+ 		block = {
++			sweeps: sweptCentersOf(instances.spins, instances.rides),
+ 			groups,
+ 			mirrored,
+diff --git a/apps/noclip/viewer/src/viewer/traversal.ts b/apps/noclip/viewer/src/viewer/traversal.ts
+index 03dc0f02..e8fadb12 100644
+--- a/apps/noclip/viewer/src/viewer/traversal.ts
++++ b/apps/noclip/viewer/src/viewer/traversal.ts
+@@ -4,5 +4,5 @@ import type { ResidentInstances } from '../render/core/resident.ts';
+ import type { FrameSettings } from '../render/frame/frame-graph.ts';
+ import type { Camera, Plane } from '../scene/camera.ts';
+-import { offscreenCasters } from '../scene/shadow-volumes.ts';
++import { SHADOW_LAYERS, offscreenCasters } from '../scene/shadow-volumes.ts';
+ import type { MeshSelection } from '../streaming/mesh-selection.ts';
+ import type { InstanceRange } from '../streaming/selection.ts';
+@@ -70,4 +70,5 @@ export class Traversal {
+ 	#shadowVersion = -1;
+ 	#shadowTime = Number.NaN;
++	#motionMask = 0;
+ 	readonly #renderer: Renderer;
+ 
+@@ -206,4 +207,5 @@ export class Traversal {
+ 		}
+ 		this.particlesShown = meshSelection?.particles ?? false;
++		if (meshSelection && !input.showBounds) this.movingShown = meshSelection.moving;
+ 		times.span('mesh select');
+ 		updateSkyTextures(
+@@ -305,4 +307,6 @@ export class Traversal {
+ 		// skip invalidating cached shadow layers when only non-shadow-casting particles animated on a still view
+ 		const pose = this.#shadowPose;
++		// A fading caster is neither skinned nor static until the transition ends.
++		const motionMask = this.fadingShown ? (1 << SHADOW_LAYERS) - 1 : (meshSelection?.movingLayers ?? 0);
+ 		const poseChanged =
+ 			pose[0] !== eye[0] ||
+@@ -315,5 +319,4 @@ export class Traversal {
+ 			poseChanged ||
+ 			stream.version !== this.#shadowVersion ||
+-			(this.movingShown && input.time !== this.#shadowTime) ||
+ 			(prevFading && !this.fadingShown) ||
+ 			(meshSelection?.shadowParticles ?? false)
+@@ -326,7 +329,10 @@ export class Traversal {
+ 			pose[5] = camera.fovY;
+ 			this.#shadowVersion = stream.version;
+-			this.#shadowTime = input.time;
+ 			renderer.frame.shadowLayers.invalidate();
++		} else if (this.#shadowTime !== input.time || this.#motionMask !== motionMask) {
++			renderer.frame.shadowLayers.markMoving(this.#motionMask | motionMask);
+ 		}
++		this.#motionMask = motionMask;
++		this.#shadowTime = input.time;
+ 		times.span('prepare');
+ 	}
