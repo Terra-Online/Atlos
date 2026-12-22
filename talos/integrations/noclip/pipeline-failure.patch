@@ -1,0 +1,142 @@
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index 41aa1117..cb16b340 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -24,6 +24,7 @@ export interface GfxFeatures {
+ /** a ready device plus what it supports */
+ export interface GfxDevice {
+ 	guarded: boolean;
++	recovery: boolean;
+ 	device: GPUDevice;
+ 	/** TypeGPU root wrapping {@link device} for typed schemas, bind groups and pipelines */
+ 	root: TgpuRoot;
+@@ -155,6 +156,7 @@ export const createGfxDevice = async (
+ 
+ 	return {
+ 		guarded,
++		recovery: defaultAdapter,
+ 		device,
+ 		root: tgpu.initFromDevice({ device }),
+ 		features,
+diff --git a/apps/noclip/viewer/src/gfx/pipeline-cache.ts b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+index d6d3ff88..29a5688f 100644
+--- a/apps/noclip/viewer/src/gfx/pipeline-cache.ts
++++ b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+@@ -1,4 +1,5 @@
+ import type { TgpuComputePipeline, TgpuRenderPipeline } from 'typegpu';
++import { isDeviceRemoval } from './device.ts';
+ 
+ /** a handle to an asynchronously compiled TypeGPU pipeline */
+ export interface AsyncPipeline<P> {
+@@ -17,15 +18,15 @@ export class PipelineCache {
+ 	readonly #tgpuRender: Compiled<TgpuRenderPipeline>;
+ 	readonly #tgpuCompute: Compiled<TgpuComputePipeline>;
+ 
+-	constructor(device: GPUDevice, guarded: boolean, onError: (reason: string) => void) {
++	constructor(device: GPUDevice, limitCompilation: boolean, onError: (reason: string) => void) {
+ 		this.#device = device;
+ 		// All four kinds can compile together during startup. Give them one
+ 		// shared limit so they cannot each fill the driver's compilation queue.
+-		this.#queue = new CompilationQueue(guarded ? 3 : 12, onError);
+-		this.#render = new Compiled(this.#queue);
+-		this.#compute = new Compiled(this.#queue);
+-		this.#tgpuRender = new Compiled(this.#queue);
+-		this.#tgpuCompute = new Compiled(this.#queue);
++		this.#queue = new CompilationQueue(limitCompilation ? 3 : 12, onError);
++		this.#render = new Compiled(this.#queue, 'render');
++		this.#compute = new Compiled(this.#queue, 'compute');
++		this.#tgpuRender = new Compiled(this.#queue, 'TypeGPU render');
++		this.#tgpuCompute = new Compiled(this.#queue, 'TypeGPU compute');
+ 		void device.lost.then(() => this.destroy());
+ 	}
+ 
+@@ -147,9 +148,15 @@ export class PipelineCache {
+ 	}
+ }
+ 
++const retryable = (error: unknown): boolean =>
++	typeof GPUPipelineError !== 'undefined' && error instanceof GPUPipelineError &&
++	error.reason === 'internal' && !isDeviceRemoval(error.message) &&
++	!/out[ _-]?of[ _-]?memory|device (?:was )?(?:lost|removed|hung|reset)|tim(?:eout|ed out)/i.test(error.message);
++
+ class CompilationQueue {
+ 	#slots: number;
+ 	#stopped = false;
++	#retried = false;
+ 	readonly #waiting: (() => void)[] = [];
+ 	readonly #onError: (reason: string) => void;
+ 
+@@ -163,7 +170,7 @@ class CompilationQueue {
+ 		for (const wake of this.#waiting.splice(0)) wake();
+ 	}
+ 
+-	async run<P>(compile: () => Promise<P>): Promise<P> {
++	async run<P>(label: string, compile: () => Promise<P>): Promise<P> {
+ 		if (!this.#stopped && this.#slots === 0) {
+ 			await new Promise<void>(resolve => this.#waiting.push(resolve));
+ 		} else {
+@@ -171,11 +178,27 @@ class CompilationQueue {
+ 		}
+ 		if (this.#stopped) throw new DOMException('Viewer closed', 'AbortError');
+ 		try {
+-			return await compile();
++			for (;;) {
++				try {
++					return await compile();
++				} catch (error) {
++					// At most one additional compilation across the device. Yield
++					// so device.lost or another failure can cancel it first.
++					if (this.#stopped || this.#retried || !retryable(error)) throw error;
++					this.#retried = true;
++					console.warn('Retrying GPU pipeline', label, error);
++					await new Promise<void>(resolve => setTimeout(resolve, 0));
++					if (this.#stopped) throw error;
++				}
++			}
+ 		} catch (error) {
+ 			if (!this.#stopped) {
+ 				this.stop();
+-				this.#onError('GPU pipeline compilation failed. Rendering has stopped.');
++				const reason = typeof GPUPipelineError !== 'undefined' && error instanceof GPUPipelineError
++					? error.reason : error instanceof Error ? error.name : 'unknown';
++				const detail = error instanceof Error || error instanceof DOMException ? error.message : String(error);
++				console.error('GPU pipeline compilation failed', { label, reason, error });
++				this.#onError(`GPU pipeline compilation failed (${label}, ${reason}). ${detail.trim().slice(0, 300)}`);
+ 			}
+ 			throw error;
+ 		} finally {
+@@ -191,9 +214,11 @@ class Compiled<P> {
+ 	readonly ready = new Map<string, P>();
+ 	readonly pending = new Map<string, Promise<P>>();
+ 	readonly #queue: CompilationQueue;
++	readonly #kind: string;
+ 
+-	constructor(queue: CompilationQueue) {
++	constructor(queue: CompilationQueue, kind: string) {
+ 		this.#queue = queue;
++		this.#kind = kind;
+ 	}
+ 
+ 	prepare(key: string, compile: () => Promise<P>): Promise<P> {
+@@ -202,7 +227,7 @@ class Compiled<P> {
+ 			return Promise.resolve(pipeline);
+ 		}
+ 		return this.pending.getOrInsertComputed(key, () => {
+-			const pending = this.#queue.run(compile).then((compiled) => {
++			const pending = this.#queue.run(`${this.#kind}: ${key}`, compile).then((compiled) => {
+ 				this.ready.set(key, compiled);
+ 				this.pending.delete(key);
+ 				return compiled;
+diff --git a/apps/noclip/viewer/src/viewer/renderer.ts b/apps/noclip/viewer/src/viewer/renderer.ts
+index 964e3afe..f634b9ae 100644
+--- a/apps/noclip/viewer/src/viewer/renderer.ts
++++ b/apps/noclip/viewer/src/viewer/renderer.ts
+@@ -150,7 +150,7 @@ export class Renderer {
+ 			guarded: gfx.guarded,
+ 		});
+ 		this.#layouts = createBindLayouts(device);
+-		this.pipelines = new PipelineCache(device, gfx.guarded, onError);
++		this.pipelines = new PipelineCache(device, gfx.guarded || gfx.recovery, onError);
+ 		// the main pass's frame, one per shadow layer, one for a local light's shadow tile, and one for vertical occlusion
+ 		const alignment = device.limits.minUniformBufferOffsetAlignment;
+ 		this.#ring = new UniformRing(

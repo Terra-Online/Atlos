@@ -1,0 +1,132 @@
+diff --git a/apps/noclip/viewer/src/app.tsx b/apps/noclip/viewer/src/app.tsx
+index 0f607a18..0d71a173 100644
+--- a/apps/noclip/viewer/src/app.tsx
++++ b/apps/noclip/viewer/src/app.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useCallback, type ReactNode, useRef, useState } from 'react';
+ 
+-import { GfxUnsupportedError } from './gfx/device.ts';
++import { GfxUnsupportedError, isDeviceRemoval } from './gfx/device.ts';
+ import { sourceFromParam } from './package/dev-packages.ts';
+ import type { PackageSource } from './package/package-source.ts';
+ import type { TourCameraPose } from './tour/tour-math.ts';
+@@ -114,10 +114,14 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 			created = null;
+ 			// Only an adapter lookup can be retried automatically. Starting another
+ 			// device after a stall or allocation failure can hang the same driver twice.
+-			if (hosted && retry && !allocating && !recovery.current) {
++			const removed = isDeviceRemoval(reason);
++			if (hosted && retry && !allocating && !removed && !recovery.current) {
+ 				recovery.current = true;
+ 				setAttempt(value => value + 1);
+ 			} else {
++				// An explicit retry gets a fresh canvas and the browser's default
++				// adapter. Never downscale or blacklist a working device on startup.
++				recovery.current = hosted && (allocating || removed);
+ 				setError(reason);
+ 			}
+ 		};
+@@ -193,7 +197,6 @@ export const App = ({ guardPrompt, guardOnOpen, overlay, filtersUrl, initialCame
+ 					<h2>can't start the viewer</h2>
+ 					<p>{error}</p>
+ 					<button type="button" onClick={() => {
+-						recovery.current = false;
+ 						approved.current = false;
+ 						setAttempt(value => value + 1);
+ 					}}>Retry viewer</button>
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index a117b240..41aa1117 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -39,6 +39,10 @@ export class GfxUnsupportedError extends Error {
+ 	override name = 'GfxUnsupportedError';
+ }
+ 
++/** Dawn can surface a removed D3D device through a validation error first. */
++export const isDeviceRemoval = (message: string): boolean =>
++	/\b(?:0x887a000[567]|DXGI_ERROR_DEVICE_(?:HUNG|REMOVED|RESET))\b/i.test(message);
++
+ /**
+  * @param onLost called once if the device is lost (not after `device.destroy()`)
+  * @param profileGpu enable pass timestamps for the diagnostics panel
+@@ -122,19 +126,30 @@ export const createGfxDevice = async (
+ 		device.destroy();
+ 		throw signal.reason;
+ 	}
++	let reported = false;
++	const report = (reason: string): void => {
++		if (reported || signal?.aborted) return;
++		reported = true;
++		console.error('WebGPU stopped', {
++			adapter: info?.description || info?.vendor || 'unreported',
++			preference: defaultAdapter ? 'default' : 'high-performance',
++			reason,
++		});
++		onLost(reason);
++	};
+ 	device.lost
+ 		.then((info) => {
+ 			if (info.reason !== 'destroyed') {
+-				console.error('webgpu device lost:', info.reason, info.message);
+-				onLost(info.message || info.reason);
++				report(info.message || info.reason);
+ 			}
+ 		})
+ 		.catch(() => {});
+ 	device.addEventListener('uncapturederror', (event) => {
+ 		console.error('webgpu:', event.error.message);
+-		if ((typeof GPUOutOfMemoryError !== 'undefined' && event.error instanceof GPUOutOfMemoryError) ||
++		if (isDeviceRemoval(event.error.message) ||
++			(typeof GPUOutOfMemoryError !== 'undefined' && event.error instanceof GPUOutOfMemoryError) ||
+ 			(typeof GPUInternalError !== 'undefined' && event.error instanceof GPUInternalError)) {
+-			onLost(event.error.message || 'GPU allocation or internal error');
++			report(event.error.message || 'GPU allocation or internal error');
+ 		}
+ 	});
+ 
+diff --git a/apps/noclip/viewer/src/viewer/frame-queue.ts b/apps/noclip/viewer/src/viewer/frame-queue.ts
+index a91fc613..300dc2e8 100644
+--- a/apps/noclip/viewer/src/viewer/frame-queue.ts
++++ b/apps/noclip/viewer/src/viewer/frame-queue.ts
+@@ -8,9 +8,11 @@ export class FrameQueue {
+ 	readonly #onStall?: () => void;
+ 
+ 	readonly #limit: number;
+-	constructor(onStall?: () => void, guarded = false) {
++	readonly #onFailure?: (reason: string) => void;
++	constructor(onStall?: () => void, guarded = false, onFailure?: (reason: string) => void) {
+ 		this.#limit = guarded ? 1 : 2;
+ 		this.#onStall = onStall;
++		this.#onFailure = onFailure;
+ 	}
+ 	#waiting: (() => void) | null = null;
+ 
+@@ -72,9 +74,12 @@ export class FrameQueue {
+ 				this.#waiting = null;
+ 				render?.();
+ 			},
+-			() => {
++			(error: unknown) => {
+ 				this.#pending--;
+ 				this.cancel();
++				if (this.#stopped) return;
++				this.#stopped = true;
++				this.#onFailure?.(error instanceof Error ? error.message : 'GPU queue failed');
+ 			},
+ 		);
+ 	}
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index f8248f89..8ed058b3 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -379,7 +379,9 @@ export class Viewer {
+ 	};
+ 
+ 	private constructor(gfx: GfxDevice, canvas: HTMLCanvasElement, onLost: (reason: string) => void) {
+-		this.#frameQueue = new FrameQueue(gfx.guarded ? () => onLost('GPU work timed out. Rendering has stopped.') : undefined, gfx.guarded);
++		this.#frameQueue = new FrameQueue(
++			gfx.guarded ? () => onLost('GPU work timed out. Rendering has stopped.') : undefined, gfx.guarded, onLost,
++		);
+ 		limitOptions(this.options, gfx.guarded);
+ 		this.#gfx = gfx;
+ 		const renderer = new Renderer(gfx, canvas, this.#environment.look, this.camera.near, onLost);

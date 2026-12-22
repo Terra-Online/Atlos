@@ -53,12 +53,22 @@ function rasterize(image: HTMLImageElement, width: number, scale: number) {
     const canvas = document.createElement('canvas');
     canvas.width = width + 2 * pad;
     canvas.height = height + 2 * pad;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
     ctx.shadowColor = '#000';
     ctx.shadowBlur = BLUR * scale;
     ctx.drawImage(image, pad, pad, width, height);
-    return canvas;
+    // Avoid importing a compositor-owned texture on hybrid GPUs. Canvas
+    // readback is straight alpha, while the overlay blends premultiplied RGB.
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const rgba = pixels.data;
+    for (let i = 0; i < rgba.length; i += 4) {
+        const alpha = rgba[i + 3] / 255;
+        rgba[i] *= alpha;
+        rgba[i + 1] *= alpha;
+        rgba[i + 2] *= alpha;
+    }
+    return pixels;
 }
 
 /** Keep the mark in the captured WebGPU frame even when the HUD is hidden. */
@@ -109,22 +119,20 @@ export function createBetaWatermark(bar: HTMLElement | null) {
                 };
             }
             if (badge?.width !== width || badge.scale !== scale) {
-                const canvas = rasterize(image, width, scale);
-                if (!canvas) return;
+                const pixels = rasterize(image, width, scale);
+                if (!pixels) return;
                 badge?.texture.destroy();
                 const texture = device.createTexture({
                     label: 'World beta watermark',
-                    size: [canvas.width, canvas.height],
+                    size: [pixels.width, pixels.height],
                     format: 'rgba8unorm',
-                    usage:
-                        GPUTextureUsage.TEXTURE_BINDING |
-                        GPUTextureUsage.COPY_DST |
-                        GPUTextureUsage.RENDER_ATTACHMENT,
+                    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
                 });
-                device.queue.copyExternalImageToTexture(
-                    { source: canvas },
-                    { texture, premultipliedAlpha: true },
-                    [canvas.width, canvas.height],
+                device.queue.writeTexture(
+                    { texture },
+                    pixels.data,
+                    { bytesPerRow: pixels.width * 4 },
+                    [pixels.width, pixels.height],
                 );
                 const group = device.createBindGroup({
                     layout: gpu.pipeline.getBindGroupLayout(0),

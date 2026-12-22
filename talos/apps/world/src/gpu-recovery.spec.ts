@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { isWindowsChrome } from '@/platform/platform';
 import { createGfxDevice } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/device';
+import { PipelineCache } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/pipeline-cache';
+import { canWarmBlocks, prepareAdapter } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/preferred-adapter';
 import { guardedAdapter, limitOptions, outputSize } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/workload';
 import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/options';
 
@@ -130,8 +132,67 @@ it('requests only the default adapter on a recovery attempt', async () => {
     const adapter = { features: new Set(), limits: {}, info: {}, requestDevice: vi.fn().mockResolvedValue(device) };
     const requestAdapter = vi.fn().mockResolvedValue(adapter);
     vi.stubGlobal('navigator', { gpu: { requestAdapter, getPreferredCanvasFormat: () => 'bgra8unorm' } });
-    await createGfxDevice(vi.fn(), false, true);
+    const gfx = await createGfxDevice(vi.fn(), false, true);
     expect(requestAdapter.mock.calls).toEqual([[]]);
+    expect(gfx.recovery).toBe(true);
+    expect(gfx.guarded).toBe(false);
+});
+
+it('ignores late texture capabilities from an abandoned adapter', async () => {
+    const first = Promise.withResolvers<{ features: Set<string> }>();
+    const device = { lost: new Promise(() => {}), addEventListener: vi.fn() };
+    const adapter = { features: new Set(), limits: {}, requestDevice: () => Promise.resolve(device) };
+    const requestAdapter = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(adapter);
+    vi.stubGlobal('navigator', { gpu: { requestAdapter, getPreferredCanvasFormat: () => 'bgra8unorm' } });
+    prepareAdapter();
+    prepareAdapter();
+    await createGfxDevice(vi.fn(), false, true);
+    first.resolve({ features: new Set(['texture-compression-bc']) });
+    await first.promise;
+    await Promise.resolve();
+    expect(requestAdapter.mock.calls).toEqual([[{ powerPreference: 'high-performance' }], []]);
+    expect(canWarmBlocks()).toBe(false);
+});
+
+it.each([
+    ['internal', 'transient compiler error', 2],
+    ['validation', 'bad binding', 1],
+    ['internal', 'DXGI_ERROR_DEVICE_HUNG (0x887A0006)', 1],
+    ['internal', 'out of memory', 1],
+] as const)('bounds pipeline recovery and reports the failed pass for %s / %s', async (reason, message, calls) => {
+    class Failure extends Error {
+        readonly reason = reason;
+    }
+    vi.stubGlobal('GPUPipelineError', Failure);
+    const error = new Failure(message);
+    const compile = vi.fn().mockRejectedValue(error);
+    const device = {
+        lost: new Promise(() => {}), addEventListener: vi.fn(), createComputePipelineAsync: compile,
+        createShaderModule: vi.fn().mockReturnValue({ label: 'test' }),
+    };
+    const adapter = { features: new Set(), limits: {}, requestDevice: () => Promise.resolve(device) };
+    vi.stubGlobal('navigator', { gpu: {
+        requestAdapter: () => Promise.resolve(adapter), getPreferredCanvasFormat: () => 'bgra8unorm',
+    } });
+    const gfx = await createGfxDevice(vi.fn());
+    const stop = vi.fn();
+    const cache = new PipelineCache(gfx.device, false, stop);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+        const descriptor = { layout: 'auto', compute: { module: cache.module('test', '') } } as const;
+        const first = cache.prepareCompute('mip feedback', () => descriptor);
+        expect(cache.prepareCompute('mip feedback', () => descriptor)).toBe(first);
+        await expect(first).rejects.toBe(error);
+        await expect(cache.prepareCompute('another', () => descriptor)).rejects.toHaveProperty('name', 'AbortError');
+        expect(compile).toHaveBeenCalledTimes(calls);
+        expect(stop).toHaveBeenCalledTimes(1);
+        expect(stop.mock.calls[0][0]).toContain('mip feedback');
+        expect(stop.mock.calls[0][0]).toContain(message);
+    } finally {
+        log.mockRestore();
+        warn.mockRestore();
+    }
 });
 
 it('stops without another animation callback and ignores hidden time and late completions', async () => {
@@ -170,7 +231,8 @@ it('does not retry or hide a device allocation failure', async () => {
 
 it('limits outstanding GPU frames and releases capacity after completion or loss', async () => {
     const { FrameQueue } = await import('../../../.cache/noclip/apps/noclip/viewer/src/viewer/frame-queue');
-    const frames = new FrameQueue();
+    const lost = vi.fn();
+    const frames = new FrameQueue(undefined, false, lost);
     let complete!: () => void, fail!: (reason: Error) => void;
     const first = new Promise<void>(resolve => { complete = resolve; });
     const second = new Promise<void>((_, reject) => { fail = reject; });
@@ -186,4 +248,36 @@ it('limits outstanding GPU frames and releases capacity after completion or loss
     fail(new Error('device lost'));
     await Promise.resolve();
     expect(frames.full).toBe(false);
+    expect(lost).toHaveBeenCalledWith('device lost');
+    const draw = vi.fn();
+    frames.request(draw);
+    expect(draw).not.toHaveBeenCalled();
+});
+
+it('handles a removal reported via validation and device.lost only once', async () => {
+    const done = Promise.withResolvers<{ reason: string; message: string }>();
+    const device = Object.assign(new EventTarget(), { lost: done.promise });
+    const adapter = { features: new Set(), limits: {}, requestDevice: () => Promise.resolve(device) };
+    vi.stubGlobal('navigator', { gpu: {
+        requestAdapter: () => Promise.resolve(adapter),
+        getPreferredCanvasFormat: () => 'bgra8unorm',
+    } });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const lost = vi.fn();
+    try {
+        await createGfxDevice(lost);
+        const fail = (message: string) => device.dispatchEvent(
+            Object.assign(new Event('uncapturederror'), { error: { message } }),
+        );
+        fail('Ordinary validation error');
+        expect(lost).not.toHaveBeenCalled();
+        const message = 'GetDeviceRemovedReason failed with DXGI_ERROR_DEVICE_HUNG (0x887A0006)';
+        fail(message);
+        expect(lost).toHaveBeenCalledWith(message);
+        done.resolve({ reason: 'unknown', message });
+        await done.promise;
+        expect(lost).toHaveBeenCalledTimes(1);
+    } finally {
+        log.mockRestore();
+    }
 });
