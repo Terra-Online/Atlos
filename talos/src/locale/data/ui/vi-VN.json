@@ -44,15 +44,16 @@
       "title": "Xem trước cảnh",
       "open": "Xem vị trí trong cảnh 3D",
       "notice": {
-        "title": "Xem trước 3D",
-        "unknown": "Tải và khám phá cảnh có thể tốn nhiều dữ liệu. Bạn nên dùng Wi-Fi.",
-        "cellular": "Bạn đang dùng dữ liệu di động. Tải cảnh và bay quanh bản đồ có thể tốn nhiều dữ liệu. Hãy kết nối Wi-Fi trước nếu có thể.",
+        "title": "Hướng dẫn sử dụng",
+        "unknown": "Tải và khám phá cảnh có thể tốn nhiều dữ liệu.",
+        "cellular": "Bạn đang dùng dữ liệu di động. Tải cảnh và bay quanh bản đồ có thể tốn nhiều dữ liệu.",
+        "wifi": "Chúng tôi đặc biệt khuyến nghị sử dụng Wi-Fi.",
         "connected": "Chế độ xem trước 3D cần tải các tệp cảnh lớn.",
         "offline": "Có vẻ bạn đang ngoại tuyến. Hãy kiểm tra kết nối trước khi tiếp tục.",
         "compatibility": "Tính năng xem trước 3D vẫn đang được phát triển. Một số trình duyệt hoặc thiết bị có thể không tải được cảnh, hiện màn hình đen hoặc hiển thị sai. Hãy cập nhật trình duyệt và bật tăng tốc phần cứng.",
         "device": "Thiết bị có thể nóng lên, nhanh hết pin hoặc bị giật hình. Bạn có thể giảm chất lượng đồ họa ở góc trên bên phải hoặc đóng bản xem trước để quay lại bản đồ.",
-        "cancel": "Hủy",
-        "continue": "Tiếp tục"
+        "continue": "Tiếp tục",
+        "remember": "Không hiển thị lại trong 3 ngày"
       }
     },
     "stat": {

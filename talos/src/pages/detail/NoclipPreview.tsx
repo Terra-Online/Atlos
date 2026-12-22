@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslateUI } from '@/locale';
 import Modal from '@/component/modal/modal';
 import AnnouncementIcon from '@/assets/logos/announce.svg?react';
@@ -11,15 +11,39 @@ import type { Catalog } from '@/services/noclip/types';
 import styles from './detail.module.scss';
 
 const noticeKey = 'oem-world-notice';
-let seenInMemory = false;
+const untilKey = 'oem-world-notice-until';
+const threeDays = 3 * 24 * 60 * 60 * 1000;
+let confirmedInMemory = false;
 
-function firstNotice() {
+function confirmNotice(remember: boolean) {
+    if (remember) {
+        try {
+            localStorage.setItem(untilKey, String(Date.now() + threeDays));
+            return;
+        } catch {
+            // Fall back to this tab if persistent storage is unavailable.
+        }
+    }
     try {
-        if (sessionStorage.getItem(noticeKey)) return null;
-        sessionStorage.setItem(noticeKey, '1');
+        sessionStorage.setItem(noticeKey, 'confirmed');
     } catch {
-        if (seenInMemory) return null;
-        seenInMemory = true;
+        confirmedInMemory = true;
+    }
+}
+
+function pendingNotice() {
+    if (confirmedInMemory) return null;
+    try {
+        const until = Number(localStorage.getItem(untilKey));
+        if (Number.isFinite(until) && until > Date.now()) return null;
+    } catch {
+        // The session decision is independent of persistent storage.
+    }
+    try {
+        // Older builds wrote "1" on display, even when the user cancelled.
+        if (sessionStorage.getItem(noticeKey) === 'confirmed') return null;
+    } catch {
+        // Storage may be disabled. Keep confirmation in this page only.
     }
 
     // effectiveType describes speed. Even Wi-Fi can be reported as "4g".
@@ -36,7 +60,8 @@ export default function NoclipPreview({ pointId, regionKey, children }: {
     children?: ReactNode;
 }) {
     const t = useTranslateUI();
-    const [notice, setNotice] = useState<ReturnType<typeof firstNotice>>(null);
+    const [notice, setNotice] = useState<ReturnType<typeof pendingNotice>>(null);
+    const [open, setOpen] = useState(false);
     const [catalog, setCatalog] = useState<Catalog | null>(null);
     useEffect(() => {
         let live = true;
@@ -54,16 +79,29 @@ export default function NoclipPreview({ pointId, regionKey, children }: {
     const area = catalog?.pointIndex[pointId];
     const available = !!area && SUBREGION_TO_REGION_MAP[area] === regionKey;
     if (!available && !children) return null;
+    const proceed = (remember: boolean) => {
+        confirmNotice(remember);
+        setOpen(false);
+        // Open on this click to preserve browser popup activation.
+        if (!openPreview(pointId)) window.location.assign(previewLink(pointId));
+    };
+    const requestPreview = (event: MouseEvent<HTMLAnchorElement>) => {
+        const message = pendingNotice();
+        if (message) {
+            event.preventDefault();
+            setNotice(message);
+            setOpen(true);
+        } else if (event.button === 0 && openPreview(pointId)) {
+            event.preventDefault();
+        }
+    };
     const link = available && (
         <a
             href={previewLink(pointId)}
             target='_blank'
-            onClick={(event) => {
-                const message = firstNotice();
-                if (message) {
-                    event.preventDefault();
-                    setNotice(message);
-                } else if (openPreview(pointId)) event.preventDefault();
+            onClick={requestPreview}
+            onAuxClick={(event) => {
+                if (event.button === 1) requestPreview(event);
             }}
         >
             {t('detail.noclip.open')}
@@ -81,20 +119,20 @@ export default function NoclipPreview({ pointId, regionKey, children }: {
                 {link}
             </div>
             {available && notice && (
-                <Modal open size="m" customHeight="70dvh" title={t('detail.noclip.notice.title')}
+                <Modal open={open} size="m" customHeight="70dvh" title={t('detail.noclip.notice.title')}
                     icon={<AnnouncementIcon aria-hidden="true" />} iconScale={0.8}
-                    onClose={() => setNotice(null)}>
-                    <div className={styles.previewNotice}>
-                        <p className={modalStyles.modalCopy}>{t(`detail.noclip.notice.${notice}`)}</p>
+                    onChange={setOpen} onAfterClose={() => setNotice(null)}>
+                    <div className={styles.previewNotice} inert={!open}>
+                        <p className={modalStyles.modalCopy}>
+                            {t(`detail.noclip.notice.${notice}`)}
+                            {notice !== 'connected' && <span className="keyword">{t('detail.noclip.notice.wifi')}</span>}
+                        </p>
                         <p className={modalStyles.modalCopy}>{t('detail.noclip.notice.compatibility')}</p>
                         <p className={modalStyles.modalCopy}>{t('detail.noclip.notice.device')}</p>
                         <div>
-                            <EntryButton label={t('detail.noclip.notice.cancel')} onClick={() => setNotice(null)} />
-                            <EntryButton label={t('detail.noclip.notice.continue')} onClick={() => {
-                                // Open on this click to preserve browser popup activation.
-                                if (!openPreview(pointId)) window.location.assign(previewLink(pointId));
-                                setNotice(null);
-                            }} />
+                            <EntryButton label={t('detail.noclip.notice.continue')} onClick={() => proceed(false)} />
+                            <EntryButton className={styles.rememberPreview}
+                                label={t('detail.noclip.notice.remember')} onClick={() => proceed(true)} />
                         </div>
                     </div>
                 </Modal>

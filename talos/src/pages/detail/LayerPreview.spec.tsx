@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, waitForElementToBeRemoved } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { findLayerPointLevel } from '../../../apps/layers/src/model/region';
 import { loadCatalog } from '@/services/noclip/client';
@@ -21,34 +21,76 @@ afterEach(() => {
     vi.unstubAllGlobals();
     Reflect.deleteProperty(navigator, 'connection');
     vi.clearAllMocks();
+    vi.restoreAllMocks();
     sessionStorage.removeItem('oem-world-notice');
+    localStorage.removeItem('oem-world-notice-until');
 });
 
 it.each([
-    ['cellular', 'cellular'],
-    ['wifi', 'connected'],
-    [undefined, 'unknown'],
-    ['none', 'offline'],
-])('checks the reported connection (%s) once and waits for the user before opening World', async (type, message) => {
+    ['cellular', 'cellular', 'close'],
+    ['wifi', 'connected', 'close'],
+    [undefined, 'unknown', 'escape'],
+    ['none', 'offline', 'backdrop'],
+])('requires confirmation for %s (%s) even after %s', async (type, message, dismiss) => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     Object.defineProperty(navigator, 'connection', { configurable: true, value: { type, effectiveType: '4g' } });
     vi.mocked(loadCatalog).mockResolvedValue({
         format: 'oem-noclip', version: 1, release: 'valley',
         files: { VL_1: 'points/VL_1.json' }, pointIndex: { '2100420192': 'VL_1', '2100420300': 'VL_1' },
     });
+    // This legacy value only meant that the prompt had been displayed.
+    if (type === 'cellular') sessionStorage.setItem('oem-world-notice', '1');
     const ui = render(<NoclipPreview pointId="2100420192" regionKey="Valley_4" />);
     const click = async () => fireEvent.click(await screen.findByRole('link', { name: 'detail.noclip.open' }));
     await click();
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(dialog.dataset.state).toBe('open'));
     expect(screen.getByText('detail.noclip.notice.' + message)).toBeTruthy();
+    expect(!!dialog.querySelector('span.keyword')).toBe(message !== 'connected');
+    if (dismiss === 'escape') fireEvent.keyDown(document, { key: 'Escape' });
+    else if (dismiss === 'backdrop') fireEvent.click(dialog.parentElement!);
+    else fireEvent.click(screen.getByText('common.close'));
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(dialog.dataset.state).toBe('closed');
+    await waitForElementToBeRemoved(dialog);
+    await click();
+    expect(screen.getByRole('dialog')).toBeTruthy();
     expect(openPreview).not.toHaveBeenCalled();
-    const cancel = type === 'none';
-    fireEvent.click(screen.getByText('detail.noclip.notice.' + (cancel ? 'cancel' : 'continue')));
-    expect(openPreview).toHaveBeenCalledTimes(cancel ? 0 : 1);
+    fireEvent.click(screen.getByText('detail.noclip.notice.continue'));
+    expect(openPreview).toHaveBeenCalledExactlyOnceWith('2100420192');
+    expect(localStorage.getItem('oem-world-notice-until')).toBeNull();
     ui.unmount();
     render(<NoclipPreview pointId="2100420300" regionKey="Valley_4" />);
     await click();
     expect(openPreview).toHaveBeenLastCalledWith('2100420300');
     expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('opens immediately with the three-day choice and prompts again when the original 72 hours expire', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.mocked(loadCatalog).mockResolvedValue({
+        format: 'oem-noclip', version: 1, release: 'valley',
+        files: { VL_1: 'points/VL_1.json' }, pointIndex: { '2100420192': 'VL_1' },
+    });
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    const mount = () => render(<NoclipPreview pointId="2100420192" regionKey="Valley_4" />);
+    const ui = mount();
+    fireEvent.click(await screen.findByRole('link', { name: 'detail.noclip.open' }));
+    fireEvent.click(screen.getByText('detail.noclip.notice.remember'));
+    expect(openPreview).toHaveBeenCalledExactlyOnceWith('2100420192');
+    ui.unmount();
+
+    const expiry = start + 72 * 60 * 60 * 1000;
+    clock.mockReturnValue(expiry - 1);
+    mount();
+    const link = await screen.findByRole('link', { name: 'detail.noclip.open' });
+    fireEvent.click(link);
+    expect(openPreview).toHaveBeenCalledTimes(2);
+    clock.mockReturnValue(expiry);
+    fireEvent.click(link);
+    expect(openPreview).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('dialog')).toBeTruthy();
 });
 
 it('shows World while the Diorama lookup is pending and keeps it when no layer exists', async () => {

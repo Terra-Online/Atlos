@@ -2,6 +2,10 @@
 @use '@/styles/curves.scss' as *;
 @use 'sass:color';
 
+:root, :root[data-theme='light'], :root[data-theme='dark'] {
+    --preview-secondary-opacity: 0.68;
+}
+
 .previewNotice {
     display: grid;
     gap: 0.85rem;
@@ -12,10 +16,21 @@
         line-height: 1.5;
     }
 
+    :global(.keyword) {
+        display: inline-block;
+        max-width: 100%;
+        word-break: normal;
+        hyphens: none;
+        text-wrap: balance;
+    }
+
     > div {
         display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 0.5rem;
+    }
+
+    .rememberPreview:not(:hover, :focus-visible) {
+        opacity: var(--preview-secondary-opacity);
     }
 }
 

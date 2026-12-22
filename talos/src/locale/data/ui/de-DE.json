@@ -44,15 +44,16 @@
       "title": "Szenenvorschau",
       "open": "Position in der 3D-Szene ansehen",
       "notice": {
-        "title": "3D-Vorschau",
-        "unknown": "Beim Laden und Erkunden von Szenen können viele Daten anfallen. Wir empfehlen WLAN.",
-        "cellular": "Du nutzt mobile Daten. Laden und Fliegen können viel Datenvolumen verbrauchen. Wechsle möglichst vorher ins WLAN.",
+        "title": "Hinweise",
+        "unknown": "Beim Laden und Erkunden von Szenen können viele Daten anfallen.",
+        "cellular": "Du nutzt mobile Daten. Laden und Fliegen können viel Datenvolumen verbrauchen.",
+        "wifi": "Wir empfehlen dringend, WLAN zu nutzen.",
         "connected": "Die 3D-Vorschau lädt große Szenendateien herunter.",
         "offline": "Du scheinst offline zu sein. Prüfe deine Verbindung.",
         "compatibility": "Die 3D-Vorschau ist noch in Entwicklung. Manche Geräte oder Browser zeigen eine leere oder fehlerhafte Szene an. Aktualisiere deinen Browser und aktiviere die Hardwarebeschleunigung.",
         "device": "Dein Gerät kann warm werden, der Akku kann sich schneller entladen und das Bild kann ruckeln. Reduziere oben rechts die Grafikqualität oder schließe die Vorschau, um zur Karte zurückzukehren.",
-        "cancel": "Abbrechen",
-        "continue": "Weiter"
+        "continue": "Weiter",
+        "remember": "3 Tage nicht mehr anzeigen"
       }
     },
     "stat": {

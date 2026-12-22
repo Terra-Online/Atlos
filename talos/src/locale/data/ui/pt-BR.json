@@ -44,15 +44,16 @@
       "title": "Prévia da cena",
       "open": "Ver localização na cena 3D",
       "notice": {
-        "title": "Prévia 3D",
-        "unknown": "Carregar e explorar cenas pode consumir muitos dados. Recomendamos usar Wi-Fi.",
-        "cellular": "Você está usando dados móveis. Carregar cenas e sobrevoar o mapa pode consumir muitos dados. Se possível, conecte-se ao Wi-Fi antes de continuar.",
+        "title": "Guia de uso",
+        "unknown": "Carregar e explorar cenas pode consumir muitos dados.",
+        "cellular": "Você está usando dados móveis. Carregar cenas e sobrevoar o mapa pode consumir muitos dados.",
+        "wifi": "Recomendamos fortemente o uso de Wi-Fi.",
         "connected": "A prévia 3D baixa arquivos grandes.",
         "offline": "Parece que você está offline. Confira a conexão antes de continuar.",
         "compatibility": "A prévia 3D ainda está em desenvolvimento. Em alguns navegadores ou dispositivos, a cena pode não carregar, ficar preta ou apresentar falhas visuais. Atualize o navegador e ative a aceleração de hardware.",
         "device": "O dispositivo pode esquentar, gastar mais bateria ou apresentar travamentos. Reduza a qualidade gráfica no canto superior direito ou feche a prévia para voltar ao mapa.",
-        "cancel": "Cancelar",
-        "continue": "Continuar"
+        "continue": "Continuar",
+        "remember": "Não mostrar por 3 dias"
       }
     },
     "stat": {

@@ -44,15 +44,16 @@
       "title": "Pratonton adegan",
       "open": "Lihat lokasi dalam adegan 3D",
       "notice": {
-        "title": "Pratonton 3D",
-        "unknown": "Memuatkan dan meneroka pemandangan boleh menggunakan banyak data. Wi-Fi disyorkan.",
-        "cellular": "Anda menggunakan data mudah alih. Memuatkan pemandangan dan terbang boleh menggunakan banyak data. Sambung ke Wi-Fi dahulu jika boleh.",
+        "title": "Panduan penggunaan",
+        "unknown": "Memuatkan dan meneroka pemandangan boleh menggunakan banyak data.",
+        "cellular": "Anda menggunakan data mudah alih. Memuatkan pemandangan dan terbang boleh menggunakan banyak data.",
+        "wifi": "Kami amat mengesyorkan penggunaan Wi-Fi.",
         "connected": "Pratonton 3D memuat turun fail pemandangan yang besar.",
         "offline": "Anda nampaknya di luar talian. Semak sambungan sebelum meneruskan.",
         "compatibility": "Pratonton 3D masih dalam pembangunan. Sesetengah pelayar atau peranti mungkin gagal memuatkan pemandangan atau memaparkan skrin hitam atau imej yang salah. Kemas kini pelayar dan aktifkan pecutan perkakasan.",
         "device": "Peranti mungkin panas, bateri lebih cepat habis atau pergerakan tersekat-sekat. Kurangkan kualiti grafik di bahagian atas kanan atau tutup pratonton untuk kembali ke peta.",
-        "cancel": "Batal",
-        "continue": "Teruskan"
+        "continue": "Teruskan",
+        "remember": "Jangan tunjuk selama 3 hari"
       }
     },
     "stat": {

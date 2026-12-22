@@ -44,15 +44,16 @@
       "title": "Anteprima della scena",
       "open": "Visualizza la posizione nella scena 3D",
       "notice": {
-        "title": "Anteprima 3D",
-        "unknown": "Caricare ed esplorare le scene può consumare molti dati. Consigliamo il Wi-Fi.",
-        "cellular": "Stai usando i dati mobili. Caricare le scene e sorvolare la mappa può consumare molti dati. Se possibile, passa al Wi-Fi.",
+        "title": "Guida all’uso",
+        "unknown": "Caricare ed esplorare le scene può consumare molti dati.",
+        "cellular": "Stai usando i dati mobili. Caricare le scene e sorvolare la mappa può consumare molti dati.",
+        "wifi": "Consigliamo vivamente di usare il Wi-Fi.",
         "connected": "L’anteprima 3D scarica file di grandi dimensioni.",
         "offline": "Sembri offline. Controlla la connessione prima di continuare.",
         "compatibility": "L’anteprima 3D è ancora in sviluppo. Su alcuni dispositivi o browser la scena potrebbe non caricarsi, restare nera o mostrare errori grafici. Aggiorna il browser e attiva l’accelerazione hardware.",
         "device": "Il dispositivo potrebbe scaldarsi, consumare più batteria o procedere a scatti. Riduci la qualità grafica in alto a destra o chiudi l’anteprima per tornare alla mappa.",
-        "cancel": "Annulla",
-        "continue": "Continua"
+        "continue": "Continua",
+        "remember": "Non mostrare per 3 giorni"
       }
     },
     "stat": {

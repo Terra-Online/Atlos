@@ -44,15 +44,16 @@
       "title": "Aperçu de la scène",
       "open": "Voir la position dans la scène 3D",
       "notice": {
-        "title": "Aperçu 3D",
-        "unknown": "Charger et explorer les scènes peut consommer beaucoup de données. Privilégiez le Wi-Fi.",
-        "cellular": "Vous utilisez les données mobiles. Le chargement et le survol des scènes peuvent consommer beaucoup de données. Passez de préférence au Wi-Fi.",
+        "title": "Mode d’emploi",
+        "unknown": "Charger et explorer les scènes peut consommer beaucoup de données.",
+        "cellular": "Vous utilisez les données mobiles. Le chargement et le survol des scènes peuvent consommer beaucoup de données.",
+        "wifi": "Nous vous recommandons vivement d’utiliser le Wi-Fi.",
         "connected": "L’aperçu 3D télécharge des fichiers volumineux.",
         "offline": "Vous semblez hors ligne. Vérifiez votre connexion avant de continuer.",
         "compatibility": "L’aperçu 3D est en développement. Sur certains appareils ou navigateurs, la scène peut ne pas se charger, rester noire ou présenter des défauts d’affichage. Mettez votre navigateur à jour et activez l’accélération matérielle.",
         "device": "Votre appareil peut chauffer, se décharger plus vite ou ralentir. Réduisez la qualité graphique en haut à droite ou fermez l’aperçu pour revenir à la carte.",
-        "cancel": "Annuler",
-        "continue": "Continuer"
+        "continue": "Continuer",
+        "remember": "Masquer pendant 3 jours"
       }
     },
     "stat": {
