@@ -152,6 +152,8 @@ four hardware comparison samples per layer, weighted by the receiver's position 
 a texel. The two nearest splits end at 8 and 24 metres. Adjacent layers blend across
 their overlap without screen-space dithering or a rotating sample pattern. The shadow maps
 retain their resolution and the animated far layer updates independently of the camera.
+Sunlight cutouts and LOD fades follow the snapped light-space texel grid.
+Shadow passes ignore the camera's temporal jitter and material mip bias.
 Exposure adjustments leave the cached depth and shadow maps valid.
 
 Standard temporal antialiasing uses one bilinear history sample. High uses five-tap
@@ -165,8 +167,9 @@ Camera movement keeps the native canvas, temporal reconstruction and sharpening.
 Each sustained movement starts with per-pixel lighting. On large canvases
 with antialiasing, missed frame budgets can switch lighting to alternate rows and then
 to one sample per 2 × 2 cell. Depth guides the interpolation at silhouettes. A stationary
-outdoor view with animated shadows may also use this light grid under sustained load
-while retaining the selected scene resolution. Reflections and ambient occlusion have separate sampling
+view with animated shadows can use the same grid outdoors or with local lights
+enabled indoors. It activates after loading, at native scale with depth of field
+off. The scene keeps its selected resolution. Reflections and ambient occlusion have separate sampling
 budgets. Leave `VITE_WORLD_FILTERS_URL` empty to disable the optional filter catalog.
 
 In Valley IV, sustained slow frames with temporal AA can reduce the scene raster

@@ -459,12 +459,24 @@ floor plates and the doorway at Dijiang point `0Xn5Ku1` in Firefox and
 Chromium. A mismatch can leave black tiles even when all assets load
 and the page reports no validation errors.
 
+Production builds run the TypeGPU transform for fixed programs in
+`apps/world/shader-programs.ts`. The Vite plugin stores shared WGSL
+declarations once and restores the original source and line numbers on
+demand. Keep device-dependent layouts in the runtime path. WebGPU still
+compiles pipelines for the active adapter. To check a program change,
+build the same revision with and without the `world-shader-programs`
+plugin and compare the WGSL passed to `createShaderModule` by label,
+including repeated modules.
+
 Named editions allow 96 simultaneous range response bodies on desktop and
 48 with a coarse primary pointer. Legacy editions retain eight and four,
 respectively. The opening scheduler uses the named edition's limit until
 the first idle frame or fast camera movement. Normal streaming allows 32
 logical reads. Fast travel targets 64 on desktop and 16 with a coarse pointer.
-Each can combine up to 32 ranges or span multiple CDN shards.
+With a foreground batch of at least 1 MiB, the opening scheduler can
+combine up to 64 ranges from one archive. Touch openings and ordinary
+streaming combine up to 32. A logical read can span multiple CDN shards.
+Increasing the range count leaves the response and byte limits unchanged.
 The first four real multipart requests can overlap on a named host. Other
 batches wait for confirmation from one of them. A legacy host or a guarded
 eight-slot budget probes once. A refused probe still falls back to single
@@ -494,9 +506,16 @@ foreground already shown within 32 metres across the end of the initial
 window. A delayed neighbouring list can otherwise replace the whole block
 with a proxy. Travel, a camera jump, saturation or a failed read ends this
 extension. Completed tiles retain their normal fallback on later eviction.
-A tile already sampled by the GPU can start loading its surface
-layers while nearby meshes load.
-Tiles without coverage still wait for foreground occluders.
+
+The camera and baked tile bounds are enough to request visible descendant
+heights before the parent arrives. Drawing still waits for a complete
+refinement path. A first GPU hit can start the surface page. During
+foreground loading, wait for two consecutive hits before starting a splat
+page that pins its layer textures. Use normal coverage once admitted. The
+read itself keeps the queue busy, so reapplying the two-hit test can make
+a sparsely sampled tile start and cancel the same read indefinitely.
+Check touch point `0rRTSIq` at 75 ms and 165 ms latency for repeated
+cancellations of the same byte range, including requests without a body.
 
 When a named delivery opens in the lit viewer, the renderer uses the
 provisional bounds for occlusion and texture feedback offscreen. It
@@ -571,6 +590,14 @@ motion budgets are 1.72 megapixels in Qingbo Stockade, 2.12 in levels
 These are targets subject to the render-scale floor. Keep the configured
 texture caps and full plant density. Only interior thresholds of adjacent
 mesh LODs move. Grass clusters retain their cutoffs.
+
+For moving objects, use the swept bounds and the draw's LOD limits to
+determine which sun cascades need a refresh. Also invalidate the previous
+pose on exit. With 16-bit depth the third cascade can retain static depth
+after four stable updates and render the moving casters over it. A changed
+fit, a CPU transform or a caster selection change ends reuse. Check a
+stationary view of the Hub power station with animation enabled. The rotor
+should update its shadow even without camera input.
 
 Under pressure in Wuling the renderer lazily binds a 1280-pixel sun shadow
 map. Normal views retain 2048 pixels. During sustained, budget-limited
@@ -838,6 +865,60 @@ shadow resolution or cadence. Recheck the extra geometry at `0c2C8ns`
 (+9.00 MiB total), fine-edge shimmer over water, and the intermittent
 long-flight slowdown on real devices. Desktop touch emulation cannot
 establish mobile GPU performance.
+
+### World rendering and loading measurements, 2026-12-22
+
+Compared `16d8e2f8` and `bca06e65` on the same M2 Pro with Chrome
+159.0.8154.113, holding `Shared/v2` and all six opening tables fixed.
+The following measurements use local HTTP/2 with gzip for the web app.
+Desktop similarity uses the threshold above at 190 ms intervals.
+Times are means in seconds. Transfer includes the page, completed
+responses and received parts of cancelled requests. The request column
+counts completed range responses plus preflights.
+
+| Test | First textured draw | 80% | 95% | Queue clear | MiB | Requests |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21 points, 1 Gbps, 80 ms | 1.02 → 0.85 | 1.41 → 1.22 | 1.50 → 1.28 | 2.37 → 2.18 | 65.62 → 65.66 | 287 → 255 |
+| 8 points twice, 100 Mbps, 110 ms | 1.23 → 1.18 | 3.43 → 3.31 | 4.75 → 4.64 | 7.84 → 7.91 | 82.04 → 83.02 | 385 → 333 |
+| 8 emulated touch points, 180 Mbps, 75 ms | 1.03 → 0.92 | — | — | 4.30 → 4.06 | 64.62 → 62.91 | 489 → 515 |
+
+The extra terrain dependency table did not consistently improve visible
+completion on the slower link. The touch comparison favored keeping
+32 ranges per batch. Test sparsely sampled terrain with the camera still
+until the queue clears. One intermediate build cancelled a single 25,995
+byte read 1,397 times at `0rRTSIq`. In the final touch run no individual
+range was cancelled more than once.
+
+In the fixed-program comparison, all 62 modules submitted at each of
+`1amfDBg`, `01H3dhx` and `0kR2Os1` matched the same source built without
+the precomputation plugin. The main script shrank from 758,777 to 730,503
+gzip bytes relative to the previous release.
+
+At 3024 × 1900, eight stationary views averaged 43.85 → 50.50 FPS.
+`19SZT0Z` rose from 30.35 to 36.89 FPS and still misses the target.
+The Hub rotor updated on 1,192 of 1,192 frames over 25.61 seconds.
+Two interleaved captures per build at `0kR2Os1` yielded 70 successive
+image pairs per build. The railing shadow's mean absolute luma change
+fell from 0.538 to 0.466 on the 8-bit scale. The separate Wuling City
+leaf shadow at (−1153.5, 290.1, −421.6), yaw −72°, pitch −48°, 42 mm
+and +1.75 EV measured 0.589 → 0.601 over 14 samples. The railing result
+does not generalize to every shadow.
+
+The same 22 flight paths as on December 21 were replayed at 180 Mbps
+and 75 ms. The comparisons here use the December 22 baseline above.
+All route means stayed above 45 FPS. Both builds averaged 3.02 million
+internal raster pixels during movement. Keep the slow seconds in the
+report even when every route mean clears the target.
+
+| Measure | `16d8e2f8` | `bca06e65` |
+| --- | ---: | ---: |
+| Mean FPS | 52.40 | 52.22 |
+| Lowest route mean FPS | 49.15 | 47.83 |
+| Mean of route P99 frame intervals (ms) | 31.74 | 32.65 |
+| Frames over 50 ms | 15 | 16 |
+| Seconds at or below 45 FPS out of 536 | 53 | 60 |
+| Cold scene transfer (MiB) | 108.95 | 109.17 |
+| Flight transfer including the tail (MiB) | 166.60 | 165.78 |
 
 ## Validate the changed boundary
 
