@@ -5,5 +5,6 @@
   Cache-Control: no-cache
 /index.html
   Cache-Control: no-cache
+# assets/404.html keeps missing chunks out of the SPA fallback and this cache.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable

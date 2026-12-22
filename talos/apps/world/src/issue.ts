@@ -28,9 +28,8 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
     const memory = 'deviceMemory' in navigator && typeof navigator.deviceMemory === 'number'
         ? `, ~${navigator.deviceMemory} GiB` : '';
     // Identify the actual renderer bundle even when only the error chunk loaded.
-    const renderer = document.querySelector<HTMLLinkElement>('link[rel="modulepreload"][href*="/main-"]');
-    const script = new URL(renderer?.href ?? import.meta.url).pathname.split('/').pop();
-    const build = script && /^main-[\w-]+\.js$/.test(script) ? script : 'local';
+    const script = document.querySelector<HTMLLinkElement>('link[data-world-renderer]')?.dataset.worldRenderer;
+    const build = script && /^[\w-]+\.js$/.test(script) ? script : 'local';
     const stage = scene ? 'scene' : graphics?.stage ?? 'startup';
     return {
         submissionId: crypto.randomUUID(),

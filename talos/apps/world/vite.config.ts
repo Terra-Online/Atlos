@@ -4,7 +4,7 @@ import { shaderPrograms } from './shader-programs';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { hashFiles } from '../../scripts/release-snapshot.mjs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { defineConfig, loadEnv, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
@@ -72,11 +72,17 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
                                 chunk.moduleIds.includes(resolve(root, 'apps/world/src/main.tsx')),
                         );
                         // The font preload entry and renderer share a static
-                        // import. Discover it and the renderer CSS with the
-                        // document so neither serializes launch behind a second RTT.
+                        // import. Discover its styles, including the shared failure UI,
+                        // with the document instead of after the renderer arrives.
                         const main = renderer?.type === 'chunk' ? renderer : null;
                         const modules = main ? [main.fileName, ...main.imports] : [];
-                        const styles = main?.viteMetadata?.importedCss ?? [];
+                        const styles = new Set<string>();
+                        for (const name of modules) {
+                            const chunk = bundle?.[name];
+                            if (chunk?.type === 'chunk') {
+                                for (const file of chunk.viteMetadata?.importedCss ?? []) styles.add(file);
+                            }
+                        }
                         return [
                             ...(url?.startsWith('https://') ? [{
                                 tag: 'link',
@@ -84,7 +90,10 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
                             }] : []),
                             ...modules.map((name) => ({
                                 tag: 'link',
-                                attrs: { crossorigin: '', rel: 'modulepreload', href: './' + name },
+                                attrs: {
+                                    crossorigin: '', rel: 'modulepreload', href: './' + name,
+                                    ...(name === main?.fileName ? { 'data-world-renderer': basename(name) } : {}),
+                                },
                             })),
                             ...Array.from(styles, (name) => ({
                                 tag: 'link',
