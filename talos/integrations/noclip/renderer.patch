@@ -921,16 +921,17 @@ index 639c80d..11a3267 100644
  	const color = linearRgb(light.directColor);
 diff --git a/apps/noclip/viewer/src/host.ts b/apps/noclip/viewer/src/host.ts
 new file mode 100644
-index 0000000..ed61d7a
+index 0000000..30edd9f
 --- /dev/null
 +++ b/apps/noclip/viewer/src/host.ts
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,7 @@
 +/** renderer integration surface for an independently built host application */
 +export { App as ViewerApp } from './app.tsx';
 +export { Viewer, type OverlayFrame } from './viewer/viewer.ts';
 +export { httpSource } from './package/package-source.ts';
 +export { useViewerState } from './ui/use-viewer.ts';
 +export { Panel, PanelProvider, type PanelProps } from './ui/panel.tsx';
++export { boxInFrustum } from './scene/camera.ts';
 diff --git a/apps/noclip/viewer/src/looks/lit-look.test.ts b/apps/noclip/viewer/src/looks/lit-look.test.ts
 index 1540e74..a97fc87 100644
 --- a/apps/noclip/viewer/src/looks/lit-look.test.ts

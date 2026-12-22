@@ -44,7 +44,7 @@ export function projectLines(
     pixelRatio: number,
     color?: (segment: Segment) => number[],
     blendColors = false,
-): Float32Array {
+): Float32Array<ArrayBuffer> {
     const count = segments.reduce(
         (sum, segment) => sum + segment.points.length - 1,
         0,

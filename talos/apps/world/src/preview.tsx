@@ -41,7 +41,17 @@ import { TargetMarker } from './target-marker.tsx';
 import { readView, writeView, displayOptions } from './view-storage';
 import { CameraBar } from './camera-bar';
 import { WorldHeadBar } from './headbar';
+import guideIds from './guides/data/points.json';
 import { createBetaWatermark } from './beta-watermark';
+
+const guided = new Set(guideIds);
+const PointGuide = lazy(() =>
+    import('./guides/point-guide').catch((error) => {
+        // A missing optional overlay chunk must not take down the viewer.
+        console.warn('Could not load point guide renderer', error);
+        return { default: () => null };
+    }),
+);
 
 const NearestRoute = import.meta.env.DEV
     ? lazy(() => import('./nearest-route'))
@@ -710,6 +720,12 @@ export const Preview = ({
             {visible && point && viewer.scene?.pkg.manifest.scene.id === point.scene && (
                 <TargetMarker viewer={viewer} point={point} />
             )}
+            {visible && showCamera && !loading && point && guided.has(point.id) &&
+                point.level === viewer.level && viewer.scene?.pkg.manifest.scene.id === point.scene && (
+                    <Suspense fallback={null}>
+                        <PointGuide key={point.id} viewer={viewer} point={point} />
+                    </Suspense>
+                )}
         </>
     );
 };

@@ -696,6 +696,31 @@ World creates physical ground and route caches on demand with `WORLD_GAME_CONFIG
 Offline `player-ground` and camera-view precomputation are optional; consult generated
 `talos/.cache/noclip/docs/navigation.md` for those commands.
 
+## Rebuild point guides
+
+The point lookup and level-specific geometry live in `apps/world/src/guides/data`.
+World ships a small ID list and imports the selected level only when it has a
+guide. Regenerate these files when the marker behavior tables or level scripts
+change. Normal builds use the checked-in output.
+
+Use a Talos checkout with the Layers spatial behavior implementation, its
+matching region tables and the corresponding AKEDataMining `data` directory.
+The Layers checkout can be the same checkout once both apps are present.
+
+```sh
+cd "$TALOS"
+node scripts/world-guides.mjs --talos "$LAYERS_TALOS" --data "$AKE_DATA"
+pnpm test --app world
+```
+
+The generator calls the map and Layers scene builders. Preserve XYZ distances
+for vertical tracks and resolve independent interiors by their own level ID.
+The compact map table stores only planar coordinates for keys. Resolve each
+chest's `BubbleList` slots against its level script to retain the individual
+heights. Use `--out` with a fresh directory to compare a regenerated set and
+spot retired levels. Check each point ID and level against the release index
+and inspect both ends of a butterfly link in a reused World window.
+
 ## Start and inspect World
 
 In one terminal, serve the matching packages and release on 5199:

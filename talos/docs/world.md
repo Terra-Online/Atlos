@@ -58,6 +58,18 @@ applied only after sender validation. Pending
 point clicks coalesce to the latest selection. Refresh establishes a fresh handshake; a shared link
 or a closed opener works independently. The initial hello contains only the protocol and nonce.
 
+### Point guides
+
+When a point has a guide, World draws it at its world coordinates. Moving
+Aurylene follows its sampled path. Either a butterfly or its reward chest
+selects the same flight and scatter paths and marks the opposite endpoint.
+A locked chest shows simultaneous links to its three keys. The view dims
+occluded segments and keeps the lines out of the scene depth buffer.
+
+The visibility button hides the guides with the target. Reduced motion shows
+the full path immediately. Switching points clears the previous overlay, even
+when the next point has no guide.
+
 ## Local work
 
 Follow the [local development guide](world-development.md) to prepare game inputs,
