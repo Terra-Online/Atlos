@@ -472,6 +472,18 @@ ranges within the same body limit.
 Available HTTP streams, visible assets and the decode backlog can all keep
 measured concurrency below these ceilings.
 
+For a verified shared delivery, `world:build` derives one optional
+`assets/opening-<hash>.json` table per scene with baked focus data. It
+reads the checked core and point partitions on the build host. These files
+ship with Pages and contain byte offsets, not copies of map data. A direct
+point open can read the selected table alongside its boot and companion.
+Only members from that point's focus list can start early (128 members,
+768 KiB in total). Texture reads still wait for device format support.
+Each read uses the pinned range layout and checks the existing cache.
+The streaming queue claims matching bytes once and owns decoding, cache
+writes and retries. Restoring a saved camera bypasses the hints. A late,
+missing or invalid table leaves ordinary on-demand loading in control.
+
 The baked focus leads for up to 60 ms on desktop and 100 ms on touch. Terrain
 heights and instance lists can overlap this phase. When that lead ends, open
 the queue to other requests and let the point's in-flight meshes and masks

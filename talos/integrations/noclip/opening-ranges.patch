@@ -1,0 +1,157 @@
+diff --git a/apps/noclip/viewer/src/package/package-source.test.ts b/apps/noclip/viewer/src/package/package-source.test.ts
+index 55ca0dce..5eec6218 100644
+--- a/apps/noclip/viewer/src/package/package-source.test.ts
++++ b/apps/noclip/viewer/src/package/package-source.test.ts
+@@ -9,6 +9,7 @@ import {
+ 	PackageChangedError,
+ 	parseByteRanges,
+ 	preloadPackage,
++	preloadRanges,
+ 	readCachedRange,
+ } from './package-source.ts';
+ 
+@@ -505,3 +506,55 @@ it('bounds parallel CDN probes, honors guard downgrades, and releases cancelled
+ 		else Reflect.deleteProperty(globalThis, 'location');
+ 	}
+ });
++it('shares only matching first-view reads and falls back to normal demand after a missed hint', async () => {
++	const ranges = [0, 4, 8].map((offset) => ({ fileSize: 12, offset, length: 4 }));
++	const log: number[][] = [];
++	const started = Promise.withResolvers<void>();
++	const release = Promise.withResolvers<void>();
++	const source = {
++		...fileListSource([picked(new Uint8Array(12), CORE_ARCHIVE)]),
++		archiveCacheKey: (path: string) => path,
++		async readRanges(_path: string, batch: readonly { offset: number }[]) {
++			log.push(batch.map(({ offset }) => offset));
++			if (log.length === 1) {
++				started.resolve();
++				await release.promise;
++			}
++			if (batch[0].offset === 8 && log.length === 2) throw new Error('hint dropped');
++			return batch.map(({ offset }) => new Uint8Array(4).fill(offset));
++		},
++	};
++	const ready = preloadRanges(source, Promise.resolve([
++		{ path: 'a', ranges: [ranges[0]] },
++		{ path: 'a', ranges: [ranges[2]] },
++	]), new AbortController().signal);
++	await started.promise;
++	const reading = ready.readRanges('a', ranges);
++	release.resolve();
++	const bytes = await reading;
++	assert.deepEqual(log, [[0], [8], [4], [8]]);
++	assert.deepEqual(bytes.map((part) => part[0]), [0, 4, 8]);
++	structuredClone(bytes[0].buffer, { transfer: [bytes[0].buffer] });
++	assert.equal(bytes[1].byteLength, 4);
++	assert.equal((await ready.readRanges('a', [ranges[0]]))[0].byteLength, 4);
++});
++
++it('does not prefetch a view after on-demand streaming has already started', async () => {
++	const data = new Uint8Array(8);
++	const source = fileListSource([picked(data, CORE_ARCHIVE)]);
++	const ranges = [{ fileSize: 8, offset: 0, length: 4 }];
++	const release = Promise.withResolvers<{ path: string; ranges: typeof ranges }[]>();
++	let reads = 0;
++	const ready = preloadRanges({
++		...source,
++		archiveCacheKey: (path) => path,
++		async readRanges() {
++			reads++;
++			return [data.slice(0, 4)];
++		},
++	}, release.promise, new AbortController().signal);
++	await ready.readRanges('b', ranges);
++	release.resolve([{ path: 'b', ranges }]);
++	await new Promise((resolve) => setTimeout(resolve, 0));
++	assert.equal(reads, 1);
++});
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index 592149f7..2dc8b69e 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -325,6 +325,84 @@ export const readCachedRange = async (
+ 	return bytes;
+ };
+ 
++type RangeGroup = { path: string; ranges: ByteRange[] };
++type Part = Uint8Array<ArrayBuffer>;
++
++/**
++ * Start a bounded set of baked geometry reads alongside the boot archive. Reserve
++ * each exact member synchronously, before looking in IndexedDB. The normal
++ * streaming queue owns retries, persistent writes and decoding. Unclaimed
++ * members never enter the persistent cache.
++ */
++export const preloadRanges = (
++	source: PackageSource,
++	groups: Promise<RangeGroup[]>,
++	signal: AbortSignal,
++): PackageSource => {
++	const pending = new Map<string, Promise<Part | undefined>>();
++	let clear: ReturnType<typeof setTimeout> | undefined;
++	const key = (path: string, r: ByteRange) => `${path}:${r.fileSize}:${r.offset}:${r.length}`;
++	let started = false;
++	const warm = async (path: string, archive: string, ranges: ByteRange[]) => {
++		const cache = await openBlobCache();
++		signal.throwIfAborted();
++		const fetchRanges = (missing: readonly ByteRange[]) => source.readRanges(path, missing, signal);
++		if (!cache) return fetchRanges(ranges);
++		return readBlobRanges({
++			archive, ranges, signal, fetchRanges,
++			cache: { read: (keys) => cache.read(keys), write() {} },
++		});
++	};
++	void groups.then((items) => {
++		// If the optional index arrived late, ordinary traversal already owns these reads.
++		if (started || signal.aborted) return;
++		for (const { path, ranges } of items) {
++			const archive = source.archiveCacheKey?.(path);
++			if (!archive) continue;
++			const batch = warm(path, archive, ranges).catch(() => undefined);
++			for (const [i, range] of ranges.entries()) {
++				pending.set(key(path, range), batch.then((bytes) => bytes?.[i]));
++			}
++		}
++		if (pending.size) clear = setTimeout(() => pending.clear(), 5000);
++	}, () => {});
++	return {
++		...source,
++		async readRanges(path, ranges, abort) {
++			started = true;
++			if (!pending.size) return source.readRanges(path, ranges, abort);
++			abort?.throwIfAborted();
++			const result: Part[] = [];
++			const missing: number[] = [];
++			const reuse: Promise<void>[] = [];
++			for (const [i, range] of ranges.entries()) {
++				const id = key(path, range);
++				const job = pending.get(id);
++				if (!job) {
++					missing.push(i);
++					continue;
++				}
++				// These buffers may be transferred to a worker. Give each to one caller only.
++				pending.delete(id);
++				reuse.push(job.then((bytes) => {
++					if (bytes?.byteLength === range.length) result[i] = bytes;
++				}));
++			}
++			if (!reuse.length) return source.readRanges(path, ranges, abort);
++			if (!pending.size) clearTimeout(clear);
++			const fill = async (indices: number[]) => {
++				if (!indices.length) return;
++				const bytes = await source.readRanges(path, indices.map((i) => ranges[i]), abort);
++				for (const [j, i] of indices.entries()) result[i] = bytes[j];
++			};
++			await Promise.all([fill(missing), ...reuse]);
++			abort?.throwIfAborted();
++			await fill(ranges.flatMap((_, i) => result[i] ? [] : [i]));
++			return result;
++		},
++	};
++};
++
+ /**
+  * start the chosen archive before the renderer is ready. a cancelled selection must never start a second
+  * request. a missing or damaged boot transport may fall back to its independently pinned core.

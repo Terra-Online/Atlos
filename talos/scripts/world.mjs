@@ -7,7 +7,7 @@ import { createRunner, ROOT } from './task-runner.mjs';
 import { hashFiles } from './release-snapshot.mjs';
 import { verifyOutput } from './release-artifact.mjs';
 import { prepare } from './noclip.mjs';
-import { verifyEditions } from './world-cdn.mjs';
+import { openingRanges, verifyEditions } from './world-cdn.mjs';
 import { syncFonts } from './fonts/catalog.mjs';
 
 const command = process.argv[2];
@@ -18,13 +18,15 @@ const { identity: pin, upstream } = await prepare();
 const runner = createRunner();
 // Pages uploads the entire output directory. Keep build provenance outside it.
 const receipt = path.join(ROOT, 'dist/.world-build.json');
-const verify = (url) => verifyEditions(url, process.env.WORLD_DELIVERY_DIRECTORY,
-    JSON.parse(process.env.WORLD_ADDITIONAL_DELIVERIES || '[]'));
+const primary = process.env.WORLD_DELIVERY_DIRECTORY;
+const additional = JSON.parse(process.env.WORLD_ADDITIONAL_DELIVERIES || '[]');
+const verify = (url) => verifyEditions(url, primary, additional);
 if (command === 'build') {
     await verifyOutput(ROOT, output);
     const catalog = process.env.VITE_WORLD_CATALOG_URL || loadEnv('production', ROOT, 'VITE_').VITE_WORLD_CATALOG_URL;
     if (!catalog) throw new Error('Set VITE_WORLD_CATALOG_URL before building World');
     const { delivery, editions } = await verify(catalog);
+    const openings = await openingRanges(editions, [primary, ...additional]);
     // Standalone World builds bypass the main site's preparation pipeline.
     if (process.env.ATLOS_SOURCE_ONLY !== '1') await syncFonts({ verifyOnBuild: true });
     await fs.rm(receipt, { force: true });
@@ -32,6 +34,8 @@ if (command === 'build') {
         BUILD_TARGET: 'r2',
         WORLD_EDITIONS: JSON.stringify(editions),
     });
+    for (const [name, bytes] of openings)
+        await fs.writeFile(path.join(output, name), bytes, { flag: 'wx' });
     await fs.writeFile(receipt, JSON.stringify({ app: 'world', catalog, delivery, renderer: pin, upstream, source: git('rev-parse', 'HEAD'), files: await hashFiles(output) }, null, 2));
 } else {
     // A release checkout can be detached. Wrangler would infer "HEAD" as a preview branch.

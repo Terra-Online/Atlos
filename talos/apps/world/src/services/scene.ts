@@ -1,4 +1,6 @@
 import { createDelivery } from './delivery';
+import { opening } from './opening';
+import { readView } from '../view-storage';
 import { unpackIndex, type PackedIndex } from './edition';
 import { loadMetadata, transport } from './transport';
 import {
@@ -17,10 +19,11 @@ import type { Viewer } from '@endfield/noclip-viewer/host';
 import {
     httpSource,
     preloadPackage,
+    preloadRanges,
     type PackageSource,
 } from '@endfield/noclip-viewer/package-source';
 import type { Destination } from '../navigation';
-import { defaultArea, type Launch } from '../route';
+import { defaultArea, savedPath, type Launch } from '../route';
 
 export type SceneRequest =
     | { point: string }
@@ -67,6 +70,7 @@ interface Edition {
     subregions: string[];
     points: string[];
     index?: PackedIndex;
+    openings?: Record<string, string>;
 }
 
 export function createScenes(launch: Launch, editions: Edition[] = []) {
@@ -142,10 +146,10 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
         });
     };
 
-    const prepareCore = (catalog: Catalog, scene: string) =>
+    const prepareCore = (catalog: Catalog, scene: string, companion?: Promise<Companion>) =>
         core.get(scene, async (signal) => {
             const pack = catalog.packages[scene];
-            const source =
+            let source =
                 delivery?.source(pack) ??
                 httpSource(
                     new URL(pack.path, active).href,
@@ -153,6 +157,17 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
                         transport.fetch('scene', input, init, range?.content),
                     pack,
                 );
+            // The first point's verified pose is known before WebGPU and the
+            // package are ready. Restored free cameras may look elsewhere.
+            const file = editions.find((e) => e.catalog === active)?.openings?.[scene];
+            if (file && companion !== undefined && source.openingRequests) {
+                const saved = readView({});
+                if (!saved || saved.release !== catalog.release ||
+                    savedPath(saved.route) !== savedPath(location.pathname + location.search)) {
+                    source = preloadRanges(source, opening(file, scene, pack.generation,
+                        launch.point, companion, signal), signal);
+                }
+            }
             return preloadPackage(source, signal);
         });
 
@@ -193,12 +208,13 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
                 : packages.length === 1
                   ? packages[0]
                   : singleScene.get(partition);
+        const partitionReady = companionFor(catalog, file);
         const early =
             hint && Object.hasOwn(catalog.packages, hint)
-                ? prepareCore(catalog, hint)
+                ? prepareCore(catalog, hint, request === initial && 'point' in request ? partitionReady : undefined)
                 : undefined;
         const [companion, routes] = await Promise.all([
-            companionFor(catalog, file),
+            partitionReady,
             getNavigation(catalog),
         ]);
         if (id !== revision) return null;

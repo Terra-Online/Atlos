@@ -15,7 +15,7 @@ import {
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, constants, zstdDecompressSync } from 'node:zlib';
 import { parseArgs } from 'node:util';
 import {
     regionCatalog,
@@ -816,6 +816,64 @@ export async function verifyDelivery(url, directory) {
         }),
         materialized: receipt.materialized,
     };
+}
+
+// Organize only the point bake's visible members. The viewer still validates
+// and opens the pinned boot, and never depends on a hint for correctness.
+export async function openingRanges(editions, directories) {
+    const files = new Map();
+    for (const [i, edition] of editions.entries()) {
+        const data = edition.index?.data;
+        if (data?.delivery?.version !== 3 || !data.delivery.mount.startsWith('Shared/')) continue;
+        const root = join(directories[i], 'public', data.delivery.mount);
+        const multiple = Object.keys(data.packages).length > 1;
+        const read = async file => {
+            const bytes = await readFile(join(root, regionMetadata(file, multiple)));
+            if (sha(bytes) !== data.delivery.files[file]) throw new Error('Changed opening input: ' + file);
+            return brotliDecompressSync(bytes);
+        };
+        const { openArchive, fromUint8Array } = await import(load.resolve('@mary-ext/czar'));
+        const { CORE_PATHS } = await import(load.resolve('@endfield/noclip-format/manifest'));
+        const { decodeBlobTable } = await import(load.resolve('@endfield/noclip-format/blob-table'));
+        const { BlobKind } = await import(load.resolve('@endfield/noclip-format/blobs'));
+        const { validFocus } = await import(load.resolve('@endfield/noclip-format/oem'));
+        const views = new Map();
+        for (const file of new Set(Object.values(data.files))) {
+            for (const point of JSON.parse(await read(file)).points) {
+                if (!point.view?.focus?.length) continue;
+                if (!views.has(point.scene)) views.set(point.scene, []);
+                views.get(point.scene).push(point.view.focus);
+            }
+        }
+        for (const [scene, lists] of views) {
+            const pack = data.packages[scene];
+            const bytes = await read(pack.path + 'core.czar');
+            if (sha(bytes) !== pack.coreSha256) throw new Error('Unbound opening archive: ' + scene);
+            const core = await openArchive(fromUint8Array(bytes));
+            const { archives } = JSON.parse(zstdDecompressSync(await core.get(CORE_PATHS.manifest).bytes()));
+            const blobs = decodeBlobTable(await core.get(CORE_PATHS.blobs).bytes());
+            const groups = new Map();
+            const ids = new Set();
+            for (const list of lists) {
+                if (!validFocus(list, blobs)) throw new Error('Invalid opening view: ' + scene);
+                for (const id of list) ids.add(id);
+            }
+            for (const id of ids) {
+                const { kind, archive, offset, length } = blobs[id];
+                const info = archives[archive];
+                // Color and mask mips must wait for the actual device format check.
+                if (kind === BlobKind.Texture || info.role === 'core') continue;
+                if (!groups.has(archive)) groups.set(archive, [info.name, info.size, []]);
+                groups.get(archive)[2].push(id, info.dataOffset + offset, length);
+            }
+            if (!groups.size) continue;
+            const payload = json({ generation: pack.generation, groups: [...groups.values()] });
+            const name = 'assets/opening-' + sha(payload).slice(0, 20) + '.json';
+            (edition.openings ??= {})[scene] = name;
+            files.set(name, payload);
+        }
+    }
+    return files;
 }
 
 // A named mount has a pinned catalog digest. Keep the URL lookup for
