@@ -91,7 +91,9 @@
     "open-parse.patch",
     "device-retry.patch",
     "pipeline-failure.patch",
-    "sampled-textures.patch"
+    "sampled-textures.patch",
+    "defer-passes.patch",
+    "frame-pacing.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

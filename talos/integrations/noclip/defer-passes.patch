@@ -1,0 +1,160 @@
+diff --git a/apps/noclip/viewer/src/gfx/pipeline-cache.ts b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+index 29a5688f..c5387de1 100644
+--- a/apps/noclip/viewer/src/gfx/pipeline-cache.ts
++++ b/apps/noclip/viewer/src/gfx/pipeline-cache.ts
+@@ -13,6 +13,7 @@ export class PipelineCache {
+ 	#device: GPUDevice;
+ 	#modules = new Map<string, GPUShaderModule>();
+ 	readonly #queue: CompilationQueue;
++	readonly #deferred = new Map<string, () => GPURenderPipelineDescriptor>();
+ 	readonly #render: Compiled<GPURenderPipeline>;
+ 	readonly #compute: Compiled<GPUComputePipeline>;
+ 	readonly #tgpuRender: Compiled<TgpuRenderPipeline>;
+@@ -69,12 +70,21 @@ export class PipelineCache {
+ 		);
+ 	}
+ 
+-	/**
+-	 * @param key a key passed to {@link prepare}
+-	 * @returns the pipeline, or `undefined` while it compiles
+-	 */
++	/** Keep optional passes out of the startup queue until their first draw. */
++	defer(key: string, describe: () => GPURenderPipelineDescriptor): void {
++		this.#deferred.set(key, describe);
++	}
++
++	/** A first lookup starts deferred work. Completed pipelines invalidate the current frame. */
+ 	get(key: string): GPURenderPipeline | undefined {
+-		return this.#render.ready.get(key);
++		const ready = this.#render.ready.get(key);
++		if (ready !== undefined) return ready;
++		const describe = this.#deferred.get(key);
++		if (describe) {
++			this.#deferred.delete(key);
++			void this.prepare(key, describe);
++		}
++		return undefined;
+ 	}
+ 
+ 	/**
+diff --git a/apps/noclip/viewer/src/render/instances/instance-renderer.ts b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+index 1da922c3..9baed236 100644
+--- a/apps/noclip/viewer/src/render/instances/instance-renderer.ts
++++ b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+@@ -160,7 +160,7 @@ export class InstanceRenderer {
+ 					{ cullMode: 'none' },
+ 				),
+ 			);
+-			void pipelines.prepare(this.#keys[mode].wire, () =>
++			pipelines.defer(this.#keys[mode].wire, () =>
+ 				describeWire(format, {
+ 					layout,
+ 					vertex: { module, entryPoint: wireEntry },
+diff --git a/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts b/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts
+index 1382534c..a143882b 100644
+--- a/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts
++++ b/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts
+@@ -227,7 +227,7 @@ export class TerrainRenderer {
+ 				{ frontFace: 'cw', cullMode: 'back' },
+ 			),
+ 		);
+-		void pipelines.prepare(WIRE_KEY, () =>
++		pipelines.defer(WIRE_KEY, () =>
+ 			describeWire(format, { layout, vertex, fragment: { module, entryPoint: 'fsTerrainWire', targets } }),
+ 		);
+ 		void pipelines.prepare(SHADOW_KEY, () => ({
+diff --git a/apps/noclip/viewer/src/render/water/water-renderer.ts b/apps/noclip/viewer/src/render/water/water-renderer.ts
+index a6ee5ffa..4076a013 100644
+--- a/apps/noclip/viewer/src/render/water/water-renderer.ts
++++ b/apps/noclip/viewer/src/render/water/water-renderer.ts
+@@ -46,7 +46,6 @@ const SHADE_KEY = 'water';
+ /** the pipeline that lays down the nearest surface's depth (`SceneTextures.waterDepth`) */
+ const DEPTH_KEY = 'water/depth';
+ const variant = (format: PositionFormat, mirrored: boolean) => format + (mirrored ? '/front' : '/back');
+-const variants = POSITION_FORMATS.flatMap((format) => [variant(format, false), variant(format, true)]);
+ 
+ /** the layouts of the groups the water pass shares with other passes */
+ interface WaterLayouts {
+@@ -167,6 +166,7 @@ export class WaterRenderer {
+ 	#noFlow: GPUTextureView;
+ 	#table: WaterTable | null = null;
+ 	#draws: Draw[] = [];
++	readonly #readyVariants = new Set<string>();
+ 	#query: WaterQuery | null = null;
+ 	#visibilityChanged = false;
+ 	#normals: TextureBinding | null = null;
+@@ -219,14 +219,14 @@ export class WaterRenderer {
+ 					frontFace: FRONT_FACE,
+ 					cullMode: mirrored ? 'front' : 'back',
+ 				};
+-				void pipelines.prepare(`${SHADE_KEY}/${key}`, () => ({
++				pipelines.defer(`${SHADE_KEY}/${key}`, () => ({
+ 					layout,
+ 					vertex,
+ 					fragment: { module, entryPoint: 'fsWater', targets: [{ format: HDR_FORMAT }] },
+ 					primitive,
+ 					depthStencil: { format: WATER_DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'equal' },
+ 				}));
+-				void pipelines.prepare(`${DEPTH_KEY}/${key}`, () => ({
++				pipelines.defer(`${DEPTH_KEY}/${key}`, () => ({
+ 					layout,
+ 					vertex,
+ 					fragment: { module, entryPoint: 'fsWaterDepth', targets: [] },
+@@ -418,6 +418,14 @@ export class WaterRenderer {
+ 			data[at + 19] =
+ 				surface.kind === 'placed' && (resident.streamFlags & GeometryFlags.HasNormals) !== 0 ? 1 : 0;
+ 			const key = variant(resident.positionFormat, isMirrored(data, at));
++			if (!this.#readyVariants.has(key)) {
++				// Start both together. A newly visible winding must not hide
++				// surfaces whose depth and equal-test passes already match.
++				const shade = this.#pipelines.get(`${SHADE_KEY}/${key}`);
++				const depth = this.#pipelines.get(`${DEPTH_KEY}/${key}`);
++				if (!shade || !depth) continue;
++				this.#readyVariants.add(key);
++			}
+ 			this.#draws.push({ geometry: resident, slot, variant: key });
+ 			slot++;
+ 		}
+@@ -583,15 +591,7 @@ export class WaterRenderer {
+ 
+ 	/** @returns whether there's anything to draw this frame, with all pipelines compiled */
+ 	get active(): boolean {
+-		return (
+-			this.#draws.length > 0 &&
+-			this.#configs !== null &&
+-			variants.every(
+-				(key) =>
+-					this.#pipelines.get(`${SHADE_KEY}/${key}`) !== undefined &&
+-					this.#pipelines.get(`${DEPTH_KEY}/${key}`) !== undefined,
+-			)
+-		);
++		return this.#draws.length > 0 && this.#configs !== null;
+ 	}
+ 
+ 	/**
+diff --git a/apps/noclip/viewer/src/render/weather/screen-rain-drops.ts b/apps/noclip/viewer/src/render/weather/screen-rain-drops.ts
+index 637290ba..51d5a352 100644
+--- a/apps/noclip/viewer/src/render/weather/screen-rain-drops.ts
++++ b/apps/noclip/viewer/src/render/weather/screen-rain-drops.ts
+@@ -86,7 +86,7 @@ export class ScreenRainDrops {
+ 			label: SCREEN_DROP_PIPELINE,
+ 			bindGroupLayouts: [frameLayout, fogDepthLayout, root.unwrap(screenDropLayout)],
+ 		});
+-		void pipelines.prepare(SCREEN_DROP_PIPELINE, () => {
++		pipelines.defer(SCREEN_DROP_PIPELINE, () => {
+ 			const module = pipelines.module(SCREEN_DROP_PIPELINE, programs.screenDrops());
+ 			return {
+ 				layout: pipelineLayout,
+diff --git a/apps/noclip/viewer/src/render/weather/weather-renderer.ts b/apps/noclip/viewer/src/render/weather/weather-renderer.ts
+index 2cb80932..cf82dfa1 100644
+--- a/apps/noclip/viewer/src/render/weather/weather-renderer.ts
++++ b/apps/noclip/viewer/src/render/weather/weather-renderer.ts
+@@ -262,7 +262,7 @@ export class WeatherRenderer {
+ 			fs: string,
+ 			buffers: GPUVertexBufferLayout[],
+ 		): void => {
+-			void pipelines.prepare(key, () => {
++			pipelines.defer(key, () => {
+ 				const module = pipelines.module(key, code);
+ 				return {
+ 					layout: pipelineLayout,

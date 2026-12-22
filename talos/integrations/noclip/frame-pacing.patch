@@ -1,0 +1,173 @@
+diff --git a/apps/noclip/viewer/src/viewer/frame-queue.test.ts b/apps/noclip/viewer/src/viewer/frame-queue.test.ts
+index b426155b..0456c5bf 100644
+--- a/apps/noclip/viewer/src/viewer/frame-queue.test.ts
++++ b/apps/noclip/viewer/src/viewer/frame-queue.test.ts
+@@ -50,3 +50,55 @@ it('never calls a deferred renderer after cancellation or device loss', async ()
+ 		assert.equal(frames.full, false);
+ 	}
+ });
++
++it('borrows a slot for a busy refresh, drains on a stall and restores overlap after recovery', async (t) => {
++	let now = 100;
++	t.mock.method(performance, 'now', () => now);
++	const frames = new FrameQueue();
++	const pending: ReturnType<typeof Promise.withResolvers<void>>[] = [];
++	const draw = () => {
++		const done = Promise.withResolvers<void>();
++		pending.push(done);
++		frames.submitted({ onSubmittedWorkDone: () => done.promise });
++	};
++	const finish = async (elapsed: number) => {
++		now += elapsed;
++		const done = pending.shift()!;
++		done.resolve();
++		await done.promise;
++	};
++	// Two overlapping frames finishing one per refresh.
++	for (let i = 0; i < 12; i++) {
++		frames.request(draw);
++		if (i) await finish(16);
++		else now += 16;
++	}
++	frames.request(draw);
++	now += 16;
++	frames.request(draw);
++	assert.equal(pending.length, 3);
++	assert.ok(frames.full);
++	frames.request(() => assert.fail('stale draw'));
++	frames.request(draw);
++	assert.equal(pending.length, 3);
++	await finish(120);
++	assert.equal(pending.length, 2);
++	await finish(1);
++	assert.equal(pending.length, 1);
++	await finish(1);
++	assert.equal(pending.length, 1);
++	assert.ok(frames.full);
++	for (let i = 0; i < 3; i++) {
++		await finish(16);
++		frames.request(draw);
++	}
++	assert.equal(frames.full, false);
++	frames.request(draw);
++	assert.equal(pending.length, 2);
++	assert.ok(frames.full);
++	frames.cancel();
++	while (pending.length) await finish(1000);
++	draw();
++	assert.equal(frames.full, false);
++	await finish(16);
++});
+diff --git a/apps/noclip/viewer/src/viewer/frame-queue.ts b/apps/noclip/viewer/src/viewer/frame-queue.ts
+index 300dc2e8..31460211 100644
+--- a/apps/noclip/viewer/src/viewer/frame-queue.ts
++++ b/apps/noclip/viewer/src/viewer/frame-queue.ts
+@@ -7,9 +7,16 @@ export class FrameQueue {
+ 	#stopped = false;
+ 	readonly #onStall?: () => void;
+ 
+-	readonly #limit: number;
++	#limit: number;
++	readonly #guarded: boolean;
++	#refresh = 0;
++	#interval = 1000 / 60;
++	#completed = 0;
++	#stable = 0;
++	#epoch = 0;
+ 	readonly #onFailure?: (reason: string) => void;
+ 	constructor(onStall?: () => void, guarded = false, onFailure?: (reason: string) => void) {
++		this.#guarded = guarded;
+ 		this.#limit = guarded ? 1 : 2;
+ 		this.#onStall = onStall;
+ 		this.#onFailure = onFailure;
+@@ -26,8 +33,22 @@ export class FrameQueue {
+ 	 *
+ 	 * @param render render one tick of the simulation
+ 	 */
+-	request(render: () => void): void {
++	request(render: () => void, refresh = performance.now()): void {
+ 		if (this.#stopped) return;
++		if (!this.#guarded) {
++			// Follow the display, not the tick rate of an overloaded renderer.
++			// Ignore duplicate callbacks, long pauses and skipped refreshes.
++			const dt = refresh - this.#refresh;
++			if (this.#refresh && dt >= 4 && dt <= 23) this.#interval += (dt - this.#interval) * 0.125;
++			this.#refresh = refresh;
++			// Third slot only on a real blocked refresh after sustained throughput.
++			// Never manufacture work or submit multiple draws for the same refresh.
++			if (this.#pending === 2 && this.#limit === 2 && this.#stable >= 8 &&
++				refresh - this.#completed < 1.5 * this.#interval) {
++				this.#limit = 3;
++				this.#stable = 0;
++			}
++		}
+ 		if (this.#pending) this.#watch();
+ 		if (this.full) {
+ 			this.#waiting = render;
+@@ -40,6 +61,34 @@ export class FrameQueue {
+ 	cancel(): void {
+ 		this.#clearDeadline();
+ 		this.#waiting = null;
++		this.#epoch++;
++		this.#refresh = this.#completed = this.#stable = 0;
++		this.#limit = this.#guarded ? 1 : 2;
++		this.#interval = 1000 / 60;
++	}
++
++	// Completion includes the browser's callback delay. Treat it as end-to-end
++	// queue latency, not a GPU timestamp. Drain on a stall and reopen gradually.
++	#observe(start: number): void {
++		const now = performance.now();
++		const latency = now - start;
++		const step = now - this.#completed;
++		this.#completed = now;
++		if (latency > Math.max(80, this.#interval * 5)) {
++			this.#limit = 1;
++			this.#stable = 0;
++		} else if (this.#limit === 1) {
++			this.#stable = latency < 40 ? this.#stable + 1 : 0;
++			if (this.#stable >= 3) {
++				this.#limit = 2;
++				this.#stable = 0;
++			}
++		} else if (latency > this.#interval * 3 || (this.#waiting && step > this.#interval * 1.5)) {
++			this.#limit = 2;
++			this.#stable = 0;
++		} else {
++			this.#stable = step <= this.#interval * 1.25 ? Math.min(8, this.#stable + 1) : 0;
++		}
+ 	}
+ 
+ 	#clearDeadline(): void {
+@@ -63,6 +112,8 @@ export class FrameQueue {
+ 	submitted(queue: Pick<GPUQueue, 'onSubmittedWorkDone'>): void {
+ 		this.#pending++;
+ 		this.#watch();
++		const start = performance.now();
++		const epoch = this.#epoch;
+ 		void queue.onSubmittedWorkDone().then(
+ 			() => {
+ 				this.#pending--;
+@@ -70,6 +121,9 @@ export class FrameQueue {
+ 				this.#clearDeadline();
+ 				if (this.#stopped) return;
+ 				if (watching && this.#pending) this.#watch();
++				if (!this.#guarded && epoch === this.#epoch) this.#observe(start);
++				// A reduced limit may require another completion before waking.
++				if (this.full) return;
+ 				const render = this.#waiting;
+ 				this.#waiting = null;
+ 				render?.();
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 8ed058b3..df90cd79 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -367,7 +367,7 @@ export class Viewer {
+ 			const interval = 1000 / 30;
+ 			this.#nextRefresh = (refresh - this.#nextRefresh >= interval ? refresh : this.#nextRefresh) + interval;
+ 		}
+-		this.#frameQueue.request(this.#tick);
++		this.#frameQueue.request(this.#tick, refresh);
+ 	};
+ 	/** rewrites a row a water volume floats, made once */
+ 	readonly #writeFloater = (resident: ResidentInstances, row: number): void => {
