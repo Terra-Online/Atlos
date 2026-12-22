@@ -1,4 +1,5 @@
 import { sceneReference } from './scene';
+import { BlobKind } from '@endfield/noclip-format/blobs';
 import type { Viewer } from '@endfield/noclip-viewer/host';
 import type { Point } from '@endfield/noclip-format/oem';
 import { sampleJourney, type Vec3 } from '@opendfieldmap/ganglia';
@@ -85,6 +86,23 @@ export function installWorkload(
             };
         },
         snapshot: () => transport.snapshot(),
+        overview() {
+            const scene = viewer.scene;
+            if (!scene?.meshes || pending()) throw new Error('Wait for a loaded overview');
+            const { pkg, stream } = scene;
+            const active = new Set(scene.meshes.selection.buckets.filter(b => !b.castOnly).map(b => b.geometry.blob));
+            const draws = pkg.blobs.flatMap(({ length, kind, archive }, id) => {
+                const item = stream.get(id);
+                if (!item || item.pinned || item.state !== 'ready' || pkg.manifest.archives[archive].role === 'core')
+                    return [];
+                if (kind !== BlobKind.Instances && !(kind === BlobKind.Geometry && active.has(id))) return [];
+                return [{ id, kind, length, priority: item.priority }];
+            });
+            return {
+                level: viewer.level, scene: pkg.manifest.scene.id, generation: pkg.manifest.generation,
+                cam: [...viewer.camera.position], failed: stream.stats.failed, draws,
+            };
+        },
         async run(workload: Workload) {
             if (
                 workload.version !== 1 ||
@@ -246,6 +264,7 @@ declare global {
         __worldBenchmark?: {
             ready: () => Promise<unknown>;
             snapshot: () => ReturnType<typeof transport.snapshot>;
+            overview: () => unknown;
             run: (workload: Workload) => Promise<unknown>;
         };
     }

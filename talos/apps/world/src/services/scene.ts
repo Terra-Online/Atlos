@@ -71,6 +71,7 @@ interface Edition {
     points: string[];
     index?: PackedIndex;
     openings?: Record<string, string>;
+    overviews?: Record<string, { scene: string; level: string; focus: number[] }>;
 }
 
 export function createScenes(launch: Launch, editions: Edition[] = []) {
@@ -146,7 +147,7 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
         });
     };
 
-    const prepareCore = (catalog: Catalog, scene: string, companion?: Promise<Companion>) =>
+    const prepareCore = (catalog: Catalog, scene: string, focus?: () => number[] | Promise<number[]>, initialLoad = false) =>
         core.get(scene, async (signal) => {
             const pack = catalog.packages[scene];
             let source =
@@ -157,15 +158,13 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
                         transport.fetch('scene', input, init, range?.content),
                     pack,
                 );
-            // The first point's verified pose is known before WebGPU and the
-            // package are ready. Restored free cameras may look elsewhere.
+            // A restored free camera can be far from the default view.
             const file = editions.find((e) => e.catalog === active)?.openings?.[scene];
-            if (file && companion !== undefined && source.openingRequests) {
-                const saved = readView({});
+            if (file && focus && source.openingRequests) {
+                const saved = initialLoad && readView({});
                 if (!saved || saved.release !== catalog.release ||
                     savedPath(saved.route) !== savedPath(location.pathname + location.search)) {
-                    source = preloadRanges(source, opening(file, scene, pack.generation,
-                        launch.point, companion, signal), signal);
+                    source = preloadRanges(source, opening(file, pack.generation, focus(), signal), signal);
                 }
             }
             return preloadPackage(source, signal);
@@ -201,17 +200,24 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
         const file = catalog.files[partition];
         // Only the companion can authorize a point. A scene hint avoids a
         // network round trip, but may be absent in an older catalog.
+        const overview = 'region' in request
+            ? editions.find((e) => e.catalog === active)?.overviews?.[partition]
+            : undefined;
         const packages = Object.keys(catalog.packages);
         const hint =
             'point' in request
                 ? catalog.pointScenes?.[request.point]
                 : packages.length === 1
                   ? packages[0]
-                  : singleScene.get(partition);
+                  : overview?.scene ?? singleScene.get(partition);
         const partitionReady = companionFor(catalog, file);
         const early =
             hint && Object.hasOwn(catalog.packages, hint)
-                ? prepareCore(catalog, hint, request === initial && 'point' in request ? partitionReady : undefined)
+                ? prepareCore(catalog, hint, overview
+                    ? () => overview.focus
+                    : request === initial && 'point' in request
+                      ? async () => (await partitionReady).points.find(p => p.id === request.point && p.scene === hint)?.view?.focus ?? []
+                      : undefined, request === initial)
                 : undefined;
         const [companion, routes] = await Promise.all([
             partitionReady,
@@ -258,6 +264,7 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
             companion,
             target,
             entrance: !!entrance,
+            focus: overview?.scene === target.scene && overview.level === target.level ? overview.focus : undefined,
             pack: catalog.packages[target.scene],
             source,
         };

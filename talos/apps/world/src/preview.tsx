@@ -387,6 +387,9 @@ export const Preview = ({
                             if (!desired && !abort.signal.aborted)
                                 setView(framed);
                         } else if (!streaming) {
+                            // Re-entering another area can reuse the live package, skipping core loading.
+                            if (selection.focus && viewer.scene)
+                                viewer.scene.stream.startView(selection.focus, viewer.scene.textures, true);
                             viewer.flyToLevel(target.level);
                         }
                         if (desired || abort.signal.aborted) {

@@ -721,6 +721,22 @@ heights. Use `--out` with a fresh directory to compare a regenerated set and
 spot retired levels. Check each point ID and level against the release index
 and inspect both ends of a butterfly link in a reused World window.
 
+## Regional overview hints
+
+The region menu uses level cameras, which can be far from any point preview.
+Capture each area twice in fresh browser contexts at the same viewport using
+`/?region=VL_1&benchmark=1` and the corresponding keys for other areas.
+In the development viewer, await `window.__worldBenchmark.ready()`, let the
+default camera settle and save `window.__worldBenchmark.overview()` as
+`VL_1.json` in each capture directory. Keep the camera still.
+
+Run `node scripts/world-overviews.mjs first-directory second-directory` from
+Talos. The generator keeps repeated instance and geometry requests within
+the point opening budget. The World build checks each package generation
+and validates the members against its blob table. Stale hints are omitted.
+Check that direct links and manual region changes use the correct level,
+and that restoring a saved camera skips the default opening.
+
 ## Start and inspect World
 
 In one terminal, serve the matching packages and release on 5199:

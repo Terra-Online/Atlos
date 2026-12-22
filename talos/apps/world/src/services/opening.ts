@@ -1,7 +1,6 @@
 import {
     FOCUS_BYTES,
     FOCUS_MEMBERS,
-    type Companion,
 } from '@endfield/noclip-format/oem';
 import type { ByteRange } from '@endfield/noclip-viewer/package-source';
 import { record } from '@/services/noclip/types';
@@ -63,10 +62,8 @@ export function openingBatches(
 
 export async function opening(
     file: string,
-    scene: string,
     generation: string,
-    id: string,
-    companion: Promise<Companion>,
+    focus: number[] | Promise<number[]>,
     signal: AbortSignal,
 ) {
     const response = transport.fetch('scene', new URL(file, document.baseURI), {
@@ -74,10 +71,9 @@ export async function opening(
         credentials: 'omit',
         redirect: 'error',
     });
-    const [data, index] = await Promise.all([
-        companion,
+    const [ids, index] = await Promise.all([
+        focus,
         response.then((r): Promise<unknown> | null => (r.ok ? r.json() : null)),
     ]);
-    const point = data.points.find((p) => p.id === id && p.scene === scene);
-    return openingBatches(index, generation, point?.view?.focus ?? []);
+    return openingBatches(index, generation, ids);
 }

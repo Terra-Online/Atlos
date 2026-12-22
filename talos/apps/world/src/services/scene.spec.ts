@@ -67,6 +67,24 @@ it('starts a mixed partition from its bundled edition without fetching an index'
     expect(seen.some((url) => url.includes('/map01/'))).toBe(false);
 });
 
+it('warms an indexed overview in a mixed partition without giving point visits its focus', async () => {
+    const pending = Promise.withResolvers<Response>();
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', (input: string) => {
+        seen.push(input);
+        return input.endsWith('points.json') ? pending.promise : new Response('core');
+    });
+    const scenes = createScenes({ ...launch, point: '' }, [{
+        catalog: launch.catalog, index: packIndex(catalog), points: [], subregions: ['VL_1'],
+        overviews: { VL_1: { scene: 'map01', level: 'level', focus: [8, 13] } },
+    }]);
+    const chosen = scenes.start(scenes.initial);
+    await vi.waitFor(() => expect(seen.some(url => url.endsWith('/map01/core.czar'))).toBe(true));
+    pending.resolve(Response.json(companion));
+    expect((await chosen.ready)?.focus).toEqual([8, 13]);
+    expect((await scenes.start({ point: '1' }).ready)?.focus).toBeUndefined();
+});
+
 it.each([false, true])('preloads a shared region only for a unique scene (mixed %s)', async (mixed) => {
     const pending = Promise.withResolvers<Response>();
     const seen: string[] = [];

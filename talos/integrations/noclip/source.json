@@ -82,7 +82,8 @@
     "regional-batches.patch",
     "terrain-coverage.patch",
     "terrain-feedback.patch",
-    "lod-continuity.patch"
+    "lod-continuity.patch",
+    "area-openings.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

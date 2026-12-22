@@ -25,6 +25,7 @@ import {
 } from '../src/services/noclip/regionDelivery.ts';
 import { joinCatalogs, selectScene } from './world-scene.mjs';
 import { packIndex } from '../apps/world/src/services/edition.ts';
+import overviewHints from './world-overviews.json' with { type: 'json' };
 
 const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
 const load = createRequire(new URL('package.json', packer));
@@ -818,7 +819,7 @@ export async function verifyDelivery(url, directory) {
     };
 }
 
-// Organize only the point bake's visible members. The viewer still validates
+// Organize visible members for points and area entrances. The viewer still validates
 // and opens the pinned boot, and never depends on a hint for correctness.
 export async function openingRanges(editions, directories) {
     const files = new Map();
@@ -838,6 +839,12 @@ export async function openingRanges(editions, directories) {
         const { BlobKind } = await import(load.resolve('@endfield/noclip-format/blobs'));
         const { validFocus } = await import(load.resolve('@endfield/noclip-format/oem'));
         const views = new Map();
+        for (const [area, { scene, level, generation, focus }] of Object.entries(overviewHints)) {
+            if (!data.files[area] || data.packages[scene]?.generation !== generation) continue;
+            (edition.overviews ??= {})[area] = { scene, level, focus };
+            if (!views.has(scene)) views.set(scene, []);
+            views.get(scene).push(focus);
+        }
         for (const file of new Set(Object.values(data.files))) {
             for (const point of JSON.parse(await read(file)).points) {
                 if (!point.view?.focus?.length) continue;
