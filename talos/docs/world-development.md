@@ -498,6 +498,16 @@ A tile already sampled by the GPU can start loading its surface
 layers while nearby meshes load.
 Tiles without coverage still wait for foreground occluders.
 
+When a named delivery opens in the lit viewer, the renderer uses the
+provisional bounds for occlusion and texture feedback offscreen. It
+discards that depth before presenting real surfaces. Camera input bypasses
+the wait, which otherwise ends after 90–460 ms. The initial reveal respects
+reduced motion. Normal flight never presents the diagnostic bounds.
+Alpha-tested cards wait for their first supported mask. Unsupported and
+untextured shapes retain the solid fallback. At the end of a stationary
+opening, review visible texture footprints once before requesting fine
+mips. Keep terrain feedback and the normal resolution limits.
+
 The first wave targets 12 MiB on desktop and 8 MiB on touch, in batches of
 1 MiB and 512 KiB respectively. Throughput measurement starts at the first
 network response. After a sample, foreground reads target 650 ms of delivery
