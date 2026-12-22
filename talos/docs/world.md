@@ -147,9 +147,16 @@ including the touch stick, until closed.
 The public viewer keeps completed progression and open traversal on point and region
 changes. Graphics preferences never override a quest or a facility.
 
-Standard shadows keep sun shadows. High also shadows the local lights. Standard temporal
-antialiasing uses one bilinear history sample, high uses five-tap Catmull-Rom. Standard
-screen-space reflections use ten steps on glossy surfaces, high uses twenty at rest.
+Standard shadows keep sun shadows. High also shadows the local lights. Sun shadows use
+four hardware comparison samples per layer, weighted by the receiver's position within
+a texel. The two nearest splits end at 8 and 24 metres. Adjacent layers blend across
+their overlap without screen-space dithering or a rotating sample pattern. The shadow maps
+retain their resolution and the animated far layer updates independently of the camera.
+Exposure adjustments leave the cached depth and shadow maps valid.
+
+Standard temporal antialiasing uses one bilinear history sample. High uses five-tap
+Catmull-Rom. Standard screen-space reflections use ten steps on glossy surfaces.
+High uses twenty at rest.
 High texture quality permits the finest available mip for the sampled footprint.
 It cannot restore levels omitted by a compact material edition. Texture limits
 apply to new requests and leave resident detail available until eviction.
@@ -157,8 +164,9 @@ apply to new requests and leave resident detail available until eviction.
 Camera movement keeps the native canvas, temporal reconstruction and sharpening.
 Each sustained movement starts with per-pixel lighting. On large canvases
 with antialiasing, missed frame budgets can switch lighting to alternate rows and then
-to one sample per 2 × 2 cell. Depth guides the interpolation at silhouettes. A still
-frame always shades every pixel. Reflections and ambient occlusion have separate sampling
+to one sample per 2 × 2 cell. Depth guides the interpolation at silhouettes. A stationary
+outdoor view with animated shadows may also use this light grid under sustained load
+while retaining the selected scene resolution. Reflections and ambient occlusion have separate sampling
 budgets. Leave `VITE_WORLD_FILTERS_URL` empty to disable the optional filter catalog.
 
 In Valley IV, sustained slow frames with temporal AA can reduce the scene raster
