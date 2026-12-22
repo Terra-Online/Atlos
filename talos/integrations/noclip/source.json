@@ -72,7 +72,8 @@
     "opening-ranges.patch",
     "foreground.patch",
     "stable-shadows.patch",
-    "opening-sky.patch"
+    "opening-sky.patch",
+    "shader-programs.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

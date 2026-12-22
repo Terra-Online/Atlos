@@ -1,4 +1,5 @@
 import { sceneCatalog } from './scene-resources';
+import { shaderPrograms } from './shader-programs';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { hashFiles } from '../../scripts/release-snapshot.mjs';
@@ -52,6 +53,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
         build: { target: 'es2022', emptyOutDir: true },
         envDir: root,
         plugins: [
+            building && shaderPrograms(root, mode),
             typegpu(),
             bundleReport('world'),
             fontShardsPlugin('world'),

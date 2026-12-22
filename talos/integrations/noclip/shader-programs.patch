@@ -1,0 +1,434 @@
+diff --git a/apps/noclip/viewer/package.json b/apps/noclip/viewer/package.json
+index daf6870c..fba4ef2d 100644
+--- a/apps/noclip/viewer/package.json
++++ b/apps/noclip/viewer/package.json
+@@ -4,6 +4,7 @@
+ 	"private": true,
+ 	"type": "module",
+ 	"exports": {
++		"./shader-programs": "./src/render/shader-programs.ts",
+ 		"./host": "./src/host.ts",
+ 		"./controls": "./src/scene/noclip-controls.ts",
+ 		"./package-source": "./src/package/package-source.ts",
+diff --git a/apps/noclip/viewer/src/render/instances/instance-renderer.ts b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+index 3d8bf73b..1da922c3 100644
+--- a/apps/noclip/viewer/src/render/instances/instance-renderer.ts
++++ b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+@@ -17,7 +17,7 @@
+ 
+ import type { Vec3 } from '@endfield/noclip-format/values';
+ 
+-import tgpu from 'typegpu';
++import { programs } from '../shader-programs.ts';
+ 
+ import { BLOCK_SLOTS, ROW_BYTES, ROW_WORDS, assignBlockSlot } from '../../content/instance-rows.ts';
+ import { GrowableBuffer } from '../../gfx/growable-buffer.ts';
+@@ -32,14 +32,6 @@ import type { MainPassFormat } from '../core/render-targets.ts';
+ import type { ResidentInstances } from '../core/resident.ts';
+ import type { GpuRows } from '../meshes/gpu-cull-work.ts';
+ 
+-import {
+-	fsBoxFill,
+-	fsBoxWire,
+-	vsBoxFill,
+-	vsBoxFillList,
+-	vsBoxWire,
+-	vsBoxWireList,
+-} from './instance-boxes-shader.ts';
+ 
+ /** rows the mega buffer starts with (12 MiB) */
+ const INITIAL_ROWS = 131_072;
+@@ -145,7 +137,7 @@ export class InstanceRenderer {
+ 
+ 		const module = pipelines.module(
+ 			'instance-boxes',
+-			tgpu.resolve([vsBoxFill, vsBoxFillList, vsBoxWire, vsBoxWireList, fsBoxFill, fsBoxWire]),
++			programs.boxes(),
+ 		);
+ 		this.#keys = {
+ 			ranges: { fill: 'boxes/fill', wire: 'boxes/wire' },
+diff --git a/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts b/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
+index 37b0ddb0..88d42fe9 100644
+--- a/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
++++ b/apps/noclip/viewer/src/render/lighting/deferred-lighting.ts
+@@ -1,6 +1,7 @@
+ import type { RainConfig, RainPresetting } from '@endfield/noclip-format/environment';
+ 
+-import tgpu, { type TgpuRoot, common } from 'typegpu';
++import type { TgpuRoot } from 'typegpu';
++import { programs } from '../shader-programs.ts';
+ 
+ import { createUniformBuffer } from '../../gfx/buffers.ts';
+ import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
+@@ -11,13 +12,7 @@ import { HDR_FORMAT, type SceneTextures } from '../core/render-targets.ts';
+ import type { TextureBinding } from '../textures/texture-store.ts';
+ import type { VerticalOcclusionMap } from '../weather/vertical-occlusion.ts';
+ 
+-import {
+-	RAIN_WETNESS_BYTES,
+-	deferredInputsLayout,
+-	fsDeferredLighting,
+-	fsLightGrid,
+-	rainWetnessLayout,
+-} from './deferred-lighting-shader.ts';
++import { RAIN_WETNESS_BYTES, deferredInputsLayout, rainWetnessLayout } from './deferred-lighting-shader.ts';
+ 
+ const RAIN_WETNESS_FLOATS = RAIN_WETNESS_BYTES / 4;
+ const PIPELINE_KEY = 'deferred lighting';
+@@ -77,7 +72,7 @@ export class DeferredLighting {
+ 		this.#wetnessUniforms = createUniformBuffer(device, 'rain wetness uniforms', RAIN_WETNESS_BYTES);
+ 		const module = pipelines.module(
+ 			'deferred lighting',
+-			tgpu.resolve([common.fullScreenTriangle, fsDeferredLighting, fsLightGrid]),
++			programs.lighting(),
+ 		);
+ 		const layout = device.createPipelineLayout({
+ 			label: 'deferred lighting',
+diff --git a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+index fef8bdba..c3b38c6f 100644
+--- a/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
++++ b/apps/noclip/viewer/src/render/meshes/mesh-pipelines.ts
+@@ -1,4 +1,4 @@
+-import tgpu from 'typegpu';
++import { programs } from '../shader-programs.ts';
+ 
+ import { ADD, ALPHA_OVER, KEEP, PREMULTIPLIED_OVER } from '../../gfx/blend.ts';
+ import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
+@@ -19,12 +19,6 @@ import {
+ import { SHADOW_DEPTH_STATE, shadowDepthState } from '../lighting/shadow-map.ts';
+ 
+ import { type DrawPhase, PHASES, type VertexStreams } from './draw-ranges.ts';
+-import { fsDecalGbuffer, fsWetnessDecal } from './effects/decal-gbuffer.ts';
+-import { fsMistCard, fsMistVolume } from './effects/mist.ts';
+-import { fsRadialBlur, fsRefract } from './effects/screen.ts';
+-import { fsEffect, fsEffectDecal, fsEffectMultiply, fsEffectOpaque } from './effects/stack.ts';
+-import { vsEffect } from './effects/vertex.ts';
+-import { fsWaterFoam } from './effects/water-foam.ts';
+ import {
+ 	type FaceCull,
+ 	FRONT_FACE,
+@@ -35,19 +29,6 @@ import {
+ 	stencilPipelineKey,
+ 	withStencil,
+ } from './pipeline-variants.ts';
+-import { fsOpaqueLit } from './surfaces/lit.ts';
+-import { fsCutoutOverlay, fsFoliage, fsOpaque, fsOpaquePbr } from './surfaces/surface.ts';
+-import { fsTransparent } from './surfaces/transparent.ts';
+-import {
+-	fsCutoutDepth,
+-	fsDepth,
+-	fsDepthFade,
+-	vsCutoutDepth,
+-	vsDepth,
+-	vsDepthFade,
+-	vsMain,
+-	vsLit,
+-} from './surfaces/vertex.ts';
+ import { NORMAL_STREAM, positionStream } from './vertex-bindings.ts';
+ 
+ /** a phase's pipeline descriptor for a face culling, position format and UV format */
+@@ -222,21 +203,12 @@ export const prepareMeshPipelines = (
+ 	// separate modules per family so depth/shadow and G-buffer passes never compile lighting or fog
+ 	const litModule = pipelines.module(
+ 		'mesh-lit',
+-		tgpu.resolve([
+-			vsLit,
+-			vsDepth,
+-			vsDepthFade,
+-			vsCutoutDepth,
+-			fsDepth,
+-			fsDepthFade,
+-			fsCutoutDepth,
+-			fsOpaqueLit,
+-		]),
++		programs.lit(),
+ 	);
+-	const surfaceModule = pipelines.module('mesh-surface', tgpu.resolve([vsMain, fsOpaque, fsCutoutOverlay]));
+-	const foliageModule = pipelines.module('mesh-foliage', tgpu.resolve([vsMain, fsFoliage]));
+-	const pbrModule = pipelines.module('mesh-pbr', tgpu.resolve([vsMain, fsOpaquePbr]));
+-	const transparentModule = pipelines.module('mesh-transparent', tgpu.resolve([vsMain, fsTransparent]));
++	const surfaceModule = pipelines.module('mesh-surface', programs.surface());
++	const foliageModule = pipelines.module('mesh-foliage', programs.foliage());
++	const pbrModule = pipelines.module('mesh-pbr', programs.pbr());
++	const transparentModule = pipelines.module('mesh-transparent', programs.transparent());
+ 	const materialLayout = createMaterialLayout(device);
+ 	const meshCoreLayout = device.createPipelineLayout({
+ 		label: 'mesh core',
+@@ -376,20 +348,20 @@ export const prepareMeshPipelines = (
+ 	const effectLayout = createEffectLayout(device);
+ 	const effectStackModule = pipelines.module(
+ 		'mesh-effect-stack',
+-		tgpu.resolve([vsEffect, fsEffectOpaque, fsEffect, fsEffectDecal, fsEffectMultiply]),
++		programs.effectStack(),
+ 	);
+ 	const effectDecalModule = pipelines.module(
+ 		'mesh-effect-decal',
+-		tgpu.resolve([vsEffect, fsDecalGbuffer, fsWetnessDecal]),
++		programs.effectDecal(),
+ 	);
+-	const effectFoamModule = pipelines.module('mesh-effect-foam', tgpu.resolve([vsEffect, fsWaterFoam]));
++	const effectFoamModule = pipelines.module('mesh-effect-foam', programs.foam());
+ 	const effectScreenModule = pipelines.module(
+ 		'mesh-effect-screen',
+-		tgpu.resolve([vsEffect, fsRefract, fsRadialBlur]),
++		programs.refraction(),
+ 	);
+ 	const effectMistModule = pipelines.module(
+ 		'mesh-effect-mist',
+-		tgpu.resolve([vsEffect, fsMistCard, fsMistVolume]),
++		programs.mist(),
+ 	);
+ 	const effectCoreLayout = device.createPipelineLayout({
+ 		label: 'effect core',
+diff --git a/apps/noclip/viewer/src/render/shader-programs.ts b/apps/noclip/viewer/src/render/shader-programs.ts
+new file mode 100644
+index 00000000..cb46345b
+--- /dev/null
++++ b/apps/noclip/viewer/src/render/shader-programs.ts
+@@ -0,0 +1,47 @@
++import tgpu, { common } from 'typegpu';
++
++import { fsScreenDrop, vsScreenDrop } from './weather/screen-rain-drop-shader.ts';
++import { fsFarRain, vsFarRain } from './weather/far-rain-shader.ts';
++import { fsSplash, vsSplash } from './weather/rain-splash-shader.ts';
++import { fsRain, vsRain } from './weather/scene-effect-rain-shader.ts';
++import { fsSnow, vsSnow } from './weather/scene-effect-snow-shader.ts';
++import { csFroxelInject, csFroxelIntegrate } from './sky/volumetric-fog-shader.ts';
++import { fsDeferredLighting, fsLightGrid } from './lighting/deferred-lighting-shader.ts';
++import { fsTerrainMain, fsTerrainShadow, fsTerrainWire, vsTerrain } from './terrain/terrain-shader.ts';
++import { fsBoxFill, fsBoxWire, vsBoxFill, vsBoxFillList, vsBoxWire, vsBoxWireList } from './instances/instance-boxes-shader.ts';
++import { fsWater, fsWaterDepth, vsWater } from './water/water-shader.ts';
++import { fsDecalGbuffer, fsWetnessDecal } from './meshes/effects/decal-gbuffer.ts';
++import { fsMistCard, fsMistVolume } from './meshes/effects/mist.ts';
++import { fsRadialBlur, fsRefract } from './meshes/effects/screen.ts';
++import { fsEffect, fsEffectDecal, fsEffectMultiply, fsEffectOpaque } from './meshes/effects/stack.ts';
++import { vsEffect } from './meshes/effects/vertex.ts';
++import { fsWaterFoam } from './meshes/effects/water-foam.ts';
++import { fsOpaqueLit } from './meshes/surfaces/lit.ts';
++import { fsCutoutOverlay, fsFoliage, fsOpaque, fsOpaquePbr } from './meshes/surfaces/surface.ts';
++import { fsTransparent } from './meshes/surfaces/transparent.ts';
++import { fsCutoutDepth, fsDepth, fsDepthFade, vsCutoutDepth, vsDepth, vsDepthFade, vsMain, vsLit } from './meshes/surfaces/vertex.ts';
++
++/** Standalone programs with fixed bindings. The web release resolves them at build time. */
++export const programs = {
++	screenDrops: () => tgpu.resolve([vsScreenDrop, fsScreenDrop]),
++	rain: () => tgpu.resolve([vsRain, fsRain]),
++	snow: () => tgpu.resolve([vsSnow, fsSnow]),
++	farRain: () => tgpu.resolve([vsFarRain, fsFarRain]),
++	splash: () => tgpu.resolve([vsSplash, fsSplash]),
++	fogInject: () => tgpu.resolve([csFroxelInject]),
++	fogIntegrate: () => tgpu.resolve([csFroxelIntegrate]),
++	lighting: () => tgpu.resolve([common.fullScreenTriangle, fsDeferredLighting, fsLightGrid]),
++	terrain: () => tgpu.resolve([vsTerrain, fsTerrainMain, fsTerrainWire, fsTerrainShadow]),
++	boxes: () => tgpu.resolve([vsBoxFill, vsBoxFillList, vsBoxWire, vsBoxWireList, fsBoxFill, fsBoxWire]),
++	water: () => tgpu.resolve([vsWater, fsWater, fsWaterDepth]),
++	lit: () => tgpu.resolve([vsLit, vsDepth, vsDepthFade, vsCutoutDepth, fsDepth, fsDepthFade, fsCutoutDepth, fsOpaqueLit]),
++	surface: () => tgpu.resolve([vsMain, fsOpaque, fsCutoutOverlay]),
++	foliage: () => tgpu.resolve([vsMain, fsFoliage]),
++	pbr: () => tgpu.resolve([vsMain, fsOpaquePbr]),
++	transparent: () => tgpu.resolve([vsMain, fsTransparent]),
++	effectStack: () => tgpu.resolve([vsEffect, fsEffectOpaque, fsEffect, fsEffectDecal, fsEffectMultiply]),
++	effectDecal: () => tgpu.resolve([vsEffect, fsDecalGbuffer, fsWetnessDecal]),
++	foam: () => tgpu.resolve([vsEffect, fsWaterFoam]),
++	refraction: () => tgpu.resolve([vsEffect, fsRefract, fsRadialBlur]),
++	mist: () => tgpu.resolve([vsEffect, fsMistCard, fsMistVolume]),
++};
+diff --git a/apps/noclip/viewer/src/render/sky/volumetric-fog.ts b/apps/noclip/viewer/src/render/sky/volumetric-fog.ts
+index 0f4af8d8..42606a82 100644
+--- a/apps/noclip/viewer/src/render/sky/volumetric-fog.ts
++++ b/apps/noclip/viewer/src/render/sky/volumetric-fog.ts
+@@ -1,6 +1,7 @@
+ import type { Vec3 } from '@endfield/noclip-format/values';
+ 
+-import tgpu, { type TgpuRoot } from 'typegpu';
++import type { TgpuRoot } from 'typegpu';
++import { programs } from '../shader-programs.ts';
+ 
+ import type { Environment, VolumetricFog as VolumetricFogLook } from '../../environment/environment.ts';
+ import { createUniformBuffer, rowWriter } from '../../gfx/buffers.ts';
+@@ -10,13 +11,7 @@ import { halton } from '../../math/scalar.ts';
+ import { scale } from '../../math/vec3.ts';
+ import type { Camera } from '../../scene/camera.ts';
+ 
+-import {
+-	VOLUMETRIC_FOG_BYTES,
+-	csFroxelInject,
+-	csFroxelIntegrate,
+-	volumetricFogInjectLayout,
+-	volumetricFogIntegrateLayout,
+-} from './volumetric-fog-shader.ts';
++import { VOLUMETRIC_FOG_BYTES, volumetricFogInjectLayout, volumetricFogIntegrateLayout } from './volumetric-fog-shader.ts';
+ 
+ /**
+  * froxels across, down and in depth: a fixed grid, coarser than the game's, which follows the view in cells
+@@ -143,7 +138,7 @@ export class VolumetricFog {
+ 				bindGroupLayouts: [frameLayout, root.unwrap(volumetricFogInjectLayout)],
+ 			}),
+ 			compute: {
+-				module: pipelines.module(INJECT_KEY, tgpu.resolve([csFroxelInject])),
++				module: pipelines.module(INJECT_KEY, programs.fogInject()),
+ 				entryPoint: 'csFroxelInject',
+ 			},
+ 		}));
+@@ -152,7 +147,7 @@ export class VolumetricFog {
+ 				bindGroupLayouts: [root.unwrap(volumetricFogIntegrateLayout)],
+ 			}),
+ 			compute: {
+-				module: pipelines.module(INTEGRATE_KEY, tgpu.resolve([csFroxelIntegrate])),
++				module: pipelines.module(INTEGRATE_KEY, programs.fogIntegrate()),
+ 				entryPoint: 'csFroxelIntegrate',
+ 			},
+ 		}));
+diff --git a/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts b/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts
+index e71ac724..1382534c 100644
+--- a/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts
++++ b/apps/noclip/viewer/src/render/terrain/terrain-renderer.ts
+@@ -7,7 +7,7 @@ import {
+ } from '@endfield/noclip-format/terrain';
+ import type { Vec3 } from '@endfield/noclip-format/values';
+ 
+-import tgpu from 'typegpu';
++import { programs } from '../shader-programs.ts';
+ 
+ import { createBufferWithData } from '../../gfx/buffers.ts';
+ import { GrowableBuffer } from '../../gfx/growable-buffer.ts';
+@@ -31,7 +31,6 @@ import { SHADOW_DEPTH_STATE, shadowDepthState } from '../lighting/shadow-map.ts'
+ import { firstShadowLayer } from '../meshes/instance-culling.ts';
+ 
+ import { splatLayerBlobs } from './splat-layer-blobs.ts';
+-import { fsTerrainMain, fsTerrainShadow, fsTerrainWire, vsTerrain } from './terrain-shader.ts';
+ 
+ const PAGE_SIDE = TERRAIN_PAGE_SAMPLES;
+ const QUADS = PAGE_SIDE - 1;
+@@ -216,7 +215,7 @@ export class TerrainRenderer {
+ 
+ 		const module = pipelines.module(
+ 			'terrain',
+-			tgpu.resolve([vsTerrain, fsTerrainMain, fsTerrainWire, fsTerrainShadow]),
++			programs.terrain(),
+ 		);
+ 		const layout = layouts.terrainPipeline;
+ 		const vertex = { module, entryPoint: 'vsTerrain' };
+diff --git a/apps/noclip/viewer/src/render/water/water-renderer.ts b/apps/noclip/viewer/src/render/water/water-renderer.ts
+index 7bdf11f5..a6ee5ffa 100644
+--- a/apps/noclip/viewer/src/render/water/water-renderer.ts
++++ b/apps/noclip/viewer/src/render/water/water-renderer.ts
+@@ -2,7 +2,8 @@ import type { GeometryIndex } from '@endfield/noclip-format/geometry-table';
+ import type { Vec3 } from '@endfield/noclip-format/values';
+ import type { WaterConfig, WaterTable } from '@endfield/noclip-format/water';
+ 
+-import tgpu, { type TgpuRoot } from 'typegpu';
++import type { TgpuRoot } from 'typegpu';
++import { programs } from '../shader-programs.ts';
+ 
+ import { isMirrored } from '../../content/row-groups.ts';
+ import { BindGroupCache } from '../../gfx/bind-group-cache.ts';
+@@ -28,14 +29,7 @@ import { FRONT_FACE, POSITION_FORMATS, type PositionFormat } from '../meshes/pip
+ import { NORMAL_STREAM, positionStream } from '../meshes/vertex-bindings.ts';
+ import type { TextureBinding, TextureStore } from '../textures/texture-store.ts';
+ 
+-import {
+-	WATER_CONFIG_FLOATS,
+-	WATER_SURFACE_FLOATS,
+-	fsWater,
+-	fsWaterDepth,
+-	vsWater,
+-	waterLayout,
+-} from './water-shader.ts';
++import { WATER_CONFIG_FLOATS, WATER_SURFACE_FLOATS, waterLayout } from './water-shader.ts';
+ 
+ /**
+  * floats of the `water` uniform in water-shader.ts (3 base vec4s + 5 reprojection vec4s + 1 sector window
+@@ -204,7 +198,7 @@ export class WaterRenderer {
+ 		this.#device = device;
+ 		this.#pipelines = pipelines;
+ 		this.#foam = new TextureSet(device);
+-		const module = pipelines.module('water', tgpu.resolve([vsWater, fsWater, fsWaterDepth]));
++		const module = pipelines.module('water', programs.water());
+ 		const layout = device.createPipelineLayout({
+ 			label: 'water',
+ 			bindGroupLayouts: [layouts.frame, layouts.sky, root.unwrap(waterLayout), layouts.uniforms],
+diff --git a/apps/noclip/viewer/src/render/weather/screen-rain-drops.ts b/apps/noclip/viewer/src/render/weather/screen-rain-drops.ts
+index b4829083..637290ba 100644
+--- a/apps/noclip/viewer/src/render/weather/screen-rain-drops.ts
++++ b/apps/noclip/viewer/src/render/weather/screen-rain-drops.ts
+@@ -1,19 +1,14 @@
+ import type { RainConfig, WeatherAssets } from '@endfield/noclip-format/environment';
+ import type { Vec3 } from '@endfield/noclip-format/values';
+ 
+-import tgpu, { type TgpuRoot } from 'typegpu';
++import type { TgpuRoot } from 'typegpu';
++import { programs } from '../shader-programs.ts';
+ 
+ import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
+ import { srgbToLinear } from '../../math/color.ts';
+ import { HDR_FORMAT } from '../core/render-targets.ts';
+ 
+-import {
+-	MAX_SCREEN_DROPS,
+-	SCREEN_DROP_BYTES,
+-	fsScreenDrop,
+-	screenDropLayout,
+-	vsScreenDrop,
+-} from './screen-rain-drop-shader.ts';
++import { MAX_SCREEN_DROPS, SCREEN_DROP_BYTES, screenDropLayout } from './screen-rain-drop-shader.ts';
+ import type { VerticalOcclusionMap } from './vertical-occlusion.ts';
+ 
+ const SCREEN_DROP_PIPELINE = 'weather screen rain drop';
+@@ -92,7 +87,7 @@ export class ScreenRainDrops {
+ 			bindGroupLayouts: [frameLayout, fogDepthLayout, root.unwrap(screenDropLayout)],
+ 		});
+ 		void pipelines.prepare(SCREEN_DROP_PIPELINE, () => {
+-			const module = pipelines.module(SCREEN_DROP_PIPELINE, tgpu.resolve([vsScreenDrop, fsScreenDrop]));
++			const module = pipelines.module(SCREEN_DROP_PIPELINE, programs.screenDrops());
+ 			return {
+ 				layout: pipelineLayout,
+ 				vertex: { module, entryPoint: 'vsScreenDrop' },
+diff --git a/apps/noclip/viewer/src/render/weather/weather-renderer.ts b/apps/noclip/viewer/src/render/weather/weather-renderer.ts
+index b8cef94b..2cb80932 100644
+--- a/apps/noclip/viewer/src/render/weather/weather-renderer.ts
++++ b/apps/noclip/viewer/src/render/weather/weather-renderer.ts
+@@ -1,7 +1,8 @@
+ import type { RainConfig, SnowConfig, WeatherAssets } from '@endfield/noclip-format/environment';
+ import type { Vec3 } from '@endfield/noclip-format/values';
+ 
+-import tgpu, { type TgpuRoot } from 'typegpu';
++import type { TgpuRoot } from 'typegpu';
++import { programs } from '../shader-programs.ts';
+ 
+ import type { PipelineCache } from '../../gfx/pipeline-cache.ts';
+ import { placeholder } from '../../gfx/placeholders.ts';
+@@ -11,10 +12,6 @@ import { postUniformLayout } from '../core/post-schema.ts';
+ import { HDR_FORMAT, type SceneTextures } from '../core/render-targets.ts';
+ import type { TextureBinding } from '../textures/texture-store.ts';
+ 
+-import { fsFarRain, vsFarRain } from './far-rain-shader.ts';
+-import { fsSplash, vsSplash } from './rain-splash-shader.ts';
+-import { fsRain, vsRain } from './scene-effect-rain-shader.ts';
+-import { fsSnow, vsSnow } from './scene-effect-snow-shader.ts';
+ import { ScreenRainDrops } from './screen-rain-drops.ts';
+ import type { VerticalOcclusionMap } from './vertical-occlusion.ts';
+ import { WEATHER_SLOT_BYTES, weatherFogDepthLayout } from './weather-common.ts';
+@@ -277,18 +274,18 @@ export class WeatherRenderer {
+ 			});
+ 		};
+ 
+-		preparePipeline(RAIN_PIPELINE, tgpu.resolve([vsRain, fsRain]), 'vsRain', 'fsRain', sceneEffectBuffers);
+-		preparePipeline(SNOW_PIPELINE, tgpu.resolve([vsSnow, fsSnow]), 'vsSnow', 'fsSnow', sceneEffectBuffers);
++		preparePipeline(RAIN_PIPELINE, programs.rain(), 'vsRain', 'fsRain', sceneEffectBuffers);
++		preparePipeline(SNOW_PIPELINE, programs.snow(), 'vsSnow', 'fsSnow', sceneEffectBuffers);
+ 		preparePipeline(
+ 			FAR_RAIN_PIPELINE,
+-			tgpu.resolve([vsFarRain, fsFarRain]),
++			programs.farRain(),
+ 			'vsFarRain',
+ 			'fsFarRain',
+ 			farRainBuffers,
+ 		);
+ 		preparePipeline(
+ 			SPLASH_PIPELINE,
+-			tgpu.resolve([vsSplash, fsSplash]),
++			programs.splash(),
+ 			'vsSplash',
+ 			'fsSplash',
+ 			splashBuffers,
