@@ -14,6 +14,7 @@
       "start": "Start in low-load mode (30 FPS)"
     },
     "graphics": {
+      "minimap": "Show minimap",
       "title": "Graphics Settings",
       "preset": "Preset",
       "performance": "Performance",

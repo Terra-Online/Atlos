@@ -34,7 +34,8 @@ import { createPortal } from 'react-dom';
 import { type GraphicsInfo, type Viewer } from '@endfield/noclip-viewer/host';
 import { Failure } from './failure';
 
-import { createMinimap, type Sample } from './minimap';
+import type { Sample } from './minimap';
+import { useMinimap } from './use-minimap';
 import { Regions } from './regions';
 import { REGION_DICT } from '@/data/map';
 import { connectWorld } from './bridge';
@@ -79,10 +80,10 @@ export const Preview = ({
     showCamera: boolean;
 }) => {
     const [bar, setBar] = useState<HTMLElement | null>(null);
-    const { uiVisible, toggleUI } = useUIVisibility();
+    const { uiVisible, toggleUI, showUI } = useUIVisibility();
     const visible = !showCamera || uiVisible;
-    const minimapRef = useRef<ReturnType<typeof createMinimap> | null>(null);
-    const mapRoot = useRef<HTMLDivElement>(null);
+    const { element: mapRoot, shown, enabled, change, setReveal, setRoute, update } =
+        useMinimap('point' in scenes.initial, visible);
     const navigate = useRef<(request: SceneRequest) => void>(() => {});
     const [area, setArea] = useState<{
         region: string;
@@ -97,9 +98,6 @@ export const Preview = ({
     const [loading, setLoading] = useState(true);
     const [status, setStatus] = useState('Opening OEM preview…');
     const [failure, setFailure] = useState<{ reason: string; request: SceneRequest } | null>(null);
-    const coarse =
-        typeof matchMedia !== 'undefined' &&
-        matchMedia('(pointer: coarse)').matches;
 
     useEffect(() => {
         const watermark = createBetaWatermark(bar);
@@ -111,11 +109,9 @@ export const Preview = ({
     }, [viewer, bar]);
     const applyRoute = useCallback(
         (points: [number, number, number][] | null) => {
-            minimapRef.current?.setRoute(
-                points && point ? { point, points } : null,
-            );
+            setRoute(points && point ? { point, points } : null);
         },
-        [point],
+        [point, setRoute],
     );
     const reply = useCallback((type: string, payload: object = {}) => {
         channel.current?.send(type, payload);
@@ -150,8 +146,6 @@ export const Preview = ({
 
     useEffect(() => {
         const abort = new AbortController();
-        const map = !coarse && mapRoot.current ? createMinimap(mapRoot.current) : null;
-        minimapRef.current = map;
         let framing: AbortController | null = null;
         const saved = readView(viewer.options);
         // Keep the ship's indoor speed independent of the outdoor speed trim.
@@ -238,7 +232,7 @@ export const Preview = ({
             };
             return sample;
         };
-        const minimap = () => map?.update(readMinimap);
+        const minimap = () => update(readMinimap);
         const drain = async () => {
             if (busy) {
                 return;
@@ -269,6 +263,12 @@ export const Preview = ({
                         const previous = selected;
                         const streaming = 'stream' in request;
                         if (!streaming) {
+                            // Wait for the accepted destination so a cancelled jump
+                            // cannot reveal or fetch tiles for the previous point.
+                            if (request !== scenes.initial) {
+                                setReveal('point' in request);
+                                if ('point' in request) showUI();
+                            }
                             setRouteRequest(null);
                             selected = null;
                             goal = 'point' in request ? target : null;
@@ -673,12 +673,11 @@ export const Preview = ({
             stopTerrain();
             channel.current?.close();
             channel.current = null;
-            if (minimapRef.current === map) minimapRef.current = null;
-            map?.destroy();
+            update(null);
             viewer.controls.groundHeight = null;
             navigate.current = () => {};
         };
-    }, [coarse, viewer, scenes, reply, apply]);
+    }, [viewer, scenes, reply, apply, update, setReveal, showUI]);
     return (
         <>
             {visible && area && (
@@ -725,16 +724,22 @@ export const Preview = ({
                     />
                 </Suspense>
             )}
-            {!coarse && (
-                <div ref={mapRoot} hidden={!visible} className='oem-minimap' aria-label='Minimap' />
-            )}
+            {shown && <div ref={mapRoot} className='oem-minimap' aria-hidden='true' />}
             {status && <output className='panel oem-status'>{status}</output>}
             {failure && (
                 <Failure scene reason={failure.reason} graphics={graphics}
                     retry={() => navigate.current(failure.request)} />
             )}
             {showCamera && <CameraBar viewer={viewer} onBar={setBar} hidden={!visible} />}
-            {showCamera && <WorldHeadBar viewer={viewer} visible={visible} onToggle={toggleUI} />}
+            {showCamera && (
+                <WorldHeadBar
+                    viewer={viewer}
+                    visible={visible}
+                    onToggle={toggleUI}
+                    minimap={enabled}
+                    onMinimapChange={change}
+                />
+            )}
             {visible && point && viewer.scene?.pkg.manifest.scene.id === point.scene && (
                 <TargetMarker viewer={viewer} point={point} />
             )}

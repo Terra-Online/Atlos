@@ -192,10 +192,12 @@ export function createMinimap(element: HTMLElement) {
             // The companion already identifies the shard. Only moved or
             // missing markers need the full map's point-to-shard lookup.
             void loadSubregionMarkers(goal.subregion)
-                .then((markers) =>
-                    markers.find((marker) => marker.id === goal.id) ??
-                    findMarkerById(goal.id),
-                )
+                .then((markers) => {
+                    // A hidden map no longer needs the cross-region lookup.
+                    if (targetPoint !== goal) return null;
+                    return markers.find((marker) => marker.id === goal.id) ??
+                        findMarkerById(goal.id);
+                })
                 .then((marker) => {
                     // A newer target or page teardown may arrive while its data loads.
                     if (targetPoint !== goal || !marker) return;

@@ -14,6 +14,7 @@
       "start": "저부하 모드로 시작 (30 FPS)"
     },
     "graphics": {
+      "minimap": "미니맵 표시",
       "title": "그래픽 설정",
       "preset": "프리셋",
       "performance": "성능",

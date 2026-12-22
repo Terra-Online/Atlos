@@ -27,8 +27,10 @@ body,
     font-size: 14px;
     line-height: 1.6;
 }
-.world-regions {
-    --region-menu-top: 236px;
+@media (pointer: fine) and (min-width: 521px) and (min-height: 541px) {
+    .viewer-app:has(> .oem-minimap) .world-regions {
+        --region-menu-top: 236px;
+    }
 }
 .world-headbar {
     display: contents;

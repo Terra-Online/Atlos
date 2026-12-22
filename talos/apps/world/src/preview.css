@@ -1,13 +1,23 @@
 /* Viewer defaults such as button:hover must not override the shared site controls. */
 @import url('@endfield/noclip-viewer/style.css') layer(viewer);
 
+.viewer-app.hosted-viewer:has(> .oem-minimap) {
+    --world-minimap-height: 220px;
+}
+
 .oem-minimap {
     position: absolute;
     top: 8px;
     left: 8px;
-    width: 284px;
-    height: 220px;
+    height: var(--world-minimap-height, 220px);
+    aspect-ratio: 71 / 55;
     pointer-events: none;
+}
+
+@media (pointer: coarse), (max-width: 520px), (max-height: 540px) {
+    .viewer-app.hosted-viewer:has(> .oem-minimap) {
+        --world-minimap-height: min(158px, 31vw, 29dvh);
+    }
 }
 
 .oem-status {

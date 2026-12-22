@@ -14,6 +14,7 @@
       "start": "Mulai dalam mode beban rendah (30 FPS)"
     },
     "graphics": {
+      "minimap": "Tampilkan peta mini",
       "title": "Pengaturan grafis",
       "preset": "Prasetel",
       "performance": "Performa",

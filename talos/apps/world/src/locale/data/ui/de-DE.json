@@ -14,6 +14,7 @@
       "start": "Mit geringer Last starten (30 FPS)"
     },
     "graphics": {
+      "minimap": "Minikarte anzeigen",
       "title": "Grafikeinstellungen",
       "preset": "Voreinstellung",
       "performance": "Leistung",

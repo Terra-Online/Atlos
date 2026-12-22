@@ -14,6 +14,7 @@
       "start": "Iniciar com carga reduzida (30 FPS)"
     },
     "graphics": {
+      "minimap": "Mostrar minimapa",
       "title": "Configurações gráficas",
       "preset": "Predefinição",
       "performance": "Desempenho",

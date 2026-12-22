@@ -14,6 +14,7 @@
       "start": "Khởi động ở chế độ tải thấp (30 FPS)"
     },
     "graphics": {
+      "minimap": "Hiển thị bản đồ nhỏ",
       "title": "Cài đặt đồ họa",
       "preset": "Thiết lập",
       "performance": "Hiệu năng",

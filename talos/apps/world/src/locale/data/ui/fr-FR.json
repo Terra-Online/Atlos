@@ -14,6 +14,7 @@
       "start": "Démarrer en mode allégé (30 IPS)"
     },
     "graphics": {
+      "minimap": "Afficher la mini-carte",
       "title": "Paramètres graphiques",
       "preset": "Préréglage",
       "performance": "Performance",

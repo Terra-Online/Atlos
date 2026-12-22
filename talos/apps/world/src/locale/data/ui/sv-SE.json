@@ -14,6 +14,7 @@
       "start": "Starta med låg belastning (30 FPS)"
     },
     "graphics": {
+      "minimap": "Visa minikartan",
       "title": "Grafikinställningar",
       "preset": "Förval",
       "performance": "Prestanda",

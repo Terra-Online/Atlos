@@ -20,10 +20,14 @@ export function WorldHeadBar({
     viewer,
     visible,
     onToggle,
+    minimap,
+    onMinimapChange,
 }: {
     viewer: Viewer;
     visible: boolean;
     onToggle: () => void;
+    minimap: boolean;
+    onMinimapChange: (visible: boolean) => void;
 }) {
     const t = useTranslateUI();
     // Defer each import until first use. Keep the panel's scroll position on close.
@@ -110,7 +114,12 @@ export function WorldHeadBar({
             </Suspense>
             <Suspense fallback={null}>
                 {visible && graphics !== undefined && (
-                    <Graphics viewer={viewer} open={graphics} />
+                    <Graphics
+                        viewer={viewer}
+                        open={graphics}
+                        minimap={minimap}
+                        onMinimapChange={onMinimapChange}
+                    />
                 )}
             </Suspense>
         </div>

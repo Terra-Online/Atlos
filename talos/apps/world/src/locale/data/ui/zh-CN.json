@@ -14,6 +14,7 @@
       "start": "以低负载模式启动（30 FPS）"
     },
     "graphics": {
+      "minimap": "显示小地图",
       "title": "画质设定",
       "preset": "画质预设",
       "performance": "流畅",

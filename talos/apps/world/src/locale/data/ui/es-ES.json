@@ -14,6 +14,7 @@
       "start": "Iniciar en modo de baja carga (30 FPS)"
     },
     "graphics": {
+      "minimap": "Mostrar minimapa",
       "title": "Ajustes gráficos",
       "preset": "Preajuste",
       "performance": "Rendimiento",

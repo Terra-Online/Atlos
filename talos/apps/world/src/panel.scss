@@ -501,6 +501,12 @@ $section:
         }
     }
 
+    // The mobile headbar expands into a 3 × 3 grid. Keep the settings
+    // button reachable when the grid reopens over an already open panel.
+    &[data-mobile] {
+        --graphics-top: calc(max(1rem, env(safe-area-inset-top, 0px)) + 188px);
+    }
+
     @media (max-height: 540px) and (pointer: coarse) {
         max-height: calc(100% - var(--graphics-top) - 64px);
     }

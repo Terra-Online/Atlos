@@ -14,6 +14,7 @@
       "start": "Düşük yük modunda başlat (30 FPS)"
     },
     "graphics": {
+      "minimap": "Mini haritayı göster",
       "title": "Grafik ayarları",
       "preset": "Ön ayar",
       "performance": "Performans",

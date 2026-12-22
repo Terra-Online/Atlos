@@ -1,6 +1,7 @@
 import { useId, useMemo } from 'react';
 import { useViewerState, type Viewer } from '@endfield/noclip-viewer/host';
 import { useLocale } from '@/locale';
+import { useDevice } from '@/platform/device';
 import { useWorld } from './locale';
 import {
     exposureFormat,
@@ -165,11 +166,16 @@ function Lens({ viewer, t }: { viewer: Viewer; t: Labels }) {
 export default function GraphicsPanel({
     viewer,
     open,
+    minimap,
+    onMinimapChange,
 }: {
     viewer: Viewer;
     open: boolean;
+    minimap: boolean;
+    onMinimapChange: (visible: boolean) => void;
 }) {
     useViewerState(viewer);
+    const { isMobile } = useDevice();
     const presetName = useId();
     const { graphics: t } = useWorld();
     const locale = useLocale();
@@ -187,6 +193,7 @@ export default function GraphicsPanel({
     return (
         <div
             className='dock right world-graphics'
+            data-mobile={isMobile || undefined}
             inert={!open}
             aria-hidden={!open}
         >
@@ -217,6 +224,14 @@ export default function GraphicsPanel({
                     </div>
                 }
             >
+                <label className='toggle'>
+                    <input
+                        type='checkbox'
+                        checked={minimap}
+                        onChange={(event) => onMinimapChange(event.currentTarget.checked)}
+                    />
+                    <span dir='auto'>{t.minimap}</span>
+                </label>
                 {groups.map(({ title, rows }) => (
                     <fieldset key={title}>
                         <legend dir='auto'>{title}</legend>
