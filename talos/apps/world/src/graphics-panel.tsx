@@ -1,6 +1,7 @@
 import { useId, useMemo } from 'react';
 import { useViewerState, type Viewer } from '@endfield/noclip-viewer/host';
-import { useLocale, useTranslate } from '@/locale';
+import { useLocale } from '@/locale';
+import { useWorld } from './locale';
 import {
     exposureFormat,
     matches,
@@ -9,7 +10,6 @@ import {
     type Labels,
     type Setting,
 } from './graphics';
-import type { CameraLabels } from './camera-shortcuts';
 import { Panel } from './panel';
 
 function Slider({
@@ -96,7 +96,7 @@ function Control({
 
 function Lens({ viewer, t }: { viewer: Viewer; t: Labels }) {
     const locale = useLocale();
-    const camera = useTranslate()<CameraLabels>('ui.world.camera');
+    const { camera } = useWorld();
     const ev = useMemo(() => exposureFormat(locale), [locale]);
     const distance = useMemo(
         () =>
@@ -171,7 +171,7 @@ export default function GraphicsPanel({
 }) {
     useViewerState(viewer);
     const presetName = useId();
-    const t = useTranslate()<Labels>('ui.world.graphics');
+    const { graphics: t } = useWorld();
     const locale = useLocale();
     const groups = useMemo(() => sections(t, locale), [t, locale]);
     const levels = useMemo(() => {

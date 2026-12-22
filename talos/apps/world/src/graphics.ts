@@ -2,7 +2,7 @@ import type { Viewer } from '@endfield/noclip-viewer/host';
 import type { Lang } from '@/lib/i18n/lang';
 
 export type Labels =
-    typeof import('@/locale/data/ui/en-US.json').world.graphics;
+    typeof import('./locale/data/ui/en-US.json').world.graphics;
 type Options = Viewer['options'];
 type Patch = Partial<Options>;
 type Step = [string, Patch];

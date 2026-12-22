@@ -189,6 +189,7 @@ async function fontSyncFixture(t) {
         await write(`src/locale/data/ui/${locale}.json`, JSON.stringify({ ok: '一' }));
         await write(`apps/intel/src/locale/data/ui/${locale}.json`, '{}');
         await write(`apps/user-hub/src/locale/data/ui/${locale}.json`, '{}');
+        await write(`apps/world/src/locale/data/ui/${locale}.json`, '{}');
     }
     for (const locale of ['zh-CN', 'zh-TW', 'ja-JP']) {
         await write(`src/locale/data/game/${locale}.json`, '{}');
@@ -232,8 +233,9 @@ async function fontSyncFixture(t) {
 
 test('World isolates its shell and localized region names from the shared font cache', async (t) => {
     const { options, directory, write, buildFixture } = await fontSyncFixture(t);
+    await write('apps/world/src/locale/data/ui/zh-HK.json', JSON.stringify({ world: { camera: '鏡頭' } }));
     await write('src/locale/data/ui/zh-HK.json', JSON.stringify({
-        world: { camera: '鏡頭' }, language: { title: '語言' }, sidebar: '倉庫',
+        language: { title: '語言' }, sidebar: '倉庫',
     }));
     await write('src/locale/data/region/zh-TW.json', JSON.stringify({
         r: { main: '帝江', sub: { zone: { name: '舊水壩', short: '壩', description: '註解' } } },

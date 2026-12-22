@@ -1,11 +1,12 @@
 import { StrictMode, lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ViewerApp, PanelProvider, prepareViewerPackage } from '@endfield/noclip-viewer/host';
+import { ViewerApp, PanelProvider, prepareViewerPackage, type GraphicsInfo } from '@endfield/noclip-viewer/host';
 import '@/styles/global.scss';
 import './style.scss';
 import './preview.css';
 import { i18nInitPromise } from '@/locale';
 import { Preview } from './preview';
+import { Failure } from './failure';
 import { Panel } from './panel';
 import type { Scenes } from './services/scene';
 
@@ -25,11 +26,16 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
     void initial?.ready.then((selection) => {
         if (selection?.source.rangeWindow) prepareViewerPackage(selection.source);
     }, () => {});
+    let graphics: GraphicsInfo | undefined;
     const root = createRoot(document.getElementById('root')!);
     root.render(
         <StrictMode>
             <PanelProvider component={inspectRoute ? () => null : Panel}>
                 <ViewerApp
+                    graphics={(info) => { graphics = info; }}
+                    failureView={(reason, retry) => (
+                        <Failure reason={reason} retry={retry} graphics={graphics} />
+                    )}
                     showSidePanels={inspectRoute}
                     filtersUrl={
                         import.meta.env.VITE_WORLD_FILTERS_URL as
@@ -40,6 +46,7 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
                         <>
                             <Preview
                                 viewer={viewer}
+                                graphics={graphics}
                                 scenes={scenes}
                                 panelRoot={panelRoot}
                                 showCamera={!inspectRoute}

@@ -77,15 +77,19 @@ const codepointOrder = (a, b) => a.codePointAt(0) - b.codePointAt(0);
 export async function worldCharacters(projectRoot = root) {
     const base = {};
     for (const [region, locale] of Object.entries(regions)) {
-        const [ui, navigation] = await Promise.all([
+        const [ui, world, navigation] = await Promise.all([
             readJson(projectRoot, `src/locale/data/ui/${locale}.json`),
+            readJson(projectRoot, `apps/world/src/locale/data/ui/${locale}.json`),
             readJson(projectRoot, `src/locale/data/region/${contentLocales[region]}.json`),
         ]);
         // Match regionFontRuns. Site descriptions never enter the 3D menu.
         const names = Object.values(navigation).flatMap(({ main, sub }) => [
             main, sub?.name, ...Object.values(sub || {}).flatMap(({ name, short }) => [name, short]),
         ]);
-        const text = strings([ui.world, ui.language, ui.common, ui.headbar])
+        const text = strings([
+            world, ui.language, ui.common, ui.headbar,
+            ui.feedback?.title, ui.feedback?.sending, ui.feedback?.rateLimited,
+        ])
             .map((value) => literalText(value, locale))
             .join('') + strings(names).join('');
         const characters = new Set(text + text.normalize('NFC') + '°×−…');

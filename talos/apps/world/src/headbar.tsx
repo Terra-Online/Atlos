@@ -11,6 +11,7 @@ import { Shortcut } from '@/component/shortcut';
 import { modKey } from '@/platform/shortcuts';
 import ConfigIcon from '@/assets/images/UI/config.svg?react';
 import { useTranslateUI } from '@/locale';
+import { applyLocaleData, preloadLocale, useWorld } from './locale';
 
 const Language = lazy(() => import('@/component/shared/language/language'));
 const Graphics = lazy(() => import('./graphics-panel'));
@@ -47,8 +48,8 @@ export function WorldHeadBar({
     }, [language, viewer]);
 
     // The viewer and the initial locale load in parallel.
-    const title = t('world.graphics.title');
-    if (!title) return null;
+    const { title } = useWorld().graphics;
+    if (!t('headbar.language')) return null;
     const toggleLabel = t(visible ? 'headbar.hideUI' : 'settings.shortcuts.toggleUI');
 
     return (
@@ -101,6 +102,8 @@ export function WorldHeadBar({
                 {visible && language !== undefined && (
                     <Language
                         open={language}
+                        prepareLocale={preloadLocale}
+                        commitLocale={applyLocaleData}
                         onClose={() => setLanguage(false)}
                     />
                 )}

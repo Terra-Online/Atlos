@@ -34,9 +34,19 @@ async function boot() {
     }
 }
 
-void boot().catch((error: unknown) => {
+void boot().catch(async (error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    const target = document.getElementById('root');
+    if (!target) return;
+    // Keep the error visible even if the UI bundle itself cannot be fetched.
     const alert = document.createElement('main');
     alert.setAttribute('role', 'alert');
-    alert.textContent = error instanceof Error ? error.message : String(error);
-    document.getElementById('root')?.replaceChildren(alert);
+    alert.textContent = reason;
+    target.replaceChildren(alert);
+    try {
+        const { showFailure } = await import('./entry-failure');
+        showFailure(target, reason);
+    } catch (failure) {
+        console.warn('Could not load World error controls', failure);
+    }
 });

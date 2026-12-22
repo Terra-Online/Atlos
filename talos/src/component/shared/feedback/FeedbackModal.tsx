@@ -8,8 +8,8 @@ import { useTranslateUI } from '@/locale';
 import { linkTpl } from '@/lib/i18n/docsLink';
 import CommentComposer from '@/component/shared/comments/CommentComposer';
 import type { CommentEditorHandle } from '@/component/shared/comments/commentEditor';
-import { getAuthBase, getAuthHeaders, requestJson } from '@/services/http';
-import { readUGCError, UGCClientError } from '@/services/ugc/error';
+import { submitFeedback } from '@/services/feedback';
+import { UGCClientError } from '@/services/ugc/error';
 import { HEIC_EXT_RE, UPLOAD_ACCEPT, uploadErrorText, validateUploadImage } from '@/services/ugc/imageUpload';
 import uploadStyles from '@/component/shared/ugc/imageUpload.module.scss';
 import styles from './feedback.module.scss';
@@ -127,7 +127,7 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
                 attempt.current = { body, images, id: crypto.randomUUID() };
             }
             const submission = { body, submissionId: attempt.current.id };
-            let requestBody: string | FormData = JSON.stringify(submission);
+            let requestBody: typeof submission | FormData = submission;
             if (images.length) {
                 const form = new FormData();
                 form.set('body', submission.body);
@@ -135,11 +135,7 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
                 for (const { file } of images) form.append('file', file);
                 requestBody = form;
             }
-            await requestJson<{ threadId: string }>(getAuthBase(), '/feedback/v1', {
-                method: 'POST',
-                headers: getAuthHeaders(),
-                body: requestBody,
-            }, readUGCError);
+            await submitFeedback(requestBody);
             attempt.current = null;
             setValue('');
             setImages([]);

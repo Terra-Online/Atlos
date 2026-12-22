@@ -2,7 +2,8 @@ import { sceneReference, type SceneRequest, type Scenes } from './services/scene
 import type { RouteRequest } from './services/routing';
 import { useLayerStore } from '@/store/layer';
 import { useUIVisibility } from '@/component/shared/siteShell/useUIVisibility';
-import { getCurrentLocale, setLocale } from '@/locale';
+import { getCurrentLocale } from '@/locale';
+import { setWorldLocale } from './locale';
 import type { Navigation } from '@endfield/noclip-format/navigation';
 import {
     Crossing,
@@ -30,7 +31,8 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
-import { type Viewer } from '@endfield/noclip-viewer/host';
+import { type GraphicsInfo, type Viewer } from '@endfield/noclip-viewer/host';
+import { Failure } from './failure';
 
 import { createMinimap, type Sample } from './minimap';
 import { Regions } from './regions';
@@ -65,11 +67,13 @@ const SHIP_SPEED = 10;
 /** existing viewer with an OEM launch bridge and a passive, OEM-owned minimap */
 export const Preview = ({
     viewer,
+    graphics,
     scenes,
     panelRoot,
     showCamera,
 }: {
     viewer: Viewer;
+    graphics?: GraphicsInfo;
     scenes: Scenes;
     panelRoot: HTMLElement | null;
     showCamera: boolean;
@@ -92,6 +96,7 @@ export const Preview = ({
     const [preset, setPreset] = useState('');
     const [loading, setLoading] = useState(true);
     const [status, setStatus] = useState('Opening OEM preview…');
+    const [failure, setFailure] = useState<{ reason: string; request: SceneRequest } | null>(null);
     const coarse =
         typeof matchMedia !== 'undefined' &&
         matchMedia('(pointer: coarse)').matches;
@@ -240,6 +245,7 @@ export const Preview = ({
             }
             busy = true;
             setLoading(true);
+            setFailure(null);
             loadError=null;
             try {
                 while (desired && !abort.signal.aborted) {
@@ -477,7 +483,12 @@ export const Preview = ({
                                     ? error.message
                                     : String(error);
                             loadError=message;
-                            setStatus(message);
+                            if (!viewer.scene && !('stream' in request)) {
+                                setFailure({ reason: message, request });
+                                setStatus('');
+                            } else {
+                                setStatus(message);
+                            }
                             if ('stream' in request) {
                                 failedCrossing = destinationKey(request.stream);
                                 selected =
@@ -520,12 +531,12 @@ export const Preview = ({
                 useLayerStore.getState().setSatellite(preferences.satellite);
                 const revision = ++localeRevision;
                 if (preferences.locale !== getCurrentLocale())
-                    void setLocale(
+                    void setWorldLocale(
                         preferences.locale,
                         () =>
                             !abort.signal.aborted &&
                             revision === localeRevision,
-                    );
+                    ).catch((error: unknown) => console.warn('World language switch failed', error));
             },
         );
         let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -718,6 +729,10 @@ export const Preview = ({
                 <div ref={mapRoot} hidden={!visible} className='oem-minimap' aria-label='Minimap' />
             )}
             {status && <output className='panel oem-status'>{status}</output>}
+            {failure && (
+                <Failure scene reason={failure.reason} graphics={graphics}
+                    retry={() => navigate.current(failure.request)} />
+            )}
             {showCamera && <CameraBar viewer={viewer} onBar={setBar} hidden={!visible} />}
             {showCamera && <WorldHeadBar viewer={viewer} visible={visible} onToggle={toggleUI} />}
             {visible && point && viewer.scene?.pkg.manifest.scene.id === point.scene && (

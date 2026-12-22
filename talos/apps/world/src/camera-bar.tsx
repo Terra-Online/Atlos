@@ -11,7 +11,8 @@ import { useRetryImport } from '@/lib/dom/useRetryImport';
 import { useLocale, useTranslate, type Lang } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
 import type { TextRun } from '@/locale/fontShards';
-import { CameraShortcuts, type CameraLabels } from './camera-shortcuts';
+import { CameraShortcuts } from './camera-shortcuts';
+import { useWorld } from './locale';
 import { VirtualJoystick } from './virtual-joystick';
 import { RollingNumber } from './rolling-number';
 import styles from './camera-bar.module.scss';
@@ -94,14 +95,14 @@ export function CameraBar({
         );
     }, [locale]);
     const t = useTranslate();
-    const labels = t<CameraLabels | undefined>('ui.world.camera');
+    const { camera: labels } = useWorld();
     const feedback = t('ui.feedback.title');
     const coarse =
         typeof matchMedia !== 'undefined' &&
         matchMedia('(pointer: coarse)').matches;
     const runs = useMemo<TextRun[]>(
         () =>
-            labels
+            feedback
                 ? [
                       {
                           faces: ['h', 'm'],
@@ -121,7 +122,7 @@ export function CameraBar({
         [fonts, onBar],
     );
     const [rolling, setRolling] = useState(true);
-    if (!labels) return null;
+    if (!feedback) return null;
     const stats = viewer.stats;
     // Leave headroom above 45 FPS. Separate thresholds prevent switching
     // on every sample when a busy scene is close to the frame budget.

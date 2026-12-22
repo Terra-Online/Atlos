@@ -4,7 +4,7 @@ import { Shortcut, type KeyChip } from '@/component/shortcut';
 import styles from './camera-bar.module.scss';
 
 export type CameraLabels =
-    typeof import('@/locale/data/ui/en-US.json').world.camera;
+    typeof import('./locale/data/ui/en-US.json').world.camera;
 
 const movement = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 const displayed = new Set([

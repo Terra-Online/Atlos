@@ -97,7 +97,7 @@ for (const file of localeFiles) {
 
 // Standalone apps own their catalogs. Check their complete key and placeholder
 // contracts independently of the main site's gradual ICU migration.
-for (const app of ['intel', 'user-hub']) {
+for (const app of ['intel', 'user-hub', 'world']) {
     const directory = fileURLToPath(new URL(`../apps/${app}/src/locale/data/ui/`, import.meta.url));
     const files = (await readdir(directory)).filter((file) => file.endsWith('.json') && !file.endsWith('.fixed.json')).sort();
     const base = flattenStrings(JSON.parse(await readFile(path.join(directory, sourceFile), 'utf8')));

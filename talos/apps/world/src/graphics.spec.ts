@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { world } from '@/locale/data/ui/en-US.json';
-import { world as chinese } from '@/locale/data/ui/zh-CN.json';
-import { world as german } from '@/locale/data/ui/de-DE.json';
+import { world } from './locale/data/ui/en-US.json';
+import { world as chinese } from './locale/data/ui/zh-CN.json';
+import { world as german } from './locale/data/ui/de-DE.json';
 import { exposureFormat, matches, preset, sections } from './graphics';
 import { displayOptions } from './view-storage';
 

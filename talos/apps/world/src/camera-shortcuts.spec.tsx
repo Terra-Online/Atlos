@@ -6,8 +6,8 @@ import {
     screen,
 } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { world } from '@/locale/data/ui/en-US.json';
-import { world as german } from '@/locale/data/ui/de-DE.json';
+import { world } from './locale/data/ui/en-US.json';
+import { world as german } from './locale/data/ui/de-DE.json';
 import { CameraShortcuts } from './camera-shortcuts';
 
 afterEach(() => {

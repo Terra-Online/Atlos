@@ -1,0 +1,86 @@
+@use '@/styles/palette.scss' as *;
+
+:root, :root[data-theme='light'] {
+    --world-error-surface: #{$light-1};
+    --world-error-text: #{$black-1};
+    --world-error-detail: #{$grey-1-5};
+    --world-error-border: #{$mid};
+    --world-error-message: #{$white-1};
+    --world-error-shadow: 0 6px 24px #{rgba($black-0, 0.32)};
+}
+
+:root[data-theme='dark'] {
+    --world-error-surface: #{$grey-1};
+    --world-error-text: #{$white-1};
+    --world-error-detail: #{$white-3};
+    --world-error-border: #{$grey-2};
+    --world-error-message: #{$black-1};
+    --world-error-shadow: 0 6px 24px #{rgba($black-0, 0.5)};
+}
+
+.notice {
+    position: fixed;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    z-index: 20;
+    box-sizing: border-box;
+    width: min(480px, 100vw - 32px);
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: clamp(16px, 4vw, 24px);
+    border-radius: 8px;
+    background: var(--world-error-surface);
+    color: var(--world-error-text);
+    box-shadow: var(--world-error-shadow);
+    text-align: center;
+    text-transform: none;
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    pointer-events: auto;
+
+    h2 {
+        margin: 0;
+        font: inherit;
+        font-size: 20px;
+        font-weight: 600;
+        text-transform: none;
+    }
+
+    p {
+        margin: 14px 0 0;
+    }
+}
+
+.reason {
+    max-height: min(32dvh, 240px);
+    overflow: auto;
+    padding: 10px 14px;
+    border: 1px solid var(--world-error-border);
+    border-radius: 5px;
+    background: var(--world-error-message);
+    font-family: ui-monospace, monospace;
+    font-size: 13px;
+    text-align: start;
+    white-space: pre-wrap;
+}
+
+.description {
+    color: var(--world-error-detail);
+    text-align: start;
+}
+
+.actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 176px), 1fr));
+    align-items: center;
+    gap: 12px;
+    margin-top: 18px;
+}
+
+.result:empty {
+    display: none;
+}
