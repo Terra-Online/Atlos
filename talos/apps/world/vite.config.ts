@@ -1,4 +1,5 @@
 import { sceneCatalog } from './scene-resources';
+import { bakeWatermark } from './bake-watermark';
 import { shaderPrograms } from './shader-programs';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -125,6 +126,9 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
         },
         define: {
             __WORLD_EDITIONS__: env.WORLD_EDITIONS || '[]',
+            __WORLD_BADGE__: JSON.stringify(await bakeWatermark(
+                resolve(import.meta.dirname, 'src/assets/downloads/beta.svg'),
+            )),
             __ASSETS_HOST: JSON.stringify(assetsHost),
             ...(building && env.ATLOS_MAP_REVISIONS && {
                 __TILE_VERSIONS__: tileVersions(env.ATLOS_MAP_REVISIONS),

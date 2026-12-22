@@ -1,13 +1,12 @@
 import type { OverlayFrame } from '@endfield/noclip-viewer/host';
-import betaUrl from './assets/downloads/beta.svg?url';
+import type { loadBadge } from './beta-pixels';
 
-const BLUR = 6;
-// Canvas shadowBlur is twice the Gaussian sigma. Keep four standard
-// deviations of transparent padding on every side.
-const PAD = 2 * BLUR;
+type Badge = Awaited<ReturnType<typeof loadBadge>>;
+let source: Promise<Badge> | undefined;
 
 const shader = /* wgsl */ `
 @group(0) @binding(0) var image: texture_2d<f32>;
+@group(0) @binding(1) var linear: sampler;
 
 struct Vertex {
     @builtin(position) position: vec4f,
@@ -20,7 +19,7 @@ struct Vertex {
 }
 
 @fragment fn fs(input: Vertex) -> @location(0) vec4f {
-    return textureLoad(image, vec2i(input.uv * vec2f(textureDimensions(image))), 0);
+    return textureSample(image, linear, input.uv);
 }
 `;
 
@@ -44,52 +43,21 @@ function createPipeline(device: GPUDevice, format: GPUTextureFormat) {
     });
 }
 
-/** Composite the entire badge once at output resolution, including BETA BY. */
-function rasterize(image: HTMLImageElement, width: number, scale: number) {
-    const height = Math.round(
-        (width * image.naturalHeight) / image.naturalWidth,
-    );
-    const pad = Math.ceil(PAD * scale);
-    const canvas = document.createElement('canvas');
-    canvas.width = width + 2 * pad;
-    canvas.height = height + 2 * pad;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return null;
-    ctx.shadowColor = '#000';
-    ctx.shadowBlur = BLUR * scale;
-    ctx.drawImage(image, pad, pad, width, height);
-    // Avoid importing a compositor-owned texture on hybrid GPUs. Canvas
-    // readback is straight alpha, while the overlay blends premultiplied RGB.
-    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    const rgba = pixels.data;
-    for (let i = 0; i < rgba.length; i += 4) {
-        const alpha = rgba[i + 3] / 255;
-        rgba[i] *= alpha;
-        rgba[i + 1] *= alpha;
-        rgba[i + 2] *= alpha;
-    }
-    return pixels;
-}
-
 /** Keep the mark in the captured WebGPU frame even when the HUD is hidden. */
 export function createBetaWatermark(bar: HTMLElement | null) {
-    const image = new Image();
-    image.src = betaUrl;
-    let gpu:
-        | {
-              device: GPUDevice;
-              format: GPUTextureFormat;
-              pipeline: GPURenderPipeline;
-          }
-        | undefined;
-    let badge:
-        | {
-              texture: GPUTexture;
-              group: GPUBindGroup;
-              width: number;
-              scale: number;
-          }
-        | undefined;
+    let pixels: Badge | undefined;
+    source ??= import('./beta-pixels').then(({ loadBadge }) => loadBadge());
+    void source.then(
+        data => { pixels = data; },
+        () => { source = undefined; },
+    );
+    let badge: {
+        device: GPUDevice;
+        format: GPUTextureFormat;
+        texture: GPUTexture;
+        pipeline: GPURenderPipeline;
+        group: GPUBindGroup;
+    } | undefined;
     let barWidth = 0;
     let barHeight = 0;
     const resize = new ResizeObserver(() => {
@@ -104,24 +72,14 @@ export function createBetaWatermark(bar: HTMLElement | null) {
             pass: GPURenderPassEncoder,
             frame: Pick<OverlayFrame, 'device' | 'format' | 'width' | 'height'>,
         ) {
-            if (!image.complete || !image.naturalWidth) return;
+            if (!pixels) return;
             const scale = frame.width / window.innerWidth;
             const width = Math.round(Math.min(180 * scale, frame.width * 0.24));
             if (width < 1) return;
             const { device, format } = frame;
-            if (gpu?.device !== device || gpu.format !== format) {
+            if (badge?.device !== device || badge.format !== format) {
                 badge?.texture.destroy();
-                badge = undefined;
-                gpu = {
-                    device,
-                    format,
-                    pipeline: createPipeline(device, format),
-                };
-            }
-            if (badge?.width !== width || badge.scale !== scale) {
-                const pixels = rasterize(image, width, scale);
-                if (!pixels) return;
-                badge?.texture.destroy();
+                const pipeline = createPipeline(device, format);
                 const texture = device.createTexture({
                     label: 'World beta watermark',
                     size: [pixels.width, pixels.height],
@@ -135,13 +93,19 @@ export function createBetaWatermark(bar: HTMLElement | null) {
                     [pixels.width, pixels.height],
                 );
                 const group = device.createBindGroup({
-                    layout: gpu.pipeline.getBindGroupLayout(0),
-                    entries: [{ binding: 0, resource: texture.createView() }],
+                    layout: pipeline.getBindGroupLayout(0),
+                    entries: [
+                        { binding: 0, resource: texture.createView() },
+                        { binding: 1, resource: device.createSampler({ minFilter: 'linear', magFilter: 'linear' }) },
+                    ],
                 });
-                badge = { texture, group, width, scale };
+                badge = { device, format, texture, group, pipeline };
             }
 
-            const { width: w, height: h } = badge.texture;
+            const pad = Math.ceil(pixels.pad * scale / pixels.scale);
+            const w = width + 2 * pad;
+            const h = Math.round(width * (pixels.height - 2 * pixels.pad) /
+                (pixels.width - 2 * pixels.pad)) + 2 * pad;
             const clearance = (frame.width - barWidth * scale) / 2;
             const bottom =
                 barWidth && clearance < w
@@ -156,7 +120,7 @@ export function createBetaWatermark(bar: HTMLElement | null) {
                 0,
                 1,
             );
-            pass.setPipeline(gpu.pipeline);
+            pass.setPipeline(badge.pipeline);
             pass.setBindGroup(0, badge.group);
             pass.draw(4);
         },

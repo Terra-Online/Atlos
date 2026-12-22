@@ -1,0 +1,59 @@
+diff --git a/apps/noclip/viewer/package.json b/apps/noclip/viewer/package.json
+index fba4ef2d..5a3e2508 100644
+--- a/apps/noclip/viewer/package.json
++++ b/apps/noclip/viewer/package.json
+@@ -17,6 +17,7 @@
+ 	},
+ 	"dependencies": {
+ 		"@endfield/noclip-format": "workspace:*",
++		"@jsquash/avif": "2.1.1",
+ 		"@mary-ext/array-fns": "^0.1.0",
+ 		"@mary-ext/czar": "^0.1.2",
+ 		"@mary-ext/simple-event-emitter": "^1.1.0",
+diff --git a/apps/noclip/viewer/src/package/decode-data.ts b/apps/noclip/viewer/src/package/decode-data.ts
+index 86abc635..d136c536 100644
+--- a/apps/noclip/viewer/src/package/decode-data.ts
++++ b/apps/noclip/viewer/src/package/decode-data.ts
+@@ -49,12 +49,42 @@ interface Unwrapped {
+ 	owned: boolean;
+ }
+ 
++// Some browser privacy settings replace readback with synthetic pixels
++// instead of throwing. Check a known pattern once, without retaining or
++// reporting any canvas bytes. Use a worker-local AVIF decoder if it changes.
++function nativePixels(): boolean {
++	if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return false;
++	try {
++		const ctx = new OffscreenCanvas(16, 16).getContext('2d', { willReadFrequently: true });
++		if (!ctx) return false;
++		const pattern = ctx.createImageData(16, 16);
++		for (let i = 0; i < pattern.data.length; i += 4) {
++			pattern.data[i] = i & 255;
++			pattern.data[i + 1] = i >> 2;
++			pattern.data[i + 3] = 255;
++		}
++		ctx.putImageData(pattern, 0, 0);
++		return ctx.getImageData(0, 0, 16, 16).data.every((value, i) => value === pattern.data[i]);
++	} catch {
++		return false;
++	}
++}
++
++let readable: boolean | undefined;
+ let avifCanvas: OffscreenCanvas | null = null;
+ let avifCtx: OffscreenCanvasRenderingContext2D | null = null;
+ 
+ const decodeAvifPixels = async (avifBytes: Uint8Array, expectedW: number, expectedH: number): Promise<Uint8ClampedArray> => {
+ 	const copy = new Uint8Array(avifBytes.byteLength);
+ 	copy.set(avifBytes);
++	if (!(readable ??= nativePixels())) {
++		const { default: decode } = await import('@jsquash/avif/decode.js');
++		const pixels = await decode(copy.buffer);
++		if (!pixels || pixels.width !== expectedW || pixels.height !== expectedH) {
++			throw new Error(`invalid AVIF image, expected ${expectedW}×${expectedH}`);
++		}
++		return pixels.data;
++	}
+ 	const bitmap = await createImageBitmap(new Blob([copy], { type: 'image/avif' }), {
+ 		colorSpaceConversion: 'none',
+ 		premultiplyAlpha: 'none',
