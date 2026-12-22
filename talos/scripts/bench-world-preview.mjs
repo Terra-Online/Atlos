@@ -1,4 +1,4 @@
-/* global localStorage, document, window, GPUCanvasContext, GPUDevice */
+/* global localStorage, document, window, GPUCanvasContext, GPUDevice, GPUAdapter */
 import { chromium } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { hash } from 'node:crypto';
@@ -24,6 +24,7 @@ const { values } = parseArgs({
         catalog: { type: 'string' },
         samples: { type: 'string' },
         headed: { type: 'boolean' },
+        'core-limits': { type: 'boolean' },
         size: { type: 'string', default: '1440x920' },
         dpr: { type: 'string', default: '1' },
     },
@@ -42,7 +43,7 @@ if (
     !['out', 'return', 'city', 'roam', 'indoor', 'none'].includes(values.flight)
 )
     throw new Error(
-        'Supply --url <World URL> --out <directory> [--size 3024x1964 --dpr 2] [--flight out|return|city|roam|indoor|none] [--trim 40] [--seed 73] [--roam-seconds 60]',
+        'Supply --url <World URL> --out <directory> [--size 3024x1964 --dpr 2] [--flight out|return|city|roam|indoor|none] [--trim 40] [--seed 73] [--roam-seconds 60] [--core-limits]',
     );
 if (
     !Number.isSafeInteger(rounds) ||
@@ -238,7 +239,25 @@ async function cityFlight(page, flight, sample) {
     return turns;
 }
 
-function installProbe() {
+function installProbe(coreLimits) {
+    // Inspect the actual device. A second requestAdapter() can select a
+    // different GPU and gives no information about the granted limits.
+    let gpu;
+    const request = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (options) {
+        const device = await request.call(
+            this, coreLimits ? { ...options, requiredLimits: {} } : options,
+        );
+        const { info } = this;
+        gpu = {
+            adapter: info?.vendor,
+            architecture: info?.architecture,
+            fallback: info?.isFallbackAdapter,
+            limits: Object.fromEntries(Object.keys(options?.requiredLimits ?? {})
+                .map((key) => [key, device.limits[key]])),
+        };
+        return device;
+    };
     localStorage.removeItem('world-view');
     performance.setResourceTimingBufferSize(10000);
     const frames = [];
@@ -265,6 +284,7 @@ function installProbe() {
         return result;
     };
     window.previewProbe = {
+        get gpu() { return gpu; },
         frames,
         sample() {
             const labels = [...document.querySelectorAll('.stats dl div')];
@@ -442,7 +462,7 @@ async function run(context, round, cache, point) {
         if (m.type() === 'warning' && result.warnings.length < 25)
             result.warnings.push(m.text());
     });
-    await page.addInitScript(installProbe);
+    await page.addInitScript(installProbe, !!values['core-limits']);
     const sample = async () => {
         const reading = await page.evaluate(() => window.previewProbe.sample());
         const row = { ...reading, ...transfer(network) };
@@ -609,14 +629,7 @@ async function run(context, round, cache, point) {
             };
             await capture('after');
         }
-        const gpu = await page.evaluate(async () => {
-            const info = (await navigator.gpu.requestAdapter())?.info;
-            return {
-                adapter: info?.vendor,
-                architecture: info?.architecture,
-                fallback: info?.isFallbackAdapter,
-            };
-        });
+        const gpu = await page.evaluate(() => window.previewProbe.gpu);
         return {
             point,
             round,

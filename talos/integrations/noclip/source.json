@@ -93,7 +93,9 @@
     "pipeline-failure.patch",
     "sampled-textures.patch",
     "defer-passes.patch",
-    "frame-pacing.patch"
+    "frame-pacing.patch",
+    "portable-targets.patch",
+    "binding-limits.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2
