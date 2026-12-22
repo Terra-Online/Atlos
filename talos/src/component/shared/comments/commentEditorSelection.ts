@@ -6,7 +6,7 @@ import {
     $isTextNode,
     type LexicalNode,
 } from 'lexical';
-import { getCommentRawText, serializeCommentNode } from '@/pages/detail/comment/commentEditorSource';
+import { getCommentRawText, serializeCommentNode } from './commentEditorSource';
 
 export type SelectionOffsets = { anchor: number; focus: number };
 

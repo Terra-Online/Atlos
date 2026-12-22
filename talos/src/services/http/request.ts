@@ -22,7 +22,7 @@ export const requestJson = async <T,>(
 ): Promise<T> => {
     const headers = new Headers(init.headers);
     headers.set('accept', 'application/json');
-    if (init.body !== undefined && init.body !== null && !headers.has('content-type')) {
+    if (init.body != null && !(init.body instanceof FormData) && !headers.has('content-type')) {
         headers.set('content-type', 'application/json');
     }
 

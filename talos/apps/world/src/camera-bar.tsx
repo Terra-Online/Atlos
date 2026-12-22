@@ -1,4 +1,5 @@
 import {
+    memo,
     useCallback,
     useEffect,
     useMemo,
@@ -6,6 +7,7 @@ import {
     useSyncExternalStore,
 } from 'react';
 import { useViewerState, type Viewer } from '@endfield/noclip-viewer/host';
+import { useRetryImport } from '@/lib/dom/useRetryImport';
 import { useLocale, useTranslate, type Lang } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
 import type { TextRun } from '@/locale/fontShards';
@@ -26,6 +28,49 @@ const noto: Partial<Record<Lang, () => Promise<unknown>>> = {
     'ko-KR': () => import('@fontsource-variable/noto-sans-kr/index.css'),
     'th-TH': () => import('@fontsource-variable/noto-sans-thai/index.css'),
 };
+
+const loadFeedback = () => import('@/component/shared/feedback/FeedbackModal');
+
+const Feedback = memo(function Feedback({
+    viewer,
+    title,
+    hidden,
+}: {
+    viewer: Viewer;
+    title: string;
+    hidden: boolean;
+}) {
+    const [open, setOpen] = useState(false);
+    const Modal = useRetryImport(loadFeedback, open && !hidden)?.default;
+
+    useEffect(() => {
+        if (hidden) setOpen(false);
+    }, [hidden]);
+
+    useEffect(() => {
+        if (!open || !Modal) return;
+        viewer.controls.setInputEnabled(false);
+        return () => viewer.controls.setInputEnabled(true);
+    }, [open, Modal, viewer]);
+
+    return (
+        <>
+            <button
+                type='button'
+                className={styles.feedback}
+                aria-haspopup='dialog'
+                aria-busy={open && !Modal}
+                onKeyDown={(event) => {
+                    if (event.key === ' ') event.stopPropagation();
+                }}
+                onClick={() => setOpen(true)}
+            >
+                {title}
+            </button>
+            {Modal && <Modal open={open && !hidden} onClose={() => setOpen(false)} />}
+        </>
+    );
+});
 
 export function CameraBar({
     viewer,
@@ -50,6 +95,7 @@ export function CameraBar({
     }, [locale]);
     const t = useTranslate();
     const labels = t<CameraLabels | undefined>('ui.world.camera');
+    const feedback = t('ui.feedback.title');
     const coarse =
         typeof matchMedia !== 'undefined' &&
         matchMedia('(pointer: coarse)').matches;
@@ -60,11 +106,11 @@ export function CameraBar({
                       {
                           faces: ['h', 'm'],
                           localized: 'ui',
-                          text: Object.values(labels).join(''),
+                          text: Object.values(labels).join('') + feedback,
                       },
                   ]
                 : [],
-        [labels],
+        [labels, feedback],
     );
     const fonts = useFontRegion(runs);
     const attach = useCallback(
@@ -103,57 +149,62 @@ export function CameraBar({
                 data-failed={stats.failed}
                 data-base-speed={viewer.controls.speed}
             >
-                <div className={styles.telemetry}>
-                    <span className={styles.group}>
-                        <span className={styles.muted}>
-                            {labels.coordinates}
-                        </span>
-                        {['X', 'Y', 'Z'].map((axis, i) => (
-                            <span key={axis} dir='ltr' className={styles.axis}>
-                                {axis} {reading(position[i].toFixed(1))}
+                <div className={styles.readings}>
+                    <div className={styles.telemetry}>
+                        <span className={styles.group}>
+                            <span className={styles.muted}>
+                                {labels.coordinates}
                             </span>
-                        ))}
-                    </span>
-                    <span className={styles.group}>
-                        <span className={styles.muted}>{labels.yaw}</span>
-                        <span className={styles.heading}>
-                            {reading(degrees(yaw))}°
+                            <span className={styles.group}>
+                                {['X', 'Y', 'Z'].map((axis, i) => (
+                                    <span key={axis} dir='ltr' className={styles.axis}>
+                                        {axis} {reading(position[i].toFixed(1))}
+                                    </span>
+                                ))}
+                            </span>
                         </span>
-                    </span>
-                    <span className={styles.group}>
-                        <span className={styles.muted}>{labels.pitch}</span>
-                        <span className={styles.pitch}>
-                            {reading(degrees(pitch))}°
+                        <span className={styles.group}>
+                            <span className={styles.muted}>{labels.yaw}</span>
+                            <span className={styles.heading}>
+                                {reading(degrees(yaw))}°
+                            </span>
                         </span>
-                    </span>
-                    <span className={styles.group}>
-                        <span className={styles.muted}>{labels.speed}</span>
-                        <span className={styles.speed}>
-                            {reading(speed.toFixed(0))} m/s
+                        <span className={styles.group}>
+                            <span className={styles.muted}>{labels.pitch}</span>
+                            <span className={styles.pitch}>
+                                {reading(degrees(pitch))}°
+                            </span>
                         </span>
-                    </span>
-                    <span className={styles.group}>
-                        <span className={styles.muted}>{labels.lens}</span>
-                        <span>
-                            {reading(viewer.camera.focalLength.toFixed(0))} mm
+                        <span className={styles.group}>
+                            <span className={styles.muted}>{labels.speed}</span>
+                            <span className={styles.speed}>
+                                {reading(speed.toFixed(0))} m/s
+                            </span>
                         </span>
-                    </span>
-                    <span className={styles.group}>
-                        <span className={styles.muted}>{labels.aperture}</span>
-                        <span>
-                            f/{reading(viewer.options.aperture.toFixed(1))}
+                        <span className={styles.group}>
+                            <span className={styles.muted}>{labels.lens}</span>
+                            <span>
+                                {reading(viewer.camera.focalLength.toFixed(0))} mm
+                            </span>
                         </span>
-                    </span>
-                    {!viewer.options.depthOfField && (
-                        <span className={styles.muted}>{labels.dofOff}</span>
+                        <span className={styles.group}>
+                            <span className={styles.muted}>{labels.aperture}</span>
+                            <span>
+                                f/{reading(viewer.options.aperture.toFixed(1))}
+                            </span>
+                        </span>
+                        {!viewer.options.depthOfField && (
+                            <span className={styles.muted}>{labels.dofOff}</span>
+                        )}
+                    </div>
+                    {!coarse && (
+                        <CameraShortcuts
+                            surface={viewer.controls.element}
+                            labels={labels}
+                        />
                     )}
                 </div>
-                {!coarse && (
-                    <CameraShortcuts
-                        surface={viewer.controls.element}
-                        labels={labels}
-                    />
-                )}
+                <Feedback viewer={viewer} title={feedback} hidden={hidden} />
             </section>
             {coarse && <VirtualJoystick controls={viewer.controls} label={labels.move} />}
         </>

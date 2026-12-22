@@ -296,6 +296,7 @@ export interface ModalProps {
   iconScale?: number; // scale for the icon, use when you need visual optimization
   children?: React.ReactNode;
   onClose?: () => void; // close callback
+  onPasteCapture?: React.ClipboardEventHandler<HTMLDivElement>;
   onAfterClose?: () => void;
   onChange?: (open: boolean) => void; // switch state change callback
   maskClosable?: boolean;
@@ -325,6 +326,7 @@ const Modal: React.FC<ModalProps> = ({
   iconScale = 1,
   children,
   onClose,
+  onPasteCapture,
   onAfterClose,
   onChange,
   maskClosable = true,
@@ -426,6 +428,7 @@ const Modal: React.FC<ModalProps> = ({
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         ref={setDialogRef}
+        onPasteCapture={open ? onPasteCapture : undefined}
         onClick={(e) => e.stopPropagation()}
       >
         {(title || icon || showClose) && (

@@ -1,7 +1,7 @@
 import contentStyles from '@/component/shared/comments/CommentContent.module.scss';
 import React from 'react';
 import { $applyNodeReplacement, DecoratorNode, type NodeKey, type SerializedLexicalNode } from 'lexical';
-import styles from '@/pages/detail/comment/comments.module.scss';
+import styles from './commentEditor.module.scss';
 import { commentEmojiToken, getCommentEmojiUrl } from '@/component/shared/comments/emojiData';
 
 type SerializedCommentEmojiNode = SerializedLexicalNode & { id: string };

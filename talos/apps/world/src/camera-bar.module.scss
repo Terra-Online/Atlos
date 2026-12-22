@@ -23,6 +23,7 @@
     --world-camera-fg: #{$grey-1};
     --world-camera-muted: #{$grey-2};
     --world-camera-divider: #{rgba($grey-2, 0.2)};
+    --world-camera-action: #{$primary-accent-6};
 }
 
 :root[data-theme='dark'] {
@@ -33,6 +34,7 @@
     --world-camera-fg: #{$white-1};
     --world-camera-muted: #{$mid};
     --world-camera-divider: #{rgba($white-0, 0.14)};
+    --world-camera-action: #{$primary-accent-5};
 }
 
 .bar[hidden] {
@@ -66,8 +68,40 @@
     line-height: 1.4;
     pointer-events: auto;
     display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.readings {
+    display: flex;
+    min-width: 0;
     flex-direction: column;
     gap: 6px;
+}
+
+.feedback {
+    appearance: none;
+    flex: none;
+    max-width: 30%;
+    min-height: 2.5em;
+    padding: 0 0 0 14px;
+    border: 0;
+    border-left: 1px solid var(--world-camera-divider);
+    border-radius: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: 500;
+    color: inherit;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    transition: color 0.25s ease;
+
+    &:hover,
+    &:focus-visible,
+    &[aria-busy='true'] {
+        color: var(--world-camera-action);
+        background: transparent;
+    }
 }
 
 .telemetry {
@@ -81,9 +115,28 @@
 
 .group {
     display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: center;
     align-items: baseline;
     gap: 4px;
     white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+    .bar {
+        max-width: calc(100% - 16px);
+        padding-inline: 8px;
+        gap: 8px;
+    }
+
+    .feedback {
+        max-width: 33%;
+        padding-left: 8px;
+    }
+
+    .telemetry {
+        column-gap: 8px;
+    }
 }
 
 .axis {
