@@ -1,0 +1,200 @@
+diff --git a/apps/noclip/viewer/src/render/core/settings.test.ts b/apps/noclip/viewer/src/render/core/settings.test.ts
+index 5afe6550..0474c64d 100644
+--- a/apps/noclip/viewer/src/render/core/settings.test.ts
++++ b/apps/noclip/viewer/src/render/core/settings.test.ts
+@@ -94,3 +94,24 @@ test('skip the intermediate Wuling allocation only on a sustained heavy takeoff'
+ 	const guarded = new MotionLighting();
+ 	for (const t of [0, 43, 78, 122, 160]) assert.equal(guarded.update(true, t, false), 0);
+ });
++test('UHD motion avoids a second resize on sustained misses but ignores one hitch', () => {
++	const fast = new MotionLighting();
++	for (const t of [0, 17, 33, 143, 160, 177, 194, 210, 227]) assert.equal(fast.update(true, t, true, true), 0);
++	const slow = new MotionLighting();
++	for (const t of [0, 26, 54, 83]) assert.equal(slow.update(true, t, true, true), 0);
++	assert.equal(slow.update(true, 110, true, true), 2);
++	assert.equal(slow.motionPixels(110, { id: 'map02_lv011', instances: 140_000 }), 2_120_000);
++	slow.update(false, 900, true, true);
++	assert.equal(slow.motionPixels(900, null), undefined);
++});
++test('a recently overloaded native view can enter travel in one step', () => {
++	const slow = new MotionLighting();
++	for (const t of [0, 50, 100]) slow.observeNative(t, true);
++	assert.equal(slow.update(true, 117, true, true), 2);
++	const interrupted = new MotionLighting();
++	for (const t of [0, 50, 100, 150]) interrupted.observeNative(t, t !== 100);
++	assert.equal(interrupted.update(true, 167, true, true), 0);
++	const idle = new MotionLighting();
++	for (const t of [0, 50, 100]) idle.observeNative(t, true);
++	assert.equal(idle.update(true, 500, true, true), 0);
++});
+diff --git a/apps/noclip/viewer/src/render/core/settings.ts b/apps/noclip/viewer/src/render/core/settings.ts
+index 7ff676ea..b5eacf1a 100644
+--- a/apps/noclip/viewer/src/render/core/settings.ts
++++ b/apps/noclip/viewer/src/render/core/settings.ts
+@@ -70,6 +70,23 @@ export class MotionLighting {
+ 	#duration = 0;
+ 	#takeoff = 0;
+ 	#underPressure = false;
++	#nativeAt = -Infinity;
++	#heavy = 0;
++
++	/** Only consecutive, fully loaded native draws can seed the next flight.
++	 * Loading, a hidden tab or an idle gap invalidates the measurement. */
++	observeNative(nowMs: number, rendered: boolean): void {
++		const dt = nowMs - this.#nativeAt;
++		if (!rendered || dt >= 120 || dt <= 0) {
++			this.#heavy = 0;
++		} else {
++			// One 60 Hz interval after a missed refresh is common. Keep
++			// evidence across these pairs, never across an inactive view.
++			const cost = dt >= 40 ? 2 : dt >= 23 ? 1 : -1;
++			this.#heavy = Math.max(0, Math.min(this.#heavy + cost, 4));
++		}
++		this.#nativeAt = rendered ? nowMs : -Infinity;
++	}
+ 
+ 	/** Two slow windows or a sustained severe overrun allow a smaller motion raster. */
+ 	get underPressure(): boolean {
+@@ -94,7 +111,7 @@ export class MotionLighting {
+ 		return this.#pixels;
+ 	}
+ 
+-	update(moving: boolean, nowMs: number, denseTravel = false): 0 | 1 | 2 {
++	update(moving: boolean, nowMs: number, denseTravel = false, largeOutput = false): 0 | 1 | 2 {
+ 		if (nowMs >= this.#holdUntil) {
+ 			this.#pixels = Infinity;
+ 			this.#underPressure = false;
+@@ -103,7 +120,10 @@ export class MotionLighting {
+ 		if (!moving) return 0;
+ 		const elapsed = nowMs - this.#last;
+ 		this.#last = nowMs;
+-		if (elapsed > 300 || elapsed <= 0) {
++		if (denseTravel && largeOutput && this.#heavy === 4 && nowMs - this.#nativeAt < 120) {
++			this.#step = 2;
++			this.#frames = this.#duration = this.#takeoff = 0;
++		} else if (elapsed > 300 || elapsed <= 0) {
+ 			this.#step = 0;
+ 			this.#frames = this.#duration = this.#takeoff = 0;
+ 		} else if (this.#step < 2) {
+@@ -114,12 +134,16 @@ export class MotionLighting {
+ 			// GPU submission can present a long and a short frame in pairs.
+ 			// Let both count without giving a single hitch enough weight.
+ 			if (denseTravel) this.#takeoff += Math.min(elapsed, 60);
+-			if (denseTravel && this.#step === 0 && this.#frames >= 4 && this.#takeoff >= this.#frames * 32) {
++			// On large outputs the intermediate allocation itself can cost
++			// multiple refreshes. Use clipped samples so a single late frame
++			// cannot qualify an otherwise smooth flight for the direct change.
++			const overrun = this.#takeoff >= this.#frames * 32 ||
++				(largeOutput && this.#takeoff > 0 && this.#duration >= this.#frames * 23);
++			if (denseTravel && this.#step === 0 && this.#frames >= 4 && overrun) {
+ 				this.#step = 2;
+ 				this.#frames = this.#duration = this.#takeoff = 0;
+ 			} else if (this.#frames === 8) {
+-				// Leave a little headroom above 45 frames per second.
+-				if (this.#duration > 8 * (1000 / 48)) {
++				if (this.#duration > 8 * (1000 / (largeOutput ? 52 : 48))) {
+ 					this.#step = this.#step === 0 ? 1 : 2;
+ 				}
+ 				this.#frames = this.#duration = this.#takeoff = 0;
+diff --git a/apps/noclip/viewer/src/render/lighting/shadow-map.ts b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+index 85723b83..02689c29 100644
+--- a/apps/noclip/viewer/src/render/lighting/shadow-map.ts
++++ b/apps/noclip/viewer/src/render/lighting/shadow-map.ts
+@@ -257,7 +257,9 @@ export class ShadowMap {
+ 			// Stagger shadow draws during travel. A turn, zoom or sun change that
+ 			// shifts coverage invalidates reuse. Rebuild both camera-relative
+ 			// matrices from the held world fit, never from last frame's eye.
+-			const hold = i === 0 ? travel % 2 !== 0 : travel % (canopy ? 8 : 6) !== i;
++			// Keep the middle layers on different odd frames. The closest
++			// cascade uses every even frame, including the old layer-two slot.
++			const hold = i === 0 ? travel % 2 !== 0 : travel % (canopy ? 8 : 6) !== 2 * i - 1;
+ 			if (consecutive && !farLayer && hold) {
+ 				const held = this.layers[i].fit;
+ 				if (held[3] === radius && Math.hypot(sx - held[0], sy - held[1], sz - held[2]) < radius * (canopy ? 0.12 : 0.075)) {
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 867bc637..fc2605e6 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1111,14 +1111,18 @@ export class Viewer {
+ 		}
+ 		const nativeAA = this.options.antialiasing && this.options.renderScale === 1;
+ 		const visibility = this.scene?.stream.visibility;
+-		const adaptive = visibility !== undefined && (visibility.outdoor || visibility.wuling) && this.options.antialiasing &&
++		const { outputWidth, outputHeight } = renderer.targets;
++		const largeOutput = nativeAA && !this.#gfx.guarded && outputWidth * outputHeight > 6_000_000;
++		const adaptive = visibility !== undefined && (visibility.outdoor || visibility.wuling || largeOutput) &&
++			this.options.antialiasing &&
+ 			!this.options.depthOfField && this.options.debugView === 'lit';
+ 		// Count the release hold while velocity eases out. The remaining motion
+ 		// still updates the camera, visibility and temporal history every frame.
+ 		const lightStep = this.#motionLighting.update(
+ 			moved && !this.controls.coasting && (nativeAA || adaptive),
+ 			time,
+-			adaptive && !this.#gfx.guarded && visibility.wuling && visibility.outdoor && !visibility.pending,
++			adaptive && !this.#gfx.guarded && (largeOutput || (visibility.wuling && visibility.outdoor)) && !visibility.pending,
++			largeOutput && adaptive,
+ 		);
+ 		const changedLevel = this.#followCameraLevel();
+ 		// Keep the user's scale as a ceiling. TAA reconstructs the native output and
+@@ -1127,11 +1131,20 @@ export class Viewer {
+ 		const pressure = pixels !== undefined && this.#motionLighting.underPressure;
+ 		const canopy = pressure && visibility?.wuling === true && this.level === 'map02_lv003';
+ 		const minScale = pressure && visibility?.wuling ? (pixels < 2_000_000 ? 0.53 : 0.60) : 0.75;
+-		const resized = pressure && this.level === 'map01_lv001'
+-			? renderer.targets.update(2_700_000, 0.675)
+-			: pressure && this.level === 'map01_lv006'
+-				? renderer.targets.update(3_100_000, 0.7)
+-				: renderer.targets.update(pixels, minScale);
++		// Relative scale floors calibrated at laptop resolution otherwise
++		// defeat the scene pixel budget at UHD. Never exceed 2x temporal
++		// reconstruction here. Level, texture and shadow selection use output pixels.
++		let resized: boolean;
++		if (pressure && largeOutput) {
++			const budget = visibility?.wuling ? 2_120_000 : visibility?.outdoor ? 2_700_000 : pixels;
++			resized = renderer.targets.update(Math.min(pixels, budget), 0.5);
++		} else if (pressure && this.level === 'map01_lv001') {
++			resized = renderer.targets.update(2_700_000, 0.675);
++		} else if (pressure && this.level === 'map01_lv006') {
++			resized = renderer.targets.update(3_100_000, 0.7);
++		} else {
++			resized = renderer.targets.update(pixels, minScale);
++		}
+ 		const flight = pixels !== undefined &&
+ 			renderer.targets.height < Math.round(renderer.targets.outputHeight * renderer.targets.renderScale);
+ 		this.#blendEnvironment({ force: changedLevel, dt });
+@@ -1200,8 +1213,12 @@ export class Viewer {
+ 			// Only narrow the current sample grid under sustained load. The
+ 			// resolve shader still requires at least 1.5x upscaling in both axes.
+ 			// Preserve the selected history filter, including the guarded preset.
+-			settings.post.compactReconstruction = pressure && visibility?.wuling === true;
+-			settings.post.sharpen = 0.45;
++			settings.post.compactReconstruction = pressure && (largeOutput || visibility?.wuling === true);
++			// The densest sectors can now approach a 2x reconstruction.
++			// Ramp contrast recovery with the actual ratio, never the region.
++			const ratio = renderer.targets.outputHeight / renderer.targets.height;
++			settings.post.sharpen = largeOutput && pressure
++				? 0.45 + Math.min(0.1, Math.max(0, (ratio - 1.8) * 0.6)) : 0.45;
+ 		}
+ 		// Forget provisional exposure while the first surfaces come in.
+ 		const opening = visibility?.pending && !visibility.cruising;
+@@ -1272,7 +1289,10 @@ export class Viewer {
+ 				renderer.frame.shadowLayers.invalidate(true);
+ 			}
+ 			// Stagger the middle cascades in Valley too, keeping its full-size depth map.
+-			const travel = pressure && (reduced || visibility?.outdoor) && render && traverse && moved && elapsed < 0.065;
++			// A late frame is a particularly bad time to force all cascades.
++			// fit() still checks each footprint, the sun and the camera motion.
++			const travel = pressure && (reduced || visibility?.outdoor) && render && traverse && moved &&
++				elapsed < (largeOutput ? 0.1 : 0.065);
+ 			renderer.shadows.fit(this.camera, width / height, look.environment.sunDirection, travel ? this.#frame : undefined, canopy);
+ 		}
+ 		if (scene !== null && traverse) {
+@@ -1323,6 +1343,8 @@ export class Viewer {
+ 			this.#frameQueue.submitted(this.#gfx.device.queue);
+ 			this.#times.rendered(elapsed);
+ 		}
++		this.#motionLighting.observeNative(time, render && adaptive && largeOutput &&
++			!moved && !flight && !compiled && !resized && scene?.stream.idle === true);
+ 		if (render || traverse) {
+ 			this.#times.worked();
+ 		}
