@@ -15,7 +15,7 @@ interface Props {
     scene?: boolean;
 }
 
-type Status = 'sending' | 'sent' | ReturnType<typeof feedbackFailure>;
+type Status = 'sending' | 'sent' | 'queued' | ReturnType<typeof feedbackFailure>;
 
 export function Failure({ reason, retry, graphics, scene }: Props) {
     const t = useTranslateUI();
@@ -37,7 +37,7 @@ export function Failure({ reason, retry, graphics, scene }: Props) {
                 return;
             }
             setTicket(receipt.ticket);
-            setStatus('sent');
+            setStatus(receipt.queued ? 'queued' : 'sent');
         } catch (error) {
             setStatus(feedbackFailure(error));
         } finally {

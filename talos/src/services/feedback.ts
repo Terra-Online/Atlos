@@ -12,7 +12,7 @@ export interface Submission {
 export function submitFeedback(submission: Submission | FormData) {
     const form = submission instanceof FormData;
     const anonymous = !form && !!submission.issue;
-    return requestJson<{ threadId: string; ticket: string }>(getAuthBase(), '/feedback/v1', {
+    return requestJson<{ threadId?: string; queued?: boolean; ticket: string }>(getAuthBase(), '/feedback/v1', {
         method: 'POST',
         ...(anonymous ? {
             credentials: 'omit',
