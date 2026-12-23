@@ -1,0 +1,322 @@
+diff --git a/apps/noclip/viewer/src/package/package-source.test.ts b/apps/noclip/viewer/src/package/package-source.test.ts
+index 11c54584..a86a7240 100644
+--- a/apps/noclip/viewer/src/package/package-source.test.ts
++++ b/apps/noclip/viewer/src/package/package-source.test.ts
+@@ -364,6 +364,54 @@ it('keeps injected transport metadata for multipart reads and their single-range
+ 	}
+ });
+ 
++it('credits payload bytes before a multipart body completes without handing off partial ranges', async () => {
++	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
++	Object.defineProperty(globalThis, 'location', { configurable: true, value: { href: 'https://viewer.test/' } });
++	try {
++		const size = 256 * 1024;
++		const second = size + 128;
++		const fileSize = second + 1;
++		const header = new TextEncoder().encode(`--b\r\nContent-Range: bytes 0-${size - 1}/${fileSize}\r\n\r\n`);
++		const footer = new TextEncoder().encode(`\r\n--b\r\nContent-Range: bytes ${second}-${second}/${fileSize}\r\n\r\nx\r\n--b--\r\n`);
++		const progress = { received: 0, responding: false };
++		const gate = Promise.withResolvers<void>();
++		const source = httpSource('https://data.test/', async () => {
++			const body = new ReadableStream<Uint8Array>({
++				async start(controller) {
++					controller.enqueue(header);
++					controller.enqueue(new Uint8Array(size).fill(7));
++					await gate.promise;
++					controller.enqueue(footer);
++					controller.close();
++				},
++			});
++			return new Response(body, {
++				status: 206,
++				headers: {
++					'Content-Type': 'multipart/byteranges; boundary=b',
++					'Content-Length': String(header.length + size + footer.length),
++				},
++			});
++		});
++		const response = source.readRanges('a', [
++			{ offset: 0, length: size, fileSize, progress },
++			{ offset: second, length: 1, fileSize, progress },
++		]);
++		await new Promise(resolve => setTimeout(resolve, 0));
++		const credit = progress.received;
++		gate.resolve();
++		const [a, b] = await response;
++		assert.ok(credit > 0 && credit <= size);
++		assert.equal(progress.received, size + 1);
++		assert.equal(a.length, size);
++		assert.equal(a[0], 7);
++		assert.equal(b[0], 120);
++	} finally {
++		if (previous) Object.defineProperty(globalThis, 'location', previous);
++		else Reflect.deleteProperty(globalThis, 'location');
++	}
++});
++
+ it('limits simultaneous single-range fallback bodies and negotiates multipart only once', async () => {
+ 	const previous = Object.getOwnPropertyDescriptor(globalThis, 'location');
+ 	Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('https://viewer.test/') });
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index aab416e1..c7901b29 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -331,6 +331,46 @@ export const readCachedRange = async (
+ type RangeGroup = { path: string; ranges: ByteRange[] };
+ type Part = Uint8Array<ArrayBuffer>;
+ 
++/**
++ * Large multipart reads can hold the entire delivery window. Report their
++ * progress like single ranges, keeping the body permit and parsing only at
++ * EOF. Charge all framing bytes first so headers cannot earn payload credit.
++ */
++const multipartBytes = async (response: Response, ranges: readonly ByteRange[]): Promise<Part> => {
++	const progress = ranges[0]?.progress;
++	const size = Number(response.headers.get('content-length'));
++	if (!progress || !response.body || !Number.isSafeInteger(size) || size < 256 * 1024 ||
++		response.headers.has('content-encoding')) return new Uint8Array(await response.arrayBuffer());
++	const payload = ranges.reduce((sum, range) => sum + range.length, 0);
++	// A server may combine neighbours across gaps. Do not size a buffer
++	// from a remote length unless it is close to our bounded request.
++	const framing = size - payload;
++	if (framing < 0 || framing > 1024 * ranges.length || !ranges.every(r => r.progress === progress)) {
++		return new Uint8Array(await response.arrayBuffer());
++	}
++	const bytes = new Uint8Array(size);
++	const reader = response.body.getReader();
++	let offset = 0;
++	try {
++		for (;;) {
++			// oxlint-disable-next-line no-await-in-loop -- read one contiguous response
++			const chunk = await reader.read();
++			if (chunk.done) break;
++			bytes.set(chunk.value, offset);
++			const end = offset + chunk.value.byteLength;
++			progress.received += Math.max(0, end - Math.max(framing, offset));
++			offset = end;
++		}
++		if (offset !== size) throw new Error('Truncated multipart response');
++		return bytes;
++	} catch (error) {
++		void reader.cancel().catch(() => {});
++		throw error;
++	} finally {
++		reader.releaseLock();
++	}
++};
++
+ /**
+  * Start a bounded set of baked geometry reads alongside the boot archive. Reserve
+  * each exact member synchronously, before looking in IndexedDB. The normal
+@@ -683,7 +723,7 @@ export const httpSource = (
+ 				// Once the server confirms multipart, other batches can use spare
+ 				// slots while this response still occupies its own body permit.
+ 				releaseProbe();
+-				const parts = parseByteRanges(new Uint8Array(await response.arrayBuffer()), boundary[1]);
++				const parts = parseByteRanges(await multipartBytes(response, ranges), boundary[1]);
+ 				return ranges.map(({ offset, length, fileSize }) => {
+ 					// a server may send the ranges in another order, or merge neighbours into one part
+ 					const part = parts.find((p) => p.offset <= offset && offset + length <= p.offset + p.bytes.length);
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index d5503644..c7e8cec0 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -298,6 +298,49 @@ it('starts at full capacity and adjusts outstanding bytes only after a network s
+ 	}
+ });
+ 
++it('leaves room for opening geometry before large textures without starving their low mips', () => {
++	const { stream, reads, draw } = queuedStream([
++		['mesh', BlobKind.Geometry, 1024],
++		['tail', BlobKind.Texture, 4096],
++		['fine', BlobKind.Texture, 2 ** 20],
++	]);
++	try {
++		stream.visibility.pending = true;
++		draw(3);
++		draw(3, 2, 1e6);
++		assert.deepEqual(reads, ['mesh', 'tail']);
++		stream.visibility.pending = false;
++		draw(3, 2, 1e6);
++		assert.deepEqual(reads, ['mesh', 'tail', 'fine']);
++	} finally {
++		stream.destroy();
++	}
++});
++
++it('does not mistake a batch of late completions for sustained opening bandwidth', async (t) => {
++	let now = 0;
++	t.mock.method(performance, 'now', () => now);
++	const { stream, reads, draw, finish } = queuedStream(
++		Array.from({ length: 30 }, (_, i) => [String(i), BlobKind.Geometry, 2 ** 20]),
++	);
++	const tick = () => draw(...Array.from({ length: 30 }, (_, i) => 50 - i));
++	try {
++		stream.visibility.pending = true;
++		tick();
++		now = 3000;
++		finish.get(reads[0])!();
++		await setImmediate();
++		now = 3150;
++		for (const key of reads.slice(1, 5)) finish.get(key)!();
++		await setImmediate();
++		stream.visibility.pending = false;
++		tick();
++		assert.equal(stream.stats.requestsInFlight, 8);
++	} finally {
++		stream.destroy();
++	}
++});
++
+ it('overlaps large detail ranges after flight without overriding the guarded stream budget', () => {
+ 	for (const guarded of [false, true]) {
+ 		const { stream, reads, limits, draw } = queuedStream([
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index b69d3355..7a7a74b7 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -281,7 +281,14 @@ export class StreamManager {
+ 			return !!this.#rangeWindow && !!this.#openingRequests &&
+ 				(item.kind === BlobKind.Instances || item.kind === BlobKind.TerrainHeights || item.pinned);
+ 		}
+-		if (this.#holdFine && !item.pinned && item.kind === BlobKind.Texture && !item.coarseTexture) return false;
++		if (!item.pinned && item.kind === BlobKind.Texture && !item.coarseTexture) {
++			if (this.#holdFine) return false;
++			// During the first occlusion samples, transient surfaces can ask
++			// for multi-MiB textures. Keep tails and the point's focal batch
++			// eligible, and never leave an otherwise idle link waiting.
++			if (this.#rangeWindow && this.#openingRequests && this.visibility.pending &&
++				this.#package.blobs[blob].length > FOREGROUND_READ_BYTES && this.#inFlight.size > 0) return false;
++		}
+ 		if (item.pinned || item.queuedAt === undefined || this.#dispatchTime === Infinity) return true;
+ 		const age = this.#dispatchTime - item.queuedAt;
+ 		if (item.kind === BlobKind.Geometry) {
+@@ -850,11 +857,16 @@ export class StreamManager {
+ 		const minimum = window?.detail ?? REQUEST_BYTES * 3;
+ 		if (!this.#openingRequests) return minimum;
+ 		const seconds = Math.max(1, (performance.now() - this.#openedAt) / 1000);
+-		const target = Math.max(1.3 * this.stats.downloadedBytes / seconds, this.#deliveryRate * 0.9);
++		const sustained = this.stats.downloadedBytes / seconds;
++		// Multiple multipart reads can finish in the same callback burst.
++		// Allow a faster link to ramp up without committing several seconds
++		// of fine textures on evidence from a single delivery sample.
++		const recent = window ? Math.min(sustained * 2, this.#deliveryRate * 0.9) : this.#deliveryRate * 0.9;
++		const target = Math.max(1.3 * sustained, recent);
+ 		const ceiling = window?.burst ?? this.#openingRequests * 384 * 1024;
+ 		// A slow opening still needs room for one large texture and its
+ 		// neighbours. After first idle, return to the ordinary detail budget.
+-		const floor = window && this.#deliveryRate > 0 && this.#deliveryRate < 18 * 2 ** 20
++		const floor = window && this.#deliveryRate > 0 && sustained < 18 * 2 ** 20
+ 			? Math.min(minimum, 8 * 2 ** 20) : minimum;
+ 		return Math.max(floor, Math.min(ceiling, target));
+ 	}
+@@ -958,6 +970,12 @@ export class StreamManager {
+ 		// lens before the new instance lists have revealed any meshes. Keep the
+ 		// old imagery resident and give the next visible layers a head start.
+ 		this.#holdFine = this.#refocusing && this.#lastSelection - this.visibility.lastZoom < ZOOM_SETTLE_MS;
++		// On a slow link with several active reads the smaller opening
++		// window is already full. Spend whole completions on grouped
++		// refinements instead of issuing a new range for every packet.
++		const batchOpening = this.#rangeWindow && this.#openingRequests &&
++			windowBytes < this.#rangeWindow.detail && !this.visibility.pending &&
++			!this.#refocusing && this.#inFlight.size >= 4;
+ 		const room = windowBytes - 2 * FOREGROUND_READ_BYTES;
+ 		for (const request of this.#inFlight) {
+ 			if (this.#refocusing && !this.#holdFine && request.items.some(item =>
+@@ -967,7 +985,7 @@ export class StreamManager {
+ 			// Verified prefixes and received chunks don't occupy bandwidth.
+ 			// Keep a charge for every unfinished response and cap the sum of
+ 			// those discounts so slow decodes cannot create a second window.
+-			if (request.progress) {
++			if (!batchOpening && request.progress) {
+ 				const left = Math.max(0, request.bytes - request.progress.received);
+ 				credit += Math.min(charge * 0.5, Math.max(0, charge - left));
+ 			}
+@@ -979,11 +997,16 @@ export class StreamManager {
+ 
+ 		const n = this.#queued.size;
+ 		// Rebuilding a busy queue for every freed packet fragments one
+-		// multipart read into many tiny requests. Keep at least 7/8 of
+-		// the window busy. Let sparse queues and stalled links through.
++		// multipart read into many tiny requests. Accumulate enough room
++		// for a larger batch while refining the first view. Keep sparse
++		// queues, stalled links and camera changes responsive.
+ 		if (this.#rangeWindow && n >= 20 && this.#inFlight.size >= 4 &&
+-			this.#lastSelection - this.#recentAt < 250 &&
+-			windowBytes - reading < Math.min(windowBytes / 8, REQUEST_BYTES / 2)) return;
++			this.#lastSelection - this.#recentAt < 250) {
++			const refill = batchOpening
++				? Math.min(windowBytes / 5, REQUEST_BYTES)
++				: Math.min(windowBytes / 8, REQUEST_BYTES / 2);
++			if (windowBytes - reading < refill) return;
++		}
+ 		if (this.#queuedPriorities.length < n) {
+ 			this.#queuedPriorities = new Float64Array(Math.max(n, this.#queuedPriorities.length * 2));
+ 		}
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+index 27fee3e9..e7097b51 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.test.ts
+@@ -239,6 +239,35 @@ it('delays sky through small loading gaps, but admits a clear skyline and a real
+ 	assert.equal(slow.skyVisible, true);
+ });
+ 
++it('does not download a panorama through a loading cabin roof but still shows real windows', () => {
++	const camera = new Camera();
++	const opening = (time: number) => {
++		const frame = sample(camera, time);
++		frame.depth.fill(0, 0, 64);
++		return frame;
++	};
++	const view = () => {
++		const visibility = new StreamVisibility('base01_lv001', 1050);
++		visibility.update(camera, null, true, 0);
++		visibility.update(camera, opening(800), true, 810);
++		visibility.update(camera, opening(1240), true, 1250);
++		assert.equal(visibility.pending, false);
++		assert.equal(visibility.skyVisible, false);
++		assert.equal(visibility.awaitingFeedback, true);
++		return visibility;
++	};
++	const cabin = view();
++	cabin.update(camera, sample(camera, 1900), false, 1910);
++	assert.equal(cabin.skyVisible, false);
++	assert.equal(cabin.awaitingFeedback, false);
++	const window = view();
++	window.update(camera, opening(1300), false, 1310);
++	assert.equal(window.skyVisible, true);
++	const slow = view();
++	slow.update(camera, opening(2610), true, 2620);
++	assert.equal(slow.skyVisible, true);
++});
++
+ it('does not stretch brief gaps across repeated traversals of the same depth sample', () => {
+ 	const camera = new Camera();
+ 	const visibility = new StreamVisibility();
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index fb1a8f02..c8287921 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -315,12 +315,16 @@ export class StreamVisibility {
+ 			// actual sky coverage, with a fallback if the readback stops advancing.
+ 			if (!this.pending && (depth.time - this.#firstSky >= SKY_CONFIRM_MS ||
+ 				now - this.#receivedAt >= SKY_CONFIRM_MS)) {
+-				// Removing proxy boxes can expose a thin gap behind a loading wall.
+-				// Give its geometry time to land before starting a multi-MiB panorama.
+-				// Never prolong the foreground phase, a moving view or a settled window.
+-				const filling = this.outdoor && busy && !this.cruising && !this.#settled &&
+-					this.#lastSky === -Infinity && age < this.#foregroundTimeout + SKY_FILL_MS;
+-				if (!filling || this.#openSky(depth.depth)) this.#lastSky = now;
++				// A missing cabin roof can expose most of the frame. Outdoors
++				// only suppress narrow gaps behind a still-loading wall. Never
++				// hold up other detail, a moving view or a settled window.
++				const filling = busy && !this.cruising && !this.#settled && this.#lastSky === -Infinity;
++				const sinceForeground = age - this.#foregroundTimeout;
++				if (!filling || (this.#ship
++					? sinceForeground >= FOREGROUND_MS
++					: !this.outdoor || sinceForeground >= SKY_FILL_MS || this.#openSky(depth.depth))) {
++					this.#lastSky = now;
++				}
+ 			}
+ 		}
+ 		this.skyVisible = !this.pending && now - this.#lastSky < MAX_AGE_MS;
