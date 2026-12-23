@@ -38,10 +38,12 @@ const pasteFeedback = async (editor: HTMLElement, text: string) => {
     fireEvent.paste(editor, { clipboardData: { getData: () => text } });
 };
 
-it('keeps a formatted suggestion and its submission ID through a failed send and retry', async () => {
+it.each(['sent', 'queued'] as const)('keeps a formatted suggestion and its ID through a failed send and retry (%s)', async (status) => {
     const send = vi.fn<typeof fetch>()
         .mockResolvedValueOnce(new Response(null, { status: 502 }))
-        .mockResolvedValueOnce(Response.json({ threadId: '1462378579403735252' }));
+        .mockResolvedValueOnce(status === 'queued'
+            ? Response.json({ ticket: 'OEMFB-A001', queued: true }, { status: 202 })
+            : Response.json({ threadId: '1462378579403735252' }));
     vi.stubGlobal('fetch', send);
     render(<FeedbackModal open onClose={vi.fn()} />);
     expect(screen.getByRole('dialog', { name: t('feedback.title') })).toBeTruthy();
@@ -61,7 +63,7 @@ it('keeps a formatted suggestion and its submission ID through a failed send and
     expect(send).toHaveBeenCalledTimes(1);
 
     fireEvent.click(submit);
-    await screen.findByText(t('feedback.sent'));
+    await screen.findByText(t(`feedback.${status}`));
     expect(send).toHaveBeenCalledTimes(2);
     const [url, init] = send.mock.calls[0];
     expect(url).toMatch(/\/feedback\/v1$/);

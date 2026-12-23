@@ -118,7 +118,8 @@
   "feedback": {
     "title": "Saran",
     "body": "Tulis saran Anda",
-    "disclosure": "Saran Anda akan dipublikasikan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika sudah masuk, postingan juga akan menampilkan ID OEM dan nama panggilan Anda.",
+    "disclosure": "Saran Anda akan dipublikasikan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika sudah masuk, postingan juga akan menampilkan ID OEM dan nama panggilan Anda. Untuk pengiriman ulang, kami menyimpan salinan pribadi hingga 30 hari dan menghapusnya dalam 24 jam setelah terkirim.",
+    "queued": "Tersimpan. Pengiriman ke Discord akan dicoba lagi otomatis. Jangan kirim ulang.",
     "attachImage": "Lampirkan gambar",
     "attachmentCount": "Anda dapat melampirkan hingga 10 gambar.",
     "attachmentTotal": "Ukuran total gambar tidak boleh melebihi 24 MiB.",

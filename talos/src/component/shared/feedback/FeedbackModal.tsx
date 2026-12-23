@@ -19,7 +19,7 @@ const MAX_LENGTH = 500;
 const MAX_ATTACHMENTS = 10;
 const MAX_ATTACHMENT_BYTES = 24 * 1024 * 1024;
 const DISCORD_FORUM = 'https://discord.gg/qRGPbRXTQx';
-type Status = 'sent' | 'unconfirmed' | 'rateLimited' | 'failed';
+type Status = 'sent' | 'queued' | 'unconfirmed' | 'rateLimited' | 'failed';
 type Attachment = { id: number; file: File };
 
 function AttachmentRow({ file, clearLabel, disabled, onRemove }: {
@@ -135,11 +135,11 @@ export default function FeedbackModal({ open, onClose }: { open: boolean; onClos
                 for (const { file } of images) form.append('file', file);
                 requestBody = form;
             }
-            await submitFeedback(requestBody);
+            const receipt = await submitFeedback(requestBody);
             attempt.current = null;
             setValue('');
             setImages([]);
-            setStatus('sent');
+            setStatus(receipt.queued ? 'queued' : 'sent');
         } catch (error) {
             if (images.length && error instanceof UGCClientError
                 && ['unsupportedType', 'fileTooLarge', 'rateLimited', 'FEEDBACK_ATTACHMENT_COUNT', 'FEEDBACK_ATTACHMENT_TOTAL'].includes(error.code)) {

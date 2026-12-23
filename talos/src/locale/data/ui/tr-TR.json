@@ -118,7 +118,8 @@
   "feedback": {
     "title": "Öneriler",
     "body": "Önerinizi yazın",
-    "disclosure": "Öneriniz OEM’in <a href=\"{link}\">Discord forumunda</a> yayımlanacak.<br><br>Oturum açtıysanız gönderide OEM kimliğiniz ve takma adınız da görünecek.",
+    "disclosure": "Öneriniz OEM’in <a href=\"{link}\">Discord forumunda</a> yayımlanacak.<br><br>Oturum açtıysanız gönderide OEM kimliğiniz ve takma adınız da görünecek. Yeniden denemek için özel bir kopyayı en fazla 30 gün saklar ve teslimden sonraki 24 saat içinde sileriz.",
+    "queued": "Kaydedildi. Discord’a gönderim otomatik olarak yeniden denenecek. Tekrar göndermeyin.",
     "attachImage": "Görsel ekle",
     "attachmentCount": "En fazla 10 görsel ekleyebilirsiniz.",
     "attachmentTotal": "Görsellerin toplam boyutu 24 MiB’ı aşmamalıdır.",

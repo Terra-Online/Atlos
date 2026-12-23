@@ -119,7 +119,8 @@
   "feedback": {
     "title": "提議",
     "body": "撰寫提議正文",
-    "disclosure": "閣下之提議將發佈於 OEM 的 <a href=\"{link}\"> Discord 論壇</a>。<br><br>若已登入，帖子亦會顯示閣下的 OEM ID 及暱稱。",
+    "disclosure": "閣下之提議將發佈於 OEM 的 <a href=\"{link}\"> Discord 論壇</a>。<br><br>若已登入，帖子亦會顯示閣下的 OEM ID 及暱稱。 為方便重送，提交內容會私密暫存最多 30 天，送達後 24 小時內清除暫存副本。",
+    "queued": "已儲存，系統將自動重試傳送至 Discord。請勿重複提交。",
     "attachImage": "另附圖片附件",
     "attachmentCount": "最多可新增 10 張圖片。",
     "attachmentTotal": "圖片總大小不得超過 24 MiB。",
