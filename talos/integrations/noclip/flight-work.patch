@@ -1,0 +1,262 @@
+diff --git a/apps/noclip/viewer/src/render/instances/instance-renderer.ts b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+index 51885101..4b5ded7e 100644
+--- a/apps/noclip/viewer/src/render/instances/instance-renderer.ts
++++ b/apps/noclip/viewer/src/render/instances/instance-renderer.ts
+@@ -452,12 +452,11 @@ export class InstanceRenderer {
+ 			}
+ 			const span = (spans[s] ??= { first: 0, count: 0, layerCounts: [] });
+ 			span.first = at;
++			const layers = gpu.layerRows;
+ 			let room = gpu.rows;
+-			for (const rows of gpu.layerRows) {
+-				room += rows;
+-			}
++			for (let i = 0; i < layers.length; i++) room += layers[i];
+ 			span.count = Math.min(room, LIST_CAPACITY - at);
+-			span.layerCounts.length = 0;
++			if (span.layerCounts.length) span.layerCounts.length = 0;
+ 			at += span.count;
+ 		}
+ 		return spans;
+diff --git a/apps/noclip/viewer/src/streaming/mesh-selection.ts b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+index c05600b9..299baca0 100644
+--- a/apps/noclip/viewer/src/streaming/mesh-selection.ts
++++ b/apps/noclip/viewer/src/streaming/mesh-selection.ts
+@@ -245,16 +245,18 @@ const casterLayerBits = (slot: ChainSlot, first: number, maxSquared: number): nu
+ 	if (first >= SHADOW_LAYERS) {
+ 		return 0;
+ 	}
+-	let bits = slot.casterBits & (~0 << first);
++	const bits = slot.casterBits & (~0 << first);
+ 	if (bits === 0) {
+ 		return 0;
+ 	}
+-	for (let layer = first; layer < SHADOW_LAYERS; layer++) {
+-		if (maxSquared <= SHADOW_LAYER_MIN_SQUARED[layer]) {
+-			bits &= ~(1 << layer);
+-		}
+-	}
+-	return bits;
++	// Most segments are large enough for every layer. Check the
++	// most restrictive cut first, then form the mask for smaller rows.
++	if (maxSquared > SHADOW_LAYER_MIN_SQUARED[2]) return bits;
++	return bits & (
++		(maxSquared > SHADOW_LAYER_MIN_SQUARED[0] ? 1 : 0) |
++		(maxSquared > SHADOW_LAYER_MIN_SQUARED[1] ? 2 : 0) |
++		(maxSquared > SHADOW_LAYER_MIN_SQUARED[3] ? 8 : 0)
++	);
+ };
+ 
+ /** what a resident block's selection reuses from frame to frame */
+@@ -270,6 +272,8 @@ interface SelectedBlock {
+ 	slots: ChainSlot[][];
+ 	/** the view options {@link slots} were filtered for, from {@link slotFilterKey}; -1 before the first */
+ 	filter: number;
++	/** Smallest squared screen size accepted by any shown GPU band. */
++	minimum: Float64Array;
+ 	/** per chain run: 1 when its instances draw their box while no LOD is resident */
+ 	boxes: Uint8Array;
+ 	/** per chain run: its chain's distance origin, for `CameraDistance` chains */
+@@ -347,6 +351,9 @@ export class MeshSelector {
+ 	#firstDraw = new WeakMap<MeshBucket, number>();
+ 	#particles: ParticleField;
+ 	#buckets: MeshBuckets;
++	readonly #filteredSlots = Array.from({ length: 4 }, () =>
++		new WeakMap<ChainSlot[], { slots: ChainSlot[]; gpu: boolean; casts: boolean; minimum: number }>(),
++	);
+ 	readonly #motionSlots = new WeakMap<ChainSlot[], ChainSlot[]>();
+ 	#frame = 0;
+ 	/** per geometry: the frame {@link #geometryReady} last looked it up */
+@@ -599,25 +606,35 @@ export class MeshSelector {
+ 			const oz = (this.#oz = instances.origin[2] - eye[2]);
+ 			const block = this.#blockOf(instances);
+ 			if (block.filter !== filter) {
+-				block.slots = block.allSlots.map((slots, r) => {
+-					// Never change a grass cluster's cutoff or the distance bands of effects.
+-					if (view.motionLods && foliageClusters === null && block.origins[r] === null) {
++				// Several blocks can refer to the same chain. Filter its immutable
++				// slots once, including when a flight switches to its motion bands.
++				const visible = this.#filteredSlots[slotFilterKey(view)];
++				let anyRunCasts = false;
++				for (let r = 0; r < block.allSlots.length; r++) {
++					const ordinary = block.origins[r] === null;
++					let slots = block.allSlots[r];
++					if (view.motionLods && foliageClusters === null && ordinary) {
+ 						slots = this.#motionSlots.getOrInsertComputed(slots, motionBands);
+ 					}
+-					return slots.filter((slot) => !slotHidden(slot, view));
+-				});
+-				// effect distance bands, particles and the queues drawn in order stay on the CPU
+-				block.gpuRuns = Uint8Array.from(block.slots, (slots, r) =>
+-					slots.length > 0 && block.origins[r] === null && slots.every((slot) => slot.gpuCullable) ? 1 : 0,
+-				);
+-				let anyRunCasts = false;
+-				block.runCasts = Uint8Array.from(block.slots, (slots) => {
+-					const casts = slots.some((slot) => slot.castsShadows);
+-					if (casts) {
+-						anyRunCasts = true;
++					let shown = visible.get(slots);
++					if (!shown) {
++						const selected = slots.some((slot) => slotHidden(slot, view))
++							? slots.filter((slot) => !slotHidden(slot, view))
++							: slots;
++						shown = {
++							slots: selected,
++							minimum: selected.reduce((n, slot) => Math.min(n, slot.minSquared), Infinity),
++							gpu: selected.length > 0 && selected.every((slot) => slot.gpuCullable),
++							casts: selected.some((slot) => slot.castsShadows),
++						};
++						visible.set(slots, shown);
+ 					}
+-					return casts ? 1 : 0;
+-				});
++					block.slots[r] = shown.slots;
++					block.minimum[r] = shown.minimum;
++					block.gpuRuns[r] = ordinary && shown.gpu ? 1 : 0;
++					block.runCasts[r] = shown.casts ? 1 : 0;
++					anyRunCasts ||= shown.casts;
++				}
+ 				block.anyRunCasts = anyRunCasts;
+ 				block.filter = filter;
+ 			}
+@@ -909,7 +926,8 @@ export class MeshSelector {
+ 			groups,
+ 			mirrored,
+ 			allSlots,
+-			slots: allSlots,
++			slots: allSlots.slice(),
++			minimum: new Float64Array(runCount),
+ 			filter: -1,
+ 			boxes,
+ 			origins,
+@@ -1210,7 +1228,7 @@ export class MeshSelector {
+ 				continue;
+ 			}
+ 			const run = segments[at + SegmentFloat.run];
+-			if (groupCastOnly && runCasts[run] === 0) {
++			if (blockSlots[run].length === 0 || (groupCastOnly && runCasts[run] === 0)) {
+ 				continue;
+ 			}
+ 			if (gpuRuns[run] === 0) {
+@@ -1221,6 +1239,13 @@ export class MeshSelector {
+ 			const sx = ox + segments[at + SegmentFloat.center];
+ 			const sy = oy + segments[at + SegmentFloat.center + 1];
+ 			const sz = oz + segments[at + SegmentFloat.center + 2];
++			// Use an upper bound for the whole segment before testing each
++			// caster volume. The exact per-row LOD tests still run on the GPU.
++			const centre = Math.sqrt(sx * sx + sy * sy + sz * sz);
++			const centersRadius = segments[at + SegmentFloat.centersRadius];
++			const nearest = centre - centersRadius > 0.1 ? centre - centersRadius : 0.1;
++			const upper = (segments[at + SegmentFloat.maxSize] * metricScale) / nearest;
++			if (upper * upper * BAND_SLACK <= block.minimum[run]) continue;
+ 			const segRadius = segments[at + SegmentFloat.radius];
+ 			// A group entirely off screen can touch a light with just one
+ 			// segment. Match the GPU caster test before fetching its siblings.
+@@ -1243,14 +1268,11 @@ export class MeshSelector {
+ 					!sphereTouchesSpheres(lightCasters, sx, sy, sz, segRadius)))) {
+ 				continue;
+ 			}
+-			const centre = Math.sqrt(sx * sx + sy * sy + sz * sz);
+-			const centersRadius = segments[at + SegmentFloat.centersRadius];
+-			const nearest = centre - centersRadius > 0.1 ? centre - centersRadius : 0.1;
+ 			const far = centre + centersRadius > 0.1 ? centre + centersRadius : 0.1;
+ 			const largest =
+ 				centersRadius > centre * LOOSE_SEGMENT
+ 					? this.#largestRelative(instances, first, end)
+-					: (segments[at + SegmentFloat.maxSize] * metricScale) / nearest;
++					: upper;
+ 			const smallest = (segments[at + SegmentFloat.minSize] * metricScale) / far;
+ 			const high = largest * largest * BAND_SLACK;
+ 			if (castOnly && high <= minShadowLayerSquared(segmentLayer)) {
+@@ -1429,10 +1451,11 @@ export class MeshSelector {
+ 			const x = this.#ox + f32[at + 12];
+ 			const y = this.#oy + f32[at + 13];
+ 			const z = this.#oz + f32[at + 14];
+-			const distance = Math.max(Math.sqrt(x * x + y * y + z * z), 0.1);
+-			largest = Math.max(largest, cull[i * CULL_FLOATS + 1] / distance);
++			const size = cull[i * CULL_FLOATS + 1];
++			const distanceSquared = Math.max(x * x + y * y + z * z, 0.01);
++			largest = Math.max(largest, (size * size) / distanceSquared);
+ 		}
+-		return (2 * largest * view.pixelFactor) / view.viewportHeight;
++		return (2 * Math.sqrt(largest) * view.pixelFactor) / view.viewportHeight;
+ 	}
+ 
+ 	/** @returns whether candidate `c` shares its LOD with an earlier one of the first `count` candidates */
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.test.ts b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+index c7e8cec0..8bc07632 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.test.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.test.ts
+@@ -535,3 +535,20 @@ it('keeps a large Wuling texture through one brief readback gap, but cancels aft
+ 		stream.destroy();
+ 	}
+ });
++it('does not starve one large visible mip behind tiny refills on a stationary open', () => {
++	const MiB = 2 ** 20;
++	for (const [importance, expected] of [[1600, 'large'], [8, 'small']] as const) {
++		const { stream, reads, draw } = queuedStream([
++			['surface', BlobKind.TerrainSurface, 10 * MiB],
++			['coverage', BlobKind.Instances, 5 * MiB],
++			['large', BlobKind.Texture, 3 * MiB],
++			['small', BlobKind.Texture, MiB],
++		]);
++		try {
++			draw(100, 90, importance, 1);
++			assert.deepEqual(reads, ['surface', 'coverage', expected]);
++		} finally {
++			stream.destroy();
++		}
++	}
++});
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index 7a7a74b7..9004a4a6 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -1044,13 +1044,18 @@ export class StreamManager {
+ 			}
+ 			const shard = this.#shardRange(read.members[0]);
+ 			const bytes = read.end - read.start;
+-			// A large foreground mesh can be next in priority for seconds
+-			// while smaller reads keep refilling the window. Admit one such
+-			// mesh across the boundary, then the window check stops the loop.
++			// Tiny refills can starve a prominent texture even after every
++			// smaller mip is visible. During stationary refinement let one
++			// high-priority read straddle the window, within the burst budget.
++			// The next iteration stops until the window has drained.
+ 			if (reading && reading + bytes > windowBytes) {
+ 				const first = this.#item(read.members[0]);
+-				if (this.visibility.cruising || first.kind !== BlobKind.Geometry ||
+-					first.priority < 512 || bytes > REQUEST_BYTES) continue;
++				if (this.visibility.cruising) continue;
++				const foreground = first.kind === BlobKind.Geometry && first.priority >= 512 && bytes <= REQUEST_BYTES;
++				const detail = this.#rangeWindow && this.#openingRequests && !this.visibility.pending && !this.#refocusing &&
++					first.kind === BlobKind.Texture && first.priority >= 1024 && bytes > REQUEST_BYTES / 2 &&
++					bytes <= windowBytes / 2 && reading + bytes <= this.#rangeWindow.burst;
++				if (!foreground && !detail) continue;
+ 			}
+ 			let request = open.get(shard.archive);
+ 			if (
+@@ -1357,9 +1362,21 @@ export class StreamManager {
+ 		if (uploads.length === 0) {
+ 			return;
+ 		}
+-		uploads.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.priority - a.priority);
++		// Preserve coverage order all the way to the GPU when fine
++		// textures and the next terrain or instance packet finish together.
++		const opening = this.#rangeWindow && (this.#openingRequests || this.#refocusing);
++		uploads.sort((a, b) => Number(b.pinned) - Number(a.pinned) ||
++			(opening ? openingPriority(b) - openingPriority(a) : b.priority - a.priority));
+ 		const deferred = this.#deferred;
+-		const deadline = performance.now() + UPLOAD_MS;
++		// On a fast turn, selection may have already used most of the
++		// CPU time available before draw preparation. Share that part of
++		// the frame with uploads. Keep at least one upload moving and
++		// leave the network and the decode workers running independently.
++		const now = performance.now();
++		const allowance = this.#rangeWindow && this.visibility.cruising
++			? Math.max(0.5, Math.min(UPLOAD_MS, 10 - (now - this.#lastSelection)))
++			: UPLOAD_MS;
++		const deadline = now + allowance;
+ 		let uploaded = 0;
+ 		let next = 0;
+ 		for (; next < uploads.length && uploaded < this.options.uploadBytesPerFrame; next++) {

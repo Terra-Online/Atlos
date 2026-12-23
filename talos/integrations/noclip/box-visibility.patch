@@ -1,0 +1,162 @@
+diff --git a/apps/noclip/viewer/src/content/instance-rows.test.ts b/apps/noclip/viewer/src/content/instance-rows.test.ts
+index 16ac1995..ad23ea1b 100644
+--- a/apps/noclip/viewer/src/content/instance-rows.test.ts
++++ b/apps/noclip/viewer/src/content/instance-rows.test.ts
+@@ -13,6 +13,7 @@ import {
+ 	rideRows,
+ 	ROW_LOD_SIZE_MASK,
+ 	ROW_LOD_SIZE_SHIFT,
++	ROW_SPIN_BIT,
+ 	ROW_WORDS,
+ 	RowBillboard,
+ 	RowKind,
+@@ -85,6 +86,8 @@ it('turns spinning rows about their pivot as Unity turns, from their stored tran
+ 	// Quaternion.Euler(0, 0, 90) * Vector3.right is Vector3.up
+ 	assert.deepEqual([...built.spins!.runs], [1, 2]);
+ 	turnRows(f32, built.spins!, 1);
++	assert.equal(built.rows[RowWord.info] & ROW_SPIN_BIT, 0);
++	assert.equal(built.rows[ROW_WORDS + RowWord.info] & ROW_SPIN_BIT, ROW_SPIN_BIT);
+ 	assert.deepEqual(row(), [0, -1, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0]);
+ 	// half extents stay, and turning again starts from the stored transform
+ 	assert.deepEqual(Array.from(f32.subarray(ROW_WORDS + 16, ROW_WORDS + 19)), [0.5, 0.5, 0.5]);
+diff --git a/apps/noclip/viewer/src/content/instance-rows.ts b/apps/noclip/viewer/src/content/instance-rows.ts
+index 085d6bb3..abc935fe 100644
+--- a/apps/noclip/viewer/src/content/instance-rows.ts
++++ b/apps/noclip/viewer/src/content/instance-rows.ts
+@@ -31,8 +31,8 @@ export const RowWord = {
+ 	extent: 16,
+ 	/**
+ 	 * its {@link RowKind} in bits 0–2, {@link ROW_CLOTH_BIT} in bit 3, an optional f16 LODGroup half-size in
+-	 * bits 4–19 ({@link ROW_LOD_SIZE_SHIFT}, 0 = use `max(extent)`), and its {@link RowBillboard} in bits
+-	 * 30–31
++	 * bits 4–19 ({@link ROW_LOD_SIZE_SHIFT}, 0 = use `max(extent)`), {@link ROW_SPIN_BIT} in bit 20,
++	 * and its {@link RowBillboard} in bits 30–31
+ 	 */
+ 	info: 19,
+ 	/** the texture sheet tile its mesh's UVs are remapped into ({@link rowSheet}) */
+@@ -140,6 +140,9 @@ export const ROW_LOD_SIZE_SHIFT = 4;
+ /** 16-bit mask of the f16 LODGroup half-size override in {@link RowWord.info} after shifting */
+ export const ROW_LOD_SIZE_MASK = 0xffff;
+ 
++/** turnRows rotates the centre but leaves the authored half extents unchanged. */
++export const ROW_SPIN_BIT = 1 << 20;
++
+ /** largest finite IEEE 754 binary16 value */
+ const F16_MAX = 65_504;
+ 
+@@ -421,6 +424,7 @@ export const buildInstanceRows = (block: InstanceBlock, kinds: RowKinds): Instan
+ 		const base = new Float32Array(spinRows.length * SPIN_BASE_FLOATS);
+ 		for (let s = 0; s < spinRows.length; s++) {
+ 			const at = spinRows[s] * ROW_WORDS;
++			rows[at + RowWord.info] |= ROW_SPIN_BIT;
+ 			base.set(f32.subarray(at, at + SPIN_BASE_FLOATS), s * SPIN_BASE_FLOATS);
+ 		}
+ 		spins = {
+diff --git a/apps/noclip/viewer/src/render/meshes/instance-cull-shader.ts b/apps/noclip/viewer/src/render/meshes/instance-cull-shader.ts
+index a2bbf1d4..255f14e9 100644
+--- a/apps/noclip/viewer/src/render/meshes/instance-cull-shader.ts
++++ b/apps/noclip/viewer/src/render/meshes/instance-cull-shader.ts
+@@ -8,7 +8,7 @@
+ 
+ import tgpu, { d, std } from 'typegpu';
+ 
+-import { BLOCK_SLOT_BITS, ROW_LOD_SIZE_MASK, ROW_LOD_SIZE_SHIFT } from '../../content/instance-rows.ts';
++import { BLOCK_SLOT_BITS, ROW_CLOTH_BIT, ROW_LOD_SIZE_MASK, ROW_LOD_SIZE_SHIFT, ROW_SPIN_BIT } from '../../content/instance-rows.ts';
+ import { SHADOW_LAYER_MIN_SQUARED, SHADOW_LAYERS } from '../../scene/shadow-volumes.ts';
+ import { InstanceRow } from '../core/frame-core.ts';
+ 
+@@ -115,14 +115,16 @@ const shadowLayerMask = tgpu.fn(
+ });
+ 
+ const inPlanes = tgpu.fn(
+-	[d.vec3f, d.f32],
++	[d.vec3f, d.f32, d.vec3f],
+ 	d.bool,
+-)((p, radius) => {
++)((p, radius, halfSize) => {
+ 	'use gpu';
+ 	const view = instanceCullLayout.$.view;
+ 	for (let i = d.u32(0); i < view.planeCount; i++) {
+ 		const plane = view.planes[i];
+-		if (std.dot(plane.xyz, p) + plane.w < -radius) {
++		// CPU list capacity is bounded by the enclosing sphere.
++		const support = std.min(radius, std.dot(std.abs(plane.xyz), halfSize));
++		if (std.dot(plane.xyz, p) + plane.w < -support) {
+ 			return false;
+ 		}
+ 	}
+@@ -162,32 +164,31 @@ const inLightCasters = tgpu.fn(
+ });
+ 
+ const isOccluded = tgpu.fn(
+-	[d.vec3f, d.f32],
++	[d.vec3f, d.f32, d.vec3f],
+ 	d.bool,
+-)((p, radius) => {
++)((p, radius, halfSize) => {
+ 	'use gpu';
+ 	const view = instanceCullLayout.$.view;
+ 	const centre = std.add(p, view.eyeDelta);
+-	// The tangent slopes of a sphere in view space solve (z*s - x)^2 = r^2*(1 + s^2).
+-	// Project that interval per axis. This stays conservative for rotating objects, while
+-	// avoiding eight corner transforms and the looser bounds of a circumscribed cube.
++	// The row carries a world-space AABB. Bound its projected displacement
++	// from the centre directly: (X+dX)/(W+dW) - X/W = (dX - X/W*dW)/(W+dW).
++	// Using the nearest possible W bounds every corner, including oblique views.
+ 	const clip = std.mul(view.previous, d.vec4f(centre, 1));
+-	const nearZ = clip.w - radius;
++	const a = view.previous.columns[0];
++	const b = view.previous.columns[1];
++	const c = view.previous.columns[2];
++	const zExtent = std.dot(std.abs(d.vec3f(a.w, b.w, c.w)), halfSize);
++	const nearZ = clip.w - std.min(radius, zExtent);
+ 	if (nearZ < view.near) {
+ 		return false;
+ 	}
+-	const a = view.previous.columns[0].xy;
+-	const b = view.previous.columns[1].xy;
+-	const c = view.previous.columns[2].xy;
+-	const scaleSquared = std.add(std.add(std.mul(a, a), std.mul(b, b)), std.mul(c, c));
+-	const denominator = nearZ * (clip.w + radius);
+-	const extent = std.mul(
+-		radius,
+-		std.sqrt(std.add(std.mul(clip.xy, clip.xy), std.mul(scaleSquared, denominator))),
+-	);
+-	const centreScaled = std.mul(clip.xy, clip.w);
+-	const low = std.div(std.sub(centreScaled, extent), denominator);
+-	const high = std.div(std.add(centreScaled, extent), denominator);
++	const ndc = std.div(clip.xy, clip.w);
++	const x = std.mul(std.abs(std.sub(a.xy, std.mul(a.w, ndc))), halfSize.x);
++	const y = std.mul(std.abs(std.sub(b.xy, std.mul(b.w, ndc))), halfSize.y);
++	const z = std.mul(std.abs(std.sub(c.xy, std.mul(c.w, ndc))), halfSize.z);
++	const projected = std.div(std.add(std.add(x, y), z), nearZ);
++	const low = std.sub(ndc, projected);
++	const high = std.add(ndc, projected);
+ 	const nearest = clip.z / nearZ;
+ 	if (std.any(std.lt(low, d.vec2f(-1))) || std.any(std.gt(high, d.vec2f(1)))) {
+ 		return false;
+@@ -238,7 +239,14 @@ const testRow = tgpu.fn(
+ 	if (pixels < view.minPixels) {
+ 		return Tested({ drawn: false, inView: false, occluded: false, squared: 0, mirrored: 0, layerMask: 0 });
+ 	}
+-	const inView = (flags & ItemFlags.Inside) !== 0 || inPlanes(p, radius);
++	// Leave a margin on thin bounds for animation and quantisation. LOD,
++	// shadow layers and pixel coverage still use the enclosing sphere.
++	const padded = std.add(extent, d.vec3f(std.min(radius, 0.2 + 0.02 * radius)));
++	// A moving cloth vertex, spin, or camera-facing billboard can leave
++	// the original world-axis box. Keep its full radius in every direction.
++	const dynamic = (row.info & d.u32(ROW_CLOTH_BIT | ROW_SPIN_BIT)) !== 0 || (row.info >>> d.u32(30)) !== 0;
++	const bounds = std.select(padded, d.vec3f(radius), dynamic);
++	const inView = (flags & ItemFlags.Inside) !== 0 || inPlanes(p, radius, bounds);
+ 	if (!inView) {
+ 		const sunCaster = view.casterPlaneCount !== 0 && inCasterPlanes(p, radius);
+ 		if (!sunCaster && !inLightCasters(p, radius)) {
+@@ -255,7 +263,7 @@ const testRow = tgpu.fn(
+ 	const relative = (2 * size * view.pixelFactor) / (dist * view.viewportHeight);
+ 	const basis = d.mat3x3f(row.t0.xyz, row.t1.xyz, row.t2.xyz);
+ 	const mirrored = std.select(d.u32(0), d.u32(1), std.determinant(basis) < 0);
+-	const occludedFlag = inView && view.occlusion !== 0 && (flags & 0x00ff0000) === 0 && isOccluded(p, radius);
++	const occludedFlag = inView && view.occlusion !== 0 && (flags & 0x00ff0000) === 0 && isOccluded(p, radius, bounds);
+ 	return Tested({
+ 		drawn: true,
+ 		inView,
