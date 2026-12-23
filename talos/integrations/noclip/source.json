@@ -107,7 +107,9 @@
     "flight-work.patch",
     "motion-frame.patch",
     "opening-surfaces.patch",
-    "cabin-sky.patch"
+    "cabin-sky.patch",
+    "flight-bands.patch",
+    "draw-packing.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2
