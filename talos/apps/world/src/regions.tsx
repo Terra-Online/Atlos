@@ -28,7 +28,12 @@ export function Regions({
     return (
         <UIOverlayLayer mobile={isMobile} sidebarOpen={false}>
             <div className={overlayStyles.overlayContent}>
-                <SwitchArea style={{ top: 'max(26%, calc(var(--world-minimap-height, 0px) + 16px))' }}>
+                <SwitchArea
+                    style={{
+                        top: 'max(26%, calc(var(--world-minimap-height, 0px) + 16px))',
+                        transition: 'top var(--world-minimap-motion)',
+                    }}
+                >
                     <div ref={fonts} className='world-regions'>
                         <RegionMenu
                             currentRegionKey={region}

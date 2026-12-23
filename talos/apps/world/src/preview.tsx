@@ -82,7 +82,7 @@ export const Preview = ({
     const [bar, setBar] = useState<HTMLElement | null>(null);
     const { uiVisible, toggleUI, showUI } = useUIVisibility();
     const visible = !showCamera || uiVisible;
-    const { element: mapRoot, shown, enabled, change, setReveal, setRoute, update } =
+    const { element: mapRoot, present, phase, enabled, change, setReveal, setRoute, update } =
         useMinimap('point' in scenes.initial, visible);
     const navigate = useRef<(request: SceneRequest) => void>(() => {});
     const [area, setArea] = useState<{
@@ -724,7 +724,14 @@ export const Preview = ({
                     />
                 </Suspense>
             )}
-            {shown && <div ref={mapRoot} className='oem-minimap' aria-hidden='true' />}
+            {present && (
+                <div
+                    ref={mapRoot}
+                    className='oem-minimap'
+                    data-state={phase}
+                    aria-hidden='true'
+                />
+            )}
             {status && <output className='panel oem-status'>{status}</output>}
             {failure && (
                 <Failure scene reason={failure.reason} graphics={graphics}

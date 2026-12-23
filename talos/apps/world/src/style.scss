@@ -1,4 +1,32 @@
 @use '@/styles/mapSurface.scss' as surface;
+@use '@/styles/palette.scss' as *;
+@use '@/styles/curves.scss' as *;
+
+:root,
+:root[data-theme='light'],
+:root[data-theme='dark'] {
+    --world-minimap-motion: 240ms #{$standard-curve};
+    // A smooth opacity ramp at both ends avoids a hard line where the
+    // feather meets the opaque map. Percentages follow the touch layout.
+    --world-minimap-ramp:
+        transparent,
+        #{rgba($black-0, 0.04)} 1.5%,
+        #{rgba($black-0, 0.16)} 3%,
+        #{rgba($black-0, 0.5)} 6%,
+        #{rgba($black-0, 0.84)} 9%,
+        #{rgba($black-0, 0.96)} 10.5%,
+        #{$black-0} 12% 88%,
+        #{rgba($black-0, 0.96)} 89.5%,
+        #{rgba($black-0, 0.84)} 91%,
+        #{rgba($black-0, 0.5)} 94%,
+        #{rgba($black-0, 0.16)} 97%,
+        #{rgba($black-0, 0.04)} 98.5%,
+        transparent;
+
+    @media (prefers-reduced-motion: reduce) {
+        --world-minimap-motion: 0ms;
+    }
+}
 
 * {
     -webkit-user-select: none;
@@ -42,23 +70,17 @@ body,
 .oem-minimap.leaflet-container {
     @include surface.map-surface;
     overflow: hidden;
-    // Mask the composite, including target artwork, so an edge-centered icon
-    // fades with the map rather than jumping inward to remain fully visible.
+    opacity: 0;
+    transition: opacity var(--world-minimap-motion);
+
+    // Do not finish the reveal on an empty Leaflet surface on slow links.
+    &[data-state='open']:has(.leaflet-tile-loaded) {
+        opacity: 1;
+    }
+
     mask-image:
-        linear-gradient(
-            to right,
-            transparent,
-            #000 14px,
-            #000 calc(100% - 14px),
-            transparent
-        ),
-        linear-gradient(
-            to bottom,
-            transparent,
-            #000 14px,
-            #000 calc(100% - 14px),
-            transparent
-        );
+        linear-gradient(to right, var(--world-minimap-ramp)),
+        linear-gradient(to bottom, var(--world-minimap-ramp));
     mask-composite: intersect;
     mask-repeat: no-repeat;
     .leaflet-control-container {

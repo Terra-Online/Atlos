@@ -11,7 +11,9 @@ Atlos owns the entry, short routes, opener bridge, point conditions, target mark
 controls. The minimap and shared `UIOverlayLayer`/`RegionMenu` run directly in the World document;
 there are no auxiliary iframes. Main-site region selection is never changed by the World camera.
 The same map resource helpers, coordinate transforms, floor handling, background texture and font
-preparation are reused. The public viewer shows the camera bar and, on fine pointers, the minimap.
+preparation are reused. The minimap defaults to visible on fine pointers. The setting below the
+graphics preset persists separately from the camera. Each accepted point jump temporarily
+reveals the map, including in a reused tab. Selecting an area restores the saved preference.
 On touch devices, a press in the left movement area anchors the analog stick. Its direction
 indicator follows movement beyond the dead zone. The three shapes use the proportions of the
 common JoystickPanel sprites and ship as CSS and SVG without a remote image dependency.

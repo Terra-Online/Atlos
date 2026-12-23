@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePresence } from '@/lib/dom/usePresence';
 import { useRetryImport } from '@/lib/dom/useRetryImport';
 import type { createMinimap, Sample } from './minimap';
 
@@ -24,6 +25,10 @@ export function useMinimap(point: boolean, uiVisible: boolean) {
     const enabled = reveal || preference;
     const shown = enabled && uiVisible;
     const minimap = useRetryImport(loadMinimap, shown);
+    const { present, phase } = usePresence({
+        open: shown && minimap !== null,
+        exitDuration: 240,
+    });
     const element = useRef<HTMLDivElement>(null);
     const map = useRef<MapView | null>(null);
     const camera = useRef<(() => Sample | null) | null>(null);
@@ -53,7 +58,7 @@ export function useMinimap(point: boolean, uiVisible: boolean) {
     // The scene, opener and camera are kept alive when only the map changes.
     useEffect(() => {
         const root = element.current;
-        if (!shown || !root || !minimap) return;
+        if (!present || !root || !minimap) return;
         const view = minimap.createMinimap(root);
         map.current = view;
         if (camera.current) view.update(camera.current);
@@ -62,7 +67,7 @@ export function useMinimap(point: boolean, uiVisible: boolean) {
             view.destroy();
             map.current = null;
         };
-    }, [shown, minimap]);
+    }, [present, minimap]);
 
-    return { element, shown, enabled, change, setReveal, setRoute, update };
+    return { element, shown, present, phase, enabled, change, setReveal, setRoute, update };
 }
