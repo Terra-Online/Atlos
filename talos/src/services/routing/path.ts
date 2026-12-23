@@ -19,6 +19,12 @@ export const getPathPointToken = (pathname: string): string | null => {
     return lastSegment && POINT_TOKEN_PATTERN.test(lastSegment) ? lastSegment : null;
 };
 
+/** Published short links have one path component. Pages can append a slash. */
+export const getRootPointToken = (pathname: string): string | null => {
+    const token = getPathPointToken(pathname);
+    return token && (pathname === `/${token}` || pathname === `/${token}/`) ? token : null;
+};
+
 export const stripPathPointToken = (pathname: string): string => {
     const segments = pathname.split('/').filter(Boolean);
     if (!segments.length || !POINT_TOKEN_PATTERN.test(segments[segments.length - 1])) {

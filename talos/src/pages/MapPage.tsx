@@ -220,7 +220,9 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
     const UserGuide = useRetryImport(loadUserGuide, shouldLoadUserGuide)?.default;
     const [userGuideReady, setUserGuideReady] = useState(false);
     const isUserGuideOpen = useIsUserGuideOpen();
-    const hasPendingWelcomeGuide = useHasPendingWelcomeGuide(initialGuideMobile) && initialGuideMobile === isMobile;
+    // Direct diorama links open on a separate origin. Leave its guide progress untouched.
+    const hasPendingWelcomeGuide = useHasPendingWelcomeGuide(initialGuideMobile) &&
+        initialGuideMobile === isMobile && !initialLayerScope?.pointId;
     const locatorAuthOpen = useLocatorStore((state) => state.authOpen);
 
     // Keyboard shortcuts & map multi-select

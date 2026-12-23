@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "Aperçu 3D",
       "title": "Aperçu de la scène",
-      "open": "Voir la position dans la scène 3D"
+      "open": "Voir la position dans la scène 3D",
+      "notice": {
+        "title": "Mode d’emploi",
+        "unknown": "Charger et explorer les scènes peut consommer beaucoup de données.",
+        "cellular": "Vous utilisez les données mobiles. Le chargement et le survol des scènes peuvent consommer beaucoup de données.",
+        "wifi": "Nous vous recommandons vivement d’utiliser le Wi-Fi.",
+        "connected": "L’aperçu 3D télécharge des fichiers volumineux.",
+        "offline": "Vous semblez hors ligne. Vérifiez votre connexion avant de continuer.",
+        "compatibility": "L’aperçu 3D est en développement. Sur certains appareils ou navigateurs, la scène peut ne pas se charger, rester noire ou présenter des défauts d’affichage. Mettez votre navigateur à jour et activez l’accélération matérielle.",
+        "device": "Votre appareil peut chauffer, se décharger plus vite ou ralentir. Réduisez la qualité graphique en haut à droite ou fermez l’aperçu pour revenir à la carte.",
+        "continue": "Continuer",
+        "remember": "Masquer pendant 3 jours"
+      }
     },
     "stat": {
       "world": "Monde",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Suggestions",
     "body": "Rédigez votre suggestion",
-    "disclosure": "Votre suggestion sera publiée sur le <a href=\"{link}\">forum Discord</a> d’OEM.<br><br>Si vous êtes connecté, la publication affichera aussi votre identifiant OEM et votre pseudo.",
+    "disclosure": "Votre suggestion sera publiée sur le <a href=\"{link}\">forum Discord</a> d’OEM.<br><br>Si vous êtes connecté, la publication affichera aussi votre identifiant OEM et votre pseudo. Pour les nouvelles tentatives, nous gardons une copie privée pendant 30 jours maximum et la supprimons dans les 24 h suivant la livraison.",
+    "queued": "Enregistré. L’envoi à Discord sera réessayé automatiquement. Inutile de renvoyer.",
     "attachImage": "Joindre une image",
     "attachmentCount": "Vous pouvez joindre jusqu’à 10 images.",
     "attachmentTotal": "La taille totale des images ne doit pas dépasser 24 Mio.",

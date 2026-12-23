@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "Pratinjau 3D",
       "title": "Pratinjau adegan",
-      "open": "Lihat lokasi dalam adegan 3D"
+      "open": "Lihat lokasi dalam adegan 3D",
+      "notice": {
+        "title": "Panduan penggunaan",
+        "unknown": "Memuat dan menjelajahi area bisa menghabiskan banyak data.",
+        "cellular": "Anda memakai data seluler. Memuat area dan terbang bisa menghabiskan banyak kuota.",
+        "wifi": "Kami sangat menyarankan penggunaan Wi-Fi.",
+        "connected": "Pratinjau 3D mengunduh berkas berukuran besar.",
+        "offline": "Anda tampaknya sedang offline. Periksa koneksi sebelum melanjutkan.",
+        "compatibility": "Pratinjau 3D masih dikembangkan. Di beberapa browser atau perangkat, area mungkin gagal dimuat, layar menjadi hitam, atau tampilan bermasalah. Perbarui browser dan aktifkan akselerasi perangkat keras.",
+        "device": "Perangkat bisa memanas, baterai lebih cepat habis, atau gerakan tersendat. Turunkan kualitas grafis di kanan atas atau tutup pratinjau untuk kembali ke peta.",
+        "continue": "Lanjutkan",
+        "remember": "Jangan tampilkan selama 3 hari"
+      }
     },
     "stat": {
       "world": "Dunia",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Saran",
     "body": "Tulis saran Anda",
-    "disclosure": "Saran Anda akan dipublikasikan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika sudah masuk, postingan juga akan menampilkan ID OEM dan nama panggilan Anda.",
+    "disclosure": "Saran Anda akan dipublikasikan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika sudah masuk, postingan juga akan menampilkan ID OEM dan nama panggilan Anda. Untuk pengiriman ulang, kami menyimpan salinan pribadi hingga 30 hari dan menghapusnya dalam 24 jam setelah terkirim.",
+    "queued": "Tersimpan. Pengiriman ke Discord akan dicoba lagi otomatis. Jangan kirim ulang.",
     "attachImage": "Lampirkan gambar",
     "attachmentCount": "Anda dapat melampirkan hingga 10 gambar.",
     "attachmentTotal": "Ukuran total gambar tidak boleh melebihi 24 MiB.",

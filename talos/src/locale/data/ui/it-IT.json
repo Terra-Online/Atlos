@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "Anteprima 3D",
       "title": "Anteprima della scena",
-      "open": "Visualizza la posizione nella scena 3D"
+      "open": "Visualizza la posizione nella scena 3D",
+      "notice": {
+        "title": "Guida all’uso",
+        "unknown": "Caricare ed esplorare le scene può consumare molti dati.",
+        "cellular": "Stai usando i dati mobili. Caricare le scene e sorvolare la mappa può consumare molti dati.",
+        "wifi": "Consigliamo vivamente di usare il Wi-Fi.",
+        "connected": "L’anteprima 3D scarica file di grandi dimensioni.",
+        "offline": "Sembri offline. Controlla la connessione prima di continuare.",
+        "compatibility": "L’anteprima 3D è ancora in sviluppo. Su alcuni dispositivi o browser la scena potrebbe non caricarsi, restare nera o mostrare errori grafici. Aggiorna il browser e attiva l’accelerazione hardware.",
+        "device": "Il dispositivo potrebbe scaldarsi, consumare più batteria o procedere a scatti. Riduci la qualità grafica in alto a destra o chiudi l’anteprima per tornare alla mappa.",
+        "continue": "Continua",
+        "remember": "Non mostrare per 3 giorni"
+      }
     },
     "stat": {
       "world": "Mondo",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Suggerimenti",
     "body": "Scrivi il tuo suggerimento",
-    "disclosure": "Il tuo suggerimento sarà pubblicato sul <a href=\"{link}\">forum Discord</a> di OEM.<br><br>Se hai effettuato l’accesso, il post mostrerà anche il tuo ID OEM e il tuo nickname.",
+    "disclosure": "Il tuo suggerimento sarà pubblicato sul <a href=\"{link}\">forum Discord</a> di OEM.<br><br>Se hai effettuato l’accesso, il post mostrerà anche il tuo ID OEM e il tuo nickname. Per i nuovi tentativi conserviamo una copia privata per massimo 30 giorni e la eliminiamo entro 24 ore dalla consegna.",
+    "queued": "Salvato. Riproveremo automaticamente a inviare a Discord. Non inviare di nuovo.",
     "attachImage": "Allega un’immagine",
     "attachmentCount": "Puoi allegare fino a 10 immagini.",
     "attachmentTotal": "La dimensione totale delle immagini non può superare i 24 MiB.",

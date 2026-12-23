@@ -58,6 +58,28 @@ it('ignores touch hover and pointer focus and dismisses on activation without lo
     expect(keyboardTooltip.dataset.open).toBe('false');
 });
 
+it('uses the overlay fallback when the browser has no Popover API', () => {
+    const show = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
+    const hide = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidePopover');
+    Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+    Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+    try {
+        render(<PopoverTooltip content="Hint"><button>Action</button></PopoverTooltip>);
+        const button = screen.getByRole('button');
+        pointer(button, 'pointerover');
+        const tooltip = screen.getByRole('tooltip');
+        expect(tooltip.dataset.open).toBe('true');
+        fireEvent.pointerDown(document.body);
+        expect(tooltip.dataset.open).toBe('false');
+        expect(tooltip.isConnected).toBe(false);
+    } finally {
+        if (show) Object.defineProperty(HTMLElement.prototype, 'showPopover', show);
+        else Reflect.deleteProperty(HTMLElement.prototype, 'showPopover');
+        if (hide) Object.defineProperty(HTMLElement.prototype, 'hidePopover', hide);
+        else Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover');
+    }
+});
+
 it.each(['unmount', 'empty content', 'disabled'] as const)('releases overlay ownership after %s even when React has cleared the element ref', async (mode) => {
     const view = render(<PopoverTooltip content="Hint"><button>Action</button></PopoverTooltip>);
     pointer(screen.getByRole('button'), 'pointerover');

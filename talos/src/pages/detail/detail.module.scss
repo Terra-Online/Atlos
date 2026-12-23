@@ -2,6 +2,38 @@
 @use '@/styles/curves.scss' as *;
 @use 'sass:color';
 
+:root, :root[data-theme='light'], :root[data-theme='dark'] {
+    --preview-secondary-opacity: 0.68;
+}
+
+.previewNotice {
+    display: grid;
+    gap: 0.85rem;
+    padding: 0.35rem 0.5rem 0.5rem;
+
+    p {
+        margin: 0;
+        line-height: 1.5;
+    }
+
+    :global(.keyword) {
+        display: inline-block;
+        max-width: 100%;
+        word-break: normal;
+        hyphens: none;
+        text-wrap: balance;
+    }
+
+    > div {
+        display: grid;
+        gap: 0.5rem;
+    }
+
+    .rememberPreview:not(:hover, :focus-visible) {
+        opacity: var(--preview-secondary-opacity);
+    }
+}
+
 :root {
     --map-detail-right: 1rem;
     --map-detail-width: 25.5rem;
@@ -358,7 +390,8 @@
             font-weight: 900;
             line-height: 1;
             color: var(--detail-heading);
-            text-transform: uppercase;
+            text-transform: none;
+            font-variant-caps: normal;
             font-family: "Novecento Bold", "Novecento Cyrillic DemiBold", "Novecento Vietnamese DemiBold", "Fedra Sans Pro", "UD_ShinGo Bold", "Noto Sans Arabic", "Noto Sans Thai", sans-serif;
         }
 

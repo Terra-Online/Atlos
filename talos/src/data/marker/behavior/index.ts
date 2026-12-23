@@ -186,7 +186,7 @@ const decodeBehaviorRecord = (value: unknown): BehaviorOverlay | null => {
     return null;
 };
 
-const modules = import.meta.glob('./data/*.json') as Record<
+const modules = import.meta.glob(['./data/*.json', '!./data/index.json']) as Record<
     string,
     () => Promise<BehaviorModule>
 >;

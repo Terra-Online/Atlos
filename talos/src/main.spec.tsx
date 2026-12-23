@@ -296,6 +296,26 @@ it('keeps the saved planar floor on a plain entry for a region with a saved map 
     expect(useLayerStore.getState()).toMatchObject({ currentLayer: 'L1', satellite: false });
 });
 
+it('keeps a standalone Layers point shareable after resolving its subregion', async () => {
+    const previousUrl = window.location.href;
+    const id = '1234';
+    const token = encodePointIdToken(id);
+    if (!token) throw new Error('Invalid test point');
+    jsdom.reconfigure({ url: `https://layer.opendfieldmap.org/${token}/` });
+    try {
+        startup.state = { pointToken: token };
+        startup.point.mockResolvedValueOnce({ id, subregId: 'VL_5' });
+        await bootstrap();
+        const scope = { regionKey: 'Valley_4', subregionKey: 'VL_5', pointId: id };
+        expect(startup.render.mock.calls[0]?.[0].props.initialLayerScope).toEqual(scope);
+        expect(window.history.state).toMatchObject({ atlosMap: { view: 'layers', scope } });
+        expect(window.location.href).toBe(`https://layer.opendfieldmap.org/${token}`);
+        expect(startup.tiles).not.toHaveBeenCalled();
+    } finally {
+        jsdom.reconfigure({ url: previousUrl });
+    }
+});
+
 it('uses a token link to open its exact Layers region even with a saved overview', async () => {
     localStorage.setItem('atlos-layer-storage', JSON.stringify({
         state: { regionViews: { Wuling: 'layers' }, layerModes: { Wuling: 'dial' } }, version: 0,

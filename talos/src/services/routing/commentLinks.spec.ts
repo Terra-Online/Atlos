@@ -84,6 +84,16 @@ it('reports clipboard success and failure', async () => {
     expect(await copyTextToClipboard('link')).toBe(false);
 });
 
+it('returns false when the browser has no Clipboard API', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Reflect.deleteProperty(navigator, 'clipboard');
+    try {
+        expect(await copyTextToClipboard('link')).toBe(false);
+    } finally {
+        if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+    }
+});
+
 it('routes a valid regional coordinate only when no point target wins', async () => {
     window.history.replaceState({}, '', '/?r=Valley_4&c=1.25%2C2.5&z=2');
     await applyUrlParams();

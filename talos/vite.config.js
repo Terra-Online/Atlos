@@ -80,6 +80,10 @@ const cdnHost = config.web.build.cdn || '';
 const assetsHost = isProd
     ? joinCdnPath(cdnHost, resolvedPrefix)
     : '';
+// Both main sites open World on ORG and check the same published point catalog.
+const worldAssets = isProd && deployChannel === 'prod' && buildTarget !== 'r2'
+    ? JSON.parse(fs.readFileSync('./config/config.r2.json', 'utf-8')).web.build
+    : null;
 const dial = dialConfig({ building: isProd, sourceOnly: process.env.ATLOS_SOURCE_ONLY === '1', assetsHost });
 
 const catalog = isProd && process.env.ATLOS_SOURCE_ONLY !== '1' ? regionCatalog(assetsHost) : undefined;
@@ -248,9 +252,9 @@ export default defineConfig({
                 if (!/\/src\/locale\/data\/ui\/[^/]+\.json$/.test(id)) return null;
                 const data = JSON.parse(code);
                 if (data.detail?.noclip) {
-                    // The diorama action is public. Keep other preview labels in development.
-                    const { title, layers } = data.detail.noclip;
-                    data.detail.noclip = { title, layers };
+                    // Keep the public preview actions and the World launch notice.
+                    const { title, layers, open, notice } = data.detail.noclip;
+                    data.detail.noclip = { title, layers, open, notice };
                 }
                 return { code: JSON.stringify(data), map: null };
             },
@@ -273,7 +277,7 @@ export default defineConfig({
                     isBeta: deployChannel === 'beta',
                     keywords: metaInfo.keywords,
                     cdnOrigin: URL.canParse(cdnHost) ? new URL(cdnHost).origin : '',
-                    preconnectGoogleFonts: !isProd || buildTarget === 'r2',
+                    preconnectGoogleFonts: true,
                 },
             },
         }),
@@ -316,6 +320,13 @@ export default defineConfig({
     base: assetsHost,
     define: {
         __ASSETS_HOST: JSON.stringify(assetsHost),
+        // The shared index is also the one used to build the standalone viewer.
+        ...(isProd && deployChannel === 'prod' && {
+            'import.meta.env.VITE_WORLD_URL': JSON.stringify('https://world.opendfieldmap.org/'),
+            'import.meta.env.VITE_WORLD_CATALOG_URL': JSON.stringify(
+                joinCdnPath(worldAssets ? joinCdnPath(worldAssets.cdn, worldAssets.r2.prefix) : assetsHost, 'world/Shared/v2/index.json'),
+            ),
+        }),
         ...await mapDefines(__dirname, isProd, catalog),
         'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
         'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(catalog?.base ?? '/layer/regions/'),
@@ -404,7 +415,14 @@ export default defineConfig({
         },
     },
     build: {
+        // Keep one modern bundle. Legacy browsers are handled by feature
+        // fallbacks, so no duplicate compatibility bundle is emitted.
+        target: 'es2020',
         reportCompressedSize: false,
+        // The current main entry is about 1.14 MB and the frozen Layers chunk
+        // is about 0.87 MB. Keep the warning close to that measured baseline
+        // without changing the chunk graph or adding requests.
+        chunkSizeWarningLimit: 1200,
         outDir: buildOutDir,
         emptyOutDir: true,
         rollupOptions: {

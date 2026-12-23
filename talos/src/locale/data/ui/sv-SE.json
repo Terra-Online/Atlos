@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "3D-förhandsvisning",
       "title": "Förhandsvisning av scen",
-      "open": "Visa platsen i 3D-scenen"
+      "open": "Visa platsen i 3D-scenen",
+      "notice": {
+        "title": "Anvisningar",
+        "unknown": "Att läsa in och utforska scener kan förbruka mycket data.",
+        "cellular": "Du använder mobildata. Att läsa in scener och flyga runt kan dra mycket data.",
+        "wifi": "Vi rekommenderar starkt att du använder wifi.",
+        "connected": "3D-vyn laddar ner stora scenfiler.",
+        "offline": "Du verkar vara offline. Kontrollera anslutningen innan du fortsätter.",
+        "compatibility": "3D-vyn är under utveckling. På vissa enheter eller i vissa webbläsare kan scener visas fel, förbli svarta eller inte laddas alls. Uppdatera webbläsaren och aktivera maskinvaruacceleration.",
+        "device": "Enheten kan bli varm, batteriet kan ta slut snabbare och bilden kan hacka. Sänk grafikkvaliteten uppe till höger eller stäng vyn för att återgå till kartan.",
+        "continue": "Fortsätt",
+        "remember": "Visa inte på 3 dagar"
+      }
     },
     "stat": {
       "world": "Världen",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Förslag",
     "body": "Skriv ditt förslag",
-    "disclosure": "Ditt förslag publiceras på OEM:s <a href=\"{link}\">Discord-forum</a>.<br><br>Om du är inloggad visas även ditt OEM-ID och ditt smeknamn i inlägget.",
+    "disclosure": "Ditt förslag publiceras på OEM:s <a href=\"{link}\">Discord-forum</a>.<br><br>Om du är inloggad visas även ditt OEM-ID och ditt smeknamn i inlägget. För nya försök sparar vi en privat kopia i högst 30 dagar och tar bort den inom 24 timmar efter leverans.",
+    "queued": "Sparat. Vi försöker automatiskt skicka till Discord igen. Skicka inte på nytt.",
     "attachImage": "Bifoga en bild",
     "attachmentCount": "Du kan bifoga upp till 10 bilder.",
     "attachmentTotal": "Bildernas totala storlek får vara högst 24 MiB.",

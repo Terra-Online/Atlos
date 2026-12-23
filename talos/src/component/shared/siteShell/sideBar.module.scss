@@ -411,6 +411,14 @@ $transition-speed: 0.3s;
         }
     }
 }
+
+// The translucent token is intentionally replaced when backdrop filtering is
+// unavailable so text keeps sufficient contrast on older WebViews.
+@supports not (backdrop-filter: blur(1px)) {
+    .sidebarContainer .sidebar {
+        background-color: var(--sidebar-header);
+    }
+}
 .binderSection {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

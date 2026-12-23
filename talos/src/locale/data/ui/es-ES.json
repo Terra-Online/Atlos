@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "Vista previa en 3D",
       "title": "Vista previa de la escena",
-      "open": "Ver ubicación en la escena 3D"
+      "open": "Ver ubicación en la escena 3D",
+      "notice": {
+        "title": "Guía de uso",
+        "unknown": "Cargar y explorar escenas puede consumir muchos datos.",
+        "cellular": "Estás usando datos móviles. Cargar escenas y volar puede consumir muchos datos.",
+        "wifi": "Te recomendamos encarecidamente usar Wi-Fi.",
+        "connected": "La vista 3D descarga archivos de gran tamaño.",
+        "offline": "Parece que no tienes conexión. Compruébala antes de continuar.",
+        "compatibility": "La vista 3D sigue en desarrollo. En algunos dispositivos o navegadores, la escena podría no cargar, verse en negro o mostrar errores gráficos. Actualiza el navegador y activa la aceleración por hardware.",
+        "device": "El dispositivo puede calentarse, gastar más batería o ir a tirones. Puedes bajar la calidad gráfica arriba a la derecha o cerrar la vista para volver al mapa.",
+        "continue": "Continuar",
+        "remember": "No mostrar durante 3 días"
+      }
     },
     "stat": {
       "world": "Mundo",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Sugerencias",
     "body": "Escribe tu sugerencia",
-    "disclosure": "Tu sugerencia se publicará en el <a href=\"{link}\">foro de Discord</a> de OEM.<br><br>Si has iniciado sesión, la publicación también mostrará tu ID de OEM y tu apodo.",
+    "disclosure": "Tu sugerencia se publicará en el <a href=\"{link}\">foro de Discord</a> de OEM.<br><br>Si has iniciado sesión, la publicación también mostrará tu ID de OEM y tu apodo. Para reintentar el envío, guardamos una copia privada hasta 30 días y la eliminamos en las 24 horas siguientes a la entrega.",
+    "queued": "Guardado. Reintentaremos el envío a Discord automáticamente. No lo envíes de nuevo.",
     "attachImage": "Adjuntar una imagen",
     "attachmentCount": "Puedes adjuntar hasta 10 imágenes.",
     "attachmentTotal": "El tamaño total de las imágenes no debe superar los 24 MiB.",

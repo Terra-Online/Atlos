@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "Xem trước 3D",
       "title": "Xem trước cảnh",
-      "open": "Xem vị trí trong cảnh 3D"
+      "open": "Xem vị trí trong cảnh 3D",
+      "notice": {
+        "title": "Hướng dẫn sử dụng",
+        "unknown": "Tải và khám phá cảnh có thể tốn nhiều dữ liệu.",
+        "cellular": "Bạn đang dùng dữ liệu di động. Tải cảnh và bay quanh bản đồ có thể tốn nhiều dữ liệu.",
+        "wifi": "Chúng tôi đặc biệt khuyến nghị sử dụng Wi-Fi.",
+        "connected": "Chế độ xem trước 3D cần tải các tệp cảnh lớn.",
+        "offline": "Có vẻ bạn đang ngoại tuyến. Hãy kiểm tra kết nối trước khi tiếp tục.",
+        "compatibility": "Tính năng xem trước 3D vẫn đang được phát triển. Một số trình duyệt hoặc thiết bị có thể không tải được cảnh, hiện màn hình đen hoặc hiển thị sai. Hãy cập nhật trình duyệt và bật tăng tốc phần cứng.",
+        "device": "Thiết bị có thể nóng lên, nhanh hết pin hoặc bị giật hình. Bạn có thể giảm chất lượng đồ họa ở góc trên bên phải hoặc đóng bản xem trước để quay lại bản đồ.",
+        "continue": "Tiếp tục",
+        "remember": "Không hiển thị lại trong 3 ngày"
+      }
     },
     "stat": {
       "world": "Thế giới",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Góp ý",
     "body": "Nhập góp ý của bạn",
-    "disclosure": "Góp ý của bạn sẽ được đăng trên <a href=\"{link}\">diễn đàn Discord</a> của OEM.<br><br>Nếu bạn đã đăng nhập, bài đăng cũng sẽ hiển thị ID OEM và biệt danh của bạn.",
+    "disclosure": "Góp ý của bạn sẽ được đăng trên <a href=\"{link}\">diễn đàn Discord</a> của OEM.<br><br>Nếu bạn đã đăng nhập, bài đăng cũng sẽ hiển thị ID OEM và biệt danh của bạn. Để gửi lại, chúng tôi lưu bản sao riêng tư tối đa 30 ngày và xóa trong vòng 24 giờ sau khi gửi thành công.",
+    "queued": "Đã lưu. Hệ thống sẽ tự động thử gửi lại tới Discord. Vui lòng không gửi lại.",
     "attachImage": "Đính kèm ảnh",
     "attachmentCount": "Bạn có thể đính kèm tối đa 10 ảnh.",
     "attachmentTotal": "Tổng dung lượng ảnh không được vượt quá 24 MiB.",

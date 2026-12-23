@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "Podgląd 3D",
       "title": "Podgląd sceny",
-      "open": "Zobacz lokalizację w scenie 3D"
+      "open": "Zobacz lokalizację w scenie 3D",
+      "notice": {
+        "title": "Instrukcja obsługi",
+        "unknown": "Wczytywanie i zwiedzanie scen może zużywać dużo danych.",
+        "cellular": "Korzystasz z danych komórkowych. Wczytywanie scen i lot nad mapą mogą zużywać dużo danych.",
+        "wifi": "Zdecydowanie zalecamy korzystanie z Wi-Fi.",
+        "connected": "Podgląd 3D wymaga pobierania dużych plików.",
+        "offline": "Wygląda na to, że nie masz połączenia z internetem. Sprawdź połączenie.",
+        "compatibility": "Podgląd 3D jest wciąż rozwijany. Na niektórych urządzeniach i w niektórych przeglądarkach scena może się nie wczytać lub wyświetlać się błędnie. Zaktualizuj przeglądarkę i włącz przyspieszenie sprzętowe.",
+        "device": "Urządzenie może się nagrzewać, bateria szybciej rozładowywać, a obraz zacinać. Obniż jakość grafiki w prawym górnym rogu lub zamknij podgląd, aby wrócić do mapy.",
+        "continue": "Dalej",
+        "remember": "Nie pokazuj przez 3 dni"
+      }
     },
     "stat": {
       "world": "Świat",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Sugestie",
     "body": "Napisz swoją sugestię",
-    "disclosure": "Twoja sugestia zostanie opublikowana na <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jeśli jesteś zalogowany, we wpisie pojawią się również Twój identyfikator OEM i Twój pseudonim.",
+    "disclosure": "Twoja sugestia zostanie opublikowana na <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jeśli jesteś zalogowany, we wpisie pojawią się również Twój identyfikator OEM i Twój pseudonim. Do ponownych prób przechowujemy prywatną kopię przez maksymalnie 30 dni i usuwamy ją w ciągu 24 godzin od dostarczenia.",
+    "queued": "Zapisano. Automatycznie ponowimy wysyłkę na Discorda. Nie wysyłaj ponownie.",
     "attachImage": "Dołącz obraz",
     "attachmentCount": "Możesz dołączyć maksymalnie 10 obrazów.",
     "attachmentTotal": "Łączny rozmiar obrazów nie może przekraczać 24 MiB.",

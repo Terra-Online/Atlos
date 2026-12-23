@@ -188,6 +188,18 @@ $mobile-indicator-height: 0.48rem;
     }
 }
 
+@supports not (height: 1dvh) {
+    .subregionSwitchContainer .subregionSwitch {
+        max-height: calc(100vh - var(--region-menu-top, 8px) - 16px);
+    }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+    .subregionSwitchContainer .subregionSwitch {
+        background-color: var(--regswitch-bg);
+    }
+}
+
 .subregItem {
     display: flex;
     align-items: center;

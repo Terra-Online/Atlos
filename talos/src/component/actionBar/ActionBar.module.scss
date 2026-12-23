@@ -113,6 +113,7 @@
 }
 
 .floatingLayer {
+    display: none;
     position: fixed;
     inset: auto;
     align-items: center;
@@ -140,12 +141,14 @@
         overlay .16s $standard-curve allow-discrete,
         display .16s $standard-curve allow-discrete;
 
-    &:not(:popover-open) {
-        display: none;
+    &[data-open='true'] {
+        display: inline-flex;
+        opacity: 1;
+        transform: none;
     }
 
-    &:popover-open,
-    &[data-open='true'] {
+    &:popover-open {
+        display: inline-flex;
         opacity: 1;
         transform: none;
     }

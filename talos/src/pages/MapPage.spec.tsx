@@ -182,6 +182,17 @@ it('owns global Safari gesture prevention and releases it on unmount', () => {
     expect(after.defaultPrevented).toBe(false);
 });
 
+it('leaves a linked diorama visible on a first visit without completing the welcome guide', async () => {
+    render(<MapPage initialLayerScope={{ regionKey: 'Valley_4', subregionKey: 'VL_5', pointId: '1234' }} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); await vi.dynamicImportSettled(); });
+    expect(screen.getByTestId('layers')).toBeTruthy();
+    expect(screen.queryByText('Guide ready')).toBeNull();
+    expect(useUserGuideStore.getState().stepCompleted).toEqual({});
+    act(() => { useUiPrefsStore.getState().setIsUserGuideOpen(true); });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    expect(screen.getByText('Guide ready')).toBeTruthy();
+});
+
 it.each([true, false])('skips mounting UserGuide on startup when welcome is already completed (desktop=%s) until opened', async (desktop) => {
     scene.desktop = desktop;
     scene.mobile = !desktop;

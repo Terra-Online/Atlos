@@ -1,5 +1,6 @@
 import { useLayerStore } from '@/store/layer';
 import useRegion from '@/store/region';
+import { getRootPointToken } from './path';
 import { isLayersHost, readMapScope, readQueryMapView, supportedMapView, type MapScope, type MapView } from './mapView';
 
 const SATELLITE_HOSTS = new Set([
@@ -13,9 +14,9 @@ type EntryLocation = Pick<Location, 'hostname' | 'pathname'> & Partial<Pick<Loca
 export function readMapView(location: EntryLocation, fallback: MapView = 'map'): MapView {
     const view = readQueryMapView(new URLSearchParams(location.search));
     if (view) return view;
-    if (/^\/layer(?:\/|$)/.test(location.pathname) || (location.pathname === '/' && isLayersHost(location.hostname))) {
-        return 'layers';
-    }
+    if (/^\/layer(?:\/|$)/.test(location.pathname)) return 'layers';
+    if (isLayersHost(location.hostname) &&
+        (location.pathname === '/' || getRootPointToken(location.pathname))) return 'layers';
     if (SATELLITE_HOSTS.has(location.hostname.toLowerCase().replace(/\.$/, ''))
         || /^\/satellite(?:\/|$)/.test(location.pathname)) {
         return 'satellite';

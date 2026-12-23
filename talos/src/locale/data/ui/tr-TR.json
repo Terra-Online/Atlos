@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "3D önizleme",
       "title": "Sahne önizlemesi",
-      "open": "Konumu 3D sahnede görüntüle"
+      "open": "Konumu 3D sahnede görüntüle",
+      "notice": {
+        "title": "Kullanım kılavuzu",
+        "unknown": "Sahneleri yüklemek ve keşfetmek yüksek miktarda veri tüketebilir.",
+        "cellular": "Mobil veri kullanıyorsunuz. Sahne yüklemek ve uçmak çok veri tüketebilir.",
+        "wifi": "Wi-Fi kullanmanızı önemle tavsiye ederiz.",
+        "connected": "3B önizleme büyük sahne dosyaları indirir.",
+        "offline": "Çevrimdışı görünüyorsunuz. Devam etmeden önce bağlantınızı kontrol edin.",
+        "compatibility": "3B önizleme hâlâ geliştirme aşamasında. Bazı tarayıcı veya cihazlarda sahne yüklenmeyebilir, ekran siyah kalabilir veya görüntü bozulabilir. Tarayıcınızı güncelleyin ve donanım hızlandırmayı açın.",
+        "device": "Cihazınız ısınabilir, pil daha hızlı tükenebilir veya görüntü takılabilir. Sağ üstten grafik kalitesini düşürebilir ya da önizlemeyi kapatıp haritaya dönebilirsiniz.",
+        "continue": "Devam et",
+        "remember": "3 gün boyunca gösterme"
+      }
     },
     "stat": {
       "world": "Dünya",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Öneriler",
     "body": "Önerinizi yazın",
-    "disclosure": "Öneriniz OEM’in <a href=\"{link}\">Discord forumunda</a> yayımlanacak.<br><br>Oturum açtıysanız gönderide OEM kimliğiniz ve takma adınız da görünecek.",
+    "disclosure": "Öneriniz OEM’in <a href=\"{link}\">Discord forumunda</a> yayımlanacak.<br><br>Oturum açtıysanız gönderide OEM kimliğiniz ve takma adınız da görünecek. Yeniden denemek için özel bir kopyayı en fazla 30 gün saklar ve teslimden sonraki 24 saat içinde sileriz.",
+    "queued": "Kaydedildi. Discord’a gönderim otomatik olarak yeniden denenecek. Tekrar göndermeyin.",
     "attachImage": "Görsel ekle",
     "attachmentCount": "En fazla 10 görsel ekleyebilirsiniz.",
     "attachmentTotal": "Görsellerin toplam boyutu 24 MiB’ı aşmamalıdır.",

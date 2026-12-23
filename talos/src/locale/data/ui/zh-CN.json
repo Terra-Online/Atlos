@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "箱庭预览",
       "title": "场景预览",
-      "open": "在3D场景中查看位置"
+      "open": "3D预览",
+      "notice": {
+        "title": "使用说明",
+        "unknown": "加载和探索场景会消耗较多流量。",
+        "cellular": "当前使用移动数据，加载和探索场景会消耗较多流量。",
+        "wifi": "强烈建议连接 Wi-Fi 使用。",
+        "connected": "3D 预览需要下载较多场景资源。",
+        "offline": "网络似乎已断开，请确认连接后再打开。",
+        "compatibility": "3D 预览仍在开发中。部分浏览器或设备可能无法加载场景，或出现黑屏、画面异常等问题。建议使用最新版浏览器并开启硬件加速。",
+        "device": "实时渲染可能导致设备发热、耗电加快或画面卡顿。可在右上角调低画质，或关闭预览返回地图。",
+        "continue": "继续访问",
+        "remember": "三日内不再提示"
+      }
     },
     "stat": {
       "world": "世界",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "提出建议",
     "body": "撰写建议正文",
-    "disclosure": "建议将发布于 OEM 的 <a href=\"{link}\"> Discord#suggestions</a>。<br><br>若您已登录，帖子也会显示您的 OEM UID 和昵称。",
+    "disclosure": "建议将发布于 OEM 的 <a href=\"{link}\"> Discord#suggestions</a>。<br><br>若您已登录，帖子也会显示您的 OEM UID 和昵称。 为便于补投，提交内容将私密暂存最多 30 天，送达后 24 小时内清理暂存副本。",
+    "queued": "已保存，系统将自动重试投递至 Discord。请勿重复提交。",
     "attachImage": "添加图片附件",
     "attachmentCount": "最多可添加 10 张图片。",
     "attachmentTotal": "图片总大小不能超过 24 MiB。",
@@ -526,8 +539,8 @@
   },
   "heatmap": {
     "title": "社区热力图",
-    "contribute": "将我的游戏内位置计入热力图",
-    "contributionNote": "热力图开始采集后，此设置对账号下所有角色生效。关闭后停止新增贡献。已有计数和去重标记永久保留，公开时只显示汇总数据。",
+    "contribute": "匿名参与社区热力图",
+    "contributionNote": "此设置适用于该账号下的所有角色。公开地图仅显示汇总后的活动数据。",
     "timeRange": "热力图时间范围",
     "current": "当前版本",
     "120d": "120天",

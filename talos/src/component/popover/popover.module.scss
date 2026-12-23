@@ -18,6 +18,7 @@
 }
 
 .popoverTooltip {
+    display: none;
     border-radius: 12px;
     background: var(--tooltip-bg);
     color: var(--tooltip-text);
@@ -35,8 +36,14 @@
     
     position: fixed;
     inset: auto;
+
+    &[data-open='true'] {
+        display: block;
+        opacity: 1;
+    }
     
     &:popover-open {
+        display: block;
         opacity: 1;
         transition: opacity .12s $moderato-curve, 
                     overlay .12s $moderato-curve allow-discrete, 

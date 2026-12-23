@@ -2,18 +2,19 @@ import { useEffect, useState } from 'react';
 import { useTranslateUI } from '@/locale';
 import { hasLayerPreview, layerPreviewUrl, type MapScope } from '@/services/routing/mapView';
 import { findLayerPointLevel } from '../../../apps/layers/src/model/region';
-import styles from './detail.module.scss';
+import NoclipPreview from './NoclipPreview';
 
 export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen }: {
     regionKey: string;
     subregionKey: string;
     pointId: string;
-    onOpen: (scope: MapScope) => void;
+    onOpen?: (scope: MapScope) => void;
 }) {
     const t = useTranslateUI();
     const [available, setAvailable] = useState<string>();
+    const canOpen = Boolean(onOpen) && hasLayerPreview(regionKey);
     useEffect(() => {
-        if (!hasLayerPreview(regionKey)) return;
+        if (!canOpen) return;
         const abort = new AbortController();
         void findLayerPointLevel({ regionKey, subregionKey, pointId }, abort.signal).then((level) => {
             if (!abort.signal.aborted) setAvailable(level ? pointId : undefined);
@@ -21,22 +22,27 @@ export default function LayerPreview({ regionKey, subregionKey, pointId, onOpen 
             if (!abort.signal.aborted) setAvailable(undefined);
         });
         return () => abort.abort();
-    }, [regionKey, subregionKey, pointId]);
+    }, [regionKey, subregionKey, pointId, canOpen]);
 
-    if (!hasLayerPreview(regionKey) || available !== pointId) return null;
     const scope = { regionKey, subregionKey, pointId };
+    const link = onOpen && available === pointId ? layerPreviewUrl(scope, window.location) : null;
+    const external = link && link.origin !== window.location.origin;
     return (
-        <>
-            <div className={styles.detailDivider} data-label={t('detail.noclip.title')} />
-            <div className={styles.detailAction} data-act="layer-preview">
-                <a href={layerPreviewUrl(scope, window.location).href} onClick={(event) => {
-                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault();
-                    onOpen(scope);
-                }}>
+        <NoclipPreview pointId={pointId} regionKey={regionKey}>
+            {onOpen && link && (
+                <a
+                    href={link.href}
+                    target={external ? '_blank' : undefined}
+                    rel={external ? 'noopener' : undefined}
+                    onClick={external ? undefined : (event) => {
+                        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                        event.preventDefault();
+                        onOpen(scope);
+                    }}
+                >
                     {t('detail.noclip.layers')}
                 </a>
-            </div>
-        </>
+            )}
+        </NoclipPreview>
     );
 }

@@ -78,7 +78,7 @@ export function useKeyboardShortcuts(
 
     useHotkeys(hotkeyFor('exportData'), (e) => {
         e.preventDefault();
-        handleExport();
+        void handleExport();
     }, hotkeyOptions);
 
     // ── Import ──

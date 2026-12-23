@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "箱庭預覽",
       "title": "場景預覽",
-      "open": "在3D場景中查看位置"
+      "open": "3D預覽",
+      "notice": {
+        "title": "使用說明",
+        "unknown": "載入及探索場景會消耗較多數據。",
+        "cellular": "目前使用流動數據，載入及探索場景會消耗較多數據。",
+        "wifi": "強烈建議連接 Wi-Fi 使用。",
+        "connected": "3D 預覽需要下載較多場景資源。",
+        "offline": "網絡似乎已中斷，請確認連線後再開啟。",
+        "compatibility": "3D 預覽仍在開發中。部分瀏覽器或裝置可能無法載入場景，或出現黑屏、畫面異常等問題。建議使用最新版本的瀏覽器並開啟硬件加速。",
+        "device": "即時渲染可能導致裝置發熱、耗電加快或畫面卡頓。可在右上角調低畫質，或關閉預覽返回地圖。",
+        "continue": "繼續訪問",
+        "remember": "三日內不再提示"
+      }
     },
     "stat": {
       "world": "世界",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "提議",
     "body": "撰寫提議正文",
-    "disclosure": "閣下之提議將發佈於 OEM 的 <a href=\"{link}\"> Discord 論壇</a>。<br><br>若已登入，帖子亦會顯示閣下的 OEM ID 及暱稱。",
+    "disclosure": "閣下之提議將發佈於 OEM 的 <a href=\"{link}\"> Discord 論壇</a>。<br><br>若已登入，帖子亦會顯示閣下的 OEM ID 及暱稱。 為方便重送，提交內容會私密暫存最多 30 天，送達後 24 小時內清除暫存副本。",
+    "queued": "已儲存，系統將自動重試傳送至 Discord。請勿重複提交。",
     "attachImage": "另附圖片附件",
     "attachmentCount": "最多可新增 10 張圖片。",
     "attachmentTotal": "圖片總大小不得超過 24 MiB。",
@@ -526,8 +539,8 @@
   },
   "heatmap": {
     "title": "社群熱力圖",
-    "contribute": "將我的遊戲內位置計入熱力圖",
-    "contributionNote": "熱力圖開始收集資料後，此設定適用於帳戶下的所有角色。關閉後將停止新增貢獻。已有的計數及去重標記會永久保留，公開時只顯示匯總數據。",
+    "contribute": "匿名參與社群熱力圖",
+    "contributionNote": "此設定適用於此帳戶下的所有角色。公開地圖僅顯示彙整後的活動數據。",
     "timeRange": "熱力圖時間範圍",
     "current": "當前版本",
     "120d": "120 天",

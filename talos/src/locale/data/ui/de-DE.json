@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "3D-Vorschau",
       "title": "Szenenvorschau",
-      "open": "Position in der 3D-Szene ansehen"
+      "open": "Position in der 3D-Szene ansehen",
+      "notice": {
+        "title": "Hinweise",
+        "unknown": "Beim Laden und Erkunden von Szenen können viele Daten anfallen.",
+        "cellular": "Du nutzt mobile Daten. Laden und Fliegen können viel Datenvolumen verbrauchen.",
+        "wifi": "Wir empfehlen dringend, WLAN zu nutzen.",
+        "connected": "Die 3D-Vorschau lädt große Szenendateien herunter.",
+        "offline": "Du scheinst offline zu sein. Prüfe deine Verbindung.",
+        "compatibility": "Die 3D-Vorschau ist noch in Entwicklung. Manche Geräte oder Browser zeigen eine leere oder fehlerhafte Szene an. Aktualisiere deinen Browser und aktiviere die Hardwarebeschleunigung.",
+        "device": "Dein Gerät kann warm werden, der Akku kann sich schneller entladen und das Bild kann ruckeln. Reduziere oben rechts die Grafikqualität oder schließe die Vorschau, um zur Karte zurückzukehren.",
+        "continue": "Weiter",
+        "remember": "3 Tage nicht mehr anzeigen"
+      }
     },
     "stat": {
       "world": "Welt",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Vorschläge",
     "body": "Schreiben Sie Ihren Vorschlag",
-    "disclosure": "Ihr Vorschlag wird im <a href=\"{link}\">Discord-Forum</a> von OEM veröffentlicht.<br><br>Wenn Sie angemeldet sind, zeigt der Beitrag auch Ihre OEM-ID und Ihren Spitznamen an.",
+    "disclosure": "Ihr Vorschlag wird im <a href=\"{link}\">Discord-Forum</a> von OEM veröffentlicht.<br><br>Wenn Sie angemeldet sind, zeigt der Beitrag auch Ihre OEM-ID und Ihren Spitznamen an. Für erneute Versuche speichern wir eine private Kopie bis zu 30 Tage und löschen sie innerhalb von 24 Stunden nach Zustellung.",
+    "queued": "Gespeichert. Die Zustellung an Discord wird automatisch wiederholt. Bitte nicht erneut senden.",
     "attachImage": "Bild anhängen",
     "attachmentCount": "Sie können bis zu 10 Bilder anhängen.",
     "attachmentTotal": "Die Bilder dürfen zusammen höchstens 24 MiB groß sein.",

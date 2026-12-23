@@ -44,6 +44,14 @@ interface Session {
 const VIEWPORT_MARGIN = 4;
 const CLOSE_TRANSITION_MS = 120;
 
+const hasNativePopover = (element: HTMLElement) =>
+    typeof element.showPopover === 'function' && typeof element.hidePopover === 'function';
+
+const isPopoverOpen = (element: HTMLElement) => {
+    if (!hasNativePopover(element)) return element.dataset.open === 'true';
+    return element.matches(':popover-open');
+};
+
 function positionPopover({ anchor, element, view, position }: Session) {
     const { anchor: anchorMode, placement = 'right', gap = 12, flip = false, flipGap = gap, horizontalBounds } = position;
     const target = (anchorMode === 'first-line' && anchor.getClientRects()[0]) || anchor.getBoundingClientRect();
@@ -140,7 +148,8 @@ function dispose(session: Session) {
     stopTracking(session);
     session.view.clearTimeout(session.closeTimer);
     session.font?.stop();
-    if (session.element.matches(':popover-open')) session.element.hidePopover();
+    if (hasNativePopover(session.element) && isPopoverOpen(session.element)) session.element.hidePopover();
+    session.element.dataset.open = 'false';
 }
 
 export default function PopoverTooltip({
@@ -223,7 +232,10 @@ export default function PopoverTooltip({
         element.classList.remove(styles.popoverClose);
         element.removeAttribute('inert');
         try {
-            if (!element.matches(':popover-open')) element.showPopover();
+            if (hasNativePopover(element)) {
+                if (!isPopoverOpen(element)) element.showPopover();
+            }
+            element.dataset.open = 'true';
         } catch {
             // The document can go away while a tooltip is being opened.
             hide(true);
@@ -265,7 +277,7 @@ export default function PopoverTooltip({
         const target = triggerRef.current;
         const element = popoverRef.current;
         const view = element?.ownerDocument.defaultView;
-        if (!target || !element?.showPopover || !view) {
+        if (!target || !element || !view) {
             hide(true);
             return;
         }

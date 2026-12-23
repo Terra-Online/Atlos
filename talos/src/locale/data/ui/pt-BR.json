@@ -42,7 +42,19 @@
     "noclip": {
       "layers": "Prévia em 3D",
       "title": "Prévia da cena",
-      "open": "Ver localização na cena 3D"
+      "open": "Ver localização na cena 3D",
+      "notice": {
+        "title": "Guia de uso",
+        "unknown": "Carregar e explorar cenas pode consumir muitos dados.",
+        "cellular": "Você está usando dados móveis. Carregar cenas e sobrevoar o mapa pode consumir muitos dados.",
+        "wifi": "Recomendamos fortemente o uso de Wi-Fi.",
+        "connected": "A prévia 3D baixa arquivos grandes.",
+        "offline": "Parece que você está offline. Confira a conexão antes de continuar.",
+        "compatibility": "A prévia 3D ainda está em desenvolvimento. Em alguns navegadores ou dispositivos, a cena pode não carregar, ficar preta ou apresentar falhas visuais. Atualize o navegador e ative a aceleração de hardware.",
+        "device": "O dispositivo pode esquentar, gastar mais bateria ou apresentar travamentos. Reduza a qualidade gráfica no canto superior direito ou feche a prévia para voltar ao mapa.",
+        "continue": "Continuar",
+        "remember": "Não mostrar por 3 dias"
+      }
     },
     "stat": {
       "world": "Mundo",
@@ -125,7 +137,8 @@
   "feedback": {
     "title": "Sugestões",
     "body": "Escreva sua sugestão",
-    "disclosure": "Sua sugestão será publicada no <a href=\"{link}\">fórum do Discord</a> do OEM.<br><br>Se estiver conectado à sua conta, a publicação também mostrará seu ID do OEM e seu apelido.",
+    "disclosure": "Sua sugestão será publicada no <a href=\"{link}\">fórum do Discord</a> do OEM.<br><br>Se estiver conectado à sua conta, a publicação também mostrará seu ID do OEM e seu apelido. Para novas tentativas, guardamos uma cópia privada por até 30 dias e a apagamos em até 24 horas após a entrega.",
+    "queued": "Salvo. Tentaremos enviar ao Discord automaticamente. Não envie de novo.",
     "attachImage": "Anexar uma imagem",
     "attachmentCount": "Você pode anexar até 10 imagens.",
     "attachmentTotal": "O tamanho total das imagens não pode ultrapassar 24 MiB.",

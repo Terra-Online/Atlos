@@ -15,11 +15,12 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
-const importBackup = (data: Blob | string, setSelected = vi.fn()) => importMarkerData(data, {
+const importBackup = (data: Blob | string, setSelected = vi.fn(), onError = vi.fn()) => importMarkerData(data, {
     replacePoints: replacePointProgressFromExternal,
     getActivePoints: () => useUserRecordStore.getState().activePoints,
     setFilter: vi.fn(),
     setSelected,
+    onError,
 });
 
 const downloadBackup = async (activePoints: string[], activeArchives: string[], selectedPoints: string[] = []) => {
@@ -31,7 +32,7 @@ const downloadBackup = async (activePoints: string[], activeArchives: string[], 
     });
     await exportMarkerData(activePoints, [], selectedPoints, activeArchives);
     const [[backup]] = createObjectURL.mock.calls;
-    return new File([backup], filename);
+    return new File([backup], filename, { type: backup.type });
 };
 
 it('exports and restores non-map Intel alongside map progress, merging both with existing records', async () => {
@@ -61,6 +62,15 @@ it('exports and restores non-map Intel alongside map progress, merging both with
     expect(await importBackup('가' + text.slice(1))).toBe(false);
     expect(await importBackup(text.trimEnd().slice(0, -1))).toBe(false);
     expect(useUserRecordStore.getState()).toBe(snapshot);
+});
+
+it('exports plain JSON and restores it when CompressionStream is unavailable', async () => {
+    vi.stubGlobal('CompressionStream', undefined);
+    const content = await downloadBackup(['42'], ['nar_mission']);
+    expect(content.name).toMatch(/\.json$/);
+    expect(content.type).toMatch(/^application\/json/);
+    expect(await importBackup(content)).toBe(true);
+    expect(useUserRecordStore.getState()).toMatchObject({ activePoints: ['42'], activeArchives: ['nar_mission'] });
 });
 
 it('restores a record exported by the original OEM/1 writer', async () => {
@@ -120,4 +130,17 @@ it('rejects malformed Intel and damaged records before writing progress', async 
     expect(await importBackup('OEM/1 200\n가')).toBe(false);
     expect(await importBackup('OEM/1 2\n가가')).toBe(false);
     expect(useUserRecordStore.getState()).toBe(snapshot);
+});
+
+it('reports missing decompression support to the import caller', async () => {
+    const content = await downloadBackup(['42'], []);
+    const onError = vi.fn();
+    vi.stubGlobal('DecompressionStream', undefined);
+
+    expect(await importBackup(content, vi.fn(), onError)).toBe(false);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        name: 'RecordCompressionError',
+        code: 'OEM_RECORD_COMPRESSION_UNAVAILABLE',
+        operation: 'decode',
+    }));
 });
