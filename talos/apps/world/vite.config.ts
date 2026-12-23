@@ -76,6 +76,11 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
                         // with the document instead of after the renderer arrives.
                         const main = renderer?.type === 'chunk' ? renderer : null;
                         const modules = main ? [main.fileName, ...main.imports] : [];
+                        // Warm the shared decoder script while the scene and renderer
+                        // load. The worker pool still owns evaluation and lifetime.
+                        const decoder = Object.keys(bundle ?? {}).find((file) =>
+                            /^decode-worker-[\w-]+\.js$/.test(basename(file)),
+                        );
                         const styles = new Set<string>();
                         for (const name of modules) {
                             const chunk = bundle?.[name];
@@ -99,6 +104,13 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
                                     ...(name === main?.fileName ? { 'data-world-renderer': basename(name) } : {}),
                                 },
                             })),
+                            ...(decoder ? [{
+                                tag: 'link',
+                                attrs: {
+                                    crossorigin: '', rel: 'modulepreload', href: './' + decoder,
+                                    fetchpriority: 'low',
+                                },
+                            }] : []),
                             ...Array.from(styles, (name) => ({
                                 tag: 'link',
                                 attrs: { crossorigin: '', rel: 'preload', as: 'style', href: './' + name },
