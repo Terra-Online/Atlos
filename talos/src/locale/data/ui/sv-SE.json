@@ -137,7 +137,8 @@
   "feedback": {
     "title": "Förslag",
     "body": "Skriv ditt förslag",
-    "disclosure": "Ditt förslag publiceras på OEM:s <a href=\"{link}\">Discord-forum</a>.<br><br>Om du är inloggad visas även ditt OEM-ID och ditt smeknamn i inlägget.",
+    "disclosure": "Ditt förslag publiceras på OEM:s <a href=\"{link}\">Discord-forum</a>.<br><br>Om du är inloggad visas även ditt OEM-ID och ditt smeknamn i inlägget. För nya försök sparar vi en privat kopia i högst 30 dagar och tar bort den inom 24 timmar efter leverans.",
+    "queued": "Sparat. Vi försöker automatiskt skicka till Discord igen. Skicka inte på nytt.",
     "attachImage": "Bifoga en bild",
     "attachmentCount": "Du kan bifoga upp till 10 bilder.",
     "attachmentTotal": "Bildernas totala storlek får vara högst 24 MiB.",

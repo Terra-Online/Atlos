@@ -137,7 +137,8 @@
   "feedback": {
     "title": "Suggerimenti",
     "body": "Scrivi il tuo suggerimento",
-    "disclosure": "Il tuo suggerimento sarà pubblicato sul <a href=\"{link}\">forum Discord</a> di OEM.<br><br>Se hai effettuato l’accesso, il post mostrerà anche il tuo ID OEM e il tuo nickname.",
+    "disclosure": "Il tuo suggerimento sarà pubblicato sul <a href=\"{link}\">forum Discord</a> di OEM.<br><br>Se hai effettuato l’accesso, il post mostrerà anche il tuo ID OEM e il tuo nickname. Per i nuovi tentativi conserviamo una copia privata per massimo 30 giorni e la eliminiamo entro 24 ore dalla consegna.",
+    "queued": "Salvato. Riproveremo automaticamente a inviare a Discord. Non inviare di nuovo.",
     "attachImage": "Allega un’immagine",
     "attachmentCount": "Puoi allegare fino a 10 immagini.",
     "attachmentTotal": "La dimensione totale delle immagini non può superare i 24 MiB.",

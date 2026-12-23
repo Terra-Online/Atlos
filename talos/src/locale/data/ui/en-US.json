@@ -137,7 +137,8 @@
   "feedback": {
     "title": "Suggestions",
     "body": "Write your suggestion",
-    "disclosure": "Your suggestion will be posted in OEM's <a href=\"{link}\">Discord Forum</a>. <br><br>If you're signed in, the post will also show your OEM ID and nickname.",
+    "disclosure": "Your suggestion will be posted in OEM's <a href=\"{link}\">Discord Forum</a>. <br><br>If you're signed in, the post will also show your OEM ID and nickname. For retries, we keep a private copy of your submission for up to 30 days and remove it within 24 hours of delivery.",
+    "queued": "Saved. We’ll retry delivery to Discord automatically. Please don’t resubmit.",
     "attachImage": "Attach an image",
     "attachmentCount": "You can attach up to 10 images.",
     "attachmentTotal": "The images must be 24 MiB or less in total.",

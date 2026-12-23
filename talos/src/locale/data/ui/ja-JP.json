@@ -137,7 +137,8 @@
   "feedback": {
     "title": "ご提案",
     "body": "ご提案の内容を入力してください",
-    "disclosure": "ご提案は OEM の <a href=\"{link}\">Discord フォーラム</a>に投稿されます。<br><br>ログインしている場合は、投稿に OEM ID とニックネームも表示されます。",
+    "disclosure": "ご提案は OEM の <a href=\"{link}\">Discord フォーラム</a>に投稿されます。<br><br>ログインしている場合は、投稿に OEM ID とニックネームも表示されます。 再送のため送信内容を非公開で最長30日間保存し、配信後24時間以内に保存分を削除します。",
+    "queued": "保存しました。Discord への送信を自動で再試行します。再送は不要です。",
     "attachImage": "画像を添付",
     "attachmentCount": "画像は10枚まで添付できます。",
     "attachmentTotal": "画像の合計サイズは24 MiB以下にしてください。",

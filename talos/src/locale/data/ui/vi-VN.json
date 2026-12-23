@@ -137,7 +137,8 @@
   "feedback": {
     "title": "Góp ý",
     "body": "Nhập góp ý của bạn",
-    "disclosure": "Góp ý của bạn sẽ được đăng trên <a href=\"{link}\">diễn đàn Discord</a> của OEM.<br><br>Nếu bạn đã đăng nhập, bài đăng cũng sẽ hiển thị ID OEM và biệt danh của bạn.",
+    "disclosure": "Góp ý của bạn sẽ được đăng trên <a href=\"{link}\">diễn đàn Discord</a> của OEM.<br><br>Nếu bạn đã đăng nhập, bài đăng cũng sẽ hiển thị ID OEM và biệt danh của bạn. Để gửi lại, chúng tôi lưu bản sao riêng tư tối đa 30 ngày và xóa trong vòng 24 giờ sau khi gửi thành công.",
+    "queued": "Đã lưu. Hệ thống sẽ tự động thử gửi lại tới Discord. Vui lòng không gửi lại.",
     "attachImage": "Đính kèm ảnh",
     "attachmentCount": "Bạn có thể đính kèm tối đa 10 ảnh.",
     "attachmentTotal": "Tổng dung lượng ảnh không được vượt quá 24 MiB.",

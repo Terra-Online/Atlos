@@ -137,7 +137,8 @@
   "feedback": {
     "title": "提出建议",
     "body": "撰写建议正文",
-    "disclosure": "建议将发布于 OEM 的 <a href=\"{link}\"> Discord#suggestions</a>。<br><br>若您已登录，帖子也会显示您的 OEM UID 和昵称。",
+    "disclosure": "建议将发布于 OEM 的 <a href=\"{link}\"> Discord#suggestions</a>。<br><br>若您已登录，帖子也会显示您的 OEM UID 和昵称。 为便于补投，提交内容将私密暂存最多 30 天，送达后 24 小时内清理暂存副本。",
+    "queued": "已保存，系统将自动重试投递至 Discord。请勿重复提交。",
     "attachImage": "添加图片附件",
     "attachmentCount": "最多可添加 10 张图片。",
     "attachmentTotal": "图片总大小不能超过 24 MiB。",

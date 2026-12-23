@@ -137,7 +137,8 @@
   "feedback": {
     "title": "Cadangan",
     "body": "Tulis cadangan anda",
-    "disclosure": "Cadangan anda akan disiarkan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika anda sudah log masuk, siaran itu juga akan memaparkan ID OEM dan nama gelaran anda.",
+    "disclosure": "Cadangan anda akan disiarkan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika anda sudah log masuk, siaran itu juga akan memaparkan ID OEM dan nama gelaran anda. Untuk cubaan semula, kami menyimpan salinan peribadi sehingga 30 hari dan memadamnya dalam masa 24 jam selepas penghantaran berjaya.",
+    "queued": "Disimpan. Penghantaran ke Discord akan dicuba semula secara automatik. Jangan hantar semula.",
     "attachImage": "Lampirkan imej",
     "attachmentCount": "Anda boleh melampirkan sehingga 10 imej.",
     "attachmentTotal": "Jumlah saiz imej mestilah 24 MiB atau kurang.",
