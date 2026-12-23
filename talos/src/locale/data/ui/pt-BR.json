@@ -12,8 +12,10 @@
     "settings": "Preferências"
   },
   "mapControls": {
+    "clusterProgress": "{total, number} no total, restam {remaining, number}",
+    "mainMap": "Mapa principal",
+    "layerPreview": "Prévia em camadas",
     "satellite": "Modo satélite",
-    "layerSelect": "Seleção de camada",
     "locationTracking": "Sinc. de Localização"
   },
   "trigger": {
@@ -28,6 +30,9 @@
     "distributeAt": "Distribuído em"
   },
   "markFilter": {
+    "index": {
+      "label": "Agrupar por"
+    },
     "title": "Opções de Filtro",
     "archiveHub": "Centro de Arquivos",
     "emptyTitle": "Nenhuma opção de filtro correspondente.",
@@ -35,8 +40,21 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Prévia em 3D",
       "title": "Prévia da cena",
-      "open": "Ver localização na cena 3D"
+      "open": "Ver localização na cena 3D",
+      "notice": {
+        "title": "Guia de uso",
+        "unknown": "Carregar e explorar cenas pode consumir muitos dados.",
+        "cellular": "Você está usando dados móveis. Carregar cenas e sobrevoar o mapa pode consumir muitos dados.",
+        "wifi": "Recomendamos fortemente o uso de Wi-Fi.",
+        "connected": "A prévia 3D baixa arquivos grandes.",
+        "offline": "Parece que você está offline. Confira a conexão antes de continuar.",
+        "compatibility": "A prévia 3D ainda está em desenvolvimento. Em alguns navegadores ou dispositivos, a cena pode não carregar, ficar preta ou apresentar falhas visuais. Atualize o navegador e ative a aceleração de hardware.",
+        "device": "O dispositivo pode esquentar, gastar mais bateria ou apresentar travamentos. Reduza a qualidade gráfica no canto superior direito ou feche a prévia para voltar ao mapa.",
+        "continue": "Continuar",
+        "remember": "Não mostrar por 3 dias"
+      }
     },
     "stat": {
       "world": "Mundo",
@@ -76,6 +94,7 @@
       "emojiPicker": "Escolher um emoji",
       "spoilerHidden": "Clique para revelar o spoiler",
       "spoilerRevealed": "Agora você sabe demais.",
+      "goToHost": "Ir para {host}",
       "placeholder": "Escreva algo!",
       "submit": "Publicar comentário",
       "actions": "Ações do comentário",
@@ -138,7 +157,6 @@
   },
   "language": {
     "title": "idioma",
-    "cancel": "Cancelar",
     "current": "AT.",
     "fullSupport": "Idiomas Totalmente Suportados",
     "fullSupportHint": "Traduções completas para a interface e conteúdo do jogo.",
@@ -171,6 +189,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Sua sugestão <ticketTag>{ticket}</ticketTag> recebeu uma <replyLink>nova resposta</replyLink> <authorTag>de {author}</authorTag>"
+    },
     "title": "Notificações",
     "tabs": {
       "community": "Interações",
@@ -201,7 +222,6 @@
   },
   "storage": {
     "title": "Dados e armazenamento",
-    "calculating": "Calculando uso de armazenamento...",
     "policy": "<p>Usamos cookies para guardar sua sessão de login, LocalStorage para suas preferências e o progresso dos marcadores, e CacheStorage para armazenar fontes em cache. Isso agiliza o carregamento e permite o uso parcial offline. Se você limpar o armazenamento local, <span class=\"keyword\">a próxima visita poderá demorar mais para recarregar os recursos</span>; se desativar o armazenamento do site, ele <span class=\"keyword\">não poderá salvar automaticamente suas preferências locais e o progresso dos marcadores</span>.</p><p>Funções como login, contribuições de marcadores e sincronização de localização enviam os dados correspondentes ao servidor conforme necessário. Limpar o armazenamento local não exclui sua conta nem seus dados no servidor.</p>",
     "filtersAndMarkers": "Filtros e Dados de Marcadores",
     "warning": "<p><strong>Atenção:</strong> Limpar o armazenamento local remove seu estado de login local, suas preferências e seu progresso local. Na próxima visita, será necessário recarregar os recursos e fazer login novamente.</p><p>Para confirmar, clique novamente no botão de excluir.</p>",
@@ -224,6 +244,7 @@
       "viewState": "Vista do mapa",
       "markerProgress": "Marcadores & progresso",
       "autoCluster": "Auto-cluster",
+      "satelliteTheme": "Satélite dia/noite",
       "hideCompleted": "Ocultar pontos concluídos"
     },
     "theme": {
@@ -250,8 +271,8 @@
   },
   "guide": {
     "tip": "Dica do guia",
-    "welcome": "Boas-vindas ao <span class=\"keyword\">Open Endfield Map</span>.<br>Esta é a primeira vez que você usa este mapa. Se encontrar algum problema, clique no botão <span class=\"keyword\">Ajuda</span> no canto superior direito. Forneceremos um guia detalhado dos recursos.</p>",
-    "sidebarToggle": "Clique para expandir a <span class=\"keyword\">barra lateral</span>.<br>A barra lateral inclui seus filtros de marcadores mais usados, bem como interruptores intimamente relacionados à exibição de marcadores.",
+    "welcome": "Boas-vindas ao <span class=\"keyword\">Open Endfield Map</span>.<br>Esta é a primeira vez que você usa este mapa. Se encontrar algum problema, clique no botão <span class=\"keyword\">Ajuda</span> no canto superior direito. Forneceremos um guia detalhado dos recursos.",
+    "sidebarToggle": "Use este botão para mostrar ou ocultar a <span class=\"keyword\">barra lateral</span>.<br>A barra lateral inclui seus filtros de marcadores mais usados, bem como interruptores intimamente relacionados à exibição de marcadores.",
     "search": "Você pode pesquisar marcadores para visualizar usando <span class=\"keyword\">idiomas suportados pelo jogo</span> e selecioná-los nos resultados da pesquisa.",
     "filterContainer": "Marcadores do mesmo tipo são agrupados em um <span class=\"keyword\">filtro</span>.<br>Clique para expandir a lista de marcadores desse tipo.",
     "filterSort": "Segure o ÍCONE à esquerda do filtro para entrar no <span class=\"keyword\">modo de arrastar</span>.<br>Você pode ordenar os filtros importantes para você de acordo com suas necessidades.",
@@ -275,14 +296,11 @@
     "subregionSwitch": "<span class=\"keyword\">Passe o mouse sobre o ícone da região principal</span> para mostrar as sub-regiões disponíveis; clicar em um ícone de sub-região o levará a essa visualização de sub-região.<br>Da mesma forma, você também pode selecionar uma camada para uma região.",
     "layerMain": "Clique no <span class=\"keyword\">ícone de camada</span> para retornar à <span class=\"keyword\">camada principal (M)</span> a qualquer momento.",
     "layerSwitch": "<span class=\"keyword\">Passe o mouse sobre o ícone de camada</span> para exibir as camadas disponíveis para a região atual; clique em uma camada para mudar para essa visualização.<br>Diferentes camadas podem mostrar <span class=\"keyword\">andares ou alturas diferentes</span> do mapa, ajudando você a explorar áreas de vários níveis.",
-    "pointSelect": "Clique em um marcador para entrar no <span class=\"keyword\">status selecionado</span>. Você poderá visualizar as informações do marcador.",
-    "pointMark": "Clique no marcador novamente para marcá-lo como concluído.",
     "detail": "Você pode visualizar informações específicas sobre o marcador selecionado, incluindo o número de marcadores desse tipo em <span class=\"keyword\">todas as regiões</span>, a <span class=\"keyword\">região principal</span> atual e a <span class=\"keyword\">sub-região</span> atual.",
     "pointIcon": "Clicar no ícone do marcador pode marcá-lo como concluído.",
     "mobile": {
       "headbar": "As configurações do mapa ficam na <span class=\"keyword\">barra superior direita</span>. Toque no ícone no canto superior direito para expandir e ver mais opções.",
       "locator": "<span class=\"keyword\">Sinc. de Localização</span> fica no canto superior esquerdo.<br>Após vincular a conta, o primeiro toque expande uma cápsula com o atalho de configuração; toque novamente no botão principal enquanto ela estiver aberta para ligar ou desligar a sincronização.",
-      "regionLayerSwitch": "Toque nos ícones de região para alternar entre <span class=\"keyword\">diferentes mapas sandbox</span>. Toque e segure um ícone de região para mostrar <span class=\"keyword\">sub-regiões e camadas</span>, e então escolha a vista.",
       "divider": "Este é um <span class=\"keyword\">divisor</span> arrastável. Arraste para esquerda/direita para ajustar a largura entre busca e lista de marcadores.",
       "drawer": "<span class=\"keyword\">Deslize de baixo para cima</span> para abrir a gaveta e ver os filtros de marcadores.",
       "selectorSelect": "<span class=\"keyword\">Seletor de marcador</span>. Toque para alternar; os marcadores selecionados aparecem no mapa. Você vê o total e quantos marcou na área atual."
@@ -294,7 +312,6 @@
     "logintip": "Clique no avatar para entrar",
     "registip": "Clique no avatar para se cadastrar",
     "karma": "Karma",
-    "loading": "Carregando...",
     "unassigned": "Não atribuído",
     "normal": "Normal",
     "guest": "Visitante",
@@ -389,8 +406,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Conectando à sincronização de localização...",
-      "connected": "Sincronização de localização conectada."
+      "connecting": "Conectando à sincronização de localização..."
     },
     "binding": {
       "title": "Vincular conta",
@@ -406,7 +422,6 @@
       },
       "Step2": "Cole a resposta completa, leia os termos e vincule sua conta.",
       "changeBinding": "Trocar vínculo",
-      "unlink": "Desvincular",
       "bindWithCountdown": "Vincular e ativar sincronização ({sec})",
       "bind": "Vincular e ativar sincronização",
       "bindOnlyWithCountdown": "Vincular conta ({sec})",
@@ -442,12 +457,22 @@
       "featureTitle": "Funções",
       "trackPoints": "Rastreio",
       "centerOnPosition": "Seguir jogador",
-      "heatmap": "Mapa de calor",
       "configNote": "Ao ativar este recurso, você aceita nossos <a href=\"{data}\">Checklist de coleta de dados</a> e outros termos."
+    },
+    "roles": {
+      "needsReauth": "Nova autorização necessária",
+      "refresh": "Atualizar lista de personagens",
+      "empty": "Nenhum personagem salvo.",
+      "refreshFailed": "Não foi possível atualizar a lista de personagens. Tente novamente mais tarde.",
+      "partialRefresh": "Não foi possível atualizar algumas contas. Os personagens salvos delas continuam disponíveis.",
+      "switchFailed": "Não foi possível trocar de personagem. Tente novamente.",
+      "changed": "A lista de personagens ou o vínculo ativo mudou. Escolha um personagem novamente.",
+      "unlinkAll": "Desvincular todas as contas"
     },
     "errors": {
       "10000": "Sessão de sincronização expirada. Vincule novamente.",
-      "10002": "O login do jogo expirou. Desvincule o Endfield e vincule novamente.",
+      "10002": "Sua sessão no jogo expirou. Autorize esta conta novamente.",
+      "officialMarksBindingChanged": "O vínculo ativo mudou. Importe os marcadores oficiais novamente.",
       "19001": "Posição indisponível. Faça login no jogo.",
       "19002": "A sincronização de localização precisa de autorização para iniciar.",
       "noRole": "Nenhum papel de Endfield encontrado nesta conta.",
@@ -512,6 +537,20 @@
     "redo": "Refazer",
     "scopeLabel": "Mostrando apenas: {region}"
   },
+  "heatmap": {
+    "title": "Mapa de calor da comunidade",
+    "contribute": "Incluir minhas posições no jogo no mapa de calor",
+    "contributionNote": "Quando a coleta começar, esta opção valerá para todos os personagens da conta. Desativá-la interrompe novas contribuições. As contagens anteriores e as etiquetas que evitam duplicações são mantidas para sempre. Só serão publicados dados agregados.",
+    "timeRange": "Período do mapa de calor",
+    "current": "Versão atual",
+    "120d": "120 dias",
+    "all": "Todo o período",
+    "about": "Sobre o mapa de calor",
+    "joinContribution": "Contribuir",
+    "preferenceError": "Não foi possível carregar sua preferência de contribuição.",
+    "saveError": "Não foi possível confirmar a alteração. Recarregue para verificar.",
+    "preferenceChanged": "Sua preferência de contribuição foi alterada em outro lugar. Tente novamente."
+  },
   "common": {
     "close": "Fechar",
     "skip": "Pular",
@@ -522,8 +561,9 @@
     "confirm": "Confirmar",
     "confirmAgain": "Clique novamente para confirmar",
     "loading": "Carregando...",
-    "enable": "Ativar",
-    "disable": "Desativar",
+    "releaseAvailable": "Uma nova versão está disponível.",
+    "reload": "Recarregar",
+    "reloadPage": "Recarregar a página",
     "expand": "Expandir",
     "collapse": "Recolher",
     "copied": "Link copiado",
@@ -531,7 +571,8 @@
   },
   "announcement": {
     "title": "Aviso do site",
-    "empty": "Nenhum anúncio disponível"
+    "empty": "Nenhum anúncio disponível",
+    "loadFailed": "Não foi possível carregar os anúncios. Tente novamente."
   },
   "meta": {
     "title": "Atlas de Endfield",

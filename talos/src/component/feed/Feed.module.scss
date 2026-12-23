@@ -17,11 +17,33 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
     box-sizing: border-box;
     overflow-x: hidden;
     overflow-y: auto;
+}
+
+.listContent {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
     padding: 0.6rem;
+}
+
+.stickyFooter {
+    position: sticky;
+    bottom: var(--feed-footer-bottom, 0px);
+    z-index: 1;
+    flex: none;
+
+    // A keyboard user can reach links below the sticky edge before scrolling there.
+    &:has(:focus-visible) {
+        bottom: 0;
+    }
+
+    .listBottomBlur {
+        bottom: calc(100% - var(--support-divider-height));
+    }
 }
 
 .listBottomBlur {
@@ -30,7 +52,7 @@
     bottom: calc(-1 * var(--support-divider-height));
     left: 0;
     z-index: 2;
-    height: 2.25rem;
+    height: var(--feed-fade-height, 2.25rem);
     pointer-events: none;
     opacity: 0;
     transform: scaleY(0);
@@ -46,5 +68,5 @@
 }
 
 @media (max-width: $smallmobile-bp) {
-    .notificationList { padding-inline: 0.5rem; }
+    .listContent { padding-inline: 0.5rem; }
 }

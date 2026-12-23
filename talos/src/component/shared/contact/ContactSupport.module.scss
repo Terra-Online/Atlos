@@ -1,0 +1,145 @@
+@use '@/styles/curves.scss' as *;
+@use '@/styles/size.scss' as *;
+
+.notification {
+    --contact-support-color: var(--notify-text);
+    --contact-support-columns: 4;
+    --contact-support-mobile-columns: 2;
+    flex: 0 0 auto;
+}
+
+.announcement {
+    --contact-support-color: currentcolor;
+    background-color: var(--modal-bg);
+
+    .supportDivider {
+        height: 1.125rem;
+        margin-bottom: 0.25rem;
+    }
+}
+
+.supportDivider {
+    position: relative;
+    z-index: 3;
+    height: var(--support-divider-height, 1.5px);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 1rem 0.75rem;
+
+    &::before, &::after {
+        content: '';
+        height: var(--support-divider-height, 1.5px);
+        flex: 1 1 0;
+    }
+
+    &::before {
+        background: linear-gradient(90deg, transparent, var(--contact-support-color));
+    }
+
+    &::after {
+        background: linear-gradient(90deg, var(--contact-support-color), transparent);
+    }
+
+    span {
+        color: var(--contact-support-color);
+        font-family: Raleway, 'UD_ShinGo Regular', sans-serif;
+        font-size: 0.875rem;
+        font-weight: 700;
+        line-height: 1;
+        text-transform: uppercase;
+    }
+}
+
+.socialLinks {
+    display: grid;
+    grid-template-columns: repeat(var(--contact-support-columns), minmax(0, 1fr));
+    align-items: center;
+    gap: clamp(0.4rem, 2vw, 1.25rem);
+    padding: 0 1rem;
+
+    .link {
+        --social-icon-scale: 1;
+
+        min-width: 0;
+        height: 2.5rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--contact-support-color);
+        text-decoration: none;
+        transition:
+            opacity 0.16s ease,
+            transform 0.16s $moderato-curve;
+
+        &[data-platform='github'] {
+            --social-icon-scale: 0.8;
+        }
+
+        &[data-platform='skland'] {
+            --social-icon-scale: 0.95;
+        }
+
+        &[data-platform='skport'] {
+            --social-icon-scale: 1.06;
+        }
+
+        &:hover, &:focus-visible {
+            opacity: 0.72;
+            transform: translateY(-2px);
+        }
+    }
+
+    svg {
+        display: block;
+        width: 100%;
+        max-width: 7rem;
+        max-height: 100%;
+        fill: currentcolor;
+        color: currentcolor;
+        transform: scale(var(--social-icon-scale));
+    }
+}
+
+.notification .link:focus-visible {
+    outline: none;
+}
+
+.announcement .socialLinks {
+    grid-template-columns: repeat(3, minmax(0, 2fr)) repeat(3, minmax(0, 1fr));
+    gap: 0 clamp(0.5rem, 1.5vw, 1rem);
+}
+
+.announcement .link {
+    height: var(--contact-row-height, 2.5rem);
+    svg {
+        max-height: 1.625rem;
+    }
+
+    &:is([data-platform='github'], [data-platform='bilibili']) svg path {
+        fill: currentcolor;
+    }
+
+    &:is([data-platform='x'], [data-platform='bluesky'], [data-platform='qq']) svg {
+        width: 1.5rem;
+        height: 1.5rem;
+    }
+
+    &:focus-visible {
+        outline: 2px solid currentcolor;
+        outline-offset: 2px;
+    }
+}
+
+@media (max-width: $smallmobile-bp) {
+    .socialLinks {
+        grid-template-columns: repeat(var(--contact-support-mobile-columns), minmax(0, 1fr));
+        column-gap: 0.35rem;
+        row-gap: 0.1rem;
+        padding-inline: 0.5rem;
+    }
+
+    .announcement .socialLinks {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}

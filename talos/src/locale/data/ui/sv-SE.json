@@ -12,8 +12,10 @@
     "settings": "Inställningar"
   },
   "mapControls": {
+    "clusterProgress": "Totalt {total, number}, {remaining, number} kvar",
+    "mainMap": "Huvudkarta",
+    "layerPreview": "Förhandsvisning av lager",
     "satellite": "Satellitläge",
-    "layerSelect": "Lagerval",
     "locationTracking": "Platssynk"
   },
   "trigger": {
@@ -28,6 +30,9 @@
     "distributeAt": "Distribuerat i"
   },
   "markFilter": {
+    "index": {
+      "label": "Gruppera efter"
+    },
     "title": "Filteralternativ",
     "archiveHub": "Arkivcentrum",
     "emptyTitle": "Inga filteralternativ matchar.",
@@ -35,8 +40,21 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D-förhandsvisning",
       "title": "Förhandsvisning av scen",
-      "open": "Visa platsen i 3D-scenen"
+      "open": "Visa platsen i 3D-scenen",
+      "notice": {
+        "title": "Anvisningar",
+        "unknown": "Att läsa in och utforska scener kan förbruka mycket data.",
+        "cellular": "Du använder mobildata. Att läsa in scener och flyga runt kan dra mycket data.",
+        "wifi": "Vi rekommenderar starkt att du använder wifi.",
+        "connected": "3D-vyn laddar ner stora scenfiler.",
+        "offline": "Du verkar vara offline. Kontrollera anslutningen innan du fortsätter.",
+        "compatibility": "3D-vyn är under utveckling. På vissa enheter eller i vissa webbläsare kan scener visas fel, förbli svarta eller inte laddas alls. Uppdatera webbläsaren och aktivera maskinvaruacceleration.",
+        "device": "Enheten kan bli varm, batteriet kan ta slut snabbare och bilden kan hacka. Sänk grafikkvaliteten uppe till höger eller stäng vyn för att återgå till kartan.",
+        "continue": "Fortsätt",
+        "remember": "Visa inte på 3 dagar"
+      }
     },
     "stat": {
       "world": "Världen",
@@ -76,6 +94,7 @@
       "emojiPicker": "Välj en emoji",
       "spoilerHidden": "Klicka för att visa spoilern",
       "spoilerRevealed": "Nu vet du för mycket.",
+      "goToHost": "Gå till {host}",
       "placeholder": "Skriv något!",
       "submit": "Publicera kommentar",
       "actions": "Kommentarsåtgärder",
@@ -138,7 +157,6 @@
   },
   "language": {
     "title": "Språk",
-    "cancel": "Avbryt",
     "current": "Vald",
     "fullSupport": "Fullt stödda språk",
     "fullSupportHint": "Fullständiga översättningar för både UI och innehåll i spelet.",
@@ -171,6 +189,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Ditt förslag <ticketTag>{ticket}</ticketTag> har fått ett <replyLink>nytt svar</replyLink> <authorTag>från {author}</authorTag>"
+    },
     "title": "Aviseringar",
     "tabs": {
       "community": "Interaktioner",
@@ -201,7 +222,6 @@
   },
   "storage": {
     "title": "Data och lagring",
-    "calculating": "Beräknar lagringsanvändning...",
     "policy": "<p>Vi använder cookies för din inloggningssession, LocalStorage för inställningar och markörframsteg samt CacheStorage för att cachelagra typsnitt. Det gör laddningen snabbare och stöder viss användning offline. Om du rensar lokal lagring <span class=\"keyword\">kan nästa besök ta längre tid när resurserna laddas om</span>; om du inaktiverar webbplatsens lagring <span class=\"keyword\">kan webbplatsen inte spara lokala inställningar och markörframsteg automatiskt</span>.</p><p>Funktioner som inloggning, markörbidrag och positionssynkronisering skickar relevanta data till servern vid behov. Att rensa lokal lagring tar inte bort ditt konto eller dina data på servern.</p>",
     "filtersAndMarkers": "Filter & Markördata",
     "warning": "<p><strong>Varning:</strong> Om du rensar lokal lagring försvinner din lokala inloggningsstatus, dina inställningar och dina lokala framsteg. Vid nästa besök behöver resurserna laddas om och du behöver logga in igen.</p><p>Om du vill bekräfta klickar du på raderingsknappen igen.</p>",
@@ -224,6 +244,7 @@
       "viewState": "Behåll kartvy",
       "markerProgress": "Behåll markörer & framsteg",
       "autoCluster": "Auto-klustring",
+      "satelliteTheme": "Satellit dag/natt",
       "hideCompleted": "Dölj slutförda punkter"
     },
     "theme": {
@@ -250,8 +271,8 @@
   },
   "guide": {
     "tip": "Guidetips",
-    "welcome": "Välkommen till <span class=\"keyword\">Open Endfield Map</span>.<br>Det här är första gången du använder kartan. Om du stöter på problem kan du klicka på knappen <span class=\"keyword\">Hjälp</span> uppe till höger, så får du en detaljerad guide till funktionerna.</p>",
-    "sidebarToggle": "Klicka för att expandera <span class=\"keyword\">sidofältet</span>.<br>Sidofältet innehåller dina mest använda markörfilter och reglage som är nära relaterade till markörvisning.",
+    "welcome": "Välkommen till <span class=\"keyword\">Open Endfield Map</span>.<br>Det här är första gången du använder kartan. Om du stöter på problem kan du klicka på knappen <span class=\"keyword\">Hjälp</span> uppe till höger, så får du en detaljerad guide till funktionerna.",
+    "sidebarToggle": "Använd den här knappen för att visa eller dölja <span class=\"keyword\">sidofältet</span>.<br>Sidofältet innehåller dina mest använda markörfilter och reglage som är nära relaterade till markörvisning.",
     "search": "Du kan söka efter markörer att visa med hjälp av <span class=\"keyword\">språk som stöds av spelet</span> och välja dem i sökresultaten.",
     "filterContainer": "Markörer av samma typ grupperas i ett <span class=\"keyword\">filter</span>.<br>Klicka för att expandera listan över markörer av den typen.",
     "filterSort": "Håll ner IKONEN till vänster om filtret för att gå in i <span class=\"keyword\">dragläge</span>.<br>Du kan sortera filtren som är viktiga för dig enligt dina behov.",
@@ -275,14 +296,11 @@
     "subregionSwitch": "<span class=\"keyword\">Hovra över huvudregionsikonen</span> för att visa tillgängliga underregioner; klick på en underregionsikon hoppar till den vyn.<br>På samma sätt kan du också välja ett lager för en region.",
     "layerMain": "Klicka på <span class=\"keyword\">lagerikonen</span> för att återgå till <span class=\"keyword\">huvudlagret (M)</span> när som helst.",
     "layerSwitch": "<span class=\"keyword\">Hovra över lagerikonen</span> för att visa tillgängliga lager för den aktuella regionen; klicka på ett lager för att byta till den vyn.<br>Olika lager kan visa <span class=\"keyword\">olika våningar eller höjder</span> av kartan, vilket hjälper dig att utforska flernivåområden.",
-    "pointSelect": "Klicka på en markör för att gå in i <span class=\"keyword\">valt läge</span>. Du kommer att kunna se markörens information.",
-    "pointMark": "Klicka på markören igen för att markera den som klar.",
     "detail": "Du kan se specifik information om den valda markören, inklusive antalet markörer av denna typ i <span class=\"keyword\">alla regioner</span>, den nuvarande <span class=\"keyword\">huvudregionen</span> och den nuvarande <span class=\"keyword\">underregionen</span>.",
     "pointIcon": "Att klicka på markörikonen kan markera den som klar.",
     "mobile": {
       "headbar": "Inställningar relaterade till kartan finns i <span class=\"keyword\">toppmenyn i övre högra hörnet</span>. Klicka på ikonen uppe till höger för att expandera och se fler alternativ.",
       "locator": "<span class=\"keyword\">Platssynk</span> finns uppe till vänster.<br>När kontot är länkat öppnar första trycket en kapsel med genväg till inställningarna; tryck på huvudknappen igen medan den är öppen för att slå på eller av synken.",
-      "regionLayerSwitch": "Klicka på regionikoner för att växla mellan <span class=\"keyword\">olika sandlådekartor</span> (huvudregioner).<br>Tryck och håll på en huvudregionsikon för att visa tillgängliga <span class=\"keyword\">underregioner och lager</span>, välj sedan en underregion eller ett lager för att hoppa till den vyn.",
       "divider": "Detta är en dragbar <span class=\"keyword\">avdelare</span>.<br>Du kan dra avdelaren åt vänster eller höger för att justera breddförhållandet mellan sökfältet och markörlistan, anpassat efter dina preferenser.",
       "drawer": "<span class=\"keyword\">Svep uppåt från skärmens botten</span> för att öppna lådan och se markörfilter.<br>Här kan du välja vilka markörtyper du vill visa på kartan.",
       "selectorSelect": "Specifik <span class=\"keyword\">markörväljare</span>. Tryck för att växla valstatus; valda markörer kommer att visas på kartan.<br>Du kan se det totala antalet sådana markörer i det aktuella området, samt antalet du har markerat."
@@ -294,7 +312,6 @@
     "logintip": "Klicka avatar – logga in.",
     "registip": "Klicka avatar – registrera.",
     "karma": "Karma",
-    "loading": "Laddar...",
     "unassigned": "Ej tilldelat",
     "normal": "Normal",
     "guest": "Gäst",
@@ -389,8 +406,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Ansluter till platssynkronisering...",
-      "connected": "Platssynkronisering ansluten."
+      "connecting": "Ansluter till platssynkronisering..."
     },
     "binding": {
       "title": "Koppla konto",
@@ -406,7 +422,6 @@
       },
       "Step2": "Klistra in hela svaret, läs villkoren och koppla kontot.",
       "changeBinding": "Byt koppling",
-      "unlink": "Koppla bort",
       "bindWithCountdown": "Koppla och aktivera sync ({sec})",
       "bind": "Koppla och aktivera sync",
       "bindOnlyWithCountdown": "Länka konto ({sec})",
@@ -442,12 +457,22 @@
       "featureTitle": "Funktioner",
       "trackPoints": "Spårning",
       "centerOnPosition": "Håll centrerad",
-      "heatmap": "Värmekarta",
       "configNote": "Att aktivera funktionen innebär att du accepterar våra <a href=\"{data}\">Checklista för datainsamling</a> och andra villkor."
+    },
+    "roles": {
+      "needsReauth": "Ny auktorisering krävs",
+      "refresh": "Uppdatera karaktärslistan",
+      "empty": "Inga sparade karaktärer.",
+      "refreshFailed": "Det gick inte att uppdatera karaktärslistan. Försök igen senare.",
+      "partialRefresh": "Vissa konton gick inte att uppdatera. Deras sparade karaktärer finns kvar.",
+      "switchFailed": "Det gick inte att byta karaktär. Försök igen.",
+      "changed": "Karaktärslistan eller den aktiva länkningen har ändrats. Välj en karaktär igen.",
+      "unlinkAll": "Koppla från alla konton"
     },
     "errors": {
       "10000": "Plats-synkningen har löpt ut. Koppla igen.",
-      "10002": "Spelinloggningen har löpt ut. Koppla från Endfield och koppla igen.",
+      "10002": "Din spelinloggning har löpt ut. Auktorisera kontot på nytt.",
+      "officialMarksBindingChanged": "Den aktiva länkningen har ändrats. Importera officiella markeringar igen.",
       "19001": "Positionen är inte tillgänglig. Logga in i spelet.",
       "19002": "Plats-synk kräver godkännande innan start.",
       "noRole": "Inga Endfield-roller hittades på kontot.",
@@ -512,6 +537,20 @@
     "redo": "Gör om",
     "scopeLabel": "Visar endast: {region}"
   },
+  "heatmap": {
+    "title": "Spelarnas värmekarta",
+    "contribute": "Ta med mina positioner i spelet på värmekartan",
+    "contributionNote": "När insamlingen börjar gäller inställningen alla karaktärer på kontot. Om du stänger av den stoppas nya bidrag. Befintliga antal och taggar som förhindrar dubbelräkning sparas permanent. Bara sammanställda uppgifter kommer att visas offentligt.",
+    "timeRange": "Tidsperiod för värmekartan",
+    "current": "Aktuell version",
+    "120d": "120 dagar",
+    "all": "Hela perioden",
+    "about": "Om värmekartan",
+    "joinContribution": "Börja bidra",
+    "preferenceError": "Det gick inte att läsa in din delningsinställning.",
+    "saveError": "Ändringen kunde inte bekräftas. Ladda om för att kontrollera.",
+    "preferenceChanged": "Din delningsinställning har ändrats på annat håll. Försök igen."
+  },
   "common": {
     "close": "Stäng",
     "skip": "Hoppa över",
@@ -522,8 +561,9 @@
     "confirm": "Bekräfta",
     "confirmAgain": "Klicka igen för att bekräfta",
     "loading": "Laddar...",
-    "enable": "Aktivera",
-    "disable": "Inaktivera",
+    "releaseAvailable": "En ny version finns tillgänglig.",
+    "reload": "Ladda om",
+    "reloadPage": "Ladda om sidan",
     "expand": "Expandera",
     "collapse": "Komprimera",
     "copied": "Länken kopierades",
@@ -531,7 +571,8 @@
   },
   "announcement": {
     "title": "Webbplatsmeddelande",
-    "empty": "Inga meddelanden tillgängliga"
+    "empty": "Inga meddelanden tillgängliga",
+    "loadFailed": "Det gick inte att läsa in meddelanden. Försök igen."
   },
   "meta": {
     "title": "Endfield Kartsamling",

@@ -88,7 +88,7 @@ export class MarkerLayer {
         this._onSwitchCurrentMarker = onSwitchCurrentMarker;
 
         // 初始化markerType到markerId列表的映射
-        this.markerTypeMap = Object.values(MARKER_TYPE_DICT).reduce(
+        this.markerTypeMap = Object.values(MARKER_TYPE_DICT).reduce<Record<string, string[]>>(
             (acc, type) => {
             acc[type.key] = [];
             return acc;
@@ -97,7 +97,7 @@ export class MarkerLayer {
         );
 
         // 为每个subregion生成LayerGroup
-        this.layerSubregionDict = Object.values(REGION_DICT).reduce(
+        this.layerSubregionDict = Object.values(REGION_DICT).reduce<Record<string, L.LayerGroup>>(
             (acc, region) => {
             region.subregions.forEach((subregion) => {
                 acc[subregion] = new L.LayerGroup([], {
@@ -521,6 +521,7 @@ export class MarkerLayer {
                 }
             });
         });
+        this.clusterLayer.syncCompletion(changedIds);
     }
 
     // update changed selected points' visual state 

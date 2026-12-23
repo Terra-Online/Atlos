@@ -4,10 +4,12 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import {
     apps,
+    targets,
     receipt,
     verifyArtifact,
     resourceConfig,
 } from './release-artifact.mjs';
+import { isSharedAsset, matchesSharedDigest, sharedDirectory } from './lib/shared-assets.mjs';
 import { pagesConfig } from './pages-config.mjs';
 
 export const appReceipt = '.atlos-app.json';
@@ -20,7 +22,7 @@ const hashFile = async (file) => {
 };
 
 export const hashFiles = async (directory) => {
-    const files = {};
+    const names = [];
     const visit = async (relative) => {
         for (const item of (
             await fs.readdir(path.join(directory, relative), {
@@ -35,15 +37,23 @@ export const hashFiles = async (directory) => {
             if (['.DS_Store', snapshotReceipt, appReceipt].includes(item.name))
                 continue;
             if (item.isDirectory()) await visit(name);
-            else if (item.isFile())
-                files[name] = await hashFile(path.join(directory, name));
+            else if (item.isFile()) names.push(name);
             else throw new Error(`Unsupported release artifact: ${name}`);
         }
     };
     await visit('');
+    const files = Object.fromEntries(names.map(name => [name, null]));
+    const pending = names.values();
+    await Promise.all(Array.from({ length: 8 }, async () => {
+        for (const name of pending) {
+            const file = path.join(directory, name);
+            files[name] = (await fs.stat(file)).size > 4 * 1024 * 1024
+                ? await hashFile(file) : sha256(await fs.readFile(file));
+        }
+    }));
     return files;
 };
-const digest = (files) =>
+export const digest = (files) =>
     sha256(
         JSON.stringify(
             Object.entries(files).sort(([a], [b]) => a.localeCompare(b, 'en')),
@@ -64,6 +74,19 @@ export const normalizeLiveHtml = (source) =>
             '',
         )
         .replace(/<link\b[^>]*\brel=["']preconnect["'][^>]*>/gi, '');
+
+// The CN CDN compacts whitespace between tags and wraps fewer attribute lines.
+// Keep quoted attributes, inline code, and preformatted content byte-exact.
+const normalizeLayersHtml = (source) =>
+    normalizeLiveHtml(source).replace(
+        /<(script|style|textarea|pre)\b[^>]*>[\s\S]*?<\/\1>|<\/?[a-z][\w:-]*(?:[^"'<>]|"[^"]*"|'[^']*')*>|(?<=>)[ \t]*(?:\r?\n[ \t]*)+(?=<)/gi,
+        (match, rawTextTag) => {
+            if (rawTextTag) return match;
+            if (!match.startsWith('<')) return '\n';
+            return match.replace(/"[^"]*"|'[^']*'|\s+/g, (part) =>
+                part.startsWith('"') || part.startsWith("'") ? part : ' ');
+        },
+    );
 const json = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 const writeJson = (file, value) =>
     fs.writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
@@ -108,6 +131,11 @@ export const siteUrl = async (runner, options, target) => {
 // Runtime-computed URLs are covered separately by the shared-resource comparison.
 export const verifyReferences = async (dir, info, origin) => {
     const files = await hashFiles(dir);
+    for (const [file, hash] of Object.entries(files)) {
+        if (file.startsWith(sharedDirectory + '/') &&
+            !matchesSharedDigest(file, hash))
+            throw new Error(`Invalid shared asset content: ${file}`);
+    }
     const host = new URL(
         `${info.resources.assetsHost.replace(/\/$/, '')}/`,
         origin,
@@ -167,6 +195,9 @@ export const verifyReferences = async (dir, info, origin) => {
                     match[1] || match[2] || match[3] || match[4] || '',
                 );
         } else {
+            // The Layers loader appends filenames to the catalog URL embedded in each bundle.
+            for (const match of source.matchAll(/["']([^"'\s]*\/layer\/regions\/[a-f0-9]{16}\/)["']/g))
+                references.push(match[1] + 'index.json');
             for (const match of source.matchAll(
                 /["']((?:\.{1,2}\/|\/|assets\/|https?:\/\/)[^\s"'<>]*\.(?:js|css|woff2?|ttf|otf|png|webp|svg|jpe?g|gif|wasm))(?:\?[^"']*)?["']/g,
             )) {
@@ -200,6 +231,25 @@ export const verifyReferences = async (dir, info, origin) => {
     return files;
 };
 
+// Entrypoint-only recovery skips storage uploads. Check the regional CDN before
+// making a document that depends on new shared bytes visible.
+export async function verifyPublishedSharedAssets(runner, files, info, origin) {
+    const host = new URL(info.resources.assetsHost.replace(/\/?$/, '/'), origin);
+    const shared = Object.keys(files).filter(isSharedAsset);
+    for (let offset = 0; offset < shared.length; offset += 12) {
+        await Promise.all(shared.slice(offset, offset + 12).map(async (file) => {
+            const url = new URL(file, host);
+            const response = await runner.fetch(url, {
+                headers: { Origin: origin },
+                redirect: 'error',
+                signal: AbortSignal.timeout(20000),
+            });
+            if (!response.ok || sha256(Buffer.from(await response.arrayBuffer())) !== files[file])
+                throw new Error(`Missing or modified shared CDN asset: ${url}. Publish resources first.`);
+        }));
+    }
+}
+
 export const verifyLive = async (runner, dir, info, origin) => {
     const checked = new Set();
     for (const name of info.apps) {
@@ -213,11 +263,11 @@ export const verifyLive = async (runner, dir, info, origin) => {
         });
         const html = Buffer.from(await response.arrayBuffer());
         const expected = await fs.readFile(path.join(dir, file), 'utf8');
+        const normalize = name === 'layers' ? normalizeLayersHtml : normalizeLiveHtml;
         if (
             !response.ok ||
             !response.headers.get('content-type')?.includes('text/html') ||
-            sha256(normalizeLiveHtml(html.toString())) !==
-                sha256(normalizeLiveHtml(expected))
+            sha256(normalize(html.toString())) !== sha256(normalize(expected))
         )
             throw new Error(
                 `Live entrypoint differs from the release snapshot: ${url.pathname}. Complete a full publish before publishing an app.`,
@@ -252,11 +302,20 @@ export const verifyLive = async (runner, dir, info, origin) => {
             else continue;
             if (checked.has(assetUrl.href)) continue;
             checked.add(assetUrl.href);
-            const result = await runner.fetch(assetUrl, {
+            const canRedirect = info.target === 'cn' && name === 'layers' &&
+                assetUrl.origin === url.origin && assetUrl.pathname.startsWith('/layer/assets/');
+            const init = {
                 headers: { 'Cache-Control': 'no-cache' },
                 redirect: 'error',
                 signal: AbortSignal.timeout(20000),
-            });
+            };
+            let result = await runner.fetch(assetUrl, canRedirect ? { ...init, redirect: 'manual' } : init);
+            if (canRedirect && result.status >= 300 && result.status < 400) {
+                const expected = new URL(assetUrl.pathname.slice(1) + assetUrl.search, host);
+                if (result.headers.get('location') !== expected.href)
+                    throw new Error(`Unexpected Layers CDN redirect: ${assetUrl.href}`);
+                result = await runner.fetch(expected, init);
+            }
             const type = result.headers.get('content-type') || '';
             if (
                 !result.ok ||
@@ -273,6 +332,43 @@ export const verifyLive = async (runner, dir, info, origin) => {
     }
 };
 
+// The app receipt names only this build's dependencies. A standalone output
+// directory may also contain shared files from earlier builds or other apps.
+async function copySharedAssets(source, destination, files) {
+    for (const [key, hash] of Object.entries(files)) {
+        if (!matchesSharedDigest(key, hash))
+            throw new Error(`Invalid shared asset key: ${key}`);
+        const original = path.join(source, key);
+        if (await hashFile(original) !== hash)
+            throw new Error(`Modified shared asset: ${key}`);
+        const output = path.join(destination, key);
+        await fs.mkdir(path.dirname(output), { recursive: true });
+        try {
+            await fs.copyFile(original, output, constants.COPYFILE_EXCL);
+        } catch (error) {
+            if (error.code !== 'EEXIST') throw error;
+            if (await hashFile(output) !== hash)
+                throw new Error(`Immutable shared asset collision: ${key}`);
+        }
+    }
+}
+
+export async function collectAppSharedAssets(dir, name) {
+    const appDir = path.join(dir, apps[name]);
+    const shared = path.join(appDir, sharedDirectory);
+    const files = {};
+    try {
+        for (const [file, hash] of Object.entries(await hashFiles(shared)))
+            files[`${sharedDirectory}/${file}`] = hash;
+    } catch (error) {
+        if (error.code === 'ENOENT' && error.path === shared) return files;
+        throw error;
+    }
+    await copySharedAssets(appDir, dir, files);
+    await fs.rm(shared, { recursive: true });
+    return files;
+}
+
 export const recordApp = async (dir, info, name) => {
     const appDir = path.join(dir, apps[name]);
     await writeJson(path.join(appDir, appReceipt), {
@@ -287,15 +383,16 @@ export const composeApp = async (runner, options, target, source, state) => {
         throw new Error(
             'No successful full release baseline. Complete a full publish first.',
         );
-    const baseline = await snapshotPath(runner, target, options.channel);
+    const published = await snapshotPath(runner, target, options.channel);
     let saved;
     try {
-        saved = await json(path.join(baseline, snapshotReceipt));
+        saved = await json(path.join(published, snapshotReceipt));
     } catch {
         throw new Error(
             'Published snapshot is missing on this host. Complete a full publish first.',
         );
     }
+    const baseline = saved.files ? path.join(runner.root, 'dist', targets[target]) : published;
     const baselineFiles = await hashFiles(baseline);
     if (saved.id !== state.id || digest(baselineFiles) !== state.digest)
         throw new Error(
@@ -367,7 +464,7 @@ export const composeApp = async (runner, options, target, source, state) => {
         recursive: true,
         mode: constants.COPYFILE_FICLONE,
     });
-    await fs.rm(path.join(work, snapshotReceipt));
+    await fs.rm(path.join(work, snapshotReceipt), { force: true });
     const destination = path.join(work, apps[options.app]);
     // Keep old hashed chunks so already-open app sessions can finish loading them.
     // Reject collisions instead of changing bytes underneath an immutable URL.
@@ -381,6 +478,7 @@ export const composeApp = async (runner, options, target, source, state) => {
         mode: constants.COPYFILE_FICLONE,
     });
     await fs.rm(path.join(destination, appReceipt), { force: true });
+    await copySharedAssets(source, work, app.sharedAssets || {});
     const versions =
         info.appVersions ||
         Object.fromEntries(
@@ -397,6 +495,7 @@ export const composeApp = async (runner, options, target, source, state) => {
         source: app.source,
         sourceDirty: app.sourceDirty,
         builtAt: app.builtAt,
+        sharedAssets: Object.keys(app.sharedAssets || {}),
     };
     await writeJson(path.join(work, receipt), {
         ...info,
@@ -407,19 +506,35 @@ export const composeApp = async (runner, options, target, source, state) => {
     return work;
 };
 
+// Only trust a local inventory tied to the last successful remote publication.
+// Old snapshots and standalone app releases lack a full object inventory.
+export async function previousInventory(runner, options, target, state) {
+    if (state?.status !== 'ready' || options.reconcile || options.app) return;
+    const published = await snapshotPath(runner, target, options.channel);
+    const saved = await json(path.join(published, snapshotReceipt)).catch(error => {
+        if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    });
+    if (saved?.files && saved.id === state.id && saved.policy === state.policy &&
+        saved.policy === runner.uploadPolicy && digest(saved.files) === state.digest) return saved.files;
+}
+
 export const saveSnapshot = async (runner, options, target, dir, id, files) => {
     const destination = await snapshotPath(runner, target, options.channel);
-    const temporary = `${destination}-${id}`;
+    const temporary = `${destination}-${randomUUID()}`;
     await fs.mkdir(path.dirname(destination), { recursive: true });
-    await fs.cp(dir, temporary, {
-        recursive: true,
-        mode: constants.COPYFILE_FICLONE,
-    });
-    if (digest(await hashFiles(temporary)) !== digest(files))
-        throw new Error(
-            'Release artifact changed while saving its snapshot. Complete a full publish again.',
-        );
-    await writeJson(path.join(temporary, snapshotReceipt), { id });
+    // The regular dist is already a complete site. Only materialize an independent
+    // copy for composed apps and externally supplied, potentially temporary builds.
+    const regular = !options.app && dir === path.join(runner.root, 'dist', targets[target]);
+    const fingerprint = digest(files);
+    if (regular) {
+        await fs.mkdir(temporary);
+        await writeJson(path.join(temporary, snapshotReceipt), { id, files, policy: runner.uploadPolicy });
+    } else {
+        await fs.cp(dir, temporary, { recursive: true, mode: constants.COPYFILE_FICLONE });
+        if (digest(await hashFiles(temporary)) !== fingerprint)
+            throw new Error('Release artifact changed while saving its snapshot. Complete a full publish again.');
+        await writeJson(path.join(temporary, snapshotReceipt), { id });
+    }
     if (
         await fs.stat(destination).then(
             () => true,
@@ -429,5 +544,5 @@ export const saveSnapshot = async (runner, options, target, dir, id, files) => {
         await fs.access(path.join(destination, snapshotReceipt));
     await fs.rm(destination, { recursive: true, force: true });
     await fs.rename(temporary, destination);
-    return { status: 'ready', id, digest: digest(files) };
+    return { status: 'ready', id, digest: fingerprint, policy: runner.uploadPolicy };
 };

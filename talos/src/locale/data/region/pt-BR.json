@@ -152,7 +152,7 @@
       },
       "JY": {
         "name": "Vale de Jingyu",
-        "short": "JY",
+        "short": "VJ",
         "site": {
           "treadway": "Passagem",
           "ecological_research_station": "Estação de Pesquisa Ecológica",
@@ -171,7 +171,7 @@
       },
       "QB": {
         "name": "Paliçada de Qingbo",
-        "short": "QB",
+        "short": "PQ",
         "site": {
           "skyhold_ridge": "Cume das Nuvens",
           "ancestral_spring": "Fonte Ancestral",
@@ -223,7 +223,7 @@
       },
       "YL": {
         "name": "Passagem de Yinglung",
-        "short": "YL",
+        "short": "PY",
         "site": {
           "pass_side_canal": "Canal da Passagem",
           "odd_pine_ridge": "Serra do Pinheiro",
@@ -341,6 +341,20 @@
         "central_ring": "Anel Central",
         "working_sector": "Setor de Trabalho",
         "living_sector": "Setor Residencial"
+      }
+    }
+  },
+  "ES": {
+    "main": "Resgate do Espaço Multidimensional",
+    "sub": {
+      "name": "Aberrantes do Vale",
+      "site": {
+        "area_1": "Zona Aberrante 1",
+        "area_2": "Zona Aberrante 2",
+        "area_3": "Zona Aberrante 3",
+        "area_4": "Zona Aberrante 4",
+        "area_5": "Zona Aberrante 5",
+        "area_6": "Zona Aberrante 6"
       }
     }
   }

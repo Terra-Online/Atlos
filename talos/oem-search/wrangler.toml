@@ -5,9 +5,7 @@ workers_dev = false
 preview_urls = false
 
 [vars]
-# Public URL template to your prebuilt SearchDoc[] JSON files, for example:
-# INDEX_DOCS_URL = "https://cdn.example.com/oem/search/docs/{locale}.json"
-# If no {locale} placeholder is present and value ends with .json, worker will treat it as legacy single-index mode.
-INDEX_DOCS_URL = "https://cdn.opendfieldmap.org/_dev/endfield/atlos/search/docs/{locale}.json"
+# Public URL template for prebuilt v2 columnar search shards.
+INDEX_DOCS_URL = "https://cdn.opendfieldmap.org/_dev/endfield/atlos/search/docs/v2/{locale}.json"
 # Optional explicit CORS origin, e.g. "https://map.example.com"
 ALLOW_ORIGIN = "*"

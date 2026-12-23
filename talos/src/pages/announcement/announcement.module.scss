@@ -23,13 +23,25 @@
     --ann-link: #{$primary-accent-4};
 }
 
+.modalContent {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
 .body {
+    --notify-list-min-height: 0px;
+    --support-divider-height: 1.5px;
+    --feed-fade-height: 3.5rem;
+    --contact-row-height: 2.5rem;
+
     flex: 1;
     height: 100%;
     display: flex;
     flex-direction: column;
     overflow: hidden;
     min-height: 0;
+    color: var(--ann-content-text);
     transition: background-color 0.35s $adagio-curve;
     .emptyState {
         color: var(--ann-content-text);
@@ -37,11 +49,8 @@
 }
 
 .content {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
     color: var(--ann-content-text);
-    padding: .5rem .5rem 30%;
+    padding-bottom: .5rem;
     font-family: 'HMSans_EN', HMSans, 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     letter-spacing: -0.2px;
     font-weight: 600;
@@ -51,15 +60,6 @@
     hyphens: auto;
     transition: background-color 0.35s $adagio-curve;
     font-feature-settings: "calt" on;
-
-    &::-webkit-scrollbar {
-        width: 4px;
-    }
-
-    &::-webkit-scrollbar-thumb {
-        background: var(--ann-border);
-        border-radius: 2px;
-    }
 
     h1 {
         font-family: 'Novecento DemiBold', 'HMSans_EN', HMSans, sans-serif;
@@ -148,5 +148,12 @@
         border: none;
         border-top: 2px solid var(--ann-border);
         margin: .8rem 0;
+    }
+}
+
+@media (max-width: $smallmobile-bp) {
+    .body {
+        // Keep the first row pinned until the second scrolls into its natural position.
+        --feed-footer-bottom: calc(-1 * var(--contact-row-height));
     }
 }

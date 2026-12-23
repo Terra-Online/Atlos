@@ -19,6 +19,11 @@ interface GridLayerInternals {
     _isValidTile(this: L.GridLayer, coords: L.Coords): boolean;
 }
 
+interface MoveEvent extends L.LeafletEvent {
+    pinch?: boolean;
+    flyTo?: boolean;
+}
+
 const isLeafletValidTile = (layer: L.GridLayer, coords: L.Coords) => {
     // Leaflet does not expose this method in its public typings, but calls it
     // before creating a tile element and therefore before starting a request.
@@ -34,7 +39,7 @@ const isLeafletValidTile = (layer: L.GridLayer, coords: L.Coords) => {
  * the map zoom is driven continuously.
  */
 export class SmoothTileLayer extends L.TileLayer {
-    private readonly coverage: RegionTileCoverage;
+    protected readonly coverage: RegionTileCoverage;
     private readonly suffix: string;
 
     constructor(
@@ -46,6 +51,37 @@ export class SmoothTileLayer extends L.TileLayer {
         super(urlTemplate, options);
         this.coverage = coverage;
         this.suffix = suffix;
+
+        if (L.Browser.any3d) {
+            this.on('tileloadstart', ({ tile }) => {
+                // Leaflet has stored the position, but the tile is still in a fragment.
+                // Use 2D positioning to avoid seams while the level scales in 3D.
+                const { x, y } = L.DomUtil.getPosition(tile);
+                tile.style.transform = `translate(${x}px, ${y}px)`;
+            });
+        }
+    }
+
+    override getEvents() {
+        const events = super.getEvents!();
+        if (!events.move) return events;
+
+        let continuousZoom = false;
+        let panEvent: MoveEvent;
+        const updateOnPan = L.Util.throttle(() => {
+            // A queued pan update can run after a continuous zoom has started.
+            if (!continuousZoom) events.moveend.call(this, panEvent);
+        }, this.options.updateInterval ?? 0, this);
+
+        events.move = (event: MoveEvent) => {
+            // GridLayer's zoom listener still loads each new tile level.
+            continuousZoom = !!(event.pinch || event.flyTo);
+            if (!continuousZoom) {
+                panEvent = event;
+                updateOnPan();
+            }
+        };
+        return events;
     }
 
     override getTileUrl(coords: L.Coords): string {

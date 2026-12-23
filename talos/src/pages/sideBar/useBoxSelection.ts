@@ -29,11 +29,12 @@ export const useBoxSelection = (
         canStart: (target) => !(
             target.closest('button')
             || target.closest('input')
+            || target.closest('[role="radiogroup"]')
             || target.closest('[data-drag-handle]')
             || target.closest('[data-filter-header="true"]')
             || target.closest('[data-key]')
             || target.closest('[data-binder-wrap="true"]')
-            || target.closest('div[class*="triggerDrawer"]')
+            || target.closest('[data-drawer="tools"]')
         ),
         collectTargets: ({ container, scrollContainer, elementToContentRect }) => {
             const targets: BoxSelectionTarget[] = windowStore?.targets() ?? [];

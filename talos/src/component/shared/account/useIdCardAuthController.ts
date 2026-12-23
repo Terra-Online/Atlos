@@ -226,7 +226,7 @@ export const useIdCardAuthController = () => {
     if (callbackError && !authCode) {
       url.searchParams.delete('error');
       url.searchParams.delete('error_description');
-      window.history.replaceState({}, '', url.toString());
+      window.history.replaceState(window.history.state, '', url.toString());
       setAuthError(mapAuthErrorToHint(new AuthFlowError('OAuth sign-in failed.', { code: callbackError.toUpperCase() })));
       setAuthReady(true);
       setOpen(true);
@@ -237,7 +237,7 @@ export const useIdCardAuthController = () => {
     }
 
     url.searchParams.delete('auth_code');
-    window.history.replaceState({}, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
 
     // Keep one exchange promise across repeated effects. Only session reads retry;
     // an exchange with an unknown outcome requires a fresh OAuth attempt.
@@ -289,7 +289,7 @@ export const useIdCardAuthController = () => {
     setOpen(true);
     url.searchParams.delete('token');
     url.searchParams.delete('email');
-    window.history.replaceState({}, '', url.toString());
+    window.history.replaceState(window.history.state, '', url.toString());
     if (!emailFromQuery) {
       const signal = uiOwner.current.signal;
       void getResetPasswordPreview(token)

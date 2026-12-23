@@ -56,19 +56,31 @@ export const useUserGuideStore = create<IUserGuideStore>()(
   ),
 );
 
+export const WELCOME_STEP_ID = {
+  desktop: 'STEP-0_welcome',
+  mobile: 'MSTEP-0_welcome',
+} as const;
+
+export const hasPendingWelcomeGuide = (
+  stepCompleted: Record<string, boolean>,
+  isMobile: boolean,
+): boolean => stepCompleted[isMobile ? WELCOME_STEP_ID.mobile : WELCOME_STEP_ID.desktop] !== true;
+
 // Shared-map URLs should not trigger the first-run intro. This only marks the
 // intro entries themselves; there is no guide-version bookkeeping anymore.
 export const completeCurrentUserGuide = (): void => {
   useUserGuideStore.setState((state) => ({
     stepCompleted: {
       ...state.stepCompleted,
-      'STEP-0_welcome': true,
-      'MSTEP-0_welcome': true,
+      [WELCOME_STEP_ID.desktop]: true,
+      [WELCOME_STEP_ID.mobile]: true,
     },
   }));
 };
 
 // Export hooks for easy use
+export const useHasPendingWelcomeGuide = (isMobile: boolean) =>
+  useUserGuideStore((s) => hasPendingWelcomeGuide(s.stepCompleted, isMobile));
 export const useUserGuideStepCompleted = () => useUserGuideStore((s) => s.stepCompleted);
 export const useSetUserGuideStepCompleted = () => useUserGuideStore((s) => s.setStepCompleted);
 export const useSetUserGuideStepCompletedBulk = () => useUserGuideStore((s) => s.setStepCompletedBulk);

@@ -72,6 +72,7 @@ const SettingsModal: React.FC<SettingsProps> = ({ open, onClose, onChange }) => 
         prefsMarkerProgress, setPrefsMarkerProgress,
         prefsAutoCluster, setPrefsAutoCluster,
         prefsHideCompleted, setPrefsHideCompleted,
+        prefsSatelliteTheme, setPrefsSatelliteTheme,
     } = useUiPrefsStore(useShallow((s) => ({
         prefsSidebar: s.prefsSidebarEnabled,
         setPrefsSidebar: s.setPrefsSidebarEnabled,
@@ -87,6 +88,8 @@ const SettingsModal: React.FC<SettingsProps> = ({ open, onClose, onChange }) => 
         setPrefsAutoCluster: s.setPrefsAutoClusterEnabled,
         prefsHideCompleted: s.prefsHideCompletedMarkers,
         setPrefsHideCompleted: s.setPrefsHideCompletedMarkers,
+        prefsSatelliteTheme: s.prefsSatelliteTheme,
+        setPrefsSatelliteTheme: s.setPrefsSatelliteTheme,
     })));
     const prefsPerformanceMode = usePerformanceMode();
     const setPrefsPerformanceMode = useSetPerformanceMode();
@@ -97,7 +100,7 @@ const SettingsModal: React.FC<SettingsProps> = ({ open, onClose, onChange }) => 
     const handleThemeChange = useCallback((mode: ThemeMode) => {
         setThemePreference(mode);
         if (mode === 'auto') {
-            startSystemFollow(true);
+            startSystemFollow(true, true);
         } else {
             applyTheme(mode, true);
         }
@@ -115,6 +118,7 @@ const SettingsModal: React.FC<SettingsProps> = ({ open, onClose, onChange }) => 
         { isActive: prefsMarkerProgress, onToggle: setPrefsMarkerProgress, label: t('settings.mapPrefs.markerProgress') },
         { isActive: prefsAutoCluster, onToggle: setPrefsAutoCluster, label: t('settings.mapPrefs.autoCluster') },
         { isActive: prefsHideCompleted, onToggle: setPrefsHideCompleted, label: t('settings.mapPrefs.hideCompleted') },
+        { isActive: prefsSatelliteTheme, onToggle: setPrefsSatelliteTheme, label: t('settings.mapPrefs.satelliteTheme') },
     ];
 
     return (

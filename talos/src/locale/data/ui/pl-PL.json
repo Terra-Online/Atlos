@@ -12,8 +12,10 @@
     "settings": "Preferencje"
   },
   "mapControls": {
+    "clusterProgress": "Łącznie {total, number}, pozostało {remaining, number}",
+    "mainMap": "Mapa główna",
+    "layerPreview": "Podgląd warstw",
     "satellite": "Tryb satelitarny",
-    "layerSelect": "Wybór warstwy",
     "locationTracking": "Synchronizacja pozycji"
   },
   "trigger": {
@@ -28,6 +30,9 @@
     "distributeAt": "Rozprowadzane w"
   },
   "markFilter": {
+    "index": {
+      "label": "Grupuj według"
+    },
     "title": "Opcje filtrowania",
     "archiveHub": "Centrum Archiwów",
     "emptyTitle": "Brak pasujących opcji filtrowania.",
@@ -35,8 +40,21 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Podgląd 3D",
       "title": "Podgląd sceny",
-      "open": "Zobacz lokalizację w scenie 3D"
+      "open": "Zobacz lokalizację w scenie 3D",
+      "notice": {
+        "title": "Instrukcja obsługi",
+        "unknown": "Wczytywanie i zwiedzanie scen może zużywać dużo danych.",
+        "cellular": "Korzystasz z danych komórkowych. Wczytywanie scen i lot nad mapą mogą zużywać dużo danych.",
+        "wifi": "Zdecydowanie zalecamy korzystanie z Wi-Fi.",
+        "connected": "Podgląd 3D wymaga pobierania dużych plików.",
+        "offline": "Wygląda na to, że nie masz połączenia z internetem. Sprawdź połączenie.",
+        "compatibility": "Podgląd 3D jest wciąż rozwijany. Na niektórych urządzeniach i w niektórych przeglądarkach scena może się nie wczytać lub wyświetlać się błędnie. Zaktualizuj przeglądarkę i włącz przyspieszenie sprzętowe.",
+        "device": "Urządzenie może się nagrzewać, bateria szybciej rozładowywać, a obraz zacinać. Obniż jakość grafiki w prawym górnym rogu lub zamknij podgląd, aby wrócić do mapy.",
+        "continue": "Dalej",
+        "remember": "Nie pokazuj przez 3 dni"
+      }
     },
     "stat": {
       "world": "Świat",
@@ -76,6 +94,7 @@
       "emojiPicker": "Wybierz emoji",
       "spoilerHidden": "Kliknij, aby wyświetlić spoiler",
       "spoilerRevealed": "Teraz wiesz za dużo.",
+      "goToHost": "Przejdź do {host}",
       "placeholder": "Napisz coś!",
       "submit": "Opublikuj komentarz",
       "actions": "Akcje komentarza",
@@ -138,7 +157,6 @@
   },
   "language": {
     "title": "Język",
-    "cancel": "Anuluj",
     "current": "Teraz",
     "fullSupport": "W pełni obsługiwane języki",
     "fullSupportHint": "Pełne tłumaczenia interfejsu oraz treści w grze.",
@@ -171,6 +189,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Twoja sugestia <ticketTag>{ticket}</ticketTag> otrzymała <replyLink>nową odpowiedź</replyLink> <authorTag>od {author}</authorTag>"
+    },
     "title": "Powiadomienia",
     "tabs": {
       "community": "Interakcje",
@@ -201,7 +222,6 @@
   },
   "storage": {
     "title": "Dane i przechowywanie",
-    "calculating": "Obliczanie użycia pamięci...",
     "policy": "<p>Używamy plików cookie do przechowywania sesji logowania, LocalStorage do zapisywania preferencji i postępów znaczników oraz CacheStorage do buforowania czcionek. Przyspiesza to ładowanie i pozwala częściowo korzystać ze strony offline. Jeśli wyczyścisz pamięć lokalną, <span class=\"keyword\">następna wizyta może potrwać dłużej z powodu ponownego ładowania zasobów</span>; jeśli wyłączysz przechowywanie danych witryny, strona <span class=\"keyword\">nie będzie mogła automatycznie zapisywać lokalnych preferencji i postępów znaczników</span>.</p><p>Funkcje takie jak logowanie, dodawanie danych znaczników i synchronizacja pozycji wysyłają odpowiednie dane na serwer, gdy jest to potrzebne. Wyczyszczenie pamięci lokalnej nie usuwa Twojego konta ani danych na serwerze.</p>",
     "filtersAndMarkers": "Filtry i dane znaczników",
     "warning": "<p><strong>Uwaga:</strong> Wyczyszczenie pamięci lokalnej usuwa lokalny stan logowania, preferencje i lokalne postępy. Przy następnej wizycie zasoby trzeba będzie załadować ponownie, a Ty będziesz musiał zalogować się jeszcze raz.</p><p>Aby potwierdzić, kliknij ponownie przycisk usuwania.</p>",
@@ -224,6 +244,7 @@
       "viewState": "Zachowaj widok mapy",
       "markerProgress": "Zachowaj znaczniki i postęp",
       "autoCluster": "Automatyczne grupowanie",
+      "satelliteTheme": "Satelita dzień/noc",
       "hideCompleted": "Ukryj ukończone znaczniki"
     },
     "theme": {
@@ -250,8 +271,8 @@
   },
   "guide": {
     "tip": "Wskazówka przewodnika",
-    "welcome": "Witaj w <span class=\"keyword\">Open Endfield Map</span>.<br>Korzystasz z tej mapy po raz pierwszy. Jeśli napotkasz problem, kliknij przycisk <span class=\"keyword\">Pomoc</span> w prawym górnym rogu, a otrzymasz szczegółowy przewodnik po funkcjach.</p>",
-    "sidebarToggle": "Kliknij, aby rozwinąć <span class=\"keyword\">panel boczny</span>.<br>Panel boczny zawiera najczęściej używane filtry znaczników i przełączniki powiązane z ich wyświetlaniem.",
+    "welcome": "Witaj w <span class=\"keyword\">Open Endfield Map</span>.<br>Korzystasz z tej mapy po raz pierwszy. Jeśli napotkasz problem, kliknij przycisk <span class=\"keyword\">Pomoc</span> w prawym górnym rogu, a otrzymasz szczegółowy przewodnik po funkcjach.",
+    "sidebarToggle": "Użyj tego przycisku, aby pokazać lub ukryć <span class=\"keyword\">panel boczny</span>.<br>Panel boczny zawiera najczęściej używane filtry znaczników i przełączniki powiązane z ich wyświetlaniem.",
     "search": "Możesz wyszukiwać znaczniki, używając <span class=\"keyword\">języków obsługiwanych przez grę</span>, a następnie wybierać je w wynikach wyszukiwania.",
     "filterContainer": "Znaczniki tego samego typu są zgrupowane w <span class=\"keyword\">filtrze</span>.<br>Kliknij, aby rozwinąć listę znaczników tego typu.",
     "filterSort": "Przytrzymaj ikonę po lewej stronie filtra, aby wejść w <span class=\"keyword\">tryb przeciągania</span>.<br>Możesz uporządkować filtry według swoich potrzeb.",
@@ -275,14 +296,11 @@
     "subregionSwitch": "<span class=\"keyword\">Najedź курсorem na ikonę głównego regionu</span>, aby wyświetlić dostępne podregiony; kliknięcie ikony podregionu przeniesie widok do tego podregionu.<br>Podobnie możesz także wybrać warstwę dla regionu.",
     "layerMain": "Kliknij <span class=\"keyword\">ikonę warstwy</span>, aby w dowolnym momencie wrócić do <span class=\"keyword\">warstwy głównej (M)</span>.",
     "layerSwitch": "<span class=\"keyword\">Najedź na ikonę warstwy</span>, aby wyświetlić dostępne warstwy dla bieżącego regionu; kliknij warstwę, aby przełączyć widok.<br>Różne warstwy mogą pokazywać <span class=\"keyword\">różne poziomy lub wysokości</span> mapy, co ułatwia eksplorację wielopoziomowych obszarów.",
-    "pointSelect": "Kliknij znacznik, aby przejść do <span class=\"keyword\">stanu wybrania</span>. Będziesz mógł zobaczyć informacje o znaczniku.",
-    "pointMark": "Kliknij znacznik ponownie, aby oznaczyć go jako ukończony.",
     "detail": "Możesz wyświetlić szczegółowe informacje o wybranym znaczniku, w tym liczbę znaczników tego typu we <span class=\"keyword\">wszystkich regionach</span>, w bieżącym <span class=\"keyword\">głównym regionie</span> oraz w bieżącym <span class=\"keyword\">podregionie</span>.",
     "pointIcon": "Kliknięcie ikony znacznika oznacza go jako ukończony.",
     "mobile": {
       "headbar": "Ustawienia mapy są w <span class=\"keyword\">prawym górnym pasku</span>. Stuknij ikonę w prawym górnym rogu, aby rozwinąć i zobaczyć więcej opcji.",
       "locator": "<span class=\"keyword\">Synchronizacja pozycji</span> znajduje się w lewym górnym rogu.<br>Po powiązaniu konta pierwsze stuknięcie rozwija kapsułę ze skrótem do konfiguracji; stuknij główny przycisk ponownie, gdy jest rozwinięta, aby przełączyć synchronizację.",
-      "regionLayerSwitch": "Stuknij ikony regionów, aby przełączać się między <span class=\"keyword\">różnymi mapami sandbox</span>. Przytrzymaj ikonę regionu, aby pokazać <span class=\"keyword\">podregiony i warstwy</span>, a następnie wybierz widok.",
       "divider": "To jest <span class=\"keyword\">separator</span>, który można przeciągać. Przeciągnij w lewo/prawo, aby dopasować szerokość między wyszukiwaniem a listą znaczników.",
       "drawer": "<span class=\"keyword\">Przesuń palcem w górę od dołu</span>, aby otworzyć szufladę i zobaczyć filtry znaczników.",
       "selectorSelect": "<span class=\"keyword\">Selektor znaczników</span>. Stuknij, aby przełączać; wybrane znaczniki pojawią się na mapie. Widzisz łączną liczbę i ile oznaczyłeś w bieżącym obszarze."
@@ -294,7 +312,6 @@
     "logintip": "Kliknij avatar – logowanie.",
     "registip": "Kliknij avatar – rejestracja.",
     "karma": "Karma",
-    "loading": "Ładowanie...",
     "unassigned": "Nie przypisany",
     "normal": "Zwykły",
     "guest": "Gość",
@@ -389,8 +406,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Łączenie z synchronizacją lokalizacji...",
-      "connected": "Synchronizacja lokalizacji połączona."
+      "connecting": "Łączenie z synchronizacją lokalizacji..."
     },
     "binding": {
       "title": "Powiąż konto",
@@ -406,7 +422,6 @@
       },
       "Step2": "Wklej pełną odpowiedź, przeczytaj warunki i powiąż konto.",
       "changeBinding": "Zmień powiązanie",
-      "unlink": "Odłącz",
       "bindWithCountdown": "Powiąż i włącz synchronizację ({sec})",
       "bind": "Powiąż i włącz synchronizację",
       "bindOnlyWithCountdown": "Połącz konto ({sec})",
@@ -442,12 +457,22 @@
       "featureTitle": "Funkcje",
       "trackPoints": "Śledzenie",
       "centerOnPosition": "Wyśrodkuj gracza",
-      "heatmap": "Mapa cieplna",
       "configNote": "Włączenie tej funkcji oznacza akceptację <a href=\"{data}\">Lista zbierania danych</a> oraz innych warunków."
+    },
+    "roles": {
+      "needsReauth": "Wymagana ponowna autoryzacja",
+      "refresh": "Odśwież listę postaci",
+      "empty": "Brak zapisanych postaci.",
+      "refreshFailed": "Nie udało się odświeżyć listy postaci. Spróbuj ponownie później.",
+      "partialRefresh": "Nie udało się odświeżyć niektórych kont. Zapisane na nich postacie są nadal dostępne.",
+      "switchFailed": "Nie udało się zmienić postaci. Spróbuj ponownie.",
+      "changed": "Lista postaci lub aktywne powiązanie uległy zmianie. Wybierz postać ponownie.",
+      "unlinkAll": "Odłącz wszystkie konta"
     },
     "errors": {
       "10000": "Sesja synchronizacji lokalizacji wygasła. Powiąż ponownie.",
-      "10002": "Logowanie do gry wygasło. Odłącz Endfield i połącz ponownie.",
+      "10002": "Twoja sesja w grze wygasła. Autoryzuj ponownie to konto.",
+      "officialMarksBindingChanged": "Aktywne powiązanie uległo zmianie. Zaimportuj oficjalne znaczniki ponownie.",
       "19001": "Pozycja niedostępna. Zaloguj się do gry.",
       "19002": "Synchronizacja lokalizacji wymaga autoryzacji przed startem.",
       "noRole": "Brak ról Endfield na tym koncie.",
@@ -512,6 +537,20 @@
     "redo": "Ponów",
     "scopeLabel": "Wyświetlanie tylko: {region}"
   },
+  "heatmap": {
+    "title": "Mapa cieplna społeczności",
+    "contribute": "Uwzględniaj moje pozycje w grze na mapie cieplnej",
+    "contributionNote": "Po rozpoczęciu zbierania danych ustawienie obejmie wszystkie postacie na tym koncie. Wyłączenie zatrzyma nowe zgłoszenia. Dotychczasowe liczniki i znaczniki zapobiegające podwójnemu zliczaniu pozostaną zapisane na stałe. Publiczne będą tylko dane zbiorcze.",
+    "timeRange": "Zakres czasu mapy cieplnej",
+    "current": "Bieżąca wersja",
+    "120d": "120 dni",
+    "all": "Cały okres",
+    "about": "O mapie cieplnej",
+    "joinContribution": "Dołącz do współtwórców",
+    "preferenceError": "Nie udało się wczytać ustawienia udostępniania danych.",
+    "saveError": "Nie udało się potwierdzić zmiany. Odśwież, aby sprawdzić.",
+    "preferenceChanged": "Ustawienie udostępniania danych zmieniono w innym miejscu. Spróbuj ponownie."
+  },
   "common": {
     "close": "Zamknij",
     "skip": "Pomiń",
@@ -522,8 +561,9 @@
     "confirm": "Potwierdź",
     "confirmAgain": "Kliknij ponownie, aby potwierdzić",
     "loading": "Ładowanie...",
-    "enable": "Włącz",
-    "disable": "Wyłącz",
+    "releaseAvailable": "Dostępna jest nowa wersja.",
+    "reload": "Odśwież",
+    "reloadPage": "Odśwież stronę",
     "expand": "Rozwiń",
     "collapse": "Zwiń",
     "copied": "Link skopiowany",
@@ -531,7 +571,8 @@
   },
   "announcement": {
     "title": "Powiadomienie strony",
-    "empty": "Brak dostępnych ogłoszeń"
+    "empty": "Brak dostępnych ogłoszeń",
+    "loadFailed": "Nie udało się wczytać ogłoszeń. Spróbuj ponownie."
   },
   "meta": {
     "title": "Open Endfield Map",

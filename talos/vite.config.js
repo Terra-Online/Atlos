@@ -1,17 +1,23 @@
+import { sharedAssetsPlugin } from './scripts/lib/shared-assets.mjs';
 import { bundleReport } from './scripts/lib/bundle-report.mjs';
+import { buildSourcemaps } from './scripts/lib/build-sourcemaps.mjs';
+import { archiveImagesPlugin } from './scripts/lib/archive-images.mjs';
+import { planarAssetsPlugin } from './scripts/lib/planar-assets.mjs';
 import { startupProbe } from './scripts/lib/startup-probe.mjs';
+import { mapDefines } from './scripts/lib/map-assets.mjs';
 import { fontShardsPlugin } from './scripts/fonts/vite-plugin.mjs';
-import { defineConfig } from 'vite';
+import { regionCatalog } from './apps/layers/scripts/release/asset-version.mjs';
+import { dialConfig } from './apps/layers/scripts/release/dial-release.mjs';
+import { defineConfig, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import { resolve } from 'path';
-import { execSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs, { existsSync } from 'fs';
-import Inspect from 'vite-plugin-inspect';
 import autoprefixer from 'autoprefixer';
 import { createHtmlPlugin } from 'vite-plugin-html';
+import { isExcludedClipDir } from './scripts/tile-index.js';
+import { entryCard, MAP_DESCRIPTION } from './oem-relink/src/social-preview';
 import {
     getDeployChannel,
     joinCdnPath,
@@ -55,9 +61,9 @@ const siteUrl = channelSiteUrl || defaultSiteUrl;
 const metaInfo = buildTarget === 'r2' 
     ? {
         title: "Open Endfield Map - Arknights: Endfield Interactive Map",
-        description: "Open Endfield Map is an open-source online map for Arknights: Endfield.",
+        description: MAP_DESCRIPTION,
                 ogUrl: siteUrl,
-        keywords: "Endfield Map, Arknights: Endfield, Endfield, endfield, Arknights, Atlos, online map, interactive map, full-collection"
+        keywords: "Open Endfield Map, Arknights: Endfield, Endfield interactive map, Endfield tracker, collection tracker, Atlos"
       }
     : {
         title: "终末地地图集 - 明日方舟：终末地交互式资源点位地图全集",
@@ -70,53 +76,20 @@ const isProd = process.env.NODE_ENV === 'production';
 // vite-plugin-inspect writes an inspection report on every build; opt in with
 // INSPECT=1 when analysing a build instead of paying that cost in production.
 const IS_INSPECT_ENABLED = process.env.INSPECT === '1';
-const getGitAssetVersion = () => {
-    try {
-        return execSync('git rev-parse --short=12 HEAD', {
-            stdio: ['ignore', 'pipe', 'ignore'],
-        }).toString().trim();
-    } catch {
-        return '';
-    }
-};
-const buildAssetVersion = process.env.BUILD_ASSET_VERSION || getGitAssetVersion() || Date.now().toString(36);
+const cdnHost = config.web.build.cdn || '';
 const assetsHost = isProd
-    ? joinCdnPath(config?.web?.build?.cdn, resolvedPrefix)
+    ? joinCdnPath(cdnHost, resolvedPrefix)
     : '';
+// Both main sites open World on ORG and check the same published point catalog.
+const worldAssets = isProd && deployChannel === 'prod' && buildTarget !== 'r2'
+    ? JSON.parse(fs.readFileSync('./config/config.r2.json', 'utf-8')).web.build
+    : null;
+const dial = dialConfig({ building: isProd, sourceOnly: process.env.ATLOS_SOURCE_ONLY === '1', assetsHost });
 
-const getSearchDocVersions = () => {
-    const docsDir = resolve(__dirname, 'public/search/docs');
-    const manifestPath = resolve(docsDir, 'index.json');
-    let manifest = {};
-
-    try {
-        manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    } catch {
-        // Fall back to hashing locale files directly below.
-    }
-
-    const versions = {};
-    const locales = Array.isArray(manifest?.locales) ? manifest.locales : [];
-    for (const entry of locales) {
-        if (!entry || typeof entry.locale !== 'string' || typeof entry.file !== 'string') continue;
-        try {
-            const content = fs.readFileSync(resolve(docsDir, entry.file));
-            versions[entry.locale] = createHash('sha256').update(content).digest('hex').slice(0, 16);
-        } catch {
-            if (typeof entry.revision === 'string' && entry.revision) {
-                versions[entry.locale] = entry.revision;
-            }
-        }
-    }
-    return versions;
-};
-
-const searchDocVersions = getSearchDocVersions();
-const excludedClipDirNames = new Set(['jinlong']);
+const catalog = isProd && process.env.ATLOS_SOURCE_ONLY !== '1' ? regionCatalog(assetsHost) : undefined;
 const scriptExts = new Set(['.py', '.sh', '.js', '.mjs', '.ts', '.bash', '.zsh']);
 const historicalMarkerDataPattern = /src\/data\/marker\/data\/\d{8}\//;
 
-const isExcludedClipDir = (name) => excludedClipDirNames.has(name.toLowerCase());
 
 const stableFontAssetFamilies = new Set(['Fedra', 'Novecento', 'UD_ShinGo', 'Harmony']);
 const fontAssetExtPattern = /\.(?:woff2?|otf|ttf)$/i;
@@ -158,34 +131,6 @@ if (isProd) {
     );
 }
 
-const getMapClipTargets = (source = 'clips') => {
-    const clipsDir = resolve(__dirname, 'public', source);
-    if (!existsSync(clipsDir)) return [];
-
-    const targets = [];
-    const mapDirs = fs.readdirSync(clipsDir);
-
-    for (const mapName of mapDirs) {
-        if (isExcludedClipDir(mapName)) continue;
-
-        const mapPath = resolve(clipsDir, mapName);
-        if (!fs.statSync(mapPath).isDirectory()) continue;
-
-        const items = fs.readdirSync(mapPath);
-        for (const item of items) {
-            const itemPath = resolve(mapPath, item);
-            // Only copy directories (e.g. 0, 1, 2, 3)
-            if (fs.statSync(itemPath).isDirectory()) {
-                targets.push({
-                    src: `public/${source}/${mapName}/${item}`,
-                    dest: `${source}/${mapName}`,
-                });
-            }
-        }
-    }
-    return targets;
-};
-
 const cleanDistClipsPlugin = () => {
     let distDir = resolve(__dirname, 'dist');
 
@@ -208,6 +153,7 @@ const cleanDistClipsPlugin = () => {
 
     return {
         name: 'clean-dist-clips',
+        apply: 'build',
         configResolved(resolvedConfig) {
             distDir = resolve(resolvedConfig.root, resolvedConfig.build.outDir);
         },
@@ -240,11 +186,26 @@ const cleanDistClipsPlugin = () => {
 const satelliteEntryPlugin = () => ({
     name: 'satellite-entry',
     enforce: 'post',
+    apply: 'build',
     generateBundle(_options, bundle) {
         const entry = bundle['index.html'];
-        if (entry?.type === 'asset') {
-            this.emitFile({ type: 'asset', fileName: 'satellite/index.html', source: entry.source });
-        }
+        if (entry?.type !== 'asset') return;
+        const html = typeof entry.source === 'string'
+            ? entry.source
+            : new TextDecoder().decode(entry.source);
+        const card = entryCard('satellite');
+        const preview = html
+            .split(`${siteUrl}/og_preview.jpg`).join(card.image)
+            .split(`content="${metaInfo.title}"`).join(`content="${card.title}"`)
+            .split(`content="${metaInfo.description}"`).join(`content="${card.description}"`)
+            .replace(`property="og:url" content="${siteUrl}"`, `property="og:url" content="${siteUrl}/satellite/"`);
+        const source = /<meta\s+name=["']robots["']/i.test(preview)
+            ? preview
+            : preview.replace(
+                /<head[^>]*>/i,
+                (head) => `${head}<meta name="robots" content="noindex, follow">`,
+            );
+        this.emitFile({ type: 'asset', fileName: 'satellite/index.html', source });
     },
 });
 
@@ -290,16 +251,22 @@ export default defineConfig({
             transform(code, id) {
                 if (!/\/src\/locale\/data\/ui\/[^/]+\.json$/.test(id)) return null;
                 const data = JSON.parse(code);
-                // Preserve the source translations for the preview's eventual release.
-                if (data.detail) delete data.detail.noclip;
+                if (data.detail?.noclip) {
+                    // Keep the public preview actions and the World launch notice.
+                    const { title, layers, open, notice } = data.detail.noclip;
+                    data.detail.noclip = { title, layers, open, notice };
+                }
                 return { code: JSON.stringify(data), map: null };
             },
         },
         bundleReport('main'),
+        buildSourcemaps(),
+        sharedAssetsPlugin(assetsHost),
         startupProbe(),
         fontShardsPlugin(),
         react(),
-        svgr(),
+        // SVGR returns map: null even when its esbuild transform produces a map.
+        svgr({ esbuildOptions: { sourcemap: false } }),
         createHtmlPlugin({
             minify: true,
             inject: {
@@ -307,12 +274,16 @@ export default defineConfig({
                     title: metaInfo.title,
                     description: metaInfo.description,
                     ogUrl: metaInfo.ogUrl,
+                    isBeta: deployChannel === 'beta',
                     keywords: metaInfo.keywords,
-                    cdnHost: config.web.build.cdn || '',
+                    cdnOrigin: URL.canParse(cdnHost) ? new URL(cdnHost).origin : '',
+                    preconnectGoogleFonts: true,
                 },
             },
         }),
+        planarAssetsPlugin(assetsHost, siteUrl),
         satelliteEntryPlugin(),
+        process.env.ATLOS_SOURCE_ONLY !== '1' && archiveImagesPlugin(),
         // 只复制存在的目录，避免构建失败
         viteStaticCopy({
             targets: [
@@ -334,23 +305,39 @@ export default defineConfig({
                 },
             ]
                 .filter((target) => existsSync(target.src))
-                .concat(getMapClipTargets(), getMapClipTargets('satellite')), // 只包含存在的源路径
+                // Vite serves and copies both tile trees directly from public/.
+                .concat(
+                    !isProd && existsSync('apps/layers/public/regions')
+                        ? [{ src: 'apps/layers/public/regions', dest: 'layer' }] : [],
+                    !isProd && dial.ready ? [{ src: 'apps/layers/public/dial/assets', dest: 'layer/dial' }] : []),
         }),
         cleanDistClipsPlugin(),
         cleanDistSeoPointsPlugin(),
         // Only useful while inspecting a dev or analysis build; it slows down
         // and adds noise to production output.
-        ...(IS_INSPECT_ENABLED ? [Inspect()] : []),
+        ...(IS_INSPECT_ENABLED ? [(await import('vite-plugin-inspect')).default()] : []),
     ],
     base: assetsHost,
     define: {
         __ASSETS_HOST: JSON.stringify(assetsHost),
-        __APP_VERSION__: JSON.stringify(buildAssetVersion),
-        __SEARCH_DOC_VERSIONS__: JSON.stringify(searchDocVersions),
+        // The shared index is also the one used to build the standalone viewer.
+        ...(isProd && deployChannel === 'prod' && {
+            'import.meta.env.VITE_WORLD_URL': JSON.stringify('https://world.opendfieldmap.org/'),
+            'import.meta.env.VITE_WORLD_CATALOG_URL': JSON.stringify(
+                joinCdnPath(worldAssets ? joinCdnPath(worldAssets.cdn, worldAssets.r2.prefix) : assetsHost, 'world/Shared/v2/index.json'),
+            ),
+        }),
+        ...await mapDefines(__dirname, isProd, catalog),
+        'import.meta.env.VITE_LAYERS_DIAL_ASSETS': JSON.stringify(dial.assetBase),
+        'import.meta.env.VITE_LAYERS_MANIFEST_BASE': JSON.stringify(catalog?.base ?? '/layer/regions/'),
+        'import.meta.env.VITE_LAYERS_GEOMETRY_BASE': JSON.stringify(
+            isProd ? joinCdnPath(assetsHost, 'layer/regions') + '/' : '',
+        ),
     },
     resolve: {
         alias: {
             '@': resolve(__dirname, 'src'),
+            '@dial-runtime': dial.entry,
             '@/components': resolve(__dirname, 'src/component'),
             '@/data': resolve(__dirname, 'src/data'),
             '@/assets': resolve(__dirname, 'src/assets'),
@@ -365,7 +352,7 @@ export default defineConfig({
     },
     optimizeDeps: {
         // Archived SEO builds under dist/ are outputs, never dependency entries.
-        entries: ['index.html'],
+        entries: ['index.html', 'apps/layers/src/components/surface/LayerSurface.tsx'],
         esbuildOptions: {
             loader: {
                 '.js': 'jsx',
@@ -375,11 +362,19 @@ export default defineConfig({
         },
     },
     css: {
+        preprocessorMaxWorkers: 2,
         postcss: {
             plugins: [autoprefixer()],
         },
     },
     server: {
+        warmup: { clientFiles: ['./src/main.tsx', './src/pages/MapPage.tsx', './src/pages/map/planar.ts'] },
+        // A release or workflow test can generate thousands of point pages
+        // beside the dev server. Only source HTML should trigger a reload.
+        watch: {
+            ignored: ['dist', '.pages-dist', '.release-work', '.cache/workflow-test-*', '.cache/archive-build-*']
+                .map((dir) => normalizePath(resolve(__dirname, dir)) + '/**'),
+        },
         proxy: {
             '/intel': {
                 target: 'http://127.0.0.1:5174',
@@ -420,6 +415,14 @@ export default defineConfig({
         },
     },
     build: {
+        // Keep one modern bundle. Legacy browsers are handled by feature
+        // fallbacks, so no duplicate compatibility bundle is emitted.
+        target: 'es2020',
+        reportCompressedSize: false,
+        // The current main entry is about 1.14 MB and the frozen Layers chunk
+        // is about 0.87 MB. Keep the warning close to that measured baseline
+        // without changing the chunk graph or adding requests.
+        chunkSizeWarningLimit: 1200,
         outDir: buildOutDir,
         emptyOutDir: true,
         rollupOptions: {
@@ -428,15 +431,15 @@ export default defineConfig({
                 historicalMarkerDataPattern,
             ],
             output: {
-                entryFileNames: `assets/[name]-[hash]-${buildAssetVersion}.js`,
-                chunkFileNames: `assets/[name]-[hash]-${buildAssetVersion}.js`,
+                entryFileNames: 'assets/[name]-[hash:12].js',
+                chunkFileNames: 'assets/[name]-[hash:12].js',
                 assetFileNames(assetInfo) {
                     const stableFontFamily = getStableFontAssetFamily(assetInfo);
                     if (stableFontFamily) {
                         return `assets/fonts/${stableFontFamily}/[name]-[hash][extname]`;
                     }
 
-                    return `assets/[name]-[hash]-${buildAssetVersion}[extname]`;
+                    return 'assets/[name]-[hash:12][extname]';
                 },
                 manualChunks(id) {
                     if (!id.includes('/node_modules/')) return undefined;

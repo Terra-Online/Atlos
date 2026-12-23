@@ -1,6 +1,6 @@
 # Stable font shards
 
-The map, Intel and User Hub use shared CJK font shards at immutable resource URLs:
+All three apps use shared CJK font shards at immutable resource URLs:
 `<assetsHost>/assets/fonts/shards/v1/<content-hashed file>`. App builds contain
 a copy of these resources; the task runner also composes them into the
 artifact's shared root. App-only publication requires a full published baseline
@@ -23,19 +23,11 @@ the last verified snapshot.
 With existing artifacts and no originals, it still verifies the file hashes
 and UI coverage. Source-only CI builds omit private fonts and use fallbacks.
 
-World serves content-hashed fonts from its own origin. With the originals
-present, its build uses a separate `.cache/world-fonts/v1/` index and a single
-base shard per face. It includes the viewer controls, language picker, shared
-UI and the localized region names and abbreviations. Without originals, a
-verified shared cache can supply the broader UI and label shards. The same
-locking, invalidation and file verification apply to both caches.
-
-The shared catalogs determine the four tiers in each region.
+The current catalogs determine the four tiers in each region.
 
 1. `base` is one shard per face containing printable ASCII and the ICU literal
    UI characters from the main, Intel, and User Hub catalogs. All in-cmap UI
-   glyphs must be in this shard. ICU argument
-   names and selectors are excluded.
+   glyphs must be in this shard. ICU argument names and selectors are excluded.
 2. `labels` contains the remaining NFC-normalized game and region names from
    the main and Intel catalogs.
 3. `reading` contains the remaining archive text glyphs, ordered by document
@@ -101,9 +93,9 @@ requests independently of application startup. Its metadata is a generated
 module dependency in dev and production, so it does not depend on Vite's client
 installing globals first. Initial locale setup waits for the shell before
 rendering the app.
-`requirements.mjs` resolves each app's UI to its base shards at build time.
-Shell faces are explicit per app. Map names remain separate. UI requirements include
-ICU literal branches. The main map preloads its target region's selector/binder
+`requirements.mjs` derives each app's base shard requirements from its full UI
+catalog and its shared copy. Shell faces are explicit per app.
+The main map preloads its target region's selector/binder
 names and both zoom label sets through `preloadMapFonts(regionKey)`.
 
 `prepareFonts(selection, alias)` loads every selected face without registering
@@ -112,12 +104,15 @@ task. Each document shares one reference-counted native face per locale, face
 and immutable shard, including pending loads. Overlapping owner selections do
 not decode the same WOFF2 twice, and a small owner does not wait for unrelated
 parts of a larger selection. Up to 24 idle shards stay warm for repeat visits.
-Updating text or language invalidates pending work. Text updates keep the
-previous complete aliases until the new selection is ready. Language changes retain
-the previous complete collection while preparing every mounted owner, and only
-commit if the locale request and owner revisions are still current. Failed
-language changes retain the previous fonts and catalog. Initial or new-content
-failures retain fallback until a later update or visit.
+Text updates keep the previous complete aliases until the new selection is
+ready. Interactive language changes commit as soon as the catalogs are ready,
+while target fonts load in parallel. The document language observer joins an
+existing transition to the same region. The critical owners switch aliases
+together after their new shards load, then background owners and localized
+content reconcile against the new region. Superseded requests cannot install
+their aliases. Font failures retain the previous aliases or system fallback
+and leave the selected catalog active, retrying the pending target on later
+owner updates, mounts, or explicit language re-selection.
 Fonts load directly from immutable URLs through the browser's
 font pipeline and resource cache, without retaining source buffers in JavaScript.
 
@@ -137,8 +132,8 @@ requirements come from build metadata, rather than downloading fonts for old
 translations that will be replaced. User text remains part of each target demand.
 The fixed `Lang Origin` face remains outside the regional aliases and is warmed
 when the language component mounts, including while its dialog is closed.
-Standalone language dialogs prepare their app's catalog before changing shared
-fonts; catalogs and locale stores remain independent.
+Standalone language dialogs commit their app catalog with the shared catalog.
+The locale stores remain independent.
 
 There is no DOM text traversal, computed-style/geometry inspection or scroll,
 image-load or animation listener in the font loader. A single attribute observer
@@ -163,6 +158,14 @@ and records results to `.cache/font-browser/results.json`. It checks delayed
 responses, failure/retry, language races, explicit mount demand without scroll scanning and cleanup.
 The UI check uses the actual app and Chromium's platform-font inspection to
 verify SC/HK/JP sidebar faces, Medium labels, and unchanged `Lang Origin` glyphs.
-It also checks slow and superseded language requests and absence of reloads or
-fallback frames during a language switch. Both harnesses isolate their Vite
+It records first-frame catalog and native font upgrade timings at 10 Mbps and
+70 ms latency with delayed HK/JP font responses. It checks superseded requests,
+page reloads, and frames containing pending font aliases. Both harnesses isolate their Vite
 dependency caches from the development server; outputs remain under `.cache`.
+
+World serves content-hashed fonts from its own origin. With the originals
+present, its build uses a separate `.cache/world-fonts/v1/` index and a single
+base shard per face. It includes the viewer controls, language picker, shared
+UI and the localized region names and abbreviations. Without originals, a
+verified shared cache can supply the broader UI and label shards. The same
+locking, invalidation and file verification apply to both caches.

@@ -9,6 +9,14 @@ on:
       # - 'hotfix/*'         # 匹配所有 hotfix/ 开头的分支
       - "release/*" # 匹配所有 release/ 开头的分支
       - "v*" # 匹配所有 v 开头的版本分支
+    paths:
+      - '**'
+      - '!**/*.md'
+      - 'talos/src/**'
+      - '!.claude/**'
+      - '!.github/workflows/crowdin-*.yml'
+      - '!crowdin.yml'
+      - '!LICENSE*'
   pull_request:
     branches:
       - main
@@ -18,68 +26,38 @@ on:
       - "release/*"
       - "v*"
 
+# Each push keeps its own build. New commits on a PR supersede its earlier checks.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: talos
+
 jobs:
-  build:
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      - name: Prepare data for typed lint
+        run: pnpm data prepare --source-only
+      - run: pnpm lint
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "26"
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install font tooling
-        run: python -m pip install fonttools brotli
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.5.0
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Setup pnpm cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: Generate build configs
-        run: |
-          cp config/config.template.json config/config.json
-          cp config/config.r2.template.json config/config.r2.json
-        working-directory: ./talos
-
-      # These workspace packages are generated from the pinned archive and patches.
-      # They must exist before pnpm discovers and links workspace dependencies.
-      - name: Prepare pinned noclip workspace
-        run: node scripts/noclip.mjs prepare
-        working-directory: ./talos
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-        working-directory: ./talos
-
-      # Private map/font/icon assets are deliberately absent from the public checkout.
-      # This compiles all applications and targets but does not produce a release artifact.
-      - name: Check and build both site targets
-        run: pnpm check --build --source-only --skip-subset
-        working-directory: ./talos
+  quality:
+    name: TypeScript and source build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      # Private map/font/icon assets are absent from the public checkout.
+      - name: Validate data, check TypeScript and build both sites
+        run: node scripts/tasks.mjs ci-build --source-only
 
       - name: Upload build artifacts
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: source-builds
@@ -88,3 +66,61 @@ jobs:
             talos/dist/r2/
           include-hidden-files: true
           retention-days: 7
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-source-ci
+      - name: Prepare test data
+        id: prepare
+        run: pnpm data prepare --source-only
+      - name: Script tests
+        run: exec node scripts/tasks.mjs test --app scripts
+      - name: Main, Relink and app tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        env:
+          VITEST_MIN_FORKS: '1'
+          VITEST_MAX_FORKS: '1'
+        run: |
+          exec node --input-type=module <<'NODE'
+          import { createRunner, finishTasks, runCli } from './scripts/task-runner.mjs';
+          import { test } from './scripts/checks.mjs';
+
+          await runCli(async (signal) => {
+            const runner = createRunner({ signal });
+            // Keep one worker for the smaller suites alongside two for the root suite.
+            async function testApps() {
+              for (const app of ['world', 'intel', 'user-hub']) {
+                try {
+                  await test(runner, app);
+                } catch (error) {
+                  signal.throwIfAborted();
+                  console.error(error.message);
+                  process.exitCode = 1;
+                }
+              }
+            }
+            await finishTasks([
+              runner.run('pnpm', ['exec', 'vitest', 'run'], { VITEST_MAX_FORKS: '2' }),
+              testApps(),
+            ]);
+          });
+          NODE
+      - name: Layers tests
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: exec node scripts/tasks.mjs test --app layers
+
+  # Preserve the existing required check name.
+  build:
+    needs: [lint, quality, tests]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all jobs to pass
+        working-directory: .
+        run: |
+          test "${{ needs.lint.result }}" = success
+          test "${{ needs.quality.result }}" = success
+          test "${{ needs.tests.result }}" = success

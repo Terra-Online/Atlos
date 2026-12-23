@@ -2,7 +2,6 @@ import { useTranslateUI } from '@/locale';
 import { AccountCard, SidebarFooter } from '@/component/shared/siteShell/sideBar.frame';
 import React, { useCallback, useEffect, useRef as useReactRef, useState } from 'react';
 import styles from '@/component/shared/siteShell/sideBar.module.scss';
-import drawerStyles from '@/component/shared/siteShell/triggerDrawer.module.scss';
 
 import Icon from '@/assets/images/UI/observator_6.webp';
 import SidebarIcon from '@/assets/logos/sideCollap.svg?react';
@@ -12,6 +11,7 @@ import Drawer from '@/component/drawer/drawer';
 import { Trigger, TriggerBar } from '@/component/trigger/trigger';
 import { SidebarFilters, categoryCount } from './sidebarFilters';
 import {
+    SIDEBAR_FOUR_COLUMN_MIN_WIDTH,
     SIDEBAR_MIN_WIDTH,
     SIDEBAR_THREE_COLUMN_MIN_WIDTH,
     clampSidebarWidth,
@@ -43,11 +43,10 @@ interface SideBarProps {
     currentRegion: null;
     onToggle: (isOpen: boolean) => void;
     visible?: boolean;
+    clusterDisabled?: boolean;
 }
 
-const FOUR_COLUMN_THRESHOLD = 700;
-
-const SideBarDesktop = ({ onToggle, visible = true }: SideBarProps) => {
+const SideBarDesktop = ({ onToggle, visible = true, clusterDisabled }: SideBarProps) => {
     const t = useTranslateUI();
     const isOpen = useSidebarOpen();
     const setIsOpen = useSetSidebarOpen();
@@ -120,7 +119,7 @@ const SideBarDesktop = ({ onToggle, visible = true }: SideBarProps) => {
     }, [clampWidth, incrementLayoutVersion, isResizing, maxWidth, resizeStartW, resizeStartX, setSidebarWidth]);
 
     const filterColumns: 2 | 3 | 4 =
-        sidebarWidth >= FOUR_COLUMN_THRESHOLD ? 4 :
+        sidebarWidth >= SIDEBAR_FOUR_COLUMN_MIN_WIDTH ? 4 :
         sidebarWidth >= SIDEBAR_THREE_COLUMN_MIN_WIDTH ? 3 :
         2;
 
@@ -183,22 +182,15 @@ const SideBarDesktop = ({ onToggle, visible = true }: SideBarProps) => {
                 <SidebarFooter />
                 {/* Drawer placed above footer */}
                 <Drawer
-                    side='bottom'
-                    initialSize={0}
-                    snap={['0rem', '9.375rem']}
-                    snapThreshold={[50, 50]}
-                    snapToIndex={uiPrefsHydrated ? drawerSnapIndex : null}
+                    appearance="tools"
+                    snapPoints={['0rem', '9.375rem']}
+                    snapIndex={uiPrefsHydrated ? drawerSnapIndex ?? 0 : 0}
                     onSnapChange={setDrawerSnapIndex}
                     handleSize="1.75rem"
-                    className={drawerStyles.triggerDrawer}
-                    handleClassName={drawerStyles.triggerDrawerHandle}
-                    contentClassName={drawerStyles.triggerDrawerContent}
-                    backdropClassName={drawerStyles.triggerDrawerBackdrop}
-                    style={{ bottom: 'var(--drawer-bottom)', left: 0, right: 0 }}
-                    debug={false}
+                    bottomOffset="var(--drawer-bottom)"
                 >
                     <TriggerBar>
-                        <Trigger isActive={trigCluster} onToggle={(v) => setTrigCluster(v)} label={t('trigger.clusterMode')} />
+                        <Trigger isActive={trigCluster} onToggle={setTrigCluster} label={t('trigger.clusterMode')} disabled={clusterDisabled} />
                         <Trigger isActive={trigBoundary} onToggle={(v) => setTrigBoundary(v)} label={t('trigger.boundaryMode')} />
                         <Trigger isActive={trigOptimal} onToggle={(v) => setTrigOptimal(v)} label={t('trigger.labelName')} />
                     </TriggerBar>

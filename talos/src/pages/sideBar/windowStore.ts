@@ -114,7 +114,10 @@ export class WindowStore {
                 const rect = block.element.getBoundingClientRect();
                 block.active = rect.width > 0 && rect.height > 0;
                 const style = view.getComputedStyle(block.element);
-                block.columns = columnCount(style.gridTemplateColumns, block.fallbackColumns);
+                // Resolved tracks include implicit columns left by positioned cards
+                // from the wider layout. Read the declaration so those columns can disappear.
+                const template = (!block.compact && style.getPropertyValue('--mark-filter-columns').trim()) || block.element.style.gridTemplateColumns;
+                block.columns = columnCount(template, block.fallbackColumns);
                 block.rowHeight = parseFloat(style.gridAutoRows) || parseFloat(view.getComputedStyle(scroll.ownerDocument.documentElement).fontSize) * (block.compact ? 3.2 : 3.95);
                 block.gap = parseFloat(style.columnGap) || 0;
                 const bounds = viewport ?? scroll.getBoundingClientRect();
@@ -148,9 +151,20 @@ export class WindowStore {
         const anchor = this.pendingAnchor ?? this.anchor;
         if (layout && anchor) {
             const { key, element, offset, category } = anchor;
-            const direct = this.blocks.get(element);
-            const block = direct?.active ? direct : [...this.blocks.values()].find(block => block.active && block.element.closest<HTMLElement>('[data-category]')?.dataset.category === category && block.items.some(item => item.typeInfo.key === key));
-            const index = block?.items.findIndex(item => item.typeInfo.key === key) ?? -1;
+            const matchesKey = (item: SelectorItem) => item.typeInfo.key === key;
+            let block = this.blocks.get(element);
+            let index = block?.active ? block.items.findIndex(matchesKey) : -1;
+            // A binder can keep its original grid while moving this item into its continuation.
+            if (index < 0) {
+                for (const candidate of this.blocks.values()) {
+                    if (candidate === block || !candidate.active || candidate.element.closest<HTMLElement>('[data-category]')?.dataset.category !== category) continue;
+                    index = candidate.items.findIndex(matchesKey);
+                    if (index >= 0) {
+                        block = candidate;
+                        break;
+                    }
+                }
+            }
             if (block && index >= 0) {
                 this.pendingAnchor = undefined;
                 const top = block.top + Math.floor(index / block.columns) * block.rowHeight;

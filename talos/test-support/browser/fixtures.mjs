@@ -20,3 +20,29 @@ export const test = base.extend({
     }, { auto: true }],
 });
 export { expect };
+
+export async function expectRankBinderColumns(category) {
+    const columns = category.locator('[data-binder-column]');
+    await expect(columns).toHaveCount(2);
+    await expect.poll(() => columns.evaluateAll(([left, right]) => {
+        const group = left.firstElementChild;
+        const continuation = right.lastElementChild;
+        if (!group?.matches('[data-binder-wrap][data-binder-id]') ||
+            !continuation?.matches('[data-binder-wrap][data-binder-continuation][data-binder-id]')) return null;
+
+        const fragments = [...left.parentElement.querySelectorAll('[data-binder-wrap]')]
+            .filter(fragment => fragment.dataset.binderId === group.dataset.binderId);
+        const above = [...right.children].slice(0, -1);
+        const start = group.getBoundingClientRect();
+        const end = continuation.getBoundingClientRect();
+        return {
+            splitAcrossColumns: fragments.length === 2 && fragments.includes(continuation) &&
+                start.width > 0 && start.height > 0 && end.height > 0 && end.left >= start.right - 1,
+            singleHeader: group.querySelectorAll('[data-binder-keys]').length === 1 && !continuation.querySelector('[data-binder-keys]'),
+            shortGroupsAbove: above.length >= 2 && above.every(fragment =>
+                fragment.matches('[data-binder-wrap]') && fragment.dataset.binderId !== group.dataset.binderId &&
+                fragment.getBoundingClientRect().bottom <= end.top + 1),
+            balanced: Math.abs(left.lastElementChild.getBoundingClientRect().bottom - end.bottom) <= 64,
+        };
+    })).toEqual({ splitAcrossColumns: true, singleHeader: true, shortGroupsAbove: true, balanced: true });
+}

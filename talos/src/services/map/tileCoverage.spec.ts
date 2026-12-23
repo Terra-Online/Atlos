@@ -7,15 +7,11 @@ import {
     getAvailableLayers,
     hasTileInCoverage,
     hasSatelliteTiles,
-    mapTileUrl,
     type RegionTileCoverage,
 } from './tileCoverage';
 import { getTileLayers } from '@/data/map/tiles';
 
-vi.mock('@/data/map/satelliteCoverage.json', () => ({ default: { version: 1, regions: {
-    Dijiang: { '3': { '': { '4': [123, 123] } } },
-    Valley_4: { '3': { light: { '2': [5, 7] }, night: { '2': [5, 6] } } },
-} } }));
+vi.mock('@/data/map/satelliteCoverage.json', () => ({ default: { version: 1, regions: { Dijiang: { '3': { '': { '4': [123, 123] } } } } } }));
 
 const coverage: RegionTileCoverage = {
     zooms: {
@@ -35,7 +31,7 @@ describe('tile coverage', () => {
         expect(getTileLayers({ zooms: { '0': { _b1: { '0': [0, 0] }, _l2: { '1': [1, 1] } },
             '3': { _b2: { '0': [] }, _l1: {} } } })).toEqual(['L2', 'M', 'B1']);
         expect(getAvailableLayers('Valley_4')).toEqual(['L2', 'L1', 'M', 'B1', 'B2']);
-        expect(getAvailableLayers('Wuling')).toEqual(['L4', 'L3', 'L2', 'L1', 'M', 'B1', 'B2', 'B3', 'B4']);
+        expect(getAvailableLayers('Wuling')).toEqual(['L6', 'L5', 'L4', 'L3', 'L2', 'L1', 'M', 'B1', 'B2', 'B3', 'B4']);
         expect(getAvailableLayers('Weekraid_1')).toEqual(['L1', 'M', 'B1', 'B2', 'B3']);
         expect(getAvailableLayers('Dijiang')).toEqual(['M']);
         expect(getAvailableLayers('missing-region')).toEqual(['M']);
@@ -63,16 +59,6 @@ describe('tile coverage', () => {
         expect(hasTileInCoverage(getRegionTileCoverage('Dijiang', 'satellite'), 3, 123, 4, '')).toBe(true);
         expect(hasTileInCoverage(getRegionTileCoverage('Dijiang'), 3, 123, 4, '')).toBe(false);
         expect(() => getRegionTileCoverage('Wuling', 'satellite')).toThrow();
-    });
-
-    it('uses day coverage and themed paths without changing flat or floor tile URLs', () => {
-        const region = getRegionTileCoverage('Valley_4', 'satellite');
-        expect(hasSatelliteTiles('Valley_4')).toBe(true);
-        expect(hasTileInCoverage(region, 3, 7, 2, '')).toBe(true);
-        expect(hasTileInCoverage(region, 3, 7, 2, 'night')).toBe(false);
-        expect(mapTileUrl('Valley_4', 'satellite', '3/7_2.webp')).toContain('/satellite/Valley_4/light/3/7_2.webp');
-        expect(mapTileUrl('Dijiang', 'satellite', '3/123_4.webp')).toContain('/satellite/Dijiang/3/123_4.webp');
-        expect(mapTileUrl('Valley_4', 'clips', '3/7_2_b1.webp')).toContain('/clips/Valley_4/3/7_2_b1.webp');
     });
 
     it('requires every configured region to have bundled coverage', () => {

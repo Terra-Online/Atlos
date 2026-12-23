@@ -2,7 +2,7 @@ import { EntryButton } from '@/component/button/EntryButton';
 import Modal from '@/component/modal/modal';
 import DiscordIcon from '@/assets/images/UI/media/discordicon.svg?react';
 import GitHubIcon from '@/assets/images/UI/media/ghicon.svg?react';
-import GoogleIcon from '@/assets/images/UI/media/google.svg?react';
+import GoogleIcon from '@/assets/images/UI/media/GoogleIcon';
 import LoginIcon from '@/assets/logos/login.svg?react';
 import RegisterIcon from '@/assets/logos/register.svg?react';
 import parse from 'html-react-parser';

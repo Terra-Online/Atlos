@@ -12,8 +12,10 @@
     "settings": "Tercihler"
   },
   "mapControls": {
+    "clusterProgress": "Toplam {total, number}, kalan {remaining, number}",
+    "mainMap": "Ana harita",
+    "layerPreview": "Katmanlı önizleme",
     "satellite": "Uydu modu",
-    "layerSelect": "Katman seçimi",
     "locationTracking": "Konum Senkronizasyonu"
   },
   "trigger": {
@@ -28,6 +30,9 @@
     "distributeAt": "Dağıldığı yer"
   },
   "markFilter": {
+    "index": {
+      "label": "Gruplama ölçütü"
+    },
     "title": "Filtre Seçenekleri",
     "archiveHub": "Arşiv Merkezi",
     "emptyTitle": "Eşleşen filtre yok.",
@@ -35,8 +40,21 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D önizleme",
       "title": "Sahne önizlemesi",
-      "open": "Konumu 3D sahnede görüntüle"
+      "open": "Konumu 3D sahnede görüntüle",
+      "notice": {
+        "title": "Kullanım kılavuzu",
+        "unknown": "Sahneleri yüklemek ve keşfetmek yüksek miktarda veri tüketebilir.",
+        "cellular": "Mobil veri kullanıyorsunuz. Sahne yüklemek ve uçmak çok veri tüketebilir.",
+        "wifi": "Wi-Fi kullanmanızı önemle tavsiye ederiz.",
+        "connected": "3B önizleme büyük sahne dosyaları indirir.",
+        "offline": "Çevrimdışı görünüyorsunuz. Devam etmeden önce bağlantınızı kontrol edin.",
+        "compatibility": "3B önizleme hâlâ geliştirme aşamasında. Bazı tarayıcı veya cihazlarda sahne yüklenmeyebilir, ekran siyah kalabilir veya görüntü bozulabilir. Tarayıcınızı güncelleyin ve donanım hızlandırmayı açın.",
+        "device": "Cihazınız ısınabilir, pil daha hızlı tükenebilir veya görüntü takılabilir. Sağ üstten grafik kalitesini düşürebilir ya da önizlemeyi kapatıp haritaya dönebilirsiniz.",
+        "continue": "Devam et",
+        "remember": "3 gün boyunca gösterme"
+      }
     },
     "stat": {
       "world": "Dünya",
@@ -76,6 +94,7 @@
       "emojiPicker": "Emoji seç",
       "spoilerHidden": "Spoiler içeriğini görmek için tıklayın",
       "spoilerRevealed": "Artık çok fazla şey biliyorsun.",
+      "goToHost": "{host} sitesine git",
       "placeholder": "Bir şeyler yazın!",
       "submit": "Yorum gönder",
       "actions": "Yorum işlemleri",
@@ -138,7 +157,6 @@
   },
   "language": {
     "title": "Dil",
-    "cancel": "İptal",
     "current": "Şu anki",
     "fullSupport": "Tam Desteklenen Diller",
     "fullSupportHint": "Hem arayüz hem de oyun içi içerikler için tam çeviriler.",
@@ -171,6 +189,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Önerinize <ticketTag>{ticket}</ticketTag> <authorTag>{author} tarafından</authorTag> <replyLink>yeni bir yanıt</replyLink> verildi"
+    },
     "title": "Bildirimler",
     "tabs": {
       "community": "Etkileşimler",
@@ -201,7 +222,6 @@
   },
   "storage": {
     "title": "Veriler ve Depolama",
-    "calculating": "Depolama kullanımı hesaplanıyor...",
     "policy": "<p>Giriş oturumunuz için çerezleri, tercihleriniz ve işaretçi ilerlemeniz için LocalStorage’ı, yazı tiplerini önbelleğe almak için de CacheStorage’ı kullanıyoruz. Bu, yüklemeyi hızlandırır ve kısmen çevrimdışı kullanımı destekler. Yerel depolamayı temizlerseniz <span class=\"keyword\">kaynakların yeniden yüklenmesi nedeniyle sonraki ziyaretiniz daha uzun sürebilir</span>; site depolamasını devre dışı bırakırsanız site <span class=\"keyword\">yerel tercihlerinizi ve işaretçi ilerlemenizi otomatik olarak kaydedemez</span>.</p><p>Giriş, işaretçi katkıları ve konum senkronizasyonu gibi özellikler, gerektiğinde ilgili verileri sunucuya gönderir. Yerel depolamayı temizlemek hesabınızı veya sunucudaki verilerinizi silmez.</p>",
     "filtersAndMarkers": "Filtreler ve İşaretçi Verileri",
     "warning": "<p><strong>Uyarı:</strong> Yerel depolamayı temizlediğinizde yerel giriş durumunuz, tercihleriniz ve yerel ilerlemeniz kaybolur. Sonraki ziyaretinizde kaynakların yeniden yüklenmesi ve tekrar giriş yapmanız gerekir.</p><p>Onaylıyorsanız, silme düğmesine tekrar tıklayın.</p>",
@@ -224,6 +244,7 @@
       "viewState": "Harita görünümünü koru",
       "markerProgress": "İşaretçi ve ilerlemeyi koru",
       "autoCluster": "Otomatik kümeleme",
+      "satelliteTheme": "Gece/gündüz uydu",
       "hideCompleted": "İşaretlenmişleri gizle"
     },
     "theme": {
@@ -250,8 +271,8 @@
   },
   "guide": {
     "tip": "Rehber İpucu",
-    "welcome": "<span class=\"keyword\">Open Endfield Map</span>'e hoş geldiniz.<br>Bu haritayı ilk kez kullanıyorsunuz. Herhangi bir sorunla karşılaşırsanız sağ üst köşedeki <span class=\"keyword\">Yardım</span> düğmesine tıklayın; size özellikler hakkında ayrıntılı bir rehber sunacağız.</p>",
-    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> genişletmek için tıklayın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
+    "welcome": "<span class=\"keyword\">Open Endfield Map</span>'e hoş geldiniz.<br>Bu haritayı ilk kez kullanıyorsunuz. Herhangi bir sorunla karşılaşırsanız sağ üst köşedeki <span class=\"keyword\">Yardım</span> düğmesine tıklayın; size özellikler hakkında ayrıntılı bir rehber sunacağız.",
+    "sidebarToggle": "<span class=\"keyword\">Yan çubuğu</span> göstermek veya gizlemek için bu düğmeyi kullanın.<br>Yan çubuk, en sık kullandığınız filtreleri ve görüntülemeyle ilgili anahtarları içerir.",
     "search": "Oyunda desteklenen dilleri kullanarak arama yapabilirsiniz.",
     "filterContainer": "Aynı türdeki işaretçiler bir <span class=\"keyword\">filtrede</span> gruplandırılır.",
     "filterSort": "<span class=\"keyword\">Sürükle modu</span> için filtrenin solundaki SİMGE'ye basılı tutun.",
@@ -275,14 +296,11 @@
     "subregionSwitch": "Alt bölgeleri göstermek için farenizi ana bölge simgesinin üzerine <span class=\"keyword\">getirin</span>.",
     "layerMain": "<span class=\"keyword\">Ana katmana (M)</span> dönmek için katman simgesine tıklayın.",
     "layerSwitch": "Geçerli bölge için kullanılabilir katmanları görüntülemek için farenizi katman simgesinin üzerine <span class=\"keyword\">getirin</span>.",
-    "pointSelect": "İşaretçiyi <span class=\"keyword\">seçmek</span> için üzerine tıklayın.",
-    "pointMark": "Tamamlandı olarak işaretlemek için işaretçiye tekrar tıklayın.",
     "detail": "Seçilen işaretçi hakkında daha fazla bilgi görüntüleyebilirsiniz.",
     "pointIcon": "İşaretçi simgesine tıklamak onu tamamlandı olarak işaretler.",
     "mobile": {
       "headbar": "Harita ayarları <span class=\"keyword\">sağ üst köşededir</span>.",
       "locator": "<span class=\"keyword\">Konum Senkronizasyonu</span> sol üst köşededir.",
-      "regionLayerSwitch": "Farklı haritalara geçmek için bölge simgelerine dokunun.",
       "divider": "Bu sürüklenebilir bir <span class=\"keyword\">ayırıcıdır</span>.",
       "drawer": "Filtreleri görüntülemek için ekranın altından <span class=\"keyword\">yukarı kaydırın</span>.",
       "selectorSelect": "Belirli bir <span class=\"keyword\">işaretçi seçici</span>."
@@ -294,7 +312,6 @@
     "logintip": "Giriş yapmak için avatara tıklayın.",
     "registip": "Kayıt olmak için avatara tıklayın.",
     "karma": "Karma",
-    "loading": "Yükleniyor",
     "unassigned": "Atanmamış",
     "normal": "Normal",
     "guest": "Misafir",
@@ -389,8 +406,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Konum senkronizasyonuna bağlanıyor...",
-      "connected": "Konum senkronizasyonu bağlandı."
+      "connecting": "Konum senkronizasyonuna bağlanıyor..."
     },
     "binding": {
       "title": "Hesap Bağlama",
@@ -406,7 +422,6 @@
       },
       "Step2": "Yanıtın tamamını yapıştırın, şartları okuyun ve ardından hesabınızı bağlayın.",
       "changeBinding": "Bağlantıyı Değiştir",
-      "unlink": "Bağlantıyı Kes",
       "bindWithCountdown": "Bağla ve konum senkronizasyonunu etkinleştir ({sec})",
       "bind": "Bağla ve konum senkronizasyonunu etkinleştir",
       "bindOnlyWithCountdown": "Hesabı bağla ({sec})",
@@ -442,12 +457,22 @@
       "featureTitle": "Özellik",
       "trackPoints": "İzleme",
       "centerOnPosition": "Merkezde tut",
-      "heatmap": "Isı haritası",
       "configNote": "Bu özelliği etkinleştirmek, şunları kabul ettiğiniz anlamına gelir: <a href=\"{data}\">Veri Toplama Kontrol Listesi</a> ve diğer şartlar."
+    },
+    "roles": {
+      "needsReauth": "Yeniden yetkilendirme gerekiyor",
+      "refresh": "Karakter listesini yenile",
+      "empty": "Kayıtlı karakter yok.",
+      "refreshFailed": "Karakter listesi yenilenemedi. Daha sonra tekrar deneyin.",
+      "partialRefresh": "Bazı hesaplar yenilenemedi. Bu hesapların kayıtlı karakterleri hâlâ kullanılabilir.",
+      "switchFailed": "Karakter değiştirilemedi. Tekrar deneyin.",
+      "changed": "Karakter listesi veya etkin bağlantı değişti. Yeniden bir karakter seçin.",
+      "unlinkAll": "Tüm hesapların bağlantısını kaldır"
     },
     "errors": {
       "10000": "Konum senkronizasyon oturumu sona erdi. Lütfen tekrar bağlayın.",
-      "10002": "Oyun girişinin süresi doldu. Endfield bağlantısını kaldırıp yeniden bağlayın.",
+      "10002": "Oyun oturumunuzun süresi doldu. Bu hesabı yeniden yetkilendirin.",
+      "officialMarksBindingChanged": "Etkin bağlantı değişti. Resmî işaretleri yeniden içe aktarın.",
       "19001": "Konum kullanılamıyor. Lütfen oyuna giriş yapın.",
       "19002": "Konum senkronizasyonunun başlamadan önce yetkilendirmeye ihtiyacı var.",
       "noRole": "Bu hesapta hiçbir Endfield rolü bulunamadı.",
@@ -512,6 +537,20 @@
     "redo": "Yinele",
     "scopeLabel": "Yalnızca gösterilen: {region}"
   },
+  "heatmap": {
+    "title": "Topluluk ısı haritası",
+    "contribute": "Oyun içindeki konumlarımı ısı haritasına dahil et",
+    "contributionNote": "Veri toplama başladığında bu ayar hesaptaki tüm karakterler için geçerli olacak. Kapatırsanız yeni katkılar durur. Mevcut sayımlar ve çift sayımı önleyen etiketler kalıcı olarak saklanır. Yalnızca toplu veriler yayımlanacak.",
+    "timeRange": "Isı haritası zaman aralığı",
+    "current": "Mevcut sürüm",
+    "120d": "120 gün",
+    "all": "Tüm zamanlar",
+    "about": "Isı haritası hakkında",
+    "joinContribution": "Katkıda bulun",
+    "preferenceError": "Katkı ayarınız yüklenemedi.",
+    "saveError": "Değişiklik doğrulanamadı. Kontrol etmek için yeniden yükleyin.",
+    "preferenceChanged": "Katkı ayarınız başka bir yerde değiştirildi. Tekrar deneyin."
+  },
   "common": {
     "close": "Kapat",
     "skip": "Atla",
@@ -522,8 +561,9 @@
     "confirm": "Onayla",
     "confirmAgain": "Onaylamak için tekrar tıklayın",
     "loading": "Yükleniyor...",
-    "enable": "Etkinleştir",
-    "disable": "Devre Dışı Bırak",
+    "releaseAvailable": "Yeni bir sürüm mevcut.",
+    "reload": "Yenile",
+    "reloadPage": "Sayfayı yenile",
     "expand": "Genişlet",
     "collapse": "Daralt",
     "copied": "Bağlantı kopyalandı",
@@ -531,7 +571,8 @@
   },
   "announcement": {
     "title": "Site Bildirimi",
-    "empty": "Duyuru bulunmamaktadır"
+    "empty": "Duyuru bulunmamaktadır",
+    "loadFailed": "Duyurular yüklenemedi. Tekrar deneyin."
   },
   "meta": {
     "title": "Open Endfield Map",

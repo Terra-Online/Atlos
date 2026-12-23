@@ -1,21 +1,22 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import useRegion from '@/store/region';
 import { preloadMapFonts } from '@/locale';
 import { loadRegionMarkers } from '@/data/marker';
 import { preloadMapTiles } from '@/services/map/preload';
 import { RegionMenu } from '@/component/regionSwitch/regionSwitch';
+import { activePlanarView, resolveRegionView, useLayerStore } from '@/store/layer';
+import type { MapScope, MapView } from '@/services/routing/mapView';
 
 const RegionContainer: React.FC<{
     isSidebarOpen: boolean;
-}> = ({ isSidebarOpen }) => {
+    onSelectView?: (view: MapView, scope: MapScope) => void;
+}> = ({ isSidebarOpen, onSelectView }) => {
     const {
         currentRegionKey,
         currentSubregionKey,
-        setCurrentRegion,
+        subregionSwitchRequest,
         requestSubregionSwitch,
     } = useRegion();
-    const selection = useRef(0);
-    const [preparing, setPreparing] = useState<string | null>(null);
     const tilePreload = useRef<{ key: string; cancel: () => void } | undefined>(undefined);
     const preloadRegion = (key: string) => {
         if (key === currentRegionKey) return;
@@ -25,45 +26,37 @@ const RegionContainer: React.FC<{
         }
         // These loaders own deduplication and the current locale. Do not let an
         // earlier hover suppress a retry or a newly selected language's fonts.
-        const ready = Promise.all([loadRegionMarkers(key), preloadMapFonts(key)]);
-        void ready.catch(() => undefined);
-        return ready;
+        void Promise.all([loadRegionMarkers(key), preloadMapFonts(key)]).catch(() => undefined);
     };
-    useEffect(() => {
-        selection.current++;
-        setPreparing(null);
-    }, [currentRegionKey]);
-    useEffect(() => () => { selection.current++; tilePreload.current?.cancel(); }, []);
+    useEffect(() => () => tilePreload.current?.cancel(), []);
     const selectRegion = (key: string, subregion?: string) => {
-        const request = ++selection.current;
+        const active = activePlanarView(currentRegionKey);
+        const view = resolveRegionView(key, active);
+        const scope: MapScope = { regionKey: key, subregionKey: subregion ?? null,
+            ...(view === 'layers' && subregion ? { layerMode: 'region' } : {}) };
         if (key === currentRegionKey) {
-            setPreparing(null);
             tilePreload.current?.cancel();
             tilePreload.current = undefined;
-            if (subregion) requestSubregionSwitch(subregion);
+            if (subregion) {
+                if (onSelectView && view !== active) onSelectView(view, scope);
+                else requestSubregionSwitch(subregion);
+            }
             return;
         }
-        setPreparing(key);
-        // Keep the working map and its current controls until the destination
-        // data and text are ready. Fast repeated taps can only commit the latest.
-        void preloadRegion(key)?.then(() => {
-            if (selection.current !== request) return;
-            setPreparing(null);
-            setCurrentRegion(key);
-            if (subregion) requestSubregionSwitch(subregion);
-        }, (error: unknown) => {
-            if (selection.current !== request) return;
-            setPreparing(null);
-            console.warn('Region preparation failed:', error);
-        });
+        if (view !== 'layers' || !onSelectView) preloadRegion(key);
+        if (onSelectView) onSelectView(view, scope);
+        else {
+            useLayerStore.getState().setRegionView(key, view === 'layers' ? 'map' : view);
+            useRegion.setState({ currentRegionKey: key, currentSubregionKey: subregion ?? null,
+                subregionSwitchRequest: subregion ?? null });
+        }
     };
     return <RegionMenu
         currentRegionKey={currentRegionKey}
-        currentSubregionKey={currentSubregionKey}
+        currentSubregionKey={subregionSwitchRequest ?? currentSubregionKey}
         isSidebarOpen={isSidebarOpen}
-        preparing={preparing}
         onSelect={selectRegion}
-        onPreload={(key) => { void preloadRegion(key); }}
+        onPreload={preloadRegion}
     />;
 };
 

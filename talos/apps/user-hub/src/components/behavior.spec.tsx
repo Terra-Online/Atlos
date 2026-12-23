@@ -138,16 +138,26 @@ it('renders auth only after its conditional module arrives and ignores completio
     expect(screen.queryByText('Stale gate')).toBeNull();
 });
 
-it('keeps retrying failed auth chunks with spacing until successful without losing the page', async () => {
+it('backs off retrying failed auth chunks until successful without losing the page', async () => {
     vi.useFakeTimers();
     api.gate.mockRejectedValueOnce(new Error('chunk unavailable')).mockRejectedValueOnce(new Error('still offline')).mockResolvedValue(() => <button>Authentication ready</button>);
     await flush(() => { render(<AuthLoader attemptedSession={{ current: null }} onAuthenticated={() => {}} />); });
     expect(screen.getByRole('status').textContent).toBe('common.loading');
     await act(() => vi.advanceTimersByTimeAsync(799));
     expect(api.gate).toHaveBeenCalledOnce();
-    await act(() => vi.advanceTimersByTimeAsync(801));
+    await act(() => vi.advanceTimersByTimeAsync(1601));
     expect(api.gate).toHaveBeenCalledTimes(3);
     expect(screen.getByRole('button', { name: 'Authentication ready' })).toBeTruthy();
+});
+
+it('offers a manual refresh after the auth module exhausts its attempts', async () => {
+    vi.useFakeTimers();
+    api.gate.mockRejectedValue(new TypeError('Failed to fetch dynamically imported module'));
+    await flush(() => { render(<AuthLoader attemptedSession={{ current: null }} onAuthenticated={() => {}} />); });
+    await act(() => vi.advanceTimersByTimeAsync(5600));
+    expect(api.gate).toHaveBeenCalledTimes(4);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: 'userHub.retry' })).toBeTruthy();
 });
 
 it('retains a visible recovery for an auth component render failure instead of retrying its rendering indefinitely', async () => {

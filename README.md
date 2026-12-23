@@ -48,7 +48,7 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) for:
 <summary>Click to see repository layout</summary>
 
 Top-level folders you’ll most likely interact with:
-- `docs/` - the documentation files
+- `docs/assets/` - project branding and interface images
 - `talos/` – the web app
   - `src/` – application source
     - `assets/` - icons and logos
@@ -72,17 +72,8 @@ Shared modules and standalone apps must not import main-site pages. ESLint enfor
 
 ## Getting started
 
-Requirements:
-- Node.js 20+
-- pnpm 10+
-
-```bash
-cd talos 				# 0) Enter working menu
-pnpm install 			# 1) Install deps
-pnpm dev 				# 2) Start dev server
-pnpm run type-check 	# 3) Type check (optional)
-pnpm build 				# 4) Build for production
-```
+Follow the [Talos setup guide](talos/README.md) for the pinned workspace,
+public source checks and full builds with private assets.
 
 ## License
 

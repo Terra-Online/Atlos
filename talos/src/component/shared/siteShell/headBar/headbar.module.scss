@@ -66,10 +66,16 @@
         cursor: not-allowed;
         pointer-events: none;
     }
+}
 
-    &[data-guide='dark-mode']>.headbarIcon {
-        transition: transform 0.45s $moderato-curve;
-        transform: var(--darkmode-rotate);
+// The app-wide color transition uses !important and would otherwise replace
+// the icon's transform transition for the duration of the theme switch.
+:is(.headbar, .headbarMobile) .headbarItem[data-guide='dark-mode'] > .headbarIcon {
+    transition: transform 0.45s $moderato-curve !important;
+    transform: var(--darkmode-rotate);
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: none !important;
     }
 }
 
@@ -291,12 +297,6 @@
             transition: opacity 0.2s ease-out;
         }
     }
-
-
-    .headbarItem[data-guide='dark-mode']>.headbarIcon {
-        transform: var(--darkmode-rotate);
-        transition: transform 0.45s $moderato-curve;
-    }
 }
 .headbarGrid {
     display: grid;
@@ -308,6 +308,9 @@
     align-items: center;
 }
 .headbarFallback {
+    position: fixed;
+    top: max(1rem, env(safe-area-inset-top, 0px));
+    right: 1rem;
     background: var(--headbar-bg);
     backdrop-filter: blur(4px);
     border-radius: 36px;
@@ -330,14 +333,16 @@
 }
 
 .glassShell {
+    $layer-transform: transform 0.12s ease-out;
+
     // A positioned wrapper prevents the library's filtered backdrop from
     // sampling the page in Chromium. Keep its fixed layers in the parent box.
     display: contents;
 
     // ResizeObserver supplies the rim dimensions. Apply those immediately,
-    // while all optical layers share the same transform-only transition.
+    // while all optical layers share the same transform timing.
     > * {
-        transition: transform 0.12s ease-out !important;
+        transition: $layer-transform !important;
         transform-origin: center;
     }
 
@@ -346,9 +351,12 @@
         pointer-events: none;
     }
 
-    .glassMaterial {
+    > .glassMaterial {
         display: inline-flex;
-        background: var(--headbar-bg);
+        background-color: var(--headbar-bg);
+        transition:
+            $layer-transform,
+            background-color var(--theme-transition-duration, 350ms) var(--theme-transition-ease, #{$moderato-curve}) !important;
     }
 
     :global(.glass) {
@@ -360,6 +368,7 @@
             transform: none !important;
         }
 
+        > .glassMaterial,
         *, *::before, *::after {
             transition: none !important;
         }

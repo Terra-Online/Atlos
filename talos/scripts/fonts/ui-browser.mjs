@@ -57,6 +57,7 @@ try {
         }),
     );
     await page.addInitScript(() => {
+        performance.setResourceTimingBufferSize(10_000);
         localStorage.setItem('talos:locale', 'zh-CN');
         localStorage.setItem(
             'UserGuide',
@@ -128,15 +129,41 @@ try {
     );
     for (const fonts of initial.origin)
         assert(fonts.some((font) => font.postScriptName === 'LangOrigin-DB'));
+    await client.send('Network.enable');
+    await client.send('Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 70,
+        downloadThroughput: 1_250_000,
+        uploadThroughput: 1_250_000,
+    });
+    const expectedDisplay = {};
+    for (const lang of ['zh-HK', 'ja-JP']) {
+        const ui = JSON.parse(
+            await fs.readFile(
+                new URL(`../../src/locale/data/ui/${lang}.json`, import.meta.url),
+                'utf8',
+            ),
+        );
+        expectedDisplay[lang] = ui.language.names['en-US'];
+    }
     await page.evaluate(() => {
         window.fontFrames = [];
+        window.fontClicks = {};
+        document.addEventListener('click', (event) => {
+            const origin = event.target.closest('[role="radio"]')
+                ?.querySelector('[class*="langOrigin"]');
+            if (origin) window.fontClicks[origin.lang] = performance.now();
+        }, { capture: true });
         window.fontSampling = true;
         const sample = () => {
             if (!window.fontSampling) return;
             const element = document.querySelector('[class*="filterTitle"]');
+            const display = document.querySelector('[class*="langItem"]:has([class*="langOrigin"][lang="en-US"]) [class*="langDisplay"]');
             window.fontFrames.push({
+                timestamp: performance.now(),
                 lang: document.documentElement.lang,
                 text: element?.textContent,
+                displayText: display?.textContent,
                 family: getComputedStyle(element).fontFamily,
             });
             requestAnimationFrame(sample);
@@ -149,40 +176,77 @@ try {
                 `[class*="langItem"]:has([class*="langOrigin"][lang="${lang}"])`,
             )
             .click();
+    const waitForFont = (region) => page.waitForFunction((target) =>
+        getComputedStyle(document.querySelector('[class*="filterTitle"]'))
+            .fontFamily.includes(`-${target}-db`),
+    region);
     await pick('zh-HK');
-    await page.waitForTimeout(200);
-    assert.equal(
-        await page.evaluate(() => document.documentElement.lang),
-        'zh-CN',
-    );
     await page.waitForFunction(() => document.documentElement.lang === 'zh-HK');
+    await waitForFont('HK');
+    const settledText = {
+        'zh-HK': await page.locator('[class*="filterTitle"]').first().textContent(),
+    };
     const hk = await platform('[class*="filterTitle"]');
     assert(hk.some((font) => font.postScriptName === 'UDShinGo_HK_DB'));
     assert.deepEqual(await origins(), initial.origin);
     await pick('ja-JP');
     await page.waitForFunction(() => document.documentElement.lang === 'ja-JP');
+    await waitForFont('JP');
+    settledText['ja-JP'] = await page.locator('[class*="filterTitle"]').first().textContent();
     const jp = await platform('[class*="filterTitle"]');
     assert(jp.some((font) => font.postScriptName === 'ShinGoPr6N-DeBold'));
     assert.deepEqual(await origins(), initial.origin);
     await pick('zh-CN');
     await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
+    await waitForFont('CN');
     const frames = await page.evaluate(() => {
         window.fontSampling = false;
         return window.fontFrames;
     });
     assert(!frames.some((frame) => frame.family.includes('OEM-pending')));
+    const { clicks, fontResponses } = await page.evaluate(() => ({
+        clicks: window.fontClicks,
+        fontResponses: performance.getEntriesByType('resource')
+            .filter((entry) => /\/(?:HK|JP)-.*\.woff2$/.test(entry.name))
+            .map(({ name, responseEnd }) => ({ name, responseEnd })),
+    }));
+    const switches = {};
+    for (const [lang, region] of [['zh-HK', 'HK'], ['ja-JP', 'JP']]) {
+        const committed = frames.find((frame) =>
+            frame.timestamp >= clicks[lang] &&
+            frame.lang === lang &&
+            frame.displayText === expectedDisplay[lang] &&
+            frame.text === settledText[lang],
+        );
+        const upgraded = frames.find((frame) => frame.timestamp >= clicks[lang] && frame.family.includes(`-${region}-db`));
+        assert(committed && upgraded && committed.timestamp < upgraded.timestamp);
+        const responses = fontResponses.filter(({ name }) => name.includes(`/${region}-`));
+        assert(responses.length && responses.every(({ responseEnd }) => committed.timestamp < responseEnd));
+        switches[lang] = {
+            clickToUiMs: +(committed.timestamp - clicks[lang]).toFixed(1),
+            clickToFontMs: +(upgraded.timestamp - clicks[lang]).toFixed(1),
+        };
+    }
     assert.equal(navigations, 1);
-    // A stale language must not commit even while its replacement catalog is
-    // still downloading. Cold HK fonts make this ordering deterministic.
+    // Delay the first choice's catalog itself. A newer click should win while
+    // both the first catalog and its independently started fonts are pending.
+    await client.send('Network.emulateNetworkConditions', {
+        offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+    });
     await page.reload();
     await page.waitForSelector('[class*="filterTitle"]');
-    await page.route(/\/(?:data\/ui\/ja-JP\.json|assets\/ja-JP-[^/]+\.js)/, async (route) => {
+    await page.route(/\/(?:data\/ui\/zh-HK\.json|assets\/zh-HK-[^/]+\.js)/, async (route) => {
         await new Promise((resolve) => setTimeout(resolve, 1200));
         await route.continue();
     });
     await page.locator('[data-guide="language"]').click();
     await page.evaluate(() => {
         window.languageChanges = [];
+        window.bodyFontChanges = [];
+        document.body.addEventListener('fontregionchange', (event) => {
+            if (event.target === document.body)
+                window.bodyFontChanges.push(document.body.style.getPropertyValue('--font-db'));
+        });
         new window.MutationObserver(() =>
             window.languageChanges.push(document.documentElement.lang),
         ).observe(document.documentElement, {
@@ -191,10 +255,11 @@ try {
         });
     });
     await pick('zh-HK');
-    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-CN');
     await pick('ja-JP');
     await page.waitForFunction(() => document.documentElement.lang === 'ja-JP');
-    await page.waitForTimeout(900);
+    await waitForFont('JP');
+    await page.waitForTimeout(1300);
     assert.equal(
         await page.evaluate(() => document.documentElement.lang),
         'ja-JP',
@@ -202,6 +267,9 @@ try {
     assert.deepEqual(await page.evaluate(() => window.languageChanges), [
         'ja-JP',
     ]);
+    const bodyFontChanges = await page.evaluate(() => window.bodyFontChanges);
+    assert(bodyFontChanges.some((font) => font.includes('-JP-db')));
+    assert(!bodyFontChanges.some((font) => font.includes('-HK-db')));
     assert.deepEqual(await origins(), initial.origin);
     // The one explicit reload above belongs to this cold-session test.
     assert.equal(navigations, 2);
@@ -215,6 +283,8 @@ try {
         errors,
         frames: frames.length,
         pendingFrames: 0,
+        network: { megabitsPerSecond: 10, latencyMs: 70, fontDelayMs: 700 },
+        switches,
     };
     await fs.writeFile(
         new URL('ui.json', output),

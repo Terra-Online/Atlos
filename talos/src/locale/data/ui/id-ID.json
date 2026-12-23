@@ -12,8 +12,10 @@
     "settings": "Preferensi"
   },
   "mapControls": {
+    "clusterProgress": "Total {total, number}, tersisa {remaining, number}",
+    "mainMap": "Peta utama",
+    "layerPreview": "Pratinjau berlapis",
     "satellite": "Mode satelit",
-    "layerSelect": "Pilihan lapisan",
     "locationTracking": "Sinkron Lokasi"
   },
   "trigger": {
@@ -28,6 +30,9 @@
     "distributeAt": "Didistribusikan di"
   },
   "markFilter": {
+    "index": {
+      "label": "Kelompokkan menurut"
+    },
     "title": "Opsi Filter",
     "archiveHub": "Pusat Arsip",
     "emptyTitle": "Tidak ada opsi filter yang cocok.",
@@ -35,8 +40,21 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Pratinjau 3D",
       "title": "Pratinjau adegan",
-      "open": "Lihat lokasi dalam adegan 3D"
+      "open": "Lihat lokasi dalam adegan 3D",
+      "notice": {
+        "title": "Panduan penggunaan",
+        "unknown": "Memuat dan menjelajahi area bisa menghabiskan banyak data.",
+        "cellular": "Anda memakai data seluler. Memuat area dan terbang bisa menghabiskan banyak kuota.",
+        "wifi": "Kami sangat menyarankan penggunaan Wi-Fi.",
+        "connected": "Pratinjau 3D mengunduh berkas berukuran besar.",
+        "offline": "Anda tampaknya sedang offline. Periksa koneksi sebelum melanjutkan.",
+        "compatibility": "Pratinjau 3D masih dikembangkan. Di beberapa browser atau perangkat, area mungkin gagal dimuat, layar menjadi hitam, atau tampilan bermasalah. Perbarui browser dan aktifkan akselerasi perangkat keras.",
+        "device": "Perangkat bisa memanas, baterai lebih cepat habis, atau gerakan tersendat. Turunkan kualitas grafis di kanan atas atau tutup pratinjau untuk kembali ke peta.",
+        "continue": "Lanjutkan",
+        "remember": "Jangan tampilkan selama 3 hari"
+      }
     },
     "stat": {
       "world": "Dunia",
@@ -76,6 +94,7 @@
       "emojiPicker": "Pilih emoji",
       "spoilerHidden": "Klik untuk melihat spoiler",
       "spoilerRevealed": "Sekarang kamu tahu terlalu banyak.",
+      "goToHost": "Buka {host}",
       "placeholder": "Tulis sesuatu !",
       "submit": "Kirim komentar",
       "actions": "Aksi komentar",
@@ -138,7 +157,6 @@
   },
   "language": {
     "title": "Pilih Bahasa",
-    "cancel": "Btl.",
     "current": "Skrg",
     "fullSupport": "Bahasa yang Didukung Penuh",
     "fullSupportHint": "Terjemahan lengkap untuk antarmuka dan konten permainan.",
@@ -171,6 +189,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Saran Anda <ticketTag>{ticket}</ticketTag> mendapat <replyLink>balasan baru</replyLink> <authorTag>dari {author}</authorTag>"
+    },
     "title": "Notifikasi",
     "tabs": {
       "community": "Interaksi",
@@ -201,7 +222,6 @@
   },
   "storage": {
     "title": "Data & Penyimpanan",
-    "calculating": "Menghitung penggunaan penyimpanan...",
     "policy": "<p>Kami menggunakan cookie untuk menyimpan sesi login, LocalStorage untuk preferensi dan progres penanda, serta CacheStorage untuk menyimpan font dalam cache. Penyimpanan ini mempercepat pemuatan dan mendukung sebagian penggunaan offline. Jika Anda menghapus penyimpanan lokal, <span class=\"keyword\">kunjungan berikutnya mungkin membutuhkan waktu lebih lama untuk memuat ulang sumber daya</span>; jika Anda menonaktifkan penyimpanan situs, situs <span class=\"keyword\">tidak dapat menyimpan preferensi lokal dan progres penanda secara otomatis</span>.</p><p>Fitur seperti login, kontribusi penanda, dan sinkronisasi lokasi mengirimkan data terkait ke server sesuai kebutuhan. Menghapus penyimpanan lokal tidak menghapus akun atau data Anda di server.</p>",
     "filtersAndMarkers": "Filter & Data Titik",
     "warning": "<p><strong>Peringatan:</strong> Menghapus penyimpanan lokal akan menghilangkan status login lokal, preferensi, dan progres lokal Anda. Pada kunjungan berikutnya, sumber daya perlu dimuat ulang dan Anda perlu login kembali.</p><p>Untuk mengonfirmasi, silakan klik tombol hapus sekali lagi.</p>",
@@ -224,6 +244,7 @@
       "viewState": "Tampilan peta",
       "markerProgress": "Marker & progres",
       "autoCluster": "Auto-cluster",
+      "satelliteTheme": "Satelit siang/malam",
       "hideCompleted": "Sembunyikan titik selesai"
     },
     "theme": {
@@ -250,8 +271,8 @@
   },
   "guide": {
     "tip": "Tips Panduan",
-    "welcome": "Selamat datang di <span class=\"keyword\">Open Endfield Map</span>.<br>Ini adalah pertama kalinya Anda menggunakan peta ini. Jika Anda mengalami masalah, silakan klik tombol <span class=\"keyword\">Bantuan</span> di sudut kanan atas. Kami akan memberikan panduan fitur yang terperinci.</p>",
-    "sidebarToggle": "Klik untuk memperluas <span class=\"keyword\">bilah sisi</span>.<br>Bilah sisi mencakup filter penanda yang paling sering Anda gunakan, serta sakelar yang terkait erat dengan tampilan penanda.",
+    "welcome": "Selamat datang di <span class=\"keyword\">Open Endfield Map</span>.<br>Ini adalah pertama kalinya Anda menggunakan peta ini. Jika Anda mengalami masalah, silakan klik tombol <span class=\"keyword\">Bantuan</span> di sudut kanan atas. Kami akan memberikan panduan fitur yang terperinci.",
+    "sidebarToggle": "Gunakan tombol ini untuk menampilkan atau menyembunyikan <span class=\"keyword\">bilah sisi</span>.<br>Bilah sisi mencakup filter penanda yang paling sering Anda gunakan, serta sakelar yang terkait erat dengan tampilan penanda.",
     "search": "Anda dapat mencari penanda untuk dilihat menggunakan <span class=\"keyword\">bahasa yang didukung oleh game</span> dan memilihnya di hasil pencarian.",
     "filterContainer": "Penanda dengan jenis yang sama dikelompokkan dalam <span class=\"keyword\">filter</span>.<br>Klik untuk memperluas daftar penanda jenis itu.",
     "filterSort": "Tahan IKON di sebelah kiri filter untuk masuk ke <span class=\"keyword\">mode seret</span>.<br>Anda dapat mengurutkan filter yang penting bagi Anda sesuai dengan kebutuhan Anda.",
@@ -275,14 +296,11 @@
     "subregionSwitch": "<span class=\"keyword\">Arahkan kursor ke ikon wilayah utama</span> untuk menampilkan sub-wilayah yang tersedia; mengklik ikon sub-wilayah akan melompat ke tampilan sub-wilayah itu.<br>Demikian pula, Anda juga dapat memilih lapisan untuk suatu wilayah.",
     "layerMain": "Klik <span class=\"keyword\">ikon lapisan</span> untuk kembali ke <span class=\"keyword\">lapisan utama (M)</span> kapan saja.",
     "layerSwitch": "<span class=\"keyword\">Arahkan kursor ke ikon lapisan</span> untuk menampilkan lapisan yang tersedia untuk wilayah saat ini; klik lapisan untuk beralih ke tampilan itu.<br>Lapisan yang berbeda mungkin menampilkan <span class=\"keyword\">lantai atau ketinggian yang berbeda</span> dari peta, membantu Anda menjelajahi area multi-level.",
-    "pointSelect": "Klik penanda untuk masuk ke <span class=\"keyword\">status terpilih</span>. Anda akan dapat melihat informasi penanda.",
-    "pointMark": "Klik penanda lagi untuk menandainya sebagai selesai.",
     "detail": "Anda dapat melihat informasi spesifik tentang penanda yang dipilih, termasuk jumlah penanda jenis ini di <span class=\"keyword\">semua wilayah</span>, <span class=\"keyword\">wilayah utama</span> saat ini, dan <span class=\"keyword\">sub-wilayah</span> saat ini.",
     "pointIcon": "Mengklik ikon penanda dapat menandainya sebagai selesai.",
     "mobile": {
       "headbar": "Pengaturan peta ada di <span class=\"keyword\">bilah kanan atas</span>. Ketuk ikon kanan atas untuk membuka dan melihat lebih banyak opsi.",
       "locator": "<span class=\"keyword\">Sinkron Lokasi</span> ada di pojok kiri atas.<br>Setelah akun tertaut, ketuk sekali untuk membuka kapsul berisi pintasan konfigurasi; saat kapsul terbuka, ketuk tombol utama lagi untuk menyalakan atau mematikan sinkronisasi.",
-      "regionLayerSwitch": "Ketuk ikon region untuk berpindah antar <span class=\"keyword\">peta sandbox</span>. Tahan ikon region untuk menampilkan <span class=\"keyword\">sub-region dan layer</span>, lalu pilih tampilan yang diinginkan.",
       "divider": "Ini adalah <span class=\"keyword\">pemisah</span> yang bisa diseret. Seret ke kiri/kanan untuk menyesuaikan lebar antara pencarian dan daftar marker.",
       "drawer": "<span class=\"keyword\">Usap ke atas dari bawah layar</span> untuk membuka laci dan melihat filter marker.",
       "selectorSelect": "<span class=\"keyword\">Selector marker</span>. Ketuk untuk mengaktifkan/nonaktifkan; marker terpilih akan muncul di peta. Kamu bisa melihat total dan berapa yang sudah kamu tandai di area ini."
@@ -294,7 +312,6 @@
     "logintip": "Klik avatar untuk masuk.",
     "registip": "Klik avatar untuk daftar.",
     "karma": "Karma",
-    "loading": "Memuat...",
     "unassigned": "N/A",
     "normal": "Normal",
     "guest": "Tamu",
@@ -389,8 +406,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Menghubungkan ke sinkronisasi lokasi...",
-      "connected": "Sinkronisasi lokasi terhubung."
+      "connecting": "Menghubungkan ke sinkronisasi lokasi..."
     },
     "binding": {
       "title": "Tautkan Akun",
@@ -406,7 +422,6 @@
       },
       "Step2": "Tempel respons lengkap, baca syarat, lalu tautkan akun.",
       "changeBinding": "Ganti tautan",
-      "unlink": "Lepas tautan",
       "bindWithCountdown": "Tautkan & aktifkan sinkronisasi ({sec})",
       "bind": "Tautkan & aktifkan sinkronisasi",
       "bindOnlyWithCountdown": "Tautkan akun ({sec})",
@@ -442,12 +457,22 @@
       "featureTitle": "Fitur",
       "trackPoints": "Pelacakan",
       "centerOnPosition": "Di tengah",
-      "heatmap": "Peta panas",
       "configNote": "Mengaktifkan fitur ini berarti Anda menerima <a href=\"{data}\">Daftar pengumpulan data</a> dan syarat lainnya."
+    },
+    "roles": {
+      "needsReauth": "Perlu otorisasi ulang",
+      "refresh": "Perbarui daftar karakter",
+      "empty": "Tidak ada karakter tersimpan.",
+      "refreshFailed": "Daftar karakter tidak dapat diperbarui. Coba lagi nanti.",
+      "partialRefresh": "Beberapa akun tidak dapat diperbarui. Karakter yang tersimpan di akun tersebut masih tersedia.",
+      "switchFailed": "Tidak dapat mengganti karakter. Coba lagi.",
+      "changed": "Daftar karakter atau tautan aktif telah berubah. Pilih karakter lagi.",
+      "unlinkAll": "Lepas tautan semua akun"
     },
     "errors": {
       "10000": "Sesi sinkronisasi lokasi kedaluwarsa. Tautkan lagi.",
-      "10002": "Login game kedaluwarsa. Lepaskan tautan Endfield lalu tautkan lagi.",
+      "10002": "Sesi login game Anda telah kedaluwarsa. Otorisasi ulang akun ini.",
+      "officialMarksBindingChanged": "Tautan aktif telah berubah. Impor ulang penanda resmi.",
       "19001": "Posisi tidak tersedia. Silakan masuk ke game.",
       "19002": "Sinkronisasi lokasi memerlukan otorisasi sebelum mulai.",
       "noRole": "Tidak ada peran Endfield di akun ini.",
@@ -512,6 +537,20 @@
     "redo": "Ulangi",
     "scopeLabel": "Hanya menampilkan: {region}"
   },
+  "heatmap": {
+    "title": "Peta panas komunitas",
+    "contribute": "Sertakan lokasi saya dalam game di peta panas",
+    "contributionNote": "Saat pengumpulan data dimulai, pengaturan ini berlaku untuk semua karakter di akun ini. Menonaktifkannya menghentikan kontribusi baru. Hitungan lama dan penanda pencegah penghitungan ganda disimpan permanen. Hanya data gabungan yang akan dipublikasikan.",
+    "timeRange": "Rentang waktu peta panas",
+    "current": "Versi saat ini",
+    "120d": "120 hari",
+    "all": "Sepanjang waktu",
+    "about": "Tentang peta panas",
+    "joinContribution": "Ikut berkontribusi",
+    "preferenceError": "Pengaturan kontribusi gagal dimuat.",
+    "saveError": "Perubahan belum bisa dikonfirmasi. Muat ulang untuk memeriksa.",
+    "preferenceChanged": "Pengaturan kontribusi diubah di tempat lain. Coba lagi."
+  },
   "common": {
     "close": "Tutup",
     "skip": "Lewati",
@@ -522,8 +561,9 @@
     "confirm": "Konfirmasi",
     "confirmAgain": "Klik lagi untuk mengonfirmasi",
     "loading": "Memuat...",
-    "enable": "Aktifkan",
-    "disable": "Nonaktifkan",
+    "releaseAvailable": "Versi baru tersedia.",
+    "reload": "Muat ulang",
+    "reloadPage": "Muat ulang halaman",
     "expand": "Perluas",
     "collapse": "Lipat",
     "copied": "Tautan disalin",
@@ -531,7 +571,8 @@
   },
   "announcement": {
     "title": "Pemberitahuan Situs",
-    "empty": "Tidak ada pengumuman tersedia"
+    "empty": "Tidak ada pengumuman tersedia",
+    "loadFailed": "Pengumuman gagal dimuat. Coba lagi."
   },
   "meta": {
     "title": "Atlas Endfield",

@@ -5,6 +5,7 @@ import { REGION_DICT } from '@/data/map';
 import manualOverrides from './manual/overrides.json';
 import { applyMarkerOverrides } from './overrides.js';
 import { canonicalPointId } from './pointId';
+import { decodeLookup, type Lookup } from './lookupCodec.mjs';
 
 export interface IMarkerData {
     id: string;
@@ -46,6 +47,9 @@ export interface IMarkerType {
     noFrame?: boolean;
     subIcon?: string;
     icon?: string;
+    drop?: string;
+    tier?: string;
+    faction?: string;
     ctgr?: string;
     rsch?: string;
     category: {
@@ -93,24 +97,25 @@ const loadPromiseMap: Record<string, Promise<IMarkerData[]>> = {};
  */
 export const SUBREGION_MARKS_MAP = loadedSubregionMarksMap;
 
+export const SUBREGION_TYPE_COUNT_MAP: Record<string, Record<string, number>> = markerStats.subregion;
+
+function totalCounts(subregions: string[]) {
+    const totals: Record<string, number> = {};
+    for (const id of subregions) {
+        for (const [type, count] of Object.entries(SUBREGION_TYPE_COUNT_MAP[id] ?? {}))
+            totals[type] = (totals[type] ?? 0) + count;
+    }
+    return totals;
+}
+
+export const REGION_TYPE_COUNT_MAP = Object.fromEntries(Object.entries(REGION_DICT)
+    .map(([region, config]) => [region, totalCounts(config.subregions)]));
+export const WORLD_TYPE_COUNT_MAP = totalCounts(Object.keys(SUBREGION_TYPE_COUNT_MAP));
+
 /** The catalog is a superset; user-facing types must have exported points. */
 export const MARKER_TYPE_DICT: Record<string, IMarkerType> = Object.fromEntries(
-    Object.entries(markerTypeDict).filter(([key]) => (markerStats.world as Record<string, number>)[key] > 0),
+    Object.entries(markerTypeDict).filter(([key]) => WORLD_TYPE_COUNT_MAP[key] > 0),
 );
-
-/**
- * 预计算每个子区域中各类型的数量。
- * 格式: { subregId: { type: count } }
- */
-export const SUBREGION_TYPE_COUNT_MAP = markerStats.subregion as Record<string, Record<string, number>>;
-
-/**
- * 预计算每个大区域中各类型的数量。
- * 格式: { regionKey: { type: count } }
- */
-export const REGION_TYPE_COUNT_MAP = markerStats.region as Record<string, Record<string, number>>;
-
-export const WORLD_TYPE_COUNT_MAP = markerStats.world as Record<string, number>;
 
 export const loadSubregionMarkers = async (subregionId: string): Promise<IMarkerData[]> => {
     if (loadedSubregionMarksMap[subregionId]) {
@@ -168,16 +173,8 @@ export const getLoadedSubregionMarkers = (subregionId: string): IMarkerData[] =>
 export const getLoadedWorldMarkers = (): IMarkerData[] =>
     Object.values(loadedSubregionMarksMap).flat();
 
-interface Lookup {
-    subregions: string[];
-    points: Record<string, number>;
-    firstTypes: Record<string, string>;
-    archives: Record<string, string | null>;
-    moved: Record<string, string>;
-    representatives: Record<string, string[]>;
-}
 let lookupPromise: Promise<Lookup> | undefined;
-const loadLookup = (): Promise<Lookup> => lookupPromise ??= import('./lookup.json').then((module) => module.default).catch((error: unknown) => {
+const loadLookup = (): Promise<Lookup> => lookupPromise ??= import('./lookup.json').then((module) => decodeLookup(module.default)).catch((error: unknown) => {
     lookupPromise = undefined;
     throw error;
 });
@@ -199,7 +196,9 @@ export const getMarkerSubregion = async (pointId: string): Promise<string | null
     const lookup = await loadLookup();
     const id = canonicalPointId(pointId);
     if (!Object.prototype.hasOwnProperty.call(lookup.points, id)) return null;
-    return lookup.moved[id] ?? lookup.subregions[lookup.points[id]];
+    return Object.prototype.hasOwnProperty.call(lookup.moved, id)
+        ? lookup.moved[id]
+        : lookup.subregions[lookup.points[id]];
 };
 
 export const getUniqueArchivePointId = async (typeKey: string): Promise<string | null> => {

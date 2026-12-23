@@ -2,6 +2,43 @@
 @use '@/styles/curves.scss' as *;
 @use 'sass:color';
 
+:root, :root[data-theme='light'], :root[data-theme='dark'] {
+    --preview-secondary-opacity: 0.68;
+}
+
+.previewNotice {
+    display: grid;
+    gap: 0.85rem;
+    padding: 0.35rem 0.5rem 0.5rem;
+
+    p {
+        margin: 0;
+        line-height: 1.5;
+    }
+
+    :global(.keyword) {
+        display: inline-block;
+        max-width: 100%;
+        word-break: normal;
+        hyphens: none;
+        text-wrap: balance;
+    }
+
+    > div {
+        display: grid;
+        gap: 0.5rem;
+    }
+
+    .rememberPreview:not(:hover, :focus-visible) {
+        opacity: var(--preview-secondary-opacity);
+    }
+}
+
+:root {
+    --map-detail-right: 1rem;
+    --map-detail-width: 25.5rem;
+}
+
 :root, :root[data-theme='light'] {
     --detail-bg: #{$light-1};
     --detail-header-bg: #{$secondary-accent-4};
@@ -39,8 +76,8 @@
 
     position: absolute;
     bottom: 1rem;
-    right: 1rem;
-    width: 25.5rem;
+    right: var(--map-detail-right);
+    width: var(--map-detail-width);
     height: var(--detail-panel-height);
     max-height: var(--detail-max-height, min(80dvh, calc(100dvh - 2rem)));
     background-color: var(--detail-bg);
@@ -55,7 +92,7 @@
     transition:
         height 0.28s $standard-curve,
         transform 0.3s $standard-curve;
-    will-change: height, transform;
+    will-change: transform;
     user-select: none;
 
     &[data-state='open'] {
@@ -123,10 +160,10 @@
     }
 
     .detailTabs {
-        --modal-tab-bg: var(--detail-tab-bg);
-        --modal-tab-active-bg: var(--detail-tab-active-bg);
-        --modal-tab-action-bg: var(--detail-tab-collect-bg);
-        --modal-tab-text: var(--detail-title);
+        --panel-tab-bg: var(--detail-tab-bg);
+        --panel-tab-active-bg: var(--detail-tab-active-bg);
+        --panel-tab-action-bg: var(--detail-tab-collect-bg);
+        --panel-tab-text: var(--detail-title);
     }
 
 
@@ -353,7 +390,8 @@
             font-weight: 900;
             line-height: 1;
             color: var(--detail-heading);
-            text-transform: uppercase;
+            text-transform: none;
+            font-variant-caps: normal;
             font-family: "Novecento Bold", "Novecento Cyrillic DemiBold", "Novecento Vietnamese DemiBold", "Fedra Sans Pro", "UD_ShinGo Bold", "Noto Sans Arabic", "Noto Sans Thai", sans-serif;
         }
 
@@ -427,7 +465,7 @@
     }
 
     .detailAction {
-        font-family: 'HMSans_EN', HMSans, sans-serif;
+        font-family: 'HMSans_EN', HMSans, 'UD_ShinGo Regular', sans-serif;
         font-weight: 400;
 
         > a, > * > a {
@@ -445,11 +483,6 @@
         }
         &[data-act='share'] > a {
             cursor: copy;
-        }
-        &[data-act='preview'] {
-            display: flex;
-            align-items: baseline;
-            gap: 0.25rem;
         }
     }
 }

@@ -17,9 +17,19 @@ import {
 } from '@main/locale';
 
 const { switchFontRegion } = vi.hoisted(() => ({
-    switchFontRegion: vi.fn(() => Promise.resolve(undefined)),
+    switchFontRegion: vi.fn((_region: string | null, _isCurrent: () => boolean) => Promise.resolve(undefined)),
 }));
-vi.mock('@main/locale/fontLoader', () => ({ switchFontRegion }));
+vi.mock('@main/locale/fontLoader', () => ({ switchFontRegion, preloadFontRuns: vi.fn() }));
+
+const japanese = vi.hoisted(() => {
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => { release = resolve; });
+    return { ready, release };
+});
+vi.mock('./data/ui/ja-JP.json', async (original) => {
+    await japanese.ready;
+    return original();
+});
 
 afterEach(async () => {
     vi.restoreAllMocks();
@@ -78,33 +88,36 @@ it('still switches language when locale storage is unavailable', async () => {
     expect(switchFontRegion).toHaveBeenCalledWith('CN', expect.any(Function));
 });
 
-it('does not commit an earlier locale or its storage after a newer font load finishes', async () => {
+it('keeps the newest locale and font request when an earlier catalog is slow', async () => {
     await i18nInitPromise;
-    let release!: () => void;
-    switchFontRegion.mockImplementationOnce(
-        () =>
-            new Promise<undefined>((resolve) => {
-                release = () => resolve(undefined);
-            }),
-    );
-    const older = setLocale('fr-FR');
-    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
-    await setLocale('ja-JP');
-    release();
+    const older = setLocale('ja-JP');
+    const staleGuard = switchFontRegion.mock.lastCall?.[1];
+    await setLocale('zh-HK');
+    japanese.release();
     await older;
-    expect(getCurrentLocale()).toBe('ja-JP');
-    expect(localStorage.getItem('talos:locale')).toBe('ja-JP');
-    expect(document.documentElement.lang).toBe('ja-JP');
+    expect(staleGuard?.()).toBe(false);
+    expect(switchFontRegion).toHaveBeenLastCalledWith('HK', expect.any(Function));
+    expect(switchFontRegion.mock.lastCall?.[1]()).toBe(true);
+    expect(getCurrentLocale()).toBe('zh-HK');
+    expect(localStorage.getItem('talos:locale')).toBe('zh-HK');
+    expect(document.documentElement.lang).toBe('zh-HK');
 });
 
-it('keeps the current catalog and persisted language if target fonts fail', async () => {
+it('commits while fonts are pending and keeps the new locale when they fail', async () => {
     await i18nInitPromise;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let reject!: (error: Error) => void;
+    switchFontRegion.mockImplementationOnce(
+        () => new Promise<undefined>((_resolve, fail) => { reject = fail; }),
+    );
     await setLocale('zh-CN');
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    switchFontRegion.mockRejectedValueOnce(new Error('font unavailable'));
-    await setLocale('ja-JP');
     expect(getCurrentLocale()).toBe('zh-CN');
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(localStorage.getItem('talos:locale')).toBe('zh-CN');
     expect(translateUI('userHub.tabs.contributions')).toBe('内容中心');
+    expect(warn).not.toHaveBeenCalled();
+    reject(new Error('font unavailable'));
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledOnce());
+    expect(getCurrentLocale()).toBe('zh-CN');
+    expect(document.documentElement.lang).toBe('zh-CN');
 });

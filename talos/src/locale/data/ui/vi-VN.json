@@ -12,8 +12,10 @@
     "settings": "Cài đặt"
   },
   "mapControls": {
+    "clusterProgress": "Tổng {total, number}, còn {remaining, number}",
+    "mainMap": "Bản đồ chính",
+    "layerPreview": "Xem trước theo lớp",
     "satellite": "Chế độ vệ tinh",
-    "layerSelect": "Chọn lớp",
     "locationTracking": "Đồng bộ vị trí"
   },
   "trigger": {
@@ -28,6 +30,9 @@
     "distributeAt": "Phân phối tại"
   },
   "markFilter": {
+    "index": {
+      "label": "Nhóm theo"
+    },
     "title": "Bộ lọc",
     "archiveHub": "Trung tâm lưu trữ",
     "emptyTitle": "Không có bộ lọc phù hợp.",
@@ -35,8 +40,21 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Xem trước 3D",
       "title": "Xem trước cảnh",
-      "open": "Xem vị trí trong cảnh 3D"
+      "open": "Xem vị trí trong cảnh 3D",
+      "notice": {
+        "title": "Hướng dẫn sử dụng",
+        "unknown": "Tải và khám phá cảnh có thể tốn nhiều dữ liệu.",
+        "cellular": "Bạn đang dùng dữ liệu di động. Tải cảnh và bay quanh bản đồ có thể tốn nhiều dữ liệu.",
+        "wifi": "Chúng tôi đặc biệt khuyến nghị sử dụng Wi-Fi.",
+        "connected": "Chế độ xem trước 3D cần tải các tệp cảnh lớn.",
+        "offline": "Có vẻ bạn đang ngoại tuyến. Hãy kiểm tra kết nối trước khi tiếp tục.",
+        "compatibility": "Tính năng xem trước 3D vẫn đang được phát triển. Một số trình duyệt hoặc thiết bị có thể không tải được cảnh, hiện màn hình đen hoặc hiển thị sai. Hãy cập nhật trình duyệt và bật tăng tốc phần cứng.",
+        "device": "Thiết bị có thể nóng lên, nhanh hết pin hoặc bị giật hình. Bạn có thể giảm chất lượng đồ họa ở góc trên bên phải hoặc đóng bản xem trước để quay lại bản đồ.",
+        "continue": "Tiếp tục",
+        "remember": "Không hiển thị lại trong 3 ngày"
+      }
     },
     "stat": {
       "world": "Thế giới",
@@ -76,6 +94,7 @@
       "emojiPicker": "Chọn biểu tượng cảm xúc",
       "spoilerHidden": "Nhấp để xem nội dung tiết lộ cốt truyện",
       "spoilerRevealed": "Giờ bạn biết quá nhiều rồi.",
+      "goToHost": "Đi tới {host}",
       "placeholder": "Viết gì đó đi!",
       "submit": "Đăng bình luận",
       "actions": "Thao tác bình luận",
@@ -138,7 +157,6 @@
   },
   "language": {
     "title": "Ngôn ngữ",
-    "cancel": "Hủy",
     "current": "Hiện",
     "fullSupport": "Ngôn ngữ hỗ trợ đầy đủ",
     "fullSupportHint": "Cung cấp bản dịch đầy đủ cho UI và nội dung trong game.",
@@ -171,6 +189,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Góp ý của bạn <ticketTag>{ticket}</ticketTag> có <replyLink>phản hồi mới</replyLink> <authorTag>từ {author}</authorTag>"
+    },
     "title": "Thông báo",
     "tabs": {
       "community": "Tương tác",
@@ -201,7 +222,6 @@
   },
   "storage": {
     "title": "Dữ liệu & Lưu trữ",
-    "calculating": "Đang tính toán dung lượng lưu trữ...",
     "policy": "<p>Chúng tôi dùng cookie để lưu phiên đăng nhập, LocalStorage để lưu tùy chọn và tiến trình đánh dấu, cùng CacheStorage để lưu phông chữ vào bộ nhớ đệm. Các bộ nhớ này giúp tải nhanh hơn và hỗ trợ một phần chức năng ngoại tuyến. Nếu bạn xóa bộ nhớ cục bộ, <span class=\"keyword\">lần truy cập tiếp theo có thể mất nhiều thời gian hơn để tải lại tài nguyên</span>; nếu tắt bộ nhớ của trang web, trang web <span class=\"keyword\">sẽ không thể tự động lưu tùy chọn cục bộ và tiến trình đánh dấu</span>.</p><p>Các chức năng như đăng nhập, đóng góp điểm đánh dấu và đồng bộ vị trí sẽ gửi dữ liệu tương ứng đến máy chủ khi cần. Xóa bộ nhớ cục bộ không xóa tài khoản hay dữ liệu của bạn trên máy chủ.</p>",
     "filtersAndMarkers": "Bộ lọc & Dữ liệu điểm",
     "warning": "<p><strong>Chú ý:</strong> Xóa bộ nhớ cục bộ sẽ làm mất trạng thái đăng nhập cục bộ, tùy chọn và tiến trình cục bộ của bạn. Lần truy cập tiếp theo, bạn cần tải lại tài nguyên và đăng nhập lại.</p><p>Nếu bạn đã chắc chắn, vui lòng nhấn lại nút «Xóa».</p>",
@@ -224,6 +244,7 @@
       "viewState": "Lưu chế độ xem",
       "markerProgress": "Lưu điểm & bộ lọc",
       "autoCluster": "Tự động gom điểm",
+      "satelliteTheme": "Vệ tinh ngày/đêm",
       "hideCompleted": "Ẩn điểm đã hoàn thành"
     },
     "theme": {
@@ -250,8 +271,8 @@
   },
   "guide": {
     "tip": "Mẹo hướng dẫn",
-    "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.</p>",
-    "sidebarToggle": "Nhấp để mở rộng <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
+    "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.",
+    "sidebarToggle": "Dùng nút này để hiện hoặc ẩn <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
     "search": "Bạn có thể tìm kiếm các điểm cần xem bằng <span class=\"keyword\">ngôn ngữ được trò chơi hỗ trợ</span> và chọn chúng trong kết quả tìm kiếm.",
     "filterContainer": "Các điểm cùng loại được nhóm trong một <span class=\"keyword\">bộ lọc</span>.<br>Nhấp để mở rộng danh sách điểm thuộc loại đó.",
     "filterSort": "Giữ BIỂU TƯỢNG bên trái bộ lọc để vào <span class=\"keyword\">chế độ kéo</span>.<br>Bạn có thể sắp xếp các bộ lọc quan trọng với mình theo nhu cầu.",
@@ -275,14 +296,11 @@
     "subregionSwitch": "<span class=\"keyword\">Di chuột qua biểu tượng khu vực chính</span> để hiển thị các khu vực con có sẵn; nhấp vào biểu tượng khu vực con sẽ chuyển đến chế độ xem khu vực con đó.<br>Tương tự, bạn cũng có thể chọn một lớp cho một khu vực.",
     "layerMain": "Nhấp vào <span class=\"keyword\">biểu tượng lớp</span> để quay lại <span class=\"keyword\">lớp chính (M)</span> bất kỳ lúc nào.",
     "layerSwitch": "<span class=\"keyword\">Di chuột qua biểu tượng lớp</span> để hiển thị các lớp có sẵn cho khu vực hiện tại; nhấp vào lớp để chuyển sang chế độ xem đó.<br>Các lớp khác nhau có thể hiển thị <span class=\"keyword\">các tầng hoặc độ cao khác nhau</span> của bản đồ, giúp bạn khám phá các khu vực nhiều cấp độ.",
-    "pointSelect": "Nhấp vào một điểm để vào <span class=\"keyword\">trạng thái đã chọn</span>. Bạn sẽ có thể xem thông tin của điểm.",
-    "pointMark": "Nhấp vào điểm một lần nữa để đánh dấu là hoàn thành.",
     "detail": "Bạn có thể xem thông tin cụ thể về điểm đã chọn, bao gồm số lượng điểm loại này trong <span class=\"keyword\">tất cả các khu vực</span>, <span class=\"keyword\">khu vực chính</span> hiện tại và <span class=\"keyword\">khu vực con</span> hiện tại.",
     "pointIcon": "Nhấp vào biểu tượng điểm có thể đánh dấu nó là hoàn thành.",
     "mobile": {
       "headbar": "Cài đặt bản đồ nằm ở <span class=\"keyword\">thanh trên bên phải</span>. Chạm vào biểu tượng ở góc trên bên phải để mở rộng và xem thêm tùy chọn.",
       "locator": "<span class=\"keyword\">Đồng bộ vị trí</span> nằm ở góc trên bên trái.<br>Sau khi liên kết tài khoản, chạm một lần sẽ mở một nút dạng capsule có lối vào cấu hình; khi đang mở, chạm lại nút chính để bật hoặc tắt đồng bộ.",
-      "regionLayerSwitch": "Chạm vào biểu tượng vùng để chuyển giữa <span class=\"keyword\">các bản đồ sandbox</span>. Nhấn giữ biểu tượng vùng để hiển thị <span class=\"keyword\">phân vùng và lớp</span>, sau đó chọn chế độ xem.",
       "divider": "Đây là <span class=\"keyword\">thanh chia</span> có thể kéo. Kéo sang trái/phải để điều chỉnh độ rộng giữa tìm kiếm và danh sách điểm đánh dấu.",
       "drawer": "<span class=\"keyword\">Vuốt lên từ dưới cùng màn hình</span> để mở ngăn kéo và xem bộ lọc điểm đánh dấu.",
       "selectorSelect": "<span class=\"keyword\">Trình chọn điểm đánh dấu</span>. Chạm để bật/tắt; các điểm đã chọn sẽ hiển thị trên bản đồ. Bạn có thể xem tổng số và số lượng đã đánh dấu trong khu vực hiện tại."
@@ -294,7 +312,6 @@
     "logintip": "Nhấn avatar để đăng nhập.",
     "registip": "Nhấn avatar để đăng ký.",
     "karma": "Karma",
-    "loading": "Đang tải...",
     "unassigned": "Không gán",
     "normal": "Thành viên",
     "guest": "Khách",
@@ -389,8 +406,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Đang kết nối đồng bộ vị trí...",
-      "connected": "Đã kết nối đồng bộ vị trí."
+      "connecting": "Đang kết nối đồng bộ vị trí..."
     },
     "binding": {
       "title": "Liên kết tài khoản",
@@ -406,7 +422,6 @@
       },
       "Step2": "Dán phản hồi đầy đủ, đọc điều khoản rồi liên kết tài khoản.",
       "changeBinding": "Đổi liên kết",
-      "unlink": "Hủy liên kết",
       "bindWithCountdown": "Liên kết và bật đồng bộ ({sec})",
       "bind": "Liên kết và bật đồng bộ",
       "bindOnlyWithCountdown": "Liên kết tài khoản ({sec})",
@@ -442,12 +457,22 @@
       "featureTitle": "Tính năng",
       "trackPoints": "Theo dõi",
       "centerOnPosition": "Giữ ở giữa",
-      "heatmap": "Bản đồ nhiệt",
       "configNote": "Bật tính năng này đồng nghĩa bạn chấp nhận <a href=\"{data}\">Danh sách thu thập dữ liệu</a> và các điều khoản khác."
+    },
+    "roles": {
+      "needsReauth": "Cần cấp quyền lại",
+      "refresh": "Làm mới danh sách nhân vật",
+      "empty": "Chưa có nhân vật nào được lưu.",
+      "refreshFailed": "Không thể làm mới danh sách nhân vật. Vui lòng thử lại sau.",
+      "partialRefresh": "Không thể làm mới một số tài khoản. Các nhân vật đã lưu của những tài khoản đó vẫn còn.",
+      "switchFailed": "Không thể đổi nhân vật. Vui lòng thử lại.",
+      "changed": "Danh sách nhân vật hoặc liên kết hiện tại đã thay đổi. Vui lòng chọn lại nhân vật.",
+      "unlinkAll": "Hủy liên kết tất cả tài khoản"
     },
     "errors": {
       "10000": "Phiên đồng bộ vị trí đã hết hạn. Vui lòng liên kết lại.",
-      "10002": "Đăng nhập game đã hết hạn. Hãy hủy liên kết Endfield rồi liên kết lại.",
+      "10002": "Phiên đăng nhập trò chơi đã hết hạn. Vui lòng cấp quyền lại cho tài khoản này.",
+      "officialMarksBindingChanged": "Liên kết hiện tại đã thay đổi. Vui lòng nhập lại các điểm đánh dấu chính thức.",
       "19001": "Không thể lấy vị trí. Hãy đăng nhập vào game.",
       "19002": "Đồng bộ vị trí cần được cho phép trước khi bắt đầu.",
       "noRole": "Không tìm thấy vai trò Endfield trong tài khoản này.",
@@ -512,6 +537,20 @@
     "redo": "Làm lại",
     "scopeLabel": "Chỉ đang hiển thị: {region}"
   },
+  "heatmap": {
+    "title": "Bản đồ nhiệt cộng đồng",
+    "contribute": "Đóng góp vị trí trong trò chơi của tôi cho bản đồ nhiệt",
+    "contributionNote": "Khi bắt đầu thu thập dữ liệu, cài đặt này sẽ áp dụng cho mọi nhân vật trong tài khoản. Tắt để ngừng đóng góp mới. Số liệu đã đếm và thẻ chống đếm trùng được lưu vĩnh viễn. Chỉ dữ liệu tổng hợp sẽ được công khai.",
+    "timeRange": "Khoảng thời gian của bản đồ nhiệt",
+    "current": "Phiên bản hiện tại",
+    "120d": "120 ngày",
+    "all": "Từ trước đến nay",
+    "about": "Giới thiệu về bản đồ nhiệt",
+    "joinContribution": "Tham gia đóng góp",
+    "preferenceError": "Không thể tải cài đặt đóng góp.",
+    "saveError": "Không thể xác nhận thay đổi. Hãy tải lại để kiểm tra.",
+    "preferenceChanged": "Cài đặt đóng góp đã thay đổi ở nơi khác. Hãy thử lại."
+  },
   "common": {
     "close": "Đóng",
     "skip": "Bỏ qua",
@@ -522,8 +561,9 @@
     "confirm": "Xác nhận",
     "confirmAgain": "Nhấp lại để xác nhận",
     "loading": "Đang tải...",
-    "enable": "Bật",
-    "disable": "Tắt",
+    "releaseAvailable": "Đã có phiên bản mới.",
+    "reload": "Tải lại",
+    "reloadPage": "Tải lại trang",
     "expand": "Mở rộng",
     "collapse": "Thu gọn",
     "copied": "Đã sao chép liên kết",
@@ -531,7 +571,8 @@
   },
   "announcement": {
     "title": "Thông báo trang web",
-    "empty": "Không có thông báo nào"
+    "empty": "Không có thông báo nào",
+    "loadFailed": "Không thể tải thông báo. Hãy thử lại."
   },
   "meta": {
     "title": "Atlas Endfield",

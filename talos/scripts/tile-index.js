@@ -1,12 +1,16 @@
 import fs from 'fs-extra';
 import path from 'node:path';
-import { parseTile } from '../src/data/map/tilePath.js';
+import { createHash } from 'node:crypto';
+import { parseTile, tileBlock } from '../src/data/map/tilePath.js';
 
 const normalizePath = (input) => input.replace(/\\/g, '/');
+
+export const isExcludedClipDir = (name) => name.toLowerCase() === 'jinlong';
 
 const walkFiles = async (dir, baseDir, collector) => {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   for (const entry of entries) {
+    if (entry.name === '.DS_Store') continue;
     const fullPath = path.resolve(dir, entry.name);
     if (entry.isDirectory()) {
       await walkFiles(fullPath, baseDir, collector);
@@ -23,6 +27,65 @@ export const collectClipFiles = async (clipsDir) => {
     .filter((relativePath) => relativePath !== 'index.html' && !relativePath.startsWith('_index/'))
     .sort((a, b) => a.localeCompare(b));
 };
+
+/** Hash paths and bytes so additions, removals and same-size repairs all change the block. */
+export const collectTileHashes = async (publicDir, isExcludedRegion) => {
+  const versions = {};
+  for (const source of ['clips', 'satellite']) {
+    const directory = path.join(publicDir, source);
+    if (!(await fs.pathExists(directory))) continue;
+    const hashes = new Map();
+    const tiles = (await collectClipFiles(directory)).sort().flatMap((file) => {
+      const tile = parseTile(file);
+      return tile && !isExcludedRegion(tile.region) ? [{ file, region: tile.region, block: tileBlock(tile) }] : [];
+    });
+    // Parallel reads must not make the revision depend on completion order.
+    for (let start = 0; start < tiles.length; start += 64) {
+      const digests = await Promise.all(tiles.slice(start, start + 64).map(async ({ file, region, block }) => ({
+        file, region, block, digest: createHash('sha256').update(await fs.readFile(path.join(directory, file))).digest(),
+      })));
+      for (const { file, region, block, digest } of digests) {
+        for (const key of [region, block]) {
+          if (!hashes.has(key)) hashes.set(key, createHash('sha256'));
+          hashes.get(key).update(`${file}\0`).update(digest);
+        }
+      }
+    }
+    versions[source] = Object.fromEntries(
+      [...hashes].map(([block, hash]) => [block, hash.digest().subarray(0, 8).toString('base64url')]),
+    );
+  }
+  return versions;
+};
+
+// A frozen build-only reference preserves already published region URLs.
+// Large redraws and entirely new regions use the current region digest instead
+// of sending a growing override map. Neither case depends on release history.
+export function tileRevisions(current, baseline) {
+  const revisions = {};
+  for (const [source, hashes] of Object.entries(current)) {
+    const base = baseline[source] ?? {};
+    const output = revisions[source] = {};
+    const changes = new Map();
+    for (const [key, digest] of Object.entries(hashes)) {
+      const slash = key.indexOf('/');
+      if (slash < 0) {
+        output[key] = digest;
+      } else if (base[key] !== digest) {
+        const region = key.slice(0, slash);
+        if (!changes.has(region)) changes.set(region, []);
+        changes.get(region).push(key);
+      }
+    }
+    for (const region of Object.keys(output)) {
+      const keys = changes.get(region) ?? [];
+      if (!base[region] || keys.length > 64) continue;
+      output[region] = base[region];
+      for (const key of keys) output[key] = hashes[key];
+    }
+  }
+  return revisions;
+}
 
 const toRanges = (values) => {
   if (values.length === 0) return [];
@@ -94,7 +157,7 @@ const collectTileData = (clipFiles) => {
   clipFiles.forEach((filePath) => {
     const tile = parseTile(filePath);
     if (!tile) return;
-    const { region, zoom, x, y, layer } = tile;
+    const { region, zoom, layer, x, y } = tile;
 
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
 
@@ -132,13 +195,13 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips' } = 
   await fs.emptyDir(indexDir);
   await fs.ensureDir(coverageDir);
 
+  // Keep the timestamp in the build result only: both publishers skip identical index bytes.
   const generatedAt = new Date().toISOString();
   const coverageFiles = [];
 
   for (const region of regions) {
     const payload = {
       version: 1,
-      generatedAt,
       region,
       zooms: compressRegionCoverage(regionCoverageRaw[region]),
     };
@@ -152,7 +215,6 @@ export const buildClipIndex = async ({ distDir = './dist', source = 'clips' } = 
   const manifestPath = path.resolve(clipsDir, manifestRelativePath);
   const manifest = {
     version: 1,
-    generatedAt,
     clipFileCount: clipFiles.length,
     regions,
     tileFiles: clipFiles,

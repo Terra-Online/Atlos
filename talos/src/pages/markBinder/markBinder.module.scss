@@ -17,14 +17,8 @@
 .binderWrap {
     break-inside: avoid;
     overflow: visible;
-    // Chrome applies overscroll-behavior to non-scrollable elements as well.
-    // Keep wheel/touch scrolling chained to the sidebar while hovering a binder.
-    &,
-    * {
-        overscroll-behavior: auto;
-    }
     margin-bottom: .625rem;
-    padding: 6px 12px 4px 12px;
+    padding: 6px 12px 4px;
     position: relative;
     will-change: box-shadow, transform, background-color;
     border-radius: 0 0 2px 2px;
@@ -36,6 +30,13 @@
         box-shadow 0.2s ease,
         transform 0.2s ease,
         background-color 0.3s ease;
+
+    // Chrome applies overscroll-behavior to non-scrollable elements as well.
+    // Keep wheel/touch scrolling chained to the sidebar while hovering a binder.
+    &,
+    * {
+        overscroll-behavior: auto;
+    }
 
     &::before {
         content: '';
@@ -66,7 +67,8 @@
             background-color 0.35s $moderato-curve;
         z-index: -1;
     }
-    &:hover {
+    &:hover,
+    [data-binder-columns]:has([data-binder-split]:hover) &[data-binder-split] {
         box-shadow: 1px 3px 5px rgba($black-0, 0.2);
         transform: translateY(-1px);
     }
@@ -128,6 +130,12 @@
     position: relative;
     z-index: 1;
     transform: translateX(-5px);
+}
+
+.textHeader {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'name stat';
+    transform: none;
 }
 
 .binderIcon {
@@ -201,6 +209,27 @@
     }
 }
 
+@container binder-column (inline-size < 9rem) {
+    .binderItem:not(.textHeader) {
+        grid-template-columns: 2.25rem minmax(0, 1fr);
+        grid-template-areas: 'icon name' 'icon stat';
+        transform: none;
+
+        .binderIcon img {
+            width: 2rem;
+            height: 2rem;
+        }
+        .binderName {
+            align-self: end;
+            white-space: nowrap;
+        }
+        .binderStat {
+            align-self: start;
+            padding-left: 0;
+        }
+    }
+}
+
 .binderChildren {
     position: relative;
     z-index: 1;
@@ -224,12 +253,4 @@
 .binderChildren > div > *,
 .binderChildren :global([data-sidebar-rows]) > div > * {
     margin-bottom: 0;
-}
-
-.mobileChildren {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 0.75rem;
-
-    > * { min-width: 0; }
 }

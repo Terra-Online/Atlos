@@ -12,7 +12,7 @@ import {
     createBehaviorCanvasLayer,
     type BehaviorCanvasLayer,
 } from '@/pages/map/behaviorOverlay/BehaviorCanvasLayer';
-import { emptyBehaviorScene, renderRecord } from '@/pages/map/behaviorOverlay/behaviorScene';
+import { emptyBehaviorScene, renderRecord } from '@/services/map/behaviorScene';
 
 type MarkerLayer = NonNullable<
     ReturnType<typeof getSharedPointMapCore>

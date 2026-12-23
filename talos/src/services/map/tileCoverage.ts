@@ -1,6 +1,6 @@
 import tileCoverageData from '@/data/map/tileCoverage.json';
 import satelliteCoverageData from '@/data/map/satelliteCoverage.json';
-import { getTileResourceUrl, type TileSource } from '@/services/assets/resource';
+import type { TileSource } from '@/services/assets/resource';
 import { getTileLayers } from '@/data/map/tiles';
 
 export { getMaxTileZoom } from '@/data/map/tiles';
@@ -16,47 +16,39 @@ interface TileCoverageData {
     regions: Record<string, Record<string, ZoomTileCoverage>>;
 }
 
-// The minimap receives the satellite toggle, but no separate night imagery
-// preference. Use the standard day tiles for bounds and keep flat URLs valid.
-const satellite = satelliteCoverageData as TileCoverageData;
-const themed = new Set(Object.keys(satellite.regions).filter((region) =>
-    Object.values(satellite.regions[region]).some((layers) => layers.light),
-));
-const satelliteRegions = Object.fromEntries(Object.entries(satellite.regions).map(([region, levels]) => [
-    region,
-    Object.fromEntries(Object.entries(levels).map(([z, layers]) =>
-        [z, layers.light ? { ...layers, '': layers.light } : layers],
-    )),
-]));
+// The camera and floor logic use the empty layer key for the base surface.
+// Keep light and night available for URL selection without copying any rows.
+function satelliteRegions(data: TileCoverageData): TileCoverageData['regions'] {
+    return Object.fromEntries(Object.entries(data.regions).map(([id, zooms]) => {
+        const levels = Object.entries(zooms).map(([level, layers]) =>
+            [level, layers.light ? { ...layers, '': layers.light } : layers] as const);
+        return [id, Object.fromEntries(levels)];
+    }));
+}
 
-export const mapTileUrl = (region: string, source: TileSource, path: string) => {
-    const directory = source === 'satellite' && themed.has(region) ? 'light/' : '';
-    return getTileResourceUrl(`${region}/${directory}${path}`, source);
-};
-
-const coverageData: Record<TileSource, TileCoverageData> = {
-    clips: tileCoverageData as TileCoverageData,
-    satellite: { ...satellite, regions: satelliteRegions },
+const regions: Record<TileSource, TileCoverageData['regions']> = {
+    clips: tileCoverageData.regions,
+    satellite: satelliteRegions(satelliteCoverageData),
 };
 
 export const getRegionTileCoverage = (regionId: string, source: TileSource = 'clips'): RegionTileCoverage => {
-    const zooms = coverageData[source].regions[regionId];
+    const zooms = regions[source][regionId];
     if (!zooms) {
         throw new Error(`Tile coverage not found for region: ${regionId}`);
     }
     return { zooms };
 };
 
-const availableLayers = Object.fromEntries(Object.entries(coverageData.clips.regions)
+const availableLayers = Object.fromEntries(Object.entries(regions.clips)
     .map(([regionId, zooms]) => [regionId, getTileLayers({ zooms })]));
 const baseLayers = getTileLayers({ zooms: {} });
 
 /** Floor availability always follows standard imagery, including in satellite mode. */
 export const getAvailableLayers = (regionId: string) => availableLayers[regionId] ?? baseLayers;
 
-export const hasSatelliteTiles = (regionId: string): boolean =>
-    Object.values(coverageData.satellite.regions[regionId] ?? {}).some((zoom) =>
-        Object.values(zoom[''] ?? {}).some((ranges) => ranges.length > 0),
+export const hasSatelliteTiles = (regionId: string, layer: '' | 'night' = ''): boolean =>
+    Object.values(regions.satellite[regionId] ?? {}).some((zoom) =>
+        Object.values(zoom[layer] ?? {}).some((ranges) => ranges.length > 0),
     );
 
 const isXInRanges = (x: number, ranges: number[]) => {

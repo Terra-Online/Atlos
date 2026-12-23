@@ -129,4 +129,24 @@ describe('sidebar window geometry', () => {
             expect(f.scroll.scrollTop).toBe(650);
         } finally { f.cleanup(); }
     });
+    it('follows an anchored item into the continuation while its original grid stays mounted', () => {
+        const f = fixture();
+        try {
+            f.scroll.scrollTop = 1000;
+            f.scroll.dispatchEvent(new Event('scroll'));
+            expect(f.store.anchor?.key).toBe('item-40');
+            const items = f.store.blocks.get(f.grid)!.items;
+            const unregister = f.store.register(f.grid, items, true, 2);
+            unregister();
+            const releaseLeft = f.store.register(f.grid, items.slice(0, 40), true, 2);
+            const right = document.createElement('div');
+            right.style.gridAutoRows = '50px';
+            right.getBoundingClientRect = () => new DOMRect(220, 250 - f.scroll.scrollTop, 210, 1500);
+            f.scroll.append(right);
+            const releaseRight = f.store.register(right, items.slice(40), true, 2);
+            expect(f.scroll.scrollTop).toBe(250);
+            releaseRight();
+            releaseLeft();
+        } finally { f.cleanup(); }
+    });
 });

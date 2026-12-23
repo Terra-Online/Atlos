@@ -4,11 +4,12 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "predev": "node ./scripts/tasks.mjs data tile-coverage",
+    "predev": "node ./scripts/generate-tile-coverage.mjs --check",
     "dev": "vite --mode dev",
     "dev:intel": "node ./scripts/dev-app.mjs intel",
     "dev:user-hub": "node ./scripts/dev-app.mjs user-hub",
     "build": "node ./scripts/tasks.mjs build",
+    "preflight": "node ./scripts/tasks.mjs preflight",
     "deploy:all": "node ./scripts/tasks.mjs deploy --target all",
     "deploy:cn": "node ./scripts/tasks.mjs deploy --target cn",
     "deploy:org": "node ./scripts/tasks.mjs deploy --target org",
@@ -30,7 +31,8 @@
     "world:build": "node ./scripts/world.mjs build",
     "world:deploy": "node ./scripts/world.mjs deploy",
     "noclip:prepare": "node ./scripts/noclip.mjs prepare",
-    "bench:world": "node scripts/bench-world.mjs"
+    "bench:world": "node scripts/bench-world.mjs",
+    "dev:layers": "node ./scripts/dev-layers.mjs"
   },
   "browserslist": [
     "defaults"
@@ -52,7 +54,7 @@
     "intl-messageformat": "^11.2.13",
     "leaflet": "^1.9.4",
     "lexical": "^0.51.0",
-    "liquid-glass-react-positioning": "^1.1.1",
+    "liquid-glass-react-positioning": "1.1.1",
     "motion": "^12.9.4",
     "pinyin-pro": "^3.28.0",
     "progressive-blur": "^1.0.0",
@@ -87,6 +89,7 @@
     "@vitest/coverage-v8": "3.2.7",
     "ali-oss": "^6.22.0",
     "autoprefixer": "^10.4.21",
+    "caniuse-lite": "^1.0.30001835",
     "eslint": "^9.22.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react-hooks": "^5.2.0",
@@ -104,9 +107,9 @@
     "stylelint-config-standard": "^39.0.0",
     "stylelint-config-standard-scss": "^16.0.0",
     "typegpu": "^0.12.11",
+    "unplugin-typegpu": "^0.12.9",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.43.0",
-    "unplugin-typegpu": "^0.12.9",
     "vite": "^6.2.0",
     "vite-plugin-html": "^3.2.2",
     "vite-plugin-inspect": "^11.3.3",
@@ -116,8 +119,11 @@
   },
   "packageManager": "pnpm@10.5.0+sha512.11106a5916c7406fe4b8cb8e3067974b8728f47308a4f5ac5e850304afa6f57e2847d7950dfe78877d8d36bfb401d381c4215db3a4c3547ffa63c14333a6fa51",
   "pnpm": {
-    "overrides": {
-      "@opendfieldmap/ganglia": "workspace:*"
+    "overrides": { "@opendfieldmap/ganglia": "workspace:*" },
+    "patchedDependencies": {
+      "typegpu@0.12.12": "patches/typegpu@0.12.12.patch",
+      "liquid-glass-react-positioning@1.1.1": "patches/liquid-glass-react-positioning@1.1.1.patch",
+      "rollup@4.35.0": "patches/rollup@4.35.0.patch"
     }
   }
 }

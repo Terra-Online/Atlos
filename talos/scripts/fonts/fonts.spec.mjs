@@ -26,30 +26,28 @@ test('ICU extraction collects literal branches without argument/selector identif
 
 test('region variables preserve family precedence and face definitions', async () => {
     const result = await postcss([regionFontStyles()]).process(
-        `@font-face{font-family:'HMSans';src:url(h.woff2)} .a{font-family:'Novecento Medium','HMSans_EN',HMSans,'UD_ShinGo Regular',sans-serif}.b{font-family:"UD_ShinGo Bold"}`,
+        `@font-face{font-family:'Novecento Medium';src:url(m.woff2)}
+        @font-face{font-family:'HMSans';src:url(h.woff2)}
+        .a{font-family:'Novecento Medium','HMSans_EN',HMSans,'UD_ShinGo Regular',sans-serif}
+        .b{font-family:"UD_ShinGo Bold","Novecento Bold"}
+        .c{font-family:"Novecento DemiBold",sans-serif}
+        .d{font-family:"Novecento Bold",sans-serif}`,
         { from: undefined },
     );
+    assert.match(result.css, /@font-face\{font-family:'Novecento Medium'/);
     assert.match(result.css, /@font-face\{font-family:'HMSans'/);
-    assert.match(
-        result.css,
-        /'Novecento Medium','HMSans_EN',var\(--font-h, "OEM-pending-h"\),var\(--font-r, "OEM-pending-r"\),sans-serif/,
-    );
-    assert.match(result.css, /var\(--font-b, "OEM-pending-b"\)/);
-});
-
-test('only World omits legacy encodings when a WOFF2 face comes first', async () => {
-    const css = `@font-face{src:url(a.woff2) format("woff2"),url(a.woff) format("woff"),url(a.ttf) format("truetype")}
-@font-face{src:url(b.otf) format("opentype")}`;
-    const render = (app) => postcss([regionFontStyles(app)]).process(css, { from: undefined });
-    assert.equal((await render('main')).css, css);
-    assert.equal(
-        (await render('world')).css,
-        `@font-face{src:url(a.woff2) format("woff2")}
-@font-face{src:url(b.otf) format("opentype")}`,
+    assert.deepEqual(
+        result.root.nodes.filter((node) => node.type === 'rule').map((rule) => rule.first.value),
+        [
+            `var(--font-novecento-medium, 'Novecento Medium'),'HMSans_EN',var(--font-h, "OEM-pending-h"),var(--font-r, "OEM-pending-r"),sans-serif`,
+            `var(--font-b, "OEM-pending-b"),"Novecento Bold"`,
+            `var(--font-novecento-heading, "Novecento DemiBold"),sans-serif`,
+            `var(--font-novecento-heading, "Novecento Bold"),sans-serif`,
+        ],
     );
 });
 
-test('build validation rejects modified immutable resources and partial diagnostics', async (t) => {
+test('checkFonts ignores the tier snapshot and rejects corrupted shards and incomplete manifests', async (t) => {
     const directory = await fs.mkdtemp(
         path.join(os.tmpdir(), 'atlos-font-contract-'),
     );
@@ -57,7 +55,7 @@ test('build validation rejects modified immutable resources and partial diagnost
     const output = path.join(directory, '.cache/font-shards/v1');
     await fs.mkdir(output, { recursive: true });
     const write = async (stem, ext, content) => {
-        const name = `${stem}-${createHash('sha256').update(content).digest('hex').slice(0, 20)}.${ext}`;
+        const name = `${stem}-${hash20(content)}.${ext}`;
         await fs.writeFile(path.join(output, name), content);
         return name;
     };
@@ -88,7 +86,9 @@ test('build validation rejects modified immutable resources and partial diagnost
             ),
         );
     await fs.writeFile(path.join(output, 'index.json'), JSON.stringify(index));
-    await checkFonts(directory);
+    await fs.writeFile(path.join(output, '.tiers.json'), '{}');
+    const checked = await checkFonts(directory);
+    assert.equal(checked.files.has('.tiers.json'), false);
     await fs.writeFile(path.join(output, shard), 'corrupted');
     await assert.rejects(
         checkFonts(directory),
@@ -99,11 +99,11 @@ test('build validation rejects modified immutable resources and partial diagnost
     await fs.writeFile(path.join(output, 'index.json'), JSON.stringify(index));
     await assert.rejects(
         checkFonts(directory),
-        /Incomplete frozen font manifest/,
+        /Incomplete font manifest/,
     );
 });
 
-test('new catalog characters select existing packs and respect real cmap holes', async () => {
+test('new catalog characters select existing packs and respect real cmap holes', () => {
     const manifest = { maps: ['U+4E00', 'U+4E8C,U+9F98'], faces: { r: {
         base: { map: 0 }, remainder: { map: 1 },
     } } };
@@ -114,36 +114,11 @@ test('new catalog characters select existing packs and respect real cmap holes',
     assert.equal(JSON.stringify(manifest), before);
 });
 
-test('World publishes closed, content-named font manifests for UI and map text', () => {
-    const source = {
-        region: 'JP',
-        maps: ['U+4E09', 'U+4E00', 'U+4E8C', 'U+4E8C-4E8D'],
-        faces: { m: {
-            base: { map: 1, file: 'ui.woff2' },
-            reading: { map: 0, file: 'book.woff2' },
-            full7: { map: 2, range: 3, file: 'new-label.woff2' },
-        } },
-    };
-    const original = structuredClone(source);
-    const { generated, files, index } = worldFonts(
-        { manifests: { JP: source } },
-        { base: { JP: '一' }, labels: { JP: '二' } },
-    );
-    const bytes = generated.get(index.JP);
-    assert.equal(index.JP, `JP-${hash20(bytes)}.json`);
-    const result = JSON.parse(bytes);
-    assert.deepEqual(partsForText(result, 'm', '一二三'), ['base', 'full7']);
-    assert.equal(result.maps[result.faces.m.full7.range], 'U+4E8C-4E8D');
-    assert.equal(result.maps.length, 3);
-    assert.deepEqual(files, new Set(['ui.woff2', 'new-label.woff2', index.JP]));
-    assert.deepEqual(source, original);
-});
-
 test('current catalogs provide disjoint tiers and every app selects only base for UI', async () => {
     const tiers = await tierCharacters();
     assert.deepEqual(tiers.base, await uiCharacters());
-    assert.match(tiers.base.CN, /偏/);
-    assert.match(tiers.base.JP, /絞/);
+    assert.match(tiers.base.CN, /添/);
+    assert.match(tiers.base.JP, /庭/);
     const manifests = {};
     for (const region of ['CN', 'HK', 'JP']) {
         const tierSets = Object.values(tiers).map((values) => [...values[region]]);
@@ -165,7 +140,7 @@ test('current catalogs provide disjoint tiers and every app selects only base fo
                 for (const keys of Object.values(parts)) assert.deepEqual(keys, ['base']);
         }
     }
-    manifests.CN.maps.push('U+504F');
+    manifests.CN.maps.push('U+6DFB');
     manifests.CN.faces.r.full7 = { map: 3 };
     assert.throws(() => checkBaseCoverage(manifests, tiers.base), /CN\/r: UI glyphs outside base in full7/);
 });
@@ -187,9 +162,9 @@ async function fontSyncFixture(t) {
     const chars = { CN: '一', HK: '一', JP: '一' };
     for (const locale of ['zh-CN', 'zh-HK', 'ja-JP']) {
         await write(`src/locale/data/ui/${locale}.json`, JSON.stringify({ ok: '一' }));
+        await write(`apps/world/src/locale/data/ui/${locale}.json`, '{}');
         await write(`apps/intel/src/locale/data/ui/${locale}.json`, '{}');
         await write(`apps/user-hub/src/locale/data/ui/${locale}.json`, '{}');
-        await write(`apps/world/src/locale/data/ui/${locale}.json`, '{}');
     }
     for (const locale of ['zh-CN', 'zh-TW', 'ja-JP']) {
         await write(`src/locale/data/game/${locale}.json`, '{}');
@@ -230,31 +205,6 @@ async function fontSyncFixture(t) {
     const directory = path.join(dir, '.cache/font-shards/v1');
     return { dir, directory, options, write, buildFixture };
 }
-
-test('World isolates its shell and localized region names from the shared font cache', async (t) => {
-    const { options, directory, write, buildFixture } = await fontSyncFixture(t);
-    await write('apps/world/src/locale/data/ui/zh-HK.json', JSON.stringify({ world: { camera: '鏡頭' } }));
-    await write('src/locale/data/ui/zh-HK.json', JSON.stringify({
-        language: { title: '語言' }, sidebar: '倉庫',
-    }));
-    await write('src/locale/data/region/zh-TW.json', JSON.stringify({
-        r: { main: '帝江', sub: { zone: { name: '舊水壩', short: '壩', description: '註解' } } },
-    }));
-    const shared = await syncFonts({ ...options, runGenerate: buildFixture });
-    const standalone = () => syncFonts({
-        ...options, world: true,
-        runGenerate: async (args) => {
-            for (const char of '鏡頭語言帝江舊水壩-°') assert.ok(args.tiers.base.HK.includes(char));
-            assert.doesNotMatch(args.tiers.base.HK, /[倉庫註解]/);
-            await buildFixture(args);
-        },
-    });
-    assert.notEqual((await standalone()).directory, directory);
-    assert.equal((await standalone()).regenerated, false);
-    const after = await syncFonts({ ...options, runGenerate: buildFixture });
-    assert.equal(after.regenerated, false);
-    assert.deepEqual(shared.index, after.index);
-});
 
 test('syncFonts skips warm generation, invalidates changed inputs, and heals missing or corrupt shards', async (t) => {
     const { options, directory, write, buildFixture } = await fontSyncFixture(t);
@@ -367,4 +317,66 @@ test('inherited body stacks rebind at explicit owners without layout inspection'
     assert.equal(owner.nodes.length, 1);
     assert.equal(owner.nodes[0].prop, 'font-family');
     assert.equal(owner.nodes[0].value, `'Latin',var(--font-h, "OEM-pending-h"),sans-serif`);
+});
+
+test('only World omits legacy encodings when a WOFF2 face comes first', async () => {
+    const css = `@font-face{src:url(a.woff2) format("woff2"),url(a.woff) format("woff"),url(a.ttf) format("truetype")}
+@font-face{src:url(b.otf) format("opentype")}`;
+    const render = (app) => postcss([regionFontStyles(app)]).process(css, { from: undefined });
+    assert.equal((await render('main')).css, css);
+    assert.equal(
+        (await render('world')).css,
+        `@font-face{src:url(a.woff2) format("woff2")}
+@font-face{src:url(b.otf) format("opentype")}`,
+    );
+});
+
+test('World publishes closed, content-named font manifests for UI and map text', () => {
+    const source = {
+        region: 'JP',
+        maps: ['U+4E09', 'U+4E00', 'U+4E8C', 'U+4E8C-4E8D'],
+        faces: { m: {
+            base: { map: 1, file: 'ui.woff2' },
+            reading: { map: 0, file: 'book.woff2' },
+            full7: { map: 2, range: 3, file: 'new-label.woff2' },
+        } },
+    };
+    const original = structuredClone(source);
+    const { generated, files, index } = worldFonts(
+        { manifests: { JP: source } },
+        { base: { JP: '一' }, labels: { JP: '二' } },
+    );
+    const bytes = generated.get(index.JP);
+    assert.equal(index.JP, `JP-${hash20(bytes)}.json`);
+    const result = JSON.parse(bytes);
+    assert.deepEqual(partsForText(result, 'm', '一二三'), ['base', 'full7']);
+    assert.equal(result.maps[result.faces.m.full7.range], 'U+4E8C-4E8D');
+    assert.equal(result.maps.length, 3);
+    assert.deepEqual(files, new Set(['ui.woff2', 'new-label.woff2', index.JP]));
+    assert.deepEqual(source, original);
+});
+
+test('World isolates its shell and localized region names from the shared font cache', async (t) => {
+    const { options, directory, write, buildFixture } = await fontSyncFixture(t);
+    await write('apps/world/src/locale/data/ui/zh-HK.json', JSON.stringify({ world: { camera: '鏡頭' } }));
+    await write('src/locale/data/ui/zh-HK.json', JSON.stringify({
+        language: { title: '語言' }, sidebar: '倉庫',
+    }));
+    await write('src/locale/data/region/zh-TW.json', JSON.stringify({
+        r: { main: '帝江', sub: { zone: { name: '舊水壩', short: '壩', description: '註解' } } },
+    }));
+    const shared = await syncFonts({ ...options, runGenerate: buildFixture });
+    const standalone = () => syncFonts({
+        ...options, world: true,
+        runGenerate: async (args) => {
+            for (const char of '鏡頭語言帝江舊水壩-°') assert.ok(args.tiers.base.HK.includes(char));
+            assert.doesNotMatch(args.tiers.base.HK, /[倉庫註解]/);
+            await buildFixture(args);
+        },
+    });
+    assert.notEqual((await standalone()).directory, directory);
+    assert.equal((await standalone()).regenerated, false);
+    const after = await syncFonts({ ...options, runGenerate: buildFixture });
+    assert.equal(after.regenerated, false);
+    assert.deepEqual(shared.index, after.index);
 });

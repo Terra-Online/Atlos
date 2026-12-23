@@ -13,6 +13,8 @@ import ActionBar, { type ActionBarItem } from '@/component/actionBar/ActionBar';
 import LikeIcon from '@/assets/images/UI/like.svg?react';
 import FlagIcon from '@/assets/images/UI/flag.svg?react';
 import RecallIcon from '@/assets/images/UI/recall.svg?react';
+import { UPLOAD_ACCEPT } from '@/services/ugc/imageUpload';
+import uploadStyles from '@/component/shared/ugc/imageUpload.module.scss';
 import useUGCPointImages, { isPublic } from '@/pages/uploader/useUGCPointImages';
 import useUGCUpload from '@/pages/uploader/useUGCUpload';
 import useUGCImageActions from '@/pages/uploader/useUGCImageActions';
@@ -26,7 +28,6 @@ type Props = {
     active?: boolean;
 };
 
-const UPLOAD_ACCEPT = 'image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif,.heic,.heif';
 const UPLOAD_KEY_SCALE = 0.75;
 const UPLOAD_CLICK_KEYS: KeyChip[] = [{ label: '', type: 'left-click', size: '1u' }];
 
@@ -269,7 +270,7 @@ const Uploader = memo(({ point, pointName, active: activeDetail = true }: Props)
                 onChange={(event) => void upload(event)}
             />
             {error && (
-                <div className={styles.uploadHint}>{error}</div>
+                <div className={uploadStyles.uploadHint} role="alert">{error}</div>
             )}
             <Viewer
                 open={viewerOpen && Boolean(active)}

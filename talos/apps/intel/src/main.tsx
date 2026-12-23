@@ -3,11 +3,15 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import { i18nInitPromise as intelI18nInitPromise } from '@intel/locale';
 import { i18nInitPromise as mainI18nInitPromise } from '@main/locale';
+import ReleaseBanner from '@main/component/banner/releaseBanner';
 import './styles/global.scss';
 import './styles/overrides.scss';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Intel root element is missing.');
+const view = import.meta.env.PROD ? createRoot(root) : undefined;
+const banner = view && <ReleaseBanner entry={import.meta.env.BASE_URL} />;
+view?.render(<StrictMode>{banner}</StrictMode>);
 
 const layoutFontsReady = Promise.all([
   document.fonts.load("500 1rem 'HMSans_EN'"),
@@ -17,8 +21,9 @@ const layoutFontsReady = Promise.all([
 ]).catch(() => undefined);
 
 void Promise.all([intelI18nInitPromise, mainI18nInitPromise, layoutFontsReady]).then(() => {
-  createRoot(root).render(
+  (view ?? createRoot(root)).render(
     <StrictMode>
+      {banner}
       <App />
     </StrictMode>,
   );

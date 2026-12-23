@@ -12,8 +12,10 @@
     "settings": "Preferences"
   },
   "mapControls": {
+    "clusterProgress": "{total, number} total, {remaining, number} left",
+    "mainMap": "Main map",
+    "layerPreview": "Layered preview",
     "satellite": "Satellite mode",
-    "layerSelect": "Layer selection",
     "locationTracking": "Location Sync"
   },
   "trigger": {
@@ -28,6 +30,9 @@
     "distributeAt": "Distributed at"
   },
   "markFilter": {
+    "index": {
+      "label": "Group by"
+    },
     "title": "Filter Options",
     "archiveHub": "OEM Intel Hub",
     "emptyTitle": "No filter options match.",
@@ -35,9 +40,21 @@
   },
   "detail": {
     "noclip": {
+      "layers": "Diorama preview",
       "title": "Scene preview",
-      "open": "3D Location Preview",
-      "route": "Route Navigation"
+      "open": "3D Preview",
+      "notice": {
+        "title": "Usage Guide",
+        "unknown": "Loading and exploring scenes can use a lot of data.",
+        "cellular": "You’re on mobile data. Loading and exploring scenes can use a lot of data.",
+        "wifi": "We strongly recommend Wi-Fi.",
+        "connected": "3D Preview downloads large scene files.",
+        "offline": "You appear to be offline. Check your connection before continuing.",
+        "compatibility": "3D Preview is still in development. On some browsers or devices, scenes may fail to load, appear blank or display incorrectly. For best results, update your browser and enable hardware acceleration.",
+        "device": "Real-time rendering can heat up your device, drain the battery or cause stuttering. You can lower the graphics quality in the top right or close the preview to return to the map.",
+        "continue": "Continue",
+        "remember": "Don’t show again for 3 days"
+      }
     },
     "stat": {
       "world": "World",
@@ -77,6 +94,7 @@
       "emojiPicker": "Choose an emoji",
       "spoilerHidden": "Click to reveal spoiler content",
       "spoilerRevealed": "You can't handle the truth!",
+      "goToHost": "Go to {host}",
       "placeholder": "Type something?",
       "submit": "Submit",
       "actions": "Comment actions",
@@ -139,7 +157,6 @@
   },
   "language": {
     "title": "language",
-    "cancel": "Cancel",
     "current": "Now",
     "fullSupport": "Fully Supported Languages",
     "fullSupportHint": "Complete translations for both UI and in-game content.",
@@ -172,6 +189,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Your suggestion <ticketTag>{ticket}</ticketTag> has a <replyLink>new reply</replyLink> <authorTag>by {author}</authorTag>"
+    },
     "title": "Notification",
     "tabs": {
       "community": "Interactions",
@@ -202,7 +222,6 @@
   },
   "storage": {
     "title": "Data & Storage",
-    "calculating": "Calculating storage usage...",
     "policy": "<p>We use cookies to store your login session, LocalStorage for preferences and marker progress, and CacheStorage to cache fonts. This helps pages load faster and supports some offline use. If you clear local storage, <span class=\"keyword\">your next visit may take longer as resources are reloaded</span>; if you disable website storage, the website <span class=\"keyword\">will not be able to save local preferences and marker progress automatically</span>.</p><p>Features such as login, marker contributions, and location sync send the relevant data to the server as needed. Clearing local storage does not delete your account or server data.</p>",
     "filtersAndMarkers": "Filters & Marker Data",
     "warning": "<p><strong>Warning:</strong> Clearing storage removes your login state, preferences, and local progress. On your next visit, resources will need to reload and you will need to log in again.</p><p>To confirm, please click the delete button again.</p>",
@@ -225,6 +244,7 @@
       "viewState": "Keep map view",
       "markerProgress": "Keep marker & progress",
       "autoCluster": "Auto cluster",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Hide checked markers"
     },
     "theme": {
@@ -251,8 +271,8 @@
   },
   "guide": {
     "tip": "Guide Tip",
-    "welcome": "Welcome to <span class=\"keyword\">Open Endfield Map</span>.<br>This is your first time using this map. If you encounter any problems, please click the <span class=\"keyword\">Help</span> button in the top-right corner, and we will provide you with a detailed guide to its features.</p>",
-    "sidebarToggle": "Click to expand the <span class=\"keyword\">sidebar</span>.<br>The sidebar includes your most frequently used marker filters and switches closely related to marker display.",
+    "welcome": "Welcome to <span class=\"keyword\">Open Endfield Map</span>.<br>This is your first time using this map. If you encounter any problems, please click the <span class=\"keyword\">Help</span> button in the top-right corner, and we will provide you with a detailed guide to its features.",
+    "sidebarToggle": "Use this button to show or hide the <span class=\"keyword\">sidebar</span>.<br>The sidebar includes your most frequently used marker filters and switches closely related to marker display.",
     "search": "You can search for markers to view using <span class=\"keyword\">languages supported by the game</span> and select them in the search results.",
     "filterContainer": "Markers of the same type are grouped in a <span class=\"keyword\">filter</span>.<br>Click to expand the list of markers of that type.",
     "filterSort": "Hold the ICON on the left of the filter to enter <span class=\"keyword\">drag mode</span>.<br>You can sort the filters important to you according to your needs.",
@@ -276,14 +296,11 @@
     "subregionSwitch": "<span class=\"keyword\">Hover over the main region icon</span> to show available sub-regions; clicking a sub-region icon will jump to that sub-region view.<br>Similarly, you can also select a layer for a region.",
     "layerMain": "Click the <span class=\"keyword\">layer icon</span> to return to the <span class=\"keyword\">main layer (M)</span> at any time.",
     "layerSwitch": "<span class=\"keyword\">Hover over the layer icon</span> to display available layers for the current region; click a layer to switch to that view.<br>Different layers may show <span class=\"keyword\">different floors or heights</span> of the map, helping you explore multi-level areas.",
-    "pointSelect": "Click a marker to enter <span class=\"keyword\">selected status</span>. You will be able to view the marker's information.",
-    "pointMark": "Click the marker again to mark it as complete.",
     "detail": "You can view specific information about the selected marker, including the number of markers of this type in <span class=\"keyword\">all regions</span>, the current <span class=\"keyword\">main region</span>, and the current <span class=\"keyword\">sub-region</span>.",
     "pointIcon": "Clicking the marker icon can mark it as complete.",
     "mobile": {
       "headbar": "Switches related to map settings are located in the <span class=\"keyword\">top-right corner header bar</span>. Click the top-right icon to expand and see more options.",
       "locator": "<span class=\"keyword\">Location Sync</span> is in the top-left corner.<br>After your account is bound, tapping it first expands a capsule with the tracking config entry; tap the main button again while expanded to toggle sync.",
-      "regionLayerSwitch": "Click region icons to switch between <span class=\"keyword\">different sandbox maps</span> (main regions).<br>Tap and hold a main region icon to display available <span class=\"keyword\">sub-regions and layers</span>, then select a sub-region or layer to jump to that view.",
       "divider": "This is a draggable <span class=\"keyword\">divider</span>.<br>You can drag the divider left or right to adjust the width ratio between the search bar and marker list, adapting to your usage preferences.",
       "drawer": "<span class=\"keyword\">Swipe up from the bottom of the screen</span> to open the drawer and view marker filters.<br>Here you can select which marker types you want to display on the map.",
       "selectorSelect": "Specific <span class=\"keyword\">marker selector</span>. Tap to toggle selection status; selected markers will appear on the map.<br>You can see the total number of such markers in the current area, as well as the number you have marked."
@@ -295,7 +312,6 @@
     "logintip": "Click the avatar to sign in.",
     "registip": "Click the avatar to register.",
     "karma": "Karma",
-    "loading": "Loading",
     "unassigned": "Unassigned",
     "normal": "Normal",
     "guest": "Guest",
@@ -390,8 +406,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Connecting to location sync...",
-      "connected": "Location sync connected."
+      "connecting": "Connecting to location sync..."
     },
     "binding": {
       "title": "Binding Account",
@@ -407,7 +422,6 @@
       },
       "Step2": "Paste the full response, read the terms, then bind your account.",
       "changeBinding": "Change Binding",
-      "unlink": "Unlink",
       "bindWithCountdown": "Bind and enable location sync ({sec})",
       "bind": "Bind and enable location sync",
       "bindOnlyWithCountdown": "Bind account ({sec})",
@@ -443,12 +457,22 @@
       "featureTitle": "Feature",
       "trackPoints": "Tracking",
       "centerOnPosition": "Keep centered",
-      "heatmap": "Heatmap",
       "configNote": "Enabling this feature means you accept our <a href=\"{data}\">Data Collection Checklist</a> and other terms."
+    },
+    "roles": {
+      "needsReauth": "Reauthorization required",
+      "refresh": "Refresh role list",
+      "empty": "No saved roles.",
+      "refreshFailed": "Couldn’t refresh the role list. Try again later.",
+      "partialRefresh": "Some accounts couldn’t be refreshed. Their saved roles are still available.",
+      "switchFailed": "Couldn’t switch roles. Try again.",
+      "changed": "The role list or active binding changed. Choose a role again.",
+      "unlinkAll": "Unlink all accounts"
     },
     "errors": {
       "10000": "Location sync session expired. Please bind again.",
-      "10002": "Game login expired. Unlink your Endfield binding and bind it again.",
+      "10002": "Your game login expired. Reauthorize this account.",
+      "officialMarksBindingChanged": "The active binding changed. Import official marks again.",
       "19001": "Position unavailable. Please sign in the game.",
       "19002": "Location sync requires authorization before it can start.",
       "noRole": "No Endfield roles found on this account.",
@@ -513,6 +537,20 @@
     "redo": "Redo",
     "scopeLabel": "Showing only: {region}"
   },
+  "heatmap": {
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
+  },
   "common": {
     "close": "Close",
     "skip": "Skip",
@@ -523,8 +561,9 @@
     "confirm": "Confirm",
     "confirmAgain": "Click again to confirm",
     "loading": "Loading...",
-    "enable": "Enable",
-    "disable": "Disable",
+    "releaseAvailable": "An update is available.",
+    "reload": "Reload",
+    "reloadPage": "Reload page",
     "expand": "Expand",
     "collapse": "Collapse",
     "copied": "Link copied",
@@ -532,11 +571,12 @@
   },
   "announcement": {
     "title": "Website Notice",
-    "empty": "No announcements available"
+    "empty": "No announcements available",
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",
-    "description": "Open Endfield Map is an open-source online map for Arknights: Endfield, providing interactive maps, item collection, and strategic planning tools for players."
+    "description": "Open Endfield Map is an open-source interactive map for Arknights: Endfield. Find items, track your collection, and plan your next route."
   },
   "domain": {
     "cn": "<span class=\"keyword\">Mainland China users</span> are recommended to use the mainland mirror<a href='https://opendfieldmap.cn/' class='embed' target='_blank' rel='noopener'>(https://opendfieldmap.cn)</a> for faster and more stable access.",

@@ -84,6 +84,25 @@ class Downloads(unittest.TestCase):
                 archive.extract(entry, self.root / 'install')
             self.assertFalse((self.root / 'install' / entry.filename).exists())
 
+    def test_zip64_locator_uses_joined_offsets(self):
+        stream = io.BytesIO()
+        with patch.object(zipfile, 'ZIP64_LIMIT', 64):
+            with zipfile.ZipFile(stream, 'w') as archive:
+                archive.writestr('first.bin', b'x' * 1024)
+                archive.writestr('wanted.chk', b'ok')
+        data = stream.getvalue()
+        self.assertIn(b'PK\x06\x07', data)
+        self.parts = [data[:500], data[500:900], data[900:]]
+        links = json.loads(self.links.read_text())
+        for part, block in zip(links['proxy_rsps'][0]['get_latest_game_rsp']['pkg']['packs'], self.parts):
+            part['package_size'] = len(block)
+        self.links.write_text(json.dumps(links))
+        with patch.object(downloader, 'fetch_range', side_effect=self.ranges):
+            archive = downloader.SplitZip(self.links, self.root / 'cache', downloader.BLOCK)
+            self.addCleanup(archive.close)
+            archive.extract(archive.select('wanted.chk'), self.root / 'install')
+            self.assertEqual((self.root / 'install/wanted.chk').read_bytes(), b'ok')
+
     def test_server_ignoring_range_is_rejected(self):
         response = io.BytesIO(b'full archive')
         response.status = 200

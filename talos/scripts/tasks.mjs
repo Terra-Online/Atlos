@@ -2,21 +2,30 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { createRunner, runCli } from './task-runner.mjs';
+import { createRunner, finishTasks, runCli } from './task-runner.mjs';
 import { createReleaseStore } from './release-store.mjs';
+import { openProgress, uploadPolicy, writeChanges } from './release-progress.mjs';
+import { buildClipIndex, buildCompressedTileCoverage } from './tile-index.js';
+import { localBuildCache } from './lib/local-build-cache.mjs';
+import { mapRevisions } from './lib/map-assets.mjs';
+import { isManagedAsset, protectReleaseAssets, retireReleaseAssets, expiredReleaseAssets } from './lib/release-retention.mjs';
 import {
     appReceipt,
     recordApp,
     composeApp,
+    collectAppSharedAssets,
     saveSnapshot,
+    digest,
+    previousInventory,
     hashFiles,
     verifyReferences,
+    verifyPublishedSharedAssets,
     verifyLive,
     siteUrl,
 } from './release-snapshot.mjs';
-import { check, dataTask, lint, test, typeCheck } from './checks.mjs';
+import { check, checkDataAndTypes, dataTask, lint, test, typeCheck } from './checks.mjs';
 import { pagesConfig } from './pages-config.mjs';
 import {
     targets,
@@ -27,28 +36,33 @@ import {
     verifyOutput,
 } from './release-artifact.mjs';
 const help = `Usage: pnpm <command> [options]
-  build       [--target cn|org|all] [--app main|intel|user-hub|world]
+  build       [--target cn|org|all] [--app main|intel|user-hub|layers|world]
+  preflight   [--target cn|org] [--channel prod|beta] [--dist-dir PATH]
   deploy:all  [--skip-og] [--skip-subset]
   deploy:cn / deploy:org [--channel prod|beta] [--app intel|user-hub]
   run publish [--target cn|org] [--only oss|r2|server|pages|resources] [--app intel|user-hub]
   package     [--target cn|org] [--format archive|pages] [--skip-build]
-  og          [--target cn|org|all] [--action build|publish|refresh]
+  og          [--target cn|org|all] [--action build|publish|refresh] [--compact]
   worker      search|relink check|deploy
   check [--build] / lint / lint:fix / type-check / test
-  type-check [--app main|intel|user-hub|world|extractor|relink|search]
-  run test    [--app main|intel|user-hub|world|relink|scripts]
-  data        prepare|check|overrides|intel|locale|tile-coverage|marker-stats|marker-lookup|marker-diff|search-index|relink-preview|seo
+  node scripts/tasks.mjs ci-build --source-only  (CI runs lint and tests in separate jobs)
+  type-check [--app main|intel|user-hub|layers|world|extractor|ganglia|relink|search]
+  run test    [--app main|intel|user-hub|layers|world|ganglia|relink|scripts]
+  data        prepare|check|overrides|intel|locale|tile-coverage|markers|marker-diff|search-index|relink-preview|seo
   data fonts  (generate shared immutable shards for all apps)
 Common: --channel prod|beta, --dry-run, --help
 CI source checks/builds: --source-only (omits private Intel icons; artifact cannot be published)
 Build/deploy: --skip-intel; --skip-subset/--skip-subset-fonts are accepted legacy no-ops
-Publish/deploy: --skip-og (alias --skip-seo-og)
+Publish/deploy: --skip-og (alias --skip-seo-og), --keep-remote-objects (skip R2/OSS deletions)
+Full publish/deploy: --resume (continue this release), --reconcile (full storage scan)
+Publish/deploy: --verify-live (optional post-deploy HTTP diagnostics)
 Build/publish/package: --dist-dir PATH (single target only)
 Package: --output-dir PATH
 Defaults: build/deploy/publish=org/prod; og=org/build; package=org/prod/archive.
 Build and check never deploy. Dry-run only prints commands; it does not validate existing files.`;
 
 const schemas = {
+    preflight: ['target', 'channel', 'dist-dir'],
     build: [
         'target',
         'channel',
@@ -60,6 +74,7 @@ const schemas = {
         'source-only',
     ],
     deploy: [
+        'resume', 'reconcile', 'verify-live',
         'app',
         'target',
         'channel',
@@ -67,9 +82,11 @@ const schemas = {
         'skip-subset-fonts',
         'skip-og',
         'skip-seo-og',
+        'keep-remote-objects',
         'skip-intel',
     ],
     publish: [
+        'resume', 'reconcile', 'verify-live',
         'app',
         'target',
         'channel',
@@ -77,6 +94,7 @@ const schemas = {
         'dist-dir',
         'skip-og',
         'skip-seo-og',
+        'keep-remote-objects',
         'skip-intel',
     ],
     package: [
@@ -90,9 +108,10 @@ const schemas = {
         'skip-subset-fonts',
         'skip-intel',
     ],
-    og: ['target', 'channel', 'action'],
+    og: ['target', 'channel', 'action', 'compact'],
     worker: [],
     check: ['source-only', 'build', 'skip-subset', 'skip-subset-fonts'],
+    'ci-build': ['source-only'],
     lint: [],
     'lint:fix': [],
     'type-check': ['app'],
@@ -100,10 +119,13 @@ const schemas = {
     data: ['app', 'source-only'],
 };
 const flags = new Set([
+    'resume', 'reconcile', 'verify-live',
+    'compact',
     'skip-subset',
     'skip-subset-fonts',
     'skip-og',
     'skip-seo-og',
+    'keep-remote-objects',
     'skip-intel',
     'skip-build',
     'dry-run',
@@ -135,15 +157,15 @@ export const parseTask = (argv, env = process.env) => {
         throw new Error(`Unknown channel: ${channel}`);
     if (!['cn', 'org', 'all'].includes(target))
         throw new Error(`Unknown target: ${target}`);
-    if (['publish', 'package'].includes(command) && target === 'all')
+    if (['preflight', 'publish', 'package'].includes(command) && target === 'all')
         throw new Error(`${command} requires a single target.`);
     if (values['dist-dir'] && target === 'all')
         throw new Error('--dist-dir requires a single target.');
     const allowedApps =
         command === 'type-check'
-            ? ['all', ...Object.keys(apps), 'world', 'extractor', 'search', 'relink']
+            ? ['all', ...Object.keys(apps), 'world', 'extractor', 'ganglia', 'search', 'relink']
             : command === 'test'
-              ? ['all', ...Object.keys(apps), 'world', 'relink', 'scripts']
+              ? ['all', ...Object.keys(apps), 'world', 'ganglia', 'relink', 'scripts']
               : ['all', ...Object.keys(apps), 'world'];
     if (values.app && !allowedApps.includes(values.app)) {
         throw new Error(`Unknown app: ${values.app}`);
@@ -154,6 +176,8 @@ export const parseTask = (argv, env = process.env) => {
     if (values.app && values['skip-intel'])
         throw new Error('--app and --skip-intel cannot be combined.');
     const only = values.only || 'all';
+    if ((values.resume || values.reconcile) && (values.app || only !== 'all'))
+        throw new Error('--resume and --reconcile require a full-site release.');
     if (['deploy', 'publish'].includes(command) && values.app) {
         if (!['intel', 'user-hub'].includes(values.app))
             throw new Error('App publishing supports intel or user-hub only.');
@@ -187,6 +211,7 @@ export const parseTask = (argv, env = process.env) => {
     if (command === 'package' && format === 'pages' && target !== 'org')
         throw new Error('Pages packaging requires --target org.');
     const action = values.action || 'build';
+    if (values.compact && action !== 'build') throw new Error('--compact applies to OG builds.');
     if (command === 'og' && !['build', 'publish', 'refresh'].includes(action))
         throw new Error(`Unknown OG action: ${action}`);
     if (
@@ -207,8 +232,12 @@ export const parseTask = (argv, env = process.env) => {
         target,
         channel,
         only,
+        resume: !!values.resume,
+        reconcile: !!values.reconcile,
+        verifyLive: !!values['verify-live'],
         format,
         action,
+        compact: !!values.compact,
         positionals,
         app: values.app,
         distDir: values['dist-dir'],
@@ -221,6 +250,7 @@ export const parseTask = (argv, env = process.env) => {
             values['skip-subset-fonts'] ||
             env.SKIP_SUBSET_FONTS === '1'
         ),
+        keepRemoteObjects: !!values['keep-remote-objects'] || env.ATLOS_KEEP_REMOTE_OBJECTS === '1',
         skipOg: !!(
             values['skip-og'] ||
             values['skip-seo-og'] ||
@@ -268,79 +298,162 @@ const verifyBuildOutput = async (runner, options, target) => {
     });
 };
 
-const fonts = async (runner) => {
-    await runner.run('node', ['./scripts/fonts/catalog.mjs']);
+const fonts = async (runner, building = false) => {
+    await runner.run('node', ['./scripts/fonts/catalog.mjs', ...(building ? ['--verify-on-build'] : [])]);
 };
 
 const prepare = async (runner, options) => {
     for (const target of targetNames(options)) {
         await verifyBuildOutput(runner, options, target);
     }
-    if (appNames(options).includes('main')) await dataTask(runner, 'prepare');
-    if (appNames(options).includes('intel')) await dataTask(runner, 'intel');
-    await fonts(runner);
+    const names = appNames(options);
+    await finishTasks([
+        ...(names.includes('main') || names.includes('layers') ? [dataTask(runner, 'prepare')] : []),
+        ...(names.includes('intel') ? [dataTask(runner, 'intel')] : []),
+        fonts(runner, true),
+    ]);
 };
 
-const buildSite = async (runner, options, target) => {
+const buildSite = async (runner, options, target, inspect) => {
     await verifyBuildOutput(runner, options, target);
     const dir = distPath(runner, options, target);
-    const env = targetEnv(options, target);
     const resources = await runner.local(
         `resolve ${target}/${options.channel} resources`,
         () => resourceConfig(runner.root, runner.env, options, target),
     );
+    const cached = await inspect?.();
+    if (cached?.matches) {
+        await verifyArtifact(dir, options, target);
+        console.log(`[build] reused verified ${target}/${options.channel} artifact`);
+        return;
+    }
+    if (!cached) return buildSiteAt(runner, options, target, dir, resources);
+
+    // Stage on the destination filesystem. A failed rebuild preserves the
+    // previous verified site, and simultaneous builds never share Vite outputs.
+    const destination = await fs.realpath(dir).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        return dir;
+    });
+    await fs.mkdir(path.dirname(destination), { recursive: true });
+    const work = await fs.mkdtemp(path.join(path.dirname(destination), '.atlos-build-'));
+    const site = path.join(work, 'site');
+    let keepBackup = false;
+    try {
+        await buildSiteAt(runner, options, target, site, resources, work);
+        await cached.record(site);
+        // Overlapping builders can both finish. If another complete site won
+        // the rename race, verify its destination again before replacing it.
+        for (let attempt = 0; ; attempt++) {
+            await verifyBuildOutput(runner, options, target);
+            runner.signal?.throwIfAborted();
+            const previous = path.join(work, 'previous-' + attempt);
+            let moved = false;
+            try {
+                await fs.rename(destination, previous);
+                moved = true;
+            } catch (error) { if (error.code !== 'ENOENT') throw error; }
+            try {
+                await fs.rename(site, destination);
+                break;
+            } catch (error) {
+                if (['EEXIST', 'ENOTEMPTY'].includes(error.code)) continue;
+                if (moved) {
+                    try { await fs.rename(previous, destination); }
+                    catch (restore) {
+                        keepBackup = true;
+                        throw new AggregateError([error, restore], `Could not restore site. Previous artifact: ${previous}`);
+                    }
+                }
+                throw error;
+            }
+        }
+    } finally {
+        if (!keepBackup) await fs.rm(work, { recursive: true, force: true });
+    }
+};
+
+const writeCnRegionShares = (runner, options, dir) =>
+    runner.run('node', ['./scripts/seo/cn-region-shares.mjs', dir], targetEnv(options, 'cn'));
+
+const buildSiteAt = async (runner, options, target, dir, resources, work) => {
+    const env = targetEnv(options, target);
     // Standalone apps build outside the complete artifact. Main-only builds
     // still invalidate the full-site receipt because Vite empties that root.
     await runner.local(`invalidate ${path.join(dir, receipt)}`, () =>
         fs.rm(path.join(dir, receipt), { force: true }),
     );
-    for (const name of appNames(options)) {
+    const buildApp = async (name) => {
+        const appDir = path.join(work || dir, apps[name]);
         if (options.app && name !== 'main')
             await runner.local(`invalidate ${name} app receipt`, () =>
                 fs.rm(path.join(dir, apps[name], appReceipt), { force: true }),
             );
-        const args =
-            name === 'main'
-                ? [
-                      'exec',
-                      'vite',
-                      'build',
-                      '--logLevel',
-                      'info',
-                      '--outDir',
-                      dir,
-                  ]
-                : [
-                      '--filter',
-                      `@atlos/${name}`,
-                      'exec',
-                      'vite',
-                      'build',
-                      '--logLevel',
-                      'info',
-                      '--outDir',
-                      path.join(dir, apps[name]),
-                  ];
-        await runner.run('pnpm', args, {
+        const buildEnv = {
             ...env,
             NODE_ENV: 'production',
             BUILD_OUT_DIR: dir,
+            ATLOS_SITE_FONT_OWNER: !options.app && name !== 'main' ? 'main' : '',
+            ...(name === 'main' || name === 'layers' ? { ATLOS_MAP_REVISIONS: await runner.mapRevisions() } : {}),
             ...(name === 'user-hub' && runner.env.VITE_AUTH_BASE
                 ? { VITE_AUTH_BASE: runner.env.VITE_AUTH_BASE }
                 : {}),
+        };
+        if (work && name === 'main')
+            return runner.run('node', ['./scripts/build-staged-main.mjs', dir], buildEnv);
+        const args = ['build', '--logLevel', 'info', '--outDir', name === 'main' ? dir : appDir];
+        if (work)
+            return runner.run('node', [path.join(runner.root, 'node_modules/vite/bin/vite.js'), ...args],
+                buildEnv, path.join(runner.root, 'apps', name));
+        const filter = name === 'main' ? [] : ['--filter', `@atlos/${name}`];
+        await runner.run('pnpm', [...filter, 'exec', 'vite', ...args], buildEnv);
+    };
+    const names = appNames(options);
+    const standalone = names.filter((name) => name !== 'main');
+    if (names.includes('main')) {
+        const seo = () => runner.run('node', ['./scripts/build-seo-pages.mjs'], {
+            ...env,
+            SEO_PUBLIC_OUT_DIR: dir,
+            SEO_SKIP_INTEL: names.includes('intel') ? '0' : '1',
+            SEO_WRITE_ALL_POINT_FILES: '1',
+            SEO_FORCE_POINT_FILES: '1',
+            SEO_SKIP_IMAGES: '1',
         });
-        if (name !== 'main')
-            await runner.local(`compose shared font assets for ${name}`, async () => {
-                const source = path.join(dir, apps[name], 'assets/fonts/shards');
-                if (await fs.access(source).then(() => true, () => false)) {
-                    await fs.cp(source, path.join(dir, 'assets/fonts/shards'), { recursive: true });
-                    // Binaries are served once from the shared root. App-local
-                    // manifests retain the dependency contract for app publishes.
-                    for (const file of Object.keys(await hashFiles(source)))
-                        if (file.endsWith('.woff2')) await fs.rm(path.join(source, file));
-                }
-            });
-        if (options.app && name !== 'main')
+        if (work) {
+            // Main empties its root. Build siblings beside it until all Vite
+            // processes have exited, then install their complete directories.
+            await finishTasks([buildApp('main').then(seo), ...standalone.map(buildApp)]);
+            for (const name of standalone) {
+                const output = path.join(dir, apps[name]);
+                await fs.rm(output, { recursive: true, force: true });
+                await fs.rename(path.join(work, apps[name]), output);
+            }
+        } else {
+            await buildApp('main');
+            await finishTasks([...standalone.map(buildApp), seo()]);
+        }
+        if (target === 'cn' && options.channel === 'prod')
+            await writeCnRegionShares(runner, options, dir);
+        if (options.channel === 'beta')
+            await runner.local('omit the generic Beta cover', () =>
+                fs.rm(path.join(dir, 'og_preview.jpg'), { force: true }));
+    } else {
+        await buildApp(standalone[0]);
+    }
+    // Assemble shared font paths in order after the parallel app builds finish.
+    for (const name of standalone) {
+        const sharedAssets = await runner.local(`compose shared assets for ${name}`, async () => {
+            const source = path.join(dir, apps[name], 'assets/fonts/shards');
+            if (await fs.access(source).then(() => true, () => false)) {
+                await fs.cp(source, path.join(dir, 'assets/fonts/shards'), { recursive: true });
+                // Binaries are served once from the shared root. App-local
+                // manifests retain the dependency contract for app publishes.
+                for (const file of Object.keys(await hashFiles(source)))
+                    if (file.endsWith('.woff2')) await fs.rm(path.join(source, file));
+            }
+            return collectAppSharedAssets(dir, name);
+        });
+        if (options.app)
             await runner.local(`record ${name} artifact`, async () => {
                 await recordApp(
                     dir,
@@ -348,6 +461,7 @@ const buildSite = async (runner, options, target) => {
                         target,
                         channel: options.channel,
                         resources,
+                        sharedAssets,
                         source: execFileSync('git', ['rev-parse', 'HEAD'], {
                             cwd: runner.root,
                             encoding: 'utf8',
@@ -362,14 +476,6 @@ const buildSite = async (runner, options, target) => {
                     },
                     name,
                 );
-            });
-        if (name === 'main')
-            await runner.run('node', ['./scripts/build-seo-pages.mjs'], {
-                ...env,
-                SEO_PUBLIC_OUT_DIR: dir,
-                SEO_WRITE_ALL_POINT_FILES: '1',
-                SEO_FORCE_POINT_FILES: '1',
-                SEO_SKIP_IMAGES: '1',
             });
     }
     if (!options.app)
@@ -387,7 +493,7 @@ const buildSite = async (runner, options, target) => {
                 ).trim();
                 await fs.writeFile(
                     path.join(dir, receipt),
-                    `${JSON.stringify({ target, channel: options.channel, source, sourceDirty, apps: appNames(options), resources, sourceOnly: !!options.sourceOnly, builtAt: new Date().toISOString() }, null, 2)}\n`,
+                    `${JSON.stringify({ target, channel: options.channel, source, sourceDirty, apps: appNames(options), resources, sourceOnly: !!options.sourceOnly, archiveWebp: !options.sourceOnly, builtAt: new Date().toISOString() }, null, 2)}\n`,
                 );
                 try {
                     await verifyArtifact(dir, options, target);
@@ -414,6 +520,7 @@ const og = async (runner, options, target) => {
         await runner.run('node', ['./scripts/build-seo-pages.mjs'], {
             ...env,
             SEO_IMAGE_ONLY: '1',
+            ...(options.compact ? { SEO_OG_COMPACT: '1' } : {}),
             SEO_OG_REFRESH_STATE_ONLY: options.action === 'refresh' ? '1' : '0',
         });
     }
@@ -454,16 +561,33 @@ const verifyPublish = async (runner, options, target, dir) => {
     return info;
 };
 
-const publishTransports = async (runner, options, target) => {
+// Check the packaged tiles, including day/night and floor coverage, without
+// generating publisher indexes or opening a remote release store.
+const preflight = async (runner, options) => {
+    const { target } = options;
     const dir = distPath(runner, options, target);
-    await runner.local(
-        `verify ${target}/${options.channel} full-site artifact in ${dir}`,
-        () => verifyPublish(runner, options, target, dir),
-    );
+    const info = await verifyPublish(runner, options, target, dir);
+    const origin = await siteUrl(runner, options, target);
+    const files = Object.keys(await verifyReferences(dir, info, origin));
+    for (const [source, snapshot] of [['clips', 'tileCoverage'], ['satellite', 'satelliteCoverage']]) {
+        const expected = JSON.parse(await fs.readFile(path.join(runner.root, 'src/data/map', snapshot + '.json'), 'utf8'));
+        const paths = files.filter(file => file.startsWith(source + '/')).map(file => file.slice(source.length + 1));
+        if (!isDeepStrictEqual(buildCompressedTileCoverage(paths), expected.regions))
+            throw new Error(`Built ${source} coverage differs from ${snapshot}.json. Check Atlos-assets and rebuild.`);
+    }
+    console.log(`[preflight] ${target}/${options.channel}: ${files.length} files, ${info.apps.join(', ')}, ${info.resources.assetsHost}`);
+};
+
+const publishTransports = async (runner, options, target, info, changes = '') => {
+    const dir = distPath(runner, options, target);
     const env = {
         ...targetEnv(options, target),
         DIST_DIR: dir,
+        ATLOS_RELEASE_CHANGES: changes,
+        ...(options.reconcile ? { SEO_OG_FORCE_VERIFY: '1' } : {}),
+        ATLOS_KEEP_REMOTE_OBJECTS: options.keepRemoteObjects ? '1' : '0',
         PUBLISH_APP_PATH: options.app ? apps[options.app] : '',
+        PUBLISH_SHARED_ASSETS: JSON.stringify(info?.appVersions?.[options.app]?.sharedAssets || []),
     };
     if (target === 'cn') {
         if (options.only === 'oss')
@@ -515,6 +639,15 @@ const publish = async (runner, options, target) => {
         console.log(
             `[release] ${options.app ? 'verify published baseline and compose app' : 'validate full artifact'}, publish and save verified snapshot`,
         );
+        if (options.resume) {
+            console.log('[release] resume only pending stages after checking local and remote release IDs');
+            return;
+        }
+        if (target === 'cn' && !options.app && options.only === 'all') {
+            await publishTransports(runner, { ...options, only: 'oss' }, target);
+            await publishTransports(runner, { ...options, only: 'server' }, target);
+            return;
+        }
         await publishTransports(
             runner,
             options.app
@@ -532,44 +665,127 @@ const publish = async (runner, options, target) => {
         return;
     }
     // Reject invalid artifacts before contacting storage.
-    if (!options.app) await verifyPublish(runner, options, target, dir);
+    const verified = options.app ? undefined : await verifyPublish(runner, options, target, dir);
     const store = await (runner.releaseStore || createReleaseStore)(
         runner,
         options,
         target,
     );
+    const previous = await store.read();
+    const step = runner.progress?.sites[target];
+    if (options.resume) {
+        if (!step || !previous || !['upload', 'entry', 'finalize'].includes(step.stage) || step.id !== previous.id)
+            throw new Error(`Cannot resume ${target}: missing checkpoint or remote release changed.`);
+        if (previous.status === 'ready' && previous.digest === step.digest) {
+            console.log(`[release] ${target}: already published, skipping transfers`);
+            return;
+        }
+        if (previous.status !== 'publishing')
+            throw new Error(`Cannot resume ${target}: remote release is no longer pending.`);
+    }
     if (options.app)
         dir = await composeApp(
             runner,
             options,
             target,
             dir,
-            await store.read(),
+            previous,
         );
-    const info = await verifyArtifact(dir, options, target);
+    if (target === 'cn' && options.app === 'layers') await writeCnRegionShares(runner, options, dir);
+    const info = verified ?? await verifyPublish(runner, options, target, dir);
     const origin = await siteUrl(runner, options, target);
-    await verifyReferences(dir, info, origin);
-    const id = randomUUID();
-    // Once any remote mutation starts, a failed or partial transport must not
-    // leave the previous baseline eligible for another standalone app publish.
-    runner.signal?.throwIfAborted();
-    await store.write({ status: 'publishing', id });
-    await publishTransports(runner, { ...options, distDir: dir }, target);
+    const files = await verifyReferences(dir, info, origin);
+    // The storage publishers regenerate these deterministic files. Include them
+    // in the receipt before computing a delta or binding a retry to the artifact.
+    if (runner.progress) {
+        for (const source of ['clips', 'satellite']) {
+            const index = await buildClipIndex({ distDir: dir, source });
+            if (!index.generated) continue;
+            const prefix = source + '/_index/';
+            for (const file of Object.keys(files)) if (file.startsWith(prefix)) delete files[file];
+            const generated = await hashFiles(path.join(dir, prefix));
+            for (const [file, hash] of Object.entries(generated)) files[prefix + file] = hash;
+        }
+    }
+    if (options.only === 'pages' || options.only === 'server')
+        await verifyPublishedSharedAssets(runner, files, info, origin);
+    const assets = Object.keys(files).filter(isManagedAsset);
+    const protectedAssets = protectReleaseAssets(previous?.assets, assets);
+    const fingerprint = digest(files);
+    if (step && step.digest !== fingerprint)
+        throw new Error(`Cannot resume ${target}: artifact changed.`);
+    const id = step?.id ?? randomUUID();
+    const inventory = runner.progress && (!step || step.stage === 'upload')
+        ? await previousInventory(runner, options, target, step ? step.baseline : previous)
+        : undefined;
+    const baseline = step?.baseline ?? (inventory && {
+        id: previous.id, digest: previous.digest, policy: previous.policy, status: previous.status,
+    });
+    const fullScan = !step || step.stage === 'upload' ? !inventory : step.fullScan;
+    const record = stage => runner.progress?.record(target, { stage, digest: fingerprint, id, fullScan, baseline });
+    if (!step) {
+        runner.signal?.throwIfAborted();
+        await store.write({ status: 'publishing', id, assets: protectedAssets });
+        record('upload');
+    }
+    const transport = { ...options, distDir: dir };
+    if (!runner.progress) {
+        await publishTransports(runner, transport, target, info);
+    } else {
+        if (!step || step.stage === 'upload') {
+            const changes = await writeChanges(runner.root, files, inventory);
+            try {
+                await publishTransports(runner, { ...transport, only: target === 'cn' ? 'oss' : 'r2' }, target, info, changes);
+                record('entry');
+            } finally {
+                if (changes) await fs.rm(changes, { force: true });
+            }
+        }
+        if (step?.stage !== 'finalize') {
+            await publishTransports(runner, { ...transport, only: target === 'cn' ? 'server' : 'pages' }, target, info);
+            record('finalize');
+        }
+    }
     if (options.only === 'all') {
-        await verifyLive(runner, dir, info, origin);
+        console.log(`[release] ${target}: site deployed, saving release state`);
         const state = await saveSnapshot(
             runner,
             options,
             target,
             dir,
             id,
-            await hashFiles(dir),
+            files,
         );
         runner.signal?.throwIfAborted();
+        const now = Date.now();
+        state.assets = options.app
+            ? protectedAssets
+            : retireReleaseAssets(protectedAssets, assets, now);
+        const current = await store.read();
+        if (current?.id !== id || current.status !== 'publishing')
+            throw new Error('Another publication replaced this release. Refusing to finalize it.');
         await store.write(state);
+        console.log(`[release] ${target}: ready`);
+        if (options.verifyLive) runner.afterPublish.push(async () => {
+            try {
+                await verifyLive(runner, dir, info, origin);
+                console.log(`[release] ${target}: live verification passed`);
+            } catch (error) {
+                runner.signal?.throwIfAborted();
+                console.warn(`[release] ${target}: site deployed, live verification failed: ${error.message}`);
+            }
+        });
+        if (!options.app && !options.keepRemoteObjects &&
+            (fullScan || expiredReleaseAssets(state.assets, now).length)) runner.afterPublish.push(async () => {
+            try {
+                await store.deleteAssets(id);
+            } catch (error) {
+                console.warn(`[release] asset cleanup did not complete: ${error.message}`);
+            }
+        });
     } else {
         runner.signal?.throwIfAborted();
-        await store.write({ status: 'partial', id });
+        await store.write({ status: 'partial', id, assets: protectedAssets });
     }
 };
 
@@ -591,6 +807,13 @@ const sitePipelines = async (options, action) => {
         );
 };
 
+const buildCheckedSites = async (runner, options) => {
+    await fonts(runner, true);
+    await sitePipelines({ ...options, target: 'all' }, (target) =>
+        buildSite(runner, options, target),
+    );
+};
+
 const executeTask = async (argv, dependencies = {}) => {
     const options = parseTask(argv, dependencies.env);
     if (options.command === 'help') {
@@ -606,6 +829,17 @@ const executeTask = async (argv, dependencies = {}) => {
         dryRun: options.dryRun,
     });
     runner.releaseStore = dependencies.releaseStore;
+    runner.afterPublish = [];
+    const checkpoint = async () => {
+        if (runner.dryRun || options.app || options.only !== 'all') return;
+        runner.uploadPolicy = uploadPolicy(runner.env, options);
+        runner.progress = await openProgress(runner, options);
+    };
+    // Cache only for this invocation, after data preparation and on a build
+    // cache miss. CN, ORG and both map entrypoints share the same byte scan.
+    let revisions;
+    runner.mapRevisions = () => runner.dryRun || options.sourceOnly ? '' :
+        (revisions ??= mapRevisions(runner.root).then(JSON.stringify));
     runner.fetch = (url, init = {}) =>
         (dependencies.fetch || globalThis.fetch)(url, {
             ...init,
@@ -621,14 +855,18 @@ const executeTask = async (argv, dependencies = {}) => {
     }
     switch (options.command) {
         case 'build':
-        case 'deploy':
-            await prepare(runner, options);
-            if (options.command === 'deploy' && !options.skipOg) {
+        case 'deploy': {
+            const caches = new Map(targetNames(options).map((target) => [
+                target, localBuildCache(runner, options, target, distPath(runner, options, target)),
+            ]));
+            if (!options.resume) await prepare(runner, options);
+            if (options.command === 'deploy' && !options.skipOg && !options.resume) {
                 for (const target of targetNames(options))
                     await og(runner, { ...options, action: 'build' }, target);
             }
+            if (options.command === 'deploy') await checkpoint();
             await sitePipelines(options, async (target) => {
-                await buildSite(runner, options, target);
+                if (!options.resume) await buildSite(runner, options, target, caches.get(target));
                 if (options.command === 'deploy')
                     await publish(runner, options, target);
             });
@@ -636,16 +874,26 @@ const executeTask = async (argv, dependencies = {}) => {
                 options.command === 'deploy' &&
                 options.target === 'all' &&
                 !options.app
-            )
+            ) {
+                console.log('[release] both sites ready, deploying relink');
                 await runner.run('pnpm', [
                     '--filter',
                     'oem-relink',
                     'run',
                     'deploy',
                 ]);
+                console.log('[release] relink deployed');
+            }
+            runner.progress?.finish();
+            break;
+        }
+        case 'preflight':
+            await runner.local('verify full site and map coverage', () => preflight(runner, options));
             break;
         case 'publish':
+            await checkpoint();
             await publish(runner, options, options.target);
+            runner.progress?.finish();
             break;
         case 'package':
             if (!options.skipBuild) {
@@ -699,15 +947,15 @@ const executeTask = async (argv, dependencies = {}) => {
                 await fonts(runner);
             else await dataTask(runner, options.positionals[0]);
             break;
+        case 'ci-build':
+            await dataTask(runner, 'prepare');
+            await checkDataAndTypes(runner, true);
+            await buildCheckedSites(runner, options);
+            break;
         case 'check':
             if (options.build) await dataTask(runner, 'prepare');
             await check(runner, options.build);
-            if (options.build) {
-                await fonts(runner);
-                await sitePipelines({ ...options, target: 'all' }, (target) =>
-                    buildSite(runner, options, target),
-                );
-            }
+            if (options.build) await buildCheckedSites(runner, options);
             break;
         case 'type-check':
             await typeCheck(runner, options.app);
@@ -720,6 +968,7 @@ const executeTask = async (argv, dependencies = {}) => {
             await lint(runner, options.command === 'lint:fix');
             break;
     }
+    await finishTasks(runner.afterPublish.map(run => run()));
 };
 
 export const runTask = executeTask;
@@ -728,5 +977,14 @@ if (
     process.argv[1] &&
     import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-    runCli((signal) => runTask(process.argv.slice(2), { signal }));
+    runCli(async (signal) => {
+        const args = process.argv.slice(2);
+        try {
+            await runTask(args, { signal });
+        } catch (error) {
+            if (['deploy', 'publish'].includes(args[0]) && !args.some(arg => /^--(app|only|resume)(=|$)/.test(arg)))
+                console.warn('[release] If all sites reached upload, rerun the same command with --resume to continue.');
+            throw error;
+        }
+    });
 }

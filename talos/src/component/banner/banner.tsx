@@ -2,19 +2,19 @@ import { usePresence } from '@/lib/dom/usePresence';
 import { useAppDocument } from '@/platform/pictureInPicture';
 import React, { useEffect, useRef, useState } from 'react';
 import styles from './banner.module.scss';
-import Button from '@/component/button/button';
+import { RoundIconButton } from '@/component/button/button';
 import { useTranslateUI } from '@/locale';
 
 const BANNER_EXIT_DURATION_MS = 200;
 
-interface BannerProps {
+type BannerProps = {
     content: React.ReactNode;
-    onClose: () => void;
+    closeLabel?: string;
     schema?: 'light' | 'dark';
     open?: boolean;
-}
+} & ({ action: React.ReactElement; onClose?: never } | { action?: never; onClose: () => void });
 
-const Banner: React.FC<BannerProps> = ({ content, onClose, schema = 'light', open = true }) => {
+const Banner: React.FC<BannerProps> = ({ content, action, onClose, closeLabel, schema = 'light', open = true }) => {
     const t = useTranslateUI();
     const ownerDocument = useAppDocument();
     const [dismissed, setDismissed] = useState(false);
@@ -27,7 +27,7 @@ const Banner: React.FC<BannerProps> = ({ content, onClose, schema = 'light', ope
         onAfterClose: () => {
             if (closeRequested.current) {
                 closeRequested.current = false;
-                onClose();
+                onClose?.();
             }
         },
     });
@@ -51,15 +51,13 @@ const Banner: React.FC<BannerProps> = ({ content, onClose, schema = 'light', ope
                 <div className={styles.bannerContent}>
                     <span className={styles.bannerText}>{renderedContent}</span>
                 </div>
-                <Button
-                    text={t('common.close')}
-                    aria-label={t('common.close')}
-                    buttonType='close'
-                    buttonStyle='icon'
+                {action ?? <RoundIconButton
+                    label={closeLabel ?? t('common.close')}
+                    icon='close'
                     schema={schema}
                     size='1.2rem'
                     onClick={() => { closeRequested.current = true; setDismissed(true); }}
-                />
+                />}
             </div>
         </div>
     );

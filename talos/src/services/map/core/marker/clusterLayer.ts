@@ -1,10 +1,12 @@
 import L from 'leaflet';
 import { createCanvasAwareClusterGroup } from '@/services/map/core/canvas/canvasMarkerCluster';
-import type { CanvasClusterGroup } from '@/services/map/core/canvas/clusterGroup';
+import { CanvasClusterMarker, type CanvasClusterGroup } from '@/services/map/core/canvas/clusterGroup';
 import { IMarkerData, IMarkerType } from '@/data/marker';
-import { getItemIconUrl, getMarkerSubIconUrl } from '@/services/assets/resource';
 import { SceneIcon, setMarkerState } from '@/services/map/core/canvas/markerModel';
+import { clusterMaxZoom, clusterRadius, createClusterArt } from '@/services/map/core/marker/markerIcon';
 import { useUiPrefsStore } from '@/store/uiPrefs';
+import { getCurrentLocale, translateUI } from '@/locale';
+import { formatIcuText } from '@/locale/messageFormat';
 import { getDisplayedPointProgress } from '@/store/guideProgress';
 import { emitPreviewLeave } from '@/services/map/core/marker/markerRenderer';
 
@@ -89,19 +91,21 @@ export class ClusterLayer {
         if (this.clusterGroupsByType[type.key]) {
             return;
         }
-        const iconUrl = getItemIconUrl(type.key);
-        const hasSubIcon = Boolean(type.subIcon);
-        const subIconUrl = !type.noFrame && hasSubIcon && type.subIcon ? getMarkerSubIconUrl(type.subIcon) : '';
-
         this.clusterGroupsByType[type.key] = createCanvasAwareClusterGroup(this.deps.map, {
             expandOnClick: true,
-            disableClusteringAtZoom: 2,
-            maxClusterRadius: 60,
+            disableClusteringAtZoom: clusterMaxZoom,
+            maxClusterRadius: clusterRadius,
             iconCreateFunction: (cluster) => {
-                const count = cluster.getChildCount();
-
-                return new SceneIcon({ image: iconUrl, subImage: subIconUrl,
-                    noFrame: Boolean(type.noFrame), tier: '', count: String(count) }, type.key);
+                const total = cluster.getChildCount();
+                const remaining = total - cluster.collected;
+                const art = createClusterArt(type, total);
+                art.progress = cluster.collected / total;
+                return new SceneIcon(art, type.key, {
+                    detail: () => formatIcuText({
+                        template: translateUI('mapControls.clusterProgress', '{total, number} total, {remaining, number} left'),
+                        locale: getCurrentLocale(), values: { total, remaining },
+                    }),
+                });
             },
         });
     }
@@ -210,6 +214,20 @@ export class ClusterLayer {
 
     isTypeManaged(typeKey: string) {
         return Boolean(this.clusterGroupsByType[typeKey]);
+    }
+
+    syncCompletion(markerIds: readonly string[]) {
+        if (!this.enabled || !markerIds.length) return;
+        const markers = this.deps.getMarkerDict();
+        const data = this.deps.getMarkerDataDict();
+        const clusters = new Set<CanvasClusterMarker>();
+        for (const id of markerIds) {
+            const marker = markers[id];
+            if (!(marker instanceof L.Marker)) continue;
+            const parent = this.clusterGroupsByType[data[id].type]?.getVisibleParent(marker);
+            if (parent instanceof CanvasClusterMarker) clusters.add(parent);
+        }
+        for (const cluster of clusters) cluster.syncCompletion();
     }
 
     async showMarker(markerId: string): Promise<boolean> {

@@ -12,8 +12,10 @@
     "settings": "Einstellungen"
   },
   "mapControls": {
+    "clusterProgress": "{total, number} insgesamt, {remaining, number} übrig",
+    "mainMap": "Hauptkarte",
+    "layerPreview": "Ebenenvorschau",
     "satellite": "Satellitenmodus",
-    "layerSelect": "Ebenenauswahl",
     "locationTracking": "Positionssync"
   },
   "trigger": {
@@ -28,6 +30,9 @@
     "distributeAt": "Verteilt in"
   },
   "markFilter": {
+    "index": {
+      "label": "Gruppieren nach"
+    },
     "title": "Filter",
     "archiveHub": "OEM Archivzentrum",
     "emptyTitle": "Kein passender Filter",
@@ -35,8 +40,21 @@
   },
   "detail": {
     "noclip": {
+      "layers": "3D-Vorschau",
       "title": "Szenenvorschau",
-      "open": "Position in der 3D-Szene ansehen"
+      "open": "Position in der 3D-Szene ansehen",
+      "notice": {
+        "title": "Hinweise",
+        "unknown": "Beim Laden und Erkunden von Szenen können viele Daten anfallen.",
+        "cellular": "Du nutzt mobile Daten. Laden und Fliegen können viel Datenvolumen verbrauchen.",
+        "wifi": "Wir empfehlen dringend, WLAN zu nutzen.",
+        "connected": "Die 3D-Vorschau lädt große Szenendateien herunter.",
+        "offline": "Du scheinst offline zu sein. Prüfe deine Verbindung.",
+        "compatibility": "Die 3D-Vorschau ist noch in Entwicklung. Manche Geräte oder Browser zeigen eine leere oder fehlerhafte Szene an. Aktualisiere deinen Browser und aktiviere die Hardwarebeschleunigung.",
+        "device": "Dein Gerät kann warm werden, der Akku kann sich schneller entladen und das Bild kann ruckeln. Reduziere oben rechts die Grafikqualität oder schließe die Vorschau, um zur Karte zurückzukehren.",
+        "continue": "Weiter",
+        "remember": "3 Tage nicht mehr anzeigen"
+      }
     },
     "stat": {
       "world": "Welt",
@@ -76,6 +94,7 @@
       "emojiPicker": "Emoji auswählen",
       "spoilerHidden": "Klicken Sie, um den Spoiler anzuzeigen",
       "spoilerRevealed": "Sie wissen jetzt zu viel.",
+      "goToHost": "Zu {host} wechseln",
       "placeholder": "Schreib etwas!",
       "submit": "Kommentar veröffentlichen",
       "actions": "Kommentaraktionen",
@@ -138,7 +157,6 @@
   },
   "language": {
     "title": "Sprache",
-    "cancel": "Abbr.",
     "current": "Jetzt",
     "fullSupport": "Vollständig unterstützte Sprachen",
     "fullSupportHint": "Vollständige Übersetzungen für Benutzeroberfläche und Spielinhalte.",
@@ -171,6 +189,9 @@
     }
   },
   "notification": {
+    "feedbackReply": {
+      "title": "Zu Ihrem Vorschlag <ticketTag>{ticket}</ticketTag> gibt es eine <replyLink>neue Antwort</replyLink> <authorTag>von {author}</authorTag>"
+    },
     "title": "Benachrichtigungen",
     "tabs": {
       "community": "Interaktionen",
@@ -201,7 +222,6 @@
   },
   "storage": {
     "title": "Daten & Speicher",
-    "calculating": "Speichernutzung wird berechnet...",
     "policy": "<p>Wir verwenden Cookies für Ihre Anmeldesitzung, LocalStorage für Einstellungen und Marker-Fortschritt und CacheStorage zum Zwischenspeichern von Schriftarten. Dies beschleunigt das Laden und ermöglicht die teilweise Offline-Nutzung. Wenn Sie den lokalen Speicher löschen, <span class=\"keyword\">kann Ihr nächster Besuch länger dauern, da Ressourcen erneut geladen werden</span>; wenn Sie den Website-Speicher deaktivieren, kann die Website <span class=\"keyword\">lokale Einstellungen und Marker-Fortschritt nicht mehr automatisch speichern</span>.</p><p>Funktionen wie Anmeldung, Marker-Beiträge und Positionssync senden bei Bedarf die entsprechenden Daten an den Server. Das Löschen des lokalen Speichers löscht weder Ihr Konto noch Ihre Daten auf dem Server.</p>",
     "filtersAndMarkers": "Filter & Markerdaten",
     "warning": "<p><strong>Warnung:</strong> Beim Löschen des lokalen Speichers gehen Ihr lokaler Anmeldestatus, Ihre Einstellungen und Ihr lokaler Fortschritt verloren. Beim nächsten Besuch müssen Ressourcen erneut geladen werden und Sie müssen sich erneut anmelden.</p><p>Wenn Sie sicher sind, klicken Sie bitte erneut auf die Löschen-Schaltfläche.</p>",
@@ -224,6 +244,7 @@
       "viewState": "Kartenansicht",
       "markerProgress": "Marker & Fortschritt",
       "autoCluster": "Auto-Clustering",
+      "satelliteTheme": "Satellit Tag/Nacht",
       "hideCompleted": "Abgeschlossene Punkte ausblenden"
     },
     "theme": {
@@ -250,8 +271,8 @@
   },
   "guide": {
     "tip": "Hinweis zur Anleitung",
-    "welcome": "Willkommen bei <span class=\"keyword\">Open Endfield Map</span>.<br>Sie verwenden diese Karte zum ersten Mal. Falls Sie auf ein Problem stoßen, klicken Sie bitte oben rechts auf die Schaltfläche <span class=\"keyword\">Hilfe</span>. Dort erhalten Sie eine ausführliche Einführung in die Funktionen.</p>",
-    "sidebarToggle": "Klicken Sie, um die <span class=\"keyword\">Seitenleiste</span> zu erweitern.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
+    "welcome": "Willkommen bei <span class=\"keyword\">Open Endfield Map</span>.<br>Sie verwenden diese Karte zum ersten Mal. Falls Sie auf ein Problem stoßen, klicken Sie bitte oben rechts auf die Schaltfläche <span class=\"keyword\">Hilfe</span>. Dort erhalten Sie eine ausführliche Einführung in die Funktionen.",
+    "sidebarToggle": "Mit dieser Schaltfläche können Sie die <span class=\"keyword\">Seitenleiste</span> ein- und ausblenden.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
     "search": "Sie können nach Markierungen suchen, die angezeigt werden sollen, indem Sie <span class=\"keyword\">vom Spiel unterstützte Sprachen</span> verwenden, und diese in den Suchergebnissen auswählen.",
     "filterContainer": "Markierungen desselben Typs sind in einem <span class=\"keyword\">Filter</span> gruppiert.<br>Klicken Sie, um die Liste der Markierungen dieses Typs zu erweitern.",
     "filterSort": "Halten Sie das SYMBOL links neben dem Filter gedrückt, um in den <span class=\"keyword\">Ziehmodus</span> zu gelangen.<br>Sie können die für Sie wichtigen Filter nach Ihren Bedürfnissen sortieren.",
@@ -275,14 +296,11 @@
     "subregionSwitch": "<span class=\"keyword\">Fahren Sie mit der Maus über das Hauptregionssymbol</span>, um verfügbare Unterregionen anzuzeigen; durch Klicken auf ein Unterregionssymbol springen Sie zu dieser Unterregionsansicht.<br>Ebenso können Sie auch eine Ebene für eine Region auswählen.",
     "layerMain": "Klicken Sie auf das <span class=\"keyword\">Ebenensymbol</span>, um jederzeit zur <span class=\"keyword\">Hauptebene (M)</span> zurückzukehren.",
     "layerSwitch": "<span class=\"keyword\">Fahren Sie mit der Maus über das Ebenensymbol</span>, um verfügbare Ebenen für die aktuelle Region anzuzeigen; klicken Sie auf eine Ebene, um zu dieser Ansicht zu wechseln.<br>Verschiedene Ebenen können <span class=\"keyword\">verschiedene Stockwerke oder Höhen</span> der Karte anzeigen und helfen Ihnen, mehrstufige Bereiche zu erkunden.",
-    "pointSelect": "Klicken Sie auf eine Markierung, um in den <span class=\"keyword\">ausgewählten Status</span> zu gelangen. Sie können die Informationen der Markierung anzeigen.",
-    "pointMark": "Klicken Sie erneut auf die Markierung, um sie als erledigt zu markieren.",
     "detail": "Sie können spezifische Informationen zur ausgewählten Markierung anzeigen, einschließlich der Anzahl der Markierungen dieses Typs in <span class=\"keyword\">allen Regionen</span>, der aktuellen <span class=\"keyword\">Hauptregion</span> und der aktuellen <span class=\"keyword\">Unterregion</span>.",
     "pointIcon": "Das Klicken auf das Markierungssymbol kann es als erledigt markieren.",
     "mobile": {
       "headbar": "Die Karteneinstellungen findest du in der <span class=\"keyword\">Kopfleiste oben rechts</span>. Tippe rechts oben auf das Symbol, um mehr Optionen einzublenden.",
       "locator": "<span class=\"keyword\">Positionssync</span> befindet sich oben links.<br>Nach der Kontoverknüpfung öffnet ein Tippen zuerst eine Kapsel mit dem Konfig-Eintrag; tippe im geöffneten Zustand erneut auf die Haupttaste, um die Synchronisierung umzuschalten.",
-      "regionLayerSwitch": "Tippe auf Regionssymbole, um zwischen <span class=\"keyword\">verschiedenen Sandbox-Karten</span> zu wechseln. Halte ein Regionssymbol gedrückt, um <span class=\"keyword\">Unterregionen und Ebenen</span> anzuzeigen, und wähle dann eine Ansicht aus.",
       "divider": "Dies ist ein ziehbarer <span class=\"keyword\">Teiler</span>. Ziehe ihn nach links oder rechts, um das Verhältnis zwischen Suche und Marker-Liste anzupassen.",
       "drawer": "<span class=\"keyword\">Wische vom unteren Bildschirmrand nach oben</span>, um die Schublade zu öffnen und die Marker-Filter zu sehen.",
       "selectorSelect": "<span class=\"keyword\">Marker-Auswahl</span>. Tippe zum Umschalten; ausgewählte Marker erscheinen auf der Karte. Du siehst die Gesamtzahl und wie viele du im aktuellen Gebiet markiert hast."
@@ -294,7 +312,6 @@
     "logintip": "Avatar zum Anmelden.",
     "registip": "Avatar zum Registrieren.",
     "karma": "Karma",
-    "loading": "Wird geladen...",
     "unassigned": "Nicht zugewiesen",
     "normal": "Normal",
     "guest": "Gast",
@@ -389,8 +406,7 @@
   },
   "locator": {
     "status": {
-      "connecting": "Verbindung mit der Positionssynchronisierung wird hergestellt...",
-      "connected": "Positionssynchronisierung verbunden."
+      "connecting": "Verbindung mit der Positionssynchronisierung wird hergestellt..."
     },
     "binding": {
       "title": "Konto verbinden",
@@ -406,7 +422,6 @@
       },
       "Step2": "Fügen Sie die vollständige Antwort ein, lesen Sie die Bedingungen und verbinden Sie Ihr Konto.",
       "changeBinding": "Bindung wechseln",
-      "unlink": "Entkoppeln",
       "bindWithCountdown": "Binden & Standortsync aktivieren ({sec})",
       "bind": "Binden & Standortsync aktivieren",
       "bindOnlyWithCountdown": "Konto verknüpfen ({sec})",
@@ -442,12 +457,22 @@
       "featureTitle": "Funktion",
       "trackPoints": "Tracking",
       "centerOnPosition": "Zentriert bleiben",
-      "heatmap": "Heatmap",
       "configNote": "Durch Aktivieren dieser Funktion akzeptieren Sie unsere <a href=\"{data}\">Checkliste zur Datenerfassung</a> und weitere Bedingungen."
+    },
+    "roles": {
+      "needsReauth": "Erneute Autorisierung erforderlich",
+      "refresh": "Figurenliste aktualisieren",
+      "empty": "Keine gespeicherten Spielfiguren.",
+      "refreshFailed": "Die Figurenliste konnte nicht aktualisiert werden. Versuche es später erneut.",
+      "partialRefresh": "Einige Konten konnten nicht aktualisiert werden. Ihre gespeicherten Spielfiguren sind weiterhin verfügbar.",
+      "switchFailed": "Die Spielfigur konnte nicht gewechselt werden. Versuche es erneut.",
+      "changed": "Die Figurenliste oder die aktive Verknüpfung hat sich geändert. Wähle erneut eine Spielfigur.",
+      "unlinkAll": "Alle Kontoverknüpfungen lösen"
     },
     "errors": {
       "10000": "Standortsync-Sitzung abgelaufen. Bitte erneut binden.",
-      "10002": "Die Spielanmeldung ist abgelaufen. Bitte die Endfield-Bindung lösen und erneut binden.",
+      "10002": "Deine Spielanmeldung ist abgelaufen. Autorisiere dieses Konto erneut.",
+      "officialMarksBindingChanged": "Die aktive Verknüpfung hat sich geändert. Importiere die offiziellen Markierungen erneut.",
       "19001": "Position nicht verfügbar. Bitte im Spiel anmelden.",
       "19002": "Standortsync benötigt Autorisierung, bevor er starten kann.",
       "noRole": "Keine Endfield-Rollen für dieses Konto gefunden.",
@@ -512,6 +537,20 @@
     "redo": "Wiederholen",
     "scopeLabel": "Nur angezeigt: {region}"
   },
+  "heatmap": {
+    "title": "Community-Heatmap",
+    "contribute": "Meine Positionen im Spiel in die Heatmap einbeziehen",
+    "contributionNote": "Sobald die Erfassung beginnt, gilt diese Einstellung für alle Charaktere des Kontos. Ausschalten stoppt künftige Beiträge. Bisherige Zählwerte und Kennungen gegen Doppelzählungen bleiben dauerhaft gespeichert. Veröffentlicht werden nur Summen.",
+    "timeRange": "Zeitraum der Heatmap",
+    "current": "Aktuelle Version",
+    "120d": "120 Tage",
+    "all": "Gesamte Zeit",
+    "about": "Über die Heatmap",
+    "joinContribution": "Mitmachen",
+    "preferenceError": "Deine Einstellung zur Datenfreigabe konnte nicht geladen werden.",
+    "saveError": "Die Änderung konnte nicht bestätigt werden. Lade die Einstellung zur Überprüfung neu.",
+    "preferenceChanged": "Deine Einstellung zur Datenfreigabe wurde anderswo geändert. Versuche es erneut."
+  },
   "common": {
     "close": "Schließen",
     "skip": "Überspringen",
@@ -522,8 +561,9 @@
     "confirm": "Bestätigen",
     "confirmAgain": "Erneut klicken zum Bestätigen",
     "loading": "Lädt...",
-    "enable": "Aktivieren",
-    "disable": "Deaktivieren",
+    "releaseAvailable": "Eine neue Version ist verfügbar.",
+    "reload": "Neu laden",
+    "reloadPage": "Seite neu laden",
     "expand": "Erweitern",
     "collapse": "Einklappen",
     "copied": "Link kopiert",
@@ -531,7 +571,8 @@
   },
   "announcement": {
     "title": "Website-Mitteilung",
-    "empty": "Keine Ankündigungen verfügbar"
+    "empty": "Keine Ankündigungen verfügbar",
+    "loadFailed": "Ankündigungen konnten nicht geladen werden. Bitte versuchen Sie es erneut."
   },
   "meta": {
     "title": "Endfield-Atlas",

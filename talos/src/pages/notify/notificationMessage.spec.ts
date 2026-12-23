@@ -12,6 +12,7 @@ interface NotificationLocaleData {
         results: string;
     };
     notification: {
+        feedbackReply: { title: string };
         subject: Record<NotificationSubjectKind, string>;
         types: Record<NotificationTemplateName, string>;
     };
@@ -117,6 +118,38 @@ const collectCountTemplates = (value: unknown): string[] => {
 };
 
 describe('notification locale contract', () => {
+    it('formats the feedback reply title with one ticket, one reply link and one author', () => {
+        for (const { locale, data } of localeEntries) {
+            const tags = { ticketTag: 0, replyLink: 0, authorTag: 0 };
+            const output = formatIcuText({
+                template: data.notification.feedbackReply.title,
+                locale,
+                values: {
+                    ticket: '[#OEMFB-A001]',
+                    author: 'cirisus',
+                    ticketTag: (parts: string[]) => {
+                        tags.ticketTag += 1;
+                        expect(parts.join('')).toBe('[#OEMFB-A001]');
+                        return parts.join('');
+                    },
+                    replyLink: (parts: string[]) => {
+                        tags.replyLink += 1;
+                        expect(parts.join('').trim()).not.toBe('');
+                        expect(parts.join('')).not.toMatch(/OEMFB|cirisus/);
+                        return parts.join('');
+                    },
+                    authorTag: (parts: string[]) => {
+                        tags.authorTag += 1;
+                        expect(parts.join('')).toContain('cirisus');
+                        return parts.join('');
+                    },
+                },
+            });
+            expect(tags).toEqual({ ticketTag: 1, replyLink: 1, authorTag: 1 });
+            expect(output).not.toMatch(/[<>}{]/);
+        }
+    });
+
     it('keeps identical string keys across all UI locales', () => {
         expect(localeEntries).toHaveLength(22);
         const expectedSubjects = [...SUBJECT_KINDS].sort();

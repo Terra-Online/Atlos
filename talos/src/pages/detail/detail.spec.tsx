@@ -7,6 +7,8 @@ import { useAuthStore } from '@/store/auth';
 import { useHistoryStore } from '@/store/history';
 import useRegion from '@/store/region';
 import { MARKER_TYPE_DICT, type IMarkerData } from '@/data/marker';
+import { getFileContentUrl } from '@/services/assets/resource';
+import { UI_ONLY_LANGS } from '@/lib/i18n/lang';
 import type { UGCComment } from '@/services/ugc/client';
 import { installResizeObserver } from '../../../test-support/browser';
 import { deferred } from '../../../test-support/pages';
@@ -23,14 +25,14 @@ vi.mock('@/services/routing', () => ({ generatePointShareUrl: (point: IMarkerDat
 vi.mock('@/platform/clipboard', () => ({ copyTextToClipboard: api.copy }));
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(), getLoadedRegionMarkers: () => api.loaded, loadRegionMarkers: () => Promise.resolve(api.loaded) }));
 vi.mock('@/services/assets/resource', async (original) => ({ ...await original<typeof import('@/services/assets/resource')>(), fetchArchiveFile: api.archive }));
-vi.mock('@/services/ugc/client', async (original) => ({ ...await original<typeof import('@/services/ugc/client')>(), listUGCComments: api.comments, listPublicUGCImages: api.images }));
+vi.mock('@/services/ugc/client', async (original) => ({ ...await original<typeof import('@/services/ugc/client')>(), listUGCComments: api.comments, listUGCPointImages: api.images }));
 vi.mock('@/services/progress', async (original) => ({ ...await original<typeof import('@/services/progress')>(), getProgressMarkerIndex: () => Promise.resolve({ pointIds: [], indexById: new Map(), markerIndexHash: 'fixture' }), fetchProgressStats: api.stats }));
 const markerState = useMarkerStore.getState(), records = useUserRecordStore.getState(), auth = useAuthStore.getState(), history = useHistoryStore.getState(), region = useRegion.getState();
 const scrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo');
 const point = (id: string, type = 'crate_ii'): IMarkerData => ({ id, type, subregId: 'VL_1', pos: [0, 0], x: 0, y: 0, z: 0, tier: 0 });
 const comment = (id: string, content: string, score: number, replies: UGCComment[] = []): UGCComment => ({ type: 'comment', id, markerId: 'detail-first', content, score, replies, status: 'active', depth: 0, parentId: null, createdAt: '2026-10-27T00:00:00Z', replyCount: replies.length });
 beforeEach(() => {
-    vi.clearAllMocks(); installResizeObserver(); api.locale = 'en-US'; api.comments.mockResolvedValue([]); api.images.mockResolvedValue([]); api.copy.mockResolvedValue(true); api.stats.mockRejectedValue(new Error('statistics unavailable')); api.archive.mockResolvedValue(new Response(JSON.stringify({ content: 'Archive text' }), { headers: { 'content-type': 'application/json' } }));
+    vi.clearAllMocks(); installResizeObserver(); api.locale = 'en-US'; api.comments.mockResolvedValue([]); api.images.mockResolvedValue({ images: [], myImages: [] }); api.copy.mockResolvedValue(true); api.stats.mockRejectedValue(new Error('statistics unavailable')); api.archive.mockResolvedValue(new Response(JSON.stringify({ content: 'Archive text' }), { headers: { 'content-type': 'application/json' } }));
     useMarkerStore.setState({ currentActivePoint: null, commentOpenRequest: null, imageOpenRequest: null }); useUserRecordStore.setState({ activePoints: [] }); useAuthStore.setState({ sessionUser: null }); useHistoryStore.setState({ past: [], future: [] }); useRegion.setState({ currentRegionKey: 'Valley_4' });
     api.loaded = [point('detail-first'), point('detail-second'), point('different-type', 'ore_iron')];
     Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: () => {} });
@@ -77,6 +79,23 @@ it('selects the highest-rated nested excerpt and opens real Comments on intent w
     expect(document.querySelector('[data-comment-id="best"][data-highlighted="true"]')).toBeNull();
 });
 
+it('removes an old account’s highlighted comment before reloading the same point', async () => {
+    const stillLoading = deferred<UGCComment[]>();
+    useAuthStore.getState().setSessionUser({ uid: 'owner', nickname: 'Owner' });
+    useMarkerStore.setState({ currentActivePoint: api.loaded[0] });
+    api.comments.mockResolvedValueOnce([{ ...comment('draft', 'Owner-only pending excerpt', 9), status: 'pending_audit' }])
+        .mockReturnValueOnce(stillLoading.promise);
+    render(<Detail inline />);
+    await screen.findByText('Owner-only pending excerpt');
+
+    act(() => useAuthStore.getState().clearSessionUser());
+    expect(screen.queryByText('Owner-only pending excerpt')).toBeNull();
+    expect(api.comments).toHaveBeenCalledTimes(2);
+    expect(api.comments).toHaveBeenLastCalledWith('detail-first');
+    await act(async () => { stillLoading.resolve([comment('public', 'Public excerpt', 3)]); await stillLoading.promise; });
+    await screen.findByText('Public excerpt');
+});
+
 it('aborts stale archive reads and renders full text through the real modal/parser without executable HTML', async () => {
     const file = Object.values(MARKER_TYPE_DICT).find((type) => type.category.main === 'files')!;
     const pending = deferred<Response>(); api.archive.mockReturnValueOnce(pending.promise);
@@ -91,4 +110,13 @@ it('aborts stale archive reads and renders full text through the real modal/pars
     expect(screen.getByRole('dialog').querySelector('b')?.textContent).toBe('Visible archive');
     expect(screen.getByRole('dialog').querySelector('script,[onerror]')).toBeNull();
     expect(screen.getByRole('dialog').querySelector('img')?.getAttribute('src')).toContain('files/illustration.webp');
+});
+
+it('uses English archive files for UI-only locales and Taiwan archive files for Hong Kong', () => {
+    const file = 'nar_collection_map02_17028_1';
+    for (const locale of UI_ONLY_LANGS) {
+        expect(getFileContentUrl(locale, file)).toBe(getFileContentUrl('en-US', file));
+    }
+    expect(getFileContentUrl('zh-HK', file)).toContain(`/files/text/zh-TW/${file}.json`);
+    expect(getFileContentUrl('ja-JP', file)).toContain(`/files/text/ja-JP/${file}.json`);
 });

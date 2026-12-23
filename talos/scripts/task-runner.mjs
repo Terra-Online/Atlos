@@ -7,6 +7,12 @@ export const ROOT = path.resolve(
     '..',
 );
 
+export async function finishTasks(tasks) {
+    const results = await Promise.allSettled(tasks);
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
+}
+
 export const createRunner = ({
     root = ROOT,
     env = process.env,

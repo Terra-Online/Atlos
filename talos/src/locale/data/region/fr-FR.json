@@ -116,7 +116,7 @@
     "sub": {
       "WL": {
         "name": "Ville de Wuling",
-        "short": "WL",
+        "short": "VW",
         "site": {
           "bugui_grove": "Bois de Bugui",
           "agricultural_test_site": "Site d'essais agricoles",
@@ -151,8 +151,8 @@
         }
       },
       "JY": {
-        "name": "Jingyu Valley",
-        "short": "JY",
+        "name": "Vallée de Jingyu",
+        "short": "VJ",
         "site": {
           "treadway": "Marchemin",
           "ecological_research_station": "Station de recherche écologique",
@@ -171,7 +171,7 @@
       },
       "QB": {
         "name": "Palanque de Qingbo",
-        "short": "QB",
+        "short": "PQ",
         "site": {
           "skyhold_ridge": "Crête céleste",
           "ancestral_spring": "Source ancestrale",
@@ -223,7 +223,7 @@
       },
       "YL": {
         "name": "Col de Yinglung",
-        "short": "YL",
+        "short": "CY",
         "site": {
           "pass_side_canal": "Canal près du col",
           "odd_pine_ridge": "Crête des pins insolites",
@@ -341,6 +341,20 @@
         "central_ring": "Espace central",
         "working_sector": "Zone de travail",
         "living_sector": "Secteur d'habitations"
+      }
+    }
+  },
+  "ES": {
+    "main": "Récupération d'espace de corrosion",
+    "sub": {
+      "name": "Anomalies de la Vallée",
+      "site": {
+        "area_1": "Zone d'anomalie 1",
+        "area_2": "Zone d'anomalie 2",
+        "area_3": "Zone d'anomalie 3",
+        "area_4": "Zone d'anomalie 4",
+        "area_5": "Zone d'anomalie 5",
+        "area_6": "Zone d'anomalie 6"
       }
     }
   }

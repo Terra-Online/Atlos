@@ -6,10 +6,10 @@ describe('client transfer accounting', () => {
     it('keeps the original range response and cancellation signal outside profiling', async () => {
         const signal = new AbortController().signal;
         const body = new Response('abcd', { status: 206 });
-        const client = createTransport(async (_input, init) => {
+        const client = createTransport((_input, init) => {
             expect(init?.signal).toBe(signal);
             expect(new Headers(init?.headers).get('range')).toBe('bytes=1-4');
-            return body;
+            return Promise.resolve(body);
         }, false);
         const response = await client.fetch('scene', 'https://assets.test/a.czar', {
             signal,

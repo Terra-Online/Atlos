@@ -1,11 +1,25 @@
 # talos
 
-Use Node 20+ and the pinned pnpm version. Copy both config templates under
-`config/` to `config.json` and `config.r2.json`, then configure your local
-targets. Keep credentials out of Git.
+Use Node 26 and the pinned pnpm version. From `Atlos/talos`, prepare the
+workspace before installing dependencies. Copy the two config templates
+only on first setup. Keep credentials out of Git.
 
 ```sh
+cp -n config/config.template.json config/config.json
+cp -n config/config.r2.template.json config/config.r2.json
+node scripts/noclip.mjs prepare
 pnpm install --frozen-lockfile
+```
+
+For a public checkout, run `node scripts/tasks.mjs ci-build --source-only`.
+For a full build or UAT, follow the [private Atlos-assets instructions](https://github.com/Terra-Online/Atlos-assets#install-into-atlos)
+to install or update the assets before starting Talos.
+The installer supplies tiles, icons, archives, fonts, region covers and
+prepared Layers files. Only asset authors need game exports or Layers
+`sources.json`. Configure the target CDN and prefixes for the environment
+you want to compare. See [offline preflight](RELEASE.md#offline-preflight).
+
+```sh
 pnpm dev
 pnpm dev:intel
 pnpm dev:user-hub
@@ -20,7 +34,7 @@ For World setup, routing, renderer integration and deployment, start at
 ## Build and check
 
 ```sh
-pnpm build                             # ORG full site: main, Intel, user hub, SEO
+pnpm build                             # ORG full site including Layers
 pnpm build --target cn                 # CN full site
 pnpm build --target org
 pnpm build --target all                # Prepare data/fonts once for both sites
@@ -39,22 +53,34 @@ pnpm preview --outDir dist/r2
 Outputs remain `dist/oss` (CN) and `dist/r2` (ORG); the default build and
 preview target is ORG. Deployment, publishing, packaging, and OG generation
 also default to ORG/R2. Select CN explicitly; build, deploy and OG also
-support `--target all` for both sites. `--skip-subset` skips font subsetting in all apps;
-`--skip-subset-fonts` remains an alias.
-Font processing caches input signatures and output hashes under `.cache/fonts`.
-Unchanged fonts are skipped; missing or modified outputs are regenerated.
-All apps process fonts in parallel; Intel and user-hub emit WOFF2 only.
-Run `python3 scripts/subset_fonts_test.py` for font cache regression checks
-(requires fonttools and brotli).
+support `--target all` for both sites. Builds use the [shared font catalog](scripts/fonts/README.md).
 Vite reports emitted asset sizes and gzip sizes for each app.
-OG rendering keeps map intermediates lossless in memory; use
-`SEO_OG_PIPELINE=legacy` only to compare against the previous JPEG pipeline.
-OG generation defaults to 16 point workers with one libvips worker per task to
-avoid CPU oversubscription; override with `SEO_OG_CONCURRENCY` or
-`SEO_SHARP_CONCURRENCY` when benchmarking another host. The renderer caches the
-rasterized map mask and only submits tiles that can intersect the OG window.
-Marker SVGs are rasterized once and reused; set `SEO_MARKER_RASTER_CACHE=0`
-only when comparing the uncached path.
+Point-share OG builds use the web map's label styles and marker painter. Run
+`pnpm exec playwright install chromium` once before generating new artwork.
+Chromium draws each distinct label or icon at 108% around its map anchor.
+OGs show the normally colored main icon and its floor badge.
+
+Large OG batches distribute nearby points to CPU workers. Workers reuse the
+fingerprinted WebP sources and browser artwork. Native workers share decoded
+tiles in recyclable buffers and shade floor layers as they draw them. On macOS and Linux, a C++17 compiler and development headers for
+Node, libjpeg-turbo and libwebp enable the local Node-API accelerator. It builds
+on demand from `scripts/seo/native/frame.cc` into `.cache/seo/native`. Hosts
+without that toolchain use Sharp workers. Set `SEO_OG_NATIVE=0` to exercise that
+path. Small batches also reuse resized tiles from `.cache/seo/tiles`.
+
+`pnpm og --target org` prioritizes generation speed. Add `--compact` to try
+progressive layouts with the same JPEG quality-80 quantization. Each image
+keeps the smallest candidate, including the original sequential encoding.
+After a fast build, the persisted SHA-256 digest also lets the native backend
+compact the existing JPEG directly. Missing digests, modified files and
+unsupported JPEGs fall back to rendering from source.
+An ordinary build reuses an up-to-date compact image. To explicitly rewrite
+all outputs in fast mode, use `SEO_FORCE_IMAGES=1 pnpm og --target org`.
+
+`SEO_MARKER_RASTER_CACHE=0` bypasses the on-disk marker sprite cache.
+`SEO_OG_PIPELINE=legacy` selects the older JPEG compositing path.
+`SEO_OG_CONCURRENCY` limits parallel point work; large batches additionally
+limit worker threads by available CPU cores and tile memory.
 Builds never publish. Main-only builds invalidate the full-site build receipt.
 Intel and user-hub builds use isolated `dist/apps/<target>-<channel>/`
 directories. After a full successful release establishes the baseline, use
@@ -95,7 +121,7 @@ and build frontend data from those artifacts.
 ```sh
 pnpm data prepare
 pnpm data check
-pnpm data tile-coverage
+pnpm data tile-coverage   # Only after intentional tile changes
 pnpm data fonts --app intel
 pnpm og --target org
 pnpm worker search check
@@ -107,3 +133,6 @@ pnpm worker search deploy
 
 For private map, font and icon prerequisites, follow
 [local asset setup](docs/local-assets.md).
+
+Development and builds check existing coverage snapshots. If they differ,
+sync the matching Atlos-assets revision before regenerating any map data.

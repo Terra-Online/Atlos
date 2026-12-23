@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { useRetryImport } from '@/lib/dom/useRetryImport';
+import { useModuleImport, withModuleRecovery } from '@/lib/dom/useRetryImport';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
-import Modal from '@/component/modal/modal';
+import Banner from '@/component/banner/banner';
+import { PillButton } from '@/component/button/button';
 import L from 'leaflet';
 import styles from '@/component/shared/uiOverlay/UIOverlay.module.scss';
 import { UIOverlayLayer } from '@/component/shared/uiOverlay/UIOverlayLayer';
@@ -9,10 +10,10 @@ import { UIOverlayLayer } from '@/component/shared/uiOverlay/UIOverlayLayer';
 import LanguageModal from '@/component/shared/language/language';
 import NotifyModal from '@/pages/notify/notify';
 import SettingsModal from '@/pages/settings/settings';
-import Scale from '@/pages/scale/scale';
+import Scale, { type ZoomMap } from '@/pages/scale/scale';
 import { HeadBar, HeadItem } from '@/component/shared/siteShell/headBar/headBar';
 import { RegionContainer } from '@/pages/regSwitch/regSwitch';
-import { LayerSwitch } from '@/pages/layerSwitch/layerSwitch';
+import { LayerSwitch } from '@/component/layerSwitch/layerSwitch';
 import { LocatorButton } from '@/pages/locator';
 import { Detail } from '@/pages/detail/detail';
 import FilterListDesktop from '@/pages/filterList/filterList.desktop';
@@ -46,16 +47,26 @@ import AnnouncementIcon from '@/assets/logos/announce.svg?react';
 import { useAnnouncementFlow } from '@/pages/uiOverlay/useAnnFlow';
 import { shouldSuppressInitialAutoOverlays } from '@/services/routing';
 import ScopeIndicator from '@/pages/scopeIndicator/ScopeIndicator';
+import HeatmapControls from '@/pages/heatmap/HeatmapControls';
+import type { MapScope, MapView } from '@/services/routing/mapView';
 
-const loadAnnouncement = () => import('@/pages/announcement/announcement');
+const loadAnnouncement = withModuleRecovery(() => import('@/pages/announcement/announcement'));
 
 interface UIOverlayProps {
     map?: L.Map;
     isSidebarOpen: boolean;
     visible?: boolean;
     showVisibilityControl?: boolean;
+    layerOverview?: boolean;
     onToggleUI?: () => void;
     userGuideReady?: boolean;
+    mapControls?: (sidebarOpen: boolean) => React.ReactNode;
+    mapLegend?: React.ReactNode;
+    compactLayers?: boolean;
+    onSelectView?: (view: MapView, scope: MapScope) => void;
+    onPrepareLayers?: () => void;
+    zoom?: ZoomMap;
+    heatmapControls?: Omit<React.ComponentProps<typeof HeatmapControls>, 'visible' | 'mobile'>;
 }
 
 const UIOverlay: React.FC<UIOverlayProps> = ({
@@ -63,24 +74,39 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     isSidebarOpen,
     visible = true,
     showVisibilityControl = true,
+    layerOverview = false,
     onToggleUI,
     userGuideReady = false,
+    mapControls,
+    mapLegend,
+    compactLayers = false,
+    onSelectView,
+    onPrepareLayers,
+    zoom,
+    heatmapControls,
 }) => {
     const t = useTranslateUI();
     const locale = useLocale();
     const [langOpen, setLangOpen] = useState(false);
     const [notifyOpen, setNotifyOpen] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
-    const [announcementOpen, setAnnouncementOpen] = useState(false);
+    const [announcementRequested, setAnnouncementRequested] = useState(false);
     const [announcementMounted, setAnnouncementMounted] = useState(false);
-    const AnnouncementModal = useRetryImport(loadAnnouncement, announcementOpen)?.default;
+    const { value: announcementModule, failed: announcementModuleFailed } = useModuleImport(loadAnnouncement, announcementRequested);
+    const AnnouncementModal = announcementModule?.default;
     const {
         announcements,
         hasUnreadAnnouncement,
         setHasUnreadAnnouncement,
         announcementChecked,
+        announcementUnavailable,
+        retryAnnouncements,
     } = useAnnouncementFlow(locale);
+    const announcementFailed = announcementUnavailable || announcementModuleFailed;
+    const announcementOpen = Boolean(visible && announcementRequested && announcementChecked && !announcementFailed && AnnouncementModal);
+    const announcementPending = announcementRequested && !announcementOpen && !announcementFailed;
     const { isMobile } = useDevice();
+    const mobileLayout = isMobile || compactLayers;
     const sessionUser = useAuthStore((state) => state.sessionUser);
     const [notificationUnread, setNotificationUnread] = useState<NotificationUnreadCounts>({
         system: 0,
@@ -95,31 +121,18 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     const mobileDrawerSnapIndex = useMobileDrawerSnapIndex();
     const [autoOpenedOnce, setAutoOpenedOnce] = useState(false);
     const [suppressInitialAutoOpen] = useState(shouldSuppressInitialAutoOverlays);
+    const autoRequestAnnouncement = visible && announcementChecked && !announcementUnavailable && userGuideReady &&
+        !isUserGuideOpen && !suppressInitialAutoOpen && hasUnreadAnnouncement && !autoOpenedOnce;
 
     useEffect(() => {
         setAnnouncementFlowReady(false);
     }, [locale, setAnnouncementFlowReady]);
 
     useEffect(() => {
-        if (!visible) return;
-        if (!announcementChecked) return;
-        if (!userGuideReady) return;
-        if (isUserGuideOpen) return;
-
-        if (suppressInitialAutoOpen) {
-            setAnnouncementFlowReady(true);
-            return;
-        }
-
-        if (hasUnreadAnnouncement && !autoOpenedOnce) {
-            setAnnouncementOpen(true);
-            setIsAnnouncementOpen(true);
-            setAutoOpenedOnce(true);
-            return;
-        }
-
-        setAnnouncementFlowReady(true);
-    }, [visible, announcementChecked, userGuideReady, isUserGuideOpen, suppressInitialAutoOpen, hasUnreadAnnouncement, autoOpenedOnce, setAnnouncementFlowReady, setIsAnnouncementOpen]);
+        if (!autoRequestAnnouncement) return;
+        setAnnouncementRequested(true);
+        setAutoOpenedOnce(true);
+    }, [autoRequestAnnouncement]);
 
     const handleHideUI = () => {
         onToggleUI?.();
@@ -141,8 +154,12 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     const handleLanguage = () => setLangOpen(true);
     const handleHelp = () => setIsUserGuideOpen(true);
     const handleSettings = () => setSettingsOpen(true);
-    const handleAnnouncement = () => setAnnouncementOpen(true);
-    const layoutSidebarOpen = !isMobile && isSidebarOpen;
+    const handleAnnouncement = () => {
+        if (announcementUnavailable) retryAnnouncements();
+        setAnnouncementRequested(true);
+    };
+    const closeAnnouncement = () => setAnnouncementRequested(false);
+    const layoutSidebarOpen = !mobileLayout && isSidebarOpen;
     const fullModalActionsDisabled = pictureInPicture.active;
     const hideUIShortcutKeys = [
         { label: modKey(), variant: 'mod' as const },
@@ -162,11 +179,20 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
     }, [announcementOpen]);
 
     useEffect(() => {
+        if (!announcementPending) return;
+        const cancel = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setAnnouncementRequested(false);
+        };
+        document.addEventListener('keydown', cancel);
+        return () => document.removeEventListener('keydown', cancel);
+    }, [announcementPending]);
+
+    useEffect(() => {
         setIsAnnouncementOpen(announcementOpen);
-        if (!announcementOpen && announcementChecked && userGuideReady) {
+        if (!autoRequestAnnouncement && !announcementOpen && !announcementPending && announcementChecked && userGuideReady) {
             setAnnouncementFlowReady(true);
         }
-    }, [announcementOpen, announcementChecked, userGuideReady, setIsAnnouncementOpen, setAnnouncementFlowReady]);
+    }, [autoRequestAnnouncement, announcementOpen, announcementPending, announcementChecked, userGuideReady, setIsAnnouncementOpen, setAnnouncementFlowReady]);
 
     useEffect(() => {
         if (visible) return;
@@ -174,11 +200,11 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
         setLangOpen(false);
         setNotifyOpen(false);
         setSettingsOpen(false);
-        setAnnouncementOpen(false);
+        setAnnouncementRequested(false);
     }, [visible]);
 
     return (
-        <UIOverlayLayer mobile={isMobile} sidebarOpen={layoutSidebarOpen}>
+        <UIOverlayLayer mobile={mobileLayout} sidebarOpen={layoutSidebarOpen}>
             {/* Headbar */}
             {(visible || showVisibilityControl) && (
                 <div className={styles.headbarHost}>
@@ -229,7 +255,7 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                             onClick={handleAnnouncement}
                             tooltip={t('headbar.announcement')}
                             badge={hasUnreadAnnouncement}
-                            disabled={fullModalActionsDisabled}
+                            disabled={fullModalActionsDisabled || announcementPending}
                             guideKey='announcement'
                         />
                         <HeadItem
@@ -248,30 +274,44 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
                 inert={!visible}
             >
                 {/* Scale Component */}
-                {map && <Scale map={map} />}
+                {(map || zoom) && <Scale map={map} zoom={zoom} mobile={mobileLayout} />}
+                <div className={compactLayers ? styles.mobileLayerHud : styles.layerHud}
+                    data-layer-mobile-hud={compactLayers ? '' : undefined}>
+                    {/* The mobile planar map renders Detail inside SideBarMobile. */}
+                    {(!mobileLayout || compactLayers) && <Detail
+                        className={compactLayers ? styles.mobileLayerDetail : undefined}
+                        suspended={compactLayers && layerOverview}
+                        onPreviewLayer={!mobileLayout && !mapControls && onSelectView
+                            ? (scope) => onSelectView('layers', { ...scope, layerMode: 'region' }) : undefined} />}
+                    {compactLayers ? mapLegend : mapLegend && <div className={styles.mapLegend}>{mapLegend}</div>}
+                </div>
 
                 {/* Switch Area: wrap both Region and Layer switches */}
-                {!isMobile && (
-                    <div className={styles.switchArea}>
-                        <RegionContainer isSidebarOpen={layoutSidebarOpen} />
-                        <LayerSwitch isSidebarOpen={layoutSidebarOpen} />
+                {!mobileLayout && (
+                    <div className={styles.switchArea} data-map-left-chrome>
+                        {mapControls ? mapControls(layoutSidebarOpen) : <>
+                            <RegionContainer isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} />
+                            <LayerSwitch isSidebarOpen={layoutSidebarOpen} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
+                        </>}
                         <LocatorButton variant="desktop" isSidebarOpen={layoutSidebarOpen} />
+                        {heatmapControls && <HeatmapControls visible={visible} {...heatmapControls} />}
                     </div>
                 )}
-                {isMobile && (
-                    <div className={styles.switchArea} data-snap={mobileDrawerSnapIndex ?? 0}>
-                        <RegionContainer isSidebarOpen={false} />
-                        <LayerSwitch isSidebarOpen={false} />
+                {mobileLayout && (
+                    <div data-layer-fit data-map-left-chrome={!compactLayers ? '' : undefined} className={compactLayers ? `${styles.switchArea} ${styles.compactLayerSwitchArea}` : styles.switchArea}
+                        data-snap={compactLayers ? undefined : mobileDrawerSnapIndex ?? 0}>
+                        {mapControls ? mapControls(false) : <>
+                            <RegionContainer isSidebarOpen={false} onSelectView={onSelectView} />
+                            <LayerSwitch isSidebarOpen={false} onSelectView={onSelectView} onPrepareLayers={onPrepareLayers} />
+                        </>}
+                        {heatmapControls && <HeatmapControls visible={visible} mobile {...heatmapControls} />}
                     </div>
                 )}
-                {isMobile && <LocatorButton variant="mobile" />}
-
-                {/* Detail Panel: hide on mobile (rendered inside SideBarMobile) */}
-                {!isMobile && <Detail />}
+                {mobileLayout && <LocatorButton variant="mobile" />}
 
                 {/* Filter List: hide on mobile (rendered inside SideBarMobile) */}
-                {!isMobile && <FilterListDesktop isSidebarOpen={isSidebarOpen} />}
-                <ScopeIndicator />
+                {!mobileLayout && <FilterListDesktop isSidebarOpen={isSidebarOpen} />}
+                {!layerOverview && <ScopeIndicator reserveSpace={mobileLayout} />}
             </div>
 
             {/* Language Modal */}
@@ -300,21 +340,21 @@ const UIOverlay: React.FC<UIOverlayProps> = ({
             />
 
             {/* Announcement Modal */}
-            {announcementMounted && AnnouncementModal && (
+            {(announcementMounted || announcementOpen) && AnnouncementModal && (
                 <ErrorBoundary resetKeys={[announcementOpen]}>
                     <AnnouncementModal
                         open={announcementOpen}
-                        onClose={() => setAnnouncementOpen(false)}
-                        onChange={(o) => setAnnouncementOpen(o)}
+                        onClose={closeAnnouncement}
                         onHasUnread={setHasUnreadAnnouncement}
                         announcements={announcements}
                     />
                 </ErrorBoundary>
             )}
-            {announcementOpen && !AnnouncementModal && (
-                <Modal open title={t('headbar.announcement')} onChange={setAnnouncementOpen}>
-                    <p role="status">{t('common.loading')}</p>
-                </Modal>
+            {visible && announcementRequested && announcementFailed && (
+                <Banner content={<span role="alert">{t('announcement.loadFailed')}</span>}
+                    {...(announcementModuleFailed ? {
+                        action: <PillButton onClick={() => window.location.reload()}>{t('common.reloadPage')}</PillButton>,
+                    } : { onClose: closeAnnouncement })} />
             )}
         </UIOverlayLayer>
     );

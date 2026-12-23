@@ -14,7 +14,9 @@ it('exposes the same type universe through the catalog, point loaders and statis
     expect(Boolean(MARKER_TYPE_DICT.vortex.noFrame)).toBe(false);
 
     const counted = await getWorldMarkerTypes();
-    expect([...new Set(counted.values())].sort()).toEqual(actualTypes);
+    const worldCounts: Record<string, number> = {};
+    for (const type of counted.values()) worldCounts[type] = (worldCounts[type] ?? 0) + 1;
+    expect(worldCounts).toEqual(WORLD_TYPE_COUNT_MAP);
     // Historical raw records retain bitmap positions without becoming selectable points.
     const rawIds = await getMarkerIds();
     const storedIds = new Set(rawIds);

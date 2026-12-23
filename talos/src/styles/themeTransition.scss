@@ -5,10 +5,21 @@
   --theme-transition-ease: #{$moderato-curve};
 }
 
-:root[data-theme-switching] .theme-transition-scope,
-:root[data-theme-switching] .theme-transition-scope * {
-  transition-property: color, background-color, border-color, fill, stroke, box-shadow, text-shadow, filter;
-  transition-duration: var(--theme-transition-duration);
-  transition-timing-function: var(--theme-transition-ease);
-  transition-delay: 0s;
+:root[data-theme-switching] {
+  .theme-transition-scope,
+  .theme-transition-scope::before,
+  .theme-transition-scope::after,
+  .theme-transition-scope *,
+  .theme-transition-scope *::before,
+  .theme-transition-scope *::after {
+    transition-property: color, background-color, border-color, outline-color, fill, stroke, box-shadow, text-shadow, filter !important;
+    transition-duration: var(--theme-transition-duration) !important;
+    transition-timing-function: var(--theme-transition-ease) !important;
+    transition-delay: 0s !important;
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+    }
+  }
 }

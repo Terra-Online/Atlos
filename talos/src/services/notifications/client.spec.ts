@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/services/http/authRuntime', () => ({ getAuthBase: () => 'https://benchmark.invalid', getAuthHeaders: () => ({}) }));
 vi.mock('@/services/http/request', () => ({ requestJson: vi.fn() }));
-import { subscribeNotificationLive } from './client';
+import { applyNotificationRead, normalizeNotificationItem, subscribeNotificationLive } from './client';
 
 class Socket extends EventTarget {
     static OPEN = 1;
@@ -75,4 +75,15 @@ it('accepts read updates and ignores an obsolete ready snapshot without polling'
         socket.message(JSON.stringify({ event: 'notification.read', ...update, ids: 'bad' }));
         expect(onRead).toHaveBeenCalledOnce();
     } finally { stop(); vi.unstubAllGlobals(); }
+});
+
+it('keeps an older event unread when it arrives in the inbox after a read-all', () => {
+    const readAt = '2026-10-28T00:00:00Z';
+    const raw = { type: 'community.comment.vote', createdAt: '2026-10-27T00:00:00Z' };
+    const late = normalizeNotificationItem({ ...raw, id: 'late', projectedAt: '2026-10-29T00:00:00Z' })!;
+    const legacy = normalizeNotificationItem({ ...raw, id: 'legacy' })!;
+    const result = applyNotificationRead([late, legacy], {
+        category: 'community', ids: null, readAt, unread: { system: 0, community: 1, total: 1 },
+    });
+    expect(result.map((item) => item.readAt)).toEqual([null, readAt]);
 });

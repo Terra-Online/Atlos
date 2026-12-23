@@ -5,11 +5,12 @@ import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { safeReaddir, safeReadJson, readJson } from './io.mjs';
 import {
-  LOCALE_DIR, REGION_LOCALE_DIR, FILES_TEXT_DIR, langKey, SITE_NAME, POINT_SHARE_SHORT_ORIGIN,
-  siteUrl, seoOgUrlBase, INDEXABLE_MAIN_CATEGORIES, INDEXABLE_SUB_CATEGORIES, MARKER_TYPE_FILE,
+  LOCALE_DIR, REGION_LOCALE_DIR, langKey, SITE_NAME, POINT_SHARE_SHORT_ORIGIN,
+  siteUrl, seoOgUrlBase, MARKER_TYPE_FILE,
   REGION_FILE, LABEL_FILE, defaultLocale, SEO_POINTS_OUT_DIR, seoOgOutputDir, seoTokens, seoLimit,
 } from './config.mjs';
 import { normalize } from './text.mjs';
+import { plainRubyText } from '../../src/lib/i18n/ruby.js';
 
 // Keep the browser's standalone TS codec as the source of truth on Node 20.
 const { outputText } = ts.transpileModule(
@@ -53,16 +54,6 @@ async function loadLocaleLabels(locale) {
 
 async function loadRegionLocale(locale) {
   return safeReadJson(await resolveLocaleJsonFile(REGION_LOCALE_DIR, locale), {});
-}
-
-async function loadBodyTypes(locale) {
-  const dir = path.resolve(FILES_TEXT_DIR, locale === 'zh-HK' ? 'zh-TW' : locale);
-  const files = (await safeReaddir(dir)).filter((file) => file.endsWith('.json'));
-  const bodyTypes = new Set();
-  for (const file of files) {
-    bodyTypes.add(file.replace(/\.json$/i, ''));
-  }
-  return bodyTypes;
 }
 
 function mapRegionKeyToLocaleCode(regionKey) {
@@ -117,10 +108,13 @@ export function resolveLabelTextWithFallback(regionBundle, fallbackBundle, regio
   return resolveLabelText(regionBundle, regionCode, label) || resolveLabelText(fallbackBundle, regionCode, label);
 }
 
-function labelsByRegion(labelData) {
+function labelsByRegion(labelData, regionBundle, fallbackBundle) {
   const result = new Map();
   for (const [regionCode, region] of Object.entries(labelData?.regions ?? {})) {
-    const labels = Object.values(region?.labels ?? {});
+    const labels = Object.values(region?.labels ?? {}).map(label => {
+      const text = resolveLabelTextWithFallback(regionBundle, fallbackBundle, regionCode, label);
+      return { ...label, text, plainText: plainRubyText(text) };
+    }).filter(label => label.text);
     result.set(regionCode, labels);
   }
   return result;
@@ -132,15 +126,13 @@ function distanceSquared(a, b) {
   return dx * dx + dy * dy;
 }
 
-function nearestTranslatedLabel(labels, regionBundle, fallbackBundle, regionCode, centerPixel, preferredType) {
+function nearestTranslatedLabel(labels, centerPixel, preferredType) {
   let best = null;
   for (const label of labels) {
     if (preferredType && label.type !== preferredType) continue;
-    const text = resolveLabelTextWithFallback(regionBundle, fallbackBundle, regionCode, label);
-    if (!text) continue;
     const distance = distanceSquared(centerPixel, label.point);
     if (!best || distance < best.distance) {
-      best = { text, distance };
+      best = { text: label.plainText, distance };
     }
   }
   return best?.text ?? '';
@@ -153,8 +145,8 @@ function resolvePointPlace(point, labelRegions, regionBundle, fallbackBundle) {
   const centerPixel = markerToPixel(point.marker, point.region);
   return {
     regionName: resolveRegionNameWithFallback(regionBundle, fallbackBundle, regionCode),
-    siteName: nearestTranslatedLabel(labels, regionBundle, fallbackBundle, regionCode, centerPixel, 'site'),
-    subName: nearestTranslatedLabel(labels, regionBundle, fallbackBundle, regionCode, centerPixel, 'sub'),
+    siteName: nearestTranslatedLabel(labels, centerPixel, 'site'),
+    subName: nearestTranslatedLabel(labels, centerPixel, 'sub'),
   };
 }
 
@@ -181,22 +173,12 @@ function pointShareUrl(token) {
   return `${POINT_SHARE_SHORT_ORIGIN}/${encodeURIComponent(token)}`;
 }
 
-function spaPointUrl(token) {
-  return `${siteUrl}/?x=${encodeURIComponent(token)}`;
-}
-
 function pointPageUrl(token) {
   return `${siteUrl}/${encodeURIComponent(token)}/`;
 }
 
 function pointOgUrl(token) {
   return `${seoOgUrlBase}/${encodeURIComponent(token)}.jpg`;
-}
-
-function shouldIndexPoint(typeInfo, hasBody) {
-  const main = typeInfo?.category?.main ?? '';
-  const sub = typeInfo?.category?.sub ?? '';
-  return hasBody || INDEXABLE_MAIN_CATEGORIES.has(main) || INDEXABLE_SUB_CATEGORIES.has(sub);
 }
 
 export function markerToPixel(marker, region) {
@@ -216,8 +198,6 @@ export async function loadPoints() {
     fallbackLabels,
     regionLocale,
     fallbackRegionLocale,
-    localeBodyTypes,
-    fallbackBodyTypes,
   ] = await Promise.all([
     readJson(MARKER_TYPE_FILE),
     readJson(REGION_FILE),
@@ -226,13 +206,10 @@ export async function loadPoints() {
     loadLocaleLabels('en-US'),
     loadRegionLocale(defaultLocale),
     loadRegionLocale('en-US'),
-    loadBodyTypes(defaultLocale),
-    loadBodyTypes('en-US'),
   ]);
   const regionBySubregion = subregionRegionMap(regionMap);
-  const labelRegions = labelsByRegion(labelData);
+  const labelRegions = labelsByRegion(labelData, regionLocale, fallbackRegionLocale);
   const labels = localeLabels;
-  const bodyTypes = new Set([...fallbackBodyTypes, ...localeBodyTypes]);
 
   let markers = deduplicateMarkersByPositionAndType(await loadMarkers(typeMap));
   markers = markers
@@ -243,7 +220,6 @@ export async function loadPoints() {
       const regionKey = regionBySubregion.get(marker.subregId);
       if (!token || decoded !== marker.id || !typeInfo || !regionKey || !regionMap[regionKey]) return null;
       const title = normalize(labels[marker.type] ?? fallbackLabels[marker.type] ?? typeInfo.name ?? marker.type);
-      const hasBody = bodyTypes.has(marker.type);
       const basePoint = {
         marker,
         regionKey,
@@ -273,11 +249,8 @@ export async function loadPoints() {
         mapLabels: regionCode ? labelRegions.get(regionCode) ?? [] : [],
         place,
         typeInfo,
-        hasBody,
-        indexable: shouldIndexPoint(typeInfo, hasBody),
         canonicalUrl,
         ogImageUrl,
-        spaUrl: spaPointUrl(token),
         shareUrl: pointShareUrl(token),
         htmlPath: path.resolve(SEO_POINTS_OUT_DIR, `${token}.html`),
         ogImagePath: path.resolve(seoOgOutputDir, `${token}.jpg`),

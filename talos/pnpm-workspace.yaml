@@ -2,6 +2,7 @@ packages:
   - apps/intel
   - apps/user-hub
   - apps/world
+  - apps/layers
   - oem-search
   - oem-relink
   - .cache/noclip/apps/noclip/viewer
@@ -11,7 +12,3 @@ packages:
   - .cache/noclip/packages/formats
   - .cache/noclip/packages/install
   - packages/ganglia
-
-# 0.12.12 exposes d.invariant but omits it from the vertex output union.
-patchedDependencies:
-  typegpu@0.12.12: patches/typegpu@0.12.12.patch

@@ -7,6 +7,7 @@ import { useAnnouncementFlowReady, useIsAnnouncementOpen, useIsUserGuideOpen } f
 
 const STORAGE_KEY = 'domain-prefs';
 const DISMISS_DURATION_DAYS = 30;
+const GEOIP_IDLE_DELAY_MS = 1500;
 const CN_DOMAIN = 'opendfieldmap.cn';
 const ORG_DOMAIN = 'opendfieldmap.org';
 
@@ -83,19 +84,14 @@ const DomainBanner: React.FC = () => {
 
     useEffect(() => {
         if (isUserGuideOpen || !announcementFlowReady || isAnnouncementOpen) return;
+        if (getStoredPrefs()?.dismissed) return;
+        const currentDomain = getCurrentDomain();
+        if (currentDomain === 'other') return;
+
+        const controller = new AbortController();
+        const { signal } = controller;
         const checkAndShowBanner = async () => {
-            // Check if already dismissed
-            const prefs = getStoredPrefs();
-            if (prefs?.dismissed) {
-                return;
-            }
-
-            const currentDomain = getCurrentDomain();
-            // Don't show banner if not on .cn or .org domain
-            if (currentDomain === 'other') {
-                return;
-            }
-
+            if (signal.aborted) return;
             try {
                 // Fetch geolocation from API
                 const response = await fetch('https://api.ip.sb/geoip', {
@@ -103,14 +99,17 @@ const DomainBanner: React.FC = () => {
                     headers: {
                         'Accept': 'application/json',
                     },
+                    signal,
                 });
 
+                if (signal.aborted) return;
                 if (!response.ok) {
                     LOGGER.warn('GeoIP API request failed:', response.status);
                     return;
                 }
 
                 const data = (await response.json()) as GeoIPResponse;
+                if (signal.aborted) return;
                 const countryCode = data.country_code;
 
                 if (!countryCode) {
@@ -131,11 +130,23 @@ const DomainBanner: React.FC = () => {
                     setShouldShow(true);
                 }
             } catch (err) {
-                LOGGER.warn('Failed to fetch geolocation:', err);
+                if (!signal.aborted) LOGGER.warn('Failed to fetch geolocation:', err);
             }
         };
 
-        void checkAndShowBanner();
+        const run = () => { void checkAndShowBanner(); };
+        if (typeof window.requestIdleCallback === 'function') {
+            const id = window.requestIdleCallback(run, { timeout: GEOIP_IDLE_DELAY_MS });
+            return () => {
+                window.cancelIdleCallback(id);
+                controller.abort();
+            };
+        }
+        const id = window.setTimeout(run, GEOIP_IDLE_DELAY_MS);
+        return () => {
+            window.clearTimeout(id);
+            controller.abort();
+        };
     }, [isUserGuideOpen, announcementFlowReady, isAnnouncementOpen]);
 
     const handleClose = () => {

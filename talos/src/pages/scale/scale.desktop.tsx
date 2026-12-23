@@ -3,126 +3,87 @@ import React, {
     useEffect,
     useRef,
     useCallback,
-    useMemo,
 } from 'react';
 import styles from '@/pages/scale/scale.module.scss';
-import L from 'leaflet';
+import type L from 'leaflet';
+import type { ZoomMap } from '@/pages/scale/scale';
 import { useAppPictureInPicture } from '@/platform/pictureInPicture';
 import PopoverTooltip from '@/component/popover/popover';
 import { useTranslateUI } from '@/locale';
 
 const calculateScale = (current: number, min: number, max: number) =>
-    Math.max(0, Math.min(1, (current - min) / (max - min)));
+    max > min ? Math.max(0, Math.min(1, (current - min) / (max - min))) : 0;
 
-const ScaleDesktop = ({ map }: { map: L.Map }) => {
+const zoomLimits = (zoom: number, min: number, max: number) => ({
+    atMin: zoom <= min,
+    atMax: zoom >= max,
+});
+
+const ScaleDesktop = ({ map, pipMap }: { map: ZoomMap; pipMap?: L.Map }) => {
     const tUI = useTranslateUI();
-    const [zoomLevel, setZoomLevel] = useState(map?.getZoom() || 0);
-    const [zoomBounds, setZoomBounds] = useState({
-        min: map?.getMinZoom() || 0,
-        max: map?.getMaxZoom() || 3,
-    });
+    const zoomLevelRef = useRef(0);
+    const [limits, setLimits] = useState(() => zoomLimits(map.getZoom(), map.getMinZoom(), map.getMaxZoom()));
+    const limitsRef = useRef(limits);
     const scalerRef = useRef<HTMLDivElement>(null);
     const scalerWrapperRef = useRef<HTMLDivElement>(null);
-    const animationFrameRef = useRef<number>(null);
     const isZoomingRef = useRef<boolean>(false);
     const targetZoomRef = useRef<number>(null);
-    const pictureInPicture = useAppPictureInPicture(map);
+    const pictureInPicture = useAppPictureInPicture(pipMap);
 
     const ZOOM_STEP = 0.5; // +/- step
 
-    const scaleRatio = useMemo(
-        () => calculateScale(zoomLevel, zoomBounds.min, zoomBounds.max),
-        [zoomLevel, zoomBounds.min, zoomBounds.max],
-    );
-
     const updateScalerUI = useCallback((newScale: number) => {
-        if (animationFrameRef.current) {
-            cancelAnimationFrame(animationFrameRef.current);
+        const style = scalerRef.current?.style;
+        const scale = String(newScale);
+        if (style && style.getPropertyValue('--scale') !== scale) {
+            style.setProperty('--scale', scale);
         }
-        animationFrameRef.current = requestAnimationFrame(() => {
-            if (scalerWrapperRef.current) {
-                scalerWrapperRef.current.style.setProperty(
-                    '--scale',
-                    newScale.toString(),
-                );
-            }
-            animationFrameRef.current = null;
-        });
     }, []);
 
     const handleZoomChange = useCallback(
         (newZoom: number) => {
-            if (!map) return;
-            const validZoom = Math.max(
-                zoomBounds.min,
-                Math.min(zoomBounds.max, newZoom),
-            );
+            const min = map.getMinZoom();
+            const max = map.getMaxZoom();
+            const validZoom = Math.max(min, Math.min(max, newZoom));
             if (targetZoomRef.current === validZoom) return;
             isZoomingRef.current = true;
             targetZoomRef.current = validZoom;
-            // Escape delay
-            const newScale = calculateScale(
-                validZoom,
-                zoomBounds.min,
-                zoomBounds.max,
-            );
-            updateScalerUI(newScale);
+            updateScalerUI(calculateScale(validZoom, min, max));
             map.setZoom(validZoom, { animate: true });
         },
-        [map, zoomBounds, updateScalerUI],
+        [map, updateScalerUI],
     );
     const handleZoomStep = useCallback(
-        (direction) => {
+        (direction: number) => {
             const step = direction * ZOOM_STEP;
-            handleZoomChange(zoomLevel + step);
+            handleZoomChange(zoomLevelRef.current + step);
         },
-        [zoomLevel, handleZoomChange],
+        [handleZoomChange],
     );
     const handleProgressClick = useCallback(
         (e: React.MouseEvent<HTMLDivElement, MouseEvent>) => {
-            if (!scalerWrapperRef.current || !map) return;
+            if (!scalerWrapperRef.current) return;
             const rect = scalerWrapperRef.current.getBoundingClientRect();
             const clickY = e.clientY - rect.top;
             const wrapperHeight = rect.height;
             const clickRatio = 1 - clickY / wrapperHeight;
-            const zoomRange = zoomBounds.max - zoomBounds.min;
-            const newZoom = zoomBounds.min + clickRatio * zoomRange;
+            const min = map.getMinZoom();
+            const newZoom = min + clickRatio * (map.getMaxZoom() - min);
             handleZoomChange(newZoom);
         },
-        [map, zoomBounds, handleZoomChange],
+        [map, handleZoomChange],
     );
     const handlePictureInPictureToggle = useCallback(() => {
         void pictureInPicture.toggle();
     }, [pictureInPicture]);
 
     useEffect(() => {
-        if (!map) return;
-        const initialZoom = map.getZoom();
-        setZoomLevel(initialZoom);
-        
-        const updateBounds = () => {
-            setZoomBounds({
-                min: map.getMinZoom(),
-                max: map.getMaxZoom(),
-            });
-        }
-        updateBounds();
-
-        targetZoomRef.current = initialZoom;
-
-        const initialScale = calculateScale(
-            initialZoom,
-            map.getMinZoom(),
-            map.getMaxZoom(),
-        );
-        updateScalerUI(initialScale);
-
         // Synchronize map zoom events
         const handleZoomStart = () => {
             isZoomingRef.current = true;
         };
-        const handleZoomAnim = (e: L.ZoomAnimEvent) => {
-            if (isZoomingRef.current) {
+        const handleZoomAnim = (e: { zoom?: number }) => {
+            if (isZoomingRef.current && 'zoom' in e && typeof e.zoom === 'number') {
                 const currentZoom = e.zoom;
                 const scale = calculateScale(
                     currentZoom,
@@ -134,59 +95,47 @@ const ScaleDesktop = ({ map }: { map: L.Map }) => {
         };
         const handleZoom = () => {
             const currentZoom = map.getZoom();
-            setZoomLevel(currentZoom);
-            updateScalerUI(
-                calculateScale(
-                    currentZoom,
-                    map.getMinZoom(),
-                    map.getMaxZoom(),
-                ),
-            );
+            const min = map.getMinZoom();
+            const max = map.getMaxZoom();
+            zoomLevelRef.current = currentZoom;
+            updateScalerUI(calculateScale(currentZoom, min, max));
+            const atMin = currentZoom <= min;
+            const atMax = currentZoom >= max;
+            if (limitsRef.current.atMin !== atMin || limitsRef.current.atMax !== atMax) {
+                const next = { atMin, atMax };
+                limitsRef.current = next;
+                setLimits(next);
+            }
         };
         const handleZoomEnd = () => {
-            const finalZoom = map.getZoom();
-            setZoomLevel(finalZoom);
-            targetZoomRef.current = finalZoom;
+            handleZoom();
+            targetZoomRef.current = null;
             isZoomingRef.current = false;
         };
-
-        const handleRegionSwitched = () => {
-            updateBounds();
-            // Force update UI with new bounds
-            const z = map.getZoom();
-            setZoomLevel(z);
-            // bounds state update will trigger re-render of scaleRatio -> calls updateScalerUI via effect below
-        };
+        handleZoomEnd();
 
         // Listen & Release
         map.on('zoomstart', handleZoomStart);
         map.on('zoomanim', handleZoomAnim);
         map.on('zoomend', handleZoomEnd);
         map.on('zoom', handleZoom);
-        map.on('talos:regionSwitched', handleRegionSwitched);
+        map.on('talos:regionSwitched', handleZoomEnd);
 
         return () => {
-            if (animationFrameRef.current) {
-                cancelAnimationFrame(animationFrameRef.current);
-            }
             map.off('zoomstart', handleZoomStart);
             map.off('zoomanim', handleZoomAnim);
             map.off('zoomend', handleZoomEnd);
             map.off('zoom', handleZoom);
-            map.off('talos:regionSwitched', handleRegionSwitched);
+            map.off('talos:regionSwitched', handleZoomEnd);
         };
     }, [map, updateScalerUI]);
-    useEffect(() => {
-        updateScalerUI(scaleRatio);
-    }, [scaleRatio, updateScalerUI]);
-    if (!map) return null;
     return (
-        <div className={styles.scaleContainer}>
+        <div data-layer-fit className={styles.scaleContainer}>
             <div className={styles.buttonFrame}>
                 <button
-                    className={`${styles.zoomButton} ${styles.in} ${zoomLevel >= zoomBounds.max ? styles.disabled : ''}`}
+                    className={`${styles.zoomButton} ${styles.in} ${limits.atMax ? styles.disabled : ''}`}
                     onClick={() => handleZoomStep(1)}
-                    disabled={zoomLevel >= zoomBounds.max}
+                    disabled={limits.atMax}
                 >
                     +
                 </button>
@@ -202,9 +151,9 @@ const ScaleDesktop = ({ map }: { map: L.Map }) => {
 
             <div className={styles.buttonFrame}>
                 <button
-                    className={`${styles.zoomButton} ${styles.out} ${zoomLevel <= zoomBounds.min ? styles.disabled : ''}`}
+                    className={`${styles.zoomButton} ${styles.out} ${limits.atMin ? styles.disabled : ''}`}
                     onClick={() => handleZoomStep(-1)}
-                    disabled={zoomLevel <= zoomBounds.min}
+                    disabled={limits.atMin}
                 >
                     -
                 </button>

@@ -6,10 +6,10 @@ import type { IMarkerData } from '@/data/marker';
 import {
     listUGCPointImages,
     uploadUGCImage,
-    UGCClientError,
     type UGCUploadSubmission,
     type UGCUploadTarget,
 } from '@/services/ugc/client';
+import { uploadErrorText } from '@/services/ugc/imageUpload';
 import type { PointImagesState } from '@/pages/uploader/useUGCPointImages';
 
 export type UploadState = {
@@ -121,18 +121,6 @@ const useUGCUpload = (point: IMarkerData, imageState: PointImagesState): UploadS
     const canUpload = Boolean(target) && !loading && state !== 'hasImage' && state !== 'pending' && !uploading;
     const canAppendUpload = Boolean(target) && !loading && !uploading;
 
-    const errText = useCallback((err: unknown): string => {
-        if (err instanceof UGCClientError) {
-            const translated = tUI(`detail.errors.${err.code}`);
-            const fallback = tUI(err.status ? 'detail.errors.backendUnknown' : 'detail.errors.uploadFailed');
-            return typeof translated === 'string' && translated
-                ? translated
-                : fallback;
-        }
-
-        return tUI('detail.errors.uploadFailed');
-    }, [tUI]);
-
     useEffect(() => {
         if (!pendingLoginUpload || !user) return undefined;
         const frame = requestAnimationFrame(() => {
@@ -236,7 +224,7 @@ const useUGCUpload = (point: IMarkerData, imageState: PointImagesState): UploadS
                 ...current,
                 lastSubmission: null,
                 uploadSent: false,
-                error: errText(err),
+                error: uploadErrorText(err, tUI),
             }));
         } finally {
             updateCurrentTask((current) => ({
@@ -245,7 +233,7 @@ const useUGCUpload = (point: IMarkerData, imageState: PointImagesState): UploadS
                 progress: 0,
             }));
         }
-    }, [errText, user?.uid]);
+    }, [tUI, user?.uid]);
 
     const uploadFile = useCallback(async (file: File) => {
         await uploadFileToTarget(file, target);

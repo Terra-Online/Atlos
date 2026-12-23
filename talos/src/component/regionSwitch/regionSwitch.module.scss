@@ -188,6 +188,18 @@ $mobile-indicator-height: 0.48rem;
     }
 }
 
+@supports not (height: 1dvh) {
+    .subregionSwitchContainer .subregionSwitch {
+        max-height: calc(100vh - var(--region-menu-top, 8px) - 16px);
+    }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+    .subregionSwitchContainer .subregionSwitch {
+        background-color: var(--regswitch-bg);
+    }
+}
+
 .subregItem {
     display: flex;
     align-items: center;
@@ -218,6 +230,9 @@ $mobile-indicator-height: 0.48rem;
         cursor: not-allowed;
     }
     .subregIcon {
+        &[data-pref='dark'] svg {
+            transform: rotate3d(2, 1, 0, 180deg);
+        }
         display: flex;
         align-items: center;
         justify-content: center;

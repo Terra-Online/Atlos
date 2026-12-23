@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tierCharacters } from './catalog-data.mjs';
 import { partsForText, requirements } from './requirements.mjs';
 import path from 'node:path';
@@ -27,6 +28,7 @@ const resolveFontAssetUrl = (file, manifestUrl) => {
     return new URL(file, manifestUrl).href;
 };
 
+// Rewriting only font-family avoids changing @font-face definitions or strings.
 export const regionFontStyles = (app = 'main') => ({
     postcssPlugin: 'atlos-region-fonts',
     // World already requires WebGPU. Drop legacy encodings of the same face
@@ -51,13 +53,21 @@ export const regionFontStyles = (app = 'main') => ({
         )
             return;
         const original = declaration.value;
-        declaration.value = declaration.value.replace(
-            /(['"])(UD_ShinGo (?:Bold|DemiBold|Medium|Regular)|HMSans)\1|\bHMSans\b(?![\w-])/g,
-            (_match, _quote, family) => {
-                const face = fontVariables[family || 'HMSans'];
-                return `var(--font-${face}, "OEM-pending-${face}")`;
-            },
-        );
+        declaration.value = original
+            .replace(
+                /^(['"])Novecento (Medium|DemiBold|Bold)\1/i,
+                (family, _quote, weight) => {
+                    const face = weight.toLowerCase() === 'medium' ? 'medium' : 'heading';
+                    return `var(--font-novecento-${face}, ${family})`;
+                },
+            )
+            .replace(
+                /(['"])(UD_ShinGo (?:Bold|DemiBold|Medium|Regular)|HMSans)\1|\bHMSans\b(?![\w-])/g,
+                (_match, _quote, family) => {
+                    const face = fontVariables[family || 'HMSans'];
+                    return `var(--font-${face}, "OEM-pending-${face}")`;
+                },
+            );
         // Inherited font-family is already resolved. Rebind the app's body
         // stack at explicit boundaries so local aliases isolate inherited text.
         if (
@@ -75,20 +85,18 @@ export const regionFontStyles = (app = 'main') => ({
 });
 
 export const readFonts = async (project = root, directory = path.join(project, '.cache/font-shards/v1')) => {
-    const index = JSON.parse(
-        await fs
-            .readFile(path.join(directory, 'index.json'), 'utf8')
-            .catch(() => {
-                throw new Error(
-                    'Font shards are missing. Run pnpm data fonts (requires fonts_original).',
-                );
-            }),
-    );
+    const indexBytes = await fs.readFile(path.join(directory, 'index.json')).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+        throw new Error(
+            'Font shards are missing. Run pnpm assets install in Atlos-assets or regenerate with pnpm data fonts.',
+        );
+    });
+    const index = JSON.parse(indexBytes);
     const files = new Set();
     const manifests = {};
     for (const region of ['CN', 'HK', 'JP']) {
         const name = index[region];
-        if (!name || path.basename(name) !== name)
+        if (!name || name.startsWith('.') || path.basename(name) !== name)
             throw new Error(`Missing or invalid ${region} font manifest.`);
         const bytes = await fs.readFile(path.join(directory, name));
         if (
@@ -108,11 +116,11 @@ export const readFonts = async (project = root, directory = path.join(project, '
             manifest.packing?.target !== 1024 ||
             expected.some((face) => !manifest.faces[face]?.base)
         )
-            throw new Error(`Incomplete frozen font manifest: ${name}`);
+            throw new Error(`Incomplete font manifest: ${name}`);
         files.add(name);
         for (const parts of Object.values(manifest.faces))
             for (const part of Object.values(parts)) {
-                if (path.basename(part.file) !== part.file)
+                if (part.file.startsWith('.') || path.basename(part.file) !== part.file)
                     throw new Error('Invalid font shard path.');
                 files.add(part.file);
             }
@@ -120,24 +128,21 @@ export const readFonts = async (project = root, directory = path.join(project, '
     }
     return { directory, index, files, manifests };
 };
+
+const readVerifiedFile = async (directory, file) => {
+    const bytes = await fs.readFile(path.join(directory, file));
+    const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 20);
+    if (!file.includes(`-${hash}.`))
+        throw new Error(`Modified immutable font resource: ${file}`);
+    return bytes;
+};
+
 export const checkFonts = async (project = root, directory) => {
     const fonts = await readFonts(project, directory);
     const files = [...fonts.files];
     for (let index = 0; index < files.length; index += 64) {
         await Promise.all(
-            files.slice(index, index + 64).map(async (file) => {
-                const data = await fs.readFile(
-                    path.join(fonts.directory, file),
-                );
-                const hash = createHash('sha256')
-                    .update(data)
-                    .digest('hex')
-                    .slice(0, 20);
-                if (!file.includes(`-${hash}.`))
-                    throw new Error(
-                        `Modified immutable font resource: ${file}`,
-                    );
-            }),
+            files.slice(index, index + 64).map((file) => readVerifiedFile(fonts.directory, file)),
         );
     }
     return fonts;
@@ -229,6 +234,7 @@ export const fontShardsPlugin = (app = 'main') => {
     let fonts;
     let base;
     let building;
+    let sharedCatalog = false;
     let scriptBase;
     let metadata = { manifests: {}, requirements: {}, shellFiles: {} };
     const preloadEntry = '/@atlos-font-preload';
@@ -238,6 +244,11 @@ export const fontShardsPlugin = (app = 'main') => {
         configResolved(config) {
             building = config.command === 'build';
             scriptBase = config.base;
+            // A sibling's public directory may overlap generated shards. Keep
+            // Vite's overwrite order if it contains its own shard tree.
+            sharedCatalog = building && app !== 'world' && process.env.ATLOS_SITE_FONT_OWNER === 'main' &&
+                Boolean(process.env.BUILD_OUT_DIR) && path.resolve(config.root) !== path.resolve(root) &&
+                !(config.publicDir && config.build.copyPublicDir && existsSync(path.join(config.publicDir, shardPath)));
         },
         buildStart() {
             if (fonts && building)
@@ -287,8 +298,6 @@ export const fontShardsPlugin = (app = 'main') => {
                         attrs: {
                             type: 'module',
                             crossorigin: '',
-                            // World can start its point reads while the font
-                            // module is in flight. Its inline preload is independent.
                             ...(app === 'world' && building ? { async: true } : {}),
                             src: chunk
                                 ? joinCdnPath(scriptBase, chunk.fileName)
@@ -301,7 +310,9 @@ export const fontShardsPlugin = (app = 'main') => {
         },
         async config(config, env) {
             const sourceOnly = process.env.ATLOS_SOURCE_ONLY === '1';
-            if (!sourceOnly) fonts = await checkFonts();
+            // Manifests are needed for HTML. Verify the resources when their
+            // bytes are used, so startup and builds do not scan them twice.
+            if (!sourceOnly) fonts = await readFonts();
             if (env.command === 'serve') base = '';
             else if (app === 'world') {
                 // The map CDN has full manifests only. Ship the smaller
@@ -373,6 +384,7 @@ export const fontShardsPlugin = (app = 'main') => {
                     return;
                 }
                 try {
+                    const bytes = await readVerifiedFile(fonts.directory, file);
                     response.setHeader(
                         'Content-Type',
                         file.endsWith('.json')
@@ -383,24 +395,23 @@ export const fontShardsPlugin = (app = 'main') => {
                         'Cache-Control',
                         'public,max-age=31536000,immutable',
                     );
-                    response.end(
-                        await fs.readFile(path.join(fonts.directory, file)),
-                    );
+                    response.end(bytes);
                 } catch (error) {
                     next(error);
                 }
             });
         },
         async generateBundle() {
-            if (!fonts) return;
-            for (const file of fonts.files)
-                this.emitFile({
-                    type: 'asset',
-                    fileName: `${shardPath}/${file}`,
-                    source:
-                        fonts.generated?.get(file) ??
-                        (await fs.readFile(path.join(fonts.directory, file))),
-                });
+            // Only separate app builds need private copies for baseline checks.
+            if (!fonts || sharedCatalog) return;
+            const files = [...fonts.files];
+            for (let i = 0; i < files.length; i += 32) {
+                const batch = files.slice(i, i + 32);
+                const bytes = await Promise.all(batch.map((file) => fonts.generated?.get(file) ?? readVerifiedFile(fonts.directory, file)));
+                batch.forEach((file, index) => this.emitFile({
+                    type: 'asset', fileName: `${shardPath}/${file}`, source: bytes[index],
+                }));
+            }
         },
     };
 };

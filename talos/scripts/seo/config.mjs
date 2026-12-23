@@ -1,3 +1,4 @@
+import { TILE_SIZE as LEAFLET_TILE_SIZE } from '../../src/data/map/tiles.js';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import os from 'node:os';
@@ -13,7 +14,6 @@ const R2_CONFIG_FILE = path.resolve(ROOT, 'config/config.r2.json');
 export const LABEL_FILE = path.resolve(ROOT, 'src/data/map/label/labels.json');
 export const LOCALE_DIR = path.resolve(ROOT, 'src/locale/data/game');
 export const REGION_LOCALE_DIR = path.resolve(ROOT, 'src/locale/data/region');
-export const FILES_TEXT_DIR = path.resolve(ROOT, 'public/files/text');
 export const CLIPS_DIR = path.resolve(ROOT, 'public/clips');
 export const ITEM_DIR = path.resolve(ROOT, 'src/assets/images/item');
 export const MARKER_ICON_DIR = path.resolve(ROOT, 'src/assets/images/marker');
@@ -50,17 +50,13 @@ const OG_SAMPLE_SCALE = 1.25;
 export const SAMPLE_IMAGE_WIDTH = Math.round(WORK_IMAGE_WIDTH * OG_SAMPLE_SCALE);
 export const SAMPLE_IMAGE_HEIGHT = Math.round(WORK_IMAGE_HEIGHT * OG_SAMPLE_SCALE);
 export const SAMPLE_TO_WORK_SCALE = WORK_IMAGE_WIDTH / SAMPLE_IMAGE_WIDTH;
-export { TILE_SIZE as LEAFLET_TILE_SIZE } from '../../src/data/map/tiles.js';
+export { LEAFLET_TILE_SIZE };
 export const TILE_IMAGE_SIZE = 500;
-export const MARKER_RENDER_SCALE = 2.5;
-export const SITEMAP_LIMIT = 45000;
+export const OG_PIXEL_RATIO = TILE_IMAGE_SIZE * SAMPLE_TO_WORK_SCALE / LEAFLET_TILE_SIZE;
 export const POINT_HTML_FILE_PATTERN = /^[0-9a-zA-Z]{7}\.html$/;
-export const DEEP_LINK_QUERY_PARAMS = ['imageId', 'commentId'];
-export const INDEXABLE_MAIN_CATEGORIES = new Set(['files']);
-export const INDEXABLE_SUB_CATEGORIES = new Set(['archives', 'boss', 'valuable', 'facility']);
 export const buildTarget = process.env.BUILD_TARGET === 'r2' ? 'r2' : 'oss';
 export const SEO_POINTS_OUT_DIR = path.resolve(SEO_POINTS_ROOT_DIR, buildTarget);
-const deployChannel = getDeployChannel();
+export const deployChannel = getDeployChannel();
 const defaultSiteUrl = buildTarget === 'r2'
   ? deployChannel === 'beta'
     ? 'https://beta.opendfieldmap.org'
@@ -77,12 +73,13 @@ export const seoTokens = (process.env.SEO_TOKENS || '')
   .split(',')
   .map((token) => token.trim())
   .filter(Boolean);
-const shouldGenerateImages = process.env.SEO_SKIP_IMAGES !== '1';
+export const shouldGenerateImages = process.env.SEO_SKIP_IMAGES !== '1';
 export const shouldForceImages = process.env.SEO_FORCE_IMAGES === '1';
 export const shouldForceAllImages = process.env.SEO_FORCE_ALL_IMAGES === '1';
 export const shouldRefreshOgStateOnly = process.env.SEO_OG_REFRESH_STATE_ONLY === '1';
 const shouldSkipPointFiles = process.env.SEO_SKIP_POINT_FILES === '1';
 export const shouldBuildImagesOnly = process.env.SEO_IMAGE_ONLY === '1';
+export const compactOg = process.env.SEO_OG_COMPACT === '1';
 export const useLegacyOgPipeline = process.env.SEO_OG_PIPELINE === 'legacy';
 export const shouldBuildPreviewOnly = process.env.SEO_PREVIEW_ONLY === '1';
 export const shouldWriteWorkerPreview = shouldBuildPreviewOnly || process.env.SEO_WRITE_WORKER_PREVIEW === '1';
@@ -101,6 +98,7 @@ export const seoOgOutputDir = process.env.SEO_OG_OUTPUT_DIR
 const SEO_CACHE_DIR = path.resolve(ROOT, '.cache/seo');
 export const SEO_PAGE_STATE_FILE = path.resolve(SEO_CACHE_DIR, `pages-${buildTarget}-${defaultLocale}.json`);
 export const SEO_OG_STATE_FILE = path.resolve(SEO_CACHE_DIR, `og-${buildTarget}-${defaultLocale}.json`);
+export const SEO_REGION_OG_STATE_FILE = path.resolve(SEO_CACHE_DIR, `og-region-${buildTarget}.json`);
 const requestedSeoOgConcurrency = Number.parseInt(process.env.SEO_OG_CONCURRENCY || '', 10);
 const defaultSeoOgConcurrency = 16;
 export const seoOgConcurrency = Number.isFinite(requestedSeoOgConcurrency) && requestedSeoOgConcurrency > 0
@@ -111,10 +109,9 @@ const defaultSharpConcurrency = 1;
 export const sharpConcurrency = Number.isFinite(requestedSharpConcurrency) && requestedSharpConcurrency > 0
   ? requestedSharpConcurrency
   : defaultSharpConcurrency;
-export const useMarkerRasterCache = process.env.SEO_MARKER_RASTER_CACHE !== '0';
 export const SEO_STATE_VERSION = 1;
-export const OG_RENDER_SIGNATURE_VERSION = 6;
-export const OG_RENDER_RECIPE = 'dim-main-overlay-target-layer-labels-last-lossless-raw-badge-topmost';
+export const OG_RENDER_SIGNATURE_VERSION = 8;
+export const OG_RENDER_RECIPE = 'native-zoom-web-artwork';
 export const FILE_FINGERPRINT_VERSION = 2;
 
 function readJsonSync(file) {

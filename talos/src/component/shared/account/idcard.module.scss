@@ -75,13 +75,12 @@ $karma-5: url('@/assets/images/UI/avt/Karma5.svg');
     box-sizing: border-box;
     background-color: var(--idcard-bg);
     border-radius: 6% 6% 6% 6% / 12% 12% 12% 12%;
+    position: relative;
 
     @supports (corner-shape: superellipse(1.5)) {
         corner-shape: superellipse(1.5);
         border-radius: calc(2rem - 2px);
     }
-
-    position: relative;
 
     &::after {
         content: "";
@@ -94,15 +93,14 @@ $karma-5: url('@/assets/images/UI/avt/Karma5.svg');
         background: linear-gradient(var(--idcard-hover-angle, 90deg), transparent 0%, transparent 20%, var(--idcard-hover-hl, var(--id-highlight-border)) 100%);
         transition: --idcard-hover-angle 1s cubic-bezier(0.22, 0.85, 0.3, 1), --idcard-hover-hl 0.35s $adagio-curve;
         border-radius: 6.5% 6.5% 6.5% 6.5% / 12.5% 12.5% 12.5% 12.5%;
+        padding: 6px;
+        box-sizing: border-box;
+        z-index: -1;
 
         @supports (corner-shape: superellipse(1.5)) {
             corner-shape: superellipse(1.5);
             border-radius: calc(2rem);
         }
-
-        padding: 6px;
-        box-sizing: border-box;
-        z-index: -1;
     }
 
     &::before {
