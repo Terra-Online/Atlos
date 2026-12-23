@@ -99,7 +99,8 @@
     "adapter-choice.patch",
     "direct-avif.patch",
     "hosted-failures.patch",
-    "refocus.patch"
+    "refocus.patch",
+    "lens-terrain.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

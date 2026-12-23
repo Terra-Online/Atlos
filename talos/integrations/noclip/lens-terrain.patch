@@ -1,0 +1,186 @@
+diff --git a/apps/noclip/viewer/src/render/core/frame-schema.ts b/apps/noclip/viewer/src/render/core/frame-schema.ts
+index 297f2d89..ee7d6717 100644
+--- a/apps/noclip/viewer/src/render/core/frame-schema.ts
++++ b/apps/noclip/viewer/src/render/core/frame-schema.ts
+@@ -44,7 +44,7 @@ export const FrameSchema = d.struct({
+ 	localLights: d.vec4f,
+ 	// #endregion
+ 	// #region terrain and debug
+-	/** terrain: zero-sample height relative to eye, metres per height unit, hole bit (u32 bits), 0 */
++	/** terrain: zero-sample height relative to eye, metres per height unit, hole bit (u32 bits), inverse detail zoom */
+ 	terrain: d.vec4f,
+ 	/** x = wireframe, y = debug view, z, w reserved */
+ 	flags: d.vec4u,
+diff --git a/apps/noclip/viewer/src/render/frame/frame-uniform-writer.test.ts b/apps/noclip/viewer/src/render/frame/frame-uniform-writer.test.ts
+index c37fa39c..660ae4e0 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-uniform-writer.test.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-uniform-writer.test.ts
+@@ -104,6 +104,12 @@ describe('writeFrameUniforms', () => {
+ 		});
+ 		assert.equal(f32[FrameOffsets.terrain], -15);
+ 		assert.equal(u32[FrameOffsets.terrain + 2], TERRAIN_HOLE_BIT);
++		assert.equal(f32[FrameOffsets.terrain + 3], 1);
++		const camera = new Camera();
++		camera.fovY = 2 * Math.atan(12 / 250);
++		const zoom = write({ camera, terrain: { baseHeight: 5, heightScale: 100, levels: [], splat: null } });
++		const distance = 380 * zoom.f32[FrameOffsets.terrain + 3];
++		assert.ok(distance > 0 && distance < 100);
+ 	});
+ 
+ 	it('packs the irradiance volume default SH at FrameOffsets.ivDefaultSh', () => {
+diff --git a/apps/noclip/viewer/src/render/frame/frame-uniform-writer.ts b/apps/noclip/viewer/src/render/frame/frame-uniform-writer.ts
+index e3a5a464..69e4cacd 100644
+--- a/apps/noclip/viewer/src/render/frame/frame-uniform-writer.ts
++++ b/apps/noclip/viewer/src/render/frame/frame-uniform-writer.ts
+@@ -146,6 +146,7 @@ export const writeFrameUniforms = (f32: Float32Array, u32: Uint32Array, inputs:
+ 		f32[at] = terrain.baseHeight - eye[1];
+ 		f32[at + 1] = terrain.heightScale / TERRAIN_HOLE_BIT;
+ 		u32[at + 2] = TERRAIN_HOLE_BIT;
++		f32[at + 3] = 1 / camera.detailZoom;
+ 	}
+ 	{
+ 		const at = FrameOffsets.flags;
+diff --git a/apps/noclip/viewer/src/render/terrain/terrain-shader.ts b/apps/noclip/viewer/src/render/terrain/terrain-shader.ts
+index 9ff23c6b..8d3b7caf 100644
+--- a/apps/noclip/viewer/src/render/terrain/terrain-shader.ts
++++ b/apps/noclip/viewer/src/render/terrain/terrain-shader.ts
+@@ -381,7 +381,8 @@ export const fsTerrainMain = tgpu.fragmentFn({
+ 		const local = std.clamp(input.local, d.vec2f(0), d.vec2f(LEAF_METRES - 0.001));
+ 		const control = sampleControl(input.detail - d.u32(1), local);
+ 		let ground = d.f32(BAKED_GROUND);
+-		const fade = 1 - std.smoothstep(DETAIL_FADE_START, DETAIL_FADE_END, std.length(input.rel));
++		const distance = std.length(input.rel) * frameLayout.$.frame.terrain.w;
++		const fade = 1 - std.smoothstep(DETAIL_FADE_START, DETAIL_FADE_END, distance);
+ 		if (fade > 0) {
+ 			const a = std.pow(std.abs(s.normal), d.vec3f(8));
+ 			const axes = std.div(a, a.x + a.y + a.z + EPSILON);
+diff --git a/apps/noclip/viewer/src/scene/camera.ts b/apps/noclip/viewer/src/scene/camera.ts
+index 104cec81..2e7f1580 100644
+--- a/apps/noclip/viewer/src/scene/camera.ts
++++ b/apps/noclip/viewer/src/scene/camera.ts
+@@ -47,6 +47,11 @@ export class Camera {
+ 	get focalLength(): number {
+ 		return 12 / Math.tan(this.fovY / 2);
+ 	}
++	/** Extend detail inside the narrowing view without expanding every visibility range. */
++	get detailZoom(): number {
++		const lens = this.focalLength;
++		return lens > 32 ? Math.min(4, (lens / 32) ** (2 / 3)) : 1;
++	}
+ 	/** near plane distance (m); the far plane is at infinity */
+ 	near = 0.25;
+ 
+diff --git a/apps/noclip/viewer/src/streaming/selection.test.ts b/apps/noclip/viewer/src/streaming/selection.test.ts
+index 386a78f5..eb8de17a 100644
+--- a/apps/noclip/viewer/src/streaming/selection.test.ts
++++ b/apps/noclip/viewer/src/streaming/selection.test.ts
+@@ -95,6 +95,22 @@ it('keeps hidden terrain geometry but streams surfaces and layer inputs only for
+ 	requests.length = 0;
+ 	selector.run({ ...view, terrainFeedback: { terrainVisible: () => true } }, options, null);
+ 	assert.deepEqual(requests, [0, 1, 2, 3, 4]);
++
++	// The same 320 m tile fills the frame at 250 mm. Its height and
++	// surface are already loaded, but the fine layer weights are not.
++	const zoom = new Camera();
++	zoom.position = [32, 0, 0];
++	zoom.fovY = 2 * Math.atan(12 / 250);
++	const close = { ...view, camera: zoom, planes: zoom.frustumPlanes(1, []), pixelFactor: zoom.pixelFactor(900) };
++	requests.length = 0;
++	selector.run(close, options, null);
++	assert.ok(requests.includes(5));
++	requests.length = 0;
++	selector.run({ ...close, terrainFeedback: { terrainVisible: () => false } }, options, null);
++	assert.ok(!requests.includes(5));
++	requests.length = 0;
++	selector.run(close, { ...options, terrainSplat: false }, null);
++	assert.ok(!requests.includes(5));
+ 	requests.length = 0;
+ 	const opening = { ...view, foregroundPending: true };
+ 	selector.run(opening, options, null);
+@@ -151,6 +167,9 @@ it('keeps hidden terrain geometry but streams surfaces and layer inputs only for
+ 	requests.length = 0;
+ 	pending.run({ ...view, pixelFactor: 2048 }, options, null);
+ 	assert.deepEqual(requests, [0]);
++	requests.length = 0;
++	assert.equal(pending.run(close, options, null).patches.length, 0);
++	assert.deepEqual(requests, [0, 3]);
+ });
+ 
+ it('streams conditional scenery independently of coarse HLOD and never requests hidden variants', () => {
+diff --git a/apps/noclip/viewer/src/streaming/selection.ts b/apps/noclip/viewer/src/streaming/selection.ts
+index 4020c43b..f7fe1eb0 100644
+--- a/apps/noclip/viewer/src/streaming/selection.ts
++++ b/apps/noclip/viewer/src/streaming/selection.ts
+@@ -9,7 +9,6 @@ import type { CasterVolume } from '../scene/shadow-volumes.ts';
+ import { type TileNode, type TileTree, isLeaf } from '../scene/tile-tree.ts';
+ 
+ import type { ContentItem, StreamManager } from './stream-manager.ts';
+-import { TELEPHOTO_MM } from './stream-visibility.ts';
+ 
+ // #region types
+ 
+@@ -55,7 +54,7 @@ export interface TerrainPatch {
+ 	detail: ContentItem | null;
+ }
+ 
+-/** leaves within this distance load their close-up splat page, m; the shader fades detail out before it */
++/** Leaf splat range at 1×. Scale the shader fade and the read distance together. */
+ export const DETAIL_DISTANCE = 160;
+ 
+ /** a range of rows of one resident instance block */
+@@ -405,8 +404,7 @@ export class Selector {
+ 		// A narrower lens sees a smaller solid angle. Grow the reach of the
+ 		// visible cone by its cube root, keeping ordinary lenses and shadows
+ 		// at the configured world distances. Never scale grass or effect bands.
+-		const lens = view.camera.focalLength;
+-		this.#zoom = lens > TELEPHOTO_MM ? Math.min(4, (lens / TELEPHOTO_MM) ** (2 / 3)) : 1;
++		this.#zoom = view.camera.detailZoom;
+ 		if (jumped) {
+ 			this.#hlodFades.clear();
+ 			this.#conditionalFades.clear();
+@@ -919,9 +917,10 @@ export class Selector {
+ 		const subdivide = level < this.#tree.terrainLeafLevel && distance < this.#range(level + 1, view, options);
+ 		if (item === null || heightsOnly) {
+ 			// Height selection only uses baked bounds and the camera. Avoid
+-			// serial round trips down the visible tree, while leaving surface
+-			// and material requests gated by actual terrain feedback.
+-			if (subdivide && view.foregroundPending && inView && this.#stream.get(terrain.blob)?.state !== 'failed') {
++			// serial round trips during startup and telephoto refinement.
++			// Surfaces and materials still require actual terrain feedback.
++			if (subdivide && inView && (view.foregroundPending || this.#zoom > 1) &&
++				this.#stream.get(terrain.blob)?.state !== 'failed') {
+ 				for (const child of node.quadrants) {
+ 					if (child) this.#terrain(child, view, options, null, true);
+ 				}
+@@ -955,7 +954,7 @@ export class Selector {
+ 			}
+ 		}
+ 		let detail: ContentItem | null = null;
+-		if (inView && !subdivide && options.terrainSplat && node.terrainSplat !== null && distance < DETAIL_DISTANCE) {
++		if (inView && !subdivide && options.terrainSplat && node.terrainSplat !== null && distance < DETAIL_DISTANCE * this.#zoom) {
+ 			const blob = node.terrainSplat.blob;
+ 			// A gap in an incoming building can reveal the ground for a single
+ 			// frame. Require two hits to start a splat page during loading.
+diff --git a/apps/noclip/viewer/src/streaming/stream-visibility.ts b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+index 79a75e19..fb1a8f02 100644
+--- a/apps/noclip/viewer/src/streaming/stream-visibility.ts
++++ b/apps/noclip/viewer/src/streaming/stream-visibility.ts
+@@ -20,9 +20,6 @@ const RECEIVER_COLS = 6;
+ const RECEIVER_ROWS = 4;
+ const MAX_FEEDBACK_MOTION = 6;
+ 
+-/** Lens at which the selector starts extending in-view detail distances. */
+-export const TELEPHOTO_MM = 32;
+-
+ export const isOutdoor = (id?: string): boolean => id === 'map01' || id === 'map02';
+ 
+ /**
+@@ -159,7 +156,7 @@ export class StreamVisibility {
+ 		aspect?: number,
+ 	): void {
+ 		if (camera.fovY !== this.#fovY) {
+-			this.lastZoom = camera.fovY < this.#fovY && camera.focalLength > TELEPHOTO_MM ? now : -Infinity;
++			this.lastZoom = camera.fovY < this.#fovY && camera.detailZoom > 1 ? now : -Infinity;
+ 			this.#fovY = camera.fovY;
+ 		}
+ 		this.#predict = false;
