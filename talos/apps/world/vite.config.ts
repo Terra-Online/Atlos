@@ -92,6 +92,10 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
                                 tag: 'link',
                                 attrs: {
                                     crossorigin: '', rel: 'modulepreload', href: './' + name,
+                                    // The scene scheduler is the entry module. Fetch it
+                                    // before a slow renderer download can delay point reads.
+                                    ...(bundle?.[name]?.type === 'chunk' && bundle[name].isEntry
+                                        ? { fetchpriority: 'high' } : {}),
                                     ...(name === main?.fileName ? { 'data-world-renderer': basename(name) } : {}),
                                 },
                             })),

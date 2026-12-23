@@ -287,6 +287,9 @@ export const fontShardsPlugin = (app = 'main') => {
                         attrs: {
                             type: 'module',
                             crossorigin: '',
+                            // World can start its point reads while the font
+                            // module is in flight. Its inline preload is independent.
+                            ...(app === 'world' && building ? { async: true } : {}),
                             src: chunk
                                 ? joinCdnPath(scriptBase, chunk.fileName)
                                 : preloadEntry,

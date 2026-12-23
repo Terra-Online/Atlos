@@ -819,13 +819,13 @@ export async function verifyDelivery(url, directory) {
     };
 }
 
-async function nearbyPlans(root, data, pack, manifest, core, blobs, parts, paths) {
+async function nearbyPlans(root, data, pack, manifest, core, blobs, parts, paths, tails) {
     const encoded = await readFile(join(root, regionLayout(pack.path, Object.keys(data.packages).length > 1)));
     if (sha(encoded) !== data.delivery.layouts[pack.path]) throw new Error('Unbound opening layout');
     const layout = JSON.parse(brotliDecompressSync(encoded));
     const { openingGeometry } = await importer('web-layout');
     const members = new Map();
-    for (const path of [paths.chains, paths.geometries, paths.tree])
+    for (const path of [paths.chains, paths.geometries, paths.tree, paths.materials])
         members.set(path, await core.get(path).bytes());
     const local = new Map();
     const offset = core.files[0].position;
@@ -844,7 +844,7 @@ async function nearbyPlans(root, data, pack, manifest, core, blobs, parts, paths
         const bytes = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
         if (sha(bytes) !== row.digest) throw new Error('Changed opening shard: ' + name);
         return bytes;
-    });
+    }, tails);
 }
 
 // Organize visible members for points and area entrances. The viewer still validates
@@ -895,13 +895,18 @@ export async function openingRanges(editions, directories) {
             // Only independent, aligned BC tails are safe to read before the
             // first material pass. The viewer checks BC support separately.
             const tails = new Set();
+            const surfaces = new Map();
             for (let n = 0; n < textures.count; n++) {
                 if (!textures.pieceCount(n)) continue;
                 const entry = textures.entry(n);
                 if (entry?.status !== 'ready' || entry.kind !== '2d') continue;
                 const format = TEXTURE_FORMATS[entry.format];
                 if (format?.blockWidth > 1 && entry.width % format.blockWidth === 0 &&
-                    entry.height % format.blockHeight === 0) tails.add(textures.pieceBlob(n, 0));
+                    entry.height % format.blockHeight === 0) {
+                    const id = textures.pieceBlob(n, 0);
+                    tails.add(id);
+                    if (blobs[id].length <= 64 * 1024) surfaces.set(n, id);
+                }
             }
             const build = (lists, nearby, focus) => {
                 const groups = new Map();
@@ -933,7 +938,7 @@ export async function openingRanges(editions, directories) {
             // One short page per run of IDs. Nearby points share the member
             // address table without making a single visit read the entire scene.
             const parts = partitions.filter(part => part.points.some(p => p.scene === scene));
-            const plans = await nearbyPlans(root, data, pack, manifest, core, blobs, parts, CORE_PATHS);
+            const plans = await nearbyPlans(root, data, pack, manifest, core, blobs, parts, CORE_PATHS, surfaces);
             const points = parts.flatMap(part => part.points)
                 .filter(p => p.scene === scene && p.view?.focus?.length)
                 .sort((a, b) => Number(a.id) - Number(b.id));
@@ -943,10 +948,16 @@ export async function openingRanges(editions, directories) {
                 const nearby = {};
                 for (const point of chunk) {
                     let room = 2 * MiB;
+                    // Surface hints share the existing budget with nearby meshes.
+                    let colour = 128 * 1024;
                     const extra = [];
                     for (const id of plans.get(point.id) ?? []) {
                         if (extra.length >= 96) break;
                         if (blobs[id].length > room) continue;
+                        if (tails.has(id)) {
+                            if (blobs[id].length > colour) continue;
+                            colour -= blobs[id].length;
+                        }
                         room -= blobs[id].length;
                         extra.push(id);
                     }

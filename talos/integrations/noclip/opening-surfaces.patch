@@ -1,0 +1,60 @@
+diff --git a/apps/noclip/packer/src/commands/web-layout.ts b/apps/noclip/packer/src/commands/web-layout.ts
+index b2f2edd6..9e2a1be5 100644
+--- a/apps/noclip/packer/src/commands/web-layout.ts
++++ b/apps/noclip/packer/src/commands/web-layout.ts
+@@ -15,6 +15,7 @@ import { openTraversalPicksByIndex } from '@endfield/noclip-format/story';
+ import { decodeTextureTable } from '@endfield/noclip-format/texture-table';
+ import { decodeTree } from '@endfield/noclip-format/tree';
+ 
++import { alphaTextureOf, Slot } from '../../../viewer/src/looks/look.ts';
+ import { materialLooks } from '../../../viewer/src/looks/material-looks.ts';
+ import { Camera } from '../../../viewer/src/scene/camera.ts';
+ import { buildTileTree } from '../../../viewer/src/scene/tile-tree.ts';
+@@ -130,12 +131,20 @@ const prepareLayout = async ({ blobs, members, manifest, core }: LayoutInput, re
+ 
+ /**
+  * Simulate a narrow desktop opening. Only predict nearby meshes that have a
+- * unique default screen-size LOD, plus the instance lists that refer to them.
+- * The real traversal still decides what to decode, draw and retain.
++ * unique default screen-size LOD and the instance lists that refer to them.
++ * For a large screen footprint also pair the mesh with its first usable colour
++ * or cutout mip. The real traversal decides what to decode, draw and retain.
+  */
+-export async function openingGeometry(input: LayoutInput, parts: Companion[], readShard: ReadShard) {
++export async function openingGeometry(
++	input: LayoutInput, parts: Companion[], readShard: ReadShard, tails: ReadonlyMap<number, number>,
++) {
+ 	const { manifest, blobs } = input;
+-	const { chains, geometries, blocks, selector, camera, options } = await prepareLayout(input, readShard);
++	const { get, chains, geometries, blocks, selector, camera, options } = await prepareLayout(input, readShard);
++	const materials = materialLooks(JSON.parse(new TextDecoder().decode(get(CORE_PATHS.materials))));
++	const surface = materials.map((look) => {
++		const id = look.queue === 'cutout' ? alphaTextureOf(look) : look.queue === 'opaque' ? look.textures[Slot.Base] : null;
++		return id === null ? undefined : tails.get(id);
++	});
+ 	const levels = new Map<number, Map<number, number>>();
+ 	for (const [id, block] of blocks) {
+ 		const groups = block.lodGroups;
+@@ -146,6 +155,7 @@ export async function openingGeometry(input: LayoutInput, parts: Companion[], re
+ 	}
+ 	const draws = chains.map((c) => c.distanceOrigin ? [] : c.draws.map((draw) => ({
+ 		blob: geometries.blob(draw.geometry), min: draw.minSquared, max: draw.maxSquared,
++		tail: draw.material === null ? undefined : surface[draw.material],
+ 	})));
+ 	const plans = new Map<string, number[]>();
+ 	const factor = camera.pixelFactor(900);
+@@ -180,10 +190,13 @@ export async function openingGeometry(input: LayoutInput, parts: Companion[], re
+ 					if (distance - radius > 32 || planes.some(([a, b, c, d]) => x * a + y * b + z * c + d < -radius)) continue;
+ 					const size = group?.get(row) ?? Math.max(bounds[i + 3], bounds[i + 4], bounds[i + 5]);
+ 					const screen = (2 * size * factor / (Math.max(0.001, distance) * 900)) ** 2;
+-					for (const { blob, min, max } of draws[block.chains[row]]) {
++					for (const { blob, min, max, tail } of draws[block.chains[row]]) {
+ 						if (blob === null || screen <= min || screen > max) continue;
+ 						if (screen > (wanted.get(blob) ?? 0)) wanted.set(blob, screen);
+ 						if (screen > (wanted.get(item.blob) ?? 0)) wanted.set(item.blob, screen);
++						if (tail !== undefined && screen >= 0.1 ** 2 && screen > (wanted.get(tail) ?? 0)) {
++							wanted.set(tail, screen);
++						}
+ 					}
+ 				}
+ 			}

@@ -45,6 +45,8 @@ function preload(hints: Hints) {
         link.as = 'fetch';
         link.crossOrigin = 'anonymous';
         link.href = new URL(file, hints.catalog).href;
+        // This tiny page unlocks the first range requests in parallel with boot.
+        if (file === table) link.fetchPriority = 'high';
         document.head.append(link);
     }
 }
