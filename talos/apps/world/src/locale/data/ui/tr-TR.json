@@ -7,6 +7,8 @@
       "notice": "Gönderdiğinizde OEM Discord sunucusundaki Issue kanalının üyeleri hatayı ve cihaz, tarayıcı, ekran ve GPU bilgilerini görebilir. Hesap bilgileri ve ekran görüntüleri eklenmez.",
       "sent": "Geri bildirim gönderildi. Talep numaranız {ticket}.",
       "unconfirmed": "Teslimat doğrulanamadı. Daha sonra tekrar deneyin.",
+      "rejected": "Rapor Discord’a gönderilemedi. Lütfen daha sonra tekrar deneyin.",
+      "unavailable": "Geri bildirim hizmeti kullanılamıyor. Lütfen daha sonra tekrar deneyin.",
       "failed": "Gönderilemedi. Bağlantınızı kontrol edip tekrar deneyin."
     },
     "guard": {

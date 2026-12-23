@@ -7,6 +7,8 @@
       "notice": "Apabila dihantar, ahli saluran Issue di Discord OEM boleh melihat ralat dan butiran peranti, pelayar, skrin serta GPU anda. Maklumat akaun dan tangkapan skrin tidak disertakan.",
       "sent": "Maklum balas dihantar. Nombor tiket anda ialah {ticket}.",
       "unconfirmed": "Penghantaran belum dapat disahkan. Cuba lagi kemudian.",
+      "rejected": "Maklum balas gagal dihantar ke Discord. Cuba lagi kemudian.",
+      "unavailable": "Perkhidmatan maklum balas tidak tersedia. Cuba lagi kemudian.",
       "failed": "Penghantaran gagal. Semak sambungan dan cuba lagi."
     },
     "guard": {

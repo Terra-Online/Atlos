@@ -7,6 +7,8 @@
       "notice": "Al enviar, los miembros del canal Issue del Discord de OEM verán el error y los datos del dispositivo, navegador, pantalla y GPU. No se adjuntan datos de la cuenta ni capturas de pantalla.",
       "sent": "Comentarios enviados. Tu número de incidencia es {ticket}.",
       "unconfirmed": "No se pudo confirmar la entrega. Inténtalo más tarde.",
+      "rejected": "No se pudo enviar el informe a Discord. Inténtalo más tarde.",
+      "unavailable": "El servicio de comentarios no está disponible. Inténtalo más tarde.",
       "failed": "Error de envío. Comprueba tu conexión y vuelve a intentarlo."
     },
     "guard": {

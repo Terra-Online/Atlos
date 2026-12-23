@@ -7,6 +7,8 @@
       "notice": "Khi bạn gửi, thành viên kênh Issue trên Discord của OEM sẽ thấy lỗi và thông tin về thiết bị, trình duyệt, màn hình và GPU. Thông tin tài khoản và ảnh chụp màn hình sẽ không được đính kèm.",
       "sent": "Đã gửi phản hồi. Mã yêu cầu của bạn là {ticket}.",
       "unconfirmed": "Chưa thể xác nhận đã gửi. Vui lòng thử lại sau.",
+      "rejected": "Không gửi được phản hồi đến Discord. Vui lòng thử lại sau.",
+      "unavailable": "Dịch vụ phản hồi hiện không khả dụng. Vui lòng thử lại sau.",
       "failed": "Không gửi được phản hồi. Vui lòng kiểm tra kết nối và thử lại."
     },
     "guard": {

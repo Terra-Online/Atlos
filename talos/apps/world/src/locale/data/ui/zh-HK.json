@@ -7,6 +7,8 @@
       "notice": "傳送後，OEM Discord 的 Issue 頻道成員可看到錯誤訊息及裝置、瀏覽器、螢幕和顯示卡設定。不含帳戶資料或螢幕截圖。",
       "sent": "已傳送意見，工單編號為 {ticket}。",
       "unconfirmed": "暫時無法確認是否送達，請稍後重試。",
+      "rejected": "未能將意見送達 Discord，請稍後再試。",
+      "unavailable": "意見回饋服務暫時無法使用，請稍後再試。",
       "failed": "傳送失敗，請檢查網絡連線後重試。"
     },
     "guard": {

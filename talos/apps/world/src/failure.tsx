@@ -4,9 +4,8 @@ import { EntryButton } from '@/component/button/EntryButton';
 import { useLocale, useTranslateUI } from '@/locale';
 import { useFontRegion } from '@/locale/useFontRegion';
 import type { Submission } from '@/services/feedback';
-import { UGCClientError } from '@/services/ugc/error';
 import { useWorld } from './locale';
-import { worldIssue } from './issue';
+import { feedbackFailure, worldIssue } from './issue';
 import styles from './failure.module.scss';
 
 interface Props {
@@ -16,7 +15,7 @@ interface Props {
     scene?: boolean;
 }
 
-type Status = 'sending' | 'sent' | 'rateLimited' | 'unconfirmed' | 'failed';
+type Status = 'sending' | 'sent' | ReturnType<typeof feedbackFailure>;
 
 export function Failure({ reason, retry, graphics, scene }: Props) {
     const t = useTranslateUI();
@@ -40,9 +39,7 @@ export function Failure({ reason, retry, graphics, scene }: Props) {
             setTicket(receipt.ticket);
             setStatus('sent');
         } catch (error) {
-            if (error instanceof UGCClientError && error.status === 429) setStatus('rateLimited');
-            else if (error instanceof UGCClientError && error.status === 409) setStatus('unconfirmed');
-            else setStatus('failed');
+            setStatus(feedbackFailure(error));
         } finally {
             sending.current = false;
         }

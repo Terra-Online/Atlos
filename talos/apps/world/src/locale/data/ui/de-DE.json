@@ -7,6 +7,8 @@
       "notice": "Beim Senden sehen Mitglieder des Kanals „Issue“ auf dem OEM-Discord die Fehlermeldung sowie Angaben zu Gerät, Browser, Bildschirm und GPU. Kontodaten und Screenshots werden nicht mitgesendet.",
       "sent": "Feedback gesendet. Deine Ticketnummer ist {ticket}.",
       "unconfirmed": "Zustellung unbestätigt. Versuche es später erneut.",
+      "rejected": "Feedback konnte nicht an Discord gesendet werden. Bitte später erneut versuchen.",
+      "unavailable": "Feedbackdienst nicht verfügbar. Bitte später erneut versuchen.",
       "failed": "Senden fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut."
     },
     "guard": {

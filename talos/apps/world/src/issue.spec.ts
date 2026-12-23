@@ -1,8 +1,25 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { submitFeedback } from '@/services/feedback';
-import { worldIssue } from './issue';
+import { feedbackFailure, worldIssue } from './issue';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+    [502, 'FEEDBACK_REJECTED', 'rejected'],
+    [503, 'FEEDBACK_UNAVAILABLE', 'unavailable'],
+    [502, 'HTTP_502', 'unavailable'],
+    [429, 'RATE_LIMITED', 'rateLimited'],
+    [409, 'FEEDBACK_UNCONFIRMED', 'unconfirmed'],
+] as const)('classifies %s %s from the feedback API', async (status, code, expected) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ error: { code } }, { status })));
+    const result = await submitFeedback(worldIssue('startup', 'en-US')).catch(feedbackFailure);
+    expect(result).toBe(expected);
+});
+
+it('separates a lost connection from a timeout with unknown delivery', () => {
+    expect(feedbackFailure(new TypeError('Load failed'))).toBe('failed');
+    expect(feedbackFailure(new DOMException('Timed out', 'TimeoutError'))).toBe('unconfirmed');
+});
 
 it('reports a missing adapter without requesting a second one or sharing private error context', async () => {
     const requestAdapter = vi.fn();

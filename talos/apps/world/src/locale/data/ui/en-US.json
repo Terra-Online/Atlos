@@ -7,6 +7,8 @@
       "notice": "Sending feedback shares the error and device, browser, display and GPU details with the OEM Discord Issue channel. No account details or screenshots are included.",
       "sent": "Feedback sent. Your ticket number is {ticket}.",
       "unconfirmed": "Delivery could not be confirmed. Please try again later.",
+      "rejected": "Couldn’t deliver feedback to Discord. Please try again later.",
+      "unavailable": "Feedback service unavailable. Please try again later.",
       "failed": "Couldn’t send feedback. Check your connection and try again."
     },
     "guard": {

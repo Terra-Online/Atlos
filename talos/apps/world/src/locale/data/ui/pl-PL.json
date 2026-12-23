@@ -7,6 +7,8 @@
       "notice": "Po wysłaniu członkowie kanału Issue na Discordzie OEM zobaczą błąd i informacje o urządzeniu, przeglądarce, ekranie oraz GPU. Dane konta i zrzuty ekranu nie są dołączane.",
       "sent": "Wysłano opinię. Numer zgłoszenia to {ticket}.",
       "unconfirmed": "Nie udało się potwierdzić dostarczenia. Spróbuj ponownie później.",
+      "rejected": "Nie udało się wysłać zgłoszenia na Discorda. Spróbuj ponownie później.",
+      "unavailable": "Usługa zgłoszeń jest niedostępna. Spróbuj ponownie później.",
       "failed": "Wysyłanie nie powiodło się. Sprawdź połączenie i spróbuj ponownie."
     },
     "guard": {

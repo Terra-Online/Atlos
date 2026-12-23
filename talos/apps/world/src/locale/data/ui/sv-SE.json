@@ -7,6 +7,8 @@
       "notice": "När du skickar får medlemmarna i kanalen Issue på OEM:s Discord se felet och uppgifter om enheten, webbläsaren, skärmen och grafikkortet. Kontouppgifter och skärmbilder bifogas inte.",
       "sent": "Feedback skickad. Ditt ärendenummer är {ticket}.",
       "unconfirmed": "Leveransen kunde inte bekräftas. Försök igen senare.",
+      "rejected": "Det gick inte att skicka rapporten till Discord. Försök igen senare.",
+      "unavailable": "Feedbacktjänsten är inte tillgänglig. Försök igen senare.",
       "failed": "Det gick inte att skicka. Kontrollera anslutningen och försök igen."
     },
     "guard": {

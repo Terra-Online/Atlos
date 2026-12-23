@@ -1,5 +1,18 @@
 import type { GraphicsInfo } from '@endfield/noclip-viewer/host';
 import type { Submission } from '@/services/feedback';
+import { UGCClientError } from '@/services/ugc/error';
+
+export function feedbackFailure(error: unknown) {
+    if (error instanceof UGCClientError) {
+        if (error.status === 429) return 'rateLimited';
+        if (error.status === 409) return 'unconfirmed';
+        if (error.code === 'FEEDBACK_REJECTED') return 'rejected';
+        return 'unavailable';
+    }
+    // The server can finish posting after the client stops waiting.
+    if (error instanceof DOMException && error.name === 'TimeoutError') return 'unconfirmed';
+    return error instanceof TypeError ? 'failed' : 'unavailable';
+}
 
 // Keep the original exception on screen. Only the outbound copy is sanitized.
 function clean(value: string): string {

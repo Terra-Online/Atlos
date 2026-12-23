@@ -7,6 +7,8 @@
       "notice": "发送后，OEM Discord 的 Issue 频道成员可看到报错及设备、浏览器、屏幕和显卡配置。不含账号信息或截图。",
       "sent": "反馈已发送，工单号为 {ticket}。",
       "unconfirmed": "暂时无法确认是否送达，请稍后重试。",
+      "rejected": "反馈未能送达 Discord，请稍后重试。",
+      "unavailable": "反馈服务暂时不可用，请稍后重试。",
       "failed": "反馈发送失败，请检查网络后重试。"
     },
     "guard": {
