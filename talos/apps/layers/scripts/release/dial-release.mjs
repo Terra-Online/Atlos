@@ -48,7 +48,7 @@ function dialRelease(assets) {
     const textureDir = join(assets, 'textures');
     const textures = !existsSync(textureDir) ? [] : readdirSync(textureDir, { recursive: true, withFileTypes: true })
         .filter(entry => entry.isFile())
-        .map(entry => relative(assets, join(entry.parentPath, entry.name)));
+        .map(entry => relative(assets, join(entry.parentPath, entry.name)).replace(/\\/g, '/'));
     const version = assetVersion(assets, [...Object.keys(catalogs), ...files, ...textures], catalogs);
     if (textures.length) files.push('textures');
     return { version, catalogs, files };

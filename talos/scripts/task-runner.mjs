@@ -40,11 +40,13 @@ export const createRunner = ({
         }
         await new Promise((resolve, reject) => {
             const grouped = Boolean(signal) && process.platform !== 'win32';
+            // Node cannot spawn a Windows .cmd shim directly. Reuse the pnpm
+            // script that launched this task without passing arguments to a shell.
+            const pnpmScript = command === 'pnpm' && process.platform === 'win32' &&
+                /[\\/]pnpm\.[cm]?js$/i.test(taskEnv.npm_execpath ?? '') && taskEnv.npm_execpath;
             const child = spawn(
-                command === 'pnpm' && process.platform === 'win32'
-                    ? 'pnpm.cmd'
-                    : command,
-                args,
+                pnpmScript ? process.execPath : command,
+                pnpmScript ? [pnpmScript, ...args] : args,
                 {
                     cwd,
                     env: taskEnv,

@@ -170,7 +170,9 @@ export const fontShardsPlugin = (app = 'main') => {
     let scriptBase;
     let metadata = { manifests: {}, requirements: {}, shellFiles: {} };
     const preloadEntry = '/@atlos-font-preload';
-    const preloadFile = path.join(root, 'src/locale/fontPreload.ts');
+    // Vite uses slash-separated module IDs on Windows too.
+    const preloadFile = path.join(root, 'src/locale/fontPreload.ts').replaceAll('\\', '/');
+    const configFile = path.join(root, 'src/locale/fontConfig.ts').replaceAll('\\', '/');
     return {
         name: 'atlos-font-shards',
         configResolved(config) {
@@ -199,9 +201,7 @@ export const fontShardsPlugin = (app = 'main') => {
                 return `import ${JSON.stringify(preloadFile)};`;
         },
         transform(_code, id) {
-            if (
-                id.split('?')[0] === path.join(root, 'src/locale/fontConfig.ts')
-            ) {
+            if (id.split('?')[0] === configFile) {
                 // Unlike dev `define` globals, module dependencies are ready
                 // before the early entry executes, even before @vite/client.
                 return {

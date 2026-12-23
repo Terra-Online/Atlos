@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export const archiveImages = Array.from({ length: 6 }, (_, index) =>
@@ -29,7 +30,8 @@ export async function verifyArchiveImages(dir) {
     const { default: sharp } = await import('sharp');
     for (const file of archiveImages) {
         try {
-            const { format } = await sharp(join(dir, file)).metadata();
+            // A cached libvips file handle prevents replacing the artifact on Windows.
+            const { format } = await sharp(await readFile(join(dir, file))).metadata();
             if (format !== 'webp') throw new Error(`Expected WebP, got ${format}`);
         } catch (error) {
             throw new Error(`Missing or invalid archive WebP: ${file}. Rebuild the full site first.`, { cause: error });

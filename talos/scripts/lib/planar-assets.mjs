@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { joinCdnPath } from '../release-channel.js';
 
-const renderer = fileURLToPath(new URL('../../src/pages/map/planar.ts', import.meta.url));
+const renderer = fileURLToPath(new URL('../../src/pages/map/planar.ts', import.meta.url)).replaceAll('\\', '/');
 
 /**
  * @param {string} base

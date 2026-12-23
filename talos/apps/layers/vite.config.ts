@@ -12,7 +12,7 @@ import { regionCatalog, regionManifests } from './scripts/release/asset-version.
 import { mapDefines } from '../../scripts/lib/map-assets.mjs';
 import { dialAssets, dialConfig } from './scripts/release/dial-release.mjs';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type UserConfig } from 'vite';
+import { defineConfig, normalizePath, type UserConfig } from 'vite';
 import { createHtmlPlugin } from 'vite-plugin-html';
 import { entryImage } from '../../oem-relink/src/social-preview';
 import svgr from 'vite-plugin-svgr';
@@ -109,7 +109,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
     const sourceOnly = process.env.ATLOS_SOURCE_ONLY === '1';
     const directory = resolve(import.meta.dirname, 'public/regions');
     const metadata = building && !sourceOnly ? regionManifests(directory) : undefined;
-    const regions = metadata ? releaseRegions(directory, metadata) : [];
+    const regions = metadata ? releaseRegions(directory, metadata).map(normalizePath) : [];
     const assetsHost = building
         ? (
               await resourceConfig(
@@ -182,7 +182,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
                           targets: [
                               { src: regions.filter((file) => file.endsWith('.json')), dest: `regions/${catalog.version}` },
                               { src: regions.filter((file) => file.endsWith('.bin')), dest: 'regions' },
-                              { src: dial.files.map((file: string) => resolve(dialAssets, file)), dest: `dial/${dial.version}/assets` },
+                              { src: dial.files.map((file: string) => normalizePath(resolve(dialAssets, file))), dest: `dial/${dial.version}/assets` },
                           ],
                       }),
                   ]
