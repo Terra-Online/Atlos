@@ -114,7 +114,8 @@
     "motion-samples.patch",
     "depth-sampling.patch",
     "portable-textures.patch",
-    "opening-cache.patch"
+    "opening-cache.patch",
+    "sky-inputs.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

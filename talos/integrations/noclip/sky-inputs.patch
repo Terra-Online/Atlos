@@ -1,0 +1,138 @@
+diff --git a/apps/noclip/viewer/src/render/core/post-schema.ts b/apps/noclip/viewer/src/render/core/post-schema.ts
+index bb4c6aeb..510a5ed5 100644
+--- a/apps/noclip/viewer/src/render/core/post-schema.ts
++++ b/apps/noclip/viewer/src/render/core/post-schema.ts
+@@ -22,7 +22,7 @@ export const PostSchema = d.struct({
+ 	sun: d.vec4f,
+ 	/** the scene sun's pre-exposed illuminance, linear rgb */
+ 	sunIlluminance: d.vec4f,
+-	/** towards the sun the sky is lit by */
++	/** towards the sun the sky is lit by, w = camera distance from the planet centre (km) */
+ 	skySun: d.vec4f,
+ 	/** what the sky-view LUT is multiplied by (pre-exposed), w unused */
+ 	skyIlluminance: d.vec4f,
+diff --git a/apps/noclip/viewer/src/render/core/post-uniforms.ts b/apps/noclip/viewer/src/render/core/post-uniforms.ts
+index ec343113..82040f7c 100644
+--- a/apps/noclip/viewer/src/render/core/post-uniforms.ts
++++ b/apps/noclip/viewer/src/render/core/post-uniforms.ts
+@@ -20,7 +20,7 @@ export const bloomContributes = (on: boolean, bloom: Environment['post']['bloom'
+ /**
+  * writes the lanes that change only with the environment: the sun, atmosphere, fogs, bloom, AO shape,
+  * vignette, cloud layer and grading. the frame's lanes ({@link writeFrameUniforms}) are left as they are,
+- * which include `cloud.w` and `cloud_shape.w`
++ * which include `skySun.w`, `cloud.w` and `cloud_shape.w`
+  *
+  * @param out the `Post` uniforms, {@link POST_BYTES} long
+  * @param environment the shown environment
+@@ -30,7 +30,7 @@ export const writeEnvironmentUniforms = (out: Float32Array, environment: Environ
+ 	const S = PostSlot;
+ 	set(S.sun, [...environment.sunDirection, 1]);
+ 	set(S.sunIlluminance, [...environment.sunIlluminance, 0]);
+-	set(S.skySun, [...environment.skySunDirection, 0]);
++	set(S.skySun, environment.skySunDirection);
+ 	set(S.skyIlluminance, [...environment.skyIlluminance, 0]);
+ 	const a = environment.atmosphere;
+ 	set(S.planet, [a.bottomRadius, a.topRadius, a.mieAnisotropy, a.multiScattering]);
+@@ -140,6 +140,11 @@ export const writeFrameUniforms = (out: Float32Array, input: FrameUniformsInput)
+ 	set(S.right, [...right, camera.pixelFactor(height)]);
+ 	set(S.up, [...up, time]);
+ 	set(S.eye, [...camera.position, input.frame % 1024]);
++	// Round to the same two f32 operations as the atmosphere shader. Both
++	// the sky lookup and its cache key now use the exact same planet radius.
++	const km = Math.fround(0.001);
++	const altitude = Math.max(Math.fround(out[S.eye * 4 + 1] * km), km);
++	out[S.skySun * 4 + 3] = out[S.planet * 4] + altitude;
+ 	set(S.viewport, [width, height, 1 / width, 1 / height]);
+ 	set(S.jitter, [...input.jitter, settings.sharpen, 0]);
+ 	const { bloom, ao, vignette } = environment.post;
+diff --git a/apps/noclip/viewer/src/render/frame/scene-composer.ts b/apps/noclip/viewer/src/render/frame/scene-composer.ts
+index 50752249..8e220d95 100644
+--- a/apps/noclip/viewer/src/render/frame/scene-composer.ts
++++ b/apps/noclip/viewer/src/render/frame/scene-composer.ts
+@@ -63,6 +63,7 @@ export class SceneComposer {
+ 	readonly fogInputs: { uniforms: GPUBuffer; froxels: GPUTextureView; sampler: GPUSampler };
+ 	#device: GPUDevice;
+ 	#data = new Float32Array(POST_BYTES / 4);
++	readonly #skySun = this.#data.subarray(PostSlot.skySun * 4, (PostSlot.skySun + 1) * 4);
+ 	#prevAtmo = new Float32Array(ATMO_END - ATMO_START);
+ 	#luts: AtmosphereLuts;
+ 	#ao: AmbientOcclusion;
+@@ -350,7 +351,7 @@ export class SceneComposer {
+ 			this.#lightHeight = Math.ceil(input.height / 2);
+ 		}
+ 		this.#device.queue.writeBuffer(this.uniforms, 0, this.#data);
+-		this.#luts.encode(encoder, settings.sky);
++		this.#luts.encode(encoder, settings.sky ? this.#skySun : null);
+ 		if (settings.ao && environment.post.ao !== null) {
+ 			this.#ao.encode(encoder);
+ 		}
+diff --git a/apps/noclip/viewer/src/render/sky/atmosphere-luts.ts b/apps/noclip/viewer/src/render/sky/atmosphere-luts.ts
+index f64f3d0f..cfc668c5 100644
+--- a/apps/noclip/viewer/src/render/sky/atmosphere-luts.ts
++++ b/apps/noclip/viewer/src/render/sky/atmosphere-luts.ts
+@@ -15,12 +15,13 @@ import {
+ 
+ /** owns the atmosphere's lookup tables (atmosphere-shader.ts) and the passes that build them */
+ export class AtmosphereLuts {
+-	/** the sky-view LUT, which sky shaders sample; rebuilt each frame the sky shows */
++	/** the sky-view LUT, which sky shaders sample */
+ 	readonly skyView: GPUTextureView;
+ 	#textures: GPUTexture[];
+ 	#passes: Record<'transmittance' | 'multiScattering' | 'skyView', TgpuFullscreenPass>;
+ 	/** whether the transmittance and multiple-scattering LUTs hold the current environment */
+ 	#ready = false;
++	readonly #view = new Float32Array(4).fill(NaN);
+ 
+ 	/**
+ 	 * @param root the TypeGPU root
+@@ -94,24 +95,30 @@ export class AtmosphereLuts {
+ 	/** rebuilds the LUTs on the next {@link encode}, after the atmosphere changed */
+ 	invalidate(): void {
+ 		this.#ready = false;
++		this.#view[0] = NaN;
+ 	}
+ 
+ 	/**
+ 	 * encodes the LUTs that are out of date: the transmittance and multiple scattering once per atmosphere, the
+-	 * sky view each frame the sky shows (it follows the camera's height and the sun)
++	 * sky view when the atmosphere, camera radius or sky sun changes
+ 	 *
+ 	 * @param encoder this frame's encoder, after the post uniforms are written
+-	 * @param sky whether the sky shows
++	 * @param sky the four skySun uniform components, or null when the sky is hidden
+ 	 */
+-	encode(encoder: GPUCommandEncoder, sky: boolean): void {
++	encode(encoder: GPUCommandEncoder, sky: Float32Array | null): void {
+ 		if (!this.#ready) {
+ 			const t = encodeTgpuFullscreen(encoder, this.#passes.transmittance);
+ 			const m = encodeTgpuFullscreen(encoder, this.#passes.multiScattering);
+ 			this.#ready = t && m;
+ 		}
+-		// the atmosphere fog is analytic; only the sky reads the LUTs
+-		if (sky) {
+-			encodeTgpuFullscreen(encoder, this.#passes.skyView);
++		if (!sky || !this.#ready) return;
++		// View rotation, lateral movement, exposure and cloud animation only
++		// affect consumers of the LUT. Do not cache a pending pipeline.
++		for (let i = 0; i < 4; i++) {
++			if (this.#view[i] !== sky[i]) {
++				if (encodeTgpuFullscreen(encoder, this.#passes.skyView)) this.#view.set(sky);
++				break;
++			}
+ 		}
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/render/sky/atmosphere-shader.ts b/apps/noclip/viewer/src/render/sky/atmosphere-shader.ts
+index f5cf6c85..73bb85e5 100644
+--- a/apps/noclip/viewer/src/render/sky/atmosphere-shader.ts
++++ b/apps/noclip/viewer/src/render/sky/atmosphere-shader.ts
+@@ -58,8 +58,7 @@ const cameraPlanetPosition = tgpu.fn(
+ 	d.vec3f,
+ )(() => {
+ 	'use gpu';
+-	const height = std.max(postUniformLayout.$.post.eye.y * 0.001, 0.001);
+-	return d.vec3f(0, bottomRadius() + height, 0);
++	return d.vec3f(0, postUniformLayout.$.post.skySun.w, 0);
+ });
+ 
+ /** distance along the ray to the sphere around the planet's centre, or -1 if it misses */
