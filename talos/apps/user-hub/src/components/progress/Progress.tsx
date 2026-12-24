@@ -10,6 +10,7 @@ import {
 import { isUnauthorized } from '../../api/client';
 import { useAuthStore } from '@main/store/auth';
 import { formatAbsoluteTime } from '@main/lib/format/time';
+import { usePresence } from '@main/lib/dom/usePresence';
 import { HttpRequestError } from '@main/services/http/request';
 import { PillButton } from '@main/component/button/button';
 import PopoverTooltip from '@main/component/popover/popover';
@@ -93,6 +94,16 @@ export default function Progress({ uid, onUnauthorized }: Props) {
     const [page, setPage] = useState<HistoryPage>();
     const [selected, select] = useState<number[]>([]);
     const [review, setReview] = useState<Review>();
+    const [reviewOpen, setReviewOpen] = useState(false);
+    const { visible } = usePresence({
+        open: reviewOpen,
+        exitDuration: 150,
+        onAfterClose: () => setReview(undefined),
+    });
+    const showReview = (next: Review) => {
+        setReview(next);
+        setReviewOpen(true);
+    };
     const [comparison, setComparison] = useState<Review>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -109,6 +120,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
         setBusy(true);
         setError('');
         setReview(undefined);
+        setReviewOpen(false);
         setComparison(undefined);
         select([]);
         setPage(undefined);
@@ -193,7 +205,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                 return;
             }
             const preview = await compare(latest, target, true, signal);
-            if (!signal.aborted) setReview(preview);
+            if (!signal.aborted) showReview(preview);
         } catch (cause) {
             if (signal.aborted) return;
             if (isUnauthorized(cause)) auth.current();
@@ -301,78 +313,94 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                 </div>
             )}
             {page && !latest && <p>{t('empty')}</p>}
-            {latest &&
-                page &&
-                (review ? (
-                    <>
-                        <div className={styles.toolbar}>
-                            <div className={styles.reviewTitle}>
-                                <h2>
-                                    {t(review.restore ? 'preview' : 'compare')}
-                                </h2>
-                                <div className={styles.range} dir='ltr'>
-                                    {number(review.from.version)}
-                                    <span className={styles.arrow}>»</span>
-                                    {number(review.to.version)}
+            {latest && page && (
+                <div className={styles.stack}>
+                    {review && (
+                        <div
+                            className={styles.detail}
+                            data-visible={visible}
+                            inert={!reviewOpen}
+                            aria-hidden={!reviewOpen}
+                        >
+                            <div className={styles.toolbar}>
+                                <div className={styles.reviewTitle}>
+                                    <h2>
+                                        {t(
+                                            review.restore
+                                                ? 'preview'
+                                                : 'compare',
+                                        )}
+                                    </h2>
+                                    <div className={styles.range} dir='ltr'>
+                                        {number(review.from.version)}
+                                        <span className={styles.arrow}>»</span>
+                                        {number(review.to.version)}
+                                    </div>
                                 </div>
-                            </div>
-                            <PillButton
-                                showCloseIcon={false}
-                                disabled={busy}
-                                onClick={() => setReview(undefined)}
-                            >
-                                {t('back')}
-                            </PillButton>
-                            {review.restore && !review.clears && (
                                 <PillButton
                                     showCloseIcon={false}
-                                    schema='dark'
-                                    className={styles.danger}
-                                    disabled={
-                                        busy ||
-                                        !!error ||
-                                        !review.changes.length
-                                    }
-                                    onClick={() => void run('restore')}
+                                    disabled={busy}
+                                    onClick={() => setReviewOpen(false)}
                                 >
-                                    {t('confirm')}
+                                    {t('back')}
                                 </PillButton>
-                            )}
-                        </div>
-                        <div className={styles.summary}>
-                            <span>{t('total')}</span>
-                            <bdi dir='ltr'>
-                                {review.from.total.toLocaleString(locale)}{' '}
-                                <span className={styles.arrow}>»</span>{' '}
-                                {review.to.total.toLocaleString(locale)}
-                            </bdi>
-                            <Delta
-                                added={review.added}
-                                removed={review.changes.length - review.added}
-                            />
-                            {review.restore && review.clears && (
-                                <span className={styles.note}>
-                                    {t('readOnly')}
-                                </span>
-                            )}
-                        </div>
-                        {review.changes.length ? (
-                            <WindowList
-                                key='changes'
-                                items={review.changes}
-                                render={(change) => (
-                                    <PointChange change={change} />
+                                {review.restore && !review.clears && (
+                                    <PillButton
+                                        showCloseIcon={false}
+                                        schema='dark'
+                                        className={styles.danger}
+                                        disabled={
+                                            busy ||
+                                            !!error ||
+                                            !review.changes.length
+                                        }
+                                        onClick={() => void run('restore')}
+                                    >
+                                        {t('confirm')}
+                                    </PillButton>
                                 )}
-                                id={(change) => change.id}
-                                height={56}
-                                label={t('delta')}
-                            />
-                        ) : (
-                            <p>{t('same')}</p>
-                        )}
-                    </>
-                ) : (
-                    <>
+                            </div>
+                            <div className={styles.summary}>
+                                <span>{t('total')}</span>
+                                <bdi dir='ltr'>
+                                    {review.from.total.toLocaleString(locale)}{' '}
+                                    <span className={styles.arrow}>»</span>{' '}
+                                    {review.to.total.toLocaleString(locale)}
+                                </bdi>
+                                <Delta
+                                    added={review.added}
+                                    removed={
+                                        review.changes.length - review.added
+                                    }
+                                />
+                                {review.restore && review.clears && (
+                                    <span className={styles.note}>
+                                        {t('readOnly')}
+                                    </span>
+                                )}
+                            </div>
+                            {review.changes.length ? (
+                                <WindowList
+                                    key='changes'
+                                    items={review.changes}
+                                    render={(change) => (
+                                        <PointChange change={change} />
+                                    )}
+                                    id={(change) => change.id}
+                                    height={56}
+                                    label={t('delta')}
+                                />
+                            ) : (
+                                <p>{t('same')}</p>
+                            )}
+                        </div>
+                    )}
+                    <div
+                        className={styles.history}
+                        data-visible={!reviewOpen}
+                        inert={reviewOpen}
+                        aria-hidden={reviewOpen}
+                    >
                         <div className={styles.toolbar}>
                             <div className={styles.reviewTitle}>
                                 <h2>{t('title')}</h2>
@@ -399,7 +427,9 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                                 showCloseIcon={false}
                                 schema='dark'
                                 disabled={busy || !newer || !comparison}
-                                onClick={() => setReview(comparison)}
+                                onClick={() =>
+                                    comparison && showReview(comparison)
+                                }
                             >
                                 {t('compare')}
                             </PillButton>
@@ -419,8 +449,9 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                             height={80}
                             label={t('title')}
                         />
-                    </>
-                ))}
+                    </div>
+                </div>
+            )}
         </section>
     );
 }

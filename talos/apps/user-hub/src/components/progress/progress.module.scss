@@ -51,11 +51,52 @@
         }
     }
 }
+.stack {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    min-height: 0;
+    flex: 1;
+}
+.history,
+.detail {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    opacity: 0;
+    transform: translateY(var(--offset));
+    transition:
+        opacity 130ms ease-in,
+        transform 150ms ease-in;
+    &[data-visible='true'] {
+        opacity: 1;
+        transform: none;
+        transition:
+            opacity 180ms ease-out 45ms,
+            transform 200ms ease-out 45ms;
+    }
+}
+.history {
+    --offset: -5px;
+}
+.detail {
+    --offset: 5px;
+}
 .toolbar {
     display: flex;
     align-items: center;
     gap: 0.7rem;
     margin: 0 4px 0.8rem;
+    > button {
+        transition:
+            opacity 180ms ease,
+            filter 300ms,
+            outline 300ms,
+            box-shadow 300ms,
+            background 300ms,
+            color 300ms;
+    }
     > div {
         flex: 1;
     }
@@ -350,22 +391,26 @@
             position: absolute;
             bottom: 0;
             left: 0;
-            width: 100%;
-            height: 1.5px;
+            width: 0;
+            height: 2px;
             background-color: currentcolor;
-            transform: scaleX(0);
-            transition: transform 0.3s ease;
-            transform-origin: right center;
+            transition: width 0.3s ease;
         }
         &:is(:hover, :focus-visible)::after {
-            transform-origin: left center;
-            transform: scaleX(1);
+            width: 100%;
         }
         @media (prefers-reduced-motion: reduce) {
             &::after {
                 transition: none;
             }
         }
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .stack .history,
+    .stack .detail,
+    .toolbar > button {
+        transition: none;
     }
 }
 @container (width < 660px) {
