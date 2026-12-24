@@ -84,6 +84,17 @@ it('shows a read-only preview when no markers remain on the current map', async 
     expect(screen.queryByRole('button', { name: 'confirm' })).toBeNull();
     expect(api.restoreSnapshot).not.toHaveBeenCalled();
 });
+it('allows comparison to recover without a banner or stuck spinner', async () => {
+    await start();
+    api.snapshotIds.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByText('49'));
+    fireEvent.click(screen.getByText('50'));
+    await waitFor(() => expect(screen.queryByText('…')).toBeNull());
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'compare' }));
+    expect(await screen.findByText('+50')).toBeTruthy();
+    expect(api.restoreSnapshot).not.toHaveBeenCalled();
+});
 it('prevents a stale confirmation being retried', async () => {
     await start();
     api.restoreSnapshot.mockRejectedValue(new HttpRequestError('changed', 409));
@@ -92,13 +103,13 @@ it('prevents a stale confirmation being retried', async () => {
     const confirm = await screen.findByRole('button', { name: 'confirm' });
     expect(api.restoreSnapshot).not.toHaveBeenCalled();
     fireEvent.click(confirm);
-    await waitFor(() =>
-        expect(screen.getByRole('alert').textContent).toContain('stale'),
-    );
+    await waitFor(() => expect(api.getHistory).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(api.restoreSnapshot).toHaveBeenCalledWith(
         page,
         49,
         expect.any(AbortSignal),
     );
-    expect(confirm.hasAttribute('disabled')).toBe(true);
+    expect(confirm.isConnected).toBe(false);
+    expect(api.restoreSnapshot).toHaveBeenCalledTimes(1);
 });

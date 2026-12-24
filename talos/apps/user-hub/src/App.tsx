@@ -199,7 +199,7 @@ export default function App() {
                     </aside>
                     <main className='hubContent' aria-busy={busy}>
                         {error && (
-                            <div className='hubError' role='alert'>
+                            <div className='hubSrOnly' role='alert'>
                                 {error}
                             </div>
                         )}

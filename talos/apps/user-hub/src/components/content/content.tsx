@@ -65,10 +65,10 @@ export default function Content({ revision, counts, onUnauthorized, authRevision
                 <Feed listRef={listRef} resetKey={kind}>
                     <div className={styles.items}>
                         {error && (
-                            <div className={styles.error} role='alert'>
-                                <p>
+                            <>
+                                <span className='hubSrOnly' role='alert'>
                                     {t('userHub.contributionsError')} {error}
-                                </p>
+                                </span>
                                 <div className={styles.more}>
                                     <EntryButton
                                         onClick={retry}
@@ -76,7 +76,7 @@ export default function Content({ revision, counts, onUnauthorized, authRevision
                                         label={t('userHub.retry')}
                                     />
                                 </div>
-                            </div>
+                            </>
                         )}
                         {items !== null && <List items={items} kind={kind} />}
                         {loading && items === null && (

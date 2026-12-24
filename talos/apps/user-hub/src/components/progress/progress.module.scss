@@ -1,4 +1,3 @@
-@use 'sass:color';
 @use '@main/component/feed/feed' as feed;
 @use '@main/styles/palette' as *;
 
@@ -8,7 +7,6 @@
     --hist-remove: #{$primary-accent-7};
     --hist-bg: #{$white-1};
     --hist-hover: #{$white-2};
-    --hist-selected: #{color.mix($white-1, $primary-accent-4, 82%)};
     --hist-bar: #{$dim-1};
     --hist-label: #{$white-1};
     --hist-active-bar: #{$primary-accent-4};
@@ -21,7 +19,6 @@
     --hist-remove: #ff9087;
     --hist-bg: #{$black-1};
     --hist-hover: #{$grey-1};
-    --hist-selected: #{color.mix($black-1, $primary-accent-4, 80%)};
     --hist-bar: #{$light-1};
     --hist-label: #{$black-1};
     --hist-active-bar: #{$primary-accent-5};
@@ -345,12 +342,6 @@
 }
 .minus {
     color: var(--hist-remove);
-}
-.notice {
-    background: var(--hist-selected);
-    padding: 12px 16px;
-    margin: 0 4px 8px;
-    font-size: 0.88rem;
 }
 .change {
     display: flex;

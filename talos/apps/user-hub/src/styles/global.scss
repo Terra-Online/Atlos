@@ -11,8 +11,6 @@
     --hub-ink: #{$grey-1};
     --hub-muted: #{$grey-2};
     --hub-accent: #{$primary-accent-6};
-    --hub-danger: #{$primary-accent-7};
-    --hub-danger-soft: #{rgba($primary-accent-7, 0.08)};
     --map-bg: var(--hub-background);
     color-scheme: light;
 }
@@ -23,8 +21,6 @@
     --hub-ink: #{$light-1};
     --hub-muted: #{$mid};
     --hub-accent: #{$primary-accent-4};
-    --hub-danger: #{$primary-accent-5};
-    --hub-danger-soft: #{rgba($primary-accent-5, 0.1)};
     color-scheme: dark;
 }
 
@@ -170,17 +166,13 @@ a:focus-visible {
         min-height: 0;
     }
 
-    .hubError {
-        flex: 0 0 auto;
-        margin-bottom: 20px;
-        padding: 16px 20px;
-        color: var(--hub-danger);
-        border-radius: 3px;
-        background-color: var(--hub-danger-soft);
-        overflow-wrap: anywhere;
-        transition:
-            color 0.35s $adagio-curve,
-            background-color 0.35s $adagio-curve;
+    .hubSrOnly {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 
     .hubLoading {

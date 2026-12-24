@@ -57,10 +57,8 @@ async function compare(
     };
 }
 
-const errorKey = (cause: unknown) =>
-    cause instanceof HttpRequestError && [404, 409].includes(cause.status)
-        ? 'stale'
-        : 'loadError';
+const isStale = (cause: unknown) =>
+    cause instanceof HttpRequestError && [404, 409].includes(cause.status);
 
 const number = (version: number) => (
     <bdi className={styles.number} dir='ltr'>
@@ -106,8 +104,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
     };
     const [comparison, setComparison] = useState<Review>();
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState('');
-    const [restored, setRestored] = useState<number>();
+    const [failed, setFailed] = useState(false);
     const [refresh, reload] = useState(0);
     const request = useRef<AbortController | null>(null);
     const auth = useRef(onUnauthorized);
@@ -118,7 +115,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
         const controller = new AbortController();
         request.current = controller;
         setBusy(true);
-        setError('');
+        setFailed(false);
         setReview(undefined);
         setReviewOpen(false);
         setComparison(undefined);
@@ -131,7 +128,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
             .catch((cause: unknown) => {
                 if (controller.signal.aborted) return;
                 if (isUnauthorized(cause)) auth.current();
-                else setError('loadError');
+                else setFailed(true);
             })
             .finally(() => {
                 if (!controller.signal.aborted) setBusy(false);
@@ -157,21 +154,21 @@ export default function Progress({ uid, onUnauthorized }: Props) {
             .catch((cause: unknown) => {
                 if (controller.signal.aborted) return;
                 if (isUnauthorized(cause)) auth.current();
-                else setError(errorKey(cause));
+                else if (isStale(cause)) reload((i) => i + 1);
+                else setFailed(true);
             });
         return () => controller.abort();
     }, [target, newer]);
     const toggle = (v: number) => {
         setComparison(undefined);
-        setError('');
-        setRestored(undefined);
+        setFailed(false);
         select((previous) =>
             previous.includes(v)
                 ? previous.filter((id) => id !== v)
                 : [...previous.slice(-1), v],
         );
     };
-    const run = async (operation: 'preview' | 'restore') => {
+    const run = async (operation: 'compare' | 'preview' | 'restore') => {
         if (
             !latest ||
             !page ||
@@ -183,7 +180,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
         const controller = new AbortController();
         request.current = controller;
         const { signal } = controller;
-        setError('');
+        setFailed(false);
         setBusy(true);
         try {
             if (operation === 'restore') {
@@ -200,8 +197,15 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                     channel.postMessage(uid);
                     channel.close();
                 }
-                setRestored(review.to.version);
                 reload((i) => i + 1);
+                return;
+            }
+            if (operation === 'compare' && newer) {
+                const result = await compare(target, newer, false, signal);
+                if (!signal.aborted) {
+                    setComparison(result);
+                    showReview(result);
+                }
                 return;
             }
             const preview = await compare(latest, target, true, signal);
@@ -209,7 +213,9 @@ export default function Progress({ uid, onUnauthorized }: Props) {
         } catch (cause) {
             if (signal.aborted) return;
             if (isUnauthorized(cause)) auth.current();
-            else setError(errorKey(cause));
+            else if (operation === 'restore' || isStale(cause))
+                reload((i) => i + 1);
+            else setFailed(true);
         } finally {
             if (!signal.aborted) setBusy(false);
         }
@@ -279,7 +285,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                 {newer && item !== newer ? (
                     <span />
                 ) : newer && !comparison ? (
-                    <span>…</span>
+                    <span>{failed ? '—' : '…'}</span>
                 ) : (
                     <Delta added={added} removed={removed} />
                 )}
@@ -293,24 +299,16 @@ export default function Progress({ uid, onUnauthorized }: Props) {
             aria-label={t('title')}
             aria-busy={busy}
         >
-            {error && (
-                <div className='hubError' role='alert'>
-                    {t(error)}{' '}
-                    <PillButton
-                        showCloseIcon={false}
-                        onClick={() => reload((i) => i + 1)}
-                    >
-                        {translate('userHub.refresh')}
-                    </PillButton>
-                </div>
+            {failed && !page && (
+                <PillButton
+                    showCloseIcon={false}
+                    onClick={() => reload((i) => i + 1)}
+                >
+                    {translate('userHub.retry')}
+                </PillButton>
             )}
             {busy && !page && (
                 <p role='status'>{translate('common.loading')}</p>
-            )}
-            {restored !== undefined && (
-                <div role='status' className={styles.notice}>
-                    {t('done').replace('{version}', String(restored))}
-                </div>
             )}
             {page && !latest && <p>{t('empty')}</p>}
             {latest && page && (
@@ -350,9 +348,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                                         schema='dark'
                                         className={styles.danger}
                                         disabled={
-                                            busy ||
-                                            !!error ||
-                                            !review.changes.length
+                                            busy || !review.changes.length
                                         }
                                         onClick={() => void run('restore')}
                                     >
@@ -426,9 +422,13 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                             <PillButton
                                 showCloseIcon={false}
                                 schema='dark'
-                                disabled={busy || !newer || !comparison}
+                                disabled={
+                                    busy || !newer || (!comparison && !failed)
+                                }
                                 onClick={() =>
-                                    comparison && showReview(comparison)
+                                    comparison
+                                        ? showReview(comparison)
+                                        : void run('compare')
                                 }
                             >
                                 {t('compare')}
