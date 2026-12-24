@@ -233,7 +233,7 @@ const ProgressSyncHost = () => {
             knownPointIdsRef.current,
         );
         suppressLocalChangeRef.current = true;
-        replacePointProgressFromExternal(nextLocalPointIds);
+        replacePointProgressFromExternal(nextLocalPointIds, undefined, 'cloud');
         queueMicrotask(() => {
             suppressLocalChangeRef.current = false;
         });
@@ -295,10 +295,8 @@ const ProgressSyncHost = () => {
             if (pendingMutation && pendingMutation.uid === uid) {
                 // An older client may have queued a reset before it went offline.
                 // Read back the actual cloud state instead of replaying that deletion.
-                const unconfirmedReset = !pendingMutation.pointIds.length
-                    && pendingMutation.payload.clearPointIds?.length
-                    && pendingMutation.payload.confirmClearAll !== true;
-                if (!unconfirmedReset && pendingMutation.payload.markerIndexHash === manifest.markerIndexHash) {
+                const reset = !pendingMutation.pointIds.length && pendingMutation.payload.clearPointIds?.length;
+                if (!reset && pendingMutation.payload.markerIndexHash === manifest.markerIndexHash) {
                     const pendingResponse = await withManifestRetry(
                         manifest,
                         () => syncCloudProgress(pendingMutation.payload),
@@ -326,9 +324,7 @@ const ProgressSyncHost = () => {
                 }
             }
 
-            const confirmedReset = reason === 'conflict' && activePoints.length === 0
-                && Boolean(options.forceBase?.pointIds.length);
-            if (!base || (!confirmedReset && !activePoints.length && base.pointIds.length)) {
+            if (!base || (!activePoints.length && base.pointIds.length)) {
                 const { progress: remoteProgress } = await withManifestRetry(
                     manifest,
                     () => fetchCloudProgress(manifest.markerIndexHash),
@@ -372,10 +368,11 @@ const ProgressSyncHost = () => {
             }
 
             const syncPayload: ProgressSyncRequestPayload = {
+                source: reason === 'conflict' ? 'overwrite' : localState.importedPoints ? 'import'
+                    : options.keepalive ? 'exit' : reason === 'manual' ? 'manual' : 'auto',
                 baseRevision: base.revision,
                 setPointIds,
                 clearPointIds: patch.clearPointIds,
-                ...(confirmedReset && { confirmClearAll: true }),
                 clientMutationId: buildMutationId(),
                 markerIndexHash: manifest.markerIndexHash,
                 updatedAt: options.updatedAt ?? localState.updatedAt,
@@ -621,6 +618,12 @@ const ProgressSyncHost = () => {
     useEffect(() => {
         if (!sessionUser?.uid) return;
         void checkRemoteAndReconcile();
+        if (typeof BroadcastChannel === 'undefined') return;
+        const channel = new BroadcastChannel('atlos-map-restore');
+        channel.onmessage = ({ data }) => {
+            if (data === sessionUser.uid) void checkRemoteAndReconcile();
+        };
+        return () => channel.close();
     }, [checkRemoteAndReconcile, sessionUser?.uid, sessionVersion]);
 
     useEffect(() => {
@@ -684,6 +687,7 @@ const ProgressSyncHost = () => {
                 ? activeConflict.remotePointIds
                 : [...new Set([...activeConflict.localPointIds, ...activeConflict.remotePointIds])];
 
+        if (!pointIds.length && (activeConflict.localPointIds.length || activeConflict.remotePointIds.length)) return;
         if (choice === 'b') {
             applyRemotePoints(remoteBase);
             setConflict(null);
@@ -694,7 +698,7 @@ const ProgressSyncHost = () => {
         baselineRef.current = remoteBase;
         suppressLocalChangeRef.current = true;
         const resolvedPointIds = normalizePointIds([...pointIds, ...localUnknownPointIds]);
-        replacePointProgressFromExternal(resolvedPointIds);
+        replacePointProgressFromExternal(resolvedPointIds, undefined, 'cloud');
         const updatedAt = useUserRecordStore.getState().updatedAt;
         queueMicrotask(() => {
             suppressLocalChangeRef.current = false;
@@ -710,7 +714,7 @@ const ProgressSyncHost = () => {
     return renderedConflict ? (
         <SyncConflictModal
             open={conflictOpen}
-            confirmEmptyChoice
+            protectEmptySide
             sourceA={{
                 side: 'local',
                 updatedAt: renderedConflict.localUpdatedAt,

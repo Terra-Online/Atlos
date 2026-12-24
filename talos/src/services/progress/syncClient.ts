@@ -31,12 +31,12 @@ export type ArchiveProgressSyncRequestPayload = {
 };
 
 export type ProgressSyncRequestPayload = {
+    source?: 'auto' | 'manual' | 'exit' | 'overwrite' | 'import';
     baseRevision: string;
     clientMutationId: string;
     markerIndexHash: string;
     setPointIds: string[];
     clearPointIds: string[];
-    confirmClearAll?: boolean;
     updatedAt: number;
 };
 

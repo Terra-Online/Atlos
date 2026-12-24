@@ -10,6 +10,7 @@ import IDCard from './components/idcard/idcard';
 import Nav from './components/nav/nav';
 import Profile from './components/profile/profile';
 import Content from './components/content/content';
+import Progress from './components/progress/Progress';
 import { tabFromPath, pathForTab, type Tab } from './routing';
 import { translateUI, useTranslateUI } from '@hub/locale';
 import { useTranslateUI as useTranslateMainUI } from '@main/locale';
@@ -219,6 +220,15 @@ export default function App() {
                                     revision={revision}
                                     counts={overview.contributions}
                                     authRevision={contentAuthRevision}
+                                    onUnauthorized={() => {
+                                        attemptedSession.current = null;
+                                        setContentAuthRequired(true);
+                                        beginContentAuth();
+                                    }}
+                                />
+                            ) : active === 'progress' ? (
+                                <Progress key={`${overview.user.uid}-${revision}-${contentAuthRevision}`}
+                                    uid={overview.user.uid}
                                     onUnauthorized={() => {
                                         attemptedSession.current = null;
                                         setContentAuthRequired(true);

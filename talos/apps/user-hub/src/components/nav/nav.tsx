@@ -12,7 +12,7 @@ export default function Nav({ active }: { active: Tab }) {
                 const hint =
                     tab === 'contributions'
                         ? t('userHub.contentHint')
-                        : t('userHub.profileHint');
+                        : t(`userHub.${tab}Hint`);
                 return (
                     <a
                         key={tab}

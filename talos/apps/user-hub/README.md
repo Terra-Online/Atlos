@@ -5,6 +5,8 @@ language preference, fonts, and theme. Signed-out users sign in through the
 shared login dialog in place. The profile dialog links to this app.
 
 `/me/` opens the content center for images, comments, and review status.
+`/me/progress` compares the last 50 map snapshots and previews a restore
+before submitting it as a new cloud version.
 `/me/profile` edits the avatar and nickname. Previous account and service
 URLs redirect to the content center.
 

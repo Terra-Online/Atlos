@@ -66,7 +66,7 @@ const pushHistoryEntry = (entry: HistoryEntry): void => {
     }));
 };
 
-const replaceActivePoints = (ids: Iterable<string>, archiveIds?: string[]): boolean => {
+const replaceActivePoints = (ids: Iterable<string>, archiveIds?: string[], imported = false): boolean => {
     const { activePoints, activeArchives } = useUserRecordStore.getState();
     const nextPoints = normalizePointIds(ids);
     const pointsChanged = activePoints.length !== nextPoints.length
@@ -78,6 +78,7 @@ const replaceActivePoints = (ids: Iterable<string>, archiveIds?: string[]): bool
 
     useUserRecordStore.setState({
         activePoints: pointsChanged ? nextPoints : activePoints,
+        ...(pointsChanged && { importedPoints: imported }),
         activeArchives: archivesChanged ? mergedArchives : activeArchives,
         updatedAt: Date.now(),
     });
@@ -220,8 +221,8 @@ export const commitMarkerFilter = (label: string, delta: MarkerFilterDelta): boo
     return true;
 };
 
-export const replacePointProgressFromExternal = (ids: Iterable<string>, archiveIds?: string[]): void => {
-    const changed = replaceActivePoints(ids, archiveIds);
+export const replacePointProgressFromExternal = (ids: Iterable<string>, archiveIds?: string[], source: 'import' | 'cloud' = 'import'): void => {
+    const changed = replaceActivePoints(ids, archiveIds, source === 'import');
     useHistoryStore.getState().clear();
     if (changed && archiveIds !== undefined && useUiPrefsStore.getState().prefsMarkerProgressEnabled) {
         publishProgressChange();

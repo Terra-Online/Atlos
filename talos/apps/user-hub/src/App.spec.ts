@@ -191,7 +191,7 @@ it('redirects the excluded account page to content and reports refresh failures'
     }
 });
 
-it('opens contributions by default and keeps the two navigation destinations distinct', async () => {
+it('opens contributions by default and exposes the progress and profile destinations', async () => {
     window.history.replaceState(null, '', '/me/');
     const node = document.createElement('div');
     document.body.append(node);
@@ -202,7 +202,8 @@ it('opens contributions by default and keeps the two navigation destinations dis
         expect(api.getContributions).toHaveBeenCalledOnce();
         expect(node.textContent).toContain('userHub.emptyContributions');
         const links = node.querySelectorAll<HTMLAnchorElement>('nav a');
-        expect(links).toHaveLength(2);
+        expect(links).toHaveLength(3);
+        expect(node.querySelector('nav a[href="/me/progress"]')).toBeTruthy();
         expect(node.querySelectorAll('[role="tab"]')).toHaveLength(2);
         expect(api.getContributions.mock.calls[0][0]).toBe('image');
         expect(node.querySelector('nav a[href="/me/account"]')).toBeNull();

@@ -39,7 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useAuthStore.getState().clearSessionUser(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-it.each(['remote', 'local', 'pending'])('protects an empty local store with a matching baseline (%s)', async (choice) => {
+it.each(['remote', 'pending'])('protects an empty local store with a matching baseline (%s)', async (choice) => {
     useProgressSyncStore.getState().setBaseline(remote, 'new-account');
     useUserRecordStore.setState({ activePoints: [] });
     const key = 'talos-progress-pending-mutation:new-account';
@@ -61,23 +61,15 @@ it.each(['remote', 'local', 'pending'])('protects an empty local store with a ma
         await Promise.resolve();
     });
     expect(api.sync).not.toHaveBeenCalled();
-    if (choice === 'local') {
-        fireEvent.click(screen.getByRole('button', { name: t('sync.conflict.keepA').replace('{label}', t('sync.conflict.local')) }));
-        expect(api.sync).not.toHaveBeenCalled();
-        fireEvent.click(screen.getByRole('button', { name: 'Clear Remote-OEM DB (1)' }));
-        await waitFor(() => expect(api.sync).toHaveBeenCalledOnce());
-        expect(api.sync.mock.calls[0][0]).toMatchObject({
-            baseRevision: remote.revision, clearPointIds: ['p2'], confirmClearAll: true,
-        });
-    } else {
-        fireEvent.click(screen.getByRole('button', { name: t('sync.conflict.keepB').replace('{label}', t('sync.conflict.remote')) }));
-        await act(async () => {
-            window.dispatchEvent(new Event('pagehide'));
-            await Promise.resolve();
-        });
-        expect(useUserRecordStore.getState().activePoints).toEqual(['p2']);
-        expect(api.sync).not.toHaveBeenCalled();
-    }
+    expect(screen.queryByRole('button', { name: t('sync.conflict.keepA').replace('{label}', t('sync.conflict.local')) })).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: t('sync.conflict.keepB').replace('{label}', t('sync.conflict.remote')) }));
+    await act(async () => {
+        window.dispatchEvent(new Event('pagehide'));
+        await Promise.resolve();
+    });
+    expect(useUserRecordStore.getState().activePoints).toEqual(['p2']);
+    expect(api.sync).not.toHaveBeenCalled();
 });
 
 it('keeps an intact local copy when another device has cleared the cloud', async () => {
@@ -87,8 +79,8 @@ it('keeps an intact local copy when another device has cleared the cloud', async
     await waitFor(() => expect(useProgressSyncStore.getState().status).not.toBe('checking'));
     expect(useUserRecordStore.getState().activePoints).toEqual(['p1', 'legacy']);
     expect(useProgressSyncStore.getState().conflict).toMatchObject({ localPointIds: ['p1'], remotePointIds: [] });
-    fireEvent.click(screen.getByRole('button', { name: t('sync.conflict.keepB').replace('{label}', t('sync.conflict.remote')) }));
-    expect(screen.getByRole('button', { name: 'Clear Local (1)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: t('sync.conflict.keepB').replace('{label}', t('sync.conflict.remote')) })).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(2);
     expect(useUserRecordStore.getState().activePoints).toEqual(['p1', 'legacy']);
     fireEvent.click(screen.getByRole('button', { name: t('sync.conflict.keepA').replace('{label}', t('sync.conflict.local')) }));
     await waitFor(() => expect(api.sync).toHaveBeenCalledOnce());

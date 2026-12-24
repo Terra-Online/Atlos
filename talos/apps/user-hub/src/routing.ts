@@ -1,11 +1,11 @@
-export const tabs = ['contributions', 'profile'] as const;
+export const tabs = ['contributions', 'progress', 'profile'] as const;
 export type Tab = (typeof tabs)[number];
 
 export const tabFromPath = (): Tab => {
     const segment = window.location.pathname
         .replace(/^\/me\/?/, '')
         .split('/')[0];
-    return segment === 'profile' ? 'profile' : 'contributions';
+    return segment === 'profile' || segment === 'progress' ? segment : 'contributions';
 };
 
 export const pathForTab = (tab: Tab): string =>

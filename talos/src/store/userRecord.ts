@@ -5,6 +5,7 @@ import { createConditionalStorage } from '@/platform/storage';
 import { canonicalPointId } from '@/data/marker/pointId';
 
 interface IUserRecordStore {
+    importedPoints?: boolean;
     activePoints: string[];
     activeArchives: string[];
     updatedAt: number;
@@ -29,7 +30,8 @@ const mergeProgress = (value: unknown, current: IUserRecordStore): IUserRecordSt
     const activeArchives = keepSnapshot(archives, current.activeArchives);
     const updatedAt = typeof persisted.updatedAt === 'number' && Number.isFinite(persisted.updatedAt) ? persisted.updatedAt : current.updatedAt;
     return activePoints === current.activePoints && activeArchives === current.activeArchives && updatedAt === current.updatedAt
-        ? current : { ...current, activePoints, activeArchives, updatedAt };
+        ? current : { ...current, activePoints, activeArchives, updatedAt,
+            ...(points && { importedPoints: persisted.importedPoints === true || undefined }) };
 };
 
 export const useUserRecordStore = create<IUserRecordStore>()(
@@ -46,6 +48,7 @@ export const useUserRecordStore = create<IUserRecordStore>()(
                 () => useUiPrefsStore.getState().prefsMarkerProgressEnabled,
             )),
             partialize: (state) => ({
+                ...(state.importedPoints && { importedPoints: true }),
                 activePoints: state.activePoints,
                 activeArchives: state.activeArchives,
                 updatedAt: state.updatedAt,

@@ -65,6 +65,9 @@
 
 @media (width <= 960px) {
     .nav {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        .item { padding-inline: 1rem 0.35rem; }
+        .label { font-size: 1rem; }
+        .description { display: none; }
     }
 }
