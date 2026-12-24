@@ -121,6 +121,7 @@ const ProgressSyncHost = () => {
     const syncNowRef = useRef<SyncNow>(async () => {});
     const suppressLocalChangeRef = useRef(false);
     const dirtyCountRef = useRef(0);
+    const keepEmptyLocal = useRef(false);
     const baselineRef = useRef<ProgressBase | null>(baselineUid === sessionUser?.uid ? baseline : null);
     const manifestRef = useRef<ProgressManifestPayload | null>(null);
     const knownPointIdsRef = useRef<Set<string>>(new Set());
@@ -167,6 +168,7 @@ const ProgressSyncHost = () => {
             dirtyCountRef.current = 0;
         }
         if (sessionUidRef.current !== uid) {
+            keepEmptyLocal.current = false;
             setConflict(null);
             setStatus('idle');
         }
@@ -268,6 +270,8 @@ const ProgressSyncHost = () => {
     ) => {
         const { uid, current } = captureScope();
         if (!uid || !current() || useProgressSyncStore.getState().conflict) return;
+        if (keepEmptyLocal.current && reason !== 'manual') return;
+        keepEmptyLocal.current = false;
         if (inFlightRef.current) {
             rerunRequestedRef.current = true;
             return;
@@ -469,7 +473,7 @@ const ProgressSyncHost = () => {
 
     const checkRemoteAndReconcile = useCallback(async () => {
         const { uid, current } = captureScope();
-        if (!uid || !current()) return;
+        if (!uid || !current() || keepEmptyLocal.current) return;
         if (inFlightRef.current) {
             rerunRequestedRef.current = true;
             return;
@@ -576,6 +580,7 @@ const ProgressSyncHost = () => {
         if (!sessionUidRef.current) return;
         if (suppressLocalChangeRef.current) return;
         if (changedPoints <= 0) return;
+        keepEmptyLocal.current = false;
         const currentBaseline = baselineRef.current;
         if (!inFlightRef.current && !pendingMutationRef.current && currentBaseline
             && !useProgressSyncStore.getState().conflict
@@ -687,7 +692,19 @@ const ProgressSyncHost = () => {
                 ? activeConflict.remotePointIds
                 : [...new Set([...activeConflict.localPointIds, ...activeConflict.remotePointIds])];
 
-        if (!pointIds.length && (activeConflict.localPointIds.length || activeConflict.remotePointIds.length)) return;
+        if (choice === 'a' && !localVisible.length && activeConflict.remotePointIds.length) {
+            // Keep this device empty without authorizing a cloud reset. The next
+            // edit or manual sync must compare against a fresh remote snapshot.
+            keepEmptyLocal.current = true;
+            baselineRef.current = null;
+            setBaseline(null);
+            clearTimers();
+            dirtyCountRef.current = 0;
+            setConflict(null);
+            setStatus('idle');
+            return;
+        }
+        if (choice === 'b' && !pointIds.length && localVisible.length) return;
         if (choice === 'b') {
             applyRemotePoints(remoteBase);
             setConflict(null);
@@ -709,7 +726,7 @@ const ProgressSyncHost = () => {
             pointIds: resolvedPointIds,
             updatedAt,
         });
-    }, [applyRemotePoints, openConflict, renderedConflict, setBaseline, setConflict, syncNow]);
+    }, [applyRemotePoints, clearTimers, openConflict, renderedConflict, setBaseline, setConflict, setStatus, syncNow]);
 
     return renderedConflict ? (
         <SyncConflictModal

@@ -161,7 +161,6 @@ const SyncConflictModal: React.FC<SyncConflictModalProps> = ({
     const bArchiveIds = sourceB.archiveIds ?? [];
     const aTotal = sourceA.pointIds.length + aArchiveIds.length;
     const bTotal = sourceB.pointIds.length + bArchiveIds.length;
-    const singleSource = protectEmptySide && (aTotal === 0) !== (bTotal === 0);
     const aHasMorePoints = aTotal > bTotal;
     const bHasMorePoints = bTotal > aTotal;
     const mergedCount = new Set([
@@ -229,31 +228,21 @@ const SyncConflictModal: React.FC<SyncConflictModalProps> = ({
                 />}
 
                 <div className={styles.actions}>
-                    {singleSource ? (
-                        <div className={styles.actionWide}>
-                            <EntryButton
-                                label={aHasMorePoints
-                                    ? t('sync.conflict.keepA').replace('{label}', aShortLabel)
-                                    : t('sync.conflict.keepB').replace('{label}', bShortLabel)}
-                                onClick={() => onResolve(aHasMorePoints ? 'a' : 'b')}
-                            />
-                        </div>
-                    ) : <>
+                    <EntryButton
+                        label={t('sync.conflict.keepA').replace('{label}', aShortLabel)}
+                        onClick={() => onResolve('a')}
+                    />
+                    <EntryButton
+                        label={t('sync.conflict.keepB').replace('{label}', bShortLabel)}
+                        disabled={protectEmptySide && bTotal === 0 && aTotal > 0}
+                        onClick={() => onResolve('b')}
+                    />
+                    <div className={styles.actionWide}>
                         <EntryButton
-                            label={t('sync.conflict.keepA').replace('{label}', aShortLabel)}
-                            onClick={() => onResolve('a')}
+                            label={t('sync.conflict.merge').replace('{count}', String(mergedCount))}
+                            onClick={() => onResolve('merge')}
                         />
-                        <EntryButton
-                            label={t('sync.conflict.keepB').replace('{label}', bShortLabel)}
-                            onClick={() => onResolve('b')}
-                        />
-                        <div className={styles.actionWide}>
-                            <EntryButton
-                                label={t('sync.conflict.merge').replace('{count}', String(mergedCount))}
-                                onClick={() => onResolve('merge')}
-                            />
-                        </div>
-                    </>}
+                    </div>
                 </div>
             </div>
         </Modal>
