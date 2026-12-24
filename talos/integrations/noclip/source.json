@@ -111,7 +111,9 @@
     "flight-bands.patch",
     "draw-packing.patch",
     "opening-window.patch",
-    "motion-samples.patch"
+    "motion-samples.patch",
+    "depth-sampling.patch",
+    "portable-textures.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2

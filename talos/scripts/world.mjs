@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { build, loadEnv } from 'vite';
 import { execFileSync } from 'node:child_process';
+import { createRequire, findPackageJSON } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createRunner, ROOT } from './task-runner.mjs';
 import { hashFiles } from './release-snapshot.mjs';
@@ -21,6 +23,24 @@ const receipt = path.join(ROOT, 'dist/.world-build.json');
 const primary = process.env.WORLD_DELIVERY_DIRECTORY;
 const additional = JSON.parse(process.env.WORLD_ADDITIONAL_DELIVERIES || '[]');
 const verify = (url) => verifyEditions(url, primary, additional);
+
+// Both optional client chunks come from the installed dependency graph.
+// Ship their notices with the build, outside the startup request path.
+async function compatibilityNotices() {
+    const app = createRequire(path.join(ROOT, 'apps/world/package.json'));
+    const viewer = createRequire(app.resolve('@endfield/noclip-viewer/host'));
+    const read = (entry, file) => {
+        const manifest = findPackageJSON(pathToFileURL(entry));
+        if (!manifest) throw new Error('Missing package for ' + entry);
+        return fs.readFile(path.join(path.dirname(manifest), file), 'utf8');
+    };
+    const decoder = viewer.resolve('dds-ktx-parser');
+    const notices = await Promise.all([
+        'core-js', read(app.resolve('core-js'), 'LICENSE'),
+        'dds-ktx-parser', read(decoder, 'LICENSE'), read(decoder, 'THIRD-PARTY-NOTICES.md'),
+    ]);
+    await fs.writeFile(path.join(output, 'compatibility-notices.txt'), notices.join('\n\n'));
+}
 
 async function preloadScript(hints) {
     if (!hints) return;
@@ -56,6 +76,7 @@ if (command === 'build') {
         BUILD_TARGET: 'r2',
         WORLD_EDITIONS: JSON.stringify(editions),
     });
+    await compatibilityNotices();
     if (early) {
         const page = path.join(output, 'index.html');
         const html = await fs.readFile(page, 'utf8');

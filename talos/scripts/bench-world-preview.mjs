@@ -1,4 +1,4 @@
-/* global localStorage, document, window, GPUCanvasContext, GPUDevice, GPUAdapter */
+/* global localStorage, document, window, GPUCanvasContext, GPUDevice, GPUAdapter, GPU */
 import { chromium } from 'playwright';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { hash } from 'node:crypto';
@@ -25,6 +25,7 @@ const { values } = parseArgs({
         samples: { type: 'string' },
         headed: { type: 'boolean' },
         'core-limits': { type: 'boolean' },
+        'core-features': { type: 'boolean' },
         size: { type: 'string', default: '1440x920' },
         dpr: { type: 'string', default: '1' },
     },
@@ -43,7 +44,7 @@ if (
     !['out', 'return', 'city', 'roam', 'indoor', 'none'].includes(values.flight)
 )
     throw new Error(
-        'Supply --url <World URL> --out <directory> [--size 3024x1964 --dpr 2] [--flight out|return|city|roam|indoor|none] [--trim 40] [--seed 73] [--roam-seconds 60] [--core-limits]',
+        'Supply --url <World URL> --out <directory> [--size 3024x1964 --dpr 2] [--flight out|return|city|roam|indoor|none] [--trim 40] [--seed 73] [--roam-seconds 60] [--core-limits] [--core-features]',
     );
 if (
     !Number.isSafeInteger(rounds) ||
@@ -239,7 +240,23 @@ async function cityFlight(page, flight, sample) {
     return turns;
 }
 
-function installProbe(coreLimits) {
+function installProbe({ coreLimits, coreFeatures }) {
+    if (coreFeatures) {
+        // Narrow what the viewer discovers. Keep validation and shader
+        // compilation on the real device without granting optional features.
+        const select = GPU.prototype.requestAdapter;
+        GPU.prototype.requestAdapter = async function (options) {
+            const adapter = await select.call(this, options);
+            if (adapter) {
+                const features = new Set([...adapter.features].filter(
+                    (name) => name === 'core-features-and-limits',
+                ));
+                Object.defineProperty(adapter, 'features', { value: features });
+            }
+            return adapter;
+        };
+    }
+    let gpuError;
     // Inspect the actual device. A second requestAdapter() can select a
     // different GPU and gives no information about the granted limits.
     let gpu;
@@ -249,7 +266,11 @@ function installProbe(coreLimits) {
             this, coreLimits ? { ...options, requiredLimits: {} } : options,
         );
         const { info } = this;
+        device.addEventListener('uncapturederror', ({ error }) => {
+            gpuError ??= error.message || String(error);
+        });
         gpu = {
+            features: [...device.features],
             adapter: info?.vendor,
             architecture: info?.architecture,
             fallback: info?.isFallbackAdapter,
@@ -287,6 +308,7 @@ function installProbe(coreLimits) {
         get gpu() { return gpu; },
         frames,
         sample() {
+            if (gpuError) throw new Error(gpuError);
             const labels = [...document.querySelectorAll('.stats dl div')];
             const hud = Object.fromEntries(
                 labels.map((row) => [
@@ -462,7 +484,10 @@ async function run(context, round, cache, point) {
         if (m.type() === 'warning' && result.warnings.length < 25)
             result.warnings.push(m.text());
     });
-    await page.addInitScript(installProbe, !!values['core-limits']);
+    await page.addInitScript(installProbe, {
+        coreLimits: !!values['core-limits'],
+        coreFeatures: !!values['core-features'],
+    });
     const sample = async () => {
         const reading = await page.evaluate(() => window.previewProbe.sample());
         const row = { ...reading, ...transfer(network) };

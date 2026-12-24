@@ -1,0 +1,22 @@
+diff --git a/apps/noclip/viewer/src/render/meshes/depth-pyramid-shader.ts b/apps/noclip/viewer/src/render/meshes/depth-pyramid-shader.ts
+index 8e273602..cc217857 100644
+--- a/apps/noclip/viewer/src/render/meshes/depth-pyramid-shader.ts
++++ b/apps/noclip/viewer/src/render/meshes/depth-pyramid-shader.ts
+@@ -16,5 +16,5 @@ export const depthPyramidFirstLayout = tgpu.bindGroupLayout({
+ /** bind group layout for subsequent levels (reads `r32float` `texture_2d<f32>`) */
+ export const depthPyramidDownLayout = tgpu.bindGroupLayout({
+-	source: { texture: d.texture2d(d.f32) },
++	source: { texture: d.texture2d(d.f32), sampleType: 'unfilterable-float' },
+ 	output: { storageTexture: d.textureStorage2d('r32float', 'write-only') },
+ });
+diff --git a/apps/noclip/viewer/src/render/post/gtao-shader.ts b/apps/noclip/viewer/src/render/post/gtao-shader.ts
+index 29a81dcb..94c30309 100644
+--- a/apps/noclip/viewer/src/render/post/gtao-shader.ts
++++ b/apps/noclip/viewer/src/render/post/gtao-shader.ts
+@@ -25,5 +25,5 @@ export const gtaoDepthLayout = tgpu.bindGroupLayout({
+ /** bind group layout for `fsGtao` */
+ export const gtaoMarchLayout = tgpu.bindGroupLayout({
+-	halfDepth: { texture: d.texture2d(d.f32) },
++	halfDepth: { texture: d.texture2d(d.f32), sampleType: 'unfilterable-float' },
+ 	gbufferB: { texture: d.texture2d(d.f32) },
+ });
