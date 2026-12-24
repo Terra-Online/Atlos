@@ -6,7 +6,7 @@
     "refresh": "Uppdatera",
     "signOut": "Logga ut",
     "navigation": "Navigering i användarcentret",
-    "progressHint": "Granska eller återställ synkade framsteg",
+    "progressHint": "Granska eller återställ synkade framsteg.",
     "progress": {
       "title": "Synkhistorik",
       "restore": "Återställ",

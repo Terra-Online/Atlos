@@ -6,7 +6,7 @@
     "refresh": "Aktualisieren",
     "signOut": "Abmelden",
     "navigation": "Navigation im Benutzerzentrum",
-    "progressHint": "Sync-Verlauf prüfen oder wiederherstellen",
+    "progressHint": "Sync-Verlauf prüfen oder wiederherstellen.",
     "progress": {
       "title": "Sync-Verlauf",
       "restore": "Wiederherstellen",

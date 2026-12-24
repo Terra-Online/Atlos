@@ -6,7 +6,7 @@
     "refresh": "刷新",
     "signOut": "退出登录",
     "navigation": "用户中心导航",
-    "progressHint": "检查或回滚您账户的同步历史",
+    "progressHint": "检查或回滚您账户的同步历史。",
     "progress": {
       "view": "在 OEM 中查看",
       "unavailable": "点位不可用",

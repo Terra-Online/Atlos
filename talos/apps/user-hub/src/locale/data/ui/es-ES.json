@@ -6,7 +6,7 @@
     "refresh": "Actualizar",
     "signOut": "Desconectar",
     "navigation": "Navegación del centro de usuario",
-    "progressHint": "Revisa o restaura tu progreso sincronizado",
+    "progressHint": "Revisa o restaura tu progreso sincronizado.",
     "progress": {
       "title": "Historial",
       "restore": "Restaurar",

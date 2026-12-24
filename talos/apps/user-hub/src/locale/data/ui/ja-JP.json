@@ -6,7 +6,7 @@
     "refresh": "更新",
     "signOut": "ログアウト",
     "navigation": "ユーザーセンターのナビゲーション",
-    "progressHint": "同期履歴の確認と復元",
+    "progressHint": "同期履歴の確認と復元。",
     "progress": {
       "title": "同期履歴",
       "restore": "復元",

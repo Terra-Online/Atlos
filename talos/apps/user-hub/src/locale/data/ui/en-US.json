@@ -6,7 +6,7 @@
     "refresh": "Refresh",
     "signOut": "Sign out",
     "navigation": "User center navigation",
-    "progressHint": "Review sync history or restore progress",
+    "progressHint": "Review sync history or restore progress.",
     "progress": {
       "view": "View in OEM",
       "unavailable": "Marker unavailable",

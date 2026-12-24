@@ -11,7 +11,9 @@
     --hist-selected: #{color.mix($white-1, $primary-accent-4, 82%)};
     --hist-bar: #{$dim-1};
     --hist-label: #{$white-1};
-    --hist-focus: #{$primary-accent-4};
+    --hist-active-bar: #{$primary-accent-4};
+    --hist-active-add: #b7ffce;
+    --hist-active-remove: #ffceca;
     --hist-shadow: #{rgba($black-0, 0.24)};
 }
 :root[data-theme='dark'] {
@@ -22,6 +24,9 @@
     --hist-selected: #{color.mix($black-1, $primary-accent-4, 80%)};
     --hist-bar: #{$light-1};
     --hist-label: #{$black-1};
+    --hist-active-bar: #{$primary-accent-5};
+    --hist-active-add: #1a673c;
+    --hist-active-remove: #{$primary-accent-7};
     --hist-shadow: #{rgba($black-0, 0.65)};
 }
 .panel {
@@ -214,10 +219,18 @@
         );
     }
     &[aria-pressed='true'] {
-        background: var(--hist-selected);
-        box-shadow:
-            inset 0 0 0 2px var(--hist-focus),
-            0 1px 5px var(--hist-shadow);
+        --notify-muted: var(--hist-label);
+        --hist-add: var(--hist-active-add);
+        --hist-remove: var(--hist-active-remove);
+        color: var(--hist-label);
+        background-color: var(--hist-bar);
+        &::before {
+            background: var(--hist-active-bar);
+            box-shadow: 0 0 3px var(--hist-active-bar);
+        }
+        &:hover {
+            background-color: var(--hub-ink);
+        }
     }
 }
 .source {

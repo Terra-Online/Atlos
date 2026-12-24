@@ -6,7 +6,7 @@
     "refresh": "새로고침",
     "signOut": "로그아웃",
     "navigation": "사용자 센터 탐색",
-    "progressHint": "동기화 기록 확인 및 복원",
+    "progressHint": "동기화 기록 확인 및 복원.",
     "progress": {
       "title": "동기화 기록",
       "restore": "복원",

@@ -6,7 +6,7 @@
     "refresh": "Actualiser",
     "signOut": "Se déconnecter",
     "navigation": "Navigation de l’espace utilisateur",
-    "progressHint": "Consulter ou restaurer la progression synchronisée",
+    "progressHint": "Consulter ou restaurer la progression synchronisée.",
     "progress": {
       "title": "Historique",
       "restore": "Restaurer",
