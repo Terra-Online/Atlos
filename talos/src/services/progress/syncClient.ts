@@ -36,6 +36,7 @@ export type ProgressSyncRequestPayload = {
     markerIndexHash: string;
     setPointIds: string[];
     clearPointIds: string[];
+    confirmClearAll?: boolean;
     updatedAt: number;
 };
 

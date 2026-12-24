@@ -238,7 +238,9 @@ const ProgressSyncHost = () => {
             suppressLocalChangeRef.current = false;
         });
         setCounts({ localPointCount: remotePointIds.length, remotePointCount: remotePointIds.length });
-        setBaseline({ ...progress, pointIds: remotePointIds }, sessionUidRef.current);
+        const applied = { ...progress, pointIds: remotePointIds };
+        baselineRef.current = applied;
+        setBaseline(applied, sessionUidRef.current);
         setStatus('synced');
         setError(null);
     }, [setBaseline, setCounts, setError, setStatus]);
@@ -248,6 +250,7 @@ const ProgressSyncHost = () => {
         remoteProgress: CloudProgress,
     ) => {
         rerunRequestedRef.current = false;
+        clearTimers();
         const remotePointIds = splitByKnownPointIds(remoteProgress.pointIds, knownPointIdsRef.current).known;
         setCounts({ localPointCount: localPointIds.length, remotePointCount: remotePointIds.length });
         setConflict({
@@ -257,14 +260,14 @@ const ProgressSyncHost = () => {
             remoteUpdatedAt: remoteProgress.updatedAt,
             remoteProgress: { ...remoteProgress, pointIds: remotePointIds },
         });
-    }, [setConflict, setCounts]);
+    }, [clearTimers, setConflict, setCounts]);
 
     const syncNow: SyncNow = useCallback(async (
         reason: SyncReason,
         options = {},
     ) => {
         const { uid, current } = captureScope();
-        if (!uid || !current()) return;
+        if (!uid || !current() || useProgressSyncStore.getState().conflict) return;
         if (inFlightRef.current) {
             rerunRequestedRef.current = true;
             return;
@@ -290,7 +293,12 @@ const ProgressSyncHost = () => {
             const pendingMutation = pendingMutationRef.current;
 
             if (pendingMutation && pendingMutation.uid === uid) {
-                if (pendingMutation.payload.markerIndexHash === manifest.markerIndexHash) {
+                // An older client may have queued a reset before it went offline.
+                // Read back the actual cloud state instead of replaying that deletion.
+                const unconfirmedReset = !pendingMutation.pointIds.length
+                    && pendingMutation.payload.clearPointIds?.length
+                    && pendingMutation.payload.confirmClearAll !== true;
+                if (!unconfirmedReset && pendingMutation.payload.markerIndexHash === manifest.markerIndexHash) {
                     const pendingResponse = await withManifestRetry(
                         manifest,
                         () => syncCloudProgress(pendingMutation.payload),
@@ -318,7 +326,9 @@ const ProgressSyncHost = () => {
                 }
             }
 
-            if (!base) {
+            const confirmedReset = reason === 'conflict' && activePoints.length === 0
+                && Boolean(options.forceBase?.pointIds.length);
+            if (!base || (!confirmedReset && !activePoints.length && base.pointIds.length)) {
                 const { progress: remoteProgress } = await withManifestRetry(
                     manifest,
                     () => fetchCloudProgress(manifest.markerIndexHash),
@@ -365,6 +375,7 @@ const ProgressSyncHost = () => {
                 baseRevision: base.revision,
                 setPointIds,
                 clearPointIds: patch.clearPointIds,
+                ...(confirmedReset && { confirmClearAll: true }),
                 clientMutationId: buildMutationId(),
                 markerIndexHash: manifest.markerIndexHash,
                 updatedAt: options.updatedAt ?? localState.updatedAt,
@@ -491,9 +502,11 @@ const ProgressSyncHost = () => {
             const { known: localPointIds, unknown: retainedLocalPointIds } = splitByKnownPointIds(localStatePointIds, knownPointIds);
             setCounts({ localPointCount: localPointIds.length, remotePointCount: remote.pointIds.length });
 
-            // A previous account's baseline cannot authorize overwriting local
-            // progress. The user chooses which side to keep on first reconcile.
-            if (!baselineRef.current && !arePointSetsEqual(localPointIds, remote.pointIds)) {
+            // Storage can disappear independently of the saved account baseline.
+            // Preserve the other copy until the user chooses between the two.
+            if ((!baselineRef.current && !arePointSetsEqual(localPointIds, remote.pointIds))
+                || (!localPointIds.length && remote.pointIds.length)
+                || (localPointIds.length && !remote.pointIds.length && remote.revision)) {
                 openConflict(localPointIds, remote);
                 return;
             }
@@ -653,14 +666,18 @@ const ProgressSyncHost = () => {
     }, [syncNow]);
 
     const handleConflictResolve = useCallback((choice: SyncConflictChoice) => {
-        const activeConflict = conflict ?? renderedConflict;
-        if (!activeConflict) return;
+        const activeConflict = useProgressSyncStore.getState().conflict;
+        if (!activeConflict || activeConflict !== renderedConflict) return;
         const remoteBase = activeConflict.remoteProgress;
         const knownPointIds = knownPointIdsRef.current;
-        const localUnknownPointIds = splitByKnownPointIds(
+        const { known: localVisible, unknown: localUnknownPointIds } = splitByKnownPointIds(
             useUserRecordStore.getState().activePoints,
             knownPointIds,
-        ).unknown;
+        );
+        if (!arePointSetsEqual(localVisible, activeConflict.localPointIds)) {
+            openConflict(localVisible, remoteBase);
+            return;
+        }
         const pointIds = choice === 'a'
             ? activeConflict.localPointIds
             : choice === 'b'
@@ -688,11 +705,12 @@ const ProgressSyncHost = () => {
             pointIds: resolvedPointIds,
             updatedAt,
         });
-    }, [applyRemotePoints, conflict, renderedConflict, setBaseline, setConflict, syncNow]);
+    }, [applyRemotePoints, openConflict, renderedConflict, setBaseline, setConflict, syncNow]);
 
     return renderedConflict ? (
         <SyncConflictModal
             open={conflictOpen}
+            confirmEmptyChoice
             sourceA={{
                 side: 'local',
                 updatedAt: renderedConflict.localUpdatedAt,
@@ -704,7 +722,15 @@ const ProgressSyncHost = () => {
                 updatedAt: renderedConflict.remoteUpdatedAt,
                 pointIds: renderedConflict.remotePointIds,
             }}
-            onClose={() => setConflict(null)}
+            onClose={() => {
+                // Dismissal is not consent to replace the cloud on the next edit.
+                if (baselineUid === sessionUidRef.current && conflict &&
+                    (!conflict.localPointIds.length || !conflict.remotePointIds.length)) {
+                    baselineRef.current = null;
+                    setBaseline(null);
+                }
+                setConflict(null);
+            }}
             onAfterClose={() => setRenderedConflict(null)}
             onResolve={handleConflictResolve}
         />

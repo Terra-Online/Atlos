@@ -78,6 +78,22 @@ afterEach(() => {
 });
 
 describe('progress synchronization acknowledgement', () => {
+    it('stops an immediate automatic flush when a bulk change leaves only legacy IDs', async () => {
+        const pointIds = Array.from({ length: 3478 }, (_, i) => String(i));
+        api.manifest.mockResolvedValue({ markerIndexHash, pointIds });
+        api.markerIndex.mockResolvedValue({ markerIndexHash, pointIds });
+        api.fetch.mockResolvedValue({ progress: { ...remote, pointIds } });
+        useUserRecordStore.setState({ activePoints: [...pointIds, 'legacy'] });
+        render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(isAlreadySynced()).toBe(true));
+        await act(async () => {
+            useUserRecordStore.setState({ activePoints: ['legacy'] });
+            await Promise.resolve();
+        });
+        expect(api.sync).not.toHaveBeenCalled();
+        expect(useProgressSyncStore.getState().conflict?.remotePointIds).toHaveLength(3478);
+    });
+
     it('shows already synced for acknowledged legacy points without repeated manual or lifecycle writes', async () => {
         render(createElement(ProgressSyncHost));
         await waitFor(() => expect(isAlreadySynced()).toBe(true));

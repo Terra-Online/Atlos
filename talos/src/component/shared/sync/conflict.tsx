@@ -29,6 +29,7 @@ interface SyncConflictModalProps {
     onAfterClose?: () => void;
     archiveLabel?: string;
     totalLabel?: string;
+    confirmEmptyChoice?: boolean;
 }
 
 type SubregionCounts = Record<string, number>;
@@ -142,6 +143,7 @@ const SyncConflictModal: React.FC<SyncConflictModalProps> = ({
     onAfterClose,
     archiveLabel,
     totalLabel,
+    confirmEmptyChoice,
 }) => {
     const t = useTranslateUI();
     const tGame = useTranslateGame();
@@ -159,6 +161,21 @@ const SyncConflictModal: React.FC<SyncConflictModalProps> = ({
     const bArchiveIds = sourceB.archiveIds ?? [];
     const aTotal = sourceA.pointIds.length + aArchiveIds.length;
     const bTotal = sourceB.pointIds.length + bArchiveIds.length;
+    const [pendingClear, setPendingClear] = React.useState<string[] | null>(null);
+    const emptyChoice = confirmEmptyChoice && (aTotal === 0) !== (bTotal === 0)
+        ? (aTotal === 0 ? 'a' : 'b') : null;
+    const clearedSource = emptyChoice === 'a' ? sourceB : sourceA;
+    React.useEffect(() => {
+        if (!open) setPendingClear(null);
+    }, [open]);
+    const choose = (choice: SyncConflictChoice) => {
+        if (choice === emptyChoice) {
+            setPendingClear(clearedSource.pointIds);
+            return;
+        }
+        setPendingClear(null);
+        onResolve(choice);
+    };
     const aHasMorePoints = aTotal > bTotal;
     const bHasMorePoints = bTotal > aTotal;
     const mergedCount = new Set([
@@ -228,19 +245,30 @@ const SyncConflictModal: React.FC<SyncConflictModalProps> = ({
                 <div className={styles.actions}>
                     <EntryButton
                         label={(t('sync.conflict.keepA')).replace('{label}', aShortLabel)}
-                        onClick={() => onResolve('a')}
+                        onClick={() => choose('a')}
                     />
                     <EntryButton
                         label={(t('sync.conflict.keepB')).replace('{label}', bShortLabel)}
-                        onClick={() => onResolve('b')}
+                        onClick={() => choose('b')}
                     />
                     <div className={styles.actionWide}>
                         <EntryButton
                             label={(t('sync.conflict.merge'))
                                 .replace('{count}', String(mergedCount))}
-                            onClick={() => onResolve('merge')}
+                            onClick={() => choose('merge')}
                         />
                     </div>
+                    {emptyChoice && pendingClear === clearedSource.pointIds && (
+                        <div className={styles.actionWide}>
+                            <EntryButton
+                                label={`${t('common.clear')} ${sourceLabel(clearedSource, t)} (${pendingClear.length})`}
+                                onClick={() => {
+                                    setPendingClear(null);
+                                    onResolve(emptyChoice);
+                                }}
+                            />
+                        </div>
+                    )}
                 </div>
             </div>
         </Modal>

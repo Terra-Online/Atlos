@@ -39,6 +39,77 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useAuthStore.getState().clearSessionUser(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+it.each(['remote', 'local', 'pending'])('protects an empty local store with a matching baseline (%s)', async (choice) => {
+    useProgressSyncStore.getState().setBaseline(remote, 'new-account');
+    useUserRecordStore.setState({ activePoints: [] });
+    const key = 'talos-progress-pending-mutation:new-account';
+    if (choice === 'pending') {
+        localStorage.setItem(key, JSON.stringify({
+            uid: 'new-account', pointIds: [],
+            payload: { baseRevision: remote.revision, clientMutationId: 'old', markerIndexHash: 'hash',
+                clearPointIds: ['p2'], setPointIds: [], updatedAt: 1 },
+        }));
+    }
+    render(<ProgressSyncHost />);
+    await waitFor(() => expect(useProgressSyncStore.getState().status).not.toBe('checking'));
+    expect(api.sync).not.toHaveBeenCalled();
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(useProgressSyncStore.getState().conflict).toMatchObject({ localPointIds: [], remotePointIds: ['p2'] });
+    await act(async () => {
+        window.dispatchEvent(new Event('pagehide'));
+        window.dispatchEvent(new Event('online'));
+        await Promise.resolve();
+    });
+    expect(api.sync).not.toHaveBeenCalled();
+    if (choice === 'local') {
+        fireEvent.click(screen.getByRole('button', { name: t('sync.conflict.keepA').replace('{label}', t('sync.conflict.local')) }));
+        expect(api.sync).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole('button', { name: 'Clear Remote-OEM DB (1)' }));
+        await waitFor(() => expect(api.sync).toHaveBeenCalledOnce());
+        expect(api.sync.mock.calls[0][0]).toMatchObject({
+            baseRevision: remote.revision, clearPointIds: ['p2'], confirmClearAll: true,
+        });
+    } else {
+        fireEvent.click(screen.getByRole('button', { name: t('sync.conflict.keepB').replace('{label}', t('sync.conflict.remote')) }));
+        await act(async () => {
+            window.dispatchEvent(new Event('pagehide'));
+            await Promise.resolve();
+        });
+        expect(useUserRecordStore.getState().activePoints).toEqual(['p2']);
+        expect(api.sync).not.toHaveBeenCalled();
+    }
+});
+
+it('keeps an intact local copy when another device has cleared the cloud', async () => {
+    useProgressSyncStore.getState().setBaseline({ ...remote, pointIds: ['p1'] }, 'new-account');
+    api.fetch.mockResolvedValue({ progress: { ...remote, revision: 'cleared', pointIds: [] } });
+    render(<ProgressSyncHost />);
+    await waitFor(() => expect(useProgressSyncStore.getState().status).not.toBe('checking'));
+    expect(useUserRecordStore.getState().activePoints).toEqual(['p1', 'legacy']);
+    expect(useProgressSyncStore.getState().conflict).toMatchObject({ localPointIds: ['p1'], remotePointIds: [] });
+    fireEvent.click(screen.getByRole('button', { name: t('sync.conflict.keepB').replace('{label}', t('sync.conflict.remote')) }));
+    expect(screen.getByRole('button', { name: 'Clear Local (1)' })).toBeTruthy();
+    expect(useUserRecordStore.getState().activePoints).toEqual(['p1', 'legacy']);
+    fireEvent.click(screen.getByRole('button', { name: t('sync.conflict.keepA').replace('{label}', t('sync.conflict.local')) }));
+    await waitFor(() => expect(api.sync).toHaveBeenCalledOnce());
+    expect(api.sync.mock.calls[0][0]).toMatchObject({ baseRevision: 'cleared', setPointIds: ['p1'], clearPointIds: [] });
+});
+
+it('does not turn a dismissed reset into a replacement after marking one new point', async () => {
+    useProgressSyncStore.getState().setBaseline(remote, 'new-account');
+    useUserRecordStore.setState({ activePoints: [] });
+    render(<ProgressSyncHost />);
+    fireEvent.click(await screen.findByRole('button', { name: t('common.close') }));
+    expect(useProgressSyncStore.getState().conflict).toBeNull();
+    await act(async () => {
+        useUserRecordStore.setState({ activePoints: ['p1'] });
+        window.dispatchEvent(new Event('pagehide'));
+        await Promise.resolve();
+    });
+    expect(api.sync).not.toHaveBeenCalled();
+    expect(useProgressSyncStore.getState().conflict).toMatchObject({ localPointIds: ['p1'], remotePointIds: ['p2'] });
+});
+
 it.each([
     { choice: 'a', label: t('sync.conflict.keepA').replace('{label}', t('sync.conflict.local')), expected: ['p1', 'legacy'] },
     { choice: 'b', label: t('sync.conflict.keepB').replace('{label}', t('sync.conflict.remote')), expected: ['p2', 'legacy'] },
