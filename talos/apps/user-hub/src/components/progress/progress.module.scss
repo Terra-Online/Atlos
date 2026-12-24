@@ -96,6 +96,16 @@
         sans-serif;
     color: var(--hub-muted);
 }
+// Align the ink of the lining figures and the x-height guillemet with the divider.
+.range .number {
+    transform: translateY(0.08em);
+}
+.range .arrow {
+    transform: translateY(-0.13em);
+}
+.summary .arrow {
+    vertical-align: 0.08em;
+}
 .summary {
     display: flex;
     align-items: baseline;
