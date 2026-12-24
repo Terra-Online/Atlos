@@ -1,0 +1,189 @@
+diff --git a/apps/noclip/viewer/src/package/blob-cache.ts b/apps/noclip/viewer/src/package/blob-cache.ts
+index 59abf081..0c85502a 100644
+--- a/apps/noclip/viewer/src/package/blob-cache.ts
++++ b/apps/noclip/viewer/src/package/blob-cache.ts
+@@ -1,5 +1,7 @@
+ /** best-effort storage of immutable package blobs, before decompression */
+ export interface BlobCache {
++	/** Presence hints for speculative reads only. A hit still needs a normal validated read on demand. */
++	openingKeys?(): Promise<ReadonlySet<string> | undefined>;
+ 	/**
+ 	 * @param keys credential-free piece identities, including package, archive, size and range
+ 	 * @returns independently transferable buffers in request order, with `undefined` for misses
+@@ -60,9 +62,15 @@ const blobCache = (db: IDBDatabase): BlobCache => {
+ 	const hintsUntil = performance.now() + 15_000;
+ 	let hints: Set<string> | undefined = new Set();
+ 	let indexed = false;
++	const indexing = Promise.withResolvers<void>();
+ 	try {
+ 		const keys = db.transaction('pieces', 'readonly').objectStore('pieces').getAllKeys(undefined, limit + 1);
++		keys.onerror = () => {
++			hints = undefined;
++			indexing.resolve();
++		};
+ 		keys.onsuccess = () => {
++			indexing.resolve();
+ 			if (!hints || keys.result.length > limit) {
+ 				hints = undefined;
+ 				return;
+@@ -73,15 +81,24 @@ const blobCache = (db: IDBDatabase): BlobCache => {
+ 		};
+ 	} catch {
+ 		hints = undefined;
++		indexing.resolve();
+ 	}
++	// A traversal emits many independent archive ranges in the same turn.
++	// Reuse one transaction until the next microtask or any intervening write.
++	let reading: IDBTransaction | undefined;
+ 	db.onversionchange = () => {
+ 		closed = true;
+ 		db.close();
+ 	};
+ 	db.addEventListener('close', () => {
+ 		closed = true;
++		indexing.resolve();
+ 	});
+ 	return {
++		async openingKeys() {
++			await indexing.promise;
++			return !closed && indexed && performance.now() < hintsUntil ? hints : undefined;
++		},
+ 		read(keys) {
+ 			const { promise, resolve } = Promise.withResolvers<(ArrayBuffer | undefined)[]>();
+ 			const miss = () => resolve(keys.map(() => undefined));
+@@ -92,13 +109,21 @@ const blobCache = (db: IDBDatabase): BlobCache => {
+ 				return promise;
+ 			}
+ 			try {
+-				const tx = db.transaction('pieces', 'readonly');
++				const tx = reading ?? db.transaction('pieces', 'readonly');
++				if (!reading) {
++					reading = tx;
++					queueMicrotask(() => {
++						if (reading === tx) {
++							reading = undefined;
++						}
++					});
++				}
+ 				const pieces = tx.objectStore('pieces');
+-				const reads = keys.map((key) => pieces.get(key));
++				const reads = keys.map((key) => indexed && known && !known.has(key) ? undefined : pieces.get(key));
+ 				tx.addEventListener('abort', miss);
+-				tx.oncomplete = () => {
+-					resolve(reads.map(({ result }) => (result instanceof ArrayBuffer ? result : undefined)));
+-				};
++				tx.addEventListener('complete', () => {
++					resolve(reads.map((entry) => entry?.result instanceof ArrayBuffer ? entry.result : undefined));
++				});
+ 			} catch {
+ 				miss();
+ 			}
+@@ -108,6 +133,7 @@ const blobCache = (db: IDBDatabase): BlobCache => {
+ 			if (closed || !writable || entries.length === 0) {
+ 				return;
+ 			}
++			reading = undefined;
+ 			let tx: IDBTransaction | undefined;
+ 			try {
+ 				tx = db.transaction(['pieces', 'info'], 'readwrite', { durability: 'relaxed' });
+diff --git a/apps/noclip/viewer/src/package/cached-blob-reads.test.ts b/apps/noclip/viewer/src/package/cached-blob-reads.test.ts
+index f0e5ddbc..b27ff5a0 100644
+--- a/apps/noclip/viewer/src/package/cached-blob-reads.test.ts
++++ b/apps/noclip/viewer/src/package/cached-blob-reads.test.ts
+@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
+ import { it } from 'node:test';
+ 
+ import type { BlobCache } from './blob-cache.ts';
+-import { readBlobRanges, readCachedCore } from './cached-blob-reads.ts';
++import { readBlobRanges, readCachedCore, warmMissing } from './cached-blob-reads.ts';
+ import type { ByteRange } from './package-source.ts';
+ 
+ const archive = 'https://example.org/map/textures-abc.czar';
+@@ -112,6 +112,17 @@ const setup = () => {
+ 	return { options, reads, writes, requests };
+ };
+ 
++it('warms only exact missing ranges and preserves their original positions', async () => {
++	const hit = new Set([`${archive}:12:5:1`]);
++	const fetch = async (parts: readonly ByteRange[]) => parts.map((part) => blob(part).slice());
++	const warm = await warmMissing(hit, archive, ranges, fetch);
++	assert.deepEqual(warm, [blob(ranges[0]), undefined, blob(ranges[2])]);
++	const other = await warmMissing(hit, archive + '.other', ranges, fetch);
++	assert.deepEqual(other, ranges.map(blob));
++	const cached = await warmMissing(hit, archive, [ranges[1]], async () => assert.fail('unexpected network read'));
++	assert.deepEqual(cached, [undefined]);
++});
++
+ it('fetches only misses in one batch and keeps the cache intact across worker transfers', async () => {
+ 	const { options, reads, writes, requests } = setup();
+ 	const middle = [ranges[1]];
+diff --git a/apps/noclip/viewer/src/package/cached-blob-reads.ts b/apps/noclip/viewer/src/package/cached-blob-reads.ts
+index 667746ac..72d28a5d 100644
+--- a/apps/noclip/viewer/src/package/cached-blob-reads.ts
++++ b/apps/noclip/viewer/src/package/cached-blob-reads.ts
+@@ -3,6 +3,31 @@ import type { ByteRange } from './package-source.ts';
+ 
+ type Bytes = Uint8Array<ArrayBuffer>;
+ 
++const rangeKey = (archive: string, { fileSize, offset, length }: ByteRange) =>
++	`${archive}:${fileSize}:${offset}:${length}`;
++
++/** The opening index only needs to warm network misses. Leave cached bytes for the
++ * stream to read once, validate and transfer. An outdated positive is safe because
++ * the ordinary stream retries missing or invalid members at their exact ranges.
++ */
++export const warmMissing = async (
++	known: ReadonlySet<string>,
++	archive: string,
++	ranges: readonly ByteRange[],
++	fetchRanges: (ranges: readonly ByteRange[]) => Promise<Bytes[]>,
++): Promise<(Bytes | undefined)[]> => {
++	const missing = ranges.filter((range) => !known.has(rangeKey(archive, range)));
++	if (!missing.length) {
++		return ranges.map(() => undefined);
++	}
++	if (missing.length === ranges.length) {
++		return fetchRanges(ranges);
++	}
++	const parts = await fetchRanges(missing);
++	let next = 0;
++	return ranges.map((range) => range === missing[next] ? parts[next++] : undefined);
++};
++
+ const matchesCore = async (bytes: Bytes, digest: string): Promise<boolean> => {
+ 	const hash = await crypto.subtle.digest('SHA-256', bytes);
+ 	return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('') === digest;
+@@ -77,7 +102,7 @@ export const readBlobRanges = async ({
+ 	if (ranges.length === 0) {
+ 		return [];
+ 	}
+-	const keys = ranges.map(({ fileSize, offset, length }) => `${archive}:${fileSize}:${offset}:${length}`);
++	const keys = ranges.map((range) => rangeKey(archive, range));
+ 	let cached: (ArrayBuffer | undefined)[];
+ 	try {
+ 		cached = await cache.read(keys);
+diff --git a/apps/noclip/viewer/src/package/package-source.ts b/apps/noclip/viewer/src/package/package-source.ts
+index c7901b29..caa2c265 100644
+--- a/apps/noclip/viewer/src/package/package-source.ts
++++ b/apps/noclip/viewer/src/package/package-source.ts
+@@ -9,7 +9,7 @@ import {
+ } from '@endfield/noclip-format/manifest';
+ 
+ import { openBlobCache } from './blob-cache.ts';
+-import { readBlobRanges, readCachedCore } from './cached-blob-reads.ts';
++import { readBlobRanges, readCachedCore, warmMissing } from './cached-blob-reads.ts';
+ export { prepareAdapter, canWarmBlocks } from '../gfx/preferred-adapter.ts';
+ 
+ /** random access to a package's files by package-relative path */
+@@ -390,6 +390,11 @@ export const preloadRanges = (
+ 		signal.throwIfAborted();
+ 		const fetchRanges = (missing: readonly ByteRange[]) => source.readRanges(path, missing, signal);
+ 		if (!cache) return fetchRanges(ranges);
++		const known = await cache.openingKeys?.();
++		signal.throwIfAborted();
++		if (known) {
++			return warmMissing(known, archive, ranges, fetchRanges);
++		}
+ 		return readBlobRanges({
+ 			archive, ranges, signal, fetchRanges,
+ 			cache: { read: (keys) => cache.read(keys), write() {} },
