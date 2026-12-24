@@ -1,29 +1,22 @@
-# GPU loss and startup recovery
+# GPU startup and recovery
 
-## Startup
+## Hosted viewer
 
-World pauses before adapter lookup and scene preloading on Windows Chrome 158. After adapter lookup, a fallback adapter, a missing vendor name, AMD or a recognized software renderer also requires explicit startup. Both prompts lead to guarded rendering. Saved display preferences survive the temporary limits.
+World starts the preferred WebGPU adapter lookup alongside scene metadata. A default adapter can be tried when discovery fails. The hosted entry in `src/main.tsx` does not pass `guardPrompt` or `guardOnOpen`. The renderer still has an opt-in guarded mode. Its vendor prompts, eight-second startup timeout, 1,250 ms queue watchdog and reduced settings are inactive on the public entry.
 
-A visible startup attempt has an eight-second deadline. A failed adapter lookup may retry once with the browser default. Once device allocation begins, a timeout, allocation failure, device loss, uncaptured out-of-memory error or internal GPU error stops the attempt. The next start requires a user action. A failed viewer constructor destroys its device.
+After allocation begins, a failed device request, a removed device or a fatal pipeline error stops the attempt. Recovery requires a user action. A retry after device removal or exhausted adapter discovery requests a low-power adapter first and can fall back to the browser default. Startup failure can be reported through the error view. The user must choose to send the report. The fields and redaction rules live in `src/issue.ts`.
 
-## Workload limits
+## Capabilities
 
-| Resource | Standard | Guarded |
-| --- | ---: | ---: |
-| Output pixel ceiling | 6,000,000 | 921,600 |
-| Maximum output edge | 4,096 px | 1,600 px |
-| Target frame ceiling | 60 Hz | 30 Hz |
-| Outstanding rendered frames | 2 | 1 |
-| Concurrent pipeline compilation jobs | 12 | 3 |
-| Stream residency target | 1,024 MiB | 384 MiB |
-| Upload budget per frame | 12 MiB | 4 MiB |
+Use the negotiated device limits and enabled features to reproduce a problem. An adapter may advertise more than the device grants, and its identity can be empty.
 
-The output also respects the device's texture dimension limit. Guarded rendering disables sun and local shadows, cloud shadows, ambient occlusion, reflections, depth of field and bloom. It caps the target mip side at 1,024 texels and the detail distance at 80 m. Pinned resources, in-use geometry, indivisible uploads and single-piece texture tails can exceed streaming targets. Render targets, browser allocations and driver memory are separate.
+- The renderer chooses the G-buffer layout using the device's color attachment budget. Depth pyramid and ambient occlusion passes load 32-bit float textures without requiring `float32-filterable`.
+- With `texture-compression-bc`, the original blocks upload directly. Otherwise the worker loads a decoder on demand for the shipped BC1–BC5 and BC7 UNORM formats, including sRGB where applicable. Expanded pixels cost more memory and decode time. Signed BC and BC6H are outside this fallback.
+- Without `indirect-first-instance`, the renderer lists instances on the CPU. With no WebGPU adapter at all, a fallback texture decoder cannot start the viewer.
+- The entry checks the JavaScript APIs used by the viewer. Missing collection, iterator or promise methods load a compatibility chunk before the renderer starts.
 
-Network response slots are independent of GPU submissions. Guarded mode limits both logical streaming requests and named CDN range bodies to eight, including single-range fallback. Opening and travel bursts cannot override these limits. The additional cache for interrupted, ETag-validated shard reads stays off in this mode.
+## Workload and diagnostics
 
-## Recovery and diagnosis
+The standard frame queue starts with two outstanding submissions. It drains to one after a stall and may borrow a third slot after sustained timely completions. Pipeline compilation shares a limit of twelve jobs, or three during device recovery. Network reads, worker decoding and GPU upload use separate budgets. The 1,536 MiB residency target excludes render targets, browser allocations and driver memory. Output size is constrained by the device. With temporal antialiasing, the moving image may be reconstructed at the output size from a smaller raster.
 
-The viewer defers the newest refresh until a frame completes. If a visible queue makes no progress for 1,250 ms, it stops further submission and exposes manual recovery. The timer runs on the page and cannot preempt work already submitted to the GPU or run while the browser itself is hung. Hidden pages pause submission and disarm the timer.
-
-For repeat reports collect the exact browser version, operating system, adapter and driver, the failing point, the device-loss reason and a GPU process log from the affected session. A null adapter alone does not establish a driver failure. If adapter lookup keeps failing after a loss, fully exit and reopen the browser before retrying.
+For a local reproduction, run `node scripts/bench-world-preview.mjs --url <URL> --out <directory> --core-features --core-limits` from `talos`. The switches exercise the core path on the installed adapter. Check GPU errors, textured draw counts and the image on both the first visit and a return visit. The probe does not simulate a different driver. For a reported device hang, preserve the original browser version, OS, point, driver, device-loss reason and GPU process log.
