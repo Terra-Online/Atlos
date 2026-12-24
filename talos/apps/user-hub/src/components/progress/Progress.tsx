@@ -350,9 +350,9 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                                 added={review.added}
                                 removed={review.changes.length - review.added}
                             />
-                            {review.restore && (
+                            {review.restore && review.clears && (
                                 <span className={styles.note}>
-                                    {t(review.clears ? 'readOnly' : 'warning')}
+                                    {t('readOnly')}
                                 </span>
                             )}
                         </div>
@@ -374,26 +374,15 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                 ) : (
                     <>
                         <div className={styles.toolbar}>
-                            <div>
-                                <h2>
-                                    {t('title')}{' '}
-                                    <small>{page.items.length} / 50</small>
-                                </h2>
-                                <div className={styles.hint}>
-                                    {chosen.length === 2 ? (
-                                        <>
-                                            {number(target.version)} →{' '}
-                                            {number(chosen[0].version)}
-                                        </>
-                                    ) : chosen.length ? (
-                                        <>
-                                            {number(target.version)} ·{' '}
-                                            {t('one')}
-                                        </>
-                                    ) : (
-                                        t('hint')
-                                    )}
-                                </div>
+                            <div className={styles.reviewTitle}>
+                                <h2>{t('title')}</h2>
+                                {newer && (
+                                    <div className={styles.range} dir='ltr'>
+                                        {number(target.version)}
+                                        <span className={styles.arrow}>→</span>
+                                        {number(newer.version)}
+                                    </div>
+                                )}
                             </div>
                             <PillButton
                                 showCloseIcon={false}

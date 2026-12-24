@@ -63,17 +63,8 @@
         font-family:
             'Novecento DemiBold', 'HMSans_EN', 'UD_ShinGo DemiBold', HMSans,
             'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
-        small {
-            font:
-                500 0.8rem 'Fedra Sans Pro',
-                sans-serif;
-            color: var(--hub-muted);
-            margin-inline-start: 0.4rem;
-            letter-spacing: -0.03em;
-        }
     }
 }
-.hint,
 .note {
     font-family:
         'Fedra Sans Pro', 'UD_ShinGo Regular', HMSans, 'Noto Sans Arabic',
@@ -82,9 +73,6 @@
     font-size: 0.81rem;
     color: var(--hub-muted);
     font-weight: 400;
-}
-.hint {
-    margin-top: 0.3rem;
 }
 .reviewTitle {
     display: flex;
@@ -122,7 +110,7 @@
     border-bottom: 2px solid var(--hist-bar);
     bdi {
         font:
-            500 1.05rem/1 'Fedra Sans Pro',
+            400 1.05rem/1 'Novecento Medium Regular',
             sans-serif;
         color: var(--hub-ink);
         word-spacing: 0.14em;
@@ -234,8 +222,9 @@
     }
     time {
         @include feed.metadata;
+        font-weight: 400;
         font-size: 0.78rem;
-        letter-spacing: -0.04em;
+        letter-spacing: -0.055em;
         line-height: 1.25;
     }
 }
@@ -245,22 +234,19 @@
 }
 .number {
     font:
-        400 1em/1 'Novecento Medium Regular',
-        'Fedra Sans Pro',
+        600 1em/1 'Fedra Sans Pro',
         sans-serif;
+    font-variant-numeric: lining-nums;
     font-synthesis: none;
     letter-spacing: -0.035em;
     white-space: nowrap;
     span {
-        font-size: 0.7em;
-        margin-inline-end: 0.3em;
-        vertical-align: 0.075em;
-        color: var(--hub-muted);
+        margin-inline-end: 0.18em;
     }
 }
 .kind {
     font:
-        400 0.89rem 'Novecento DemiBold',
+        400 1.07rem 'Novecento DemiBold',
         'HMSans_EN',
         sans-serif;
     > span:first-child {
@@ -271,7 +257,7 @@
 }
 .total {
     font:
-        500 1.05rem 'Fedra Sans Pro',
+        400 1.05rem 'Novecento Medium Regular',
         sans-serif;
     letter-spacing: -0.04em;
     font-variant-numeric: lining-nums tabular-nums;
@@ -324,7 +310,7 @@
             text-decoration: underline;
         }
         small {
-            margin-inline-start: 0.8rem;
+            margin-inline-start: 0.35rem;
             color: var(--hub-muted);
             font-size: 0.81rem;
             font-weight: 400;
@@ -363,8 +349,10 @@
         gap: 0.2rem;
         font-size: 0.8rem;
     }
+    .kind {
+        font-size: 0.98rem;
+    }
     .source,
-    .kind,
     .version,
     .delta,
     .total {
