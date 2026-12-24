@@ -3,19 +3,27 @@ import { findMarkerById, type IMarkerData } from '@main/data/marker';
 import { useTranslateGame } from '@main/locale';
 import { getSubregionLabel } from '@main/services/map/subregionLabel';
 import { generatePointShareUrl } from '@main/services/routing/share';
+import { useTranslateUI } from '@hub/locale';
 import styles from './progress.module.scss';
 
 export type Change = { id: string; added: boolean };
 export default function PointChange({ change }: { change: Change }) {
     const game = useTranslateGame();
+    const t = useTranslateUI();
+    const [missing, setMissing] = useState(false);
     const [marker, setMarker] = useState<IMarkerData | null>(null);
     useEffect(() => {
         let active = true;
         void findMarkerById(change.id)
             .then((result) => {
-                if (active) setMarker(result);
+                if (active) {
+                    setMarker(result);
+                    setMissing(!result);
+                }
             })
-            .catch(() => undefined);
+            .catch(() => {
+                if (active) setMissing(true);
+            });
         return () => {
             active = false;
         };
@@ -27,18 +35,31 @@ export default function PointChange({ change }: { change: Change }) {
         >
             <strong>{change.added ? '+' : '−'}</strong>
             {marker ? (
-                <a
-                    href={generatePointShareUrl(marker)}
-                    target='_blank'
-                    rel='noopener noreferrer'
-                >
-                    {game(`markerType.key.${marker.type}`) || marker.type}
-                    <small>{getSubregionLabel(marker.subregId, game)}</small>
-                </a>
+                <>
+                    <span className={styles.place}>
+                        {game(`markerType.key.${marker.type}`) || marker.type}
+                        <small>
+                            {getSubregionLabel(marker.subregId, game)}
+                        </small>
+                    </span>
+                    <a
+                        className={styles.mapLink}
+                        href={generatePointShareUrl(marker)}
+                        target='_blank'
+                        rel='noopener noreferrer'
+                    >
+                        {t('userHub.progress.view')}
+                    </a>
+                </>
             ) : (
-                <span />
+                <span>
+                    {t(
+                        missing
+                            ? 'userHub.progress.unavailable'
+                            : 'common.loading',
+                    )}
+                </span>
             )}
-            <span>{change.id}</span>
         </div>
     );
 }

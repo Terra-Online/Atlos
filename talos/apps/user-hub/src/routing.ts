@@ -1,4 +1,4 @@
-export const tabs = ['contributions', 'progress', 'profile'] as const;
+export const tabs = ['contributions', 'profile', 'progress'] as const;
 export type Tab = (typeof tabs)[number];
 
 export const tabFromPath = (): Tab => {

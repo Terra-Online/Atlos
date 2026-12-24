@@ -86,13 +86,13 @@
     font-size: 1.25rem;
     gap: 0.65rem;
     align-items: center;
-    border-inline-start: 1px solid var(--hist-shadow);
+    border-inline-start: 2px solid var(--hist-bar);
     padding-inline-start: 1rem;
     line-height: 1;
 }
 .arrow {
     font:
-        400 1em/1 'HMSans_EN',
+        600 1.05em/1 'HMSans_EN',
         sans-serif;
     color: var(--hub-muted);
 }
@@ -119,7 +119,7 @@
     .delta {
         margin-inline-start: 0.45rem;
         padding-inline-start: 0.9rem;
-        border-inline-start: 1px solid var(--hist-shadow);
+        border-inline-start: 2px solid var(--hist-bar);
     }
 }
 .note {
@@ -297,18 +297,14 @@
         color: var(--card-accent);
         font-size: 1.3rem;
     }
-    a {
+    .place {
         color: var(--hub-ink);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
         font-size: 0.93rem;
         font-weight: 550;
-        text-decoration: none;
         letter-spacing: -0.025em;
-        &:hover {
-            text-decoration: underline;
-        }
         small {
             margin-inline-start: 0.35rem;
             color: var(--hub-muted);
@@ -316,10 +312,37 @@
             font-weight: 400;
         }
     }
-    span:last-child {
-        @include feed.metadata;
-        letter-spacing: -0.025em;
+    .mapLink {
+        position: relative;
+        flex: 0 0 auto;
         margin-inline-start: auto;
+        padding: 0.1rem 0;
+        font-size: 0.8rem;
+        font-weight: 500;
+        line-height: 1.25;
+        text-decoration: none;
+        color: var(--hub-accent);
+        &::after {
+            content: '';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 1.5px;
+            background-color: currentcolor;
+            transform: scaleX(0);
+            transition: transform 0.3s ease;
+            transform-origin: right center;
+        }
+        &:is(:hover, :focus-visible)::after {
+            transform-origin: left center;
+            transform: scaleX(1);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            &::after {
+                transition: none;
+            }
+        }
     }
 }
 @container (width < 660px) {

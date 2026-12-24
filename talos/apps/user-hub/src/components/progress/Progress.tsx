@@ -312,7 +312,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                                 </h2>
                                 <div className={styles.range} dir='ltr'>
                                     {number(review.from.version)}
-                                    <span className={styles.arrow}>→</span>
+                                    <span className={styles.arrow}>»</span>
                                     {number(review.to.version)}
                                 </div>
                             </div>
@@ -343,7 +343,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                             <span>{t('total')}</span>
                             <bdi dir='ltr'>
                                 {review.from.total.toLocaleString(locale)}{' '}
-                                <span className={styles.arrow}>→</span>{' '}
+                                <span className={styles.arrow}>»</span>{' '}
                                 {review.to.total.toLocaleString(locale)}
                             </bdi>
                             <Delta
@@ -379,7 +379,7 @@ export default function Progress({ uid, onUnauthorized }: Props) {
                                 {newer && (
                                     <div className={styles.range} dir='ltr'>
                                         {number(target.version)}
-                                        <span className={styles.arrow}>→</span>
+                                        <span className={styles.arrow}>»</span>
                                         {number(newer.version)}
                                     </div>
                                 )}
