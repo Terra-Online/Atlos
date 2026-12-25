@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/store/auth';
+import { requestSessionRevalidation } from '@/services/auth/sessionEvents';
 import { isVerifiedAnonymousSession } from '@/services/auth/sessionReadiness';
 import { createMarkerQueue, failedBatchMarkers, listByMarkerIds, runUGCBatches, type MarkerBatchPayload } from './batch';
 import { readUGCError, UGCClientError } from './error';
@@ -861,6 +862,7 @@ function uploadFormData<T>(
                 },
             });
             if (xhr.status < 200 || xhr.status >= 300) {
+                if (xhr.status === 401) requestSessionRevalidation();
                 void readUGCError(response).then(reject);
                 return;
             }

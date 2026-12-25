@@ -10,6 +10,7 @@ vi.mock('@/services/auth/sessionLifecycle', () => ({ refreshSessionUser: vi.fn((
 
 import { editUGCComment, getUGCCommentById, listUGCCommentsByMarkerIds, submitUGCComment } from './client';
 import { useAuthStore } from '@/store/auth';
+import { SESSION_REVALIDATE_EVENT } from '@/services/auth/sessionEvents';
 import { refreshSessionUser } from '@/services/auth/sessionLifecycle';
 import type { IMarkerData } from '@/data/marker';
 
@@ -176,4 +177,32 @@ it('sends the editor baseline and preserves the committed snapshot identity', as
         content: 'New body',
         parentSnapshotId: 'A',
     });
+});
+
+it('requests session revalidation without replaying a rejected screenshot upload', async () => {
+    const original = useAuthStore.getState();
+    const revalidate = vi.fn();
+    const sent = vi.fn();
+    window.addEventListener(SESSION_REVALIDATE_EVENT, revalidate);
+    vi.stubGlobal('XMLHttpRequest', class {
+        upload = {};
+        status = 401;
+        responseText = '{}';
+        onload?: () => void;
+        open() {}
+        getResponseHeader() { return 'application/json'; }
+        send() { sent(); this.onload?.(); }
+    });
+    try {
+        original.setSessionUser({ uid: 'a', nickname: 'A' });
+        await expect(submitUGCComment(marker, 'draft', null, {
+            attachments: [{ key: 'draft', file: new File(['data'], 'image.png', { type: 'image/png' }), spoiler: false }],
+            clientRequestId: crypto.randomUUID(),
+        })).rejects.toMatchObject({ status: 401 });
+        expect(revalidate).toHaveBeenCalledOnce();
+        expect(sent).toHaveBeenCalledOnce();
+    } finally {
+        window.removeEventListener(SESSION_REVALIDATE_EVENT, revalidate);
+        useAuthStore.setState(original, true);
+    }
 });
