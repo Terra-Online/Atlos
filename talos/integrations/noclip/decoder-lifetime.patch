@@ -1,0 +1,301 @@
+diff --git a/apps/noclip/viewer/src/gfx/device.ts b/apps/noclip/viewer/src/gfx/device.ts
+index ee0a98ea..52ed4fa8 100644
+--- a/apps/noclip/viewer/src/gfx/device.ts
++++ b/apps/noclip/viewer/src/gfx/device.ts
+@@ -24,5 +24,5 @@ export interface GfxFeatures {
+ /** Public WebGPU information from this attempt, never a second adapter probe. */
+ export interface GraphicsInfo {
+-	stage: 'adapter' | 'device' | 'renderer';
++	stage: 'adapter' | 'device' | 'renderer' | 'decoder';
+ 	preference: GPUPowerPreference | 'default';
+ 	adapter?: GPUAdapterInfo;
+diff --git a/apps/noclip/viewer/src/package/decode-pool.test.ts b/apps/noclip/viewer/src/package/decode-pool.test.ts
+index c623f1fc..e195a35f 100644
+--- a/apps/noclip/viewer/src/package/decode-pool.test.ts
++++ b/apps/noclip/viewer/src/package/decode-pool.test.ts
+@@ -4,5 +4,5 @@ import { after, before, it } from 'node:test';
+ import { BlobCodec } from '@endfield/noclip-format/blobs';
+ 
+-import { DecodePool, POSTED_PER_WORKER, SharedBytes } from './decode-pool.ts';
++import { DecodePool, DecoderLost, POSTED_PER_WORKER, SharedBytes } from './decode-pool.ts';
+ import type { WorkerMessage } from './decode-protocol.ts';
+ 
+@@ -81,4 +81,23 @@ it("sends a read's buffer once to the worker taking its first job, and its other
+ });
+ 
++it('uses only the decoder slots that the host actually granted', () => {
++	FakeWorker.made = [];
++	class LimitedWorker extends FakeWorker {
++		constructor() {
++			if (FakeWorker.made.length) throw new Error('worker limit');
++			super();
++		}
++	}
++	Object.defineProperty(globalThis, 'Worker', { value: LimitedWorker });
++	try {
++		const pool = new DecodePool(4);
++		assert.equal(pool.free, POSTED_PER_WORKER);
++		assert.throws(() => new DecodePool(1), DecoderLost);
++		pool.destroy();
++	} finally {
++		Object.defineProperty(globalThis, 'Worker', { value: FakeWorker });
++	}
++});
++
+ it('tells the worker to free a buffer once its remaining jobs are released instead of run', () => {
+ 	FakeWorker.made = [];
+@@ -152,2 +171,34 @@ it('groups small reads with their transfers and balances workers by outstanding
+ 	pool.destroy();
+ });
++
++it('retires a broken decoder and settles jobs still waiting on its transferred buffer', async () => {
++	FakeWorker.made = [];
++	const pool = new DecodePool(2);
++	const [first, second] = FakeWorker.made;
++	const signal = new AbortController().signal;
++	const errors: Error[] = [];
++	pool.onUnavailable = error => errors.push(error);
++	const count = POSTED_PER_WORKER + 1;
++	const held = new SharedBytes(new ArrayBuffer(count * 16), count + 1);
++	const results = Promise.allSettled(Array.from({ length: count }, (_, i) => pool.run(job(held, i * 16, 16), signal)));
++	first.dispatchEvent(new Event('messageerror'));
++	for (const result of await results) {
++		assert.ok(result.status === 'rejected' && result.reason instanceof DecoderLost);
++	}
++	await assert.rejects(pool.run(job(held, 0, 16), signal), DecoderLost);
++	assert.equal(held.users, 0);
++	assert.equal(pool.free, POSTED_PER_WORKER);
++	assert.equal(errors.length, 0);
++
++	const next = pool.run(job(new SharedBytes(new ArrayBuffer(16), 1), 0, 16), signal);
++	const request = second.posted.at(-1)?.message;
++	assert.ok(request?.type === 'decode');
++	second.answer(request.request.id);
++	assert.equal((await next).kind, 'texture');
++	second.dispatchEvent(new Event('error'));
++	second.dispatchEvent(new Event('messageerror'));
++	assert.equal(errors.length, 1);
++	assert.equal(pool.free, 0);
++	await assert.rejects(pool.run(job(new SharedBytes(new ArrayBuffer(16), 1), 0, 16), signal), DecoderLost);
++	pool.destroy();
++});
+diff --git a/apps/noclip/viewer/src/package/decode-pool.ts b/apps/noclip/viewer/src/package/decode-pool.ts
+index 74459065..e1896897 100644
+--- a/apps/noclip/viewer/src/package/decode-pool.ts
++++ b/apps/noclip/viewer/src/package/decode-pool.ts
+@@ -103,7 +103,12 @@ interface Pending {
+ }
+ 
++/** A lost worker owns detached input buffers. Ordinary codec errors are not retryable. */
++export class DecoderLost extends Error {}
++
+ /** runs {@link DecodeRequest}s on worker threads */
+ export class DecodePool {
+ 	#workers: Worker[] = [];
++	#failed = new Map<number, DecoderLost>();
++	onUnavailable?: (error: DecoderLost) => void;
+ 	#busy: number[] = [];
+ 	#load: number[] = [];
+@@ -120,8 +125,15 @@ export class DecodePool {
+ 	constructor(size: number) {
+ 		for (let i = 0; i < size; i++) {
+-			const worker = new Worker(new URL('./decode-worker.ts', import.meta.url), {
+-				type: 'module',
+-				name: `decode-${i}`,
+-			});
++			let worker: Worker;
++			try {
++				worker = new Worker(new URL('./decode-worker.ts', import.meta.url), {
++					type: 'module',
++					name: `decode-${i}`,
++				});
++			} catch (error) {
++				// A host may limit the number of workers in the page.
++				if (this.#workers.length) break;
++				throw new DecoderLost(error instanceof Error ? error.message : String(error));
++			}
+ 			worker.addEventListener('message', (event: MessageEvent<DecodeResponse[]>) => {
+ 				for (const response of event.data) this.#settle(response);
+@@ -129,6 +141,8 @@ export class DecodePool {
+ 			});
+ 			worker.addEventListener('error', (event) => {
+-				console.error('decode worker:', event.message);
+-				this.#failWorker(i, new Error(event.message || 'decode worker error'));
++				this.#failWorker(i, new DecoderLost(event.message || 'Decode worker failed'));
++			});
++			worker.addEventListener('messageerror', () => {
++				this.#failWorker(i, new DecoderLost('Cannot read a decode worker response'));
+ 			});
+ 			this.#workers.push(worker);
+@@ -173,5 +187,5 @@ export class DecodePool {
+ 				signal.addEventListener('abort', () => this.#dropAborted(), { once: true });
+ 			}
+-			this.#queue.push({
++			const job: Queued = {
+ 				request,
+ 				signal,
+@@ -179,6 +193,8 @@ export class DecodePool {
+ 				resolve: resolve as (value: Decoded) => void,
+ 				reject,
+-			});
+-			this.#post();
++			};
++			// A new job cannot free a slot. Revisit blocked jobs only when a
++			// worker finishes a packet, keeping their FIFO order on that worker.
++			if (!this.#dispatch(job)) this.#queue.push(job);
+ 		});
+ 	}
+@@ -202,5 +218,5 @@ export class DecodePool {
+ 	 */
+ 	get free(): number {
+-		return this.#workers.length * POSTED_PER_WORKER - this.#jobs.size - this.#queue.length;
++		return (this.#workers.length - this.#failed.size) * POSTED_PER_WORKER - this.#jobs.size - this.#queue.length;
+ 	}
+ 
+@@ -210,4 +226,7 @@ export class DecodePool {
+ 			worker.terminate();
+ 		}
++		this.onUnavailable = undefined;
++		this.#workers = [];
++		this.#failed.clear();
+ 		this.#queue = [];
+ 		this.#jobs.clear();
+@@ -229,14 +248,27 @@ export class DecodePool {
+ 	}
+ 
++	/** False means the job is still waiting for capacity. */
++	#dispatch(job: Queued): boolean {
++		const { bytes } = job.request;
++		if (this.#failed.size) {
++			const error = this.#failed.get(bytes.worker) ??
++				(this.#failed.size === this.#workers.length ? this.#failed.get(0) : undefined);
++			if (error) {
++				bytes.users--;
++				job.reject(error);
++				return true;
++			}
++		}
++		const worker = this.#workerFor(bytes);
++		if (worker < 0) return false;
++		this.#start(job, worker);
++		return true;
++	}
++
+ 	/** hands queued jobs to workers with room, in queue order except where a job's worker is full */
+ 	#post(): void {
+ 		let kept = 0;
+ 		for (const job of this.#queue) {
+-			const worker = this.#workerFor(job.request.bytes);
+-			if (worker < 0) {
+-				this.#queue[kept++] = job;
+-			} else {
+-				this.#start(job, worker);
+-			}
++			if (!this.#dispatch(job)) this.#queue[kept++] = job;
+ 		}
+ 		this.#queue.length = kept;
+@@ -248,5 +280,5 @@ export class DecodePool {
+ 		let worker = -1;
+ 		for (let i = 0; i < this.#workers.length; i++) {
+-			if (this.#busy[i] >= POSTED_PER_WORKER) continue;
++			if (this.#busy[i] >= POSTED_PER_WORKER || this.#failed.has(i)) continue;
+ 			if (worker < 0 || this.#load[i] < this.#load[worker]) worker = i;
+ 		}
+@@ -274,4 +306,5 @@ export class DecodePool {
+ 
+ 	#send(worker: number, message: WorkerMessage, transfer: Transferable[] = []): void {
++		if (this.#failed.has(worker)) return;
+ 		if (!this.#batching) {
+ 			this.#workers[worker].postMessage(message, transfer);
+@@ -309,18 +342,18 @@ export class DecodePool {
+ 	}
+ 
+-	#failWorker(worker: number, error: Error): void {
+-		const failed: Pending[] = [];
++	#failWorker(worker: number, error: DecoderLost): void {
++		if (!this.#workers[worker] || this.#failed.has(worker)) return;
++		this.#failed.set(worker, error);
++		this.#workers[worker].terminate();
+ 		for (const [id, job] of this.#jobs) {
+ 			if (job.worker === worker) {
+ 				this.#jobs.delete(id);
+-				failed.push(job);
++				job.reject(error);
+ 			}
+ 		}
+ 		this.#busy[worker] = 0;
+ 		this.#load[worker] = 0;
+-		for (const job of failed) {
+-			job.reject(error);
+-		}
+ 		this.#post();
++		if (this.#failed.size === this.#workers.length) this.onUnavailable?.(error);
+ 	}
+ 
+diff --git a/apps/noclip/viewer/src/streaming/stream-manager.ts b/apps/noclip/viewer/src/streaming/stream-manager.ts
+index b38a9337..1afb200b 100644
+--- a/apps/noclip/viewer/src/streaming/stream-manager.ts
++++ b/apps/noclip/viewer/src/streaming/stream-manager.ts
+@@ -5,5 +5,5 @@ import { FOCUS_BYTES, FOCUS_MEMBERS, validFocus } from '@endfield/noclip-format/
+ import { openBlobCache, type BlobCache } from '../package/blob-cache.ts';
+ import { rangeKey, readBlobRanges } from '../package/cached-blob-reads.ts';
+-import { decodeBytes, type DecodePool, SharedBytes } from '../package/decode-pool.ts';
++import { decodeBytes, type DecodePool, DecoderLost, SharedBytes } from '../package/decode-pool.ts';
+ import type { Decoded } from '../package/decode-protocol.ts';
+ import { type ByteRange, PackageChangedError } from '../package/package-source.ts';
+@@ -1348,5 +1348,11 @@ export class StreamManager {
+ 			.catch((err: unknown) => {
+ 				// the decodes still queued when the stream was destroyed are cancelled
+-				if (!this.#destroyed) {
++				if (this.#destroyed) return;
++				if (err instanceof DecoderLost) {
++					// Each lost worker is permanently retired. Re-read only inputs
++					// that are still wanted, using the ordinary cache and byte limits.
++					item.state = 'idle';
++					if (!this.#obsolete(item)) this.#enqueue(item);
++				} else {
+ 					this.#fail(item, err);
+ 				}
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index 5d666c1d..4d074dbc 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -24,7 +24,7 @@ import { type AppliedVolume, sameApplied } from '../environment/blend.ts';
+ import { windClockRate } from '../environment/environment.ts';
+ import { limitOptions } from '../gfx/workload.ts';
+-import { type GfxDevice, type ReportGraphics, createGfxDevice } from '../gfx/device.ts';
++import { type GfxDevice, type GraphicsInfo, type ReportGraphics, createGfxDevice } from '../gfx/device.ts';
+ import { compareStrings } from '../math/compare.ts';
+-import { DecodePool } from '../package/decode-pool.ts';
++import { DecodePool, DecoderLost } from '../package/decode-pool.ts';
+ import type { PackageSource } from '../package/package-source.ts';
+ import { openViewerPackage } from '../package/viewer-package.ts';
+@@ -422,5 +422,12 @@ export class Viewer {
+ 		graphics?: ReportGraphics,
+ 	): Promise<Viewer> {
+-		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal, beforeDevice, graphics);
++		let status: GraphicsInfo | undefined;
++		const gfx = await createGfxDevice(onLost, profileGpu, defaultAdapter, signal, beforeDevice, (info) => {
++			status = info;
++			graphics?.(info);
++		});
++		const decoderFailed = () => {
++			if (status) graphics?.({ ...status, stage: 'decoder' });
++		};
+ 		// a canvas has one WebGPU context, shared by every viewer made on it. an abandoned viewer built anyway
+ 		// would reconfigure that context and then unconfigure it on destroy, blacking out the viewer that
+@@ -434,8 +441,14 @@ export class Viewer {
+ 			viewer = new Viewer(gfx, canvas, onLost);
+ 		} catch (error) {
++			if (error instanceof DecoderLost) decoderFailed();
+ 			// Constructor failure must not leave a live device and its allocations behind.
+ 			gfx.device.destroy();
+ 			throw error;
+ 		}
++		viewer.#pool.onUnavailable = (error) => {
++			if (signal.aborted) return;
++			decoderFailed();
++			onLost(error.message);
++		};
+ 		viewer.#raf = requestAnimationFrame(viewer.#onFrame);
+ 		document.addEventListener('visibilitychange', viewer.#onVisibilityChange);

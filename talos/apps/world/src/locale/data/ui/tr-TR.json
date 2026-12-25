@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Bu sayfayı HTTPS üzerinden açın. WebGPU güvenli bağlantı gerektirir.",
+        "api": "Bu tarayıcıda WebGPU kullanılamıyor. 3B önizleme için yalnızca WebGL yeterli değildir. Tarayıcıyı ve işletim sistemini güncelleyin.",
+        "runtime": "Tarayıcıda sahneleri okumak veya çözmek için gereken özellikler eksik. Tarayıcıyı güncelleyin veya bağlantıyı sistem tarayıcısında açın.",
+        "adapter": "Kullanılabilir WebGPU bağdaştırıcısı bulunamadı. Diğer 3B sekmelerini kapatın. Sürücü veya tarayıcı ilkesi WebGPU’yu engelliyorsa önizleme çalışmaz.",
+        "compatibility": "Yalnızca WebGPU uyumluluk modu kullanılabilir. 3B önizleme temel WebGPU özelliklerini gerektirir. Başka bir ekran kartı veya cihaz deneyin.",
+        "device": "Tarayıcı ekran kartını buldu ancak WebGPU cihazını başlatamadı. Tarayıcıyı yeniden başlatın ve grafik sürücüsünü güncelleyin. Birden fazla ekran kartınız varsa sistem grafik ayarlarında tarayıcı için başka bir kart seçin.",
+        "renderer": "WebGPU ile işleme durdu. Tarayıcıyı, sistemi ve grafik sürücüsünü güncelleyin. Cihaz donduysa bu sekmeyi kapatın ve art arda yeniden denemeyin.",
+        "acceleration": "{settings} bölümünde grafik hızlandırmayı açın, tarayıcıyı yeniden başlatın ve {diagnostics} bölümünde WebGPU durumunu kontrol edin."
+      },
       "title": "3B önizleme açılamadı",
       "retry": "Tekrar dene",
       "send": "Geri bildirim gönder",

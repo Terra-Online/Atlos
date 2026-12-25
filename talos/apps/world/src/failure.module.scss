@@ -55,6 +55,11 @@
     }
 }
 
+.guidance {
+    text-align: start;
+    unicode-bidi: plaintext;
+}
+
 .reason {
     max-height: min(32dvh, 240px);
     overflow: auto;

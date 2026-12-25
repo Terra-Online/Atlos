@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Buka halaman ini melalui HTTPS. WebGPU memerlukan sambungan selamat.",
+        "api": "Pelayar ini tidak menyediakan WebGPU. WebGL sahaja tidak mencukupi untuk pratonton 3D. Kemas kini pelayar dan sistem pengendalian.",
+        "runtime": "Pelayar ini tiada ciri yang diperlukan untuk membaca atau menyahkod adegan. Kemas kini pelayar atau buka pautan dalam pelayar sistem.",
+        "adapter": "Pelayar tidak menemui penyesuai WebGPU yang boleh digunakan. Tutup tab 3D lain. Pratonton tidak boleh dijalankan jika pemacu atau dasar pelayar menyekat WebGPU.",
+        "compatibility": "Hanya mod keserasian WebGPU tersedia. Pratonton 3D memerlukan ciri teras WebGPU. Cuba GPU atau peranti lain.",
+        "device": "Pelayar mengesan GPU tetapi tidak dapat memulakan peranti WebGPU. Mulakan semula pelayar dan kemas kini pemacu grafik. Jika terdapat beberapa GPU, pilih GPU lain untuk pelayar dalam tetapan grafik sistem.",
+        "renderer": "Pemaparan WebGPU terhenti. Kemas kini pelayar, sistem dan pemacu grafik. Jika peranti tidak bertindak balas, tutup tab ini dan elakkan percubaan berulang.",
+        "acceleration": "Hidupkan pecutan grafik di {settings}, mulakan semula pelayar dan semak status WebGPU di {diagnostics}."
+      },
       "title": "Pratonton 3D tidak dapat dibuka",
       "retry": "Cuba lagi",
       "send": "Hantar maklum balas",

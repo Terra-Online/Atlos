@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Apri la pagina tramite HTTPS. WebGPU richiede una connessione sicura.",
+        "api": "Il browser non rende disponibile WebGPU. WebGL da solo non basta per l’anteprima 3D. Aggiorna il browser e il sistema operativo.",
+        "runtime": "Mancano le funzioni per leggere o decodificare le scene. Aggiorna il browser o apri il link nel browser di sistema.",
+        "adapter": "Nessun adattatore WebGPU utilizzabile. Chiudi le altre schede 3D. L’anteprima non funziona se un driver o un criterio di amministrazione blocca WebGPU.",
+        "compatibility": "È disponibile solo la modalità di compatibilità di WebGPU. L’anteprima 3D richiede le funzioni di base di WebGPU. Prova un’altra GPU o un altro dispositivo.",
+        "device": "Il browser ha rilevato la GPU ma non è riuscito ad avviare il dispositivo WebGPU. Riavvia il browser e aggiorna il driver grafico. Se hai più GPU, assegnane un’altra al browser nelle impostazioni grafiche del sistema.",
+        "renderer": "Il rendering WebGPU si è interrotto. Aggiorna il browser, il sistema e il driver grafico. Se il dispositivo si è bloccato, chiudi questa scheda ed evita tentativi ripetuti.",
+        "acceleration": "Attiva l’accelerazione grafica in {settings}, riavvia il browser e verifica WebGPU in {diagnostics}."
+      },
       "title": "Impossibile aprire l’anteprima 3D",
       "retry": "Riprova",
       "send": "Invia feedback",

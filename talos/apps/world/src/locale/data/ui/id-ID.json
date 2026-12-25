@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Buka halaman ini melalui HTTPS. WebGPU memerlukan koneksi aman.",
+        "api": "WebGPU tidak tersedia di browser ini. WebGL saja tidak cukup untuk menjalankan pratinjau 3D. Perbarui browser dan sistem operasi.",
+        "runtime": "Browser tidak memiliki fitur yang diperlukan untuk membaca atau mendekode adegan. Perbarui browser atau buka tautan di browser sistem.",
+        "adapter": "Browser tidak menemukan adaptor WebGPU yang dapat digunakan. Tutup tab 3D lainnya. Pratinjau tidak dapat dijalankan jika driver atau kebijakan browser memblokir WebGPU.",
+        "compatibility": "Hanya mode kompatibilitas WebGPU yang tersedia. Pratinjau 3D memerlukan fitur inti WebGPU. Coba GPU atau perangkat lain.",
+        "device": "Browser menemukan GPU, tetapi tidak dapat memulai perangkat WebGPU. Mulai ulang browser dan perbarui driver grafis. Jika ada beberapa GPU, pilih GPU lain untuk browser di pengaturan grafis sistem.",
+        "renderer": "Rendering WebGPU terhenti. Perbarui browser, sistem, dan driver grafis. Jika perangkat macet, tutup tab ini dan hindari mencoba berulang kali.",
+        "acceleration": "Aktifkan akselerasi grafis di {settings}, mulai ulang browser, lalu periksa status WebGPU di {diagnostics}."
+      },
       "title": "Pratinjau 3D tidak dapat dibuka",
       "retry": "Coba lagi",
       "send": "Kirim masukan",

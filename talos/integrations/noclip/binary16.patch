@@ -1,0 +1,79 @@
+diff --git a/apps/noclip/viewer/package.json b/apps/noclip/viewer/package.json
+index 74845a11..21f9f510 100644
+--- a/apps/noclip/viewer/package.json
++++ b/apps/noclip/viewer/package.json
+@@ -22,4 +22,5 @@
+ 		"@mary-ext/czar": "^0.1.2",
+ 		"@mary-ext/simple-event-emitter": "^1.1.0",
++		"core-js": "3.52.0",
+ 		"dds-ktx-parser": "^2.0.0",
+ 		"meshoptimizer": "1.3.0",
+diff --git a/apps/noclip/viewer/src/content/instance-rows.ts b/apps/noclip/viewer/src/content/instance-rows.ts
+index abc935fe..1aa41b40 100644
+--- a/apps/noclip/viewer/src/content/instance-rows.ts
++++ b/apps/noclip/viewer/src/content/instance-rows.ts
+@@ -101,6 +101,7 @@ export const rowSheet = (
+ 	0;
+ 
+-const customHalves = new Float16Array(4);
+-const customWords = new Uint32Array(customHalves.buffer);
++// DataView also works on engines without Float16Array. Keep the layout
++// little-endian and reuse a fixed buffer in both the renderer and the worker.
++const halves = new DataView(new ArrayBuffer(8));
+ 
+ /**
+@@ -110,6 +111,6 @@ const customWords = new Uint32Array(customHalves.buffer);
+  */
+ export const packRowCustom = (custom: ArrayLike<number>): [xy: number, zw: number] => {
+-	customHalves.set(custom);
+-	return [customWords[0], customWords[1]];
++	for (let i = 0; i < 4; i++) halves.setFloat16(2 * i, custom[i], true);
++	return [halves.getUint32(0, true), halves.getUint32(4, true)];
+ };
+ 
+@@ -147,14 +148,11 @@ export const ROW_SPIN_BIT = 1 << 20;
+ const F16_MAX = 65_504;
+ 
+-const lodHalf = new Float16Array(1);
+-const lodHalfWord = new Uint16Array(lodHalf.buffer);
+-
+ /** Round through f16 so CPU selection and GPU culling use the same LOD half-size. */
+ export const setLodHalfSize = (rows: Uint32Array, cull: Float32Array, row: number, halfSize: number): void => {
+ 	if (!(halfSize > 0)) return;
+-	lodHalf[0] = Math.min(halfSize, F16_MAX);
+-	const halfBits = lodHalfWord[0];
++	halves.setFloat16(0, Math.min(halfSize, F16_MAX), true);
++	const halfBits = halves.getUint16(0, true);
+ 	if (halfBits !== 0) {
+-		cull[row * CULL_FLOATS + 1] = lodHalf[0];
++		cull[row * CULL_FLOATS + 1] = halves.getFloat16(0, true);
+ 		rows[row * ROW_WORDS + RowWord.info] |= halfBits << ROW_LOD_SIZE_SHIFT;
+ 	}
+diff --git a/apps/noclip/viewer/src/package/decode-worker.ts b/apps/noclip/viewer/src/package/decode-worker.ts
+index 49903c5e..46fe3b15 100644
+--- a/apps/noclip/viewer/src/package/decode-worker.ts
++++ b/apps/noclip/viewer/src/package/decode-worker.ts
+@@ -21,4 +21,6 @@ function respond(response: DecodeResponse, transfer: Transferable[] = []) {
+ }
+ 
++let precision: Promise<unknown> | undefined;
++
+ const decode = async (request: DecodeRequest): Promise<void> => {
+ 	try {
+@@ -30,4 +32,7 @@ const decode = async (request: DecodeRequest): Promise<void> => {
+ 			throw new Error(`decode request reads buffer ${request.buffer}, which this worker doesn't hold`);
+ 		}
++		if (!DataView.prototype.getFloat16 || !DataView.prototype.setFloat16) {
++			await (precision ??= import('./float16.ts'));
++		}
+ 		const { response, transfer } = await decodeData(request, data, chainIndex);
+ 		respond(response, transfer);
+diff --git a/apps/noclip/viewer/src/package/float16.ts b/apps/noclip/viewer/src/package/float16.ts
+new file mode 100644
+index 00000000..37811609
+--- /dev/null
++++ b/apps/noclip/viewer/src/package/float16.ts
+@@ -0,0 +1,3 @@
++// The decoder runs in a separate realm from the World entry.
++import 'core-js/stable/data-view/get-float16.js';
++import 'core-js/stable/data-view/set-float16.js';

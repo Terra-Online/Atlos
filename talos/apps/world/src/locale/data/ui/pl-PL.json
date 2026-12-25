@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Otwórz stronę przez HTTPS. WebGPU wymaga bezpiecznego połączenia.",
+        "api": "Ta przeglądarka nie udostępnia WebGPU. Sam WebGL nie wystarczy do wyświetlenia podglądu 3D. Zaktualizuj przeglądarkę i system operacyjny.",
+        "runtime": "Brak funkcji potrzebnych do odczytu lub dekodowania scen. Zaktualizuj przeglądarkę lub otwórz link w przeglądarce systemowej.",
+        "adapter": "Nie znaleziono dostępnego adaptera WebGPU. Zamknij inne karty z grafiką 3D. Podgląd nie działa, gdy sterownik lub zasady przeglądarki blokują WebGPU.",
+        "compatibility": "Dostępny jest tylko tryb zgodności WebGPU. Podgląd 3D wymaga podstawowych funkcji WebGPU. Spróbuj użyć innej karty graficznej lub innego urządzenia.",
+        "device": "Przeglądarka wykryła kartę graficzną, ale nie uruchomiła urządzenia WebGPU. Uruchom ponownie przeglądarkę i zaktualizuj sterownik graficzny. Jeśli masz kilka kart, wybierz inną dla przeglądarki w ustawieniach grafiki systemu.",
+        "renderer": "Renderowanie WebGPU zostało zatrzymane. Zaktualizuj przeglądarkę, system i sterownik graficzny. Jeśli urządzenie się zawiesiło, zamknij tę kartę i unikaj kolejnych prób.",
+        "acceleration": "Włącz akcelerację grafiki w {settings}, uruchom ponownie przeglądarkę i sprawdź stan WebGPU w {diagnostics}."
+      },
       "title": "Nie można otworzyć podglądu 3D",
       "retry": "Spróbuj ponownie",
       "send": "Wyślij opinię",

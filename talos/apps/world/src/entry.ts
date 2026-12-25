@@ -1,4 +1,5 @@
 import favicon from '../../../public/favicon.svg?url';
+import { needsCompatibility, startupProblem } from './runtime';
 import { readLaunch } from './route';
 import { createScenes } from './services/scene';
 import { transport } from './services/transport';
@@ -18,24 +19,18 @@ async function boot() {
     const url = new URL(location.href);
     if (import.meta.env.DEV && url.searchParams.has('benchmark'))
         transport.operation('open-scene');
-    if (
-        'gpu' in navigator && (
-            !Map.prototype.getOrInsertComputed || !WeakMap.prototype.getOrInsertComputed ||
-            !Promise.withResolvers || !Map.groupBy || !Set.prototype.isSubsetOf ||
-            !Array.prototype.toSorted || !Array.prototype.toSpliced ||
-            typeof Iterator === 'undefined' || !Iterator.prototype.map ||
-            !Iterator.prototype.some || !Iterator.prototype.toArray
-        )
-    ) {
-        await import('./runtime-compat');
-    }
+    const problem = startupProblem();
+    if (problem === 'insecure') throw new Error('WebGPU requires a secure context.');
+    if (problem === 'api') throw new Error('WebGPU is unavailable in this browser.');
+    if (problem) throw new Error('Required browser APIs are unavailable.');
+    if (needsCompatibility()) await import('./runtime-compat');
     const launch = readLaunch(
         url,
         import.meta.env.VITE_WORLD_CATALOG_URL as string | undefined,
     );
     const scenes = createScenes(launch, __WORLD_EDITIONS__);
-    if ('gpu' in navigator) prepareAdapter();
-    const initial = 'gpu' in navigator ? scenes.start(scenes.initial) : undefined;
+    prepareAdapter();
+    const initial = scenes.start(scenes.initial);
     try {
         const { mount } = await import('./main');
         await mount(scenes, initial);

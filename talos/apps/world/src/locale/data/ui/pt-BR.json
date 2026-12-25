@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Abra a página via HTTPS. O WebGPU exige uma conexão segura.",
+        "api": "O navegador não disponibiliza o WebGPU. Apenas o WebGL não é suficiente para a prévia 3D. Atualize o navegador e o sistema operacional.",
+        "runtime": "Faltam recursos para ler ou decodificar as cenas. Atualize o navegador ou abra o link no navegador do sistema.",
+        "adapter": "Nenhum adaptador WebGPU disponível foi encontrado. Feche as outras abas 3D. Se um driver ou uma política bloquear o WebGPU, a prévia não funcionará.",
+        "compatibility": "Só o modo de compatibilidade do WebGPU está disponível. A prévia 3D exige os recursos básicos do WebGPU. Tente outra GPU ou outro dispositivo.",
+        "device": "O navegador detectou uma GPU, mas não conseguiu iniciar o dispositivo WebGPU. Reinicie o navegador e atualize o driver gráfico. Se houver várias GPUs, escolha outra para o navegador nas configurações gráficas do sistema.",
+        "renderer": "A renderização do WebGPU parou. Atualize o navegador, o sistema e o driver gráfico. Se o dispositivo travou, feche esta aba e evite tentar repetidamente.",
+        "acceleration": "Ative a aceleração gráfica em {settings}, reinicie o navegador e verifique o WebGPU em {diagnostics}."
+      },
       "title": "Não foi possível abrir a prévia em 3D",
       "retry": "Tentar de novo",
       "send": "Enviar feedback",

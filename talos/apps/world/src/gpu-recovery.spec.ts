@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { isWindowsChrome } from '@/platform/platform';
 import { createGfxDevice } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/device';
 import { PipelineCache } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/pipeline-cache';
-import { canWarmBlocks, prepareAdapter } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/preferred-adapter';
+import { canWarmBlocks, nextPreference, prepareAdapter } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/preferred-adapter';
 import { guardedAdapter, limitOptions, outputSize } from '../../../.cache/noclip/apps/noclip/viewer/src/gfx/workload';
 import { DEFAULT_OPTIONS } from '../../../.cache/noclip/apps/noclip/viewer/src/viewer/options';
 
@@ -148,6 +148,43 @@ it.each([true, false])('explicit GPU-loss retry requests an alternate adapter (a
     expect(requestDevice).toHaveBeenCalledTimes(1);
     expect(requestDevice).toHaveBeenCalledWith({ requiredFeatures: [], requiredLimits: {} });
     expect(gfx.recovery).toBe(true);
+});
+
+it('changes the power preference after a failed recovery without reusing the lost device', async () => {
+    const removed = new Error('DXGI_ERROR_DEVICE_REMOVED (0x887A0005)');
+    const broken = { features: new Set(), limits: {}, requestDevice: vi.fn().mockRejectedValue(removed) };
+    const healthy = {
+        features: new Set(['texture-compression-bc']), limits: { maxBufferSize: 2 ** 30 },
+        requestDevice: vi.fn().mockResolvedValue({ lost: new Promise(() => {}), addEventListener: vi.fn() }),
+    };
+    const requestAdapter = vi.fn().mockResolvedValueOnce(broken).mockResolvedValueOnce(healthy);
+    vi.stubGlobal('navigator', { gpu: { requestAdapter, getPreferredCanvasFormat: () => 'bgra8unorm' } });
+    const first = nextPreference(false);
+    await expect(createGfxDevice(vi.fn(), false, first)).rejects.toBe(removed);
+    expect(requestAdapter).toHaveBeenCalledTimes(1);
+    await createGfxDevice(vi.fn(), false, nextPreference(first));
+    expect(requestAdapter.mock.calls).toEqual([[{ powerPreference: 'low-power' }], [{ powerPreference: 'high-performance' }]]);
+    expect(broken.requestDevice).toHaveBeenCalledTimes(1);
+    expect(healthy.requestDevice).toHaveBeenCalledWith({ requiredLimits: {}, requiredFeatures: ['texture-compression-bc'] });
+});
+
+it.each([true, false])('checks core support before allocating from a compatibility lookup (core %s)', async core => {
+    const requestDevice = vi.fn().mockResolvedValue({ lost: new Promise(() => {}), addEventListener: vi.fn() });
+    const features = new Set(core ? ['core-features-and-limits'] : []);
+    const requestAdapter = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ requestDevice, features, limits: {} });
+    vi.stubGlobal('navigator', { gpu: { requestAdapter, getPreferredCanvasFormat: () => 'bgra8unorm' } });
+    const graphics = vi.fn();
+    const opening = createGfxDevice(vi.fn(), false, 'low-power', undefined, undefined, graphics);
+    if (core) {
+        await opening;
+        expect(requestDevice).toHaveBeenCalledWith({ requiredFeatures: ['core-features-and-limits'], requiredLimits: {} });
+    } else {
+        await expect(opening).rejects.toThrow('requires core WebGPU');
+        expect(requestDevice).not.toHaveBeenCalled();
+        expect(graphics).toHaveBeenLastCalledWith(expect.objectContaining({ compatibilityOnly: true }));
+    }
+    expect(requestAdapter.mock.calls).toEqual([[{ powerPreference: 'low-power' }], [], [{ featureLevel: 'compatibility' }]]);
 });
 
 it('ignores late texture capabilities from an abandoned adapter', async () => {

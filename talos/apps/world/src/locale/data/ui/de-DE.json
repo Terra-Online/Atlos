@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Öffne diese Seite über HTTPS. WebGPU erfordert eine sichere Verbindung.",
+        "api": "Dieser Browser stellt WebGPU nicht bereit. WebGL allein reicht für die 3D-Vorschau nicht aus. Aktualisiere Browser und Betriebssystem.",
+        "runtime": "Dem Browser fehlen Funktionen zum Lesen oder Dekodieren von Szenen. Aktualisiere ihn oder öffne den Link im Systembrowser.",
+        "adapter": "Kein nutzbarer WebGPU-Adapter gefunden. Schließe andere 3D-Tabs. Die Vorschau funktioniert nicht, wenn Treiber oder Richtlinien WebGPU blockieren.",
+        "compatibility": "Nur der WebGPU-Kompatibilitätsmodus ist verfügbar. Für die 3D-Vorschau sind die Kernfunktionen von WebGPU erforderlich. Versuche es mit einer anderen GPU oder einem anderen Gerät.",
+        "device": "Eine GPU wurde erkannt, aber das WebGPU-Gerät konnte nicht gestartet werden. Starte den Browser neu und aktualisiere den Grafiktreiber. Bei mehreren GPUs kannst du dem Browser in den Grafikeinstellungen des Systems eine andere zuweisen.",
+        "renderer": "Das WebGPU-Rendering wurde gestoppt. Aktualisiere Browser, Betriebssystem und Grafiktreiber. Falls dein Gerät eingefroren ist, schließe diesen Tab und vermeide weitere Versuche.",
+        "acceleration": "Aktiviere die Grafikbeschleunigung unter {settings}, starte den Browser neu und prüfe WebGPU unter {diagnostics}."
+      },
       "title": "3D-Vorschau konnte nicht geöffnet werden",
       "retry": "Erneut versuchen",
       "send": "Feedback senden",

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { GraphicsInfo } from '@endfield/noclip-viewer/host';
 import { EntryButton } from '@/component/button/EntryButton';
 import { useLocale, useTranslateUI } from '@/locale';
@@ -6,6 +6,8 @@ import { useFontRegion } from '@/locale/useFontRegion';
 import type { Submission } from '@/services/feedback';
 import { useWorld } from './locale';
 import { feedbackFailure, worldIssue } from './issue';
+import { failureHelp } from './failure-help';
+import type { startupProblem } from './runtime';
 import styles from './failure.module.scss';
 
 interface Props {
@@ -13,11 +15,15 @@ interface Props {
     retry: () => void;
     graphics?: GraphicsInfo;
     scene?: boolean;
+    problem?: ReturnType<typeof startupProblem>;
+    stop?: () => void;
 }
 
 type Status = 'sending' | 'sent' | 'queued' | ReturnType<typeof feedbackFailure>;
 
-export function Failure({ reason, retry, graphics, scene }: Props) {
+export function Failure({ reason, retry, graphics, scene, problem, stop }: Props) {
+    // Device discovery can fail while the first scene is still being prefetched.
+    useEffect(() => { stop?.(); }, [stop]);
     const t = useTranslateUI();
     const locale = useLocale();
     const [status, setStatus] = useState<Status>();
@@ -46,22 +52,26 @@ export function Failure({ reason, retry, graphics, scene }: Props) {
     };
     const { failure } = useWorld();
     const { title: heading, notice, retry: retryLabel, send: sendLabel } = failure;
+    const guidance = scene ? '' : failureHelp(failure.help, problem, graphics);
     const noticeText = status === 'rateLimited' || status === 'sending'
         ? t(`feedback.${status}`) ?? (status === 'sending' ? '…' : failure.failed)
         : status ? failure[status].replace('{ticket}', ticket) : '';
     const fonts = useFontRegion([{
         faces: ['h', 'm'], localized: 'ui',
-        text: heading + notice + retryLabel + sendLabel + noticeText,
+        text: heading + guidance + notice + retryLabel + sendLabel + noticeText,
     }]);
     return (
         <section className={styles.notice} ref={fonts} dir={locale === 'ar-SA' ? 'rtl' : 'ltr'} aria-labelledby="world-failure-title">
             <h2 id="world-failure-title">{heading}</h2>
+            {guidance && <p className={styles.guidance}>{guidance}</p>}
             <p className={styles.reason} role="alert" dir="auto">{reason}</p>
-            <p className={styles.description} id="world-feedback-privacy">{notice}</p>
+            {problem !== 'insecure' && <p className={styles.description} id="world-feedback-privacy">{notice}</p>}
             <div className={styles.actions}>
                 <EntryButton label={retryLabel} onClick={retry} disabled={status === 'sending'} />
-                <EntryButton label={sendLabel} aria-describedby="world-feedback-privacy"
-                    onClick={() => void send()} disabled={!!ticket || status === 'sending'} />
+                {problem !== 'insecure' && (
+                    <EntryButton label={sendLabel} aria-describedby="world-feedback-privacy"
+                        onClick={() => void send()} disabled={!!ticket || status === 'sending'} />
+                )}
             </div>
             <p role="status" className={styles.result}>{noticeText}</p>
         </section>

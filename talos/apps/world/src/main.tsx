@@ -26,6 +26,7 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
     void initial?.ready.then((selection) => {
         if (selection?.source.rangeWindow) prepareViewerPackage(selection.source);
     }, () => {});
+    const stop = () => scenes.stop();
     let graphics: GraphicsInfo | undefined;
     const root = createRoot(document.getElementById('root')!);
     root.render(
@@ -34,7 +35,7 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
                 <ViewerApp
                     graphics={(info) => { graphics = info; }}
                     failureView={(reason, retry) => (
-                        <Failure reason={reason} retry={retry} graphics={graphics} />
+                        <Failure reason={reason} retry={retry} graphics={graphics} stop={stop} />
                     )}
                     showSidePanels={inspectRoute}
                     filtersUrl={

@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Ouvrez cette page en HTTPS. WebGPU exige une connexion sécurisée.",
+        "api": "Ce navigateur ne donne pas accès à WebGPU. WebGL seul ne suffit pas pour l’aperçu 3D. Mettez à jour le navigateur et le système.",
+        "runtime": "Il manque des fonctions nécessaires pour lire ou décoder les scènes. Mettez à jour le navigateur ou ouvrez le lien dans le navigateur du système.",
+        "adapter": "Aucun adaptateur WebGPU utilisable n’a été trouvé. Fermez les autres onglets 3D. Si un pilote ou une règle d’administration bloque WebGPU, l’aperçu est indisponible.",
+        "compatibility": "Seul le mode de compatibilité WebGPU est disponible. L’aperçu 3D exige les fonctions de base de WebGPU. Essayez une autre carte graphique ou un autre appareil.",
+        "device": "Le navigateur a détecté une carte graphique mais n’a pas pu démarrer le périphérique WebGPU. Redémarrez le navigateur et mettez à jour le pilote graphique. Si vous avez plusieurs cartes, choisissez-en une autre pour le navigateur dans les paramètres graphiques du système.",
+        "renderer": "Le rendu WebGPU s’est arrêté. Mettez à jour le navigateur, le système et le pilote graphique. Si votre appareil s’est figé, fermez cet onglet et évitez les tentatives répétées.",
+        "acceleration": "Activez l’accélération graphique dans {settings}, redémarrez le navigateur et vérifiez WebGPU dans {diagnostics}."
+      },
       "title": "Impossible d’ouvrir l’aperçu 3D",
       "retry": "Réessayer",
       "send": "Envoyer un avis",

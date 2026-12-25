@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Mở trang này qua HTTPS. WebGPU yêu cầu kết nối an toàn.",
+        "api": "Trình duyệt này không cung cấp WebGPU. Chỉ có WebGL thì không thể xem trước 3D. Hãy cập nhật trình duyệt và hệ điều hành.",
+        "runtime": "Trình duyệt thiếu các tính năng cần thiết để đọc hoặc giải mã cảnh. Hãy cập nhật trình duyệt hoặc mở liên kết trong trình duyệt của hệ thống.",
+        "adapter": "Trình duyệt không tìm thấy bộ điều hợp WebGPU khả dụng. Hãy đóng các thẻ 3D khác. Nếu trình điều khiển hoặc chính sách trình duyệt chặn WebGPU, bạn không thể xem trước.",
+        "compatibility": "Chỉ có chế độ tương thích WebGPU. Bản xem trước 3D cần các tính năng cốt lõi của WebGPU. Hãy thử GPU hoặc thiết bị khác.",
+        "device": "Trình duyệt đã tìm thấy GPU nhưng không thể khởi động thiết bị WebGPU. Hãy khởi động lại trình duyệt và cập nhật trình điều khiển đồ họa. Nếu có nhiều GPU, hãy chọn GPU khác cho trình duyệt trong phần cài đặt đồ họa của hệ thống.",
+        "renderer": "WebGPU đã dừng kết xuất. Hãy cập nhật trình duyệt, hệ thống và trình điều khiển đồ họa. Nếu thiết bị bị treo, hãy đóng thẻ này và tránh thử lại liên tục.",
+        "acceleration": "Bật tăng tốc đồ họa trong {settings}, khởi động lại trình duyệt rồi kiểm tra WebGPU trong {diagnostics}."
+      },
       "title": "Không thể mở bản xem trước 3D",
       "retry": "Thử lại",
       "send": "Gửi phản hồi",

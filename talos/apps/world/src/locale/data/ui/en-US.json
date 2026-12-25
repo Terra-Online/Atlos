@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Open this page over HTTPS. WebGPU requires a secure connection.",
+        "api": "This browser isn’t exposing WebGPU. WebGL alone can’t run the 3D preview. Update your browser and operating system.",
+        "runtime": "This browser lacks features needed to read or decode scenes. Update it or open the link in your system browser.",
+        "adapter": "The browser couldn’t find a usable WebGPU adapter. Close other 3D tabs. The preview can’t run if a driver or browser policy blocks WebGPU.",
+        "compatibility": "Only WebGPU compatibility mode is available. The 3D preview needs core WebGPU features. Try another GPU or device.",
+        "device": "The browser found a GPU but couldn’t start the WebGPU device. Restart the browser and update your graphics driver. If you have multiple GPUs, try selecting another one for the browser in system graphics settings.",
+        "renderer": "WebGPU rendering stopped. Update your browser, operating system and graphics driver. If your device froze, close this tab and avoid repeated retries.",
+        "acceleration": "Enable graphics acceleration in {settings}, restart the browser and check WebGPU in {diagnostics}."
+      },
       "title": "Can’t open the 3D preview",
       "retry": "Retry",
       "send": "Send feedback",

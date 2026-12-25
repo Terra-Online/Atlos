@@ -1,6 +1,16 @@
 {
   "world": {
     "failure": {
+      "help": {
+        "insecure": "Abre la página mediante HTTPS. WebGPU necesita una conexión segura.",
+        "api": "Este navegador no ofrece acceso a WebGPU. WebGL por sí solo no basta para la vista previa 3D. Actualiza el navegador y el sistema operativo.",
+        "runtime": "Faltan funciones para leer o decodificar las escenas. Actualiza el navegador o abre el enlace en el navegador del sistema.",
+        "adapter": "No se encontró un adaptador WebGPU disponible. Cierra las demás pestañas 3D. La vista previa no funciona si un controlador o una política bloquea WebGPU.",
+        "compatibility": "Solo está disponible el modo de compatibilidad de WebGPU. La vista previa 3D requiere las funciones básicas de WebGPU. Prueba con otra GPU u otro dispositivo.",
+        "device": "El navegador detectó una GPU, pero no pudo iniciar el dispositivo WebGPU. Reinicia el navegador y actualiza el controlador gráfico. Si tienes varias GPU, asigna otra al navegador en la configuración gráfica del sistema.",
+        "renderer": "El renderizado de WebGPU se detuvo. Actualiza el navegador, el sistema y el controlador gráfico. Si el dispositivo dejó de responder, cierra esta pestaña y evita repetir el intento.",
+        "acceleration": "Activa la aceleración gráfica en {settings}, reinicia el navegador y consulta el estado de WebGPU en {diagnostics}."
+      },
       "title": "No se puede abrir la vista previa en 3D",
       "retry": "Reintentar",
       "send": "Enviar comentarios",

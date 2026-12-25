@@ -1,3 +1,4 @@
+import { startupProblem } from './runtime';
 import { readLaunch } from './route';
 import { restoringView } from './view-storage';
 import { openingFile, type Openings, type PackedIndex } from './services/edition';
@@ -18,7 +19,7 @@ declare const __WORLD_HINTS__: Hints;
 // Only preload URLs already selected by the build. The scene loader still
 // owns validation, cancellation, fallback and the actual camera selection.
 function preload(hints: Hints) {
-    if (!navigator.gpu || new URL(hints.catalog).origin === location.origin) return;
+    if (startupProblem() || new URL(hints.catalog).origin === location.origin) return;
     const launch = readLaunch(new URL(location.href), hints.catalog);
     let area = launch.subregion;
     let scene = hints.areas[area];
