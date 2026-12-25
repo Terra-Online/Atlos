@@ -79,6 +79,7 @@
     "readFullText": "Klik untuk membaca teks lengkap.",
     "share": "Salin tautan yang dapat dibagikan untuk titik ini.",
     "collectionRateSource": "Tingkat koleksi global adalah {nums} – Statistik dari OEM Cloud",
+    "collectionRateConfidence": " (tingkat kepercayaan 95%)",
     "viewer": {
       "author": "Pengunggah",
       "uploadedAt": "Diunggah pada",

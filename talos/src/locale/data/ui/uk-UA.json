@@ -79,6 +79,7 @@
     "readFullText": "Натисніть, щоб прочитати повністю.",
     "share": "Копіювати посилання на цей маркер.",
     "collectionRateSource": "Загальний відсоток збору: {nums} – Статистика OEM Cloud",
+    "collectionRateConfidence": " (рівень довіри 95 %)",
     "viewer": {
       "author": "АВТОР",
       "uploadedAt": "Завантажено",

@@ -79,6 +79,7 @@
     "readFullText": "Klik untuk membaca teks penuh.",
     "share": "Salin pautan perkongsian untuk penanda ini.",
     "collectionRateSource": "Kadar pengumpulan seluruh pelayan ialah {nums} – Statistik daripada OEM Cloud",
+    "collectionRateConfidence": " (keyakinan 95%)",
     "viewer": {
       "author": "Pemuat naik",
       "uploadedAt": "Dimuat naik pada",

@@ -79,6 +79,7 @@
     "readFullText": "Tam metni okumak için tıklayın.",
     "share": "Bu işaretçi için paylaşılabilir bağlantıyı kopyala.",
     "collectionRateSource": "Sunucu genelindeki toplama oranı {nums} – OEM Cloud istatistikleri",
+    "collectionRateConfidence": " (%95 güven)",
     "viewer": {
       "author": "YAZAR",
       "uploadedAt": "Yüklenme Tarihi",

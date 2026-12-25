@@ -12,7 +12,7 @@ import Uploader from '@/pages/uploader/uploader';
 import Comments, { CommentExcerpt } from '@/pages/detail/comment/Comments';
 import { flatList } from '@/pages/detail/comment/commentsTree';
 import { useAutoTrans } from '@/pages/detail/comment/useAutoTrans';
-import { useCollectionRate, formatCollectionRate, formatCollectionInterval } from '@/pages/detail/useCollectionRate';
+import { useCollectionRate, formatCollectionRate, collectionTolerance } from '@/pages/detail/useCollectionRate';
 
 import parse from 'html-react-parser';
 import { getItemIconUrl, getFileContentUrl, fetchArchiveFile } from '@/services/assets/resource';
@@ -150,10 +150,21 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
         : (currentPoint?.type ?? '');
     const { copiedPopupVisible, copyPointShareUrl } = usePointShareLink(currentPoint);
     const collectionRateText = counts ? formatCollectionRate(counts) : '--';
-    const collectionRatePopover = counts
-        ? tUI('detail.collectionRateSource')
-            .replace('{nums}', `${collectionRateText} (${formatCollectionInterval(counts)})`)
+    const tolerance = counts && collectionTolerance(counts);
+    const [ratePrefix, rateSuffix] = tUI('detail.collectionRateSource').split('{nums}');
+    const confidence = tUI('detail.collectionRateConfidence');
+    const rateDescription = tolerance
+        ? `${ratePrefix}${tolerance.main} ${tolerance.upper} ${tolerance.lower}${confidence}${rateSuffix ?? ''}`
         : '';
+    const collectionRatePopover = tolerance && (
+        <>{ratePrefix}<span className={styles.rateEstimate} dir="ltr">
+            {tolerance.main}
+            <span className={styles.rateTolerance}>
+                <sup>{tolerance.upper}</sup>
+                <sub>{tolerance.lower}</sub>
+            </span>
+        </span>{confidence}{rateSuffix}</>
+    );
     const [activeTab, setActiveTab] = useState<DetailTab>('general');
 
     // Archive full-text state — content may be plain text and/or HTML (<i>, <del>, <img>, …)
@@ -718,6 +729,9 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
                             {isImageUploadable && (
                                 <PopoverTooltip
                                     content={collectionRatePopover}
+                                    fontText={rateDescription}
+                                    trigger="press"
+                                    wrap
                                     placement="top"
                                     gap={4}
                                     disabled={!counts}
@@ -730,7 +744,7 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
                                         style={{
                                             '--collection-rate': counts ? counts.marked / counts.eligible : 0,
                                         } as React.CSSProperties}
-                                        aria-label={collectionRatePopover || `${tUI('detail.label.collectionRate')} ${collectionRateText}`}
+                                        aria-label={rateDescription || `${tUI('detail.label.collectionRate')} ${collectionRateText}`}
                                     >
                                         <span
                                             className={styles.collectionRateLine}

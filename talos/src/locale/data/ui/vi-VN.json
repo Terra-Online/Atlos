@@ -79,6 +79,7 @@
     "readFullText": "Nhấn để đọc toàn bộ nội dung.",
     "share": "Sao chép liên kết chia sẻ cho điểm này.",
     "collectionRateSource": "Tỷ lệ thu thập toàn máy chủ là {nums} – Thống kê từ OEM Cloud",
+    "collectionRateConfidence": " (độ tin cậy 95%)",
     "viewer": {
       "author": "Người đăng",
       "uploadedAt": "Đã tải lên lúc",

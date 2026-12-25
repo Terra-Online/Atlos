@@ -6,6 +6,28 @@
     --preview-secondary-opacity: 0.68;
 }
 
+.rateEstimate {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    gap: 0.2em;
+    margin-inline: 0.15em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.rateTolerance {
+    display: grid;
+    text-align: left;
+    font-size: 0.75em;
+    line-height: 1.1;
+
+    sup, sub {
+        position: static;
+        font: inherit;
+    }
+}
+
 .previewNotice {
     display: grid;
     gap: 0.85rem;

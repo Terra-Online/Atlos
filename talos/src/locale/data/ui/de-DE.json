@@ -79,6 +79,7 @@
     "readFullText": "Klicken Sie, um den vollständigen Text zu lesen.",
     "share": "Freigabelink für diesen Punkt kopieren.",
     "collectionRateSource": "Die globale Sammelrate beträgt {nums} – Statistik von OEM Cloud",
+    "collectionRateConfidence": " (95 % Konfidenz)",
     "viewer": {
       "author": "Autor",
       "uploadedAt": "Hochgeladen am",

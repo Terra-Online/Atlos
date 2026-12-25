@@ -79,6 +79,7 @@
     "readFullText": "Klicka för att läsa hela texten.",
     "share": "Kopiera delningslänken för denna markör.",
     "collectionRateSource": "Den globala insamlingsgraden är {nums} – Statistik från OEM Cloud",
+    "collectionRateConfidence": " (95 % konfidens)",
     "viewer": {
       "author": "Uppladdare",
       "uploadedAt": "Uppladdad",

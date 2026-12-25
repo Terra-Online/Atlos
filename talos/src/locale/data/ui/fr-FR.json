@@ -79,6 +79,7 @@
     "readFullText": "Cliquez pour lire le texte complet.",
     "share": "Copier le lien partageable de ce point.",
     "collectionRateSource": "Le taux de collecte global est de {nums} – Statistiques d’OEM Cloud",
+    "collectionRateConfidence": " (confiance à 95 %)",
     "viewer": {
       "author": "Auteur",
       "uploadedAt": "Téléversé le",

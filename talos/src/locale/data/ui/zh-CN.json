@@ -79,6 +79,7 @@
     "readFullText": "点此查看全文。",
     "share": "复制此点位的分享链接。",
     "collectionRateSource": "全服收集率为{nums} – 统计自 OEM Cloud",
+    "collectionRateConfidence": "（95%置信）",
     "viewer": {
       "author": "作者",
       "uploadedAt": "上传于",

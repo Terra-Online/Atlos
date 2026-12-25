@@ -7,23 +7,32 @@ type Rates = Map<string, Counts>;
 let cache: { expires: number; rates: Rates } | undefined;
 let pending: Promise<Rates> | undefined;
 
+const roundPercent = (marked: number, eligible: number, scale: number): number =>
+    Math.floor((200 * scale * marked + eligible) / (2 * eligible));
+
 export const formatCollectionRate = ({ marked, eligible }: Counts): string => {
-    // Round the original fraction once, including exact half-tenths.
-    const tenths = Math.floor((2000 * marked + eligible) / (2 * eligible));
+    const tenths = roundPercent(marked, eligible, 10);
     if (tenths === 0 && marked > 0) return '<0.1%';
     if (tenths === 1000 && marked < eligible) return '>99.9%';
     return `${(tenths / 10).toFixed(1)}%`;
 };
 
-export const formatCollectionInterval = ({ marked, eligible }: Counts): string => {
-    // Wilson score interval. Round the two endpoints outwards for display.
+export const collectionTolerance = ({ marked, eligible }: Counts) => {
+    // Use a numeric base even when the compact label says "<0.1%".
+    const edge = Math.min(marked, eligible - marked) / eligible;
+    const digits = edge < 0.001 ? 3 : edge < 0.01 ? 2 : 1;
+    const scale = 10 ** digits;
+    const main = roundPercent(marked, eligible, scale);
     const z = 1.959963984540054;
     const denominator = eligible + z * z;
     const center = (marked + z * z / 2) / denominator;
     const halfWidth = z * Math.sqrt(marked * (1 - marked / eligible) + z * z / 4) / denominator;
-    const low = Math.max(0, Math.floor((center - halfWidth) * 1000)) / 10;
-    const high = Math.min(1000, Math.ceil((center + halfWidth) * 1000)) / 10;
-    return `95% CI ${low.toFixed(1)}%–${high.toFixed(1)}%`;
+    // Subtract from the displayed proportion, not from the Wilson midpoint.
+    // Work in integer display units so both limits round outwards.
+    const low = Math.max(0, Math.floor((center - halfWidth) * 100 * scale));
+    const high = Math.min(100 * scale, Math.ceil((center + halfWidth) * 100 * scale));
+    const fixed = (value: number) => (value / scale).toFixed(digits);
+    return { main: `${fixed(main)}%`, upper: `+${fixed(high - main)}`, lower: `−${fixed(main - low)}` };
 };
 
 const parseRates = ({ schemaVersion, minimumEligible, points }: CollectionRates): Rates => {

@@ -13,7 +13,7 @@ import type { UGCComment } from '@/services/ugc/client';
 import { installResizeObserver } from '../../../test-support/browser';
 import { deferred } from '../../../test-support/pages';
 
-const api = vi.hoisted(() => ({ t: (key: string) => key === 'detail.collectionRateSource' ? 'OEM Cloud {nums}' : key, locale: 'en-US', comments: vi.fn(), images: vi.fn(), archive: vi.fn(), copy: vi.fn(), loaded: [] as IMarkerData[], stats: vi.fn() }));
+const api = vi.hoisted(() => ({ t: (key: string) => ({ 'detail.collectionRateSource': 'OEM Cloud {nums}', 'detail.collectionRateConfidence': ' (95% confidence)' })[key] ?? key, locale: 'en-US', comments: vi.fn(), images: vi.fn(), archive: vi.fn(), copy: vi.fn(), loaded: [] as IMarkerData[], stats: vi.fn() }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useTranslateGame: () => api.t, useLocale: () => api.locale, getProjectLangNameKey: () => '' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update: () => {}, stop: () => {} }) }));
@@ -47,10 +47,17 @@ it('uses the point-specific denominator across versions and drops the old rate w
     });
     useMarkerStore.setState({ currentActivePoint: api.loaded[0] });
     render(<Detail inline />);
-    expect(await screen.findByLabelText('OEM Cloud 30.9% (95% CI 29.4%–32.3%)')).toBeTruthy();
+    const rate = await screen.findByLabelText('OEM Cloud 30.9% +1.4 −1.5 (95% confidence)');
+    expect(rate.textContent).toBe('30.9%');
+    fireEvent.click(rate);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip.querySelector('sup')?.textContent).toBe('+1.4');
+    expect(tooltip.querySelector('sub')?.textContent).toBe('−1.5');
+    fireEvent.click(rate);
     act(() => useMarkerStore.getState().setCurrentActivePoint(api.loaded[1]));
     expect(screen.queryByText('30.9%')).toBeNull();
     expect(await screen.findByText('<0.1%')).toBeTruthy();
+    expect(screen.getByLabelText('OEM Cloud 0.017% +0.079 −0.015 (95% confidence)')).toBeTruthy();
     act(() => useMarkerStore.getState().setCurrentActivePoint(point('new-point')));
     expect(screen.queryByText('<0.1%')).toBeNull();
     expect(api.stats).toHaveBeenCalledOnce();

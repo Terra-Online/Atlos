@@ -79,6 +79,7 @@
     "readFullText": "Clicca per leggere il testo completo.",
     "share": "Copia il link condivisibile di questo punto.",
     "collectionRateSource": "Il tasso di raccolta globale è {nums} – Statistiche da OEM Cloud",
+    "collectionRateConfidence": " (confidenza al 95%)",
     "viewer": {
       "author": "Autore",
       "uploadedAt": "Caricato il",

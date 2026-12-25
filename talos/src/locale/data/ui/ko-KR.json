@@ -79,6 +79,7 @@
     "readFullText": "전체 내용을 보려면 클릭하세요.",
     "share": "이 위치의 공유 링크를 복사합니다.",
     "collectionRateSource": "전체 서버 수집률은 {nums} – OEM Cloud 통계",
+    "collectionRateConfidence": " (신뢰수준 95%)",
     "viewer": {
       "author": "작성자",
       "uploadedAt": "업로드 날짜",
