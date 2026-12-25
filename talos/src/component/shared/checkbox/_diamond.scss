@@ -1,0 +1,64 @@
+@use '@/styles/palette.scss' as *;
+
+:root, :root[data-theme='light'] {
+    --checkbox-border: #{rgba($grey-2, 0.58)};
+    --checkbox-bg: #{rgba($white-0, 0.46)};
+    --checkbox-selected: #{rgba($primary-accent-6, 0.82)};
+    --checkbox-fill: #{rgba($primary-accent-3, 0.22)};
+    --checkbox-mark: #{$primary-accent-5};
+    --checkbox-disabled: 0.5;
+}
+
+:root[data-theme='dark'] {
+    --checkbox-border: #{rgba($grey-3, 0.9)};
+    --checkbox-bg: #{rgba($white-0, 0.16)};
+    --checkbox-selected: #{$primary-accent-6};
+    --checkbox-fill: #{rgba($primary-accent-3, 0.22)};
+    --checkbox-mark: #{$primary-accent-5};
+}
+
+// The viewer supplies its own native inputs through panel slots.
+@mixin checkbox {
+    appearance: none;
+    position: relative;
+    box-sizing: border-box;
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    margin: 0 2px;
+    border: 1px solid var(--checkbox-border);
+    border-radius: 3px;
+    background: var(--checkbox-bg);
+    transform: rotate(45deg);
+    cursor: pointer;
+
+    &::before {
+        content: '';
+        position: absolute;
+        // Scale from the same center as the rotated outline. Half-pixel insets
+        // can snap both edges forward before rotation and shift the mark down.
+        inset: 0;
+        border-radius: 2px;
+        background: var(--checkbox-mark);
+        transform: scale(0);
+    }
+
+    &:checked {
+        border-color: var(--checkbox-selected);
+        background: var(--checkbox-fill);
+    }
+
+    &:checked::before {
+        transform: scale(calc(7 / 12));
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--checkbox-selected);
+        outline-offset: 2px;
+    }
+
+    &:disabled {
+        cursor: default;
+        opacity: var(--checkbox-disabled);
+    }
+}

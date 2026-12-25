@@ -1,8 +1,9 @@
 import { useAuthStore } from '@/store/auth';
+import { requestSessionRevalidation } from '@/services/auth/sessionEvents';
 import { isVerifiedAnonymousSession } from '@/services/auth/sessionReadiness';
 import { createMarkerQueue, failedBatchMarkers, listByMarkerIds, runUGCBatches, type MarkerBatchPayload } from './batch';
 import { readUGCError, UGCClientError } from './error';
-import { prepareClientUploadImage, validateUploadImage } from './imageUpload';
+import { prepareClientUploadImage, validateAttachments, validateUploadImage } from './imageUpload';
 import { ReadCache } from './readCache';
 export { UGCClientError } from './error';
 import { getAuthBase, getAuthHeaders } from '@/services/http/authRuntime';
@@ -48,6 +49,10 @@ export type UGCCommentAuthor = {
     avatar?: number;
 };
 
+export type UGCCommentAttachment = { id: string; spoiler: boolean; sourceSizeBytes: number };
+export type UGCCommentAttachmentInput = UGCCommentAttachment | { key: string; file: File; spoiler: boolean };
+type ScreenshotUpload = { attachments: UGCCommentAttachmentInput[]; clientRequestId: string };
+
 export type UGCComment = {
     type: 'comment';
     id: string;
@@ -59,6 +64,7 @@ export type UGCComment = {
     parentId: string | null;
     depth: number;
     content: string;
+    attachments?: UGCCommentAttachment[];
     translatedContent?: string;
     translationSourceLanguage?: string;
     translationTargetLanguage?: string;
@@ -133,6 +139,7 @@ export type UGCCommentSubmission = {
     depth: number;
     status: UGCSubmissionStatus;
     snapshotId: string;
+    attachments?: UGCCommentAttachment[];
 };
 
 type ImageCacheEntry = {
@@ -151,6 +158,10 @@ type SubmissionCacheEntry = {
 };
 
 const UGC_API_BASE = `${getAuthBase()}/uploads/v1`;
+export function getUGCCommentAttachmentUrl(id: string, snapshotId: string, attachmentId: string): string {
+    return `${UGC_API_BASE}/comments/${encodeURIComponent(id)}/snapshots/${encodeURIComponent(snapshotId)}/attachments/${encodeURIComponent(attachmentId)}`;
+}
+
 const PRIVATE_IMAGE_CACHE_POSITIVE_TTL_MS = 5 * 60 * 1000;
 const PUBLIC_IMAGE_CACHE_POSITIVE_TTL_MS = 30 * 1000;
 const IMAGE_CACHE_EMPTY_TTL_MS = 10 * 1000;
@@ -396,16 +407,19 @@ export async function submitUGCComment(
     point: IMarkerData,
     content: string,
     parentId?: string | null,
+    upload?: ScreenshotUpload,
 ): Promise<UGCCommentSubmission> {
-    const payload = await postJson<{
-        submission?: UGCCommentSubmission;
-    }>(`${UGC_API_BASE}/comments`, {
+    const url = `${UGC_API_BASE}/comments`;
+    const fields = {
         markerId: point.id,
         poiHash: buildPoiHash(point),
         poiType: point.type,
         content,
         ...(parentId ? { parentId } : {}),
-    });
+    };
+    const payload = upload
+        ? await uploadCommentScreenshots(url, fields, upload)
+        : await postJson<{ submission?: UGCCommentSubmission }>(url, fields);
 
     if (!payload.submission) {
         throw new UGCClientError('Comment response missing submission.', 'commentInvalidResponse');
@@ -419,13 +433,13 @@ export async function editUGCComment(
     commentId: string,
     content: string,
     parentSnapshotId: string,
+    upload?: ScreenshotUpload,
 ): Promise<UGCCommentSubmission> {
-    const payload = await postJson<{
-        submission?: UGCCommentSubmission;
-    }>(`${UGC_API_BASE}/comments/${encodeURIComponent(commentId)}/edit`, {
-        content,
-        parentSnapshotId,
-    });
+    const url = `${UGC_API_BASE}/comments/${encodeURIComponent(commentId)}/edit`;
+    const fields = { content, parentSnapshotId };
+    const payload = upload
+        ? await uploadCommentScreenshots(url, fields, upload)
+        : await postJson<{ submission?: UGCCommentSubmission }>(url, fields);
 
     if (!payload.submission) {
         throw new UGCClientError(
@@ -775,6 +789,51 @@ async function postJson<T>(url: string, body?: unknown, includeCredentials = tru
     );
 }
 
+async function uploadCommentScreenshots(
+    url: string,
+    fields: Record<string, string>,
+    { attachments, clientRequestId }: ScreenshotUpload,
+): Promise<{ submission?: UGCCommentSubmission }> {
+    const owner = useAuthStore.getState();
+    const sameOwner = () => {
+        const session = useAuthStore.getState();
+        return session.sessionOwnerVersion === owner.sessionOwnerVersion && session.sessionUser?.uid === owner.sessionUser?.uid;
+    };
+    const files: File[] = [];
+    const retained: number[] = [];
+    const manifest = attachments.map(item => {
+        if ('file' in item) return { fileIndex: files.push(item.file) - 1, spoiler: item.spoiler };
+        retained.push(item.sourceSizeBytes);
+        return { id: item.id, spoiler: item.spoiler };
+    });
+    validateAttachments(retained, files);
+    if (!files.length) {
+        return postJson(url, { ...fields, clientRequestId, attachments: manifest });
+    }
+    // Send originals as in feedback so retained sizes count against the same limit on edits.
+    // Recheck identity just before dispatch, after pending session updates.
+    await Promise.resolve();
+    if (!owner.sessionUser || !sameOwner()) {
+        throw new UGCClientError('Session changed during screenshot preparation.', 'SESSION_CHANGED');
+    }
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields)) form.set(key, value);
+    form.set('expectedPublicUid', owner.sessionUser.uid);
+    form.set('clientRequestId', clientRequestId);
+    form.set('attachments', JSON.stringify(manifest));
+    files.forEach(file => form.append('file', file));
+    try {
+        return await uploadFormData(url, form);
+    } catch (error) {
+        if (error instanceof UGCClientError && error.code === 'COMMENT_ACCOUNT_CHANGED' && sameOwner()) {
+            // A different tab changed the cookie. Release this owner's private drafts before reading the new session.
+            owner.clearSessionUser();
+            void import('@/services/auth/sessionLifecycle').then(({ refreshSessionUser }) => refreshSessionUser()).catch(() => undefined);
+        }
+        throw error;
+    }
+}
+
 function uploadFormData<T>(
     url: string,
     formData: FormData,
@@ -803,6 +862,7 @@ function uploadFormData<T>(
                 },
             });
             if (xhr.status < 200 || xhr.status >= 300) {
+                if (xhr.status === 401) requestSessionRevalidation();
                 void readUGCError(response).then(reject);
                 return;
             }

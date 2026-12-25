@@ -11,9 +11,10 @@ type Options = {
     comments: UGCCommentNode[];
     setComments: Dispatch<SetStateAction<UGCCommentNode[]>>;
     listRef: RefObject<HTMLDivElement | null>;
+    revealAncestors?: (ids: string[]) => void;
 };
 
-export function useCommentLink({ markerId, active, loading, comments, setComments, listRef }: Options) {
+export function useCommentLink({ markerId, active, loading, comments, setComments, listRef, revealAncestors }: Options) {
     const request = useMarkerStore(state => state.commentOpenRequest);
     const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
@@ -34,12 +35,22 @@ export function useCommentLink({ markerId, active, loading, comments, setComment
         const finish = () => {
             if (isCurrent()) useMarkerStore.getState().clearCommentOpenRequest();
         };
-        const target = flatList(comments).find(comment => comment.id === request.commentId);
+        const byId = new Map(flatList(comments).map(comment => [comment.id, comment]));
+        const target = byId.get(request.commentId);
         if (target) {
             if (target.type === 'comment' && !isVisible(target.status)) {
                 finish();
                 return;
             }
+            const ancestors: string[] = [];
+            let parentId = target.parentId;
+            while (parentId && byId.has(parentId)) {
+                ancestors.push(parentId);
+                const parent = byId.get(parentId);
+                byId.delete(parentId);
+                parentId = parent?.parentId ?? null;
+            }
+            revealAncestors?.(ancestors);
             frame = window.requestAnimationFrame(() => {
                 if (!isCurrent()) return;
                 const list = listRef.current;
@@ -68,7 +79,7 @@ export function useCommentLink({ markerId, active, loading, comments, setComment
             });
         }
         return () => { disposed = true; window.cancelAnimationFrame(frame); };
-    }, [active, comments, listRef, loading, markerId, request, setComments]);
+    }, [active, comments, listRef, loading, markerId, request, revealAncestors, setComments]);
 
     return { highlightedId };
 }

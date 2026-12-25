@@ -1,0 +1,108 @@
+@use '@/styles/palette.scss' as *;
+
+:root, :root[data-theme='light'] {
+    --attachment-hover: #{rgba($primary-accent-4, 0.2)};
+}
+
+:root[data-theme='dark'] {
+    --attachment-hover: #{rgba($primary-accent-4, 0.24)};
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    min-width: 0;
+
+    > label {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.25rem;
+        max-width: 50%;
+        font-weight: 500;
+        flex-shrink: 0;
+        cursor: pointer;
+    }
+}
+
+.attachments {
+    display: flex;
+    min-height: 0;
+    max-height: min(30dvh, 10rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    color: var(--comment-text);
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: 0.85rem;
+    font-weight: 400;
+    line-height: 1.125rem;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.125rem;
+}
+
+.attachment {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0.125rem 0.4rem 0.125rem 0.125rem;
+    border: 0;
+    border-radius: 0.35rem;
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+        background-color: var(--attachment-hover);
+    }
+
+    &:disabled {
+        cursor: default;
+    }
+}
+
+.thumbnail {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 1.375rem;
+    height: 1.375rem;
+    overflow: hidden;
+    border-radius: 0.25rem;
+    background: var(--attachment-hover);
+
+    svg {
+        width: 0.875rem;
+        fill: var(--comment-submit);
+    }
+
+    img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+}
+
+.filename {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .attachment {
+        transition: none;
+    }
+}

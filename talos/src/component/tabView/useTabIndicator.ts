@@ -94,6 +94,9 @@ export function useTabIndicator(
         if (!target || !bar) return;
 
         const start = (event: TouchEvent) => {
+            // Horizontal galleries own the swipe, including at either end of the strip.
+            const view = target.ownerDocument.defaultView;
+            if (view && event.target instanceof view.Element && event.target.closest('[data-tab-swipe-ignore]')) return;
             const touch = event.touches.length === 1 ? event.touches.item(0) : null;
             if (touch && !gesture.current?.drag)
                 gesture.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY };

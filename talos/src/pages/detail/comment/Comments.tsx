@@ -7,19 +7,26 @@ import classNames from 'classnames';
 import AdaptiveLinearBlur from '@/component/effects/AdaptiveLinearBlur';
 import styles from '@/pages/detail/comment/comments.module.scss';
 import CommentPlaceholder from './CommentPlaceholder';
+import { CommentScreenshots } from './CommentScreenshot';
+import { AttachmentList, AttachmentRow } from '@/component/shared/ugc/AttachmentRow';
+import Checkbox from '@/component/shared/checkbox/Checkbox';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
 import { useAuthStore } from '@/store/auth';
 import { useLocale, useTranslateUI } from '@/locale';
 import { formatRelativeTime, parseTimestamp } from '@/lib/format/time';
 import { docsLink, linkTpl } from '@/lib/i18n/docsLink';
 import type { IMarkerData } from '@/data/marker';
+import { clipboardImages, UPLOAD_ACCEPT, uploadErrorText, validateAttachments } from '@/services/ugc/imageUpload';
 import {
     editUGCComment,
+    getUGCCommentAttachmentUrl,
+    submitUGCComment,
     toggleUGCCommentFlag,
     invalidateUGCCommentCache,
     UGCClientError,
     listUGCComments,
     type UGCComment,
+    type UGCCommentAttachmentInput,
     type UGCCommentNode,
     type UGCCommentVoteValue,
 } from '@/services/ugc/client';
@@ -30,6 +37,7 @@ import FlagIcon from '@/assets/images/UI/flag.svg?react';
 import RecallIcon from '@/assets/images/UI/recall.svg?react';
 import CommentComposer from '@/component/shared/comments/CommentComposer';
 import EmojiIcon from '@/assets/logos/emoji.svg?react';
+import ImageIcon from '@/assets/logos/images.svg?react';
 import ReplyIcon from '@/assets/logos/reply.svg?react';
 import EditIcon from '@/assets/images/UI/edit.svg?react';
 import ShareIcon from '@/assets/images/UI/share.svg?react';
@@ -38,9 +46,9 @@ import { useCommentLink } from '@/pages/detail/comment/useCommentLink';
 import { getCommentLength } from '@/component/shared/comments/commentMarkdown';
 
 import {
-    flatDisplay,
     isReviewing,
     isVisible,
+    makePending,
     patchTree,
     voteDelta,
 } from '@/pages/detail/comment/commentsTree';
@@ -78,6 +86,7 @@ type Props = {
 };
 
 const COMMENT_MAX_LENGTH = 500;
+const MAX_DISPLAY_DEPTH = 2;
 const COMMENT_TOGGLE_SYNC_DELAY_MS = 300;
 const COMMENT_REPLY_QUOTE_TRANSITION_MS = 180;
 const DELETE_CONFIRM_MIN_DELAY_MS = 1_000;
@@ -92,6 +101,7 @@ const CommentAvatar = memo(({ comment }: { comment: UGCComment }) => (
 
 type CommentExcerptProps = {
     comment: UGCComment;
+    setComments: React.Dispatch<React.SetStateAction<UGCCommentNode[]>>;
     displayDepth?: number;
     actions?: React.ReactNode;
     bubbleRef?: React.RefObject<HTMLElement | null>;
@@ -100,6 +110,7 @@ type CommentExcerptProps = {
 
 export const CommentExcerpt = memo(({
     comment,
+    setComments,
     displayDepth = 0,
     actions,
     bubbleRef,
@@ -128,7 +139,7 @@ export const CommentExcerpt = memo(({
         <div
             data-comment-id={comment.id}
             data-highlighted={highlighted ? 'true' : undefined}
-            className={classNames(styles.commentNode, { [styles.replyNode]: displayDepth > 0 })}
+            className={styles.commentNode}
             style={{ '--comment-display-depth': displayDepth } as React.CSSProperties}
         >
             <article
@@ -152,6 +163,13 @@ export const CommentExcerpt = memo(({
                 >
                     <CommentContent content={commentText(comment)} />
                 </p>
+                {Boolean(comment.attachments?.length) && comment.snapshotId && (
+                    <CommentScreenshots
+                        key={comment.snapshotId}
+                        comment={comment}
+                        setComments={setComments}
+                    />
+                )}
             </article>
         </div>
     );
@@ -159,6 +177,7 @@ export const CommentExcerpt = memo(({
 
 type CommentItemProps = {
     point: IMarkerData;
+    setComments: CommentExcerptProps['setComments'];
     highlighted: boolean;
     comment: UGCComment;
     displayDepth: number;
@@ -178,6 +197,7 @@ type CommentItemProps = {
 
 const CommentItem = memo(({
     point,
+    setComments,
     highlighted,
     comment,
     displayDepth,
@@ -306,6 +326,7 @@ const CommentItem = memo(({
     return (
         <CommentExcerpt
             highlighted={highlighted}
+            setComments={setComments}
             comment={comment}
             displayDepth={displayDepth}
             bubbleRef={bubbleRef}
@@ -331,10 +352,22 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
     const userUid = user?.uid;
     const ownerVersion = useAuthStore((state) => state.sessionOwnerVersion);
     const isAuthenticated = Boolean(user);
+    const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+    const toggleThread = useCallback((id: string) => {
+        setCollapsed(current => {
+            const next = new Set(current);
+            if (!next.delete(id)) next.add(id);
+            return next;
+        });
+    }, []);
     const [comments, setComments] = useState<UGCCommentNode[]>([]);
     const [loading, setLoading] = useState(true);
     const [inputValue, setInputValue] = useState('');
     const [editTarget, setEditTarget] = useState<UGCComment | null>(null);
+    const [attachments, setAttachments] = useState<UGCCommentAttachmentInput[]>([]);
+    const [savingAttachment, setSavingAttachment] = useState(false);
+    const lastUpload = useRef<{ draft: string; clientRequestId: string } | null>(null);
+    const attachmentInputRef = useRef<HTMLInputElement>(null);
     const [deleteConfirmation, setDeleteConfirmation] = useState<{
         key: string;
         armedAt: number;
@@ -482,6 +515,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
         listRef: commentListRef,
         panelRef: commentsPanelRef,
     });
+    useEffect(updateBlur, [collapsed, updateBlur]);
     const handleTranslate = useTrans({
         locale,
         comments,
@@ -513,7 +547,8 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
     });
 
     const hasComments = commentsWithSubmissions.length > 0;
-    const inputDisabled = !active;
+    const inputDisabled = !active || savingAttachment;
+    const canChangeAttachment = !editTarget || Boolean(userUid && editTarget.author?.publicUid === userUid);
     const canEditOthers = user?.role === 'a' || user?.role === 'r';
 
     useEffect(() => {
@@ -576,13 +611,15 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
     }, [submissionSnapshot.lastError, tUI, userUid]);
 
     const handleReply = useCallback((comment: UGCComment) => {
+        if (collapsed.has(comment.id)) toggleThread(comment.id);
         setEditTarget(null);
         setInputValue('');
+        setAttachments([]);
         setReplyTarget(comment);
         window.requestAnimationFrame(() => {
             inputRef.current?.focus();
         });
-    }, [setReplyTarget]);
+    }, [collapsed, setReplyTarget, toggleThread]);
 
     const handleEdit = useCallback((comment: UGCComment) => {
         if (!comment.snapshotId || (comment.status !== 'active' && comment.status !== 'flagged')) return;
@@ -590,10 +627,22 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
         // Keep the displayed immutable version as the baseline for this editor session.
         setEditTarget({ ...comment });
         setInputValue(comment.content);
+        setAttachments(userUid && comment.author?.publicUid === userUid ? comment.attachments ?? [] : []);
         window.requestAnimationFrame(() => {
             inputRef.current?.focusEnd();
         });
-    }, [clearReply]);
+    }, [clearReply, userUid]);
+
+    const addAttachments = (files: File[]) => {
+        if (!files.length || inputDisabled || !canChangeAttachment || !requireAuth()) return;
+        try {
+            validateAttachments(attachments.map(item => 'file' in item ? item.file.size : item.sourceSizeBytes), files);
+            setAttachments([...attachments, ...files.map(file => ({ key: crypto.randomUUID(), file, spoiler: false }))]);
+            setError('');
+        } catch (failure) {
+            setError(uploadErrorText(failure, tUI));
+        }
+    };
 
     const handleEmojiSelect = useCallback((id: string) => {
         if (inputDisabled) return;
@@ -604,6 +653,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
         if (editTarget?.id === comment.id) {
             setEditTarget(null);
             setInputValue('');
+            setAttachments([]);
         }
         deleteComment(comment);
     }, [editTarget, deleteComment]);
@@ -622,6 +672,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
     }, [executeDelete, deleteConfirmation]);
 
     const handleSubmit = useCallback(async () => {
+        if (inputDisabled) return;
         // Lexical can commit visible text before React echoes onChange into inputValue.
         const source = inputRef.current?.getValue() ?? inputValue;
         const content = source.trim();
@@ -629,14 +680,32 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
         if (!requireAuth()) return;
 
         setError('');
+        const scope = editScopeRef.current;
+        const current = () => {
+            const session = useAuthStore.getState();
+            return scope !== null
+                && editScopeRef.current === scope
+                && session.sessionOwnerVersion === ownerVersion
+                && session.sessionUser?.uid === userUid;
+        };
+        if (!current()) return;
+        const upload = () => {
+            const draft = JSON.stringify([content, replyTarget?.id, editTarget?.snapshotId,
+                attachments.map(item => ['file' in item ? item.key : item.id, item.spoiler])]);
+            if (lastUpload.current?.draft !== draft) {
+                lastUpload.current = { draft, clientRequestId: crypto.randomUUID() };
+            }
+            return { attachments, clientRequestId: lastUpload.current.clientRequestId };
+        };
         if (editTarget) {
             if (!editTarget.snapshotId) return;
+            const original = editTarget.attachments ?? [];
+            const attachmentChanged = canChangeAttachment && (
+                attachments.length !== original.length || attachments.some((item, index) =>
+                    'file' in item || original[index].id !== item.id || original[index].spoiler !== item.spoiler)
+            );
+            if (attachmentChanged) setSavingAttachment(true);
 
-            const scope = editScopeRef.current;
-            const sessionVersion = useAuthStore.getState().sessionVersion;
-            const current = () => scope !== null
-                && editScopeRef.current === scope
-                && useAuthStore.getState().sessionVersion === sessionVersion;
             const previousComments = comments;
             const pendingComment: UGCComment = {
                 ...editTarget,
@@ -665,17 +734,17 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
             setCommentActionPending(editTarget.id, true);
             setEditTarget(null);
             setInputValue('');
+            setAttachments([]);
             try {
-                const submission = await editUGCComment(
-                    editTarget.id,
-                    content,
-                    editTarget.snapshotId,
-                );
+                const submission = attachmentChanged
+                    ? await editUGCComment(editTarget.id, content, editTarget.snapshotId, upload())
+                    : await editUGCComment(editTarget.id, content, editTarget.snapshotId);
                 if (!current()) return;
                 removeCommentSubmission(point.id, editTarget.id);
                 const committed = {
                     ...pendingComment,
                     snapshotId: submission.snapshotId,
+                    attachments: submission.attachments,
                     status: submission.status,
                 };
                 restoreCommentSubmission(point.id, committed);
@@ -714,22 +783,44 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                 } else {
                     setEditTarget(editTarget);
                     setInputValue(content);
-                    setError(tUI('detail.comments.editFailed'));
+                    setAttachments(attachments);
+                    setError(attachmentChanged ? uploadErrorText(error, tUI) : tUI('detail.comments.editFailed'));
                 }
             } finally {
                 if (current()) setCommentActionPending(editTarget.id, false);
+                if (attachmentChanged && editScopeRef.current === scope) setSavingAttachment(false);
             }
             return;
         }
 
-        submitCommentOptimistic(point, content, replyTarget, user);
+        if (attachments.length) {
+            setSavingAttachment(true);
+            try {
+                const submission = await submitUGCComment(point, content, replyTarget?.id, upload());
+                if (!current()) return;
+                lastUpload.current = null;
+                restoreCommentSubmission(point.id, makePending(point, content, submission, user));
+                setAttachments([]);
+            } catch (error) {
+                if (current()) setError(uploadErrorText(error, tUI));
+                return;
+            } finally {
+                if (editScopeRef.current === scope) setSavingAttachment(false);
+            }
+        } else {
+            submitCommentOptimistic(point, content, replyTarget, user);
+        }
         setInputValue('');
         clearReply();
     }, [
+        attachments,
+        canChangeAttachment,
         clearReply,
         comments,
         editTarget,
+        inputDisabled,
         inputValue,
+        ownerVersion,
         patchComment,
         point,
         replyTarget,
@@ -737,6 +828,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
         setCommentActionPending,
         tUI,
         user,
+        userUid,
     ]);
 
     const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -749,6 +841,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
             event.preventDefault();
             if (editTarget) {
                 setEditTarget(null);
+                setAttachments([]);
             } else {
                 clearReply();
             }
@@ -782,14 +875,65 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
     const footerText = hasComments
         ? linkTpl(tUI('detail.comments.ruleOnly'), ruleUrl)
         : linkTpl(tUI('detail.comments.emptyWithRule'), ruleUrl);
-    const displayComments = useMemo(() => flatDisplay(commentsWithSubmissions), [commentsWithSubmissions]);
+    const revealAncestors = useCallback((ids: string[]) => {
+        setCollapsed(current => {
+            if (!ids.some(id => current.has(id))) return current;
+            const next = new Set(current);
+            ids.forEach(id => next.delete(id));
+            return next;
+        });
+    }, []);
     const { highlightedId } = useCommentLink({
+        revealAncestors,
         markerId: point.id, active, loading, comments: commentsWithSubmissions, setComments, listRef: commentListRef,
     });
     const replyQuoteShown = Boolean(renderedReply && replyVisible);
     const replyQuoteText = renderedReply
         ? commentText(renderedReply)
         : '';
+
+    const renderThread = (nodes: UGCCommentNode[], displayDepth = 0): React.ReactNode => {
+        // Cap indentation, but keep the actual ancestry for folding deep threads.
+        return nodes.map(comment => (
+            <div className={styles.thread} key={comment.id} data-depth-limit={displayDepth === MAX_DISPLAY_DEPTH || undefined}>
+                {comment.type === 'placeholder' ? (
+                    <CommentPlaceholder comment={comment} displayDepth={displayDepth} highlighted={highlightedId === comment.id} />
+                ) : <CommentItem
+                    point={point}
+                    setComments={setComments}
+                    highlighted={highlightedId === comment.id}
+                    comment={comment}
+                    displayDepth={displayDepth}
+                    isOwn={comment.author?.publicUid === userUid}
+                    canEditOthers={canEditOthers}
+                    canInteract={active && !savingAttachment}
+                    actionPending={actionPendingIds.has(comment.id) || submittingCommentIds.has(comment.id)}
+                    deleteConfirming={deleteConfirmation?.key === comment.id}
+                    onVote={handleVote}
+                    onFlag={handleFlag}
+                    onEdit={handleEdit}
+                    onDelete={handleDelete}
+                    onTranslate={handleTranslate}
+                    onReply={handleReply}
+                    onToolbarDismiss={clearDeleteConfirmation}
+                />}
+                {comment.replies.length > 0 && (
+                    <button
+                        type="button"
+                        className={styles.threadToggle}
+                        aria-expanded={!collapsed.has(comment.id)}
+                        aria-label={tUI(collapsed.has(comment.id) ? 'common.expand' : 'common.collapse')}
+                        aria-description={comment.type === 'comment' ? comment.author?.nickname : undefined}
+                        onClick={() => toggleThread(comment.id)}
+                    >
+                        <span aria-hidden="true">{collapsed.has(comment.id) ? '+' : '−'}</span>
+                    </button>
+                )}
+                {!collapsed.has(comment.id) && comment.replies.length > 0 &&
+                    renderThread(comment.replies, Math.min(displayDepth + 1, MAX_DISPLAY_DEPTH))}
+            </div>
+        ));
+    };
 
     return (
         <section
@@ -805,29 +949,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                 ref={commentListRef}
                 onScroll={updateBlur}
             >
-                {displayComments.map(({ comment, displayDepth }) => (
-                    comment.type === 'placeholder' ? (
-                        <CommentPlaceholder key={comment.id} comment={comment} displayDepth={displayDepth} highlighted={highlightedId === comment.id} />
-                    ) : <CommentItem
-                        point={point}
-                        highlighted={highlightedId === comment.id}
-                        key={comment.id}
-                        comment={comment}
-                        displayDepth={displayDepth}
-                        isOwn={comment.author?.publicUid === userUid}
-                        canEditOthers={canEditOthers}
-                        canInteract={active}
-                        actionPending={actionPendingIds.has(comment.id) || submittingCommentIds.has(comment.id)}
-                        deleteConfirming={deleteConfirmation?.key === comment.id}
-                        onVote={handleVote}
-                        onFlag={handleFlag}
-                        onEdit={handleEdit}
-                        onDelete={handleDelete}
-                        onTranslate={handleTranslate}
-                        onReply={handleReply}
-                        onToolbarDismiss={clearDeleteConfirmation}
-                    />
-                ))}
+                {renderThread(commentsWithSubmissions)}
                 {loading && comments.length === 0 && (
                     <div className={styles.commentStatus}>{tUI('common.loading')}</div>
                 )}
@@ -872,59 +994,132 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                         <CommentContent content={replyQuoteText} />
                     </div>
                 )}
-                sideAction={(
-                    <div
-                        ref={emojiPickerRef}
-                        className={styles.commentEmojiPickerRoot}
-                        onPointerEnter={() => openEmojiPicker()}
-                        onPointerLeave={scheduleEmojiClose}
-                        onFocusCapture={() => openEmojiPicker(true)}
-                        onBlurCapture={scheduleEmojiClose}
-                    >
-                        <button
-                            type="button"
-                            className={styles.commentEmojiButton}
-                            disabled={inputDisabled}
-                            aria-label={tUI('detail.comments.emojiPicker')}
-                            aria-expanded={emojiPickerOpen}
-                            aria-haspopup="grid"
-                            onPointerDown={(event) => event.preventDefault()}
-                            onClick={() => {
-                                openEmojiPicker(true);
-                            }}
-                        >
-                            <EmojiIcon aria-hidden="true" />
-                        </button>
-                        {emojiPickerMounted && (
-                            <div
-                                ref={emojiLayerRef}
-                                className={styles.commentEmojiPicker}
-                                data-open={emojiPickerVisible ? 'true' : 'false'}
-                                aria-hidden={!emojiPickerOpen}
-                                role="grid"
-                                aria-label={tUI('detail.comments.emojiPicker')}
-                            >
-                                {COMMENT_EMOJI_IDS.map((id) => (
-                                    <button
-                                        key={id}
-                                        type="button"
-                                        className={styles.commentEmojiOption}
-                                        role="gridcell"
-                                        aria-label={commentEmojiToken(id)}
-                                        title={commentEmojiToken(id)}
-                                        tabIndex={emojiPickerOpen ? 0 : -1}
-                                        onPointerDown={(event) => event.preventDefault()}
-                                        onClick={() => handleEmojiSelect(id)}
-                                    >
-                                        <img
-                                            src={getCommentEmojiUrl(id)}
-                                            alt=""
-                                            draggable={false}
+                busy={savingAttachment}
+                onPasteCapture={event => {
+                    if (!canChangeAttachment || inputDisabled) return;
+                    const files = clipboardImages(event.clipboardData);
+                    if (!files.length) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    addAttachments(files);
+                }}
+                attachmentPreview={canChangeAttachment && attachments.length > 0 && (
+                    <AttachmentList>
+                        {attachments.map((item, index) => {
+                            const name = 'file' in item ? item.file.name : `${tUI('detail.comments.screenshot')} ${index + 1}`;
+                            const file = 'file' in item ? item.file : editTarget?.snapshotId
+                                ? getUGCCommentAttachmentUrl(editTarget.id, editTarget.snapshotId, item.id) : null;
+                            if (!file) return null;
+                            return (
+                                <AttachmentRow
+                                    key={'file' in item ? item.key : item.id}
+                                    file={file}
+                                    name={name}
+                                    clearLabel={tUI('detail.comments.removeScreenshot')}
+                                    disabled={inputDisabled}
+                                    onRemove={() => {
+                                        setAttachments(attachments.filter(other => other !== item));
+                                        setError('');
+                                    }}
+                                >
+                                    <label>
+                                        <Checkbox
+                                            checked={item.spoiler}
+                                            disabled={inputDisabled}
+                                            aria-description={name}
+                                            onChange={() => setAttachments(attachments.map(other =>
+                                                other === item ? { ...item, spoiler: !item.spoiler } : other))}
                                         />
-                                    </button>
-                                ))}
+                                        {tUI('detail.comments.markScreenshotSpoiler')}
+                                    </label>
+                                </AttachmentRow>
+                            );
+                        })}
+                    </AttachmentList>
+                )}
+                sideAction={(
+                    <div className={styles.commentActions}>
+                        {canChangeAttachment && (
+                            <div className={styles.commentAttach}>
+                                <input
+                                    ref={attachmentInputRef}
+                                    type="file"
+                                    accept={UPLOAD_ACCEPT}
+                                    hidden
+                                    multiple
+                                    onChange={event => {
+                                        const files = Array.from(event.currentTarget.files ?? []);
+                                        event.currentTarget.value = '';
+                                        addAttachments(files);
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    className={styles.commentEmojiButton}
+                                    disabled={inputDisabled}
+                                    aria-label={tUI('detail.comments.attachScreenshot')}
+                                    title={tUI('detail.comments.attachScreenshot')}
+                                    onClick={() => {
+                                        if (requireAuth()) attachmentInputRef.current?.click();
+                                    }}
+                                >
+                                    <ImageIcon aria-hidden="true" />
+                                </button>
                             </div>
                         )}
+                        <div
+                            ref={emojiPickerRef}
+                            className={styles.commentEmojiPickerRoot}
+                            onPointerEnter={() => openEmojiPicker()}
+                            onPointerLeave={scheduleEmojiClose}
+                            onFocusCapture={() => openEmojiPicker(true)}
+                            onBlurCapture={scheduleEmojiClose}
+                        >
+                            <button
+                                type="button"
+                                className={styles.commentEmojiButton}
+                                disabled={inputDisabled}
+                                aria-label={tUI('detail.comments.emojiPicker')}
+                                aria-expanded={emojiPickerOpen}
+                                aria-haspopup="grid"
+                                onPointerDown={(event) => event.preventDefault()}
+                                onClick={() => {
+                                    openEmojiPicker(true);
+                                }}
+                            >
+                                <EmojiIcon aria-hidden="true" />
+                            </button>
+                            {emojiPickerMounted && (
+                                <div
+                                    ref={emojiLayerRef}
+                                    className={styles.commentEmojiPicker}
+                                    data-open={emojiPickerVisible ? 'true' : 'false'}
+                                    aria-hidden={!emojiPickerOpen}
+                                    role="grid"
+                                    aria-label={tUI('detail.comments.emojiPicker')}
+                                >
+                                    {COMMENT_EMOJI_IDS.map((id) => (
+                                        <button
+                                            key={id}
+                                            type="button"
+                                            className={styles.commentEmojiOption}
+                                            role="gridcell"
+                                            aria-label={commentEmojiToken(id)}
+                                            title={commentEmojiToken(id)}
+                                            tabIndex={emojiPickerOpen ? 0 : -1}
+                                            onPointerDown={(event) => event.preventDefault()}
+                                            onClick={() => handleEmojiSelect(id)}
+                                        >
+                                            <img
+                                                src={getCommentEmojiUrl(id)}
+                                                alt=""
+                                                draggable={false}
+                                            />
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 )}
             />

@@ -23,9 +23,7 @@ const CommentPlaceholder = memo(
             <div
                 data-comment-id={comment.id}
                 data-highlighted={highlighted ? 'true' : undefined}
-                className={classNames(styles.commentNode, {
-                    [styles.replyNode]: displayDepth > 0,
-                })}
+                className={styles.commentNode}
                 style={
                     { '--comment-display-depth': displayDepth } as CSSProperties
                 }
