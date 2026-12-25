@@ -3,7 +3,7 @@
 
 :root, :root[data-theme='light'] {
     --screenshot-cover: #{$grey-1};
-    --screenshot-text: #{$light-1};
+    --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-6};
     --thread-line: #{rgba($grey-2, 0.36)};
     --thread-mark: #{$grey-1};
@@ -15,7 +15,7 @@
 
 :root[data-theme='dark'] {
     --screenshot-cover: #{$black-1};
-    --screenshot-text: #{$light-1};
+    --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-4};
     --thread-line: #{rgba($grey-2, 0.42)};
     --thread-mark: #{$grey-1};
