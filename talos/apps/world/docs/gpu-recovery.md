@@ -14,6 +14,7 @@ Use the negotiated device limits and enabled features to reproduce a problem. An
 - With `texture-compression-bc`, the original blocks upload directly. Otherwise the worker loads a decoder on demand for the shipped BC1–BC5 and BC7 UNORM formats, including sRGB where applicable. Expanded pixels cost more memory and decode time. Signed BC and BC6H are outside this fallback.
 - Without `indirect-first-instance`, the renderer lists instances on the CPU. With no WebGPU adapter at all, a fallback texture decoder cannot start the viewer.
 - The entry checks the JavaScript APIs used by the viewer. Missing collection, iterator or promise methods load a compatibility chunk before the renderer starts.
+- Staging buffers are unmapped before encoding a texture copy. Mip retirement reuses the active encoder so a shrink cannot read a texture before the preceding upload. Streaming-only ticks that change residency participate in the same completion budget as presented frames.
 
 ## Workload and diagnostics
 

@@ -1,0 +1,13 @@
+diff --git a/apps/noclip/viewer/src/viewer/viewer.ts b/apps/noclip/viewer/src/viewer/viewer.ts
+index fc2605e6..b52fd424 100644
+--- a/apps/noclip/viewer/src/viewer/viewer.ts
++++ b/apps/noclip/viewer/src/viewer/viewer.ts
+@@ -1343,4 +1343,8 @@ export class Viewer {
+ 			this.#frameQueue.submitted(this.#gfx.device.queue);
+ 			this.#times.rendered(elapsed);
++		} else if (traverse && scene.stream.version !== traversal.seenVersion) {
++			// Streaming can upload or replace resident buffers without presenting.
++			// Bound that work too, without adding fences to network-only ticks.
++			this.#frameQueue.submitted(this.#gfx.device.queue);
+ 		}
+ 		this.#motionLighting.observeNative(time, render && adaptive && largeOutput &&

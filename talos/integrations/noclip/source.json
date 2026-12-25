@@ -117,7 +117,10 @@
     "opening-cache.patch",
     "sky-inputs.patch",
     "cache-dispatch.patch",
-    "bounded-reclamation.patch"
+    "bounded-reclamation.patch",
+    "stream-uploads.patch",
+    "texture-transfers.patch",
+    "stream-completion.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2
