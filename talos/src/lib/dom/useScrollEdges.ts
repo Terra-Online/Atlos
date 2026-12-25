@@ -7,8 +7,18 @@ interface Options {
     active?: boolean;
 }
 
-export function useScrollEdges({ targetRef, contentRef, ownerDocument, active = true }: Options) {
-    const [edges, setEdges] = useState({ top: false, bottom: false });
+export function useScrollEdges(options: Options) {
+    const { start, end } = useOverflow(options, false);
+    return { top: start, bottom: end };
+}
+
+export function useHorizontalEdges(options: Options) {
+    const { start, end } = useOverflow(options, true);
+    return { left: start, right: end };
+}
+
+function useOverflow({ targetRef, contentRef, ownerDocument, active = true }: Options, horizontal: boolean) {
+    const [edges, setEdges] = useState({ start: false, end: false });
     const previous = useRef(edges);
 
     useLayoutEffect(() => {
@@ -16,12 +26,16 @@ export function useScrollEdges({ targetRef, contentRef, ownerDocument, active = 
         if (!active || !viewport) return;
         const view = viewport.ownerDocument.defaultView ?? ownerDocument?.defaultView ?? window;
         let frame: number | undefined;
+        const rtl = horizontal && view.getComputedStyle(viewport).direction === 'rtl';
         const update = () => {
-            const { scrollTop, scrollHeight, clientHeight } = viewport;
-            const top = scrollTop > 1;
-            const bottom = scrollTop + clientHeight < scrollHeight - 1;
-            if (top === previous.current.top && bottom === previous.current.bottom) return;
-            previous.current = { top, bottom };
+            const offset = horizontal ? Math.abs(viewport.scrollLeft) : viewport.scrollTop;
+            const range = horizontal
+                ? viewport.scrollWidth - viewport.clientWidth
+                : viewport.scrollHeight - viewport.clientHeight;
+            const start = rtl ? offset < range - 1 : offset > 1;
+            const end = rtl ? offset > 1 : offset < range - 1;
+            if (start === previous.current.start && end === previous.current.end) return;
+            previous.current = { start, end };
             setEdges(previous.current);
         };
         const schedule = () => {
@@ -44,7 +58,7 @@ export function useScrollEdges({ targetRef, contentRef, ownerDocument, active = 
             observer?.disconnect();
             viewport.removeEventListener('scroll', schedule);
         };
-    }, [active, contentRef, ownerDocument, targetRef]);
+    }, [active, contentRef, horizontal, ownerDocument, targetRef]);
 
     return edges;
 }

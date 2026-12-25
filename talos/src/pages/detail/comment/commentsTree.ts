@@ -9,13 +9,7 @@ import type {
 } from '@/services/ugc/client';
 import type { SessionUser } from '@/services/auth';
 
-const MAX_DEPTH = 2;
 export const LOCAL_PENDING_COMMENT_PREFIX = 'local-comment:';
-
-export type DisplayItem = {
-    comment: UGCCommentNode;
-    displayDepth: number;
-};
 
 export const isVisible = (status: UGCSubmissionStatus | undefined): boolean => (
     status === 'active' || status === 'flagged'
@@ -33,19 +27,6 @@ export const flatList = (comments: UGCCommentNode[]): UGCCommentNode[] => (
     comments.flatMap((comment) => [comment, ...flatList(comment.replies)])
 );
 
-export const flatDisplay = (
-    comments: UGCCommentNode[],
-    depth = 0,
-): DisplayItem[] => (
-    comments.flatMap((comment) => [
-        {
-            comment,
-            displayDepth: Math.min(depth, MAX_DEPTH),
-        },
-        ...flatDisplay(comment.replies, depth + 1),
-    ])
-);
-
 export const makePending = (
     point: IMarkerData,
     content: string,
@@ -55,6 +36,7 @@ export const makePending = (
     type: 'comment',
     id: submission.id,
     snapshotId: submission.snapshotId,
+    attachments: submission.attachments,
     markerId: submission.markerId,
     poiType: point.type,
     parentId: submission.parentId,

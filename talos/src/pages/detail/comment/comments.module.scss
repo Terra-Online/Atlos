@@ -1,6 +1,20 @@
 @use '@/styles/palette.scss' as *;
 @use '@/styles/curves.scss' as *;
 
+:root, :root[data-theme='light'] {
+    --screenshot-cover: #{$grey-1};
+    --screenshot-text: #{$white-0};
+    --screenshot-focus: #{$primary-accent-6};
+    --thread-line: #{rgba($grey-2, 0.36)};
+}
+
+:root[data-theme='dark'] {
+    --screenshot-cover: #{$black-1};
+    --screenshot-text: #{$white-1};
+    --screenshot-focus: #{$primary-accent-4};
+    --thread-line: #{rgba($grey-2, 0.42)};
+}
+
 .commentsPanel {
     --comment-panel-inset: 0.625rem;
     --comment-input-height: 4rem;
@@ -37,24 +51,60 @@
     }
 }
 
-.commentNode {
-    position: relative;
-    margin: 0;
+.thread {
+    --indent: 1.875rem;
+    --avatar-center: 0.75rem;
+    --reply-gap: 0.875rem;
 
+    position: relative;
+    min-width: 0;
+
+    > .thread {
+        margin-inline-start: var(--indent);
+        padding-top: var(--reply-gap);
+
+        &::before, &:not(:last-child)::after {
+            content: '';
+            position: absolute;
+            inset-inline-start: calc(var(--avatar-center) - var(--indent));
+            top: 0;
+            border-inline-start: 1px solid var(--thread-line);
+            pointer-events: none;
+        }
+
+        &::before {
+            width: calc(var(--indent) - var(--avatar-center) - 0.25rem);
+            height: calc(var(--reply-gap) + var(--avatar-center));
+            border-bottom: 1px solid var(--thread-line);
+            border-end-start-radius: 0.625rem;
+        }
+
+        &:not(:last-child)::after {
+            top: calc(var(--reply-gap) + var(--avatar-center) - 0.625rem);
+            bottom: 0;
+        }
+    }
+
+    .commentBody, .screenshots {
+        margin-inline-start: var(--indent);
+    }
 }
 
-.replyNode {
-    margin-left: calc(calc(var(--comment-display-depth, 1) - 0.5) * 1.25rem);
-    padding-left: 0.75rem;
+.commentList > .thread + .thread {
+    margin-top: 0.75rem;
+}
 
-    &::before {
+.commentNode {
+    position: relative;
+
+    &:not(:last-child)::before {
         content: '';
         position: absolute;
-        left: 0;
-        top: 0;
-        width: 2px;
-        height: 100%;
-        background: var(--comment-line);
+        inset-inline-start: var(--avatar-center);
+        top: 1.75rem;
+        bottom: 0;
+        border-inline-start: 1px solid var(--thread-line);
+        pointer-events: none;
     }
 }
 
@@ -318,6 +368,84 @@
     flex: 0 0 auto;
     z-index: 3;
     margin: 0.5rem calc(var(--comment-panel-inset) + 0.5rem) var(--comment-input-offset);
+}
+
+.commentAttach {
+    display: inline-flex;
+}
+
+.commentActions {
+    display: flex;
+    grid-area: action;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.screenshots {
+    position: relative;
+    min-width: 0;
+    --gallery-height: 6rem;
+}
+
+.galleryViewport {
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    overscroll-behavior-y: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+        display: none;
+    }
+}
+
+.galleryTrack {
+    display: flex;
+    gap: 0.375rem;
+    width: max-content;
+}
+
+.galleryLeft, .galleryRight {
+    position: absolute;
+    inset-block: 0;
+    width: 1.75rem;
+    pointer-events: none;
+}
+
+.galleryLeft {
+    left: 0;
+}
+
+.galleryRight {
+    right: 0;
+}
+
+.screenshot {
+    flex: none;
+    height: var(--gallery-height);
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: 0.5rem;
+    background: var(--screenshot-cover);
+    cursor: zoom-in;
+
+    &[aria-expanded='false'] {
+        padding: 0.5rem 1rem;
+        color: var(--screenshot-text);
+        font: inherit;
+        font-size: 0.8125rem;
+        cursor: pointer;
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--screenshot-focus);
+        outline-offset: -3px;
+    }
+
+    img {
+        display: block;
+        height: 100%;
+    }
 }
 
 .commentReplyQuote {
