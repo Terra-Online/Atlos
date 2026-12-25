@@ -81,7 +81,7 @@ export async function serviceResponse(services, request, url) {
     if (method === 'GET' && /^\/uploads\/v1\/(images|comments)(\/mine)?$/.test(url.pathname)) {
         return ok(url.searchParams.has('includeMine') ? { images: { items: [] }, mine: { items: [] } } : { items: [] });
     }
-    if (method === 'GET' && url.pathname === '/progress/v1/collection-rates') return ok({ schemaVersion: 1, minimumEligible: 2401, catalogHash: 'a'.repeat(64), asOf: Date.now(), points: [] });
+    if (method === 'GET' && url.pathname === '/progress/v1/stats') return ok({ markerIndexHash: url.searchParams.get('markerIndexHash'), totalSyncedUsers: 0, sampleSize: 0, counts: '', updatedAt: null });
     const progress = url.pathname.match(/^\/progress\/v1\/(archive\/)?(state|manifest|sync)$/);
     if (progress) {
         const archive = Boolean(progress[1]);

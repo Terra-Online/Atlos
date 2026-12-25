@@ -79,7 +79,6 @@
     "readFullText": "Click to read full text.",
     "share": "Copy shareable link for this marker.",
     "collectionRateSource": "Global collection rate is {nums} – Statistics from OEM Cloud",
-    "collectionRateConfidence": " (95% confidence)",
     "viewer": {
       "author": "AUTHOR",
       "uploadedAt": "Uploaded At",

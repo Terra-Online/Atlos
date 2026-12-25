@@ -79,7 +79,6 @@
     "readFullText": "คลิกเพื่ออ่านข้อความเต็ม",
     "share": "คัดลอกลิงก์แชร์ของจุดนี้",
     "collectionRateSource": "อัตราการเก็บสะสมทั่วทั้งเซิร์ฟเวอร์คือ {nums} – สถิติจาก OEM Cloud",
-    "collectionRateConfidence": " (ความเชื่อมั่น 95%)",
     "viewer": {
       "author": "ผู้โพสต์",
       "uploadedAt": "อัปโหลดเมื่อ",

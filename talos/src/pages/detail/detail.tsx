@@ -12,7 +12,7 @@ import Uploader from '@/pages/uploader/uploader';
 import Comments, { CommentExcerpt } from '@/pages/detail/comment/Comments';
 import { flatList } from '@/pages/detail/comment/commentsTree';
 import { useAutoTrans } from '@/pages/detail/comment/useAutoTrans';
-import { useCollectionRate, formatCollectionRate, collectionTolerance } from '@/pages/detail/useCollectionRate';
+import { useGlobalCollectionRate } from '@/pages/detail/useGlobalCollectionRate';
 
 import parse from 'html-react-parser';
 import { getItemIconUrl, getFileContentUrl, fetchArchiveFile } from '@/services/assets/resource';
@@ -126,7 +126,7 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
     const currentPointId = currentPoint?.id;
     const currentPointType = currentPoint?.type;
     const isImageUploadable = Boolean(currentPoint && resolveUGCUploadTarget(currentPoint));
-    const { counts, loading: rateLoading } = useCollectionRate(isImageUploadable ? currentPointId : undefined);
+    const globalCollectionRate = useGlobalCollectionRate(currentPointId, isImageUploadable);
     const pointsRecord = useDisplayedPointProgress();
     const currentRegion = useRegion((state) => state.currentRegionKey);
     const isCollected = currentPoint
@@ -149,22 +149,13 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
         ? pointNameRaw
         : (currentPoint?.type ?? '');
     const { copiedPopupVisible, copyPointShareUrl } = usePointShareLink(currentPoint);
-    const collectionRateText = counts ? formatCollectionRate(counts) : '--';
-    const tolerance = counts && collectionTolerance(counts);
-    const [ratePrefix, rateSuffix] = tUI('detail.collectionRateSource').split('{nums}');
-    const confidence = tUI('detail.collectionRateConfidence');
-    const rateDescription = tolerance
-        ? `${ratePrefix}${tolerance.main} ${tolerance.upper} ${tolerance.lower}${confidence}${rateSuffix ?? ''}`
-        : '';
-    const collectionRatePopover = tolerance && (
-        <>{ratePrefix}<span className={styles.rateEstimate} dir="ltr">
-            {tolerance.main}
-            <span className={styles.rateTolerance}>
-                <sup>{tolerance.upper}</sup>
-                <sub>{tolerance.lower}</sub>
-            </span>
-        </span>{confidence}{rateSuffix}</>
-    );
+    const collectionRateText = globalCollectionRate.rate === null
+        ? '--'
+        : `${(globalCollectionRate.rate * 100).toFixed(1)}%`;
+    const collectionRatePopover = globalCollectionRate.rate === null
+        ? ''
+        : (tUI('detail.collectionRateSource') || 'Global collection rate is {nums} – Statistics from OEM Cloud')
+            .replace('{nums}', collectionRateText);
     const [activeTab, setActiveTab] = useState<DetailTab>('general');
 
     // Archive full-text state — content may be plain text and/or HTML (<i>, <del>, <img>, …)
@@ -729,22 +720,19 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
                             {isImageUploadable && (
                                 <PopoverTooltip
                                     content={collectionRatePopover}
-                                    fontText={rateDescription}
-                                    trigger="press"
-                                    wrap
                                     placement="top"
                                     gap={4}
-                                    disabled={!counts}
+                                    disabled={globalCollectionRate.rate === null}
                                 >
                                     <div
                                         className={classNames(styles.detailDivider, styles.collectionRateDivider)}
                                         data-label={tUI('detail.label.collectionRate')}
-                                        data-loading={rateLoading ? 'true' : 'false'}
-                                        aria-busy={rateLoading}
+                                        data-loading={globalCollectionRate.loading ? 'true' : 'false'}
+                                        aria-busy={globalCollectionRate.loading}
                                         style={{
-                                            '--collection-rate': counts ? counts.marked / counts.eligible : 0,
+                                            '--collection-rate': globalCollectionRate.rate ?? 0,
                                         } as React.CSSProperties}
-                                        aria-label={rateDescription || `${tUI('detail.label.collectionRate')} ${collectionRateText}`}
+                                        aria-label={`${tUI('detail.label.collectionRate')} ${collectionRateText}`}
                                     >
                                         <span
                                             className={styles.collectionRateLine}

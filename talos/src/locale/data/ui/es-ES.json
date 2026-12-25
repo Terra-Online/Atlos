@@ -79,7 +79,6 @@
     "readFullText": "Haz clic para leer el texto completo.",
     "share": "Copiar enlace compartible de este punto.",
     "collectionRateSource": "La tasa global de recolección es del {nums} – Estadísticas de OEM Cloud",
-    "collectionRateConfidence": " (95 % de confianza)",
     "viewer": {
       "author": "Autor",
       "uploadedAt": "Subido el",

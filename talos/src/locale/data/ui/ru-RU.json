@@ -79,7 +79,6 @@
     "readFullText": "Нажмите, чтобы прочитать полностью.",
     "share": "Скопировать ссылку для этой точки.",
     "collectionRateSource": "Общий процент сбора: {nums} – Статистика OEM Cloud",
-    "collectionRateConfidence": " (уровень доверия 95 %)",
     "viewer": {
       "author": "Автор",
       "uploadedAt": "Дата загрузки",
