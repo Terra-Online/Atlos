@@ -17,6 +17,26 @@ export const HEIC_EXT_RE = /\.(heic|heif)$/i;
 const uploadMime = new Set<string>(SUPPORTED_UPLOAD_MIME_TYPES);
 export const UPLOAD_ACCEPT = [...SUPPORTED_UPLOAD_MIME_TYPES, '.heic', '.heif'].join(',');
 
+export function clipboardImages(clipboard: DataTransfer): File[] {
+    const files = Array.from(clipboard.files ?? []);
+    const candidates = files.length ? files : Array.from(clipboard.items ?? [])
+        .filter((item) => item.kind === 'file')
+        .flatMap((item) => item.getAsFile() ?? []);
+    return candidates.filter((file) => file.type.startsWith('image/') || HEIC_EXT_RE.test(file.name));
+}
+
+export function validateAttachments(retainedBytes: number[], files: File[]): void {
+    if (retainedBytes.length + files.length > 10) {
+        throw new UGCClientError('Too many attachments.', 'FEEDBACK_ATTACHMENT_COUNT');
+    }
+    files.forEach(validateUploadImage);
+    const total = retainedBytes.reduce((sum, size) => sum + size, 0)
+        + files.reduce((sum, file) => sum + file.size, 0);
+    if (total > 24 * 1024 * 1024) {
+        throw new UGCClientError('Attachments are too large.', 'FEEDBACK_ATTACHMENT_TOTAL');
+    }
+}
+
 export function validateUploadImage(file: File): void {
     const normalizedType = file.type.toLowerCase();
     if (!uploadMime.has(normalizedType) && !HEIC_EXT_RE.test(file.name)) {
@@ -105,6 +125,8 @@ function replaceExtension(filename: string, ext: string): string {
 
 export function uploadErrorText(error: unknown, t: (key: string) => string): string {
     if (error instanceof UGCClientError) {
+        if (error.code === 'FEEDBACK_ATTACHMENT_COUNT') return t('feedback.attachmentCount');
+        if (error.code === 'FEEDBACK_ATTACHMENT_TOTAL') return t('feedback.attachmentTotal');
         const translated = t(`detail.errors.${error.code}`);
         const fallback = t(error.status ? 'detail.errors.backendUnknown' : 'detail.errors.uploadFailed');
         return typeof translated === 'string' && translated ? translated : fallback;

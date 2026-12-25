@@ -3,13 +3,13 @@ import { LinearBlur } from 'progressive-blur';
 import { usePerformanceMode } from '@/store/uiPrefs';
 import styles from './AdaptiveLinearBlur.module.scss';
 
-interface AdaptiveLinearBlurProps {
-    side: 'top' | 'bottom';
+type AdaptiveLinearBlurProps = (
+    | { side: 'top' | 'bottom'; surfaceColor?: string }
+    | { side: 'left' | 'right'; surfaceColor: string }
+) & {
     targetRef: RefObject<HTMLElement | null>;
     visible?: boolean;
     strength: number;
-    /** Blend the blurred content into an adjoining solid surface. */
-    surfaceColor?: string;
     falloffPercentage?: number;
     className?: string;
 }
@@ -31,6 +31,7 @@ const AdaptiveLinearBlur = ({
 }: AdaptiveLinearBlurProps) => {
     const performanceMode = usePerformanceMode();
     const mask = performanceMode || isFirefox();
+    const horizontal = side === 'left' || side === 'right';
     const fadeRef = useRef<HTMLDivElement>(null);
     const visibleRef = useRef(visible);
     const updateRef = useRef<(() => void) | null>(null);
@@ -38,7 +39,7 @@ const AdaptiveLinearBlur = ({
     useEffect(() => {
         const target = targetRef.current;
         const fade = fadeRef.current;
-        if (!mask || surfaceColor || !target || !fade) return;
+        if (!mask || surfaceColor !== undefined || !target || !fade) return;
         const property = `--scroll-fade-${side}`;
         let animation: Animation | undefined;
         const stopAnimation = () => {
@@ -109,10 +110,10 @@ const AdaptiveLinearBlur = ({
         updateRef.current?.();
     }, [visible]);
 
-    if (surfaceColor) {
+    if (surfaceColor !== undefined) {
         // Constrain the stronger filters to the edge itself. A full-height
         // backdrop can leave a sharp seam over high-contrast images.
-        const steps = 8;
+        const steps = horizontal ? 4 : 8;
         return (
             <div aria-hidden="true" className={className}>
                 {/* A solid surface only needs the tint in performance mode.
@@ -124,7 +125,8 @@ const AdaptiveLinearBlur = ({
                     return (
                         <span key={index} className={styles.edgeLayer} style={{
                             [side]: 0,
-                            height: `${coverage / steps * 100}%`,
+                            [horizontal ? 'width' : 'height']: `${coverage / steps * 100}%`,
+                            ...(horizontal ? { top: 0, bottom: 0, [side === 'left' ? 'right' : 'left']: 'auto' } : {}),
                             backdropFilter: filter,
                             WebkitBackdropFilter: filter,
                             maskImage: `linear-gradient(to ${side}, transparent, black ${100 / coverage}%)`,

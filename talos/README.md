@@ -129,3 +129,11 @@ pnpm worker search deploy
 
 Development and builds check existing coverage snapshots. If they differ,
 sync the matching Atlos-assets revision before regenerating any map data.
+
+## Comment screenshots
+
+Signed-in authors can select or paste up to ten images per comment or reply
+(15 MiB per file, 24 MiB total including retained images). Select a filename
+to remove it, or use its diamond checkbox to hide that image until revealed.
+Editing the spoiler setting reuses the uploaded file. Deploy the matching
+Bayes attachment migration and Cor review console before publishing this client.

@@ -1,3 +1,4 @@
+@use '@/component/shared/checkbox/diamond';
 @use '@/styles/palette.scss' as *;
 @use '@/styles/curves.scss' as *;
 
@@ -273,32 +274,7 @@ $section:
         }
     }
     input[type='checkbox'] {
-        appearance: none;
-        position: relative;
-        flex: 0 0 14px;
-        width: 14px;
-        height: 14px;
-        margin: 0 2px;
-        border: 1px solid rgba($grey-2, 0.58);
-        border-radius: 3px;
-        background: rgba($white-0, 0.46);
-        transform: rotate(45deg);
-        cursor: pointer;
-        &::before {
-            content: '';
-            position: absolute;
-            inset: 2.5px;
-            border-radius: 1px;
-            background: $primary-accent-5;
-            transform: scale(0);
-        }
-        &:checked {
-            border-color: rgba($primary-accent-6, 0.82);
-            background: rgba($primary-accent-3, 0.22);
-        }
-        &:checked::before {
-            transform: scale(1);
-        }
+        @include diamond.checkbox;
     }
     .slider {
         grid-template-columns: minmax(0, 1fr) 64px;

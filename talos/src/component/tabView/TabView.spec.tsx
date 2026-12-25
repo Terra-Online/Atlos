@@ -151,6 +151,7 @@ function renderTouchTabs() {
         const target = useRef<HTMLDivElement>(null);
         return (
             <div ref={target}>
+                <div data-tab-swipe-ignore><button type="button">Screenshot</button></div>
                 <TabView appearance="panel"
                     items={[{ key: 'a', label: 'A', icon: null }, { key: 'b', label: 'B', icon: null }]}
                     activeKey={active}
@@ -204,6 +205,16 @@ it('keeps a swipe aligned and selects the adjacent tab with inline items and cal
     touch(tabs, 'touchend', 90);
     expect(second.getAttribute('aria-selected')).toBe('true');
     expect(position(tabs)).toBe('150px');
+});
+
+it('leaves horizontal gallery gestures to the nested scroll area', () => {
+    const { tabs, first } = renderTouchTabs();
+    const image = screen.getByRole('button', { name: 'Screenshot' });
+    touch(image, 'touchstart', 180);
+    touch(image, 'touchmove', 90);
+    expect(tabs.hasAttribute('data-swiping')).toBe(false);
+    touch(image, 'touchend', 90);
+    expect(first.getAttribute('aria-selected')).toBe('true');
 });
 
 it('preserves the active tab on vertical scroll and restores its indicator on cancellation', () => {
