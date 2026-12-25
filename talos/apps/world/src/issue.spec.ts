@@ -47,6 +47,15 @@ it('reports a missing adapter without requesting a second one or sharing private
     }));
 });
 
+it('reports device loss before the first scene submission separately from a later loss', () => {
+    const graphics = { stage: 'renderer', preference: 'high-performance' } as const;
+    const stage = (progress: 'setup' | number, reduced = false) =>
+        worldIssue('device lost', 'en-US', { ...graphics, progress, reduced }).issue?.stage;
+    expect(stage('setup')).toContain('/ setup');
+    expect(stage(0)).toContain('/ submitted=0');
+    expect(stage(320, true)).toContain('/ submitted=320 / reduced');
+});
+
 it('keeps the wire format bounded and uses fresh submission IDs for distinct failures', () => {
     const first = worldIssue('x'.repeat(1500), 'en-US', undefined, true);
     const next = worldIssue('x'.repeat(1500), 'en-US', undefined, true);

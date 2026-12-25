@@ -13,6 +13,7 @@
       },
       "title": "Pratonton 3D tidak dapat dibuka",
       "retry": "Cuba lagi",
+      "retryReduced": "Cuba lagi dengan beban rendah",
       "send": "Hantar maklum balas",
       "notice": "Apabila dihantar, ahli saluran Issue di Discord OEM boleh melihat ralat dan butiran peranti, pelayar, skrin serta GPU anda. Maklumat akaun dan tangkapan skrin tidak disertakan. Untuk cubaan semula, kami menyimpan salinan peribadi sehingga 30 hari dan memadamnya dalam masa 24 jam selepas penghantaran berjaya.",
       "queued": "Disimpan. Penghantaran ke Discord akan dicuba semula secara automatik. Jangan hantar semula. {ticket}",

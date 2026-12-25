@@ -13,6 +13,7 @@
       },
       "title": "3D-Vorschau konnte nicht geöffnet werden",
       "retry": "Erneut versuchen",
+      "retryReduced": "Mit weniger Last erneut versuchen",
       "send": "Feedback senden",
       "notice": "Beim Senden sehen Mitglieder des Kanals „Issue“ auf dem OEM-Discord die Fehlermeldung sowie Angaben zu Gerät, Browser, Bildschirm und GPU. Kontodaten und Screenshots werden nicht mitgesendet. Für erneute Versuche speichern wir eine private Kopie bis zu 30 Tage und löschen sie innerhalb von 24 Stunden nach Zustellung.",
       "queued": "Gespeichert. Die Zustellung an Discord wird automatisch wiederholt. Bitte nicht erneut senden. {ticket}",

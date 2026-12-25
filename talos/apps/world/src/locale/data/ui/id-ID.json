@@ -13,6 +13,7 @@
       },
       "title": "Pratinjau 3D tidak dapat dibuka",
       "retry": "Coba lagi",
+      "retryReduced": "Coba lagi dengan beban ringan",
       "send": "Kirim masukan",
       "notice": "Saat dikirim, pesan kesalahan dan informasi perangkat, peramban, layar, serta GPU akan terlihat oleh anggota kanal Issue di Discord OEM. Informasi akun dan tangkapan layar tidak disertakan. Untuk pengiriman ulang, kami menyimpan salinan pribadi hingga 30 hari dan menghapusnya dalam 24 jam setelah terkirim.",
       "queued": "Tersimpan. Pengiriman ke Discord akan dicoba lagi otomatis. Jangan kirim ulang. {ticket}",

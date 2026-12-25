@@ -13,6 +13,7 @@
       },
       "title": "Det går inte att öppna 3D-vyn",
       "retry": "Försök igen",
+      "retryReduced": "Försök igen med lägre belastning",
       "send": "Skicka feedback",
       "notice": "När du skickar får medlemmarna i kanalen Issue på OEM:s Discord se felet och uppgifter om enheten, webbläsaren, skärmen och grafikkortet. Kontouppgifter och skärmbilder bifogas inte. För nya försök sparar vi en privat kopia i högst 30 dagar och tar bort den inom 24 timmar efter leverans.",
       "queued": "Sparat. Vi försöker automatiskt skicka till Discord igen. Skicka inte på nytt. {ticket}",

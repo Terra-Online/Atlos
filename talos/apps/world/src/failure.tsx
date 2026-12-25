@@ -13,6 +13,7 @@ import styles from './failure.module.scss';
 interface Props {
     reason: string;
     retry: () => void;
+    reduced?: boolean;
     graphics?: GraphicsInfo;
     scene?: boolean;
     problem?: ReturnType<typeof startupProblem>;
@@ -21,7 +22,7 @@ interface Props {
 
 type Status = 'sending' | 'sent' | 'queued' | ReturnType<typeof feedbackFailure>;
 
-export function Failure({ reason, retry, graphics, scene, problem, stop }: Props) {
+export function Failure({ reason, retry, reduced, graphics, scene, problem, stop }: Props) {
     // Device discovery can fail while the first scene is still being prefetched.
     useEffect(() => { stop?.(); }, [stop]);
     const t = useTranslateUI();
@@ -51,7 +52,8 @@ export function Failure({ reason, retry, graphics, scene, problem, stop }: Props
         }
     };
     const { failure } = useWorld();
-    const { title: heading, notice, retry: retryLabel, send: sendLabel } = failure;
+    const { title: heading, notice, send: sendLabel } = failure;
+    const retryLabel = reduced ? failure.retryReduced : failure.retry;
     const guidance = scene ? '' : failureHelp(failure.help, problem, graphics);
     const noticeText = status === 'rateLimited' || status === 'sending'
         ? t(`feedback.${status}`) ?? (status === 'sending' ? '…' : failure.failed)

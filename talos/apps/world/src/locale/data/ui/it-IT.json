@@ -13,6 +13,7 @@
       },
       "title": "Impossibile aprire l’anteprima 3D",
       "retry": "Riprova",
+      "retryReduced": "Riprova con carico ridotto",
       "send": "Invia feedback",
       "notice": "Con l’invio, i membri del canale Issue del Discord di OEM vedranno l’errore e i dati relativi a dispositivo, browser, schermo e GPU. Non verranno allegati dati dell’account o screenshot. Per i nuovi tentativi conserviamo una copia privata per massimo 30 giorni e la eliminiamo entro 24 ore dalla consegna.",
       "queued": "Salvato. Riproveremo automaticamente a inviare a Discord. Non inviare di nuovo. {ticket}",

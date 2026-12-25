@@ -44,6 +44,9 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
     const script = document.querySelector<HTMLLinkElement>('link[data-world-renderer]')?.dataset.worldRenderer;
     const build = script && /^[\w-]+\.js$/.test(script) ? script : 'local';
     const stage = scene ? 'scene' : graphics?.stage ?? 'startup';
+    const progress = typeof graphics?.progress === 'number'
+        ? `submitted=${graphics.progress}` : graphics?.progress;
+    const details = [stage, graphics?.preference ?? 'unknown', progress, graphics?.reduced && 'reduced'];
     return {
         submissionId: crypto.randomUUID(),
         body: clean(reason).trim().slice(0, 1200) || 'World startup failed',
@@ -53,7 +56,7 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
             locale: field(locale, 32),
             device: field(`${navigator.hardwareConcurrency} logical CPUs${memory}`, 128),
             display: field(`${screen.width}×${screen.height} @${devicePixelRatio}x, ${screen.colorDepth} bit, viewport ${innerWidth}×${innerHeight}`, 128),
-            stage: field(`${stage} / ${graphics?.preference ?? 'unknown'}`, 64),
+            stage: field(details.filter(Boolean).join(' / '), 64),
             adapter: field(adapter, 256),
             limits: field(metrics?.join(', ') ?? '', 320),
             features: field(graphics?.features?.join(', ') ?? '', 384),

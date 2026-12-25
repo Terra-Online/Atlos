@@ -34,8 +34,8 @@ export async function mount(scenes: Scenes, initial?: ReturnType<Scenes['start']
             <PanelProvider component={inspectRoute ? () => null : Panel}>
                 <ViewerApp
                     graphics={(info) => { graphics = info; }}
-                    failureView={(reason, retry) => (
-                        <Failure reason={reason} retry={retry} graphics={graphics} stop={stop} />
+                    failureView={(reason, retry, reduced) => (
+                        <Failure reason={reason} retry={retry} reduced={reduced} graphics={graphics} stop={stop} />
                     )}
                     showSidePanels={inspectRoute}
                     filtersUrl={
