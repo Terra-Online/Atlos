@@ -825,7 +825,7 @@ async function nearbyPlans(root, data, pack, manifest, core, blobs, parts, paths
     const layout = JSON.parse(brotliDecompressSync(encoded));
     const { openingGeometry } = await importer('web-layout');
     const members = new Map();
-    for (const path of [paths.chains, paths.geometries, paths.tree, paths.materials])
+    for (const path of [paths.chains, paths.geometries, paths.tree, paths.materials, paths.environment])
         members.set(path, await core.get(path).bytes());
     const local = new Map();
     const offset = core.files[0].position;
@@ -943,8 +943,11 @@ export async function openingRanges(editions, directories) {
                 .filter(p => p.scene === scene && p.view?.focus?.length)
                 .sort((a, b) => Number(a.id) - Number(b.id));
             const pages = [];
-            for (let at = 0; at < points.length; at += 96) {
-                const chunk = points.slice(at, at + 96);
+            // The page index is embedded twice (document and entry). Balance
+            // those bytes against the neighbouring views paid for on one cold visit.
+            const pageSize = 32;
+            for (let at = 0; at < points.length; at += pageSize) {
+                const chunk = points.slice(at, at + pageSize);
                 const nearby = {};
                 for (const point of chunk) {
                     let room = 2 * MiB;
