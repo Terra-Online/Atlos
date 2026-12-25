@@ -126,7 +126,8 @@
     "decoder-lifetime.patch",
     "compact-cull.patch",
     "stable-rows.patch",
-    "opening-visibility.patch"
+    "opening-visibility.patch",
+    "terrain-residency.patch"
   ],
   "migratedFrom": "c986039f16d9037aefb5c21b10cac971b77ceef9",
   "packageVersion": 2
