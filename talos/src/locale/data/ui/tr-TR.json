@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "Topluluk ısı haritası",
-    "contribute": "Oyun içindeki konumlarımı ısı haritasına dahil et",
-    "contributionNote": "Veri toplama başladığında bu ayar hesaptaki tüm karakterler için geçerli olacak. Kapatırsanız yeni katkılar durur. Mevcut sayımlar ve çift sayımı önleyen etiketler kalıcı olarak saklanır. Yalnızca toplu veriler yayımlanacak.",
+    "contribute": "Isı haritası",
     "timeRange": "Isı haritası zaman aralığı",
     "current": "Mevcut sürüm",
     "120d": "120 gün",

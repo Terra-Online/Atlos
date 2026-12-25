@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "社区热力图",
-    "contribute": "匿名参与社区热力图",
-    "contributionNote": "此设置适用于该账号下的所有角色。公开地图仅显示汇总后的活动数据。",
+    "contribute": "热力图",
     "timeRange": "热力图时间范围",
     "current": "当前版本",
     "120d": "120天",

@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "Carte thermique de la communauté",
-    "contribute": "Inclure mes positions en jeu dans la carte thermique",
-    "contributionNote": "Lorsque la collecte commencera, ce réglage s’appliquera à tous les personnages du compte. Le désactiver arrêtera les nouvelles contributions. Les décomptes existants et les balises anti-doublons sont conservés indéfiniment. Seuls les totaux seront publiés.",
+    "contribute": "Carte thermique",
     "timeRange": "Période de la carte thermique",
     "current": "Version actuelle",
     "120d": "120 jours",

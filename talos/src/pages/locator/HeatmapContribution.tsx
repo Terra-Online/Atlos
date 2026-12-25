@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Trigger } from '@/component/trigger/trigger';
-import { useTranslateUI } from '@/locale';
+import { useLocale, useTranslateUI } from '@/locale';
+import { docsLink, linksTpl } from '@/lib/i18n/docsLink';
 import { EFBackendError, getHeatmapPreference, isHeatmapPreference, type HeatmapPreference } from '@/services/endfield';
 import { useAuthStore } from '@/store/auth';
 import { confirmHeatmapSave, getHeatmapSave, setCachedHeatmapPreference, startHeatmapSave, type HeatmapSave } from './heatmapSaves';
@@ -11,6 +12,7 @@ const subscribers = new Set<(uid: string, save: HeatmapSave) => void>();
 
 export function HeatmapContribution() {
     const t = useTranslateUI();
+    const locale = useLocale();
     const uid = useAuthStore((state) => state.sessionUser?.uid);
     const captureOwner = useRequestOwner('owner');
     const request = useRef<object>(null);
@@ -113,8 +115,8 @@ export function HeatmapContribution() {
     };
 
     const label = t('heatmap.contribute');
-    return <div className={styles.heatmapPreference} aria-busy={busy}>
-        <div ref={feedback} className={styles.heatmapFeedback}>
+    return <>
+        <div ref={feedback} className={styles.heatmapFeedback} aria-busy={busy}>
             {preference && <Trigger isActive={preference.enabled} onToggle={(enabled) => { void update(enabled); }} disabled={busy}
                 label={label} className={styles.featureTrigger} />}
             <div role="status">
@@ -125,6 +127,8 @@ export function HeatmapContribution() {
                 </button>}
             </div>
         </div>
-        <p>{t('heatmap.contributionNote')}</p>
-    </div>;
+        {preference?.enabled && <div className={styles.featureNote}>
+            {linksTpl(t('locator.config.configNote'), { data: docsLink(locale, 'dataCollection') })}
+        </div>}
+    </>;
 }

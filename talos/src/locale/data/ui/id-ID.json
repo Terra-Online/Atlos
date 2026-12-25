@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "Peta panas komunitas",
-    "contribute": "Sertakan lokasi saya dalam game di peta panas",
-    "contributionNote": "Saat pengumpulan data dimulai, pengaturan ini berlaku untuk semua karakter di akun ini. Menonaktifkannya menghentikan kontribusi baru. Hitungan lama dan penanda pencegah penghitungan ganda disimpan permanen. Hanya data gabungan yang akan dipublikasikan.",
+    "contribute": "Peta panas",
     "timeRange": "Rentang waktu peta panas",
     "current": "Versi saat ini",
     "120d": "120 hari",

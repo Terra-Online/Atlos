@@ -439,15 +439,18 @@ it('reconciles the account heatmap revision and saves opt-out from locator setti
         status: 409, code: 'HEATMAP_PREFERENCE_CONFLICT', details: preference,
     })).mockResolvedValueOnce({ ...preference, enabled: false, revision: 3 });
     const view = render(<LocationConfig open onClose={vi.fn()} onChangeBinding={vi.fn()} />);
+    expect(screen.queryByText('locator.config.configNote')).toBeNull();
     await settleRoles();
     expect(api.saveHeatmapPreference).not.toHaveBeenCalled();
     const toggle = screen.getByRole('button', { name: buttonName, pressed: true });
+    expect(screen.getByText('locator.config.configNote')).toBeTruthy();
     await act(async () => { fireEvent.click(toggle); await Promise.resolve(); });
     expect(screen.getByText('heatmap.preferenceChanged')).toBeTruthy();
     expect(api.saveHeatmapPreference).toHaveBeenCalledExactlyOnceWith(false, 0, fixtureUid);
     await act(async () => { fireEvent.click(toggle); await Promise.resolve(); });
     expect(api.saveHeatmapPreference).toHaveBeenNthCalledWith(2, false, 2, fixtureUid);
     expect(screen.getByRole('button', { name: buttonName, pressed: false })).toBe(toggle);
+    expect(screen.queryByText('locator.config.configNote')).toBeNull();
 
     api.heatmapPreference.mockResolvedValueOnce({ ...preference, enabled: false, revision: 3 });
     view.rerender(<LocationConfig open={false} onClose={vi.fn()} onChangeBinding={vi.fn()} />);
@@ -471,6 +474,7 @@ it('requires a confirmed account preference before offering a toggle and re-read
     await settleRoles();
     expect(screen.queryByRole('button', { name: 'heatmap.contribute' })).toBeNull();
     expect(screen.getByText(/heatmap.preferenceError/)).toBeTruthy();
+    expect(screen.queryByText('locator.config.configNote')).toBeNull();
     await clickAndFlush('common.reload');
     expect(screen.getByRole('button', { name: 'heatmap.contribute', pressed: false })).toBeTruthy();
     expect(api.saveHeatmapPreference).not.toHaveBeenCalled();

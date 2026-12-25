@@ -1,5 +1,5 @@
 import { EntryButton } from '@/component/button/EntryButton';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import classNames from 'classnames';
 import parse from 'html-react-parser';
 import Modal from '@/component/modal/modal';
@@ -7,8 +7,7 @@ import profileStyles from '@/component/shared/account/profile/profile.module.scs
 import { Trigger } from '@/component/trigger/trigger';
 import { useAuthStore } from '@/store/auth';
 import { useLocatorStore } from '@/store/locator';
-import { useLocale, useTranslateUI } from '@/locale';
-import { docsLink, linksTpl } from '@/lib/i18n/docsLink';
+import { useTranslateUI } from '@/locale';
 import {
     EFBackendError,
     captureBindingProjection,
@@ -119,7 +118,6 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
     onBindingSwitched,
 }) => {
     const t = useTranslateUI();
-    const locale = useLocale();
     const uid = useAuthStore((state) => state.sessionUser?.uid);
     const captureOwner = useRequestOwner('owner');
     const [binding, setBinding] = useState<EFBindingSummary | null>(null);
@@ -416,10 +414,6 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
     const roleActionsDisabled = saving || refreshing || switchingKey !== null;
     const fetchingRoles = rolesState === 'loading' || refreshing;
     const roleStatus = (role: EFBindingRoleSummary) => role.needsReauth ? t('locator.roles.needsReauth') : undefined;
-    const dataUrl = docsLink(locale, 'dataCollection');
-    const featureNote = useMemo(() => (
-        linksTpl(t('locator.config.configNote'), { data: dataUrl })
-    ), [dataUrl, t]);
 
     return (
         <Modal
@@ -510,9 +504,6 @@ const LocationConfig: React.FC<LocationConfigProps> = ({
                         className={styles.featureTrigger}
                     />
                     {open && uid && <HeatmapContribution key={uid} />}
-                </div>
-                <div className={styles.featureNote}>
-                    {featureNote}
                 </div>
 
                 <div

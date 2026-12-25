@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "Mapa cieplna społeczności",
-    "contribute": "Uwzględniaj moje pozycje w grze na mapie cieplnej",
-    "contributionNote": "Po rozpoczęciu zbierania danych ustawienie obejmie wszystkie postacie na tym koncie. Wyłączenie zatrzyma nowe zgłoszenia. Dotychczasowe liczniki i znaczniki zapobiegające podwójnemu zliczaniu pozostaną zapisane na stałe. Publiczne będą tylko dane zbiorcze.",
+    "contribute": "Mapa cieplna",
     "timeRange": "Zakres czasu mapy cieplnej",
     "current": "Bieżąca wersja",
     "120d": "120 dni",

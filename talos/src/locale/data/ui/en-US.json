@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "Community heatmap",
-    "contribute": "Contribute anonymously to the heatmap",
-    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "contribute": "Heatmap",
     "timeRange": "Heatmap time range",
     "current": "Current version",
     "120d": "120 days",

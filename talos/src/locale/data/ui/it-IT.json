@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "Mappa di calore della community",
-    "contribute": "Includi le mie posizioni di gioco nella mappa di calore",
-    "contributionNote": "Quando inizierà la raccolta, questa opzione varrà per tutti i personaggi dell’account. Disattivandola si interrompono i nuovi contributi. I conteggi esistenti e i tag che evitano duplicati si conservano per sempre. Saranno pubblicati solo dati aggregati.",
+    "contribute": "Mappa di calore",
     "timeRange": "Periodo della mappa di calore",
     "current": "Versione attuale",
     "120d": "120 giorni",

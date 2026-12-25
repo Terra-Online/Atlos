@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "Peta haba komuniti",
-    "contribute": "Sertakan lokasi saya dalam permainan pada peta haba",
-    "contributionNote": "Apabila pengumpulan data bermula, tetapan ini terpakai kepada semua watak akaun ini. Mematikannya menghentikan sumbangan baharu. Kiraan sedia ada dan tag pencegah pengiraan berganda disimpan secara kekal. Hanya data agregat akan diterbitkan.",
+    "contribute": "Peta haba",
     "timeRange": "Julat masa peta haba",
     "current": "Versi semasa",
     "120d": "120 hari",

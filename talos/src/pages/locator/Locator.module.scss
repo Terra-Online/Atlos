@@ -5,7 +5,6 @@
 
 :root, :root[data-theme='light'] {
     --locator-card-bg: #{$white-1};
-    --locator-heatmap-text: #{$grey-1};
     --locator-card-text: #{$black-1};
     --locator-card-muted: #{$grey-1};
     --locator-card-bar: #{$grey-1};
@@ -25,7 +24,6 @@
 
 :root[data-theme='dark'] {
     --locator-card-bg: #{$black-1};
-    --locator-heatmap-text: #{$white-1};
     --locator-card-text: #{$light-1};
     --locator-card-muted: #{$light-1};
     --locator-card-bar: #{$light-1};
@@ -602,22 +600,15 @@ ol.bindStep {
     gap: 0.5rem;
 }
 
-.heatmapPreference {
-    grid-column: 1 / -1;
-    color: var(--locator-heatmap-text);
-    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
-    font-size: .875rem;
+.heatmapFeedback [role='status'] {
+    font-size: .75rem;
     overflow-wrap: anywhere;
 
-    p, [role='status']:not(:empty) {
-        margin-block-start: .3rem;
-    }
-
-    [role='status'] button {
+    button {
         margin-inline-start: .3rem;
         border: 0;
         background: none;
-        color: inherit;
+        color: var(--ack-link);
         font: inherit;
         text-decoration: underline;
         cursor: pointer;
@@ -625,13 +616,13 @@ ol.bindStep {
 }
 
 .featureNote {
+    grid-column: 1 / -1;
     color: var(--auth-text);
     font-family: 'HMSans_EN', HMSans, 'UD_ShinGo Regular', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-size: .875rem;
     letter-spacing: -0.2px;
     font-weight: 600;
     line-height: 1.25;
-    padding: 0 0.3rem;
     text-align: center;
     unicode-bidi: plaintext;
     overflow-wrap: break-word;

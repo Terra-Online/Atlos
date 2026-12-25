@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "Bản đồ nhiệt cộng đồng",
-    "contribute": "Đóng góp vị trí trong trò chơi của tôi cho bản đồ nhiệt",
-    "contributionNote": "Khi bắt đầu thu thập dữ liệu, cài đặt này sẽ áp dụng cho mọi nhân vật trong tài khoản. Tắt để ngừng đóng góp mới. Số liệu đã đếm và thẻ chống đếm trùng được lưu vĩnh viễn. Chỉ dữ liệu tổng hợp sẽ được công khai.",
+    "contribute": "Bản đồ nhiệt",
     "timeRange": "Khoảng thời gian của bản đồ nhiệt",
     "current": "Phiên bản hiện tại",
     "120d": "120 ngày",

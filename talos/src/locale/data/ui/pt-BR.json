@@ -539,8 +539,7 @@
   },
   "heatmap": {
     "title": "Mapa de calor da comunidade",
-    "contribute": "Incluir minhas posições no jogo no mapa de calor",
-    "contributionNote": "Quando a coleta começar, esta opção valerá para todos os personagens da conta. Desativá-la interrompe novas contribuições. As contagens anteriores e as etiquetas que evitam duplicações são mantidas para sempre. Só serão publicados dados agregados.",
+    "contribute": "Mapa de calor",
     "timeRange": "Período do mapa de calor",
     "current": "Versão atual",
     "120d": "120 dias",
