@@ -12,7 +12,7 @@ import Uploader from '@/pages/uploader/uploader';
 import Comments, { CommentExcerpt } from '@/pages/detail/comment/Comments';
 import { flatList } from '@/pages/detail/comment/commentsTree';
 import { useAutoTrans } from '@/pages/detail/comment/useAutoTrans';
-import { useGlobalCollectionRate } from '@/pages/detail/useGlobalCollectionRate';
+import { useCollectionRate, formatCollectionRate, formatCollectionInterval } from '@/pages/detail/useCollectionRate';
 
 import parse from 'html-react-parser';
 import { getItemIconUrl, getFileContentUrl, fetchArchiveFile } from '@/services/assets/resource';
@@ -126,7 +126,7 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
     const currentPointId = currentPoint?.id;
     const currentPointType = currentPoint?.type;
     const isImageUploadable = Boolean(currentPoint && resolveUGCUploadTarget(currentPoint));
-    const globalCollectionRate = useGlobalCollectionRate(currentPointId, isImageUploadable);
+    const { counts, loading: rateLoading } = useCollectionRate(isImageUploadable ? currentPointId : undefined);
     const pointsRecord = useDisplayedPointProgress();
     const currentRegion = useRegion((state) => state.currentRegionKey);
     const isCollected = currentPoint
@@ -149,13 +149,11 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
         ? pointNameRaw
         : (currentPoint?.type ?? '');
     const { copiedPopupVisible, copyPointShareUrl } = usePointShareLink(currentPoint);
-    const collectionRateText = globalCollectionRate.rate === null
-        ? '--'
-        : `${(globalCollectionRate.rate * 100).toFixed(1)}%`;
-    const collectionRatePopover = globalCollectionRate.rate === null
-        ? ''
-        : (tUI('detail.collectionRateSource') || 'Global collection rate is {nums} – Statistics from OEM Cloud')
-            .replace('{nums}', collectionRateText);
+    const collectionRateText = counts ? formatCollectionRate(counts) : '--';
+    const collectionRatePopover = counts
+        ? tUI('detail.collectionRateSource')
+            .replace('{nums}', `${collectionRateText} (${formatCollectionInterval(counts)})`)
+        : '';
     const [activeTab, setActiveTab] = useState<DetailTab>('general');
 
     // Archive full-text state — content may be plain text and/or HTML (<i>, <del>, <img>, …)
@@ -722,17 +720,17 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
                                     content={collectionRatePopover}
                                     placement="top"
                                     gap={4}
-                                    disabled={globalCollectionRate.rate === null}
+                                    disabled={!counts}
                                 >
                                     <div
                                         className={classNames(styles.detailDivider, styles.collectionRateDivider)}
                                         data-label={tUI('detail.label.collectionRate')}
-                                        data-loading={globalCollectionRate.loading ? 'true' : 'false'}
-                                        aria-busy={globalCollectionRate.loading}
+                                        data-loading={rateLoading ? 'true' : 'false'}
+                                        aria-busy={rateLoading}
                                         style={{
-                                            '--collection-rate': globalCollectionRate.rate ?? 0,
+                                            '--collection-rate': counts ? counts.marked / counts.eligible : 0,
                                         } as React.CSSProperties}
-                                        aria-label={`${tUI('detail.label.collectionRate')} ${collectionRateText}`}
+                                        aria-label={collectionRatePopover || `${tUI('detail.label.collectionRate')} ${collectionRateText}`}
                                     >
                                         <span
                                             className={styles.collectionRateLine}

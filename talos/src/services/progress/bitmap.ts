@@ -185,17 +185,3 @@ export const decodeProgressPoints = async (
 
     return result;
 };
-
-export const decodeProgressStatsCounts = (counts: string, pointCount: number): Uint32Array => {
-    const bytes = normalizeStatsBytes(base64ToBytes(counts), pointCount * Uint32Array.BYTES_PER_ELEMENT);
-    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    return new Uint32Array(buffer);
-};
-
-const normalizeStatsBytes = (bytes: Uint8Array, expectedBytes: number): Uint8Array => {
-    if (bytes.length === expectedBytes) return bytes;
-    if (bytes.length > expectedBytes) return bytes.slice(0, expectedBytes);
-    const padded = new Uint8Array(expectedBytes);
-    padded.set(bytes);
-    return padded;
-};

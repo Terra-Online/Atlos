@@ -141,15 +141,13 @@ export const syncCloudArchiveProgress = (
         keepalive: options.keepalive,
     });
 
-export const fetchProgressStats = (
-    markerIndexHash: string,
-): Promise<{
-    markerIndexHash: string;
-    pointCount?: number;
-    totalSyncedUsers: number;
-    sampleSize: number;
-    counts: string;
-    updatedAt: number | null;
-}> => requestJson(`/stats?markerIndexHash=${encodeURIComponent(markerIndexHash)}`, {
-    credentials: 'omit',
-});
+export interface CollectionRates {
+    schemaVersion: 1;
+    minimumEligible: number;
+    asOf: number;
+    catalogHash: string;
+    points: [id: string, marked: number, eligible: number][];
+}
+
+export const fetchCollectionRates = (): Promise<CollectionRates> =>
+    requestJson('/collection-rates', { credentials: 'omit' });

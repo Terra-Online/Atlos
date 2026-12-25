@@ -13,7 +13,7 @@ import type { UGCComment } from '@/services/ugc/client';
 import { installResizeObserver } from '../../../test-support/browser';
 import { deferred } from '../../../test-support/pages';
 
-const api = vi.hoisted(() => ({ t: (key: string) => key, locale: 'en-US', comments: vi.fn(), images: vi.fn(), archive: vi.fn(), copy: vi.fn(), loaded: [] as IMarkerData[], stats: vi.fn() }));
+const api = vi.hoisted(() => ({ t: (key: string) => key === 'detail.collectionRateSource' ? 'OEM Cloud {nums}' : key, locale: 'en-US', comments: vi.fn(), images: vi.fn(), archive: vi.fn(), copy: vi.fn(), loaded: [] as IMarkerData[], stats: vi.fn() }));
 vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useTranslateGame: () => api.t, useLocale: () => api.locale, getProjectLangNameKey: () => '' }));
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update: () => {}, stop: () => {} }) }));
@@ -26,7 +26,7 @@ vi.mock('@/platform/clipboard', () => ({ copyTextToClipboard: api.copy }));
 vi.mock('@/data/marker', async (original) => ({ ...await original<typeof import('@/data/marker')>(), getLoadedRegionMarkers: () => api.loaded, loadRegionMarkers: () => Promise.resolve(api.loaded) }));
 vi.mock('@/services/assets/resource', async (original) => ({ ...await original<typeof import('@/services/assets/resource')>(), fetchArchiveFile: api.archive }));
 vi.mock('@/services/ugc/client', async (original) => ({ ...await original<typeof import('@/services/ugc/client')>(), listUGCComments: api.comments, listUGCPointImages: api.images }));
-vi.mock('@/services/progress', async (original) => ({ ...await original<typeof import('@/services/progress')>(), getProgressMarkerIndex: () => Promise.resolve({ pointIds: [], indexById: new Map(), markerIndexHash: 'fixture' }), fetchProgressStats: api.stats }));
+vi.mock('@/services/progress', async (original) => ({ ...await original<typeof import('@/services/progress')>(), fetchCollectionRates: api.stats }));
 const markerState = useMarkerStore.getState(), records = useUserRecordStore.getState(), auth = useAuthStore.getState(), history = useHistoryStore.getState(), region = useRegion.getState();
 const scrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo');
 const point = (id: string, type = 'crate_ii'): IMarkerData => ({ id, type, subregId: 'VL_1', pos: [0, 0], x: 0, y: 0, z: 0, tier: 0 });
@@ -39,6 +39,22 @@ beforeEach(() => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
 });
 afterEach(() => { cleanup(); useMarkerStore.setState(markerState, true); useUserRecordStore.setState(records, true); useAuthStore.setState(auth, true); useHistoryStore.setState(history, true); useRegion.setState(region, true); if (scrollTo) Object.defineProperty(HTMLElement.prototype, 'scrollTo', scrollTo); else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo'); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it('uses the point-specific denominator across versions and drops the old rate when a point lacks a sample', async () => {
+    api.stats.mockResolvedValue({
+        schemaVersion: 1, minimumEligible: 2401,
+        points: [['detail-second', 1, 5930], ['detail-first', 1234, 4000]],
+    });
+    useMarkerStore.setState({ currentActivePoint: api.loaded[0] });
+    render(<Detail inline />);
+    expect(await screen.findByLabelText('OEM Cloud 30.9% (95% CI 29.4%–32.3%)')).toBeTruthy();
+    act(() => useMarkerStore.getState().setCurrentActivePoint(api.loaded[1]));
+    expect(screen.queryByText('30.9%')).toBeNull();
+    expect(await screen.findByText('<0.1%')).toBeTruthy();
+    act(() => useMarkerStore.getState().setCurrentActivePoint(point('new-point')));
+    expect(screen.queryByText('<0.1%')).toBeNull();
+    expect(api.stats).toHaveBeenCalledOnce();
+});
 
 it('opens for marker intent, closes without losing the marker and reopens for the same marker', async () => {
     render(<Detail />); expect(screen.queryByRole('tab')).toBeNull();
