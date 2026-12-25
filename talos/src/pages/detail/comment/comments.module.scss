@@ -65,8 +65,9 @@
     --thread-stroke: 2px;
     --indent: 1.875rem;
     --avatar-center: 0.75rem;
-    --reply-gap: 0.875rem;
-    --junction-offset: var(--reply-gap);
+    --reply-gap: 1.125rem;
+    --branch-radius: 0.875rem;
+    --junction-offset: calc(var(--reply-gap) - var(--branch-radius));
 
     position: relative;
     min-width: 0;
@@ -96,19 +97,14 @@
             box-sizing: border-box;
             height: calc(var(--reply-gap) + var(--avatar-center) + var(--thread-stroke) / 2);
             border-bottom: var(--thread-stroke) solid var(--thread-line);
-            border-end-start-radius: 0.625rem;
+            border-end-start-radius: var(--branch-radius);
             corner-shape: superellipse(1.5);
         }
 
         &:not(:last-child)::after {
-            top: calc(var(--reply-gap) + var(--avatar-center) - 0.625rem);
+            top: calc(var(--junction-offset) + var(--avatar-center));
             bottom: 0;
         }
-    }
-
-    // The first junction is covered by the fold control. Only subsequent replies need an elbow.
-    > .threadToggle + .thread::before {
-        border-end-start-radius: 0;
     }
 
     .commentBody, .screenshots {
@@ -128,14 +124,18 @@
         position: absolute;
         inset-inline-start: calc(var(--avatar-center) - var(--thread-stroke) / 2);
         top: 1.75rem;
-        bottom: calc(-1 * (var(--junction-offset) + var(--avatar-center)));
+        bottom: 0;
         border-inline-start: var(--thread-stroke) solid var(--thread-line);
         pointer-events: none;
     }
 }
 
+.commentNode:has(+ .threadToggle[aria-expanded='false'])::before {
+    bottom: calc(-1 * (var(--junction-offset) + var(--avatar-center)));
+}
+
 .threadToggle {
-    // Static block position follows the variable-height body and gallery.
+    // Follow the body height and cover the point where the straight line and curve diverge.
     position: absolute;
     z-index: 1;
     inset-inline-start: 0;
@@ -176,6 +176,10 @@
 .thread[data-depth-limit] {
     // At the indentation cap the next avatar occupies the same column.
     --junction-offset: 0rem;
+
+    > .commentNode:has(+ .threadToggle)::before {
+        bottom: calc(-1 * var(--avatar-center));
+    }
 
     > .threadToggle + .thread {
         padding-top: 1.75rem;
