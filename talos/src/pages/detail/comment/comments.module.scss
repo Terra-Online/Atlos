@@ -3,16 +3,26 @@
 
 :root, :root[data-theme='light'] {
     --screenshot-cover: #{$grey-1};
-    --screenshot-text: #{$white-0};
+    --screenshot-text: #{$light-1};
     --screenshot-focus: #{$primary-accent-6};
     --thread-line: #{rgba($grey-2, 0.36)};
+    --thread-mark: #{$grey-1};
+    --thread-base: #{$light-1};
+    --gallery-dot: #{$grey-2};
+    --gallery-dot-opacity: 0.38;
+    --screenshot-shadow: 0 0 3px #{$black-0};
 }
 
 :root[data-theme='dark'] {
     --screenshot-cover: #{$black-1};
-    --screenshot-text: #{$white-1};
+    --screenshot-text: #{$light-1};
     --screenshot-focus: #{$primary-accent-4};
     --thread-line: #{rgba($grey-2, 0.42)};
+    --thread-mark: #{$grey-1};
+    --thread-base: #{$light-1};
+    --gallery-dot: #{$grey-2};
+    --gallery-dot-opacity: 0.38;
+    --screenshot-shadow: 0 0 3px #{$black-0};
 }
 
 .commentsPanel {
@@ -60,22 +70,25 @@
     min-width: 0;
 
     > .thread {
-        margin-inline-start: var(--indent);
         padding-top: var(--reply-gap);
+    }
+
+    &:not([data-depth-limit]) > .thread {
+        margin-inline-start: var(--indent);
 
         &::before, &:not(:last-child)::after {
             content: '';
             position: absolute;
-            inset-inline-start: calc(var(--avatar-center) - var(--indent));
+            inset-inline-start: calc(var(--avatar-center) - var(--indent) - 1px);
             top: 0;
-            border-inline-start: 1px solid var(--thread-line);
+            border-inline-start: 2px solid var(--thread-line);
             pointer-events: none;
         }
 
         &::before {
             width: calc(var(--indent) - var(--avatar-center) - 0.25rem);
             height: calc(var(--reply-gap) + var(--avatar-center));
-            border-bottom: 1px solid var(--thread-line);
+            border-bottom: 2px solid var(--thread-line);
             border-end-start-radius: 0.625rem;
         }
 
@@ -97,15 +110,63 @@
 .commentNode {
     position: relative;
 
-    &:not(:last-child)::before {
+    &:has(~ .thread)::before {
         content: '';
         position: absolute;
-        inset-inline-start: var(--avatar-center);
+        inset-inline-start: calc(var(--avatar-center) - 1px);
         top: 1.75rem;
         bottom: 0;
-        border-inline-start: 1px solid var(--thread-line);
+        border-inline-start: 2px solid var(--thread-line);
         pointer-events: none;
     }
+}
+
+.threadToggle {
+    position: absolute;
+    inset-inline-start: 0;
+    top: 1.75rem;
+    width: 1.5rem;
+    height: 1.5rem;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--thread-mark);
+    cursor: pointer;
+
+    .thread > .thread > & {
+        top: calc(1.75rem + var(--reply-gap));
+    }
+
+    &::before {
+        content: '';
+        position: absolute;
+        width: 0.75rem;
+        height: 0.75rem;
+        box-sizing: border-box;
+        border: 1.5px solid currentcolor;
+        border-radius: 2px;
+        transform: rotate(45deg);
+        background: var(--thread-base);
+    }
+
+    span {
+        position: relative;
+        font: 600 0.6875rem/1 Arial, sans-serif;
+    }
+
+    &:hover, &:focus-visible {
+        color: var(--screenshot-focus);
+    }
+}
+
+.thread:has(> .threadToggle) > .commentNode {
+    min-height: 3.25rem;
+}
+
+.thread[data-depth-limit] > .commentNode:has(~ .thread)::before {
+    bottom: calc(-1 * var(--reply-gap) + 0.1875rem);
 }
 
 .commentBubble {
@@ -387,6 +448,36 @@
     --gallery-height: 6rem;
 }
 
+.galleryDial {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    margin: -0.25rem 0 0.125rem;
+
+    button {
+        display: grid;
+        place-items: center;
+        padding: 0 0.1875rem;
+        height: 1rem;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+
+        &::before {
+            content: '';
+            height: 0.25rem;
+            width: calc(0.25rem + var(--visible-fraction, 0) * 0.875rem);
+            border-radius: 0.25rem;
+            background: var(--gallery-dot);
+            opacity: calc(var(--gallery-dot-opacity) + var(--visible-fraction, 0) * (1 - var(--gallery-dot-opacity)));
+        }
+
+        &:is(:hover, :focus-visible)::before {
+            background: var(--screenshot-focus);
+        }
+    }
+}
+
 .galleryViewport {
     overflow: auto hidden;
     overscroll-behavior-x: contain;
@@ -406,7 +497,8 @@
 
 .galleryLeft, .galleryRight {
     position: absolute;
-    inset-block: 0;
+    bottom: 0;
+    height: var(--gallery-height);
     width: 1.75rem;
     pointer-events: none;
 }
@@ -420,6 +512,8 @@
 }
 
 .screenshot {
+    position: relative;
+    isolation: isolate;
     flex: none;
     height: var(--gallery-height);
     overflow: hidden;
@@ -430,11 +524,30 @@
     cursor: zoom-in;
 
     &[aria-expanded='false'] {
-        padding: 0.5rem 1rem;
-        color: var(--screenshot-text);
-        font: inherit;
-        font-size: 0.8125rem;
         cursor: pointer;
+        user-select: none;
+
+        img {
+            filter: blur(0.875rem) brightness(0.78);
+            transform: scale(1.25);
+            pointer-events: none;
+        }
+
+        span {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            place-items: center;
+            color: var(--screenshot-text);
+            font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            line-height: 1.25;
+            overflow-wrap: anywhere;
+            mix-blend-mode: luminosity;
+            text-shadow: var(--screenshot-shadow);
+            pointer-events: none;
+        }
     }
 
     &:focus-visible {

@@ -125,13 +125,14 @@ it('keeps a rate-limited screenshot reply draft and completes its retry through 
     expect(firstDraft?.attachments).toMatchObject([{ file, spoiler: true }]);
     expect(api.submit).toHaveBeenLastCalledWith(marker, 'Circuit solution', original.id, firstDraft);
     expect(reveal.getAttribute('aria-expanded')).toBe('false');
-    expect(reveal.querySelector('img')).toBeNull();
+    expect(reveal.querySelector('img')?.getAttribute('aria-hidden')).toBe('true');
     expect(reveal.textContent).toBe('detail.comments.revealScreenshot');
     expect(screen.queryByRole('img', { name: 'detail.comments.screenshot' })).toBeNull();
     reveal.focus();
     act(() => { userEvent.keyboard('{Enter}'); });
     expect(reveal.getAttribute('aria-expanded')).toBe('true');
     const shown = screen.getByRole('img', { name: 'detail.comments.screenshot' });
+    expect(shown.getAttribute('aria-hidden')).toBe('false');
     expect(shown.getAttribute('src'))
         .toContain('/comments/screenshot-reply/snapshots/screenshot-snapshot/attachments/answer');
     fireEvent.click(shown);
@@ -176,7 +177,7 @@ it('recovers an expired snapshot once and covers its replacement before display'
     const reveal = await screen.findByRole('button', { name: 'detail.comments.revealScreenshot' });
     expect(screen.getByText('New solution')).toBeTruthy();
     expect(reveal.getAttribute('aria-expanded')).toBe('false');
-    expect(reveal.querySelector('img')).toBeNull();
+    expect(reveal.querySelector('img')?.getAttribute('aria-hidden')).toBe('true');
     fireEvent.click(reveal);
     const covered = reveal.querySelector('img')!;
     expect(covered.getAttribute('src')).toContain('/snapshots/replacement/attachments/answer');
@@ -280,4 +281,24 @@ it('keeps spoiler flags on the correct files after a paste, removal and rejected
     expect(api.submit.mock.calls[0][3]?.attachments).toMatchObject([
         { file: files[1], spoiler: true }, { file: files[2], spoiler: false },
     ]);
+});
+
+it('collapses a single subtree and expands its ancestors for a linked reply', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const marker = point();
+    const root = comment(marker.id);
+    const child = { ...root, id: 'child', parentId: root.id, content: 'First reply' };
+    const leaf = { ...root, id: 'leaf', parentId: child.id, content: 'Nested reply' };
+    const sibling = { ...child, id: 'sibling', content: 'Sibling' };
+    api.list.mockResolvedValue([{ ...root, replies: [{ ...child, replies: [leaf] }, sibling] }]);
+    render(<Comments point={marker} pointName="Crate" />);
+    await screen.findByText('Nested reply');
+    fireEvent.click(screen.getAllByRole('button', { name: 'common.collapse' })[1]);
+    expect(screen.queryByText('Nested reply')).toBeNull();
+    expect(screen.getByText('Sibling')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'common.collapse' }));
+    expect(screen.queryByText('Sibling')).toBeNull();
+    expect(screen.getByRole('button', { name: 'common.expand' }).getAttribute('aria-expanded')).toBe('false');
+    act(() => useMarkerStore.getState().openMarkerComment(marker.id, leaf.id));
+    await waitFor(() => expect(screen.getByText('Nested reply').closest('[data-comment-id]')?.getAttribute('data-highlighted')).toBe('true'));
 });

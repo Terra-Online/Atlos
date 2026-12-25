@@ -46,7 +46,6 @@ import { useCommentLink } from '@/pages/detail/comment/useCommentLink';
 import { getCommentLength } from '@/component/shared/comments/commentMarkdown';
 
 import {
-    flatList,
     isReviewing,
     isVisible,
     makePending,
@@ -353,6 +352,14 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
     const userUid = user?.uid;
     const ownerVersion = useAuthStore((state) => state.sessionOwnerVersion);
     const isAuthenticated = Boolean(user);
+    const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+    const toggleThread = useCallback((id: string) => {
+        setCollapsed(current => {
+            const next = new Set(current);
+            if (!next.delete(id)) next.add(id);
+            return next;
+        });
+    }, []);
     const [comments, setComments] = useState<UGCCommentNode[]>([]);
     const [loading, setLoading] = useState(true);
     const [inputValue, setInputValue] = useState('');
@@ -508,6 +515,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
         listRef: commentListRef,
         panelRef: commentsPanelRef,
     });
+    useEffect(updateBlur, [collapsed, updateBlur]);
     const handleTranslate = useTrans({
         locale,
         comments,
@@ -603,6 +611,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
     }, [submissionSnapshot.lastError, tUI, userUid]);
 
     const handleReply = useCallback((comment: UGCComment) => {
+        if (collapsed.has(comment.id)) toggleThread(comment.id);
         setEditTarget(null);
         setInputValue('');
         setAttachments([]);
@@ -610,7 +619,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
         window.requestAnimationFrame(() => {
             inputRef.current?.focus();
         });
-    }, [setReplyTarget]);
+    }, [collapsed, setReplyTarget, toggleThread]);
 
     const handleEdit = useCallback((comment: UGCComment) => {
         if (!comment.snapshotId || (comment.status !== 'active' && comment.status !== 'flagged')) return;
@@ -866,7 +875,16 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
     const footerText = hasComments
         ? linkTpl(tUI('detail.comments.ruleOnly'), ruleUrl)
         : linkTpl(tUI('detail.comments.emptyWithRule'), ruleUrl);
+    const revealAncestors = useCallback((ids: string[]) => {
+        setCollapsed(current => {
+            if (!ids.some(id => current.has(id))) return current;
+            const next = new Set(current);
+            ids.forEach(id => next.delete(id));
+            return next;
+        });
+    }, []);
     const { highlightedId } = useCommentLink({
+        revealAncestors,
         markerId: point.id, active, loading, comments: commentsWithSubmissions, setComments, listRef: commentListRef,
     });
     const replyQuoteShown = Boolean(renderedReply && replyVisible);
@@ -875,10 +893,9 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
         : '';
 
     const renderThread = (nodes: UGCCommentNode[], displayDepth = 0): React.ReactNode => {
-        // Keep deeper replies in reading order without narrowing the last column further.
-        const atLimit = displayDepth === MAX_DISPLAY_DEPTH;
-        return (atLimit ? flatList(nodes) : nodes).map(comment => (
-            <div className={styles.thread} key={comment.id}>
+        // Cap indentation, but keep the actual ancestry for folding deep threads.
+        return nodes.map(comment => (
+            <div className={styles.thread} key={comment.id} data-depth-limit={displayDepth === MAX_DISPLAY_DEPTH || undefined}>
                 {comment.type === 'placeholder' ? (
                     <CommentPlaceholder comment={comment} displayDepth={displayDepth} highlighted={highlightedId === comment.id} />
                 ) : <CommentItem
@@ -900,7 +917,20 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                     onReply={handleReply}
                     onToolbarDismiss={clearDeleteConfirmation}
                 />}
-                {!atLimit && comment.replies.length > 0 && renderThread(comment.replies, displayDepth + 1)}
+                {comment.replies.length > 0 && (
+                    <button
+                        type="button"
+                        className={styles.threadToggle}
+                        aria-expanded={!collapsed.has(comment.id)}
+                        aria-label={tUI(collapsed.has(comment.id) ? 'common.expand' : 'common.collapse')}
+                        aria-description={comment.type === 'comment' ? comment.author?.nickname : undefined}
+                        onClick={() => toggleThread(comment.id)}
+                    >
+                        <span aria-hidden="true">{collapsed.has(comment.id) ? '+' : '−'}</span>
+                    </button>
+                )}
+                {!collapsed.has(comment.id) && comment.replies.length > 0 &&
+                    renderThread(comment.replies, Math.min(displayDepth + 1, MAX_DISPLAY_DEPTH))}
             </div>
         ));
     };

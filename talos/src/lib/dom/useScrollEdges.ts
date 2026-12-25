@@ -5,6 +5,7 @@ interface Options {
     contentRef?: RefObject<HTMLElement | null>;
     ownerDocument: Document | null;
     active?: boolean;
+    onMeasure?: (viewport: HTMLElement) => void;
 }
 
 export function useScrollEdges(options: Options) {
@@ -17,7 +18,7 @@ export function useHorizontalEdges(options: Options) {
     return { left: start, right: end };
 }
 
-function useOverflow({ targetRef, contentRef, ownerDocument, active = true }: Options, horizontal: boolean) {
+function useOverflow({ targetRef, contentRef, ownerDocument, onMeasure, active = true }: Options, horizontal: boolean) {
     const [edges, setEdges] = useState({ start: false, end: false });
     const previous = useRef(edges);
 
@@ -34,6 +35,7 @@ function useOverflow({ targetRef, contentRef, ownerDocument, active = true }: Op
                 : viewport.scrollHeight - viewport.clientHeight;
             const start = rtl ? offset < range - 1 : offset > 1;
             const end = rtl ? offset > 1 : offset < range - 1;
+            onMeasure?.(viewport);
             if (start === previous.current.start && end === previous.current.end) return;
             previous.current = { start, end };
             setEdges(previous.current);
@@ -58,7 +60,7 @@ function useOverflow({ targetRef, contentRef, ownerDocument, active = true }: Op
             observer?.disconnect();
             viewport.removeEventListener('scroll', schedule);
         };
-    }, [active, contentRef, horizontal, ownerDocument, targetRef]);
+    }, [active, contentRef, horizontal, onMeasure, ownerDocument, targetRef]);
 
     return edges;
 }
