@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { FOCUS_BYTES } from '@endfield/noclip-format/oem';
 import { opening, openingBatches } from './opening';
 import { transport } from './transport';
-import { openingFile } from './edition';
+import { OPENING_PAGE_SIZE, pointOpening, type PackedIndex } from './edition';
 
 const generation = 'a'.repeat(32);
 const table = {
@@ -39,14 +39,21 @@ it('starts aligned mip tails only with confirmed device support and shares the b
 });
 
 it('preloads only the selected ID page and keeps nearby reads separate from the target', () => {
-    const edition = {
-        pages: { valley: [[11, 'first'], [26, 'last']] as [number, string][] },
-        openings: { valley: 'overview' },
-    };
-    expect(openingFile(edition, 'valley')).toBe('overview');
-    expect(openingFile(edition, 'valley', '11')).toBe('first');
-    expect(openingFile(edition, 'valley', '12')).toBe('last');
-    expect(openingFile(edition, 'valley', '27')).toBeUndefined();
+    const groups: PackedIndex['groups'] = [
+        ['district', 'valley', [11, ...Array<number>(OPENING_PAGE_SIZE - 1).fill(2), 68_000_000_000], 'first'],
+        ['district', 'cave', [12], 'other'],
+        ['annex', 'ship', [26]],
+    ];
+    expect(pointOpening(groups, '11')?.file).toBe('assets/opening-first-0.json');
+    const last = 11 + (OPENING_PAGE_SIZE - 1) * 2;
+    expect(pointOpening(groups, String(last))?.file).toBe('assets/opening-first-0.json');
+    expect(pointOpening(groups, String(last + 68_000_000_000))?.file).toBe('assets/opening-first-1.json');
+    expect(pointOpening(groups, '12')).toEqual({
+        partition: 'district', scene: 'cave', file: 'assets/opening-other-0.json',
+    });
+    expect(pointOpening(groups, '26')?.scene).toBe('ship');
+    expect(pointOpening(groups, '26')?.file).toBeUndefined();
+    for (const id of ['14', '27', '-1', '01', '11.0']) expect(pointOpening(groups, id)).toBeUndefined();
     const page = { ...table, nearby: { '12': [8, 7, 6, 7] } };
     const primary = openingBatches(table, generation, [8]);
     expect(openingBatches(page, generation, [8], true, '13', 8)).toEqual(primary);

@@ -24,7 +24,7 @@ import {
     regionFolder,
 } from '../src/services/noclip/regionDelivery.ts';
 import { joinCatalogs, selectScene } from './world-scene.mjs';
-import { packIndex } from '../apps/world/src/services/edition.ts';
+import { OPENING_PAGE_SIZE, openingPage, packIndex } from '../apps/world/src/services/edition.ts';
 import overviewHints from './world-overviews.json' with { type: 'json' };
 
 const packer = new URL('../.cache/noclip/apps/noclip/packer/', import.meta.url);
@@ -926,53 +926,63 @@ export async function openingRanges(editions, directories) {
                     const entries = kind === BlobKind.Texture ? (group[3] ??= []) : group[2];
                     entries.push(id, info.dataOffset + offset, length);
                 }
-                if (!groups.size) return;
-                const payload = json({ generation: pack.generation, groups: [...groups.values()], nearby, focus });
-                const name = 'assets/opening-' + sha(payload).slice(0, 20) + '.json';
-                files.set(name, payload);
-                return name;
+                if (!groups.size && !focus) return;
+                return json({ generation: pack.generation, groups: [...groups.values()], nearby, focus });
             };
             const area = build(lists);
-            if (area) (edition.openings ??= {})[scene] = area;
+            if (area) {
+                const name = 'assets/opening-' + sha(area).slice(0, 20) + '.json';
+                files.set(name, area);
+                (edition.openings ??= {})[scene] = name;
+            }
 
             // One short page per run of IDs. Nearby points share the member
             // address table without making a single visit read the entire scene.
             const parts = partitions.filter(part => part.points.some(p => p.scene === scene));
             const plans = await nearbyPlans(root, data, pack, manifest, core, blobs, parts, CORE_PATHS, surfaces);
-            const points = parts.flatMap(part => part.points)
+            const points = new Map(parts.flatMap(part => part.points)
                 .filter(p => p.scene === scene && p.view?.focus?.length)
-                .sort((a, b) => Number(a.id) - Number(b.id));
-            const pages = [];
-            // The page index is embedded twice (document and entry). Balance
-            // those bytes against the neighbouring views paid for on one cold visit.
-            const pageSize = 32;
-            for (let at = 0; at < points.length; at += pageSize) {
-                const chunk = points.slice(at, at + pageSize);
-                const nearby = {};
-                for (const point of chunk) {
-                    let room = 2 * MiB;
-                    // Surface hints share the existing budget with nearby meshes.
-                    let colour = 128 * 1024;
-                    const extra = [];
-                    for (const id of plans.get(point.id) ?? []) {
-                        if (extra.length >= 96) break;
-                        if (blobs[id].length > room) continue;
-                        if (tails.has(id)) {
-                            if (blobs[id].length > colour) continue;
-                            colour -= blobs[id].length;
+                .map(p => [p.id, p]));
+            for (const group of edition.index.groups) {
+                if (group[1] !== scene) continue;
+                let id = 0;
+                const ordered = group[2].map(delta => {
+                    id += delta;
+                    return points.get(String(id));
+                });
+                if (!ordered.some(Boolean)) continue;
+                const pages = [];
+                for (let at = 0; at < ordered.length; at += OPENING_PAGE_SIZE) {
+                    // Keep slots for unframed IDs so a missing view never shifts its neighbours.
+                    const chunk = ordered.slice(at, at + OPENING_PAGE_SIZE).filter(Boolean);
+                    const nearby = {};
+                    for (const point of chunk) {
+                        let room = 2 * MiB;
+                        // Surface hints share the existing budget with nearby meshes.
+                        let colour = 128 * 1024;
+                        const extra = [];
+                        for (const id of plans.get(point.id) ?? []) {
+                            if (extra.length >= 96) break;
+                            if (blobs[id].length > room) continue;
+                            if (tails.has(id)) {
+                                if (blobs[id].length > colour) continue;
+                                colour -= blobs[id].length;
+                            }
+                            room -= blobs[id].length;
+                            extra.push(id);
                         }
-                        room -= blobs[id].length;
-                        extra.push(id);
+                        nearby[point.id] = extra;
                     }
-                    nearby[point.id] = extra;
+                    // The companion still authorizes the point. Bind its exact focal IDs
+                    // to this content-addressed page to overlap prefetch with that read.
+                    const focus = Object.fromEntries(chunk.map(p => [p.id, p.view.focus]));
+                    pages.push(build(Object.values(focus), nearby, focus));
                 }
-                // The companion still authorizes the point. Bind its exact focal IDs
-                // to this content-addressed page to overlap prefetch with that read.
-                const focus = Object.fromEntries(chunk.map(p => [p.id, p.view.focus]));
-                const file = build(Object.values(focus), nearby, focus);
-                if (file) pages.push([Number(chunk.at(-1).id), file]);
+                const digest = sha(json(pages.map(sha))).slice(0, 20);
+                group[3] = digest;
+                for (const [i, bytes] of pages.entries())
+                    files.set(openingPage(digest, i * OPENING_PAGE_SIZE), bytes);
             }
-            if (pages.length) (edition.pages ??= {})[scene] = pages;
         }
     }
     return files;
@@ -982,7 +992,7 @@ export async function openingRanges(editions, directories) {
 // Generate only immutable, named paths from the same verified edition as the viewer.
 export function documentHints(editions) {
     if (editions.length !== 1) return;
-    const { catalog, index, overviews, openings, pages } = editions[0];
+    const { catalog, index, overviews, openings } = editions[0];
     if (index?.data.delivery?.version !== 3) return;
     const { files, navigation, packages } = index.data;
     const multiple = Object.keys(packages).length > 1;
@@ -996,7 +1006,7 @@ export function documentHints(editions) {
     }
     const areas = Object.fromEntries(Object.entries(overviews ?? {})
         .map(([key, view]) => [key, view.scene]));
-    return { catalog, release: index.data.release, groups: index.groups, files, navigation, scenes, areas, openings, pages };
+    return { catalog, release: index.data.release, groups: index.groups, files, navigation, scenes, areas, openings };
 }
 
 // A named mount has a pinned catalog digest. Keep the URL lookup for

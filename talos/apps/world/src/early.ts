@@ -1,7 +1,7 @@
 import { startupProblem } from './runtime';
 import { readLaunch } from './route';
 import { restoringView } from './view-storage';
-import { openingFile, type Openings, type PackedIndex } from './services/edition';
+import { pointOpening, type Openings, type PackedIndex } from './services/edition';
 
 interface Hints extends Openings {
     catalog: string;
@@ -21,23 +21,12 @@ declare const __WORLD_HINTS__: Hints;
 function preload(hints: Hints) {
     if (startupProblem() || new URL(hints.catalog).origin === location.origin) return;
     const launch = readLaunch(new URL(location.href), hints.catalog);
-    let area = launch.subregion;
-    let scene = hints.areas[area];
-    if (launch.point) {
-        const target = Number(launch.point);
-        const group = hints.groups.find(([, , deltas]) => {
-            let id = 0;
-            for (const delta of deltas) {
-                id += delta;
-                if (id >= target) return id === target;
-            }
-            return false;
-        });
-        if (!group) return;
-        [area, scene] = group;
-    }
+    const point = launch.point && pointOpening(hints.groups, launch.point);
+    if (launch.point && !point) return;
+    const area = point ? point.partition : launch.subregion;
+    const scene = point ? point.scene : hints.areas[area];
     if (!Object.hasOwn(hints.scenes, scene)) return;
-    const opening = !restoringView(hints.release) && openingFile(hints, scene, launch.point);
+    const opening = !restoringView(hints.release) && (point ? point.file : hints.openings?.[scene]);
     const table = opening && new URL(opening, document.baseURI).href;
     for (const file of [hints.files[area], ...hints.scenes[scene], table, hints.navigation]) {
         if (!file) continue;

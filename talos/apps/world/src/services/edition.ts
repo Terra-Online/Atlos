@@ -1,18 +1,31 @@
 import type { Catalog } from '@endfield/noclip-format/oem';
 
-type Group = [partition: string, scene: string, deltas: number[]];
+type Group = [partition: string, scene: string, deltas: number[], digest?: string];
 
 export interface Openings {
     openings?: Record<string, string>;
-    pages?: Record<string, [lastId: number, file: string][]>;
 }
 
-// Pages use the same ID order as the baked views. Only a catalog match
-// can select a scene. The page itself must still contain the exact ID.
-export function openingFile(edition: Openings, scene: string, point?: string) {
-    if (point && edition.pages?.[scene])
-        return edition.pages[scene].find(([last]) => Number(point) <= last)?.[1];
-    return edition.openings?.[scene];
+// The document and the client already share the sorted ID deltas. One
+// digest per group identifies its ordered pages, including their contents.
+export const OPENING_PAGE_SIZE = 8;
+
+export function openingPage(digest: string, offset: number) {
+    return `assets/opening-${digest}-${Math.floor(offset / OPENING_PAGE_SIZE)}.json`;
+}
+
+export function pointOpening(groups: Group[], point: string) {
+    const target = Number(point);
+    if (!Number.isSafeInteger(target) || target < 0 || String(target) !== point) return;
+    for (const [partition, scene, deltas, digest] of groups) {
+        let id = 0;
+        for (let i = 0; i < deltas.length; i++) {
+            id += deltas[i];
+            if (id > target) break;
+            if (id === target)
+                return { partition, scene, file: digest && openingPage(digest, i) };
+        }
+    }
 }
 
 export interface PackedIndex {

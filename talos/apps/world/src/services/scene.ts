@@ -1,7 +1,7 @@
 import { createDelivery } from './delivery';
 import { opening } from './opening';
 import { restoringView } from '../view-storage';
-import { openingFile, unpackIndex, type Openings, type PackedIndex } from './edition';
+import { pointOpening, unpackIndex, type Openings, type PackedIndex } from './edition';
 import { loadMetadata, transport } from './transport';
 import {
     isNavigation,
@@ -160,7 +160,8 @@ export function createScenes(launch: Launch, editions: Edition[] = []) {
             // A restored free camera can be far from the default view.
             const edition = editions.find((e) => e.catalog === active);
             const point = initialLoad && 'point' in initial ? initial.point : undefined;
-            const file = edition && openingFile(edition, scene, point);
+            const hint = point && edition?.index && pointOpening(edition.index.groups, point);
+            const file = point ? hint && hint.scene === scene && hint.file : edition?.openings?.[scene];
             if (file && focus && source.openingRequests && !(initialLoad && restoringView(catalog.release))) {
                 const batches = opening(file, pack.generation, focus, signal, point, source.rangeWindow?.batch);
                 source = preloadRanges(source, batches, signal);
