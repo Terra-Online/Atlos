@@ -5,8 +5,8 @@
     --screenshot-cover: #{$grey-1};
     --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-6};
-    --thread-line: #{rgba($grey-2, 0.36)};
-    --thread-mark: #{$grey-1};
+    --thread-line: #{$mid};
+    --thread-mark: #{$grey-2};
     --thread-base: #{$light-1};
     --gallery-dot: #{$grey-2};
     --gallery-dot-opacity: 0.38;
@@ -17,8 +17,8 @@
     --screenshot-cover: #{$black-1};
     --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-4};
-    --thread-line: #{rgba($grey-2, 0.42)};
-    --thread-mark: #{$grey-1};
+    --thread-line: #{$mid};
+    --thread-mark: #{$grey-2};
     --thread-base: #{$light-1};
     --gallery-dot: #{$grey-2};
     --gallery-dot-opacity: 0.38;
@@ -62,9 +62,11 @@
 }
 
 .thread {
+    --thread-stroke: 2px;
     --indent: 1.875rem;
     --avatar-center: 0.75rem;
     --reply-gap: 0.875rem;
+    --junction-offset: var(--reply-gap);
 
     position: relative;
     min-width: 0;
@@ -73,29 +75,40 @@
         padding-top: var(--reply-gap);
     }
 
+    &:has(> .threadToggle[aria-expanded='false']) {
+        padding-bottom: calc(var(--junction-offset) + 1.5rem);
+    }
+
     &:not([data-depth-limit]) > .thread {
         margin-inline-start: var(--indent);
 
         &::before, &:not(:last-child)::after {
             content: '';
             position: absolute;
-            inset-inline-start: calc(var(--avatar-center) - var(--indent) - 1px);
+            inset-inline-start: calc(var(--avatar-center) - var(--indent) - var(--thread-stroke) / 2);
             top: 0;
-            border-inline-start: 2px solid var(--thread-line);
+            border-inline-start: var(--thread-stroke) solid var(--thread-line);
             pointer-events: none;
         }
 
         &::before {
             width: calc(var(--indent) - var(--avatar-center) - 0.25rem);
-            height: calc(var(--reply-gap) + var(--avatar-center));
-            border-bottom: 2px solid var(--thread-line);
+            box-sizing: border-box;
+            height: calc(var(--reply-gap) + var(--avatar-center) + var(--thread-stroke) / 2);
+            border-bottom: var(--thread-stroke) solid var(--thread-line);
             border-end-start-radius: 0.625rem;
+            corner-shape: superellipse(1.5);
         }
 
         &:not(:last-child)::after {
             top: calc(var(--reply-gap) + var(--avatar-center) - 0.625rem);
             bottom: 0;
         }
+    }
+
+    // The first junction is covered by the fold control. Only subsequent replies need an elbow.
+    > .threadToggle + .thread::before {
+        border-end-start-radius: 0;
     }
 
     .commentBody, .screenshots {
@@ -110,21 +123,23 @@
 .commentNode {
     position: relative;
 
-    &:has(~ .thread)::before {
+    &:has(+ .threadToggle)::before {
         content: '';
         position: absolute;
-        inset-inline-start: calc(var(--avatar-center) - 1px);
+        inset-inline-start: calc(var(--avatar-center) - var(--thread-stroke) / 2);
         top: 1.75rem;
-        bottom: 0;
-        border-inline-start: 2px solid var(--thread-line);
+        bottom: calc(-1 * (var(--junction-offset) + var(--avatar-center)));
+        border-inline-start: var(--thread-stroke) solid var(--thread-line);
         pointer-events: none;
     }
 }
 
 .threadToggle {
+    // Static block position follows the variable-height body and gallery.
     position: absolute;
+    z-index: 1;
     inset-inline-start: 0;
-    top: 1.75rem;
+    margin-block-start: var(--junction-offset);
     width: 1.5rem;
     height: 1.5rem;
     display: grid;
@@ -135,18 +150,15 @@
     color: var(--thread-mark);
     cursor: pointer;
 
-    .thread > .thread > & {
-        top: calc(1.75rem + var(--reply-gap));
-    }
-
     &::before {
         content: '';
         position: absolute;
         width: 0.75rem;
         height: 0.75rem;
         box-sizing: border-box;
-        border: 1.5px solid currentcolor;
+        border: var(--thread-stroke) solid var(--thread-line);
         border-radius: 2px;
+        corner-shape: superellipse(1.5);
         transform: rotate(45deg);
         background: var(--thread-base);
     }
@@ -161,12 +173,13 @@
     }
 }
 
-.thread:has(> .threadToggle) > .commentNode {
-    min-height: 3.25rem;
-}
+.thread[data-depth-limit] {
+    // At the indentation cap the next avatar occupies the same column.
+    --junction-offset: 0rem;
 
-.thread[data-depth-limit] > .commentNode:has(~ .thread)::before {
-    bottom: calc(-1 * var(--reply-gap) + 0.1875rem);
+    > .threadToggle + .thread {
+        padding-top: 1.75rem;
+    }
 }
 
 .commentBubble {
@@ -450,9 +463,10 @@
 
 .galleryDial {
     display: flex;
-    justify-content: center;
+    justify-content: flex-start;
     align-items: center;
-    margin: -0.25rem 0 0.125rem;
+    margin-block: -0.25rem 0.125rem;
+    margin-inline-start: -0.1875rem;
 
     button {
         display: grid;
@@ -466,7 +480,7 @@
         &::before {
             content: '';
             height: 0.25rem;
-            width: calc(0.25rem + var(--visible-fraction, 0) * 0.875rem);
+            width: calc(0.25rem + var(--visible-fraction, 0) * 0.4375rem);
             border-radius: 0.25rem;
             background: var(--gallery-dot);
             opacity: calc(var(--gallery-dot-opacity) + var(--visible-fraction, 0) * (1 - var(--gallery-dot-opacity)));
@@ -522,6 +536,10 @@
     border-radius: 0.5rem;
     background: var(--screenshot-cover);
     cursor: zoom-in;
+    @supports (corner-shape: superellipse(1.5)) {
+        corner-shape: superellipse(1.5);
+        border-radius: 0.875rem;
+    }
 
     &[aria-expanded='false'] {
         cursor: pointer;
