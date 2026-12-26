@@ -63,10 +63,13 @@ export function ThreadReplies({ comment, rootUid, expanded, onToggle, onResize, 
     const t = useTranslateUI();
     const id = useId();
     const ownerDocument = useAppDocument();
-    const reduced = !expanded && ownerDocument?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const { present } = usePresence({
-        open: expanded, animateOnOpen: false, retainOnExit: !reduced, exitDuration: 200, ownerDocument,
-    });
+    const reduced = ownerDocument?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    // Keep both layouts mounted while the author moves between them, even on reversal.
+    const presence = { animateOnOpen: false, retainOnExit: !reduced, exitDuration: 500, ownerDocument };
+    const tree = usePresence({ ...presence, open: expanded });
+    const summary = usePresence({ ...presence, open: !expanded });
+    const showTree = expanded || (!reduced && tree.present);
+    const showSummary = !expanded || (!reduced && summary.present);
     return (
         <>
             <button
@@ -80,8 +83,8 @@ export function ThreadReplies({ comment, rootUid, expanded, onToggle, onResize, 
                 onClick={() => onToggle(comment.id)}
             >
                 <span className={styles.junction} aria-hidden="true"><span /></span>
-                {!expanded && (
-                    <span className={styles.replySummary} id={id + '-summary'}>
+                {showSummary && (
+                    <span className={styles.replySummary} id={id + '-summary'} aria-hidden={expanded || undefined}>
                         <ReplySummary replies={comment.replies} rootUid={rootUid} />
                     </span>
                 )}
@@ -89,13 +92,18 @@ export function ThreadReplies({ comment, rootUid, expanded, onToggle, onResize, 
             <div
                 id={id}
                 className={styles.threadReplies}
+                data-thread-motion={showTree && showSummary ? true : undefined}
                 inert={!expanded}
                 onTransitionEnd={event => {
-                    if (event.target === event.currentTarget && event.propertyName === 'grid-template-rows') onResize();
+                    if (event.target !== event.currentTarget || event.propertyName !== 'grid-template-rows') return;
+                    onResize();
+                    // Let the detail observer apply the final grid height before
+                    // restoring its normal transitions. Presence covers cancellation.
+                    ownerDocument?.defaultView?.requestAnimationFrame(expanded ? summary.finishExit : tree.finishExit);
                 }}
             >
                 <div className={styles.replyTree}>
-                    {(expanded || (present && !reduced)) && children()}
+                    {showTree && children()}
                 </div>
             </div>
         </>

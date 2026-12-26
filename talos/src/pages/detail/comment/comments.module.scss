@@ -85,6 +85,8 @@
 
 .thread {
     --thread-stroke: 2px;
+    --closed-clip: inset(0 100% 0 0);
+
     // End the strokes inside the outline, leaving the diamond's center transparent.
     --tip: calc(0.5rem - var(--thread-stroke) / 2);
     --branch-fade: 0.375rem;
@@ -99,6 +101,10 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
+
+    &:dir(rtl) {
+        --closed-clip: inset(0 0 0 100%);
+    }
 
     > .threadReplies > .replyTree > .thread {
         padding-top: var(--reply-gap);
@@ -133,23 +139,32 @@
             top: calc(var(--junction-offset) + var(--avatar-center) + var(--tip));
         }
 
-        // Split the continuing parent line at the grid boundary, even when the summary wraps.
-        &:not(:last-child):has(> .threadToggle[aria-expanded='false'])::after {
+        // Only the segment alongside this branch changes from solid to dashed.
+        &:not(:last-child):has(> .threadToggle)::after {
             grid-row-end: 2;
         }
 
-        &:not(:last-child) > .threadToggle[aria-expanded='false'] {
-            align-self: stretch;
-
-            &::after {
+        &:not(:last-child) > .threadReplies {
+            &::before, &::after {
                 content: '';
                 position: absolute;
                 inset-inline-start: var(--outer-line);
-                top: calc(-1 * var(--junction-offset));
-                bottom: 0;
+                inset-block: 0;
                 width: var(--thread-stroke);
-                background: repeating-linear-gradient(transparent 0 0.25rem, var(--thread-line) 0.25rem 0.5rem);
                 pointer-events: none;
+            }
+
+            &::before {
+                background: repeating-linear-gradient(transparent 0 0.25rem, var(--thread-line) 0.25rem 0.5rem);
+            }
+
+            &::after {
+                background: var(--thread-line);
+                clip-path: inset(0);
+            }
+
+            &[inert]::after {
+                clip-path: inset(0 0 100% 0);
             }
         }
     }
@@ -197,6 +212,15 @@
     border: 0;
     background: transparent;
     cursor: pointer;
+
+    // An exiting summary still occupies the first row but must not intercept a reply.
+    &[aria-expanded='true']:has(.replySummary) {
+        pointer-events: none;
+
+        .junction {
+            pointer-events: auto;
+        }
+    }
 
     // The same elbow connects the first reply and the folded summary.
     &::before {
@@ -273,74 +297,161 @@
 
 .threadReplies {
     grid-area: 2 / 1;
-    align-self: start;
+    position: relative;
     display: grid;
+    align-content: start;
     grid-template-rows: 1fr;
+    // Clip once, at the actual row edge. The grid track itself can be
+    // smaller during interpolation, and the parent line extends to the side.
+    overflow: visible clip;
 
     &[inert] {
         grid-template-rows: 0fr;
-        opacity: 0;
+        // Interpolate to the summary's first line instead of shrinking past it.
+        padding-block-end: calc(var(--junction-offset) + var(--branch-radius) + 1.5rem);
     }
 }
 
 .replyTree {
     min-width: 0;
     min-height: 0;
-    overflow: clip;
 }
 
 .replySummary {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.25rem;
+    gap: 0.375rem;
     min-width: 0;
     min-height: 1.5rem;
     margin-block-start: var(--branch-radius);
     padding-inline-start: 0.375rem;
     text-align: start;
     color: var(--comment-meta);
-    font-size: 0.875rem;
+    font-size: 1rem;
     line-height: 1;
 }
 
 .replyCount {
+    font-size: 0.875rem;
     overflow-wrap: anywhere;
     color: var(--comment-muted);
     font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+    // Both ends need a clip shape for interpolation. Leave room for the avatar shadow.
+    .replyTree > .thread:first-child > .commentNode {
+        .commentAvatar, .commentMeta::after {
+            clip-path: inset(-0.25rem);
+        }
+    }
+
+    .replyCount, .thread[data-depth-limit] > .threadToggle::before {
+        clip-path: inset(-0.25rem);
+    }
+
     .threadReplies {
-        transition: grid-template-rows 200ms $standard-curve, opacity 160ms ease;
+        transition: grid-template-rows 320ms $standard-curve, padding-block-end 320ms $standard-curve;
+
+        &::after {
+            transition: clip-path 280ms $standard-curve;
+        }
     }
 
     .junction, .threadToggle::before, .commentNode::before, .thread::after {
-        transition: color 160ms ease;
+        transition: color 180ms ease, clip-path 260ms $standard-curve;
     }
 
     .junction > span::after {
-        transition: transform 180ms $standard-curve;
+        transition: transform 260ms $standard-curve;
     }
 
     .junction::after {
-        transition: border-color 160ms ease;
+        transition: border-color 180ms ease;
     }
 
+    // While both views are mounted, one copy of the name and badges travels
+    // between the two columns. Keep the reply's copy in flow to anchor the time.
     .replySummary {
-        animation: showSummary 180ms $standard-curve both;
-    }
-}
+        --author-x: var(--indent);
+        --author-y: 0rem;
+        position: relative;
+        inset-inline-start: 0;
+        inset-block-start: 0;
+        transition: inset-inline-start 280ms $standard-curve, inset-block-start 280ms $standard-curve;
 
-@keyframes showSummary {
-    from {
-        opacity: 0;
-        transform: translateY(0.25rem);
+        @starting-style {
+            inset-inline-start: var(--author-x);
+            inset-block-start: var(--author-y);
+        }
+
+        &[aria-hidden] {
+            inset-inline-start: var(--author-x);
+            inset-block-start: var(--author-y);
+        }
+
+        .replyCount {
+            transition: clip-path 140ms ease-out 160ms;
+            @starting-style {
+                clip-path: var(--closed-clip);
+            }
+        }
+
+        &[aria-hidden] .replyCount {
+            clip-path: var(--closed-clip);
+            transition: clip-path 120ms ease-in;
+        }
     }
 
-    to {
-        opacity: 1;
-        transform: translateY(0);
+    .thread[data-depth-limit] > .threadToggle .replySummary {
+        --author-x: 0rem;
+        --author-y: var(--branch-radius);
+    }
+
+    .threadReplies[data-thread-motion] > .replyTree > .thread:first-child > .commentNode {
+        .commentMeta :is(.commentAuthor, .badge) {
+            visibility: hidden;
+        }
+
+        .commentAvatar {
+            transition: clip-path 280ms $standard-curve;
+            @starting-style {
+                clip-path: var(--closed-clip);
+            }
+        }
+
+        .commentMeta::after {
+            transition: clip-path 140ms ease-out 140ms;
+            @starting-style {
+                clip-path: var(--closed-clip);
+            }
+        }
+    }
+
+    .threadReplies[inert] > .replyTree > .thread:first-child > .commentNode {
+        .commentAvatar, .commentMeta::after {
+            clip-path: var(--closed-clip);
+        }
+
+        .commentMeta::after {
+            transition: clip-path 120ms ease-in;
+        }
+    }
+
+    .threadReplies[data-thread-motion] > .replyTree > .thread > .commentNode {
+        .commentBody, .screenshots {
+            transition: translate 260ms $standard-curve;
+            @starting-style {
+                translate: 0 -0.5rem;
+            }
+        }
+    }
+
+    .threadReplies[inert] > .replyTree > .thread > .commentNode {
+        .commentBody, .screenshots {
+            translate: 0 -0.5rem;
+        }
     }
 }
 
@@ -349,7 +460,7 @@
     --junction-offset: 0rem;
 
     > .threadToggle[aria-expanded='true']::before {
-        display: none;
+        clip-path: var(--closed-clip);
     }
 
     > .threadReplies > .replyTree > .thread:first-child {
