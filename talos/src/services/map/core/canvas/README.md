@@ -70,8 +70,9 @@ Its results and heap snapshots are local ignored files; runtime code has no depe
 on them. Renderer stats do not poll `getError()`.
 
 Map lasso input coalesces pointer movement, overlay layout, membership queries and
-scene updates in the owner window's animation frame. A versioned pair of sorted
-coordinate axes narrows each query while filters, hidden completions and subregions
-remain live. Preview membership is unordered; pointer-up recomputes exact final
-bounds and restores dictionary order for the existing selection-store contract.
+scene updates in the owner window's animation frame. Versioned coordinate columns
+preserve dictionary order. Visibility is refreshed on filter, hidden-completion
+and subregion changes. Only rectangle crossings change preview state. Pointer-up
+uses its exact final bounds and appends the result without a variadic call, even
+for selections larger than the JavaScript engine's argument limit.
 Cancellation, unload and window migration release pending previews.

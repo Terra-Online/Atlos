@@ -48,6 +48,21 @@ function point(id: string, pos: [number, number], type = 'visible', subregId = '
     return { id, type, subregId, pos, x: pos[1], y: 0, z: pos[0], tier: 0 };
 }
 
+it('commits a large full-map selection in dictionary order without spreading IDs into a call', () => {
+    const { map } = fixture();
+    const markerDataDict: Record<string, IMarkerData> = {};
+    for (let i = 0; i < 130_000; i++) {
+        const id = String(i);
+        markerDataDict[id] = point(id, [i % 100, i % 200]);
+    }
+    cleanups.push(registerLassoHandler(map, { markerDataDict, markerDict: {}, getMarkerVersion: () => 1,
+        getActiveFilterKeys: () => ['visible'], isSubregionVisible: () => true }));
+    const collected: string[] = [];
+    map.fire('talos:lassoSelect', { bounds: L.latLngBounds([0, 0], [99, 199]), collected, deselect: false });
+    expect(collected).toHaveLength(130_000);
+    expect(collected.every((id, i) => id === String(i))).toBe(true);
+});
+
 it.each([true, false])('matches inclusive range selection and current visibility after data changes (versioned=%s)', versioned => {
     const { map } = fixture();
     let version = 0, filters = ['visible'], completed = ['p-11', 'p-22'];
