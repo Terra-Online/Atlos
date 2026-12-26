@@ -335,7 +335,7 @@ export const subscribeNotificationLive = ({
     let missedHeartbeats = 0;
     let reconnectAttempt = 0;
     let stopped = false;
-    let suspended = false;
+    let pageHidden = false;
 
     const stopHeartbeat = () => {
         if (heartbeatTimer !== undefined) {
@@ -392,7 +392,7 @@ export const subscribeNotificationLive = ({
     const scheduleReconnect = () => {
         if (
             stopped ||
-            suspended ||
+            pageHidden ||
             reconnectTimer !== undefined ||
             navigator.onLine === false
         )
@@ -409,7 +409,7 @@ export const subscribeNotificationLive = ({
     const connect = () => {
         if (
             stopped ||
-            suspended ||
+            pageHidden ||
             navigator.onLine === false ||
             socket?.readyState === WebSocket.CONNECTING ||
             socket?.readyState === WebSocket.OPEN
@@ -423,6 +423,7 @@ export const subscribeNotificationLive = ({
         missedHeartbeats = 0;
         useNonceHeartbeat = false;
         currentSocket.addEventListener('open', () => {
+            if (socket !== currentSocket) return;
             startHeartbeat(currentSocket);
             onOpen?.();
         });
@@ -485,13 +486,15 @@ export const subscribeNotificationLive = ({
     };
 
     const suspend = (reason: string) => {
-        suspended = true;
         if (reconnectTimer !== undefined) {
             window.clearTimeout(reconnectTimer);
             reconnectTimer = undefined;
         }
         stopHeartbeat();
-        socket?.close(1001, reason);
+        // Detach before closing so late events cannot restart the old heartbeat.
+        const closing = socket;
+        socket = null;
+        closing?.close(1000, reason);
     };
 
     const handleOffline = () => {
@@ -499,17 +502,17 @@ export const subscribeNotificationLive = ({
     };
 
     const handleOnline = () => {
-        suspended = false;
         reconnectAttempt = 0;
         connect();
     };
 
     const handlePageHide = () => {
+        pageHidden = true;
         suspend('page hidden');
     };
 
     const handlePageShow = () => {
-        suspended = false;
+        pageHidden = false;
         reconnectAttempt = 0;
         connect();
     };
