@@ -8,6 +8,7 @@ import AdaptiveLinearBlur from '@/component/effects/AdaptiveLinearBlur';
 import styles from '@/pages/detail/comment/comments.module.scss';
 import CommentPlaceholder from './CommentPlaceholder';
 import { CommentScreenshots } from './CommentScreenshot';
+import { CommentAuthor, ThreadReplies } from './ThreadReplies';
 import { AttachmentList, AttachmentRow } from '@/component/shared/ugc/AttachmentRow';
 import Checkbox from '@/component/shared/checkbox/Checkbox';
 import { openOemAuthModal } from '@/component/shared/account/authEvents';
@@ -50,6 +51,7 @@ import {
     isVisible,
     makePending,
     patchTree,
+    threadAuthorUid,
     voteDelta,
 } from '@/pages/detail/comment/commentsTree';
 import {
@@ -101,6 +103,7 @@ const CommentAvatar = memo(({ comment }: { comment: UGCComment }) => (
 
 type CommentExcerptProps = {
     comment: UGCComment;
+    rootUid?: string;
     setComments: React.Dispatch<React.SetStateAction<UGCCommentNode[]>>;
     displayDepth?: number;
     actions?: React.ReactNode;
@@ -110,6 +113,7 @@ type CommentExcerptProps = {
 
 export const CommentExcerpt = memo(({
     comment,
+    rootUid,
     setComments,
     displayDepth = 0,
     actions,
@@ -154,7 +158,7 @@ export const CommentExcerpt = memo(({
                     data-status={status}
                 >
                     <CommentAvatar comment={comment} />
-                    <span className={styles.commentAuthor}>{authorName}</span>
+                    <CommentAuthor author={comment.author} rootUid={rootUid} />
                 </div>
                 <p
                     className={styles.commentBody}
@@ -180,6 +184,7 @@ type CommentItemProps = {
     setComments: CommentExcerptProps['setComments'];
     highlighted: boolean;
     comment: UGCComment;
+    rootUid?: string;
     displayDepth: number;
     isOwn: boolean;
     canEditOthers: boolean;
@@ -200,6 +205,7 @@ const CommentItem = memo(({
     setComments,
     highlighted,
     comment,
+    rootUid,
     displayDepth,
     isOwn,
     canEditOthers,
@@ -328,6 +334,7 @@ const CommentItem = memo(({
             highlighted={highlighted}
             setComments={setComments}
             comment={comment}
+            rootUid={rootUid}
             displayDepth={displayDepth}
             bubbleRef={bubbleRef}
             actions={(
@@ -892,47 +899,48 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
         ? commentText(renderedReply)
         : '';
 
-    const renderThread = (nodes: UGCCommentNode[], displayDepth = 0): React.ReactNode => {
+    const renderThread = (nodes: UGCCommentNode[], displayDepth = 0, threadUid?: string): React.ReactNode => {
         // Cap indentation, but keep the actual ancestry for folding deep threads.
-        return nodes.map(comment => (
-            <div className={styles.thread} key={comment.id} data-depth-limit={displayDepth === MAX_DISPLAY_DEPTH || undefined}>
-                {comment.type === 'placeholder' ? (
-                    <CommentPlaceholder comment={comment} displayDepth={displayDepth} highlighted={highlightedId === comment.id} />
-                ) : <CommentItem
-                    point={point}
-                    setComments={setComments}
-                    highlighted={highlightedId === comment.id}
-                    comment={comment}
-                    displayDepth={displayDepth}
-                    isOwn={comment.author?.publicUid === userUid}
-                    canEditOthers={canEditOthers}
-                    canInteract={active && !savingAttachment}
-                    actionPending={actionPendingIds.has(comment.id) || submittingCommentIds.has(comment.id)}
-                    deleteConfirming={deleteConfirmation?.key === comment.id}
-                    onVote={handleVote}
-                    onFlag={handleFlag}
-                    onEdit={handleEdit}
-                    onDelete={handleDelete}
-                    onTranslate={handleTranslate}
-                    onReply={handleReply}
-                    onToolbarDismiss={clearDeleteConfirmation}
-                />}
-                {comment.replies.length > 0 && (
-                    <button
-                        type="button"
-                        className={styles.threadToggle}
-                        aria-expanded={!collapsed.has(comment.id)}
-                        aria-label={tUI(collapsed.has(comment.id) ? 'common.expand' : 'common.collapse')}
-                        aria-description={comment.type === 'comment' ? comment.author?.nickname : undefined}
-                        onClick={() => toggleThread(comment.id)}
-                    >
-                        <span aria-hidden="true">{collapsed.has(comment.id) ? '+' : '−'}</span>
-                    </button>
-                )}
-                {!collapsed.has(comment.id) && comment.replies.length > 0 &&
-                    renderThread(comment.replies, Math.min(displayDepth + 1, MAX_DISPLAY_DEPTH))}
-            </div>
-        ));
+        return nodes.map(comment => {
+            const rootUid = threadUid ?? threadAuthorUid(comment);
+            return (
+                <div className={styles.thread} key={comment.id} data-depth-limit={displayDepth === MAX_DISPLAY_DEPTH || undefined}>
+                    {comment.type === 'placeholder' ? (
+                        <CommentPlaceholder comment={comment} displayDepth={displayDepth} highlighted={highlightedId === comment.id} />
+                    ) : <CommentItem
+                        point={point}
+                        setComments={setComments}
+                        highlighted={highlightedId === comment.id}
+                        comment={comment}
+                        rootUid={rootUid}
+                        displayDepth={displayDepth}
+                        isOwn={comment.author?.publicUid === userUid}
+                        canEditOthers={canEditOthers}
+                        canInteract={active && !savingAttachment}
+                        actionPending={actionPendingIds.has(comment.id) || submittingCommentIds.has(comment.id)}
+                        deleteConfirming={deleteConfirmation?.key === comment.id}
+                        onVote={handleVote}
+                        onFlag={handleFlag}
+                        onEdit={handleEdit}
+                        onDelete={handleDelete}
+                        onTranslate={handleTranslate}
+                        onReply={handleReply}
+                        onToolbarDismiss={clearDeleteConfirmation}
+                    />}
+                    {comment.replies.length > 0 && (
+                        <ThreadReplies
+                            comment={comment}
+                            rootUid={rootUid}
+                            expanded={!collapsed.has(comment.id)}
+                            onToggle={toggleThread}
+                            onResize={updateBlur}
+                        >
+                            {() => renderThread(comment.replies, Math.min(displayDepth + 1, MAX_DISPLAY_DEPTH), rootUid)}
+                        </ThreadReplies>
+                    )}
+                </div>
+            );
+        });
     };
 
     return (

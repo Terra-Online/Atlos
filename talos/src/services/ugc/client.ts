@@ -46,6 +46,7 @@ export type UGCCommentVoteValue = -1 | 0 | 1;
 export type UGCCommentAuthor = {
     nickname: string;
     publicUid: string;
+    role?: 'p' | 'a';
     avatar?: number;
 };
 

@@ -1,3 +1,4 @@
+@use 'sass:color';
 @use '@/styles/palette.scss' as *;
 @use '@/styles/curves.scss' as *;
 
@@ -5,8 +6,15 @@
     --screenshot-cover: #{$grey-1};
     --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-6};
-    --thread-line: #{$mid};
-    --thread-mark: #{$grey-2};
+    --thread-line: #{color.mix($grey-1, $grey-1-5, 32%)};
+    --thread-fill: #{$primary-accent-4};
+    --thread-glow: #{rgba($primary-accent-4, 0.6)};
+    --thread-ink: #{$black-1};
+    --badge-pioneer: #{$primary-accent-4};
+    --badge-op: #{color.mix($secondary-accent-6, $white-0, 57%)};
+    --badge-admin: #{$primary-accent-7};
+    --badge-light: #{$white-0};
+    --badge-dark: #{$black-0};
     --thread-base: #{$light-1};
     --gallery-dot: #{$grey-2};
     --gallery-dot-opacity: 0.38;
@@ -17,8 +25,15 @@
     --screenshot-cover: #{$black-1};
     --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-4};
-    --thread-line: #{$mid};
-    --thread-mark: #{$grey-2};
+    --thread-line: #{color.mix($grey-1, $grey-1-5, 32%)};
+    --thread-fill: #{$primary-accent-4};
+    --thread-glow: #{rgba($primary-accent-4, 0.6)};
+    --thread-ink: #{$black-1};
+    --badge-pioneer: #{$primary-accent-4};
+    --badge-op: #{color.mix($secondary-accent-6, $white-0, 57%)};
+    --badge-admin: #{$primary-accent-7};
+    --badge-light: #{$white-0};
+    --badge-dark: #{$black-0};
     --thread-base: #{$light-1};
     --gallery-dot: #{$grey-2};
     --gallery-dot-opacity: 0.38;
@@ -70,17 +85,15 @@
     --junction-offset: calc(var(--reply-gap) - var(--branch-radius));
 
     position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
 
-    > .thread {
+    > .threadReplies > .replyTree > .thread {
         padding-top: var(--reply-gap);
     }
 
-    &:has(> .threadToggle[aria-expanded='false']) {
-        padding-bottom: calc(var(--junction-offset) + 1.5rem);
-    }
-
-    &:not([data-depth-limit]) > .thread {
+    &:not([data-depth-limit]) > .threadReplies > .replyTree > .thread {
         margin-inline-start: var(--indent);
 
         &::before, &:not(:last-child)::after {
@@ -135,22 +148,59 @@
 }
 
 .threadToggle {
-    // Follow the body height and cover the point where the straight line and curve diverge.
-    position: absolute;
+    // Share the branch row so a wrapped summary can size it when replies are hidden.
+    grid-area: 2 / 1;
+    place-self: start;
     z-index: 1;
-    inset-inline-start: 0;
     margin-block-start: var(--junction-offset);
-    width: 1.5rem;
-    height: 1.5rem;
-    display: grid;
-    place-items: center;
+    max-width: 100%;
+    display: flex;
+    align-items: flex-start;
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--thread-mark);
+    color: var(--thread-line);
     cursor: pointer;
 
+    &:is(:hover, :focus-visible, :active) .junction {
+        color: var(--thread-ink);
+        transform: scale(1.1);
+
+        &::after {
+            border-color: var(--thread-fill);
+            background-color: var(--thread-fill);
+        }
+
+        &::before {
+            opacity: 1;
+            transform: scale(1);
+        }
+    }
+
+    &:active .junction {
+        transform: scale(0.92);
+    }
+}
+
+.junction {
+    flex: none;
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 1.5rem;
+
     &::before {
+        content: '';
+        position: absolute;
+        inset: -0.75rem;
+        background: radial-gradient(circle, var(--thread-glow), transparent 70%);
+        opacity: 0;
+        transform: scale(0.55);
+        pointer-events: none;
+    }
+
+    &::after {
         content: '';
         position: absolute;
         width: 0.75rem;
@@ -163,13 +213,95 @@
         background: var(--thread-base);
     }
 
-    span {
-        position: relative;
-        font: 600 0.6875rem/1 Arial, sans-serif;
+    > span {
+        position: absolute;
+        z-index: 1;
+        width: 0.375rem;
+        height: 1.5px;
+        background: currentColor;
+
+        &::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: currentColor;
+            transform: rotate(0);
+        }
+    }
+}
+
+.threadToggle[aria-expanded='false'] .junction > span::after {
+    transform: rotate(90deg);
+}
+
+.threadReplies {
+    grid-area: 2 / 1;
+    align-self: start;
+    display: grid;
+    grid-template-rows: 1fr;
+
+    &[inert] {
+        grid-template-rows: 0fr;
+        opacity: 0;
+    }
+}
+
+.replyTree {
+    min-width: 0;
+    min-height: 0;
+    overflow: clip;
+}
+
+.replySummary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    min-height: 1.5rem;
+    padding-inline-start: 0.375rem;
+    text-align: start;
+    color: var(--comment-meta);
+    font-size: 0.875rem;
+}
+
+.replyCount {
+    overflow-wrap: anywhere;
+    color: var(--comment-muted);
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .threadReplies {
+        transition: grid-template-rows 200ms $standard-curve, opacity 160ms ease;
     }
 
-    &:hover, &:focus-visible {
-        color: var(--screenshot-focus);
+    .junction, .junction > span::after {
+        transition: transform 180ms $standard-curve, color 160ms ease;
+    }
+
+    .junction::before {
+        transition: opacity 180ms ease, transform 200ms $standard-curve;
+    }
+
+    .junction::after {
+        transition: background-color 160ms ease, border-color 160ms ease;
+    }
+
+    .replySummary {
+        animation: showSummary 180ms $standard-curve both;
+    }
+}
+
+@keyframes showSummary {
+    from {
+        opacity: 0;
+        transform: translateY(0.25rem);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
     }
 }
 
@@ -181,7 +313,7 @@
         bottom: calc(-1 * var(--avatar-center));
     }
 
-    > .threadToggle + .thread {
+    > .threadReplies > .replyTree > .thread:first-child {
         padding-top: 1.75rem;
     }
 }
@@ -263,6 +395,8 @@
         font-family: 'Fedra Sans Pro', sans-serif;
         letter-spacing: -.5px;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-weight: 400;
         font-size: 0.875rem;
         content: '\00b7''\2008' attr(data-status);
@@ -291,10 +425,39 @@
 }
 
 .commentAuthor {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-family: 'Fedra Sans Pro', sans-serif;
     letter-spacing: -.5px;
     white-space: nowrap;
     font-weight: 500;
+}
+
+.badge {
+    flex: none;
+    padding: 0.125rem 0.3125rem;
+    border-radius: 0.25rem;
+    corner-shape: superellipse(1.5);
+    color: var(--badge-light);
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo DemiBold', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: 0.6875rem;
+    font-weight: 650;
+    line-height: 1.1;
+    white-space: nowrap;
+
+    &[data-badge='p'] {
+        background: var(--badge-pioneer);
+        color: var(--badge-dark);
+    }
+
+    &[data-badge='op'] {
+        background: var(--badge-op);
+    }
+
+    &[data-badge='a'] {
+        background: var(--badge-admin);
+    }
 }
 
 .commentBody {

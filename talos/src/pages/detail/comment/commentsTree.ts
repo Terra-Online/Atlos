@@ -1,6 +1,7 @@
 import type { IMarkerData } from '@/data/marker';
 import type {
     UGCComment,
+    UGCCommentAuthor,
     UGCCommentNode,
     UGCCommentActionPatch,
     UGCCommentSubmission,
@@ -19,6 +20,12 @@ export const isReviewing = (status: UGCSubmissionStatus | undefined): boolean =>
     status === 'pending_openai' || status === 'pending_audit'
 );
 
+export const threadAuthorUid = (node: UGCCommentNode): string | undefined => (
+    node.type === 'comment' && !node.parentId && node.replies.length > 0
+        ? node.author?.publicUid
+        : undefined
+);
+
 export const collectIds = (comment: UGCCommentNode): string[] => (
     [comment.id, ...comment.replies.flatMap(collectIds)]
 );
@@ -26,6 +33,13 @@ export const collectIds = (comment: UGCCommentNode): string[] => (
 export const flatList = (comments: UGCCommentNode[]): UGCCommentNode[] => (
     comments.flatMap((comment) => [comment, ...flatList(comment.replies)])
 );
+
+const pendingAuthor = (user: SessionUser | null): UGCCommentAuthor | null => user && ({
+    nickname: user.nickname,
+    publicUid: user.uid,
+    avatar: user.avatar,
+    ...(user.role === 'p' || user.role === 'a' ? { role: user.role } : {}),
+});
 
 export const makePending = (
     point: IMarkerData,
@@ -42,13 +56,7 @@ export const makePending = (
     parentId: submission.parentId,
     depth: submission.depth,
     content,
-    author: user
-        ? {
-              nickname: user.nickname,
-              publicUid: user.uid,
-              avatar: user.avatar,
-          }
-        : null,
+    author: pendingAuthor(user),
     createdAt: new Date().toISOString(),
     score: 0,
     viewerVote: 0,
@@ -72,13 +80,7 @@ export const makeLocalPending = (
     parentId: parent?.id ?? null,
     depth: parent ? parent.depth + 1 : 0,
     content,
-    author: user
-        ? {
-            nickname: user.nickname,
-            publicUid: user.uid,
-            avatar: user.avatar,
-        }
-        : null,
+    author: pendingAuthor(user),
     createdAt: new Date().toISOString(),
     score: 0,
     viewerVote: 0,
