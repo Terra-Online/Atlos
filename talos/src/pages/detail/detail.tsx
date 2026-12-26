@@ -10,7 +10,7 @@ import PopoverTooltip from '@/component/popover/popover';
 import OverflowPopoverText from '@/component/popover/OverflowPopoverText';
 import Uploader from '@/pages/uploader/uploader';
 import Comments, { CommentExcerpt } from '@/pages/detail/comment/Comments';
-import { flatList } from '@/pages/detail/comment/commentsTree';
+import { flatList, threadAuthorUid } from '@/pages/detail/comment/commentsTree';
 import { useAutoTrans } from '@/pages/detail/comment/useAutoTrans';
 import { useGlobalCollectionRate } from '@/pages/detail/useGlobalCollectionRate';
 
@@ -108,12 +108,18 @@ const getElementNaturalHeight = (element: HTMLElement): number => {
     return paddingHeight + childrenHeight + gap * Math.max(0, children.length - 1);
 };
 
-const getTopRatedComment = (comments: UGCCommentNode[]): UGCComment | null => {
-    const allComments = flatList(comments).filter((comment): comment is UGCComment => comment.type === 'comment');
-    if (allComments.length === 0) return null;
-    return allComments.reduce((topComment, comment) => (
-        comment.score > topComment.score ? comment : topComment
-    ));
+type Highlight = { comment: UGCComment; rootUid?: string };
+
+const getTopRatedComment = (comments: UGCCommentNode[]): Highlight | null => {
+    let top: Highlight | null = null;
+    for (const root of comments) {
+        for (const comment of flatList([root])) {
+            if (comment.type === 'comment' && (!top || comment.score > top.comment.score)) {
+                top = { comment, rootUid: threadAuthorUid(root) };
+            }
+        }
+    }
+    return top;
 };
 
 export const Detail = ({ inline = false, className, suspended = false, onPreviewLayer }: DetailProps) => {
@@ -165,7 +171,7 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
     const [isLoadingFullText, setIsLoadingFullText] = useState(false);
     const accountVersion = useAuthStore((state) => state.sessionVersion);
     const highlightScope = currentPointId ? `general:${currentPointId}:${accountVersion}` : '';
-    const [highlight, setHighlight] = useState<{ scope: string; comment: UGCComment } | null>(null);
+    const [highlight, setHighlight] = useState<(Highlight & { scope: string }) | null>(null);
     const highlightComment = highlight?.scope === highlightScope ? highlight.comment : null;
     const highlightComments = useMemo(
         () => highlightComment ? [highlightComment] : [],
@@ -176,7 +182,7 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
             // A translation that finishes after an account change belongs only to its original excerpt.
             if (current?.scope !== highlightScope) return current;
             const next = (typeof action === 'function' ? action([current.comment]) : action)[0];
-            return next?.type === 'comment' ? { scope: highlightScope, comment: next } : null;
+            return next?.type === 'comment' ? { ...current, comment: next } : null;
         });
     }, [highlightScope]);
 
@@ -217,8 +223,8 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
         void listUGCComments(currentPointId)
             .then((comments) => {
                 if (disposed || useAuthStore.getState().sessionVersion !== accountVersion) return;
-                const comment = getTopRatedComment(comments);
-                if (comment) setHighlight({ scope: highlightScope, comment });
+                const top = getTopRatedComment(comments);
+                if (top) setHighlight({ scope: highlightScope, ...top });
             })
             .catch(() => { /* No excerpt for an unavailable read. */ });
 
@@ -680,7 +686,7 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
                                         onKeyDown={handleHighlightCommentKeyDown}
                                         aria-label={tUI('detail.tabs.comments')}
                                     >
-                                        <CommentExcerpt comment={highlightComment} setComments={setHighlightComments} />
+                                        <CommentExcerpt comment={highlightComment} rootUid={highlight?.rootUid} setComments={setHighlightComments} />
                                     </div>
                                 </>
                             )}

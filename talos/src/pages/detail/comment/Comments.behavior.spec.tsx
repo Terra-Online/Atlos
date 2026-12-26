@@ -11,7 +11,11 @@ import { installPopover, installResizeObserver } from '../../../../test-support/
 import { deferred } from '../../../../test-support/pages';
 
 const api = vi.hoisted(() => ({ t: (key: string) => key, list: vi.fn(), context: vi.fn(), submit: vi.fn<typeof submitUGCComment>(), edit: vi.fn(), vote: vi.fn(), flag: vi.fn(), auth: vi.fn() }));
-vi.mock('@/locale', () => ({ useTranslateUI: () => api.t, useLocale: () => 'en-US', getProjectLangNameKey: () => '' }));
+vi.mock('@/locale', async () => {
+    const { default: labels } = await import('@/locale/data/ui/en-US.json');
+    const t = (key: string) => key === 'detail.comments.replySummary' ? labels.detail.comments.replySummary : api.t(key);
+    return { useTranslateUI: () => t, useLocale: () => 'en-US', getProjectLangNameKey: () => '' };
+});
 vi.mock('@/locale/useFontRegion', () => ({ useFontRegion: () => () => {} }));
 vi.mock('@/locale/fontLoader', () => ({ registerFontRegion: () => ({ update: () => {}, stop: () => {} }) }));
 vi.mock('@/platform/pictureInPicture', () => ({ useAppDocument: () => document, getAppDocument: () => document, subscribePictureInPictureState: () => () => {} }));
@@ -336,8 +340,11 @@ it('keeps spoiler flags on the correct files after a paste, removal and rejected
 it('collapses a single subtree and expands its ancestors for a linked reply', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     const marker = point();
-    const root = comment(marker.id);
-    const child = { ...root, id: 'child', parentId: root.id, content: 'First reply' };
+    const root = { ...comment(marker.id), author: { nickname: 'Lin', publicUid: 'owner', role: 'a' as const } };
+    const child = {
+        ...root, id: 'child', parentId: root.id, content: 'First reply',
+        author: { nickname: 'Kai', publicUid: 'visitor', role: 'p' as const },
+    };
     const leaf = { ...root, id: 'leaf', parentId: child.id, content: 'Nested reply' };
     const sibling = { ...child, id: 'sibling', content: 'Sibling' };
     api.list.mockResolvedValue([{ ...root, replies: [{ ...child, replies: [leaf] }, sibling] }]);
@@ -346,9 +353,19 @@ it('collapses a single subtree and expands its ancestors for a linked reply', as
     fireEvent.click(screen.getAllByRole('button', { name: 'common.collapse' })[1]);
     expect(screen.queryByText('Nested reply')).toBeNull();
     expect(screen.getByText('Sibling')).toBeTruthy();
+    const nested = within(screen.getByRole('button', { name: 'common.expand' }));
+    expect(nested.getByText('Lin')).toBeTruthy();
+    expect(nested.getByText('detail.comments.op')).toBeTruthy();
+    expect(nested.getByText('detail.comments.admin')).toBeTruthy();
+    expect(nested.getByText('· 1 reply')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'common.collapse' }));
     expect(screen.queryByText('Sibling')).toBeNull();
-    expect(screen.getByRole('button', { name: 'common.expand' }).getAttribute('aria-expanded')).toBe('false');
+    const folded = screen.getByRole('button', { name: 'common.expand' });
+    expect(folded.getAttribute('aria-expanded')).toBe('false');
+    expect(within(folded).getByText('Kai')).toBeTruthy();
+    expect(within(folded).getByText('detail.comments.pioneer')).toBeTruthy();
+    expect(within(folded).queryByText('detail.comments.op')).toBeNull();
+    expect(within(folded).getByText('and others · 3 replies')).toBeTruthy();
     act(() => useMarkerStore.getState().openMarkerComment(marker.id, leaf.id));
     await waitFor(() => expect(screen.getByText('Nested reply').closest('[data-comment-id]')?.getAttribute('data-highlighted')).toBe('true'));
 });
