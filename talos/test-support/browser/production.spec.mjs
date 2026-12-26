@@ -4,6 +4,22 @@ import { contributionRoute } from './hub.mjs';
 const detail = (page) => page.locator('[data-font-region="detail"][data-state="open"]');
 const storage = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('points-storage')).state.activePoints);
 
+test('TEST-PRODUCTION-SYNC-001 a returning account checks state without re-uploading its point index', async ({ page, services }) => {
+    services.user = { ...browserUser };
+    const requests = () => services.requests
+        .filter(({ method, path }) => method !== 'OPTIONS' && /^\/progress\/v1\/(manifest|state|sync)$/.test(path))
+        .map(({ path }) => path.split('/').pop());
+    const revision = () => page.evaluate(() => JSON.parse(localStorage.getItem('talos-progress-sync') || 'null')?.state?.baseline?.revision);
+
+    await page.goto('/');
+    await expect.poll(revision).toBe('0');
+    expect(requests()).toEqual(['manifest', 'state']);
+    services.pointRevision = 1;
+    await page.reload();
+    await expect.poll(revision).toBe('1');
+    expect(requests()).toEqual(['manifest', 'state', 'state']);
+});
+
 test('TEST-PRODUCTION-MAP-001 built search, lazy detail, collection and Enter preserve the document', async ({ page }, info) => {
     await page.goto('/');
     const search = page.locator('[data-search-input="true"]');
