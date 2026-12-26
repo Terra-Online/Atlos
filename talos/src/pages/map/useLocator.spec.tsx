@@ -96,6 +96,73 @@ it.each(['HTTP', 'WebSocket'])('shows the game login prompt for a 19001 %s error
     expect(readEFTrackerConf()).toMatchObject({ enabled: false, locatorSync: false });
 });
 
+it.each([
+    ['ENDFIELD_POSITION_UNAVAILABLE', 1006, 'locator.errors.19001'],
+    ['ENDFIELD_CREDENTIAL_REJECTED', 10000, 'locator.errors.10000'],
+] as const)('stops repeated %s without logging the site user out', async (code, upstreamCode, bannerKey) => {
+    vi.useFakeTimers();
+    api.getPosition.mockRejectedValue(new EFBackendError('unavailable', { status: 401, code, details: { upstreamCode } }));
+    renderHook(() => useLocator(undefined, true));
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(api.getPosition).toHaveBeenCalledTimes(4);
+    expect(api.openSocket).not.toHaveBeenCalled();
+    expect(openOemAuthModal).not.toHaveBeenCalled();
+    expect(readEFTrackerConf()?.enabled).toBe(false);
+    expect(useLocatorStore.getState()).toMatchObject({ viewMode: 'off', bannerKey });
+    expect(useAuthStore.getState().sessionUser?.uid).toBe('fixture');
+});
+
+it('resets the unavailable budget on a valid position and cancels retries when stopped', async () => {
+    vi.useFakeTimers();
+    const failure = new EFBackendError('unknown', { status: 401, code: 'ENDFIELD_POSITION_UNAVAILABLE' });
+    api.getPosition.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure).mockRejectedValueOnce(failure)
+        .mockResolvedValueOnce(snapshot()).mockRejectedValue(failure);
+    const view = renderHook(() => useLocator(undefined, true));
+    await act(() => vi.advanceTimersByTimeAsync(4999));
+    expect(api.getPosition).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(10_001));
+    expect(api.getPosition).toHaveBeenCalledTimes(3);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    const socket = api.openSocket.mock.results[0].value as Socket;
+    act(() => { socket.dispatchEvent(new CloseEvent('close', { code: 1008 })); });
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(api.getPosition).toHaveBeenCalledTimes(6);
+    expect(readEFTrackerConf()?.enabled).toBe(true);
+    view.unmount();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.getPosition).toHaveBeenCalledTimes(6);
+});
+
+it('counts rejected socket reconnects until a position actually arrives', async () => {
+    vi.useFakeTimers();
+    api.getPosition.mockResolvedValue(snapshot());
+    renderHook(() => useLocator(undefined, true));
+    await act(async () => {});
+    for (const [index, delay] of [1000, 2000, 4000, 60_000].entries()) {
+        const socket = api.openSocket.mock.results[index].value as Socket;
+        act(() => {
+            socket.fail({ status: 401, code: 'ENDFIELD_POSITION_UNAVAILABLE' });
+            socket.dispatchEvent(new CloseEvent('close', { code: 1000 }));
+        });
+        await act(() => vi.advanceTimersByTimeAsync(delay));
+    }
+    expect(api.openSocket).toHaveBeenCalledTimes(4);
+    expect(readEFTrackerConf()?.enabled).toBe(false);
+});
+
+it('backs off transport failures but reconnects after a long outage', async () => {
+    vi.useFakeTimers();
+    const failure = new EFBackendError('upstream', { status: 504, code: 'ENDFIELD_POSITION_UPSTREAM_UNAVAILABLE' });
+    api.getPosition.mockRejectedValue(failure);
+    renderHook(() => useLocator(undefined, true));
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(api.getPosition).toHaveBeenCalledTimes(7);
+    api.getPosition.mockResolvedValue(snapshot());
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(api.openSocket).toHaveBeenCalledOnce();
+    expect(useLocatorStore.getState().lastPosition?.gameX).toBe(12);
+});
+
 it('publishes normalized telemetry for repeated valid packets and ignores invalid packets', async () => {
     api.getPosition.mockResolvedValue(snapshot());
     const now = vi.spyOn(performance, 'now').mockReturnValue(100);

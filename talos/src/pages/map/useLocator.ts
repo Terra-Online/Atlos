@@ -54,6 +54,7 @@ const startTrackingIfOff = () => {
 const DEFAULT_LOCATOR_INTERVAL_MS = 1000;
 const POSITION_UNAVAILABLE_RETRY_MS = 5000;
 const EXPIRED_CREDENTIAL_RETRY_MS = 1000;
+const MAX_POSITION_RETRIES = 3;
 const LOCATOR_SOCKET_RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
 const LOCATOR_SOCKET_STEADY_RETRY_MS = 30_000;
 
@@ -283,6 +284,17 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
         const boot = () => {
             if (disposed) return;
 
+            // A ticket or a reopened socket alone does not mean the game recovered.
+            let rejectedReads = 0;
+            let transientFailures = 0;
+            const retryUnavailable = () => {
+                if (++rejectedReads <= MAX_POSITION_RETRIES) return true;
+                cleanupPolling();
+                disableSession();
+                useLocatorStore.getState().showBanner('locator.errors.19001');
+                return false;
+            };
+
             const applyPositionUpdate = (payload: PositionResponse['data']) => {
                 if (!isCurrentSession()) return;
                 if (payload?.isOnline === false) {
@@ -300,6 +312,8 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 const levelId = typeof payload.levelId === 'string' ? payload.levelId.trim().toLowerCase() : '';
                 const locator = convertEFPosition({ ...payload, mapId, levelId });
                 if (!Number.isFinite(locator.mapZ) || !Number.isFinite(locator.mapX)) return;
+                rejectedReads = 0;
+                transientFailures = 0;
                 const position: LocatorPosition = {
                     lat: locator.mapZ,
                     lng: locator.mapX,
@@ -623,13 +637,13 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 showErr(error);
                 cleanupPolling();
                 useLocatorStore.getState().setLastPosition(null);
-                if (errCode(error) === 10002) {
+                if (errCode(error) === 10002 || ++rejectedReads > MAX_POSITION_RETRIES) {
                     disableSession();
                     return;
                 }
                 controller = new AbortController();
                 trackerRunningRef.current = true;
-                scheduleNextPoll(EXPIRED_CREDENTIAL_RETRY_MS);
+                scheduleNextPoll(EXPIRED_CREDENTIAL_RETRY_MS * rejectedReads);
             };
 
             const pollOnce = async (initial = false, handoff?: EFPositionEnvelope): Promise<void> => {
@@ -639,6 +653,7 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                 try {
                     const response = handoff ?? await positionRequest(signal, true, unpinned);
                     if (!isCurrentRequest(signal) || !acceptSnapshot(response, unpinned)) return;
+                    transientFailures = 0;
                     updateSocketTicket(response.socketTicket);
                     startTrackingIfOff();
                     applyPositionUpdate(response.data);
@@ -655,13 +670,20 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                     }
                     if (onBindingError(error)) return;
                     if (error instanceof EFBackendError && onUpstream(error)) return;
-                    if (error instanceof EFBackendError && error.status < 500 && error.code !== 'ENDFIELD_POSITION_UNAVAILABLE') {
-                        cleanupPolling();
-                        disableSession();
+                    if (error instanceof EFBackendError && error.status < 500) {
+                        if (error.code !== 'ENDFIELD_POSITION_UNAVAILABLE') {
+                            cleanupPolling();
+                            disableSession();
+                            return;
+                        }
+                        if (!retryUnavailable()) return;
+                        startTrackingIfOff();
+                        scheduleNextPoll(POSITION_UNAVAILABLE_RETRY_MS * rejectedReads);
                         return;
                     }
                     startTrackingIfOff();
-                    scheduleNextPoll(POSITION_UNAVAILABLE_RETRY_MS);
+                    scheduleNextPoll(Math.min(LOCATOR_SOCKET_STEADY_RETRY_MS,
+                        POSITION_UNAVAILABLE_RETRY_MS * ++transientFailures));
                 }
             };
 
@@ -719,7 +741,10 @@ export function useLocator(planarMap: L.Map | undefined, positionOnly = false, b
                                 return;
                             }
                             if (onBindingError(error)) return;
-                            onUpstream(error);
+                            if (onUpstream(error)) return;
+                            if (error.code === 'ENDFIELD_POSITION_UNAVAILABLE' && error.status < 500) {
+                                retryUnavailable();
+                            }
                         }
                     } catch {
                         // Ignore malformed stream frames; the next valid frame will recover state.
