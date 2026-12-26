@@ -12,7 +12,7 @@
     "settings": "Keutamaan"
   },
   "mapControls": {
-    "clusterProgress": "Jumlah {total, number}, baki {remaining, number}",
+    "clusterProgress": "Jumlah {total, number} · Baki {remaining, number}",
     "mainMap": "Peta utama",
     "layerPreview": "Pratonton berlapis",
     "satellite": "Mod satelit",
@@ -99,7 +99,7 @@
       "removeScreenshot": "Alih keluar tangkapan skrin",
       "spoilerHidden": "Klik untuk melihat spoiler",
       "spoilerRevealed": "Sekarang anda tahu terlalu banyak.",
-      "goToHost": "Pergi ke {host}",
+      "goToHost": "Go to {host}",
       "goToPoint": "Pergi ke titik",
       "placeholder": "Tulis sesuatu!",
       "submit": "Hantar komen",
@@ -115,7 +115,7 @@
       "op": "OP",
       "pioneer": "Perintis",
       "admin": "Admin",
-      "replySummary": "{authors, select, many {dan lain-lain } other {}}{count, plural, other {#}} balasan",
+      "replySummary": "{authors, select, many {dan lain-lain · } one {· } other {}}{count, plural, other {#}} balasan",
       "edit": "Edit",
       "submitEdit": "Simpan perubahan",
       "reviewing": "Disemak",
@@ -147,7 +147,7 @@
   "feedback": {
     "title": "Cadangan",
     "body": "Tulis cadangan anda",
-    "disclosure": "Cadangan anda akan disiarkan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika anda sudah log masuk, siaran itu juga akan memaparkan ID OEM dan nama gelaran anda. Untuk cubaan semula, kami menyimpan salinan peribadi sehingga 30 hari dan memadamnya dalam masa 24 jam selepas penghantaran berjaya.",
+    "disclosure": "Cadangan anda akan disiarkan di <a href=\"{link}\">forum Discord</a> OEM.<br><br>Jika anda sudah log masuk, siaran itu juga akan memaparkan ID OEM dan nama gelaran anda.",
     "queued": "Disimpan. Penghantaran ke Discord akan dicuba semula secara automatik. Jangan hantar semula.",
     "attachImage": "Lampirkan imej",
     "attachmentCount": "Anda boleh melampirkan sehingga 10 imej.",
@@ -254,7 +254,7 @@
       "viewState": "Kekalkan paparan peta",
       "markerProgress": "Kekalkan penanda & kemajuan",
       "autoCluster": "Pengelompokan automatik",
-      "satelliteTheme": "Satelit siang/malam",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Sembunyikan titik selesai"
     },
     "theme": {
@@ -281,8 +281,8 @@
   },
   "guide": {
     "tip": "Petua Panduan",
-    "welcome": "Selamat datang ke <span class=\"keyword\">Open Endfield Map</span>.<br>Ini kali pertama anda menggunakan peta ini. Jika anda menghadapi sebarang masalah, sila klik butang <span class=\"keyword\">Bantuan</span> di penjuru kanan sebelah atas. Kami akan menyediakan panduan fungsi yang terperinci.",
-    "sidebarToggle": "Gunakan butang ini untuk memaparkan atau menyembunyikan <span class=\"keyword\">bar sisi</span>.<br>Bar sisi mengandungi penapis penanda yang paling kerap anda gunakan serta suis yang berkait rapat dengan paparan penanda.",
+    "welcome": "Selamat datang ke <span class=\"keyword\">Open Endfield Map</span>.<br>Ini kali pertama anda menggunakan peta ini. Jika anda menghadapi sebarang masalah, sila klik butang <span class=\"keyword\">Bantuan</span> di penjuru kanan sebelah atas. Kami akan menyediakan panduan fungsi yang terperinci.</p>",
+    "sidebarToggle": "Klik untuk mengembangkan <span class=\"keyword\">bar sisi</span>.<br>Bar sisi mengandungi penapis penanda yang paling kerap anda gunakan serta suis yang berkait rapat dengan paparan penanda.",
     "search": "Anda boleh mencari penanda untuk dilihat menggunakan <span class=\"keyword\">bahasa yang disokong oleh permainan</span> dan memilihnya dalam hasil carian.",
     "filterContainer": "Penanda jenis yang sama dikumpulkan dalam satu <span class=\"keyword\">penapis</span>.<br>Klik untuk mengembangkan senarai penanda bagi jenis tersebut.",
     "filterSort": "Tahan ikon di sebelah kiri penapis untuk memasuki <span class=\"keyword\">mod seret</span>.<br>Anda boleh menyusun penapis mengikut keperluan anda.",
@@ -481,7 +481,7 @@
     },
     "errors": {
       "10000": "Sesi segerak lokasi tamat. Sila paut semula.",
-      "10002": "Sesi log masuk permainan anda telah tamat. Berikan kebenaran semula untuk akaun ini.",
+      "10002": "Log masuk permainan tamat tempoh. Nyahpaut Endfield dan paut semula.",
       "officialMarksBindingChanged": "Pautan aktif telah berubah. Import semula penanda rasmi.",
       "19001": "Lokasi tidak tersedia. Sila log masuk ke permainan.",
       "19002": "Segerak lokasi memerlukan kebenaran sebelum bermula.",
@@ -548,18 +548,18 @@
     "scopeLabel": "Hanya menunjukkan: {region}"
   },
   "heatmap": {
-    "title": "Peta haba komuniti",
-    "contribute": "Sertakan lokasi saya dalam permainan pada peta haba",
-    "contributionNote": "Apabila pengumpulan data bermula, tetapan ini terpakai kepada semua watak akaun ini. Mematikannya menghentikan sumbangan baharu. Kiraan sedia ada dan tag pencegah pengiraan berganda disimpan secara kekal. Hanya data agregat akan diterbitkan.",
-    "timeRange": "Julat masa peta haba",
-    "current": "Versi semasa",
-    "120d": "120 hari",
-    "all": "Sepanjang masa",
-    "about": "Tentang peta haba",
-    "joinContribution": "Mula menyumbang",
-    "preferenceError": "Tetapan sumbangan gagal dimuatkan.",
-    "saveError": "Perubahan tidak dapat disahkan. Muat semula untuk menyemak.",
-    "preferenceChanged": "Tetapan sumbangan telah diubah di tempat lain. Cuba lagi."
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Tutup",
@@ -582,7 +582,7 @@
   "announcement": {
     "title": "Notis Laman Web",
     "empty": "Tiada pengumuman tersedia",
-    "loadFailed": "Pengumuman gagal dimuatkan. Cuba lagi."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Open Endfield Map",

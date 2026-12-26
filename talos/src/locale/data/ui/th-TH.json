@@ -12,7 +12,7 @@
     "settings": "การตั้งค่า"
   },
   "mapControls": {
-    "clusterProgress": "ทั้งหมด {total, number}, เหลือ {remaining, number}",
+    "clusterProgress": "ทั้งหมด {total, number} · เหลือ {remaining, number}",
     "mainMap": "แผนที่หลัก",
     "layerPreview": "ตัวอย่างแบบเลเยอร์",
     "satellite": "โหมดดาวเทียม",
@@ -99,7 +99,7 @@
       "removeScreenshot": "นำภาพหน้าจอออก",
       "spoilerHidden": "คลิกเพื่อดูเนื้อหาสปอยล์",
       "spoilerRevealed": "ตอนนี้คุณรู้มากเกินไปแล้ว",
-      "goToHost": "ไปยัง {host}",
+      "goToHost": "Go to {host}",
       "goToPoint": "ไปยังจุด",
       "placeholder": "เขียนอะไรสักอย่างสิ!",
       "submit": "โพสต์ความคิดเห็น",
@@ -115,7 +115,7 @@
       "op": "เจ้าของโพสต์",
       "pioneer": "ผู้บุกเบิก",
       "admin": "แอดมิน",
-      "replySummary": "{authors, select, many {และคนอื่น ๆ } other {}}{count, plural, other {#}} การตอบกลับ",
+      "replySummary": "{authors, select, many {และคนอื่น ๆ · } one {· } other {}}{count, plural, other {#}} การตอบกลับ",
       "edit": "แก้ไข",
       "submitEdit": "บันทึกการแก้ไข",
       "reviewing": "รอตรวจสอบ",
@@ -147,7 +147,7 @@
   "feedback": {
     "title": "ข้อเสนอแนะ",
     "body": "เขียนข้อเสนอแนะของคุณ",
-    "disclosure": "ข้อเสนอแนะของคุณจะถูกโพสต์ใน<a href=\"{link}\">ฟอรัม Discord</a> ของ OEM<br><br>หากคุณเข้าสู่ระบบ โพสต์จะแสดงรหัส OEM และชื่อเล่นของคุณด้วย เราจะเก็บสำเนาไว้เป็นส่วนตัวเพื่อส่งซ้ำไม่เกิน 30 วัน และลบภายใน 24 ชั่วโมงหลังส่งสำเร็จ",
+    "disclosure": "ข้อเสนอแนะของคุณจะถูกโพสต์ใน<a href=\"{link}\">ฟอรัม Discord</a> ของ OEM<br><br>หากคุณเข้าสู่ระบบ โพสต์จะแสดงรหัส OEM และชื่อเล่นของคุณด้วย",
     "queued": "บันทึกแล้ว ระบบจะลองส่งไปยัง Discord อีกครั้งโดยอัตโนมัติ โปรดอย่าส่งซ้ำ",
     "attachImage": "แนบรูปภาพ",
     "attachmentCount": "คุณแนบรูปภาพได้สูงสุด 10 รูป",
@@ -254,7 +254,7 @@
       "viewState": "มุมมองแผนที่",
       "markerProgress": "หมุด & ความคืบหน้า",
       "autoCluster": "จัดกลุ่มอัตโนมัติ",
-      "satelliteTheme": "สลับภาพดาวเทียมกลางวันและกลางคืน",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "ซ่อนจุดที่เสร็จแล้ว"
     },
     "theme": {
@@ -281,8 +281,8 @@
   },
   "guide": {
     "tip": "เคล็ดลับคำแนะนำ",
-    "welcome": "ยินดีต้อนรับสู่ <span class=\"keyword\">Open Endfield Map</span><br>นี่เป็นครั้งแรกที่คุณใช้แผนที่นี้ หากพบปัญหา โปรดคลิกปุ่ม <span class=\"keyword\">ช่วยเหลือ</span> ที่มุมขวาบน แล้วเราจะแสดงคำแนะนำการใช้งานฟังก์ชันต่าง ๆ อย่างละเอียด",
-    "sidebarToggle": "ใช้ปุ่มนี้เพื่อแสดงหรือซ่อน<span class=\"keyword\">แถบด้านข้าง</span><br>แถบด้านข้างประกอบด้วยตัวกรองจุดที่คุณใช้บ่อยที่สุด และสวิตช์ที่เกี่ยวข้องกับการแสดงผลจุด",
+    "welcome": "ยินดีต้อนรับสู่ <span class=\"keyword\">Open Endfield Map</span><br>นี่เป็นครั้งแรกที่คุณใช้แผนที่นี้ หากพบปัญหา โปรดคลิกปุ่ม <span class=\"keyword\">ช่วยเหลือ</span> ที่มุมขวาบน แล้วเราจะแสดงคำแนะนำการใช้งานฟังก์ชันต่าง ๆ อย่างละเอียด</p>",
+    "sidebarToggle": "คลิกเพื่อขยาย <span class=\"keyword\">แถบด้านข้าง</span><br>แถบด้านข้างประกอบด้วยตัวกรองจุดที่คุณใช้บ่อยที่สุด และสวิตช์ที่เกี่ยวข้องกับการแสดงผลจุด",
     "search": "คุณสามารถค้นหาจุดที่ต้องการดูโดยใช้ <span class=\"keyword\">ภาษาที่เกมรองรับ</span> และเลือกจากผลการค้นหา",
     "filterContainer": "จุดประเภทเดียวกันจะถูกจัดกลุ่มใน <span class=\"keyword\">ตัวกรอง</span><br>คลิกเพื่อขยายรายการจุดประเภทนั้น",
     "filterSort": "กดค้างที่ไอคอนด้านซ้ายของตัวกรองเพื่อเข้าสู่ <span class=\"keyword\">โหมดลาก</span><br>คุณสามารถจัดเรียงตัวกรองที่สำคัญสำหรับคุณได้ตามต้องการ",
@@ -481,7 +481,7 @@
     },
     "errors": {
       "10000": "เซสชันซิงก์ตำแหน่งหมดอายุ กรุณาผูกใหม่",
-      "10002": "การเข้าสู่ระบบเกมหมดอายุแล้ว กรุณาอนุญาตบัญชีนี้อีกครั้ง",
+      "10002": "การเข้าสู่เกมหมดอายุ กรุณายกเลิกการเชื่อมโยง Endfield แล้วเชื่อมโยงใหม่",
       "officialMarksBindingChanged": "การเชื่อมโยงปัจจุบันมีการเปลี่ยนแปลง กรุณานำเข้าหมุดทางการอีกครั้ง",
       "19001": "ไม่พบตำแหน่ง กรุณาเข้าสู่เกม",
       "19002": "ซิงก์ตำแหน่งต้องได้รับอนุญาตก่อนเริ่ม",
@@ -548,18 +548,18 @@
     "scopeLabel": "กำลังแสดงเฉพาะ: {region}"
   },
   "heatmap": {
-    "title": "ฮีตแมปชุมชน",
-    "contribute": "รวมตำแหน่งของฉันในเกมไว้ในฮีตแมป",
-    "contributionNote": "เมื่อเริ่มเก็บข้อมูล การตั้งค่านี้จะมีผลกับทุกตัวละครในบัญชี เมื่อปิด ระบบจะไม่นับข้อมูลใหม่ในฮีตแมป ยอดนับเดิมและแท็กป้องกันการนับซ้ำจะเก็บไว้ถาวร โดยจะเผยแพร่เฉพาะข้อมูลรวม",
-    "timeRange": "ช่วงเวลาของฮีตแมป",
-    "current": "เวอร์ชันปัจจุบัน",
-    "120d": "120 วัน",
-    "all": "ทั้งหมด",
-    "about": "เกี่ยวกับฮีตแมป",
-    "joinContribution": "ร่วมให้ข้อมูล",
-    "preferenceError": "โหลดการตั้งค่าการส่งข้อมูลไม่ได้",
-    "saveError": "ยืนยันการเปลี่ยนแปลงไม่ได้ โปรดโหลดใหม่เพื่อตรวจสอบ",
-    "preferenceChanged": "มีการเปลี่ยนการตั้งค่าการส่งข้อมูลที่อื่น โปรดลองอีกครั้ง"
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "ปิด",
@@ -582,7 +582,7 @@
   "announcement": {
     "title": "ประกาศเว็บไซต์",
     "empty": "ไม่มีประกาศที่พร้อมใช้งาน",
-    "loadFailed": "โหลดประกาศไม่สำเร็จ โปรดลองอีกครั้ง"
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "แอตลาสเอนด์ฟิลด์",

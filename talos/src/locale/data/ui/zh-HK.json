@@ -12,7 +12,7 @@
     "settings": "偏好設定"
   },
   "mapControls": {
-    "clusterProgress": "共 {total, number} 個，餘 {remaining, number} 個",
+    "clusterProgress": "共 {total, number} 個 · 尚餘 {remaining, number} 個",
     "mainMap": "主圖",
     "layerPreview": "分層示範",
     "satellite": "衛星模式",
@@ -42,7 +42,7 @@
     "noclip": {
       "layers": "箱庭預覽",
       "title": "場景預覽",
-      "open": "3D預覽",
+      "open": "在3D場景中查看位置",
       "notice": {
         "title": "使用說明",
         "unknown": "載入及探索場景會消耗較多數據。",
@@ -147,7 +147,7 @@
   "feedback": {
     "title": "提議",
     "body": "撰寫提議正文",
-    "disclosure": "閣下之提議將發佈於 OEM 的 <a href=\"{link}\"> Discord 論壇</a>。<br><br>若已登入，帖子亦會顯示閣下的 OEM ID 及暱稱。 為方便重送，提交內容會私密暫存最多 30 天，送達後 24 小時內清除暫存副本。",
+    "disclosure": "閣下之提議將發佈於 OEM 的 <a href=\"{link}\"> Discord 論壇</a>。<br><br>若已登入，帖子亦會顯示閣下的 OEM ID 及暱稱。",
     "queued": "已儲存，系統將自動重試傳送至 Discord。請勿重複提交。",
     "attachImage": "另附圖片附件",
     "attachmentCount": "最多可新增 10 張圖片。",
@@ -254,7 +254,7 @@
       "viewState": "保存當前視圖",
       "markerProgress": "保存點位與篩選器",
       "autoCluster": "點位自動聚合",
-      "satelliteTheme": "切換晝夜衛星圖",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "隱藏已完成點位"
     },
     "theme": {
@@ -281,8 +281,8 @@
   },
   "guide": {
     "tip": "導引說明",
-    "welcome": "歡迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>這是阁下首次使用本地圖，若有任何問題，請點擊右上角的<span class=\"keyword\">幫助</span>按鈕，我們將提供詳細的功能引導。",
-    "sidebarToggle": "點擊此按鈕可顯示或隱藏<span class=\"keyword\">側邊欄</span>。<br>側邊欄包括您最常用的點位篩選器，以及與點位顯示密切相關的開關。",
+    "welcome": "歡迎使用 <span class=\"keyword\">Open Endfield Map</span>。<br>這是阁下首次使用本地圖，若有任何問題，請點擊右上角的<span class=\"keyword\">幫助</span>按鈕，我們將提供詳細的功能引導。</p>",
+    "sidebarToggle": "點擊以展開<span class=\"keyword\">側邊欄</span>。<br>側邊欄包括您最常用的點位篩選器，以及與點位顯示密切相關的開關。",
     "search": "您可以用<span class=\"keyword\">遊戲自身支持的語言</span>搜索需檢視之點位，並在搜索結果中選中它們。",
     "filterContainer": "同類型的點位位於同一個<span class=\"keyword\">篩選器</span>中。<br>點擊以展開對應類型的點位列表。",
     "filterSort": "按住篩選器左側的ICON，其將進入<span class=\"keyword\">拖拽狀態</span>。<br>您可根據自己的需要排序對您重要的篩選器。",
@@ -481,7 +481,7 @@
     },
     "errors": {
       "10000": "位置同步工作階段已過期，請重新綁定。",
-      "10002": "遊戲登入已過期，請重新授權此帳戶。",
+      "10002": "遊戲登入已過期，請解除綁定後重新綁定。",
       "officialMarksBindingChanged": "目前綁定已更改，請重新匯入官方標記。",
       "19001": "無法取得位置，請確認已登入遊戲。",
       "19002": "位置同步需要授權後才能開始。",
@@ -548,18 +548,18 @@
     "scopeLabel": "當前顯示:{region}"
   },
   "heatmap": {
-    "title": "社群熱力圖",
-    "contribute": "匿名參與社群熱力圖",
-    "contributionNote": "此設定適用於此帳戶下的所有角色。公開地圖僅顯示彙整後的活動數據。",
-    "timeRange": "熱力圖時間範圍",
-    "current": "當前版本",
-    "120d": "120 天",
-    "all": "全部時間",
-    "about": "關於熱力圖",
-    "joinContribution": "加入貢獻",
-    "preferenceError": "無法讀取參與設定。",
-    "saveError": "無法確認變更是否已儲存，請重新載入查看。",
-    "preferenceChanged": "參與設定已在其他地方變更，請重試。"
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "關閉",
@@ -582,7 +582,7 @@
   "announcement": {
     "title": "網站公告",
     "empty": "暫無公告",
-    "loadFailed": "公告載入失敗，請重試。"
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "終末地地圖集",
