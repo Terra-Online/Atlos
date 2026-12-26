@@ -2,10 +2,11 @@ import { sceneCatalog } from './scene-resources';
 import { bakeWatermark } from './bake-watermark';
 import { shaderPrograms } from './shader-programs';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { hashFiles } from '../../scripts/release-snapshot.mjs';
 import { basename, resolve } from 'node:path';
-import { defineConfig, loadEnv, type UserConfig } from 'vite';
+import { defineConfig, loadEnv, normalizePath, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import svgr from 'vite-plugin-svgr';
 import typegpu from 'unplugin-typegpu/vite';
@@ -35,6 +36,16 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
     // The minimap shares the main map's CDN keys, even on a standalone host.
     // Local previews may point to a mirror of those same assets.
     const building = command === 'build';
+    // Both builds import the same decoder. Share the immutable module URL
+    // but keep the WebAssembly instance and its memory local to each worker.
+    const programs = building
+        ? normalizePath(createRequire(import.meta.url).resolve('@endfield/noclip-viewer/shader-programs'))
+        : undefined;
+    const zstd = programs && normalizePath(createRequire(programs).resolve('zstddec'));
+    const manualChunks = (id: string) => {
+        if (id === zstd) return 'world-zstd';
+        if (id === programs) return 'world-shaders';
+    };
     const assetsHost = building
         ? joinCdnPath(env.VITE_WORLD_MAP_ASSETS_URL?.trim(), '') ||
           (await resourceConfig(root, env, { channel: getDeployChannel() }, 'org')).assetsHost
@@ -51,10 +62,14 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
         base: command === 'build' ? './' : '/',
         // Keep the renderer’s native private fields. Lowering them to WeakMap
         // lookups adds work inside every mesh selection and draw loop.
-        build: { target: 'es2022', emptyOutDir: true },
+        build: {
+            target: 'es2022',
+            emptyOutDir: true,
+            rollupOptions: { output: { manualChunks } },
+        },
         envDir: root,
         plugins: [
-            building && shaderPrograms(root, mode),
+            programs ? shaderPrograms(root, mode, programs) : false,
             typegpu(),
             bundleReport('world'),
             fontShardsPlugin('world'),
@@ -160,7 +175,7 @@ export default defineConfig(async ({ command, mode, isPreview }): Promise<UserCo
             }),
             __APP_VERSION__: JSON.stringify(env.BUILD_ASSET_VERSION || ''),
         },
-        worker: { format: 'es' },
+        worker: { format: 'es', rollupOptions: { output: { manualChunks } } },
         server: {
             proxy: {
                 '/clips': 'http://127.0.0.1:5173',

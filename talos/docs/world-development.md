@@ -468,6 +468,23 @@ build the same revision with and without the `world-shader-programs`
 plugin and compare the WGSL passed to `createShaderModule` by label,
 including repeated modules.
 
+Keep the layout declarations for water, deferred lighting and volumetric
+fog independent of their shader generators. The World build sorts the
+shared WGSL declarations for compression and restores each program in
+its original order. The page preloads the fixed programs and the shared
+Zstandard decoder alongside the renderer. Check that the page and decode
+worker import the same hashed decoder URL. Each worker still owns its
+decoder instance and memory. Compare startup scripts with and without
+the minimap, which now loads Leaflet on demand.
+
+The depth-writing mesh ranges sort by the original numeric key. Equal
+keys keep their input order. Effect passes may skip a copy only when
+the current draw list or its own GPU counters exclude every view draw.
+For high-quality temporal AA, an unchanged camera and projection let
+zero-velocity pixels read their exact history texel. Changing the lens,
+moving the camera or animating a surface keeps the cubic history filter.
+Check a camera cut and an animated scene with the camera still.
+
 Named editions allow 96 simultaneous range response bodies on desktop and
 48 with a coarse primary pointer. Legacy editions retain eight and four,
 respectively. The opening scheduler uses the named edition's limit until
