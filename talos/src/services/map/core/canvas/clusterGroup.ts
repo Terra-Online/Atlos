@@ -122,11 +122,15 @@ export class CanvasClusterGroup extends L.Layer {
   }
   private cancelPending(): void { cancelAnimationFrame(this.pendingFrame); this.pendingFrame = 0; this.pending = undefined; }
   private layout(level: number): Layout {
-    const map = this.owner!, scale = map.getZoomScale(level, 0), radius = this.options.maxClusterRadius ?? 60;
+    const map = this.owner!, radius = this.options.maxClusterRadius ?? 60;
     const disableAt = this.options.disableClusteringAtZoom ?? 2, crs = map.options.crs!;
+    // Above the cutoff the layout is just the ordered members. Crossing an
+    // integer zoom boundary must not restart every member's transition.
+    const key = Math.min(level, disableAt);
+    const scale = level >= disableAt ? 1 : map.getZoomScale(level, 0);
     // eslint-disable-next-line @typescript-eslint/unbound-method -- Identity only; invocation keeps the options receiver.
     const icon = this.options.iconCreateFunction;
-    const cached = this.layouts.get(level);
+    const cached = this.layouts.get(key);
     if (cached && cached.scale === scale && cached.radius === radius && cached.disableAt === disableAt
       && cached.crs === crs && cached.icon === icon) return cached;
     let result: L.Marker[];
@@ -146,7 +150,7 @@ export class CanvasClusterGroup extends L.Layer {
       });
     }
     const layout = { scale, radius, disableAt, crs, icon, markers: result };
-    this.layouts.set(level, layout); return layout;
+    this.layouts.set(key, layout); return layout;
   }
   private refresh(animate: boolean): void {
     const map = this.owner;

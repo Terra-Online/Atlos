@@ -460,9 +460,11 @@ export class MarkerLayer {
         const shouldHideCompleted = useUiPrefsStore.getState().prefsHideCompletedMarkers;
         const clusterEnabled = this.clusterLayer.isEnabled();
 
-        const changedIds = [...new Set([...prevCollected, ...newCollected])]
-            .filter((id) => prevCollected.has(id) !== newCollected.has(id));
+        const changedIds: string[] = [];
+        for (const id of prevCollected) if (!newCollected.has(id)) changedIds.push(id);
+        for (const id of newCollected) if (!prevCollected.has(id)) changedIds.push(id);
         this.clusterLayer.batch(() => {
+            const temporary = this.temporaryVisibleIds.size, overrides = this.checkedVisibleOverrideIds.size;
             changedIds.forEach((id) => {
                 const layer = this.markerDict[id];
                 if (!(layer instanceof L.Marker)) return;
@@ -481,7 +483,6 @@ export class MarkerLayer {
                         ) {
                             this.temporaryVisibleIds.delete(id);
                         }
-                        this.syncTemporaryVisibleMarkers();
                         setMarkerState(layer, { checked: true });
 
                         // 如果开启了隐藏已完成点位，执行 fadeout 动画后移除
@@ -515,11 +516,14 @@ export class MarkerLayer {
                         }
                     } else {
                         this.checkedVisibleOverrideIds.delete(id);
-                        this.syncCheckedVisibleOverrides();
                         setMarkerState(layer, { checked: false });
                     }
                 }
             });
+            // This pass only removes visibility leases. Publish each resulting
+            // set once, including when a whole lasso is collected or undone.
+            if (temporary !== this.temporaryVisibleIds.size) this.syncTemporaryVisibleMarkers();
+            if (overrides !== this.checkedVisibleOverrideIds.size) this.syncCheckedVisibleOverrides();
         });
         this.clusterLayer.syncCompletion(changedIds);
     }
@@ -744,8 +748,10 @@ export class MarkerLayer {
      */
     enableClustering() {
         if (this.clusterLayer.isEnabled()) return;
-        this.clusterLayer.enable();
-        this.clusterLayer.applyFilter(this.activeFilterKeys);
+        this.clusterLayer.batch(() => {
+            this.clusterLayer.enable();
+            this.clusterLayer.applyFilter(this.activeFilterKeys);
+        });
     }
 
     /**

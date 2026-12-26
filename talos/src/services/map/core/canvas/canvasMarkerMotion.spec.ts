@@ -2,6 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { curves, ease, MarkerMotionPool } from './canvasMarkerMotion';
 
 describe('Marker appearance opacity', () => {
+  it('stops hover repainting when the last visible part settles, including on a reversed hover', () => {
+    const pool = new MarkerMotionPool();
+    const hover = (noFrame: boolean, companion: boolean) => {
+      const idle = pool.transition(pool.initial, 0, 0, noFrame, false, companion);
+      return pool.transition(idle, 8, 1000, noFrame, false, companion);
+    };
+    const bare = hover(true, false), framed = hover(false, false), paired = hover(false, true);
+    expect(bare.active(1001)).toBe(false);
+    expect(framed.paintActive(1249)).toBe(true);
+    expect(framed.active(1250)).toBe(false);
+    expect(paired.paintActive(1349)).toBe(true);
+    const leaving = pool.transition(paired, 0, 1200, false, false, true);
+    expect(leaving.paintActive(1699)).toBe(true);
+    expect(leaving.active(1700)).toBe(false);
+    expect(pool.transition(bare, 32, 1200, true, false, false).pulseOnly(1201)).toBe(true);
+  });
+
   it.each([{ noFrame: false, alpha: 0.3 }, { noFrame: true, alpha: 0.5 }])(
     'dims the completed cluster body and badge once: %j', ({ noFrame, alpha }) => {
       const pool = new MarkerMotionPool();

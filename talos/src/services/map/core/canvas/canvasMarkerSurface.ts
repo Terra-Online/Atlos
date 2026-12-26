@@ -331,7 +331,7 @@ export class CanvasMarkerSurface {
     const flags = +state.selected | (+state.checked << 1) | (+state.offLayer << 2)
       | (+(this.hovered === entry || state.hover) << 3) | (+(focused || state.focus) << 4) | (+state.pulsing << 5)
       | (+(state.appearing && !entry.clusterUntil) << 6) | (+state.disappearing << 7);
-    const motion = this.motionPool.transition(entry.motion, flags, now, entry.art.noFrame, !!entry.art.count);
+    const motion = this.motionPool.transition(entry.motion, flags, now, entry.art.noFrame, !!entry.art.count, !!entry.art.subImage);
     if (!artChanged && !stackChanged && motion === entry.motion && opacity === entry.opacity) return;
     entry.motion = motion; entry.opacity = opacity;
     this.invalidate(entry);

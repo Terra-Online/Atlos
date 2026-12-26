@@ -66,6 +66,19 @@ it('skips unchanged fractional levels but closes expanded clusters and restores 
   expect(group.getVisibleParent(members[1])).toBe(members[1]);
 });
 
+it('keeps the ungrouped layout across zoom levels but still crosses the actual clustering threshold', () => {
+  const { map, members, group, zoom } = fixture();
+  zoom(2.46);
+  const transition = vi.spyOn(canvasSurface(map), 'beginClusterTransition');
+  zoom(2.53); zoom(3); zoom(2);
+  expect(transition).not.toHaveBeenCalled();
+  expect(group.getVisibleLayers()).toEqual(members);
+  expect(members.every(marker => group.getVisibleParent(marker) === marker)).toBe(true);
+  zoom(0);
+  expect(group.getVisibleParent(members[0])).toBeInstanceOf(CanvasClusterMarker);
+  expect(group.getVisibleParent(members[0])).toBe(group.getVisibleParent(members[1]));
+});
+
 it('raises all expanded members across marker categories, then promotes only the current pointer target', () => {
   const time = vi.spyOn(performance, 'now').mockReturnValue(1000);
   const { map, group, members, flush, zoom } = fixture();

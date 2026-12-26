@@ -56,12 +56,14 @@ export function useMarker(
         initialFilterApplied.current = false;
     }, [currentRegion]);
 
-    // 应用 filter 筛选
+    // Progress changes membership only when completed points are hidden.
+    // updateCollectedPoints still publishes stacking, checkmarks and counts.
+    const hiddenPoints = prefsHideCompletedMarkers ? collectedPoints : null;
     useEffect(() => {
         const markerLayer = mapCore?.markerLayer;
         markerLayer?.setVisibleSubregion(currentRegion, visibleSubregionKey);
         markerLayer?.filterMarker(filter);
-    }, [filter, currentRegion, mapCore, prefsHideCompletedMarkers, collectedPoints, visibleSubregionKey]);
+    }, [filter, currentRegion, mapCore, hiddenPoints, visibleSubregionKey]);
 
     // A data-ready notification publishes membership; changeRegion has already
     // reconciled visibility. Reapplying filters here repeats a whole-region pass.

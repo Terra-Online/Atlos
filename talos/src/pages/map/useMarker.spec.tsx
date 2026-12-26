@@ -34,11 +34,18 @@ it('publishes region membership on data changes without repeating its already co
         expect(useMarkerStore.getState().points).toEqual([point.id]);
         const layer = core.markerLayer.markerDict[point.id];
         if (!(layer instanceof L.Marker)) throw new Error('Expected the real point marker');
+        const beforeProgress = filter.mock.calls.length;
         await act(() => previewGuideProgress(point.type, true));
         expect(getMarkerState(layer)).toMatchObject({ checked: true, completed: true });
         expect(useUserRecordStore.getState().activePoints).toEqual([]);
         act(() => endGuideProgress(owner));
         expect(getMarkerState(layer)).toMatchObject({ checked: false, completed: false });
+        expect(filter).toHaveBeenCalledTimes(beforeProgress);
+        act(() => useUiPrefsStore.setState({ prefsHideCompletedMarkers: true }));
+        act(() => useUserRecordStore.setState({ activePoints: [point.id] }));
+        expect(getMarkerState(layer)).toMatchObject({ checked: true, disappearing: true });
+        act(() => useUserRecordStore.setState({ activePoints: [] }));
+        expect(getMarkerState(layer)).toMatchObject({ checked: false, disappearing: false });
         const committed = filter.mock.calls.length;
         act(() => useMarkerStore.getState().bumpMarkerDataVersion());
         expect(filter).toHaveBeenCalledTimes(committed);
