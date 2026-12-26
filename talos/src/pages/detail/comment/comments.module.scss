@@ -85,7 +85,6 @@
 
 .thread {
     --thread-stroke: 2px;
-    --closed-clip: inset(0 100% 0 0);
 
     // End the strokes inside the outline, leaving the diamond's center transparent.
     --tip: calc(0.5rem - var(--thread-stroke) / 2);
@@ -101,10 +100,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
-
-    &:dir(rtl) {
-        --closed-clip: inset(0 0 0 100%);
-    }
 
     > .threadReplies > .replyTree > .thread {
         padding-top: var(--reply-gap);
@@ -160,11 +155,10 @@
 
             &::after {
                 background: var(--thread-line);
-                clip-path: inset(0);
             }
 
             &[inert]::after {
-                clip-path: inset(0 0 100% 0);
+                opacity: 0;
             }
         }
     }
@@ -340,123 +334,83 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    $resize: 560ms ease-in-out;
-    $slide: 500ms ease-in-out;
-    $reveal: 220ms ease-out 280ms;
-    $hide: 200ms ease-in;
+    $resize: 400ms $standard-curve;
+    $slide: 360ms ease-in-out;
 
-    // Both ends need a clip shape for interpolation. Leave room for the avatar shadow.
-    .replyTree > .thread:first-child > .commentNode {
-        .commentAvatar, .commentMeta::after {
-            clip-path: inset(-0.25rem);
-        }
-    }
-
-    .replyCount, .thread[data-depth-limit] > .threadToggle::before {
-        clip-path: inset(-0.25rem);
-    }
-
+    // As in notification clusters, layout and content have separate timing.
+    // Hide the contents before the last part of a row folds away.
     .threadReplies {
         transition: grid-template-rows $resize, padding-block-end $resize;
 
         &::after {
-            transition: clip-path $slide;
+            transition: opacity $slide;
+        }
+
+        > .replyTree {
+            transition: opacity 220ms ease 160ms, visibility 0s;
+        }
+
+        &[inert] > .replyTree {
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 160ms ease, visibility 0s linear 400ms;
         }
     }
 
     .junction, .threadToggle::before, .commentNode::before, .thread::after {
-        transition: color 180ms ease, clip-path $slide;
+        transition: color 180ms ease, opacity $slide;
     }
 
     .junction > span::after {
-        transition: transform 440ms ease-in-out;
+        transition: transform 320ms ease-in-out;
     }
 
     .junction::after {
         transition: border-color 180ms ease;
     }
 
-    // While both views are mounted, one copy of the name and badges travels
-    // between the two columns. Keep the reply's copy in flow to anchor the time.
+    // Keep one byline visible at full size as it moves between the two layouts.
+    .threadReplies[data-thread-motion] > .replyTree > .thread:first-child > .commentNode {
+        .commentMeta :is(.commentAuthor, .badge) {
+            visibility: hidden;
+        }
+    }
+
     .replySummary {
         --author-x: var(--indent);
         --author-y: 0rem;
-        position: relative;
-        inset-inline-start: 0;
-        inset-block-start: 0;
-        transition: inset-inline-start $slide, inset-block-start $slide;
+        // Give the avatar time to clear its column before the name moves in.
+        transition: translate 280ms $standard-curve 80ms;
+
+        &:dir(rtl) {
+            --author-x: calc(-1 * var(--indent));
+        }
 
         @starting-style {
-            inset-inline-start: var(--author-x);
-            inset-block-start: var(--author-y);
+            translate: var(--author-x) var(--author-y);
         }
 
         &[aria-hidden] {
-            inset-inline-start: var(--author-x);
-            inset-block-start: var(--author-y);
+            translate: var(--author-x) var(--author-y);
+            transition-delay: 0s;
         }
 
         .replyCount {
-            transition: clip-path $reveal;
+            transition: opacity 180ms ease 180ms;
             @starting-style {
-                clip-path: var(--closed-clip);
+                opacity: 0;
             }
         }
 
         &[aria-hidden] .replyCount {
-            clip-path: var(--closed-clip);
-            transition: clip-path $hide;
+            opacity: 0;
+            transition: opacity 140ms ease;
         }
     }
 
     .thread[data-depth-limit] > .threadToggle .replySummary {
         --author-x: 0rem;
         --author-y: var(--branch-radius);
-    }
-
-    .threadReplies[data-thread-motion] > .replyTree > .thread:first-child > .commentNode {
-        .commentMeta :is(.commentAuthor, .badge) {
-            visibility: hidden;
-        }
-
-        .commentAvatar {
-            transition: clip-path $slide;
-            @starting-style {
-                clip-path: var(--closed-clip);
-            }
-        }
-
-        .commentMeta::after {
-            transition: clip-path $reveal;
-            @starting-style {
-                clip-path: var(--closed-clip);
-            }
-        }
-    }
-
-    .threadReplies[inert] > .replyTree > .thread:first-child > .commentNode {
-        .commentAvatar, .commentMeta::after {
-            clip-path: var(--closed-clip);
-        }
-
-        .commentMeta::after {
-            transition: clip-path $hide;
-        }
-    }
-
-    .threadReplies[data-thread-motion] > .replyTree > .thread > .commentNode {
-        .commentBody, .screenshots {
-            transition: translate $slide;
-            @starting-style {
-                translate: 0 -0.5rem;
-            }
-        }
-    }
-
-    .threadReplies[inert] > .replyTree > .thread > .commentNode {
-        .commentBody, .screenshots {
-            translate: 0 -0.5rem;
-        }
     }
 }
 
@@ -465,7 +419,7 @@
     --junction-offset: 0rem;
 
     > .threadToggle[aria-expanded='true']::before {
-        clip-path: var(--closed-clip);
+        opacity: 0;
     }
 
     > .threadReplies > .replyTree > .thread:first-child {
