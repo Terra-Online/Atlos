@@ -6,16 +6,16 @@
     --screenshot-cover: #{$grey-1};
     --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-6};
-    --thread-line: #{color.mix($grey-3, $grey-2, 58%)};
+    --thread-line: #{color.mix($grey-3, $grey-2, 60%)};
     --thread-lit: #{$primary-accent-5};
     --thread-ink: #{$grey-2};
     --badge-pioneer: #{$primary-accent-4};
-    --badge-op: #{color.mix($secondary-accent-6, $white-0, 57%)};
+    --badge-op: #{color.mix($secondary-accent-6, $white-0, 55%)};
     --badge-admin: #{$primary-accent-7};
     --badge-light: #{$white-0};
     --badge-dark: #{$black-0};
     --gallery-dot: #{$grey-2};
-    --gallery-dot-opacity: 0.38;
+    --gallery-dot-opacity: 0.4;
     --screenshot-shadow: 0 0 3px #{$black-0};
 }
 
@@ -23,16 +23,16 @@
     --screenshot-cover: #{$black-1};
     --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-4};
-    --thread-line: #{color.mix($grey-3, $grey-2, 58%)};
+    --thread-line: #{color.mix($grey-3, $grey-2, 60%)};
     --thread-lit: #{$primary-accent-5};
     --thread-ink: #{$grey-2};
     --badge-pioneer: #{$primary-accent-4};
-    --badge-op: #{color.mix($secondary-accent-6, $white-0, 57%)};
+    --badge-op: #{color.mix($secondary-accent-6, $white-0, 55%)};
     --badge-admin: #{$primary-accent-7};
     --badge-light: #{$white-0};
     --badge-dark: #{$black-0};
     --gallery-dot: #{$grey-2};
-    --gallery-dot-opacity: 0.38;
+    --gallery-dot-opacity: 0.4;
     --screenshot-shadow: 0 0 3px #{$black-0};
 }
 
@@ -153,10 +153,6 @@
             }
         }
     }
-
-    .commentBody, .screenshots {
-        margin-inline-start: var(--indent);
-    }
 }
 
 .commentContent > .thread + .thread {
@@ -165,6 +161,10 @@
 
 .commentNode {
     position: relative;
+
+    &:has(+ .threadToggle) :is(.commentBody, .screenshots) {
+        margin-inline-start: var(--indent);
+    }
 
     &:has(+ .threadToggle)::before {
         content: '';
@@ -432,7 +432,7 @@
 
     &::after {
         font-family: 'Fedra Sans Pro', sans-serif;
-        padding-block-start: 0.1em;
+        padding-block-start: calc(1.5rem / 16);
         letter-spacing: -.5px;
         white-space: nowrap;
         overflow: hidden;
@@ -466,7 +466,7 @@
 
 .commentAuthor {
     min-width: 0;
-    padding-block-start: 0.2em;
+    padding-block-start: calc(3rem / 16);
     overflow: hidden;
     text-overflow: ellipsis;
     font-family: 'Fedra Sans Pro', sans-serif;
@@ -481,25 +481,28 @@
         // Center the type on its cap height. Leave space for accents and descenders
         // inside the clipping box used for long names and timestamps.
         text-box: trim-both cap alphabetic;
-        padding-block: 0.3em;
+        padding-block: 0.25rem;
     }
 }
 
 .badge {
     flex: none;
     display: inline-flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: center;
     min-height: 1rem;
-    padding-inline: 0.3125rem;
+    padding-inline: 0.25rem;
     border-radius: 0.25rem;
     corner-shape: superellipse(1.5);
     color: var(--badge-light);
     font-family: 'Fedra Sans Pro', 'UD_ShinGo Bold', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
-    font-size: 0.6875rem;
+    font-size: calc(0.75rem - 1px);
     font-weight: 700;
     font-synthesis: none;
-    line-height: 1;
+    // Anchor the line box to the bottom so the glyphs stay centered even
+    // when the badge starts on a half pixel at a larger root font size.
+    line-height: 0.875rem;
+    line-height: round(down, 0.875rem, 1px);
     white-space: nowrap;
     user-select: none;
 
@@ -521,7 +524,6 @@
     font-family:
         'HMSans_EN', 'UD_ShinGo Regular', HMSans, 'Noto Sans SC',
         'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
-    letter-spacing: -.2px;
     font-weight: 500;
     min-width: 0;
     max-width: 100%;
@@ -542,7 +544,6 @@
         font-style: italic;
         font-size: 0.875em;
         font-weight: 500;
-        letter-spacing: -.2px;
         white-space: break-spaces;
         hyphens: auto;
         transform: translateY(-1px);
@@ -575,7 +576,7 @@
 
     to {
         opacity: 1;
-        transform: translateY(-0.04em);
+        transform: translateY(-0.5px);
     }
 }
 
@@ -897,7 +898,7 @@
     box-sizing: border-box;
     background: var(--comment-input-bg);
     border-radius: 0.875rem;
-    box-shadow: 0 0.5rem 1rem rgba($black-0, 0.18);
+    box-shadow: 0 0.5rem 1rem rgba($black-0, 0.2);
     transform-origin: bottom right;
     opacity: 0;
     transform: translateY(0.35rem) scale(0.96);
