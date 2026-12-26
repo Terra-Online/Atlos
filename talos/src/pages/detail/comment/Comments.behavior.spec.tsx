@@ -47,7 +47,11 @@ const type = async (text: string) => {
     selection?.addRange(range);
     fireEvent(document, new Event('selectionchange'));
     fireEvent.paste(editor, { clipboardData: { getData: () => text } });
-    await waitFor(() => expect(editor.textContent).toBe(text));
+    // Lexical can paint the paste before React enables submission for the new draft.
+    await waitFor(() => {
+        expect(editor.textContent).toBe(text);
+        expect(screen.getByRole<HTMLButtonElement>('button', { name: 'detail.comments.submit' }).disabled).toBe(false);
+    });
     return editor;
 };
 
