@@ -26,6 +26,46 @@ function fixture() {
   return { host, map, point, surface, canvas, clear, frame };
 }
 describe('Retained camera surface', () => {
+  it('repaints the trail of an expanding point without redrawing distant points', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const { map, point, surface, canvas, frame } = fixture();
+    new ViewportMarker([0, -85], { icon: point.options.icon }).addTo(map);
+    frame();
+    surface.beginClusterTransition();
+    surface.animateFrom(point, L.latLng(0, 25));
+    surface.endClusterTransition();
+    frame();
+    const draw = vi.fn(); canvas.getContext('2d')!.drawImage = draw;
+    clock.mockReturnValue(1150); frame();
+    expect(draw).toHaveBeenCalledOnce();
+    expect(surface.visualPosition(point)!.lng).toBeGreaterThan(0);
+    draw.mockClear();
+    clock.mockReturnValue(1400); frame();
+    expect(draw).toHaveBeenCalledOnce();
+    expect(surface.visualPosition(point)!.lng).toBeCloseTo(0);
+  });
+  it('reuses decoded sprites when a resize leaves the canvas density and geometry unchanged', () => {
+    const { clear, frame } = fixture();
+    frame(); clear.mockClear();
+    window.dispatchEvent(new Event('resize')); frame();
+    expect(clear).not.toHaveBeenCalled();
+  });
+  it('emits one exit per crossing through the padding on both axes, including the companion edge', () => {
+    const { map, frame, clear } = fixture();
+    const edge = new ViewportMarker(map.containerPointToLatLng([-50, 580]), {
+      icon: new SceneIcon({ image: '', subImage: '/satellite.png', tier: '', noFrame: false }, 'paired'),
+    }).addTo(map);
+    const hide = vi.fn(); edge.on('viewporthide', hide);
+    frame(); clear.mockClear();
+    map.panBy([17, 0], { animate: false });
+    map.panBy([1, 0], { animate: false });
+    expect(hide).toHaveBeenCalledOnce();
+    map.panBy([-18, 0], { animate: false });
+    map.panBy([0, -75], { animate: false });
+    expect(hide).toHaveBeenCalledTimes(2);
+    expect(clear).not.toHaveBeenCalled();
+  });
+
   it('settles a retained point after a cluster transition without another camera event', () => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const { point, surface, frame } = fixture();

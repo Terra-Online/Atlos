@@ -33,6 +33,16 @@ try {
                 const full = batch.readPixels(0, 0, output.width, output.height);
                 const blue = batch.readPixels(Math.round(64 * ratio), Math.round(44 * ratio), 1, 1);
                 results.push({ ratio, equal: partial.every((value, i) => value === full[i]), resizes, presentedPixels, blue: [...blue] });
+                // The crop cuts through an unchanged icon with a fractional
+                // anchor. Repainting it must preserve the full-frame UVs.
+                const repaint = clip => {
+                    batch.begin(output.width, output.height, ratio, 1, clip);
+                    batch.add(b, sprite, 65.31, 42.73, 0.85); batch.end();
+                    return batch.readPixels(0, 0, output.width, output.height);
+                };
+                const reference = repaint();
+                const cropped = repaint({ x: 71.4, y: 47.5, width: 31, height: 16 });
+                results.push({ fractional: ratio, equal: reference.every((value, i) => value === cropped[i]) });
             } finally { batch.dispose(); }
         }
         // A zoomed-out browser may allocate a smaller drawing buffer than the canvas requests.
@@ -208,6 +218,7 @@ try {
         if ('fallback' in result) { assert.equal(result.fallback, true); continue; }
         if ('removed' in result) { assert.equal(result.removed, true); continue; }
         assert.equal(result.equal, true, JSON.stringify(result));
+        if ('fractional' in result) continue;
         if (result.compact) assert.ok(result.after <= result.before / 2);
         else { assert.equal(result.resizes, 0); assert.deepEqual(result.blue, [0, 0, 255, 255]); }
     }

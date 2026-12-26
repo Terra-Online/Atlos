@@ -428,9 +428,20 @@ export class CanvasSpriteBatch {
   }
   private drawRect(x: number, y: number, width: number, height: number): void {
     const gl = this.gl;
-    gl.viewport(0, 0, width, height); gl.scissor(0, 0, width, height);
-    gl.uniform2f(this.viewport, width / this.ratio, height / this.ratio);
-    gl.uniform2f(this.origin, x / this.ratio, y / this.ratio);
+    // Keep the full projection and scissor at the actual destination. Clipping
+    // triangles at a translated framebuffer edge perturbs interpolated UVs.
+    // A clamped drawing buffer still needs the smaller per-chunk projection.
+    if (this.output && this.source.width === this.width && this.source.height === this.height) {
+      gl.viewport(0, 0, this.width, this.height);
+      gl.scissor(x, this.height - y - height, width, height);
+      gl.uniform2f(this.viewport, this.width / this.ratio, this.height / this.ratio);
+      gl.uniform2f(this.origin, 0, 0);
+    } else {
+      gl.viewport(0, 0, width, height);
+      gl.scissor(0, 0, width, height);
+      gl.uniform2f(this.viewport, width / this.ratio, height / this.ratio);
+      gl.uniform2f(this.origin, x / this.ratio, y / this.ratio);
+    }
     if (this.output) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
     if (this.count) { gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count); this.drawCalls++; }
   }
@@ -456,7 +467,8 @@ export class CanvasSpriteBatch {
         const width = Math.min(this.source.width, right - x), dx = x - offsetX;
         this.drawRect(x, y, width, height);
         ctx.save(); ctx.beginPath(); ctx.rect(dx, dy, width, height); ctx.clip();
-        ctx.drawImage(this.source, 0, this.source.height - height, width, height, dx, dy, width, height);
+        const native = this.source.width === this.width && this.source.height === this.height;
+        ctx.drawImage(this.source, native ? x : 0, native ? y : this.source.height - height, width, height, dx, dy, width, height);
         ctx.restore();
       }
     }
