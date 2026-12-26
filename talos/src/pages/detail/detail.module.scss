@@ -99,6 +99,17 @@
         transform: translate3d(0, 0, 0);
     }
 
+    // The grid supplies each intermediate height while a branch is moving.
+    &:has(.commentsTabPanel:not([hidden]) [data-thread-motion]) {
+        transition-duration: 0s, 0.3s;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        &:has(.commentsTabPanel:not([hidden])) {
+            transition: none;
+        }
+    }
+
     .detailHeader {
         display: flex;
         align-items: center;

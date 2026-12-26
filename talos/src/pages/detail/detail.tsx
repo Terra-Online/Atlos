@@ -368,7 +368,10 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
                 updateDetailHeight();
             });
         };
-        const resizeObserver = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(scheduleUpdate);
+        // The natural comment height already animates. Apply it before this frame
+        // paints so the anchored composer doesn't trail the moving replies.
+        const resizeObserver = typeof ResizeObserver === 'undefined' ? undefined
+            : new ResizeObserver(activeTab === 'comments' ? updateDetailHeight : scheduleUpdate);
         if (headerRef.current) resizeObserver?.observe(headerRef.current);
         if (tabsRef.current) resizeObserver?.observe(tabsRef.current);
         const activePanel = activeTab === 'comments' ? commentsPanelRef.current : generalPanelRef.current;

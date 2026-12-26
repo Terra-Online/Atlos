@@ -328,7 +328,7 @@ test('TEST-BROWSER-MAIN-COMMENTS-002 reopening a reply branch grows detail until
     };
     const replies = ['Under the bridge.', 'Take the north path.', 'Thank you!'].map((content, i) => ({
         ...root, content, id: 'reply-' + i, snapshotId: 'reply-' + i, parentId: root.id, depth: 1,
-        author: { nickname: 'SolarLaziers', publicUid: 'visitor', role: 'p' }, replies: [], replyCount: 0,
+        author: { nickname: 'SolarLaziers', publicUid: 'visitor', role: 'p', avatar: 22 }, replies: [], replyCount: 0,
     }));
     services.handle('GET', '/uploads/v1/comments', () => ({
         body: { items: [{ ...root, replies, replyCount: replies.length }] },
@@ -342,6 +342,22 @@ test('TEST-BROWSER-MAIN-COMMENTS-002 reopening a reply branch grows detail until
     const overflow = () => list.evaluate(el => el.scrollHeight - el.clientHeight);
     await expect(last).toBeVisible();
     await expect(detail.locator('[contenteditable="true"]')).toBeVisible();
+    await expect.poll(() => detail.evaluate(el => el.getAnimations().length)).toBe(0);
+    await detail.evaluate(panel => {
+        const composer = panel.querySelector('[data-comment-input]');
+        const gaps = [];
+        const positions = [];
+        const observer = new ResizeObserver(() => {
+            gaps.push(panel.getBoundingClientRect().bottom - composer.getBoundingClientRect().bottom);
+            const author = panel.querySelector('button[aria-expanded] bdi');
+            if (author) positions.push(author.getBoundingClientRect().left);
+        });
+        observer.observe(panel);
+        window.finishBranchMotion = () => {
+            observer.disconnect();
+            return { gaps, positions };
+        };
+    });
     await list.getByRole('button', { name: 'Collapse', exact: true }).click();
     await expect(last).toHaveCount(0);
     await expect.poll(() => detail.evaluate(el => el.getAnimations().length)).toBe(0);
@@ -350,6 +366,9 @@ test('TEST-BROWSER-MAIN-COMMENTS-002 reopening a reply branch grows detail until
     await expect(last).toBeVisible();
     await expect.poll(height).toBeGreaterThan(collapsed + 80);
     await expect.poll(overflow).toBeLessThanOrEqual(1);
+    const { gaps, positions } = await page.evaluate(() => window.finishBranchMotion());
+    expect(new Set(positions).size).toBeGreaterThan(2);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThanOrEqual(1);
     await page.setViewportSize({ width: 1280, height: 475 });
     await expect.poll(height).toBeLessThanOrEqual(381);
     await expect.poll(overflow).toBeGreaterThan(0);
