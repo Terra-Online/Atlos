@@ -93,21 +93,6 @@ const getElementMaxHeight = (element: HTMLElement): number => {
     return parsed > 0 ? parsed : Number.POSITIVE_INFINITY;
 };
 
-const getElementNaturalHeight = (element: HTMLElement): number => {
-    const style = window.getComputedStyle(element);
-    const paddingHeight = parseCssPixelValue(style.paddingTop) + parseCssPixelValue(style.paddingBottom);
-    const gap = parseCssPixelValue(style.rowGap || style.gap);
-    const children = Array.from(element.children).filter((child): child is HTMLElement => child instanceof HTMLElement);
-    const childrenHeight = children.reduce((sum, child) => {
-        const childStyle = window.getComputedStyle(child);
-        return sum
-            + child.getBoundingClientRect().height
-            + parseCssPixelValue(childStyle.marginTop)
-            + parseCssPixelValue(childStyle.marginBottom);
-    }, 0);
-    return paddingHeight + childrenHeight + gap * Math.max(0, children.length - 1);
-};
-
 type Highlight = { comment: UGCComment; rootUid?: string };
 
 const getTopRatedComment = (comments: UGCCommentNode[]): Highlight | null => {
@@ -308,7 +293,8 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
         const commentsList = activeTab === 'comments'
             ? activePanel.querySelector<HTMLElement>('[data-comment-list="true"]')
             : null;
-        const commentsPanel = commentsList?.parentElement instanceof HTMLElement ? commentsList.parentElement : null;
+        const commentsContent = commentsList?.querySelector<HTMLElement>('[data-comment-content]');
+        const commentsPanel = commentsList?.parentElement;
         const commentsPanelMinHeight = commentsPanel
             ? parseCssPixelValue(window.getComputedStyle(commentsPanel).minHeight)
             : 0;
@@ -318,9 +304,9 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
             ? commentsInput.getBoundingClientRect().height
                 + parseCssPixelValue(inputStyle.marginTop) + parseCssPixelValue(inputStyle.marginBottom)
             : 0;
-        const activePanelHeight = commentsList
+        const activePanelHeight = commentsList && commentsContent
             ? Math.max(
-                Math.max(getElementNaturalHeight(commentsList), parseCssPixelValue(window.getComputedStyle(commentsList).minHeight))
+                Math.max(commentsContent.getBoundingClientRect().height, parseCssPixelValue(view.getComputedStyle(commentsList).minHeight))
                     + inputHeight,
                 commentsPanelMinHeight,
             )
@@ -386,11 +372,14 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
         if (headerRef.current) resizeObserver?.observe(headerRef.current);
         if (tabsRef.current) resizeObserver?.observe(tabsRef.current);
         const activePanel = activeTab === 'comments' ? commentsPanelRef.current : generalPanelRef.current;
-        // The comments viewport uses our measured height. Observe its composer instead.
-        const naturalBox = activeTab === 'comments'
-            ? activePanel?.querySelector('[data-comment-input="true"]')
-            : activePanel;
-        if (naturalBox) resizeObserver?.observe(naturalBox);
+        // A reply can keep growing after the DOM insertion. The scroll viewport
+        // follows our own height, so observe the natural content and composer.
+        if (activeTab === 'comments') {
+            activePanel?.querySelectorAll('[data-comment-content], [data-comment-input]')
+                .forEach(element => resizeObserver?.observe(element));
+        } else if (activePanel) {
+            resizeObserver?.observe(activePanel);
+        }
 
         const mutationObserver = typeof MutationObserver === 'undefined' ? undefined : new MutationObserver(scheduleUpdate);
         if (activePanel) {
@@ -407,7 +396,7 @@ export const Detail = ({ inline = false, className, suspended = false, onPreview
             mutationObserver?.disconnect();
             view.removeEventListener('resize', scheduleUpdate);
         };
-    }, [activeTab, currentPointId, detailPresent, hasOpenedComments, updateDetailHeight, ownerDocument]);
+    }, [accountVersion, activeTab, currentPointId, detailPresent, hasOpenedComments, updateDetailHeight, ownerDocument]);
 
     useEffect(() => {
         contentRef.current?.scrollTo({ top: 0 });

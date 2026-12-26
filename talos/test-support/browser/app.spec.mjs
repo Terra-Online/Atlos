@@ -255,6 +255,16 @@ test('TEST-BROWSER-MAIN-SETTINGS-001 theme persists and the language modal commi
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ui-prefs')).state.theme)).toBe('dark');
 });
 
+async function openComments(page, markerId) {
+    await page.route((url) => url.port === '5176' && url.pathname.startsWith('/oem/'), (route) =>
+        route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '{}' }),
+    );
+    await page.goto('/?r=VL&p=' + markerId);
+    const detail = page.locator('[data-font-region="detail"][data-state="open"]');
+    await detail.locator('button[data-tab="comments"]').click();
+    return detail;
+}
+
 test('TEST-BROWSER-MAIN-COMMENTS-001 composer grows smoothly and the reply line fits the active font', async ({ page, services }) => {
     const markerId = '9800000003';
     services.user = { ...browserUser };
@@ -266,13 +276,8 @@ test('TEST-BROWSER-MAIN-COMMENTS-001 composer grows smoothly and the reply line 
         author: { nickname: '本地测试', publicUid: 'reply-author' },
         status: 'active', createdAt: '2026-10-27T00:00:00Z', score: 0, replyCount: 0, replies: [],
     }] } }));
-    await page.route((url) => url.port === '5176' && url.pathname.startsWith('/oem/'), (route) =>
-        route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, body: '{}' }),
-    );
     await page.addInitScript(() => localStorage.setItem('talos:locale', 'zh-CN'));
-    await page.goto('/?r=VL&p=' + markerId);
-    const detail = page.locator('[data-font-region="detail"][data-state="open"]');
-    await detail.locator('button[data-tab="comments"]').click();
+    const detail = await openComments(page, markerId);
     const bar = detail.locator('[data-comment-input="true"]');
     const editor = bar.locator('[contenteditable="true"]');
     await expect(editor).toBeVisible();
@@ -312,6 +317,42 @@ test('TEST-BROWSER-MAIN-COMMENTS-001 composer grows smoothly and the reply line 
     await editor.press('Backspace');
     await expect(bar).toHaveAttribute('data-replying', 'false');
     await expect.poll(() => quote.evaluate((element) => element.getBoundingClientRect().height)).toBe(0);
+});
+
+test('TEST-BROWSER-MAIN-COMMENTS-002 reopening a reply branch grows detail until its viewport limit', async ({ page, services }) => {
+    const markerId = '9800000003';
+    const root = {
+        type: 'comment', id: 'root', snapshotId: 'root', markerId,
+        author: { nickname: 'Lumen', publicUid: 'author' }, content: 'Where is the entrance?',
+        status: 'active', createdAt: '2026-10-27T00:00:00Z', score: 1, depth: 0, parentId: null,
+    };
+    const replies = ['Under the bridge.', 'Take the north path.', 'Thank you!'].map((content, i) => ({
+        ...root, content, id: 'reply-' + i, snapshotId: 'reply-' + i, parentId: root.id, depth: 1,
+        author: { nickname: 'SolarLaziers', publicUid: 'visitor', role: 'p' }, replies: [], replyCount: 0,
+    }));
+    services.handle('GET', '/uploads/v1/comments', () => ({
+        body: { items: [{ ...root, replies, replyCount: replies.length }] },
+    }));
+    services.handle('POST', '/uploads/v1/comments/translations', () => ({ body: { items: [] } }));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const detail = await openComments(page, markerId);
+    const list = detail.locator('[data-comment-list]');
+    const last = list.locator('[data-comment-id="reply-2"]');
+    const height = () => detail.evaluate(el => el.getBoundingClientRect().height);
+    const overflow = () => list.evaluate(el => el.scrollHeight - el.clientHeight);
+    await expect(last).toBeVisible();
+    await expect(detail.locator('[contenteditable="true"]')).toBeVisible();
+    await list.getByRole('button', { name: 'Collapse', exact: true }).click();
+    await expect(last).toHaveCount(0);
+    await expect.poll(() => detail.evaluate(el => el.getAnimations().length)).toBe(0);
+    const collapsed = await height();
+    await list.getByRole('button', { name: 'Expand', exact: true }).click();
+    await expect(last).toBeVisible();
+    await expect.poll(height).toBeGreaterThan(collapsed + 80);
+    await expect.poll(overflow).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 1280, height: 475 });
+    await expect.poll(height).toBeLessThanOrEqual(381);
+    await expect.poll(overflow).toBeGreaterThan(0);
 });
 
 test('TEST-BROWSER-INTEL-THEME-001 the headbar theme icon rotates in both directions', async ({ page }) => {

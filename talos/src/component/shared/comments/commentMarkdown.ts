@@ -1,5 +1,5 @@
 import { getCommentEmojiUrl } from '@/component/shared/comments/emojiData';
-import { readShortPointLink } from '@/services/routing/runtime';
+import { isPointLink } from '@/services/routing/runtime';
 
 export type CommentFormat = 'bold' | 'italic' | 'boldItalic' | 'underline' | 'strike' | 'code' | 'spoiler';
 
@@ -7,7 +7,7 @@ export type CommentInlineNode =
     | string
     | { type: 'emoji'; id: string; url: string }
     | { type: 'format'; format: CommentFormat; children: CommentInlineNode[] }
-    | { type: 'autolink'; href: string; host: string; text: string }
+    | { type: 'autolink'; href: string; host: string; text: string; point: boolean }
     | { type: 'link'; href: string; children: CommentInlineNode[] };
 
 export type CommentSourceNode =
@@ -101,8 +101,9 @@ const matchAutolink = (source: string, start: number) => {
     const href = hasScheme ? text : `https://${text}`;
     try {
         const url = new URL(href);
-        if (!hasScheme && !readShortPointLink(url)) return;
-        return { type: 'autolink', href, host: url.host, text } as const;
+        const point = isPointLink(url);
+        if (!hasScheme && !point) return;
+        return { type: 'autolink', href, host: url.host, text, point } as const;
     } catch {
         return;
     }

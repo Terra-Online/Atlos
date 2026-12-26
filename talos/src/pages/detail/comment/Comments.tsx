@@ -130,7 +130,7 @@ export const CommentExcerpt = memo(({
     const authorName = comment.author?.nickname;
     const note = transNote(comment, tUI);
     const fontRef = useFontRegion([
-        { faces: ['db'], text: '' },
+        { faces: ['b', 'db'], text: '' },
         { faces: ['r', 'h'], text: `${authorName || ''}${commentText(comment)}` },
         { faces: ['r'], text: note || '', localized: 'ui' },
     ], { scope: 'background' });
@@ -957,19 +957,21 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                 ref={commentListRef}
                 onScroll={updateBlur}
             >
-                {renderThread(commentsWithSubmissions)}
-                {loading && comments.length === 0 && (
-                    <div className={styles.commentStatus}>{tUI('common.loading')}</div>
-                )}
-                {error && (
-                    <div className={styles.commentStatus}>{error}</div>
-                )}
-                <div
-                    className={styles.commentDivider}
-                    data-has-comments={hasComments ? 'true' : 'false'}
-                    aria-hidden="true"
-                ></div>
-                <div className={styles.commentRule}>{footerText}</div>
+                <div className={styles.commentContent} data-comment-content="true">
+                    {renderThread(commentsWithSubmissions)}
+                    {loading && comments.length === 0 && (
+                        <div className={styles.commentStatus}>{tUI('common.loading')}</div>
+                    )}
+                    {error && (
+                        <div className={styles.commentStatus}>{error}</div>
+                    )}
+                    <div
+                        className={styles.commentDivider}
+                        data-has-comments={hasComments ? 'true' : 'false'}
+                        aria-hidden="true"
+                    ></div>
+                    <div className={styles.commentRule}>{footerText}</div>
+                </div>
             </div>
             <AdaptiveLinearBlur
                 targetRef={commentListRef}
@@ -1046,7 +1048,7 @@ const CommentsPanel = ({ point, pointName, active = true }: Props) => {
                     </AttachmentList>
                 )}
                 sideAction={(
-                    <div className={styles.commentActions}>
+                    <div className={styles.composerActions}>
                         {canChangeAttachment && (
                             <div className={styles.commentAttach}>
                                 <input
