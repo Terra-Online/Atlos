@@ -12,6 +12,8 @@
     --viewer-action: #{$grey-1};
     --viewer-action-active: #{$primary-accent-6};
     --viewer-action-divider: #{$grey-3};
+    --viewer-reveal-text: #{$white-1};
+    --viewer-reveal-shadow: 0 0 4px #{$black-0};
 }
 
 :root[data-theme='dark'] {
@@ -24,6 +26,8 @@
     --viewer-action: #{$white-2};
     --viewer-action-active: #{$primary-accent-4};
     --viewer-action-divider: #{$grey-3};
+    --viewer-reveal-text: #{$white-1};
+    --viewer-reveal-shadow: 0 0 4px #{$black-0};
 }
 
 .viewerOverlay {
@@ -152,6 +156,34 @@
 
 .viewerImage[data-loaded='true'] {
     opacity: 1;
+}
+
+.viewerImage[aria-hidden='true'] {
+    filter: blur(1.5rem) brightness(0.78);
+    transform: scale(1.15);
+    pointer-events: none;
+}
+
+.viewerReveal {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    padding-inline: 3.5rem;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    color: var(--viewer-reveal-text);
+    text-shadow: var(--viewer-reveal-shadow);
+    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo Medium', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-size: 1rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    mix-blend-mode: luminosity;
+
+    &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: -4px;
+    }
 }
 
 .carouselLayer {
@@ -457,5 +489,72 @@
         flex-direction: column;
         align-items: flex-end;
         transform: translateY(4px);
+    }
+}
+
+.viewerPanel[data-read-only] {
+    padding: 0.625rem;
+
+    .viewerContent {
+        min-height: 3rem;
+        max-height: none;
+        touch-action: pan-y pinch-zoom;
+    }
+
+    .viewerImage {
+        max-height: calc(90vh - 3.25rem);
+        max-height: calc(90dvh - 3.25rem);
+    }
+
+    .viewerMetaBar {
+        min-height: 0;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.75rem;
+        padding: 0.625rem 0.25rem 0;
+    }
+
+    .viewerMetaLabel, .viewerMetaDivider, .viewerAuthorName, .viewerAuthorId {
+        font-size: 0.875rem;
+        letter-spacing: normal;
+    }
+
+    .viewerAuthorName {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .viewerTime {
+        align-self: center;
+        transform: none;
+        font-size: 0.8125rem;
+    }
+
+    @media screen and (min-width: $smallmobile-bp) {
+        .viewerAuthorBlock {
+            display: flex;
+            gap: 1rem;
+        }
+
+        .viewerMetaRow {
+            display: flex;
+            align-items: baseline;
+            gap: 5px;
+
+            &:last-child {
+                flex: none;
+            }
+        }
+
+        .viewerTime {
+            flex-direction: row;
+        }
+    }
+
+    @media screen and (max-width: $smallmobile-bp) {
+        .viewerImage {
+            max-height: calc(90vh - 4.5rem);
+            max-height: calc(90dvh - 4.5rem);
+        }
     }
 }

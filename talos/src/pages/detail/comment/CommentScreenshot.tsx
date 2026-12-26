@@ -50,8 +50,8 @@ export const CommentScreenshots = ({ comment, setComments }: {
     });
     const canScroll = left || right;
     const showDial = () => {
-        if (!dial.current || !canScroll) return;
-        if (!scrolling && !viewport.current?.scrollLeft) return;
+        // The first scroll can precede the frame that measures newly loaded images.
+        if (!dial.current || (!scrolling && !viewport.current?.scrollLeft)) return;
         setScrolling(true);
         window.clearTimeout(hideTimer.current);
         hideTimer.current = window.setTimeout(() => setScrolling(false), 1000);
@@ -59,7 +59,7 @@ export const CommentScreenshots = ({ comment, setComments }: {
 
     const recoveryStarted = useRef(false);
     const [revealed, setRevealed] = useState<string[]>([]);
-    const [selected, setSelected] = useState<string>();
+    const [selectedId, setSelectedId] = useState<string>();
     const { id, markerId, snapshotId, attachments } = comment;
     if (!attachments?.length || !snapshotId) return null;
 
@@ -85,6 +85,15 @@ export const CommentScreenshots = ({ comment, setComments }: {
     };
     const alt = tUI('detail.comments.screenshot');
     const reveal = tUI('detail.comments.revealScreenshot');
+    const images = attachments.map(({ id: attachmentId, spoiler }) => ({
+        id: attachmentId,
+        url: getUGCCommentAttachmentUrl(id, snapshotId, attachmentId),
+        spoiler,
+        hidden: spoiler && !revealed.includes(attachmentId),
+    }));
+    const selected = images.find(image => image.id === selectedId);
+    const revealImage = (attachmentId: string) => setRevealed(current => [...current, attachmentId]);
+    const handleImageError = () => void recover();
     return (
         <div
             className={styles.screenshots}
@@ -116,28 +125,21 @@ export const CommentScreenshots = ({ comment, setComments }: {
             )}
             <div ref={viewport} className={styles.galleryViewport} onScroll={showDial}>
                 <div ref={track} className={styles.galleryTrack}>
-                    {attachments.map(({ id: attachmentId, spoiler }, index) => {
-                        const hidden = spoiler && !revealed.includes(attachmentId);
-                        const url = getUGCCommentAttachmentUrl(id, snapshotId, attachmentId);
-                        return (
-                            <button
-                                type="button"
-                                key={attachmentId}
-                                className={styles.screenshot}
-                                aria-label={hidden ? reveal : alt}
-                                aria-description={`${index + 1} / ${attachments.length}`}
-                                aria-expanded={spoiler ? !hidden : undefined}
-                                onClick={() => {
-                                    if (hidden) setRevealed(current => [...current, attachmentId]);
-                                    else setSelected(url);
-                                }}
-                            >
-                                <img src={url} alt={hidden ? '' : alt} aria-hidden={hidden} draggable={false}
-                                    loading="lazy" onError={() => void recover()} />
-                                {hidden && <span>{reveal}</span>}
-                            </button>
-                        );
-                    })}
+                    {images.map(({ id: attachmentId, url, spoiler, hidden }, index) => (
+                        <button
+                            type="button"
+                            key={attachmentId}
+                            className={styles.screenshot}
+                            aria-label={hidden ? reveal : alt}
+                            aria-description={`${index + 1} / ${images.length}`}
+                            aria-expanded={spoiler ? !hidden : undefined}
+                            onClick={() => hidden ? revealImage(attachmentId) : setSelectedId(attachmentId)}
+                        >
+                            <img src={url} alt={hidden ? '' : alt} aria-hidden={hidden} draggable={false}
+                                loading="lazy" onError={handleImageError} />
+                            {hidden && <span>{reveal}</span>}
+                        </button>
+                    ))}
                 </div>
             </div>
             {(['left', 'right'] as const).map(side => (side === 'left' ? left : right) && (
@@ -153,13 +155,18 @@ export const CommentScreenshots = ({ comment, setComments }: {
             {selected && (
                 <Viewer
                     open
-                    ownerActionsOnly
-                    imageUrl={selected}
+                    readOnly
+                    imageUrl={selected.url}
+                    images={images}
+                    selectedImageId={selected.id}
+                    onSelectedImageIdChange={setSelectedId}
+                    cover={selected.hidden ? { label: reveal, onReveal: () => revealImage(selected.id) } : undefined}
+                    onImageError={handleImageError}
                     alt={alt}
                     authorNickname={comment.author?.nickname}
                     authorPublicUid={comment.author?.publicUid}
                     createdAt={comment.createdAt}
-                    onClose={() => setSelected(undefined)}
+                    onClose={() => setSelectedId(undefined)}
                 />
             )}
         </div>
