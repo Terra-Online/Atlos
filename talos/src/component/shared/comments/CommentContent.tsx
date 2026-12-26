@@ -7,8 +7,9 @@ import { parseCommentContent, type CommentInlineNode } from '@/component/shared/
 import { hasPointNavigation, navigateToMarkerId } from '@/services/map/navigation';
 import { readShortPointLink } from '@/services/routing/runtime';
 
-const LinkLabel = ({ host }: { host: string }) => {
+const LinkLabel = ({ host, point }: { host: string; point: boolean }) => {
     const tUI = useTranslateUI();
+    if (point) return tUI('detail.comments.goToPoint');
     return (tUI('detail.comments.goToHost') || 'Go to {host}').replace('{host}', host);
 };
 
@@ -84,7 +85,7 @@ const renderNodes = (nodes: CommentInlineNode[]) => nodes.map((node, index) => {
         );
     }
     if (node.type === 'link' || node.type === 'autolink') {
-        const label = node.type === 'link' ? renderNodes(node.children) : <LinkLabel host={node.host} />;
+        const label = node.type === 'link' ? renderNodes(node.children) : <LinkLabel host={node.host} point={node.point} />;
         return (
             <PopoverTooltip
                 key={`link-${index}`}

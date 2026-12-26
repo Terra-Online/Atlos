@@ -357,7 +357,7 @@ it('collapses a single subtree and expands its ancestors for a linked reply', as
     expect(nested.getByText('Lin')).toBeTruthy();
     expect(nested.getByText('detail.comments.op')).toBeTruthy();
     expect(nested.getByText('detail.comments.admin')).toBeTruthy();
-    expect(nested.getByText('· 1 reply')).toBeTruthy();
+    expect(nested.getByText('1 reply')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'common.collapse' }));
     expect(screen.queryByText('Sibling')).toBeNull();
     const folded = screen.getByRole('button', { name: 'common.expand' });
@@ -365,7 +365,7 @@ it('collapses a single subtree and expands its ancestors for a linked reply', as
     expect(within(folded).getByText('Kai')).toBeTruthy();
     expect(within(folded).getByText('detail.comments.pioneer')).toBeTruthy();
     expect(within(folded).queryByText('detail.comments.op')).toBeNull();
-    expect(within(folded).getByText('and others · 3 replies')).toBeTruthy();
+    expect(within(folded).getByText('and others 3 replies')).toBeTruthy();
     act(() => useMarkerStore.getState().openMarkerComment(marker.id, leaf.id));
     await waitFor(() => expect(screen.getByText('Nested reply').closest('[data-comment-id]')?.getAttribute('data-highlighted')).toBe('true'));
 });

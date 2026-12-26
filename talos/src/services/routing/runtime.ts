@@ -1,7 +1,7 @@
 import type { MarkerContentTarget } from '@/services/map/navigation';
-import { getRootPointToken } from './path';
+import { getRootPointToken, readRegionPageCode } from './path';
 import { decodePointIdToken } from './pointToken';
-import { PARAM_COMMENT, PARAM_IMAGE, PARAM_POINT_TOKEN } from './protocol';
+import { PARAM_COMMENT, PARAM_IMAGE, PARAM_POINT, PARAM_POINT_TOKEN } from './protocol';
 
 const POINT_SHARE_SHORT_ORIGIN = 'https://oem.re';
 const POINT_SHARE_CN_HOSTNAME = 'opendfieldmap.cn';
@@ -37,9 +37,13 @@ export const getPointShareContent = (
     return undefined;
 };
 
+const isShareOrigin = (url: URL) => (
+    (url.protocol === 'http:' || url.protocol === 'https:') && !url.port &&
+    !url.username && !url.password && POINT_SHARE_HOSTS.has(url.hostname)
+);
+
 export const readShortPointLink = (url: URL) => {
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.port ||
-        url.username || url.password || !POINT_SHARE_HOSTS.has(url.hostname)) return null;
+    if (!isShareOrigin(url)) return null;
     const token = getRootPointToken(url.pathname);
     if (!token) return null;
 
@@ -50,6 +54,15 @@ export const readShortPointLink = (url: URL) => {
         url.searchParams.get(PARAM_COMMENT)?.trim() || null,
     );
     return { pointId, content };
+};
+
+// Query links can also carry map settings. Label them as points, but leave
+// their navigation to the full map entry handler.
+export const isPointLink = (url: URL): boolean => {
+    if (readShortPointLink(url)) return true;
+    if (!isShareOrigin(url) || (url.pathname !== '/' && !readRegionPageCode(url.pathname))) return false;
+    const token = url.searchParams.get(PARAM_POINT_TOKEN) ?? url.searchParams.get('pt');
+    return Boolean(token && decodePointIdToken(token.trim())) || /^\d+$/.test(url.searchParams.get(PARAM_POINT) ?? '');
 };
 
 export const getCurrentLocale = (): string | null => {

@@ -60,16 +60,19 @@
     box-sizing: border-box;
     overflow-x: hidden;
     overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: var(--comment-panel-inset);
     overscroll-behavior-y: auto;
     -webkit-overflow-scrolling: touch;
 
     &::-webkit-scrollbar {
         width: 0;
     }
+}
+
+.commentContent {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: var(--comment-panel-inset);
 }
 
 @mixin branch {
@@ -156,7 +159,7 @@
     }
 }
 
-.commentList > .thread + .thread {
+.commentContent > .thread + .thread {
     margin-top: 0.75rem;
 }
 
@@ -436,7 +439,7 @@
         text-overflow: ellipsis;
         font-weight: 400;
         font-size: 0.875rem;
-        content: '\00b7''\2008' attr(data-status);
+        content: attr(data-status);
         color: var(--comment-muted);
     }
 
@@ -463,8 +466,7 @@
 
 .commentAuthor {
     min-width: 0;
-    // Balance Fedra's high cap line against the avatar and the badge lettering.
-    padding-block-start: 0.3em;
+    padding-block-start: 0.2em;
     overflow: hidden;
     text-overflow: ellipsis;
     font-family: 'Fedra Sans Pro', sans-serif;
@@ -472,6 +474,15 @@
     letter-spacing: -.5px;
     white-space: nowrap;
     font-weight: 500;
+}
+
+@supports (text-box: trim-both cap alphabetic) {
+    .commentAuthor, .commentMeta::after {
+        // Center the type on its cap height. Leave space for accents and descenders
+        // inside the clipping box used for long names and timestamps.
+        text-box: trim-both cap alphabetic;
+        padding-block: 0.3em;
+    }
 }
 
 .badge {
@@ -484,11 +495,13 @@
     border-radius: 0.25rem;
     corner-shape: superellipse(1.5);
     color: var(--badge-light);
-    font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo DemiBold', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
+    font-family: 'Fedra Sans Pro', 'UD_ShinGo Bold', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-size: 0.6875rem;
-    font-weight: 650;
+    font-weight: 700;
+    font-synthesis: none;
     line-height: 1;
     white-space: nowrap;
+    user-select: none;
 
     &[data-badge='p'] {
         background: var(--badge-pioneer);
@@ -659,7 +672,7 @@
     display: inline-flex;
 }
 
-.commentActions {
+.composerActions {
     display: flex;
     grid-area: action;
     align-items: center;

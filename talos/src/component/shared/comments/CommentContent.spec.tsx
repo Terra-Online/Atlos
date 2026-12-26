@@ -5,7 +5,11 @@ import { encodePointIdToken } from '@/services/routing/pointToken';
 import { installPopover } from '../../../../test-support/browser';
 import { CommentContent } from './CommentContent';
 
-vi.mock('@/locale', () => ({ useTranslateUI: () => () => 'Go to {host}' }));
+vi.mock('@/locale', async () => {
+    const { default: labels } = await import('@/locale/data/ui/en-US.json');
+    const { goToHost, goToPoint } = labels.detail.comments;
+    return { useTranslateUI: () => (key: string) => key === 'detail.comments.goToPoint' ? goToPoint : goToHost };
+});
 
 let popover: ReturnType<typeof installPopover> | undefined;
 let unregister: (() => void) | undefined;
@@ -65,7 +69,7 @@ it.each(['oem.re', 'opendfieldmap.org', 'opendfieldmap.cn'])(
         const text = `${host}/${pointToken}?commentId=reply%2F1`;
         const href = `https://${text}`;
         render(<CommentContent content={host === 'oem.re' ? text : href} />);
-        const link = screen.getByRole('link', { name: `Go to ${host}` });
+        const link = screen.getByRole('link', { name: 'Go to point' });
         expect(link.getAttribute('href')).toBe(href);
         expect(link.getAttribute('aria-description')).toBe(host === 'oem.re' ? text : href);
         expect(fireEvent.click(link)).toBe(false);
@@ -78,7 +82,7 @@ it.each(['oem.re', 'opendfieldmap.org', 'opendfieldmap.cn'])(
 it('leaves modified clicks, external links, and clicks outside the map to the browser', () => {
     const href = `https://oem.re/${pointToken}`;
     render(<CommentContent content={`${href} https://oem.re.example/${pointToken}`} />);
-    const internal = screen.getByRole('link', { name: 'Go to oem.re' });
+    const internal = screen.getByRole('link', { name: 'Go to point' });
     expect(fireEvent.click(internal)).toBe(true);
 
     const navigate = vi.fn();
@@ -86,4 +90,17 @@ it('leaves modified clicks, external links, and clicks outside the map to the br
     expect(fireEvent.click(internal, { ctrlKey: true })).toBe(true);
     expect(fireEvent.click(screen.getByRole('link', { name: 'Go to oem.re.example' }))).toBe(true);
     expect(navigate).not.toHaveBeenCalled();
+});
+
+it('keeps the real point URL in the popover and respects explicit labels and non-point paths', () => {
+    popover = installPopover();
+    const href = 'https://oem.re/0dL4XkZ';
+    const query = 'https://opendfieldmap.cn/?r=VL&p=9800000003';
+    render(<CommentContent content={`(${href}) ${query} [Start](${href}) https://opendfieldmap.org/intel/`} />);
+    const points = screen.getAllByRole('link', { name: 'Go to point' });
+    expect(points.map(point => point.getAttribute('href'))).toEqual([href, query]);
+    expect(screen.getByRole('link', { name: 'Start' }).getAttribute('href')).toBe(href);
+    expect(screen.getByRole('link', { name: 'Go to opendfieldmap.org' })).toBeTruthy();
+    fireEvent.pointerOver(points[0]);
+    expect(screen.getByRole('tooltip').textContent).toBe(href);
 });
