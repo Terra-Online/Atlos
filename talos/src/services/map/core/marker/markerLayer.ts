@@ -8,7 +8,7 @@ import {
     syncMarkerCollectedStacking,
     syncMarkerTierAttribute,
 } from '@/services/map/core/marker/markerRenderer';
-import { getMarkerState, setMarkerState } from '@/services/map/core/canvas/markerModel';
+import { getMarkerState, setMarkerSelected, setMarkerState } from '@/services/map/core/canvas/markerModel';
 import { ClusterLayer } from '@/services/map/core/marker/clusterLayer';
 import { deduplicateMarkersByPositionAndType } from '@/data/marker/deduplication.js';
 import { useUiPrefsStore } from '@/store/uiPrefs';
@@ -532,7 +532,7 @@ export class MarkerLayer {
     updateSelectedMarkers(changedSelectedPoints: {id: string, selected: boolean}[]) {
         changedSelectedPoints.forEach(({id, selected}) => {
             const layer = this.markerDict[id];
-            if (layer instanceof L.Marker) setMarkerState(layer, { selected });
+            if (layer instanceof L.Marker) setMarkerSelected(layer, selected);
         });
     }
 

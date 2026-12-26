@@ -76,8 +76,11 @@ on them. Renderer stats do not poll `getError()`.
 
 Map lasso input coalesces pointer movement, overlay layout, membership queries and
 scene updates in the owner window's animation frame. Versioned coordinate columns
-preserve dictionary order. Visibility is refreshed on filter, hidden-completion
-and subregion changes. Only rectangle crossings change preview state. Pointer-up
-uses its exact final bounds and appends the result without a variadic call, even
-for selections larger than the JavaScript engine's argument limit.
+preserve dictionary order. A grid skips unchanged interior and exterior cells.
+Visibility is refreshed on filter, hidden-completion and subregion changes.
+Only rectangle crossings change preview state. Pointer-up uses its exact final
+bounds and appends the result without a variadic call, even for selections
+larger than the JavaScript engine's argument limit. The same map can reuse that
+preview only when the previous, current and temporary selection snapshots
+match. Manual and temporary selections keep their independent ownership.
 Cancellation, unload and window migration release pending previews.

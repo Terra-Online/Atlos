@@ -4,10 +4,6 @@ import { getActivePoints } from '@/store/userRecord';
 import { commitPointProgress } from '@/store/history';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 
-// Manual selections and lasso selections share a store, but only the latter are batch collected.
-export const lassoSelection = new Set<string>();
-export const isLassoSelected = (id: string) => lassoSelection.has(id);
-
 // Store arrays are immutable snapshots. Cache membership once per snapshot,
 // avoiding an O(markers × selected/collected) scan when layers are attached.
 const membership = new WeakMap<readonly string[], ReadonlySet<string>>();
@@ -17,6 +13,43 @@ export const hasId = (ids: readonly string[], id: string): boolean => {
     if (!index) { index = new Set(ids); membership.set(ids, index); }
     return index.has(id);
 };
+
+// The lasso emits unique IDs in dictionary order. Keep the immutable snapshot
+// itself for batch collection; build its membership index only on demand.
+let lassoSelection: readonly string[] = [];
+let published: readonly string[] | undefined;
+export const isLassoSelected = (id: string) => hasId(lassoSelection, id);
+
+// Removing a selection elsewhere (context menu, undo, etc.) must also end
+// lasso ownership. A later manual click should never collect a whole batch.
+export const watchLassoSelection = () => useMarkerStore.subscribe(({ selectedPoints }, previous) => {
+    if (!lassoSelection.length || selectedPoints === previous.selectedPoints || selectedPoints === published) return;
+    lassoSelection = selectedPoints.length ? lassoSelection.filter(id => hasId(selectedPoints, id)) : [];
+});
+
+function publish(selectedPoints: string[]) {
+    published = selectedPoints;
+    try { useMarkerStore.setState({ selectedPoints }); }
+    finally { published = undefined; }
+    return selectedPoints;
+}
+
+/** Additions are disjoint from the current selection. Removals may include
+ * points that are checked or untouched. Manual selections retain their order. */
+export function commitLasso(ids: string[], deselect: boolean): string[] | undefined {
+    if (!ids.length) return;
+    const current = useMarkerStore.getState().selectedPoints;
+    if (!deselect) {
+        lassoSelection = current.length ? lassoSelection.concat(ids) : ids;
+        return publish(current.length ? current.concat(ids) : ids);
+    }
+    if (!current.length) return;
+    const all = current.length === ids.length && current.every((id, i) => id === ids[i]);
+    const remaining = all ? [] : current.filter(id => !hasId(ids, id));
+    if (remaining.length === current.length) return;
+    lassoSelection = remaining.length ? lassoSelection.filter(id => !hasId(ids, id)) : [];
+    return publish(remaining);
+}
 
 const ensureMarkerTypeFilterSelected = (typeKey: string): void => {
     const markerStore = useMarkerStore.getState();
@@ -71,7 +104,7 @@ export function activateMarker(markerData: IMarkerData, beforeCheck?: (marker: I
  */
 export function batchCheckSelectedPoints(selectedIds: string[]) {
     // Only batch-check markers that were selected via lasso, not manual clicks
-    const lassoIds = selectedIds.filter((id) => lassoSelection.has(id));
+    const lassoIds = selectedIds === lassoSelection ? selectedIds : selectedIds.filter(isLassoSelected);
     if (lassoIds.length === 0) return false;
 
     const markerStore = useMarkerStore.getState();
@@ -91,7 +124,7 @@ export function batchCheckSelectedPoints(selectedIds: string[]) {
     markerStore.setSelectedBatch(unchecked, false);
 
     // Clear lasso tracking — they are now checked, batch-select lifecycle ends
-    lassoIds.forEach((id) => lassoSelection.delete(id));
+    lassoSelection = lassoIds === lassoSelection ? [] : lassoSelection.filter(id => !hasId(lassoIds, id));
 
     return true;
 }

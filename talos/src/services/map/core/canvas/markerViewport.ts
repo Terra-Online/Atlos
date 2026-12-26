@@ -1,21 +1,19 @@
 import L from 'leaflet';
 import { canvasSurface, existingCanvasSurface } from '@/services/map/core/canvas/canvasMarkerSurface';
-import { setMarkerState } from '@/services/map/core/canvas/markerModel';
+import { setMarkerState, visualChanged } from '@/services/map/core/canvas/markerModel';
 
 /** Leaflet owns logical membership and overlays; the scene owns each point's pixels and input. */
 export class ViewportMarker extends L.Marker {
   override getEvents(): { [name: string]: L.LeafletEventHandlerFn } { return {}; }
   override onAdd(map: L.Map): this {
-    this.on('visualchange', this.visualChanged, this);
     // Re-admission replaces the old icon lifecycle: an earlier filter fade must
     // not survive while a cluster represents this logical member off-map.
     setMarkerState(this, { opacity: this.options.opacity ?? 1, disappearing: false });
     try { canvasSurface(map).place(this); }
-    catch (error) { this.off('visualchange', this.visualChanged, this); existingCanvasSurface(map)?.remove(this); throw error; }
+    catch (error) { existingCanvasSurface(map)?.remove(this); throw error; }
     return this;
   }
   override onRemove(map: L.Map): this {
-    this.off('visualchange', this.visualChanged, this);
     existingCanvasSurface(map)?.remove(this);
     return this;
   }
@@ -33,8 +31,8 @@ export class ViewportMarker extends L.Marker {
     const map = (this as unknown as { _map?: L.Map })._map;
     if (map) canvasSurface(map).place(this, point);
   }
-  private visualChanged = (): void => {
+  [visualChanged](): void {
     const map = (this as unknown as { _map?: L.Map })._map;
     if (map) existingCanvasSurface(map)?.change(this);
-  };
+  }
 }

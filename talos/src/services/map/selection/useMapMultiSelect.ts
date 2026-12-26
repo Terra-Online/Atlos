@@ -22,11 +22,19 @@ import { getActivePoints } from '@/store/userRecord';
 import { useUiPrefsStore } from '@/store/uiPrefs';
 import lassoStyles from '@/services/map/selection/lasso.module.scss';
 import { existingCanvasSurface } from '@/services/map/core/canvas/canvasMarkerSurface';
-import { setMarkerState } from '@/services/map/core/canvas/markerModel';
+import { getMarkerState, setMarkerSelected, setMarkerState } from '@/services/map/core/canvas/markerModel';
 
-import { hasId, lassoSelection } from './activateMarker';
+import { commitLasso, hasId, watchLassoSelection } from './activateMarker';
 
 export { isLassoSelected, batchCheckSelectedPoints } from './activateMarker';
+
+// Only this map has applied the transition. Consecutive store writes, another
+// canvas, or a changed temporary selection still need normal reconciliation.
+const applied = new WeakMap<L.Map, { from: string[]; to: string[]; temporary: string[] }>();
+export function hasLassoPreview(map: L.Map, from: string[], to: string[], temporary: string[]): boolean {
+    const record = applied.get(map);
+    return record?.from === from && record.to === to && record.temporary === temporary;
+}
 
 // ─── Lasso context for marker-side handler ───────────────────
 
@@ -39,6 +47,14 @@ export interface LassoContext {
 }
 
 type Preview = (id: string, inside: boolean) => void;
+interface Cell {
+    rows: number[];
+    south: number;
+    north: number;
+    west: number;
+    east: number;
+    covered?: boolean;
+}
 
 // Keep dictionary order without sorting large results on pointer-up. During a
 // drag only the bounds change, so the hot loop reads contiguous numbers, not
@@ -49,6 +65,7 @@ class LassoIndex {
     private lng: Float64Array;
     private eligible: Uint8Array;
     private inside: Uint8Array;
+    private cells: Cell[] = [];
     private regions = new Map<string, boolean>();
     private filters?: string[];
     private hidden?: string[];
@@ -59,11 +76,36 @@ class LassoIndex {
         this.lng = new Float64Array(ids.length);
         this.eligible = new Uint8Array(ids.length);
         this.inside = new Uint8Array(ids.length);
+        let south = Infinity, west = Infinity, north = -Infinity, east = -Infinity;
         for (let i = 0; i < ids.length; i++) {
             const { pos, subregId } = ctx.markerDataDict[ids[i]];
             this.lat[i] = pos[0];
             this.lng[i] = pos[1];
             this.regions.set(subregId, false);
+            if (Number.isFinite(pos[0]) && Number.isFinite(pos[1])) {
+                south = Math.min(south, pos[0]); north = Math.max(north, pos[0]);
+                west = Math.min(west, pos[1]); east = Math.max(east, pos[1]);
+            }
+        }
+        // A compact grid avoids both a data-dependent sort and scanning the
+        // entire interior on every mouse move. Keep the exact cell extents
+        // so inclusive edge tests have no quantization or rounding errors.
+        const side = Math.ceil(Math.sqrt(ids.length / 64));
+        const grid: Cell[] = [];
+        for (let i = 0; i < ids.length; i++) {
+            const y = this.lat[i], x = this.lng[i];
+            if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+            const col = Math.floor((x - west) / (east - west || 1) * side);
+            const row = Math.floor((y - south) / (north - south || 1) * side);
+            const key = row * (side + 1) + col;
+            let cell = grid[key];
+            if (!cell) {
+                cell = grid[key] = { rows: [], south: y, north: y, west: x, east: x, covered: false };
+                this.cells.push(cell);
+            }
+            cell.rows.push(i);
+            cell.south = Math.min(cell.south, y); cell.north = Math.max(cell.north, y);
+            cell.west = Math.min(cell.west, x); cell.east = Math.max(cell.east, x);
         }
         this.refresh();
     }
@@ -82,6 +124,7 @@ class LassoIndex {
             }
         }
         if (!changed) return;
+        if (this.filters) for (const cell of this.cells) cell.covered = undefined;
         this.filters = filters.slice();
         this.hidden = hidden;
         const active = new Set(filters);
@@ -96,14 +139,21 @@ class LassoIndex {
         this.refresh();
         const south = bounds.getSouth(), north = bounds.getNorth(), west = bounds.getWest(), east = bounds.getEast();
         const { lat, lng, ids, inside, eligible } = this;
-        for (let i = 0; i < lat.length; i++) {
-            const hit = eligible[i] && lat[i] >= south && lat[i] <= north && lng[i] >= west && lng[i] <= east;
-            if (preview && inside[i] !== +hit) {
+        for (const cell of this.cells) {
+            const outside = cell.south > north || cell.north < south || cell.west > east || cell.east < west;
+            const covered = outside ? false
+                : cell.south >= south && cell.north <= north && cell.west >= west && cell.east <= east ? true : undefined;
+            if (covered !== undefined && covered === cell.covered) continue;
+            cell.covered = covered;
+            for (const i of cell.rows) {
+                const hit = !outside && !!eligible[i] && (covered ||
+                    (lat[i] >= south && lat[i] <= north && lng[i] >= west && lng[i] <= east));
+                if (inside[i] === +hit) continue;
                 inside[i] = +hit;
-                preview(ids[i], !!hit);
+                preview?.(ids[i], hit);
             }
-            if (collected && hit) collected.push(ids[i]);
         }
+        if (collected) for (let i = 0; i < inside.length; i++) if (inside[i]) collected.push(ids[i]);
     }
 
     clear(restore?: (id: string) => void) {
@@ -111,6 +161,7 @@ class LassoIndex {
             for (let i = 0; i < this.ids.length; i++) if (this.inside[i]) restore(this.ids[i]);
         }
         this.inside.fill(0);
+        for (const cell of this.cells) cell.covered = false;
     }
 }
 
@@ -121,48 +172,65 @@ class LassoIndex {
  * a lasso rectangle and update their scene state in real time.
  */
 export function registerLassoHandler(map: L.Map, ctx: LassoContext) {
+    const stopWatching = watchLassoSelection();
     let index: LassoIndex | undefined;
-    let preview: Preview | undefined;
+    let preview: { update: Preview; selected: string[]; temporary: string[]; checked: string[]; deselect: boolean } | undefined;
 
     const getIndex = () => {
         const version = ctx.getMarkerVersion?.();
         if (!index || version === undefined || index.version !== version) {
-            if (preview) index?.clear(id => preview?.(id, false));
+            if (preview) index?.clear(id => preview?.update(id, false));
             index = new LassoIndex(ctx, version);
         }
         return index;
     };
-    const start = (deselect: boolean): Preview => {
-        const selected = useMarkerStore.getState().selectedPoints, checked = getActivePoints();
-        return (id, inside) => {
+    const getPreview = (deselect: boolean): Preview => {
+        const { selectedPoints: selected, temporarySelectedPoints: temporary } = useMarkerStore.getState();
+        const checked = getActivePoints();
+        if (preview) {
+            if (preview.deselect === deselect && preview.selected === selected && preview.temporary === temporary
+                && (preview.checked === checked || (!preview.checked.length && !checked.length))) return preview.update;
+            // A store update during the drag invalidates even fully covered cells.
+            onLassoClear();
+        }
+        const update: Preview = (id, inside) => {
             const marker = ctx.markerDict[id];
             if (!(marker instanceof L.Marker)) return;
             if (deselect) {
+                const state = getMarkerState(marker);
+                if (inside && !state.checked && !state.appearing && !state.disappearing) {
+                    setMarkerSelected(marker, hasId(temporary, id));
+                    return;
+                }
                 setMarkerState(marker, inside
-                    ? { selected: false, checked: false, appearing: false, disappearing: false }
-                    : { selected: hasId(selected, id), checked: hasId(checked, id) });
+                    ? { selected: hasId(temporary, id), checked: false, appearing: false, disappearing: false }
+                    : { selected: hasId(selected, id) || hasId(temporary, id), checked: hasId(checked, id) });
             } else if (!hasId(selected, id) && !hasId(checked, id)) {
-                setMarkerState(marker, { selected: inside });
+                setMarkerSelected(marker, inside || hasId(temporary, id));
             }
         };
+        preview = { update, selected, temporary, checked, deselect };
+        return update;
     };
     const onLassoHighlight = (evt: unknown) => {
         const { bounds, deselect } = evt as { bounds: L.LatLngBounds; deselect: boolean };
-        preview ??= start(deselect);
-        getIndex().update(bounds, preview);
+        const update = getPreview(deselect);
+        getIndex().update(bounds, update);
     };
 
     // ── talos:lassoSelect — final selection on pointer-up ──
     const onLassoSelect = (evt: unknown) => {
-        const { bounds, collected } = evt as {
+        const { bounds, collected, deselect, apply } = evt as {
             bounds: L.LatLngBounds;
             collected: string[];
             deselect: boolean;
+            apply?: boolean;
         };
         // Pointer-up may arrive before the queued preview, or at a different
         // coordinate. Restore points outside its exact final bounds first.
+        const update = preview || apply ? getPreview(deselect) : undefined;
         const current = getIndex();
-        current.update(bounds, preview, collected);
+        current.update(bounds, update, collected);
         current.clear();
         preview = undefined;
     };
@@ -170,10 +238,13 @@ export function registerLassoHandler(map: L.Map, ctx: LassoContext) {
     // ── talos:lassoClear — cancel / abort ──
     const onLassoClear = () => {
         // Revert all highlighted markers to their store-truth state
-        const selected = useMarkerStore.getState().selectedPoints, checked = getActivePoints();
+        const { selectedPoints: selected, temporarySelectedPoints: temporary } = useMarkerStore.getState();
+        const checked = getActivePoints();
         index?.clear(id => {
             const marker = ctx.markerDict[id];
-            if (marker instanceof L.Marker) setMarkerState(marker, { selected: hasId(selected, id), checked: hasId(checked, id) });
+            if (marker instanceof L.Marker) setMarkerState(marker, {
+                selected: hasId(selected, id) || hasId(temporary, id), checked: hasId(checked, id),
+            });
         });
         preview = undefined;
     };
@@ -196,6 +267,8 @@ export function registerLassoHandler(map: L.Map, ctx: LassoContext) {
 
     /** Call this to remove all listeners (e.g. when MarkerLayer is destroyed). */
     return () => {
+        stopWatching();
+        applied.delete(map);
         if (idle !== undefined) window.cancelIdleCallback(idle);
         map.off('talos:regionSwitched', prepare);
         map.off('talos:lassoHighlight', onLassoHighlight);
@@ -367,7 +440,7 @@ export function useMapMultiSelect(map: L.Map | undefined) {
             // Query marker layer for ids in bounds
             const collected: string[] = [];
             const isDeselect = deselectMode.current;
-            map.fire('talos:lassoSelect', { bounds, collected, deselect: isDeselect });
+            map.fire('talos:lassoSelect', { bounds, collected, deselect: isDeselect, apply: true });
 
             if (collected.length === 0) return;
 
@@ -375,17 +448,11 @@ export function useMapMultiSelect(map: L.Map | undefined) {
 
             const selected = markerState.selectedPoints;
             const checked = getActivePoints();
+            let next: string[] | undefined;
             if (isDeselect) {
                 // ── Deselect mode — reset ALL state back to normal ──
-                const toRemoveSelected = collected.filter((id) => hasId(selected, id));
-                const toRemoveChecked = collected.filter((id) => hasId(checked, id));
-
-                if (toRemoveSelected.length === 0 && toRemoveChecked.length === 0) return;
-
-                if (toRemoveSelected.length) {
-                    markerState.setSelectedBatch(toRemoveSelected, false);
-                    toRemoveSelected.forEach((id) => lassoSelection.delete(id));
-                }
+                next = commitLasso(collected, true);
+                const toRemoveChecked = checked.length ? collected.filter((id) => hasId(checked, id)) : [];
                 if (toRemoveChecked.length) {
                     commitPointProgress(`Uncollect ${toRemoveChecked.length} markers`, {
                         uncollect: toRemoveChecked,
@@ -396,10 +463,9 @@ export function useMapMultiSelect(map: L.Map | undefined) {
                 const normalIds = selected.length || checked.length
                     ? collected.filter((id) => !hasId(selected, id) && !hasId(checked, id)) : collected;
 
-                markerState.setSelectedBatch(normalIds, true);
-                normalIds.forEach((id) => lassoSelection.add(id));
-
+                next = commitLasso(normalIds, false);
             }
+            if (next) applied.set(map, { from: selected, to: next, temporary: markerState.temporarySelectedPoints });
         };
 
         // ── Cancel on key up ──
