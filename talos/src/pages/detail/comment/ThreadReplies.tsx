@@ -65,7 +65,7 @@ export function ThreadReplies({ comment, rootUid, expanded, onToggle, onResize, 
     const ownerDocument = useAppDocument();
     const reduced = ownerDocument?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     // Keep both layouts mounted while the author moves between them, even on reversal.
-    const presence = { animateOnOpen: false, retainOnExit: !reduced, exitDuration: 500, ownerDocument };
+    const presence = { animateOnOpen: false, retainOnExit: !reduced, exitDuration: 750, ownerDocument };
     const tree = usePresence({ ...presence, open: expanded });
     const summary = usePresence({ ...presence, open: !expanded });
     const showTree = expanded || (!reduced && tree.present);

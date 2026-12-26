@@ -340,6 +340,11 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+    $resize: 560ms ease-in-out;
+    $slide: 500ms ease-in-out;
+    $reveal: 220ms ease-out 280ms;
+    $hide: 200ms ease-in;
+
     // Both ends need a clip shape for interpolation. Leave room for the avatar shadow.
     .replyTree > .thread:first-child > .commentNode {
         .commentAvatar, .commentMeta::after {
@@ -352,19 +357,19 @@
     }
 
     .threadReplies {
-        transition: grid-template-rows 320ms $standard-curve, padding-block-end 320ms $standard-curve;
+        transition: grid-template-rows $resize, padding-block-end $resize;
 
         &::after {
-            transition: clip-path 280ms $standard-curve;
+            transition: clip-path $slide;
         }
     }
 
     .junction, .threadToggle::before, .commentNode::before, .thread::after {
-        transition: color 180ms ease, clip-path 260ms $standard-curve;
+        transition: color 180ms ease, clip-path $slide;
     }
 
     .junction > span::after {
-        transition: transform 260ms $standard-curve;
+        transition: transform 440ms ease-in-out;
     }
 
     .junction::after {
@@ -379,7 +384,7 @@
         position: relative;
         inset-inline-start: 0;
         inset-block-start: 0;
-        transition: inset-inline-start 280ms $standard-curve, inset-block-start 280ms $standard-curve;
+        transition: inset-inline-start $slide, inset-block-start $slide;
 
         @starting-style {
             inset-inline-start: var(--author-x);
@@ -392,7 +397,7 @@
         }
 
         .replyCount {
-            transition: clip-path 140ms ease-out 160ms;
+            transition: clip-path $reveal;
             @starting-style {
                 clip-path: var(--closed-clip);
             }
@@ -400,7 +405,7 @@
 
         &[aria-hidden] .replyCount {
             clip-path: var(--closed-clip);
-            transition: clip-path 120ms ease-in;
+            transition: clip-path $hide;
         }
     }
 
@@ -415,14 +420,14 @@
         }
 
         .commentAvatar {
-            transition: clip-path 280ms $standard-curve;
+            transition: clip-path $slide;
             @starting-style {
                 clip-path: var(--closed-clip);
             }
         }
 
         .commentMeta::after {
-            transition: clip-path 140ms ease-out 140ms;
+            transition: clip-path $reveal;
             @starting-style {
                 clip-path: var(--closed-clip);
             }
@@ -435,13 +440,13 @@
         }
 
         .commentMeta::after {
-            transition: clip-path 120ms ease-in;
+            transition: clip-path $hide;
         }
     }
 
     .threadReplies[data-thread-motion] > .replyTree > .thread > .commentNode {
         .commentBody, .screenshots {
-            transition: translate 260ms $standard-curve;
+            transition: translate $slide;
             @starting-style {
                 translate: 0 -0.5rem;
             }
