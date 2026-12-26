@@ -6,16 +6,14 @@
     --screenshot-cover: #{$grey-1};
     --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-6};
-    --thread-line: #{color.mix($grey-1, $grey-1-5, 32%)};
-    --thread-fill: #{$primary-accent-4};
-    --thread-glow: #{rgba($primary-accent-4, 0.6)};
-    --thread-ink: #{$black-1};
+    --thread-line: #{color.mix($grey-3, $grey-2, 58%)};
+    --thread-lit: #{$primary-accent-5};
+    --thread-ink: #{$grey-2};
     --badge-pioneer: #{$primary-accent-4};
     --badge-op: #{color.mix($secondary-accent-6, $white-0, 57%)};
     --badge-admin: #{$primary-accent-7};
     --badge-light: #{$white-0};
     --badge-dark: #{$black-0};
-    --thread-base: #{$light-1};
     --gallery-dot: #{$grey-2};
     --gallery-dot-opacity: 0.38;
     --screenshot-shadow: 0 0 3px #{$black-0};
@@ -25,16 +23,14 @@
     --screenshot-cover: #{$black-1};
     --screenshot-text: #{$white-1};
     --screenshot-focus: #{$primary-accent-4};
-    --thread-line: #{color.mix($grey-1, $grey-1-5, 32%)};
-    --thread-fill: #{$primary-accent-4};
-    --thread-glow: #{rgba($primary-accent-4, 0.6)};
-    --thread-ink: #{$black-1};
+    --thread-line: #{color.mix($grey-3, $grey-2, 58%)};
+    --thread-lit: #{$primary-accent-5};
+    --thread-ink: #{$grey-2};
     --badge-pioneer: #{$primary-accent-4};
     --badge-op: #{color.mix($secondary-accent-6, $white-0, 57%)};
     --badge-admin: #{$primary-accent-7};
     --badge-light: #{$white-0};
     --badge-dark: #{$black-0};
-    --thread-base: #{$light-1};
     --gallery-dot: #{$grey-2};
     --gallery-dot-opacity: 0.38;
     --screenshot-shadow: 0 0 3px #{$black-0};
@@ -76,8 +72,20 @@
     }
 }
 
+@mixin branch {
+    width: calc(var(--indent) - var(--avatar-center) - 0.25rem);
+    box-sizing: border-box;
+    border-inline-start: var(--thread-stroke) solid var(--thread-line);
+    border-bottom: var(--thread-stroke) solid var(--thread-line);
+    corner-shape: superellipse(1.5);
+}
+
 .thread {
     --thread-stroke: 2px;
+    // End the strokes inside the outline, leaving the diamond's center transparent.
+    --tip: calc(0.5rem - var(--thread-stroke) / 2);
+    --branch-fade: 0.375rem;
+    --outer-line: calc(var(--avatar-center) - var(--indent) - var(--thread-stroke) / 2);
     --indent: 1.875rem;
     --avatar-center: 0.75rem;
     --reply-gap: 1.125rem;
@@ -96,27 +104,50 @@
     &:not([data-depth-limit]) > .threadReplies > .replyTree > .thread {
         margin-inline-start: var(--indent);
 
-        &::before, &:not(:last-child)::after {
+        &:not(:first-child)::before, &:not(:last-child)::after {
             content: '';
             position: absolute;
-            inset-inline-start: calc(var(--avatar-center) - var(--indent) - var(--thread-stroke) / 2);
+            inset-inline-start: var(--outer-line);
             top: 0;
-            border-inline-start: var(--thread-stroke) solid var(--thread-line);
             pointer-events: none;
         }
 
-        &::before {
-            width: calc(var(--indent) - var(--avatar-center) - 0.25rem);
-            box-sizing: border-box;
+        &:not(:first-child)::before {
+            @include branch;
             height: calc(var(--reply-gap) + var(--avatar-center) + var(--thread-stroke) / 2);
-            border-bottom: var(--thread-stroke) solid var(--thread-line);
             border-end-start-radius: var(--branch-radius);
-            corner-shape: superellipse(1.5);
         }
 
         &:not(:last-child)::after {
             top: calc(var(--junction-offset) + var(--avatar-center));
             bottom: 0;
+            width: var(--thread-stroke);
+            color: var(--thread-line);
+            background: linear-gradient(currentColor, var(--thread-line) var(--branch-fade));
+        }
+
+        &:first-child:not(:last-child)::after {
+            top: calc(var(--junction-offset) + var(--avatar-center) + var(--tip));
+        }
+
+        // Split the continuing parent line at the grid boundary, even when the summary wraps.
+        &:not(:last-child):has(> .threadToggle[aria-expanded='false'])::after {
+            grid-row-end: 2;
+        }
+
+        &:not(:last-child) > .threadToggle[aria-expanded='false'] {
+            align-self: stretch;
+
+            &::after {
+                content: '';
+                position: absolute;
+                inset-inline-start: var(--outer-line);
+                top: calc(-1 * var(--junction-offset));
+                bottom: 0;
+                width: var(--thread-stroke);
+                background: repeating-linear-gradient(transparent 0 0.25rem, var(--thread-line) 0.25rem 0.5rem);
+                pointer-events: none;
+            }
         }
     }
 
@@ -137,20 +168,23 @@
         position: absolute;
         inset-inline-start: calc(var(--avatar-center) - var(--thread-stroke) / 2);
         top: 1.75rem;
-        bottom: 0;
-        border-inline-start: var(--thread-stroke) solid var(--thread-line);
+        bottom: calc(var(--tip) - var(--junction-offset) - var(--avatar-center));
+        width: var(--thread-stroke);
+        color: var(--thread-line);
+        background: linear-gradient(to top, currentColor, var(--thread-line) 0.625rem);
         pointer-events: none;
     }
-}
 
-.commentNode:has(+ .threadToggle[aria-expanded='false'])::before {
-    bottom: calc(-1 * (var(--junction-offset) + var(--avatar-center)));
+    &:has(+ .threadToggle:is(:hover, :focus-visible, :active))::before {
+        color: var(--thread-lit);
+    }
 }
 
 .threadToggle {
     // Share the branch row so a wrapped summary can size it when replies are hidden.
     grid-area: 2 / 1;
     place-self: start;
+    position: relative;
     z-index: 1;
     margin-block-start: var(--junction-offset);
     max-width: 100%;
@@ -159,46 +193,47 @@
     padding: 0;
     border: 0;
     background: transparent;
-    color: var(--thread-line);
     cursor: pointer;
 
-    &:is(:hover, :focus-visible, :active) .junction {
-        color: var(--thread-ink);
-        transform: scale(1.1);
+    // The same elbow connects the first reply and the folded summary.
+    &::before {
+        @include branch;
+        content: '';
+        position: absolute;
+        inset-inline-start: calc(var(--avatar-center) - var(--thread-stroke) / 2);
+        top: calc(var(--avatar-center) + var(--tip));
+        height: calc(var(--branch-radius) - var(--tip) + var(--thread-stroke) / 2);
+        border-end-start-radius: 100%;
+        pointer-events: none;
+        color: var(--thread-line);
 
-        &::after {
-            border-color: var(--thread-fill);
-            background-color: var(--thread-fill);
-        }
-
-        &::before {
-            opacity: 1;
-            transform: scale(1);
+        @supports (mask-composite: exclude) {
+            border-color: transparent;
+            background: linear-gradient(currentColor, var(--thread-line) var(--branch-fade)) border-box no-repeat;
+            mask: linear-gradient(#{$black-0} 0 0) padding-box, linear-gradient(#{$black-0} 0 0);
+            mask-composite: exclude;
         }
     }
 
-    &:active .junction {
-        transform: scale(0.92);
+    &:is(:hover, :focus-visible, :active) {
+        &::before, .junction, + .threadReplies > .replyTree > .thread:first-child::after {
+            color: var(--thread-lit);
+        }
+
+        .junction::after {
+            border-color: var(--thread-lit);
+        }
     }
 }
 
 .junction {
     flex: none;
+    color: var(--thread-ink);
     position: relative;
     display: grid;
     place-items: center;
     width: 1.5rem;
     height: 1.5rem;
-
-    &::before {
-        content: '';
-        position: absolute;
-        inset: -0.75rem;
-        background: radial-gradient(circle, var(--thread-glow), transparent 70%);
-        opacity: 0;
-        transform: scale(0.55);
-        pointer-events: none;
-    }
 
     &::after {
         content: '';
@@ -210,7 +245,6 @@
         border-radius: 2px;
         corner-shape: superellipse(1.5);
         transform: rotate(45deg);
-        background: var(--thread-base);
     }
 
     > span {
@@ -259,10 +293,12 @@
     gap: 0.25rem;
     min-width: 0;
     min-height: 1.5rem;
+    margin-block-start: var(--branch-radius);
     padding-inline-start: 0.375rem;
     text-align: start;
     color: var(--comment-meta);
     font-size: 0.875rem;
+    line-height: 1;
 }
 
 .replyCount {
@@ -276,16 +312,16 @@
         transition: grid-template-rows 200ms $standard-curve, opacity 160ms ease;
     }
 
-    .junction, .junction > span::after {
-        transition: transform 180ms $standard-curve, color 160ms ease;
+    .junction, .threadToggle::before, .commentNode::before, .thread::after {
+        transition: color 160ms ease;
     }
 
-    .junction::before {
-        transition: opacity 180ms ease, transform 200ms $standard-curve;
+    .junction > span::after {
+        transition: transform 180ms $standard-curve;
     }
 
     .junction::after {
-        transition: background-color 160ms ease, border-color 160ms ease;
+        transition: border-color 160ms ease;
     }
 
     .replySummary {
@@ -309,8 +345,8 @@
     // At the indentation cap the next avatar occupies the same column.
     --junction-offset: 0rem;
 
-    > .commentNode:has(+ .threadToggle)::before {
-        bottom: calc(-1 * var(--avatar-center));
+    > .threadToggle[aria-expanded='true']::before {
+        display: none;
     }
 
     > .threadReplies > .replyTree > .thread:first-child {
@@ -393,6 +429,7 @@
 
     &::after {
         font-family: 'Fedra Sans Pro', sans-serif;
+        padding-block-start: 0.1em;
         letter-spacing: -.5px;
         white-space: nowrap;
         overflow: hidden;
@@ -426,9 +463,12 @@
 
 .commentAuthor {
     min-width: 0;
+    // Balance Fedra's high cap line against the avatar and the badge lettering.
+    padding-block-start: 0.3em;
     overflow: hidden;
     text-overflow: ellipsis;
     font-family: 'Fedra Sans Pro', sans-serif;
+    line-height: 1.2;
     letter-spacing: -.5px;
     white-space: nowrap;
     font-weight: 500;
@@ -436,14 +476,18 @@
 
 .badge {
     flex: none;
-    padding: 0.125rem 0.3125rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 1rem;
+    padding-inline: 0.3125rem;
     border-radius: 0.25rem;
     corner-shape: superellipse(1.5);
     color: var(--badge-light);
     font-family: 'HMSans_EN', 'HMSans', 'UD_ShinGo DemiBold', 'Noto Sans Arabic', 'Noto Sans Thai', sans-serif;
     font-size: 0.6875rem;
     font-weight: 650;
-    line-height: 1.1;
+    line-height: 1;
     white-space: nowrap;
 
     &[data-badge='p'] {
