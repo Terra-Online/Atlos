@@ -1,5 +1,5 @@
 import userEvent from '@testing-library/user-event';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Comments from './Comments';
 import { useAuthStore } from '@/store/auth';
@@ -136,7 +136,53 @@ it('keeps a rate-limited screenshot reply draft and completes its retry through 
     expect(shown.getAttribute('src'))
         .toContain('/comments/screenshot-reply/snapshots/screenshot-snapshot/attachments/answer');
     fireEvent.click(shown);
-    expect(await screen.findByRole('dialog', { name: 'detail.comments.screenshot' })).toBeTruthy();
+    const dialog = await screen.findByRole('dialog', { name: 'detail.comments.screenshot' });
+    expect(within(dialog).queryByRole('button')).toBeNull();
+});
+
+it('browses just the selected comment with attribution and keeps each spoiler covered until revealed', async () => {
+    const marker = point();
+    const original = comment(marker.id);
+    original.attachments = ['first', 'second', 'solution'].map(id => ({
+        id, sourceSizeBytes: 5, spoiler: id === 'solution',
+    }));
+    api.list.mockResolvedValue([original, {
+        ...comment(marker.id, true), id: 'another', snapshotId: 'another-version',
+        attachments: [{ id: 'unrelated', sourceSizeBytes: 5, spoiler: false }],
+    }]);
+    render(<Comments point={marker} pointName="Crate" />);
+    const thumbnails = await screen.findAllByRole('img', { name: 'detail.comments.screenshot' });
+    const second = thumbnails.find(img => img.getAttribute('src')?.endsWith('/attachments/second'))!;
+    const spoiler = screen.getByRole('button', { name: 'detail.comments.revealScreenshot' });
+    fireEvent.click(second);
+    const dialog = await screen.findByRole('dialog', { name: 'detail.comments.screenshot' });
+    const viewer = within(dialog);
+    const source = () => viewer.getByRole('img').getAttribute('src');
+    expect(source()).toBe(second.getAttribute('src'));
+    expect(viewer.getByText('Other')).toBeTruthy();
+    expect(viewer.getByText('OEM ID')).toBeTruthy();
+    expect(viewer.getByText('other')).toBeTruthy();
+    expect(viewer.getByLabelText(/detail.viewer.uploadedAt .*2026/)).toBeTruthy();
+    expect(viewer.getAllByRole('button')).toHaveLength(2);
+    const next = viewer.getByRole('button', { name: 'Next image' });
+    fireEvent.click(next);
+    expect(viewer.queryByRole('img')).toBeNull();
+    const reveal = viewer.getByRole('button', { name: 'detail.comments.revealScreenshot' });
+    reveal.focus();
+    fireEvent.keyDown(reveal, { key: 'ArrowRight' });
+    expect(source()).toContain('/original-snapshot/attachments/first');
+    expect(viewer.getByText('other')).toBeTruthy();
+    expect(spoiler.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.click(viewer.getByRole('button', { name: 'Previous image' }));
+    fireEvent.click(viewer.getByRole('button', { name: 'detail.comments.revealScreenshot' }));
+    expect(source()).toContain('/original-snapshot/attachments/solution');
+    fireEvent.keyDown(dialog, { key: 'ArrowLeft' });
+    expect(source()).toBe(second.getAttribute('src'));
+    fireEvent.click(next);
+    expect(source()).toContain('/original-snapshot/attachments/solution');
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(spoiler.getAttribute('aria-expanded')).toBe('true');
 });
 
 it('shows the filename after a HEIC preview fails and gives a changed draft a fresh request ID', async () => {

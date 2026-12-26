@@ -3,6 +3,7 @@ import { useAppDocument } from '@/platform/pictureInPicture';
 import { usePresence } from '@/lib/dom/usePresence';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useDrag } from '@use-gesture/react';
 import styles from '@/component/viewer/viewer.module.scss';
 import PopoverTooltip from '@/component/popover/popover';
 import { useLocale, useTranslateUI } from '@/locale';
@@ -15,17 +16,23 @@ import { useCarousel } from '@/component/carousel/useCarousel';
 import type { UGCImage } from '@/services/ugc/client';
 import ActionBar, { type ActionBarItem } from '@/component/actionBar/ActionBar';
 
-const emptyImages: UGCImage[] = [];
-const getImageKey = (image: UGCImage) => image.id;
+type Slide = Pick<UGCImage, 'id' | 'url'> & Partial<Pick<UGCImage,
+    'content' | 'author' | 'createdAt' | 'upvoteCount' | 'upvoted' | 'flagged'
+>>;
+const emptyImages: Slide[] = [];
+const getImageKey = (image: Slide) => image.id;
 
-const getViewerUpvoteCount = (image: UGCImage): number => (
-    Number.isFinite(image.upvoteCount) ? Math.max(0, image.upvoteCount as number) : 0
+const getViewerUpvoteCount = (image: Slide): number => (
+    Number.isFinite(image.upvoteCount) ? Math.max(0, image.upvoteCount ?? 0) : 0
 );
 
 interface ViewerProps {
     open: boolean;
     imageUrl: string;
-    images?: UGCImage[];
+    images?: Slide[];
+    readOnly?: boolean;
+    cover?: { label: string; onReveal: () => void };
+    onImageError?: () => void;
     selectedImageId?: string | null;
     alt: string;
     authorNickname?: string;
@@ -56,6 +63,9 @@ const Viewer: React.FC<ViewerProps> = ({
     open,
     imageUrl,
     images,
+    readOnly = false,
+    cover,
+    onImageError,
     selectedImageId,
     alt,
     authorNickname,
@@ -85,7 +95,7 @@ const Viewer: React.FC<ViewerProps> = ({
     const overlayRef = useRef<HTMLDivElement | null>(null);
     const panelRef = useRef<HTMLDivElement | null>(null);
 
-    const [imageLoaded, setImageLoaded] = useState(false);
+    const [loadedUrl, setLoadedUrl] = useState<string>();
     const [createdAtAgo, setCreatedAtAgo] = useState('');
     const tUI = useTranslateUI();
     const locale = useLocale();
@@ -96,6 +106,7 @@ const Viewer: React.FC<ViewerProps> = ({
         onSelectedKeyChange: onSelectedImageIdChange,
     });
     const currentImageUrl = selectedImage?.url ?? imageUrl;
+    const imageLoaded = loadedUrl === currentImageUrl;
     const { phase } = usePresence({ open: open && Boolean(currentImageUrl), exitDuration: 300, ownerDocument });
     const currentAlt = selectedImage?.content || alt;
     const currentAuthorNickname = selectedImage?.author?.nickname ?? authorNickname;
@@ -132,18 +143,25 @@ const Viewer: React.FC<ViewerProps> = ({
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
         if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-        if (event.key === 'ArrowLeft') {
-            event.preventDefault();
-            previous();
-        } else if (event.key === 'ArrowRight') {
-            event.preventDefault();
-            next();
-        }
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        // The reveal button can disappear when switching away from a covered slide.
+        if (cover) panelRef.current?.focus({ preventScroll: true });
+        if (event.key === 'ArrowLeft') previous();
+        else next();
     };
 
-    useEffect(() => {
-        setImageLoaded(false);
-    }, [currentImageUrl]);
+    const bindSwipe = useDrag(({ last, canceled, event, movement: [x], touches, cancel }) => {
+        if (touches > 1) return cancel();
+        if (!last || canceled || event.type.endsWith('cancel') || Math.abs(x) < 36) return;
+        if (x < 0) next();
+        else previous();
+    }, {
+        enabled: readOnly && hasMultiple,
+        axis: 'x',
+        filterTaps: true,
+        pointer: { keys: false },
+    });
 
     useEffect(() => {
         setCreatedAtAgo('');
@@ -170,6 +188,7 @@ const Viewer: React.FC<ViewerProps> = ({
                 tabIndex={-1}
                 className={styles.viewerPanel}
                 data-state={state}
+                data-read-only={readOnly || undefined}
                 onClick={(event) => event.stopPropagation()}
                 role="dialog"
                 aria-modal="true"
@@ -177,19 +196,36 @@ const Viewer: React.FC<ViewerProps> = ({
                 onKeyDown={hasMultiple ? handleKeyDown : undefined}
             >
                 <div
+                    {...bindSwipe()}
                     className={styles.viewerContent}
-                    style={{ '--bg': `url(${currentImageUrl})` } as React.CSSProperties}
+                    style={cover ? undefined : { '--bg': `url(${currentImageUrl})` } as React.CSSProperties}
                 >
                     {!imageLoaded && <div className={styles.viewerSkeleton} aria-hidden="true" />}
-                    <ActionBar className={styles.viewerActionBar} items={viewerActionBar} />
+                    {!readOnly && <ActionBar className={styles.viewerActionBar} items={viewerActionBar} />}
                     <img
+                        key={currentImageUrl}
                         decoding="async"
                         src={currentImageUrl}
-                        alt={currentAlt}
+                        alt={cover ? '' : currentAlt}
+                        aria-hidden={Boolean(cover)}
+                        draggable={readOnly ? false : undefined}
                         className={styles.viewerImage}
                         data-loaded={imageLoaded ? 'true' : 'false'}
-                        onLoad={() => setImageLoaded(true)}
+                        onLoad={() => setLoadedUrl(currentImageUrl)}
+                        onError={onImageError}
                     />
+                    {cover && (
+                        <button
+                            type="button"
+                            className={styles.viewerReveal}
+                            onClick={() => {
+                                panelRef.current?.focus({ preventScroll: true });
+                                cover.onReveal();
+                            }}
+                        >
+                            {cover.label}
+                        </button>
+                    )}
                     {hasMultiple && (
                         <div className={styles.carouselLayer}>
                             <button
@@ -214,7 +250,9 @@ const Viewer: React.FC<ViewerProps> = ({
                         <div className={styles.viewerMetaRow}>
                             <span className={styles.viewerMetaLabel}>{tUI('detail.viewer.author')}</span>
                             <span className={styles.viewerMetaDivider}>|</span>
-                            <span className={styles.viewerAuthorName}>{currentAuthorNickname || '--'}</span>
+                            <span className={styles.viewerAuthorName} title={readOnly ? currentAuthorNickname : undefined}>
+                                {currentAuthorNickname || '--'}
+                            </span>
                         </div>
                         <div className={styles.viewerMetaRow}>
                             <span className={styles.viewerMetaLabel}>OEM ID</span>
@@ -222,7 +260,7 @@ const Viewer: React.FC<ViewerProps> = ({
                             <span className={styles.viewerAuthorId}>{currentAuthorPublicUid || '--'}</span>
                         </div>
                     </div>
-                    <div className={styles.viewerActions}>
+                    {!readOnly && <div className={styles.viewerActions}>
                         {!ownerActionsOnly && (
                             <>
                                 <PopoverTooltip content={tUI('detail.viewer.upvote')} placement="top" gap={4}>
@@ -299,7 +337,7 @@ const Viewer: React.FC<ViewerProps> = ({
                                 </PopoverTooltip>
                             </>
                         )}
-                    </div>
+                    </div>}
                     <PopoverTooltip content={<span>{createdAtAgo}</span>} placement="top" disabled={!createdAtDate}>
                         <div
                             className={styles.viewerTime}
