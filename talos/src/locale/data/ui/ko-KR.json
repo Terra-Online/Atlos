@@ -12,7 +12,7 @@
     "settings": "설정"
   },
   "mapControls": {
-    "clusterProgress": "전체 {total, number}개, 남은 {remaining, number}개",
+    "clusterProgress": "전체 {total, number}개 · 남은 수 {remaining, number}개",
     "mainMap": "기본 지도",
     "layerPreview": "레이어 미리보기",
     "satellite": "위성 모드",
@@ -99,7 +99,7 @@
       "removeScreenshot": "스크린샷 삭제",
       "spoilerHidden": "클릭하여 스포일러 보기",
       "spoilerRevealed": "이제 너무 많은 걸 알아버렸네요.",
-      "goToHost": "{host}(으)로 이동",
+      "goToHost": "Go to {host}",
       "goToPoint": "지점으로 이동",
       "placeholder": "무언가를 남겨 보세요!",
       "submit": "댓글 게시",
@@ -147,7 +147,7 @@
   "feedback": {
     "title": "제안",
     "body": "제안 내용을 작성해 주세요",
-    "disclosure": "제안은 OEM의 <a href=\"{link}\">Discord 포럼</a>에 게시됩니다.<br><br>로그인한 경우 게시물에 OEM ID와 닉네임도 표시됩니다. 재전송을 위해 제출 내용을 최대 30일간 비공개로 보관하며, 전달 후 24시간 이내에 사본을 삭제합니다.",
+    "disclosure": "제안은 OEM의 <a href=\"{link}\">Discord 포럼</a>에 게시됩니다.<br><br>로그인한 경우 게시물에 OEM ID와 닉네임도 표시됩니다.",
     "queued": "저장되었습니다. Discord 전송을 자동으로 재시도합니다. 다시 제출하지 마세요.",
     "attachImage": "이미지 첨부",
     "attachmentCount": "이미지는 최대 10장까지 첨부할 수 있습니다.",
@@ -254,7 +254,7 @@
       "viewState": "현재 보기 저장",
       "markerProgress": "포인트 및 필터 저장",
       "autoCluster": "포인트 자동 클러스터링",
-      "satelliteTheme": "주야간 위성 지도 전환",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "완료된 포인트 숨기기"
     },
     "theme": {
@@ -281,8 +281,8 @@
   },
   "guide": {
     "tip": "가이드 팁",
-    "welcome": "<span class=\"keyword\">Open Endfield Map</span>에 오신 것을 환영합니다.<br>이 지도를 처음 사용하시는군요. 문제가 발생하면 오른쪽 상단의 <span class=\"keyword\">도움말</span> 버튼을 클릭해 주세요. 자세한 기능 안내를 제공해 드립니다.",
-    "sidebarToggle": "이 버튼으로 <span class=\"keyword\">사이드바</span>를 표시하거나 숨길 수 있습니다.<br>사이드바에는 가장 자주 사용하는 마커 필터와 마커 표시와 밀접하게 관련된 스위치가 포함되어 있습니다.",
+    "welcome": "<span class=\"keyword\">Open Endfield Map</span>에 오신 것을 환영합니다.<br>이 지도를 처음 사용하시는군요. 문제가 발생하면 오른쪽 상단의 <span class=\"keyword\">도움말</span> 버튼을 클릭해 주세요. 자세한 기능 안내를 제공해 드립니다.</p>",
+    "sidebarToggle": "클릭하여 <span class=\"keyword\">사이드바</span>를 펼칩니다.<br>사이드바에는 가장 자주 사용하는 마커 필터와 마커 표시와 밀접하게 관련된 스위치가 포함되어 있습니다.",
     "search": "<span class=\"keyword\">게임에서 지원하는 언어</span>로 검토할 마커를 검색하고 검색 결과에서 선택할 수 있습니다.",
     "filterContainer": "동일한 유형의 마커는 하나의 <span class=\"keyword\">필터</span>에 그룹화됩니다.<br>클릭하여 해당 유형의 마커 목록을 펼칩니다.",
     "filterSort": "필터 왼쪽의 아이콘을 길게 누르면 <span class=\"keyword\">드래그 상태</span>가 됩니다.<br>필요에 따라 중요한 필터를 정렬할 수 있습니다.",
@@ -481,7 +481,7 @@
     },
     "errors": {
       "10000": "위치 동기화 세션이 만료되었습니다. 다시 연동해 주세요.",
-      "10002": "게임 로그인이 만료되었습니다. 이 계정을 다시 인증해 주세요.",
+      "10002": "게임 로그인이 만료되었습니다. Endfield 연동을 해제한 후 다시 연동해 주세요.",
       "officialMarksBindingChanged": "현재 연동 정보가 변경되었습니다. 공식 마커를 다시 가져와 주세요.",
       "19001": "위치 정보를 확인할 수 없습니다. 게임에 로그인해 주세요.",
       "19002": "위치 동기화를 시작하려면 권한이 필요합니다.",
@@ -548,18 +548,18 @@
     "scopeLabel": "현재 표시: {region}만"
   },
   "heatmap": {
-    "title": "커뮤니티 히트맵",
-    "contribute": "게임 내 위치 정보를 히트맵에 제공",
-    "contributionNote": "수집이 시작되면 계정의 모든 캐릭터에 적용됩니다. 끄면 이후 활동은 집계되지 않습니다. 기존 집계 수치와 중복 집계 방지용 태그는 영구 보관됩니다. 집계 결과만 공개됩니다.",
-    "timeRange": "히트맵 기간",
-    "current": "현재 버전",
-    "120d": "120일",
-    "all": "전체 기간",
-    "about": "히트맵 소개",
-    "joinContribution": "데이터 제공에 참여",
-    "preferenceError": "위치 정보 제공 설정을 불러오지 못했습니다.",
-    "saveError": "변경 사항을 확인하지 못했습니다. 새로고침하여 확인하세요.",
-    "preferenceChanged": "다른 곳에서 제공 설정이 변경되었습니다. 다시 시도하세요."
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "닫기",
@@ -582,7 +582,7 @@
   "announcement": {
     "title": "사이트 공지",
     "empty": "공지사항이 없습니다",
-    "loadFailed": "공지사항을 불러오지 못했습니다. 다시 시도하세요."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "엔드필드 지도집",

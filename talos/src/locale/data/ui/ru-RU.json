@@ -7,12 +7,12 @@
     "darkmode": "Переключиться на темный режим",
     "lightmode": "Переключиться на светлый режим",
     "language": "Выбрать язык",
-    "help": "Обучение",
+    "help": "Запросить помощь",
     "announcement": "Объявления",
     "settings": "Настройки"
   },
   "mapControls": {
-    "clusterProgress": "Всего {total, number}, осталось {remaining, number}",
+    "clusterProgress": "Всего {total, number} · Осталось {remaining, number}",
     "mainMap": "Основная карта",
     "layerPreview": "Послойный обзор",
     "satellite": "Спутниковый режим",
@@ -99,7 +99,7 @@
       "removeScreenshot": "Убрать скриншот",
       "spoilerHidden": "Нажмите, чтобы увидеть спойлер",
       "spoilerRevealed": "Теперь вы знаете слишком много.",
-      "goToHost": "Перейти на {host}",
+      "goToHost": "Go to {host}",
       "goToPoint": "Перейти к точке",
       "placeholder": "Напишите что-нибудь!",
       "submit": "Опубликовать комментарий",
@@ -115,7 +115,7 @@
       "op": "Автор",
       "pioneer": "Пионер",
       "admin": "Админ",
-      "replySummary": "{authors, select, many {и другие } other {}}{count, plural, one {# ответ} few {# ответа} other {# ответов}}",
+      "replySummary": "{authors, select, many {и другие · } one {· } other {}}{count, plural, one {# ответ} few {# ответа} other {# ответов}}",
       "edit": "Редактировать",
       "submitEdit": "Сохранить изменения",
       "reviewing": "На проверке",
@@ -147,7 +147,7 @@
   "feedback": {
     "title": "Предложения",
     "body": "Напишите своё предложение",
-    "disclosure": "Ваше предложение будет опубликовано на <a href=\"{link}\">форуме Discord</a> OEM.<br><br>Если вы вошли в аккаунт, в публикации также будут указаны ваш ID OEM и никнейм. Для повторной отправки мы храним закрытую копию до 30 дней и удаляем её в течение 24 часов после доставки.",
+    "disclosure": "Ваше предложение будет опубликовано на <a href=\"{link}\">форуме Discord</a> OEM.<br><br>Если вы вошли в аккаунт, в публикации также будут указаны ваш ID OEM и никнейм.",
     "queued": "Сохранено. Отправка в Discord повторится автоматически. Не отправляйте ещё раз.",
     "attachImage": "Прикрепить изображение",
     "attachmentCount": "Можно прикрепить до 10 изображений.",
@@ -254,7 +254,7 @@
       "viewState": "Вид карты",
       "markerProgress": "Метки и прогресс",
       "autoCluster": "Автокластер",
-      "satelliteTheme": "Спутник день/ночь",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Скрыть завершённые точки"
     },
     "theme": {
@@ -281,8 +281,8 @@
   },
   "guide": {
     "tip": "Подсказка руководства",
-    "welcome": "Добро пожаловать в <span class=\"keyword\">Open Endfield Map</span>.<br>Вы используете эту карту впервые. Если у вас возникнут проблемы, нажмите кнопку <span class=\"keyword\">Помощь</span> в правом верхнем углу, и мы предоставим подробное руководство по функциям.",
-    "sidebarToggle": "Эта кнопка показывает или скрывает <span class=\"keyword\">боковую панель</span>.<br>Боковая панель содержит наиболее часто используемые фильтры меток, а также переключатели, тесно связанные с отображением меток.",
+    "welcome": "Добро пожаловать в <span class=\"keyword\">Open Endfield Map</span>.<br>Вы используете эту карту впервые. Если у вас возникнут проблемы, нажмите кнопку <span class=\"keyword\">Помощь</span> в правом верхнем углу, и мы предоставим подробное руководство по функциям.</p>",
+    "sidebarToggle": "Нажмите, чтобы развернуть <span class=\"keyword\">боковую панель</span>.<br>Боковая панель содержит наиболее часто используемые фильтры меток, а также переключатели, тесно связанные с отображением меток.",
     "search": "Вы можете искать метки для просмотра, используя <span class=\"keyword\">языки, поддерживаемые игрой</span>, и выбирать их в результатах поиска.",
     "filterContainer": "Метки одного типа сгруппированы в <span class=\"keyword\">фильтр</span>.<br>Нажмите, чтобы развернуть список меток этого типа.",
     "filterSort": "Удерживайте ЗНАЧОК слева от фильтра, чтобы войти в <span class=\"keyword\">режим перетаскивания</span>.<br>Вы можете сортировать важные для вас фильтры в соответствии с вашими потребностями.",
@@ -481,7 +481,7 @@
     },
     "errors": {
       "10000": "Сеанс синхронизации истек. Привяжите снова.",
-      "10002": "Сеанс входа в игру истёк. Авторизуйте этот аккаунт заново.",
+      "10002": "Вход в игру истек. Отвяжите Endfield и привяжите снова.",
       "officialMarksBindingChanged": "Активная привязка изменилась. Импортируйте официальные метки заново.",
       "19001": "Позиция недоступна. Войдите в игру.",
       "19002": "Для синхронизации требуется авторизация.",
@@ -548,18 +548,18 @@
     "scopeLabel": "Показано только: {region}"
   },
   "heatmap": {
-    "title": "Тепловая карта сообщества",
-    "contribute": "Учитывать мои позиции в игре на тепловой карте",
-    "contributionNote": "Когда начнётся сбор данных, настройка будет действовать для всех персонажей аккаунта. Если её отключить, новые данные не будут учитываться. Прежние счётчики и метки для защиты от повторного подсчёта хранятся бессрочно. Публиковаться будут только сводные данные.",
-    "timeRange": "Период тепловой карты",
-    "current": "Текущая версия",
-    "120d": "120 дней",
-    "all": "За всё время",
-    "about": "О тепловой карте",
-    "joinContribution": "Внести вклад",
-    "preferenceError": "Не удалось загрузить настройку передачи данных.",
-    "saveError": "Не удалось подтвердить изменение. Обновите страницу для проверки.",
-    "preferenceChanged": "Настройка передачи данных изменена в другом месте. Повторите попытку."
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Закрыть",
@@ -582,7 +582,7 @@
   "announcement": {
     "title": "Уведомление сайта",
     "empty": "Нет доступных объявлений",
-    "loadFailed": "Не удалось загрузить объявления. Попробуйте ещё раз."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Карта Open Endfield",

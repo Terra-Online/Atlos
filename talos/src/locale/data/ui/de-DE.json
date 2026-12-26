@@ -12,7 +12,7 @@
     "settings": "Einstellungen"
   },
   "mapControls": {
-    "clusterProgress": "{total, number} insgesamt, {remaining, number} übrig",
+    "clusterProgress": "Insgesamt {total, number} · {remaining, number} übrig",
     "mainMap": "Hauptkarte",
     "layerPreview": "Ebenenvorschau",
     "satellite": "Satellitenmodus",
@@ -99,7 +99,7 @@
       "removeScreenshot": "Screenshot entfernen",
       "spoilerHidden": "Klicken Sie, um den Spoiler anzuzeigen",
       "spoilerRevealed": "Sie wissen jetzt zu viel.",
-      "goToHost": "Zu {host} wechseln",
+      "goToHost": "Go to {host}",
       "goToPoint": "Zum Kartenpunkt",
       "placeholder": "Schreib etwas!",
       "submit": "Kommentar veröffentlichen",
@@ -115,7 +115,7 @@
       "op": "OP",
       "pioneer": "Pionier",
       "admin": "Admin",
-      "replySummary": "{authors, select, many {und andere } other {}}{count, plural, one {# Antwort} other {# Antworten}}",
+      "replySummary": "{authors, select, many {und andere · } one {· } other {}}{count, plural, one {# Antwort} other {# Antworten}}",
       "edit": "Bearbeiten",
       "submitEdit": "Bearbeitung speichern",
       "reviewing": "In Prüfung",
@@ -147,7 +147,7 @@
   "feedback": {
     "title": "Vorschläge",
     "body": "Schreiben Sie Ihren Vorschlag",
-    "disclosure": "Ihr Vorschlag wird im <a href=\"{link}\">Discord-Forum</a> von OEM veröffentlicht.<br><br>Wenn Sie angemeldet sind, zeigt der Beitrag auch Ihre OEM-ID und Ihren Spitznamen an. Für erneute Versuche speichern wir eine private Kopie bis zu 30 Tage und löschen sie innerhalb von 24 Stunden nach Zustellung.",
+    "disclosure": "Ihr Vorschlag wird im <a href=\"{link}\">Discord-Forum</a> von OEM veröffentlicht.<br><br>Wenn Sie angemeldet sind, zeigt der Beitrag auch Ihre OEM-ID und Ihren Spitznamen an.",
     "queued": "Gespeichert. Die Zustellung an Discord wird automatisch wiederholt. Bitte nicht erneut senden.",
     "attachImage": "Bild anhängen",
     "attachmentCount": "Sie können bis zu 10 Bilder anhängen.",
@@ -254,7 +254,7 @@
       "viewState": "Kartenansicht",
       "markerProgress": "Marker & Fortschritt",
       "autoCluster": "Auto-Clustering",
-      "satelliteTheme": "Satellit Tag/Nacht",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Abgeschlossene Punkte ausblenden"
     },
     "theme": {
@@ -281,8 +281,8 @@
   },
   "guide": {
     "tip": "Hinweis zur Anleitung",
-    "welcome": "Willkommen bei <span class=\"keyword\">Open Endfield Map</span>.<br>Sie verwenden diese Karte zum ersten Mal. Falls Sie auf ein Problem stoßen, klicken Sie bitte oben rechts auf die Schaltfläche <span class=\"keyword\">Hilfe</span>. Dort erhalten Sie eine ausführliche Einführung in die Funktionen.",
-    "sidebarToggle": "Mit dieser Schaltfläche können Sie die <span class=\"keyword\">Seitenleiste</span> ein- und ausblenden.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
+    "welcome": "Willkommen bei <span class=\"keyword\">Open Endfield Map</span>.<br>Sie verwenden diese Karte zum ersten Mal. Falls Sie auf ein Problem stoßen, klicken Sie bitte oben rechts auf die Schaltfläche <span class=\"keyword\">Hilfe</span>. Dort erhalten Sie eine ausführliche Einführung in die Funktionen.</p>",
+    "sidebarToggle": "Klicken Sie, um die <span class=\"keyword\">Seitenleiste</span> zu erweitern.<br>Die Seitenleiste enthält Ihre am häufigsten verwendeten Markierungsfilter sowie Schalter, die eng mit der Markierungsanzeige verbunden sind.",
     "search": "Sie können nach Markierungen suchen, die angezeigt werden sollen, indem Sie <span class=\"keyword\">vom Spiel unterstützte Sprachen</span> verwenden, und diese in den Suchergebnissen auswählen.",
     "filterContainer": "Markierungen desselben Typs sind in einem <span class=\"keyword\">Filter</span> gruppiert.<br>Klicken Sie, um die Liste der Markierungen dieses Typs zu erweitern.",
     "filterSort": "Halten Sie das SYMBOL links neben dem Filter gedrückt, um in den <span class=\"keyword\">Ziehmodus</span> zu gelangen.<br>Sie können die für Sie wichtigen Filter nach Ihren Bedürfnissen sortieren.",
@@ -481,7 +481,7 @@
     },
     "errors": {
       "10000": "Standortsync-Sitzung abgelaufen. Bitte erneut binden.",
-      "10002": "Deine Spielanmeldung ist abgelaufen. Autorisiere dieses Konto erneut.",
+      "10002": "Die Spielanmeldung ist abgelaufen. Bitte die Endfield-Bindung lösen und erneut binden.",
       "officialMarksBindingChanged": "Die aktive Verknüpfung hat sich geändert. Importiere die offiziellen Markierungen erneut.",
       "19001": "Position nicht verfügbar. Bitte im Spiel anmelden.",
       "19002": "Standortsync benötigt Autorisierung, bevor er starten kann.",
@@ -548,18 +548,18 @@
     "scopeLabel": "Nur angezeigt: {region}"
   },
   "heatmap": {
-    "title": "Community-Heatmap",
-    "contribute": "Meine Positionen im Spiel in die Heatmap einbeziehen",
-    "contributionNote": "Sobald die Erfassung beginnt, gilt diese Einstellung für alle Charaktere des Kontos. Ausschalten stoppt künftige Beiträge. Bisherige Zählwerte und Kennungen gegen Doppelzählungen bleiben dauerhaft gespeichert. Veröffentlicht werden nur Summen.",
-    "timeRange": "Zeitraum der Heatmap",
-    "current": "Aktuelle Version",
-    "120d": "120 Tage",
-    "all": "Gesamte Zeit",
-    "about": "Über die Heatmap",
-    "joinContribution": "Mitmachen",
-    "preferenceError": "Deine Einstellung zur Datenfreigabe konnte nicht geladen werden.",
-    "saveError": "Die Änderung konnte nicht bestätigt werden. Lade die Einstellung zur Überprüfung neu.",
-    "preferenceChanged": "Deine Einstellung zur Datenfreigabe wurde anderswo geändert. Versuche es erneut."
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Schließen",
@@ -582,7 +582,7 @@
   "announcement": {
     "title": "Website-Mitteilung",
     "empty": "Keine Ankündigungen verfügbar",
-    "loadFailed": "Ankündigungen konnten nicht geladen werden. Bitte versuchen Sie es erneut."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Endfield-Atlas",

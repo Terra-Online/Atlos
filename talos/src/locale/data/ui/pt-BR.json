@@ -12,7 +12,7 @@
     "settings": "Preferências"
   },
   "mapControls": {
-    "clusterProgress": "{total, number} no total, restam {remaining, number}",
+    "clusterProgress": "Total de {total, number} · Restam {remaining, number}",
     "mainMap": "Mapa principal",
     "layerPreview": "Prévia em camadas",
     "satellite": "Modo satélite",
@@ -99,7 +99,7 @@
       "removeScreenshot": "Remover captura",
       "spoilerHidden": "Clique para revelar o spoiler",
       "spoilerRevealed": "Agora você sabe demais.",
-      "goToHost": "Ir para {host}",
+      "goToHost": "Go to {host}",
       "goToPoint": "Ir para o ponto",
       "placeholder": "Escreva algo!",
       "submit": "Publicar comentário",
@@ -115,7 +115,7 @@
       "op": "OP",
       "pioneer": "Pioneiro",
       "admin": "Admin",
-      "replySummary": "{authors, select, many {e outros } other {}}{count, plural, one {# resposta} other {# respostas}}",
+      "replySummary": "{authors, select, many {e outros · } one {· } other {}}{count, plural, one {# resposta} other {# respostas}}",
       "edit": "Editar",
       "submitEdit": "Salvar alterações",
       "reviewing": "Em análise",
@@ -147,7 +147,7 @@
   "feedback": {
     "title": "Sugestões",
     "body": "Escreva sua sugestão",
-    "disclosure": "Sua sugestão será publicada no <a href=\"{link}\">fórum do Discord</a> do OEM.<br><br>Se estiver conectado à sua conta, a publicação também mostrará seu ID do OEM e seu apelido. Para novas tentativas, guardamos uma cópia privada por até 30 dias e a apagamos em até 24 horas após a entrega.",
+    "disclosure": "Sua sugestão será publicada no <a href=\"{link}\">fórum do Discord</a> do OEM.<br><br>Se estiver conectado à sua conta, a publicação também mostrará seu ID do OEM e seu apelido.",
     "queued": "Salvo. Tentaremos enviar ao Discord automaticamente. Não envie de novo.",
     "attachImage": "Anexar uma imagem",
     "attachmentCount": "Você pode anexar até 10 imagens.",
@@ -254,7 +254,7 @@
       "viewState": "Vista do mapa",
       "markerProgress": "Marcadores & progresso",
       "autoCluster": "Auto-cluster",
-      "satelliteTheme": "Satélite dia/noite",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "Ocultar pontos concluídos"
     },
     "theme": {
@@ -281,8 +281,8 @@
   },
   "guide": {
     "tip": "Dica do guia",
-    "welcome": "Boas-vindas ao <span class=\"keyword\">Open Endfield Map</span>.<br>Esta é a primeira vez que você usa este mapa. Se encontrar algum problema, clique no botão <span class=\"keyword\">Ajuda</span> no canto superior direito. Forneceremos um guia detalhado dos recursos.",
-    "sidebarToggle": "Use este botão para mostrar ou ocultar a <span class=\"keyword\">barra lateral</span>.<br>A barra lateral inclui seus filtros de marcadores mais usados, bem como interruptores intimamente relacionados à exibição de marcadores.",
+    "welcome": "Boas-vindas ao <span class=\"keyword\">Open Endfield Map</span>.<br>Esta é a primeira vez que você usa este mapa. Se encontrar algum problema, clique no botão <span class=\"keyword\">Ajuda</span> no canto superior direito. Forneceremos um guia detalhado dos recursos.</p>",
+    "sidebarToggle": "Clique para expandir a <span class=\"keyword\">barra lateral</span>.<br>A barra lateral inclui seus filtros de marcadores mais usados, bem como interruptores intimamente relacionados à exibição de marcadores.",
     "search": "Você pode pesquisar marcadores para visualizar usando <span class=\"keyword\">idiomas suportados pelo jogo</span> e selecioná-los nos resultados da pesquisa.",
     "filterContainer": "Marcadores do mesmo tipo são agrupados em um <span class=\"keyword\">filtro</span>.<br>Clique para expandir a lista de marcadores desse tipo.",
     "filterSort": "Segure o ÍCONE à esquerda do filtro para entrar no <span class=\"keyword\">modo de arrastar</span>.<br>Você pode ordenar os filtros importantes para você de acordo com suas necessidades.",
@@ -481,7 +481,7 @@
     },
     "errors": {
       "10000": "Sessão de sincronização expirada. Vincule novamente.",
-      "10002": "Sua sessão no jogo expirou. Autorize esta conta novamente.",
+      "10002": "O login do jogo expirou. Desvincule o Endfield e vincule novamente.",
       "officialMarksBindingChanged": "O vínculo ativo mudou. Importe os marcadores oficiais novamente.",
       "19001": "Posição indisponível. Faça login no jogo.",
       "19002": "A sincronização de localização precisa de autorização para iniciar.",
@@ -548,18 +548,18 @@
     "scopeLabel": "Mostrando apenas: {region}"
   },
   "heatmap": {
-    "title": "Mapa de calor da comunidade",
-    "contribute": "Incluir minhas posições no jogo no mapa de calor",
-    "contributionNote": "Quando a coleta começar, esta opção valerá para todos os personagens da conta. Desativá-la interrompe novas contribuições. As contagens anteriores e as etiquetas que evitam duplicações são mantidas para sempre. Só serão publicados dados agregados.",
-    "timeRange": "Período do mapa de calor",
-    "current": "Versão atual",
-    "120d": "120 dias",
-    "all": "Todo o período",
-    "about": "Sobre o mapa de calor",
-    "joinContribution": "Contribuir",
-    "preferenceError": "Não foi possível carregar sua preferência de contribuição.",
-    "saveError": "Não foi possível confirmar a alteração. Recarregue para verificar.",
-    "preferenceChanged": "Sua preferência de contribuição foi alterada em outro lugar. Tente novamente."
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Fechar",
@@ -582,7 +582,7 @@
   "announcement": {
     "title": "Aviso do site",
     "empty": "Nenhum anúncio disponível",
-    "loadFailed": "Não foi possível carregar os anúncios. Tente novamente."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "Atlas de Endfield",

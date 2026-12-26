@@ -12,7 +12,7 @@
     "settings": "Cài đặt"
   },
   "mapControls": {
-    "clusterProgress": "Tổng {total, number}, còn {remaining, number}",
+    "clusterProgress": "Tổng {total, number} · Còn {remaining, number}",
     "mainMap": "Bản đồ chính",
     "layerPreview": "Xem trước theo lớp",
     "satellite": "Chế độ vệ tinh",
@@ -36,7 +36,7 @@
     "title": "Bộ lọc",
     "archiveHub": "Trung tâm lưu trữ",
     "emptyTitle": "Không có bộ lọc phù hợp.",
-    "emptyDesc": "Nếu bạn xác nhận rằng thông tin điểm vị trí bị thiếu hoặc không chính xác, vui lòng liên hệ với quản trị viên trong cộng đồng của dự án; hoặc gửi <a href='https://github.com/Terra-Online/Atlos/issues' class='embed' target='_blank' rel='noopener' aria-label='Báo cáo lỗi vị trí'>Issue</a> tại GitHub Repo của dự án."
+    "emptyDesc": "Nếu bạn xác nhận rằng thông tin điểm vị trí bị thiếu hoặc không chính xác, vui lòng liên hệ với quản trị viên trong cộng đồng của dự án; hoặc gửi <a href='https://github.com/Terra-Online/Atlos/issues' class='embed' target='_blank' rel='noopener' aria-label='Report location error'>Báo lỗi</a> tại GitHub Repo của dự án."
   },
   "detail": {
     "noclip": {
@@ -99,7 +99,7 @@
       "removeScreenshot": "Gỡ ảnh chụp màn hình",
       "spoilerHidden": "Nhấp để xem nội dung tiết lộ cốt truyện",
       "spoilerRevealed": "Giờ bạn biết quá nhiều rồi.",
-      "goToHost": "Đi tới {host}",
+      "goToHost": "Go to {host}",
       "goToPoint": "Đi đến điểm",
       "placeholder": "Viết gì đó đi!",
       "submit": "Đăng bình luận",
@@ -115,7 +115,7 @@
       "op": "Chủ bài",
       "pioneer": "Tiên phong",
       "admin": "Admin",
-      "replySummary": "{authors, select, many {và những người khác } other {}}{count, plural, other {#}} phản hồi",
+      "replySummary": "{authors, select, many {và những người khác · } one {· } other {}}{count, plural, other {#}} phản hồi",
       "edit": "Chỉnh sửa",
       "submitEdit": "Lưu chỉnh sửa",
       "reviewing": "Đang duyệt",
@@ -147,7 +147,7 @@
   "feedback": {
     "title": "Góp ý",
     "body": "Nhập góp ý của bạn",
-    "disclosure": "Góp ý của bạn sẽ được đăng trên <a href=\"{link}\">diễn đàn Discord</a> của OEM.<br><br>Nếu bạn đã đăng nhập, bài đăng cũng sẽ hiển thị ID OEM và biệt danh của bạn. Để gửi lại, chúng tôi lưu bản sao riêng tư tối đa 30 ngày và xóa trong vòng 24 giờ sau khi gửi thành công.",
+    "disclosure": "Góp ý của bạn sẽ được đăng trên <a href=\"{link}\">diễn đàn Discord</a> của OEM.<br><br>Nếu bạn đã đăng nhập, bài đăng cũng sẽ hiển thị ID OEM và biệt danh của bạn.",
     "queued": "Đã lưu. Hệ thống sẽ tự động thử gửi lại tới Discord. Vui lòng không gửi lại.",
     "attachImage": "Đính kèm ảnh",
     "attachmentCount": "Bạn có thể đính kèm tối đa 10 ảnh.",
@@ -254,7 +254,7 @@
       "viewState": "Lưu chế độ xem",
       "markerProgress": "Lưu điểm & bộ lọc",
       "autoCluster": "Tự động gom điểm",
-      "satelliteTheme": "Vệ tinh ngày/đêm",
+      "satelliteTheme": "Ngày/đêm vệ tinh",
       "hideCompleted": "Ẩn điểm đã hoàn thành"
     },
     "theme": {
@@ -281,8 +281,8 @@
   },
   "guide": {
     "tip": "Mẹo hướng dẫn",
-    "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.",
-    "sidebarToggle": "Dùng nút này để hiện hoặc ẩn <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
+    "welcome": "Chào mừng bạn đến với <span class=\"keyword\">Open Endfield Map</span>.<br>Đây là lần đầu tiên bạn sử dụng bản đồ này. Nếu gặp bất kỳ vấn đề nào, vui lòng nhấp vào nút <span class=\"keyword\">Trợ giúp</span> ở góc trên bên phải; chúng tôi sẽ cung cấp hướng dẫn chi tiết về các tính năng.</p>",
+    "sidebarToggle": "Nhấp để mở rộng <span class=\"keyword\">thanh bên</span>.<br>Thanh bên bao gồm các bộ lọc điểm bạn thường dùng nhất, cũng như các công tắc liên quan chặt chẽ đến hiển thị điểm.",
     "search": "Bạn có thể tìm kiếm các điểm cần xem bằng <span class=\"keyword\">ngôn ngữ được trò chơi hỗ trợ</span> và chọn chúng trong kết quả tìm kiếm.",
     "filterContainer": "Các điểm cùng loại được nhóm trong một <span class=\"keyword\">bộ lọc</span>.<br>Nhấp để mở rộng danh sách điểm thuộc loại đó.",
     "filterSort": "Giữ BIỂU TƯỢNG bên trái bộ lọc để vào <span class=\"keyword\">chế độ kéo</span>.<br>Bạn có thể sắp xếp các bộ lọc quan trọng với mình theo nhu cầu.",
@@ -481,7 +481,7 @@
     },
     "errors": {
       "10000": "Phiên đồng bộ vị trí đã hết hạn. Vui lòng liên kết lại.",
-      "10002": "Phiên đăng nhập trò chơi đã hết hạn. Vui lòng cấp quyền lại cho tài khoản này.",
+      "10002": "Đăng nhập game đã hết hạn. Hãy hủy liên kết Endfield rồi liên kết lại.",
       "officialMarksBindingChanged": "Liên kết hiện tại đã thay đổi. Vui lòng nhập lại các điểm đánh dấu chính thức.",
       "19001": "Không thể lấy vị trí. Hãy đăng nhập vào game.",
       "19002": "Đồng bộ vị trí cần được cho phép trước khi bắt đầu.",
@@ -548,18 +548,18 @@
     "scopeLabel": "Chỉ đang hiển thị: {region}"
   },
   "heatmap": {
-    "title": "Bản đồ nhiệt cộng đồng",
-    "contribute": "Đóng góp vị trí trong trò chơi của tôi cho bản đồ nhiệt",
-    "contributionNote": "Khi bắt đầu thu thập dữ liệu, cài đặt này sẽ áp dụng cho mọi nhân vật trong tài khoản. Tắt để ngừng đóng góp mới. Số liệu đã đếm và thẻ chống đếm trùng được lưu vĩnh viễn. Chỉ dữ liệu tổng hợp sẽ được công khai.",
-    "timeRange": "Khoảng thời gian của bản đồ nhiệt",
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
     "current": "Phiên bản hiện tại",
     "120d": "120 ngày",
-    "all": "Từ trước đến nay",
-    "about": "Giới thiệu về bản đồ nhiệt",
+    "all": "Toàn thời gian",
+    "about": "About heatmap",
     "joinContribution": "Tham gia đóng góp",
-    "preferenceError": "Không thể tải cài đặt đóng góp.",
-    "saveError": "Không thể xác nhận thay đổi. Hãy tải lại để kiểm tra.",
-    "preferenceChanged": "Cài đặt đóng góp đã thay đổi ở nơi khác. Hãy thử lại."
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Không thể xác nhận thay đổi. Tải lại để kiểm tra.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "Đóng",
@@ -582,7 +582,7 @@
   "announcement": {
     "title": "Thông báo trang web",
     "empty": "Không có thông báo nào",
-    "loadFailed": "Không thể tải thông báo. Hãy thử lại."
+    "loadFailed": "Không thể tải thông báo. Hãy thử lại"
   },
   "meta": {
     "title": "Atlas Endfield",

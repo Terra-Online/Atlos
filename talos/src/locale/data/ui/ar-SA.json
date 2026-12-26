@@ -12,7 +12,7 @@
     "settings": "الإعدادات"
   },
   "mapControls": {
-    "clusterProgress": "المجموع {total, number}، المتبقي {remaining, number}",
+    "clusterProgress": "المجموع {total, number} · المتبقي {remaining, number}",
     "mainMap": "الخريطة الرئيسية",
     "layerPreview": "معاينة الطبقات",
     "satellite": "وضع القمر الصناعي",
@@ -99,7 +99,7 @@
       "removeScreenshot": "إزالة لقطة الشاشة",
       "spoilerHidden": "انقر لعرض المحتوى الذي يكشف الأحداث",
       "spoilerRevealed": "الآن تعرف أكثر مما ينبغي.",
-      "goToHost": "الانتقال إلى {host}",
+      "goToHost": "Go to {host}",
       "goToPoint": "الانتقال إلى النقطة",
       "placeholder": "اكتب شيئًا!",
       "submit": "نشر التعليق",
@@ -115,7 +115,7 @@
       "op": "الكاتب",
       "pioneer": "رائد",
       "admin": "مشرف",
-      "replySummary": "{authors, select, many {وآخرون } other {}}{count, plural, one {رد واحد} two {ردّان} few {# ردود} other {# ردًا}}",
+      "replySummary": "{authors, select, many {وآخرون · } one {· } other {}}{count, plural, one {رد واحد} two {ردّان} few {# ردود} other {# ردًا}}",
       "edit": "تعديل",
       "submitEdit": "حفظ التعديل",
       "reviewing": "قيد المراجعة",
@@ -147,7 +147,7 @@
   "feedback": {
     "title": "اقتراحات",
     "body": "اكتب اقتراحك",
-    "disclosure": "سيُنشر اقتراحك في <a href=\"{link}\">منتدى Discord</a> الخاص بـ OEM.<br><br>إذا كنت قد سجّلت الدخول، فسيظهر أيضًا معرّف OEM واسمك المستعار في المنشور. نحتفظ بنسخة خاصة لإعادة المحاولة لمدة تصل إلى 30 يومًا ونحذفها خلال 24 ساعة من التسليم.",
+    "disclosure": "سيُنشر اقتراحك في <a href=\"{link}\">منتدى Discord</a> الخاص بـ OEM.<br><br>إذا كنت قد سجّلت الدخول، فسيظهر أيضًا معرّف OEM واسمك المستعار في المنشور.",
     "queued": "تم الحفظ. سنعيد الإرسال إلى Discord تلقائيًا. لا ترسل مرة أخرى.",
     "attachImage": "أرفق صورة",
     "attachmentCount": "يمكنك إرفاق ما يصل إلى 10 صور.",
@@ -254,7 +254,7 @@
       "viewState": "حفظ عرض الخريطة",
       "markerProgress": "حفظ تقدم العلامات",
       "autoCluster": "تجميع تلقائي للنقاط",
-      "satelliteTheme": "تبديل صور القمر الصناعي بين الليل والنهار",
+      "satelliteTheme": "Day/night satellite",
       "hideCompleted": "إخفاء العلامات المكتملة"
     },
     "theme": {
@@ -282,7 +282,7 @@
   "guide": {
     "tip": "تلميح إرشادي",
     "welcome": "<p dir=\"rtl\">مرحباً بك في <span class=\"keyword\">Open Endfield Map</span>.<br>هذه هي المرة الأولى التي تستخدم فيها هذه الخريطة. إذا واجهت أي مشكلة، فانقر على زر <span class=\"keyword\">المساعدة</span> في الزاوية العلوية اليمنى، وسنقدم لك دليلاً مفصلاً للميزات.</p>",
-    "sidebarToggle": "استخدم هذا الزر لإظهار <span class=\"keyword\">الشريط الجانبي</span> أو إخفائه.<br>يحتوي الشريط على أهم الفلاتر ومفاتيح التحكم بالخريطة.",
+    "sidebarToggle": "انقر لتوسيع <span class=\"keyword\">الشريط الجانبي</span>.<br>يحتوي الشريط على أهم الفلاتر ومفاتيح التحكم بالخريطة.",
     "search": "يمكنك البحث عن العلامات باستخدام <span class=\"keyword\">اللغات المدعومة باللعبة</span> وتحديدها مباشرة من النتائج.",
     "filterContainer": "تُجمَع العلامات المتشابهة في <span class=\"keyword\">فلتر واحد</span>.<br>انقر لتوسيع قائمة العلامات التابعة للفلتر.",
     "filterSort": "اضغط باستمرار على الأيقونة بجانب الفلتر للدخول في <span class=\"keyword\">وضع السحب</span>.<br>لترتيب الفلاتر حسب الأهمية بالنسبة لك.",
@@ -481,7 +481,7 @@
     },
     "errors": {
       "10000": "انتهت جلسة المزامنة. يرجى الربط مجدداً.",
-      "10002": "انتهت صلاحية تسجيل دخولك إلى اللعبة. أعد تفويض هذا الحساب.",
+      "10002": "انتهى تسجيل الدخول إلى اللعبة. أزل ربط Endfield ثم أعد ربطه.",
       "officialMarksBindingChanged": "تغيّر الربط النشط. أعد استيراد العلامات الرسمية.",
       "19001": "الموقع غير متاح. يرجى تسجيل الدخول للعبة.",
       "19002": "المزامنة تتطلب تصريحاً أولاً.",
@@ -548,18 +548,18 @@
     "scopeLabel": "يتم عرض فقط: {region}"
   },
   "heatmap": {
-    "title": "الخريطة الحرارية للمجتمع",
-    "contribute": "تضمين مواقعي داخل اللعبة في الخريطة الحرارية",
-    "contributionNote": "عند بدء جمع البيانات، يسري هذا الإعداد على كل شخصيات الحساب. إيقافه يمنع المساهمات الجديدة. تُحفظ الأعداد السابقة ووسوم منع التكرار بشكل دائم، ولا تُنشر إلا إحصاءات مجمّعة.",
-    "timeRange": "الفترة الزمنية للخريطة الحرارية",
-    "current": "الإصدار الحالي",
-    "120d": "120 يومًا",
-    "all": "كل الوقت",
-    "about": "حول الخريطة الحرارية",
-    "joinContribution": "ساهم ببياناتك",
-    "preferenceError": "تعذّر تحميل إعداد المساهمة.",
-    "saveError": "تعذّر تأكيد التغيير. أعد التحميل للتحقق.",
-    "preferenceChanged": "تغيّر إعداد المساهمة في مكان آخر. حاول مجددًا."
+    "title": "Community heatmap",
+    "contribute": "Contribute anonymously to the heatmap",
+    "contributionNote": "This setting applies to all roles on this account. The public map shows only combined activity.",
+    "timeRange": "Heatmap time range",
+    "current": "Current version",
+    "120d": "120 days",
+    "all": "All time",
+    "about": "About heatmap",
+    "joinContribution": "Join contributing",
+    "preferenceError": "Couldn’t load your contribution setting.",
+    "saveError": "Couldn’t confirm your change. Reload to check.",
+    "preferenceChanged": "Your contribution setting changed elsewhere. Try again."
   },
   "common": {
     "close": "إغلاق",
@@ -582,7 +582,7 @@
   "announcement": {
     "title": "إعلانات الموقع",
     "empty": "لا توجد إعلانات حالياً",
-    "loadFailed": "تعذّر تحميل الإعلانات. حاول مجدداً."
+    "loadFailed": "Couldn’t load announcements. Try again."
   },
   "meta": {
     "title": "خريطة إندفيلد المفتوحة (OEM)",
