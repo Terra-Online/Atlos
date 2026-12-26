@@ -463,20 +463,46 @@
     position: relative;
     min-width: 0;
     --gallery-height: 6rem;
+
+    &:has(.galleryDial) {
+        margin-block-start: 0.375rem;
+    }
 }
 
 .galleryDial {
+    position: absolute;
+    bottom: 100%;
+    inset-inline-start: -0.125rem;
     display: flex;
-    justify-content: flex-start;
     align-items: center;
-    margin-block: -0.25rem 0.125rem;
-    margin-inline-start: -0.1875rem;
+    visibility: hidden;
+    opacity: 0;
+
+    &[data-scrolling='true'], &:has(:focus-visible) {
+        visibility: visible;
+        opacity: 1;
+    }
+
+    @media (hover: hover) {
+        &:hover {
+            visibility: visible;
+            opacity: 1;
+        }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        transition: opacity 160ms ease-out, visibility 160ms;
+
+        &[data-scrolling='true'] {
+            transition-duration: 90ms;
+        }
+    }
 
     button {
         display: grid;
         place-items: center;
-        padding: 0 0.1875rem;
-        height: 1rem;
+        padding: 0 0.125rem;
+        height: 0.75rem;
         border: 0;
         background: transparent;
         cursor: pointer;
@@ -484,7 +510,7 @@
         &::before {
             content: '';
             height: 0.25rem;
-            width: calc(0.25rem + var(--visible-fraction, 0) * 0.4375rem);
+            width: calc(0.25rem + var(--visible-fraction, 0) * 0.375rem);
             border-radius: 0.25rem;
             background: var(--gallery-dot);
             opacity: calc(var(--gallery-dot-opacity) + var(--visible-fraction, 0) * (1 - var(--gallery-dot-opacity)));

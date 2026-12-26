@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import AdaptiveLinearBlur from '@/component/effects/AdaptiveLinearBlur';
 import { useHorizontalEdges } from '@/lib/dom/useScrollEdges';
 import { useAppDocument } from '@/platform/pictureInPicture';
@@ -25,6 +25,10 @@ export const CommentScreenshots = ({ comment, setComments }: {
     const viewport = useRef<HTMLDivElement>(null);
     const track = useRef<HTMLDivElement>(null);
     const dial = useRef<HTMLDivElement>(null);
+    const hideTimer = useRef<number | undefined>(undefined);
+    const [scrolling, setScrolling] = useState(false);
+    useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+
     const measure = useCallback((element: HTMLElement) => {
         if (!dial.current || !track.current) return;
         const bounds = element.getBoundingClientRect();
@@ -35,13 +39,24 @@ export const CommentScreenshots = ({ comment, setComments }: {
         });
         const indicators = dial.current.querySelectorAll('button');
         ratios.forEach((ratio, index) => {
-            indicators[index]?.style.setProperty('--visible-fraction', String(ratio));
+            // Ease the ends so a sliver of an image still reads as a dot.
+            const progress = ratio * ratio * (3 - 2 * ratio);
+            indicators[index]?.style.setProperty('--visible-fraction', String(progress));
         });
     }, []);
     const { left, right } = useHorizontalEdges({
         onMeasure: measure,
         targetRef: viewport, contentRef: track, ownerDocument: useAppDocument(),
     });
+    const canScroll = left || right;
+    const showDial = () => {
+        if (!dial.current || !canScroll) return;
+        if (!scrolling && !viewport.current?.scrollLeft) return;
+        setScrolling(true);
+        window.clearTimeout(hideTimer.current);
+        hideTimer.current = window.setTimeout(() => setScrolling(false), 1000);
+    };
+
     const recoveryStarted = useRef(false);
     const [revealed, setRevealed] = useState<string[]>([]);
     const [selected, setSelected] = useState<string>();
@@ -73,7 +88,7 @@ export const CommentScreenshots = ({ comment, setComments }: {
     return (
         <div
             className={styles.screenshots}
-            data-tab-swipe-ignore={left || right || undefined}
+            data-tab-swipe-ignore={canScroll || undefined}
             onClick={event => event.stopPropagation()}
             onKeyDown={event => {
                 // The highlighted comment is itself a keyboard shortcut to the thread.
@@ -81,7 +96,7 @@ export const CommentScreenshots = ({ comment, setComments }: {
             }}
         >
             {attachments.length > 1 && (
-                <div ref={dial} className={styles.galleryDial}>
+                <div ref={dial} className={styles.galleryDial} data-scrolling={canScroll && scrolling}>
                     {attachments.map((item, index) => (
                         <button
                             key={item.id}
@@ -99,7 +114,7 @@ export const CommentScreenshots = ({ comment, setComments }: {
                     ))}
                 </div>
             )}
-            <div ref={viewport} className={styles.galleryViewport}>
+            <div ref={viewport} className={styles.galleryViewport} onScroll={showDial}>
                 <div ref={track} className={styles.galleryTrack}>
                     {attachments.map(({ id: attachmentId, spoiler }, index) => {
                         const hidden = spoiler && !revealed.includes(attachmentId);
