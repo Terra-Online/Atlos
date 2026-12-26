@@ -108,7 +108,7 @@ it('requests marker-scoped context and reads canonical public comments', async (
     const result = await getUGCCommentById('marker', 'reply/1');
 
     expect(fetch).toHaveBeenCalledWith(
-        'https://api.example.test/uploads/v1/comments/reply%2F1?markerId=marker',
+        `https://api.example.test/${import.meta.env.VITE_UGC_READS === '1' ? 'ugc' : 'uploads'}/v1/comments/reply%2F1?markerId=marker`,
         expect.any(Object),
     );
     expect(result).toMatchObject({

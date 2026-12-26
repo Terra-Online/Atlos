@@ -12,6 +12,34 @@ vi.mock('@/services/http/authRuntime', () => ({
 
 vi.mock('@/services/auth/client', () => ({ fetchSessionUser: checkSession }));
 
+it.each([['1', 'ugc'], [undefined, 'uploads']] as const)('switches only JSON queries for VITE_UGC_READS=%s', async (flag, domain) => {
+    vi.resetModules();
+    vi.stubEnv('VITE_UGC_READS', flag);
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+        const client = await import('./client');
+        fetchMock.mockResolvedValueOnce(Response.json({ images: { items: [] }, mine: { items: [] } }));
+        await client.listUGCPointImages('m', 'viewer');
+        expect(fetchMock.mock.calls[0][0]).toContain(`/api/${domain}/v1/images?`);
+        expect(fetchMock.mock.calls[0][1]?.credentials).toBe('include');
+        fetchMock.mockResolvedValueOnce(Response.json({ items: [] }));
+        await client.listPublicUGCImages('public');
+        expect(fetchMock.mock.calls[1][0]).toContain(`/api/${domain}/v1/images?`);
+        expect(fetchMock.mock.calls[1][1]?.credentials).toBe('omit');
+        fetchMock.mockResolvedValueOnce(Response.json({ items: [] }));
+        await client.listUGCComments('m');
+        expect(fetchMock.mock.calls[2][0]).toContain(`/api/${domain}/v1/comments?`);
+        expect(client.getUGCCommentAttachmentUrl('c', 's', 'a')).toBe('/api/uploads/v1/comments/c/snapshots/s/attachments/a');
+        fetchMock.mockResolvedValueOnce(Response.json({ items: [] }));
+        await client.transUGCComments(['c'], 'en', { cachedOnly: true });
+        expect(fetchMock.mock.calls[3][0]).toBe('/api/uploads/v1/comments/translations');
+    } finally {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+    }
+});
+
 describe('UGC translation request credentials', () => {
     beforeEach(() => {
         fetchMock.mockReset();

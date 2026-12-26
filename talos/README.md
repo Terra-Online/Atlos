@@ -130,6 +130,17 @@ pnpm worker search deploy
 Development and builds check existing coverage snapshots. If they differ,
 sync the matching Atlos-assets revision before regenerating any map data.
 
+## UGC query rollout
+
+Keep the current defaults until both API regions and their WAF allow the new
+Bayes read paths. Set `VITE_UGC_READS=1` when building the web app and running
+its browser tests to use `/ugc/v1` for image and comment queries. The recording
+tool follows this build setting. Set the separate `UGC_READS` Worker binding to
+`1` for short-link previews. Unset the relevant setting and rebuild or redeploy
+to roll back. Writes, translations and file URLs stay on `/uploads/v1`.
+Point details and hover previews still use the existing list contracts during
+the migration so clients can display independently loaded sections.
+
 ## Comment screenshots
 
 Signed-in authors can select or paste up to ten images per comment or reply

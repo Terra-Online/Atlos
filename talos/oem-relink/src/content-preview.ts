@@ -17,6 +17,7 @@ function excerpt(content: string): string {
 
 export async function publicContentDescription(
     params: URLSearchParams, canonical: URL, token: string, site: TargetKind,
+    queryDomain: 'ugc' | 'uploads',
 ): Promise<string | undefined> {
     const image = params.get('imageId')?.trim();
     const id = image || params.get('commentId')?.trim();
@@ -24,7 +25,7 @@ export async function publicContentDescription(
     const markerId = decodePointIdToken(token);
     if (!markerId) return;
     canonical.searchParams.set(image ? 'imageId' : 'commentId', id);
-    const endpoint = new URL(`https://api.opendfieldmap.${site}/uploads/v1/${image ? 'images' : 'comments'}/${id}`);
+    const endpoint = new URL(`https://api.opendfieldmap.${site}/${queryDomain}/v1/${image ? 'images' : 'comments'}/${id}`);
     endpoint.searchParams.set('markerId', markerId);
     if (image) endpoint.searchParams.set('scope', 'prod');
 

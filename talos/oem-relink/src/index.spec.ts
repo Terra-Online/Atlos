@@ -10,6 +10,17 @@ describe('shared public content', () => {
     const url = `${point}?commentId=${id}`;
     afterEach(() => vi.unstubAllGlobals());
 
+    it('can move public lookup to the query domain without forwarding a viewer session', async () => {
+        const detail = vi.fn<(url: URL, options: RequestInit) => Promise<Response>>()
+            .mockResolvedValue(Response.json({ item: { targetId: id, path: [comment] } }));
+        vi.stubGlobal('fetch', detail);
+        await worker.fetch(new Request(url, { headers: { ...headers, cookie: 'viewer=1' } }), { UGC_READS: '1' });
+        expect(detail).toHaveBeenCalledTimes(1);
+        expect(detail.mock.calls[0][0].href).toBe(`https://api.opendfieldmap.cn/ugc/v1/comments/${id}?markerId=${markerId}`);
+        expect(detail.mock.calls[0][1].credentials).toBe('omit');
+        expect(detail.mock.calls[0][1].headers).toBeUndefined();
+    });
+
     it('excerpts only the selected public reply for bots and keeps the point cover', async () => {
         const detail = vi.fn<(url: URL, options: RequestInit) => Promise<Response>>().mockResolvedValue(Response.json({
             item: { targetId: id, path: [{ content: '上级评论' }, comment] },

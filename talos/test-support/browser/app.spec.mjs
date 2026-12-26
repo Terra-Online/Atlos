@@ -2,6 +2,8 @@ import { contributionRoute } from './hub.mjs';
 import { test, expect, browserUser, deferred, expectRankBinderColumns } from './fixtures.mjs';
 import { contribution } from './services.mjs';
 
+const commentsPath = process.env.VITE_UGC_READS === '1' ? '/ugc/v1/comments' : '/uploads/v1/comments';
+
 async function mainReady(page) {
     await page.goto('/');
     await expect(page.locator('[data-sidebar-layout="desktop"]')).toBeVisible();
@@ -269,7 +271,7 @@ test('TEST-BROWSER-MAIN-COMMENTS-001 composer grows smoothly and the reply line 
     const markerId = '9800000003';
     services.user = { ...browserUser };
     services.handle('POST', '/uploads/v1/comments/translations', () => ({ status: 200, body: { items: [] } }));
-    services.handle('GET', '/uploads/v1/comments', () => ({ status: 200, body: { items: [{
+    services.handle('GET', commentsPath, () => ({ status: 200, body: { items: [{
         type: 'comment', id: 'reply-fixture', snapshotId: 'reply-fixture', markerId,
         parentId: null, depth: 0,
         content: '由于无休止的学业负担、脑力劳动和生理疲劳，他精疲力尽，决定停下来休息一会儿。',
@@ -330,7 +332,7 @@ test('TEST-BROWSER-MAIN-COMMENTS-002 reopening a reply branch grows detail until
         ...root, content, id: 'reply-' + i, snapshotId: 'reply-' + i, parentId: root.id, depth: 1,
         author: { nickname: 'SolarLaziers', publicUid: 'visitor', role: 'p', avatar: 22 }, replies: [], replyCount: 0,
     }));
-    services.handle('GET', '/uploads/v1/comments', () => ({
+    services.handle('GET', commentsPath, () => ({
         body: { items: [{ ...root, replies, replyCount: replies.length }] },
     }));
     services.handle('POST', '/uploads/v1/comments/translations', () => ({ body: { items: [] } }));

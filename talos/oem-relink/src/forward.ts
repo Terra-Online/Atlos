@@ -335,6 +335,7 @@ const resolveRegionPreviewForTarget = (
 const resolvePointPreviewForTarget = async (
     requestUrl: URL,
     targetOrigin: string,
+    queryDomain: 'ugc' | 'uploads',
 ): Promise<ResolvedSeoPointPreview | null> => {
     const token = getPointPreviewToken(requestUrl);
     if (!token) return null;
@@ -344,7 +345,7 @@ const resolvePointPreviewForTarget = async (
     if (!preview) return null;
     const canonical = new URL(`/${token}/`, targetOrigin);
     const description = resolveTargetChannel(targetOrigin) === 'prod'
-        ? await publicContentDescription(requestUrl.searchParams, canonical, token, targetKind)
+        ? await publicContentDescription(requestUrl.searchParams, canonical, token, targetKind, queryDomain)
         : undefined;
     return {
         ...preview,
@@ -408,6 +409,7 @@ const buildRedirectUrl = (requestUrl: URL, targetOrigin: string, key: string): s
 
 export const handleForwardRequest = async (
     request: Request,
+    queryDomain: 'ugc' | 'uploads',
 ): Promise<Response> => {
     const requestUrl = new URL(request.url);
     const userAgent = request.headers.get('user-agent') ?? '';
@@ -503,6 +505,7 @@ export const handleForwardRequest = async (
         const pointPreview = await resolvePointPreviewForTarget(
             requestUrl,
             target.origin,
+            queryDomain,
         );
         const regionPreview = pointPreview
             ? null

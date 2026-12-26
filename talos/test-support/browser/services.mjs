@@ -78,7 +78,7 @@ export async function serviceResponse(services, request, url) {
     if (method === 'GET' && url.pathname === '/notify/v1/unread-count') return ok({ unread });
     if (method === 'GET' && /^\/notify\/v1\/(system|community)\/messages$/.test(url.pathname)) return ok({ items: [], nextCursor: null, unread });
     if (method === 'POST' && /^\/notify\/v1\/(system|community)\/(messages\/read|read-all)$/.test(url.pathname)) return ok({ unread });
-    if (method === 'GET' && /^\/uploads\/v1\/(images|comments)(\/mine)?$/.test(url.pathname)) {
+    if (method === 'GET' && /^\/(uploads|ugc)\/v1\/(images|comments)(\/mine)?$/.test(url.pathname)) {
         return ok(url.searchParams.has('includeMine') ? { images: { items: [] }, mine: { items: [] } } : { items: [] });
     }
     if (method === 'GET' && url.pathname === '/progress/v1/stats') return ok({ markerIndexHash: url.searchParams.get('markerIndexHash'), totalSyncedUsers: 0, sampleSize: 0, counts: '', updatedAt: null });

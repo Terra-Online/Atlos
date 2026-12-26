@@ -5,6 +5,7 @@ import { createMarkerQueue, failedBatchMarkers, listByMarkerIds, runUGCBatches, 
 import { readUGCError, UGCClientError } from './error';
 import { prepareClientUploadImage, validateAttachments, validateUploadImage } from './imageUpload';
 import { ReadCache } from './readCache';
+import { ugcQueryBase } from './queryBase';
 export { UGCClientError } from './error';
 import { getAuthBase, getAuthHeaders } from '@/services/http/authRuntime';
 import { requestJson as requestHttpJson } from '@/services/http/request';
@@ -104,7 +105,7 @@ export async function getUGCCommentById(markerId: string, commentId: string): Pr
     const accountVersion = useAuthStore.getState().sessionVersion;
     const search = new URLSearchParams({ markerId });
     const response = await fetch(
-        `${UGC_API_BASE}/comments/${encodeURIComponent(commentId)}?${search.toString()}`,
+        `${ugcQueryBase}/comments/${encodeURIComponent(commentId)}?${search.toString()}`,
         { credentials: 'include', headers: getAuthHeaders() },
     );
     if (!response.ok) throw await readUGCError(response);
@@ -316,7 +317,7 @@ async function readPointImages(markerId: string, includeMine: boolean): Promise<
         const scope = import.meta.env.DEV ? 'test' : 'prod';
         const search = new URLSearchParams({ markerId, scope, limit: '6', view: 'detail' });
         if (includeMine) search.set('includeMine', '1');
-        const response = await fetch(`${UGC_API_BASE}/images?${search}`, includeMine
+        const response = await fetch(`${ugcQueryBase}/images?${search}`, includeMine
             ? { credentials: 'include', headers: getAuthHeaders() }
             : { credentials: 'omit' });
         if (includeMine && (response.status === 401 || response.status === 403)) {
@@ -352,7 +353,7 @@ export async function getUGCImageById(markerId: string, imageId: string): Promis
         scope,
     });
     const response = await fetch(
-        `${UGC_API_BASE}/images/${encodeURIComponent(imageId)}?${search.toString()}`,
+        `${ugcQueryBase}/images/${encodeURIComponent(imageId)}?${search.toString()}`,
         {
             credentials: 'include',
             headers: getAuthHeaders(),
@@ -641,7 +642,7 @@ function isUGCUploadableCategory(value: unknown): value is UGCUploadableCategory
 // Queue scheduling is shared; permissions, normalization and cache policy remain
 // local to each resource. In particular, mine does not use public partial-result rules.
 async function fetchMarkerBatch(path: string, publicOnly: boolean): Promise<Response> {
-    const response = await fetch(`${UGC_API_BASE}${path}`, {
+    const response = await fetch(`${ugcQueryBase}${path}`, {
         credentials: publicOnly ? 'omit' : 'include',
         ...(publicOnly ? {} : { headers: getAuthHeaders() }),
     });

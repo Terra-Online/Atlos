@@ -3,6 +3,7 @@ import { handleForwardRequest } from './forward';
 import { isDomainPreviewImage } from './social-preview';
 
 interface Env extends DownloadEnv {
+    UGC_READS?: string;
     ASSETS?: { fetch(request: Request): Promise<Response> };
 }
 
@@ -23,6 +24,6 @@ export default {
 
         const downloadResponse = await handleDownloadRequest(request, env);
         if (downloadResponse) return downloadResponse;
-        return handleForwardRequest(request);
+        return handleForwardRequest(request, env?.UGC_READS === '1' ? 'ugc' : 'uploads');
     },
 };
