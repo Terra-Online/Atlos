@@ -18,7 +18,7 @@ function settingsPath(agent: string) {
 // The actual adapter still decides whether a particular device can run World.
 function browserAdvice(help: Help, agent: string) {
     const advice = (browser: string, version: number) =>
-        help.browser.replaceAll('{browser}', browser).replace('{version}', String(version));
+        help.browser.replace('{browser}', browser).replace('{version}', String(version));
     if (isIOS() || (isMac() && /\bVersion\/.*Safari\//.test(agent))) return advice('Safari', 26);
     if (/Android/.test(agent)) return advice('Chrome', 121);
     if (isMac() || /Windows NT|CrOS/.test(agent)) return advice('Chrome', 113);
@@ -34,9 +34,8 @@ export function failureHelp(
     if (stage === 'decoder') return help.runtime;
     if (stage === 'device' && graphics?.failure === 'device-removed') return help.removed;
     if (stage !== 'api' && stage !== 'adapter' && stage !== 'compatibility') return help[stage];
-    const advice = browserAdvice(help, navigator.userAgent);
-    if (stage === 'compatibility') return advice ? help.compatibility + ' ' + advice : help.compatibility;
-    const explanation = advice ?? help[stage];
+    const explanation = browserAdvice(help, navigator.userAgent) ?? help[stage];
+    if (stage === 'compatibility') return explanation;
     const settings = settingsPath(navigator.userAgent);
     if (!settings) return explanation;
     const instructions = help.acceleration

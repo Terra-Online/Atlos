@@ -70,8 +70,8 @@ export function Failure({ reason, retry, reduced, graphics, scene, problem, stop
     return (
         <section className={styles.notice} ref={fonts} dir={locale === 'ar-SA' ? 'rtl' : 'ltr'} aria-labelledby="world-failure-title">
             <h2 id="world-failure-title">{heading}</h2>
-            {guidance && <p className={styles.guidance} role={unsupported ? 'alert' : undefined}>{guidance}</p>}
-            {!unsupported && <p className={styles.reason} role="alert" dir="auto">{reason}</p>}
+            {guidance && <p className={styles.guidance}>{guidance}</p>}
+            <p className={styles.reason} role="alert" dir="auto">{reason}</p>
             {problem !== 'insecure' && <p className={styles.description} id="world-feedback-privacy">{notice}</p>}
             <div className={styles.actions}>
                 {!unsupported && !stopped && (

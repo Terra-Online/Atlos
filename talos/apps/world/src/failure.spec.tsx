@@ -35,7 +35,8 @@ it('reports unsupported Android WebGPU directly after discovery without another 
     });
     openViewer();
     expect(await screen.findByRole('heading', { name: failure.unsupported })).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toContain('Chrome 121');
+    expect(screen.getByText(/Chrome 121/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('No usable WebGPU adapter');
     expect(screen.queryByText(/hardware acceleration|chrome:\/\/settings/i)).toBeNull();
     expect(screen.getByRole('button').textContent).toBe(failure.send);
     expect(requestAdapter.mock.calls).toEqual([
