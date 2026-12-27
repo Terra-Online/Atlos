@@ -16,9 +16,11 @@ import { createExecution } from '#@/src/solver/regions/execution.ts';
 import { regionalDefaults, type RegionalLimits } from '#@/src/solver/regions/solver.ts';
 
 type Region = Awaited<ReturnType<typeof openMap>>;
-export const strategy = z.enum(['direct', 'expand']);
+export const strategy = z.enum(['direct', 'expand', 'repair']);
 function limitsFor(name?: z.infer<typeof strategy>): RegionalLimits {
-  return name === 'direct' ? { detourRegions: 0 } : {};
+  if (name === 'direct') return { detourRegions: 0, repairPatches: 0 };
+  if (name === 'expand') return { repairPatches: 0 };
+  return {};
 }
 const text = z.string().min(1);
 const requests = z.array(z.object({ id: text, query: routeQuerySchema })).min(1);

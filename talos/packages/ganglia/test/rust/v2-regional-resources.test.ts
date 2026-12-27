@@ -298,6 +298,31 @@ test('a later arrival can save its stamina for a sprint-only jump', async () => 
   assert.ok(plan.actions.some((a) => a.mode === 'jump' && a.takeoff === 'sprint'));
 });
 
+test('nearly coincident ports cannot consume the budget on tiny stamina recovery loops', async () => {
+  const input = course(
+    [
+      [-12, 0, 0],
+      [9, 10, 0],
+    ],
+    0,
+  );
+  input.locomotion.stamina = { ...input.locomotion.stamina!, recoveryRate: 1 };
+  const query = {
+    starts: [start([-0.25, 0, 0])],
+    goal: [9.5, 0.005, 0] as Vec3,
+    interaction: { radius: 0.2 },
+  };
+  const { plan } = await search(input, query, [
+    [-0.2499, 0, 0],
+    [-0.2498, 0, 0],
+    [-0.2497, 0, 0],
+    [-6, 0, 0],
+    [0, 0, 0],
+    [9, 0, 0],
+  ]);
+  assert.ok(plan?.actions.some((a) => a.mode === 'jump' && a.takeoff === 'sprint'));
+});
+
 test('regional start reports separate missing tiles, physical rejection and unlinked support', async () => {
   const local = course([[1, 10, 0]], 8);
   const access = course(

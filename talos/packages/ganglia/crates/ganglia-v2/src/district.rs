@@ -150,7 +150,7 @@ pub(super) struct Link {
     pub choice: Choice,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub(super) struct District {
     #[serde(skip)]
     pub reverse: std::sync::OnceLock<Vec<Vec<(u32, f32)>>>,
@@ -323,71 +323,38 @@ pub(super) fn compile(input: Input, cancelled: Arc<AtomicBool>) -> Result<Distri
         .enumerate()
         .filter_map(|(i, &p)| seam(p, &core).then_some(i as u32))
         .collect();
-    let triggers: Vec<_> = world
-        .physical
-        .devices
-        .iter()
-        .flat_map(|d| &d.devices)
-        .filter(|d| crate::devices::boost_usage(d).is_some())
-        .filter_map(|d| d.goal.as_ref())
-        .collect();
-    let mut special = Vec::new();
-    let mut conditions = Vec::new();
-    let mut details = Vec::new();
-    let mut outgoing = Vec::with_capacity(graph.nodes.len());
-    for (ordinary, conditional) in graph.edges.iter().zip(&graph.conditional) {
+    let triggers = triggers(&world);
+    let mut district = District {
+        air_cap: world.physical.movement.model.max_horizontal_speed,
+        outgoing: Vec::with_capacity(graph.nodes.len()),
+        entrances,
+        targets,
+        ..Default::default()
+    };
+    for (from, (ordinary, conditional)) in graph.edges.iter().zip(&graph.conditional).enumerate() {
         if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
             return Err("District compilation cancelled".into());
         }
-        let mut row = Vec::with_capacity(ordinary.len() + conditional.len());
-        let mut push =
-            |segment: &Segment,
-             to: usize,
-             requirement: Option<crate::flight::FlightRequirement>| {
-                let mut choice = if let Some(requirement) = requirement {
-                    let index = conditions.len() as u32;
-                    conditions.push((
-                        if segment.mode == "jump" {
-                            Mode::Jump
-                        } else {
-                            Mode::Drop
-                        },
-                        requirement,
-                    ));
-                    Choice::Conditional(index)
-                } else if let Some(choice) = ordinary_choice(segment, &mut special) {
-                    choice
-                } else {
-                    return;
-                };
-                let trace = pickup_trace(segment, &triggers);
-                let contacts = transitions(&world, segment);
-                if trace.is_some() || contacts.is_some() {
-                    let i = details.len() as u32;
-                    details.push(Detail {
-                        choice,
-                        trace,
-                        contacts,
-                    });
-                    choice = Choice::Detailed(i);
-                }
-                row.push(Link {
-                    to: to as u32,
-                    seconds: segment.cost() as f32,
-                    choice,
-                });
-            };
+        district
+            .outgoing
+            .push(Vec::with_capacity(ordinary.len() + conditional.len()));
         for edge in ordinary {
-            push(&edge.action, edge.to, None);
+            district.connect(&world, &triggers, from, edge.to, &edge.action, None);
         }
         for edge in conditional {
-            push(&edge.flight.action, edge.to, edge.flight.requirement());
+            district.connect(
+                &world,
+                &triggers,
+                from,
+                edge.to,
+                &edge.flight.action,
+                edge.flight.requirement(),
+            );
         }
-        outgoing.push(row);
     }
     // A device can span the overlap. Its two exact contacts are also
     // handoff points when both districts independently proved the action.
-    for action in &special {
+    for action in &district.special {
         if matches!(action.mode, Mode::Launch | Mode::Ride | Mode::Rope) {
             seams.extend(action.from.and_then(lookup));
             seams.extend(lookup(action.to));
@@ -395,16 +362,63 @@ pub(super) fn compile(input: Input, cancelled: Arc<AtomicBool>) -> Result<Distri
     }
     seams.sort_unstable();
     seams.dedup();
-    Ok(District {
-        reverse: Default::default(),
-        air_cap: world.physical.movement.model.max_horizontal_speed,
-        nodes: graph.nodes,
-        outgoing,
-        special,
-        details,
-        conditions,
-        entrances,
-        targets,
-        seams,
-    })
+    district.nodes = graph.nodes;
+    district.seams = seams;
+    Ok(district)
+}
+
+pub(super) fn triggers(world: &World) -> Vec<&Mark> {
+    world
+        .physical
+        .devices
+        .iter()
+        .flat_map(|d| &d.devices)
+        .filter(|d| crate::devices::boost_usage(d).is_some())
+        .filter_map(|d| d.goal.as_ref())
+        .collect()
+}
+
+impl District {
+    pub(super) fn connect(
+        &mut self,
+        world: &World,
+        triggers: &[&Mark],
+        from: usize,
+        to: usize,
+        segment: &Segment,
+        requirement: Option<crate::flight::FlightRequirement>,
+    ) {
+        let mut choice = if let Some(requirement) = requirement {
+            let index = self.conditions.len() as u32;
+            self.conditions.push((
+                if segment.mode == "jump" {
+                    Mode::Jump
+                } else {
+                    Mode::Drop
+                },
+                requirement,
+            ));
+            Choice::Conditional(index)
+        } else if let Some(choice) = ordinary_choice(segment, &mut self.special) {
+            choice
+        } else {
+            return;
+        };
+        let trace = pickup_trace(segment, triggers);
+        let contacts = transitions(world, segment);
+        if trace.is_some() || contacts.is_some() {
+            let i = self.details.len() as u32;
+            self.details.push(Detail {
+                choice,
+                trace,
+                contacts,
+            });
+            choice = Choice::Detailed(i);
+        }
+        self.outgoing[from].push(Link {
+            to: to as u32,
+            seconds: segment.cost() as f32,
+            choice,
+        });
+    }
 }

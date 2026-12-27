@@ -1,5 +1,6 @@
 //! Search across immutable local graphs. Only controls cross the boundary back
 //! to the caller. Estimated durations never authorize or price a route.
+mod repair;
 use crate::{
     district::{Admission, BASE, Choice, District, Pose, Trace, Transition, transitions},
     geometry::distance,
@@ -38,12 +39,20 @@ pub(super) struct Search {
     query: Query,
     limit: usize,
     count: usize,
+    #[serde(default)]
+    probe: usize,
+    #[serde(default)]
+    gaps: Vec<repair::Gap>,
 }
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Report {
     plans: Vec<Plan>,
+    gaps: Vec<repair::Gap>,
+    bridges: usize,
+    forward_nodes: usize,
+    ordinary_path: Option<bool>,
     attached: usize,
     rejected_starts: usize,
     missing_starts: usize,
@@ -81,15 +90,22 @@ impl Path<'_> {
     }
 }
 
+#[derive(Default)]
+struct Visits {
+    labels: Vec<usize>,
+    expanded: usize,
+}
+
 struct Frontier<'a> {
     paths: Vec<Path<'a>>,
-    at: HashMap<Vertex, Vec<usize>>,
+    at: HashMap<Vertex, Visits>,
     queue: BinaryHeap<Label>,
 }
 
 impl<'a> Frontier<'a> {
     fn push(&mut self, path: Path<'a>, estimate: f64, report: &mut Report) {
-        let alternatives = self.at.entry(path.vertex).or_default();
+        let visits = self.at.entry(path.vertex).or_default();
+        let alternatives = &mut visits.labels;
         if alternatives.iter().any(|&i| {
             let old = &self.paths[i];
             old.cost <= path.cost && old.same_state(&path)
@@ -139,9 +155,14 @@ impl<'a> Frontier<'a> {
         }
         let id = self.paths.len();
         alternatives.push(id);
+        // Very short walks can repeatedly replenish a tiny amount of
+        // stamina. Once each slot has expanded, give fresh vertices a turn
+        // by deferring successive revisits in the queue. This never changes
+        // the clock, merges states or forbids a return for a run-up.
+        let defer = visits.expanded.saturating_sub(LABELS) as f64;
         self.queue.push(Label {
             node: id,
-            cost: path.cost + estimate,
+            cost: path.cost + estimate + defer,
         });
         self.paths.push(path);
     }
@@ -529,6 +550,24 @@ pub(super) fn search<'a>(
     let mut report = Report::default();
     let mut direct = Vec::new();
     let mut seams = Seams::new();
+    let augmented;
+    let graphs = if !request.gaps.is_empty() {
+        let world = access.ok_or("Missing repair terrain")?;
+        let (graph, bridges) =
+            repair::connect(graphs, &mut seams, world, &request.gaps, cancelled)?;
+        report.bridges = bridges;
+        if bridges == 0 {
+            return Ok(report);
+        }
+        augmented = graphs
+            .iter()
+            .cloned()
+            .chain([Arc::new(graph)])
+            .collect::<Vec<_>>();
+        augmented.as_slice()
+    } else {
+        graphs
+    };
     let mut goals = Goals::new();
     let mut frontier = Frontier {
         paths: Vec::new(),
@@ -749,6 +788,19 @@ pub(super) fn search<'a>(
         })
         .collect();
     report.connected_starts = connected.len();
+    if request.probe > 0 && direct.is_empty() && connected.is_empty() {
+        report.ordinary_path = Some(false);
+        report.gaps = repair::nominate(
+            graphs,
+            &seams,
+            &reverse,
+            frontier.paths.iter().map(|p| p.vertex),
+            request.probe,
+            cancelled,
+            &mut report,
+        )?;
+        return Ok(report);
+    }
     // Direct connectors have no graph vertex. Merge them by estimated
     // arrival time so input order cannot consume the proposal quota.
     direct.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -780,7 +832,8 @@ pub(super) fn search<'a>(
         };
         let current = &frontier.paths[id];
         let (block, node) = current.vertex;
-        if !frontier.at[&current.vertex].contains(&id) {
+        let visits = frontier.at.get_mut(&current.vertex).unwrap();
+        if !visits.labels.contains(&id) {
             continue;
         }
         if report.expanded >= request.limit
@@ -790,6 +843,7 @@ pub(super) fn search<'a>(
             break;
         }
         report.expanded += 1;
+        visits.expanded += 1;
         let graph = &graphs[block];
         let p = graph.nodes[node as usize];
         if let Some(terminals) = goals.get(&current.vertex) {
@@ -901,6 +955,19 @@ pub(super) fn search<'a>(
                 );
             }
         }
+    }
+    if request.probe > 0 && report.plans.is_empty() && !report.truncated {
+        report.ordinary_path = Some(repair::ordinary_path(
+            graphs,
+            &seams,
+            &goals,
+            frontier
+                .paths
+                .iter()
+                .filter(|p| p.parent.is_none())
+                .map(|p| p.vertex),
+            cancelled,
+        )?);
     }
     Ok(report)
 }

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
+import type { Vec3 } from '#@/src/geometry.ts';
 import { toRoute, type Execution, type Plan, type Rules } from '#@/src/model/plan.ts';
 import { encode, nativeLibrary } from '#@/src/native.ts';
 import { tileKey, type Tile } from '#@/src/scene-pack.ts';
@@ -22,6 +23,10 @@ interface Index {
 
 interface Search {
   plans: Plan[];
+  gaps: { points: [Vec3, Vec3] }[];
+  bridges: number;
+  forwardNodes: number;
+  ordinaryPath: boolean | null;
   attached: number;
   rejectedStarts: number;
   missingStarts: number;
@@ -42,13 +47,14 @@ export const regionalDefaults = {
   batchConcurrency: 1,
   maxRegions: 16,
   detourRegions: 8,
+  repairPatches: 24,
   maxExpanded: 60000,
   proposals: 4,
   cacheBytes: 384 * 1024 ** 2,
 } as const;
 
 export type RegionalLimits = Partial<
-  Record<'maxRegions' | 'detourRegions' | 'maxExpanded' | 'proposals' | 'cacheBytes', number>
+  Record<Exclude<keyof typeof regionalDefaults, 'algorithm' | 'batchConcurrency'>, number>
 >;
 
 function prefix(plan: Plan, failure: Execution): Plan | undefined {
@@ -100,7 +106,13 @@ export function prepareRegional(
       connectedStarts: 0,
       regions: 0,
       detours: 0,
+      forwardNodes: 0,
+      ordinaryPath: null as boolean | null,
+      patches: 0,
+      bridges: 0,
+      repairMs: 0,
       expanded: 0,
+      limitedStages: 0,
       joins: 0,
       conditional: 0,
       resources: 0,
@@ -215,18 +227,43 @@ export function prepareRegional(
         onEvent?.({ type: 'progress', phase: 'search', completed: loaded, total: order.length });
         signal?.throwIfAborted();
         const started = performance.now();
-        const report = JSON.parse(
-          await network.search(
-            keys,
-            encode({
-              query,
-              count: config.proposals,
-              limit: config.maxExpanded - stats.expanded,
-            }),
-            access?.native,
-          ),
+        // An overlapping halo may attach a start while hiding its only
+        // viable exit. Reserve expansions for the wider corridors. Unused
+        // work flows forward to the remaining search stages.
+        const remainingLoads =
+          Math.max(0, Math.ceil(Math.log2(direct / loaded))) +
+          Math.ceil((order.length - Math.max(loaded, direct)) / 4);
+        const request = {
+          query,
+          count: config.proposals,
+          limit: Math.ceil((config.maxExpanded - stats.expanded) / (1 + remainingLoads)),
+        };
+        const probe = loaded === order.length && !best ? config.repairPatches : 0;
+        let report = JSON.parse(
+          await network.search(keys, encode({ ...request, probe }), access?.native),
         ) as Search;
         stats.searchMs += performance.now() - started;
+        signal?.throwIfAborted();
+        stats.forwardNodes = report.forwardNodes;
+        stats.ordinaryPath = report.ordinaryPath;
+        if (report.gaps.length) {
+          // Only a disconnection in the final topology triggers more physics.
+          // Reuse neither overlay edges nor contact IDs in a later request.
+          const before = performance.now();
+          const gaps = report.gaps;
+          stats.patches = gaps.length;
+          const local = await model.local([...points, ...gaps.flatMap((g) => g.points)], signal);
+          limited ||= report.limited;
+          if (local) {
+            signal?.throwIfAborted();
+            const repaired = JSON.parse(
+              await network.search(keys, encode({ ...request, gaps }), local.native),
+            ) as Search;
+            stats.bridges = repaired.bridges;
+            if (repaired.bridges) report = repaired;
+          } else limited = true;
+          stats.repairMs += performance.now() - before;
+        }
         stats.attached = report.attached;
         stats.rejectedStarts = report.rejectedStarts;
         stats.missingStarts = report.missingStarts;
@@ -239,7 +276,11 @@ export function prepareRegional(
         stats.joins += report.joins;
         stats.conditional += report.conditional;
         stats.resources += report.resources;
-        truncated ||= report.truncated;
+        if (report.truncated) {
+          stats.limitedStages++;
+          limited = true;
+          truncated = loaded === order.length || stats.expanded >= config.maxExpanded;
+        }
         signal?.throwIfAborted();
         let plans = report.plans;
         while (plans.length) {
@@ -292,7 +333,10 @@ export function prepareRegional(
         // origins may still beat it, including through one-way transfers.
         if (truncated || (best && stats.attached === stats.available)) break;
       }
-      truncated ||= loaded < direct || (!best && (incomplete || loaded < order.length));
+      truncated ||=
+        loaded < direct ||
+        (stats.attached < stats.available && incomplete) ||
+        (!best && (incomplete || loaded < order.length));
       if (best) return { ...best, diagnostics: diagnostics() };
       if (cacheLimit) return failure('regional-cache-limit');
       if (!keys.length) return failure('input-unavailable: empty coverage');
