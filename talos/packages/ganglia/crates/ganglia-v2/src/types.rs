@@ -40,7 +40,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            rules: ganglia_model::Rules::ApproachSpeed,
+            rules: ganglia_model::Rules::default(),
             seed: 1,
             population_size: 4,
             attempts_per_round: 100,

@@ -41,7 +41,6 @@ fn geometry(
     if start != surface_vertices.len() {
         return Err(napi::Error::from_reason("Invalid navigation vertices"));
     }
-    // JSON used to reject non-finite coordinates and non-integer indices.
     // Validate before casting so binary transport cannot silently repair
     // malformed geometry through truncation or integer saturation.
     if positions.iter().any(|value| !value.is_finite()) {

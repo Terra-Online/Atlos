@@ -1,5 +1,6 @@
 import type { Vec3 } from '#@/src/geometry.ts';
 import type { LocomotionState } from '#@/src/model/locomotion.ts';
+import { distance } from '#@/src/model/placement.ts';
 import type { Segment } from '#@/src/movement.ts';
 import type { Route, GroundArrival } from '#@/src/route.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
@@ -48,8 +49,7 @@ export function toRoute({
     ? [segments[0].points[0], ...segments.flatMap((s) => s.points.slice(1))]
     : [arrival.position];
   let length = 0;
-  for (let i = 1; i < points.length; i++)
-    length += Math.hypot(...points[i].map((x, j) => x - points[i - 1][j]));
+  for (let i = 1; i < points.length; i++) length += distance(points[i], points[i - 1]);
   const last = segments.at(-1);
   const goalHit = last
     ? { segment: segments.length - 1, time: last.times.at(-1)!, position: points.at(-1)! }

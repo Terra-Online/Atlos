@@ -1,9 +1,10 @@
 import { jumpConnection } from '#@/src/model/flight.ts';
 import { findGoalHit } from '#@/src/model/goals.ts';
 import { createLocomotionRules } from '#@/src/model/locomotion.ts';
+import type { Checkpoint } from '#@/src/model/plan.ts';
 import { createPhysicalWorld } from '#@/src/model/world.ts';
 import type { BoostUse, Segment } from '#@/src/movement.ts';
-import type { Checkpoint, Observation, Scenario } from '#@/test/conformance/cases.ts';
+import type { Observation, Scenario } from '#@/test/conformance/cases.ts';
 
 // Only the controls exercised by the fixed cases. This calls the TS action
 // primitives directly so a change in route search cannot move the reference.
@@ -28,9 +29,16 @@ export function reference({ physical, query, actions }: Scenario): Observation {
       if (!points) return { status: 'rejected', reason: 'support', index };
       segment = { mode, points, times: [], ...(boost && expires > elapsed + 1e-9 && { boost }) };
     } else {
-      const { model } = physical.movement;
+      const { model, runAirSpeed } = physical.movement;
+      const maxHorizontalSpeed = sprint
+        ? model.maxHorizontalSpeed
+        : Math.min(runAirSpeed, model.maxHorizontalSpeed);
       const arc = jumpConnection(position, to, {
         ...model,
+        maxHorizontalSpeed,
+        startHorizontalSpeed: sprint
+          ? model.startHorizontalSpeed
+          : Math.min(maxHorizontalSpeed, model.startHorizontalSpeed),
         mode,
         sweep: world.world.sweepCapsule,
         profile: physical.ground.options.profile,
@@ -52,14 +60,23 @@ export function reference({ physical, query, actions }: Scenario): Observation {
       if (!device.goal || consumed.includes(device.id)) continue;
       const hit = findGoalHit(segment.points, device.goal.position, device.goal.interaction);
       if (!hit) continue;
-      if (Math.abs(hit.fraction - 1) > 1e-8 || typeof device.duration !== 'number')
+      if (
+        hit.index !== segment.points.length - 1 ||
+        Math.abs(hit.fraction - 1) > 1e-8 ||
+        typeof device.duration !== 'number'
+      )
         throw new Error('Expected a boundary pickup');
       consumed.push(device.id);
       boost = { id: device.id, duration: device.duration, multiplier: device.boostMultiplier };
       expires = elapsed + device.duration;
     }
-    const airborne = mode === 'jump' && query.interaction?.airborne;
-    if (airborne && !findGoalHit(segment.points, query.goal, query.interaction!))
+    const airborne =
+      mode === 'jump' &&
+      query.interaction?.airborne &&
+      findGoalHit(segment.points, query.goal, query.interaction);
+    if (airborne && index + 1 !== actions.length)
+      return { status: 'rejected', reason: 'after-goal', index };
+    if (!airborne && query.interaction?.airborne && index + 1 === actions.length)
       return { status: 'rejected', reason: 'goal', index };
     if (!airborne && !world.standing(position))
       return { status: 'rejected', reason: 'support', index };

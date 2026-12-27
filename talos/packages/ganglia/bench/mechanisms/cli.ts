@@ -43,18 +43,24 @@ const { values } = parseArgs({
     ids: { type: 'string' },
     output: { type: 'string' },
     compact: { type: 'boolean' },
+    rules: { type: 'string', default: 'v1-reference' },
     'scenario-workers': { type: 'string', default: '1' },
     help: { type: 'boolean' },
   },
 });
 if (values.help) {
   console.log(
-    'Usage: node bench/mechanism-benchmark.ts --output <new-report.json> [--compact] [--data-root <candidate-input-root>] [--memory-budget-mib <total-loader-budget>] [--adapter ganglia-v1-ts|ganglia-v2] [--ids id,id]. Use --compact for comparisons without event logs, route files or optimizer traces. Input roots register one physical pack per scene in input-index.json. Each scenario trains the suite-declared catalog, freezes it, then measures one round without warmup. Deadlines use GANGLIA_BENCHMARK_QUERY_CUTOFF_MS and cooperative cancellation; workers are never replaced.',
+    'Usage: node bench/mechanism-benchmark.ts --output <new-report.json> [--compact] [--rules v1-reference|approach-speed] [--data-root <candidate-input-root>] [--memory-budget-mib <total-loader-budget>] [--adapter ganglia-v1-ts|ganglia-v2] [--ids id,id]. Use --compact for comparisons without event logs, route files or optimizer traces. Input roots register one physical pack per scene in input-index.json. Each scenario trains the suite-declared catalog, freezes it, then measures one round without warmup. Deadlines use GANGLIA_BENCHMARK_QUERY_CUTOFF_MS and cooperative cancellation; workers are never replaced.',
   );
 } else {
   if (!values.output) throw new Error('Provide --output for a new mechanism report');
   if (values.adapter !== 'ganglia-v1-ts' && values.adapter !== 'ganglia-v2')
     throw new Error('Unknown mechanism adapter');
+  const rules = values.rules;
+  if (rules !== 'v1-reference' && rules !== 'approach-speed')
+    throw new Error('Unknown motion rules');
+  if (values.adapter === 'ganglia-v1-ts' && rules !== 'v1-reference')
+    throw new Error('The TypeScript reference can only exercise v1-reference rules');
   const scenarioWorkers = Number(values['scenario-workers']);
   if (!Number.isSafeInteger(scenarioWorkers) || scenarioWorkers < 1)
     throw new Error('Invalid scenario worker count');
@@ -91,7 +97,7 @@ if (values.help) {
   };
   const config =
     values.adapter === 'ganglia-v2'
-      ? gangliaV2Defaults
+      ? { ...gangliaV2Defaults, rules }
       : { ...gangliaV1Defaults, algorithm: values.adapter };
   const digest = () =>
     config.algorithm === 'ganglia-v2'
@@ -158,6 +164,7 @@ if (values.help) {
                     }
                   : {}),
                 physicalInput: 'scene-pack',
+                motionRules: rules,
                 // Synchronous progress I/O changes dispatch latency. Keep full reports
                 // comparable with historical runs, which always wrote a journal.
                 ...(values.compact ? { eventJournal: false } : {}),

@@ -540,6 +540,20 @@ impl World {
         model: Model,
         mode: &'static str,
     ) -> Option<Segment> {
+        self.trace_flight(start, end, collection, model, mode)
+            .and_then(|(segment, collected)| (collection.is_none() || collected).then_some(segment))
+    }
+
+    // A legal arc can miss the target. Execution must distinguish that
+    // result from a collision or an unattainable horizontal speed.
+    pub(crate) fn trace_flight(
+        &self,
+        start: Point,
+        end: Point,
+        collection: Option<(&Point, &Interaction)>,
+        model: Model,
+        mode: &'static str,
+    ) -> Option<(Segment, bool)> {
         if self.blocked(start, start, 0.) {
             return None;
         }
@@ -716,25 +730,25 @@ impl World {
                 break;
             }
         }
-        if collection.is_some() && !collected {
-            return None;
-        }
-        Some(Segment {
-            required_gait: None,
-            boost: None,
-            mode,
-            points,
-            times,
-            connection: None,
-            flight: Some(Flight {
-                kind: "flight",
-                start,
-                end,
-                model,
-                control: Control { mode },
-            }),
-            gait: None,
-            traversal: None,
-        })
+        Some((
+            Segment {
+                required_gait: None,
+                boost: None,
+                mode,
+                points,
+                times,
+                connection: None,
+                flight: Some(Flight {
+                    kind: "flight",
+                    start,
+                    end,
+                    model,
+                    control: Control { mode },
+                }),
+                gait: None,
+                traversal: None,
+            },
+            collected,
+        ))
     }
 }

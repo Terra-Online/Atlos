@@ -8,15 +8,7 @@ import { check, scenarios } from '#@/test/conformance/cases.ts';
 import { reference } from '#@/test/conformance/reference.ts';
 
 test('the fixed control plans retain the v1 motion rulings', () => {
-  check(
-    scenarios,
-    ({ physical, query, actions }) => {
-      const executor = prepareMotion(physical, 'v1-reference');
-      const [outcome] = executor.execute([{ query, plan: { start: 'player', actions } }]);
-      return outcome;
-    },
-    reference,
-  );
+  check(scenarios, prepareMotion, reference);
 });
 
 test('batch replay prices the first hit and rejects an unsupported landing', () => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Vec3 } from '#@/src/geometry.ts';
+import type { Rules } from '#@/src/model/plan.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
@@ -54,8 +55,9 @@ async function solve(
     [0, 0, 0],
     [gap, 0, 0],
   ],
+  rules: Rules = 'default',
 ) {
-  const solver = await prepareGangliaV2(gangliaV2Defaults, input, [], anchors);
+  const solver = await prepareGangliaV2({ ...gangliaV2Defaults, rules }, input, [], anchors);
   const before = solver.preparationStats();
   try {
     const result = await solver.solve({
@@ -93,7 +95,11 @@ test('v2 proves the sprint approach before crossing a prepared fast-flight gap',
   assert.ok(result.route.locomotion!.minimum >= 0);
   // A short departure shelf cannot establish the required speed at 1 m/s²,
   // even though its geometry and active sprint flag allow the same flight.
-  assert.equal((await solve(scene(-0.1), -0.05)).route.status, 'no-verified-route');
+  assert.equal(
+    (await solve(scene(-0.1), -0.05, 9, undefined, 'approach-speed')).route.status,
+    'no-verified-route',
+  );
+  assert.equal((await solve(scene(-0.1), -0.05)).route.status, 'complete');
   assert.equal((await solve(scene(-10, 9, 0), -8)).route.status, 'no-verified-route');
 });
 
@@ -110,7 +116,10 @@ test('v2 crosses a longer gap using forward sprint takeoff and airborne braking'
     (jump.points.at(-1)![0] - jump.points.at(-2)![0]) / (jump.times.at(-1)! - jump.times.at(-2)!);
   assert.ok(firstSpeed > 6.5 && firstSpeed <= 9);
   assert.ok(Math.abs(lastSpeed - 6.5) < 1e-6);
-  assert.equal((await solve(scene(-0.1, gap), -0.05, gap)).route.status, 'no-verified-route');
+  assert.equal(
+    (await solve(scene(-0.1, gap), -0.05, gap, undefined, 'approach-speed')).route.status,
+    'no-verified-route',
+  );
   assert.equal((await solve(scene(-14, 10.4), -12, 10.4)).route.status, 'no-verified-route');
 });
 
@@ -272,7 +281,7 @@ test('v2 finds a high sprint shortcut even when an ordinary detour reaches the g
   );
 });
 
-test('v2 cannot carry a perpendicular sprint into a fast-flight gap', async () => {
+test('the approach-speed profile cannot carry a perpendicular sprint into a fast-flight gap', async () => {
   const input = scene(-10);
   replaceSurfaces(input, [
     {
@@ -288,10 +297,13 @@ test('v2 cannot carry a perpendicular sprint into a fast-flight gap', async () =
   ]);
   // The long approach establishes speed along Z; the flight leaves along X.
   // There is insufficient width to accelerate again after making that turn.
-  assert.equal((await solve(input, [0, 0, -8])).route.status, 'no-verified-route');
+  assert.equal(
+    (await solve(input, [0, 0, -8], 9, undefined, 'approach-speed')).route.status,
+    'no-verified-route',
+  );
 });
 
-test('v2 re-establishes entry speed after an ordinary jump even when sprint survives it', async () => {
+test('the approach-speed profile re-establishes entry speed after an ordinary jump even when sprint survives it', async () => {
   for (const [width, expected] of [
     [0.1, 'no-verified-route'],
     [8, 'complete'],
@@ -315,12 +327,18 @@ test('v2 re-establishes entry speed after an ordinary jump even when sprint surv
     // An ordinary jump reaches the shelf and resets velocity/direction. The
     // wide shelf supports a new run-up; preserving the gait alone cannot help
     // the short shelf pass the same 9m gap.
-    const result = await solve(input, -8, landing, [
-      [0, 0, 0],
-      [3, 0, 0],
-      [takeoff, 0, 0],
-      [landing, 0, 0],
-    ]);
+    const result = await solve(
+      input,
+      -8,
+      landing,
+      [
+        [0, 0, 0],
+        [3, 0, 0],
+        [takeoff, 0, 0],
+        [landing, 0, 0],
+      ],
+      'approach-speed',
+    );
     assert.equal(result.route.status, expected);
     if (result.route.status === 'complete') {
       assert.ok(result.route.segments.filter((segment) => segment.mode === 'jump').length >= 2);

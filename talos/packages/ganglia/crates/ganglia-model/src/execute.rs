@@ -102,7 +102,8 @@ impl World {
         let air = query.interaction.as_ref().filter(|g| g.airborne);
         for (index, action) in plan.actions.iter().enumerate() {
             let last = index + 1 == plan.actions.len();
-            let collection = air.filter(|_| last).map(|g| (&query.goal, g));
+            let collection = air.map(|g| (&query.goal, g));
+            let mut airborne = false;
             let segment = match action.mode {
                 Mode::Walk => {
                     let Some(step) = self.walk(position, action.to) else {
@@ -114,30 +115,40 @@ impl World {
                     step
                 }
                 Mode::Jump => {
-                    let flight = if action.sprint {
-                        self.flight(
-                            position,
-                            action.to,
-                            collection,
-                            self.physical.movement.model.clone(),
-                        )
-                    } else {
-                        self.jump(position, action.to, collection)
-                    };
-                    let Some(mut segment) = flight else {
+                    let mut model = self.physical.movement.model.clone();
+                    if !action.sprint {
+                        model.max_horizontal_speed = model
+                            .max_horizontal_speed
+                            .min(self.physical.movement.run_air_speed);
+                        model.start_horizontal_speed = model
+                            .start_horizontal_speed
+                            .map(|v| v.min(model.max_horizontal_speed));
+                    }
+                    let Some((mut segment, collected)) =
+                        self.trace_flight(position, action.to, collection, model, "jump")
+                    else {
                         return Outcome::Rejected {
-                            reason: if collection.is_some() {
-                                "goal"
-                            } else {
-                                "flight"
-                            },
+                            reason: "flight",
                             index,
                         };
                     };
+                    airborne = collected;
+                    if airborne && !last {
+                        return Outcome::Rejected {
+                            reason: "after-goal",
+                            index,
+                        };
+                    }
+                    if !airborne && air.is_some() && last {
+                        return Outcome::Rejected {
+                            reason: "goal",
+                            index,
+                        };
+                    }
                     if action.sprint {
                         segment.required_gait = Some("sprint");
                     }
-                    if collection.is_none()
+                    if !airborne
                         && !self
                             .standing(segment.end())
                             .is_some_and(|end| distance(end, segment.end()) <= 0.025)
@@ -167,7 +178,7 @@ impl World {
                 };
             }
             position = segment.end();
-            let airborne = matches!(action.mode, Mode::Jump) && collection.is_some();
+
             steps.push(Checkpoint {
                 position,
                 elapsed: timeline.elapsed,
@@ -176,6 +187,12 @@ impl World {
                 consumed: timeline.consumed().map(str::to_owned).collect(),
                 remaining: timeline.active().map_or(0., |(_, remaining)| remaining),
             });
+        }
+        if self.contact_receipts(&timeline.segments).is_none() {
+            return Outcome::Rejected {
+                reason: "contact",
+                index: plan.actions.len().saturating_sub(1),
+            };
         }
         let reached = match &query.interaction {
             Some(g) => {

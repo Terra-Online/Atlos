@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 
 import type { Vec3 } from '#@/src/geometry.ts';
+import { motionBinding, type prepareMotion } from '#@/src/model/native.ts';
 import type { Checkpoint } from '#@/src/model/plan.ts';
-export type { Checkpoint } from '#@/src/model/plan.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
@@ -24,16 +24,20 @@ const flightTime = 2 * Math.sqrt((2 * 2) / 10) + 0.2;
 const shortRun = Math.sqrt(5 ** 2 + 2 * 0.05) - 5;
 // Successful entries are movement seconds. The pickup goal is entered
 // 1.9 metres into a four metre flight during its apex dwell.
-const required: Record<string, string | number> = {
-  'first-air-hit': 1 / 5 + (flightTime * 1.9) / 4,
-  'miss-air-hit': 'goal',
-  'short-approach': shortRun + flightTime,
-  'reverse-approach': shortRun + flightTime,
-  'no-activation': 'gait',
-  'dash-across-seam': 0.3 + 3 / 7,
-  'within-support-range': 2 / 5,
-  'beyond-support-range': 'support',
-  'pickup-then-expiry': 1 / 5 + 2 / 10 + 1 / 5,
+const required: Record<string, { reason: string } | { elapsed: number }> = {
+  'first-air-hit': { elapsed: 1 / 5 + (flightTime * 1.9) / 4 },
+  'miss-air-hit': { reason: 'goal' },
+  'short-approach': { elapsed: shortRun + flightTime },
+  'reverse-approach': { elapsed: shortRun + flightTime },
+  'no-activation': { reason: 'gait' },
+  'dash-across-seam': { elapsed: 0.3 + 3 / 7 },
+  'within-support-range': { elapsed: 2 / 5 },
+  'beyond-support-range': { reason: 'support' },
+  'pickup-then-expiry': { elapsed: 1 / 5 + 2 / 10 + 1 / 5 },
+  overrun: { reason: 'after-goal' },
+  'outside-run-cap': { reason: 'flight' },
+  'missed-pad': { elapsed: 2 / 5 },
+  'interrupt-dash': { reason: 'gait' },
 };
 
 const point = (x: number, y = 0.005): Vec3 => [x, y, 0];
@@ -83,6 +87,35 @@ function plan(
     },
   };
 }
+const runner = {
+  ...athlete,
+  locomotion: { ...athlete.locomotion, dash: { speed: 10, cost: 2, duration: 0.3, cooldown: 1 } },
+};
+const pad = {
+  ...physical,
+  devices: {
+    ropes: [],
+    devices: [
+      {
+        id: 'pad',
+        kind: 'accelerate',
+        position: point(-0.9),
+        goal: { position: point(-0.9), interaction: { radius: 0.1 } },
+        seeds: [],
+        unitScale: true,
+        resolved: true,
+        speed: 0,
+        overhead: 0,
+        duration: 0.2,
+        fixedLaunch: false,
+        aim: null,
+        height: 0,
+        aimClearance: 0,
+        boostMultiplier: 2,
+      },
+    ],
+  },
+};
 export const scenarios = [
   plan('first-air-hit', point(-2), [walk(-1), jump(3)], physical, point(1, 2.005)),
   plan('miss-air-hit', point(-2), [walk(-1), jump(3)], physical, point(1, 2.106)),
@@ -92,70 +125,63 @@ export const scenarios = [
     ...athlete,
     locomotion: { ...athlete.locomotion, stamina: { ...stamina, initial: 0 } },
   }),
-  plan('dash-across-seam', point(-3), [walk(-2, true, true), walk(3, true, true)], {
-    ...athlete,
-    locomotion: { ...athlete.locomotion, dash: { speed: 10, cost: 2, duration: 0.3, cooldown: 1 } },
-  }),
+  plan('dash-across-seam', point(-3), [walk(-2, true, true), walk(3, true, true)], runner),
+  plan('interrupt-dash', point(-3), [walk(-2, true, true), walk(3)], runner),
+  plan('overrun', point(-2), [walk(-1), jump(3), jump(-1)], physical, point(1, 2.005)),
+  plan('outside-run-cap', point(-4), [jump(4.5)], athlete, point(0, 2.005)),
   plan('within-support-range', point(-1, 0.31), [walk(1)]),
   plan('beyond-support-range', point(-1, 0.311), [walk(1)]),
-  plan('pickup-then-expiry', point(-2), [walk(-1), walk(1), walk(2)], {
-    ...physical,
-    devices: {
-      ropes: [],
-      devices: [
-        {
-          id: 'pad',
-          kind: 'accelerate',
-          position: point(-0.9),
-          goal: { position: point(-0.9), interaction: { radius: 0.1 } },
-          seeds: [],
-          unitScale: true,
-          resolved: true,
-          speed: 0,
-          overhead: 0,
-          duration: 0.2,
-          fixedLaunch: false,
-          aim: null,
-          height: 0,
-          aimClearance: 0,
-          boostMultiplier: 2,
-        },
-      ],
-    },
-  }),
+  plan('pickup-then-expiry', point(-2), [walk(-1), walk(1), walk(2)], pad),
+  plan('missed-pad', point(-2), [walk(-1.01), walk(-2.02)], pad),
 ];
 
 export function check(
   cases: Scenario[],
-  execute: (sample: Scenario) => Observation,
+  prepare: typeof prepareMotion,
   anchor: (sample: Scenario) => Observation,
 ) {
+  const seen = new Set<string>();
   const pending = new Set(Object.keys(required));
   assert.ok(pending.size, 'no conformance rules');
   for (const sample of cases) {
     const { id } = sample;
     assert.ok(pending.delete(id), 'duplicate or unknown motion case ' + id);
-    const run = (fn: typeof execute) => {
-      const input = structuredClone(sample);
-      const outcome = fn(input);
-      assert.deepEqual(input, sample, id + ' changed its bound world, query or controls');
+    const input = structuredClone(sample);
+    const executor = prepare(input.physical, 'v1-reference');
+    assert.deepEqual(
+      executor.binding,
+      motionBinding(sample.physical, 'v1-reference'),
+      id + ' different world, model or rules',
+    );
+    if (id === 'short-approach' || id === 'reverse-approach') {
+      const dx = input.actions[0].to[0] - input.query.starts[0].position[0];
+      assert.equal(Math.sign(dx), id === 'short-approach' ? 1 : -1, id + ' approach direction');
+    }
+    const { query, actions } = input;
+    const request = { query, plan: { start: query.starts[0].id, actions } };
+    const identity = JSON.stringify([executor.binding.snapshot, request]);
+    assert.ok(!seen.has(identity), id + ' duplicated a required control plan');
+    seen.add(identity);
+    const [actual] = executor.execute([request]);
+    assert.deepEqual(input, sample, id + ' changed its bound world, query or controls');
+    const expected = anchor(input);
+    assert.deepEqual(input, sample, id + ' reference mutated its inputs');
+    for (const outcome of [expected, actual]) {
       const ruling = required[id];
-      if (typeof ruling === 'number') {
+      if ('elapsed' in ruling) {
         assert.equal(outcome.status, 'valid', id + ' must execute');
         assert.equal(outcome.steps.length, sample.actions.length, id);
-        const seconds = ruling + sample.query.starts[0].cost;
+        const seconds = ruling.elapsed + sample.query.starts[0].cost;
         assert.ok(
           Math.abs(outcome.cost - seconds) <= 1e-8,
           id + ' expected ' + seconds + ' s, got ' + outcome.cost + ' s (tolerance 1e-8 s)',
         );
       } else {
         assert.equal(outcome.status, 'rejected', id + ' must be rejected');
-        assert.equal(outcome.reason, ruling, id);
+        assert.equal(outcome.reason, ruling.reason, id);
       }
-      return outcome;
-    };
-    const actual = run(execute);
-    equivalent(id, run(anchor), actual);
+    }
+    equivalent(id, expected, actual);
   }
   assert.deepEqual([...pending], [], 'missing motion cases: ' + [...pending].join(', '));
 }

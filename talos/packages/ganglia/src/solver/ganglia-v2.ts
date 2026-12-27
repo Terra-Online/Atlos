@@ -1,9 +1,11 @@
 import type { Vec3 } from '#@/src/geometry.ts';
+import type { Rules } from '#@/src/model/plan.ts';
 import type { InteractionGoal } from '#@/src/movement.ts';
 import type { SolverSettings } from '#@/src/solver/contract.ts';
 
 export interface GangliaV2Config extends SolverSettings {
   readonly algorithm: 'ganglia-v2';
+  readonly rules?: Rules;
   readonly seed: number;
   readonly populationSize: number;
   readonly attemptsPerRound: number;
@@ -67,6 +69,7 @@ export interface V2Diagnostics {
 export const gangliaV2Defaults: GangliaV2Config = Object.freeze({
   algorithm: 'ganglia-v2',
   batchConcurrency: 1,
+  rules: 'v1-reference',
   seed: 1,
   populationSize: 4,
   attemptsPerRound: 100,
