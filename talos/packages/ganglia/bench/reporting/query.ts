@@ -7,7 +7,9 @@
  */
 import { constants, DatabaseSync, type SQLOutputValue } from 'node:sqlite';
 
+import { canonicalJson as json } from '#@/bench/reporting/json.ts';
 import { parseBenchmarkRun } from '#@/bench/reporting/run.ts';
+import { renderScoreComparison } from '#@/bench/scoring/comparison.ts';
 
 const schema = `
   CREATE TABLE runs (
@@ -67,14 +69,6 @@ const schema = `
     FOREIGN KEY (run_id, scenario_id, case_id) REFERENCES cases(run_id, scenario_id, case_id)
   ) STRICT;
 `;
-
-// JSON object key order does not identify an input. Array order does.
-const json = (value: unknown) =>
-  JSON.stringify(value, (_key, item: unknown) =>
-    item && typeof item === 'object' && !Array.isArray(item)
-      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-      : item,
-  );
 
 function importRun(db: DatabaseSync, runId: 'baseline' | 'candidate', report: unknown) {
   try {
@@ -138,6 +132,7 @@ function importRun(db: DatabaseSync, runId: 'baseline' | 'candidate', report: un
           );
       }
     }
+    return run;
   } catch (error) {
     throw new Error(`Invalid ${runId} report: ${error instanceof Error ? error.message : error}`, {
       cause: error,
@@ -239,8 +234,8 @@ function cell(value: SQLOutputValue) {
 export function renderBenchmarkReport(baseline: unknown, candidate: unknown, sql?: string) {
   using db = new DatabaseSync(':memory:');
   db.exec(schema);
-  importRun(db, 'baseline', baseline);
-  importRun(db, 'candidate', candidate);
+  const before = importRun(db, 'baseline', baseline);
+  const after = importRun(db, 'candidate', candidate);
   if (sql === undefined) {
     const problems = db.prepare(strictProblems).all();
     if (problems.length)
@@ -266,9 +261,15 @@ export function renderBenchmarkReport(baseline: unknown, candidate: unknown, sql
   statement.setReadBigInts(true);
   statement.setReturnArrays(true);
   const row = (values: SQLOutputValue[]) => `| ${values.map(cell).join(' | ')} |`;
-  return [
+  const table = [
     row(columns),
     row(columns.map(() => '---')),
     ...statement.all().map((values) => row(Object.values(values))),
   ].join('\n');
+  if (sql !== undefined || before.benchmarkId !== 'scoring') return table;
+  return [
+    renderScoreComparison(before, baseline, after, candidate, cell),
+    '### Raw search outcomes',
+    table,
+  ].join('\n\n');
 }

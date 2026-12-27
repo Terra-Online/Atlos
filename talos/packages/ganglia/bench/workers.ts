@@ -86,6 +86,7 @@ export type WorkerReply =
   | {
       type: 'control';
       id: number;
+      offlineCpu?: NodeJS.CpuUsage;
       catalog?: CatalogStats;
       memory?: Memory;
       preparationMs?: number;
@@ -122,6 +123,7 @@ type Slot = {
   preparation?: Record<string, unknown>;
   readyMemory?: Memory;
   preparedMemory?: Memory;
+  offlineCpu?: NodeJS.CpuUsage;
 };
 
 /** Deadlines request cooperative cancellation. A slot stays occupied until its
@@ -338,6 +340,7 @@ export async function prepareWorkerSolver(options: {
           }
           if (message.type === 'closed') return;
           if (message.type === 'control') {
+            if (message.offlineCpu) slot.offlineCpu = message.offlineCpu;
             if (message.preparation) slot.preparation = message.preparation;
             slot.catalog = message.catalog;
             if (message.preparationMs !== undefined) {
@@ -678,6 +681,13 @@ export async function prepareWorkerSolver(options: {
         lanes: Math.min(slots.length, config.batchConcurrency),
         timeoutMs,
         cancellation: 'cooperative-checkpoints',
+        get offlineCpuMs() {
+          if (slots.some((slot) => !slot.offlineCpu)) return null;
+          return (
+            slots.reduce((sum, { offlineCpu }) => sum + offlineCpu!.user + offlineCpu!.system, 0) /
+            1000
+          );
+        },
         get recoverySetupMs() {
           return 0;
         },

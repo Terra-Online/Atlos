@@ -7,7 +7,9 @@ import { requestControl } from '#@/bench/adapters/ganglia-v1/worker-host.ts';
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
 import { createTimings } from '#@/bench/timings.ts';
 import { workerMemory, type WorkerRequest, type WorkerReply } from '#@/bench/workers.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import { actionCatalogStats, setActionCatalogPhase } from '#@/src/v1/route/action-catalog.ts';
+import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 if (!process.send) throw new Error('Fixture requires a child process');
 const send = (message: WorkerReply) => process.send!(message);
@@ -19,7 +21,9 @@ process.once('message', async (message: WorkerRequest) => {
   setActionCatalogPhase(setup.catalogPhase ?? 'disabled');
   if (setup.dataRoot === 'slow-start') await new Promise((resolve) => setTimeout(resolve, 80));
   if (setup.dataRoot === 'startup-failure') throw new Error('fixture startup failure');
+  const timedCandidate = setup.dataRoot === 'timed-candidate';
   const metadata = {
+    ...(timedCandidate ? { motionBinding: prepareMotion(physical).binding } : {}),
     scene: 'fixture',
     source: { buildGuid: 'fixture', contentHash: 'fixture' },
     hashes: { ground: setup.dataRoot === 'mismatch' ? String(setup.index) : 'ground' } as Record<
@@ -88,7 +92,7 @@ process.once('message', async (message: WorkerRequest) => {
         memory: workerMemory(),
         detail: 'fixture-search',
       });
-    const withPlan = setup.dataRoot === 'retained-plan-test';
+    const withPlan = setup.dataRoot === 'retained-plan-test' || timedCandidate;
     if ((setup.dataRoot === 'first-complete-test' || withPlan) && events) {
       const result: RouteResult = {
         plan: withPlan
@@ -138,7 +142,7 @@ process.once('message', async (message: WorkerRequest) => {
       await new Promise<void>((resolve) => setImmediate(resolve));
     } else
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, query.goal[0]);
+        const timer = setTimeout(resolve, timedCandidate ? 2 * message.timeoutMs! : query.goal[0]);
         cancel = () => {
           clearTimeout(timer);
           resolve();

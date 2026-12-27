@@ -69,6 +69,7 @@ export function serveWorker(
     let active: ({ id: number } & ReturnType<typeof requestControl>) | undefined;
     const checkpoint = () => active?.checkpoint();
     const scene = await load(setup, (files) => send({ type: 'region', files }), checkpoint);
+    let offlineStart: NodeJS.CpuUsage | undefined;
     const custom = !!scene.prepareSolver;
     if (!custom) setActionCatalogPhase(catalogPhase);
     let solver: PreparedRouteSolver | undefined;
@@ -77,6 +78,7 @@ export function serveWorker(
     const initialize = () => {
       if (!initialization)
         initialization = (async () => {
+          offlineStart = process.cpuUsage();
           const started = performance.now();
           solver = scene.prepareSolver
             ? await scene.prepareSolver()
@@ -139,6 +141,9 @@ export function serveWorker(
           type: 'control',
           id: message.id,
           catalog: catalogStats(),
+          ...(message.type === 'benchmark-phase' && message.phase === 'batch' && offlineStart
+            ? { offlineCpu: process.cpuUsage(offlineStart), memory: workerMemory() }
+            : {}),
           ...(message.type === 'catalog-phase' && message.phase === 'frozen'
             ? { memory: workerMemory() }
             : {}),

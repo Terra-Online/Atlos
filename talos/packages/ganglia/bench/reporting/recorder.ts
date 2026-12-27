@@ -23,12 +23,14 @@ type Selection = Pick<ScenarioResult, 'scenarioId' | 'setup'> & {
 };
 type Options = Pick<BenchmarkRun, 'benchmarkId' | 'suiteId' | 'gitRevision'> & {
   solverSettings: SolverSettings;
-  measurement: Omit<BenchmarkRun['measurement'], 'cutoffMs' | 'timing' | 'warmupQueries'>;
+  measurement: Omit<BenchmarkRun['measurement'], 'cutoffMs' | 'timing' | 'warmupQueries'> & {
+    cutoffMs?: number;
+  };
   scenarios: readonly Selection[];
 };
 
 // Relative snapshot names identify input roles and region order across local copies.
-const inputDigests = (scenario: Scenario, dataRoot: string) =>
+export const inputDigests = (scenario: Scenario, dataRoot: string) =>
   Object.fromEntries(
     Object.entries(scenario.input.metadata.hashes).map(([path, hash]) => [
       (isAbsolute(path) ? relative(dataRoot, path) : path).split(sep).join('/'),
@@ -58,8 +60,8 @@ export function recordRun({ solverSettings, measurement, scenarios, ...identity 
     solverSettings: z.record(z.string(), z.json()).parse(solverSettings),
     state: { kind: 'running' },
     measurement: {
-      cutoffMs: QUERY_CUTOFF_MS,
       ...measurement,
+      cutoffMs: measurement.cutoffMs ?? QUERY_CUTOFF_MS,
       timing: 'worker-dispatch-to-result',
       warmupQueries: [],
     },

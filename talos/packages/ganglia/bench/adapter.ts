@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import type { Case } from '#@/bench/run.ts';
+import type { prepareMotion } from '#@/src/model/native.ts';
 import type { SolverSettings } from '#@/src/solver/contract.ts';
 
 /** A child-process entry implements the IPC protocol in workers.ts. Dataset and
@@ -27,6 +28,8 @@ export async function loadAdapter(path?: string): Promise<BenchmarkAdapter> {
   return adapter;
 }
 export interface SceneMetadata {
+  /** Scored workers attest the normalized scene and rules independently of the client. */
+  motionBinding?: ReturnType<typeof prepareMotion>['binding'];
   native?: { path: string; sha256: string };
   scene: string;
   source: unknown;
@@ -41,7 +44,7 @@ export interface SceneMetadata {
 export const sceneIdentity = (
   metadata: Pick<
     SceneMetadata,
-    'hashes' | 'gameAdapterSha256' | 'kernelSha256' | 'rules' | 'native'
+    'hashes' | 'gameAdapterSha256' | 'kernelSha256' | 'rules' | 'native' | 'motionBinding'
   >,
 ) =>
   JSON.stringify([
@@ -50,6 +53,7 @@ export const sceneIdentity = (
     metadata.kernelSha256,
     metadata.rules,
     metadata.native?.sha256,
+    ...(metadata.motionBinding ? [metadata.motionBinding] : []),
   ]);
 
 /** Optional catalog-training extension, carried as data across IPC. */

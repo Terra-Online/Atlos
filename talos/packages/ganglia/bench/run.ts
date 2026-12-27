@@ -102,6 +102,7 @@ async function measureBenchmark(
     serial?: boolean;
     signal?: AbortSignal;
     onEvent?: (test: Case, event: RouteEvent) => void;
+    onDelivery?: (test: Case, result: RouteResult, elapsedMs: number) => void;
     onResult?: (test: Case, result: RouteResult) => void | Promise<void>;
   },
 ) {
@@ -160,9 +161,17 @@ async function measureBenchmark(
           const solving = performance.now();
           const result = await solver.solve(item.query, {
             signal: options.signal,
-            onEvent: options.onEvent && ((event) => options.onEvent!(item, event)),
+            onEvent:
+              (options.onEvent || options.onDelivery) &&
+              ((event) => {
+                if (event.type === 'candidate')
+                  options.onDelivery?.(item, event.result, performance.now() - solving);
+                options.onEvent?.(item, event);
+              }),
           });
-          wallMs += performance.now() - solving;
+          const elapsedMs = performance.now() - solving;
+          wallMs += elapsedMs;
+          options.onDelivery?.(item, result, elapsedMs);
           results.push({ id: item.id, ...summarize(result) });
           await options.onResult?.(item, result);
         }
@@ -273,6 +282,8 @@ export async function runScenario<Test extends Case>(
     onReady?: (kernel: TrainedKernel) => void | Promise<void>;
     onTrainingResult?: (test: Case, index: number, results: readonly RouteResult[]) => void;
     onEvent?: (test: Test, event: RouteEvent) => void;
+    /** Serial client receipt of each candidate and the final reply, before reporting or replay. */
+    onDelivery?: (test: Test, result: RouteResult, elapsedMs: number) => void;
     onResult?: (test: Test, result: RouteResult) => void | Promise<void>;
   } = {},
 ) {
@@ -306,6 +317,9 @@ export async function runScenario<Test extends Case>(
         serial: options.serial ?? true,
         signal: options.signal,
         onEvent: options.onEvent && ((item, event) => options.onEvent!(byId.get(item.id)!, event)),
+        onDelivery:
+          options.onDelivery &&
+          ((item, result, elapsed) => options.onDelivery!(byId.get(item.id)!, result, elapsed)),
         onResult:
           options.onResult && ((item, result) => options.onResult!(byId.get(item.id)!, result)),
       },
