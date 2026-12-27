@@ -1,6 +1,6 @@
 use crate::{geometry::*, types::*, world::World};
 
-pub(super) struct PreparedFlight {
+pub struct PreparedFlight {
     pub action: Segment,
     // A sprint impulse owns its trajectory. Constant-speed modifiers can
     // share samples, but substituting a boost model would change this trace.
@@ -8,7 +8,7 @@ pub(super) struct PreparedFlight {
 }
 
 impl PreparedFlight {
-    pub(super) fn supports_unboosted(&self) -> bool {
+    pub fn supports_unboosted(&self) -> bool {
         self.constant
             .as_ref()
             .is_none_or(|flight| flight.speed <= flight.base_cap + 1e-9)
@@ -87,14 +87,14 @@ impl FlightRequirement {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct SprintImpulse {
+pub struct SprintImpulse {
     initial: f64,
     cap: f64,
     braking: f64,
 }
 
 impl SprintImpulse {
-    pub(super) fn limit(model: &Model) -> Option<Self> {
+    pub fn limit(model: &Model) -> Option<Self> {
         let cap = model.max_horizontal_speed;
         let initial = model
             .start_horizontal_speed
@@ -109,7 +109,7 @@ impl SprintImpulse {
         })
     }
 
-    pub(super) fn distance(self, time: f64) -> f64 {
+    pub fn distance(self, time: f64) -> f64 {
         let excess = self.initial - self.cap;
         let braking_time = time.min(excess / self.braking);
         self.cap * time + braking_time * (excess - self.braking * braking_time / 2.)
@@ -166,7 +166,7 @@ pub fn duration(model: &Model, start_y: f64, end_y: f64) -> Option<f64> {
     Some(lift_off_speed(model) / model.gravity + model.apex_time + descent + coast)
 }
 
-pub(super) fn drop_duration(model: &Model, start_y: f64, end_y: f64) -> Option<f64> {
+pub fn drop_duration(model: &Model, start_y: f64, end_y: f64) -> Option<f64> {
     if end_y >= start_y - 1e-6 {
         return None;
     }
@@ -281,7 +281,7 @@ impl World {
 
     /// An authored target may lie just beyond ordinary run-air reach.
     /// Preserve the higher cap only when whole-route replay proves the approach.
-    pub(super) fn collect_sprinting(
+    pub fn collect_sprinting(
         &self,
         start: Point,
         goal: Point,

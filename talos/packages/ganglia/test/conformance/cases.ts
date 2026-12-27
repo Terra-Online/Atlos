@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 
 import type { Vec3 } from '#@/src/geometry.ts';
-import type { LocomotionState } from '#@/src/model/locomotion.ts';
+import type { Checkpoint } from '#@/src/model/plan.ts';
+export type { Checkpoint } from '#@/src/model/plan.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
@@ -13,17 +14,9 @@ export type Scenario = {
   query: RouteQuery;
   actions: Decision[];
 };
-export type Checkpoint = {
-  position: Vec3;
-  elapsed: number;
-  state: LocomotionState;
-  contact: 'ground' | 'air';
-  consumed: string[];
-  remaining: number;
-};
 export type Observation =
   | { status: 'valid'; cost: number; steps: Checkpoint[] }
-  | { status: 'rejected'; reason: string; index: number };
+  | { status: 'rejected' | 'unsupported' | 'missing'; reason: string; index: number };
 
 // Independent inventory. Losing a fixture, an entire capability or a native
 // response must fail even if both execution loops produce the same short list.
@@ -135,7 +128,7 @@ export const scenarios = [
 export function check(
   cases: Scenario[],
   execute: (sample: Scenario) => Observation,
-  anchor?: (sample: Scenario) => Observation,
+  anchor: (sample: Scenario) => Observation,
 ) {
   const pending = new Set(Object.keys(required));
   assert.ok(pending.size, 'no conformance rules');
@@ -162,7 +155,7 @@ export function check(
       return outcome;
     };
     const actual = run(execute);
-    if (anchor) equivalent(id, run(anchor), actual);
+    equivalent(id, run(anchor), actual);
   }
   assert.deepEqual([...pending], [], 'missing motion cases: ' + [...pending].join(', '));
 }

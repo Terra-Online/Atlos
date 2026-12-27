@@ -1,23 +1,16 @@
 mod backbone;
-mod circular;
 mod conditional;
 mod contact_search;
-mod devices;
-mod flight;
-mod geometry;
 mod graph;
 mod inspect;
-mod locomotion;
 #[cfg(feature = "napi")]
 mod native;
 mod optimize;
-mod placement;
 mod region_flight;
 mod search;
 mod types;
-mod walls;
-mod world;
 
+use ganglia_model::{devices, flight, geometry, locomotion, placement, world};
 use geometry::*;
 use serde_json::{Value, json};
 use std::{
@@ -88,7 +81,23 @@ impl Engine {
         segments: Vec<Segment>,
     ) -> Option<Candidate> {
         self.world_for(layout).contact_receipts(&segments)?;
-        let scheduled = locomotion::best(&segments, &self.world_for(layout).physical)?;
+
+        let scheduled = [(false, false), (true, false), (true, true)]
+            .into_iter()
+            .filter_map(|(allow_sprint, allow_dash)| {
+                let controls = locomotion::Controls {
+                    allow_sprint,
+                    allow_dash,
+                };
+                let mut timeline =
+                    locomotion::Timeline::new(&self.world_for(layout).physical, self.config.rules);
+                for segment in &segments {
+                    timeline.advance(segment, controls)?;
+                }
+                Some(timeline.finish(controls))
+            })
+            .min_by(|a, b| a.duration.total_cmp(&b.duration))?;
+
         self.world_for(layout)
             .contact_receipts(&scheduled.segments)?;
         Some(Candidate {

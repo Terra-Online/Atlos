@@ -66,7 +66,7 @@ export function reference({ physical, query, actions }: Scenario): Observation {
     steps.push({
       position,
       elapsed,
-      state,
+      state: { dashCount: 0, dashCooldown: 0, dashRemaining: 0, ...state },
       contact: airborne ? 'air' : 'ground',
       consumed: [...consumed],
       remaining: Math.max(0, expires - elapsed),

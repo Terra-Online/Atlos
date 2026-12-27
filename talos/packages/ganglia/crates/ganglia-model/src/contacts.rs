@@ -17,7 +17,7 @@ fn union(mut intervals: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
     result
 }
 
-pub(crate) type Contact = Option<usize>;
+pub type Contact = Option<usize>;
 struct Cap {
     support: usize,
     pose: usize,
@@ -270,7 +270,7 @@ impl World {
         }
         None
     }
-    pub(crate) fn has_contacts(&self) -> bool {
+    pub fn has_contacts(&self) -> bool {
         self.contacts.enabled
     }
 
@@ -346,7 +346,7 @@ impl World {
         self.contact_span([point, point], None)
     }
 
-    pub(crate) fn contact_next(&self, active: Contact, segment: &Segment) -> Vec<Contact> {
+    pub fn contact_next(&self, active: Contact, segment: &Segment) -> Vec<Contact> {
         let mut next: Vec<_> = self
             .contact_steps(active, segment)
             .into_iter()
@@ -453,7 +453,7 @@ impl World {
         next
     }
 
-    pub(crate) fn contact_receipts(&self, segments: &[Segment]) -> Option<Vec<serde_json::Value>> {
+    pub fn contact_receipts(&self, segments: &[Segment]) -> Option<Vec<serde_json::Value>> {
         if !self.has_contacts() {
             return Some(Vec::new());
         }

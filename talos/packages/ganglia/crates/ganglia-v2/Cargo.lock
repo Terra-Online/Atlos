@@ -118,9 +118,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ganglia-model"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ganglia-v2"
 version = "0.1.0"
 dependencies = [
+ "ganglia-model",
  "napi",
  "napi-build",
  "napi-derive",

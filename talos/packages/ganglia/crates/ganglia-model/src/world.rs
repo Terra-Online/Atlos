@@ -1,12 +1,12 @@
 #[path = "contacts.rs"]
 mod contacts;
 use crate::{devices::RopeDrop, geometry::*, types::*, walls::Walls};
-pub(super) use contacts::Contact;
+pub use contacts::Contact;
 use std::{collections::HashSet, sync::Arc, thread};
 
 const STANDING_OFFSET: f64 = 0.005;
 const SUPPORT_SEARCH: f64 = 0.31;
-pub(super) const STANDING_HEIGHT_DRIFT: f64 = SUPPORT_SEARCH + crate::circular::CLEARANCE;
+pub const STANDING_HEIGHT_DRIFT: f64 = SUPPORT_SEARCH + crate::circular::CLEARANCE;
 const WALK_CLEARANCE: f64 = 0.01;
 const WALK_TRACE_TOLERANCE: f64 = 0.025;
 const WALK_SAMPLE_MIN: f64 = 0.025;
@@ -324,22 +324,22 @@ impl World {
         result.roofs = Arc::new(roofs);
         result
     }
-    pub(super) fn has_static_collision(&self) -> bool {
+    pub fn has_static_collision(&self) -> bool {
         !self.collision.is_empty()
     }
-    pub(super) fn drop_source(&self, start: Point, end: Point) -> Option<String> {
+    pub fn drop_source(&self, start: Point, end: Point) -> Option<String> {
         self.rope_drops
             .iter()
             .find_map(|rope| rope.source(start, end))
             .map(str::to_owned)
     }
-    pub(super) fn box_bounds(&self) -> Vec<Bounds> {
+    pub fn box_bounds(&self) -> Vec<Bounds> {
         self.box_bodies
             .iter()
             .map(|body| Bounds::points(body))
             .collect()
     }
-    pub(super) fn box_contacts(&self) -> Vec<Point> {
+    pub fn box_contacts(&self) -> Vec<Point> {
         let margin = self.physical.ground.options.profile.radius + 0.5;
         self.box_bodies
             .iter()
@@ -356,10 +356,10 @@ impl World {
             })
             .collect()
     }
-    pub(super) fn excluded(&self, bounds: Bounds) -> bool {
+    pub fn excluded(&self, bounds: Bounds) -> bool {
         self.walls.overlaps(bounds)
     }
-    pub(super) fn static_triangles(&self, bounds: Bounds) -> Vec<[Point; 3]> {
+    pub fn static_triangles(&self, bounds: Bounds) -> Vec<[Point; 3]> {
         let mut result = Vec::new();
         self.collision_index.query(bounds, |i| {
             result.push(self.collision[i]);
@@ -367,7 +367,7 @@ impl World {
         });
         result
     }
-    pub(super) fn coverage_contains(&self, bounds: Bounds) -> bool {
+    pub fn coverage_contains(&self, bounds: Bounds) -> bool {
         if let Some(window) = self
             .physical
             .ground
@@ -860,7 +860,7 @@ impl World {
         }
         Some(self.walk_segment(points))
     }
-    pub(super) fn walk_segment(&self, points: Vec<Point>) -> Segment {
+    pub fn walk_segment(&self, points: Vec<Point>) -> Segment {
         let mut times = vec![0.];
         for pair in points.windows(2) {
             let length = distance(pair[0], pair[1]);

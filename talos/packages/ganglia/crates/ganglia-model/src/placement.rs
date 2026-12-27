@@ -68,7 +68,7 @@ fn bodies(support: &FollowingSupport, position: Point) -> Option<Vec<Body>> {
         .collect()
 }
 
-pub(super) fn placed_bounds(physical: &Physical, placements: &[Placement]) -> Vec<Bounds> {
+pub fn placed_bounds(physical: &Physical, placements: &[Placement]) -> Vec<Bounds> {
     let Some(facts) = &physical.devices else {
         return Vec::new();
     };
@@ -345,10 +345,7 @@ fn valid(world: &World, placements: &[Placement]) -> bool {
     }
     true
 }
-pub(super) fn prepare(
-    world: &World,
-    hints: Vec<Vec<Placement>>,
-) -> Result<Vec<Vec<Placement>>, String> {
+pub fn prepare(world: &World, hints: Vec<Vec<Placement>>) -> Result<Vec<Vec<Placement>>, String> {
     let supports: Vec<_> = world
         .physical
         .devices

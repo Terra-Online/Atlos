@@ -1,4 +1,4 @@
-use crate::{flight::hit, geometry::*, types::*};
+use crate::{Rules, flight::hit, geometry::*, types::*};
 use serde::Serialize;
 
 const EPSILON: f64 = 1e-9;
@@ -10,17 +10,22 @@ pub struct Controls {
     pub allow_dash: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct State {
     pub energy: f64,
     pub minimum: f64,
     delay: f64,
     sprinting: bool,
+    #[serde(rename = "hasActivated")]
     activated: bool,
     velocity: f64,
+    #[serde(rename = "previousDirection")]
     direction: Option<Point>,
+    #[serde(rename = "dashCooldown")]
     cooldown: f64,
     dash_remaining: f64,
+    #[serde(rename = "dashCount")]
     pub dashes: usize,
 }
 
@@ -46,13 +51,13 @@ struct Boost {
     usage: BoostUse,
 }
 
-struct BoostClock<'a> {
-    sources: &'a [Boost],
+struct BoostClock {
+    sources: Vec<Boost>,
     consumed: Vec<bool>,
     active: Option<(BoostUse, f64)>,
     pickups: Vec<Pickup>,
 }
-impl BoostClock<'_> {
+impl BoostClock {
     fn next(&self, a: Point, b: Point) -> Option<(usize, f64, Point)> {
         self.sources
             .iter()
@@ -212,44 +217,89 @@ fn append(
     active.times.push(active.cost() + elapsed);
 }
 
-fn schedule(
-    path: &[Segment],
-    model: &Locomotion,
-    controls: Controls,
-    sources: &[Boost],
-) -> Option<Scheduled> {
-    let energy = model.stamina.as_ref().map_or(0., |s| s.initial);
-    let mut state = State {
-        energy,
-        minimum: energy,
-        delay: 0.,
-        sprinting: false,
-        activated: false,
-        velocity: model.speed,
-        direction: None,
-        cooldown: 0.,
-        dash_remaining: 0.,
-        dashes: 0,
-    };
-    let mut output = Vec::new();
-    let mut elapsed = 0.;
-    let mut boosts = BoostClock {
-        sources,
-        consumed: vec![false; sources.len()],
-        active: None,
-        pickups: Vec::new(),
-    };
-    let speed = model.speed;
-    let acceleration = model.sprint_acceleration.unwrap_or(1.);
-    let stamina = model.stamina.as_ref();
-    let drain = stamina.map_or(0., |s| s.sprint_drain);
-    let activation = stamina.map_or(0., |s| s.activation_cost);
-    let recovery = stamina.map_or(0., |s| s.recovery_rate);
-    let reserve = stamina.map_or(0., |s| s.reserve);
-    let delay = stamina.map_or(0., |s| s.recovery_delay);
-    let capacity = stamina.map_or(0., |s| s.capacity);
-    let recovering_sprint = stamina.is_some_and(|s| s.recovery_during_sprint);
-    for segment in path {
+/// One clock for the chosen controls. Splitting a walk or changing controls
+/// must not replenish stamina, restart a dash or consume a device twice.
+pub struct Timeline<'a> {
+    model: &'a Locomotion,
+    boosts: BoostClock,
+    rules: Rules,
+    pub state: State,
+    pub segments: Vec<Segment>,
+    pub elapsed: f64,
+}
+
+impl<'a> Timeline<'a> {
+    pub fn new(physical: &'a Physical, rules: Rules) -> Self {
+        let model = &physical.locomotion;
+        let sources: Vec<_> = physical
+            .devices
+            .iter()
+            .flat_map(|facts| &facts.devices)
+            .filter_map(|device| {
+                Some(Boost {
+                    goal: device.goal.clone()?,
+                    usage: crate::devices::boost_usage(device)?,
+                })
+            })
+            .collect();
+        let energy = model.stamina.as_ref().map_or(0., |s| s.initial);
+        let state = State {
+            energy,
+            minimum: energy,
+            delay: 0.,
+            sprinting: false,
+            activated: false,
+            velocity: model.speed,
+            direction: None,
+            cooldown: 0.,
+            dash_remaining: 0.,
+            dashes: 0,
+        };
+
+        let boosts = BoostClock {
+            consumed: vec![false; sources.len()],
+            sources,
+            active: None,
+            pickups: Vec::new(),
+        };
+        Self {
+            model,
+            boosts,
+            rules,
+            state,
+            segments: Vec::new(),
+            elapsed: 0.,
+        }
+    }
+
+    pub fn consumed(&self) -> impl Iterator<Item = &str> {
+        self.boosts.pickups.iter().map(|p| p.usage.id.as_str())
+    }
+    pub fn active(&self) -> Option<(&BoostUse, f64)> {
+        self.boosts.active.as_ref().and_then(|(usage, until)| {
+            (*until - self.elapsed > EPSILON).then_some((usage, *until - self.elapsed))
+        })
+    }
+
+    /// Discard this timeline if a control fails. No alternative gait is tried.
+    pub fn advance(&mut self, segment: &Segment, controls: Controls) -> Option<()> {
+        let (model, state, boosts, output) = (
+            self.model,
+            &mut self.state,
+            &mut self.boosts,
+            &mut self.segments,
+        );
+        let mut elapsed = self.elapsed;
+        let speed = model.speed;
+        let acceleration = model.sprint_acceleration.unwrap_or(1.);
+        let stamina = model.stamina.as_ref();
+        let drain = stamina.map_or(0., |s| s.sprint_drain);
+        let activation = stamina.map_or(0., |s| s.activation_cost);
+        let recovery = stamina.map_or(0., |s| s.recovery_rate);
+        let reserve = stamina.map_or(0., |s| s.reserve);
+        let delay = stamina.map_or(0., |s| s.recovery_delay);
+        let capacity = stamina.map_or(0., |s| s.capacity);
+        let recovering_sprint = stamina.is_some_and(|s| s.recovery_during_sprint);
         boosts.expire(elapsed);
         if !controls.allow_sprint {
             if state.dash_remaining > EPSILON {
@@ -274,7 +324,7 @@ fn schedule(
                     }
                     // A new source can replace the modifier partway through
                     // this flight. Defer that piecewise family until supported.
-                    if sources.iter().enumerate().any(|(index, source)| {
+                    if boosts.sources.iter().enumerate().any(|(index, source)| {
                         !boosts.consumed[index]
                             && segment.points.windows(2).any(|pair| {
                                 hit(
@@ -291,7 +341,7 @@ fn schedule(
                 }
                 let delta = sub(segment.end(), segment.start());
                 let span = delta[0].hypot(delta[2]);
-                if span > EPSILON {
+                if self.rules == Rules::ApproachSpeed && span > EPSILON {
                     let previous = state.direction?;
                     let previous_span = previous[0].hypot(previous[2]);
                     if previous_span <= EPSILON {
@@ -340,7 +390,8 @@ fn schedule(
             state.sprinting &= model.sprint_through.iter().any(|mode| mode == segment.mode);
             state.velocity = speed;
             state.direction = None;
-            continue;
+            self.elapsed = elapsed;
+            return Some(());
         }
         let before = output.len();
         let mut current = None;
@@ -413,7 +464,7 @@ fn schedule(
                     let start = lerp(a, b, travelled / length);
                     travelled = limit.min(travelled + dash_speed * duration);
                     append(
-                        &mut output,
+                        output,
                         &mut current,
                         segment,
                         "dash",
@@ -496,7 +547,7 @@ fn schedule(
                     let start = lerp(a, b, travelled / length);
                     travelled = limit.min(travelled + speed * duration);
                     append(
-                        &mut output,
+                        output,
                         &mut current,
                         segment,
                         "run",
@@ -550,7 +601,7 @@ fn schedule(
                             + sprint_distance(time, state.velocity, sprint, acceleration),
                     );
                     append(
-                        &mut output,
+                        output,
                         &mut current,
                         segment,
                         "sprint",
@@ -584,41 +635,18 @@ fn schedule(
         if output.len() == before {
             output.push(segment.clone());
         }
-    }
-    let duration = output.iter().map(Segment::cost).sum();
-    Some(Scheduled {
-        segments: output,
-        controls,
-        state,
-        duration,
-        boosts: boosts.pickups,
-    })
-}
 
-pub fn best(path: &[Segment], physical: &Physical) -> Option<Scheduled> {
-    let sources: Vec<_> = physical
-        .devices
-        .iter()
-        .flat_map(|facts| &facts.devices)
-        .filter_map(|device| {
-            Some(Boost {
-                goal: device.goal.clone()?,
-                usage: crate::devices::boost_usage(device)?,
-            })
-        })
-        .collect();
-    [(false, false), (true, false), (true, true)]
-        .into_iter()
-        .filter_map(|(allow_sprint, allow_dash)| {
-            schedule(
-                path,
-                &physical.locomotion,
-                Controls {
-                    allow_sprint,
-                    allow_dash,
-                },
-                &sources,
-            )
-        })
-        .min_by(|a, b| a.duration.total_cmp(&b.duration))
+        self.elapsed = elapsed;
+        Some(())
+    }
+
+    pub fn finish(self, controls: Controls) -> Scheduled {
+        Scheduled {
+            duration: self.segments.iter().map(Segment::cost).sum(),
+            segments: self.segments,
+            controls,
+            state: self.state,
+            boosts: self.boosts.pickups,
+        }
+    }
 }

@@ -1,4 +1,5 @@
 export { createCollisionWorld } from '#@/src/model/collision.ts';
+export { toRoute, type Execution, type Plan, type Rules } from '#@/src/model/plan.ts';
 export { createWallChecker, blockedByWalls } from '#@/src/model/walls.ts';
 export { projectPoint } from '#@/src/model/support.ts';
 export { createGoalProjector, findGoalHit } from '#@/src/model/goals.ts';

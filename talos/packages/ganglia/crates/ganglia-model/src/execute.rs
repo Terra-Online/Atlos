@@ -1,0 +1,200 @@
+use crate::{
+    Rules,
+    flight::hit,
+    geometry::distance,
+    locomotion::{Controls, State, Timeline},
+    types::{Arrival, Point, Query, Segment},
+    world::World,
+};
+use serde::{Deserialize, Serialize};
+
+/// A plan specifies intent. Times, samples, resource balances and movement
+/// parameters cannot be supplied by the caller.
+#[derive(Deserialize)]
+pub struct Request {
+    pub query: Query,
+    pub plan: Plan,
+}
+#[derive(Deserialize)]
+pub struct Plan {
+    pub start: String,
+    pub actions: Vec<Action>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mode {
+    Walk,
+    Jump,
+    Drop,
+    Rope,
+    Launch,
+    Ride,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Action {
+    pub mode: Mode,
+    pub to: Point,
+    pub sprint: bool,
+    pub dash: bool,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "kebab-case")]
+pub enum Outcome {
+    Valid {
+        arrival: Arrival,
+        cost: f64,
+        steps: Vec<Checkpoint>,
+        segments: Vec<Segment>,
+    },
+    Rejected {
+        reason: &'static str,
+        index: usize,
+    },
+    Missing {
+        reason: &'static str,
+        index: usize,
+    },
+    Unsupported {
+        reason: &'static str,
+        index: usize,
+    },
+}
+#[derive(Serialize)]
+pub struct Checkpoint {
+    pub position: Point,
+    pub elapsed: f64,
+    pub state: State,
+    pub contact: &'static str,
+    pub consumed: Vec<String>,
+    pub remaining: f64,
+}
+
+impl World {
+    pub fn execute(&self, request: &Request, rules: Rules) -> Outcome {
+        let Request { query, plan } = request;
+        let mut starts = query.starts.iter().filter(|start| start.id == plan.start);
+        let Some(start) = starts.next() else {
+            return Outcome::Rejected {
+                reason: "start",
+                index: 0,
+            };
+        };
+        if starts.next().is_some() || start.state != "available" || start.cost < 0. {
+            return Outcome::Rejected {
+                reason: "start",
+                index: 0,
+            };
+        }
+        let Some(mut position) = self
+            .standing(start.position)
+            .filter(|&p| !self.blocked(p, p, 0.))
+        else {
+            return Outcome::Rejected {
+                reason: "support",
+                index: 0,
+            };
+        };
+        let mut timeline = Timeline::new(&self.physical, rules);
+        let mut steps = Vec::with_capacity(plan.actions.len());
+        let air = query.interaction.as_ref().filter(|g| g.airborne);
+        for (index, action) in plan.actions.iter().enumerate() {
+            let last = index + 1 == plan.actions.len();
+            let collection = air.filter(|_| last).map(|g| (&query.goal, g));
+            let segment = match action.mode {
+                Mode::Walk => {
+                    let Some(step) = self.walk(position, action.to) else {
+                        return Outcome::Rejected {
+                            reason: "support",
+                            index,
+                        };
+                    };
+                    step
+                }
+                Mode::Jump => {
+                    let flight = if action.sprint {
+                        self.flight(
+                            position,
+                            action.to,
+                            collection,
+                            self.physical.movement.model.clone(),
+                        )
+                    } else {
+                        self.jump(position, action.to, collection)
+                    };
+                    let Some(mut segment) = flight else {
+                        return Outcome::Rejected {
+                            reason: if collection.is_some() {
+                                "goal"
+                            } else {
+                                "flight"
+                            },
+                            index,
+                        };
+                    };
+                    if action.sprint {
+                        segment.required_gait = Some("sprint");
+                    }
+                    if collection.is_none()
+                        && !self
+                            .standing(segment.end())
+                            .is_some_and(|end| distance(end, segment.end()) <= 0.025)
+                    {
+                        return Outcome::Rejected {
+                            reason: "support",
+                            index,
+                        };
+                    }
+                    segment
+                }
+                _ => {
+                    return Outcome::Unsupported {
+                        reason: "action",
+                        index,
+                    };
+                }
+            };
+            let controls = Controls {
+                allow_sprint: action.sprint,
+                allow_dash: action.dash,
+            };
+            if timeline.advance(&segment, controls).is_none() {
+                return Outcome::Rejected {
+                    reason: "gait",
+                    index,
+                };
+            }
+            position = segment.end();
+            let airborne = matches!(action.mode, Mode::Jump) && collection.is_some();
+            steps.push(Checkpoint {
+                position,
+                elapsed: timeline.elapsed,
+                state: timeline.state.clone(),
+                contact: if airborne { "air" } else { "ground" },
+                consumed: timeline.consumed().map(str::to_owned).collect(),
+                remaining: timeline.active().map_or(0., |(_, remaining)| remaining),
+            });
+        }
+        let reached = match &query.interaction {
+            Some(g) => {
+                (!g.airborne || steps.last().is_some_and(|s| s.contact == "air"))
+                    && hit(position, position, query.goal, g).is_some()
+            }
+            None => distance(position, query.goal) <= 1e-6,
+        };
+        if !reached {
+            return Outcome::Rejected {
+                reason: "goal",
+                index: plan.actions.len().saturating_sub(1),
+            };
+        }
+        Outcome::Valid {
+            arrival: start.clone(),
+            cost: start.cost + timeline.elapsed,
+            steps,
+            segments: timeline.segments,
+        }
+    }
+}

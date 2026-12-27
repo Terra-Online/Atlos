@@ -97,8 +97,12 @@ if (values.help) {
     config.algorithm === 'ganglia-v2'
       ? sourceHash(
           root,
-          ['src', 'bench', 'crates/ganglia-v2/src'],
-          ['crates/ganglia-v2/Cargo.toml', 'crates/ganglia-v2/Cargo.lock'],
+          ['src', 'bench', 'crates/ganglia-v2/src', 'crates/ganglia-model/src'],
+          [
+            'crates/ganglia-v2/Cargo.toml',
+            'crates/ganglia-v2/Cargo.lock',
+            'crates/ganglia-model/Cargo.toml',
+          ],
         )
       : sourceHash(root, ['src', 'bench']);
   const before = await digest();
