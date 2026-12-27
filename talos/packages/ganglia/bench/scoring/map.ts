@@ -13,9 +13,13 @@ import { prepareWorkerSolver } from '#@/bench/workers.ts';
 import type { Rules } from '#@/src/model/plan.ts';
 import { manifestName } from '#@/src/scene-pack.ts';
 import { createExecution } from '#@/src/solver/regions/execution.ts';
-import { regionalDefaults } from '#@/src/solver/regions/solver.ts';
+import { regionalDefaults, type RegionalLimits } from '#@/src/solver/regions/solver.ts';
 
 type Region = Awaited<ReturnType<typeof openMap>>;
+export const strategy = z.enum(['direct', 'expand']);
+function limitsFor(name?: z.infer<typeof strategy>): RegionalLimits {
+  return name === 'direct' ? { detourRegions: 0 } : {};
+}
 const text = z.string().min(1);
 const requests = z.array(z.object({ id: text, query: routeQuerySchema })).min(1);
 const navigation = z.object({
@@ -74,12 +78,16 @@ export async function scoreMap(
     workload: string;
     index?: string;
     adapter: 'ganglia-v1-ts' | 'ganglia-v2';
+    strategy?: z.infer<typeof strategy>;
     rules?: Rules;
     ids?: readonly string[];
   } & Pick<ScoreOptions, 'epsilon' | 'reference' | 'onProgress' | 'signal'>,
 ) {
   const { dataRoot, extractor, catalog, memoryBudget, adapter, rules } = options;
   if (adapter === 'ganglia-v2' && !options.index) throw new Error('Provide --index for v2');
+  if (adapter !== 'ganglia-v2' && options.strategy)
+    throw new Error('Strategies require a regional index');
+  const limits = adapter === 'ganglia-v2' ? limitsFor(options.strategy) : undefined;
   const map = await openMap(options, rules);
   const model = createExecution(map.world, rules);
   try {
@@ -102,13 +110,19 @@ export async function scoreMap(
       count: 1,
       config: {
         ...(adapter === 'ganglia-v2' ? regionalDefaults : v1.defaults),
+        ...limits,
         rules: map.motionBinding.rules,
       },
       dataRoot,
       extractor,
       scene,
       deferKernel: true,
-      map: { catalog, memoryBudget, index: adapter === 'ganglia-v2' ? options.index : undefined },
+      map: {
+        catalog,
+        memoryBudget,
+        limits,
+        index: adapter === 'ganglia-v2' ? options.index : undefined,
+      },
       entry: new URL('../regions/worker.ts', import.meta.url),
     });
     return await scoreScenario(

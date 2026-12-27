@@ -14,6 +14,7 @@ import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
 import { createTimings, mergeTimings, type Timings } from '#@/bench/timings.ts';
 import type { Rules } from '#@/src/model/plan.ts';
 import type { SolverSettings } from '#@/src/solver/contract.ts';
+import type { RegionalLimits } from '#@/src/solver/regions/solver.ts';
 
 type Control =
   | { type: 'initialize' }
@@ -49,7 +50,7 @@ export interface WorkerSetup {
   config: SolverSettings & { readonly rules?: Rules };
   dataRoot: string;
   extractor: string;
-  map?: { catalog: string; index?: string; memoryBudget: number };
+  map?: { catalog: string; index?: string; memoryBudget: number; limits?: RegionalLimits };
   scene?: string;
   index: number;
   preparation?: { config: string; devices?: string };

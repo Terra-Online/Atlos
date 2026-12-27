@@ -10,12 +10,13 @@ import type {
   SolveOptions,
 } from '#@/src/solver/contract.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
+import { coverage } from '#@/src/solver/regions/corridor.ts';
 import { createExecution, type IndexedTerrain } from '#@/src/solver/regions/execution.ts';
 import { districtAt } from '#@/src/solver/regions/grid.ts';
 
 interface Index {
   rules: Rules;
-  manifest: { regions: readonly (Tile & { nodes: number; rawBytes: number })[] };
+  manifest: { regions: readonly (Tile & { nodes: number; rawBytes: number; seams: number })[] };
   load(tile: Tile, signal?: AbortSignal): Promise<Buffer>;
 }
 
@@ -40,38 +41,15 @@ export const regionalDefaults = {
   algorithm: 'ganglia-v2',
   batchConcurrency: 1,
   maxRegions: 16,
+  detourRegions: 8,
   maxExpanded: 60000,
   proposals: 4,
   cacheBytes: 384 * 1024 ** 2,
 } as const;
 
-type Limits = Partial<Record<'maxRegions' | 'maxExpanded' | 'proposals' | 'cacheBytes', number>>;
-
-function coverage(query: RouteQuery, regions: Index['manifest']['regions']) {
-  const goal = districtAt(query.goal);
-  const byId = new Map(regions.map((r) => [tileKey(r), r]));
-  const ordered = new Set<string>();
-  const add = (p: Tile) => {
-    const key = tileKey(p);
-    if (byId.has(key)) ordered.add(key);
-  };
-  add(goal);
-  const starts = query.starts
-    .filter((s) => s.state === 'available')
-    .map((s) => districtAt(s.position));
-  const distance = (a: Tile) => Math.hypot(a.x - goal.x, a.z - goal.z);
-  // This is an I/O order, not a filter on the source set. A query always
-  // submits every available arrival to the same multi-source search.
-  for (const start of starts.sort((a, b) => distance(a) - distance(b))) {
-    const steps = Math.max(Math.abs(start.x - goal.x), Math.abs(start.z - goal.z));
-    for (let i = 1; i <= steps; i++)
-      add({
-        x: Math.round(goal.x + ((start.x - goal.x) * i) / steps),
-        z: Math.round(goal.z + ((start.z - goal.z) * i) / steps),
-      });
-  }
-  return [...ordered].map((k) => byId.get(k)!);
-}
+export type RegionalLimits = Partial<
+  Record<'maxRegions' | 'detourRegions' | 'maxExpanded' | 'proposals' | 'cacheBytes', number>
+>;
 
 function prefix(plan: Plan, failure: Execution): Plan | undefined {
   if (failure.status !== 'rejected' || failure.reason !== 'after-goal') return;
@@ -84,7 +62,7 @@ export function prepareRegional(
   world: IndexedTerrain,
   index: Index,
   facts: Pick<PhysicalInput, 'locomotion' | 'devices'>,
-  limits: Limits = {},
+  limits: RegionalLimits = {},
 ): PreparedRouteSolver {
   const config = Object.freeze({ ...regionalDefaults, ...limits, rules: index.rules });
   const { library } = nativeLibrary();
@@ -121,6 +99,7 @@ export function prepareRegional(
       reachingGoal: 0,
       connectedStarts: 0,
       regions: 0,
+      detours: 0,
       expanded: 0,
       joins: 0,
       conditional: 0,
@@ -173,7 +152,12 @@ export function prepareRegional(
       )
         points.push(query.goal);
       const access = points.length ? await model.local(points, signal) : undefined;
-      const order = coverage(query, index.manifest.regions);
+      const { order, direct, incomplete } = coverage(
+        query,
+        index.manifest.regions,
+        config.maxRegions,
+        config.detourRegions,
+      );
       if (!order.length) return failure('input-unavailable: no indexed coverage');
       const keys: string[] = [];
       let best: RouteResult | undefined;
@@ -181,14 +165,11 @@ export function prepareRegional(
       const tried = new Set<string>();
       let loaded = 0;
       let stage = 1;
-      while (
-        loaded < order.length &&
-        loaded < config.maxRegions &&
-        stats.expanded < config.maxExpanded
-      ) {
+      while (loaded < order.length && stats.expanded < config.maxExpanded) {
         signal?.throwIfAborted();
         const before = performance.now();
-        const end = Math.min(order.length, config.maxRegions, stage);
+        if (loaded >= direct && best) break;
+        const end = loaded < direct ? Math.min(direct, stage) : Math.min(order.length, loaded + 4);
         stage *= 2;
         while (loaded < end) {
           const region = order[loaded++];
@@ -225,6 +206,7 @@ export function prepareRegional(
           }
           resident.set(key, region.rawBytes);
           keys.push(key);
+          if (loaded > direct) stats.detours++;
         }
         stats.loadMs += performance.now() - before;
         stats.regions = keys.length;
@@ -310,7 +292,7 @@ export function prepareRegional(
         // origins may still beat it, including through one-way transfers.
         if (truncated || (best && stats.attached === stats.available)) break;
       }
-      truncated ||= loaded < order.length;
+      truncated ||= loaded < direct || (!best && (incomplete || loaded < order.length));
       if (best) return { ...best, diagnostics: diagnostics() };
       if (cacheLimit) return failure('regional-cache-limit');
       if (!keys.length) return failure('input-unavailable: empty coverage');

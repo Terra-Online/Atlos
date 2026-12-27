@@ -7,6 +7,7 @@ serveWorker(async (setup, _onRegion, checkpoint) => {
   const started = performance.now();
   if (!setup.map) throw new Error('Missing map resources');
   const { dataRoot, extractor, config } = setup;
+  const { limits } = setup.map;
   const map = await openMap({ ...setup.map, dataRoot, extractor }, config.rules, checkpoint);
   const { packed, world, facts, motionBinding } = map;
   const metadata = { ...packed.metadata, motionBinding };
@@ -29,7 +30,7 @@ serveWorker(async (setup, _onRegion, checkpoint) => {
       metadata: { ...metadata, construction },
       inputLoadMs: performance.now() - started,
       async prepareSolver() {
-        const solver = prepareRegional(world, index, facts);
+        const solver = prepareRegional(world, index, facts, limits);
         return {
           ...solver,
           async close() {

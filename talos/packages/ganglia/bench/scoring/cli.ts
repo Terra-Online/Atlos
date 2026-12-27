@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 
 import { z } from 'zod';
 
-import { scoreMap } from '#@/bench/scoring/map.ts';
+import { scoreMap, strategy } from '#@/bench/scoring/map.ts';
 import { scorePhysical } from '#@/bench/scoring/physical.ts';
 
 const { values } = parseArgs({
@@ -13,6 +13,7 @@ const { values } = parseArgs({
     extractor: { type: 'string' },
     catalog: { type: 'string' },
     index: { type: 'string' },
+    strategy: { type: 'string' },
     ids: { type: 'string' },
     'memory-budget-mib': { type: 'string', default: '3072' },
     workload: { type: 'string' },
@@ -32,6 +33,7 @@ const usage = `Usage: pnpm benchmark:score --physical <world.json> --workload <c
 For a complete scene replace --physical with these options
   --data-root <scene pack root> --catalog <offline/scene.json> --extractor <noclip>
   [--index <compiled directory for v2>] [--memory-budget-mib 3072] [--ids id,id]
+  [--strategy ${strategy.options.join('|')}]  v2 map only, defaults to the full search
 Use the online Gameplay array or the Navigation file as --workload. The catalog selects the map.
 The small-scene worker reads a normalized {scene, source, physical: PhysicalInput} snapshot.
 Supply a separate array of {id, query} cases. Build the native library with pnpm rust:v2:build.
@@ -63,7 +65,11 @@ else {
     reference: reference ? JSON.parse(await readFile(reference, 'utf8')) : undefined,
   };
   const { catalog, index, extractor, 'data-root': dataRoot, ids } = values;
-  if (file ? catalog || index || dataRoot || extractor || ids : !dataRoot || !catalog || !extractor)
+  if (
+    file
+      ? catalog || index || dataRoot || extractor || ids || values.strategy
+      : !dataRoot || !catalog || !extractor
+  )
     throw new Error(usage);
   const controller = new AbortController();
   process.once('SIGINT', () => controller.abort());
@@ -75,6 +81,7 @@ else {
         catalog: catalog!,
         extractor: extractor!,
         index,
+        strategy: strategy.optional().parse(values.strategy),
         adapter,
         ...options,
         memoryBudget:
