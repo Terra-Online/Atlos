@@ -28,6 +28,14 @@ export async function loadAdapter(path?: string): Promise<BenchmarkAdapter> {
   return adapter;
 }
 export interface SceneMetadata {
+  construction?: {
+    binding: string;
+    regions: number;
+    wallMs: number;
+    cpuMs: number;
+    peakBytes: number;
+    bytes: number;
+  };
   /** Scored workers attest the normalized scene and rules independently of the client. */
   motionBinding?: ReturnType<typeof prepareMotion>['binding'];
   native?: { path: string; sha256: string };

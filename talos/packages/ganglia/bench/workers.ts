@@ -49,6 +49,7 @@ export interface WorkerSetup {
   config: SolverSettings & { readonly rules?: Rules };
   dataRoot: string;
   extractor: string;
+  map?: { catalog: string; index?: string; memoryBudget: number };
   scene?: string;
   index: number;
   preparation?: { config: string; devices?: string };
@@ -135,6 +136,7 @@ export async function prepareWorkerSolver(options: {
   config: WorkerSetup['config'];
   dataRoot: string;
   extractor: string;
+  map?: WorkerSetup['map'];
   scene?: string;
   entry?: URL;
   timeoutMs?: number;
@@ -480,6 +482,7 @@ export async function prepareWorkerSolver(options: {
           setup: {
             config,
             dataRoot: options.dataRoot,
+            map: options.map,
             extractor: options.extractor,
             scene: options.scene,
             index: slot.index,

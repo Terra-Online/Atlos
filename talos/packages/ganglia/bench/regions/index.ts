@@ -52,7 +52,7 @@ const index = z.strictObject({
 type Block = z.infer<typeof block>;
 const file = (directory: string, key: Tile) => join(directory, tileKey(key) + '.json.zst');
 
-function binding(world: DistrictSource, rules: Rules) {
+export function binding(world: DistrictSource, rules: Rules) {
   // Bind only immutable world facts. Neither the player's unlocks and arrival
   // prices nor the online request order are inputs to candidate discovery.
   return sha256(

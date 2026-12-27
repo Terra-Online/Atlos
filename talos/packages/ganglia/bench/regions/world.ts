@@ -7,11 +7,13 @@ import { loadPackedScene } from '#@/bench/adapters/ganglia-v1/packed-scene.ts';
 import { arrivalCatalog, sourceSchema, validateArrivals } from '#@/bench/gameplay/catalog.ts';
 import { readDataset } from '#@/bench/mechanisms/dataset.ts';
 import { routeQuerySchema } from '#@/bench/query-schema.ts';
-import type { DistrictSource } from '#@/bench/regions/index.ts';
+import { binding, type DistrictSource } from '#@/bench/regions/index.ts';
 import { sourceHash } from '#@/bench/source.ts';
 import { groundBuildIdentity } from '#@/src/build.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
+import { prepareMotion, type Rules } from '#@/src/model/native.ts';
+import { nativeLibrary } from '#@/src/native.ts';
 import { tileKey } from '#@/src/scene-pack.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { windowFor } from '#@/src/solver/regions/grid.ts';
@@ -22,7 +24,11 @@ const catalog = z.object({
   scene: z.string().regex(/^[a-zA-Z0-9_-]+$/),
   anchors: arrivalCatalog,
   targets: z.array(
-    z.object({ goal: point, interaction: routeQuerySchema.shape.interaction.unwrap() }),
+    z.object({
+      id: z.string().min(1),
+      goal: point,
+      interaction: routeQuerySchema.shape.interaction.unwrap(),
+    }),
   ),
 });
 
@@ -53,7 +59,7 @@ export interface MapFiles {
 
 /** Load the source pack and the complete offline catalog. This path has no
  * access to a workload selection, player state, case IDs or result evidence. */
-export async function openMap(files: MapFiles) {
+export async function openMap(files: MapFiles, rules: Rules = 'default', onProgress?: () => void) {
   const { dataRoot, extractor, memoryBudget } = files;
   const { inputs } = await readDataset(dataRoot);
   const { scene, source, anchors, targets } = catalog.parse(
@@ -82,7 +88,9 @@ export async function openMap(files: MapFiles) {
     scene,
     source,
     memoryBudget,
+    hooks: { motion: (physical) => prepareMotion(physical, rules), onProgress },
   });
+  packed.input.scene.walls = packed.input.scene.navigation.options.walls ?? [];
   const { hashes, gameAdapterSha256 } = packed.metadata;
   const close = async () => packed.input.resources.close?.();
   // Normalized traversal facts are global. Read them through the same
@@ -135,5 +143,10 @@ export async function openMap(files: MapFiles) {
     crossings: longActions(facts.devices),
     withWindow: packed.prepareSnapshot,
   };
-  return { packed, world, facts, close };
+  const motionBinding = {
+    rules: rules === 'default' ? ('v1-reference' as const) : rules,
+    implementation: nativeLibrary().sha256,
+    snapshot: binding(world, rules),
+  };
+  return { packed, world, facts, close, motionBinding, targets };
 }

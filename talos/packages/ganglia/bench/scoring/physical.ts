@@ -19,6 +19,7 @@ export async function scorePhysical(options: {
   rules?: Rules;
   reference?: unknown;
   epsilon?: number;
+  signal?: AbortSignal;
 }) {
   const { file, workload, adapter } = options;
   const { scene, digest, physical } = await readWorld(file);
@@ -55,6 +56,7 @@ export async function scorePhysical(options: {
     dataRoot: dirname(file),
     epsilon: options.epsilon,
     reference: options.reference,
+    signal: options.signal,
     indexBytes: 0,
   });
 }

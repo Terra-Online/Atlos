@@ -29,6 +29,7 @@ export interface ScoreOptions {
   navigation?: { candidates: ReadonlyMap<string, Navigation[1]>; proveImpossible?: Navigation[3] };
   population?: 'suite' | 'negative-control';
   signal?: AbortSignal;
+  onProgress?: (id: string, completed: number, total: number) => void;
 }
 
 /** Own the prepared scenario through close. Only the solver's published
@@ -153,6 +154,7 @@ export async function scoreScenario(scenario: Scenario, motion: Motion, options:
           if (assessment) mechanisms.push(assessment);
           record.attempt(item, result, assessment?.matchesExpectation);
           rows.push(row);
+          options.onProgress?.(item.id, rows.length, cases.length);
           publications.length = 0;
         },
       });
@@ -205,7 +207,8 @@ export async function scoreScenario(scenario: Scenario, motion: Motion, options:
         cpuScope: 'worker-initialize-to-batch',
         wallMs: offlineWallMs,
         cpuMs: execution.offlineCpuMs,
-        indexBytes: options.indexBytes ?? null,
+        indexBytes: metadata.construction?.bytes ?? options.indexBytes ?? null,
+        construction: metadata.construction,
         preparationMs: timings.preparationMs,
         trainingMs: measured?.training.wallMs ?? null,
       },
