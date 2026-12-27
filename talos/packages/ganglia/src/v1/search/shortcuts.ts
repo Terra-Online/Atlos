@@ -236,6 +236,7 @@ function prepareGeometry(surfaces: Surface[], options: DiscoveryOptions): Prepar
     min: [0, 1, 2].map((axis) => Math.min(boundary.a[axis], boundary.b[axis])),
     max: [0, 1, 2].map((axis) => Math.max(boundary.a[axis], boundary.b[axis])),
   }));
+  options.checkDeadline?.();
   const landingSurfaces = surfaces.map((surface) => ({
     ...surface,
     min: [0, 1, 2].map((axis) => Math.min(...surface.vertices.map((point) => point[axis]))),
@@ -423,6 +424,7 @@ function findConnections(
     },
   };
   const prepared = cache?.geometry ?? prepareGeometry(surfaces, options);
+  options.checkDeadline?.();
   if (cache) cache.geometry = prepared;
   const { blocked, byId, centers, project, projectSupport, boundaries } = prepared;
   const connections: GroundConnection[] = [];
@@ -916,6 +918,7 @@ function findConnections(
   const seen = cursor?.seen ?? new Set<string>();
   seedIterator = cursor?.seeds ?? seedIterator;
   while (refill && diagnostics.seedChecks < diagnostics.limits.seedChecks && !cursor?.seedDone) {
+    if (diagnostics.seedChecks % 256 === 0) options.checkDeadline?.();
     const next = seedIterator!.next();
     if (next.done) {
       if (cursor) cursor.seedDone = true;
@@ -1089,6 +1092,7 @@ function findConnections(
     activeQueries &&
     diagnostics.neighbourChecks < diagnostics.limits.neighbourChecks
   ) {
+    if (queryIndex % 256 === 0) options.checkDeadline?.();
     const index = queryIndex++ % active.length,
       query = active[index];
     if (!query) continue;
@@ -1290,6 +1294,9 @@ function findConnections(
   validation: while (candidates.length) {
     const pending = [];
     for (const [index, entry] of candidates.entries()) {
+      // Each variant can sweep an entire flight. Check smaller batches here
+      // than for the inexpensive seed and neighbour lookups above.
+      if (index % 16 === 0) options.checkDeadline?.();
       if (
         diagnostics.attempted >= diagnostics.limits.arcAttempts ||
         diagnostics.endpointChecks >= diagnostics.limits.endpointChecks

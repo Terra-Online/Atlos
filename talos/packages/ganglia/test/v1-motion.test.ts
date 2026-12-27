@@ -21,6 +21,7 @@ const query: RouteQuery = {
 async function sceneSolver(
   snapshot?: PhysicalSnapshot | 'corridor',
   split = snapshot === 'corridor',
+  firstProposal?: Route,
 ) {
   const { ground, locomotion } = physical;
   const planner = createGroundPlanner(ground.surfaces, { ...ground.options, locomotion });
@@ -29,7 +30,8 @@ async function sceneSolver(
     key: () => 'floor',
     ground: async () => ground,
     async solve(job, request) {
-      const route = planner.plan([request.arrival], request.target);
+      const route = firstProposal ?? planner.plan([request.arrival], request.target);
+      firstProposal = undefined;
       if (route.status === 'complete') route.cost = 0;
       return { ...job, route };
     },
@@ -93,6 +95,75 @@ const sparse: PhysicalSnapshot = {
     tiles: [-2, 0, 1].flatMap((x) => [-1, 0].map((z) => ({ x, z }))),
   },
 };
+
+test('a projected whole-window walk can be delivered before a later search is cancelled', async () => {
+  const solver = await sceneSolver({ revision: 'floor', input: physical, coverage: 'complete' });
+  const controller = new AbortController();
+  const trip = structuredClone(query);
+  trip.starts[0].position[1] = 0.15;
+  try {
+    const result = await solver.solve(trip, {
+      signal: controller.signal,
+      onEvent(event) {
+        if (event.type === 'candidate') {
+          assert.equal(event.optimizing, true);
+          controller.abort();
+        }
+      },
+    });
+    assert.equal(result.partial, false, result.reason);
+    assert.equal(result.route.status, 'complete');
+    assert.ok(result.plan);
+    const [proof] = prepareMotion(physical).execute([{ query: trip, plan: result.plan }]);
+    assert.equal(proof.status, 'valid');
+    assert.equal(result.route.cost, proof.cost);
+    assert.deepEqual(result.route.points[0], [-3, 0.005, 0]);
+  } finally {
+    await solver.close();
+  }
+});
+
+test('the forward window can still improve a verified projected approach', async () => {
+  const trip = structuredClone(query);
+  trip.starts[0].position[1] = 0.15;
+  const points: Vec3[] = [
+    [-3, 0, 0],
+    [0, 0, 1],
+    [3, 0, 0],
+  ];
+  const solver = await sceneSolver(
+    { revision: 'floor', input: physical, coverage: 'complete' },
+    false,
+    {
+      status: 'complete',
+      start: 'player',
+      arrivalCost: 2,
+      cost: 4,
+      length: 2 * Math.sqrt(10),
+      points,
+      segments: [{ mode: 'walk', points, times: [0, 1, 2] }],
+    },
+  );
+  try {
+    const delivered: number[] = [];
+    const result = await solver.solve(trip, {
+      onEvent(event) {
+        if (
+          event.type === 'candidate' &&
+          event.result.plan &&
+          event.result.route.status === 'complete'
+        )
+          delivered.push(event.result.route.cost);
+      },
+    });
+    assert.equal(result.route.status, 'complete');
+    assert.equal(delivered.length, 2);
+    assert.ok(delivered[1] < delivered[0]);
+    assert.equal(result.route.cost, delivered[1]);
+  } finally {
+    await solver.close();
+  }
+});
 
 test('scene replay cannot use coarse ground across an unloaded tile', async () => {
   const solver = await sceneSolver(sparse);
@@ -177,6 +248,38 @@ test('v1 replays the full window union and replaces the proposed cost and sample
     assert.deepEqual(result.supportBoxes, []);
   } finally {
     await solver.close();
+  }
+});
+
+test('a window interrupted during graph preparation can be retried on the same host', async () => {
+  const host = createPhysicalPreparation(prepareMotion);
+  const options = { config: policy, work: physicalWork(0), binding: 'floor' };
+  const controller = new AbortController();
+  try {
+    await assert.rejects(
+      host.solve(physical, query, {
+        ...options,
+        signal: controller.signal,
+        onProgress({ phase }) {
+          if (phase === 'checkpoint') controller.abort();
+        },
+      }),
+      { name: 'AbortError' },
+    );
+    const retry = await host.solve(physical, query, {
+      ...options,
+      onProgress({ phase }) {
+        assert.notEqual(
+          phase,
+          'checkpoint',
+          'hosts without cancellation only receive phase progress',
+        );
+      },
+    });
+    assert.equal(retry.route.status, 'complete', retry.reason);
+    assert.ok(retry.plan);
+  } finally {
+    host.clear();
   }
 });
 

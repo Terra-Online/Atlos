@@ -171,7 +171,7 @@ export function pruneGroundDetours(
   route: Route,
   planner: GroundPlanner,
   locomotion: LocomotionOptions,
-  { maxQueries = 48 }: { maxQueries?: number } = {},
+  { maxQueries = 48, checkDeadline }: { maxQueries?: number; checkDeadline?: () => void } = {},
 ): { route: Route; replacements: number; queries: number } {
   if (!Number.isInteger(maxQueries) || maxQueries < 0)
     throw new Error('Invalid detour query budget');
@@ -264,6 +264,7 @@ export function pruneGroundDetours(
     let improved = false;
     for (const { from, to } of pairs) {
       if (queries >= maxQueries) break;
+      checkDeadline?.();
       queries++;
       const walk = preparation
         ? preparation.planWalkingGeometry(from.point, to.point)

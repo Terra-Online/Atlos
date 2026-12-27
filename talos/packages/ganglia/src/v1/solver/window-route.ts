@@ -217,6 +217,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
           evidence: unknown[];
           diagnostics: { truncated: boolean };
           coversStart: boolean;
+          projectedStart: boolean;
         }
     > {
       if (!tail) {
@@ -274,6 +275,13 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
             end: result.route.points.at(-1)!,
             evidence: result.evidence,
             diagnostics: result.diagnostics,
+            projectedStart:
+              tailCoversStart &&
+              result.route.start === request.arrival.id &&
+              result.route.points[0][1] !== request.arrival.position[1] &&
+              [0, 2].every(
+                (axis) => result.route.points[0][axis] === request.arrival.position[axis],
+              ),
             coversStart:
               tailCoversStart &&
               result.route.points[0].every(

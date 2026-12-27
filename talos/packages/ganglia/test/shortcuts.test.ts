@@ -58,6 +58,35 @@ const options: Omit<ShortcutOptions, 'from' | 'to'> = {
   model: movement,
 };
 
+test('a deadline reached during flight checks interrupts the current frontier', () => {
+  const surfaces = [floor('left', 0, 4, 0, -2, 2), floor('right', 6, 10, 0, -2, 2)];
+  const collision = createCollisionWorld(geometry(surfaces));
+  const controller = new AbortController();
+  const world = {
+    groundAt: collision.groundAt.bind(collision),
+    sweepCapsule: (...args: Parameters<typeof collision.sweepCapsule>) => {
+      controller.abort();
+      return collision.sweepCapsule(...args);
+    },
+  };
+  const query: ShortcutOptions = { ...options, from: [2, 0, 0], to: [8, 0, 0] };
+  assert.throws(
+    () =>
+      findJumpFrontier(
+        surfaces,
+        world,
+        {
+          ...query,
+          checkDeadline: () => controller.signal.throwIfAborted(),
+        },
+        {},
+      ),
+    { name: 'AbortError' },
+  );
+  const retry = findJumpFrontier(surfaces, world, query, {});
+  assert.ok(retry.connections.some((connection) => connection.mode === 'jump'));
+});
+
 test('reuses physical jump evidence across full frontier searches without changing their budgets', () => {
   const surfaces = [floor('left', 0, 4, 0, -2, 2), floor('right', 6, 10, 0, -2, 2)];
   const collision = createCollisionWorld(geometry(surfaces));

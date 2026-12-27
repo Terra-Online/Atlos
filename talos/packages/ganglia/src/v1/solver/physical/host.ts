@@ -60,6 +60,14 @@ export function createPhysicalPreparation(prepare?: PrepareMotion) {
         cache,
         generation: options.binding,
         effort: options.work?.step === 0 ? 'walking' : options.work?.step === 1 ? 'devices' : 'all',
+        // The host can check its deadline even when a synchronous graph build
+        // or placement search has yet to yield to timers and IPC.
+        checkDeadline:
+          options.signal &&
+          (() => {
+            options.onProgress?.({ phase: 'checkpoint' });
+            options.signal?.throwIfAborted();
+          }),
         progress(progress) {
           if (typeof progress.phase === 'string')
             options.onProgress?.({ ...progress, phase: progress.phase });

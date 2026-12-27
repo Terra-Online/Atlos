@@ -101,6 +101,16 @@ export function planGroundRoute(
  * This does not establish a globally shortest path across every possible corridor.
  */
 export function createGroundPlanner(surfaces: Surface[], options: GroundOptions): GroundPlanner {
+  return prepareGroundPlanner(surfaces, options);
+}
+
+/** The request deadline applies only during construction. The resulting planner
+ * can be reused by later requests with their own deadlines. */
+export function prepareGroundPlanner(
+  surfaces: Surface[],
+  options: GroundOptions,
+  checkDeadline?: () => void,
+): GroundPlanner {
   const { speed, maxVertical, walls, profile, connections = [] } = options;
   // Compare action times at the fastest permitted ground gait. The existing
   // resource scheduler verifies the complete selected motion sequence afterwards.
@@ -112,15 +122,20 @@ export function createGroundPlanner(surfaces: Surface[], options: GroundOptions)
     options.locomotion?.dash?.speed ?? 0,
   );
   const portals = surfacePortals(surfaces);
+  checkDeadline?.();
   const base = surfaceGraph(surfaces, { speed: searchSpeed, portals: options.portals }, portals);
+  checkDeadline?.();
   const routeBase = prepareRoutePlanner(base, { walls, profile });
+  checkDeadline?.();
   const blocked = routeBase.blocked!;
   const constraintsSignature = JSON.stringify([walls, profile]);
   let supportRoute: ReturnType<typeof createRoutePlanner> | undefined;
   const baseCenters = new Map<string, Vec3>(base.nodes.map((node) => [node.id, node.position]));
   const byId = new Map<string, Surface>(surfaces.map((surface) => [surface.id, surface]));
   const projectSupport = createSupportProjector(surfaces, byId);
+  checkDeadline?.();
   const straighten = createGroundStraightener(surfaces, options, portals);
+  checkDeadline?.();
   const projectGoal = createGoalProjector(surfaces);
   const visibility = new Map<string, Map<string, Vec3[]>>();
   const failedVisibility = new Map<string, Set<string>>();

@@ -12,7 +12,7 @@ import { buildGroundSurfaces } from '#@/src/v1/geo/build.ts';
 import { verticalProjectionCandidates } from '#@/src/v1/geo/support-projector.ts';
 import { retimeGroundRoute } from '#@/src/v1/resource/locomotion.ts';
 /* oxlint-disable no-await-in-loop -- each bounded layout is baked and queried in isolation */
-import { createGroundPlanner } from '#@/src/v1/route/ground.ts';
+import { prepareGroundPlanner } from '#@/src/v1/route/ground.ts';
 import { planJumpRoute, type JumpRouteOptions } from '#@/src/v1/route/jump-planner.ts';
 import { roofSteps } from '#@/src/v1/solver/physical/following-steps.ts';
 import type { SupportBox } from '#@/src/v1/solver/physical/moving-route.ts';
@@ -807,10 +807,14 @@ export const planFollowingRoute = async (
         );
         const connections = [...settings.connections, ...links];
         const route: Route = links.length
-          ? createGroundPlanner(layoutSurfaces, settings).plan(usableStarts, goal, {
-              interaction: jump.interaction,
-              connections,
-            })
+          ? prepareGroundPlanner(layoutSurfaces, settings, jump.checkDeadline).plan(
+              usableStarts,
+              goal,
+              {
+                interaction: jump.interaction,
+                connections,
+              },
+            )
           : { status: 'no-verified-route' };
         return { route, connections, diagnostics: { truncated: true } };
       };

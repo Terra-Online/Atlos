@@ -237,7 +237,8 @@ export function findRouteShortcuts(
   let pending: Entry[] = candidates.slice(0, maxCandidates).map((candidate) => ({ candidate }));
   validation: while (pending.length) {
     const next = [];
-    for (const entry of pending) {
+    for (const [index, entry] of pending.entries()) {
+      if (index % 16 === 0) options.checkDeadline?.();
       if (
         diagnostics.attempted >= diagnostics.limits.arcAttempts ||
         connections.length >= maxLinks

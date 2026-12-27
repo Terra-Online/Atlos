@@ -16,7 +16,7 @@ import { jumpDuration } from '#@/src/v1/motion/jumps.ts';
 import { actionCatalogStats } from '#@/src/v1/route/action-catalog.ts';
 import { registerCatalogSurfaces } from '#@/src/v1/route/action-catalog.ts';
 import { pruneGroundDetours } from '#@/src/v1/route/ground-detours.ts';
-import { avoidWalks, createGroundPlanner } from '#@/src/v1/route/ground.ts';
+import { avoidWalks, prepareGroundPlanner } from '#@/src/v1/route/ground.ts';
 import { planJumpRoute, type InitialGroundProof } from '#@/src/v1/route/jump-planner.ts';
 import { narrowGoalSupports, refineGoalGround } from '#@/src/v1/solver/ground-refinement.ts';
 import type { Ruling } from '#@/src/v1/solver/motion.ts';
@@ -78,6 +78,7 @@ export interface PhysicalContext {
   generation?: string;
   cache?: PhysicalCache;
   progress?: (progress: Record<string, unknown>) => void;
+  checkDeadline?: () => void;
   checkpoint?: () => Promise<void>;
   emit: (
     result: PhysicalResult,
@@ -190,9 +191,10 @@ export const solvePhysicalRoute = async (
   let hasCompleteCandidate = false;
   let contact: Extract<ReturnType<typeof admitSourceContact>, { status: 'accepted' }> | undefined;
   const plannerFor = (surfaces: Surface[], settings: GroundOptions) =>
-    createGroundPlanner(
+    prepareGroundPlanner(
       surfaces,
       contact && context.effort === 'walking' ? { ...settings, connections: [] } : settings,
+      context.checkDeadline,
     );
   const prepareTerrain = async (extent: { min: [number, number]; max: [number, number] }) => {
     const model = config.model;
@@ -410,7 +412,7 @@ export const solvePhysicalRoute = async (
   await context.checkpoint?.();
   progress({ phase: 'ground-search', surfaces: ground.surfaces.length });
   const groundStart = performance.now();
-  let groundPlanner: ReturnType<typeof createGroundPlanner> | undefined;
+  let groundPlanner: ReturnType<typeof prepareGroundPlanner> | undefined;
   {
     const preparedGround = await memo('ground', groundKey, (reserve) => {
       reserve?.(ground.surfaces.length);
@@ -847,7 +849,9 @@ export const solvePhysicalRoute = async (
         route: connected,
       };
     if (connected.status === 'complete' && groundPlanner) {
-      const comparison = pruneGroundDetours(connected, groundPlanner, input.locomotion);
+      const comparison = pruneGroundDetours(connected, groundPlanner, input.locomotion, {
+        checkDeadline: context.checkDeadline,
+      });
       const pruned = assess(comparison.route);
       if (pruned.status === 'complete' && pruned.cost <= connected.cost) connected = pruned;
       diagnostics.deviceDetours = {
@@ -911,6 +915,7 @@ export const solvePhysicalRoute = async (
           // One layout can probe many device entries synchronously. Forward
           // those boundaries to the host's local deadline check as well.
           onProgress: progress,
+          checkDeadline: context.checkDeadline,
           interaction: request.interaction,
           runAirSpeed,
           maxSlope,
@@ -1077,6 +1082,7 @@ export const solvePhysicalRoute = async (
       searchFailed = false;
     args[4] = {
       ...args[4],
+      checkDeadline: context.checkDeadline,
       onCandidate(candidate) {
         // Emit enters the prepared solver synchronously, before its first await.
         // Observe rejections immediately while the native search remains synchronous.
@@ -1099,6 +1105,7 @@ export const solvePhysicalRoute = async (
     const started = performance.now();
     try {
       const result = planJumpRoute(...args);
+      context.checkDeadline?.();
       return { result, searchMs: performance.now() - started };
     } catch (error) {
       searchFailed = true;
@@ -1146,7 +1153,9 @@ export const solvePhysicalRoute = async (
   }
   if (route.status === 'complete' && groundPlanner) {
     const comparisonStart = performance.now();
-    const comparison = pruneGroundDetours(route, groundPlanner, input.locomotion);
+    const comparison = pruneGroundDetours(route, groundPlanner, input.locomotion, {
+      checkDeadline: context.checkDeadline,
+    });
     const pruned = assess(comparison.route);
     if (pruned.status === 'complete' && pruned.cost <= route.cost) route = pruned;
     diagnostics.groundDetours = {
@@ -1239,7 +1248,7 @@ export const solvePhysicalRoute = async (
               reserve?.(combined.length);
               return {
                 surfaces: combined,
-                planner: createGroundPlanner(combined, fallbackOptions),
+                planner: prepareGroundPlanner(combined, fallbackOptions, context.checkDeadline),
               };
             },
             surfaces,

@@ -20,6 +20,7 @@ import { movementGeometry } from '#@/src/v1/route/movement-geometry.ts';
 import { createMinHeap } from '#@/src/v1/search/heap.ts';
 
 export interface DiscoveryOptions {
+  checkDeadline?: () => void;
   profile: { radius: number; height: number };
   portals?: Portal[];
   walls: Wall[];
@@ -509,6 +510,7 @@ export function findJumpConnections(
         }
     }
     const boundaries = geometry.boundaries;
+    options.checkDeadline?.();
     for (const boundary of boundaries) {
       const bounded = Object.assign(boundary, boundsOf([boundary.a, boundary.b]));
       regions[componentOf(boundary.surface)].boundaries.push(bounded);
@@ -516,6 +518,7 @@ export function findJumpConnections(
     return { regions, boundaries, queryRegions: createBoundsIndex(regions) };
   })();
   const { regions, boundaries, queryRegions } = geometry.regions;
+  options.checkDeadline?.();
   diagnostics.boundaryEdges = boundaries.length;
   const endpointTolerance = Math.min(maxVertical, profile.radius);
   // A sprint jump can launch above the sustained air cap. Candidate bounds
@@ -896,6 +899,7 @@ export function findJumpConnections(
       diagnostics.pairChecks - previousPairs < maxCandidates * 4 &&
       diagnostics.neighbourChecks - previousNeighbours < maxCandidates * 32
     ) {
+      if (diagnostics.neighbourChecks % 256 === 0) options.checkDeadline?.();
       const pair = generation.pairs.next();
       if (pair.done) {
         generation.done = true;
@@ -989,6 +993,7 @@ export function findJumpConnections(
       search.cursor = 0;
     }
     while (search.cursor < search.candidates.length) {
+      if (search.cursor % 16 === 0) options.checkDeadline?.();
       const candidate = search.candidates[search.cursor++];
       const start = standing(candidate.start, a.component),
         end = standing(candidate.end, b.component);
@@ -1084,6 +1089,7 @@ export function findJumpConnections(
     connections.length < maxLinks &&
     diagnostics.regionSearches < (workLimits?.regionSearches ?? maxCandidates)
   ) {
+    options.checkDeadline?.();
     diagnostics.regionSearches++;
     const chain = findChain();
     if (!chain) break;

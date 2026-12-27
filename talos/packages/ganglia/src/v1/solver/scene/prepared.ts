@@ -291,9 +291,10 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
         const publish = async (
           route: Complete,
           evidence: unknown[],
-          isPartial: boolean,
+          stage: 'partial' | 'optimizing' | 'complete',
           corridors: Corridor[] = [],
         ): Promise<RouteResult | undefined> => {
+          const isPartial = stage === 'partial';
           if (!isPartial)
             route = admitAuthoredStart(
               route,
@@ -366,7 +367,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
             options.onEvent?.({
               type: 'candidate',
               result,
-              optimizing: isPartial || query.starts.length > 1,
+              optimizing: stage !== 'complete' || query.starts.length > 1,
             });
           return result;
         };
@@ -375,7 +376,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
             partial = await publish(
               terminal.route,
               [{ supportBoxes: terminal.supportBoxes }],
-              true,
+              'partial',
             );
           else {
             while (!cancelled()) {
@@ -389,12 +390,21 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
                     arrivalCost: arrival.cost,
                     cost: tail.route.cost - tail.route.arrivalCost + arrival.cost,
                   };
-                  if (!(await publish(route, tail.evidence, false, tail.corridors))) break;
+                  if (!(await publish(route, tail.evidence, 'complete', tail.corridors))) break;
                   excludedArrivals.add(arrival.id);
                   partial = undefined;
                   continue candidates;
                 }
-                partial = await publish(tail.route, tail.evidence, true);
+                // A whole approach can begin at a different height from the
+                // authored origin. Replay the original request before exposing
+                // it, then keep the forward window and its improvements.
+                if (
+                  motion &&
+                  tail.projectedStart &&
+                  (await publish(tail.route, tail.evidence, 'optimizing', tail.corridors))
+                )
+                  break;
+                partial = await publish(tail.route, tail.evidence, 'partial');
                 break;
               }
               if (tail.status !== 'pending') {
@@ -422,7 +432,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
             const published = await publish(
               route,
               [...result.evidence, ...(terminal ? [{ supportBoxes: terminal.supportBoxes }] : [])],
-              false,
+              'complete',
               result.corridors,
             );
             if (published) {

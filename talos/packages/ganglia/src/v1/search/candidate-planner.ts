@@ -5,7 +5,7 @@ import { type GoalProjection, closestOnSurface, findGoalHit } from '#@/src/model
 import type { InteractionGoal, JumpModel } from '#@/src/movement.ts';
 import type { GroundArrival } from '#@/src/route.ts';
 import type { SceneTransfer, SceneNavigation } from '#@/src/solver/resources.ts';
-import { surfaceGraph, surfacePortals } from '#@/src/v1/geo/surfaces.ts';
+import { corridorPortals, surfaceGraph, surfacePortals } from '#@/src/v1/geo/surfaces.ts';
 import { groundComponents } from '#@/src/v1/reach/connectivity.ts';
 import { createGroundStraightener } from '#@/src/v1/route/straighten.ts';
 import { createTransferQuery } from '#@/src/v1/search/candidate-transfers.ts';
@@ -286,16 +286,14 @@ export function createCandidatePlanner(
         // reopen a boundary that was ambiguous in the complete scene.
         const local = new Set<number>(selected);
         for (const node of selected)
-          for (const index of adjacency[node]) {
-            if (index < groundEdgeCount) local.add(ids.get(edges[index].to)!);
-          }
+          for (const neighbour of topology.forward[node]) local.add(neighbour);
         const surfaces = [...local].map((node) => data.surfaces[node]);
-        const shared = portals.filter(
-          (portal) => local.has(ids.get(portal.from)!) && local.has(ids.get(portal.to)!),
-        );
-        const imported = (data.options.portals ?? []).filter(
-          (portal) => local.has(ids.get(portal.from)!) && local.has(ids.get(portal.to)!),
-        );
+        const indices: number[] = [];
+        for (const node of local)
+          for (const index of adjacency[node])
+            if (index < groundEdgeCount && local.has(ids.get(edges[index].to)!))
+              indices.push(index);
+        const { shared, imported } = corridorPortals(indices, portals, data.options.portals);
         const straighten = createGroundStraightener(
           surfaces,
           {
@@ -523,21 +521,21 @@ export function createCandidatePlanner(
             if (score >= scores[to]) continue;
             scores[to] = score;
             previous[to] = index;
-            origins.set(to, origins.get(current.node)!);
             heap.push({ node: to, cost: score });
           }
         }
         if (!Number.isFinite(scores[end]) || scores[end] >= limit)
           return { status: 'no-candidate' };
         const path: CandidateEdge[] = [];
-        for (let node = end; previous[node] !== -1;) {
+        let node = end;
+        while (previous[node] !== -1) {
           const index = previous[node],
             edge = edges[index];
           path.push(edgeOutput(index));
           node = ids.get(edge.from)!;
         }
         path.reverse();
-        return finish(origins.get(end)!, path, scores[end]);
+        return finish(origins.get(node)!, path, scores[end]);
       };
       // Every new transfer pays at least one exploration penalty, in addition
       // to the cheapest original-source and goal attachments. A known corridor

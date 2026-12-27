@@ -374,6 +374,35 @@ test('retains valid partial actions without claiming that an unresolved goal is 
   );
 });
 
+test('a deadline reached within a direction search leaves the prepared ground usable', () => {
+  const surfaces = [floor('start', 0, 4, 0), floor('goal', 7, 11, 0)];
+  const world = createCollisionWorld(geometry(surfaces));
+  const starts = arrival([2, 0, 0]),
+    goal: Vec3 = [9, 0, 0];
+  const prepared: JumpRouteOptions = {
+    ...options,
+    groundPlanner: createGroundPlanner(surfaces, options),
+    waypoints: [[8, 0, 0]],
+  };
+  const expired = new Error('expired');
+  let searching = false;
+  assert.throws(
+    () =>
+      planJumpRoute(surfaces, world, starts, goal, {
+        ...prepared,
+        onProgress(event) {
+          searching = event.phase === 'direction-search' && event.completed === 0;
+        },
+        checkDeadline() {
+          if (searching) throw expired;
+        },
+      }),
+    expired,
+  );
+  const retry = planJumpRoute(surfaces, world, starts, goal, prepared);
+  assert.equal(retry.route.status, 'complete');
+});
+
 test('uses coarse directions to discover physical action chains while jointly solving the actual endpoint', () => {
   const surfaces: Surface[] = [
     floor('start', 0, 4, 0, 0, 4),

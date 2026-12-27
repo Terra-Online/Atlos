@@ -12,7 +12,7 @@ import { planAirborneGoal } from '#@/src/v1/route/airborne-goal.ts';
 import { planBoostedRoute } from '#@/src/v1/route/boosted-route.ts';
 import {
   type GroundPlanner,
-  createGroundPlanner,
+  prepareGroundPlanner,
   groundPreparation,
 } from '#@/src/v1/route/ground.ts';
 import { movementGeometry } from '#@/src/v1/route/movement-geometry.ts';
@@ -27,6 +27,8 @@ import {
 import { type DiscoveryDiagnostics, findJumpConnections } from '#@/src/v1/search/traversal.ts';
 
 export interface JumpRouteOptions extends GroundOptions {
+  /** Throws when the host's deadline expires inside a synchronous search. */
+  checkDeadline?: () => void;
   /** A complete airborne route after joint resource timing and goal-event binding.
    * Called synchronously while further departure alternatives may still be searched. */
   onCandidate?: (result: Pick<JumpResult, 'route' | 'connections'>) => void;
@@ -163,7 +165,8 @@ function solveJumpRoute(
   ) {
     throw new Error('Invalid shortcut candidate limit');
   }
-  const planner = options.groundPlanner ?? createGroundPlanner(surfaces, options);
+  const planner =
+    options.groundPlanner ?? prepareGroundPlanner(surfaces, options, options.checkDeadline);
   const diagnostics: JumpResult['diagnostics'] = {
     strategy: 'surface-action-graph',
     groundStatus: 'unmapped',
@@ -262,11 +265,13 @@ function solveJumpRoute(
     const proposalBudget =
       stage === 'relations' ? remaining : Math.min(128, Math.floor(remaining / 8));
     if (incumbent.status !== 'complete' && proposalBudget > 0) {
+      options.checkDeadline?.();
       const proposal = findJumpConnections(surfaces, world, discoveryOptions, {
         arcAttempts: proposalBudget * 2,
         regionSearches: proposalBudget,
       });
       connections.push(...search(proposal));
+      options.checkDeadline?.();
       remaining = stage === 'relations' ? 0 : remaining - proposalBudget;
       if (proposal.connections.length)
         incumbent = planner.plan([arrival], goal, {
@@ -286,6 +291,7 @@ function solveJumpRoute(
     cache.exits ??= new Map();
     cache.approaches ??= new Map();
     while (incumbent.status !== 'complete' && remaining > 0) {
+      options.checkDeadline?.();
       const maxLinks = options.maxLinks - connections.length + initialConnections;
       if (maxLinks <= 0) {
         diagnostics.truncated = true;
@@ -368,6 +374,7 @@ function solveJumpRoute(
       Math.max(0, remaining - improvementBudget - localBudget - refinementBudget),
     );
     // Reserve the broad comparison before refining its verified incumbent.
+    options.checkDeadline?.();
     const alternatives =
       improvementBudget > 0
         ? search(
@@ -477,7 +484,7 @@ function planDirectedRoute(
     throw new Error('Invalid route progress callback');
   if (!waypoints?.length)
     return solveJumpRoute(surfaces, world, starts, goal, base, shared, stage, initial);
-  const planner = base.groundPlanner ?? createGroundPlanner(surfaces, base);
+  const planner = base.groundPlanner ?? prepareGroundPlanner(surfaces, base, base.checkDeadline);
   const initialConnections = base.connections ?? [];
   initial ??= planner.plan(starts, goal, {
     interaction: base.interaction,
@@ -613,7 +620,8 @@ function planBaseRoute(
   catalogSeeds: GroundConnection[] = [],
 ): JumpResult {
   const shared: ShortcutCache = {};
-  const goalPlanner = options.groundPlanner ?? createGroundPlanner(surfaces, options);
+  const goalPlanner =
+    options.groundPlanner ?? prepareGroundPlanner(surfaces, options, options.checkDeadline);
   const existing = new Set((options.connections ?? []).map((action) => action.id));
   const seeds = catalogSeeds.filter((action) => !existing.has(action.id));
   const directedOptions = seeds.length
@@ -698,7 +706,7 @@ function planBaseRoute(
     result.connections = airborne.connections;
   }
   if (result.route.status === 'complete' || !options.connections?.length) return result;
-  const planner = options.groundPlanner ?? createGroundPlanner(surfaces, options);
+  const planner = goalPlanner;
   // Failed discovery still contains physically validated actions. Entry searches
   // continue that pool and its geometry preparation within this immutable query.
   let known = result.connections;

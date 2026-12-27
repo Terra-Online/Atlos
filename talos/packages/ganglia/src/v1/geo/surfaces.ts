@@ -19,14 +19,14 @@ export interface DirectedPortal extends SharedPortal {
 interface Owner {
   surface: string;
   edge: number;
-  from: string;
-  to: string;
+  forward: boolean;
 }
 interface Group extends Bounds {
   id: number;
   a: Vec3;
   b: Vec3;
-  owners: Owner[];
+  first: Owner;
+  second?: Owner;
   blocked: boolean;
 }
 interface Interval {
@@ -73,6 +73,7 @@ const boundaryEdge = (surface: Surface, point: Vec3, interval: Vec3[] = [point])
  */
 export function directedPortals(surfaces: Surface[], portals: Portal[] = []): DirectedPortal[] {
   if (!Array.isArray(portals)) throw new Error('Invalid imported portals');
+  if (!portals.length) return [];
   const byId = new Map<string, Surface>(surfaces.map((surface) => [surface.id, surface]));
   const horizontal = (a: readonly number[], b: readonly number[]) =>
     Math.hypot(a[0] - b[0], a[2] - b[2]);
@@ -216,27 +217,32 @@ export function surfacePortals(surfaces: Surface[]): SharedPortal[] {
       const next = (edge + 1) % surface.vertices.length;
       const to = (keys[next] ??= vertexKey(b));
       if (from === to) throw new Error('Degenerate surface edge');
-      const key = from < to ? from + '/' + to : to + '/' + from;
-      let group = groups.get(key);
+      const forward = from < to;
+      const key = forward ? from + '/' + to : to + '/' + from;
+      const group = groups.get(key);
       if (!group) {
-        group = {
+        groups.set(key, {
           id: groups.size,
           a,
           b,
-          owners: [],
+          first: { surface: surface.id, edge, forward },
+          second: undefined,
           blocked: false,
-          min: a.map((value, axis) => Math.min(value, b[axis])),
-          max: a.map((value, axis) => Math.max(value, b[axis])),
-        };
-        groups.set(key, group);
+          min: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
+          max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
+        });
+      } else if (group.second) {
+        // A third owner makes the entire edge ambiguous. Keep it in the
+        // spatial index so split boundaries overlapping it are blocked too.
+        group.blocked = true;
+      } else {
+        group.second = { surface: surface.id, edge, forward };
       }
-      group.owners.push({ surface: surface.id, edge, from, to });
     }
   }
   const entries = [...groups.values()],
-    singles = entries.filter((group) => group.owners.length === 1);
-  const candidates: (Interval & { a: Group; b: Group })[] = [],
-    intervals = new Map<number, (Interval & { other: Group })[]>();
+    singles = entries.filter((group) => !group.second);
+  const candidates: (Interval & { a: Group; b: Group })[] = [];
   // Full shared edges already have exact partners. Only unmatched boundaries need
   // spatial queries, including checks against full edges for ambiguous overlap.
   if (singles.length) {
@@ -244,21 +250,19 @@ export function surfacePortals(surfaces: Surface[]): SharedPortal[] {
     for (const a of singles) {
       const overlaps = [];
       for (const b of query(a)) {
-        if (a === b || a.owners[0].surface === b.owners[0].surface) continue;
+        if (a === b || a.first.surface === b.first.surface) continue;
         const interval = sharedInterval(a, b);
         if (!interval) continue;
         overlaps.push({ ...interval, other: b });
-        if (b.owners.length > 1) {
+        if (b.second) {
           a.blocked = true;
           b.blocked = true;
         } else if (a.id < b.id && interval.opposite) {
           candidates.push({ a, b, ...interval });
         }
       }
-      intervals.set(a.id, overlaps);
-    }
-    for (const a of singles) {
-      const overlaps = intervals.get(a.id)!.sort((a, b) => a.near - b.near);
+      if (overlaps.length < 2) continue;
+      overlaps.sort((a, b) => a.near - b.near);
       const length = distance(a.a, a.b);
       for (let index = 1; index < overlaps.length; index++) {
         for (let previous = index - 1; previous >= 0; previous--) {
@@ -276,13 +280,14 @@ export function surfacePortals(surfaces: Surface[]): SharedPortal[] {
   const add = (a: Owner, b: Owner, start: Vec3, end: Vec3) =>
     portals.push({ from: a.surface, fromEdge: a.edge, to: b.surface, toEdge: b.edge, start, end });
   for (const group of entries) {
-    if (group.blocked || group.owners.length !== 2) continue;
-    const [a, b] = group.owners;
-    if (a.surface !== b.surface && a.from === b.to && a.to === b.from) add(a, b, group.a, group.b);
+    if (group.blocked || !group.second) continue;
+    const a = group.first,
+      b = group.second;
+    if (a.surface !== b.surface && a.forward !== b.forward) add(a, b, group.a, group.b);
   }
   for (const candidate of candidates) {
     if (!candidate.a.blocked && !candidate.b.blocked) {
-      add(candidate.a.owners[0], candidate.b.owners[0], candidate.start, candidate.end);
+      add(candidate.a.first, candidate.b.first, candidate.start, candidate.end);
     }
   }
   return portals;
@@ -334,5 +339,22 @@ export function surfaceGraph(
     edges.push({ from: portal.from, to: portal.to, cost, state: 'open', points: corridor });
   }
   return { nodes, edges };
+}
+
+/** Recover the portals of an induced corridor in surfaceGraph order. Its edges
+ * contain both directions of each shared portal and one per imported passage. */
+export function corridorPortals(
+  indices: number[],
+  portals: SharedPortal[],
+  directed: Portal[] = [],
+) {
+  const shared: SharedPortal[] = [],
+    imported: Portal[] = [];
+  const sharedEdges = 2 * portals.length;
+  for (const index of indices.sort((a, b) => a - b)) {
+    if (index >= sharedEdges) imported.push(directed[index - sharedEdges]);
+    else if (index % 2 === 0) shared.push(portals[index / 2]);
+  }
+  return { shared, imported };
 }
 export { projectPoint } from '#@/src/model/support.ts';
