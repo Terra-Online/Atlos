@@ -1,8 +1,7 @@
 //! A district stores directed local proofs. Continued motion, resource choices
 //! and the paths between these proofs belong to each online request.
 use crate::{
-    backbone::{Backbone, Proofs},
-    geometry::{add, scale},
+    backbone::{Backbone, Proofs, bin, centroid},
     locomotion::{self, Controls},
     placement, plan_action,
     types::*,
@@ -10,7 +9,10 @@ use crate::{
 };
 use ganglia_model::execute::{Action, Mode, Takeoff};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{Arc, atomic::AtomicBool},
+};
 
 #[derive(Deserialize)]
 pub(super) struct Input {
@@ -31,8 +33,14 @@ pub(super) struct Anchor {
 #[derive(Serialize, Deserialize)]
 pub(super) struct Entrance {
     pub anchor: Anchor,
-    pub node: Option<u32>,
-    pub failure: Option<String>,
+    pub contact: Admission,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) enum Admission {
+    Attached(u32),
+    Rejected(String),
+    Unattached,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -48,8 +56,8 @@ pub(super) struct Target {
 #[derive(Serialize, Deserialize)]
 pub(super) enum Choice {
     Walk,
-    Jump(bool),
-    Drop(bool),
+    Jump(Takeoff),
+    Drop(Takeoff),
     Special(u32),
     Conditional(u32),
 }
@@ -80,11 +88,14 @@ const BASE: Controls = Controls {
 
 fn link(segment: &Segment, to: usize, special: &mut Vec<Action>) -> Option<Link> {
     let action = plan_action(segment, BASE)?;
-    let sprint = matches!(action.takeoff, Some(Takeoff::Sprint));
     let choice = match action.mode {
         Mode::Walk => Choice::Walk,
-        Mode::Jump if action.boost.is_none() && action.control.is_none() => Choice::Jump(sprint),
-        Mode::Drop if action.boost.is_none() && action.control.is_none() => Choice::Drop(sprint),
+        Mode::Jump if action.boost.is_none() && action.control.is_none() => {
+            Choice::Jump(action.takeoff?)
+        }
+        Mode::Drop if action.boost.is_none() && action.control.is_none() => {
+            Choice::Drop(action.takeoff?)
+        }
         _ => {
             let index = special.len() as u32;
             special.push(action);
@@ -96,14 +107,6 @@ fn link(segment: &Segment, to: usize, special: &mut Vec<Action>) -> Option<Link>
         seconds: segment.cost() as f32,
         choice,
     })
-}
-
-fn bin([x, y, z]: Point) -> [i64; 3] {
-    [
-        (x / 3.).floor() as i64,
-        y.floor() as i64,
-        (z / 3.).floor() as i64,
-    ]
 }
 
 // Both snapshots contain this band. Generate the same additional ports even
@@ -120,18 +123,15 @@ fn port_samples(world: &World, core: &CoverageBounds) -> Vec<Point> {
         if surface.vertices.len() < 3 {
             continue;
         }
-        let center = scale(
-            surface.vertices.iter().copied().fold([0.; 3], add),
-            1. / surface.vertices.len() as f64,
-        );
+        let center = centroid(surface);
         if seam(center, core) {
-            ports.entry(bin(center)).or_insert(center);
+            ports.entry(bin(center, 3.)).or_insert(center);
         }
     }
     ports.into_values().collect()
 }
 
-pub(super) fn compile(input: Input) -> Result<District, String> {
+pub(super) fn compile(input: Input, cancelled: Arc<AtomicBool>) -> Result<District, String> {
     let Input {
         physical,
         core,
@@ -173,18 +173,19 @@ pub(super) fn compile(input: Input) -> Result<District, String> {
             goal: mark.position,
             interaction: Some(mark.interaction.clone()),
         }) {
-            cells.entry(bin(p)).or_insert(p);
+            cells.entry(bin(p, 3.)).or_insert(p);
         }
         let candidates: Vec<_> = cells.into_values().collect();
         ports.extend(&candidates);
         contacts.push(candidates);
     }
-    let proofs = Proofs::new(
+    let mut proofs = Proofs::new(
         vec![],
         &world.physical.ground.options.profile,
         world.has_static_collision(),
         1,
     );
+    proofs.cancelled = cancelled;
     let graph = Backbone::build(
         &world,
         marks
@@ -196,7 +197,7 @@ pub(super) fn compile(input: Input) -> Result<District, String> {
         &[],
         &proofs,
         &[],
-    );
+    )?;
     drop(proofs);
     let index: HashMap<_, _> = graph
         .nodes
@@ -209,8 +210,10 @@ pub(super) fn compile(input: Input) -> Result<District, String> {
         .into_iter()
         .map(|(anchor, feet)| Entrance {
             anchor,
-            node: feet.ok().and_then(lookup),
-            failure: feet.err().map(|e| e.as_str().to_string()),
+            contact: match feet {
+                Ok(position) => lookup(position).map_or(Admission::Unattached, Admission::Attached),
+                Err(reason) => Admission::Rejected(reason.as_str().into()),
+            },
         })
         .collect();
     let targets = marks
@@ -234,7 +237,7 @@ pub(super) fn compile(input: Input) -> Result<District, String> {
             }
         })
         .collect();
-    let seams = graph
+    let mut seams: Vec<_> = graph
         .nodes
         .iter()
         .enumerate()
@@ -275,6 +278,16 @@ pub(super) fn compile(input: Input) -> Result<District, String> {
         }
         outgoing.push(row);
     }
+    // A device can span the overlap. Its two exact contacts are also
+    // handoff points when both districts independently proved the action.
+    for action in &special {
+        if matches!(action.mode, Mode::Launch | Mode::Ride | Mode::Rope) {
+            seams.extend(action.from.and_then(lookup));
+            seams.extend(lookup(action.to));
+        }
+    }
+    seams.sort_unstable();
+    seams.dedup();
     Ok(District {
         nodes: graph.nodes,
         outgoing,

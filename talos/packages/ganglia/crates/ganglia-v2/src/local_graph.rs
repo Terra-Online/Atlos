@@ -97,7 +97,7 @@ pub(super) fn build(
     boosts: &[BoostUse],
 ) -> Graph {
     let mut neighbours = vec![Vec::new(); nodes.len()];
-    parallel_rows(&mut neighbours, |from, neighbours| {
+    parallel_rows(proofs, &mut neighbours, |from, neighbours| {
         let start = nodes[from];
         index.query(Bounds::points(&[start]).expand(LOCAL_EDGE_RANGE), |to| {
             if from != to {
@@ -127,7 +127,7 @@ pub(super) fn build(
                 batch.push((pair, ([None, None], false)));
             }
         }
-        parallel_rows(&mut batch, |_, ((from, to), result)| {
+        parallel_rows(proofs, &mut batch, |_, ((from, to), result)| {
             *result = proofs.walk_pair(world, nodes[*from], nodes[*to]);
         });
         stats.walk_candidates += batch.len();
@@ -206,6 +206,7 @@ pub(super) fn build(
         .collect();
     crossings.sort_unstable_by_key(|row| row.0);
     parallel_rows(
+        proofs,
         &mut crossings,
         |_, (_, candidates, chosen, attempts, physical)| {
             candidates
@@ -234,7 +235,7 @@ pub(super) fn build(
     // Each patch chooses a single best candidate to avoid parallel edges
     // advancing along the same part of the route.
     let mut proposals = vec![None; nodes.len()];
-    parallel_rows(&mut proposals, |from, proposal| {
+    parallel_rows(proofs, &mut proposals, |from, proposal| {
         let candidates: Vec<_> = neighbours[from]
             .iter()
             .filter(|&&(length, to)| {
@@ -274,7 +275,7 @@ pub(super) fn build(
         .map(|(_, from, to)| (from, to, (None, false), None))
         .collect();
     shortcuts.sort_unstable_by_key(|row| (row.0, row.1));
-    parallel_rows(&mut shortcuts, |_, (from, to, result, air)| {
+    parallel_rows(proofs, &mut shortcuts, |_, (from, to, result, air)| {
         *result = proofs.walk(world, nodes[*from], nodes[*to]);
         if result.0.is_none() {
             *air = Some([
@@ -317,6 +318,7 @@ pub(super) fn build(
         .map(|_| (LocalEdges::default(), 0, 0, 0, 0))
         .collect();
     parallel_rows(
+        proofs,
         &mut rows,
         |from, (row, walks, walk_proofs, flights, flight_proofs)| {
             for &(_, to) in &neighbours[from] {
@@ -388,20 +390,24 @@ pub(super) fn build(
         .collect();
     batches.sort_unstable_by_key(|row| row.0);
     stats.flight_groups = batches.len();
-    parallel_rows(&mut batches, |_, (_, pairs, edge, trials, checked)| {
-        pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
-        for &(_, from, to) in pairs.iter() {
-            let (actions, ran) = proofs.flying(world, nodes[from], nodes[to], boosts);
-            *trials += 1;
-            *checked += usize::from(ran);
-            if matches!(&actions, Actions::Conditional(flights) if flights.iter().all(Option::is_none))
-            {
-                continue;
+    parallel_rows(
+        proofs,
+        &mut batches,
+        |_, (_, pairs, edge, trials, checked)| {
+            pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+            for &(_, from, to) in pairs.iter() {
+                let (actions, ran) = proofs.flying(world, nodes[from], nodes[to], boosts);
+                *trials += 1;
+                *checked += usize::from(ran);
+                if matches!(&actions, Actions::Conditional(flights) if flights.iter().all(Option::is_none))
+                {
+                    continue;
+                }
+                *edge = Some((from, to, actions));
+                break;
             }
-            *edge = Some((from, to, actions));
-            break;
-        }
-    });
+        },
+    );
     for (_, _, edge, tried, checked) in batches {
         stats.flight_trials += tried;
         stats.flight_proofs += checked;
@@ -418,7 +424,7 @@ pub(super) fn build(
         })
         .collect::<Vec<_>>();
     let mut runups: Vec<_> = (0..nodes.len()).map(|_| (Vec::new(), 0, 0)).collect();
-    parallel_rows(&mut runups, |from, (walks, attempts, physical)| {
+    parallel_rows(proofs, &mut runups, |from, (walks, attempts, physical)| {
         let mut seen = 0_u8;
         for flight in &conditional[from] {
             let delta = sub(nodes[flight.to], nodes[from]);

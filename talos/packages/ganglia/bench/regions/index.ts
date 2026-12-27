@@ -19,10 +19,12 @@ export interface DistrictSource {
   tiles: readonly Tile[];
   anchors: readonly { id: string; position: Vec3; groundRange?: [number, number] }[];
   targets: readonly { goal: Vec3; interaction: InteractionGoal }[];
+  crossings?: readonly [Vec3, Vec3][];
   withWindow<T>(
     window: District['window'],
     use: (physical: PhysicalInput) => Promise<T>,
     signal?: AbortSignal,
+    onEmpty?: () => T,
   ): Promise<T>;
 }
 
@@ -67,6 +69,7 @@ function binding(world: DistrictSource, rules: Rules) {
           groundRange,
         })),
         targets: world.targets.map(({ goal, interaction }) => ({ goal, interaction })),
+        crossings: world.crossings ?? [],
       }),
     ),
   );
@@ -76,7 +79,7 @@ async function unpack(directory: string, meta: Block, signal?: AbortSignal) {
   const bytes = await readFile(file(directory, meta), { signal });
   if (bytes.length !== meta.bytes || sha256(bytes) !== meta.sha256)
     throw new Error('Corrupt region ' + tileKey(meta));
-  const data = zstdDecompressSync(bytes, { maxOutputLength: meta.rawBytes });
+  const data = zstdDecompressSync(bytes, { maxOutputLength: Math.max(1, meta.rawBytes) });
   if (data.length !== meta.rawBytes) throw new Error('Invalid region length');
   return data;
 }
@@ -116,7 +119,7 @@ export async function buildIndex(
     cpu = process.cpuUsage();
   const hash = binding(world, rules);
   const { library } = nativeLibrary();
-  const work = districts(world.tiles);
+  const work = districts(world.tiles, world.crossings);
   if (!work.length) throw new Error('Empty region source');
   signal?.throwIfAborted();
   await mkdir(directory);
@@ -136,9 +139,20 @@ export async function buildIndex(
       window,
       async (physical) => {
         signal?.throwIfAborted();
-        return library.compileDistrict(...nativeInput(physical, { core, arrivals, marks }));
+        const builder = new library.DistrictBuilder();
+        const cancel = () => builder.cancel();
+        signal?.addEventListener('abort', cancel, { once: true });
+        try {
+          return await builder.compile(...nativeInput(physical, { core, arrivals, marks }));
+        } catch (error) {
+          signal?.throwIfAborted();
+          throw error;
+        } finally {
+          signal?.removeEventListener('abort', cancel);
+        }
       },
       signal,
+      () => ({ data: Buffer.alloc(0), nodes: 0, links: 0, seams: 0, arrivals: 0, terminals: 0 }),
     );
     signal?.throwIfAborted();
     const bytes = zstdCompressSync(data);

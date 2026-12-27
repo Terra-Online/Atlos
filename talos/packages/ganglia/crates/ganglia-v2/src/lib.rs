@@ -96,7 +96,7 @@ impl Engine {
                 &input.links,
                 &proofs,
                 &picks,
-            );
+            )?;
             let after = proofs.stats();
             layout_stats.push(json!({"layout":layouts.len(),"placements":picks,"nodeCount":backbone.nodes.len(),"edgeCount":backbone.edges.iter().map(Vec::len).sum::<usize>(),"conditionalEdgeCount":backbone.conditional.iter().map(Vec::len).sum::<usize>(),"provedLinkCount":backbone.proved_link_count,"regionFlightSearches":backbone.region_flights,"automaticBridges":backbone.automatic_bridges,"buildMs":layout_started.elapsed().as_secs_f64()*1000.,"phasesMs":{"samples":backbone.preparation_ms[0],"portsAndIndex":backbone.preparation_ms[1],"edges":backbone.preparation_ms[2],"terminals":backbone.preparation_ms[3]},"localGraph":backbone.local_graph,"sampleCandidates":backbone.sample_candidates,"sampleSpacingScale":backbone.spacing_scale,"pairProofsStored":after.0-before.0,"pairProofHits":after.1-before.1}));
             layouts.push(PreparedLayout {

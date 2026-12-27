@@ -342,6 +342,7 @@ export async function loadPackedScene(options: {
       bounds: Window,
       use: (input: PhysicalInput) => Promise<T>,
       activeSignal?: AbortSignal,
+      onEmpty?: () => T,
     ) {
       const region = fixed ?? loader.describe(bounds);
       const position: Vec3 = [
@@ -350,6 +351,10 @@ export async function loadPackedScene(options: {
         (bounds.min[1] + bounds.max[1]) / 2,
       ];
       return withRaw(region, activeSignal, async (raw) => {
+        // Boundary tiles can be registered but contain no terrain or colliders.
+        // The game adapter accepts only snapshots with at least one triangle.
+        if (onEmpty && !raw.ground.surfaces.length && !raw.collision.indices.length)
+          return onEmpty();
         const prepared = await normalize(raw, region, {
           scene,
           source,

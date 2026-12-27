@@ -9,7 +9,10 @@ use napi::{
 };
 use napi_derive::napi;
 use std::{
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -73,36 +76,79 @@ pub struct CompiledDistrict {
 }
 
 #[napi]
-pub fn compile_district(
-    input: String,
-    surface_vertices: Float64Array,
-    surface_ends: Uint32Array,
-    positions: Float64Array,
-    indices: Float64Array,
-) -> Result<CompiledDistrict> {
-    let mut input: crate::district::Input = parse(&input)?;
-    geometry(
-        &mut input.physical,
-        surface_vertices,
-        surface_ends,
-        positions,
-        indices,
-    )?;
-    let graph = crate::district::compile(input).map_err(napi::Error::from_reason)?;
-    Ok(CompiledDistrict {
-        nodes: graph.nodes.len() as u32,
-        links: graph.outgoing.iter().map(|row| row.len() as u32).sum(),
-        seams: graph.seams.len() as u32,
-        arrivals: graph.entrances.iter().filter(|e| e.node.is_some()).count() as u32,
-        terminals: graph
-            .targets
-            .iter()
-            .filter(|t| !t.nodes.is_empty() || !t.flights.is_empty())
-            .count() as u32,
-        data: serde_json::to_vec(&graph)
-            .map_err(|e| napi::Error::from_reason(e.to_string()))?
-            .into(),
-    })
+pub struct DistrictBuilder {
+    cancelled: Arc<AtomicBool>,
+}
+
+#[napi]
+impl DistrictBuilder {
+    #[napi(constructor)]
+    pub fn new() -> Self {
+        Self {
+            cancelled: Arc::default(),
+        }
+    }
+    #[napi]
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+    #[napi]
+    pub fn compile(
+        &self,
+        input: String,
+        surface_vertices: Float64Array,
+        surface_ends: Uint32Array,
+        positions: Float64Array,
+        indices: Float64Array,
+    ) -> Result<AsyncTask<Compile>> {
+        let mut input: crate::district::Input = parse(&input)?;
+        geometry(
+            &mut input.physical,
+            surface_vertices,
+            surface_ends,
+            positions,
+            indices,
+        )?;
+        Ok(AsyncTask::new(Compile {
+            input: Some(input),
+            cancelled: self.cancelled.clone(),
+        }))
+    }
+}
+
+pub struct Compile {
+    input: Option<crate::district::Input>,
+    cancelled: Arc<AtomicBool>,
+}
+impl Task for Compile {
+    type Output = CompiledDistrict;
+    type JsValue = CompiledDistrict;
+    fn compute(&mut self) -> Result<CompiledDistrict> {
+        let graph = crate::district::compile(self.input.take().unwrap(), self.cancelled.clone())
+            .map_err(napi::Error::from_reason)?;
+        Ok(CompiledDistrict {
+            nodes: graph.nodes.len() as u32,
+            links: graph.outgoing.iter().map(|row| row.len() as u32).sum(),
+            seams: graph.seams.len() as u32,
+            arrivals: graph
+                .entrances
+                .iter()
+                .filter(|e| matches!(e.contact, crate::district::Admission::Attached(_)))
+                .count() as u32,
+            terminals: graph
+                .targets
+                .iter()
+                .filter(|t| !t.nodes.is_empty() || !t.flights.is_empty())
+                .count() as u32,
+            data: serde_json::to_vec(&graph)
+                .map_err(|e| napi::Error::from_reason(e.to_string()))?
+                .into(),
+        })
+    }
+
+    fn resolve(&mut self, _env: Env, output: CompiledDistrict) -> Result<CompiledDistrict> {
+        Ok(output)
+    }
 }
 
 #[napi]

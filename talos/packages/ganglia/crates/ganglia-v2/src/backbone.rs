@@ -6,7 +6,10 @@ mod local_graph;
 use std::{
     collections::{BTreeMap, HashMap},
     hash::{DefaultHasher, Hash, Hasher},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Instant,
 };
@@ -30,6 +33,7 @@ struct ProofShard {
 // cannot affect the motion. Even recursive walk projection keeps XZ between
 // the endpoints. Ignore Y in this check so elevated jumps cannot evade it.
 pub(super) struct Proofs {
+    pub cancelled: Arc<AtomicBool>,
     affected: Index,
     padding: f64,
     shards: Vec<Mutex<ProofShard>>,
@@ -38,6 +42,7 @@ pub(super) struct Proofs {
 impl Proofs {
     pub fn new(bounds: Vec<Bounds>, profile: &Profile, reuse: bool, layouts: usize) -> Self {
         Self {
+            cancelled: Arc::default(),
             affected: Index::new(&bounds),
             // Larger than the capsule sweep, support and projection margins.
             padding: profile.radius + 1.,
@@ -52,6 +57,13 @@ impl Proofs {
                 .collect(),
             projections: (reuse && layouts > 1).then(|| Mutex::new(HashMap::new())),
         }
+    }
+
+    fn checkpoint(&self) -> Result<(), String> {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return Err("District construction cancelled".into());
+        }
+        Ok(())
     }
 
     fn varies(&self, points: &[Point]) -> bool {
@@ -238,7 +250,7 @@ impl LocalEdges {
     }
 }
 
-fn parallel_rows<T: Send>(rows: &mut [T], visit: impl Fn(usize, &mut T) + Sync) {
+fn parallel_rows<T: Send>(proofs: &Proofs, rows: &mut [T], visit: impl Fn(usize, &mut T) + Sync) {
     const CHUNK: usize = 256;
     let workers = thread::available_parallelism()
         .map_or(1, |count| (count.get() / 2).clamp(1, 6))
@@ -250,6 +262,9 @@ fn parallel_rows<T: Send>(rows: &mut [T], visit: impl Fn(usize, &mut T) + Sync) 
             let visit = &visit;
             scope.spawn(move || {
                 loop {
+                    if proofs.cancelled.load(Ordering::Relaxed) {
+                        break;
+                    }
                     let Some((chunk, rows)) = chunks.lock().unwrap().next() else {
                         break;
                     };
@@ -278,6 +293,21 @@ pub(super) struct Backbone {
     pub automatic_bridges: bridges::Discovery,
     pub terminals: Vec<(Mark, Vec<(usize, Segment)>)>,
 }
+pub(super) fn bin(p: Point, size: f64) -> [i64; 3] {
+    [
+        (p[0] / size).floor() as i64,
+        p[1].floor() as i64,
+        (p[2] / size).floor() as i64,
+    ]
+}
+
+pub(super) fn centroid(surface: &Surface) -> Point {
+    scale(
+        surface.vertices.iter().copied().fold([0.; 3], add),
+        1. / surface.vertices.len() as f64,
+    )
+}
+
 impl Backbone {
     pub fn build(
         world: &World,
@@ -286,19 +316,13 @@ impl Backbone {
         links: &[Link],
         proofs: &Proofs,
         placements: &[Placement],
-    ) -> Self {
+    ) -> Result<Self, String> {
+        proofs.checkpoint()?;
         let profile = std::env::var_os("GANGLIA_PROFILE").is_some();
         let started = std::time::Instant::now();
         // Sparse interior representatives plus ledge samples. The lattice is a
         // discovery heuristic, not a completeness claim: missed connectivity is
         // deliberately left unavailable until the next construction strategy.
-        let key = |p: Point, size: f64| {
-            [
-                (p[0] / size).floor() as i64,
-                p[1].floor() as i64,
-                (p[2] / size).floor() as i64,
-            ]
-        };
         let vertex_key = |p: Point| p.map(|v| (v * 10000.).round() as i64);
         let mut interior = BTreeMap::new();
         let mut boundaries: HashMap<([i64; 3], [i64; 3]), (usize, Point, Point, Point)> =
@@ -313,11 +337,8 @@ impl Backbone {
             if surface.vertices.len() < 3 {
                 continue;
             }
-            let center = scale(
-                surface.vertices.iter().copied().fold([0.; 3], add),
-                1. / surface.vertices.len() as f64,
-            );
-            interior.entry(key(center, 4.)).or_insert(center);
+            let center = centroid(surface);
+            interior.entry(bin(center, 4.)).or_insert(center);
             for (i, &a) in surface.vertices.iter().enumerate() {
                 let b = surface.vertices[(i + 1) % surface.vertices.len()];
                 let ka = vertex_key(a);
@@ -342,7 +363,7 @@ impl Backbone {
             for i in 0..steps {
                 let edge = lerp(a, b, (i as f64 + 0.5) / steps as f64);
                 let point = lerp(edge, center, 0.05);
-                ledges.entry(key(point, 2.)).or_insert(point);
+                ledges.entry(bin(point, 2.)).or_insert(point);
             }
         }
         // Reduce work on large windows. Height bins and the separate, denser
@@ -362,7 +383,7 @@ impl Backbone {
                     // Standing preserves XZ. A sample cannot introduce a new
                     // representative if all its possible height bins are full.
                     let drift = world.standing_height_drift();
-                    let [x, low, z] = key(add(sample, [0., -drift, 0.]), spacing);
+                    let [x, low, z] = bin(add(sample, [0., -drift, 0.]), spacing);
                     let high = (sample[1] + drift).floor() as i64;
                     if (low..=high).all(|y| retained.contains_key(&[x, y, z])) {
                         continue;
@@ -372,7 +393,7 @@ impl Backbone {
                     continue;
                 };
                 let group = if spacing_scale > 1. {
-                    key(feet, spacing)
+                    bin(feet, spacing)
                 } else {
                     cell
                 };
@@ -399,6 +420,7 @@ impl Backbone {
         let ports_started = Instant::now();
         // Authored traversal ports are critical nodes even when lattice
         // representatives omit their small interaction volumes.
+        proofs.checkpoint()?;
         let launches = crate::devices::launches(world, &nodes, &marks);
         let devices: Vec<_> = crate::devices::ropes(world)
             .into_iter()
@@ -494,6 +516,7 @@ impl Backbone {
             );
         }
 
+        proofs.checkpoint()?;
         let local_graph::Graph {
             mut edges,
             mut conditional,
@@ -507,6 +530,7 @@ impl Backbone {
             proofs,
             &boost_uses,
         );
+        proofs.checkpoint()?;
         let edges_ms = edges_started.elapsed().as_secs_f64() * 1000.;
         let count_before_bridges = nodes.len();
         let mut automatic_bridges = bridges::discover(
@@ -519,6 +543,7 @@ impl Backbone {
             support_count,
         );
         conditional.resize_with(nodes.len(), Vec::new);
+        proofs.checkpoint()?;
         automatic_bridges.discover_sprint(
             world,
             &nodes[..support_count],
@@ -537,6 +562,7 @@ impl Backbone {
         } else {
             index
         };
+        proofs.checkpoint()?;
         let terminals_started = Instant::now();
         let proved_link_count = annotated.len();
         for (from, to, actions) in annotated {
@@ -603,8 +629,9 @@ impl Backbone {
             &mut edges,
             &mut local_graph,
         );
+        proofs.checkpoint()?;
         local_graph.measure(&nodes, &edges, &conditional);
-        Self {
+        Ok(Self {
             nodes,
             edges,
             terminals,
@@ -618,6 +645,6 @@ impl Backbone {
             region_flights,
             automatic_bridges,
             preparation_ms: [samples_ms, ports_ms, edges_ms, terminals_ms],
-        }
+        })
     }
 }

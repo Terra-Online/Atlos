@@ -27,6 +27,20 @@ const anchor = z.object({
   requiresGroundProjection: z.boolean().optional(),
   groundRange: z.tuple([z.number(), z.number()]).optional(),
 });
+export const arrivalCatalog = z.array(anchor);
+
+export function validateArrivals(scene: string, anchors: z.infer<typeof arrivalCatalog>) {
+  if (!anchors.some((a) => a.kind === 'teleport')) throw new Error(`No teleports for ${scene}`);
+  if (new Set(anchors.map((a) => a.id)).size !== anchors.length)
+    throw new Error(`Duplicate arrival in ${scene}`);
+  for (const point of anchors) {
+    if (point.scene !== scene || (point.kind !== 'base' && point.kind !== 'teleport'))
+      throw new Error(`Invalid arrival for ${scene}`);
+    const range = point.groundRange;
+    if ((point.requiresGroundProjection && !range) || (range && range[0] > range[1]))
+      throw new Error(`Missing or invalid ground range for ${point.id}`);
+  }
+}
 const motion = z.object({
   model: z.literal('source-coin-spline-v1'),
   source: ruleSource,
@@ -81,7 +95,7 @@ export function gameplayCatalog(
   interactions: unknown,
   travel: unknown,
 ) {
-  const travelData = z.object({ source: sourceSchema, points: z.array(anchor) }).parse(travel);
+  const travelData = z.object({ source: sourceSchema, points: arrivalCatalog }).parse(travel);
   const data = z
     .object({ scene: text, source: sourceSchema, points: z.array(z.unknown()) })
     .parse(interactions);
@@ -94,14 +108,7 @@ export function gameplayCatalog(
   const anchors = travelData.points.filter(
     (point) => point.scene === scene && (point.kind === 'teleport' || point.kind === 'base'),
   );
-  if (!anchors.some((a) => a.kind === 'teleport')) throw new Error(`No teleports for ${scene}`);
-  if (new Set(anchors.map((a) => a.id)).size !== anchors.length)
-    throw new Error(`Duplicate arrival in ${scene}`);
-  for (const point of anchors) {
-    const range = point.groundRange;
-    if (point.requiresGroundProjection && (!range || range[0] > range[1]))
-      throw new Error(`Missing or invalid ground range for ${point.id}`);
-  }
+  validateArrivals(scene, anchors);
   const seen = new Map<string, z.infer<typeof placement>>();
   const excluded = new Map<string, number>();
   const exclude = (reason: string) => excluded.set(reason, (excluded.get(reason) ?? 0) + 1);
