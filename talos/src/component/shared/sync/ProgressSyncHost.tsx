@@ -192,14 +192,14 @@ const ProgressSyncHost = () => {
         };
     }, []);
 
-    const ensureManifest = useCallback(async (current: () => boolean): Promise<ProgressManifestPayload> => {
+    const ensureManifest = useCallback(async (current: () => boolean, priorReadHash?: string): Promise<ProgressManifestPayload> => {
         assertCurrent(current);
         const markerIndex = await getProgressMarkerIndex();
         assertCurrent(current);
         knownPointIdsRef.current = new Set(markerIndex.pointIds);
         const manifest = await getProgressManifestPayload();
         assertCurrent(current);
-        if (manifestRef.current?.markerIndexHash !== manifest.markerIndexHash) {
+        if (manifestRef.current?.markerIndexHash !== manifest.markerIndexHash && priorReadHash !== manifest.markerIndexHash) {
             await registerProgressManifest(manifest);
             assertCurrent(current);
             manifestRef.current = manifest;
@@ -489,7 +489,10 @@ const ProgressSyncHost = () => {
                 await syncNow('startup');
                 return;
             }
-            const manifest = await ensureManifest(current);
+            // A matching account baseline lets the state read confirm registration.
+            // Writes without a successful read still register first.
+            const { baselineUid, baseline } = useProgressSyncStore.getState();
+            const manifest = await ensureManifest(current, baselineUid === uid ? baseline?.markerIndexHash : undefined);
             if (!current()) return;
             const { progress: remoteProgress } = await withManifestRetry(
                 manifest,
@@ -497,6 +500,7 @@ const ProgressSyncHost = () => {
                 current,
             );
             if (!current()) return;
+            manifestRef.current = manifest;
             const knownPointIds = knownPointIdsRef.current;
             const remote = { ...remoteProgress, pointIds: splitByKnownPointIds(remoteProgress.pointIds, knownPointIds).known };
             const localStatePointIds = normalizePointIds(useUserRecordStore.getState().activePoints);

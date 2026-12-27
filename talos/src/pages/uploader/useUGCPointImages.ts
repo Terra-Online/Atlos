@@ -3,7 +3,7 @@ import { useAuthStore } from '@/store/auth';
 import { useMarkerStore } from '@/store/marker';
 import type { IMarkerData } from '@/data/marker';
 import { UGCClientError } from '@/services/ugc/error';
-import { parseTimestamp } from '@/lib/format/time';
+import { isPending, selectGalleryImages } from '@/services/ugc/imageGallery';
 import {
     getUGCImageById,
     listUGCPointImages,
@@ -13,13 +13,7 @@ import {
     type UGCSubmissionImage,
 } from '@/services/ugc/client';
 
-const isPendingStatus = (status: UGCSubmissionImage['status'] | UGCImage['status']): boolean => (
-    status === 'pending_openai' || status === 'pending_audit'
-);
-
-export const isPending = (image: Pick<UGCSubmissionImage, 'status'> | Pick<UGCImage, 'status'>): boolean => (
-    isPendingStatus(image.status)
-);
+export { isPending };
 
 export const isPublic = (image: Pick<UGCSubmissionImage, 'status'> | Pick<UGCImage, 'status'>): boolean => (
     image.status === 'active' || image.status === 'flagged'
@@ -28,10 +22,6 @@ export const isPublic = (image: Pick<UGCSubmissionImage, 'status'> | Pick<UGCIma
 export const getUpvoteCount = (image: UGCImage): number => (
     Number.isFinite(image.upvoteCount) ? Math.max(0, image.upvoteCount as number) : 0
 );
-
-const getImageCreatedAtTime = (image: UGCImage): number => {
-    return parseTimestamp(image.createdAt)?.getTime() ?? Number.MAX_SAFE_INTEGER;
-};
 
 export type PointImagesState = {
     images: UGCImage[];
@@ -139,12 +129,8 @@ const useUGCPointImages = (point: IMarkerData, enabled: boolean): PointImagesSta
             }
         }
 
-        return [...merged.values()].sort((a, b) => {
-            const pendingDelta = Number(isPending(b)) - Number(isPending(a));
-            if (pendingDelta !== 0) return pendingDelta;
-            return getImageCreatedAtTime(b) - getImageCreatedAtTime(a);
-        });
-    }, [pointImages, pointMyImages, missingPublicIds]);
+        return selectGalleryImages(merged.values(), requestedImage?.id);
+    }, [pointImages, pointMyImages, missingPublicIds, requestedImage?.id]);
 
     const active = useMemo(() => {
         if (activeImages.length === 0) return null;

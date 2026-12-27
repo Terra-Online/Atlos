@@ -3,6 +3,7 @@ import { requestSessionRevalidation } from '@/services/auth/sessionEvents';
 import { isVerifiedAnonymousSession } from '@/services/auth/sessionReadiness';
 import { createMarkerQueue, failedBatchMarkers, listByMarkerIds, runUGCBatches, type MarkerBatchPayload } from './batch';
 import { readUGCError, UGCClientError } from './error';
+import { MARKER_IMAGE_LIMIT, MAX_GALLERY_IMAGES } from './imageGallery';
 import { prepareClientUploadImage, validateAttachments, validateUploadImage } from './imageUpload';
 import { ReadCache } from './readCache';
 import { ugcQueryBase } from './queryBase';
@@ -315,7 +316,8 @@ async function readPointImages(markerId: string, includeMine: boolean): Promise<
     let sessionExpired = false;
     await runUGCBatches([markerId], async () => {
         const scope = import.meta.env.DEV ? 'test' : 'prod';
-        const search = new URLSearchParams({ markerId, scope, limit: '6', view: 'detail' });
+        // One metadata read lets the gallery finish a series crossing the normal page boundary.
+        const search = new URLSearchParams({ markerId, scope, limit: String(MAX_GALLERY_IMAGES), view: 'detail' });
         if (includeMine) search.set('includeMine', '1');
         const response = await fetch(`${ugcQueryBase}/images?${search}`, includeMine
             ? { credentials: 'include', headers: getAuthHeaders() }
@@ -657,14 +659,14 @@ async function readMarkerBatch<T>(path: string, publicOnly = false): Promise<Mar
 
 const batchScope = import.meta.env.DEV ? 'test' : 'prod';
 const queueImages = createMarkerQueue<UGCImage>({
-    read: (ids) => readMarkerBatch(`/images?markerIds=${encodeURIComponent(ids.join(','))}&limit=6&scope=${batchScope}`),
+    read: (ids) => readMarkerBatch(`/images?markerIds=${encodeURIComponent(ids.join(','))}&limit=${MARKER_IMAGE_LIMIT}&scope=${batchScope}`),
     normalize: normalizeUGCImage,
     store: (markerId, images) => imageCache.set(markerId, {
         expiresAt: Date.now() + (images.length ? PRIVATE_IMAGE_CACHE_POSITIVE_TTL_MS : IMAGE_CACHE_EMPTY_TTL_MS), images,
     }),
 });
 const queuePublicImages = createMarkerQueue<UGCImage>({
-    read: (ids) => readMarkerBatch(`/images?markerIds=${encodeURIComponent(ids.join(','))}&limit=6&scope=${batchScope}&publicOnly=1`, true),
+    read: (ids) => readMarkerBatch(`/images?markerIds=${encodeURIComponent(ids.join(','))}&limit=${MARKER_IMAGE_LIMIT}&scope=${batchScope}&publicOnly=1`, true),
     normalize: normalizeUGCImage,
     store: (markerId, images) => publicImageCache.set(markerId, {
         expiresAt: Date.now() + (images.length ? PUBLIC_IMAGE_CACHE_POSITIVE_TTL_MS : IMAGE_CACHE_EMPTY_TTL_MS), images,
@@ -713,7 +715,7 @@ function createCommentQueue(version: number, publicOnly: boolean) {
 }
 const queueSubmissions = createMarkerQueue<UGCSubmissionImage>({
     read: async (ids) => {
-        const { items } = await readMarkerBatch<UGCSubmissionImage>(`/images/mine?markerIds=${encodeURIComponent(ids.join(','))}&limit=6&scope=${batchScope}`);
+        const { items } = await readMarkerBatch<UGCSubmissionImage>(`/images/mine?markerIds=${encodeURIComponent(ids.join(','))}&limit=${MARKER_IMAGE_LIMIT}&scope=${batchScope}`);
         return { items };
     },
     normalize: normalizeUGCSubmissionImage,

@@ -217,6 +217,8 @@ const useUGCUpload = (point: IMarkerData, imageState: PointImagesState): UploadS
             });
             updateCurrentTask((current) => ({
                 ...current,
+                // A repeated file can return an already published submission.
+                uploadSent: false,
                 lastSubmission: submission,
             }));
         } catch (err) {

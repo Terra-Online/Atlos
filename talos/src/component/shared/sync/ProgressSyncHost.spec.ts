@@ -78,6 +78,69 @@ afterEach(() => {
 });
 
 describe('progress synchronization acknowledgement', () => {
+    it('rechecks the server on remount without registering an acknowledged index again', async () => {
+        const view = render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(isAlreadySynced()).toBe(true));
+        expect(api.register).toHaveBeenCalledOnce();
+        view.unmount();
+        useProgressSyncStore.setState({ status: 'idle' });
+        api.fetch.mockResolvedValueOnce({ progress: { ...remote, revision: 'd'.repeat(64), pointIds: ['p2'] } });
+        render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(useProgressSyncStore.getState().baseline?.revision).toBe('d'.repeat(64)));
+        expect(api.fetch).toHaveBeenCalledTimes(2);
+        expect(api.register).toHaveBeenCalledOnce();
+        expect(api.sync).not.toHaveBeenCalled();
+        expect(useUserRecordStore.getState().activePoints).toEqual(['p2', 'legacy']);
+    });
+
+    it.each([
+        ['someone-else', markerIndexHash],
+        [null, markerIndexHash],
+        ['viewer', 'f'.repeat(64)],
+    ] as const)('registers before reading for owner %s and baseline %s', async (owner, hash) => {
+        useProgressSyncStore.getState().setBaseline({ ...remote, markerIndexHash: hash }, owner);
+        render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(isAlreadySynced()).toBe(true));
+        expect(api.register).toHaveBeenCalledOnce();
+        expect(api.register.mock.invocationCallOrder[0]).toBeLessThan(api.fetch.mock.invocationCallOrder[0]);
+    });
+
+    it('repairs a missing index once before retrying the same read on an acknowledged account', async () => {
+        useProgressSyncStore.getState().setBaseline(remote, 'viewer');
+        api.fetch.mockRejectedValueOnce(new ProgressSyncError('missing', { code: 'PROGRESS_MANIFEST_NOT_REGISTERED', status: 409 }));
+        render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(isAlreadySynced()).toBe(true));
+        expect(api.fetch.mock.calls).toEqual([[markerIndexHash], [markerIndexHash]]);
+        expect(api.register).toHaveBeenCalledOnce();
+        expect(api.register.mock.invocationCallOrder[0]).toBeGreaterThan(api.fetch.mock.invocationCallOrder[0]);
+        expect(api.register.mock.invocationCallOrder[0]).toBeLessThan(api.fetch.mock.invocationCallOrder[1]);
+        expect(api.sync).not.toHaveBeenCalled();
+    });
+
+    it('does not start a retry loop when a repaired index remains unavailable', async () => {
+        useProgressSyncStore.getState().setBaseline(remote, 'viewer');
+        const missing = new ProgressSyncError('missing', { code: 'PROGRESS_MANIFEST_NOT_REGISTERED', status: 409 });
+        api.fetch.mockRejectedValueOnce(missing).mockRejectedValueOnce(missing);
+        render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(useProgressSyncStore.getState().status).toBe('error'));
+        expect(api.register).toHaveBeenCalledOnce();
+        expect(api.fetch).toHaveBeenCalledTimes(2);
+        expect(api.sync).not.toHaveBeenCalled();
+    });
+
+    it('drops a late missing-index response after a returning account signs out', async () => {
+        useProgressSyncStore.getState().setBaseline(remote, 'viewer');
+        let fail!: (cause: unknown) => void;
+        api.fetch.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+        render(createElement(ProgressSyncHost));
+        await waitFor(() => expect(api.fetch).toHaveBeenCalledOnce());
+        act(() => useAuthStore.setState({ sessionUser: null, sessionVersion: 2 }));
+        await act(async () => { fail(new ProgressSyncError('missing', { code: 'PROGRESS_MANIFEST_NOT_REGISTERED', status: 409 })); await Promise.resolve(); });
+        expect(api.register).not.toHaveBeenCalled();
+        expect(api.fetch).toHaveBeenCalledOnce();
+        expect(api.sync).not.toHaveBeenCalled();
+    });
+
     it('stops an immediate automatic flush when a bulk change leaves only legacy IDs', async () => {
         const pointIds = Array.from({ length: 3478 }, (_, i) => String(i));
         api.manifest.mockResolvedValue({ markerIndexHash, pointIds });

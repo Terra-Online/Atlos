@@ -26,6 +26,43 @@ describe('notification heartbeat compatibility', () => {
     });
     afterEach(() => { stop(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+    it.each([
+        ['offline', 'online', 'browser offline'],
+        ['pagehide', 'pageshow', 'page hidden'],
+    ])('closes cleanly on %s and resumes a single heartbeat on %s', (pause, resume, reason) => {
+        const first = Socket.instances[0];
+        window.dispatchEvent(new Event(pause));
+        expect(first.close).toHaveBeenCalledExactlyOnceWith(1000, reason);
+        vi.advanceTimersByTime(120_000);
+        expect(first.send).not.toHaveBeenCalled();
+        expect(Socket.instances).toHaveLength(1);
+        window.dispatchEvent(new Event(resume));
+        window.dispatchEvent(new Event(resume));
+        expect(Socket.instances).toHaveLength(2);
+        const next = Socket.instances[1];
+        next.open();
+        first.open();
+        first.dispatchEvent(new Event('close'));
+        vi.advanceTimersByTime(50_000);
+        expect(first.send).not.toHaveBeenCalled();
+        expect(next.send).toHaveBeenCalledExactlyOnceWith('OEMping1');
+        next.message('OEMping1');
+        vi.advanceTimersByTime(15_000);
+        expect(next.close).not.toHaveBeenCalled();
+        expect(Socket.instances).toHaveLength(2);
+    });
+
+    it('does not reopen a hidden page when connectivity returns', () => {
+        window.dispatchEvent(new Event('pagehide'));
+        window.dispatchEvent(new Event('offline'));
+        window.dispatchEvent(new Event('online'));
+        vi.advanceTimersByTime(120_000);
+        expect(Socket.instances).toHaveLength(1);
+        expect(Socket.instances[0].close).toHaveBeenCalledOnce();
+        window.dispatchEvent(new Event('pageshow'));
+        expect(Socket.instances).toHaveLength(2);
+    });
+
     it('uses platform echo for healthy connections without changing the interval', () => {
         const socket = Socket.instances[0];
         vi.advanceTimersByTime(49_999); expect(socket.send).not.toHaveBeenCalled();
