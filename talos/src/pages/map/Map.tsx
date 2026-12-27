@@ -71,11 +71,17 @@ const Map: React.FC<MapProps> = ({ onMapReady, heatmap }) => {
             }
             setOverdrag(false);
         };
+        const beginZoom = () => {
+            clear();
+            mapElement?.classList.add(styles.zooming);
+        };
+        const endZoom = () => mapElement?.classList.remove(styles.zooming);
 
         map.on('drag', onDrag);
         map.on('move', onDrag);
         map.on('dragend', clear);
-        map.on('zoomstart', clear);
+        map.on('zoomstart', beginZoom);
+        map.on('zoomend moveend', endZoom);
         map.on('movestart', clear);
         map.on('moveend', clear);
 
@@ -83,7 +89,8 @@ const Map: React.FC<MapProps> = ({ onMapReady, heatmap }) => {
             map.off('drag', onDrag);
             map.off('move', onDrag);
             map.off('dragend', clear);
-            map.off('zoomstart', clear);
+            map.off('zoomstart', beginZoom);
+            map.off('zoomend moveend', endZoom);
             map.off('movestart', clear);
             map.off('moveend', clear);
             if (rafIdRef.current !== null) {
@@ -91,7 +98,7 @@ const Map: React.FC<MapProps> = ({ onMapReady, heatmap }) => {
                 rafIdRef.current = null;
             }
             isOverdragRef.current = false;
-            mapElement?.classList.remove(styles.overdrag);
+            mapElement?.classList.remove(styles.overdrag, styles.zooming);
         };
     }, [map]);
 

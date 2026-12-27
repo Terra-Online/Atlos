@@ -31,6 +31,9 @@ it('publishes readiness, coalesces map motion and clears overdrag or pending fra
     act(() => { fixture.map.fire('zoomstart'); });
     expect(host.classList.contains(styles.overdrag)).toBe(false);
     expect(host.classList.contains('leaflet-container')).toBe(true);
+    expect(host.classList.contains(styles.zooming)).toBe(true);
+    act(() => { fixture.map.fire('zoomend'); });
+    expect(host.classList.contains(styles.zooming)).toBe(false);
     act(() => { fixture.map.fire('drag'); fixture.map.fire('dragend'); vi.advanceTimersToNextFrame(); }); expect(state.measure).toHaveBeenCalledOnce();
     view.unmount(); act(() => { fixture.map.fire('drag'); vi.advanceTimersToNextFrame(); }); expect(state.measure).toHaveBeenCalledOnce();
 });
