@@ -1,3 +1,4 @@
+use crate::candidate::Proposals;
 use crate::{Candidate, Engine, geometry::*, search::Label, types::*, world::Contact};
 use std::{
     collections::{BinaryHeap, HashMap},
@@ -17,9 +18,10 @@ impl Engine {
     pub(super) fn contact_seeds(
         &self,
         layout: usize,
-        query: &Query,
+        proposals: &mut Proposals,
         endings: &[Vec<Segment>],
     ) -> (Vec<Candidate>, usize) {
+        let query = proposals.query;
         let world = self.world_for(layout);
         let backbone = self.backbone_for(layout);
         let mut population = Vec::new();
@@ -81,13 +83,12 @@ impl Engine {
                         cursor = *from;
                     }
                     path.reverse();
-                    if let Some(candidate) = self.candidate(layout, arrival.clone(), path) {
-                        if candidate.finishes_at_first_goal(query) {
-                            population.push(candidate);
-                            found += 1;
-                            if found >= self.config.population_size {
-                                break 'search;
-                            }
+                    if let Some(candidate) = self.candidate(proposals, layout, arrival, path, None)
+                    {
+                        population.push(candidate);
+                        found += 1;
+                        if found >= self.config.population_size {
+                            break 'search;
                         }
                     }
                 }

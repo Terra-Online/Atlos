@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Vec3 } from '#@/src/geometry.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import type { Rules } from '#@/src/model/plan.ts';
+import type { RouteQuery } from '#@/src/solver/contract.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
@@ -60,7 +62,7 @@ async function solve(
   const solver = await prepareGangliaV2({ ...gangliaV2Defaults, rules }, input, [], anchors);
   const before = solver.preparationStats();
   try {
-    const result = await solver.solve({
+    const query: RouteQuery = {
       starts: [
         {
           id: 'player',
@@ -70,7 +72,15 @@ async function solve(
         },
       ],
       goal: [gap + 2, 0, 0],
-    });
+    };
+    const result = await solver.solve(query);
+    if (result.route.status === 'complete') {
+      assert.ok(result.plan);
+      const [proof] = prepareMotion(input, rules).execute([{ query, plan: result.plan }]);
+      assert.equal(proof.status, 'valid');
+      assert.equal(proof.cost, result.route.cost);
+      assert.equal(proof.steps.at(-1)!.state.minimum, result.route.locomotion!.minimum);
+    }
     assert.deepEqual(solver.preparationStats(), before);
     return result;
   } finally {

@@ -128,10 +128,10 @@ impl Outcome {
 }
 
 impl World {
-    // The sweep is already proven. Only trim a walking chord at a supported
-    // foot, never inside the lift over a riser. Reprice the exact prefix on
-    // the resource clock below instead of interpolating accelerated times.
-    fn ground_entry(
+    /// Trim a proven sweep only at a supported foot, never inside the lift
+    /// over a riser. Reprice the prefix on the resource clock. Callers ranking
+    /// graph proposals must still submit the original controls for execution.
+    pub fn ground_entry(
         &self,
         segment: &mut Segment,
         target: Point,

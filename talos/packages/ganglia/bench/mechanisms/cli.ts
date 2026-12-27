@@ -408,7 +408,10 @@ if (values.help) {
                     truncated: result.diagnostics.truncated,
                     v2:
                       v2 && typeof v2 === 'object' && 'initializationMs' in v2
-                        ? { initializationMs: v2.initializationMs }
+                        ? {
+                            initializationMs: v2.initializationMs,
+                            replay: 'replay' in v2 ? v2.replay : undefined,
+                          }
                         : undefined,
                     cancellationMs: result.diagnostics.cancellationMs,
                     mechanism:

@@ -22,9 +22,9 @@ fn climbs_an_authored_rope_between_supported_floors() {
         "locomotion":{"speed":5},
         "devices":{
             "devices":[
-                {"id":"bottom","resolved":true,"unitScale":true,"speed":2,"overhead":0.4,
+                {"id":"bottom","kind":"rope","resolved":true,"unitScale":true,"speed":2,"overhead":0.4,
                   "goal":{"position":[1,0,1],"interaction":{"radius":0.25}},"seeds":[[1,0,1]]},
-                {"id":"top","resolved":true,"unitScale":true,"speed":2,"overhead":0.4,
+                {"id":"top","kind":"rope","resolved":true,"unitScale":true,"speed":2,"overhead":0.4,
                   "goal":{"position":[3,6,1],"interaction":{"radius":0.25}},"seeds":[[3,6,1]]}
             ],
             "ropes":[{"bottom":"bottom","top":"top"}]
@@ -48,6 +48,24 @@ fn climbs_an_authored_rope_between_supported_floors() {
     assert_eq!(rope["points"][0], rope["points"][1]);
     assert_eq!(rope["times"][1], 0.4);
     assert!((rope["times"][4].as_f64().unwrap() - 4.5).abs() < 1e-8);
+
+    // An endpoint pair alone is a search hint, not proof of the device type.
+    let mut ambiguous = input.clone();
+    ambiguous["physical"]["devices"]["devices"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("kind");
+    let rejected = Engine::new(&ambiguous.to_string())
+        .unwrap()
+        .solve(&query)
+        .unwrap();
+    assert_eq!(rejected["route"]["status"], "no-verified-route");
+    assert!(
+        rejected["diagnostics"]["v2"]["replay"]["failures"]["rejected"]["rope"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
 
     input["physical"]["ground"]["options"]["walls"] = json!([
         {"min":[-1,3,-1],"max":[6,4,3],"state":"active"}

@@ -2,10 +2,66 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Surface, Vec3 } from '#@/src/geometry.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 import { prepareGangliaV2 } from '#@/src/solver/ganglia-v2-rust.ts';
 import { gangliaV2Defaults } from '#@/src/solver/ganglia-v2.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
+
+const wall = {
+  ...physical,
+  ground: {
+    ...physical.ground,
+    options: {
+      ...physical.ground.options,
+      walls: [{ min: [-1, -1, -0.5] as Vec3, max: [1, 2, 0.5] as Vec3, state: 'active' as const }],
+    },
+  },
+};
+
+test('v2 compares a mutation at first contact even when the full walk would cost more', async () => {
+  // This seed proposes a single turn that reaches the radius sooner but
+  // would take longer than the incumbent's first hit to reach the center.
+  const solver = await prepareGangliaV2(
+    {
+      ...gangliaV2Defaults,
+      populationSize: 1,
+      seed: 32,
+      attemptsPerRound: 1,
+      stagnantRounds: 1,
+      improvementThreshold: 0.9,
+    },
+    wall,
+    [],
+  );
+  try {
+    const result = await solver.solve({
+      starts: [{ id: 'p', position: [-4, 0, 0], cost: 0, state: 'available' }],
+      goal: [4, 0, 0],
+      interaction: { radius: 2 },
+    });
+    assert.equal(result.route.status, 'complete');
+    assert.ok(result.route.cost < result.diagnostics.v2.initialCost!);
+  } finally {
+    await solver.close();
+  }
+});
+
+test('v2 can accept an arrival inside the goal even with no reachable target samples', async () => {
+  const solver = await prepareGangliaV2(gangliaV2Defaults, wall, []);
+  try {
+    const result = await solver.solve({
+      starts: [{ id: 'p', position: [-1.6, 0, 0], cost: 2, state: 'available' }],
+      goal: [0, 0, 0],
+      interaction: { radius: 2 },
+    });
+    assert.equal(result.route.status, 'complete');
+    assert.equal(result.route.cost, 2);
+    assert.deepEqual(result.plan?.actions, []);
+  } finally {
+    await solver.close();
+  }
+});
 
 test('v2 prepares a floor after a large set of unsupported navigation faces', async () => {
   const input = {
@@ -104,6 +160,34 @@ test('v2 returns routes, measures optimization, and keeps its backbone frozen', 
   await assert.rejects(solver.solve(query), /closed/);
 });
 
+test('v2 delivers the model price at first ground contact, including a start already inside', async () => {
+  const solver = await prepareGangliaV2(gangliaV2Defaults, physical, []);
+  const model = prepareMotion(physical);
+  try {
+    for (const [x, airborne] of [
+      [-2, false],
+      [-2, true],
+      [2, true],
+    ] as const) {
+      const query: RouteQuery = {
+        starts: [{ id: 'p', position: [x, 0, 0], cost: 3, state: 'available' }],
+        goal: [2, 0.005, 0],
+        interaction: { radius: 1, airborne },
+      };
+      const result = await solver.solve(query);
+      assert.equal(result.route.status, 'complete');
+      assert.ok(result.plan);
+      const [proof] = model.execute([{ query, plan: result.plan }]);
+      assert.equal(proof.status, 'valid');
+      assert.equal(result.route.cost, proof.cost);
+      assert.ok(Math.abs(result.route.points.at(-1)![0] - (x === 2 ? 2 : 1)) < 1e-6);
+      if (x === 2) assert.equal(proof.cost, 3);
+    }
+  } finally {
+    await solver.close();
+  }
+});
+
 test('v2 finds static jumps and airborne collection routes', async () => {
   const surfaces: Surface[] = [0, 5].map((x, i) => ({
     id: `floor/${i}`,
@@ -145,6 +229,14 @@ test('v2 finds static jumps and airborne collection routes', async () => {
       assert.equal(result.route.status, 'complete');
       if (result.route.status !== 'complete') continue;
       assert.ok(result.route.segments.some((segment) => segment.mode === 'jump'));
+      assert.ok(result.plan);
+      const [proof] = prepareMotion(item.input).execute([{ query, plan: result.plan }]);
+      assert.equal(proof.status, 'valid');
+      assert.equal(result.route.cost, proof.cost);
+      if (item.interaction) {
+        assert.equal(proof.steps.at(-1)!.contact, 'air');
+        assert.notDeepEqual(result.plan.actions.at(-1)!.to, result.route.points.at(-1));
+      }
     } finally {
       await solver.close();
     }

@@ -1,10 +1,11 @@
+use crate::candidate::Proposals;
 use crate::{Candidate, Engine, conditional, flight, geometry::*, inspect, types::*};
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
 impl Engine {
     pub(super) fn initialize(
         &self,
-        query: &Query,
+        proposals: &mut Proposals,
         diagnostics: &mut Value,
         inspection: &[Bounds],
     ) -> Vec<Candidate> {
@@ -15,7 +16,7 @@ impl Engine {
                 break;
             }
             let mut report = json!({});
-            result.extend(self.initialize_layout(layout, query, &mut report, inspection));
+            result.extend(self.initialize_layout(layout, proposals, &mut report, inspection));
             reports.push(report);
         }
         *diagnostics = reports.first().cloned().unwrap_or_else(|| json!({}));
@@ -29,10 +30,11 @@ impl Engine {
     fn initialize_layout(
         &self,
         layout: usize,
-        query: &Query,
+        proposals: &mut Proposals,
         diagnostics: &mut Value,
         inspection: &[Bounds],
     ) -> Vec<Candidate> {
+        let query = proposals.query;
         let world = self.world_for(layout);
         let backbone = self.backbone_for(layout);
         let goals = world.goals(&query);
@@ -136,9 +138,21 @@ impl Engine {
                 }
             };
             projected_starts += 1;
+            // An interaction can already contain the projected arrival even
+            // when its center is blocked and no terminal samples exist.
+            if query
+                .interaction
+                .as_ref()
+                .is_some_and(|g| flight::hit(start, start, query.goal, g).is_some())
+                && let Some(candidate) = self.candidate(proposals, layout, arrival, vec![], None)
+            {
+                population.push(candidate);
+            }
             for &goal in &goals {
                 if let Some(action) = world.walk(start, goal) {
-                    if let Some(candidate) = self.candidate(layout, arrival.clone(), vec![action]) {
+                    if let Some(candidate) =
+                        self.candidate(proposals, layout, arrival, vec![action], None)
+                    {
                         population.push(candidate);
                     }
                 }
@@ -197,10 +211,10 @@ impl Engine {
                         }
                         cursor = *to;
                     }
-                    if let Some(candidate) = self.candidate(layout, arrival.clone(), segments) {
-                        if candidate.finishes_at_first_goal(query) {
-                            population.push(candidate);
-                        }
+                    if let Some(candidate) =
+                        self.candidate(proposals, layout, arrival, segments, None)
+                    {
+                        population.push(candidate);
                     }
                 }
                 for last in endings[node]
@@ -217,13 +231,13 @@ impl Engine {
                         cursor = *from;
                     }
                     segments.reverse();
-                    let Some(candidate) = self.candidate(layout, arrival.clone(), segments) else {
+                    let Some(candidate) =
+                        self.candidate(proposals, layout, arrival, segments, None)
+                    else {
                         continue;
                     };
-                    if candidate.finishes_at_first_goal(query) {
-                        population.push(candidate);
-                        found += 1;
-                    }
+                    population.push(candidate);
+                    found += 1;
                 }
                 if found >= self.config.population_size && pending_boosts.is_empty() {
                     break;
@@ -252,7 +266,7 @@ impl Engine {
                 && !self.cancelled.load(Ordering::Relaxed)
             {
                 contact_attempted = true;
-                let (candidates, labels) = self.contact_seeds(layout, query, &endings);
+                let (candidates, labels) = self.contact_seeds(layout, proposals, &endings);
                 population.extend(candidates);
                 contact_labels += labels;
             }
@@ -271,13 +285,13 @@ impl Engine {
                 population.extend(self.conditional_seeds(
                     layout,
                     arrival,
-                    query,
+                    proposals,
                     paths,
                     incumbent,
                     sprint_terminal,
                 ));
                 if population.is_empty() && !self.cancelled.load(Ordering::Relaxed) {
-                    population.extend(self.chained_sprints(layout, arrival, query, paths));
+                    population.extend(self.chained_sprints(layout, arrival, proposals, paths));
                 }
             }
         }

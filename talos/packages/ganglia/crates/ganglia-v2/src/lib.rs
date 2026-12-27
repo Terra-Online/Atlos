@@ -1,4 +1,5 @@
 mod backbone;
+mod candidate;
 mod conditional;
 mod contact_search;
 mod graph;
@@ -11,6 +12,8 @@ mod region_flight;
 mod search;
 mod types;
 
+pub use candidate::plan_action;
+use candidate::{Candidate, Proposals};
 use ganglia_model::{devices, flight, geometry, locomotion, placement, world};
 use geometry::*;
 use serde_json::{Value, json};
@@ -22,6 +25,7 @@ use types::*;
 use world::World;
 
 pub struct Engine {
+    base: World,
     layouts: Vec<PreparedLayout>,
     config: Config,
     stats: Value,
@@ -32,82 +36,12 @@ struct PreparedLayout {
     backbone: backbone::Backbone,
     placements: Vec<Placement>,
 }
-#[derive(Clone)]
-struct Candidate {
-    layout: usize,
-    arrival: Arrival,
-    segments: Vec<Segment>,
-    scheduled: locomotion::Scheduled,
-}
-impl Candidate {
-    fn cost(&self) -> f64 {
-        self.arrival.cost + self.scheduled.duration
-    }
-
-    fn finishes_at_first_goal(&self, query: &Query) -> bool {
-        let Some(interaction) = query.interaction.as_ref().filter(|goal| goal.airborne) else {
-            return true;
-        };
-        // A valid terminal action is insufficient when its prefix already
-        // entered the collection volume. Check the whole candidate before it
-        // enters the population, including after a shortcut or splice.
-        for (index, segment) in self.scheduled.segments.iter().enumerate() {
-            for (chord, points) in segment.points.windows(2).enumerate() {
-                if let Some((fraction, position)) =
-                    flight::hit(points[0], points[1], query.goal, interaction)
-                {
-                    let time = segment.times[chord]
-                        + fraction * (segment.times[chord + 1] - segment.times[chord]);
-                    return index + 1 == self.scheduled.segments.len()
-                        && matches!(segment.mode, "jump" | "drop" | "launch")
-                        && distance(position, segment.end()) <= 1e-6
-                        && (time - segment.cost()).abs() <= 1e-6;
-                }
-            }
-        }
-        false
-    }
-}
 impl Engine {
     fn world_for(&self, layout: usize) -> &World {
         &self.layouts[layout].world
     }
     fn backbone_for(&self, layout: usize) -> &backbone::Backbone {
         &self.layouts[layout].backbone
-    }
-    fn candidate(
-        &self,
-        layout: usize,
-        arrival: Arrival,
-        segments: Vec<Segment>,
-    ) -> Option<Candidate> {
-        self.world_for(layout).contact_receipts(&segments)?;
-
-        let scheduled = [(false, false), (true, false), (true, true)]
-            .into_iter()
-            .filter_map(|(allow_sprint, allow_dash)| {
-                let controls = locomotion::Controls {
-                    allow_sprint,
-                    allow_dash,
-                };
-                let mut timeline =
-                    locomotion::Timeline::new(&self.world_for(layout).physical, self.config.rules);
-                timeline.enter(segments.first()?.start());
-                for segment in &segments {
-                    timeline.advance(segment, controls)?;
-                }
-                Some(timeline.finish(controls))
-            })
-            .min_by(|a, b| a.duration.total_cmp(&b.duration))?;
-
-        self.world_for(layout)
-            .contact_receipts(&scheduled.segments)?;
-        Some(Candidate {
-            layout,
-            arrival,
-            segments,
-            scheduled,
-        })
     }
     pub fn new(input: &str) -> Result<Self, String> {
         let started = Instant::now();
@@ -183,6 +117,7 @@ impl Engine {
             "movingConnections":backbone.edges.iter().flatten().filter(|edge|edge.action.traversal.is_some()).filter_map(|edge|edge.action.connection.as_ref()).collect::<Vec<_>>(),
             "launchConnections":backbone.edges.iter().flatten().filter(|edge|edge.action.mode=="launch").filter_map(|edge|edge.action.connection.as_ref()).collect::<Vec<_>>()});
         Ok(Self {
+            base,
             layouts,
             config,
             stats,
@@ -200,35 +135,25 @@ impl Engine {
         let inspection = inspect::windows()?;
         let started = Instant::now();
         let mut initialization = json!({});
-        let mut population = self.initialize(&query, &mut initialization, &inspection);
+        let mut proposals = Proposals {
+            query: &query,
+            replay: Default::default(),
+        };
+        let mut population = self.initialize(&mut proposals, &mut initialization, &inspection);
         let initialization_ms = started.elapsed().as_secs_f64() * 1000.;
         optimize::select(&mut population, self.config.population_size);
         let initial_cost = population.first().map(Candidate::cost);
-        let rounds = self.optimize(&mut population, &query);
-        let diagnostics = json!({"truncated":self.cancelled.load(Ordering::Relaxed),"v2":{"backboneBuildMs":self.stats["backboneBuildMs"],"nodeCount":self.stats["totalNodeCount"],"edgeCount":self.stats["totalEdgeCount"],"initializationMs":initialization_ms,"initialization":initialization,"initialCost":initial_cost,"rounds":rounds,"seed":self.config.seed}});
+        let rounds = self.optimize(&mut population, &mut proposals);
+        let diagnostics = json!({"truncated":self.cancelled.load(Ordering::Relaxed),"v2":{"backboneBuildMs":self.stats["backboneBuildMs"],"nodeCount":self.stats["totalNodeCount"],"edgeCount":self.stats["totalEdgeCount"],"initializationMs":initialization_ms,"initialization":initialization,"initialCost":initial_cost,"rounds":rounds,"replay":proposals.replay,"seed":self.config.seed}});
         let Some(best) = population.first() else {
+            let reason = proposals.replay.error().map_or_else(
+                || "No feasible route in the prepared backbone".to_owned(),
+                |error| format!("execution-error:{error}"),
+            );
             return Ok(
-                json!({"route":{"status":"no-verified-route"},"connections":[],"diagnostics":diagnostics,"reason":"No feasible route in the prepared backbone"}),
+                json!({"route":{"status":"no-verified-route"},"connections":[],"diagnostics":diagnostics,"reason":reason}),
             );
         };
-        let segments = &best.scheduled.segments;
-        let points: Vec<_> = segments
-            .iter()
-            .enumerate()
-            .flat_map(|(i, s)| s.points.iter().skip(usize::from(i > 0)).copied())
-            .collect();
-        let length: f64 = points.windows(2).map(|p| distance(p[0], p[1])).sum();
-        let last = segments.last().unwrap();
-        let policy = &self.world_for(best.layout).physical.locomotion;
-        let placements = &self.layouts[best.layout].placements;
-        let state = &best.scheduled.state;
-        let schedule = if best.scheduled.boosts.is_empty() {
-            &best.segments
-        } else {
-            segments
-        };
-        Ok(
-            json!({"route":{"status":"complete","placements":placements,"start":best.arrival.id,"arrivalCost":best.arrival.cost,"cost":best.cost(),"length":length,"points":points,"segments":segments,"schedule":[{"segments":schedule,"allowSprint":best.scheduled.controls.allow_sprint,"allowDash":best.scheduled.controls.allow_dash}],"boosts":best.scheduled.boosts,"locomotion":{"initial":policy.stamina.as_ref().map_or(0.,|s|s.initial),"final":state.energy,"minimum":state.minimum,"dashes":state.dashes,"dash":policy.dash},"goalHit":{"segment":segments.len()-1,"time":last.cost(),"position":last.end()}},"arrival":best.arrival,"supportBoxes":devices::used_supports(self.world_for(best.layout),segments),"connections":[],"diagnostics":diagnostics}),
-        )
+        Ok(best.result(&self.base.physical.locomotion, diagnostics))
     }
 }

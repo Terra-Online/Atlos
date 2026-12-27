@@ -1,3 +1,4 @@
+use crate::candidate::{Limit, Proposals};
 use crate::{
     Candidate, Engine, backbone::Backbone, flight, flight::PreparedFlight, geometry::*, optimize,
     search::Label, types::*,
@@ -34,7 +35,7 @@ impl Engine {
         &self,
         layout: usize,
         arrival: &Arrival,
-        query: &Query,
+        proposals: &mut Proposals,
         paths: Paths<'_>,
     ) -> Option<Candidate> {
         const MAX_FLIGHTS: usize = 3;
@@ -99,10 +100,8 @@ impl Engine {
                 let mut route = chain(paths.previous, cursor % count, true)?;
                 route.extend(middle.into_iter().rev());
                 route.extend(chain(paths.suffix, node, false)?);
-                if let Some(candidate) = self.candidate(layout, arrival.clone(), route) {
-                    if candidate.finishes_at_first_goal(query) {
-                        return Some(candidate);
-                    }
+                if let Some(candidate) = self.candidate(proposals, layout, arrival, route, None) {
+                    return Some(candidate);
                 }
                 if trials == ROUTE_TRIALS {
                     return None;
@@ -150,7 +149,7 @@ impl Engine {
         &self,
         layout: usize,
         arrival: &Arrival,
-        query: &Query,
+        proposals: &mut Proposals,
         paths: Paths<'_>,
         incumbent: Option<f64>,
         sprint_terminal: bool,
@@ -308,15 +307,16 @@ impl Engine {
                         }
                         path.push(flight.clone());
                         path.extend(ending.iter().cloned());
-                        if let Some(candidate) = self.candidate(layout, arrival.clone(), path) {
-                            if !candidate.finishes_at_first_goal(query) {
-                                continue;
-                            }
-                            if let Some(best) = incumbent {
-                                let limit = best_for_edge.as_ref().map_or(best, Candidate::cost);
-                                if candidate.cost() < limit {
-                                    best_for_edge = Some(candidate);
-                                }
+                        let limit = best_for_edge.as_ref().map(Candidate::cost).or(incumbent);
+                        if let Some(candidate) = self.candidate(
+                            proposals,
+                            layout,
+                            arrival,
+                            path,
+                            limit.map(Limit::Conditional),
+                        ) {
+                            if incumbent.is_some() {
+                                best_for_edge = Some(candidate);
                             } else {
                                 result.push(candidate);
                                 if result.len() == self.config.population_size {

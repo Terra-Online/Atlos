@@ -42,6 +42,12 @@ export interface OptimizationRound {
 }
 
 export interface V2Diagnostics {
+  replay: {
+    valid: number;
+    failures: Partial<
+      Record<'rejected' | 'missing' | 'unsupported' | 'error', Record<string, number>>
+    >;
+  };
   backboneBuildMs: number;
   initializationMs: number;
   initialization: {

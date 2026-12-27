@@ -1,3 +1,4 @@
+use crate::candidate::{Limit, Proposals};
 use crate::{Candidate, Engine, types::*};
 use serde_json::{Value, json};
 use std::{sync::atomic::Ordering, time::Instant};
@@ -15,7 +16,11 @@ impl Random {
     }
 }
 impl Engine {
-    pub(super) fn optimize(&self, population: &mut Vec<Candidate>, query: &Query) -> Vec<Value> {
+    pub(super) fn optimize(
+        &self,
+        population: &mut Vec<Candidate>,
+        proposals: &mut Proposals,
+    ) -> Vec<Value> {
         let mut rounds = Vec::new();
         let mut stagnant = 0;
         let mut rng = Random(self.config.seed.max(1));
@@ -33,6 +38,7 @@ impl Engine {
                 }
                 attempts += 1;
                 let base = &population[rng.index(population.len())];
+                let query = proposals.query;
                 let proposal = match rng.index(3) {
                     0 => self.shortcut(base, query, &mut rng),
                     1 => self.move_join(base, query, &mut rng),
@@ -43,16 +49,19 @@ impl Engine {
                         &mut rng,
                     ),
                 };
-                if let Some(candidate) = proposal {
-                    // A changed prefix changes resources at every later action.
-                    // Proposals are fully rescheduled before they enter the population.
-                    if candidate.cost() + 1e-9 < base.cost()
-                        && candidate.finishes_at_first_goal(query)
-                    {
-                        population.push(candidate);
-                        select(population, self.config.population_size);
-                        accepted += 1;
-                    }
+                // A changed prefix changes resources at every later action.
+                if let Some(segments) = proposal
+                    && let Some(candidate) = self.candidate(
+                        proposals,
+                        base.layout,
+                        &base.arrival,
+                        segments,
+                        Some(Limit::Mutation(base.cost())),
+                    )
+                {
+                    population.push(candidate);
+                    select(population, self.config.population_size);
+                    accepted += 1;
                 }
             }
             let best = population[0].cost();
@@ -89,7 +98,7 @@ impl Engine {
             self.world_for(layout).action(start, end)
         }
     }
-    fn shortcut(&self, base: &Candidate, query: &Query, rng: &mut Random) -> Option<Candidate> {
+    fn shortcut(&self, base: &Candidate, query: &Query, rng: &mut Random) -> Option<Vec<Segment>> {
         let len = base.segments.len();
         if len < 2 {
             return None;
@@ -105,9 +114,9 @@ impl Engine {
         )?;
         let mut segments = base.segments.clone();
         segments.splice(left..right, [action]);
-        self.candidate(base.layout, base.arrival.clone(), segments)
+        Some(segments)
     }
-    fn move_join(&self, base: &Candidate, query: &Query, rng: &mut Random) -> Option<Candidate> {
+    fn move_join(&self, base: &Candidate, query: &Query, rng: &mut Random) -> Option<Vec<Segment>> {
         let len = base.segments.len();
         if len < 2 {
             return None;
@@ -129,7 +138,7 @@ impl Engine {
         )?;
         let mut segments = base.segments.clone();
         segments.splice(index..index + 2, [first, second]);
-        self.candidate(base.layout, base.arrival.clone(), segments)
+        Some(segments)
     }
     fn splice(
         &self,
@@ -137,8 +146,8 @@ impl Engine {
         donor: &Candidate,
         query: &Query,
         rng: &mut Random,
-    ) -> Option<Candidate> {
-        if base.layout != donor.layout {
+    ) -> Option<Vec<Segment>> {
+        if base.layout != donor.layout || base.segments.is_empty() || donor.segments.is_empty() {
             return None;
         }
         let left = rng.index(base.segments.len());
@@ -153,7 +162,7 @@ impl Engine {
         let mut segments = base.segments[..left].to_vec();
         segments.push(bridge);
         segments.extend_from_slice(&donor.segments[right + 1..]);
-        self.candidate(base.layout, base.arrival.clone(), segments)
+        Some(segments)
     }
 }
 // This local policy is replaceable independently of route generation. Keep the
