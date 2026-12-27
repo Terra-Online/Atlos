@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Vec3 } from '#@/src/geometry.ts';
+import { prepareMotion, type Plan } from '#@/src/model/native.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { FollowingSupport, PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
@@ -46,6 +47,37 @@ const scene = (boxes: FollowingSupport[]): PhysicalInput => ({
   devices: { devices: [], ropes: [], followingSupports: boxes },
 });
 const settings = { ...gangliaV2Defaults, attemptsPerRound: 20, stagnantRounds: 2 };
+
+test('replay checks one joint layout before arrival and keeps boxes local to that request', () => {
+  const model = prepareMotion(scene([box('a', -5, 8, 1.5), box('b', 5, 8, 1.5)]));
+  const onBox = (devices: string[]) => {
+    const position: Vec3 = [0, 1.505, 0];
+    const plan: Plan = {
+      start: 'player',
+      placements: devices.map((device) => ({ device, position: [0, -0.15, 0] })),
+      actions: [],
+    };
+    return {
+      query: {
+        starts: [{ id: 'player', position, cost: 2, state: 'available' as const }],
+        goal: position,
+      },
+      plan,
+    };
+  };
+  const [a, conflict, unplaced, b] = model.execute([
+    onBox(['a']),
+    onBox(['a', 'b']),
+    onBox([]),
+    onBox(['b']),
+  ]);
+  for (const result of [a, b]) {
+    assert.equal(result.status, 'valid');
+    assert.equal(result.cost, 2);
+  }
+  assert.deepEqual(conflict, { status: 'rejected', reason: 'placement', index: 0 });
+  assert.deepEqual(unplaced, { status: 'rejected', reason: 'support', index: 0 });
+});
 
 test('v2 retains unmoved source boxes as solids, including unsupported authored shapes', async () => {
   for (const geometryKind of ['box', 'convex'] as const) {

@@ -1,9 +1,11 @@
 use crate::{
     Rules,
+    devices::{self, Failure},
     flight::{duration, hit},
     geometry::distance,
-    locomotion::{Controls, State, Timeline},
-    types::{Arrival, Control, Expiry, Point, Query, Segment, Steering},
+    locomotion::{Controls, Pickup, State, Timeline},
+    placement, rides,
+    types::{Arrival, Control, Expiry, Placement, Point, Query, Segment, Steering},
     world::{MotionError, World},
 };
 use serde::{Deserialize, Serialize};
@@ -18,6 +20,8 @@ pub struct Request {
 #[derive(Deserialize)]
 pub struct Plan {
     pub start: String,
+    #[serde(default)]
+    pub placements: Vec<Placement>,
     pub actions: Vec<Action>,
 }
 
@@ -36,6 +40,7 @@ pub enum Mode {
 #[serde(deny_unknown_fields)]
 pub struct Action {
     pub mode: Mode,
+    pub connection: Option<String>,
     pub to: Point,
     pub sprint: bool,
     pub dash: bool,
@@ -43,10 +48,25 @@ pub struct Action {
     pub boost: Option<String>,
 }
 
+impl Action {
+    fn device(&self) -> Result<&str, Failure> {
+        if self.control.is_some() || self.boost.is_some() {
+            return Err(Failure::Rejected("control"));
+        }
+        self.connection
+            .as_deref()
+            .ok_or(Failure::Missing("connection"))
+    }
+}
+
 #[derive(Serialize)]
 #[serde(tag = "status", rename_all = "kebab-case")]
 pub enum Outcome {
     Valid {
+        placements: Vec<Placement>,
+        boosts: Vec<Pickup>,
+        #[serde(rename = "supportBoxes")]
+        support_boxes: Vec<serde_json::Value>,
         arrival: Arrival,
         cost: f64,
         steps: Vec<Checkpoint>,
@@ -87,6 +107,37 @@ impl Outcome {
 
 impl World {
     pub fn execute(&self, request: &Request, rules: Rules) -> Outcome {
+        let placements = &request.plan.placements;
+        let Ok(sources) = placement::sources(self) else {
+            return Outcome::Missing {
+                reason: "placement-facts",
+                index: 0,
+            };
+        };
+        if sources.is_empty() && placements.is_empty() {
+            return self.execute_layout(request, rules);
+        }
+        if placements.iter().any(|p| {
+            sources
+                .iter()
+                .any(|s| s.id == p.device && s.geometry_kind != "box")
+        }) {
+            return Outcome::Unsupported {
+                reason: "placement-shape",
+                index: 0,
+            };
+        }
+        if !placement::valid(self, placements) {
+            return Outcome::Rejected {
+                reason: "placement",
+                index: 0,
+            };
+        }
+        // Unselected bodies remain at spawn. Never reuse the previous request's geometry.
+        self.layout(placements).execute_layout(request, rules)
+    }
+
+    fn execute_layout(&self, request: &Request, rules: Rules) -> Outcome {
         let Request { query, plan } = request;
         let mut starts = query.starts.iter().filter(|start| start.id == plan.start);
         let Some(start) = starts.next() else {
@@ -110,14 +161,22 @@ impl World {
             ..start.clone()
         };
         let mut timeline = Timeline::new(&self.physical, rules);
+        let origin = position;
         timeline.enter(position);
         let mut steps = Vec::with_capacity(plan.actions.len());
         let air = query.interaction.as_ref().filter(|g| g.airborne);
         for (index, action) in plan.actions.iter().enumerate() {
             let last = index + 1 == plan.actions.len();
             let collection = air.map(|g| (&query.goal, g));
-            let mut airborne = false;
-            let segment = match action.mode {
+            if !matches!(action.mode, Mode::Rope | Mode::Ride | Mode::Launch)
+                && action.connection.is_some()
+            {
+                return Outcome::Rejected {
+                    reason: "connection",
+                    index,
+                };
+            }
+            let result = match action.mode {
                 Mode::Walk => {
                     if action.control.is_some() || action.boost.is_some() {
                         return Outcome::Rejected {
@@ -126,7 +185,7 @@ impl World {
                         };
                     }
                     match self.walk_to(position, action.to) {
-                        Ok(step) => step,
+                        Ok(step) => Ok((step, false)),
                         Err(error) => return Outcome::motion(error, index),
                     }
                 }
@@ -229,31 +288,50 @@ impl World {
                         Err(error) => return Outcome::motion(error, index),
                     };
                     segment.boost = boost;
-                    airborne = collected;
-                    if airborne && !last {
-                        return Outcome::Rejected {
-                            reason: "after-goal",
-                            index,
-                        };
-                    }
-                    if !airborne && air.is_some() && last {
-                        return Outcome::Rejected {
-                            reason: "goal",
-                            index,
-                        };
-                    }
                     if action.sprint {
                         segment.required_gait = Some("sprint");
                     }
-                    segment
+                    Ok((segment, collected))
                 }
-                _ => {
-                    return Outcome::Unsupported {
-                        reason: "action",
+                Mode::Rope => action
+                    .device()
+                    .and_then(|id| devices::replay_rope(self, id, position, action.to))
+                    .map(|segment| (segment, false)),
+                Mode::Ride => action
+                    .device()
+                    .and_then(|id| rides::replay(self, id, position, action.to))
+                    .map(|segment| (segment, false)),
+                Mode::Launch => action.device().and_then(|id| {
+                    devices::replay_launch(self, id, position, action.to, collection)
+                }),
+            };
+            let (segment, airborne) = match result {
+                Ok(step) => step,
+                Err(Failure::Motion(error)) => return Outcome::motion(error, index),
+                Err(Failure::Rejected(reason)) => return Outcome::Rejected { reason, index },
+                Err(Failure::Missing(reason)) => return Outcome::Missing { reason, index },
+                Err(Failure::Unsupported(reason)) => return Outcome::Unsupported { reason, index },
+            };
+            if segment.flight.is_some() {
+                if airborne && !last {
+                    return Outcome::Rejected {
+                        reason: "after-goal",
                         index,
                     };
                 }
-            };
+                if !airborne && air.is_some() && last {
+                    return Outcome::Rejected {
+                        reason: "goal",
+                        index,
+                    };
+                }
+                if !airborne
+                    && matches!(action.mode, Mode::Launch)
+                    && let Err(error) = self.landing(segment.end())
+                {
+                    return Outcome::motion(error, index);
+                }
+            }
             let controls = Controls {
                 allow_sprint: action.sprint,
                 allow_dash: action.dash,
@@ -275,12 +353,17 @@ impl World {
                 remaining: timeline.active().map_or(0., |(_, remaining)| remaining),
             });
         }
-        if self.contact_receipts(&timeline.segments).is_none() {
+        let Some(support_boxes) = rides::execution_receipts(
+            self,
+            origin,
+            &timeline.segments,
+            steps.last().is_some_and(|s| s.contact == "air"),
+        ) else {
             return Outcome::Rejected {
                 reason: "contact",
                 index: plan.actions.len().saturating_sub(1),
             };
-        }
+        };
         let reached = match &query.interaction {
             Some(g) => {
                 (!g.airborne || steps.last().is_some_and(|s| s.contact == "air"))
@@ -296,11 +379,16 @@ impl World {
                 index: plan.actions.len().saturating_sub(1),
             };
         }
+        let cost = start.cost + timeline.elapsed;
+        let (segments, boosts) = timeline.into_trace();
         Outcome::Valid {
+            placements: plan.placements.clone(),
+            support_boxes,
             arrival,
-            cost: start.cost + timeline.elapsed,
+            cost,
             steps,
-            segments: timeline.segments,
+            segments,
+            boosts,
         }
     }
 }

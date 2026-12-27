@@ -664,6 +664,10 @@ impl<'a> Timeline<'a> {
         Some(())
     }
 
+    pub(crate) fn into_trace(self) -> (Vec<Segment>, Vec<Pickup>) {
+        (self.segments, self.boosts.pickups)
+    }
+
     pub fn finish(self, controls: Controls) -> Scheduled {
         Scheduled {
             duration: self.segments.iter().map(Segment::cost).sum(),

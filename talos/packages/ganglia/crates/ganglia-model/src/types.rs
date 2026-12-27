@@ -311,6 +311,9 @@ impl Segment {
 #[derive(Clone, Serialize)]
 pub struct Flight {
     pub kind: &'static str,
+    /// Supported run-off samples through the physical lip, before free fall.
+    #[serde(skip)]
+    pub(crate) grounded: usize,
     pub start: Point,
     pub end: Point,
     pub model: Model,

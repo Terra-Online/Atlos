@@ -32,6 +32,77 @@ struct Translation {
     triangles: Vec<[Point; 3]>,
     bounds: Bounds,
 }
+/// The reported displacement must carry the pose bounds and the actual
+/// contact faces together. Matching bounds alone cannot exclude rotation.
+fn translating_caps(
+    support: &MovingSupport,
+    from: usize,
+    to: usize,
+    body: usize,
+    delta: Point,
+) -> Vec<&Surface> {
+    let (Some(a), Some(b)) = (support.poses.get(from), support.poses.get(to)) else {
+        return vec![];
+    };
+    if distance(delta, [0.; 3]) < 1e-9
+        || distance(add(a.min, delta), b.min) > 1e-6
+        || distance(add(a.max, delta), b.max) > 1e-6
+    {
+        return vec![];
+    }
+    let caps = |pose| {
+        support
+            .surfaces
+            .iter()
+            .zip(&support.surface_poses)
+            .filter(|(surface, spans)| {
+                surface.vertices.len() >= 3
+                    && spans
+                        .iter()
+                        .any(|s| s.body == body && s.from_pose == pose && s.to_pose == pose)
+            })
+            .map(|(surface, _)| surface)
+            .collect::<Vec<_>>()
+    };
+    let first = caps(from);
+    let last = caps(to);
+    let matches = |a: &Surface, b: &Surface| {
+        a.vertices.len() == b.vertices.len()
+            && a.vertices.iter().all(|&p| {
+                b.vertices
+                    .iter()
+                    .any(|&q| distance(add(p, delta), q) <= 1e-6)
+            })
+            && b.vertices.iter().all(|&q| {
+                a.vertices
+                    .iter()
+                    .any(|&p| distance(add(p, delta), q) <= 1e-6)
+            })
+    };
+    if first.iter().all(|a| last.iter().any(|b| matches(a, b)))
+        && last.iter().all(|b| first.iter().any(|a| matches(a, b)))
+    {
+        first
+    } else {
+        vec![]
+    }
+}
+
+impl MovingSupport {
+    pub(crate) fn translates(&self, from: usize, to: usize, body: usize, delta: Point) -> bool {
+        // An intermediate pose moves the whole support, including other bodies.
+        let mut bodies = BTreeSet::from([body]);
+        for span in self.surface_poses.iter().flatten() {
+            if span.from_pose == span.to_pose && (span.from_pose == from || span.from_pose == to) {
+                bodies.insert(span.body);
+            }
+        }
+        bodies
+            .into_iter()
+            .all(|b| !translating_caps(self, from, to, b, delta).is_empty())
+    }
+}
+
 impl Translation {
     fn prepare(support: usize, facts: &MovingSupport) -> Vec<Self> {
         // A conveyor may admit a fixed pose between its sampled endpoints even
@@ -46,45 +117,8 @@ impl Translation {
             else {
                 continue;
             };
-            let (Some(a), Some(b)) = (facts.poses.get(from), facts.poses.get(to)) else {
-                continue;
-            };
             let delta = sub(transfer.to, transfer.from);
-            if distance(transfer.from, transfer.to) < 1e-9
-                || distance(add(a.min, delta), b.min) > 1e-6
-                || distance(add(a.max, delta), b.max) > 1e-6
-            {
-                continue;
-            }
-            let cap = |surface: usize, pose| {
-                facts.surface_poses.get(surface).is_some_and(|spans| {
-                    spans.iter().any(|span| {
-                        span.body == body && span.from_pose == pose && span.to_pose == pose
-                    })
-                })
-            };
-            for (i, face) in facts.surfaces.iter().enumerate() {
-                if !cap(i, from) || face.vertices.len() < 3 {
-                    continue;
-                }
-                // Box translation alone is not proof that the actual body roof
-                // translates rigidly. Match both authored cap vertex sets.
-                if !facts.surfaces.iter().enumerate().any(|(j, end)| {
-                    cap(j, to)
-                        && end.vertices.len() == face.vertices.len()
-                        && face.vertices.iter().all(|&p| {
-                            end.vertices
-                                .iter()
-                                .any(|&q| distance(add(p, delta), q) <= 1e-6)
-                        })
-                        && end.vertices.iter().all(|&q| {
-                            face.vertices
-                                .iter()
-                                .any(|&p| distance(add(p, delta), q) <= 1e-6)
-                        })
-                }) {
-                    continue;
-                }
+            for face in translating_caps(facts, from, to, body, delta) {
                 let triangles = (1..face.vertices.len() - 1)
                     .map(|k| [face.vertices[0], face.vertices[k], face.vertices[k + 1]])
                     .collect();
@@ -325,24 +359,58 @@ impl World {
             supported
         })
     }
+    fn triangle_contact(&self, point: Point, triangle: [Point; 3]) -> bool {
+        let radius = self.physical.ground.options.profile.radius;
+        let up = self.physical.movement.max_slope.to_radians().cos();
+        let Some(normal) = support_normal(triangle, up, true) else {
+            return false;
+        };
+        let Some(height) = sphere_support(point, triangle, normal, radius) else {
+            return false;
+        };
+        (-1e-6..=WALK_CLEARANCE + 1e-6).contains(&(point[1] - height))
+            || (height + STANDING_OFFSET - point[1]).abs() <= WALK_TRACE_TOLERANCE
+    }
+
+    /// A swept hull and a different body at the same pose cannot authorize boarding.
+    pub(crate) fn ride_bodies(
+        &self,
+        support: &MovingSupport,
+        pose: usize,
+        point: Point,
+    ) -> BTreeSet<usize> {
+        let mut bodies = BTreeSet::new();
+        for (face, spans) in support.surfaces.iter().zip(&support.surface_poses) {
+            let mut caps = spans
+                .iter()
+                .filter(|span| span.from_pose == pose && span.to_pose == pose)
+                .peekable();
+            if caps.peek().is_none() {
+                continue;
+            }
+            if (1..face.vertices.len().saturating_sub(1)).any(|i| {
+                let triangle = [face.vertices[0], face.vertices[i], face.vertices[i + 1]];
+                if support.circular.is_some() {
+                    return triangle_height(point, triangle).is_some_and(|y| {
+                        (point[1] - y - crate::circular::CLEARANCE).abs() <= 1e-6
+                    });
+                }
+                self.triangle_contact(point, triangle)
+            }) {
+                bodies.extend(caps.map(|span| span.body));
+            }
+        }
+        bodies
+    }
     fn cap_contact(&self, point: Point, key: usize) -> bool {
         let cap = &self.contacts.caps[key];
         let radius = self.physical.ground.options.profile.radius;
-        let up = self.physical.movement.max_slope.to_radians().cos();
         cap.index
             .query(Bounds::points(&[point]).expand(radius + 0.03), |i| {
-                let triangle = cap.triangles[i];
-                let Some(normal) = support_normal(triangle, up, true) else {
-                    return false;
-                };
-                let Some(height) = sphere_support(point, triangle, normal, radius) else {
-                    return false;
-                };
-                (-1e-6..=WALK_CLEARANCE + 1e-6).contains(&(point[1] - height))
-                    || (height + STANDING_OFFSET - point[1]).abs() <= WALK_TRACE_TOLERANCE
+                self.triangle_contact(point, cap.triangles[i])
             })
     }
-    fn static_contact(&self, point: Point) -> bool {
+    pub(crate) fn static_contact(&self, point: Point) -> bool {
         self.contact_span([point, point], None)
     }
 
@@ -361,60 +429,70 @@ impl World {
             return vec![(None, None)];
         }
         if segment.traversal == Some("moving-support") {
-            if let Some(connection) = segment.connection.as_deref() {
-                for (support, facts) in self
-                    .physical
-                    .devices
+            let Some(ride) = segment
+                .connection
+                .as_deref()
+                .and_then(|id| crate::rides::Ride::resolve(self, id).ok())
+            else {
+                return vec![];
+            };
+            if ride.support.circular.is_some() {
+                return vec![(None, None)];
+            }
+            let Ok([from, to]) = ride.poses() else {
+                return vec![];
+            };
+            let cap_at = |pose| {
+                self.contacts
+                    .caps
                     .iter()
-                    .flat_map(|d| &d.moving_supports)
-                    .enumerate()
+                    .position(|cap| cap.support == ride.support_index && cap.pose == pose)
+            };
+            if ride.partial {
+                if active.is_some() || !self.static_contact(segment.start()) {
+                    return vec![];
+                }
+            } else {
+                let Some(source) = cap_at(from) else {
+                    return vec![];
+                };
+                if active.is_some_and(|key| key != source)
+                    || !self.cap_contact(segment.start(), source)
                 {
-                    for (i, transfer) in facts.transfers.iter().enumerate() {
-                        let id = format!("moving-ride/{}/{i}", facts.id);
-                        let reverse = connection == format!("{id}/reverse");
-                        if connection != id && !reverse {
-                            continue;
-                        }
-                        let (from, to) = if reverse {
-                            (transfer.to_pose, transfer.from_pose)
-                        } else {
-                            (transfer.from_pose, transfer.to_pose)
-                        };
-                        if active.is_some_and(|key| {
-                            let cap = &self.contacts.caps[key];
-                            cap.support != support || Some(cap.pose) != from
-                        }) {
-                            return vec![];
-                        }
-                        let source = self
-                            .contacts
-                            .caps
-                            .iter()
-                            .position(|cap| cap.support == support && Some(cap.pose) == from);
-                        let target = self
-                            .contacts
-                            .caps
-                            .iter()
-                            .position(|cap| cap.support == support && Some(cap.pose) == to);
-                        if !source.is_some_and(|key| self.cap_contact(segment.start(), key)) {
-                            return vec![];
-                        }
-                        if self.static_contact(segment.end()) {
-                            return vec![(None, None)];
-                        }
-                        let Some(target) =
-                            target.filter(|&key| self.cap_contact(segment.end(), key))
-                        else {
-                            return vec![];
-                        };
-                        return vec![(Some(target), None)];
-                    }
+                    return vec![];
                 }
             }
-            return vec![(None, None)];
+            if self.static_contact(segment.end()) {
+                return vec![(None, None)];
+            }
+            let Some(target) = cap_at(to).filter(|&key| self.cap_contact(segment.end(), key))
+            else {
+                return vec![];
+            };
+            return vec![(Some(target), None)];
         }
-        // Flight/rope contact phase remains the existing phase-free policy.
-        // This slice prevents pose changes during an uninterrupted walk.
+        if let Some(flight) = &segment.flight
+            && flight.grounded > 1
+        {
+            // A run-off rolls around the lip, beyond the walking slope limit.
+            // Its sampled foot contacts must still share one pose through takeoff.
+            let approach = &segment.points[..flight.grounded];
+            let moving: Vec<_> = approach
+                .iter()
+                .copied()
+                .filter(|&p| !self.static_contact(p))
+                .collect();
+            if moving.is_empty() {
+                return vec![(None, None)];
+            }
+            return (0..self.contacts.caps.len())
+                .filter(|&key| {
+                    active.is_none_or(|k| key == k)
+                        && moving.iter().all(|&p| self.cap_contact(p, key))
+                })
+                .map(|key| (None, Some(key)))
+                .collect();
+        }
         if segment.mode != "walk" {
             return vec![(None, None)];
         }

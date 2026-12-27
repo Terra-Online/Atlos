@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Surface } from '#@/src/geometry.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 import { prepareGangliaV2 } from '#@/src/solver/ganglia-v2-rust.ts';
 import { gangliaV2Defaults } from '#@/src/solver/ganglia-v2.ts';
@@ -58,6 +59,43 @@ function launchScene(free: boolean, aim: [number, number, number], upperY: numbe
     },
   };
 }
+
+test('launch replay enforces the fixed ray and the free pad speed independently of the goal', () => {
+  const fire = (x: number, z: number, connection = 'launch/pad') => {
+    const to: [number, number, number] = [x, 8.005, z];
+    const query: RouteQuery = {
+      starts: [{ id: 'p', position: [-1, 0, 0], cost: 0, state: 'available' }],
+      goal: to,
+    };
+    return {
+      query,
+      plan: {
+        start: 'p',
+        actions: [{ mode: 'launch' as const, to, connection, sprint: false, dash: false }],
+      },
+    };
+  };
+  const fixed = prepareMotion(launchScene(false, [4, 8, 0], 8, 3));
+  const [hit, offset, wrong] = fixed.execute([fire(4, 0), fire(4, 1), fire(4, 0, 'launch/other')]);
+  assert.equal(hit.status, 'valid');
+  assert.equal(hit.segments[0].mode, 'launch');
+  assert.equal(offset.status, 'rejected');
+  assert.equal(wrong.status, 'rejected');
+  const free = prepareMotion(launchScene(true, [4, 8, 0], 8, 3));
+  const [aimed, tooFar] = free.execute([fire(4, 1, 'launch/pad/0'), fire(11, 0)]);
+  assert.equal(aimed.status, 'valid');
+  assert.equal(tooFar.status, 'rejected');
+  const input = launchScene(false, [4, 8, 0], 8, 3);
+  const pad = input.devices.devices[0];
+  pad.id = 'area/pad';
+  const launch = fire(4, 0, 'launch/area/pad');
+  assert.equal(prepareMotion(input).execute([launch])[0].status, 'valid');
+  pad.height = 0;
+  assert.equal(prepareMotion(input).execute([launch])[0].status, 'missing');
+  const ambiguous = launchScene(true, [4, 8, 0], 8, 3);
+  ambiguous.devices.devices.push({ ...ambiguous.devices.devices[0], id: 'pad/0' });
+  assert.equal(prepareMotion(ambiguous).execute([fire(4, 0, 'launch/pad/0')])[0].status, 'missing');
+});
 
 test('v2 prepares free launch landings with source height and bounded horizontal speed', async () => {
   const input = launchScene(true, [4, 8, 0], 8, 3);
@@ -117,6 +155,27 @@ test('v2 collects marked airborne goals during fixed and free launches', async (
       assert.equal(terminal.mode, 'launch');
       assert.equal(terminal.connection, free ? 'launch/pad/terminal/0' : 'launch/pad');
       assert.ok(Math.hypot(...terminal.points.at(-1)!.map((v, i) => v - query.goal[i])) <= 0.7);
+      assert.ok(terminal.flight);
+      const [replay] = prepareMotion(input).execute([
+        {
+          query: { ...query, starts: [{ ...query.starts[0], position: terminal.flight.start }] },
+          plan: {
+            start: 'player',
+            actions: [
+              {
+                mode: 'launch',
+                connection: terminal.connection,
+                to: terminal.flight.end,
+                sprint: false,
+                dash: false,
+              },
+            ],
+          },
+        },
+      ]);
+      assert.equal(replay.status, 'valid');
+      assert.equal(replay.steps[0].contact, 'air');
+      assert.ok(Math.abs(replay.cost - terminal.times.at(-1)!) < 1e-8);
     } finally {
       await solver.close();
     }

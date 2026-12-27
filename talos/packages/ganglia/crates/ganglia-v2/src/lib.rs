@@ -3,6 +3,7 @@ mod conditional;
 mod contact_search;
 mod graph;
 mod inspect;
+mod layouts;
 #[cfg(feature = "napi")]
 mod native;
 mod optimize;
@@ -124,7 +125,7 @@ impl Engine {
         }
         locomotion::validate(&input.physical.locomotion)?;
         let base = World::new(input.physical)?;
-        let placements = placement::prepare(&base, input.layouts)?;
+        let placements = layouts::prepare(&base, input.layouts)?;
         let worlds: Vec<_> = placements
             .into_iter()
             .map(|picks| (base.layout(&picks), picks))

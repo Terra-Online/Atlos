@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { Surface } from '#@/src/geometry.ts';
+import type { Surface, Vec3 } from '#@/src/geometry.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import { createPhysicalWorld } from '#@/src/model/world.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
@@ -51,6 +52,124 @@ function conveyor(wrongBody = false): PhysicalInput {
     },
   };
 }
+
+test('replay distinguishes a translated pose from a priced ride on the same source body', () => {
+  const request = (from: number, x: number, connection?: string) => {
+    const position: Vec3 = [from, 1, 0],
+      to: Vec3 = [x, 1, 0];
+    const action = connection ? { mode: 'ride' as const, connection } : { mode: 'walk' as const };
+    return {
+      query: { starts: [{ id: 'p', position, state: 'available' as const, cost: 0 }], goal: to },
+      plan: { start: 'p', actions: [{ ...action, to, sprint: false, dash: false }] },
+    };
+  };
+  const id = 'moving-ride/conveyor/0';
+  const ride = request(0, 6, id);
+  const input = conveyor();
+  const [stand, cross, missing] = prepareMotion(input).execute([
+    request(2.7, 3.3),
+    request(0, 6),
+    ride,
+  ]);
+  assert.equal(stand.status, 'valid');
+  assert.equal(stand.supportBoxes[0].role, 'use');
+  assert.equal(cross.status, 'rejected');
+  assert.deepEqual(missing, { status: 'missing', reason: 'ride-speed', index: 0 });
+  const transfer = input.devices!.movingSupports![0].transfers[0];
+  transfer.speed = 2;
+  const [priced, wrongDirection, wrongExit] = prepareMotion(input).execute([
+    ride,
+    request(6, 0, id),
+    request(0, 5.9, id),
+  ]);
+  assert.equal(priced.status, 'valid');
+  assert.equal(priced.cost, 3);
+  assert.deepEqual(
+    priced.supportBoxes.map((b) => [b.device, b.role]),
+    [
+      ['conveyor', 'board'],
+      ['conveyor', 'leave'],
+    ],
+  );
+  assert.equal(wrongDirection.status, 'rejected');
+  assert.equal(wrongExit.status, 'rejected');
+  transfer.to = [5.25, 1, 0];
+  assert.notEqual(prepareMotion(input).execute([request(0, 5.25, id)])[0].status, 'valid');
+  transfer.to = [6, 1, 0];
+  const poses = input.devices!.movingSupports![0].poses!;
+  const destination = poses[1];
+  poses[1] = { min: [99, 99, 99], max: [100, 100, 100] };
+  assert.notEqual(prepareMotion(input).execute([ride])[0].status, 'valid');
+  poses[1] = destination;
+  const disconnected = conveyor(true);
+  const mismatched = disconnected.devices!.movingSupports![0].transfers[0];
+  mismatched.speed = 2;
+  delete mismatched.body;
+  assert.notEqual(prepareMotion(disconnected).execute([ride])[0].status, 'valid');
+  transfer.body = 1;
+  assert.equal(prepareMotion(input).execute([ride])[0].status, 'rejected');
+  delete transfer.toPose;
+  assert.deepEqual(prepareMotion(input).execute([ride])[0], {
+    status: 'missing',
+    reason: 'ride-pose',
+    index: 0,
+  });
+});
+
+test('replay cannot spawn on a swept hull with no matching body at that position', () => {
+  const position: Vec3 = [3, 1, 0];
+  const request = {
+    query: {
+      starts: [{ id: 'p', position, state: 'available' as const, cost: 0 }],
+      goal: position,
+    },
+    plan: { start: 'p', actions: [] },
+  };
+  const [stand] = prepareMotion(conveyor()).execute([request]);
+  assert.equal(stand.status, 'valid');
+  assert.equal(stand.supportBoxes[0].device, 'conveyor');
+  const [hull] = prepareMotion(conveyor(true)).execute([request]);
+  assert.equal(hull.status, 'rejected');
+});
+
+test('replay keeps a translated walking pose until takeoff, then permits landing on a cap', () => {
+  const input = conveyor();
+  input.movement = physical.movement;
+  const goal: Vec3 = [6, 1, 0];
+  const [result] = prepareMotion(input).execute([
+    {
+      query: { starts: [{ id: 'p', position: [2.7, 1, 0], state: 'available', cost: 0 }], goal },
+      plan: {
+        start: 'p',
+        actions: [
+          { mode: 'walk', to: [3.3, 1, 0], sprint: false, dash: false },
+          { mode: 'jump', to: goal, sprint: false, dash: false },
+        ],
+      },
+    },
+  ]);
+  assert.equal(result.status, 'valid');
+  assert.ok(result.supportBoxes.some((b) => b.min[0] > -1 && b.max[0] < 7));
+});
+
+test('run-off replay must reach the lip on one pose before falling to static ground', () => {
+  const input = conveyor();
+  input.collision = {
+    positions: [7.5, 0, -2, 7.5, 0, 2, 10, 0, 2, 10, 0, -2],
+    indices: [0, 1, 2, 0, 2, 3],
+  };
+  const goal: Vec3 = [8.5, 0.005, 0];
+  const run = (position: Vec3) => ({
+    query: { starts: [{ id: 'p', position, state: 'available' as const, cost: 0 }], goal },
+    plan: {
+      start: 'p',
+      actions: [{ mode: 'run-off' as const, to: goal, sprint: false, dash: false }],
+    },
+  });
+  const [far, near] = prepareMotion(input).execute([run([0, 1, 0]), run([6, 1, 0])]);
+  assert.equal(near.status, 'valid');
+  assert.equal(far.status, 'rejected');
+});
 
 for (const wrongBody of [false, true])
   test(`v2 proves an intermediate conveyor pose from matching body caps (${wrongBody})`, async () => {

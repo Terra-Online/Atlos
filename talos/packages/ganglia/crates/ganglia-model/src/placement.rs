@@ -2,7 +2,6 @@ use crate::{geometry::*, types::*, world::World};
 use std::collections::HashSet;
 
 const EPS: f64 = 1e-5;
-const LIMIT: usize = 4;
 const FACES: [[usize; 4]; 6] = [
     [0, 4, 6, 2],
     [1, 3, 7, 5],
@@ -275,7 +274,7 @@ fn blocked(body: Body, triangles: &[[Point; 3]]) -> bool {
             })
     })
 }
-fn valid(world: &World, placements: &[Placement]) -> bool {
+pub fn valid(world: &World, placements: &[Placement]) -> bool {
     let supports: Vec<_> = world
         .physical
         .devices
@@ -345,15 +344,21 @@ fn valid(world: &World, placements: &[Placement]) -> bool {
     }
     true
 }
-pub fn prepare(world: &World, hints: Vec<Vec<Placement>>) -> Result<Vec<Vec<Placement>>, String> {
-    let supports: Vec<_> = world
+pub fn base_height(support: &FollowingSupport) -> Option<f64> {
+    bodies(support, support.spawn)?
+        .iter()
+        .map(|b| Bounds::points(b).min[1])
+        .min_by(f64::total_cmp)
+}
+
+pub fn sources(world: &World) -> Result<&[FollowingSupport], String> {
+    let supports = world
         .physical
         .devices
-        .iter()
-        .flat_map(|d| &d.following_supports)
-        .collect();
+        .as_ref()
+        .map_or(&[][..], |facts| &facts.following_supports);
     let mut ids = HashSet::new();
-    for support in &supports {
+    for support in supports {
         if !ids.insert(&support.id)
             || support.assumption != "placement-within-activity-range"
             || !support.max_distance.is_finite()
@@ -368,65 +373,5 @@ pub fn prepare(world: &World, hints: Vec<Vec<Placement>>) -> Result<Vec<Vec<Plac
             return Err("Invalid following support facts".into());
         }
     }
-    if hints.len() >= LIMIT {
-        return Err("At most three prepared placement layouts are supported".into());
-    }
-    let mut result = vec![Vec::new()];
-    for hint in hints {
-        if !valid(world, &hint) {
-            return Err("Invalid prepared placement layout".into());
-        }
-        result.push(hint);
-    }
-    if result.len() > 1 || supports.is_empty() {
-        return Ok(result);
-    }
-    // Fixed directions/radii around source spawns, never request endpoints.
-    // Retain only three complete joint layouts; no Cartesian-product expansion.
-    for radius in [4., 8., 16., 32., 48.] {
-        for [dx, dz] in [[1., 0.], [0., 1.], [-1., 0.], [0., -1.]] {
-            let mut layout = Vec::new();
-            for support in &supports {
-                let Some(bodies) = bodies(support, support.spawn) else {
-                    continue;
-                };
-                let base = bodies
-                    .iter()
-                    .map(|b| Bounds::points(b).min[1])
-                    .fold(f64::INFINITY, f64::min);
-                let x = support.spawn[0] + dx * radius;
-                let z = support.spawn[2] + dz * radius;
-                let bounds = Bounds {
-                    min: [x - EPS, support.spawn[1] - support.max_distance, z - EPS],
-                    max: [x + EPS, support.spawn[1] + support.max_distance, z + EPS],
-                };
-                let mut heights: Vec<_> = world
-                    .static_triangles(bounds)
-                    .into_iter()
-                    .filter(|t| cross(sub(t[1], t[0]), sub(t[2], t[0]))[1] > EPS)
-                    .filter_map(|t| triangle_height([x, 0., z], t))
-                    .collect();
-                heights.sort_by(|a, b| (a - base).abs().total_cmp(&(b - base).abs()));
-                for floor in heights.into_iter().take(4) {
-                    let position = [x, floor - (base - support.spawn[1]), z];
-                    let mut proposal = layout.clone();
-                    proposal.push(Placement {
-                        device: support.id.clone(),
-                        position,
-                    });
-                    if valid(world, &proposal) {
-                        layout = proposal;
-                        break;
-                    }
-                }
-            }
-            if !layout.is_empty() && valid(world, &layout) {
-                result.push(layout);
-                if result.len() == LIMIT {
-                    return Ok(result);
-                }
-            }
-        }
-    }
-    Ok(result)
+    Ok(supports)
 }

@@ -132,6 +132,7 @@ impl World {
         segment.times = times;
         let flight = segment.flight.as_mut().unwrap();
         flight.kind = "run-off";
+        flight.grounded = approach.distances.len();
         flight.start = start;
         Ok((segment, collected))
     }

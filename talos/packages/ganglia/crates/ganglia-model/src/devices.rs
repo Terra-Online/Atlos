@@ -2,7 +2,7 @@ use crate::{
     flight::{drop_duration, hit},
     geometry::{distance, dot, horizontal, sub},
     types::*,
-    world::World,
+    world::{MotionError, World},
 };
 
 fn endpoints(world: &World, device: &Device, goal: &Mark) -> Vec<Point> {
@@ -69,55 +69,122 @@ pub fn boost_contacts(world: &World) -> Vec<Point> {
         .collect()
 }
 
+pub(crate) enum Failure {
+    Motion(MotionError),
+    Missing(&'static str),
+    Unsupported(&'static str),
+    Rejected(&'static str),
+}
+use Failure::*;
+
+fn device(facts: &DeviceFacts, matches: impl Fn(&Device) -> bool) -> Result<&Device, Failure> {
+    let mut matches = facts.devices.iter().filter(|d| matches(d));
+    let source = matches.next().ok_or(Rejected("device"))?;
+    if matches.next().is_some() || !source.resolved {
+        return Err(Missing("device-facts"));
+    }
+    if !source.unit_scale {
+        return Err(Unsupported("device-scale"));
+    }
+    Ok(source)
+}
+
+fn trigger(device: &Device, point: Point) -> Result<(), Failure> {
+    let goal = device.goal.as_ref().ok_or(Missing("device-trigger"))?;
+    hit(point, point, goal.position, &goal.interaction).ok_or(Rejected("device-contact"))?;
+    Ok(())
+}
+
+pub(crate) fn replay_rope(
+    world: &World,
+    connection: &str,
+    start: Point,
+    end: Point,
+) -> Result<Segment, Failure> {
+    let facts = world
+        .physical
+        .devices
+        .as_ref()
+        .ok_or(Missing("device-facts"))?;
+    let mut pairs = facts
+        .ropes
+        .iter()
+        .filter(|r| connection == format!("rope/{}/{}", r.bottom, r.top));
+    let pair = pairs.next().ok_or(Rejected("rope"))?;
+    if pairs.next().is_some() {
+        return Err(Missing("rope-pair"));
+    }
+    let lower = device(facts, |d| d.id == pair.bottom)?;
+    let upper = device(facts, |d| d.id == pair.top)?;
+    if lower.kind != "rope" || upper.kind != "rope" || end[1] <= start[1] {
+        return Err(Rejected("rope"));
+    }
+    trigger(lower, start)?;
+    let end = world.landing(end).map_err(Motion)?;
+    trigger(upper, end)?;
+    climb_segment(world, lower, upper, start, end)
+}
+
+fn climb_segment(
+    world: &World,
+    lower: &Device,
+    upper: &Device,
+    start: Point,
+    end: Point,
+) -> Result<Segment, Failure> {
+    let speed = lower
+        .speed
+        .filter(|s| *s > 0.)
+        .ok_or(Missing("rope-speed"))?;
+    let overhead = lower
+        .overhead
+        .filter(|s| *s >= 0.)
+        .ok_or(Missing("rope-overhead"))?;
+    // The authored ascent pauses on entry, clears the upper support,
+    // then crosses above it before stepping down onto the exit.
+    let clear = end[1] + 0.1;
+    let points = vec![
+        start,
+        start,
+        [start[0], clear, start[2]],
+        [end[0], clear, end[2]],
+        end,
+    ];
+    for p in points.windows(2) {
+        world.sweep(p[0], p[1], 0.).map_err(|e| match e {
+            MotionError::Collision => Rejected("rope-clearance"),
+            _ => Motion(e),
+        })?;
+    }
+    let mut elapsed = overhead;
+    let mut times = vec![0., elapsed];
+    for pair in points[1..].windows(2) {
+        elapsed += distance(pair[0], pair[1]) / speed;
+        times.push(elapsed);
+    }
+    Ok(Segment {
+        required_gait: None,
+        boost: None,
+        mode: "rope",
+        points,
+        times,
+        connection: Some(format!("rope/{}/{}", lower.id, upper.id)),
+        flight: None,
+        gait: None,
+        traversal: None,
+    })
+}
+
 fn climb(world: &World, lower: &Device, upper: &Device) -> Option<Segment> {
-    let speed = lower.speed?;
-    let overhead = lower.overhead?;
-    if !lower.resolved
-        || !upper.resolved
-        || !lower.unit_scale
-        || !upper.unit_scale
-        || speed <= 0.
-        || overhead < 0.
-    {
+    if !lower.resolved || !upper.resolved || !lower.unit_scale || !upper.unit_scale {
         return None;
     }
     let starts = endpoints(world, lower, lower.goal.as_ref()?);
     let ends = endpoints(world, upper, upper.goal.as_ref()?);
-    for start in starts {
-        for &end in &ends {
-            // The authored ascent pauses on entry, clears the upper support,
-            // then crosses above it before stepping down onto the exit.
-            let clear = end[1] + 0.1;
-            let points = vec![
-                start,
-                start,
-                [start[0], clear, start[2]],
-                [end[0], clear, end[2]],
-                end,
-            ];
-            if points.windows(2).any(|p| world.blocked(p[0], p[1], 0.)) {
-                continue;
-            }
-            let mut elapsed = overhead;
-            let mut times = vec![0., elapsed];
-            for pair in points[1..].windows(2) {
-                elapsed += distance(pair[0], pair[1]) / speed;
-                times.push(elapsed);
-            }
-            return Some(Segment {
-                required_gait: None,
-                boost: None,
-                mode: "rope",
-                points,
-                times,
-                connection: Some(format!("rope/{}/{}", lower.id, upper.id)),
-                flight: None,
-                gait: None,
-                traversal: None,
-            });
-        }
-    }
-    None
+    starts.into_iter().find_map(|a| {
+        ends.iter()
+            .find_map(|&b| climb_segment(world, lower, upper, a, b).ok())
+    })
 }
 
 pub fn ropes(world: &World) -> Vec<Segment> {
@@ -249,6 +316,106 @@ fn launch_action(mut action: Segment, device: &Device, suffix: &str) -> Segment 
     action
 }
 
+// A fixed pad sets velocity through its projected landing or through an
+// airborne aim. An airborne aim fixes the ray even when the goal is elsewhere.
+fn fixed_ray(
+    world: &World,
+    start: Point,
+    aim: Point,
+    height: f64,
+    clearance: f64,
+) -> Option<(Model, [f64; 2])> {
+    let mut model = launch_model(world, height.max(aim[1] + clearance - start[1]));
+    let time = crate::flight::duration(&model, start[1], aim[1])?;
+    let velocity = [(aim[0] - start[0]) / time, (aim[2] - start[2]) / time];
+    model.max_horizontal_speed = velocity[0].hypot(velocity[1]);
+    Some((model, velocity))
+}
+
+fn ray_point(model: &Model, start: Point, velocity: [f64; 2], y: f64) -> Option<Point> {
+    let time = crate::flight::duration(model, start[1], y)?;
+    Some([
+        start[0] + velocity[0] * time,
+        y,
+        start[2] + velocity[1] * time,
+    ])
+}
+
+pub(crate) fn replay_launch(
+    world: &World,
+    connection: &str,
+    start: Point,
+    end: Point,
+    collection: Option<(&Point, &Interaction)>,
+) -> Result<(Segment, bool), Failure> {
+    let facts = world
+        .physical
+        .devices
+        .as_ref()
+        .ok_or(Missing("device-facts"))?;
+    let source = connection
+        .strip_prefix("launch/")
+        .ok_or(Rejected("launch"))?;
+    let device = device(facts, |d| {
+        source == d.id
+            || (d.free_launch
+                && source
+                    .strip_prefix(&d.id)
+                    .and_then(|s| s.strip_prefix('/'))
+                    .is_some_and(|s| {
+                        s.strip_prefix("terminal/")
+                            .unwrap_or(s)
+                            .parse::<usize>()
+                            .is_ok()
+                    }))
+    })?;
+    if device.kind != "launch" {
+        return Err(Rejected("launch"));
+    }
+    trigger(device, start)?;
+    let height = device
+        .height
+        .filter(|h| *h > 0.)
+        .ok_or(Missing("launch-height"))?;
+    let model = match (device.fixed_launch, device.free_launch) {
+        (true, false) => {
+            let aim = device.aim.ok_or(Missing("launch-aim"))?;
+            let clearance = device
+                .aim_clearance
+                .filter(|v| *v >= 0.)
+                .ok_or(Missing("launch-clearance"))?;
+            let target = world
+                .project(aim, 0.5)
+                .filter(|p| distance(*p, end) <= 1e-6)
+                .unwrap_or(aim);
+            let (model, velocity) =
+                fixed_ray(world, start, target, height, clearance).ok_or(Rejected("launch-aim"))?;
+            let expected =
+                ray_point(&model, start, velocity, end[1]).ok_or(Rejected("launch-aim"))?;
+            if distance(expected, end) > 1e-6 {
+                return Err(Rejected("launch-aim"));
+            }
+            model
+        }
+        (false, true) => {
+            let mut model = launch_model(world, height);
+            model.max_horizontal_speed = world.physical.movement.run_air_speed;
+            model
+        }
+        _ => return Err(Missing("launch-mode")),
+    };
+    let control = Control {
+        mode: "jump",
+        steering: None,
+        expiry: None,
+    };
+    let (segment, collected) = world
+        .trace_flight(start, end, collection, model, control, None)
+        .map_err(Motion)?;
+    // Free-pad candidate ordinals are solver-local. Only the source ID carries authority.
+    Ok((launch_action(segment, device, ""), collected))
+}
+
 /// Resolve device actions before queries. Free pads select supported landing
 /// candidates; fixed pads preserve the horizontal velocity through their aim.
 pub fn launches(world: &World, nodes: &[Point], marks: &[Mark]) -> Launches {
@@ -265,7 +432,7 @@ pub fn launches(world: &World, nodes: &[Point], marks: &[Mark]) -> Launches {
         if !device.unit_scale || (!device.fixed_launch && !device.free_launch) {
             continue;
         }
-        let Some(height) = device.height.filter(|h| *h >= 0.) else {
+        let Some(height) = device.height.filter(|h| *h > 0.) else {
             continue;
         };
         let Some(goal) = &device.goal else {
@@ -287,9 +454,7 @@ pub fn launches(world: &World, nodes: &[Point], marks: &[Mark]) -> Launches {
                 .filter(|&end| !world.blocked(end, end, 0.))
             {
                 if let Some(action) = starts.iter().find_map(|&start| {
-                    let mut model = launch_model(world, height.max(end[1] + clearance - start[1]));
-                    model.max_horizontal_speed =
-                        horizontal(start, end) / crate::flight::duration(&model, start[1], end[1])?;
+                    let (model, _) = fixed_ray(world, start, end, height, clearance)?;
                     world.flight(start, end, None, model)
                 }) {
                     result.edges.push(launch_action(action, device, ""));
@@ -299,24 +464,11 @@ pub fn launches(world: &World, nodes: &[Point], marks: &[Mark]) -> Launches {
             // from nearby prepared supports, then intersect the authored ray
             // with actual support instead of treating the aim as a platform.
             for &start in starts.iter().take(16) {
-                let mut model = launch_model(world, height.max(aim[1] + clearance - start[1]));
-                let Some(aim_time) = crate::flight::duration(&model, start[1], aim[1]) else {
+                let Some((model, velocity)) = fixed_ray(world, start, aim, height, clearance)
+                else {
                     continue;
                 };
-                let velocity = [
-                    (aim[0] - start[0]) / aim_time,
-                    (aim[2] - start[2]) / aim_time,
-                ];
-                model.max_horizontal_speed = velocity[0].hypot(velocity[1]);
-                let at_height = |y| {
-                    crate::flight::duration(&model, start[1], y).map(|time| {
-                        [
-                            start[0] + velocity[0] * time,
-                            y,
-                            start[2] + velocity[1] * time,
-                        ]
-                    })
-                };
+                let at_height = |y| ray_point(&model, start, velocity, y);
                 let mut heights = std::collections::BTreeMap::new();
                 for &node in nodes {
                     if let Some(point) = at_height(node[1]) {
@@ -427,86 +579,4 @@ pub fn launches(world: &World, nodes: &[Point], marks: &[Mark]) -> Launches {
     result
 }
 
-pub fn rides(world: &World) -> Vec<Segment> {
-    let mut actions = Vec::new();
-    for support in world
-        .physical
-        .devices
-        .iter()
-        .flat_map(|facts| &facts.moving_supports)
-    {
-        if support.assumption != "phase-free-swept-support" {
-            continue;
-        }
-        if support.circular.is_some() {
-            actions.extend(crate::circular::rides(world, support));
-            continue;
-        }
-        for (index, transfer) in support.transfers.iter().enumerate() {
-            let Some(speed) = transfer.speed.filter(|speed| *speed > 0.) else {
-                continue;
-            };
-            let Some(start) = world.moving_standing(support, transfer.from) else {
-                continue;
-            };
-            let Some(end) = world.moving_standing(support, transfer.to) else {
-                continue;
-            };
-            let duration = distance(transfer.from, transfer.to) / speed;
-            if duration <= 0. || world.blocked(start, end, 0.) {
-                continue;
-            }
-            for (from, to, suffix) in [(start, end, ""), (end, start, "/reverse")] {
-                actions.push(Segment {
-                    required_gait: None,
-                    boost: None,
-                    mode: "rope",
-                    traversal: Some("moving-support"),
-                    points: vec![from, to],
-                    times: vec![0., duration],
-                    connection: Some(format!("moving-ride/{}/{index}{suffix}", support.id)),
-                    flight: None,
-                    gait: None,
-                });
-            }
-        }
-    }
-    actions
-}
-
-pub fn used_supports(world: &World, segments: &[Segment]) -> Vec<serde_json::Value> {
-    let mut boxes = world.contact_receipts(segments).unwrap_or_default();
-    for support in world
-        .physical
-        .devices
-        .iter()
-        .flat_map(|facts| &facts.moving_supports)
-    {
-        for (index, transfer) in support.transfers.iter().enumerate() {
-            let id = format!("moving-ride/{}/{index}", support.id);
-            for segment in segments {
-                let Some(connection) = segment.connection.as_deref() else {
-                    continue;
-                };
-                let reverse = connection.ends_with("/reverse");
-                let base = connection.strip_suffix("/reverse").unwrap_or(connection);
-                if base != id
-                    && !(support.circular.is_some() && base.starts_with(&format!("{id}/lane")))
-                {
-                    continue;
-                }
-                let poses = if reverse {
-                    [transfer.to_pose, transfer.from_pose]
-                } else {
-                    [transfer.from_pose, transfer.to_pose]
-                };
-                for (pose, role) in poses.into_iter().zip(["board", "leave"]) {
-                    if let Some(pose) = pose.and_then(|i| support.poses.get(i)) {
-                        boxes.push(serde_json::json!({"min":pose.min,"max":pose.max,"device":support.id,"family":support.family,"role":role}));
-                    }
-                }
-            }
-        }
-    }
-    boxes
-}
+pub use crate::rides::{rides, used_supports};

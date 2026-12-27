@@ -3,7 +3,7 @@ import type { LocomotionState } from '#@/src/model/locomotion.ts';
 import { distance } from '#@/src/model/placement.ts';
 import type { Segment } from '#@/src/movement.ts';
 import type { Route, GroundArrival } from '#@/src/route.ts';
-import type { RouteQuery } from '#@/src/solver/contract.ts';
+import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
 
 export type Rules = 'default' | 'v1-reference' | 'approach-speed';
 type Steering =
@@ -20,12 +20,16 @@ export type Action = {
   sprint: boolean;
   dash: boolean;
 } & (
-  | { mode: 'walk' | 'rope' | 'launch' | 'ride' }
+  | { mode: 'walk' }
+  | { mode: 'rope' | 'launch' | 'ride'; connection: string }
   | { mode: 'jump' | 'drop'; boost?: string; control?: Steering }
   | { mode: 'run-off'; boost?: string; control?: Exit }
 );
+type Complete = Extract<Route, { status: 'complete' }>;
 export interface Plan {
   start: string;
+  /** One joint layout, fixed before arrival with zero guidance or placement time. */
+  placements?: Complete['placements'];
   actions: Action[];
 }
 export interface Request {
@@ -43,6 +47,9 @@ export interface Checkpoint {
 export type Execution =
   | {
       status: 'valid';
+      placements: NonNullable<Complete['placements']>;
+      boosts: NonNullable<Complete['boosts']>;
+      supportBoxes: NonNullable<RouteResult['supportBoxes']>;
       arrival: GroundArrival;
       cost: number;
       steps: Checkpoint[];
@@ -55,7 +62,9 @@ export function toRoute({
   arrival,
   cost,
   segments,
-}: Extract<Execution, { status: 'valid' }>): Extract<Route, { status: 'complete' }> {
+  placements,
+  boosts,
+}: Extract<Execution, { status: 'valid' }>): Complete {
   const points = segments.length
     ? [segments[0].points[0], ...segments.flatMap((s) => s.points.slice(1))]
     : [arrival.position];
@@ -67,6 +76,8 @@ export function toRoute({
     : undefined;
   return {
     status: 'complete',
+    placements,
+    boosts,
     start: arrival.id,
     arrivalCost: arrival.cost,
     cost,

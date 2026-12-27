@@ -741,6 +741,7 @@ impl World {
                 connection: None,
                 flight: Some(Flight {
                     kind: "flight",
+                    grounded: 0,
                     start,
                     end,
                     model,

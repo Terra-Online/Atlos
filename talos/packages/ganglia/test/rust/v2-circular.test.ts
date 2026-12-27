@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import type { Vec3 } from '#@/src/geometry.ts';
 import { circularSupport } from '#@/src/model/circular-support.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
@@ -39,6 +41,38 @@ function wheel(): PhysicalInput {
     },
   };
 }
+
+test('replay prices the selected rim lane by arc length and sweeps it against obstacles', () => {
+  const input = wheel();
+  const transfers = input.devices!.movingSupports![0].transfers;
+  const feet = ([x, y, z]: Vec3): Vec3 => [x, y + 0.01, z];
+  const position = feet(transfers[0].from),
+    goal = feet(transfers[0].to);
+  const request = (lane: number) => ({
+    query: { starts: [{ id: 'p', position, cost: 0, state: 'available' as const }], goal },
+    plan: {
+      start: 'p',
+      actions: [
+        {
+          mode: 'ride' as const,
+          to: goal,
+          connection: `moving-ride/wheel/0/lane${lane}`,
+          sprint: false,
+          dash: false,
+        },
+      ],
+    },
+  });
+  const [arc, wrongLane] = prepareMotion(input).execute([request(2), request(1)]);
+  assert.equal(arc.status, 'valid');
+  assert.ok(Math.abs(arc.cost * transfers.length - 4 * Math.PI) < 1e-8);
+  assert.equal(wrongLane.status, 'rejected');
+  input.ground.options = {
+    ...input.ground.options,
+    walls: [{ min: [-0.6, 9, -1], max: [-0.35, 10, 1], state: 'active' }],
+  };
+  assert.equal(prepareMotion(input).execute([request(2)])[0].status, 'rejected');
+});
 
 test('v2 rides a prepared circular rim without filling its interior', async () => {
   const input = wheel();

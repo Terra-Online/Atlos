@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Vec3 } from '#@/src/geometry.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
@@ -189,7 +190,7 @@ test('v2 rejects a fall that crosses an external barrier', async () => {
   }
 });
 
-test('v2 prepares a source rope descent beyond ordinary neighbours and respects terminal falling speed', async () => {
+function ropeScene() {
   const input = ledge();
   const upper = input.ground.surfaces[0].vertices.map((p) => [p[0], 20, p[2]] as Vec3);
   const lower = input.ground.surfaces[1].vertices.map((p) => [p[0] + 6, p[1], p[2]] as Vec3);
@@ -221,6 +222,53 @@ test('v2 prepares a source rope descent beyond ordinary neighbours and respects 
     devices: [device('top', [0, 20.005, 0]), device('bottom', [9, 0.005, 0])],
     ropes: [{ top: 'top', bottom: 'bottom' }],
   };
+  return input;
+}
+
+test('rope replay requires the authored direction, both contacts and a clear ascent', () => {
+  const input = ropeScene();
+  const bottom: Vec3 = [9, 0.005, 0],
+    top: Vec3 = [0, 20.005, 0];
+  const pickup: Vec3 = [9, 10.005, 0];
+  input.devices!.devices.push({
+    ...input.devices!.devices[0],
+    kind: 'accelerate',
+    id: 'midway',
+    position: pickup,
+    goal: { position: pickup, interaction: { radius: 0.2 } },
+    duration: 1,
+    boostMultiplier: 2,
+  });
+  const climb = (position: Vec3, to: Vec3, connection = 'rope/bottom/top') => ({
+    query: { starts: [{ id: 'p', position, cost: 0, state: 'available' as const }], goal: to },
+    plan: {
+      start: 'p',
+      actions: [{ mode: 'rope' as const, to, connection, sprint: false, dash: false }],
+    },
+  });
+  const [up, reverse, other, outside] = prepareMotion(input).execute([
+    climb(bottom, top),
+    climb(top, bottom),
+    climb(bottom, top, 'rope/other/top'),
+    climb(bottom, [-1, 20.005, 0]),
+  ]);
+  assert.equal(up.status, 'valid');
+  assert.equal(up.segments[0].connection, 'rope/bottom/top');
+  assert.ok(Math.abs(up.cost - 14.6) < 1e-8);
+  assert.equal(up.boosts[0].id, 'midway');
+  assert.ok(Math.abs(up.boosts[0].elapsed - 4.9) < 1e-8);
+  assert.deepEqual(up.steps[0].consumed, ['midway']);
+  assert.equal(up.steps[0].remaining, 0);
+  for (const bad of [reverse, other, outside]) assert.equal(bad.status, 'rejected');
+  input.ground.options = {
+    ...input.ground.options,
+    walls: [{ min: [8, 5, -1], max: [10, 6, 1], state: 'active' }],
+  };
+  assert.equal(prepareMotion(input).execute([climb(bottom, top)])[0].status, 'rejected');
+});
+
+test('v2 prepares a source rope descent beyond ordinary neighbours and respects terminal falling speed', async () => {
+  const input = ropeScene();
   const solver = await prepareGangliaV2(gangliaV2Defaults, input, []);
   try {
     const result = await solver.solve({

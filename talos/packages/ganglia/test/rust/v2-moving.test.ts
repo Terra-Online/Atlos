@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { Surface } from '#@/src/geometry.ts';
+import type { Surface, Vec3 } from '#@/src/geometry.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
@@ -59,7 +60,7 @@ test('v2 projects static feet onto a nearby moving roof when no exact moving con
   }
 });
 
-test('v2 rides an authored lift between supported poses without treating its sweep as a solid', async () => {
+function lift() {
   const roof = (y: number): Surface => ({
     id: `lift/${y}`,
     vertices: [
@@ -95,6 +96,45 @@ test('v2 rides an authored lift between supported poses without treating its swe
       ],
     },
   };
+  return input;
+}
+
+test('replay charges only the remaining translation from a proved partial lift boarding', () => {
+  const input = lift();
+  input.collision = {
+    ...physical.collision,
+    positions: Array.from(physical.collision.positions, (x, i) => (i % 3 === 1 ? 3 : x)),
+  };
+  const support = input.devices!.movingSupports![0];
+  support.transfers[0].body = 0;
+  const position: Vec3 = [0, 3.01, 0],
+    goal: Vec3 = [0, 9.01, 0];
+  const request = {
+    query: { starts: [{ id: 'p', position, cost: 1, state: 'available' as const }], goal },
+    plan: {
+      start: 'p',
+      actions: [
+        {
+          mode: 'ride' as const,
+          connection: 'moving-ride/lift/0/partial',
+          to: goal,
+          sprint: false,
+          dash: false,
+        },
+      ],
+    },
+  };
+  const [ride] = prepareMotion(input).execute([request]);
+  assert.equal(ride.status, 'valid');
+  assert.equal(ride.cost, 4);
+  assert.equal(ride.supportBoxes[0].max[1], 3);
+  assert.equal(ride.supportBoxes[1].max[1], 9);
+  support.surfaces[1].vertices[0][0] += 0.1;
+  assert.notEqual(prepareMotion(input).execute([request])[0].status, 'valid');
+});
+
+test('v2 rides an authored lift between supported poses without treating its sweep as a solid', async () => {
+  const input = lift();
   const query = {
     starts: [
       {
