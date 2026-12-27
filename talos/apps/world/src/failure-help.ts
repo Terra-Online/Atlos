@@ -1,5 +1,5 @@
 import type { GraphicsInfo } from '@endfield/noclip-viewer/host';
-import { isIOS } from '@/platform/platform';
+import { isIOS, isMac } from '@/platform/platform';
 import type { useWorld } from './locale';
 import type { startupProblem } from './runtime';
 
@@ -14,6 +14,16 @@ function settingsPath(agent: string) {
         return ['chrome://settings/system', 'chrome://gpu'];
 }
 
+// These are the first stable releases offering WebGPU on eligible devices.
+// The actual adapter still decides whether a particular device can run World.
+function browserAdvice(help: Help, agent: string) {
+    const advice = (browser: string, version: number) =>
+        help.browser.replaceAll('{browser}', browser).replace('{version}', String(version));
+    if (isIOS() || (isMac() && /\bVersion\/.*Safari\//.test(agent))) return advice('Safari', 26);
+    if (/Android/.test(agent)) return advice('Chrome', 121);
+    if (isMac() || /Windows NT|CrOS/.test(agent)) return advice('Chrome', 113);
+}
+
 export function failureHelp(
     help: Help,
     problem?: ReturnType<typeof startupProblem>,
@@ -22,11 +32,15 @@ export function failureHelp(
     const stage = problem ?? (graphics?.compatibilityOnly ? 'compatibility' : graphics?.stage);
     if (!stage) return '';
     if (stage === 'decoder') return help.runtime;
-    if (stage !== 'api' && stage !== 'adapter') return help[stage];
+    if (stage === 'device' && graphics?.failure === 'device-removed') return help.removed;
+    if (stage !== 'api' && stage !== 'adapter' && stage !== 'compatibility') return help[stage];
+    const advice = browserAdvice(help, navigator.userAgent);
+    if (stage === 'compatibility') return advice ? help.compatibility + ' ' + advice : help.compatibility;
+    const explanation = advice ?? help[stage];
     const settings = settingsPath(navigator.userAgent);
-    if (!settings) return help[stage];
+    if (!settings) return explanation;
     const instructions = help.acceleration
         .replace('{settings}', settings[0])
         .replace('{diagnostics}', settings[1]);
-    return help[stage] + ' ' + instructions;
+    return explanation + ' ' + instructions;
 }

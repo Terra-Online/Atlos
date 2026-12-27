@@ -14,7 +14,7 @@ export function feedbackFailure(error: unknown) {
     return error instanceof TypeError ? 'failed' : 'unavailable';
 }
 
-// Keep the original exception on screen. Only the outbound copy is sanitized.
+// Keep the diagnostic independent of the localized guidance and sanitize it before submission.
 function clean(value: string): string {
     return value
         .replace(/(?:blob:)?(?:https?|file|moz-extension|chrome-extension):\/\/[^\s)]+/gi, '[url]')
@@ -46,7 +46,8 @@ export function worldIssue(reason: string, locale: string, graphics?: GraphicsIn
     const stage = scene ? 'scene' : graphics?.stage ?? 'startup';
     const progress = typeof graphics?.progress === 'number'
         ? `submitted=${graphics.progress}` : graphics?.progress;
-    const details = [stage, graphics?.preference ?? 'unknown', progress, graphics?.reduced && 'reduced'];
+    const failure = graphics?.compatibilityOnly ? 'compatibility-only' : graphics?.failure;
+    const details = [stage, graphics?.preference ?? 'unknown', progress, graphics?.reduced && 'reduced', failure];
     return {
         submissionId: crypto.randomUUID(),
         body: clean(reason).trim().slice(0, 1200) || 'World startup failed',

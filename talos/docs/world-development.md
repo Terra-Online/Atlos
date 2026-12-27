@@ -443,9 +443,9 @@ retention to World alone.
 World starts on the browser's available WebGPU adapter. Browser versions,
 vendor strings (including empty values on Firefox) and software fallback
 flags do not request confirmation or override the selected graphics options.
-The host can opt into a separate reduced workload in a future build. World
-does not enable that path, the 8 s initialization cutoff, the 1.25 s queue
-watchdog, the 60 Hz ceiling or the additional canvas and residency limits.
+After device removal, an explicit lower-load retry enables the queue watchdog
+and reduces canvas and residency limits. See the [GPU recovery guide](../apps/world/docs/gpu-recovery.md)
+for adapter discovery, platform requirements and device failures.
 The drawing buffer respects the adapter's texture limit. The normal
 two-frame queue and shared shader compilation queue pace GPU submissions.
 Actual device loss or allocation failure still stops the current viewer and

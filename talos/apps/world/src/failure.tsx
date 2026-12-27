@@ -52,7 +52,12 @@ export function Failure({ reason, retry, reduced, graphics, scene, problem, stop
         }
     };
     const { failure } = useWorld();
-    const { title: heading, notice, send: sendLabel } = failure;
+    const { notice, send: sendLabel } = failure;
+    const unsupported = !scene && (problem === 'api' || problem === 'runtime' ||
+        graphics?.compatibilityOnly || graphics?.failure === 'no-adapter');
+    const heading = unsupported ? failure.unsupported : failure.title;
+    // A power preference can pick the same lost GPU even after a manual retry.
+    const stopped = !scene && graphics?.failure === 'device-removed' && graphics.reduced;
     const retryLabel = reduced ? failure.retryReduced : failure.retry;
     const guidance = scene ? '' : failureHelp(failure.help, problem, graphics);
     const noticeText = status === 'rateLimited' || status === 'sending'
@@ -65,11 +70,13 @@ export function Failure({ reason, retry, reduced, graphics, scene, problem, stop
     return (
         <section className={styles.notice} ref={fonts} dir={locale === 'ar-SA' ? 'rtl' : 'ltr'} aria-labelledby="world-failure-title">
             <h2 id="world-failure-title">{heading}</h2>
-            {guidance && <p className={styles.guidance}>{guidance}</p>}
-            <p className={styles.reason} role="alert" dir="auto">{reason}</p>
+            {guidance && <p className={styles.guidance} role={unsupported ? 'alert' : undefined}>{guidance}</p>}
+            {!unsupported && <p className={styles.reason} role="alert" dir="auto">{reason}</p>}
             {problem !== 'insecure' && <p className={styles.description} id="world-feedback-privacy">{notice}</p>}
             <div className={styles.actions}>
-                <EntryButton label={retryLabel} onClick={retry} disabled={status === 'sending'} />
+                {!unsupported && !stopped && (
+                    <EntryButton label={retryLabel} onClick={retry} disabled={status === 'sending'} />
+                )}
                 {problem !== 'insecure' && (
                     <EntryButton label={sendLabel} aria-describedby="world-feedback-privacy"
                         onClick={() => void send()} disabled={!!ticket || status === 'sending'} />

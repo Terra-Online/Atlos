@@ -72,7 +72,9 @@ it.each([
     expect(failureHelp(help)).toBe('');
 });
 
-it('does not suggest desktop browser settings on mobile', () => {
+it('recommends an Android browser with WebGPU instead of desktop settings', () => {
     vi.stubGlobal('navigator', { userAgent: 'Android Chrome/159.0 Mobile' });
-    expect(failureHelp(world.failure.help, 'api')).toBe(world.failure.help.api);
+    const advice = failureHelp(world.failure.help, 'api');
+    expect(advice).toContain('Chrome 121');
+    expect(advice).not.toContain('chrome://');
 });

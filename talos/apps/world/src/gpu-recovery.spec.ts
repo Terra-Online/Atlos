@@ -120,11 +120,39 @@ it('falls back to the default adapter when the performance preference is unavail
     expect(adapter.requestDevice).toHaveBeenCalledTimes(1);
 });
 
-it('fails with recovery guidance after two unavailable adapters without looping', async () => {
-    const requestAdapter = vi.fn().mockResolvedValue(null);
+it('opens a low-power adapter on the first visit when the preferred and default lookups are empty', async () => {
+    const device = { lost: new Promise(() => {}), addEventListener: vi.fn() };
+    const requestDevice = vi.fn().mockResolvedValue(device);
+    const requestAdapter = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ features: new Set(), limits: { maxBufferSize: 2 ** 30 }, requestDevice });
+    vi.stubGlobal('navigator', { gpu: { requestAdapter, getPreferredCanvasFormat: () => 'bgra8unorm' } });
+    const result = await createGfxDevice(vi.fn());
+    expect(result.device).toBe(device);
+    expect(requestAdapter.mock.calls).toEqual([[{ powerPreference: 'high-performance' }], [], [{ powerPreference: 'low-power' }]]);
+    expect(requestDevice).toHaveBeenCalledExactlyOnceWith({ requiredFeatures: [], requiredLimits: {} });
+});
+
+it('can still open a default device when a browser rejects the power preference on retry', async () => {
+    const device = { lost: new Promise(() => {}), addEventListener: vi.fn() };
+    const requestDevice = vi.fn().mockResolvedValue(device);
+    const requestAdapter = vi.fn().mockRejectedValueOnce(new TypeError('unsupported powerPreference'))
+        .mockResolvedValueOnce({ features: new Set(), limits: {}, requestDevice });
+    vi.stubGlobal('navigator', { gpu: { requestAdapter, getPreferredCanvasFormat: () => 'bgra8unorm' } });
+    const result = await createGfxDevice(vi.fn(), false, 'low-power');
+    expect(result.device).toBe(device);
+    expect(requestAdapter.mock.calls).toEqual([[{ powerPreference: 'low-power' }], []]);
+    expect(requestDevice).toHaveBeenCalledOnce();
+});
+
+it('continues to the compatibility probe when a browser rejects core discovery', async () => {
+    const unsupported = new DOMException('unsupported feature level', 'NotSupportedError');
+    const requestDevice = vi.fn();
+    const requestAdapter = vi.fn().mockRejectedValueOnce(unsupported).mockRejectedValueOnce(unsupported)
+        .mockRejectedValueOnce(unsupported).mockResolvedValueOnce({ features: new Set(), limits: {}, requestDevice });
     vi.stubGlobal('navigator', { gpu: { requestAdapter } });
-    await expect(createGfxDevice(vi.fn())).rejects.toThrow('restart the browser');
-    expect(requestAdapter).toHaveBeenCalledTimes(2);
+    await expect(createGfxDevice(vi.fn())).rejects.toThrow('requires core WebGPU');
+    expect(requestAdapter).toHaveBeenLastCalledWith({ featureLevel: 'compatibility' });
+    expect(requestDevice).not.toHaveBeenCalled();
 });
 
 it('requests only the default adapter on a recovery attempt', async () => {
