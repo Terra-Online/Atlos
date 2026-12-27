@@ -1,5 +1,6 @@
 import type { Vec3, Wall } from '#@/src/geometry.ts';
 import { createGoalProjector, type GoalProjector } from '#@/src/model/goals.ts';
+import type { PrepareMotion } from '#@/src/model/plan.ts';
 import type { JumpModel, LocomotionOptions } from '#@/src/movement.ts';
 import type { GroundArrival, Route } from '#@/src/route.ts';
 import { checkpoint } from '#@/src/solver/checkpoint.ts';
@@ -11,6 +12,7 @@ import type {
 } from '#@/src/solver/contract.ts';
 import type { GangliaV1Config } from '#@/src/solver/ganglia-v1.ts';
 import type {
+  Corridor,
   SceneTerminal,
   SceneResources,
   SceneNavigation,
@@ -18,6 +20,7 @@ import type {
 } from '#@/src/solver/resources.ts';
 import { validateWaypoints } from '#@/src/v1/route/jump-planner.ts';
 import { createCandidatePlanner } from '#@/src/v1/search/candidate-planner.ts';
+import { replay, type Ruling } from '#@/src/v1/solver/motion.ts';
 import { composeRoutes, admitAuthoredStart } from '#@/src/v1/solver/route-result.ts';
 import {
   discoverAirborneEntries,
@@ -26,6 +29,7 @@ import {
   type Entry,
 } from '#@/src/v1/solver/scene/airborne.ts';
 import { discoverRopeTerminal } from '#@/src/v1/solver/scene/rope-terminal.ts';
+import { createSceneMotion, routeSnapshot } from '#@/src/v1/solver/scene/snapshot.ts';
 import { createWindowGroundCache, createWindowRoute } from '#@/src/v1/solver/window-route.ts';
 
 type Complete = Extract<Route, { status: 'complete' }>;
@@ -64,11 +68,13 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
   resources: SceneResources<Source, Job>,
   config: GangliaV1Config,
   locomotion: LocomotionOptions,
+  prepare?: PrepareMotion,
 ): PreparedRouteSolver<GangliaV1Config> {
   const { navigation, ...scene } = input;
   const planner = createCandidatePlanner(navigation);
   let projectGoal: GoalProjector | undefined;
   const groundCache = createWindowGroundCache();
+  const motion = prepare && createSceneMotion(prepare);
   const maxAttempts = config.maxAttempts,
     concurrency = config.batchConcurrency;
   let transport: ReturnType<NonNullable<typeof resources.movingTransfers>> | undefined;
@@ -81,6 +87,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
     const excludedEdges: (number | string)[] = [],
       excludedArrivals = new Set<string>();
     let lastReason: string | undefined;
+    let failure: Exclude<Ruling, { status: 'valid' }> | undefined;
     let incumbent: RouteResult | undefined;
     let partial: RouteResult | undefined,
       attempts = 0;
@@ -92,6 +99,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
             reason,
             diagnostics: {
               ...(incumbent ?? partial)?.diagnostics,
+              ...(!incumbent && failure && { motionFailure: failure }),
               truncated: truncated || limited || Boolean(incumbent?.diagnostics.truncated),
               candidateAttempts: attempts,
             },
@@ -99,10 +107,16 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
         : {
             route: { status: 'no-verified-route' },
             connections: [],
-            reason,
-            diagnostics: { truncated: truncated || limited, candidateAttempts: attempts },
+            reason:
+              failure && reason !== 'aborted' ? `${failure.status}/${failure.reason}` : reason,
+            diagnostics: {
+              truncated: truncated || limited,
+              candidateAttempts: attempts,
+              ...(failure && { motionFailure: failure }),
+            },
           };
     const cancelled = () => options.signal?.aborted;
+    if (prepare && !resources.physical) return stopped('missing-physical-snapshot');
     const progress = (phase: 'search' | 'validate') =>
       options.onEvent?.({ type: 'progress', phase });
     try {
@@ -128,9 +142,22 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
           options,
           loadGoalWindow,
         );
-        if (found) {
-          options.onEvent?.({ type: 'candidate', result: found, optimizing: false });
-          return found;
+        if (found && found.route.status === 'complete') {
+          const { snapshot, ...candidate } = found;
+          const proof = motion && replay(motion.get(snapshot), query, found.route);
+          if (proof && proof.status !== 'valid') failure = proof;
+          else {
+            const result = proof
+              ? {
+                  ...candidate,
+                  route: proof.route,
+                  plan: proof.plan,
+                  supportBoxes: proof.supportBoxes,
+                }
+              : candidate;
+            options.onEvent?.({ type: 'candidate', result, optimizing: false });
+            return result;
+          }
         }
       }
       let goal = terminal?.route.points[0] ?? query.goal;
@@ -261,7 +288,12 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
           },
           groundCache,
         );
-        const publish = (route: Complete, evidence: unknown[], isPartial: boolean): RouteResult => {
+        const publish = async (
+          route: Complete,
+          evidence: unknown[],
+          isPartial: boolean,
+          corridors: Corridor[] = [],
+        ): Promise<RouteResult | undefined> => {
           if (!isPartial)
             route = admitAuthoredStart(
               route,
@@ -287,6 +319,45 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
             },
           };
           if (!isPartial) {
+            if (motion) {
+              const scopes: Pick<Corridor, 'bounds' | 'tiles'>[] = [...corridors];
+              const goalSnapshot = terminal && (await loadGoalWindow())?.snapshot;
+              if (goalSnapshot && goalSnapshot.coverage !== 'complete')
+                scopes.push(goalSnapshot.coverage);
+              const snapshot =
+                goalSnapshot?.coverage === 'complete'
+                  ? goalSnapshot
+                  : await routeSnapshot(
+                      resources,
+                      {
+                        ...scene,
+                        arrival,
+                        target: query.goal,
+                        interaction: query.interaction,
+                        solverConfig: config,
+                        waypoints: query.waypoints,
+                      },
+                      scopes,
+                      route.points,
+                      config.margin,
+                      options.signal,
+                    );
+              if (!snapshot) {
+                failure = { status: 'missing', reason: 'physical-snapshot', index: 0 };
+                return;
+              }
+              options.signal?.throwIfAborted();
+              const proof = replay(motion.get(snapshot), query, route);
+              if (proof.status !== 'valid') {
+                failure = proof;
+                return;
+              }
+              result.plan = proof.plan;
+              route = proof.route;
+              result.route = route;
+              result.supportBoxes = proof.supportBoxes;
+              result.groundedTarget = route.points.at(-1);
+            }
             if (incumbent?.route.status === 'complete' && route.cost >= incumbent.route.cost)
               return incumbent;
             incumbent = result;
@@ -301,7 +372,11 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
         };
         if (!partial && !incumbent) {
           if (terminal)
-            partial = publish(terminal.route, [{ supportBoxes: terminal.supportBoxes }], true);
+            partial = await publish(
+              terminal.route,
+              [{ supportBoxes: terminal.supportBoxes }],
+              true,
+            );
           else {
             while (!cancelled()) {
               const tail = await window.advanceTail({ signal: options.signal });
@@ -314,12 +389,12 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
                     arrivalCost: arrival.cost,
                     cost: tail.route.cost - tail.route.arrivalCost + arrival.cost,
                   };
-                  publish(route, tail.evidence, false);
+                  if (!(await publish(route, tail.evidence, false, tail.corridors))) break;
                   excludedArrivals.add(arrival.id);
                   partial = undefined;
                   continue candidates;
                 }
-                partial = publish(tail.route, tail.evidence, true);
+                partial = await publish(tail.route, tail.evidence, true);
                 break;
               }
               if (tail.status !== 'pending') {
@@ -344,14 +419,17 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
               excludedArrivals.add(arrival.id);
               continue candidates;
             }
-            publish(
+            const published = await publish(
               route,
               [...result.evidence, ...(terminal ? [{ supportBoxes: terminal.supportBoxes }] : [])],
               false,
+              result.corridors,
             );
-            excludedArrivals.add(arrival.id);
-            partial = undefined;
-            continue candidates;
+            if (published) {
+              excludedArrivals.add(arrival.id);
+              partial = undefined;
+              continue candidates;
+            }
           }
           if (result.status === 'pending') {
             const piece = result.pieces.at(-1);
@@ -364,12 +442,11 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
             continue;
           }
           if (cancelled()) return stopped('aborted', true);
-          lastReason = result.reason;
+          lastReason = result.status === 'complete' ? failure?.reason : result.reason;
           if (facilities || boundaryGuide) {
-            // A directed boundary or authored transport guide does not consume
-            // the ordinary budget when its physical window cannot validate it.
+            // The guide's failure belongs to that proposal. Keep an available
+            // target approach and the ordinary search budget for the retry.
             attempts--;
-            partial = undefined;
             break;
           }
 
@@ -379,12 +456,14 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
               edge.unresolved &&
               !excludedEdges.includes(edge.key ?? edge.index) &&
               edge.points.some((point) =>
-                result.window.points.some((candidate) => distance(point, candidate) < 1e-5),
+                (result.status === 'complete' ? result.route.points : result.window.points).some(
+                  (candidate) => distance(point, candidate) < 1e-5,
+                ),
               ),
           );
           if (edge) excludedEdges.push(edge.key ?? edge.index);
           else excludedArrivals.add(arrival.id);
-          if (attempts >= maxAttempts) return stopped(result.reason ?? 'candidate-budget', true);
+          if (attempts >= maxAttempts) return stopped(lastReason ?? 'candidate-budget', true);
           break;
         }
         if (cancelled()) return stopped('aborted', true);
@@ -392,6 +471,9 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
       return stopped('candidate-budget', true);
     } catch (error) {
       if (cancelled()) return stopped('aborted', true);
+      // Native preparation, binding and execution failures are infrastructure
+      // errors, even when an earlier alternative produced a preview.
+      if (motion) throw error;
       if (incumbent || partial)
         return stopped(error instanceof Error ? error.message : String(error), true);
       throw error;
@@ -442,6 +524,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
         await Promise.allSettled(batches);
         await Promise.allSettled(active);
         groundCache.clear();
+        motion?.clear();
         await resources.close?.();
       })();
       return closing;

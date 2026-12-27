@@ -144,6 +144,10 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
   }
   if (distance(candidates.at(-1)!, request.target) > 1e-6) candidates.push([...request.target]);
   const pieces: Complete[] = [];
+  // Replay needs the source regions that contributed to the final plan. Keep
+  // their small descriptions so the loader can assemble a single sparse view
+  // without retaining every window's collision buffers.
+  const corridors: Corridor[] = [];
   const evidence: unknown[] = [];
   const failures = new Map<string, string>();
   // Keep only the last full attempt in this root query. A completed bounded failure
@@ -200,6 +204,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
       | {
           status: 'partial';
           route: Complete;
+          corridors: Corridor[];
           start: Vec3;
           end: Vec3;
           evidence: unknown[];
@@ -257,6 +262,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
         ? {
             status: 'partial' as const,
             route: result.route,
+            corridors: result.corridors,
             start: result.route.points[0],
             end: result.route.points.at(-1)!,
             evidence: result.evidence,
@@ -277,6 +283,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
       | {
           status: 'complete';
           route: Complete;
+          corridors: Corridor[];
           pieces: Complete[];
           evidence: unknown[];
           diagnostics: { truncated: boolean };
@@ -399,6 +406,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
                 status: 'complete' as const,
                 route,
                 pieces: [...pieces],
+                corridors: [...corridors],
                 evidence: [...evidence],
                 diagnostics: { truncated },
               }
@@ -659,6 +667,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
               }
             }
             pieces.push(accepted);
+            corridors.push(corridor);
             evidence.push({ ...result, ...(detours ? { detours } : {}) });
             position = exit;
             cursor = end + 1;

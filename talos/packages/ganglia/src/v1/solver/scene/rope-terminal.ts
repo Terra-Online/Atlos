@@ -167,7 +167,7 @@ export async function discoverRopeTerminal<Source, Job extends WindowJob>(
   query: RouteQuery,
   options: SolveOptions,
   load: () => Promise<AirborneWindow<Job> | undefined>,
-): Promise<RouteResult | undefined> {
+): Promise<(RouteResult & { snapshot: PhysicalSnapshot }) | undefined> {
   const interaction = query.interaction;
   // Starts with a separate projection range belong to the ordinary window
   // path, which owns admission against that explicit bound.
@@ -390,6 +390,7 @@ export async function discoverRopeTerminal<Source, Job extends WindowJob>(
       )
         continue;
       return {
+        snapshot,
         route: complete,
         connections: [rope],
         arrival,

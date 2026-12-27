@@ -1,3 +1,4 @@
+import type { Motion, PrepareMotion } from '#@/src/model/plan.ts';
 import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
 import type { GangliaV1Config as SolverConfig } from '#@/src/solver/ganglia-v1.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
@@ -16,11 +17,13 @@ export type { PhysicalWork } from '#@/src/v1/solver/physical/work.ts';
 
 /** Resource hosts retain this preparation with their immutable input region.
  * Cache slots and dependent invalidation stay private to the solver. */
-export function createPhysicalPreparation() {
+export function createPhysicalPreparation(prepare?: PrepareMotion) {
   const cache = createPhysicalCache();
+  let model: { binding: string; motion: Motion } | undefined;
   let surfaces: PhysicalInput['ground']['surfaces'] | undefined;
   const clear = () => {
     cache.clear();
+    model = undefined;
     if (surfaces) releaseSupportCaches(surfaces);
     surfaces = undefined;
   };
@@ -47,7 +50,13 @@ export function createPhysicalPreparation() {
         clear();
         surfaces = input.ground.surfaces;
       }
+      options.signal?.throwIfAborted();
+      if (prepare && model?.binding !== options.binding) {
+        model = undefined;
+        model = { binding: options.binding, motion: prepare(input) };
+      }
       const solver = await preparePhysicalSolver(input, snapshotGangliaV1Config(options.config), {
+        motion: model?.motion,
         cache,
         generation: options.binding,
         effort: options.work?.step === 0 ? 'walking' : options.work?.step === 1 ? 'devices' : 'all',

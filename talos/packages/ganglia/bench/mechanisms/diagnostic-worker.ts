@@ -140,6 +140,9 @@ process.once('message', async (message: WorkerRequest) => {
     const host = (await import(
       pathToFileURL(resolve(binding.kernel, 'src/solver/host.ts')).href
     )) as { createPhysicalPreparation: typeof createPhysicalPreparation };
+    const { prepareMotion } = (await import(
+      pathToFileURL(resolve(binding.kernel, 'src/model/native.ts')).href
+    )) as typeof import('#@/src/model/native.ts');
     if (item.setup.physical) {
       const diagnostic = item.setup.physical.diagnostic;
       if (!diagnostic) throw new Error('Missing retained diagnostic files for fixed window');
@@ -249,6 +252,7 @@ process.once('message', async (message: WorkerRequest) => {
         policy.snapshotGangliaV1Config(setup.config as GangliaV1Config),
         {
           progress: reportProgress,
+          motion: prepareMotion(input),
           observe(_result, _optimizing, diagnostics) {
             physicalDiagnostics = structuredClone(diagnostics);
           },
@@ -285,6 +289,7 @@ process.once('message', async (message: WorkerRequest) => {
           : undefined,
         {
           kernelRoot: binding.kernel,
+          motion: prepareMotion,
           createPreparation: host.createPhysicalPreparation,
           onResult: (report) => {
             physicalDiagnostics = report.diagnostics;

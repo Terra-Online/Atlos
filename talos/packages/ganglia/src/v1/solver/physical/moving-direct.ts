@@ -1,6 +1,7 @@
 import type { Surface, Vec3, Wall } from '#@/src/geometry.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
 import { findGoalHit, type GoalProjector } from '#@/src/model/goals.ts';
+import type { Motion } from '#@/src/model/plan.ts';
 import { createPhysicalWorld, type PreparedBase } from '#@/src/model/world.ts';
 import type { GroundConnection, Route } from '#@/src/route.ts';
 import type { PhysicalInput, SweptSupport } from '#@/src/solver/physical.ts';
@@ -108,6 +109,7 @@ export function prepareMovingDirect(
   prepared: PreparedBase,
   walls: Wall[],
   baseProject: GoalProjector,
+  rideEndpoints?: Motion['rideEndpoints'],
 ) {
   const snapshot = createPhysicalWorld(
     { ...input, roundedWalls: walls },
@@ -147,54 +149,61 @@ export function prepareMovingDirect(
       ? point
       : null;
   };
-  for (const [supportIndex, support] of (input.devices?.movingSupports ?? []).entries()) {
-    if (support.circular || support.assumption !== 'phase-free-swept-support') continue;
-    for (const [index, transfer] of support.transfers.entries()) {
-      if (transfer.speed === null || !Number.isFinite(transfer.speed) || transfer.speed <= 0)
-        continue;
-      const a = endpoint(support, transfer.from),
-        b = endpoint(support, transfer.to);
-      if (!a || !b) {
-        diagnostics.unsupportedEndpoints++;
-        continue;
-      }
-      if (
-        !snapshot.covered(a, b) ||
+  const supports = input.devices?.movingSupports ?? [];
+  const transfers = supports.flatMap((support, supportIndex) =>
+    support.circular || support.assumption !== 'phase-free-swept-support'
+      ? []
+      : support.transfers.flatMap((transfer, index) => {
+          const speed = transfer.speed;
+          return speed !== null && Number.isFinite(speed) && speed > 0
+            ? [{ id: `moving-ride/${support.id}/${index}`, support, supportIndex, transfer, speed }]
+            : [];
+        }),
+  );
+  const contacts = rideEndpoints?.(transfers.map(({ id }) => id));
+  for (const [i, { id, support, supportIndex, transfer, speed }] of transfers.entries()) {
+    const [a, b] = contacts
+      ? (contacts[i] ?? [])
+      : [endpoint(support, transfer.from), endpoint(support, transfer.to)];
+    if (!a || !b) {
+      diagnostics.unsupportedEndpoints++;
+      continue;
+    }
+    if (
+      !contacts &&
+      (!snapshot.covered(a, b) ||
         physical.blocked(a, b) ||
-        physical.world.sweepCapsule(a, b, profile)
-      ) {
-        diagnostics.obstructedTransfers++;
-        continue;
-      }
-      const id = `moving-ride/${support.id}/${index}`,
-        cost = distance(transfer.from, transfer.to) / transfer.speed;
-      const from = node(a, supportIndex),
-        to = node(b, supportIndex);
-      // Existing phase-free rides expose the complete authored span both ways.
-      for (const reverse of [false, true]) {
-        const connection: GroundConnection = {
-          id: id + (reverse ? '/reverse' : ''),
-          state: 'open',
-          mode: 'rope',
-          traversal: 'moving-support',
-          points: reverse ? [b, a] : [a, b],
-          times: [0, cost],
-          endpointTolerance: profile.radius,
-        };
-        connections.push(connection);
-        graph.edges.push({
-          from: reverse ? to : from,
-          to: reverse ? from : to,
-          ...connection,
-          cost,
-          connection: connection.id,
-        });
-      }
+        physical.world.sweepCapsule(a, b, profile))
+    ) {
+      diagnostics.obstructedTransfers++;
+      continue;
+    }
+    const cost = distance(transfer.from, transfer.to) / speed;
+    const from = node(a, supportIndex),
+      to = node(b, supportIndex);
+    // Existing phase-free rides expose the complete authored span both ways.
+    for (const reverse of [false, true]) {
+      const connection: GroundConnection = {
+        id: id + (reverse ? '/reverse' : ''),
+        state: 'open',
+        mode: 'rope',
+        traversal: 'moving-support',
+        points: reverse ? [b, a] : [a, b],
+        times: [0, cost],
+        endpointTolerance: profile.radius,
+      };
+      connections.push(connection);
+      graph.edges.push({
+        from: reverse ? to : from,
+        to: reverse ? from : to,
+        ...connection,
+        cost,
+        connection: connection.id,
+      });
     }
   }
   diagnostics.nodes = graph.nodes.length;
   diagnostics.connections = connections.length;
-  const supports = input.devices?.movingSupports ?? [];
   const sourceFaces = new Map<string, SourceFace[]>();
   for (const [index, support] of supports.entries())
     for (const [surfaceIndex, surface] of support.surfaces.entries())

@@ -13,9 +13,15 @@ export async function prepareGangliaV1<Source, Job extends WindowJob>(
     case 'surfaces':
       return prepareSurfaceActionSolver(input.input, fixed);
     case 'physical':
-      return preparePhysicalSolver(input.input, fixed);
+      return preparePhysicalSolver(input.input, fixed, { motion: input.motion?.(input.input) });
     case 'scene':
-      return prepareSceneRouteSolver(input.scene, input.resources, fixed, input.locomotion);
+      return prepareSceneRouteSolver(
+        input.scene,
+        input.resources,
+        fixed,
+        input.locomotion,
+        input.motion,
+      );
   }
 }
 /** Copy only supported fields so caller mutation cannot change a prepared policy. */

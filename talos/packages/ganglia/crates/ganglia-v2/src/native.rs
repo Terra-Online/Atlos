@@ -1,6 +1,6 @@
 use crate::{
     Engine,
-    types::{Input, Physical, Surface},
+    types::{Arrival, Input, Physical, Placement, Point, Surface},
 };
 use napi::{
     Env, Result, Task,
@@ -98,6 +98,43 @@ impl NativeMotion {
             world: World::new(physical).map_err(napi::Error::from_reason)?,
             rules,
         })
+    }
+    #[napi]
+    pub fn contacts(&self, requests: String, placements: Option<String>) -> Result<String> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Contact {
+            Start(Arrival),
+            Standing(Point),
+        }
+        // Projection is only a proposal. Execution validates the joint layout
+        // and all of its contacts independently before accepting a plan.
+        let layout = placements
+            .as_deref()
+            .map(parse::<Vec<Placement>>)
+            .transpose()?
+            .map(|poses| self.world.layout(&poses));
+        let world = layout.as_ref().unwrap_or(&self.world);
+        let results = parse::<Vec<Contact>>(&requests)?
+            .into_iter()
+            .map(|request| match request {
+                Contact::Start(arrival) => world.arrival(&arrival),
+                Contact::Standing(point) => world.contact(point),
+            })
+            .map(|result| match result {
+                Ok(feet) => serde_json::json!({ "feet": feet }),
+                Err(reason) => serde_json::json!({ "reason": reason.as_str() }),
+            })
+            .collect::<Vec<_>>();
+        serde_json::to_string(&results).map_err(|e| napi::Error::from_reason(e.to_string()))
+    }
+    #[napi]
+    pub fn ride_endpoints(&self, connections: Vec<String>) -> Result<String> {
+        let points = connections
+            .iter()
+            .map(|id| self.world.ride_endpoints(id))
+            .collect::<Vec<_>>();
+        serde_json::to_string(&points).map_err(|e| napi::Error::from_reason(e.to_string()))
     }
     #[napi]
     pub fn execute(&self, requests: String) -> Result<String> {

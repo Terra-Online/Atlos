@@ -25,7 +25,9 @@ import {
 import { createTimings, observePhysicalReport } from '#@/bench/timings.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import type { InteractionGoal } from '#@/src/movement.ts';
+import { gangliaV2LibraryPath } from '#@/src/native.ts';
 import type { GroundArrival } from '#@/src/route.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
@@ -56,6 +58,7 @@ export type GameAdapter = {
 };
 
 export interface SceneHooks {
+  motion?: typeof prepareMotion;
   kernelRoot?: string;
   requiredPhysicalBounds?: PhysicalRegion['ground']['build']['bounds'];
   transformInput?: (input: PhysicalInput) => PhysicalInput;
@@ -129,6 +132,7 @@ export async function loadScene(
   return {
     input: {
       kind: 'scene' as const,
+      motion: hooks.motion ?? prepareMotion,
       scene: {
         scene: dataset.navigation.scene,
         source: dataset.navigation.source,
@@ -138,6 +142,7 @@ export async function loadScene(
       resources: prepared.resources,
       locomotion: dataset.locomotion,
     },
+    nativeLibrary: gangliaV2LibraryPath(),
     inputLoadMs,
     timings: prepared.timings,
     verifyInputs: prepared.verifyInputs,
@@ -191,7 +196,9 @@ export function prepareSceneResources(
   // Lane-local caches keep mutable preparation isolated across concurrent solves.
   // Timed input reads are served from the preloaded snapshot.
   const caches = Array.from({ length: concurrency }, () => {
-    const preparation = (hooks.createPreparation ?? createPhysicalPreparation)();
+    const preparation = (hooks.createPreparation ?? createPhysicalPreparation)(
+      hooks.motion ?? prepareMotion,
+    );
     const cache = {
       region: undefined as PhysicalRegion | undefined,
       async begin(files: PhysicalFiles) {

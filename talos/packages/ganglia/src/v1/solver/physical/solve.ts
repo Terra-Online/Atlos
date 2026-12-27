@@ -1,10 +1,13 @@
 import type { Surface, Vec3, Wall } from '#@/src/geometry.ts';
 import { createCollisionWorld } from '#@/src/model/collision.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
+import { findGoalHit } from '#@/src/model/goals.ts';
+import type { Contact, Motion, Plan } from '#@/src/model/plan.ts';
 import { createWallChecker } from '#@/src/model/walls.ts';
 import { createPhysicalWorld } from '#@/src/model/world.ts';
 import type { SpeedBoost, InteractionGoal } from '#@/src/movement.ts';
 import type { GroundArrival, GroundConnection, GroundOptions, Route } from '#@/src/route.ts';
+import type { RouteResult } from '#@/src/solver/contract.ts';
 import type { GangliaV1Config as SolverConfig } from '#@/src/solver/ganglia-v1.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { verticalProjectionCandidates } from '#@/src/v1/geo/support-projector.ts';
@@ -16,6 +19,7 @@ import { pruneGroundDetours } from '#@/src/v1/route/ground-detours.ts';
 import { createGroundPlanner } from '#@/src/v1/route/ground.ts';
 import { planJumpRoute, type InitialGroundProof } from '#@/src/v1/route/jump-planner.ts';
 import { narrowGoalSupports, refineGoalGround } from '#@/src/v1/solver/ground-refinement.ts';
+import type { Ruling } from '#@/src/v1/solver/motion.ts';
 import {
   createDeviceConnections,
   prepareDeviceConnections,
@@ -23,13 +27,11 @@ import {
 import { planFollowingRoute } from '#@/src/v1/solver/physical/following-route.ts';
 import { prepareMovingDirect } from '#@/src/v1/solver/physical/moving-direct.ts';
 import { movingGround } from '#@/src/v1/solver/physical/moving-ground.ts';
-import {
-  type SupportBox,
-  createMovingRouteAnnotator,
-} from '#@/src/v1/solver/physical/moving-route.ts';
+import { createMovingRouteAnnotator } from '#@/src/v1/solver/physical/moving-route.ts';
 import type { CacheScope, CacheStats } from '#@/src/v1/solver/physical/preparation.ts';
 import {
   arrivalProjection,
+  sourceChart,
   sourceContact as admitSourceContact,
   proveSourceContact,
 } from '#@/src/v1/solver/physical/source-contact.ts';
@@ -60,11 +62,16 @@ export interface PhysicalResult {
   status: string;
   reason?: string;
   route?: Route;
+  failure?: Exclude<Ruling, { status: 'valid' }>;
+  plan?: Plan;
   connections?: GroundConnection[];
   groundedTarget?: Vec3;
-  supportBoxes?: SupportBox[];
+  supportBoxes?: RouteResult['supportBoxes'];
 }
 export interface PhysicalContext {
+  origin?: Contact;
+  rideEndpoints?: Motion['rideEndpoints'];
+  evaluate?: (route: Extract<Route, { status: 'complete' }>) => Ruling;
   generation?: string;
   cache?: PhysicalCache;
   progress?: (progress: Record<string, unknown>) => void;
@@ -146,6 +153,31 @@ export const solvePhysicalRoute = async (
     truncated: false,
   };
   let directCandidate: PhysicalResult | undefined;
+  // One proposal may be compared, emitted provisionally and selected again by
+  // the same search. Keep its ruling only while this request owns the proposal.
+  const rulings = new WeakMap<Route, Ruling>();
+  let failure: PhysicalResult['failure'];
+  const assess = (route: Route): Route => {
+    if (!context.evaluate || route.status !== 'complete') return route;
+    let ruling = rulings.get(route);
+    if (!ruling) {
+      const start = performance.now();
+      ruling = context.evaluate(route);
+      timing.replay = (timing.replay ?? 0) + performance.now() - start;
+      rulings.set(route, ruling);
+    }
+    if (ruling.status !== 'valid') {
+      failure = ruling;
+      diagnostics.motionFailure = ruling;
+      return { status: 'no-verified-route', search: route.search };
+    }
+    // Keep the navigation polyline for further TS pruning. Ranking uses the
+    // executed clock and the public candidate receives the executed samples.
+    if (route.cost === ruling.route.cost) return route;
+    const priced = { ...route, cost: ruling.route.cost };
+    rulings.set(priced, ruling);
+    return priced;
+  };
   let incumbent: PhysicalResult | undefined;
   let hasCompleteCandidate = false;
   let contact: Extract<ReturnType<typeof admitSourceContact>, { status: 'accepted' }> | undefined;
@@ -179,18 +211,8 @@ export const solvePhysicalRoute = async (
   let sourceCollisionMs = 0;
   let collisionQueryStats: (() => unknown) | undefined;
   let annotateMovingRoute: ReturnType<typeof createMovingRouteAnnotator> | undefined;
-  const emit = async (
-    result: {
-      status: string;
-      reason?: string;
-      route?: Route;
-      connections?: GroundConnection[];
-      groundedTarget?: Vec3;
-      supportBoxes?: SupportBox[];
-    },
-    optimizing = false,
-  ) => {
-    if (contact && result.route?.status === 'complete') {
+  const emit = async (result: PhysicalResult, optimizing = false) => {
+    if (contact && !context.evaluate && result.route?.status === 'complete') {
       const proved = proveSourceContact(result.route, contact);
       result =
         proved.status === 'complete'
@@ -200,6 +222,23 @@ export const solvePhysicalRoute = async (
               reason: 'source-contact-unproved',
               connections: result.connections,
             };
+    }
+    if (context.evaluate && result.route?.status === 'complete') {
+      const route = assess(result.route);
+      const ruling = rulings.get(route);
+      result =
+        ruling?.status === 'valid'
+          ? {
+              ...result,
+              route: ruling.route,
+              plan: ruling.plan,
+              groundedTarget: ruling.route.points.at(-1),
+              supportBoxes: ruling.supportBoxes,
+            }
+          : { status: 'unavailable', reason: 'no-verified-route', connections: result.connections };
+    }
+    if (failure && result.route?.status !== 'complete') {
+      result = { ...result, failure, reason: `${failure.status}/${failure.reason}` };
     }
     if (
       directCandidate &&
@@ -213,7 +252,11 @@ export const solvePhysicalRoute = async (
     const annotationStart = performance.now();
     const supportBoxes = [
       ...(result.supportBoxes ?? []),
-      ...(result !== directCandidate && result !== incumbent && result.route && annotateMovingRoute
+      ...(!result.plan &&
+      result !== directCandidate &&
+      result !== incumbent &&
+      result.route &&
+      annotateMovingRoute
         ? annotateMovingRoute(result.route, result.connections ?? [])
         : []),
     ];
@@ -227,6 +270,32 @@ export const solvePhysicalRoute = async (
     if (directCandidate && candidate.route?.status === 'complete') incumbent = candidate;
     await context.emit(candidate, optimizing, diagnostics);
   };
+  if (context.origin && 'reason' in context.origin) {
+    const { reason } = context.origin;
+    const missing = reason === 'unloaded' || reason === 'source-missing';
+    failure = { status: missing ? 'missing' : 'rejected', reason, index: 0 };
+    await emit({ status: 'unavailable' });
+    return;
+  }
+  if (context.origin && request.interaction) {
+    const { feet } = context.origin;
+    if (findGoalHit([feet, feet], request.target, request.interaction)) {
+      const { id: start, cost } = request.arrival;
+      await emit({
+        status: 'candidate',
+        route: {
+          status: 'complete',
+          start,
+          cost,
+          arrivalCost: cost,
+          length: 0,
+          points: [feet],
+          segments: [],
+        },
+      });
+      return;
+    }
+  }
   const { range, projectArrival } = arrivalProjection(input, request.arrival);
   const movingTarget = Boolean(
     deviceInput?.movingSupports?.length &&
@@ -285,7 +354,14 @@ export const solvePhysicalRoute = async (
     diagnostics.collisionScope = earlyCollision.scope;
     prepareReuse.collision = earlyCollision.reused;
     const walls = input.roundedWalls ? [...input.roundedWalls, ...request.walls] : options.walls;
-    const admitted = admitSourceContact(input, request.arrival, range, earlyCollision.value, walls);
+    const admitted = context.origin
+      ? sourceChart(
+          input,
+          { ...request.arrival, position: context.origin.feet },
+          range,
+          earlyCollision.value,
+        )
+      : admitSourceContact(input, request.arrival, range, earlyCollision.value, walls);
     diagnostics.sourceContact =
       admitted.status === 'accepted'
         ? {
@@ -350,6 +426,7 @@ export const solvePhysicalRoute = async (
     : groundPlanner.plan([arrival], goal, {
         interaction: request.interaction,
       });
+  walking = assess(walking);
   if (walking.status !== 'complete' && !movingArrival) {
     const rounded = input.roundedWalls ?? options.walls;
     if (rounded.some((wall, index) => wall !== options.walls[index])) {
@@ -365,7 +442,7 @@ export const solvePhysicalRoute = async (
       });
       groundPlanner = prepared.value;
       prepareReuse.roundGround = prepared.reused;
-      walking = groundPlanner.plan([arrival], goal, { interaction: request.interaction });
+      walking = assess(groundPlanner.plan([arrival], goal, { interaction: request.interaction }));
       diagnostics.roundOccupancy = { refined: true, groundStatus: walking.status };
     }
   }
@@ -510,15 +587,19 @@ export const solvePhysicalRoute = async (
         preparedCollision.value,
         options.walls,
         groundPlanner.project,
+        context.rideEndpoints,
       ));
       timing.directPreparation = performance.now() - directStart;
       const searchStart = performance.now(),
         candidate = direct.plan(request, directSources);
       timing.directSearch = performance.now() - searchStart;
       diagnostics.directMoving = direct.diagnostics;
+      candidate.route = assess(candidate.route);
       if (candidate.route.status === 'complete') {
         const annotationStart = performance.now();
-        const supportBoxes = direct.annotate(candidate.route, candidate.connections);
+        const supportBoxes = context.evaluate
+          ? undefined
+          : direct.annotate(candidate.route, candidate.connections);
         timing.directAnnotations = performance.now() - annotationStart;
         directCandidate = {
           status: 'candidate',
@@ -655,26 +736,33 @@ export const solvePhysicalRoute = async (
               ?.some((source) => movingSources.has(source.support)),
           ),
         );
-        const hit =
-          mapped &&
-          world.groundAt(mapped.position, {
+        if (!mapped) {
+          await emit({ status: 'unavailable', reason: 'arrival-unmapped' });
+          return;
+        }
+        if (!context.origin) {
+          const hit = world.groundAt(mapped.position, {
             maxUp: ground.build.cellHeight * 3,
             maxDown: ground.build.cellHeight * 3,
             maxSlope,
             radius: profile.radius,
           });
-        const feet: Vec3 | null = hit && [hit.position[0], hit.position[1] + 0.01, hit.position[2]];
-        if (
-          !mapped ||
-          !feet ||
-          !hit ||
-          hit.position[1] < range[0] ||
-          hit.position[1] > range[1] ||
-          createWallChecker(options.walls, profile)(feet, feet) ||
-          world.sweepCapsule(feet, feet, profile)
-        ) {
-          await emit({ status: 'unavailable', reason: 'arrival-unmapped' });
-          return;
+          const feet: Vec3 | null = hit && [
+            hit.position[0],
+            hit.position[1] + 0.01,
+            hit.position[2],
+          ];
+          if (
+            !feet ||
+            !hit ||
+            hit.position[1] < range[0] ||
+            hit.position[1] > range[1] ||
+            createWallChecker(options.walls, profile)(feet, feet) ||
+            world.sweepCapsule(feet, feet, profile)
+          ) {
+            await emit({ status: 'unavailable', reason: 'arrival-unmapped' });
+            return;
+          }
         }
         arrival.position = mapped.position;
         diagnostics.arrival = { requested: request.arrival.position, grounded: arrival.position };
@@ -699,7 +787,8 @@ export const solvePhysicalRoute = async (
             connections: options.connections,
           })
         : walking;
-    // Preserve the raw search baseline before detour pruning changes its cost
+    connected = assess(connected);
+    // Preserve the search baseline before detour pruning changes its cost
     // and therefore the optional jump-discovery comparison and sampling budget.
     if (options.connections.length || movingArrival)
       initialGround = {
@@ -713,7 +802,8 @@ export const solvePhysicalRoute = async (
       };
     if (connected.status === 'complete' && groundPlanner) {
       const comparison = pruneGroundDetours(connected, groundPlanner, input.locomotion);
-      connected = comparison.route;
+      const pruned = assess(comparison.route);
+      if (pruned.status === 'complete' && pruned.cost <= connected.cost) connected = pruned;
       diagnostics.deviceDetours = {
         replacements: comparison.replacements,
         queries: comparison.queries,
@@ -786,6 +876,7 @@ export const solvePhysicalRoute = async (
         onProgress: progress,
         checkpoint: context.checkpoint,
         firstFeasible: context.effort === 'devices',
+        assess,
         onCandidate: async (candidate) => {
           if (candidate.route.status === 'complete')
             await emit(
@@ -991,6 +1082,7 @@ export const solvePhysicalRoute = async (
   timing.search = searchMs;
   Object.assign(diagnostics, result.diagnostics);
   let { route, connections } = result;
+  route = assess(route);
   if (
     knownRoute.status === 'complete' &&
     (route.status !== 'complete' || knownRoute.cost < route.cost)
@@ -1001,7 +1093,8 @@ export const solvePhysicalRoute = async (
   if (route.status === 'complete' && groundPlanner) {
     const comparisonStart = performance.now();
     const comparison = pruneGroundDetours(route, groundPlanner, input.locomotion);
-    route = comparison.route;
+    const pruned = assess(comparison.route);
+    if (pruned.status === 'complete' && pruned.cost <= route.cost) route = pruned;
     diagnostics.groundDetours = {
       replacements: comparison.replacements,
       queries: comparison.queries,

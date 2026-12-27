@@ -4,8 +4,18 @@ import { distance } from '#@/src/model/placement.ts';
 import type { Segment } from '#@/src/movement.ts';
 import type { Route, GroundArrival } from '#@/src/route.ts';
 import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
+import type { PhysicalInput } from '#@/src/solver/physical.ts';
 
 export type Rules = 'default' | 'v1-reference' | 'approach-speed';
+export type Contact =
+  | { feet: Vec3 }
+  | { reason: 'unloaded' | 'source-missing' | 'support' | 'collision' | 'start' };
+export interface Motion {
+  contacts(requests: readonly (GroundArrival | Vec3)[], placements?: Plan['placements']): Contact[];
+  rideEndpoints(connections: readonly string[]): ([Vec3, Vec3] | null)[];
+  execute(requests: readonly Request[]): Execution[];
+}
+export type PrepareMotion = (input: PhysicalInput) => Motion;
 type Steering =
   | { horizontalSplit: number; horizontalWaypoint?: never }
   | { horizontalWaypoint: [number, number]; horizontalSplit?: never };
@@ -178,10 +188,16 @@ export function planFromRoute(route: Route): Plan | undefined {
 export function toRoute({
   arrival,
   cost,
-  segments,
+  segments: executed,
   placements,
   boosts,
 }: Extract<Execution, { status: 'valid' }>): Complete {
+  // A composed v1 schedule checks the expiration offset on the segment, even
+  // when the proof of braking in flight lives on the control itself.
+  const segments = executed.map((segment) => {
+    const expiry = segment.flight?.control.expireAfter;
+    return expiry === undefined ? segment : { ...segment, boostExpiry: expiry };
+  });
   const points = segments.length
     ? [segments[0].points[0], ...segments.flatMap((s) => s.points.slice(1))]
     : [arrival.position];

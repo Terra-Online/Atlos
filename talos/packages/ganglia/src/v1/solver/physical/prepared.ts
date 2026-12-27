@@ -1,3 +1,4 @@
+import type { Contact, Motion } from '#@/src/model/plan.ts';
 import { checkpoint } from '#@/src/solver/checkpoint.ts';
 import type {
   PreparedRouteSolver,
@@ -8,6 +9,7 @@ import type {
 import type { GangliaV1Config as SolverConfig } from '#@/src/solver/ganglia-v1.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { validateWaypoints } from '#@/src/v1/route/jump-planner.ts';
+import { replay } from '#@/src/v1/solver/motion.ts';
 import { createPhysicalCache } from '#@/src/v1/solver/physical/preparation.ts';
 import {
   solvePhysicalRoute,
@@ -19,7 +21,11 @@ import { releaseSupportCaches } from '#@/src/v1/solver/physical/support-cache.ts
 export async function preparePhysicalSolver(
   input: PhysicalInput,
   config: SolverConfig,
-  context: Omit<PhysicalContext, 'emit'> & {
+  {
+    motion,
+    ...context
+  }: Omit<PhysicalContext, 'emit' | 'origin' | 'evaluate' | 'rideEndpoints'> & {
+    motion?: Motion;
     observe?: (
       result: RouteResult,
       optimizing: boolean,
@@ -30,7 +36,21 @@ export async function preparePhysicalSolver(
   let scene: PhysicalInput | null = input;
   const ownedCache = context.cache ? undefined : createPhysicalCache();
   let cache: PhysicalCache | null = context.cache ?? ownedCache!;
-  const solve = async (query: RouteQuery, options: SolveOptions = {}): Promise<RouteResult> => {
+  const active = new Set<Promise<unknown>>();
+  let closing: Promise<void> | undefined;
+  const submit = <T>(work: () => Promise<T>): Promise<T> => {
+    if (closing) return Promise.reject(new Error('Route solver is closed'));
+    const task = Promise.resolve().then(work);
+    active.add(task);
+    const done = () => active.delete(task);
+    void task.then(done, done);
+    return task;
+  };
+  const solve = async (
+    query: RouteQuery,
+    options: SolveOptions = {},
+    batchOrigins?: Contact[],
+  ): Promise<RouteResult> => {
     if (!scene || !cache) throw new Error('Route solver is closed');
     options.signal?.throwIfAborted();
     validateWaypoints(query.waypoints);
@@ -43,6 +63,8 @@ export async function preparePhysicalSolver(
       diagnostics: { truncated: false },
     };
     let truncated = false;
+    const model = motion;
+    const origins = batchOrigins ?? model?.contacts(query.starts);
     for (const [index, arrival] of query.starts.entries()) {
       await solvePhysicalRoute(
         fixed,
@@ -55,6 +77,9 @@ export async function preparePhysicalSolver(
         },
         {
           ...context,
+          origin: origins?.[index],
+          rideEndpoints: model?.rideEndpoints,
+          evaluate: model && ((route) => replay(model, query, route)),
           cache: preparation,
           checkpoint: () => checkpoint(options.signal),
           progress(progress) {
@@ -82,15 +107,23 @@ export async function preparePhysicalSolver(
             if (
               best.route.status !== 'complete' &&
               result.reason &&
-              (result.reason === 'no-verified-route' || best.route.status === 'unmapped')
+              (result.failure ||
+                result.reason === 'no-verified-route' ||
+                best.route.status === 'unmapped')
             )
               best = {
                 route: {
-                  status: result.reason === 'no-verified-route' ? 'no-verified-route' : 'unmapped',
+                  status:
+                    result.failure || result.reason === 'no-verified-route'
+                      ? 'no-verified-route'
+                      : 'unmapped',
                 },
                 reason: result.reason,
                 connections: result.connections ?? [],
-                diagnostics: { truncated },
+                diagnostics: {
+                  truncated,
+                  ...(result.failure && { motionFailure: result.failure }),
+                },
               };
             if (
               route?.status === 'complete' &&
@@ -98,6 +131,7 @@ export async function preparePhysicalSolver(
             )
               best = {
                 route,
+                ...(result.plan && { plan: result.plan }),
                 connections: result.connections ?? [],
                 diagnostics: { truncated },
                 groundedTarget: result.groundedTarget,
@@ -112,7 +146,7 @@ export async function preparePhysicalSolver(
             options.signal?.throwIfAborted();
             await checkpoint(options.signal);
             await context.observe?.(
-              { ...best, diagnostics: { truncated } },
+              { ...best, diagnostics: { ...best.diagnostics, truncated } },
               optimizing || index < query.starts.length - 1,
               diagnostics,
             );
@@ -121,27 +155,40 @@ export async function preparePhysicalSolver(
         config,
       );
     }
-    return { ...best, diagnostics: { truncated } };
+    return { ...best, diagnostics: { ...best.diagnostics, truncated } };
   };
   return {
     get config() {
       return config;
     },
-    solve,
-    async solveBatch(queries, options) {
-      if (!scene) throw new Error('Route solver is closed');
-      const results: RouteResult[] = [];
-      // Scheduling belongs to this adapter; callers submit the whole workload.
-      for (const query of queries) results.push(await solve(query, options));
-      return results;
+    solve(query, options) {
+      return submit(() => solve(query, options));
     },
-    async close() {
-      if (ownedCache && scene) {
-        ownedCache.clear();
-        releaseSupportCaches(scene.ground.surfaces);
-      }
-      scene = null;
-      cache = null;
+    solveBatch(queries, options) {
+      return submit(async () => {
+        options?.signal?.throwIfAborted();
+        const origins = motion?.contacts(queries.flatMap((q) => q.starts));
+        let offset = 0;
+        const results: RouteResult[] = [];
+        for (const query of queries) {
+          const end = offset + query.starts.length;
+          results.push(await solve(query, options, origins?.slice(offset, end)));
+          offset = end;
+        }
+        return results;
+      });
+    },
+    close() {
+      closing ??= Promise.allSettled(active).then(() => {
+        if (ownedCache && scene) {
+          ownedCache.clear();
+          releaseSupportCaches(scene.ground.surfaces);
+        }
+        scene = null;
+        cache = null;
+        motion = undefined;
+      });
+      return closing;
     },
   };
 }

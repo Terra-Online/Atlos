@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { prepareMotion } from '#@/src/model/native.ts';
 import { sweepSupports } from '#@/src/model/supports.ts';
 import { prepareRouteSolver, gangliaV1Defaults, type PhysicalInput } from '#@/src/solver/index.ts';
 import { groundPreparation, type GroundPlanner } from '#@/src/v1/route/ground.ts';
@@ -729,6 +730,25 @@ test('direct provider rides preserve resources, annotations and exact arrival ga
   assert.equal(result.route.schedule?.length, 1);
   assert.equal(result.route.locomotion?.dashes, 0);
   assert.ok(direct.annotate(result.route, result.connections).length >= 2);
+  const service = await preparePhysicalSolver(
+    physical,
+    { ...gangliaV1Defaults, maxCandidates: 0 },
+    { effort: 'devices', motion: prepareMotion(physical) },
+  );
+  try {
+    const replayed = await service.solve({
+      starts: [request.arrival],
+      goal: request.target,
+      interaction: request.interaction,
+    });
+    assert.equal(replayed.route.status, 'complete', replayed.reason);
+    assert.equal(replayed.plan?.actions[0].mode, 'ride');
+    assert.deepEqual(replayed.route.points, [request.arrival.position, request.target]);
+    assert.equal(replayed.route.cost, 2);
+    assert.ok(replayed.supportBoxes?.some((box) => box.device === 'lift' && box.role === 'board'));
+  } finally {
+    await service.close();
+  }
   const airborne = { ...request, interaction: { radius: 0.5, airborne: true } };
   assert.equal(direct.plan(airborne).route.status, 'unmapped');
 

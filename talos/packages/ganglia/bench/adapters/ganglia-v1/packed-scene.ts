@@ -11,6 +11,8 @@ import { openSceneLoader, type Window } from '#@/bench/scene-data/loader.ts';
 import { createTimings, observePhysicalReport } from '#@/bench/timings.ts';
 import type { Vec3, Wall } from '#@/src/geometry.ts';
 import { physicalCoverage, physicalTileSpan } from '#@/src/model/coverage.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
+import { gangliaV2LibraryPath } from '#@/src/native.ts';
 import {
   collisionName,
   groundName,
@@ -96,7 +98,8 @@ export async function loadPackedScene(options: {
   const { preparePhysicalRoute, gameAdapterSha256, kernelSha256, resolvedKernel } =
     await openGameAdapter(options.extractor);
   const transform = options.hooks?.transformInput ?? ((input: PhysicalInput) => input);
-  const preparation = createPhysicalPreparation();
+  const motion = options.hooks?.motion ?? prepareMotion;
+  const preparation = createPhysicalPreparation(motion);
   const held = new Map<
     string,
     {
@@ -325,10 +328,12 @@ export async function loadPackedScene(options: {
   return {
     input: {
       kind: 'scene' as const,
+      motion,
       scene: { ...navigation, walls: [] as Wall[], navigation },
       locomotion: movement.sustainedSprint,
       resources,
     },
+    nativeLibrary: gangliaV2LibraryPath(),
     files,
     /** Query-independent physical preparation. The callback must finish copying
      * geometry before its borrowed loader snapshot is released. */

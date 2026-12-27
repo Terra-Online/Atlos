@@ -189,6 +189,20 @@ impl<'a> Ride<'a> {
     }
 }
 
+impl World {
+    /// Propose the supported endpoints of a full authored transfer. A partial
+    /// boarding needs the caller's phase witness. Replay checks joint poses,
+    /// body identity, speed and all other actions in the chosen plan.
+    pub fn ride_endpoints(&self, connection: &str) -> Option<[Point; 2]> {
+        let ride = Ride::resolve(self, connection).ok()?;
+        if ride.partial || ride.support.assumption != "phase-free-swept-support" {
+            return None;
+        }
+        let (a, b, _) = path(self, ride.support, ride.transfer, ride.lane)?;
+        Some(if ride.reverse { [b, a] } else { [a, b] })
+    }
+}
+
 /// The authored transfer is available in either direction, without a wait for
 /// phase. Only its own pose pair and source speed can price transportation.
 pub(crate) fn replay(

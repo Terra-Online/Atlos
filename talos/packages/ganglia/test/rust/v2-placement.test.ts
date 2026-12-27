@@ -71,9 +71,22 @@ test('replay checks one joint layout before arrival and keeps boxes local to tha
     onBox([]),
     onBox(['b']),
   ]);
-  for (const result of [a, b]) {
+  for (const [device, result] of [
+    ['a', a],
+    ['b', b],
+  ] as const) {
     assert.equal(result.status, 'valid');
     assert.equal(result.cost, 2);
+    assert.deepEqual(result.supportBoxes, [
+      {
+        device,
+        family: 'following-box',
+        role: 'use',
+        min: [-1.25, 0, -1.25],
+        max: [1.25, 1.5, 1.25],
+      },
+    ]);
+    assert.deepEqual(model.contacts([[0, 1.56, 0]], result.placements), [{ feet: [0, 1.505, 0] }]);
   }
   assert.deepEqual(conflict, { status: 'rejected', reason: 'placement', index: 0 });
   assert.deepEqual(unplaced, { status: 'rejected', reason: 'support', index: 0 });

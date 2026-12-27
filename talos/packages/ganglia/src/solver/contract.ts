@@ -1,6 +1,6 @@
 import type { CollisionOptions } from '#@/src/collision.ts';
 import type { Vec3, Surface, CollisionGeometry, Portal, Wall } from '#@/src/geometry.ts';
-import type { Plan } from '#@/src/model/plan.ts';
+import type { PrepareMotion, Execution, Plan } from '#@/src/model/plan.ts';
 import type {
   InteractionGoal,
   JumpModel,
@@ -65,6 +65,7 @@ export interface RouteResult {
   connections: GroundConnection[];
   diagnostics: {
     truncated: boolean;
+    motionFailure?: Exclude<Execution, { status: 'valid' }>;
     candidateAttempts?: number;
     candidateGuide?: 'source-boundaries';
   };
@@ -116,9 +117,11 @@ export interface PreparedRouteSolver<Config extends SolverSettings = SolverSetti
 
 export type SolverInput<Source, Job extends WindowJob> =
   | { kind: 'surfaces'; input: SceneInput }
-  | { kind: 'physical'; input: PhysicalInput }
+  | { kind: 'physical'; input: PhysicalInput; motion?: PrepareMotion }
   | {
       kind: 'scene';
+      /** Node hosts supply the motion model explicitly. Browser builds do not load it. */
+      motion?: PrepareMotion;
       scene: { scene: string; source: Source; walls: Wall[]; navigation: SceneNavigation };
       resources: SceneResources<Source, Job>;
       locomotion: LocomotionOptions;

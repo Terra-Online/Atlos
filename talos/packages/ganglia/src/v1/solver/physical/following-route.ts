@@ -157,12 +157,14 @@ export const planFollowingRoute = async (
     onProgress,
     checkpoint,
     firstFeasible,
+    assess,
     onCandidate,
   }: {
     surfaces: Surface[];
     build: BuildOptions;
     jump: JumpRouteOptions;
     firstFeasible?: boolean;
+    assess?: (proposal: Extract<Route, { status: 'complete' }>) => Route;
     onCandidate?: (value: Result) => Promise<void>;
     onProgress?: (value: Record<string, unknown>) => void;
     checkpoint?: () => Promise<void>;
@@ -842,20 +844,26 @@ export const planFollowingRoute = async (
         outcome('', 'placement-resource-infeasible');
         continue;
       }
+      // Keep the entire layout, including boxes that only clear the path.
+      // A failed execution must leave the next stepping trial available.
+      const proposal = {
+        ...route,
+        placements: selected.map((p) => ({ device: p.support.id, position: p.position })),
+      };
+      const candidate = assess ? assess(proposal) : proposal;
+      if (candidate.status !== 'complete') {
+        outcome('', 'placement-execution-failed');
+        continue;
+      }
       for (const p of selected)
         outcome(
           p.support.id,
           distance(p.position, p.support.spawn) < 1e-5 ? 'accepted-initial-pose' : 'accepted',
           p.position,
         );
-      if (best.route.status !== 'complete' || route.cost < best.route.cost) {
+      if (best.route.status !== 'complete' || candidate.cost < best.route.cost) {
         best = {
-          // Every selected pose is part of the joint collision snapshot, even when
-          // a moved box clears a path without being used as a stepping surface.
-          route: {
-            ...route,
-            placements: selected.map((p) => ({ device: p.support.id, position: p.position })),
-          },
+          route: candidate,
           connections: result.connections,
           supportBoxes: used.map((p) => ({
             device: p.support.id,

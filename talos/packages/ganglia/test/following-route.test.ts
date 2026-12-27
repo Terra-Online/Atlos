@@ -166,6 +166,33 @@ test('a placed roof can join a grounded approach to a raised interaction through
   assert.ok(result.supportBoxes.some((box) => box.device === 'box'));
 });
 
+test('a rejected first stepping layout leaves the remaining proposals available', async () => {
+  const surfaces = base();
+  const terrain = geometry(surfaces);
+  let denied: Vec3 | undefined;
+  const result = await planFollowingRoute(
+    [support()],
+    terrain,
+    createCollisionWorld(terrain),
+    starts,
+    [11.4, 2.5, 0],
+    {
+      surfaces,
+      build,
+      jump: { ...jump, interaction: { radius: 0.6 } },
+      firstFeasible: true,
+      assess(route) {
+        const position = route.placements![0].position;
+        denied ??= position;
+        return position.every((v, i) => v === denied![i]) ? { status: 'no-verified-route' } : route;
+      },
+    },
+  );
+  assert.ok(denied);
+  assert.equal(result.route.status, 'complete');
+  assert.notDeepEqual(result.route.placements![0].position, denied);
+});
+
 test('placement may use another ground height without proving a route for moving the box', async () => {
   const result = await solve({
     surfaces: [

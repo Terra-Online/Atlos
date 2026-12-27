@@ -3,6 +3,8 @@ import { test } from 'node:test';
 
 import type { Vec3 } from '#@/src/geometry.ts';
 import { prepareMotion, type Action } from '#@/src/model/native.ts';
+import { toRoute } from '#@/src/model/plan.ts';
+import { composeRoutes } from '#@/src/v1/solver/route-result.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 function request(start: Vec3, actions: Action[], airGoal?: Vec3) {
@@ -80,6 +82,7 @@ test('a jump through boost expiry brakes to the ordinary cap and cannot borrow a
   const flight = arrival.segments.at(-1)!;
   assert.ok(Math.abs(flight.flight!.control.expireAfter! - 0.2) < 1e-9);
   assert.equal(flight.flight?.control.expiredHorizontalSpeed, 5);
+  assert.equal(composeRoutes([toRoute(arrival)], source.locomotion).status, 'complete');
   const dx = flight.points.at(-1)![0] - flight.points.at(-2)![0];
   const dt = flight.times.at(-1)! - flight.times.at(-2)!;
   assert.ok(Math.abs(dx / dt - 5) < 1e-6);

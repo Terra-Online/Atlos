@@ -75,6 +75,17 @@ export function sourceContact(
         : 'support-unproved',
     );
   if (distance(feet, point) > 1e-5) return rejected('source-foot-mismatch');
+  return sourceChart(input, arrival, range, prepared);
+}
+
+/** Build the search chart only after the active model has admitted these feet. */
+export function sourceChart(
+  input: PhysicalInput,
+  arrival: GroundArrival,
+  range: [number, number],
+  prepared: PreparedBase,
+) {
+  const point = arrival.position;
   const profile = input.ground.options.profile;
   const hit = prepared.world.groundAt(point, {
     maxUp: 1e-6,

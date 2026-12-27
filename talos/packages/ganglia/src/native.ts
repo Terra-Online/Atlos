@@ -27,7 +27,11 @@ export interface NativeEngine {
 }
 interface Library {
   NativeEngine: new (...args: NativeInput) => NativeEngine;
-  NativeMotion: new (...args: NativeInput) => { execute(requests: string): string };
+  NativeMotion: new (...args: NativeInput) => {
+    contacts(requests: string, placements?: string): string;
+    rideEndpoints(connections: readonly string[]): string;
+    execute(requests: string): string;
+  };
 }
 
 // A running process keeps its loaded image even when another build replaces
