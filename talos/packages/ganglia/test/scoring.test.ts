@@ -171,6 +171,15 @@ test('reference costs are re-executed and improved plans only affect the next ro
     budget,
     JSON.parse(JSON.stringify(frozen)),
   );
+  // A frozen plan already replayed before dispatch is a reachability
+  // witness even when no additional navigation candidates are supplied.
+  const group = await measured.assess('walk', []);
+  assert.equal(group.status, 'known-reachable');
+  walkingCost(group.reference.cost, false);
+  await assert.rejects(
+    measured.assess('walk', [], () => 'blocked'),
+    /contradicts/,
+  );
   const better = await measured.evaluate(attempt, [candidate(30, walk(true))]);
   walkingCost(better.reference, false);
   assert.equal(better.firstQualityMs, 30);

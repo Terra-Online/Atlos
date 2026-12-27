@@ -132,9 +132,18 @@ export async function prepareScoring(
         },
         proveImpossible,
       );
-      if (decision.status === 'proven-unreachable' && baseline.has(id))
+      const witness = baseline.get(id);
+      if (!witness) return decision;
+      if (decision.status === 'proven-unreachable')
         throw new Error('Proof contradicts frozen evidence');
-      return decision;
+      if (decision.status === 'known-reachable' && decision.reference.cost <= witness.cost)
+        return decision;
+      // Frozen entries passed whole-plan execution above. Keep this group
+      // fixed even when the current run later discovers a cheaper route.
+      return {
+        status: 'known-reachable' as const,
+        reference: { source: 'frozen', reference: digest(witness), cost: witness.cost },
+      };
     },
     async evaluate(attempt: Attempt, publications: readonly Publication[]) {
       const { id } = attempt;
