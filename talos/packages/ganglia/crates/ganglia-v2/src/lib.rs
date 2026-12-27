@@ -91,6 +91,7 @@ impl Engine {
                 };
                 let mut timeline =
                     locomotion::Timeline::new(&self.world_for(layout).physical, self.config.rules);
+                timeline.enter(segments.first()?.start());
                 for segment in &segments {
                     timeline.advance(segment, controls)?;
                 }

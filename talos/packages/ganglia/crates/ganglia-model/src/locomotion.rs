@@ -97,7 +97,7 @@ impl BoostClock {
             .as_ref()
             .map_or(f64::INFINITY, |(_, end)| end - elapsed)
     }
-    fn crossing(&mut self, segment: &Segment, elapsed: f64) {
+    fn crossing(&mut self, segment: &Segment, elapsed: f64) -> Option<()> {
         let mut events = Vec::new();
         for (index, boost) in self.sources.iter().enumerate() {
             if self.consumed[index] {
@@ -121,9 +121,25 @@ impl BoostClock {
             }
         }
         events.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (time, index, point) in events {
+        let until = self
+            .active
+            .as_ref()
+            .map_or(0., |(_, end)| (*end - elapsed).min(segment.cost()));
+        for (i, &(time, index, point)) in events.iter().enumerate() {
+            // Only the interval up to the next event needs this modifier.
+            // Simultaneous pickups are consumed in source order, with the
+            // last one setting the speed over the next nonempty interval.
+            let until = events.get(i + 1).map_or(until, |(at, _, _)| at.min(until));
+            let next = &self.sources[index].usage;
+            if let Some(required) = &segment.boost
+                && time + EPSILON < until
+                && (next.multiplier < required.multiplier || time + next.duration + EPSILON < until)
+            {
+                return None;
+            }
             self.pickup(index, point, elapsed + time);
         }
+        Some(())
     }
 }
 
@@ -272,6 +288,15 @@ impl<'a> Timeline<'a> {
         }
     }
 
+    /// Expire before applying simultaneous triggers in source order. Consumed
+    /// devices stay spent even when walking back over an earlier trigger.
+    pub fn enter(&mut self, position: Point) {
+        self.boosts.expire(self.elapsed);
+        while let Some((i, _, p)) = self.boosts.next(position, position) {
+            self.boosts.pickup(i, p, self.elapsed);
+        }
+    }
+
     pub fn consumed(&self) -> impl Iterator<Item = &str> {
         self.boosts.pickups.iter().map(|p| p.usage.id.as_str())
     }
@@ -319,23 +344,17 @@ impl<'a> Timeline<'a> {
                 }
                 if let Some(required) = &segment.boost {
                     let (active, expires) = boosts.active.as_ref()?;
-                    if active != required || *expires - elapsed + EPSILON < duration {
+                    if active != required {
                         return None;
                     }
-                    // A new source can replace the modifier partway through
-                    // this flight. Defer that piecewise family until supported.
-                    if boosts.sources.iter().enumerate().any(|(index, source)| {
-                        !boosts.consumed[index]
-                            && segment.points.windows(2).any(|pair| {
-                                hit(
-                                    pair[0],
-                                    pair[1],
-                                    source.goal.position,
-                                    &source.goal.interaction,
-                                )
-                                .is_some()
-                            })
-                    }) {
+                    let remaining = *expires - elapsed;
+                    if remaining + EPSILON < duration
+                        && !segment
+                            .flight
+                            .as_ref()
+                            .and_then(|flight| flight.control.expiry)
+                            .is_some_and(|proof| (proof.expire_after - remaining).abs() <= EPSILON)
+                    {
                         return None;
                     }
                 }
@@ -376,7 +395,7 @@ impl<'a> Timeline<'a> {
                     }
                 }
             }
-            boosts.crossing(segment, elapsed);
+            boosts.crossing(segment, elapsed)?;
             elapsed += duration;
             boosts.expire(elapsed);
             state.cooldown = (state.cooldown - duration).max(0.);
@@ -627,7 +646,12 @@ impl<'a> Timeline<'a> {
                     state.minimum = state.minimum.min(state.energy);
                 }
             }
-            while let Some((index, _, point)) = boosts.next(b, b) {
+            // Use the incoming chord for a boundary hit. Rounding the entry
+            // root to its endpoint can put the point alone just outside.
+            while let Some((index, _, point)) = boosts
+                .next(a, b)
+                .filter(|(_, fraction, _)| (1. - fraction) * length <= EPSILON)
+            {
                 boosts.pickup(index, point, elapsed);
             }
         }

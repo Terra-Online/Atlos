@@ -1,9 +1,9 @@
 use crate::{
     Rules,
-    flight::hit,
+    flight::{duration, hit},
     geometry::distance,
     locomotion::{Controls, State, Timeline},
-    types::{Arrival, Point, Query, Segment},
+    types::{Arrival, Control, Expiry, Point, Query, Segment, Steering},
     world::{MotionError, World},
 };
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,7 @@ pub enum Mode {
     Walk,
     Jump,
     Drop,
+    RunOff,
     Rope,
     Launch,
     Ride,
@@ -38,6 +39,8 @@ pub struct Action {
     pub to: Point,
     pub sprint: bool,
     pub dash: bool,
+    pub control: Option<Steering>,
+    pub boost: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -107,6 +110,7 @@ impl World {
             ..start.clone()
         };
         let mut timeline = Timeline::new(&self.physical, rules);
+        timeline.enter(position);
         let mut steps = Vec::with_capacity(plan.actions.len());
         let air = query.interaction.as_ref().filter(|g| g.airborne);
         for (index, action) in plan.actions.iter().enumerate() {
@@ -114,11 +118,24 @@ impl World {
             let collection = air.map(|g| (&query.goal, g));
             let mut airborne = false;
             let segment = match action.mode {
-                Mode::Walk => match self.walk_to(position, action.to) {
-                    Ok(step) => step,
-                    Err(error) => return Outcome::motion(error, index),
-                },
-                Mode::Jump => {
+                Mode::Walk => {
+                    if action.control.is_some() || action.boost.is_some() {
+                        return Outcome::Rejected {
+                            reason: "control",
+                            index,
+                        };
+                    }
+                    match self.walk_to(position, action.to) {
+                        Ok(step) => step,
+                        Err(error) => return Outcome::motion(error, index),
+                    }
+                }
+                Mode::Jump | Mode::Drop | Mode::RunOff => {
+                    let mode = if matches!(action.mode, Mode::Jump) {
+                        "jump"
+                    } else {
+                        "drop"
+                    };
                     let mut model = self.physical.movement.model.clone();
                     if !action.sprint {
                         model.max_horizontal_speed = model
@@ -138,11 +155,80 @@ impl World {
                             Err(error) => return Outcome::motion(error, index),
                         }
                     };
-                    let (mut segment, collected) =
-                        match self.trace_flight(position, aim, collection, model, "jump") {
-                            Ok(result) => result,
-                            Err(error) => return Outcome::motion(error, index),
+                    let mut expiry = None;
+                    let boost = if let Some(id) = &action.boost {
+                        let Some((boost, remaining)) =
+                            timeline.active().filter(|(b, _)| &b.id == id)
+                        else {
+                            return Outcome::Rejected {
+                                reason: "boost",
+                                index,
+                            };
                         };
+                        if mode == "jump"
+                            && duration(&model, position[1], aim[1])
+                                .is_some_and(|t| t > remaining + 1e-9)
+                        {
+                            expiry = Some(Expiry {
+                                expire_after: remaining,
+                                expired_horizontal_speed: model.max_horizontal_speed,
+                            });
+                        }
+                        model.max_horizontal_speed *= boost.multiplier;
+                        model.start_horizontal_speed = model
+                            .start_horizontal_speed
+                            .map(|speed| speed * boost.multiplier);
+                        Some(boost.clone())
+                    } else {
+                        None
+                    };
+                    let control = Control {
+                        mode,
+                        steering: action.control,
+                        expiry: None,
+                    };
+                    let arc = if matches!(action.mode, Mode::RunOff) {
+                        self.run_off(position, aim, collection, model, control)
+                    } else if let Some(expiry) = expiry {
+                        // A goal reached before expiry completes this action.
+                        // Recompute the arc only when it actually needs the
+                        // lower speed cap beyond the clock boundary.
+                        let early = collection
+                            .and_then(|target| {
+                                self.trace_flight(
+                                    position,
+                                    aim,
+                                    Some(target),
+                                    model.clone(),
+                                    control.clone(),
+                                    None,
+                                )
+                                .ok()
+                            })
+                            .filter(|(flight, hit)| {
+                                *hit && flight.cost() <= expiry.expire_after + 1e-9
+                            });
+                        early.map(Ok).unwrap_or_else(|| {
+                            self.trace_flight(
+                                position,
+                                aim,
+                                collection,
+                                model,
+                                Control {
+                                    expiry: Some(expiry),
+                                    ..control
+                                },
+                                None,
+                            )
+                        })
+                    } else {
+                        self.trace_flight(position, aim, collection, model, control, None)
+                    };
+                    let (mut segment, collected) = match arc {
+                        Ok(result) => result,
+                        Err(error) => return Outcome::motion(error, index),
+                    };
+                    segment.boost = boost;
                     airborne = collected;
                     if airborne && !last {
                         return Outcome::Rejected {

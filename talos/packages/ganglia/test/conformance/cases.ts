@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 
 import type { Vec3 } from '#@/src/geometry.ts';
 import { motionBinding, type prepareMotion } from '#@/src/model/native.ts';
-import type { Checkpoint } from '#@/src/model/plan.ts';
+import type { Action, Checkpoint } from '#@/src/model/plan.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
-export type Decision = { mode: 'walk' | 'jump'; to: Vec3; sprint: boolean; dash: boolean };
+export type Decision = Action & { mode: 'walk' | 'jump' | 'drop' | 'run-off' };
 export type Scenario = {
   id: string;
   physical: PhysicalInput;
@@ -25,6 +25,10 @@ const shortRun = Math.sqrt(5 ** 2 + 2 * 0.05) - 5;
 // Successful entries are movement seconds. The pickup goal is entered
 // 1.9 metres into a four metre flight during its apex dwell.
 const required: Record<string, { reason: string } | { elapsed: number }> = {
+  // Frozen ledge approach includes the part supported by the foot sphere.
+  'ledge-hit': { elapsed: 0.7680418430714994 },
+  'early-boost-hit': { elapsed: 0.2 + 0.49143528280123266 },
+  'turn-off-ledge': { elapsed: 1.2898101822237655 },
   'first-air-hit': { elapsed: 1 / 5 + (flightTime * 1.9) / 4 },
   'miss-air-hit': { reason: 'goal' },
   'short-approach': { elapsed: shortRun + flightTime },
@@ -124,7 +128,64 @@ function contact(id: string, height: number) {
   sample.actions[0].to = point(1, height);
   return sample;
 }
+const floors = (left: number, y: number, right: number): Vec3[] => [
+  [left, y, -3],
+  [right, y, -3],
+  [right, y, 3],
+  [left, y, 3],
+];
+const shelves = [floors(0, 5, 4), floors(4.5, 0, 10)];
+const ledge = {
+  ...physical,
+  ground: {
+    ...physical.ground,
+    surfaces: shelves.map((vertices, id) => ({ id: String(id), vertices })),
+  },
+  collision: { positions: shelves.flat(2), indices: [0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6] },
+};
 export const scenarios = [
+  plan(
+    'ledge-hit',
+    point(3.5, 5.005),
+    [{ mode: 'run-off', to: point(6), sprint: false, dash: false }],
+    ledge,
+    point(5.25, 3.25),
+  ),
+  plan(
+    'early-boost-hit',
+    point(-2),
+    [
+      walk(-1),
+      {
+        mode: 'jump',
+        sprint: false,
+        dash: false,
+        to: point(0),
+        boost: 'pad',
+        control: { horizontalWaypoint: [-0.5, 0.45] },
+      },
+    ],
+    {
+      ...pad,
+      devices: { ropes: [], devices: [{ ...pad.devices.devices[0], duration: 0.7 }] },
+    },
+    [-0.5, 2.005, 0.45],
+  ),
+
+  plan(
+    'turn-off-ledge',
+    point(3.5, 5.005),
+    [
+      {
+        mode: 'run-off',
+        to: [6, 0.005, 0.9],
+        sprint: false,
+        dash: false,
+        control: { exit: [4.5, 0], speedFraction: 0.5, terminal: 'balanced' },
+      },
+    ],
+    ledge,
+  ),
   plan('first-air-hit', point(-2), [walk(-1), jump(3)], physical, point(1, 2.005)),
   plan('miss-air-hit', point(-2), [walk(-1), jump(3)], physical, point(1, 2.106)),
   plan('short-approach', point(-4.05), [walk(-4, true), jump(4.5, true)], athlete),
@@ -206,7 +267,7 @@ export function check(
 // Fixed-world coordinates are in metres, clocks in seconds, velocity in m/s.
 // The contact and event checks below stay exact. Even a micron cannot excuse
 // missing a surface. Relative error accounts for accumulation along long spans.
-function equivalent(id: string, expected: Observation, actual: Observation) {
+export function equivalent(id: string, expected: Observation, actual: Observation) {
   if (expected.status !== 'valid' || actual.status !== 'valid')
     return assert.deepEqual(actual, expected, id);
   function near(field: string, a: number, b: number, abs: number) {

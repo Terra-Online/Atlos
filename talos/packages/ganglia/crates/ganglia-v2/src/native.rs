@@ -101,10 +101,17 @@ impl NativeMotion {
     }
     #[napi]
     pub fn execute(&self, requests: String) -> Result<String> {
-        let requests: Vec<Request> = parse(&requests)?;
+        // A malformed submission must not erase verdicts for its batch peers.
+        let requests: Vec<serde_json::Value> = parse(&requests)?;
         let results: Vec<_> = requests
-            .iter()
-            .map(|request| self.world.execute(request, self.rules))
+            .into_iter()
+            .map(|value| match serde_json::from_value::<Request>(value) {
+                Ok(request) => self.world.execute(&request, self.rules),
+                Err(_) => ganglia_model::execute::Outcome::Rejected {
+                    reason: "malformed-plan",
+                    index: 0,
+                },
+            })
             .collect();
         serde_json::to_string(&results).map_err(|e| napi::Error::from_reason(e.to_string()))
     }

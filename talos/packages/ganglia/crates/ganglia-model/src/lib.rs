@@ -7,6 +7,8 @@ pub mod flight;
 pub mod geometry;
 pub mod locomotion;
 pub mod placement;
+mod runoff;
+mod steering;
 pub mod types;
 mod walls;
 pub mod world;

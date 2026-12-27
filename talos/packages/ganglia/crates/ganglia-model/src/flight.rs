@@ -1,5 +1,6 @@
 use crate::{
     geometry::*,
+    steering::Horizontal,
     types::*,
     world::{MotionError, World},
 };
@@ -94,7 +95,7 @@ impl FlightRequirement {
 pub struct SprintImpulse {
     initial: f64,
     cap: f64,
-    braking: f64,
+    pub(crate) braking: f64,
 }
 
 impl SprintImpulse {
@@ -121,7 +122,7 @@ impl SprintImpulse {
 
     // Invert the extra distance above the sustained cap. The two cases
     // distinguish braking throughout the flight from reaching the cap early.
-    fn fit(self, span: f64, time: f64) -> Option<Self> {
+    pub(crate) fn fit(self, span: f64, time: f64) -> Option<Self> {
         if span > self.distance(time) + 1e-9 {
             return None;
         }
@@ -541,9 +542,20 @@ impl World {
         model: Model,
         mode: &'static str,
     ) -> Option<Segment> {
-        self.trace_flight(start, end, collection, model, mode)
-            .ok()
-            .and_then(|(segment, collected)| (collection.is_none() || collected).then_some(segment))
+        self.trace_flight(
+            start,
+            end,
+            collection,
+            model,
+            Control {
+                mode,
+                steering: None,
+                expiry: None,
+            },
+            None,
+        )
+        .ok()
+        .and_then(|(segment, collected)| (collection.is_none() || collected).then_some(segment))
     }
 
     // A legal arc can miss the target. Execution must distinguish that
@@ -554,9 +566,11 @@ impl World {
         end: Point,
         collection: Option<(&Point, &Interaction)>,
         model: Model,
-        mode: &'static str,
+        control: Control,
+        approach: Option<Point>,
     ) -> Result<(Segment, bool), MotionError> {
         self.sweep(start, start, 0.)?;
+        let mode = control.mode;
         let jumping = mode == "jump";
         let peak = start[1] + if jumping { model.max_jump_height } else { 0. };
         if end[1] > peak || (jumping && model.max_jump_height <= 0.) {
@@ -602,19 +616,8 @@ impl World {
         if duration <= 0. || duration > 60. {
             return Err(MotionError::Flight);
         }
-        let span = horizontal(start, end);
-        let impulse = if span > duration * model.max_horizontal_speed + 1e-9 {
-            if !jumping {
-                return Err(MotionError::Flight);
-            }
-            Some(
-                SprintImpulse::limit(&model)
-                    .and_then(|impulse| impulse.fit(span, duration))
-                    .ok_or(MotionError::Flight)?,
-            )
-        } else {
-            None
-        };
+        let horizontal = Horizontal::new(start, end, duration, &model, &control, approach)
+            .ok_or(MotionError::Flight)?;
         let mut points = vec![start];
         let mut times = vec![0.];
         let mut elapsed = 0.;
@@ -624,8 +627,7 @@ impl World {
             start: Point,
             end: Point,
             duration: f64,
-            span: f64,
-            impulse: Option<SprintImpulse>,
+            horizontal: Horizontal,
             collection: Option<(&'a Point, &'a Interaction)>,
         }
         impl Sweep<'_> {
@@ -640,10 +642,9 @@ impl World {
                 times: &mut Vec<f64>,
             ) -> Result<bool, MotionError> {
                 let mut time = elapsed + to;
-                let fraction = self.impulse.map_or(time / self.duration, |impulse| {
-                    impulse.distance(time) / self.span
-                });
-                let mut point = lerp(self.start, self.end, fraction);
+                let mut point = self
+                    .horizontal
+                    .at(self.start, self.end, self.duration, time);
                 point[1] = phase.y + phase.velocity * to + phase.acceleration * to * to / 2.;
                 if last {
                     point = self.end;
@@ -684,11 +685,7 @@ impl World {
                         hit_goal = true;
                     }
                 }
-                let acceleration = if let Some(impulse) = self.impulse {
-                    phase.acceleration.hypot(impulse.braking)
-                } else {
-                    phase.acceleration.abs()
-                };
+                let acceleration = phase.acceleration.hypot(self.horizontal.acceleration());
                 let inflation = acceleration * (to - from).powi(2) / 8.;
                 if let Err(error) = self.world.sweep(previous, point, inflation) {
                     if to - from <= 0.025 / 16. {
@@ -710,8 +707,7 @@ impl World {
             start,
             end,
             duration,
-            span,
-            impulse,
+            horizontal,
             collection,
         };
         for (i, phase) in phases.iter().enumerate() {
@@ -748,7 +744,7 @@ impl World {
                     start,
                     end,
                     model,
-                    control: Control { mode },
+                    control,
                 }),
                 gait: None,
                 traversal: None,

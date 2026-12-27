@@ -4,7 +4,7 @@ use crate::{devices::RopeDrop, geometry::*, types::*, walls::Walls};
 pub use contacts::Contact;
 use std::{collections::HashSet, sync::Arc, thread};
 
-const STANDING_OFFSET: f64 = 0.005;
+pub(crate) const STANDING_OFFSET: f64 = 0.005;
 const CONTACT_ENVELOPE: f64 = 0.02;
 const STEP_EPSILON: f64 = 1e-6;
 const WALK_CLEARANCE: f64 = 0.01;
@@ -661,7 +661,7 @@ impl World {
     fn support(&self, p: Point) -> Option<SphereContact> {
         self.support_in(p, p[1] - self.support_search, p[1] + self.support_search)
     }
-    fn support_in(&self, p: Point, minimum: f64, maximum: f64) -> Option<SphereContact> {
+    pub(crate) fn support_in(&self, p: Point, minimum: f64, maximum: f64) -> Option<SphereContact> {
         if let Some(height) = self.circular_height(p) {
             return Some(SphereContact {
                 height,

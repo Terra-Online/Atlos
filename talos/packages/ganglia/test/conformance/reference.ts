@@ -1,4 +1,4 @@
-import { jumpConnection } from '#@/src/model/flight.ts';
+import { jumpConnection, runOffConnection } from '#@/src/model/flight.ts';
 import { findGoalHit } from '#@/src/model/goals.ts';
 import { createLocomotionRules } from '#@/src/model/locomotion.ts';
 import type { Checkpoint } from '#@/src/model/plan.ts';
@@ -46,20 +46,32 @@ export function reference({ physical, query, actions }: Scenario): Observation {
       const maxHorizontalSpeed = sprint
         ? model.maxHorizontalSpeed
         : Math.min(runAirSpeed, model.maxHorizontalSpeed);
-      const arc = jumpConnection(position, to, {
+      if (action.boost && (!boost || boost.id !== action.boost || expires <= elapsed))
+        return { status: 'rejected', reason: 'boost', index };
+      const multiplier = action.boost ? boost!.multiplier : 1;
+      const options = {
+        ...action.control,
         ...model,
-        maxHorizontalSpeed,
-        startHorizontalSpeed: sprint
-          ? model.startHorizontalSpeed
-          : Math.min(maxHorizontalSpeed, model.startHorizontalSpeed),
-        mode,
+        maxHorizontalSpeed: maxHorizontalSpeed * multiplier,
+        startHorizontalSpeed:
+          (sprint
+            ? model.startHorizontalSpeed
+            : Math.min(maxHorizontalSpeed, model.startHorizontalSpeed)) * multiplier,
         sweep: world.world.sweepCapsule,
         profile: physical.ground.options.profile,
         walls: physical.ground.options.walls,
         ...(query.interaction?.airborne && {
           collection: { target: query.goal, interaction: query.interaction },
         }),
-      });
+      };
+      const arc =
+        mode === 'run-off'
+          ? runOffConnection(position, to, {
+              ...options,
+              world: world.world,
+              maxSlope: physical.movement.maxSlope,
+            })
+          : jumpConnection(position, to, { ...options, mode });
       if (!arc) return { status: 'rejected', reason: 'flight', index };
       segment = { ...arc, ...(sprint && { requiredGait: 'sprint' }) };
     }
@@ -84,7 +96,7 @@ export function reference({ physical, query, actions }: Scenario): Observation {
       expires = elapsed + device.duration;
     }
     const airborne =
-      mode === 'jump' &&
+      mode !== 'walk' &&
       query.interaction?.airborne &&
       findGoalHit(segment.points, query.goal, query.interaction);
     if (airborne && index + 1 !== actions.length)

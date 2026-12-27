@@ -318,5 +318,40 @@ pub struct Flight {
 }
 #[derive(Clone, Serialize)]
 pub struct Control {
+    #[serde(flatten)]
+    pub steering: Option<Steering>,
+    #[serde(flatten)]
+    pub expiry: Option<Expiry>,
     pub mode: &'static str,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields, rename_all_fields = "camelCase")]
+pub enum Steering {
+    Split {
+        horizontal_split: f64,
+    },
+    Waypoint {
+        horizontal_waypoint: [f64; 2],
+    },
+    Exit {
+        exit: [f64; 2],
+        speed_fraction: f64,
+        terminal: Terminal,
+    },
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Terminal {
+    Average,
+    Balanced,
+    Fast,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Expiry {
+    pub expire_after: f64,
+    pub expired_horizontal_speed: f64,
 }

@@ -6,13 +6,24 @@ import type { Route, GroundArrival } from '#@/src/route.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 
 export type Rules = 'default' | 'v1-reference' | 'approach-speed';
-export interface Action {
-  mode: 'walk' | 'jump' | 'drop' | 'rope' | 'launch' | 'ride';
+type Steering =
+  | { horizontalSplit: number; horizontalWaypoint?: never }
+  | { horizontalWaypoint: [number, number]; horizontalSplit?: never };
+type Exit = {
+  exit: [number, number];
+  speedFraction: number;
+  terminal: 'average' | 'balanced' | 'fast';
+};
+export type Action = {
   /** Requested contact or flight aim before any early collection. */
   to: Vec3;
   sprint: boolean;
   dash: boolean;
-}
+} & (
+  | { mode: 'walk' | 'rope' | 'launch' | 'ride' }
+  | { mode: 'jump' | 'drop'; boost?: string; control?: Steering }
+  | { mode: 'run-off'; boost?: string; control?: Exit }
+);
 export interface Plan {
   start: string;
   actions: Action[];
