@@ -30,6 +30,9 @@ interface Library {
     install(key: string, data: Buffer): void;
     forget(key: string): void;
     cancel(): void;
+    /** The report contains only verified improvements, including any found
+     * before cancellation. Costs are absent if the incumbent was never verified. */
+    refine(access: InstanceType<Library['NativeMotion']>, request: string): Promise<string>;
     search(
       keys: string[],
       request: string,

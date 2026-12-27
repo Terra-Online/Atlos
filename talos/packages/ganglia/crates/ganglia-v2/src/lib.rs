@@ -13,6 +13,8 @@ mod optimize;
 mod region_flight;
 #[cfg(feature = "napi")]
 mod regional;
+#[cfg(feature = "napi")]
+mod regional_optimize;
 mod search;
 mod types;
 

@@ -9,6 +9,7 @@ use napi::{
 };
 use napi_derive::napi;
 use std::{
+    cell::RefCell,
     collections::HashMap,
     sync::{
         Arc,
@@ -17,7 +18,7 @@ use std::{
     time::Instant,
 };
 
-use crate::{district::District, regional};
+use crate::{district::District, regional, regional_optimize};
 use ganglia_model::{Rules, execute::Request, world::World};
 
 fn geometry(
@@ -157,7 +158,7 @@ impl Task for Compile {
 pub struct NativeNetwork {
     settings: Arc<regional::Settings>,
     districts: HashMap<String, Arc<District>>,
-    cancelled: Arc<AtomicBool>,
+    cancelled: RefCell<Arc<AtomicBool>>,
 }
 
 #[napi]
@@ -169,7 +170,7 @@ impl NativeNetwork {
         Ok(Self {
             settings: Arc::new(settings),
             districts: HashMap::new(),
-            cancelled: Arc::default(),
+            cancelled: RefCell::default(),
         })
     }
 
@@ -189,7 +190,19 @@ impl NativeNetwork {
 
     #[napi]
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Relaxed);
+        // A new request can arrive before the cancelled task has drained.
+        // Never clear the flag still held by that task.
+        self.cancelled.take().store(true, Ordering::Relaxed);
+    }
+
+    #[napi]
+    pub fn refine(&self, access: &NativeMotion, request: String) -> Result<AsyncTask<Refine>> {
+        Ok(AsyncTask::new(Refine {
+            world: access.world.clone(),
+            rules: access.rules,
+            request: parse(&request)?,
+            cancelled: self.cancelled.borrow().clone(),
+        }))
     }
 
     #[napi]
@@ -207,14 +220,33 @@ impl NativeNetwork {
                     })
                 })
                 .collect::<Result<_>>()?;
-        self.cancelled.store(false, Ordering::Relaxed);
         Ok(AsyncTask::new(RegionalSearch {
             settings: self.settings.clone(),
             graphs,
             request: parse(&request)?,
             access: access.map(|motion| motion.world.layout(&[])),
-            cancelled: self.cancelled.clone(),
+            cancelled: self.cancelled.borrow().clone(),
         }))
+    }
+}
+
+pub struct Refine {
+    world: World,
+    rules: Rules,
+    request: regional_optimize::Request,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Task for Refine {
+    type Output = String;
+    type JsValue = String;
+    fn compute(&mut self) -> Result<String> {
+        let report =
+            regional_optimize::refine(&self.world, self.rules, &self.request, &self.cancelled);
+        serde_json::to_string(&report).map_err(|error| napi::Error::from_reason(error.to_string()))
+    }
+    fn resolve(&mut self, _env: Env, output: String) -> Result<String> {
+        Ok(output)
     }
 }
 
