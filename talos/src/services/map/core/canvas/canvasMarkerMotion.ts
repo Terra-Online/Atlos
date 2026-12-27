@@ -6,6 +6,7 @@ export const curves = {
   easeIn: [0.42, 0, 1, 1], easeOut: [0, 0, 0.58, 1],
 } satisfies Record<string, Curve>;
 export const clusterTiming = { move: 320, reveal: 160 };
+export const visibilityDuration = 150;
 export function ease(t: number, [x1, y1, x2, y2]: Curve): number {
   if (t <= 0 || t >= 1) return Math.max(0, Math.min(1, t));
   const sample = (u: number, a: number, b: number) => 3 * (1 - u) ** 2 * u * a + 3 * (1 - u) * u * u * b + u ** 3;
@@ -70,6 +71,7 @@ export class MarkerMotion {
   private sampledAt = NaN;
   private sampledOpacity = 1;
   private sampledActive = false;
+  private sampledSettled = true;
   private sampledPaint = false;
   private sampledPulseOnly = false;
   fork(): MarkerMotion {
@@ -118,8 +120,8 @@ export class MarkerMotion {
     this.sampledAt = now;
     const state = this.state;
     // Fade from the current pose so checked artwork keeps its settled opacity at the boundary.
-    const visibility = state?.disappearing ? 1 - ease((now - this.fadeStart) / 150, curves.easeIn)
-      : state?.appearing ? ease((now - this.fadeStart) / 150, curves.easeOut) : 1;
+    const visibility = state?.disappearing ? 1 - ease((now - this.fadeStart) / visibilityDuration, curves.easeIn)
+      : state?.appearing ? ease((now - this.fadeStart) / visibilityDuration, curves.easeOut) : 1;
     this.sampledOpacity = this.alpha.value(now) * visibility;
     // Preserve the channels for interrupted transitions, but never schedule
     // frames for a ring, arrow or companion that this artwork cannot display.
@@ -132,8 +134,12 @@ export class MarkerMotion {
     this.sampledPulseOnly = !!state?.pulsing && !changingArtwork;
     this.sampledPaint = !!state?.pulsing || changingArtwork || (framed && (this.ringAlpha.active(now) || this.ringOffset.active(now)));
     this.sampledActive = this.sampledPaint || this.alpha.active(now)
-      || (!!(state?.appearing || state?.disappearing) && now < this.fadeStart + 150);
+      || (!!(state?.appearing || state?.disappearing) && now < this.fadeStart + visibilityDuration);
+    // Hidden channels need no repaint, but replacing the artwork can reveal
+    // one mid-transition. Do not merge its timeline with another marker's.
+    this.sampledSettled = !this.sampledActive && !this.channels.some(channel => channel.active(now));
   }
+  settled(now: number): boolean { this.sample(now); return this.sampledSettled; }
   active(now: number): boolean {
     this.sample(now); return this.sampledActive;
   }
@@ -153,7 +159,7 @@ export class MarkerMotionPool {
     if (previous.flags === flags && previous.kind === kind) return previous;
     if (now !== this.at) { this.at = now; this.activeTransitions = new WeakMap(); this.restTransitions.clear(); }
     let cache: Map<number, MarkerMotion>, key = targetKey;
-    if (previous.active(now)) {
+    if (!previous.settled(now)) {
       let found = this.activeTransitions.get(previous);
       if (!found) this.activeTransitions.set(previous, found = new Map<number, MarkerMotion>());
       cache = found;

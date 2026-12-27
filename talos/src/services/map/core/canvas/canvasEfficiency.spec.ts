@@ -217,6 +217,23 @@ describe('Retained camera surface', () => {
     map.panBy([24, 0], { animate: false }); expect(leave).toHaveBeenCalledOnce();
     map.panBy([600, 0], { animate: false }); expect(hidden).toHaveBeenCalledOnce();
   });
+  it('uses one position sample for a hover frame and fresh coordinates for every click', () => {
+    const { map, host, point, frame } = fixture(), click = vi.fn();
+    point.on('click', click);
+    const p = map.latLngToContainerPoint(point.getLatLng());
+    const measure = vi.spyOn(map, 'mouseEventToContainerPoint');
+    const send = (type: string, x: number) =>
+      host.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: p.y - 16 }));
+    send('pointermove', p.x);
+    expect(host.style.cursor).toBe('pointer');
+    measure.mockClear();
+    frame();
+    expect(measure).not.toHaveBeenCalled();
+    send('click', p.x + 40);
+    expect(click).not.toHaveBeenCalled();
+    send('click', p.x);
+    expect(click).toHaveBeenCalledOnce();
+  });
   it('repaints zoom and density changes without changing point identity', () => {
     const { map, point, canvas, clear, frame } = fixture();
     map.setZoom(3); frame(); expect(clear).toHaveBeenCalled(); clear.mockClear();

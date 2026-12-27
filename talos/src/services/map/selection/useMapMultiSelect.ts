@@ -46,7 +46,7 @@ export interface LassoContext {
     isSubregionVisible: (subregionId: string) => boolean;
 }
 
-type Preview = (id: string, inside: boolean) => void;
+type Preview = (id: string, inside: boolean, marker?: L.Marker) => void;
 interface Cell {
     rows: number[];
     south: number;
@@ -61,10 +61,12 @@ interface Cell {
 // Leaflet objects, and emits just the crossings of the rectangle's edges.
 class LassoIndex {
     private ids: string[];
+    private markers: (L.Marker | undefined)[];
     private lat: Float64Array;
     private lng: Float64Array;
     private eligible: Uint8Array;
     private inside: Uint8Array;
+    private crossings: Uint32Array;
     private cells: Cell[] = [];
     private regions = new Map<string, boolean>();
     private filters?: string[];
@@ -72,13 +74,17 @@ class LassoIndex {
 
     constructor(private ctx: LassoContext, readonly version?: number) {
         const ids = this.ids = Object.keys(ctx.markerDataDict);
+        this.markers = new Array<L.Marker | undefined>(ids.length);
         this.lat = new Float64Array(ids.length);
         this.lng = new Float64Array(ids.length);
         this.eligible = new Uint8Array(ids.length);
         this.inside = new Uint8Array(ids.length);
+        this.crossings = new Uint32Array(Math.ceil(ids.length / 32));
         let south = Infinity, west = Infinity, north = -Infinity, east = -Infinity;
         for (let i = 0; i < ids.length; i++) {
             const { pos, subregId } = ctx.markerDataDict[ids[i]];
+            const marker = ctx.markerDict[ids[i]];
+            if (marker instanceof L.Marker) this.markers[i] = marker;
             this.lat[i] = pos[0];
             this.lng[i] = pos[1];
             this.regions.set(subregId, false);
@@ -114,8 +120,11 @@ class LassoIndex {
         const filters = this.ctx.getActiveFilterKeys();
         const completed = useUiPrefsStore.getState().prefsHideCompletedMarkers ? getActivePoints() : undefined;
         const hidden = completed?.length ? completed : undefined;
-        let changed = this.hidden !== hidden || this.filters?.length !== filters.length
-            || filters.some((key, i) => key !== this.filters?.[i]);
+        const previousFilters = this.filters;
+        let changed = this.hidden !== hidden || previousFilters?.length !== filters.length;
+        if (!changed && previousFilters) for (let i = 0; i < filters.length; i++) {
+            if (filters[i] !== previousFilters[i]) { changed = true; break; }
+        }
         for (const [region, previous] of this.regions) {
             const active = this.ctx.isSubregionVisible(region);
             if (active !== previous) {
@@ -138,7 +147,7 @@ class LassoIndex {
     update(bounds: L.LatLngBounds, preview?: Preview, collected?: string[]) {
         this.refresh();
         const south = bounds.getSouth(), north = bounds.getNorth(), west = bounds.getWest(), east = bounds.getEast();
-        const { lat, lng, ids, inside, eligible } = this;
+        const { lat, lng, ids, inside, eligible, crossings } = this;
         for (const cell of this.cells) {
             const outside = cell.south > north || cell.north < south || cell.west > east || cell.east < west;
             const covered = outside ? false
@@ -150,15 +159,27 @@ class LassoIndex {
                     (lat[i] >= south && lat[i] <= north && lng[i] >= west && lng[i] <= east));
                 if (inside[i] === +hit) continue;
                 inside[i] = +hit;
-                preview?.(ids[i], hit);
+                if (preview) crossings[i >>> 5] |= 1 << (i & 31);
+            }
+        }
+        // Spatial cells touch markers in random memory order. Walk only the
+        // changed bits in registration order before writing scene state.
+        if (preview) for (let word = 0; word < crossings.length; word++) {
+            let bits = crossings[word];
+            if (!bits) continue;
+            crossings[word] = 0;
+            while (bits) {
+                const i = (word << 5) + 31 - Math.clz32(bits & -bits);
+                preview(ids[i], !!inside[i], this.markers[i]);
+                bits &= bits - 1;
             }
         }
         if (collected) for (let i = 0; i < inside.length; i++) if (inside[i]) collected.push(ids[i]);
     }
 
-    clear(restore?: (id: string) => void) {
+    clear(restore?: Preview) {
         if (restore) {
-            for (let i = 0; i < this.ids.length; i++) if (this.inside[i]) restore(this.ids[i]);
+            for (let i = 0; i < this.ids.length; i++) if (this.inside[i]) restore(this.ids[i], false, this.markers[i]);
         }
         this.inside.fill(0);
         for (const cell of this.cells) cell.covered = false;
@@ -179,7 +200,7 @@ export function registerLassoHandler(map: L.Map, ctx: LassoContext) {
     const getIndex = () => {
         const version = ctx.getMarkerVersion?.();
         if (!index || version === undefined || index.version !== version) {
-            if (preview) index?.clear(id => preview?.update(id, false));
+            if (preview) index?.clear(preview.update);
             index = new LassoIndex(ctx, version);
         }
         return index;
@@ -193,9 +214,8 @@ export function registerLassoHandler(map: L.Map, ctx: LassoContext) {
             // A store update during the drag invalidates even fully covered cells.
             onLassoClear();
         }
-        const update: Preview = (id, inside) => {
-            const marker = ctx.markerDict[id];
-            if (!(marker instanceof L.Marker)) return;
+        const update: Preview = (id, inside, marker) => {
+            if (!marker) return;
             if (deselect) {
                 const state = getMarkerState(marker);
                 if (inside && !state.checked && !state.appearing && !state.disappearing) {
@@ -240,9 +260,8 @@ export function registerLassoHandler(map: L.Map, ctx: LassoContext) {
         // Revert all highlighted markers to their store-truth state
         const { selectedPoints: selected, temporarySelectedPoints: temporary } = useMarkerStore.getState();
         const checked = getActivePoints();
-        index?.clear(id => {
-            const marker = ctx.markerDict[id];
-            if (marker instanceof L.Marker) setMarkerState(marker, {
+        index?.clear((id, _inside, marker) => {
+            if (marker) setMarkerState(marker, {
                 selected: hasId(selected, id) || hasId(temporary, id), checked: hasId(checked, id),
             });
         });
@@ -353,13 +372,13 @@ export function useMapMultiSelect(map: L.Map | undefined) {
         const onPointerDown = (e: PointerEvent) => {
             if (unloaded || dragging.current || !isModKeyPressed(e)) return;
             bindKeyupWindow(container.ownerDocument.defaultView ?? window);
+            const rect = container.getBoundingClientRect();
             // Restore only handlers that this gesture temporarily disabled.
             restoreDragging = map.dragging.enabled();
             restoreBoxZoom = map.boxZoom?.enabled() ?? false;
             map.dragging.disable();
             if (map.boxZoom) map.boxZoom.disable();
 
-            const rect = container.getBoundingClientRect();
             const px = e.clientX - rect.left;
             const py = e.clientY - rect.top;
 
@@ -409,13 +428,13 @@ export function useMapMultiSelect(map: L.Map | undefined) {
         // ── pointer up ──
         const onPointerUp = (e: PointerEvent) => {
             if (!dragging.current || !startPx.current || !startLatLng.current) return;
+            const rect = container.getBoundingClientRect();
             dragging.current = false;
             cancelPreview();
             unbindKeyupWindows();
             container.style.cursor = '';
             restoreHandlers();
 
-            const rect = container.getBoundingClientRect();
             const endX = e.clientX - rect.left;
             const endY = e.clientY - rect.top;
 

@@ -2,6 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { curves, ease, MarkerMotionPool } from './canvasMarkerMotion';
 
 describe('Marker appearance opacity', () => {
+  it('keeps independent hover timing when a replacement icon reveals a previously hidden ring', () => {
+    const pool = new MarkerMotionPool();
+    const bare = pool.transition(pool.initial, 0, 0, true, false, false);
+    const early = pool.transition(bare, 8, 1000, true, false, false);
+    const late = pool.transition(bare, 8, 1100, true, false, false);
+    // Both icons switch to framed artwork during one reconciliation.
+    const a = pool.transition(early, 8, 1150, false, false, false);
+    const b = pool.transition(late, 8, 1150, false, false, false);
+    expect(a.ringAlpha.value(1150)).toBeGreaterThan(b.ringAlpha.value(1150));
+    expect(a.ringAlpha.value(1150)).toBe(early.ringAlpha.value(1150));
+    expect(b.ringAlpha.value(1150)).toBe(late.ringAlpha.value(1150));
+  });
+
   it('stops hover repainting when the last visible part settles, including on a reversed hover', () => {
     const pool = new MarkerMotionPool();
     const hover = (noFrame: boolean, companion: boolean) => {

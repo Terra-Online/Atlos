@@ -11,10 +11,30 @@ export function envelope(a: Rect, b: Rect): Rect {
 
 const area = (rect: Rect) => rect.width * rect.height;
 
+/** A growing lasso usually sweeps an L, leaving a large unchanged interior.
+ * Try one cut between its columns. Exact envelopes still cover every pixel
+ * if another animation appends damage out of order. */
+function splitSweep(dirty: Rect[], all: Rect): Rect[] | undefined {
+  const suffix: Rect[] = [];
+  let right = dirty[dirty.length - 1];
+  for (let i = dirty.length - 2; i >= 0; --i) {
+    suffix[i] = right;
+    right = envelope(dirty[i], right);
+  }
+  let cost = area(all) * .8, left = dirty[0];
+  let best: Rect[] | undefined;
+  for (let i = 0; i < suffix.length; ++i) {
+    if (i) left = envelope(left, dirty[i]);
+    const next = area(left) + area(suffix[i]);
+    if (next < cost) { cost = next; best = [left, suffix[i]]; }
+  }
+  return best;
+}
+
 /** Sparse, distant animations should not pay for every pixel between them.
  * Each extra region costs another draw and copy. Bound that overhead, and
  * keep the linear bounding-box path for a lasso or large cluster transition. */
-export function damageRegions(dirty: Rect[], width: number, height: number): Rect[] {
+export function damageRegions(dirty: Rect[], width: number, height: number, sweep = false): Rect[] {
   const regions: Rect[] = [];
   let left = width, top = height, right = 0, bottom = 0;
   for (const rect of dirty) {
@@ -38,5 +58,9 @@ export function damageRegions(dirty: Rect[], width: number, height: number): Rec
     width: Math.ceil(right) - Math.floor(left) + 2, height: Math.ceil(bottom) - Math.floor(top) + 2 };
   if (regions.length >= 2 && regions.length <= 4
     && regions.reduce((total, rect) => total + area(rect), 0) * 2 < area(all)) return regions;
+  if (sweep && dirty.length > 1 && dirty.length <= 16 && area(all) > width * height * .2) {
+    const parts = splitSweep(dirty, all);
+    if (parts) return parts;
+  }
   return [all];
 }

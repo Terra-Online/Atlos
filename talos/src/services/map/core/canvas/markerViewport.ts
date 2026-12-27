@@ -1,6 +1,6 @@
 import L from 'leaflet';
 import { canvasSurface, existingCanvasSurface } from '@/services/map/core/canvas/canvasMarkerSurface';
-import { setMarkerState, visualChanged } from '@/services/map/core/canvas/markerModel';
+import { setMarkerState } from '@/services/map/core/canvas/markerModel';
 
 /** Leaflet owns logical membership and overlays; the scene owns each point's pixels and input. */
 export class ViewportMarker extends L.Marker {
@@ -30,9 +30,5 @@ export class ViewportMarker extends L.Marker {
   _setPos(point: L.Point): void {
     const map = (this as unknown as { _map?: L.Map })._map;
     if (map) canvasSurface(map).place(this, point);
-  }
-  [visualChanged](): void {
-    const map = (this as unknown as { _map?: L.Map })._map;
-    if (map) existingCanvasSurface(map)?.change(this);
   }
 }

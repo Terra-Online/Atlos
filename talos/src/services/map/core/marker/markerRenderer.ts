@@ -1,6 +1,6 @@
 import { ViewportMarker } from '@/services/map/core/canvas/markerViewport';
 import L from 'leaflet';
-import { type SceneIcon, setMarkerState } from '@/services/map/core/canvas/markerModel';
+import { type SceneIcon, getMarkerState, setMarkerState } from '@/services/map/core/canvas/markerModel';
 import { IMarkerData, type IMarkerType, MARKER_TYPE_DICT } from '@/data/marker';
 
 import { createMarkerIcon } from './markerIcon';
@@ -99,7 +99,7 @@ const attachPreviewLifecycle = (layer: L.Marker, markerData: IMarkerData): void 
     });
     layer.on('viewporthide', () => {
         emitPreviewLeave(markerData.id);
-        setMarkerState(layer, { appearing: false });
+        if (getMarkerState(layer).appearing) setMarkerState(layer, { appearing: false });
     });
 };
 
