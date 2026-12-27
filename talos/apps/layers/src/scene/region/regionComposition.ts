@@ -32,6 +32,8 @@ const compositions: Readonly<Record<string, Composition>> = {
     map02_lv008: { offset: [-.015, -.045] },
     map02_lv009: { offset: [-.0238, -.0349] },
     map02_lv010: { offset: [.0109, .0410], desktopFill: [.792, .735], compactFill: [.96, .92], terrainOnly: true },
+    // The central pillar towers above all playable floors. Keep the streets at their original scale.
+    indie_dg016: { offset: [0, .075], terrainOnly: true },
 };
 
 export function defaultCameraDirection(level?: string) {

@@ -63,7 +63,7 @@ async function loadElevation(t: TestContext) {
 
 async function loadInkModule(t: TestContext, open: () => unknown) {
     return await importModule(t, new URL('../scripts/region/ink-surfaces.mjs', import.meta.url), {
-        '../../../../.cache/noclip/packages/extractor/src/pack/read-package.ts': { PackedPackage: { open } },
+        '../config/packed-source.mjs': { PackedPackage: { open } },
     }) as typeof import('../scripts/region/ink-surfaces.mjs');
 }
 

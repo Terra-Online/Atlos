@@ -1,12 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PackedPackage } from '../../../../.cache/noclip/packages/extractor/src/pack/read-package.ts';
-import { DrawRole, SPIN_FLOATS } from '../../../../.cache/noclip/packages/package-format/src/instances.ts';
 import {
-    decodeGeometryBlob, GEOMETRY_VERTEX_FORMATS, GeometryFlags, GeometryStreamFlags,
-    GeometryVertexFormat, VertexAttribute,
-} from '../../../../.cache/noclip/packages/package-format/src/geometry.ts';
-import { MeshoptDecoder } from '../../../../.cache/noclip/packages/extractor/node_modules/meshoptimizer/meshopt_decoder.mjs';
+    PackedPackage, DrawRole, SPIN_FLOATS, MeshoptDecoder, decodeGeometryBlob, GEOMETRY_VERTEX_FORMATS,
+    GeometryFlags, GeometryStreamFlags, GeometryVertexFormat, VertexAttribute,
+} from '../config/packed-source.mjs';
 
 const supportedMaterials = new Set(['lit', 'erosion', 'erosion-dynamic', 'dithered']);
 

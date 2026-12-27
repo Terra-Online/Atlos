@@ -26,7 +26,7 @@ test('the office building projection emits one surface for its explicitly select
                     [scene]: { generation, levels: { [scene]: [{ ...instance, blendedMaterials }] } },
                 }),
             },
-            '../../../../.cache/noclip/packages/extractor/src/pack/read-package.ts': {
+            '../config/packed-source.mjs': {
                 PackedPackage: {
                     open: async () => ({
                         manifest: { generation },
@@ -41,11 +41,7 @@ test('the office building projection emits one surface for its explicitly select
                         [Symbol.asyncDispose]() {},
                     }),
                 },
-            },
-            '../../../../.cache/noclip/packages/package-format/src/instances.ts': {
                 DrawRole: { Lit: 0 }, SPIN_FLOATS: 7,
-            },
-            '../../../../.cache/noclip/packages/package-format/src/geometry.ts': {
                 decodeGeometryBlob: () => ({
                     vertexCount: 3, indexCount: 3, flags: 0,
                     streams: [{ attribute: 0, format: 0, flags: 0, data: new Uint8Array(vertices.buffer) }],
@@ -57,8 +53,6 @@ test('the office building projection emits one surface for its explicitly select
                 GeometryStreamFlags: { Dequantize: 1 },
                 GeometryVertexFormat: { Float32x4: 0, Unorm16x4: 1 },
                 VertexAttribute: { Position: 0 },
-            },
-            '../../../../.cache/noclip/packages/extractor/node_modules/meshoptimizer/meshopt_decoder.mjs': {
                 MeshoptDecoder: {
                     ready: Promise.resolve(),
                     decodeVertexBuffer: (target: Uint8Array, _count: number, _size: number, data: Uint8Array) =>

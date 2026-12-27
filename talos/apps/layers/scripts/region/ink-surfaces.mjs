@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PackedPackage } from '../../../../.cache/noclip/packages/extractor/src/pack/read-package.ts';
+import { PackedPackage } from '../config/packed-source.mjs';
 import { layersDataFile } from '../config/local-sources.mjs';
 
 export const inkSidecar = layersDataFile('yinglung-ink-surfaces.json');
