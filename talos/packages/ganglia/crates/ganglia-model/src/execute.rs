@@ -9,6 +9,7 @@ use crate::{
     world::{MotionError, World},
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// A plan specifies intent. Times, samples, resource balances and movement
 /// parameters cannot be supplied by the caller.
@@ -124,6 +125,36 @@ impl Outcome {
             MotionError::UnstableHit => Self::Error { reason, index },
             _ => Self::Rejected { reason, index },
         }
+    }
+}
+
+// Share only successful model sweeps, before goal clipping along the trace
+// or resource scheduling. A walk has one Point and one f64 time per sample.
+#[derive(Default)]
+struct Walks {
+    traces: HashMap<[[u64; 3]; 2], Segment>,
+    samples: usize,
+}
+
+impl Walks {
+    fn walk_to(&mut self, world: &World, from: Point, to: Point) -> Result<Segment, MotionError> {
+        const MAX_TRACES: usize = 512;
+        const MAX_SAMPLES: usize = 8192; // 256 KiB of point and time buffers.
+        let key = [from.map(f64::to_bits), to.map(f64::to_bits)];
+        if let Some(segment) = self.traces.get(&key) {
+            return Ok(segment.clone());
+        }
+        let segment = world.walk_to(from, to)?;
+        let samples = segment.points.len();
+        if samples <= MAX_SAMPLES {
+            if self.traces.len() == MAX_TRACES || self.samples + samples > MAX_SAMPLES {
+                self.traces.clear();
+                self.samples = 0;
+            }
+            self.traces.insert(key, segment.clone());
+            self.samples += samples;
+        }
+        Ok(segment)
     }
 }
 
@@ -270,6 +301,7 @@ impl World {
         timeline: &mut Timeline<'_>,
         query: &Query,
         last: bool,
+        walks: Option<&mut Walks>,
     ) -> Result<Checkpoint, Failure> {
         use Failure::{Motion, Rejected};
         if let Some(from) = action.from
@@ -312,7 +344,11 @@ impl World {
                 {
                     to = p;
                 }
-                (self.walk_to(position, to).map_err(Motion)?, false)
+                let segment = match walks {
+                    Some(walks) => walks.walk_to(self, position, to),
+                    None => self.walk_to(position, to),
+                };
+                (segment.map_err(Motion)?, false)
             }
             Mode::Jump | Mode::Drop | Mode::RunOff => {
                 self.replay_flight(position, action, timeline, collection, last)?
@@ -362,7 +398,28 @@ impl World {
     }
 
     pub fn execute(&self, request: &Request, rules: Rules) -> Outcome {
-        let placements = &request.plan.placements;
+        self.execute_plan(&request.query, &request.plan, rules, None)
+    }
+
+    /// Execute alternative plans for one query. Only this immutable world's
+    /// walk geometry can be reused. Each plan starts a fresh resource clock.
+    pub fn replay<'a>(
+        &'a self,
+        query: &'a Query,
+        rules: Rules,
+    ) -> impl FnMut(&Plan) -> Outcome + 'a {
+        let mut walks = Walks::default();
+        move |plan| self.execute_plan(query, plan, rules, Some(&mut walks))
+    }
+
+    fn execute_plan(
+        &self,
+        query: &Query,
+        plan: &Plan,
+        rules: Rules,
+        walks: Option<&mut Walks>,
+    ) -> Outcome {
+        let placements = &plan.placements;
         let Ok(sources) = placement::sources(self) else {
             return Outcome::Missing {
                 reason: "placement-facts",
@@ -370,7 +427,7 @@ impl World {
             };
         };
         if sources.is_empty() && placements.is_empty() {
-            return self.execute_layout(request, rules);
+            return self.execute_layout(query, plan, rules, walks);
         }
         if placements.iter().any(|p| {
             sources
@@ -388,12 +445,20 @@ impl World {
                 index: 0,
             };
         }
-        // Unselected bodies remain at spawn. Never reuse the previous request's geometry.
-        self.layout(placements).execute_layout(request, rules)
+        // All empty placement lists use the same immutable spawn geometry.
+        // An explicit placement can invalidate any previously swept walk.
+        let walks = walks.filter(|_| placements.is_empty());
+        self.layout(placements)
+            .execute_layout(query, plan, rules, walks)
     }
 
-    fn execute_layout(&self, request: &Request, rules: Rules) -> Outcome {
-        let Request { query, plan } = request;
+    fn execute_layout(
+        &self,
+        query: &Query,
+        plan: &Plan,
+        rules: Rules,
+        mut walks: Option<&mut Walks>,
+    ) -> Outcome {
         if query.interaction.as_ref().is_some_and(|g| !g.valid()) {
             return Outcome::Rejected {
                 reason: "interaction",
@@ -440,7 +505,14 @@ impl World {
         let mut failure = None;
         for (index, action) in plan.actions.iter().enumerate() {
             let last = index + 1 == plan.actions.len();
-            let step = self.step(position, action, &mut timeline, query, last);
+            let step = self.step(
+                position,
+                action,
+                &mut timeline,
+                query,
+                last,
+                walks.as_deref_mut(),
+            );
             match step {
                 Ok(checkpoint) => {
                     position = checkpoint.position;

@@ -1,3 +1,8 @@
+use ganglia_model::{
+    Rules,
+    execute::{Outcome, Request},
+    world::World,
+};
 use ganglia_v2::Engine;
 use serde_json::{Value, json};
 
@@ -35,6 +40,78 @@ fn walking_preserves_backbone_and_reports_convergence_rounds() {
             .iter()
             .all(|r| r["attempts"] == 100 && r["elapsedMs"].as_f64().unwrap() >= 0.)
     );
+}
+
+#[test]
+fn repeated_walks_respect_start_gait_and_layout_at_first_contact() {
+    let mut input = scene();
+    input["physical"]["collision"] = json!({
+        "positions":[0,0,0,10,0,0,10,0,10,0,0,10],"indices":[0,2,1,0,3,2]
+    });
+    input["physical"]["devices"] = json!({
+        "devices":[], "ropes":[], "followingSupports":[{
+            "id":"box","spawn":[7.25,0,7],"geometryKind":"box",
+            "maxDistance":10,"assumption":"placement-within-activity-range",
+            "bodies":[[
+                [7,0,6.5],[7.5,0,6.5],[7,3,6.5],[7.5,3,6.5],
+                [7,0,7.5],[7.5,0,7.5],[7,3,7.5],[7.5,3,7.5]
+            ]]
+        }]
+    });
+    input["physical"]["ground"]["options"]["walls"] = json!([
+        {"min":[4,-1,0],"max":[4,3,10],"state":"active"}
+    ]);
+    let world = World::new(serde_json::from_value(input["physical"].take()).unwrap()).unwrap();
+    let mut request: Request = serde_json::from_value(json!({
+        "query":{
+            "starts":[
+                {"id":"near","position":[6,0,1],"cost":0,"state":"available"},
+                {"id":"far","position":[2,0,1],"cost":0,"state":"available"}
+            ],
+            "goal":[9,0.005,1],"interaction":{"radius":0.5}
+        },
+        "plan":{"start":"near","actions":[{"mode":"walk","to":[12,0.005,1],"sprint":false,"dash":false}]}
+    })).unwrap();
+    let mut replay = world.replay(&request.query, Rules::default());
+    let Outcome::Valid { cost, steps, .. } = replay(&request.plan) else {
+        panic!("open walk")
+    };
+    // The entry witness is just inside the interaction boundary.
+    assert!((8.5..8.5000001).contains(&steps[0].position[0]));
+    assert!((cost - 0.5).abs() < 1e-7);
+    request.plan.actions[0].sprint = true;
+    let Outcome::Valid { cost: faster, .. } = replay(&request.plan) else {
+        panic!("sprint")
+    };
+    assert!(faster < cost);
+    let Outcome::Valid {
+        cost: independent, ..
+    } = world.execute(&request, Rules::default())
+    else {
+        panic!("independent sprint")
+    };
+    assert_eq!(faster, independent);
+    // Putting the box across the same sweep invalidates the clear spawn route.
+    request.plan.placements = serde_json::from_value(json!([
+        {"device":"box","position":[7.25,0,1]}
+    ]))
+    .unwrap();
+    assert!(matches!(
+        replay(&request.plan),
+        Outcome::Rejected {
+            reason: "collision",
+            index: 0
+        }
+    ));
+    request.plan.placements.clear();
+    request.plan.start = "far".into();
+    assert!(matches!(
+        replay(&request.plan),
+        Outcome::Rejected {
+            reason: "collision",
+            index: 0
+        }
+    ));
 }
 
 #[test]

@@ -4,7 +4,7 @@ use crate::{
     locomotion::{Controls, Pickup, State, Timeline},
     types::*,
 };
-use ganglia_model::execute::{Action, Mode, Outcome, Plan, Request, Takeoff};
+use ganglia_model::execute::{Action, Mode, Outcome, Plan, Takeoff};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -45,6 +45,7 @@ impl Replays {
 
 pub(super) struct Proposals<'a> {
     pub query: &'a Query,
+    pub execute: &'a mut dyn FnMut(&Plan) -> Outcome,
     pub replay: Replays,
     pub publish: &'a mut dyn FnMut(&Candidate),
     pub best: f64,
@@ -184,18 +185,15 @@ impl Engine {
         if comparable && limit.is_some_and(|bound| !bound.accepts(estimate)) {
             return None;
         }
-        let mut request = Request {
-            query: proposals.query.clone(),
-            plan: Plan {
-                start: arrival.id.clone(),
-                placements: self.layouts[layout].placements.clone(),
-                actions: segments
-                    .iter()
-                    .map(|s| plan_action(s, controls))
-                    .collect::<Option<_>>()?,
-            },
+        let mut plan = Plan {
+            start: arrival.id.clone(),
+            placements: self.layouts[layout].placements.clone(),
+            actions: segments
+                .iter()
+                .map(|s| plan_action(s, controls))
+                .collect::<Option<_>>()?,
         };
-        let mut proof = self.base.execute(&request, self.config.rules);
+        let mut proof = (proposals.execute)(&plan);
         if let Outcome::Rejected {
             reason: "after-goal",
             index,
@@ -203,8 +201,8 @@ impl Engine {
         {
             // Submit the prefix as a new proposal. Index zero can also mean
             // the initial contact satisfied the interaction before any action.
-            request.plan.actions.truncate(index + 1);
-            proof = self.base.execute(&request, self.config.rules);
+            plan.actions.truncate(index + 1);
+            proof = (proposals.execute)(&plan);
             if matches!(
                 proof,
                 Outcome::Rejected {
@@ -212,10 +210,10 @@ impl Engine {
                     index: 0
                 }
             ) {
-                request.plan.actions.clear();
-                proof = self.base.execute(&request, self.config.rules);
+                plan.actions.clear();
+                proof = (proposals.execute)(&plan);
             }
-            segments.truncate(request.plan.actions.len());
+            segments.truncate(plan.actions.len());
         }
         let (arrival, cost, steps, mut trace, boosts, support_boxes) = match proof {
             Outcome::Valid {
@@ -270,7 +268,7 @@ impl Engine {
             layout,
             arrival,
             segments,
-            plan: request.plan,
+            plan,
             cost,
             controls,
             trace,

@@ -142,8 +142,10 @@ impl Engine {
         let inspection = inspect::windows()?;
         let started = Instant::now();
         let mut initialization = json!({});
+        let mut execute = self.base.replay(&query, self.config.rules);
         let mut proposals = Proposals {
             query: &query,
+            execute: &mut execute,
             replay: Default::default(),
             publish: &mut publish,
             best: f64::INFINITY,
