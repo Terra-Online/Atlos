@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { buildIndex, openIndex, type DistrictSource } from '#@/bench/regions/index.ts';
 import type { Surface, Vec3 } from '#@/src/geometry.ts';
 import { prepareMotion } from '#@/src/model/native.ts';
 import { planFromRoute, toRoute } from '#@/src/model/plan.ts';
 import { createPhysicalWorld } from '#@/src/model/world.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
+import { prepareRegional } from '#@/src/solver/regions/solver.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 const roof = (left: number, right: number, id: string): Surface => ({
@@ -53,6 +58,42 @@ function conveyor(wrongBody = false): PhysicalInput {
     },
   };
 }
+
+test('a continuous walk cannot change the phase of a conveyor with unknown speed', async (t) => {
+  const input = conveyor();
+  input.movement = physical.movement;
+  const anchors = Array.from({ length: 13 }, (_, i) => ({
+    id: String(i),
+    position: [i * 0.5, 1, 0] as Vec3,
+    state: 'available' as const,
+    cost: 0,
+  }));
+  const targets = anchors.map((a) => ({ goal: a.position, interaction: { radius: 0.1 } }));
+  const world: DistrictSource = {
+    inputs: { scene: 'conveyor' },
+    tiles: [
+      { x: 0, z: -1 },
+      { x: 0, z: 0 },
+    ],
+    anchors,
+    targets,
+    async withWindow(_window, use) {
+      return use(input);
+    },
+  };
+  const root = await mkdtemp(join(tmpdir(), 'ganglia-conveyor-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const folder = join(root, 'index');
+  await buildIndex(folder, world);
+  const service = prepareRegional(world, await openIndex(folder, world), input);
+  t.after(() => service.close());
+  const query = { starts: [anchors[0]], ...targets[10] };
+  const result = await service.solve(query);
+  assert.ok(result.plan, JSON.stringify(result.diagnostics));
+  assert.ok(result.plan.actions.some((a) => a.mode === 'jump'));
+  const [proof] = prepareMotion(input).execute([{ query, plan: result.plan }]);
+  assert.equal(proof.status, 'valid');
+});
 
 test('an unrelated moving support cannot cancel static arrival clearance', () => {
   const position: Vec3 = [-3, -0.0000006, 0];

@@ -81,11 +81,34 @@ pub(super) struct Trace {
     pub times: Vec<f64>,
 }
 
-pub(super) type Pose = (String, usize);
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub(super) enum Pose {
+    Rigid(String, usize),
+    Translated(String, usize, usize, [f64; 2]),
+}
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Transition {
     pub required: Option<Pose>,
     pub next: Option<Pose>,
+}
+
+impl Transition {
+    // The model verifies one continuous conveyor pose per walk episode.
+    // Intersect possible phases at joins, including across district seams.
+    pub(super) fn follow(&self, active: Option<&Pose>) -> Option<Option<Pose>> {
+        match (active, self.required.as_ref()) {
+            (Some(Pose::Translated(id, from, to, a)), Some(Pose::Translated(other, x, y, b)))
+                if id == other && from == x && to == y =>
+            {
+                let interval = [a[0].max(b[0]), a[1].min(b[1])];
+                (interval[0] <= interval[1])
+                    .then(|| Some(Pose::Translated(id.clone(), *from, *to, interval)))
+            }
+            (Some(a), Some(b)) if a != b => None,
+            _ => Some(self.next.clone()),
+        }
+    }
 }
 
 pub(super) fn transitions(world: &World, segment: &Segment) -> Option<Vec<Transition>> {
@@ -96,17 +119,38 @@ pub(super) fn transitions(world: &World, segment: &Segment) -> Option<Vec<Transi
     {
         return None;
     }
+    use crate::world::PoseTransition;
     let steps = world.pose_transitions(segment);
-    if steps.len() == 1 && steps[0].required.is_none() && steps[0].next.is_none() {
+    if matches!(
+        steps.as_slice(),
+        [PoseTransition::Rigid {
+            required: None,
+            next: None
+        }]
+    ) {
         return None;
     }
-    let owned = |(id, pose): (&str, usize)| (id.to_owned(), pose);
+    let owned = |(id, pose): (&str, usize)| Pose::Rigid(id.to_owned(), pose);
     Some(
         steps
             .into_iter()
-            .map(|step| Transition {
-                required: step.required.map(owned),
-                next: step.next.map(owned),
+            .map(|step| match step {
+                PoseTransition::Rigid { required, next } => Transition {
+                    required: required.map(owned),
+                    next: next.map(owned),
+                },
+                PoseTransition::Translated {
+                    device,
+                    from,
+                    to,
+                    interval,
+                } => {
+                    let phase = Some(Pose::Translated(device.to_owned(), from, to, interval));
+                    Transition {
+                        required: phase.clone(),
+                        next: phase,
+                    }
+                }
             })
             .collect(),
     )
@@ -404,8 +448,24 @@ impl District {
         } else {
             return;
         };
-        let trace = pickup_trace(segment, triggers);
         let contacts = transitions(world, segment);
+        if let Some(steps) = &contacts {
+            // A surface swept by a moving cap can guide a walk but may
+            // require incompatible poses on the next edge. A proven jump
+            // releases the contact and can bind a new pose on landing.
+            if segment.mode == "walk"
+                && steps
+                    .iter()
+                    .all(|s| matches!(s.required, Some(Pose::Translated(..))))
+                && let Some(jump) = world.jump(segment.start(), segment.end(), None)
+            {
+                self.connect(world, triggers, from, to, &jump, None);
+            }
+            if steps.is_empty() {
+                return;
+            }
+        }
+        let trace = pickup_trace(segment, triggers);
         if trace.is_some() || contacts.is_some() {
             let i = self.details.len() as u32;
             self.details.push(Detail {

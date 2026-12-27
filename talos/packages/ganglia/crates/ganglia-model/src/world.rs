@@ -1,7 +1,7 @@
 #[path = "contacts.rs"]
 mod contacts;
 use crate::{devices::RopeDrop, geometry::*, types::*, walls::Walls};
-pub use contacts::Contact;
+pub use contacts::{Contact, PoseTransition};
 use std::{collections::HashSet, sync::Arc, thread};
 
 pub(crate) const STANDING_OFFSET: f64 = 0.005;

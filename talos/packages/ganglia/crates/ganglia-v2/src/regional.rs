@@ -185,12 +185,12 @@ impl<'a> Frontier<'a> {
             .and_then(|i| self.paths[i].pose.as_ref())
             .cloned();
         for step in contacts {
-            if incompatible(&step.required, &active) {
+            let Some(pose) = step.follow(active.as_ref()) else {
                 continue;
-            }
+            };
             self.push(
                 Path {
-                    pose: step.next.clone(),
+                    pose,
                     action: path.action.clone(),
                     clock: path.clock.branch(),
                     ..path
@@ -217,10 +217,6 @@ impl<'a> Frontier<'a> {
             actions,
         }
     }
-}
-
-fn incompatible(required: &Option<Pose>, active: &Option<Pose>) -> bool {
-    required.is_some() && active.is_some() && required != active
 }
 
 fn controls(action: Action, settings: &Settings) -> impl Iterator<Item = Action> + use<> {
@@ -860,7 +856,7 @@ pub(super) fn search<'a>(
                 if terminal.contacts.as_ref().is_some_and(|options| {
                     options
                         .iter()
-                        .all(|step| incompatible(&step.required, &current.pose))
+                        .all(|step| step.follow(current.pose.as_ref()).is_none())
                 }) {
                     continue;
                 }

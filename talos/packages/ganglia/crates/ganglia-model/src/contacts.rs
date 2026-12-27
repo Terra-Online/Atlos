@@ -26,10 +26,17 @@ struct Step {
     required: Contact,
 }
 
-#[derive(Default)]
-pub struct PoseTransition<'a> {
-    pub required: Option<(&'a str, usize)>,
-    pub next: Option<(&'a str, usize)>,
+pub enum PoseTransition<'a> {
+    Rigid {
+        required: Option<(&'a str, usize)>,
+        next: Option<(&'a str, usize)>,
+    },
+    Translated {
+        device: &'a str,
+        from: usize,
+        to: usize,
+        interval: [f64; 2],
+    },
 }
 struct Cap {
     support: usize,
@@ -217,7 +224,7 @@ impl Catalog {
     }
 }
 impl World {
-    fn translated_receipts(&self, segments: &[Segment]) -> Option<Vec<serde_json::Value>> {
+    fn translated_contact(&self, segments: &[Segment]) -> Option<(&Translation, [f64; 2])> {
         // Keep one continuous parameter for the entire candidate, including
         // gait splits. Mixed walk/ride episodes require parameter-aware search
         // labels and remain outside this conservative whole-walk fallback.
@@ -231,12 +238,6 @@ impl World {
         let bounds = Bounds::points(&points);
         let radius = self.physical.ground.options.profile.radius;
         let up = self.physical.movement.max_slope.to_radians().cos();
-        let facts: Vec<_> = self
-            .physical
-            .devices
-            .iter()
-            .flat_map(|d| &d.moving_supports)
-            .collect();
         for translation in &self.contacts.translations {
             let swept = translation.bounds.expand(radius + 0.03);
             if (0..3).any(|axis| {
@@ -307,12 +308,7 @@ impl World {
                 }) {
                     continue;
                 }
-                let source = facts[translation.support];
-                let a = &source.poses[translation.from];
-                let b = &source.poses[translation.to];
-                return Some(vec![
-                    serde_json::json!({"device":source.id,"family":source.family,"min":lerp(a.min,b.min,t),"max":lerp(a.max,b.max,t),"role":"use"}),
-                ]);
+                return Some((translation, [lo, hi]));
             }
         }
         None
@@ -440,17 +436,20 @@ impl World {
         };
         let steps = self.contact_steps(None, segment);
         if steps.is_empty()
-            && self
-                .translated_receipts(std::slice::from_ref(segment))
-                .is_some()
+            && let Some((translation, interval)) =
+                self.translated_contact(std::slice::from_ref(segment))
         {
-            // An intermediate conveyor phase needs the full continuous walk
-            // for a witness. Defer this fallback to whole-plan execution.
-            return vec![PoseTransition::default()];
+            let facts = &self.physical.devices.as_ref().unwrap().moving_supports;
+            return vec![PoseTransition::Translated {
+                device: &facts[translation.support].id,
+                from: translation.from,
+                to: translation.to,
+                interval,
+            }];
         }
         steps
             .into_iter()
-            .map(|step| PoseTransition {
+            .map(|step| PoseTransition::Rigid {
                 required: step.required.map(pose),
                 next: step.next.map(pose),
             })
@@ -608,7 +607,14 @@ impl World {
                 }
             }
             if next.is_empty() {
-                return self.translated_receipts(segments);
+                let (translation, [lo, hi]) = self.translated_contact(segments)?;
+                let t = (lo + hi) * 0.5;
+                let source = &self.physical.devices.as_ref()?.moving_supports[translation.support];
+                let a = &source.poses[translation.from];
+                let b = &source.poses[translation.to];
+                return Some(vec![
+                    serde_json::json!({"device":source.id,"family":source.family,"min":lerp(a.min,b.min,t),"max":lerp(a.max,b.max,t),"role":"use"}),
+                ]);
             }
             states = next;
         }
