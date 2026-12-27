@@ -1,6 +1,6 @@
 import type { Vec3 } from '#@/src/geometry.ts';
 import { prepareMotion } from '#@/src/model/native.ts';
-import { shifted, vector } from '#@/src/model/placement.ts';
+import { distance, shifted, vector } from '#@/src/model/placement.ts';
 import type { Execution, Request, Rules } from '#@/src/model/plan.ts';
 import { supportBounds } from '#@/src/model/supports.ts';
 import type { InteractionGoal } from '#@/src/movement.ts';
@@ -125,9 +125,18 @@ export function createExecution(
     return results;
   }
 
+  // Load source geometry for every box whose allowed displacement could
+  // reach this window. The native search decides which launches to try.
+  const margin = 14;
+  function placementSpawns(goal: Vec3) {
+    return boxes
+      .filter((b) => b.geometryKind === 'box' && distance(b.spawn, goal) <= b.maxDistance + margin)
+      .map((b) => b.spawn);
+  }
+
   async function local(points: readonly Vec3[], signal?: AbortSignal) {
     const selected = new Map<string, Tile>();
-    for (const p of points) collect(selected, p, p, 14);
+    for (const p of points) collect(selected, p, p, margin);
     if (!selected.size || selected.size > 512) return;
     return load(windowFor([...selected.values()]), signal);
   }
@@ -135,6 +144,7 @@ export function createExecution(
   return {
     execute,
     local,
+    placementSpawns,
     prepare,
     clear() {
       warm = undefined;

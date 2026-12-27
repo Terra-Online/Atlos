@@ -224,12 +224,16 @@ impl Catalog {
     }
 }
 impl World {
-    fn translated_contact(&self, segments: &[Segment]) -> Option<(&Translation, [f64; 2])> {
+    fn translated_contacts<'a>(
+        &'a self,
+        segments: &[Segment],
+        mut emit: impl FnMut(&'a Translation, [f64; 2]) -> bool,
+    ) {
         // Keep one continuous parameter for the entire candidate, including
         // gait splits. Mixed walk/ride episodes require parameter-aware search
         // labels and remain outside this conservative whole-walk fallback.
         if segments.is_empty() || segments.iter().any(|s| s.mode != "walk") {
-            return None;
+            return;
         }
         let points: Vec<_> = segments
             .iter()
@@ -308,10 +312,11 @@ impl World {
                 }) {
                     continue;
                 }
-                return Some((translation, [lo, hi]));
+                if emit(translation, [lo, hi]) {
+                    return;
+                }
             }
         }
-        None
     }
     pub fn has_contacts(&self) -> bool {
         self.contacts.enabled
@@ -435,25 +440,28 @@ impl World {
             (device.id.as_str(), cap.pose)
         };
         let steps = self.contact_steps(None, segment);
-        if steps.is_empty()
-            && let Some((translation, interval)) =
-                self.translated_contact(std::slice::from_ref(segment))
-        {
-            let facts = &self.physical.devices.as_ref().unwrap().moving_supports;
-            return vec![PoseTransition::Translated {
-                device: &facts[translation.support].id,
-                from: translation.from,
-                to: translation.to,
-                interval,
-            }];
-        }
-        steps
-            .into_iter()
+        let mut choices: Vec<_> = steps
+            .iter()
             .map(|step| PoseTransition::Rigid {
                 required: step.required.map(pose),
                 next: step.next.map(pose),
             })
-            .collect()
+            .collect();
+        // An early walk can fit both a sampled cap and an intermediate
+        // position. A later step may require the latter.
+        if segment.mode == "walk" && !steps.iter().any(|s| s.used.is_none()) {
+            self.translated_contacts(std::slice::from_ref(segment), |t, interval| {
+                let facts = &self.physical.devices.as_ref().unwrap().moving_supports;
+                choices.push(PoseTransition::Translated {
+                    device: &facts[t.support].id,
+                    from: t.from,
+                    to: t.to,
+                    interval,
+                });
+                false
+            });
+        }
+        choices
     }
 
     pub fn contact_next(&self, active: Contact, segment: &Segment) -> Vec<Contact> {
@@ -607,7 +615,12 @@ impl World {
                 }
             }
             if next.is_empty() {
-                let (translation, [lo, hi]) = self.translated_contact(segments)?;
+                let mut chosen = None;
+                self.translated_contacts(segments, |translation, interval| {
+                    chosen = Some((translation, interval));
+                    true
+                });
+                let (translation, [lo, hi]) = chosen?;
                 let t = (lo + hi) * 0.5;
                 let source = &self.physical.devices.as_ref()?.moving_supports[translation.support];
                 let a = &source.poses[translation.from];

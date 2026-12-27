@@ -17,7 +17,7 @@ test('a detour may leave the common district of the origin and goal', async (t) 
     { id: 'west', position: [50, 0.005, 52], state: 'available', cost: 0 },
   ];
   const query: RouteQuery = { starts, goal: [78, 0.005, 52], interaction: { radius: 0.25 } };
-  // A U-shaped balcony connects 50 m beyond the southern boundary.
+  // A U-shaped balcony connects 244 m beyond the southern boundary.
   // No district or direct jump can cover both arms at their northern ends.
   const road: Surface[] = [];
   function square(x: number, z: number) {
@@ -31,16 +31,16 @@ test('a detour may leave the common district of the origin and goal', async (t) 
       ],
     });
   }
-  for (let z = -52; z <= 52; z += 4) {
+  for (let z = -244; z <= 52; z += 4) {
     square(50, z);
     square(78, z);
   }
-  for (let x = 54; x < 78; x += 4) square(x, -52);
+  for (let x = 54; x < 78; x += 4) square(x, -244);
   const world: DistrictSource = {
     inputs: { scene: 'balcony' },
     anchors: starts,
     targets: [{ goal: query.goal, interaction: query.interaction! }],
-    tiles: [1, 2].flatMap((x) => [-2, -1, 0, 1].map((z) => ({ x, z }))),
+    tiles: [1, 2].flatMap((x) => [-7, -6, -5, -4, -3, -2, -1, 0, 1].map((z) => ({ x, z }))),
     async withWindow(window, use) {
       const surfaces = road.filter(
         (s) => s.vertices[0][2] < window.max[1] && s.vertices[1][2] > window.min[1],
@@ -68,5 +68,5 @@ test('a detour may leave the common district of the origin and goal', async (t) 
   t.after(() => expanded.close());
   const result = await expanded.solve(query);
   assert.equal(result.route.status, 'complete', JSON.stringify(result.diagnostics));
-  assert.ok(result.route.points.some((p) => p[2] < -45));
+  assert.ok(result.route.points.some((p) => p[2] < -238));
 });

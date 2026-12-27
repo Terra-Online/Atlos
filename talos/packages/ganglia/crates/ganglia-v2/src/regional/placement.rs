@@ -42,11 +42,27 @@ impl BoxSource<'_> {
     }
 }
 
+pub(super) struct Layout {
+    pub goals: Goals,
+    pub world: World,
+    changed: Vec<Bounds>,
+}
+
+impl Layout {
+    // A moved box can invalidate the fast approach that made its own
+    // landing look cheap. Recheck nearby walks before they monopolise the
+    // proposal budget. Every action still goes through whole-plan replay.
+    pub fn allows_walk(&self, a: Point, b: Point) -> bool {
+        let bounds = Bounds::points(&[a, b]);
+        !self.changed.iter().any(|area| area.overlaps(bounds)) || self.world.walk(a, b).is_some()
+    }
+}
+
 struct Finish<'a> {
     world: &'a World,
     query: &'a Query,
     approaches: Vec<(Vertex, Point)>,
-    goals: &'a mut Goals,
+    layouts: &'a mut Vec<Layout>,
     report: &'a mut Report,
     limit: usize,
     cancelled: &'a AtomicBool,
@@ -130,6 +146,8 @@ impl Finish<'_> {
                     })
                     .collect();
                 nearby.sort_by(|a, b| a.0.total_cmp(&b.0));
+                self.report.limited |= nearby.len() > 32;
+                let mut goals = Goals::new();
                 let mut accepted = 0;
                 for (_, v, p) in nearby.into_iter().take(32) {
                     let Some(first) = world.action(p, entry) else {
@@ -152,14 +170,30 @@ impl Finish<'_> {
                     }) {
                         continue;
                     }
-                    self.goals.entry(v).or_default().push(terminal);
+                    goals.entry(v).or_default().push(terminal);
                     accepted += 1;
                     self.report.roof_goals += 1;
                     if accepted >= 4 || self.full() {
+                        self.report.limited = true;
                         break;
                     }
                 }
                 if accepted > 0 {
+                    self.report.limited = true;
+                    let mut changed = placement::placed_bounds(&world.physical, picks);
+                    let sources = placement::sources(&world)?;
+                    for p in picks {
+                        if let Some(source) = sources.iter().find(|s| s.id == p.device) {
+                            changed.extend(source.bodies.iter().map(|b| Bounds::points(b)));
+                        }
+                    }
+                    let margin = world.physical.ground.options.profile.radius + 1.;
+                    let changed = changed.into_iter().map(|b| b.expand(margin)).collect();
+                    self.layouts.push(Layout {
+                        goals,
+                        world,
+                        changed,
+                    });
                     return Ok(());
                 }
             }
@@ -172,7 +206,7 @@ pub(super) fn attach(
     graphs: &[Arc<District>],
     world: &World,
     query: &Query,
-    goals: &mut Goals,
+    layouts: &mut Vec<Layout>,
     limit: usize,
     report: &mut Report,
     cancelled: &AtomicBool,
@@ -218,7 +252,7 @@ pub(super) fn attach(
         world,
         query,
         approaches,
-        goals,
+        layouts,
         report,
         limit,
         cancelled,

@@ -16,6 +16,8 @@ interface Report {
   missingStarts: number;
   unattachedStarts: number;
   limited: boolean;
+  ordinaryPath: boolean | null;
+  gaps: unknown[];
   truncated: boolean;
 }
 
@@ -61,7 +63,7 @@ async function search(
   const report = JSON.parse(
     await network.search(
       ['local'],
-      encode({ query, limit: 4000, count }),
+      encode({ query, limit: 4000, count, probe: 8 }),
       online ? model.native : undefined,
     ),
   ) as Report;
@@ -274,6 +276,40 @@ for (const online of [false, true])
       assert.equal(report.truncated, false);
     },
   );
+
+test('a sprint-only terminal cannot serve as ordinary reachability evidence', async () => {
+  const input = course([[-10, 0, 0]], 0);
+  const query = {
+    starts: [start([0, 0, 0])],
+    goal: [7, 1.2, 0] as Vec3,
+    interaction: { radius: 0.2, airborne: true },
+  };
+  const { plan, report } = await search(input, query, [[-2, 0, 0]]);
+  assert.equal(plan, undefined);
+  assert.equal(report.ordinaryPath, false);
+});
+
+test('lack of stamina on a nominal sprint edge still allows ordinary gap discovery', async () => {
+  const input = course(
+    [
+      [-10, 0, 0],
+      [9, 10, 0],
+    ],
+    0,
+  );
+  const query = {
+    starts: [start([-5, 0, 0])],
+    goal: [9.5, 0.005, 0] as Vec3,
+    interaction: { radius: 0.2 },
+  };
+  const { plan, report } = await search(input, query, [
+    [0, 0, 0],
+    [9, 0, 0],
+  ]);
+  assert.equal(plan, undefined);
+  assert.equal(report.ordinaryPath, false);
+  assert.ok(report.gaps.length);
+});
 
 test('a later arrival can save its stamina for a sprint-only jump', async () => {
   const input = course(

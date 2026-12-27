@@ -2,7 +2,7 @@
 //! loads just these tiles. A short-lived district then exposes proven local
 //! actions to the ordinary resource search, never a precomputed itinerary.
 mod nominate;
-pub(super) use nominate::{nominate, ordinary_path};
+pub(super) use nominate::{nominate, ordinary};
 
 use super::{District, Seams, Vertex, identity};
 use crate::{
@@ -53,29 +53,22 @@ struct Overlay<'a> {
 }
 
 impl Overlay<'_> {
-    fn node(&mut self, p: Point, peer: Option<Vertex>) -> usize {
+    fn node(&mut self, p: Point) -> usize {
         let node = self.graph.nodes.len();
         self.graph.nodes.push(p);
         self.graph.outgoing.push(Vec::new());
-        if let Some(peer) = peer {
-            let members = self.seams.entry(identity(p)).or_default();
-            if !members.contains(&peer) {
-                members.push(peer);
-            }
-            members.push((self.number, node as u32));
-        }
         node
     }
 
-    fn link(
-        &mut self,
-        a: usize,
-        b: usize,
-        segment: &Segment,
-        requirement: Option<FlightRequirement>,
-    ) {
-        self.graph
-            .connect(self.world, &self.triggers, a, b, segment, requirement);
+    fn join(&mut self, node: usize, peer: Vertex) {
+        let members = self
+            .seams
+            .entry(identity(self.graph.nodes[node]))
+            .or_default();
+        if !members.contains(&peer) {
+            members.push(peer);
+        }
+        members.push((self.number, node as u32));
     }
 
     fn insert(
@@ -84,14 +77,30 @@ impl Overlay<'_> {
         to: Vertex,
         parts: impl IntoIterator<Item = Segment>,
         requirement: Option<FlightRequirement>,
-    ) {
-        let mut parts = parts.into_iter().peekable();
-        let mut a = self.node(parts.peek().unwrap().start(), Some(from));
-        while let Some(action) = parts.next() {
-            let b = self.node(action.end(), parts.peek().is_none().then_some(to));
-            self.link(a, b, &action, requirement);
+    ) -> bool {
+        let mut parts = parts.into_iter();
+        let Some(first) = parts.next() else {
+            return false;
+        };
+        let start = self.node(first.start());
+        let mut a = start;
+        for action in std::iter::once(first).chain(parts) {
+            let b = self.node(action.end());
+            if !self
+                .graph
+                .connect(self.world, &self.triggers, a, b, &action, requirement)
+            {
+                self.graph.nodes.truncate(start);
+                self.graph.outgoing.truncate(start);
+                return false;
+            }
             a = b;
         }
+        // Neither endpoint is visible to the search until every approach,
+        // flight and landing link was admitted.
+        self.join(start, from);
+        self.join(a, to);
+        true
     }
 }
 
@@ -101,7 +110,8 @@ pub(super) fn connect(
     world: &World,
     gaps: &[Gap],
     cancelled: &AtomicBool,
-) -> Result<(District, usize), String> {
+    report: &mut super::Report,
+) -> Result<District, String> {
     let mut overlay = Overlay {
         graph: District {
             air_cap: world.physical.movement.model.max_horizontal_speed,
@@ -126,7 +136,6 @@ pub(super) fn connect(
         .flat_map(|d| &d.devices)
         .filter_map(crate::devices::boost_usage)
         .collect();
-    let mut proved = 0;
     for gap in gaps {
         let mut pairs = Vec::new();
         for &from in &gap.source {
@@ -138,13 +147,17 @@ pub(super) fn connect(
         }
         pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
         let mut connected = false;
-        for &(_, from, to, a, b) in pairs.iter().take(64) {
+        const TRIALS: usize = 64;
+        const REFINEMENTS: usize = 2;
+        report.limited |= pairs.len() > TRIALS;
+        for &(_, from, to, a, b) in pairs.iter().take(TRIALS) {
             if cancelled.load(Ordering::Relaxed) {
                 return Err("Regional query cancelled".into());
             }
-            if let Some(edge) = world.action(a, b) {
-                overlay.insert(from, to, [edge], None);
-                proved += 1;
+            if let Some(edge) = world.action(a, b)
+                && overlay.insert(from, to, [edge], None)
+            {
+                report.bridges += 1;
                 connected = true;
                 break;
             }
@@ -154,34 +167,38 @@ pub(super) fn connect(
                 .flatten()
             {
                 let requirement = flight.requirement();
-                overlay.insert(from, to, [flight.action], requirement);
-                proved += 1;
+                report.bridges +=
+                    usize::from(overlay.insert(from, to, [flight.action], requirement));
             }
         }
         if connected {
             continue;
         }
-        for &(_, from, to, a, b) in pairs.iter().take(2) {
+        report.limited |= pairs.len() > REFINEMENTS;
+        for &(_, from, to, a, b) in pairs.iter().take(REFINEMENTS) {
             if cancelled.load(Ordering::Relaxed) {
                 return Err("Regional query cancelled".into());
             }
-            let (link, _) = region_flight::find_attached(world, patch(a), patch(b), |flight| {
-                Some((
-                    attachment(world, a, flight.start())?,
-                    attachment(world, flight.end(), b)?,
-                ))
-            });
-            if let Some((flight, (left, right))) = link {
-                overlay.insert(
+            let (link, checks) =
+                region_flight::find_attached(world, patch(a), patch(b), |flight| {
+                    Some((
+                        attachment(world, a, flight.start())?,
+                        attachment(world, flight.end(), b)?,
+                    ))
+                });
+            report.limited |= checks.limited();
+            if let Some((flight, (left, right))) = link
+                && overlay.insert(
                     from,
                     to,
                     left.into_iter().chain([flight]).chain(right),
                     None,
-                );
-                proved += 1;
+                )
+            {
+                report.bridges += 1;
                 break;
             }
         }
     }
-    Ok((overlay.graph, proved))
+    Ok(overlay.graph)
 }

@@ -32,29 +32,37 @@ export function coverage<T extends Tile & { nodes: number; seams: number }>(
   }
   const direct = [...ordered].slice(0, maxRegions).map((k) => byId.get(k)!);
   const covered = new Set(direct.map(tileKey));
-  const neighbours = new Map<string, number>();
-  // A route can cross an edge of its corridor and come back. Look first at
-  // a district that could reconnect more than one loaded boundary.
-  for (const region of direct) {
-    if (!region.seams) continue;
-    for (const [dx, dz] of [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ]) {
-      const key = tileKey({ x: region.x + dx, z: region.z + dz });
-      if (covered.has(key) || !byId.get(key)?.nodes) continue;
-      neighbours.set(key, (neighbours.get(key) ?? 0) + 1);
+  // Each newly reached boundary can be an exit for the next ring.
+  // Prefer districts adjacent to several entries in the current ring.
+  const order = [...direct];
+  let edge = direct;
+  let incomplete = ordered.size > direct.length;
+  while (edge.length) {
+    const neighbours = new Map<string, number>();
+    for (const region of edge) {
+      if (!region.seams) continue;
+      for (const [dx, dz] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const key = tileKey({ x: region.x + dx, z: region.z + dz });
+        if (covered.has(key) || !byId.get(key)?.nodes) continue;
+        neighbours.set(key, (neighbours.get(key) ?? 0) + 1);
+      }
+    }
+    const room = direct.length + detourRegions - order.length;
+    incomplete ||= neighbours.size > room;
+    edge = [...neighbours]
+      .sort(([a, p], [b, q]) => q - p || distance(byId.get(a)!) - distance(byId.get(b)!))
+      .slice(0, room)
+      .map(([key]) => byId.get(key)!);
+    for (const region of edge) {
+      covered.add(tileKey(region));
+      order.push(region);
     }
   }
-  const fringe = [...neighbours]
-    .sort(([a, p], [b, q]) => q - p || distance(byId.get(a)!) - distance(byId.get(b)!))
-    .slice(0, detourRegions)
-    .map(([key]) => byId.get(key)!);
-  return {
-    order: direct.concat(fringe),
-    direct: direct.length,
-    incomplete: ordered.size > direct.length || neighbours.size > fringe.length,
-  };
+  const omittedStart = starts.some((s) => !covered.has(tileKey(s)) && byId.get(tileKey(s))?.nodes);
+  return { order, direct: direct.length, incomplete, omittedStart };
 }

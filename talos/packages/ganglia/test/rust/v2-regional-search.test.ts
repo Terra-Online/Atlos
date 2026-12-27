@@ -167,6 +167,20 @@ test('a one-way ledge remains directional across the seam until a higher jump is
   await buildIndex(cliffs, standard);
   const solver = prepareRegional(standard, await openIndex(cliffs, standard), physical);
   t.after(() => solver.close());
+  for (const [limits, reason] of [
+    [{ maxRegions: 0 }, 'regional-coverage-limit'],
+    [{ maxRegions: 1 }, 'regional-coverage-limit'],
+    [{ maxExpanded: 0 }, 'search-limit'],
+  ] as const) {
+    const capped = prepareRegional(standard, await openIndex(cliffs, standard), physical, {
+      ...limits,
+      detourRegions: 0,
+    });
+    t.after(() => capped.close());
+    const limited = await capped.solve(request(0));
+    assert.equal(limited.reason, reason);
+    assert.equal(limited.diagnostics.truncated, true);
+  }
   const downhill = await solver.solve(request(0));
   assert.equal(downhill.route.status, 'complete', JSON.stringify(downhill.diagnostics));
   assert.ok(downhill.plan?.actions.some((a) => a.mode === 'drop' || a.mode === 'jump'));

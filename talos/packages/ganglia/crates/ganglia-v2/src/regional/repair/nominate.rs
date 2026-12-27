@@ -4,7 +4,7 @@ use crate::{
     backbone::{LOCAL_EDGE_RANGE, bin},
     district::{Choice, District},
     geometry::{Bounds, Index, distance, horizontal, lerp},
-    regional::{Goals, Report, Seams, Vertex, identity},
+    regional::{Report, Seams, Vertex, identity},
     types::Point,
 };
 use ganglia_model::execute::Takeoff;
@@ -18,7 +18,7 @@ use std::{
 
 use super::Gap;
 
-fn ordinary(graph: &District, mut choice: Choice) -> bool {
+pub(in crate::regional) fn ordinary(graph: &District, mut choice: Choice) -> bool {
     if let Choice::Detailed(i) = choice {
         choice = graph.details[i as usize].choice;
     }
@@ -75,17 +75,6 @@ fn reachable(
     Ok(seen)
 }
 
-pub(in crate::regional) fn ordinary_path(
-    graphs: &[Arc<District>],
-    seams: &Seams,
-    goals: &Goals,
-    sources: impl Iterator<Item = Vertex>,
-    cancelled: &AtomicBool,
-) -> Result<bool, String> {
-    let seen = reachable(graphs, seams, sources, true, cancelled)?;
-    Ok(goals.keys().any(|&(b, i)| seen[b][i as usize]))
-}
-
 pub(in crate::regional) fn nominate(
     graphs: &[Arc<District>],
     seams: &Seams,
@@ -95,7 +84,13 @@ pub(in crate::regional) fn nominate(
     cancelled: &AtomicBool,
     report: &mut Report,
 ) -> Result<Vec<Gap>, String> {
-    let seen = reachable(graphs, seams, sources, false, cancelled)?;
+    let seen = reachable(
+        graphs,
+        seams,
+        sources,
+        report.connected_starts > 0,
+        cancelled,
+    )?;
     let mut cells = [BTreeMap::new(), BTreeMap::new()];
     for (block, graph) in graphs.iter().enumerate() {
         for (i, &p) in graph.nodes.iter().enumerate() {

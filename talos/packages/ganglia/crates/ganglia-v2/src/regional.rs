@@ -401,13 +401,14 @@ struct Terminal {
 }
 type Goals = HashMap<Vertex, Vec<Terminal>>;
 
-// Reverse costs are a guide, not a lower bound. They deliberately include
-// conditional edges even when no current source can activate the boost.
-// Infinity therefore rules out a walk on this loaded graph only.
+// Reverse costs rank proposals. The first pass includes conditional edges,
+// while the fallback also checks reachability without boosts and sprint.
+// Infinity describes the selected topology only.
 fn guide(
     graphs: &[Arc<District>],
     seams: &Seams,
     goals: &Goals,
+    plain: bool,
     cancelled: &AtomicBool,
 ) -> Result<Vec<Vec<f64>>, String> {
     let mut costs: Vec<_> = graphs
@@ -433,7 +434,14 @@ fn guide(
             }
         };
     for (&key, endings) in goals {
-        relax(&mut costs, &mut queue, key, endings[0].seconds)
+        if let Some(ending) = endings.iter().find(|ending| {
+            !plain
+                || ending.actions.iter().all(|action| {
+                    action.boost.is_none() && !matches!(action.takeoff, Some(Takeoff::Sprint))
+                })
+        }) {
+            relax(&mut costs, &mut queue, key, ending.seconds)
+        }
     }
     while let Some(Label { node, cost }) = queue.pop() {
         if cancelled.load(Ordering::Relaxed) {
@@ -447,14 +455,22 @@ fn guide(
         let incoming = graph.reverse.get_or_init(|| {
             let mut edges = vec![Vec::new(); graph.nodes.len()];
             for (from, row) in graph.outgoing.iter().enumerate() {
-                for link in row {
-                    edges[link.to as usize].push((from as u32, link.seconds));
+                for (slot, link) in row.iter().enumerate() {
+                    edges[link.to as usize].push((from as u32, slot as u32));
                 }
             }
             edges
         });
-        for &(from, seconds) in &incoming[i] {
-            relax(&mut costs, &mut queue, (block, from), cost + seconds as f64);
+        for &(from, slot) in &incoming[i] {
+            let link = &graph.outgoing[from as usize][slot as usize];
+            if !plain || repair::ordinary(graph, link.choice) {
+                relax(
+                    &mut costs,
+                    &mut queue,
+                    (block, from),
+                    cost + link.seconds as f64,
+                );
+            }
         }
         if let Some(peers) = seams.get(&identity(graph.nodes[i])) {
             for &peer in peers {
@@ -548,6 +564,82 @@ pub(super) fn search<'a>(
     access: Option<&crate::world::World>,
     cancelled: &AtomicBool,
 ) -> Result<Report, String> {
+    if request.layouts == 0 {
+        return explore(
+            graphs,
+            settings,
+            request,
+            access,
+            cancelled,
+            None,
+            request.limit,
+        );
+    }
+    let world = access.ok_or("Missing placement terrain")?;
+    let mut layouts = Vec::new();
+    let mut report = Report::default();
+    placement::attach(
+        graphs,
+        world,
+        &request.query,
+        &mut layouts,
+        request.layouts,
+        &mut report,
+        cancelled,
+    )?;
+    // Each layout has its own approach graph. Divide one expansion budget
+    // among them and interleave alternatives before imposing the plan cap.
+    let mut solutions = Vec::new();
+    let n = layouts.len();
+    for (i, layout) in layouts.into_iter().enumerate() {
+        let limit = (request.limit - report.expanded).div_ceil(n - i);
+        if limit == 0 {
+            report.truncated = true;
+            break;
+        }
+        let trial = explore(
+            graphs,
+            settings,
+            request,
+            access,
+            cancelled,
+            Some(layout),
+            limit,
+        )?;
+        report.attached = trial.attached;
+        report.rejected_starts = trial.rejected_starts;
+        report.unattached_starts = trial.unattached_starts;
+        report.missing_starts = trial.missing_starts;
+        report.terminals += trial.terminals;
+        report.reaching_goal = report.reaching_goal.max(trial.reaching_goal);
+        report.connected_starts = report.connected_starts.max(trial.connected_starts);
+        report.expanded += trial.expanded;
+        report.conditional += trial.conditional;
+        report.resources += trial.resources;
+        report.joins += trial.joins;
+        report.limited |= trial.limited || trial.truncated;
+        solutions.extend(trial.plans.into_iter().enumerate());
+    }
+    report.limited |= solutions.len() > request.count;
+    solutions.sort_by_key(|(rank, _)| *rank);
+    report.plans = solutions
+        .into_iter()
+        .take(request.count)
+        .map(|(_, p)| p)
+        .collect();
+    report.truncated |= report.expanded >= request.limit;
+    Ok(report)
+}
+
+fn explore<'a>(
+    graphs: &[Arc<District>],
+    settings: &'a Settings,
+    request: &Search,
+    access: Option<&crate::world::World>,
+    cancelled: &AtomicBool,
+    mut layout: Option<placement::Layout>,
+    limit: usize,
+) -> Result<Report, String> {
     let query = &request.query;
     let mut report = Report::default();
     let mut direct = Vec::new();
@@ -555,10 +647,15 @@ pub(super) fn search<'a>(
     let augmented;
     let graphs = if !request.gaps.is_empty() {
         let world = access.ok_or("Missing repair terrain")?;
-        let (graph, bridges) =
-            repair::connect(graphs, &mut seams, world, &request.gaps, cancelled)?;
-        report.bridges = bridges;
-        if bridges == 0 {
+        let graph = repair::connect(
+            graphs,
+            &mut seams,
+            world,
+            &request.gaps,
+            cancelled,
+            &mut report,
+        )?;
+        if report.bridges == 0 {
             return Ok(report);
         }
         augmented = graphs
@@ -570,7 +667,11 @@ pub(super) fn search<'a>(
     } else {
         graphs
     };
-    let mut goals = Goals::new();
+    let mut goals = layout
+        .as_mut()
+        .map(|l| std::mem::take(&mut l.goals))
+        .unwrap_or_default();
+    let access = layout.as_ref().map(|l| &l.world).or(access);
     let mut frontier = Frontier {
         paths: Vec::new(),
         at: HashMap::new(),
@@ -621,7 +722,7 @@ pub(super) fn search<'a>(
                 &mut report,
             );
         }
-        for target in &g.targets {
+        for target in g.targets.iter().filter(|_| layout.is_none()) {
             if target.position != query.goal
                 || Some(&target.interaction) != query.interaction.as_ref()
             {
@@ -657,7 +758,7 @@ pub(super) fn search<'a>(
             query.starts[i].state == "available" && !matches!(admissions[i], Admission::Attached(_))
         };
         let starts: Vec<_> = (0..query.starts.len()).filter(|&i| pending(i)).collect();
-        let mut endpoints = if goals.is_empty() || !starts.is_empty() {
+        let mut endpoints = if layout.is_none() && (goals.is_empty() || !starts.is_empty()) {
             world.goals(query)
         } else {
             Vec::new()
@@ -760,20 +861,6 @@ pub(super) fn search<'a>(
             Admission::Missing => report.missing_starts += 1,
         }
     }
-    if let Some(world) = access
-        && request.layouts > 0
-        && report.attached > 0
-    {
-        placement::attach(
-            graphs,
-            world,
-            query,
-            &mut goals,
-            request.layouts,
-            &mut report,
-            cancelled,
-        )?;
-    }
     for endings in goals.values_mut() {
         endings.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
     }
@@ -785,7 +872,7 @@ pub(super) fn search<'a>(
         report.limited = true;
         return Ok(report);
     }
-    let reverse = guide(graphs, &seams, &goals, cancelled)?;
+    let reverse = guide(graphs, &seams, &goals, false, cancelled)?;
     let remaining = |(block, i): Vertex| reverse[block][i as usize];
     report.reaching_goal = reverse.iter().flatten().filter(|c| c.is_finite()).count();
     let mut connected = HashSet::new();
@@ -851,9 +938,7 @@ pub(super) fn search<'a>(
         if !visits.labels.contains(&id) {
             continue;
         }
-        if report.expanded >= request.limit
-            || frontier.paths.len() >= request.limit.saturating_mul(6)
-        {
+        if report.expanded >= limit || frontier.paths.len() >= limit.saturating_mul(6) {
             report.truncated = true;
             break;
         }
@@ -931,6 +1016,11 @@ pub(super) fn search<'a>(
                 }
                 choice => (choice, None, None),
             };
+            if matches!(choice, Choice::Walk)
+                && layout.as_ref().is_some_and(|l| !l.allows_walk(p, to))
+            {
+                continue;
+            }
             let mut actions = steps(graph, &choice, p, to, &frontier.paths[id].clock).peekable();
             if actions.peek().is_none() {
                 report.conditional += 1;
@@ -972,17 +1062,29 @@ pub(super) fn search<'a>(
         }
     }
     if request.probe > 0 && report.plans.is_empty() && !report.truncated {
-        report.ordinary_path = Some(repair::ordinary_path(
-            graphs,
-            &seams,
-            &goals,
-            frontier
-                .paths
-                .iter()
-                .filter(|p| p.parent.is_none())
-                .map(|p| p.vertex),
-            cancelled,
-        )?);
+        // An optimistic connection may depend entirely on a pickup,
+        // a sprint approach or a remaining reserve that no label can supply.
+        let plain = guide(graphs, &seams, &goals, true, cancelled)?;
+        let starts = frontier
+            .paths
+            .iter()
+            .filter(|p| p.parent.is_none())
+            .map(|p| p.vertex);
+        let ordinary = starts
+            .clone()
+            .any(|(b, i)| plain[b][i as usize].is_finite());
+        report.ordinary_path = Some(ordinary);
+        if !ordinary && plain.iter().flatten().any(|c| c.is_finite()) {
+            report.gaps = repair::nominate(
+                graphs,
+                &seams,
+                &plain,
+                starts,
+                request.probe,
+                cancelled,
+                &mut report,
+            )?;
+        }
     }
     Ok(report)
 }

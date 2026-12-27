@@ -197,7 +197,7 @@ pub(super) struct Link {
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct District {
     #[serde(skip)]
-    pub reverse: std::sync::OnceLock<Vec<Vec<(u32, f32)>>>,
+    pub reverse: std::sync::OnceLock<Vec<Vec<(u32, u32)>>>,
     pub air_cap: f64,
     pub nodes: Vec<Point>,
     pub outgoing: Vec<Vec<Link>>,
@@ -431,7 +431,7 @@ impl District {
         to: usize,
         segment: &Segment,
         requirement: Option<crate::flight::FlightRequirement>,
-    ) {
+    ) -> bool {
         let mut choice = if let Some(requirement) = requirement {
             let index = self.conditions.len() as u32;
             self.conditions.push((
@@ -446,23 +446,22 @@ impl District {
         } else if let Some(choice) = ordinary_choice(segment, &mut self.special) {
             choice
         } else {
-            return;
+            return false;
         };
         let contacts = transitions(world, segment);
         if let Some(steps) = &contacts {
             // A surface swept by a moving cap can guide a walk but may
             // require incompatible poses on the next edge. A proven jump
             // releases the contact and can bind a new pose on landing.
-            if segment.mode == "walk"
+            let alternate = segment.mode == "walk"
                 && steps
                     .iter()
                     .all(|s| matches!(s.required, Some(Pose::Translated(..))))
-                && let Some(jump) = world.jump(segment.start(), segment.end(), None)
-            {
-                self.connect(world, triggers, from, to, &jump, None);
-            }
+                && world
+                    .jump(segment.start(), segment.end(), None)
+                    .is_some_and(|jump| self.connect(world, triggers, from, to, &jump, None));
             if steps.is_empty() {
-                return;
+                return alternate;
             }
         }
         let trace = pickup_trace(segment, triggers);
@@ -480,5 +479,6 @@ impl District {
             seconds: segment.cost() as f32,
             choice,
         });
+        true
     }
 }

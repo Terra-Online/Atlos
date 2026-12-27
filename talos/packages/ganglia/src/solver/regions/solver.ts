@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import type { Vec3 } from '#@/src/geometry.ts';
-import { distance } from '#@/src/model/placement.ts';
 import { toRoute, type Execution, type Plan, type Rules } from '#@/src/model/plan.ts';
 import { encode, nativeLibrary } from '#@/src/native.ts';
 import { tileKey, type Tile } from '#@/src/scene-pack.ts';
@@ -176,13 +175,16 @@ export function prepareRegional(
       )
         points.push(query.goal);
       const access = points.length ? await model.local(points, signal) : undefined;
-      const { order, direct, incomplete } = coverage(
+      const { order, direct, incomplete, omittedStart } = coverage(
         query,
         index.manifest.regions,
         config.maxRegions,
         config.detourRegions,
       );
-      if (!order.length) return failure('input-unavailable: no indexed coverage');
+      if (!order.length || !config.maxExpanded) {
+        truncated = true;
+        return failure(order.length ? 'search-limit' : 'regional-coverage-limit');
+      }
       const keys: string[] = [];
       let best: RouteResult | undefined;
       let bestCost = Infinity;
@@ -258,19 +260,38 @@ export function prepareRegional(
         signal?.throwIfAborted();
         stats.forwardNodes = report.forwardNodes;
         stats.ordinaryPath = report.ordinaryPath;
-        if (report.gaps.length) {
+        const retry = async (
+          extra: { gaps: Search['gaps'] } | { layouts: number },
+          local: NonNullable<Awaited<ReturnType<typeof model.local>>>,
+        ) => {
+          signal?.throwIfAborted();
+          const next = JSON.parse(
+            await network.search(
+              keys,
+              encode({
+                ...request,
+                ...extra,
+                limit: request.limit - report.expanded,
+              }),
+              local.native,
+            ),
+          ) as Search;
+          limited ||= report.limited || next.limited;
+          next.expanded += report.expanded;
+          next.resources += report.resources;
+          next.conditional += report.conditional;
+          next.joins += report.joins;
+          return next;
+        };
+        if (report.gaps.length && report.expanded < request.limit) {
           // Only a disconnection in the final topology triggers more physics.
           // Reuse neither overlay edges nor contact IDs in a later request.
           const before = performance.now();
           const gaps = report.gaps;
           stats.patches = gaps.length;
           const local = await model.local([...points, ...gaps.flatMap((g) => g.points)], signal);
-          limited ||= report.limited;
           if (local) {
-            signal?.throwIfAborted();
-            const repaired = JSON.parse(
-              await network.search(keys, encode({ ...request, gaps }), local.native),
-            ) as Search;
+            const repaired = await retry({ gaps }, local);
             stats.bridges = repaired.bridges;
             if (repaired.bridges) report = repaired;
           } else limited = true;
@@ -281,34 +302,24 @@ export function prepareRegional(
           !best &&
           config.layoutTrials &&
           report.attached &&
-          !report.connectedStarts &&
+          !report.truncated &&
+          report.expanded < request.limit &&
           !report.plans.length &&
           query.interaction?.airborne
         ) {
           const before = performance.now();
-          const boxes = supports.filter(
-            (b) => b.geometryKind === 'box' && distance(b.spawn, query.goal) <= b.maxDistance + 12,
-          );
-          if (boxes.length) {
-            const local = await model.local(
-              [...points, query.goal, ...boxes.map((b) => b.spawn)],
-              signal,
-            );
+          const spawns = model.placementSpawns(query.goal);
+          if (spawns.length) {
+            const local = await model.local([...points, query.goal, ...spawns], signal);
             signal?.throwIfAborted();
             if (local) {
-              const placed = JSON.parse(
-                await network.search(
-                  keys,
-                  encode({ ...request, layouts: config.layoutTrials }),
-                  local.native,
-                ),
-              ) as Search;
+              const placed = await retry({ layouts: config.layoutTrials }, local);
               stats.layouts = placed.layouts;
               stats.validLayouts = placed.validLayouts;
               stats.roofLaunches = placed.roofLaunches;
               stats.roofGoals = placed.roofGoals;
-              limited ||= report.limited || placed.limited;
-              if (placed.roofGoals || placed.plans.length) report = placed;
+              if (placed.roofGoals || placed.plans.length || placed.expanded > report.expanded)
+                report = placed;
             } else limited = true;
           }
           stats.layoutMs += performance.now() - before;
@@ -388,10 +399,14 @@ export function prepareRegional(
         (!best && (incomplete || loaded < order.length));
       if (best) return { ...best, diagnostics: diagnostics() };
       if (cacheLimit) return failure('regional-cache-limit');
-      if (!keys.length) return failure('input-unavailable: empty coverage');
       if (missing) return failure('input-unavailable: ' + missing);
       if (unsupported) return failure('unsupported-setup: ' + unsupported);
-      if (!stats.attached && stats.missingStarts === stats.available && loaded === order.length)
+      if (!stats.attached && (omittedStart || loaded < order.length)) {
+        truncated = true;
+        return failure('regional-coverage-limit');
+      }
+      if (!keys.length) return failure('input-unavailable: empty coverage');
+      if (!stats.attached && stats.missingStarts === stats.available)
         return failure('input-unavailable: no covered start');
       if (!stats.attached) return failure('start-attachment');
       if (!stats.terminals) return failure('goal-attachment');

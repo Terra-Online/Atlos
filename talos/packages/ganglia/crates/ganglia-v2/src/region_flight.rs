@@ -19,6 +19,13 @@ pub(super) struct Search {
     witness: Option<Witness>,
 }
 
+impl Search {
+    #[cfg(feature = "napi")]
+    pub(super) fn limited(&self) -> bool {
+        self.sweeps == SWEEPS && self.candidates > SWEEPS && self.witness.is_none()
+    }
+}
+
 #[derive(Serialize)]
 struct Witness {
     from: Point,
