@@ -7,6 +7,7 @@ import type {
   WindowJob,
   Corridor,
   WindowResources,
+  WindowSolveOptions,
   SceneResources,
 } from '#@/src/solver/resources.ts';
 import { catalogEvidenceRevision, isActionCatalogFrozen } from '#@/src/v1/route/action-catalog.ts';
@@ -70,6 +71,7 @@ export type WindowConfig = {
   transfers?: Vec3[][];
   /** Seek a layout-independent prefix when the guide already contains a transport. */
   transportGuide?: boolean;
+  onPlan?: WindowSolveOptions['onPlan'];
 };
 const interpolate = (a: Vec3, b: Vec3, t: number): Vec3 => [
   a[0] + (b[0] - a[0]) * t,
@@ -257,7 +259,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
                 },
           },
           candidates.slice(first + 1),
-          settings,
+          tailCoversStart ? settings : { ...settings, onPlan: undefined },
           groundCache,
         );
       }
@@ -591,7 +593,15 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
             local,
             true,
             physicalWork(([0, 1, 2] as const)[stage]),
-            { signal },
+            {
+              signal,
+              // An intermediate target or a zero-cost continuation is never
+              // an answer for the original trip, even if its start ID matches.
+              onPlan:
+                !pieces.length && final && supportedTarget.every((v, i) => v === request.target[i])
+                  ? settings.onPlan
+                  : undefined,
+            },
           );
           if (!job || job.status !== 'ready') {
             if (stage === 2) physicalFailure = undefined;

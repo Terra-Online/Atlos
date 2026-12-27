@@ -69,6 +69,7 @@ export interface PhysicalResult {
   supportBoxes?: RouteResult['supportBoxes'];
 }
 export interface PhysicalContext {
+  onIncumbent?: (route: Extract<Route, { status: 'complete' }>) => void;
   origin?: Contact;
   rideEndpoints?: Motion['rideEndpoints'];
   evaluate?: (
@@ -1083,6 +1084,9 @@ export const solvePhysicalRoute = async (
     args[4] = {
       ...args[4],
       checkDeadline: context.checkDeadline,
+      onIncumbent: args[3].every((v, i) => v === request.target[i])
+        ? context.onIncumbent
+        : undefined,
       onCandidate(candidate) {
         // Emit enters the prepared solver synchronously, before its first await.
         // Observe rejections immediately while the native search remains synchronous.

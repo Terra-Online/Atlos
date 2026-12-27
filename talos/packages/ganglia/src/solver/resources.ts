@@ -1,4 +1,5 @@
 import type { Vec3, Surface, Wall } from '#@/src/geometry.ts';
+import type { Plan } from '#@/src/model/plan.ts';
 import type { InteractionGoal, JumpModel } from '#@/src/movement.ts';
 import type { GroundArrival, GroundOptions, Route } from '#@/src/route.ts';
 import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
@@ -32,6 +33,13 @@ export interface Corridor {
   coarse: { regions: number; edges: number; path: Vec3[]; halo: number };
 }
 
+export interface WindowSolveOptions {
+  signal?: AbortSignal;
+  /** Synchronous while the snapshot is borrowed. A plan verified by this
+   * window still requires independent admission against the original query. */
+  onPlan?: (plan: Plan, snapshot: PhysicalSnapshot) => void;
+}
+
 export interface WindowResources<Request extends WindowRequest, Job extends WindowJob> {
   query(
     scene: string,
@@ -45,7 +53,7 @@ export interface WindowResources<Request extends WindowRequest, Job extends Wind
     request: Request,
     start: boolean,
     work: PhysicalWork,
-    options?: { signal?: AbortSignal },
+    options?: WindowSolveOptions,
   ): Promise<Job | null>;
   /** Identifies one immutable ground snapshot for this prepared solver's lifetime. */
   key(job: Job): string;

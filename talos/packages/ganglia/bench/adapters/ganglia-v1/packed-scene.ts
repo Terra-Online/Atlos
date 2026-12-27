@@ -23,7 +23,12 @@ import {
 } from '#@/src/scene-pack.ts';
 import { createPhysicalPreparation } from '#@/src/solver/host.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
-import type { SceneNavigation, SceneResources, WindowRequest } from '#@/src/solver/resources.ts';
+import type {
+  SceneNavigation,
+  SceneResources,
+  WindowRequest,
+  WindowSolveOptions,
+} from '#@/src/solver/resources.ts';
 
 type Loader = Awaited<ReturnType<typeof openSceneLoader>>;
 type Region = ReturnType<Loader['describe']>;
@@ -151,7 +156,7 @@ export async function loadPackedScene(options: {
     snapshot: Snapshot,
     region: Region,
     request: WindowRequest,
-    forSolve = false,
+    solveOptions?: WindowSolveOptions,
   ) => {
     const started = performance.now();
     let values = payloads.get(snapshot);
@@ -191,11 +196,22 @@ export async function loadPackedScene(options: {
       cache: {
         begin: async () => region.revision,
         read: async (_slot: string, path: string) => payload.get(path),
-        ...(forSolve && {
+        ...(solveOptions && {
           preparation: {
             ...preparation,
             solve(...args: Parameters<typeof preparation.solve>) {
               args[0] = transform(args[0]);
+              const { onPlan } = solveOptions;
+              if (onPlan)
+                args[2] = {
+                  ...args[2],
+                  onPlan: (plan) =>
+                    onPlan(plan, {
+                      input: args[0],
+                      revision: revision(region, request.walls),
+                      coverage: coverage(region),
+                    }),
+                };
               return preparation.solve(...args);
             },
           },
@@ -255,7 +271,7 @@ export async function loadPackedScene(options: {
         if (warm && warm.raw.revision !== region.revision) clearWarm();
         return await withRaw(region, activeSignal, async (snapshot) => {
           warm ??= { raw: snapshot, release: snapshot.retain() };
-          const prepared = await normalize(snapshot, region, request, true);
+          const prepared = await normalize(snapshot, region, request, solveOptions ?? {});
           const started = performance.now();
           const result = await prepared.solve({
             work,

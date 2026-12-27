@@ -1,6 +1,6 @@
 import type { Vec3, Wall } from '#@/src/geometry.ts';
 import { createGoalProjector, type GoalProjector } from '#@/src/model/goals.ts';
-import type { PrepareMotion } from '#@/src/model/plan.ts';
+import { toRoute, type PrepareMotion } from '#@/src/model/plan.ts';
 import type { JumpModel, LocomotionOptions } from '#@/src/movement.ts';
 import type { GroundArrival, Route } from '#@/src/route.ts';
 import { checkpoint } from '#@/src/solver/checkpoint.ts';
@@ -89,18 +89,39 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
     let lastReason: string | undefined;
     let failure: Exclude<Ruling, { status: 'valid' }> | undefined;
     let incumbent: RouteResult | undefined;
+    // An early plan is an answer for the caller. Only completed comparisons
+    // may influence the search's candidate ordering and retry decisions.
+    let delivered: RouteResult | undefined;
+    const deliver = (result: RouteResult, optimizing: boolean) => {
+      if (delivered?.route.status === 'complete') {
+        if (
+          result.partial ||
+          result.route.status !== 'complete' ||
+          result.route.cost > delivered.route.cost
+        )
+          return;
+        // Keep the completed search diagnostics on an equal-cost result,
+        // without reporting the same cost as another improvement.
+        if (result.route.cost === delivered.route.cost) {
+          if (result === incumbent) delivered = result;
+          return;
+        }
+      }
+      options.onEvent?.({ type: 'candidate', result: structuredClone(result), optimizing });
+      if (!result.partial) delivered = result;
+    };
     let partial: RouteResult | undefined,
       attempts = 0;
     let truncated = false;
     const stopped = (reason: string, limited = false): RouteResult =>
-      incumbent || partial
+      delivered || partial
         ? {
-            ...(incumbent ?? partial!),
+            ...(delivered ?? partial!),
             reason,
             diagnostics: {
-              ...(incumbent ?? partial)?.diagnostics,
-              ...(!incumbent && failure && { motionFailure: failure }),
-              truncated: truncated || limited || Boolean(incumbent?.diagnostics.truncated),
+              ...(delivered ?? partial)?.diagnostics,
+              ...(!delivered && failure && { motionFailure: failure }),
+              truncated: truncated || limited || Boolean(delivered?.diagnostics.truncated),
               candidateAttempts: attempts,
             },
           }
@@ -268,6 +289,24 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
           jumpModel && proposal.unresolved.some((edge) => edge.key?.startsWith('["transfer",')),
         );
         const arrival = proposal.arrival;
+        const candidate = (
+          route: Complete,
+          partial: boolean,
+          supportBoxes: RouteResult['supportBoxes'],
+          limited = truncated,
+        ): RouteResult => ({
+          route,
+          connections: [],
+          partial,
+          arrival,
+          supportBoxes,
+          diagnostics: {
+            truncated:
+              limited || Boolean(route.search?.truncated || route.locomotion?.search?.truncated),
+            candidateAttempts: attempts,
+            ...(boundaryGuide && { candidateGuide: 'source-boundaries' }),
+          },
+        });
         const window = createWindowRoute(
           resources,
           {
@@ -284,6 +323,32 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
             ...config,
             locomotion,
             transportGuide: Boolean(facilities),
+            onPlan:
+              motion && !terminal
+                ? (plan, snapshot) => {
+                    if (plan.start !== arrival.id || cancelled()) return;
+                    const [proof] = motion.get(snapshot).execute([{ query, plan }]);
+                    if (proof.status === 'error')
+                      throw new Error(
+                        `Motion execution failed at action ${proof.index}: ${proof.reason}`,
+                      );
+                    if (
+                      proof.status !== 'valid' ||
+                      proof.arrival.id !== arrival.id ||
+                      proof.arrival.cost !== arrival.cost
+                    )
+                      return;
+                    const route = toRoute(proof);
+                    deliver(
+                      {
+                        ...candidate(route, false, proof.supportBoxes, true),
+                        plan,
+                        groundedTarget: route.points.at(-1),
+                      },
+                      true,
+                    );
+                  }
+                : undefined,
             transfers: proposal.path?.filter((edge) => edge.unresolved).map((edge) => edge.points),
           },
           groundCache,
@@ -303,22 +368,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
               locomotion,
               evidence,
             );
-          const result: RouteResult = {
-            route,
-            connections: [],
-            partial: isPartial,
-            arrival,
-            supportBoxes: contacts(evidence),
-            diagnostics: {
-              truncated:
-                truncated ||
-                Boolean(route.search?.truncated || route.locomotion?.search?.truncated),
-              candidateAttempts: attempts,
-              ...(boundaryGuide && {
-                candidateGuide: 'source-boundaries',
-              }),
-            },
-          };
+          const result = candidate(route, isPartial, contacts(evidence));
           if (!isPartial) {
             if (motion) {
               const scopes: Pick<Corridor, 'bounds' | 'tiles'>[] = [...corridors];
@@ -363,12 +413,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
               return incumbent;
             incumbent = result;
           }
-          if (!isPartial || !incumbent)
-            options.onEvent?.({
-              type: 'candidate',
-              result,
-              optimizing: stage !== 'complete' || query.starts.length > 1,
-            });
+          deliver(result, stage !== 'complete' || query.starts.length > 1);
           return result;
         };
         if (!partial && !incumbent) {
@@ -443,7 +488,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
           }
           if (result.status === 'pending') {
             const piece = result.pieces.at(-1);
-            if (options.onPreview && !incumbent && piece && piece !== lastPreviewPiece) {
+            if (options.onPreview && !delivered && piece && piece !== lastPreviewPiece) {
               lastPreviewPiece = piece;
               options.onPreview(result.pieces.flatMap((part) => part.segments));
             }

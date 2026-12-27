@@ -3,13 +3,19 @@ import { test } from 'node:test';
 
 import type { Route, Vec3 } from '#@/src/index.ts';
 import { prepareMotion } from '#@/src/model/native.ts';
+import type { Plan } from '#@/src/model/plan.ts';
 import {
   createGroundPlanner,
   createPhysicalPreparation,
   physicalWork,
 } from '#@/src/solver/host.ts';
 import { prepareRouteSolver, gangliaV1Defaults, type RouteQuery } from '#@/src/solver/index.ts';
-import type { Corridor, SceneResources, PhysicalSnapshot } from '#@/src/solver/resources.ts';
+import type {
+  Corridor,
+  SceneResources,
+  PhysicalSnapshot,
+  WindowSolveOptions,
+} from '#@/src/solver/resources.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 const policy = { ...gangliaV1Defaults, maxCandidates: 0, maxShortcutCandidates: 0 };
@@ -22,6 +28,7 @@ async function sceneSolver(
   snapshot?: PhysicalSnapshot | 'corridor',
   split = snapshot === 'corridor',
   firstProposal?: Route,
+  observe?: (options?: WindowSolveOptions) => void,
 ) {
   const { ground, locomotion } = physical;
   const planner = createGroundPlanner(ground.surfaces, { ...ground.options, locomotion });
@@ -29,7 +36,8 @@ async function sceneSolver(
     query: async (_scene, _source, _start, _goal, { corridor }) => ({ status: 'ready', corridor }),
     key: () => 'floor',
     ground: async () => ground,
-    async solve(job, request) {
+    async solve(job, request, _start, _work, options) {
+      observe?.(options);
       const route = firstProposal ?? planner.plan([request.arrival], request.target);
       firstProposal = undefined;
       if (route.status === 'complete') route.cost = 0;
@@ -165,6 +173,70 @@ test('the forward window can still improve a verified projected approach', async
   }
 });
 
+test('only a whole-window plan verified against the original trip survives cancellation during refinement', async () => {
+  const snapshot: PhysicalSnapshot = { revision: 'floor', input: physical, coverage: 'complete' };
+  const trip = structuredClone(query);
+  trip.starts.push({ ...trip.starts[0], id: 'other', cost: 20 });
+  const plan: Plan = {
+    start: 'player',
+    actions: [{ mode: 'walk', from: [-3, 0.005, 0], to: [3, 0, 0], sprint: false, dash: false }],
+  };
+  const delivered: Plan[] = [];
+  const controller = new AbortController();
+  const solver = await sceneSolver(snapshot, false, undefined, (options) => {
+    options?.onPlan?.({ ...plan, start: 'other' }, snapshot);
+    options?.onPlan?.({ ...plan, actions: [] }, snapshot);
+    options?.onPlan?.(plan, sparse);
+    assert.deepEqual(delivered, []);
+    options?.onPlan?.(plan, snapshot);
+    controller.abort();
+    controller.signal.throwIfAborted();
+  });
+  try {
+    const result = await solver.solve(trip, {
+      signal: controller.signal,
+      onEvent(event) {
+        if (event.type !== 'candidate') return;
+        assert.ok(event.optimizing);
+        assert.equal(event.result.partial, false);
+        assert.ok(event.result.plan);
+        delivered.push(structuredClone(event.result.plan));
+        // The caller owns its event. Editing it must not corrupt the verified
+        // controls and price retained for a concurrent cancellation.
+        event.result.plan.actions.length = 0;
+        if (event.result.route.status === 'complete') event.result.route.cost = 0;
+      },
+    });
+    assert.deepEqual(delivered, [plan]);
+    assert.deepEqual(result.plan, plan);
+    assert.equal(result.route.status, 'complete');
+    assert.equal(result.route.arrivalCost, 2);
+    const [proof] = prepareMotion(physical).execute([{ query: trip, plan }]);
+    assert.equal(proof.status, 'valid');
+    assert.equal(result.route.cost, proof.cost);
+  } finally {
+    await solver.close();
+  }
+});
+
+test('a target approach and intermediate windows cannot publish a local plan as a complete trip', async () => {
+  const snapshot: PhysicalSnapshot = { revision: 'floor', input: physical, coverage: 'complete' };
+  const trip = structuredClone(query);
+  // An authored ID can coincide with a synthetic approach ID.
+  trip.starts[0].id = 'target-approach';
+  const solver = await sceneSolver(snapshot, true, undefined, (options) => {
+    assert.equal(options?.onPlan, undefined);
+  });
+  try {
+    const result = await solver.solve(trip);
+    assert.equal(result.route.status, 'complete', result.reason);
+    assert.ok(result.plan);
+    assert.equal(result.route.arrivalCost, trip.starts[0].cost);
+  } finally {
+    await solver.close();
+  }
+});
+
 test('scene replay cannot use coarse ground across an unloaded tile', async () => {
   const solver = await sceneSolver(sparse);
   try {
@@ -248,6 +320,61 @@ test('v1 replays the full window union and replaces the proposed cost and sample
     assert.deepEqual(result.supportBoxes, []);
   } finally {
     await solver.close();
+  }
+});
+
+test('the physical host can report a verified jump before refinement without changing its final plan', async () => {
+  const input = structuredClone(physical);
+  input.ground.surfaces = [
+    [-5, -1],
+    [1, 5],
+  ].map(([a, b], i) => ({
+    id: String(i),
+    vertices: [
+      [a, 0, -5],
+      [b, 0, -5],
+      [b, 0, 5],
+      [a, 0, 5],
+    ],
+  }));
+  input.collision = {
+    positions: input.ground.surfaces.flatMap((s) => s.vertices.flat()),
+    indices: [0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6],
+  };
+  const host = createPhysicalPreparation(prepareMotion);
+  const options = {
+    binding: 'gap',
+    work: physicalWork(2),
+    config: { ...gangliaV1Defaults, maxCandidates: 256, maxShortcutCandidates: 64 },
+  };
+  const trip = { ...query, waypoints: [[2, 0, 1] as Vec3] };
+  try {
+    const baseline = await host.solve(input, trip, options);
+    assert.equal(baseline.route.status, 'complete', baseline.reason);
+    assert.ok(baseline.plan);
+    const early: Plan[] = [];
+    const optimized = await host.solve(input, trip, {
+      ...options,
+      onPlan(plan) {
+        early.push(plan);
+      },
+    });
+    assert.ok(early.length);
+    const model = prepareMotion(input);
+    for (const plan of early) {
+      const [proof] = model.execute([{ query: trip, plan }]);
+      assert.equal(proof.status, 'valid');
+      assert.equal(proof.arrival.cost, trip.starts[0].cost);
+      assert.ok(plan.actions.some((a) => a.mode === 'jump'));
+      assert.ok(
+        proof.cost > baseline.route.cost,
+        'refinement must improve the first verified jump',
+      );
+    }
+    assert.deepEqual(optimized.plan, baseline.plan);
+    assert.deepEqual(optimized.route, baseline.route);
+  } finally {
+    host.clear();
   }
 });
 

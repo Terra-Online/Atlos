@@ -1,8 +1,9 @@
-import type { Motion, PrepareMotion } from '#@/src/model/plan.ts';
+import type { Motion, Plan, PrepareMotion } from '#@/src/model/plan.ts';
 import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
 import type { GangliaV1Config as SolverConfig } from '#@/src/solver/ganglia-v1.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { snapshotGangliaV1Config } from '#@/src/v1/prepare.ts';
+import { replay } from '#@/src/v1/solver/motion.ts';
 import { createPhysicalCache } from '#@/src/v1/solver/physical/preparation.ts';
 import { preparePhysicalSolver } from '#@/src/v1/solver/physical/prepared.ts';
 import { releaseSupportCaches } from '#@/src/v1/solver/physical/support-cache.ts';
@@ -37,6 +38,8 @@ export function createPhysicalPreparation(prepare?: PrepareMotion) {
         config: SolverConfig;
         work?: PhysicalWork;
         signal?: AbortSignal;
+        /** Synchronous so a verified plan can leave before refinement blocks IPC. */
+        onPlan?: (plan: Plan) => void;
         onProgress?: (progress: { phase: string; completed?: number; total?: number }) => void;
         onResult?: (
           result: RouteResult,
@@ -55,8 +58,26 @@ export function createPhysicalPreparation(prepare?: PrepareMotion) {
         model = undefined;
         model = { binding: options.binding, motion: prepare(input) };
       }
+      const motion = model?.motion,
+        onPlan = options.onPlan;
       const solver = await preparePhysicalSolver(input, snapshotGangliaV1Config(options.config), {
-        motion: model?.motion,
+        motion,
+        // Keep the observer independent of ordinary result selection. A
+        // proposal must never change the optimizer's prices or rejection state.
+        onIncumbent:
+          motion &&
+          onPlan &&
+          ((route) => {
+            if (
+              !query.starts.some(
+                (a) =>
+                  a.state === 'available' && a.id === route.start && a.cost === route.arrivalCost,
+              )
+            )
+              return;
+            const proof = replay(motion, query, route);
+            if (proof.status === 'valid') onPlan(structuredClone(proof.plan));
+          }),
         cache,
         generation: options.binding,
         effort: options.work?.step === 0 ? 'walking' : options.work?.step === 1 ? 'devices' : 'all',

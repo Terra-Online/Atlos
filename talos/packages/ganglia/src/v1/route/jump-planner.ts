@@ -27,6 +27,9 @@ import {
 import { type DiscoveryDiagnostics, findJumpConnections } from '#@/src/v1/search/traversal.ts';
 
 export interface JumpRouteOptions extends GroundOptions {
+  /** Jointly timed original-goal proposal before shortcut comparisons. The
+   * physical host still has to execute its controls before releasing a plan. */
+  onIncumbent?: (route: Extract<Route, { status: 'complete' }>) => void;
   /** Throws when the host's deadline expires inside a synchronous search. */
   checkDeadline?: () => void;
   /** A complete airborne route after joint resource timing and goal-event binding.
@@ -375,6 +378,10 @@ function solveJumpRoute(
     );
     // Reserve the broad comparison before refining its verified incumbent.
     options.checkDeadline?.();
+    if (stage === 'final' && options.onIncumbent) {
+      options.onIncumbent(incumbent);
+      options.checkDeadline?.();
+    }
     const alternatives =
       improvementBudget > 0
         ? search(
@@ -479,6 +486,7 @@ function planDirectedRoute(
   initial?: Route,
 ): JumpResult {
   const { waypoints, onProgress, ...base } = options;
+  if (stage !== 'final') base.onIncumbent = undefined;
   validateWaypoints(waypoints);
   if (onProgress !== undefined && typeof onProgress !== 'function')
     throw new Error('Invalid route progress callback');
@@ -945,7 +953,7 @@ export function planJumpRoute(
     ? planBoostedRoute(surfaces, world, starts, goal, options, result, (...args) => {
         // Boost pickup approaches and synthetic boosted tails are local queries,
         // not complete routes from the original source to its requested goal.
-        args[4] = { ...args[4], onCandidate: undefined };
+        args[4] = { ...args[4], onCandidate: undefined, onIncumbent: undefined };
         return planBaseRoute(...args);
       })
     : result;
