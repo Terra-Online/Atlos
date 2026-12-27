@@ -12,8 +12,8 @@ import { scoreScenario, type ScoreOptions } from '#@/bench/scoring/run.ts';
 import { prepareWorkerSolver } from '#@/bench/workers.ts';
 import type { Rules } from '#@/src/model/plan.ts';
 import { manifestName } from '#@/src/scene-pack.ts';
-import { gangliaV2Defaults } from '#@/src/solver/ganglia-v2.ts';
 import { createExecution } from '#@/src/solver/regions/execution.ts';
+import { regionalDefaults } from '#@/src/solver/regions/solver.ts';
 
 type Region = Awaited<ReturnType<typeof openMap>>;
 const text = z.string().min(1);
@@ -101,7 +101,7 @@ export async function scoreMap(
     const worker = await prepareWorkerSolver({
       count: 1,
       config: {
-        ...(adapter === 'ganglia-v2' ? gangliaV2Defaults : v1.defaults),
+        ...(adapter === 'ganglia-v2' ? regionalDefaults : v1.defaults),
         rules: map.motionBinding.rules,
       },
       dataRoot,

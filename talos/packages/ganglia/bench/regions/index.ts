@@ -8,24 +8,14 @@ import { z } from 'zod';
 import { canonicalJson } from '#@/bench/reporting/json.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import type { Rules } from '#@/src/model/plan.ts';
-import type { InteractionGoal } from '#@/src/movement.ts';
 import { nativeInput, nativeLibrary } from '#@/src/native.ts';
 import { sha256, tileKey, type Tile } from '#@/src/scene-pack.ts';
-import type { PhysicalInput } from '#@/src/solver/physical.ts';
-import { districts, side, type District } from '#@/src/solver/regions/grid.ts';
+import type { IndexedTerrain } from '#@/src/solver/regions/execution.ts';
+import { districts, side } from '#@/src/solver/regions/grid.ts';
 
-export interface DistrictSource {
+export interface DistrictSource extends IndexedTerrain {
   inputs: Record<string, string>;
-  tiles: readonly Tile[];
-  anchors: readonly { id: string; position: Vec3; groundRange?: [number, number] }[];
-  targets: readonly { goal: Vec3; interaction: InteractionGoal }[];
   crossings?: readonly [Vec3, Vec3][];
-  withWindow<T>(
-    window: District['window'],
-    use: (physical: PhysicalInput) => Promise<T>,
-    signal?: AbortSignal,
-    onEmpty?: () => T,
-  ): Promise<T>;
 }
 
 const count = z.int().nonnegative();

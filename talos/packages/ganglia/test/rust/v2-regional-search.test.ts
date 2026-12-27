@@ -53,6 +53,12 @@ test('regional search chooses among the current arrivals on every request and su
     goal: [3.7, 0.005, 2],
   };
   assert.equal(verify(navigation, await service.solve(navigation)).arrival.id, 'player');
+  const fieldGoal: RouteQuery = { ...navigation, interaction: { radius: 0.6 } };
+  verify(fieldGoal, await service.solve(fieldGoal));
+  const moved: RouteQuery = { ...query, starts: [{ ...starts[0], position: [-3.8, 0.005, 2] }] };
+  assert.equal(verify(moved, await service.solve(moved)).arrival.id, 'near');
+  const smaller: RouteQuery = { ...query, interaction: { radius: 0.1 } };
+  verify(smaller, await service.solve(smaller));
   const events: RouteResult[] = [];
   const result = await service.solve(query, {
     onEvent(event) {
@@ -72,6 +78,13 @@ test('regional search chooses among the current arrivals on every request and su
   assert.equal(verify(onlyNear, locked).arrival.id, 'near');
   const unavailable = await service.solve({ ...query, starts: [] });
   assert.equal(unavailable.reason, 'no-available-start');
+  const missing = await service.solve({ ...query, goal: [600, 0, 1] });
+  assert.match(missing.reason!, /^input-unavailable:/);
+  const constrained = prepareRegional(flat, first, physical, { cacheBytes: 1 });
+  t.after(() => constrained.close());
+  const limited = await constrained.solve(query);
+  assert.equal(limited.diagnostics.truncated, true);
+  assert.equal(limited.reason, 'regional-cache-limit');
   const stop = new AbortController();
   await assert.rejects(
     service.solve(query, {

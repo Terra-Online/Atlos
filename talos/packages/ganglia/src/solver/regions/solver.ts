@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { toRoute, type Execution, type Plan, type Rules } from '#@/src/model/plan.ts';
 import { encode, nativeLibrary } from '#@/src/native.ts';
 import { tileKey, type Tile } from '#@/src/scene-pack.ts';
@@ -8,7 +10,7 @@ import type {
   SolveOptions,
 } from '#@/src/solver/contract.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
-import { createExecution, type Terrain } from '#@/src/solver/regions/execution.ts';
+import { createExecution, type IndexedTerrain } from '#@/src/solver/regions/execution.ts';
 import { districtAt } from '#@/src/solver/regions/grid.ts';
 
 interface Index {
@@ -21,6 +23,9 @@ interface Search {
   plans: Plan[];
   attached: number;
   rejectedStarts: number;
+  missingStarts: number;
+  unattachedStarts: number;
+  limited: boolean;
   terminals: number;
   reachingGoal: number;
   connectedStarts: number;
@@ -31,7 +36,7 @@ interface Search {
   truncated: boolean;
 }
 
-const defaults = {
+export const regionalDefaults = {
   algorithm: 'ganglia-v2',
   batchConcurrency: 1,
   maxRegions: 16,
@@ -76,12 +81,12 @@ function prefix(plan: Plan, failure: Execution): Plan | undefined {
 }
 
 export function prepareRegional(
-  world: Terrain,
+  world: IndexedTerrain,
   index: Index,
   facts: Pick<PhysicalInput, 'locomotion' | 'devices'>,
   limits: Limits = {},
 ): PreparedRouteSolver {
-  const config = Object.freeze({ ...defaults, ...limits, rules: index.rules });
+  const config = Object.freeze({ ...regionalDefaults, ...limits, rules: index.rules });
   const { library } = nativeLibrary();
   const network = new library.NativeNetwork(
     encode({
@@ -91,6 +96,7 @@ export function prepareRegional(
     }),
   );
   const model = createExecution(world, index.rules);
+  const anchors = new Map(world.anchors.map((a) => [a.id, a]));
   // Charge uncompressed payload bytes. A hot query sees exactly its selected
   // districts, independent of which additional graphs happen to be resident.
   const resident = new Map<string, number>();
@@ -109,6 +115,8 @@ export function prepareRegional(
       available: query.starts.filter((s) => s.state === 'available').length,
       attached: 0,
       rejectedStarts: 0,
+      missingStarts: 0,
+      unattachedStarts: 0,
       terminals: 0,
       reachingGoal: 0,
       connectedStarts: 0,
@@ -123,9 +131,14 @@ export function prepareRegional(
       searchMs: 0,
       replayMs: 0,
     };
-    let truncated = false;
+    let truncated = false,
+      limited = false,
+      cacheLimit = false;
+    let missing: string | undefined, unsupported: string | undefined;
+    let motionFailure: Exclude<Execution, { status: 'valid' }> | undefined;
     const diagnostics = () => ({
-      truncated,
+      truncated: truncated || limited,
+      ...(motionFailure && { motionFailure }),
       regional: { ...stats, failures: { ...stats.failures } },
     });
     const failure = (reason: string): RouteResult => ({
@@ -136,15 +149,30 @@ export function prepareRegional(
     });
     try {
       if (!stats.available) return failure('no-available-start');
-      const access = !query.interaction
-        ? await model.local(
-            [
-              query.goal,
-              ...query.starts.filter((s) => s.state === 'available').map((s) => s.position),
-            ],
-            signal,
-          )
-        : undefined;
+      const destination = tileKey(districtAt(query.goal));
+      if (!index.manifest.regions.some((r) => tileKey(r) === destination))
+        return failure('input-unavailable: goal district');
+      // A changed projection range or interaction needs a fresh physical
+      // attachment even when the position or the arrival ID is familiar.
+      const points = query.starts.flatMap((s) => {
+        if (s.state !== 'available') return [];
+        const a = anchors.get(s.id);
+        return a &&
+          isDeepStrictEqual(a.position, s.position) &&
+          isDeepStrictEqual(a.groundRange, s.groundRange)
+          ? []
+          : [s.position];
+      });
+      if (
+        !query.interaction ||
+        !world.targets.some(
+          (t) =>
+            isDeepStrictEqual(t.goal, query.goal) &&
+            isDeepStrictEqual(t.interaction, query.interaction),
+        )
+      )
+        points.push(query.goal);
+      const access = points.length ? await model.local(points, signal) : undefined;
       const order = coverage(query, index.manifest.regions);
       if (!order.length) return failure('input-unavailable: no indexed coverage');
       const keys: string[] = [];
@@ -175,12 +203,24 @@ export function prepareRegional(
               release(first);
             }
             if (bytes + region.rawBytes > config.cacheBytes) {
-              truncated = true;
+              truncated = cacheLimit = true;
               break;
             }
-            const payload = await index.load(region, signal);
-            signal?.throwIfAborted();
-            network.install(key, payload);
+            try {
+              const payload = await index.load(region, signal);
+              signal?.throwIfAborted();
+              network.install(key, payload);
+            } catch (error) {
+              signal?.throwIfAborted();
+              const absent = error instanceof Error && 'code' in error && error.code === 'ENOENT';
+              const reason = absent
+                ? 'input-unavailable: missing district '
+                : 'input-invalid: invalid district ';
+              if (!best) return failure(reason + key + ' (' + String(error) + ')');
+              truncated = true;
+              stats.failures[reason + key] = 1;
+              break;
+            }
             bytes += region.rawBytes;
           }
           resident.set(key, region.rawBytes);
@@ -207,6 +247,9 @@ export function prepareRegional(
         stats.searchMs += performance.now() - started;
         stats.attached = report.attached;
         stats.rejectedStarts = report.rejectedStarts;
+        stats.missingStarts = report.missingStarts;
+        stats.unattachedStarts = report.unattachedStarts;
+        limited ||= report.limited;
         stats.terminals = report.terminals;
         stats.reachingGoal = report.reachingGoal;
         stats.connectedStarts = report.connectedStarts;
@@ -236,6 +279,14 @@ export function prepareRegional(
               const shorter = prefix(plan, outcome);
               if (shorter) plans.push(shorter);
               else {
+                motionFailure = outcome;
+                if (outcome.status === 'error')
+                  return failure('execution-error: ' + outcome.reason);
+                if (outcome.status === 'missing') {
+                  if (outcome.reason === 'window-capacity') limited = true;
+                  else missing ??= outcome.reason;
+                }
+                if (outcome.status === 'unsupported') unsupported ??= outcome.reason;
                 const reason = outcome.status + '/' + outcome.reason;
                 stats.failures[reason] = (stats.failures[reason] ?? 0) + 1;
               }
@@ -261,7 +312,12 @@ export function prepareRegional(
       }
       truncated ||= loaded < order.length;
       if (best) return { ...best, diagnostics: diagnostics() };
+      if (cacheLimit) return failure('regional-cache-limit');
       if (!keys.length) return failure('input-unavailable: empty coverage');
+      if (missing) return failure('input-unavailable: ' + missing);
+      if (unsupported) return failure('unsupported-setup: ' + unsupported);
+      if (!stats.attached && stats.missingStarts === stats.available && loaded === order.length)
+        return failure('input-unavailable: no covered start');
       if (!stats.attached) return failure('start-attachment');
       if (!stats.terminals) return failure('goal-attachment');
       if (stats.attempts) return failure('route-execution');

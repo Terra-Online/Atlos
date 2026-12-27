@@ -32,7 +32,7 @@ const catalog = z.object({
   ),
 });
 
-function longActions(facts: PhysicalInput['devices']) {
+export function longActions(facts: PhysicalInput['devices']) {
   const pairs: [Vec3, Vec3][] = [];
   if (!facts) return pairs;
   const add = (a: Vec3, b: Vec3) => {

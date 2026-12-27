@@ -6,59 +6,8 @@ import { prepareMotion } from '#@/src/model/native.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
 import { prepareGangliaV2 } from '#@/src/solver/ganglia-v2-rust.ts';
 import { gangliaV2Defaults } from '#@/src/solver/ganglia-v2.ts';
+import { launchScene } from '#@/test/fixtures/launch.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
-
-function launchScene(free: boolean, aim: [number, number, number], upperY: number, upperX: number) {
-  const surfaces: Surface[] = [
-    {
-      id: 'lower',
-      vertices: [
-        [-5, 0, -2],
-        [0, 0, -2],
-        [0, 0, 2],
-        [-5, 0, 2],
-      ],
-    },
-    {
-      id: 'upper',
-      vertices: [
-        [upperX, upperY, -2],
-        [upperX + 8, upperY, -2],
-        [upperX + 8, upperY, 2],
-        [upperX, upperY, 2],
-      ],
-    },
-  ];
-  const triangles = surfaces.flatMap(({ vertices: v }) => [v[0], v[2], v[1], v[0], v[3], v[2]]);
-  return {
-    ...physical,
-    ground: { ...physical.ground, surfaces },
-    collision: { positions: triangles.flat(), indices: triangles.map((_, i) => i) },
-    devices: {
-      devices: [
-        {
-          id: 'pad',
-          kind: 'launch',
-          position: [-1, 0, 0] as [number, number, number],
-          goal: { position: [-1, 0, 0] as [number, number, number], interaction: { radius: 0.4 } },
-          seeds: [[-1, 0, 0] as [number, number, number]],
-          unitScale: true,
-          resolved: true,
-          fixedLaunch: !free,
-          freeLaunch: free,
-          aim,
-          height: 10,
-          aimClearance: 1,
-          speed: Number.NaN,
-          overhead: Number.NaN,
-          duration: null,
-          boostMultiplier: 1,
-        },
-      ],
-      ropes: [],
-    },
-  };
-}
 
 test('launch replay enforces the fixed ray and the free pad speed independently of the goal', () => {
   const fire = (x: number, z: number, connection = 'launch/pad') => {

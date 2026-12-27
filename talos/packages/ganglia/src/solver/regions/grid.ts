@@ -24,32 +24,21 @@ export function windowFor(tiles: Tile[]): District['window'] {
   };
 }
 
-/** Sparse coverage along a chord. A long diagonal must not load its entire
- * bounding rectangle. Include both sides of tile boundaries for the capsule. */
+export class WindowCapacity extends Error {}
+
+/** The model checks the full swept AABB, even on a diagonal. The union of
+ * per-action rectangles stays sparse across a multi-action trip. */
 export function chordTiles(a: Vec3, b: Vec3, pad: number) {
   const span = physicalTileSpan;
-  const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[2] - a[2]) / span));
-  if (steps > 1024) throw new Error('Action exceeds physical window capacity');
-  const tiles: Tile[] = [];
-  let x = a[0],
-    z = a[2];
-  for (let i = 1; i <= steps; i++) {
-    const endX = a[0] + (b[0] - a[0]) * (i / steps);
-    const endZ = a[2] + (b[2] - a[2]) * (i / steps);
-    tiles.push(
-      ...gridTiles(
-        {
-          min: [Math.min(x, endX) - pad, Math.min(z, endZ) - pad],
-          max: [Math.max(x, endX) + pad, Math.max(z, endZ) + pad],
-        },
-        span,
-        true,
-      ),
-    );
-    x = endX;
-    z = endZ;
-  }
-  return tiles;
+  const bounds: Bounds = {
+    min: [Math.min(a[0], b[0]) - pad, Math.min(a[2], b[2]) - pad],
+    max: [Math.max(a[0], b[0]) + pad, Math.max(a[2], b[2]) + pad],
+  };
+  const count = (i: number) =>
+    Math.floor(bounds.max[i] / span) - Math.floor(bounds.min[i] / span) + 1;
+  if (count(0) * count(1) > 512)
+    throw new WindowCapacity('Action exceeds physical window capacity');
+  return gridTiles(bounds, span, true);
 }
 
 /** Neighbours both load the seam and its obstacle halo. Source holes stay

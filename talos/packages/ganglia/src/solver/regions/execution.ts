@@ -1,9 +1,16 @@
 import type { Vec3 } from '#@/src/geometry.ts';
 import { prepareMotion } from '#@/src/model/native.ts';
 import type { Execution, Request, Rules } from '#@/src/model/plan.ts';
+import type { InteractionGoal } from '#@/src/movement.ts';
+import type { GroundArrival } from '#@/src/route.ts';
 import { tileKey, type Tile } from '#@/src/scene-pack.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
-import { chordTiles, type District, windowFor } from '#@/src/solver/regions/grid.ts';
+import {
+  chordTiles,
+  type District,
+  WindowCapacity,
+  windowFor,
+} from '#@/src/solver/regions/grid.ts';
 
 export interface Terrain {
   tiles: readonly Tile[];
@@ -13,6 +20,11 @@ export interface Terrain {
     signal?: AbortSignal,
     onEmpty?: () => T,
   ): Promise<T>;
+}
+
+export interface IndexedTerrain extends Terrain {
+  anchors: readonly Pick<GroundArrival, 'id' | 'position' | 'groundRange'>[];
+  targets: readonly { goal: Vec3; interaction: InteractionGoal }[];
 }
 
 // Trace the chosen controls. Including every unused arrival in the physical
@@ -73,7 +85,12 @@ export function createExecution(world: Terrain, rules: Rules = 'default') {
   // alone, regardless of which other candidates the worker published.
   async function prepare(request: Request, signal?: AbortSignal) {
     const selection = new Map<string, Tile>();
-    trace(request, (a, b) => collect(selection, a, b, 2));
+    try {
+      trace(request, (a, b) => collect(selection, a, b, 2));
+    } catch (error) {
+      if (error instanceof WindowCapacity) return 'window-capacity';
+      throw error;
+    }
     if (!selection.size) return 'source-missing';
     if (selection.size > 512) return 'window-capacity';
     return (await load(windowFor([...selection.values()]), signal)) ?? 'support';

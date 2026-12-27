@@ -103,7 +103,11 @@ export async function scoreScenario(scenario: Scenario, motion: Motion, options:
       ],
     });
     const record = recording.startScenario(scenario, options.dataRoot);
-    const rows: Awaited<ReturnType<typeof scorer.evaluate>>[] = [];
+    type Row = Awaited<ReturnType<typeof scorer.evaluate>> & {
+      truncated?: boolean;
+      regional?: unknown;
+    };
+    const rows: Row[] = [];
     const mechanisms: ReturnType<typeof assessMechanism>[] = [];
     const publications: Publication[] = [];
     let wallMs = 0,
@@ -153,7 +157,11 @@ export async function scoreScenario(scenario: Scenario, motion: Motion, options:
             : undefined;
           if (assessment) mechanisms.push(assessment);
           record.attempt(item, result, assessment?.matchesExpectation);
-          rows.push(row);
+          rows.push({
+            ...row,
+            truncated: result.diagnostics.truncated,
+            ...('regional' in result.diagnostics && { regional: result.diagnostics.regional }),
+          });
           options.onProgress?.(item.id, rows.length, cases.length);
           publications.length = 0;
         },

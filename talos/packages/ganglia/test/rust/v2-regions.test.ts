@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { buildIndex, openIndex, type DistrictSource } from '#@/bench/regions/index.ts';
+import { longActions } from '#@/bench/regions/world.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
+import { prepareRegional } from '#@/src/solver/regions/solver.ts';
+import { launchScene } from '#@/test/fixtures/launch.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 const origin: Vec3 = [-3, 0.005, 2],
@@ -57,24 +60,39 @@ test('adjacent districts share their boundary, load after restart and reject sta
 test('a long launcher crossing the district boundary loads the full directed flight', async (t) => {
   const path = await mkdtemp(join(tmpdir(), 'ganglia-launch-'));
   t.after(() => rm(path, { recursive: true, force: true }));
+  const aim: Vec3 = [40, 8, 0];
+  const scene = launchScene(false, aim, 8, 39, -40);
+  const start = {
+    id: 'pad',
+    position: [-40, 0.005, 0] as Vec3,
+    cost: 0,
+    state: 'available' as const,
+  };
+  const target = { goal: aim, interaction: { radius: 0.25 } };
   const world: DistrictSource = {
-    ...source(),
-    tiles: [-2, -1, 0, 1].map((x) => ({ x, z: 0 })),
-    crossings: [
-      [
-        [-40, 0, 5],
-        [40, 8, 5],
-      ],
-    ],
+    inputs: { scene: 'pad' },
+    tiles: [-2, -1, 0, 1].flatMap((x) => [-1, 0].map((z) => ({ x, z }))),
+    anchors: [start],
+    targets: [target],
+    crossings: longActions(scene.devices),
     async withWindow(window, use) {
-      assert.deepEqual(
-        window.tiles.map((t) => t.x),
-        [-2, -1, 0, 1],
-      );
-      return use(physical);
+      return use({
+        ...scene,
+        ground: {
+          ...scene.ground,
+          tiles: window.tiles,
+          build: { bounds: window, tileCells: 256, cellSize: 0.15, cellHeight: 0.01 },
+        },
+      });
     },
   };
-  await buildIndex(join(path, 'launch'), world);
+  const directory = join(path, 'launch');
+  await buildIndex(directory, world);
+  const service = prepareRegional(world, await openIndex(directory, world), scene);
+  t.after(() => service.close());
+  const result = await service.solve({ starts: [start], ...target });
+  assert.equal(result.route.status, 'complete', JSON.stringify(result.diagnostics));
+  assert.ok(result.plan?.actions.some((a) => a.mode === 'launch' && a.connection === 'launch/pad'));
 });
 
 test('interruption leaves no readable partial map', async (t) => {
