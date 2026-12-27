@@ -5,7 +5,7 @@ use crate::{
     locomotion::{self, Controls},
     placement, plan_action,
     types::*,
-    world::World,
+    world::{MotionError, World},
 };
 use ganglia_model::execute::{Action, Mode, Takeoff};
 use serde::{Deserialize, Serialize};
@@ -36,11 +36,23 @@ pub(super) struct Entrance {
     pub contact: Admission,
 }
 
-#[derive(Serialize, Deserialize)]
+// When districts overlap, a concrete support or collision is stronger
+// evidence than a missing tile from the edge of a neighbouring window.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub(super) enum Admission {
-    Attached(u32),
-    Rejected(String),
+    Missing,
+    Rejected,
     Unattached,
+    Attached(u32),
+}
+
+impl Admission {
+    pub fn failure(error: MotionError) -> Self {
+        match error {
+            MotionError::Unloaded | MotionError::SourceMissing => Self::Missing,
+            _ => Self::Rejected,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -53,13 +65,81 @@ pub(super) struct Target {
 
 // The common cases have no additional control parameters. Do not duplicate
 // the endpoints or retain thousands of timed trajectory samples on disk.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 pub(super) enum Choice {
     Walk,
     Jump(Takeoff),
     Drop(Takeoff),
     Special(u32),
     Conditional(u32),
+    Detailed(u32),
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Trace {
+    pub points: Vec<Point>,
+    pub times: Vec<f64>,
+}
+
+pub(super) type Pose = (String, usize);
+#[derive(Serialize, Deserialize)]
+pub(super) struct Transition {
+    pub required: Option<Pose>,
+    pub next: Option<Pose>,
+}
+
+pub(super) fn transitions(world: &World, segment: &Segment) -> Option<Vec<Transition>> {
+    if !world.has_contacts()
+        || (segment.mode != "walk"
+            && segment.traversal != Some("moving-support")
+            && segment.flight.as_ref().is_none_or(|f| f.kind != "run-off"))
+    {
+        return None;
+    }
+    let steps = world.pose_transitions(segment);
+    if steps.len() == 1 && steps[0].required.is_none() && steps[0].next.is_none() {
+        return None;
+    }
+    let owned = |(id, pose): (&str, usize)| (id.to_owned(), pose);
+    Some(
+        steps
+            .into_iter()
+            .map(|step| Transition {
+                required: step.required.map(owned),
+                next: step.next.map(owned),
+            })
+            .collect(),
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Detail {
+    pub contacts: Option<Vec<Transition>>,
+    pub choice: Choice,
+    pub trace: Option<Trace>,
+}
+
+fn pickup_trace(segment: &Segment, triggers: &[&Mark]) -> Option<Trace> {
+    if segment.points.len() <= 2 || triggers.is_empty() {
+        return None;
+    }
+    // A chord may invent a pickup as well as miss one. Retain the actual
+    // timed sweep only where it can change a trigger decision.
+    let bounds = crate::geometry::Bounds::points(&segment.points);
+    let touch = triggers.iter().any(|goal| {
+        if !bounds
+            .expand(goal.interaction.radius)
+            .overlaps(crate::geometry::Bounds::points(&[goal.position]))
+        {
+            return false;
+        }
+        let hit = |a, b| crate::flight::hit(a, b, goal.position, &goal.interaction).is_some();
+        hit(segment.start(), segment.end()) || segment.points.windows(2).any(|p| hit(p[0], p[1]))
+    });
+    touch.then(|| Trace {
+        points: segment.points.clone(),
+        times: segment.times.clone(),
+    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -74,21 +154,23 @@ pub(super) struct Link {
 pub(super) struct District {
     #[serde(skip)]
     pub reverse: std::sync::OnceLock<Vec<Vec<(u32, f32)>>>,
+    pub air_cap: f64,
     pub nodes: Vec<Point>,
     pub outgoing: Vec<Vec<Link>>,
     pub special: Vec<Action>,
+    pub details: Vec<Detail>,
     pub conditions: Vec<(Mode, crate::flight::FlightRequirement)>,
     pub entrances: Vec<Entrance>,
     pub targets: Vec<Target>,
     pub seams: Vec<u32>,
 }
 
-const BASE: Controls = Controls {
+pub(super) const BASE: Controls = Controls {
     allow_sprint: true,
     allow_dash: true,
 };
 
-fn link(segment: &Segment, to: usize, special: &mut Vec<Action>) -> Option<Link> {
+fn ordinary_choice(segment: &Segment, special: &mut Vec<Action>) -> Option<Choice> {
     let action = plan_action(segment, BASE)?;
     let choice = match action.mode {
         Mode::Walk => Choice::Walk,
@@ -104,11 +186,7 @@ fn link(segment: &Segment, to: usize, special: &mut Vec<Action>) -> Option<Link>
             Choice::Special(index)
         }
     };
-    Some(Link {
-        to: to as u32,
-        seconds: segment.cost() as f32,
-        choice,
-    })
+    Some(choice)
 }
 
 // Both snapshots contain this band. Generate the same additional ports even
@@ -187,7 +265,7 @@ pub(super) fn compile(input: Input, cancelled: Arc<AtomicBool>) -> Result<Distri
         world.has_static_collision(),
         1,
     );
-    proofs.cancelled = cancelled;
+    proofs.cancelled = cancelled.clone();
     let graph = Backbone::build(
         &world,
         marks
@@ -214,7 +292,7 @@ pub(super) fn compile(input: Input, cancelled: Arc<AtomicBool>) -> Result<Distri
             anchor,
             contact: match feet {
                 Ok(position) => lookup(position).map_or(Admission::Unattached, Admission::Attached),
-                Err(reason) => Admission::Rejected(reason.as_str().into()),
+                Err(reason) => Admission::failure(reason),
             },
         })
         .collect();
@@ -245,38 +323,65 @@ pub(super) fn compile(input: Input, cancelled: Arc<AtomicBool>) -> Result<Distri
         .enumerate()
         .filter_map(|(i, &p)| seam(p, &core).then_some(i as u32))
         .collect();
+    let triggers: Vec<_> = world
+        .physical
+        .devices
+        .iter()
+        .flat_map(|d| &d.devices)
+        .filter(|d| crate::devices::boost_usage(d).is_some())
+        .filter_map(|d| d.goal.as_ref())
+        .collect();
     let mut special = Vec::new();
     let mut conditions = Vec::new();
+    let mut details = Vec::new();
     let mut outgoing = Vec::with_capacity(graph.nodes.len());
     for (ordinary, conditional) in graph.edges.iter().zip(&graph.conditional) {
+        if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err("District compilation cancelled".into());
+        }
         let mut row = Vec::with_capacity(ordinary.len() + conditional.len());
-        row.extend(
-            ordinary
-                .iter()
-                .filter_map(|edge| link(&edge.action, edge.to, &mut special)),
-        );
-        for edge in conditional {
-            let action = &edge.flight.action;
-            if let Some(requirement) = edge.flight.requirement() {
-                // Store one condition per arc. Bind the actual pickup and
-                // remaining lifetime when the player reaches this takeoff.
-                let index = conditions.len() as u32;
-                conditions.push((
-                    if action.mode == "jump" {
-                        Mode::Jump
-                    } else {
-                        Mode::Drop
-                    },
-                    requirement,
-                ));
+        let mut push =
+            |segment: &Segment,
+             to: usize,
+             requirement: Option<crate::flight::FlightRequirement>| {
+                let mut choice = if let Some(requirement) = requirement {
+                    let index = conditions.len() as u32;
+                    conditions.push((
+                        if segment.mode == "jump" {
+                            Mode::Jump
+                        } else {
+                            Mode::Drop
+                        },
+                        requirement,
+                    ));
+                    Choice::Conditional(index)
+                } else if let Some(choice) = ordinary_choice(segment, &mut special) {
+                    choice
+                } else {
+                    return;
+                };
+                let trace = pickup_trace(segment, &triggers);
+                let contacts = transitions(&world, segment);
+                if trace.is_some() || contacts.is_some() {
+                    let i = details.len() as u32;
+                    details.push(Detail {
+                        choice,
+                        trace,
+                        contacts,
+                    });
+                    choice = Choice::Detailed(i);
+                }
                 row.push(Link {
-                    to: edge.to as u32,
-                    seconds: action.cost() as f32,
-                    choice: Choice::Conditional(index),
+                    to: to as u32,
+                    seconds: segment.cost() as f32,
+                    choice,
                 });
-            } else if let Some(edge) = link(action, edge.to, &mut special) {
-                row.push(edge);
-            }
+            };
+        for edge in ordinary {
+            push(&edge.action, edge.to, None);
+        }
+        for edge in conditional {
+            push(&edge.flight.action, edge.to, edge.flight.requirement());
         }
         outgoing.push(row);
     }
@@ -292,9 +397,11 @@ pub(super) fn compile(input: Input, cancelled: Arc<AtomicBool>) -> Result<Distri
     seams.dedup();
     Ok(District {
         reverse: Default::default(),
+        air_cap: world.physical.movement.model.max_horizontal_speed,
         nodes: graph.nodes,
         outgoing,
         special,
+        details,
         conditions,
         entrances,
         targets,

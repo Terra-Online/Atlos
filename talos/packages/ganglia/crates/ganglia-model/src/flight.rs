@@ -70,8 +70,17 @@ impl FlightRequirement {
     }
 
     pub fn permits(&self, boost: Option<&BoostUse>) -> bool {
-        boost.is_none_or(|usage| self.duration <= usage.duration + 1e-9)
-            && self.speed <= self.base_cap * boost.map_or(1., |usage| usage.multiplier) + 1e-9
+        boost.is_none_or(|usage| !self.outlasts(usage.duration)) && self.permits_takeoff(boost)
+    }
+
+    /// A jump can outlast its initial modifier. Only replay can check
+    /// the resulting braking arc against the current remaining lifetime.
+    pub fn permits_takeoff(&self, boost: Option<&BoostUse>) -> bool {
+        self.speed <= self.base_cap * boost.map_or(1., |usage| usage.multiplier) + 1e-9
+    }
+
+    pub fn outlasts(&self, remaining: f64) -> bool {
+        remaining + 1e-9 < self.duration
     }
 
     pub fn sprints(&self, boost: Option<&BoostUse>) -> bool {

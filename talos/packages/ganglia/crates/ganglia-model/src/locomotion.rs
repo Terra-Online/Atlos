@@ -340,6 +340,25 @@ impl<'a> Timeline<'a> {
 
     /// Discard this timeline if a control fails. No alternative gait is tried.
     pub fn advance(&mut self, segment: &Segment, controls: Controls) -> Option<()> {
+        self.apply(segment, controls, None)
+    }
+
+    /// Branch a search clock without retaining playback. The district
+    /// records the sustained air cap, while the execution model must still
+    /// reconstruct the launch impulse and any braking after boost expiry.
+    pub fn estimate(&self, segment: &Segment, controls: Controls, air_cap: f64) -> Option<Self> {
+        let mut next = self.branch();
+        next.apply(segment, controls, Some(air_cap))?;
+        next.segments = Vec::new();
+        Some(next)
+    }
+
+    fn apply(
+        &mut self,
+        segment: &Segment,
+        controls: Controls,
+        estimated_cap: Option<f64>,
+    ) -> Option<()> {
         let (model, state, boosts, output) = (
             self.model,
             &mut self.state,
@@ -381,6 +400,7 @@ impl<'a> Timeline<'a> {
                     }
                     let remaining = *expires - elapsed;
                     if remaining + EPSILON < duration
+                        && !(estimated_cap.is_some() && segment.mode == "jump")
                         && !segment
                             .flight
                             .as_ref()
@@ -414,13 +434,21 @@ impl<'a> Timeline<'a> {
                     let mut required = span / duration;
                     if segment.mode == "jump"
                         && segment.required_gait == Some("sprint")
-                        && let Some(flight) = &segment.flight
-                        && required > flight.model.max_horizontal_speed + EPSILON
+                        && let Some(cap) = segment
+                            .flight
+                            .as_ref()
+                            .map(|f| f.model.max_horizontal_speed)
+                            .or_else(|| {
+                                estimated_cap.map(|v| {
+                                    v * segment.boost.as_ref().map_or(1., |b| b.multiplier)
+                                })
+                            })
+                        && required > cap + EPSILON
                     {
                         if !aligned {
                             return None;
                         }
-                        required = flight.model.max_horizontal_speed;
+                        required = cap;
                     }
                     if available + EPSILON < required {
                         return None;

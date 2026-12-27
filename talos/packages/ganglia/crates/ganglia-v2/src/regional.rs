@@ -1,7 +1,7 @@
 //! Search across immutable local graphs. Only controls cross the boundary back
 //! to the caller. Estimated durations never authorize or price a route.
 use crate::{
-    district::{Admission, Choice, District, Link},
+    district::{Admission, BASE, Choice, District, Pose, Trace, Transition, transitions},
     geometry::distance,
     locomotion::{self, Controls, Timeline},
     search::Label,
@@ -46,6 +46,9 @@ pub(super) struct Report {
     plans: Vec<Plan>,
     attached: usize,
     rejected_starts: usize,
+    missing_starts: usize,
+    unattached_starts: usize,
+    limited: bool,
     terminals: usize,
     reaching_goal: usize,
     connected_starts: usize,
@@ -57,12 +60,25 @@ pub(super) struct Report {
 }
 
 struct Path<'a> {
+    // A boosted trajectory and an ordinary one can have identical clocks
+    // yet different replay outcomes. Retain the fork through later seams.
+    boosted_from: Option<(usize, bool)>,
+    pose: Option<Pose>,
     vertex: Vertex,
     source: usize,
     parent: Option<usize>,
     action: Option<Action>,
     clock: Timeline<'a>,
     cost: f64,
+}
+
+impl Path<'_> {
+    fn same_state(&self, other: &Self) -> bool {
+        self.source == other.source
+            && self.pose == other.pose
+            && self.boosted_from == other.boosted_from
+            && self.clock.same_resources(&other.clock)
+    }
 }
 
 struct Frontier<'a> {
@@ -72,49 +88,54 @@ struct Frontier<'a> {
 }
 
 impl<'a> Frontier<'a> {
-    fn push(&mut self, path: Path<'a>, estimate: f64) {
+    fn push(&mut self, path: Path<'a>, estimate: f64, report: &mut Report) {
         let alternatives = self.at.entry(path.vertex).or_default();
         if alternatives.iter().any(|&i| {
             let old = &self.paths[i];
-            old.cost <= path.cost && old.clock.same_resources(&path.clock)
+            old.cost <= path.cost && old.same_state(&path)
         }) {
             return;
         }
-        alternatives.retain(|&i| !self.paths[i].clock.same_resources(&path.clock));
-        // Bound the number of incomparable continuations. Keep the fastest
-        // arrival and a reserve for a different gait, pickup or stamina state.
-        // This is a search budget, never a proof of dominance or impossibility.
-        if alternatives.len() >= 4 {
-            let best = *alternatives
-                .iter()
-                .min_by(|&&a, &&b| self.paths[a].cost.total_cmp(&self.paths[b].cost))
+        alternatives.retain(|&i| !self.paths[i].same_state(&path));
+        // This is a budget, never dominance. Keep the fastest arrival and
+        // reserve room for a continuation only a later state can supply.
+        const LABELS: usize = 4;
+        if alternatives.len() == LABELS {
+            report.limited = true;
+            let get = |i: usize| {
+                if i == LABELS {
+                    &path
+                } else {
+                    &self.paths[alternatives[i]]
+                }
+            };
+            let fastest = (0..=LABELS)
+                .min_by(|&a, &b| get(a).cost.total_cmp(&get(b).cost))
                 .unwrap();
-            let expendable = alternatives
-                .iter()
-                .enumerate()
-                .filter(|(_, i)| **i != best)
-                .max_by(|(_, a), (_, b)| self.paths[**a].cost.total_cmp(&self.paths[**b].cost))
-                .unwrap()
-                .0;
-            let prior = &self.paths[alternatives[expendable]];
-            if path.cost >= prior.cost
-                && !(path.clock.state.energy
-                    > alternatives
-                        .iter()
-                        .map(|&i| self.paths[i].clock.state.energy)
-                        .fold(0., f64::max)
-                    || (path.clock.sprinting()
-                        && !alternatives
-                            .iter()
-                            .any(|&i| self.paths[i].clock.sprinting()))
-                    || (path.clock.active().is_some()
-                        && !alternatives
-                            .iter()
-                            .any(|&i| self.paths[i].clock.active().is_some())))
-            {
+            let priority = |i: usize| {
+                let candidate = get(i);
+                let others = || (0..=LABELS).filter(move |&j| j != i).map(get);
+                (
+                    others().all(|p| p.clock.state.energy < candidate.clock.state.energy),
+                    candidate.pose.is_some() && others().all(|p| p.pose != candidate.pose),
+                    candidate.clock.active().is_some()
+                        && others().all(|p| p.clock.active().is_none()),
+                    candidate.clock.sprinting() && others().all(|p| !p.clock.sprinting()),
+                )
+            };
+            let evict = (0..=LABELS)
+                .filter(|&i| i != fastest)
+                .min_by(|&a, &b| {
+                    priority(a)
+                        .cmp(&priority(b))
+                        .then_with(|| get(b).cost.total_cmp(&get(a).cost))
+                        .then_with(|| b.cmp(&a))
+                })
+                .unwrap();
+            if evict == LABELS {
                 return;
             }
-            alternatives.swap_remove(expendable);
+            alternatives.swap_remove(evict);
         }
         let id = self.paths.len();
         alternatives.push(id);
@@ -123,6 +144,40 @@ impl<'a> Frontier<'a> {
             cost: path.cost + estimate,
         });
         self.paths.push(path);
+    }
+
+    fn extend(
+        &mut self,
+        path: Path<'a>,
+        contacts: Option<&[Transition]>,
+        estimate: f64,
+        report: &mut Report,
+    ) {
+        let Some(contacts) = contacts else {
+            self.push(path, estimate, report);
+            return;
+        };
+        // A static contact or independent landing starts a new episode.
+        // A moving joint may admit several device-specific poses.
+        let active = path
+            .parent
+            .and_then(|i| self.paths[i].pose.as_ref())
+            .cloned();
+        for step in contacts {
+            if incompatible(&step.required, &active) {
+                continue;
+            }
+            self.push(
+                Path {
+                    pose: step.next.clone(),
+                    action: path.action.clone(),
+                    clock: path.clock.branch(),
+                    ..path
+                },
+                estimate,
+                report,
+            );
+        }
     }
 
     fn plan(&self, id: usize, query: &Query, terminal: Option<&Action>) -> Plan {
@@ -143,36 +198,32 @@ impl<'a> Frontier<'a> {
     }
 }
 
-fn step(graph: &District, edge: &Link, from: Point, to: Point, clock: &Timeline) -> Option<Action> {
-    let mut boost = None;
-    let (mode, takeoff) = match edge.choice {
-        Choice::Walk => (Mode::Walk, None),
-        Choice::Jump(gait) => (Mode::Jump, Some(gait)),
-        Choice::Drop(gait) => (Mode::Drop, Some(gait)),
-        Choice::Special(i) => return Some(graph.special[i as usize].clone()),
-        Choice::Conditional(i) => {
-            let (mode, requirement) = graph.conditions[i as usize];
-            let pickup = if requirement.permits(None) {
-                None
-            } else {
-                let (active, _) = clock.active()?;
-                if !requirement.permits(Some(active)) {
-                    return None;
-                }
-                boost = Some(active.id.clone());
-                Some(active)
-            };
-            (
-                mode,
-                Some(if requirement.sprints(pickup) {
-                    Takeoff::Sprint
-                } else {
-                    Takeoff::Run
-                }),
-            )
-        }
-    };
-    Some(Action {
+fn incompatible(required: &Option<Pose>, active: &Option<Pose>) -> bool {
+    required.is_some() && active.is_some() && required != active
+}
+
+fn controls(action: Action, settings: &Settings) -> impl Iterator<Item = Action> + use<> {
+    let walk = matches!(action.mode, Mode::Walk);
+    let without_dash = (walk && settings.locomotion.dash.is_some()).then(|| Action {
+        dash: false,
+        ..action.clone()
+    });
+    let run = (walk && settings.locomotion.stamina.is_some()).then(|| Action {
+        sprint: false,
+        dash: false,
+        ..action.clone()
+    });
+    std::iter::once(action).chain(without_dash).chain(run)
+}
+
+fn steps(
+    graph: &District,
+    choice: &Choice,
+    from: Point,
+    to: Point,
+    clock: &Timeline,
+) -> impl Iterator<Item = Action> + use<> {
+    let build = |mode, takeoff, boost| Action {
         from: Some(from),
         to,
         mode,
@@ -182,10 +233,52 @@ fn step(graph: &District, edge: &Link, from: Point, to: Point, clock: &Timeline)
         boost,
         sprint: true,
         dash: true,
-    })
+    };
+    let mut powered = None;
+    let mut impulse = None;
+    let base = match *choice {
+        Choice::Detailed(_) => unreachable!("validated flat edge detail"),
+        Choice::Walk => Some(build(Mode::Walk, None, None)),
+        Choice::Jump(gait) => Some(build(Mode::Jump, Some(gait), None)),
+        Choice::Drop(gait) => Some(build(Mode::Drop, Some(gait), None)),
+        Choice::Special(i) => Some(graph.special[i as usize].clone()),
+        Choice::Conditional(i) => {
+            let (mode, requirement) = graph.conditions[i as usize];
+            let variant = |pickup: Option<&BoostUse>| {
+                let gait = if requirement.sprints(pickup) {
+                    Takeoff::Sprint
+                } else {
+                    Takeoff::Run
+                };
+                build(mode, Some(gait), pickup.map(|u| u.id.clone()))
+            };
+            // A powered run can cross the same gap without the stamina or
+            // approach needed by the ordinary sprint.
+            if let Some((active, remaining)) = clock.active()
+                && (if matches!(mode, Mode::Jump) {
+                    requirement.permits_takeoff(Some(active))
+                } else {
+                    requirement.permits(Some(active))
+                })
+            {
+                powered = Some(variant(Some(active)));
+                // A run can fit the nominal cap but fall short while
+                // braking after expiry. Try the available sprint impulse too.
+                if matches!(mode, Mode::Jump)
+                    && requirement.outlasts(remaining)
+                    && !requirement.sprints(Some(active))
+                    && clock.sprinting()
+                {
+                    impulse = Some(build(mode, Some(Takeoff::Sprint), Some(active.id.clone())));
+                }
+            }
+            requirement.permits(None).then(|| variant(None))
+        }
+    };
+    base.into_iter().chain(impulse).chain(powered)
 }
 
-// A chord and its nominal duration are enough for a resource *estimate*.
+// Chords approximate movement away from pickup triggers.
 // The caller reconstructs the full geometry and actual pickups independently
 // before any route is published.
 fn advance<'a>(
@@ -194,8 +287,9 @@ fn advance<'a>(
     from: Point,
     to: Point,
     seconds: f64,
+    trace: Option<&Trace>,
+    air_cap: f64,
 ) -> Option<Timeline<'a>> {
-    let mut next = clock.branch();
     let mode = match action.mode {
         Mode::Walk => "walk",
         Mode::Jump => "jump",
@@ -212,46 +306,58 @@ fn advance<'a>(
         mode,
         required_gait: matches!(action.takeoff, Some(Takeoff::Sprint)).then_some("sprint"),
         boost,
-        points: vec![from, to],
-        times: vec![0., seconds],
+        points: trace.map_or_else(|| vec![from, to], |t| t.points.clone()),
+        times: trace.map_or_else(|| vec![0., seconds], |t| t.times.clone()),
         connection: None,
         flight: None,
         gait: None,
         traversal: None,
     };
-    next.advance(
-        &approx,
-        Controls {
-            allow_sprint: action.sprint,
-            allow_dash: action.dash,
-        },
-    )?;
-    next.segments = Vec::new();
-    Some(next)
+    clock.estimate(&approx, schedule(action), air_cap)
+}
+
+fn schedule(action: &Action) -> Controls {
+    Controls {
+        allow_sprint: action.sprint,
+        allow_dash: action.dash,
+    }
 }
 
 impl District {
     pub(super) fn validate(&self) -> Result<(), String> {
         let n = self.nodes.len();
         let bad = |i: &u32| *i as usize >= n;
+        let bad_choice = |choice| match choice {
+            Choice::Special(i) => i as usize >= self.special.len(),
+            Choice::Conditional(i) => i as usize >= self.conditions.len(),
+            Choice::Detailed(_) => true,
+            _ => false,
+        };
         if self.outgoing.len() != n
+            || self.details.iter().any(|d| {
+                bad_choice(d.choice)
+                    || d.trace.as_ref().is_some_and(|t| {
+                        t.points.len() < 2
+                            || t.times.first() != Some(&0.)
+                            || t.times.len() != t.points.len()
+                            || t.times.windows(2).any(|p| p[0] > p[1])
+                    })
+            })
             || self.seams.iter().any(bad)
             || self
                 .entrances
                 .iter()
                 .any(|e| matches!(e.contact,Admission::Attached(i) if bad(&i)))
-            || self
-                .targets
-                .iter()
-                .any(|t| t.nodes.iter().any(bad) || t.flights.iter().any(|(i, _, _)| bad(i)))
+            || self.targets.iter().any(|t| {
+                t.nodes.iter().any(bad) || t.flights.iter().any(|(i, _, cost)| bad(i) || *cost < 0.)
+            })
             || self.outgoing.iter().flatten().any(|e| {
                 bad(&e.to)
                     || !e.seconds.is_finite()
                     || e.seconds < 0.
                     || match e.choice {
-                        Choice::Special(i) => i as usize >= self.special.len(),
-                        Choice::Conditional(i) => i as usize >= self.conditions.len(),
-                        _ => false,
+                        Choice::Detailed(i) => i as usize >= self.details.len(),
+                        other => bad_choice(other),
                     }
             })
         {
@@ -262,7 +368,12 @@ impl District {
 }
 
 type Seams = HashMap<Key, Vec<Vertex>>;
-type Goals = HashMap<Vertex, Vec<Option<Action>>>;
+struct Terminal {
+    action: Option<Action>,
+    seconds: f64,
+    contacts: Option<Vec<Transition>>,
+}
+type Goals = HashMap<Vertex, Vec<Terminal>>;
 
 // Reverse costs are a guide, not a lower bound. They deliberately include
 // conditional edges even when no current source can activate the boost.
@@ -295,8 +406,8 @@ fn guide(
                 });
             }
         };
-    for &key in goals.keys() {
-        relax(&mut costs, &mut queue, key, 0.)
+    for (&key, endings) in goals {
+        relax(&mut costs, &mut queue, key, endings[0].seconds)
     }
     while let Some(Label { node, cost }) = queue.pop() {
         if cancelled.load(Ordering::Relaxed) {
@@ -330,7 +441,8 @@ fn guide(
     Ok(costs)
 }
 
-fn nearby(graphs: &[Arc<District>], position: Point) -> Vec<(Vertex, Point)> {
+fn nearby(graphs: &[Arc<District>], position: Point, report: &mut Report) -> Vec<(Vertex, Point)> {
+    const MAX_NEARBY: usize = 24;
     let mut points = Vec::new();
     for (block, g) in graphs.iter().enumerate() {
         for (i, &p) in g.nodes.iter().enumerate() {
@@ -341,34 +453,81 @@ fn nearby(graphs: &[Arc<District>], position: Point) -> Vec<(Vertex, Point)> {
         }
     }
     points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    report.limited |= points.len() > MAX_NEARBY;
     points
         .into_iter()
-        .take(24)
+        .take(MAX_NEARBY)
         .map(|(_, v, p)| (v, p))
         .collect()
 }
 
-fn connector(world: &crate::world::World, from: Point, to: Point) -> Option<(Option<Action>, f64)> {
+fn connector(world: &crate::world::World, from: Point, to: Point) -> Option<Terminal> {
     if distance(from, to) <= 1e-6 {
-        return Some((None, 0.));
+        return Some(Terminal {
+            action: None,
+            seconds: 0.,
+            contacts: None,
+        });
     }
-    let action = world.action(from, to)?;
-    let controls = Controls {
-        allow_dash: true,
-        allow_sprint: true,
-    };
-    Some((Some(crate::plan_action(&action, controls)?), action.cost()))
+    let segment = world.action(from, to)?;
+    Some(Terminal {
+        action: Some(crate::plan_action(&segment, BASE)?),
+        seconds: segment.cost(),
+        contacts: transitions(world, &segment),
+    })
 }
 
-pub(super) fn search(
+fn attach_goals(
     graphs: &[Arc<District>],
-    settings: &Settings,
+    world: &crate::world::World,
+    query: &Query,
+    endpoints: &[Point],
+    goals: &mut Goals,
+    report: &mut Report,
+    cancelled: &AtomicBool,
+) -> Result<(), String> {
+    for &end in endpoints {
+        for (v, p) in nearby(graphs, end, report) {
+            if let Some(terminal) = connector(world, p, end) {
+                goals.entry(v).or_default().push(terminal);
+            }
+        }
+    }
+    if let Some(interaction) = query.interaction.as_ref().filter(|g| g.airborne) {
+        for (v, p) in nearby(graphs, query.goal, report) {
+            if cancelled.load(Ordering::Relaxed) {
+                return Err("Regional query cancelled".into());
+            }
+            for segment in [
+                world.collect(p, query.goal, interaction),
+                world.collect_sprinting(p, query.goal, interaction),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if let Some(action) = crate::plan_action(&segment, BASE) {
+                    goals.entry(v).or_default().push(Terminal {
+                        action: Some(action),
+                        seconds: segment.cost(),
+                        contacts: None,
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn search<'a>(
+    graphs: &[Arc<District>],
+    settings: &'a Settings,
     request: &Search,
     access: Option<&crate::world::World>,
     cancelled: &AtomicBool,
 ) -> Result<Report, String> {
     let query = &request.query;
     let mut report = Report::default();
+    let mut direct = Vec::new();
     let mut seams = Seams::new();
     let mut goals = Goals::new();
     let mut frontier = Frontier {
@@ -376,8 +535,17 @@ pub(super) fn search(
         at: HashMap::new(),
         queue: BinaryHeap::new(),
     };
-    let mut attached = HashSet::new();
-    let mut rejected = HashSet::new();
+    let mut admissions: Vec<_> = query
+        .starts
+        .iter()
+        .map(|start| {
+            if start.cost < 0. {
+                Admission::Rejected
+            } else {
+                Admission::Missing
+            }
+        })
+        .collect();
     let template = Timeline::from_sources(&settings.locomotion, &settings.devices, settings.rules);
     for (block, g) in graphs.iter().enumerate() {
         for e in &g.entrances {
@@ -390,8 +558,8 @@ pub(super) fn search(
             }) else {
                 continue;
             };
+            admissions[source] = admissions[source].max(e.contact);
             let Admission::Attached(node) = e.contact else {
-                rejected.insert(source);
                 continue;
             };
             let feet = g.nodes[node as usize];
@@ -399,6 +567,8 @@ pub(super) fn search(
             clock.enter(feet);
             frontier.push(
                 Path {
+                    boosted_from: None,
+                    pose: None,
                     vertex: (block, node),
                     source,
                     parent: None,
@@ -407,8 +577,8 @@ pub(super) fn search(
                     cost: arrival.cost,
                 },
                 0.,
+                &mut report,
             );
-            attached.insert(source);
         }
         for target in &g.targets {
             if target.position != query.goal
@@ -417,13 +587,18 @@ pub(super) fn search(
                 continue;
             }
             for &node in &target.nodes {
-                goals.entry((block, node)).or_default().push(None)
+                goals.entry((block, node)).or_default().push(Terminal {
+                    action: None,
+                    seconds: 0.,
+                    contacts: None,
+                })
             }
-            for (node, action, _) in &target.flights {
-                goals
-                    .entry((block, *node))
-                    .or_default()
-                    .push(Some(action.clone()))
+            for (node, action, seconds) in &target.flights {
+                goals.entry((block, *node)).or_default().push(Terminal {
+                    action: Some(action.clone()),
+                    seconds: *seconds,
+                    contacts: None,
+                })
             }
         }
         if graphs.len() > 1 {
@@ -438,72 +613,122 @@ pub(super) fn search(
     // Arbitrary coordinates are revealed online. Attach them with the same
     // standing and directed action checks used to build local graph edges.
     if let Some(world) = access {
-        let endpoints = world.goals(query);
+        let pending = |i: usize| {
+            query.starts[i].state == "available" && !matches!(admissions[i], Admission::Attached(_))
+        };
+        let starts: Vec<_> = (0..query.starts.len()).filter(|&i| pending(i)).collect();
+        let mut endpoints = if goals.is_empty() || !starts.is_empty() {
+            world.goals(query)
+        } else {
+            Vec::new()
+        };
+        const MAX_ENDPOINTS: usize = 8;
+        report.limited |= endpoints.len() > MAX_ENDPOINTS;
+        endpoints.truncate(MAX_ENDPOINTS);
         if goals.is_empty() {
-            for &end in endpoints.iter().take(8) {
-                for (v, p) in nearby(graphs, end) {
-                    if let Some((action, _)) = connector(world, p, end) {
-                        goals.entry(v).or_default().push(action);
-                    }
-                }
-            }
+            attach_goals(
+                graphs,
+                world,
+                query,
+                &endpoints,
+                &mut goals,
+                &mut report,
+                cancelled,
+            )?;
         }
-        for (source, arrival) in query.starts.iter().enumerate() {
-            if attached.contains(&source) || arrival.state != "available" {
-                continue;
-            }
+        for source in starts {
+            let arrival = &query.starts[source];
             if cancelled.load(Ordering::Relaxed) {
                 return Err("Regional query cancelled".into());
             }
-            let Ok(feet) = world.arrival(arrival) else {
-                continue;
+            let feet = match world.arrival(arrival) {
+                Ok(feet) => feet,
+                Err(err) => {
+                    admissions[source] = admissions[source].max(Admission::failure(err));
+                    continue;
+                }
             };
+            admissions[source] = Admission::Unattached;
             let mut start = template.branch();
             start.enter(feet);
-            for (vertex, p) in nearby(graphs, feet) {
-                let Some((action, seconds)) = connector(world, feet, p) else {
-                    continue;
+            for (vertex, p) in nearby(graphs, feet, &mut report) {
+                let mut attach = |action, clock: Timeline<'a>, contacts: Option<&[Transition]>| {
+                    let cost = arrival.cost + clock.elapsed;
+                    frontier.extend(
+                        Path {
+                            vertex,
+                            boosted_from: None,
+                            pose: None,
+                            source,
+                            parent: None,
+                            action,
+                            clock,
+                            cost,
+                        },
+                        contacts,
+                        0.,
+                        &mut report,
+                    );
+                    admissions[source] = Admission::Attached(vertex.1);
                 };
-                let clock = if let Some(a) = &action {
-                    let Some(clock) = advance(&start, a, feet, p, seconds) else {
-                        continue;
-                    };
-                    clock
-                } else {
-                    start.branch()
-                };
-                let cost = arrival.cost + clock.elapsed;
-                frontier.push(
-                    Path {
-                        vertex,
-                        source,
-                        parent: None,
-                        action,
-                        clock,
-                        cost,
-                    },
-                    0.,
-                );
-                attached.insert(source);
-            }
-            for &end in endpoints.iter().take(8) {
-                if distance(feet, end) <= crate::backbone::LOCAL_EDGE_RANGE
-                    && let Some((action, _)) = connector(world, feet, end)
+                if distance(feet, p) <= 1e-6 {
+                    attach(None, start.branch(), None);
+                } else if let Some(segment) = world.action(feet, p)
+                    && let Some(action) = crate::plan_action(&segment, BASE)
                 {
-                    report.plans.push(Plan {
+                    let contacts = transitions(world, &segment);
+                    if contacts.as_ref().is_some_and(Vec::is_empty) {
+                        continue;
+                    }
+                    for action in controls(action, settings) {
+                        if let Some(clock) = start.estimate(
+                            &segment,
+                            schedule(&action),
+                            world.physical.movement.model.max_horizontal_speed,
+                        ) {
+                            attach(Some(action), clock, contacts.as_deref());
+                        }
+                    }
+                }
+            }
+            let nearest = endpoints
+                .iter()
+                .filter(|&&end| distance(feet, end) <= crate::backbone::LOCAL_EDGE_RANGE)
+                .filter_map(|&end| connector(world, feet, end))
+                .filter(|terminal| !terminal.contacts.as_ref().is_some_and(Vec::is_empty))
+                .min_by(|a, b| a.seconds.total_cmp(&b.seconds));
+            if let Some(terminal) = nearest {
+                direct.push((
+                    arrival.cost + terminal.seconds,
+                    Plan {
                         start: arrival.id.clone(),
                         placements: vec![],
-                        actions: action.into_iter().collect(),
-                    });
-                    break;
-                }
+                        actions: terminal.action.into_iter().collect(),
+                    },
+                ));
             }
         }
     }
-    report.attached = attached.len();
-    report.rejected_starts = rejected.difference(&attached).count();
+    for (source, admission) in admissions.into_iter().enumerate() {
+        if query.starts[source].state != "available" {
+            continue;
+        }
+        match admission {
+            Admission::Attached(_) => report.attached += 1,
+            Admission::Rejected => report.rejected_starts += 1,
+            Admission::Unattached => report.unattached_starts += 1,
+            Admission::Missing => report.missing_starts += 1,
+        }
+    }
+    for endings in goals.values_mut() {
+        endings.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
+    }
     report.terminals = goals.len();
-    if goals.is_empty() || frontier.queue.is_empty() {
+    if direct.is_empty() && (goals.is_empty() || frontier.queue.is_empty()) {
+        return Ok(report);
+    }
+    if request.count == 0 {
+        report.limited = true;
         return Ok(report);
     }
     let reverse = guide(graphs, &seams, &goals, cancelled)?;
@@ -524,11 +749,35 @@ pub(super) fn search(
         })
         .collect();
     report.connected_starts = connected.len();
+    // Direct connectors have no graph vertex. Merge them by estimated
+    // arrival time so input order cannot consume the proposal quota.
+    direct.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut direct = direct.into_iter().peekable();
     let mut used = HashSet::new();
-    while let Some(Label { node: id, .. }) = frontier.queue.pop() {
+    let mut offer = |report: &mut Report, plan: Plan| -> Result<bool, String> {
+        if used.insert(serde_json::to_vec(&plan).map_err(|e| e.to_string())?) {
+            report.plans.push(plan);
+        }
+        let full = report.plans.len() >= request.count;
+        report.limited |= full;
+        Ok(full)
+    };
+    loop {
         if cancelled.load(Ordering::Relaxed) {
             return Err("Regional query cancelled".into());
         }
+        if direct
+            .peek()
+            .is_some_and(|(cost, _)| frontier.queue.peek().is_none_or(|next| *cost <= next.cost))
+        {
+            if offer(&mut report, direct.next().unwrap().1)? {
+                return Ok(report);
+            }
+            continue;
+        }
+        let Some(Label { node: id, .. }) = frontier.queue.pop() else {
+            break;
+        };
         let current = &frontier.paths[id];
         let (block, node) = current.vertex;
         if !frontier.at[&current.vertex].contains(&id) {
@@ -545,15 +794,32 @@ pub(super) fn search(
         let p = graph.nodes[node as usize];
         if let Some(terminals) = goals.get(&current.vertex) {
             for terminal in terminals {
-                let plan = frontier.plan(id, query, terminal.as_ref());
-                if used.insert(serde_json::to_vec(&plan).map_err(|e| e.to_string())?) {
-                    report.plans.push(plan);
-                    if report.plans.len() >= request.count {
-                        return Ok(report);
-                    }
+                if terminal
+                    .action
+                    .as_ref()
+                    .is_some_and(|a| matches!(a.takeoff, Some(Takeoff::Sprint)))
+                    && !current.clock.sprinting()
+                {
+                    report.resources += 1;
+                    continue;
+                }
+                if terminal.contacts.as_ref().is_some_and(|options| {
+                    options
+                        .iter()
+                        .all(|step| incompatible(&step.required, &current.pose))
+                }) {
+                    continue;
+                }
+                let plan = frontier.plan(id, query, terminal.action.as_ref());
+                if offer(&mut report, plan)? {
+                    return Ok(report);
                 }
             }
-            continue;
+            // A standing hit already ends this path. An unproved flight
+            // can require leaving for a run-up and revisiting the same port.
+            if terminals.iter().any(|t| t.action.is_none()) {
+                continue;
+            }
         }
         let source = current.source;
         if let Some(peers) = seams.get(&identity(p)) {
@@ -566,6 +832,8 @@ pub(super) fn search(
                     continue;
                 }
                 let path = Path {
+                    boosted_from: current.boosted_from,
+                    pose: current.pose.clone(),
                     vertex,
                     source,
                     parent: Some(id),
@@ -573,7 +841,7 @@ pub(super) fn search(
                     clock: current.clock.branch(),
                     cost: current.cost,
                 };
-                frontier.push(path, remaining(vertex));
+                frontier.push(path, remaining(vertex), &mut report);
                 report.joins += 1;
             }
         }
@@ -583,32 +851,55 @@ pub(super) fn search(
                 continue;
             }
             let to = graph.nodes[edge.to as usize];
-            let Some(action) = step(graph, edge, p, to, &frontier.paths[id].clock) else {
+            let (choice, trace, contacts) = match edge.choice {
+                Choice::Detailed(i) => {
+                    let detail = &graph.details[i as usize];
+                    (
+                        detail.choice,
+                        detail.trace.as_ref(),
+                        detail.contacts.as_deref(),
+                    )
+                }
+                choice => (choice, None, None),
+            };
+            let mut actions = steps(graph, &choice, p, to, &frontier.paths[id].clock).peekable();
+            if actions.peek().is_none() {
                 report.conditional += 1;
-                continue;
-            };
-            let Some(clock) = advance(
-                &frontier.paths[id].clock,
-                &action,
-                p,
-                to,
-                edge.seconds as f64,
-            ) else {
-                report.resources += 1;
-                continue;
-            };
-            let cost = query.starts[source].cost + clock.elapsed;
-            frontier.push(
-                Path {
-                    vertex,
-                    source,
-                    parent: Some(id),
-                    action: Some(action),
-                    clock,
-                    cost,
-                },
-                remaining(vertex),
-            );
+            }
+            for action in actions.flat_map(|a| controls(a, settings)) {
+                let Some(clock) = advance(
+                    &frontier.paths[id].clock,
+                    &action,
+                    p,
+                    to,
+                    edge.seconds as f64,
+                    trace,
+                    graph.air_cap,
+                ) else {
+                    report.resources += 1;
+                    continue;
+                };
+                let cost = query.starts[source].cost + clock.elapsed;
+                frontier.extend(
+                    Path {
+                        boosted_from: if action.boost.is_some() {
+                            Some((id, matches!(action.takeoff, Some(Takeoff::Sprint))))
+                        } else {
+                            frontier.paths[id].boosted_from
+                        },
+                        pose: None,
+                        vertex,
+                        source,
+                        parent: Some(id),
+                        action: Some(action),
+                        clock,
+                        cost,
+                    },
+                    contacts,
+                    remaining(vertex),
+                    &mut report,
+                );
+            }
         }
     }
     Ok(report)

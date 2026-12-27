@@ -18,6 +18,19 @@ fn union(mut intervals: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
 }
 
 pub type Contact = Option<usize>;
+
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Step {
+    next: Contact,
+    used: Contact,
+    required: Contact,
+}
+
+#[derive(Default)]
+pub struct PoseTransition<'a> {
+    pub required: Option<(&'a str, usize)>,
+    pub next: Option<(&'a str, usize)>,
+}
 struct Cap {
     support: usize,
     pose: usize,
@@ -414,19 +427,49 @@ impl World {
         self.contact_span([point, point], None)
     }
 
+    /// Export the admissible bindings of a directed graph action. Local cap
+    /// numbers are not portable across independently loaded districts, so a
+    /// continuing pose is identified by its authored device and pose ordinal.
+    /// A missing input constraint allows a new boarding. A missing output
+    /// releases the pose. An empty list has no compatible continuation.
+    pub fn pose_transitions(&self, segment: &Segment) -> Vec<PoseTransition<'_>> {
+        let pose = |key: usize| {
+            let cap = &self.contacts.caps[key];
+            let device = &self.physical.devices.as_ref().unwrap().moving_supports[cap.support];
+            (device.id.as_str(), cap.pose)
+        };
+        let steps = self.contact_steps(None, segment);
+        if steps.is_empty()
+            && self
+                .translated_receipts(std::slice::from_ref(segment))
+                .is_some()
+        {
+            // An intermediate conveyor phase needs the full continuous walk
+            // for a witness. Defer this fallback to whole-plan execution.
+            return vec![PoseTransition::default()];
+        }
+        steps
+            .into_iter()
+            .map(|step| PoseTransition {
+                required: step.required.map(pose),
+                next: step.next.map(pose),
+            })
+            .collect()
+    }
+
     pub fn contact_next(&self, active: Contact, segment: &Segment) -> Vec<Contact> {
         let mut next: Vec<_> = self
             .contact_steps(active, segment)
             .into_iter()
-            .map(|(next, _)| next)
+            .map(|step| step.next)
             .collect();
         next.sort_unstable();
         next.dedup();
         next
     }
-    fn contact_steps(&self, active: Contact, segment: &Segment) -> Vec<(Contact, Contact)> {
+    fn contact_steps(&self, active: Contact, segment: &Segment) -> Vec<Step> {
         if !self.has_contacts() {
-            return vec![(None, None)];
+            return vec![Step::default()];
         }
         if segment.traversal == Some("moving-support") {
             let Some(ride) = segment
@@ -437,7 +480,7 @@ impl World {
                 return vec![];
             };
             if ride.support.circular.is_some() {
-                return vec![(None, None)];
+                return vec![Step::default()];
             }
             let Ok([from, to]) = ride.poses() else {
                 return vec![];
@@ -448,10 +491,11 @@ impl World {
                     .iter()
                     .position(|cap| cap.support == ride.support_index && cap.pose == pose)
             };
-            if ride.partial {
+            let required = if ride.partial {
                 if active.is_some() || !self.static_contact(segment.start()) {
                     return vec![];
                 }
+                None
             } else {
                 let Some(source) = cap_at(from) else {
                     return vec![];
@@ -461,15 +505,23 @@ impl World {
                 {
                     return vec![];
                 }
-            }
+                Some(source)
+            };
             if self.static_contact(segment.end()) {
-                return vec![(None, None)];
+                return vec![Step {
+                    required,
+                    ..Step::default()
+                }];
             }
             let Some(target) = cap_at(to).filter(|&key| self.cap_contact(segment.end(), key))
             else {
                 return vec![];
             };
-            return vec![(Some(target), None)];
+            return vec![Step {
+                next: Some(target),
+                required,
+                used: None,
+            }];
         }
         if let Some(flight) = &segment.flight
             && flight.grounded > 1
@@ -483,36 +535,40 @@ impl World {
                 .filter(|&p| !self.static_contact(p))
                 .collect();
             if moving.is_empty() {
-                return vec![(None, None)];
+                return vec![Step::default()];
             }
             return (0..self.contacts.caps.len())
                 .filter(|&key| {
                     active.is_none_or(|k| key == k)
                         && moving.iter().all(|&p| self.cap_contact(p, key))
                 })
-                .map(|key| (None, Some(key)))
+                .map(|key| Step {
+                    required: Some(key),
+                    used: Some(key),
+                    next: None,
+                })
                 .collect();
         }
         if segment.mode != "walk" {
-            return vec![(None, None)];
+            return vec![Step::default()];
         }
         let bounds = Bounds::points(&segment.points)
             .expand(self.physical.ground.options.profile.radius + 0.03);
         if !self.moving_index.query(bounds, |_| true) {
-            return vec![(None, None)];
+            return vec![Step::default()];
         }
         if segment
             .points
             .windows(2)
             .all(|p| self.contact_span([p[0], p[1]], None))
         {
-            return vec![(None, None)];
+            return vec![Step::default()];
         }
-        let may_change = active.is_none() || self.static_contact(segment.start());
+        let free_start = self.static_contact(segment.start());
         let end_static = self.static_contact(segment.end());
         let mut next = Vec::new();
         for (key, cap) in self.contacts.caps.iter().enumerate() {
-            if !may_change && active != Some(key) {
+            if !free_start && active.is_some_and(|i| i != key) {
                 continue;
             }
             if !cap.index.query(bounds, |_| true) {
@@ -523,7 +579,11 @@ impl World {
                 .windows(2)
                 .all(|p| self.contact_span([p[0], p[1]], Some(key)))
             {
-                next.push((if end_static { None } else { Some(key) }, Some(key)));
+                next.push(Step {
+                    next: (!end_static).then_some(key),
+                    used: Some(key),
+                    required: (!free_start).then_some(key),
+                });
             }
         }
         next.sort_unstable();
@@ -539,12 +599,12 @@ impl World {
         for segment in segments {
             let mut next = BTreeMap::new();
             for (&active, used) in &states {
-                for (contact, used_cap) in self.contact_steps(active, segment) {
+                for step in self.contact_steps(active, segment) {
                     let mut used = used.clone();
-                    if let Some(key) = used_cap {
+                    if let Some(key) = step.used {
                         used.insert(key);
                     }
-                    next.entry(contact).or_insert(used);
+                    next.entry(step.next).or_insert(used);
                 }
             }
             if next.is_empty() {
