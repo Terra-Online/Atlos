@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { Surface } from '#@/src/geometry.ts';
+import { prepareMotion } from '#@/src/model/native.ts';
 import type { Route, GroundConnection } from '#@/src/route.ts';
+import { gangliaV1Defaults } from '#@/src/solver/ganglia-v1.ts';
+import { createPhysicalPreparation } from '#@/src/solver/host.ts';
 import type { WindowResources, WindowRequest, WindowJob } from '#@/src/solver/resources.ts';
 import { setActionCatalogPhase } from '#@/src/v1/route/action-catalog.ts';
 import { createGroundPlanner } from '#@/src/v1/route/ground.ts';
@@ -12,6 +15,7 @@ import {
   createWindowRoute,
   type WindowConfig,
 } from '#@/src/v1/solver/window-route.ts';
+import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 type Job = WindowJob & {
   output: string;
@@ -529,6 +533,51 @@ const finishWindow = async (search: ReturnType<typeof createWindowRoute>, signal
   assert.notEqual(result.status, 'pending');
   return result;
 };
+
+test('an unloaded arrival asks for wider coverage before further action discovery', async (t) => {
+  const narrow = structuredClone(physical);
+  narrow.ground.build = { bounds: { min: [0, -5], max: [5, 5] }, cellSize: 0.125, tileCells: 64 };
+  narrow.ground.tiles = [
+    { x: 0, z: -1 },
+    { x: 0, z: 0 },
+  ];
+  for (const fixed of [true, false]) {
+    const windows: number[] = [],
+      tried: string[] = [];
+    const host = createPhysicalPreparation(prepareMotion);
+    t.after(host.clear);
+    const builder = resources({
+      query: async (_scene, _source, _start, _target, { margin }) => {
+        windows.push(margin);
+        return {
+          status: 'ready',
+          output: groundPath,
+          collision: !fixed && margin > settings.margin ? 'wide' : 'narrow',
+        };
+      },
+      physicalRevision: (job) => job.collision,
+      solve: async (job, local, _start, work) => {
+        tried.push(`${job.collision}/${work.step}`);
+        return {
+          ...job,
+          result: await host.solve(
+            job.collision === 'wide' ? physical : narrow,
+            { starts: [local.arrival], goal: local.target },
+            { binding: job.collision, config: gangliaV1Defaults, work },
+          ),
+        };
+      },
+    });
+    const target: WindowRequest['target'] = [3, 0, 0];
+    const result = await finishWindow(
+      createWindowRoute(builder, { ...request, target }, [target], settings),
+    );
+    assert.equal(result.status, fixed ? 'incomplete' : 'complete');
+    assert.deepEqual(windows, [settings.margin, settings.margin * 2]);
+    assert.deepEqual(tried, fixed ? ['narrow/0'] : ['narrow/0', 'wide/0']);
+    if (result.status === 'incomplete') assert.equal(result.reason, 'missing/unloaded');
+  }
+});
 
 test('a certified repeated full failure preserves the result while still checking expanded coverage', async () => {
   const original = attemptFixture({ certified: false });

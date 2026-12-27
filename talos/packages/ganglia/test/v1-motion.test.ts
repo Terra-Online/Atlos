@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { Route } from '#@/src/index.ts';
+import type { Route, Vec3 } from '#@/src/index.ts';
 import { prepareMotion } from '#@/src/model/native.ts';
 import {
   createGroundPlanner,
@@ -100,6 +100,26 @@ test('scene replay cannot use coarse ground across an unloaded tile', async () =
     const result = await solver.solve(query);
     assert.equal(result.route.status, 'no-verified-route');
     assert.equal(result.reason, 'missing/unloaded');
+  } finally {
+    await solver.close();
+  }
+});
+
+test('scene replay submits only the executed prefix when the first window already reaches the interaction', async () => {
+  const solver = await sceneSolver(
+    { revision: 'floor', input: physical, coverage: 'complete' },
+    true,
+  );
+  const target = { ...query, interaction: { radius: 2.5 } };
+  try {
+    const result = await solver.solve(target);
+    assert.equal(result.partial, false, result.reason);
+    assert.equal(result.route.status, 'complete');
+    assert.ok(result.plan);
+    assert.ok(Math.abs(result.route.points.at(-1)![0] - 0.5) < 1e-4);
+    const [execution] = prepareMotion(physical).execute([{ query: target, plan: result.plan }]);
+    assert.equal(execution.status, 'valid');
+    assert.equal(execution.cost, result.route.cost);
   } finally {
     await solver.close();
   }
@@ -217,6 +237,94 @@ test('v1 admits each arrival against the prepared collision snapshot before sear
     assert.ok(offered.length && offered.every((id) => id === 'supported'));
   } finally {
     await solver.close();
+  }
+});
+
+function blockedFloor() {
+  const input = structuredClone(physical);
+  // The navigation mesh spans the wall. Only the collision snapshot includes it.
+  input.collision = {
+    positions: [...input.collision.positions, 0, 0, -0.6, 0, 2, -0.6, 0, 2, 0.6, 0, 0, 0.6],
+    indices: [...input.collision.indices, 4, 5, 6, 4, 6, 7],
+  };
+  return input;
+}
+
+test('a cheaper rejected walk cannot hide a valid launch over the obstruction', async () => {
+  const input = blockedFloor();
+  // Match the pad's authored standing height so the planner need not propose
+  // a vertical walk in place to join either end of the launch.
+  for (const vertex of input.ground.surfaces[0].vertices) vertex[1] = 0.01;
+  const trip = structuredClone(query);
+  trip.starts[0].position[1] = trip.goal[1] = 0.01;
+  input.devices = {
+    ropes: [],
+    devices: [
+      {
+        id: 'pad',
+        kind: 'launch',
+        position: [-3, 0, 0],
+        goal: { position: [-3, 0.005, 0], interaction: { radius: 0.5 } },
+        seeds: [[-3, 0, 0]],
+        unitScale: true,
+        resolved: true,
+        speed: 1,
+        overhead: 0,
+        duration: 0,
+        fixedLaunch: true,
+        aim: trip.goal,
+        height: 3,
+        aimClearance: 0,
+        boostMultiplier: 1,
+      },
+    ],
+  };
+  const host = createPhysicalPreparation(prepareMotion);
+  try {
+    const result = await host.solve(input, trip, {
+      config: policy,
+      binding: 'launch',
+      work: physicalWork(1),
+    });
+    assert.equal(result.route.status, 'complete', result.reason);
+    assert.ok(result.plan);
+    assert.ok(result.plan.actions.some((a) => a.mode === 'launch'));
+    const [proof] = prepareMotion(input).execute([{ query: trip, plan: result.plan }]);
+    assert.equal(proof.status, 'valid');
+  } finally {
+    host.clear();
+  }
+});
+
+test('walking retries use the same navigation mesh around a collision missed by straightening', async () => {
+  const input = blockedFloor();
+  const grid = [-4, -1, 1, 4];
+  input.ground.surfaces = grid.slice(1).flatMap((x, i) =>
+    grid.slice(1).map((z, j) => ({
+      id: `${i}/${j}`,
+      vertices: [
+        [grid[i], 0, grid[j]],
+        [x, 0, grid[j]],
+        [x, 0, z],
+        [grid[i], 0, z],
+      ] as Vec3[],
+    })),
+  );
+  const host = createPhysicalPreparation(prepareMotion);
+  try {
+    const result = await host.solve(input, query, {
+      config: policy,
+      binding: 'wall',
+      work: physicalWork(0),
+    });
+    assert.equal(result.route.status, 'complete', result.reason);
+    assert.ok(result.plan);
+    assert.ok(result.route.points.some((p) => Math.abs(p[2]) > 0.9));
+    const [proof] = prepareMotion(input).execute([{ query, plan: result.plan }]);
+    assert.equal(proof.status, 'valid');
+    assert.equal(result.route.cost, proof.cost);
+  } finally {
+    host.clear();
   }
 });
 

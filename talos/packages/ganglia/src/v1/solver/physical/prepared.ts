@@ -79,7 +79,8 @@ export async function preparePhysicalSolver(
           ...context,
           origin: origins?.[index],
           rideEndpoints: model?.rideEndpoints,
-          evaluate: model && ((route) => replay(model, query, route)),
+          evaluate:
+            model && ((route, rejectWalkPoint) => replay(model, query, route, rejectWalkPoint)),
           cache: preparation,
           checkpoint: () => checkpoint(options.signal),
           progress(progress) {
@@ -123,6 +124,7 @@ export async function preparePhysicalSolver(
                 diagnostics: {
                   truncated,
                   ...(result.failure && { motionFailure: result.failure }),
+                  ...(diagnostics.unloadedOrigin === true && { unloadedOrigin: true }),
                 },
               };
             if (

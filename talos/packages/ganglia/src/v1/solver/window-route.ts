@@ -153,6 +153,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
   // Keep only the last full attempt in this root query. A completed bounded failure
   // is not a global reachability claim; identical work proceeds to the same fallback.
   let physicalFailure: { key: string; reason?: string; truncated: boolean } | undefined;
+  let unloadedOriginRevision: string | undefined;
   let widerDeviceTrial = false;
   const checkedPlain = new Set<string>();
   let truncated = false;
@@ -193,6 +194,12 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
       margin: settings.margin * (expansion + 1),
     },
   });
+  const expandWindow = () => {
+    expansion++;
+    stage = 0;
+    end = -1;
+    return progress('pending');
+  };
   let tail: ReturnType<typeof createWindowRoute<Request, Job>> | undefined;
   let tailCoversStart = false;
   let compactChecked = false;
@@ -474,6 +481,12 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
             ? progress('incomplete', ground.message)
             : progress('pending');
         }
+        if (
+          unloadedOriginRevision !== undefined &&
+          builder.physicalRevision?.(ground) === unloadedOriginRevision
+        )
+          return progress('incomplete', 'missing/unloaded');
+        unloadedOriginRevision = undefined;
         const final = end === candidates.length - 1;
         let supportedTarget = target;
         // Final interactions carry their own approach proof; an earlier window's
@@ -679,6 +692,20 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
           }
         } else {
           if (!widerDeviceTrial) failures.set(key, result?.reason ?? 'no-verified-route');
+          // No action can establish a start outside the current coverage.
+          // Ask the provider for the wider window first. A frozen input can
+          // return the same certified revision even for a larger request.
+          if (
+            result.reason === 'missing/unloaded' &&
+            diagnostics &&
+            typeof diagnostics === 'object' &&
+            'unloadedOrigin' in diagnostics &&
+            diagnostics.unloadedOrigin === true
+          ) {
+            if (expansion) return progress('incomplete', result.reason);
+            unloadedOriginRevision = builder.physicalRevision?.(ground);
+            return expandWindow();
+          }
           // Placement needs the source collider inside the loaded snapshot. Try the
           // existing expanded window before exploring jumps in a clipped layout.
           if (
@@ -700,12 +727,7 @@ export function createWindowRoute<Request extends WindowRequest, Job extends Win
           stage++;
           return progress('pending');
         }
-        if (expansion === 0) {
-          expansion++;
-          stage = 0;
-          end = -1;
-          return progress('pending');
-        }
+        if (expansion === 0) return expandWindow();
         // A long window can hide several independent action interfaces.
         // Resolve the nearer half before rejecting the whole corridor.
         if (end > cursor) {

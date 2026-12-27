@@ -29,7 +29,8 @@ export interface GangliaV1Config {
   readonly sampleSpacing: number;
   /** Retained action links per discovery or catalog retrieval, not per scene query. */
   readonly maxLinks: number;
-  /** Maximum global corridor/arrival attempts for one scene query. */
+  /** Maximum global corridor/arrival attempts per scene query. Each physical
+   * stage independently allows up to this many retries of a rejected walk. */
   readonly maxAttempts: number;
   /** Maximum concurrent scene batch lanes. Local adapters may execute serially. */
   readonly batchConcurrency: number;

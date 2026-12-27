@@ -21,6 +21,8 @@ import {
 import { type GroundStraightener, createGroundStraightener } from '#@/src/v1/route/straighten.ts';
 
 export interface GroundQueryOptions {
+  /** Query-local rejected walks. Apply to both graph routing and straightening. */
+  avoid?: (points: Vec3[]) => boolean;
   interaction?: InteractionGoal;
   endpointTolerance?: number;
   connections?: GroundConnection[];
@@ -65,6 +67,21 @@ const preparations = new WeakMap<GroundPlanner, Preparation>();
 /** Internal immutable preparation shared with action discovery for the same planner. */
 export const groundPreparation = (planner?: GroundPlanner): Preparation | undefined =>
   preparations.get(planner!);
+
+/** Action discovery adds transfers to the same query. Retain the immutable
+ * geometry and keep its new walking links off the rejected approach. */
+export function avoidWalks(
+  planner: GroundPlanner,
+  avoid: (points: Vec3[]) => boolean,
+): GroundPlanner {
+  const scoped: GroundPlanner = {
+    project: planner.project,
+    plan: (starts, goal, query) => planner.plan(starts, goal, { ...query, avoid }),
+  };
+  const prepared = preparations.get(planner);
+  if (prepared) preparations.set(scoped, prepared);
+  return scoped;
+}
 /** Ground endpoints retain their projected positions. Each connector lies within its
  * convex source polygon; only the importer may select admissible surfaces/state.
  * Directed connections must already have grounded endpoints and validated trajectories.
@@ -357,16 +374,16 @@ export function createGroundPlanner(surfaces: Surface[], options: GroundOptions)
       search: ResourceSearch | undefined;
     for (const arrival of arrivals) {
       if (best && arrival.cost >= best.cost) continue;
-      let candidate = routeBase.plan(graph, [arrival], targetIds);
+      let candidate = routeBase.plan(graph, [arrival], targetIds, undefined, query.avoid);
       if (candidate.status !== 'complete' && walls.some((wall) => wall.state !== 'inactive')) {
         // A blocked polygon centre can disconnect the representative graph even
         // when its support corridor admits a clear continuous path. Try that
         // corridor, then validate every reconstructed segment against all walls.
         supportRoute ??= createRoutePlanner(base, { walls: [], profile });
-        candidate = supportRoute(graph, [arrival], targetIds);
+        candidate = supportRoute(graph, [arrival], targetIds, undefined, query.avoid);
       }
       if (candidate.status !== 'complete') continue;
-      const continuous = straightenRoute(candidate, straighten, speed);
+      const continuous = straightenRoute(candidate, straighten, speed, query.avoid);
       if (
         blocked(continuous.points[0], continuous.points[0]) ||
         continuous.points.slice(1).some((point, index) => blocked(continuous.points[index], point))
@@ -381,14 +398,20 @@ export function createGroundPlanner(surfaces: Surface[], options: GroundOptions)
       if (timed.status !== 'complete' && options.locomotion) {
         // An infeasible fastest corridor must not hide a slower resource-feasible
         // alternative. Retain the searched schedule if smoothing removes recovery.
-        const resource = routeBase.plan(graph, [arrival], targetIds, options.locomotion);
+        const resource = routeBase.plan(
+          graph,
+          [arrival],
+          targetIds,
+          options.locomotion,
+          query.avoid,
+        );
         search = {
           ...resource.search!,
           expanded: (search?.expanded ?? 0) + resource.search!.expanded,
           truncated: Boolean(search?.truncated || resource.search!.truncated),
         };
         if (resource.status === 'complete') {
-          const smoothed = straightenRoute(resource, straighten, speed);
+          const smoothed = straightenRoute(resource, straighten, speed, query.avoid);
           const retimed = retimeGroundRoute(smoothed, options.locomotion);
           timed =
             retimed.status === 'complete' && retimed.cost < resource.cost ? retimed : resource;
@@ -434,12 +457,13 @@ function straightenRoute(
   route: Extract<Route, { status: 'complete' }>,
   straighten: GroundStraightener,
   speed: number,
+  avoid?: (points: Vec3[]) => boolean,
 ): Extract<Route, { status: 'complete' }> {
   const segments: Segment[] = [];
   let pending: Vec3[] = [];
   const flush = () => {
     if (!pending.length) return;
-    const points = straighten(pending);
+    const points = straighten(pending, avoid);
     pending = [];
     if (points.length < 2) return;
     const times = [0];

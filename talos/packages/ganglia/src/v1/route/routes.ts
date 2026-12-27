@@ -184,8 +184,16 @@ const preparedSearch = (base: PreparedGraph, getComponents: () => CondensedTopol
     starts: Arrival[],
     goal: string | string[],
     locomotion?: LocomotionOptions,
+    avoid?: (points: Vec3[]) => boolean,
   ): Route => {
     const prepared = prepareGraph(extra, null, base);
+    if (avoid) {
+      // Filter the request's overlay lazily. A failed walk must never close an
+      // edge in the shared graph, or change the next request's visibility.
+      const get = prepared.edges.get;
+      prepared.edges.get = (id) =>
+        get(id)?.filter((edge) => (edge.mode && edge.mode !== 'walk') || !avoid(edge.points));
+    }
     // Successful queries avoid all component work. Only after a complete failed
     // search do refinements condense the planner's immutable accepted base graph.
     components ??= disconnected ? getComponents() : undefined;

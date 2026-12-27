@@ -31,7 +31,7 @@ interface Clip {
   last: Vec3;
 }
 export interface GroundStraightener {
-  (points: Vec3[]): Vec3[];
+  (points: Vec3[], avoid?: (path: Vec3[]) => boolean): Vec3[];
   trace(start: Vec3, end: Vec3): Vec3[] | null;
   mayConnect(start: Vec3, end: Vec3): boolean;
 }
@@ -328,7 +328,7 @@ export function createGroundStraightener(
     }
     return null;
   };
-  const straighten = (points: Vec3[]): Vec3[] => {
+  const straighten = (points: Vec3[], avoid?: (path: Vec3[]) => boolean): Vec3[] => {
     if (!Array.isArray(points) || !points.length || !points.every(finitePoint))
       throw new Error('Invalid ground path');
     const output: Vec3[] = [[...points[0]]],
@@ -351,7 +351,7 @@ export function createGroundStraightener(
       for (const candidate of candidates) {
         if (candidate <= anchor + 1) continue;
         const path = trace(points[anchor], points[candidate], supports(anchor));
-        if (path) {
+        if (path && !avoid?.(path)) {
           const length = path
             .slice(1)
             .reduce((sum, point, index) => sum + distance(path[index], point), 0);
@@ -391,7 +391,7 @@ export function createGroundStraightener(
             right = trace(point, b, supporting(point));
           // A height excursion needs its reconstructed samples and cannot be
           // represented by replacing only this one planar vertex.
-          if (left?.length === 2 && right?.length === 2) {
+          if (left?.length === 2 && right?.length === 2 && !avoid?.(left) && !avoid?.(right)) {
             low = fraction;
             chosen = point;
           } else high = fraction;

@@ -20,7 +20,7 @@ import type {
 } from '#@/src/solver/resources.ts';
 import { validateWaypoints } from '#@/src/v1/route/jump-planner.ts';
 import { createCandidatePlanner } from '#@/src/v1/search/candidate-planner.ts';
-import { replay, type Ruling } from '#@/src/v1/solver/motion.ts';
+import { replay, replayScene, type Ruling } from '#@/src/v1/solver/motion.ts';
 import { composeRoutes, admitAuthoredStart } from '#@/src/v1/solver/route-result.ts';
 import {
   discoverAirborneEntries,
@@ -347,7 +347,7 @@ export function prepareSceneRouteSolver<Source, Job extends WindowJob>(
                 return;
               }
               options.signal?.throwIfAborted();
-              const proof = replay(motion.get(snapshot), query, route);
+              const proof = replayScene(motion.get(snapshot), query, route, evidence);
               if (proof.status !== 'valid') {
                 failure = proof;
                 return;

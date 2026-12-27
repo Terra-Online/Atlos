@@ -16,7 +16,7 @@ import { jumpDuration } from '#@/src/v1/motion/jumps.ts';
 import { actionCatalogStats } from '#@/src/v1/route/action-catalog.ts';
 import { registerCatalogSurfaces } from '#@/src/v1/route/action-catalog.ts';
 import { pruneGroundDetours } from '#@/src/v1/route/ground-detours.ts';
-import { createGroundPlanner } from '#@/src/v1/route/ground.ts';
+import { avoidWalks, createGroundPlanner } from '#@/src/v1/route/ground.ts';
 import { planJumpRoute, type InitialGroundProof } from '#@/src/v1/route/jump-planner.ts';
 import { narrowGoalSupports, refineGoalGround } from '#@/src/v1/solver/ground-refinement.ts';
 import type { Ruling } from '#@/src/v1/solver/motion.ts';
@@ -71,7 +71,10 @@ export interface PhysicalResult {
 export interface PhysicalContext {
   origin?: Contact;
   rideEndpoints?: Motion['rideEndpoints'];
-  evaluate?: (route: Extract<Route, { status: 'complete' }>) => Ruling;
+  evaluate?: (
+    route: Extract<Route, { status: 'complete' }>,
+    rejectWalkPoint?: (point: Vec3) => void,
+  ) => Ruling;
   generation?: string;
   cache?: PhysicalCache;
   progress?: (progress: Record<string, unknown>) => void;
@@ -157,12 +160,17 @@ export const solvePhysicalRoute = async (
   // the same search. Keep its ruling only while this request owns the proposal.
   const rulings = new WeakMap<Route, Ruling>();
   let failure: PhysicalResult['failure'];
-  const assess = (route: Route): Route => {
+  const assess = (route: Route, rejectWalkPoint?: (point: Vec3) => void): Route => {
+    if (rejectWalkPoint)
+      diagnostics.truncated ||= Boolean(
+        route.search?.truncated ||
+        (route.status === 'complete' && route.locomotion?.search?.truncated),
+      );
     if (!context.evaluate || route.status !== 'complete') return route;
     let ruling = rulings.get(route);
     if (!ruling) {
       const start = performance.now();
-      ruling = context.evaluate(route);
+      ruling = context.evaluate(route, rejectWalkPoint);
       timing.replay = (timing.replay ?? 0) + performance.now() - start;
       rulings.set(route, ruling);
     }
@@ -272,6 +280,7 @@ export const solvePhysicalRoute = async (
   };
   if (context.origin && 'reason' in context.origin) {
     const { reason } = context.origin;
+    if (reason === 'unloaded') diagnostics.unloadedOrigin = true;
     const missing = reason === 'unloaded' || reason === 'source-missing';
     failure = { status: missing ? 'missing' : 'rejected', reason, index: 0 };
     await emit({ status: 'unavailable' });
@@ -426,7 +435,10 @@ export const solvePhysicalRoute = async (
     : groundPlanner.plan([arrival], goal, {
         interaction: request.interaction,
       });
-  walking = assess(walking);
+  const exclusions = new Map<string, Vec3>();
+  const rejectWalkPoint =
+    context.evaluate && ((point: Vec3) => exclusions.set(JSON.stringify(point), point));
+  walking = assess(walking, rejectWalkPoint);
   if (walking.status !== 'complete' && !movingArrival) {
     const rounded = input.roundedWalls ?? options.walls;
     if (rounded.some((wall, index) => wall !== options.walls[index])) {
@@ -442,9 +454,42 @@ export const solvePhysicalRoute = async (
       });
       groundPlanner = prepared.value;
       prepareReuse.roundGround = prepared.reused;
-      walking = assess(groundPlanner.plan([arrival], goal, { interaction: request.interaction }));
+      walking = assess(
+        groundPlanner.plan([arrival], goal, { interaction: request.interaction }),
+        rejectWalkPoint,
+      );
       diagnostics.roundOccupancy = { refined: true, groundStatus: walking.status };
     }
+  }
+  // Try the same graph with one body diameter of separation from the failed
+  // samples. These are query-local proposal hints, never model walls. Bound
+  // repair by the corridor attempt limit and stop if no new evidence arrives.
+  let previous = 0;
+  let avoidWalk: ((points: Vec3[]) => boolean) | undefined;
+  for (let attempt = 0; walking.status !== 'complete' && exclusions.size > previous; attempt++) {
+    await context.checkpoint?.();
+    previous = exclusions.size;
+    const avoid = createWallChecker(
+      [...exclusions.values()].map((point) => ({
+        min: point,
+        max: [point[0], point[1] + profile.radius, point[2]],
+        state: 'active',
+        padding: profile.radius,
+      })),
+      profile,
+    );
+    avoidWalk = (points) => points.some((point, i) => i > 0 && avoid(points[i - 1], point));
+    if (attempt >= policy.maxAttempts) {
+      diagnostics.truncated = true;
+      break;
+    }
+    walking = assess(
+      groundPlanner.plan([arrival], goal, {
+        interaction: request.interaction,
+        avoid: avoidWalk,
+      }),
+      rejectWalkPoint,
+    );
   }
   let initialGround: InitialGroundProof | undefined = {
     planner: groundPlanner,
@@ -785,6 +830,7 @@ export const solvePhysicalRoute = async (
         ? groundPlanner!.plan([arrival], goal, {
             interaction: request.interaction,
             connections: options.connections,
+            avoid: avoidWalk,
           })
         : walking;
     connected = assess(connected);
@@ -1019,6 +1065,12 @@ export const solvePhysicalRoute = async (
   await context.checkpoint?.();
   progress({ phase: 'jump-discovery', goalFaces: candidates.length });
   const runSearch = async (args: Parameters<typeof planJumpRoute>) => {
+    const planner = args[4].groundPlanner;
+    if (planner && avoidWalk) {
+      const scoped = avoidWalks(planner, avoidWalk);
+      args[4].groundPlanner = scoped;
+      if (args[5]?.planner === planner) args[5] = { ...args[5], planner: scoped };
+    }
     const pending: Promise<void>[] = [];
     let emissionFailed = false,
       emissionError: unknown,
@@ -1080,7 +1132,9 @@ export const solvePhysicalRoute = async (
     initialGround,
   ]);
   timing.search = searchMs;
-  Object.assign(diagnostics, result.diagnostics);
+  Object.assign(diagnostics, result.diagnostics, {
+    truncated: diagnostics.truncated === true || result.diagnostics.truncated,
+  });
   let { route, connections } = result;
   route = assess(route);
   if (
