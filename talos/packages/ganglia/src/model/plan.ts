@@ -19,6 +19,8 @@ export type Action = {
   from?: Vec3;
   /** Requested contact or flight aim before any early collection. */
   to: Vec3;
+  /** Permit sprint scheduling. On flight actions a missing takeoff defaults
+   * to this choice. An explicit run takeoff keeps sprint available afterwards. */
   sprint: boolean;
   dash: boolean;
 } & (
@@ -57,7 +59,7 @@ export type Execution =
       steps: Checkpoint[];
       segments: Segment[];
     }
-  | { status: 'rejected' | 'missing' | 'unsupported'; reason: string; index: number };
+  | { status: 'rejected' | 'missing' | 'unsupported' | 'error'; reason: string; index: number };
 
 // A vertical corner belongs to the step proof, not a separate walk that can
 // change floors in place. Keep turns and reversals in the horizontal path.
@@ -67,6 +69,23 @@ function turn(a: Vec3, b: Vec3, c: Vec3) {
     dx = c[0] - b[0],
     dz = c[2] - b[2];
   return x * dx + z * dz < 0 || Math.abs(x * dz - z * dx) > 1e-9 * Math.hypot(x + dx, z + dz);
+}
+
+// A dash decision interval can split a riser into two scheduled chords.
+// Retain the controls across that corner so execution can re-prove the step.
+function appendWalk(actions: Action[], from: Vec3, to: Vec3, sprint: boolean, dash: boolean) {
+  if (distance(from, to) <= 1e-9) return;
+  const last = actions.at(-1);
+  if (last?.mode === 'walk' && last.sprint === sprint && last.dash === dash && last.from) {
+    const lift =
+      last.from[0] === last.to[0] && last.from[2] === last.to[2] && last.to[1] > last.from[1];
+    const descent = from[0] === to[0] && from[2] === to[2] && to[1] < from[1];
+    if (lift || descent) {
+      last.to = to;
+      return;
+    }
+  }
+  actions.push({ mode: 'walk', from, to, sprint, dash });
 }
 
 function flightAction(segment: Segment, sprint: boolean, dash: boolean): Action | undefined {
@@ -122,7 +141,7 @@ export function planFromRoute(route: Route): Plan | undefined {
         for (let i = 1; i < points.length; i++) {
           const to = points[i];
           if (i + 1 < points.length && !turn(origin, to, points[i + 1])) continue;
-          if (distance(origin, to) > 1e-9) actions.push({ mode, from: origin, to, sprint, dash });
+          appendWalk(actions, origin, to, sprint, dash);
           origin = to;
         }
       } else if (mode === 'rope' || mode === 'launch') {

@@ -293,11 +293,11 @@ pub(crate) fn entry(
             return Ok(Some((t, p)));
         }
     }
-    Err(MotionError::Flight)
+    Err(MotionError::UnstableHit)
 }
 
 impl World {
-    pub fn collect(&self, start: Point, goal: Point, interaction: &Interaction) -> Option<Segment> {
+    pub(crate) fn run_model(&self) -> Model {
         let mut model = self.physical.movement.model.clone();
         model.max_horizontal_speed = model
             .max_horizontal_speed
@@ -305,6 +305,11 @@ impl World {
         model.start_horizontal_speed = model
             .start_horizontal_speed
             .map(|speed| speed.min(model.max_horizontal_speed));
+        model
+    }
+
+    pub fn collect(&self, start: Point, goal: Point, interaction: &Interaction) -> Option<Segment> {
+        let model = self.run_model();
         self.collect_drop(start, goal, interaction, model.clone())
             .or_else(|| self.collect_with_model(start, goal, interaction, model))
     }
@@ -520,13 +525,7 @@ impl World {
         end: Point,
         collection: Option<(&Point, &Interaction)>,
     ) -> Option<Segment> {
-        let mut model = self.physical.movement.model.clone();
-        model.max_horizontal_speed = model
-            .max_horizontal_speed
-            .min(self.physical.movement.run_air_speed);
-        model.start_horizontal_speed = model
-            .start_horizontal_speed
-            .map(|speed| speed.min(model.max_horizontal_speed));
+        let model = self.run_model();
         self.flight(start, end, collection, model)
     }
 
@@ -545,13 +544,7 @@ impl World {
             return None;
         }
         let end = self.landing(end).ok()?;
-        let mut model = self.physical.movement.model.clone();
-        model.max_horizontal_speed = model
-            .max_horizontal_speed
-            .min(self.physical.movement.run_air_speed);
-        model.start_horizontal_speed = model
-            .start_horizontal_speed
-            .map(|speed| speed.min(model.max_horizontal_speed));
+        let model = self.run_model();
         let mut action = self.flight_mode(start, end, None, model, "drop")?;
         // Optimized falls retain source provenance only when both endpoints
         // still satisfy that authored pair's actual interaction volumes.

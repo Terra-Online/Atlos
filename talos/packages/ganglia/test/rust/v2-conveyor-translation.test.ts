@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import type { Surface, Vec3 } from '#@/src/geometry.ts';
 import { prepareMotion } from '#@/src/model/native.ts';
+import { planFromRoute, toRoute } from '#@/src/model/plan.ts';
 import { createPhysicalWorld } from '#@/src/model/world.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
@@ -82,6 +83,16 @@ test('replay distinguishes a translated pose from a priced ride on the same sour
   overrun.plan.actions.push(request(6, 5.9).plan.actions[0]);
   const [failure] = prepareMotion(input).execute([overrun]);
   assert.deepEqual(failure, { status: 'rejected', reason: 'contact', index: 0 });
+  const [masked] = prepareMotion(input).execute([
+    {
+      ...overrun,
+      plan: {
+        start: 'p',
+        actions: [overrun.plan.actions[0], { ...overrun.plan.actions[1], from: [2, 1, 0] }],
+      },
+    },
+  ]);
+  assert.deepEqual(masked, failure);
   const [stand, cross, missing] = prepareMotion(input).execute([
     request(2.7, 3.3),
     request(0, 6),
@@ -100,6 +111,14 @@ test('replay distinguishes a translated pose from a priced ride on the same sour
   ]);
   assert.equal(priced.status, 'valid');
   assert.equal(priced.cost, 3);
+  const route = toRoute(priced);
+  route.schedule = [{ segments: route.segments, allowSprint: false, allowDash: false }];
+  const selected = planFromRoute(route);
+  assert.ok(selected);
+  const [replayed] = prepareMotion(input).execute([{ query: ride.query, plan: selected }]);
+  assert.equal(replayed.status, 'valid');
+  assert.equal(replayed.cost, 3);
+  assert.equal(replayed.segments[0].connection, id);
   assert.deepEqual(
     priced.supportBoxes.map((b) => [b.device, b.role]),
     [

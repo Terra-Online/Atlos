@@ -94,6 +94,10 @@ pub enum Outcome {
         reason: &'static str,
         index: usize,
     },
+    Error {
+        reason: &'static str,
+        index: usize,
+    },
     Unsupported {
         reason: &'static str,
         index: usize,
@@ -117,6 +121,7 @@ impl Outcome {
         let reason = error.as_str();
         match error {
             MotionError::Unloaded | MotionError::SourceMissing => Self::Missing { reason, index },
+            MotionError::UnstableHit => Self::Error { reason, index },
             _ => Self::Rejected { reason, index },
         }
     }
@@ -131,8 +136,13 @@ impl World {
         segment: &mut Segment,
         target: Point,
         g: &Interaction,
-    ) -> Result<(), MotionError> {
-        for i in 1..segment.points.len() {
+    ) -> Result<bool, MotionError> {
+        let count = if segment.mode == "walk" {
+            segment.points.len()
+        } else {
+            segment.flight.as_ref().map_or(0, |f| f.grounded)
+        };
+        for i in 1..count {
             let (a, b) = (segment.points[i - 1], segment.points[i]);
             let Some((fraction, point)) = entry(a, b, target, g)? else {
                 continue;
@@ -143,14 +153,17 @@ impl World {
             {
                 continue;
             }
+            if let Some(flight) = &mut segment.flight {
+                flight.grounded = i + 1;
+            }
             segment.points.truncate(i + 1);
             segment.points[i] = point;
             segment.times.truncate(i + 1);
             segment.times[i] =
                 segment.times[i - 1] + fraction * (segment.times[i] - segment.times[i - 1]);
-            break;
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     fn replay_flight(
@@ -166,18 +179,14 @@ impl World {
         } else {
             "drop"
         };
-        let mut model = self.physical.movement.model.clone();
         let sprint = action
             .takeoff
             .map_or(action.sprint, |gait| matches!(gait, Takeoff::Sprint));
-        if !sprint {
-            model.max_horizontal_speed = model
-                .max_horizontal_speed
-                .min(self.physical.movement.run_air_speed);
-            model.start_horizontal_speed = model
-                .start_horizontal_speed
-                .map(|v| v.min(model.max_horizontal_speed));
-        }
+        let mut model = if sprint {
+            self.physical.movement.model.clone()
+        } else {
+            self.run_model()
+        };
         // Airborne collection can finish before an unsupported aim.
         // A ground landing must sweep to the corrected contact itself.
         let aim = if collection.is_some() && last {
@@ -254,6 +263,104 @@ impl World {
         Ok((segment, collected))
     }
 
+    fn step(
+        &self,
+        position: Point,
+        action: &Action,
+        timeline: &mut Timeline<'_>,
+        query: &Query,
+        last: bool,
+    ) -> Result<Checkpoint, Failure> {
+        use Failure::{Motion, Rejected};
+        if let Some(from) = action.from
+            && distance(position, from) > 1e-6
+            && !self
+                .landing(from)
+                .is_ok_and(|feet| distance(feet, position) <= 1e-6)
+        {
+            return Err(Rejected("seam"));
+        }
+        if action.takeoff.is_some()
+            && !matches!(action.mode, Mode::Jump | Mode::Drop | Mode::RunOff)
+        {
+            return Err(Rejected("control"));
+        }
+        if !matches!(action.mode, Mode::Rope | Mode::Ride | Mode::Launch)
+            && action.connection.is_some()
+        {
+            return Err(Rejected("connection"));
+        }
+        let collection = query
+            .interaction
+            .as_ref()
+            .filter(|g| g.airborne)
+            .map(|g| (&query.goal, g));
+        let (mut segment, mut airborne) = match action.mode {
+            Mode::Walk => {
+                if action.control.is_some() || action.boost.is_some() {
+                    return Err(Rejected("control"));
+                }
+                // A direct hit ends the sweep before an obstacle or missing
+                // tile further along the requested heading. Curved ground
+                // traces are clipped again at their actual supported samples.
+                let mut to = action.to;
+                if let Some(g) = &query.interaction
+                    && let Some((_, p)) = entry(position, to, query.goal, g).map_err(Motion)?
+                    && self
+                        .standing(p)
+                        .is_some_and(|feet| distance(feet, p) <= 1e-6)
+                {
+                    to = p;
+                }
+                (self.walk_to(position, to).map_err(Motion)?, false)
+            }
+            Mode::Jump | Mode::Drop | Mode::RunOff => {
+                self.replay_flight(position, action, timeline, collection, last)?
+            }
+            Mode::Rope => (
+                devices::replay_rope(self, action.device()?, position, action.to)?,
+                false,
+            ),
+            Mode::Ride => (
+                rides::replay(self, action.device()?, position, action.to)?,
+                false,
+            ),
+            Mode::Launch => {
+                devices::replay_launch(self, action.device()?, position, action.to, collection)?
+            }
+        };
+        if let Some(g) = &query.interaction
+            && self
+                .ground_entry(&mut segment, query.goal, g)
+                .map_err(Motion)?
+        {
+            airborne = false;
+        } else if segment.flight.is_some() && !airborne {
+            if collection.is_some() && last {
+                return Err(Rejected("goal"));
+            }
+            if matches!(action.mode, Mode::Launch) {
+                self.landing(segment.end()).map_err(Motion)?;
+            }
+        }
+        let controls = Controls {
+            allow_sprint: action.sprint,
+            allow_dash: action.dash,
+        };
+        timeline
+            .advance(&segment, controls)
+            .ok_or(Rejected("gait"))?;
+        Ok(Checkpoint {
+            through: timeline.segments.len(),
+            position: segment.end(),
+            elapsed: timeline.elapsed,
+            state: timeline.state.clone(),
+            contact: if airborne { "air" } else { "ground" },
+            consumed: timeline.consumed().map(str::to_owned).collect(),
+            remaining: timeline.active().map_or(0., |(_, remaining)| remaining),
+        })
+    }
+
     pub fn execute(&self, request: &Request, rules: Rules) -> Outcome {
         let placements = &request.plan.placements;
         let Ok(sources) = placement::sources(self) else {
@@ -318,138 +425,52 @@ impl World {
         let origin = position;
         timeline.enter(position);
         let mut steps = Vec::with_capacity(plan.actions.len());
-        let air = query.interaction.as_ref().filter(|g| g.airborne);
-        let ground = query.interaction.as_ref().filter(|g| !g.airborne);
-        let at_goal = |p| ground.is_some_and(|g| hit(p, p, query.goal, g).is_some());
+        let at_goal = |p| {
+            query
+                .interaction
+                .as_ref()
+                .is_some_and(|g| hit(p, p, query.goal, g).is_some())
+        };
         if !plan.actions.is_empty() && at_goal(position) {
             return Outcome::Rejected {
                 reason: "after-goal",
                 index: 0,
             };
         }
+        let mut failure = None;
         for (index, action) in plan.actions.iter().enumerate() {
-            if let Some(from) = action.from
-                && distance(position, from) > 1e-6
-                && !self
-                    .landing(from)
-                    .is_ok_and(|feet| distance(feet, position) <= 1e-6)
-            {
-                return Outcome::Rejected {
-                    reason: "seam",
-                    index,
-                };
-            }
-            if action.takeoff.is_some()
-                && !matches!(action.mode, Mode::Jump | Mode::Drop | Mode::RunOff)
-            {
-                return Outcome::Rejected {
-                    reason: "control",
-                    index,
-                };
-            }
             let last = index + 1 == plan.actions.len();
-            let collection = air.map(|g| (&query.goal, g));
-            if !matches!(action.mode, Mode::Rope | Mode::Ride | Mode::Launch)
-                && action.connection.is_some()
-            {
-                return Outcome::Rejected {
-                    reason: "connection",
-                    index,
-                };
-            }
-            let result = match action.mode {
-                Mode::Walk => {
-                    if action.control.is_some() || action.boost.is_some() {
-                        return Outcome::Rejected {
-                            reason: "control",
+            let step = self.step(position, action, &mut timeline, query, last);
+            match step {
+                Ok(checkpoint) => {
+                    position = checkpoint.position;
+                    steps.push(checkpoint);
+                    if !last && at_goal(position) {
+                        failure = Some(Outcome::Rejected {
+                            reason: "after-goal",
                             index,
-                        };
-                    }
-                    match self.walk_to(position, action.to) {
-                        Ok(step) => Ok((step, false)),
-                        Err(error) => return Outcome::motion(error, index),
+                        });
+                        break;
                     }
                 }
-                Mode::Jump | Mode::Drop | Mode::RunOff => {
-                    self.replay_flight(position, action, &timeline, collection, last)
-                }
-                Mode::Rope => action
-                    .device()
-                    .and_then(|id| devices::replay_rope(self, id, position, action.to))
-                    .map(|segment| (segment, false)),
-                Mode::Ride => action
-                    .device()
-                    .and_then(|id| rides::replay(self, id, position, action.to))
-                    .map(|segment| (segment, false)),
-                Mode::Launch => action.device().and_then(|id| {
-                    devices::replay_launch(self, id, position, action.to, collection)
-                }),
-            };
-            let (mut segment, airborne) = match result {
-                Ok(step) => step,
-                Err(Failure::Motion(error)) => return Outcome::motion(error, index),
-                Err(Failure::Rejected(reason)) => return Outcome::Rejected { reason, index },
-                Err(Failure::Missing(reason)) => return Outcome::Missing { reason, index },
-                Err(Failure::Unsupported(reason)) => return Outcome::Unsupported { reason, index },
-            };
-            if segment.flight.is_some() {
-                if airborne && !last {
-                    return Outcome::Rejected {
-                        reason: "after-goal",
-                        index,
-                    };
-                }
-                if !airborne && air.is_some() && last {
-                    return Outcome::Rejected {
-                        reason: "goal",
-                        index,
-                    };
-                }
-                if !airborne
-                    && matches!(action.mode, Mode::Launch)
-                    && let Err(error) = self.landing(segment.end())
-                {
-                    return Outcome::motion(error, index);
+                Err(error) => {
+                    failure = Some(match error {
+                        Failure::Motion(error) => Outcome::motion(error, index),
+                        Failure::Rejected(reason) => Outcome::Rejected { reason, index },
+                        Failure::Missing(reason) => Outcome::Missing { reason, index },
+                        Failure::Unsupported(reason) => Outcome::Unsupported { reason, index },
+                    });
+                    break;
                 }
             }
-            if segment.mode == "walk"
-                && let Some(g) = ground
-                && let Err(error) = self.ground_entry(&mut segment, query.goal, g)
-            {
-                return Outcome::motion(error, index);
-            }
-            if !last && at_goal(segment.end()) {
-                return Outcome::Rejected {
-                    reason: "after-goal",
-                    index,
-                };
-            }
-            let controls = Controls {
-                allow_sprint: action.sprint,
-                allow_dash: action.dash,
-            };
-            if timeline.advance(&segment, controls).is_none() {
-                return Outcome::Rejected {
-                    reason: "gait",
-                    index,
-                };
-            }
-            position = segment.end();
-
-            steps.push(Checkpoint {
-                through: timeline.segments.len(),
-                position,
-                elapsed: timeline.elapsed,
-                state: timeline.state.clone(),
-                contact: if airborne { "air" } else { "ground" },
-                consumed: timeline.consumed().map(str::to_owned).collect(),
-                remaining: timeline.active().map_or(0., |(_, remaining)| remaining),
-            });
         }
+        // Failure can interrupt scheduling partway through an action. Only
+        // the already executed prefix can have an earlier contact failure.
+        let completed = steps.last().map_or(0, |step| step.through);
         let Some(support_boxes) = rides::execution_receipts(
             self,
             origin,
-            &timeline.segments,
+            &timeline.segments[..completed],
             steps.last().is_some_and(|s| s.contact == "air"),
         ) else {
             // The failing action can precede the final one. Only diagnose
@@ -471,11 +492,11 @@ impl World {
                 index,
             };
         };
+        if let Some(error) = failure {
+            return error;
+        }
         let reached = match &query.interaction {
-            Some(g) => {
-                (!g.airborne || steps.last().is_some_and(|s| s.contact == "air"))
-                    && hit(position, position, query.goal, g).is_some()
-            }
+            Some(_) => at_goal(position),
             None => self
                 .project(query.goal, self.physical.ground.options.max_vertical)
                 .is_some_and(|goal| distance(position, goal) <= 1e-6),

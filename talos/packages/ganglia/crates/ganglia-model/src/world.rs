@@ -55,6 +55,7 @@ pub enum MotionError {
     Start,
     Flight,
     Step,
+    UnstableHit,
 }
 
 impl MotionError {
@@ -67,6 +68,7 @@ impl MotionError {
             Self::Start => "start",
             Self::Flight => "flight",
             Self::Step => "step",
+            Self::UnstableHit => "unstable-hit",
         }
     }
 }
@@ -1089,9 +1091,7 @@ impl World {
                 .into_iter()
                 .collect();
         };
-        if interaction.airborne {
-            return Vec::new();
-        }
+        // Airborne permission extends the admissible contacts to flight.
         let mut result = Vec::new();
         // Authored static supports can be absent from navigation. Query their
         // local collision faces as terminal contacts without adding query nodes

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { prepareMotion, type Action, type Request } from '#@/src/model/native.ts';
 import { planFromRoute, toRoute } from '#@/src/model/plan.ts';
 import type { RouteQuery } from '#@/src/solver/contract.ts';
+import { scenarios } from '#@/test/conformance/cases.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 const feet = (x: number): [number, number, number] => [x, 0.005, 0];
@@ -101,4 +102,36 @@ test('scheduled controls recover a clipped flight without trusting sample clocks
   assert.ok(Math.abs(replayed.steps.at(-1)!.position[0] + 0.25) < 1e-6);
   arc.points[0] = feet(-1);
   assert.equal(planFromRoute(route), undefined);
+});
+
+test('airborne collection also admits a supported start and a ground approach before a gap', () => {
+  const interaction = { radius: 1, airborne: true };
+  const [start, approach, extra] = prepareMotion(physical).execute([
+    request([], { ...goal, interaction, goal: feet(-4) }),
+    request([walk(8)], { ...goal, interaction }),
+    request([walk(0), { mode: 'jump', to: feet(1), sprint: false, dash: false }], {
+      ...goal,
+      interaction,
+    }),
+  ]);
+  assert.equal(start.status, 'valid');
+  assert.equal(start.cost, 1.75);
+  assert.equal(approach.status, 'valid');
+  assert.ok(Math.abs(approach.cost - (1.75 + 3 / 5)) < 1e-7);
+  assert.equal(approach.steps.at(-1)!.contact, 'ground');
+  assert.deepEqual(extra, { status: 'rejected', reason: 'after-goal', index: 0 });
+});
+
+test('run-off can collect on the supported approach before leaving the ledge', () => {
+  const { physical, query, actions } = scenarios.find((c) => c.id === 'ledge-hit')!;
+  const [hit] = prepareMotion(physical).execute([
+    {
+      query: { ...query, goal: [3.85, 5.005, 0], interaction: { radius: 0.1 } },
+      plan: { start: 'player', actions },
+    },
+  ]);
+  assert.equal(hit.status, 'valid');
+  assert.equal(hit.steps[0].contact, 'ground');
+  assert.ok(Math.abs(hit.steps[0].position[0] - 3.75) < 1e-6);
+  assert.ok(hit.cost > query.starts[0].cost && hit.cost < query.starts[0].cost + 0.3);
 });

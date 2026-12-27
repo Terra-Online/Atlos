@@ -5,6 +5,7 @@ import { routeQuerySchema } from '#@/bench/query-schema.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { prepareMotion } from '#@/src/model/native.ts';
 import type { Request } from '#@/src/model/plan.ts';
+import { planFromRoute, toRoute } from '#@/src/model/plan.ts';
 import { createPhysicalWorld } from '#@/src/model/world.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
@@ -221,6 +222,26 @@ test('a single ledge checks ascent and descent at separate limits, including cor
   }
   input.movement = { ...physical.movement, stepUp: 0.4, stepDown: 0.39999 };
   check(true, false);
+  const model = prepareMotion(input);
+  const [climb] = model.execute([requests[0]]);
+  assert.equal(climb.status, 'valid');
+  const route = toRoute(climb);
+  const corner: Vec3 = [low[0], high[1], low[2]];
+  route.schedule = [
+    {
+      allowDash: false,
+      allowSprint: false,
+      segments: [
+        [low, corner],
+        [corner, high],
+      ].map((points) => ({ points, times: [0, 1], mode: 'walk' })),
+    },
+  ];
+  const split = planFromRoute(route);
+  assert.ok(split);
+  const [again] = model.execute([{ plan: split, query: requests[0].query }]);
+  assert.equal(again.status, 'valid');
+  assert.equal(again.cost, climb.cost);
   input.movement = { ...physical.movement, stepUp: 0.39999, stepDown: 0.4 };
   check(false, true);
   input.ground.options = {

@@ -16,7 +16,7 @@ export type Scenario = {
 };
 export type Observation =
   | { status: 'valid'; cost: number; steps: Checkpoint[] }
-  | { status: 'rejected' | 'unsupported' | 'missing'; reason: string; index: number };
+  | { status: 'rejected' | 'unsupported' | 'missing' | 'error'; reason: string; index: number };
 
 // Independent inventory. Losing a fixture, an entire capability or a native
 // response must fail even if both execution loops produce the same short list.
