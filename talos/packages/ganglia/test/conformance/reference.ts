@@ -1,0 +1,76 @@
+import { jumpConnection } from '#@/src/model/flight.ts';
+import { findGoalHit } from '#@/src/model/goals.ts';
+import { createLocomotionRules } from '#@/src/model/locomotion.ts';
+import { createPhysicalWorld } from '#@/src/model/world.ts';
+import type { BoostUse, Segment } from '#@/src/movement.ts';
+import type { Checkpoint, Observation, Scenario } from '#@/test/conformance/cases.ts';
+
+// Only the controls exercised by the fixed cases. This calls the TS action
+// primitives directly so a change in route search cannot move the reference.
+export function reference({ physical, query, actions }: Scenario): Observation {
+  const world = createPhysicalWorld(physical, 'complete').configured();
+  const rules = createLocomotionRules(physical.locomotion);
+  const start = query.starts[0];
+  const from = world.standing(start.position);
+  if (!from) return { status: 'rejected', reason: 'support', index: 0 };
+  let position = from,
+    state = rules.initial(),
+    elapsed = 0;
+  const steps: Checkpoint[] = [],
+    consumed: string[] = [];
+  let boost: BoostUse | undefined,
+    expires = 0;
+  for (const [index, action] of actions.entries()) {
+    const { mode, to, sprint, dash } = action;
+    let segment: Segment;
+    if (mode === 'walk') {
+      const points = world.walkTrace(position, to);
+      if (!points) return { status: 'rejected', reason: 'support', index };
+      segment = { mode, points, times: [], ...(boost && expires > elapsed + 1e-9 && { boost }) };
+    } else {
+      const { model } = physical.movement;
+      const arc = jumpConnection(position, to, {
+        ...model,
+        mode,
+        sweep: world.world.sweepCapsule,
+        profile: physical.ground.options.profile,
+        walls: physical.ground.options.walls,
+        ...(query.interaction?.airborne && {
+          collection: { target: query.goal, interaction: query.interaction },
+        }),
+      });
+      if (!arc) return { status: 'rejected', reason: 'flight', index };
+      segment = { ...arc, ...(sprint && { requiredGait: 'sprint' }) };
+    }
+    const scheduled = rules.advance([segment], state, { allowSprint: sprint, allowDash: dash });
+    if (!scheduled) return { status: 'rejected', reason: 'gait', index };
+    elapsed += scheduled.duration;
+    state = scheduled.state;
+    position = segment.points.at(-1)!;
+    // The pad fixture puts entry and expiry exactly at control boundaries.
+    for (const device of physical.devices?.devices ?? []) {
+      if (!device.goal || consumed.includes(device.id)) continue;
+      const hit = findGoalHit(segment.points, device.goal.position, device.goal.interaction);
+      if (!hit) continue;
+      if (Math.abs(hit.fraction - 1) > 1e-8 || typeof device.duration !== 'number')
+        throw new Error('Expected a boundary pickup');
+      consumed.push(device.id);
+      boost = { id: device.id, duration: device.duration, multiplier: device.boostMultiplier };
+      expires = elapsed + device.duration;
+    }
+    const airborne = mode === 'jump' && query.interaction?.airborne;
+    if (airborne && !findGoalHit(segment.points, query.goal, query.interaction!))
+      return { status: 'rejected', reason: 'goal', index };
+    if (!airborne && !world.standing(position))
+      return { status: 'rejected', reason: 'support', index };
+    steps.push({
+      position,
+      elapsed,
+      state,
+      contact: airborne ? 'air' : 'ground',
+      consumed: [...consumed],
+      remaining: Math.max(0, expires - elapsed),
+    });
+  }
+  return { status: 'valid', cost: start.cost + elapsed, steps };
+}

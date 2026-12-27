@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+
+import type { Vec3 } from '#@/src/geometry.ts';
+import type { LocomotionState } from '#@/src/model/locomotion.ts';
+import type { RouteQuery } from '#@/src/solver/contract.ts';
+import type { PhysicalInput } from '#@/src/solver/physical.ts';
+import { physical } from '#@/test/fixtures/v2-scene.ts';
+
+export type Decision = { mode: 'walk' | 'jump'; to: Vec3; sprint: boolean; dash: boolean };
+export type Scenario = {
+  id: string;
+  physical: PhysicalInput;
+  query: RouteQuery;
+  actions: Decision[];
+};
+export type Checkpoint = {
+  position: Vec3;
+  elapsed: number;
+  state: LocomotionState;
+  contact: 'ground' | 'air';
+  consumed: string[];
+  remaining: number;
+};
+export type Observation =
+  | { status: 'valid'; cost: number; steps: Checkpoint[] }
+  | { status: 'rejected'; reason: string; index: number };
+
+// Independent inventory. Losing a fixture, an entire capability or a native
+// response must fail even if both execution loops produce the same short list.
+const flightTime = 2 * Math.sqrt((2 * 2) / 10) + 0.2;
+const shortRun = Math.sqrt(5 ** 2 + 2 * 0.05) - 5;
+// Successful entries are movement seconds. The pickup goal is entered
+// 1.9 metres into a four metre flight during its apex dwell.
+const required: Record<string, string | number> = {
+  'first-air-hit': 1 / 5 + (flightTime * 1.9) / 4,
+  'miss-air-hit': 'goal',
+  'short-approach': shortRun + flightTime,
+  'reverse-approach': shortRun + flightTime,
+  'no-activation': 'gait',
+  'dash-across-seam': 0.3 + 3 / 7,
+  'within-support-range': 2 / 5,
+  'beyond-support-range': 'support',
+  'pickup-then-expiry': 1 / 5 + 2 / 10 + 1 / 5,
+};
+
+const point = (x: number, y = 0.005): Vec3 => [x, y, 0];
+const walk = (x: number, sprint = false, dash = false): Decision => ({
+  mode: 'walk',
+  to: point(x),
+  sprint,
+  dash,
+});
+const jump = (x: number, sprint = false): Decision => ({
+  mode: 'jump',
+  to: point(x),
+  sprint,
+  dash: false,
+});
+const stamina = {
+  capacity: 8,
+  initial: 8,
+  activationCost: 1,
+  recoveryRate: 0,
+  recoveryDelay: 0.5,
+  reserve: 0,
+};
+const athlete = {
+  ...physical,
+  locomotion: { ...physical.locomotion, sprintAcceleration: 1, stamina },
+  movement: {
+    ...physical.movement,
+    model: { ...physical.movement.model, maxHorizontalSpeed: 6.5, startHorizontalSpeed: 9 },
+  },
+};
+function plan(
+  id: string,
+  start: Vec3,
+  actions: Decision[],
+  world = physical,
+  airGoal?: Vec3,
+): Scenario {
+  return {
+    id,
+    physical: world,
+    actions,
+    query: {
+      starts: [{ id: 'player', position: start, cost: 0.25, state: 'available' }],
+      goal: airGoal ?? actions.at(-1)!.to,
+      ...(airGoal && { interaction: { radius: 0.1, airborne: true } }),
+    },
+  };
+}
+export const scenarios = [
+  plan('first-air-hit', point(-2), [walk(-1), jump(3)], physical, point(1, 2.005)),
+  plan('miss-air-hit', point(-2), [walk(-1), jump(3)], physical, point(1, 2.106)),
+  plan('short-approach', point(-4.05), [walk(-4, true), jump(4.5, true)], athlete),
+  plan('reverse-approach', point(-3.95), [walk(-4, true), jump(4.5, true)], athlete),
+  plan('no-activation', point(-4.05), [walk(-4, true), jump(4.5, true)], {
+    ...athlete,
+    locomotion: { ...athlete.locomotion, stamina: { ...stamina, initial: 0 } },
+  }),
+  plan('dash-across-seam', point(-3), [walk(-2, true, true), walk(3, true, true)], {
+    ...athlete,
+    locomotion: { ...athlete.locomotion, dash: { speed: 10, cost: 2, duration: 0.3, cooldown: 1 } },
+  }),
+  plan('within-support-range', point(-1, 0.31), [walk(1)]),
+  plan('beyond-support-range', point(-1, 0.311), [walk(1)]),
+  plan('pickup-then-expiry', point(-2), [walk(-1), walk(1), walk(2)], {
+    ...physical,
+    devices: {
+      ropes: [],
+      devices: [
+        {
+          id: 'pad',
+          kind: 'accelerate',
+          position: point(-0.9),
+          goal: { position: point(-0.9), interaction: { radius: 0.1 } },
+          seeds: [],
+          unitScale: true,
+          resolved: true,
+          speed: 0,
+          overhead: 0,
+          duration: 0.2,
+          fixedLaunch: false,
+          aim: null,
+          height: 0,
+          aimClearance: 0,
+          boostMultiplier: 2,
+        },
+      ],
+    },
+  }),
+];
+
+export function check(
+  cases: Scenario[],
+  execute: (sample: Scenario) => Observation,
+  anchor?: (sample: Scenario) => Observation,
+) {
+  const pending = new Set(Object.keys(required));
+  assert.ok(pending.size, 'no conformance rules');
+  for (const sample of cases) {
+    const { id } = sample;
+    assert.ok(pending.delete(id), 'duplicate or unknown motion case ' + id);
+    const run = (fn: typeof execute) => {
+      const input = structuredClone(sample);
+      const outcome = fn(input);
+      assert.deepEqual(input, sample, id + ' changed its bound world, query or controls');
+      const ruling = required[id];
+      if (typeof ruling === 'number') {
+        assert.equal(outcome.status, 'valid', id + ' must execute');
+        assert.equal(outcome.steps.length, sample.actions.length, id);
+        const seconds = ruling + sample.query.starts[0].cost;
+        assert.ok(
+          Math.abs(outcome.cost - seconds) <= 1e-8,
+          id + ' expected ' + seconds + ' s, got ' + outcome.cost + ' s (tolerance 1e-8 s)',
+        );
+      } else {
+        assert.equal(outcome.status, 'rejected', id + ' must be rejected');
+        assert.equal(outcome.reason, ruling, id);
+      }
+      return outcome;
+    };
+    const actual = run(execute);
+    if (anchor) equivalent(id, run(anchor), actual);
+  }
+  assert.deepEqual([...pending], [], 'missing motion cases: ' + [...pending].join(', '));
+}
+
+// Fixed-world coordinates are in metres, clocks in seconds, velocity in m/s.
+// The contact and event checks below stay exact. Even a micron cannot excuse
+// missing a surface. Relative error accounts for accumulation along long spans.
+function equivalent(id: string, expected: Observation, actual: Observation) {
+  if (expected.status !== 'valid' || actual.status !== 'valid')
+    return assert.deepEqual(actual, expected, id);
+  function near(field: string, a: number, b: number, abs: number) {
+    const tolerance = abs + 1e-10 * Math.abs(a);
+    assert.ok(
+      Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= tolerance,
+      id + ' ' + field + ' expected ' + a + ' got ' + b + ' tolerance ' + tolerance,
+    );
+  }
+  near('cost', expected.cost, actual.cost, 1e-8);
+  assert.equal(actual.steps.length, expected.steps.length, id + ' action count');
+  for (const [index, a] of expected.steps.entries()) {
+    const b: Checkpoint = actual.steps[index],
+      field = 'step ' + index + ' ';
+    assert.equal(b.contact, a.contact, id + ' ' + field + 'contact');
+    assert.deepEqual(b.consumed, a.consumed, id + ' ' + field + 'pickup order');
+    near(field + 'elapsed', a.elapsed, b.elapsed, 1e-8);
+    near(field + 'remaining', a.remaining, b.remaining, 1e-8);
+    for (const [axis, x] of a.position.entries())
+      near(field + 'position[' + axis + ']', x, b.position[axis], 1e-6);
+    for (const key of ['sprinting', 'hasActivated', 'dashCount'] as const)
+      assert.equal(b.state[key], a.state[key], id + ' ' + field + key);
+    for (const key of [
+      'velocity',
+      'energy',
+      'minimum',
+      'delay',
+      'dashCooldown',
+      'dashRemaining',
+    ] as const) {
+      const x = a.state[key],
+        y = b.state[key];
+      if (x === undefined || y === undefined) assert.equal(y, x, id + ' ' + field + key);
+      else near(field + key, x, y, 1e-8);
+    }
+    const x = a.state.previousDirection,
+      y = b.state.previousDirection;
+    if (!x || !y) assert.deepEqual(y, x, id + ' ' + field + 'direction');
+    else {
+      assert.equal(y.length, x.length, id + ' ' + field + 'direction length');
+      x.forEach((v, i) => near(field + 'direction[' + i + ']', v, y[i], 1e-9));
+    }
+  }
+}
