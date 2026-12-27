@@ -82,7 +82,7 @@ export function reference({ physical, query, actions }: Scenario): Observation {
     position = segment.points.at(-1)!;
     // The pad fixture puts entry and expiry exactly at control boundaries.
     for (const device of physical.devices?.devices ?? []) {
-      if (!device.goal || consumed.includes(device.id)) continue;
+      if (device.kind !== 'accelerate' || !device.goal || consumed.includes(device.id)) continue;
       const hit = findGoalHit(segment.points, device.goal.position, device.goal.interaction);
       if (!hit) continue;
       if (

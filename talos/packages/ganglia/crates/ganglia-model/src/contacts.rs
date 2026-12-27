@@ -322,12 +322,35 @@ impl World {
         self.contacts.enabled
     }
 
-    fn contact_span(&self, path: [Point; 2], choice: Contact) -> bool {
-        let (index, triangles) = choice.map_or((&self.contacts.empty, &[][..]), |i| {
-            let cap = &self.contacts.caps[i];
-            (&cap.index, cap.triangles.as_slice())
+    fn walk_on_pose(&self, segment: &Segment, cap: Option<&Cap>) -> bool {
+        let (index, triangles) = cap.map_or((&self.contacts.empty, &[][..]), |c| {
+            (&c.index, c.triangles.as_slice())
         });
-        self.contact_span_with(path, index, triangles)
+        // A step has two standing contacts and a clearance corner. Validate
+        // the sampled prefix itself. Rebuilding a walk to a clipped pickup
+        // would move the samples and could change the step being checked.
+        let mut points = segment.points.as_slice();
+        while let [a, b, rest @ ..] = points {
+            let corner = rest.first().filter(|c| {
+                (horizontal(*a, *b) == 0. && b[1] > a[1] && b[1] == c[1])
+                    || (horizontal(*b, **c) == 0. && b[1] > c[1] && b[1] == a[1])
+            });
+            let end = *corner.unwrap_or(b);
+            points = &points[if corner.is_some() { 2 } else { 1 }..];
+            if corner.is_none() && self.contact_span_with([*a, end], index, triangles) {
+                continue;
+            }
+            // A v1 footprint can follow a rounded rim between two samples.
+            // Longer unsampled chords still require the ordinary tight proof.
+            if (corner.is_none() && horizontal(*a, end) > self.walk_spacing() + 1e-9)
+                || !self.contact_span_with([*a, *a], index, triangles)
+                || !self.contact_span_with([end, end], index, triangles)
+                || !self.support_span_with([*a, end], false, index, triangles, self.support_search)
+            {
+                return false;
+            }
+        }
+        true
     }
     fn contact_span_with(&self, path: [Point; 2], index: &Index, triangles: &[[Point; 3]]) -> bool {
         if self.support_span_with(path, true, index, triangles, CONTACT_ENVELOPE) {
@@ -425,7 +448,7 @@ impl World {
             })
     }
     pub(crate) fn static_contact(&self, point: Point) -> bool {
-        self.contact_span([point, point], None)
+        self.contact_span_with([point, point], &self.contacts.empty, &[])
     }
 
     /// Export the admissible bindings of a directed graph action. Local cap
@@ -564,11 +587,7 @@ impl World {
         if !self.moving_index.query(bounds, |_| true) {
             return vec![Step::default()];
         }
-        if segment
-            .points
-            .windows(2)
-            .all(|p| self.contact_span([p[0], p[1]], None))
-        {
+        if self.walk_on_pose(segment, None) {
             return vec![Step::default()];
         }
         let free_start = self.static_contact(segment.start());
@@ -581,11 +600,7 @@ impl World {
             if !cap.index.query(bounds, |_| true) {
                 continue;
             }
-            if segment
-                .points
-                .windows(2)
-                .all(|p| self.contact_span([p[0], p[1]], Some(key)))
-            {
+            if self.walk_on_pose(segment, Some(cap)) {
                 next.push(Step {
                     next: (!end_static).then_some(key),
                     used: Some(key),

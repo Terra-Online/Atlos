@@ -127,15 +127,11 @@ impl Engine {
         mut segments: Vec<Segment>,
         limit: Option<Limit>,
     ) -> Option<Candidate> {
-        // The path through overlapping swept surfaces is only a candidate.
-        // Reject incompatible contact chains before trying resource schedules.
         let world = self.world_for(layout);
-        world.contact_receipts(&segments)?;
-        // Retain the original graph decisions for mutation and execution.
-        // For ranking, price only the prefix through the first supported hit.
+        // Keep graph decisions for mutation. The estimate stops at the
+        // first supported hit, and replay binds poses on the actual prefix.
         let mut prefix = segments.as_slice();
         let mut terminal = None;
-        let mut comparable = true;
         if let Some(goal) = &proposals.query.interaction {
             let target = proposals.query.goal;
             for (i, segment) in segments.iter().enumerate() {
@@ -148,14 +144,10 @@ impl Engine {
                             break;
                         }
                         Ok(false) => {}
-                        Err(_) => {
-                            comparable = false;
-                            break;
-                        }
+                        Err(_) => break,
                     }
                 } else if goal.airborne && segment.flight.is_some() {
                     // Only execution can establish the actual in-flight hit.
-                    comparable = false;
                     break;
                 } else if crate::flight::hit(segment.end(), segment.end(), target, goal).is_some() {
                     prefix = &segments[..=i];
@@ -163,9 +155,9 @@ impl Engine {
                 }
             }
         }
-        // Use the prepared proofs to rank the same three resource policies.
-        // Only a complete competitive proposal pays for independent replay.
-        let (controls, estimate) = [(false, false), (true, false), (true, true)]
+        // Graph cost ranks the three gaits but cannot prune a proposal.
+        // Replay can find a shorter walk around a step or hit the goal sooner.
+        let (controls, _) = [(false, false), (true, false), (true, true)]
             .into_iter()
             .filter_map(|(allow_sprint, allow_dash)| {
                 let controls = Controls {
@@ -182,9 +174,6 @@ impl Engine {
                 Some((controls, arrival.cost + timeline.elapsed))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
-        if comparable && limit.is_some_and(|bound| !bound.accepts(estimate)) {
-            return None;
-        }
         let mut plan = Plan {
             start: arrival.id.clone(),
             placements: self.layouts[layout].placements.clone(),

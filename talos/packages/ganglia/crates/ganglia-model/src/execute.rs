@@ -106,9 +106,6 @@ pub enum Outcome {
 }
 #[derive(Serialize)]
 pub struct Checkpoint {
-    // One action can emit several segments at dash or boost boundaries.
-    #[serde(skip)]
-    through: usize,
     pub position: Point,
     pub elapsed: f64,
     pub state: State,
@@ -128,11 +125,11 @@ impl Outcome {
     }
 }
 
-// Share only successful model sweeps, before goal clipping along the trace
-// or resource scheduling. A walk has one Point and one f64 time per sample.
+// Sweep results, including blocked walks, are immutable for one layout.
+// Goal clipping and resource scheduling never enter this cache.
 #[derive(Default)]
 struct Walks {
-    traces: HashMap<[[u64; 3]; 2], Segment>,
+    traces: HashMap<[[u64; 3]; 2], Result<Segment, MotionError>>,
     samples: usize,
 }
 
@@ -142,10 +139,10 @@ impl Walks {
         const MAX_SAMPLES: usize = 8192; // 256 KiB of point and time buffers.
         let key = [from.map(f64::to_bits), to.map(f64::to_bits)];
         if let Some(segment) = self.traces.get(&key) {
-            return Ok(segment.clone());
+            return segment.clone();
         }
-        let segment = world.walk_to(from, to)?;
-        let samples = segment.points.len();
+        let segment = world.walk_to(from, to);
+        let samples = segment.as_ref().map_or(0, |s| s.points.len());
         if samples <= MAX_SAMPLES {
             if self.traces.len() == MAX_TRACES || self.samples + samples > MAX_SAMPLES {
                 self.traces.clear();
@@ -154,7 +151,7 @@ impl Walks {
             self.traces.insert(key, segment.clone());
             self.samples += samples;
         }
-        Ok(segment)
+        segment
     }
 }
 
@@ -302,7 +299,7 @@ impl World {
         query: &Query,
         last: bool,
         walks: Option<&mut Walks>,
-    ) -> Result<Checkpoint, Failure> {
+    ) -> Result<(Checkpoint, Segment), Failure> {
         use Failure::{Motion, Rejected};
         if let Some(from) = action.from
             && distance(position, from) > 1e-6
@@ -386,15 +383,15 @@ impl World {
         timeline
             .advance(&segment, controls)
             .ok_or(Rejected("gait"))?;
-        Ok(Checkpoint {
-            through: timeline.segments.len(),
+        let checkpoint = Checkpoint {
             position: segment.end(),
             elapsed: timeline.elapsed,
             state: timeline.state.clone(),
             contact: if airborne { "air" } else { "ground" },
             consumed: timeline.consumed().map(str::to_owned).collect(),
             remaining: timeline.active().map_or(0., |(_, remaining)| remaining),
-        })
+        };
+        Ok((checkpoint, segment))
     }
 
     pub fn execute(&self, request: &Request, rules: Rules) -> Outcome {
@@ -409,7 +406,16 @@ impl World {
         rules: Rules,
     ) -> impl FnMut(&Plan) -> Outcome + 'a {
         let mut walks = Walks::default();
-        move |plan| self.execute_plan(query, plan, rules, Some(&mut walks))
+        let mut placements = Vec::new();
+        move |plan| {
+            // Keep only the current joint layout, even when search alternates
+            // between the same small set of box placements.
+            if placements != plan.placements {
+                placements.clone_from(&plan.placements);
+                walks = Walks::default();
+            }
+            self.execute_plan(query, plan, rules, Some(&mut walks))
+        }
     }
 
     fn execute_plan(
@@ -445,9 +451,6 @@ impl World {
                 index: 0,
             };
         }
-        // All empty placement lists use the same immutable spawn geometry.
-        // An explicit placement can invalidate any previously swept walk.
-        let walks = walks.filter(|_| placements.is_empty());
         self.layout(placements)
             .execute_layout(query, plan, rules, walks)
     }
@@ -490,6 +493,14 @@ impl World {
         let origin = position;
         timeline.enter(position);
         let mut steps = Vec::with_capacity(plan.actions.len());
+        // A dash or boost can split a step in mid-air. Check each original
+        // sweep against one pose before looking at the timed playback.
+        let needs_poses = self
+            .physical
+            .devices
+            .as_ref()
+            .is_some_and(|d| !d.moving_supports.is_empty());
+        let mut sweeps = Vec::new();
         let at_goal = |p| {
             query
                 .interaction
@@ -514,9 +525,12 @@ impl World {
                 walks.as_deref_mut(),
             );
             match step {
-                Ok(checkpoint) => {
+                Ok((checkpoint, sweep)) => {
                     position = checkpoint.position;
                     steps.push(checkpoint);
+                    if needs_poses {
+                        sweeps.push(sweep);
+                    }
                     if !last && at_goal(position) {
                         failure = Some(Outcome::Rejected {
                             reason: "after-goal",
@@ -538,25 +552,20 @@ impl World {
         }
         // Failure can interrupt scheduling partway through an action. Only
         // the already executed prefix can have an earlier contact failure.
-        let completed = steps.last().map_or(0, |step| step.through);
         let Some(support_boxes) = rides::execution_receipts(
             self,
             origin,
-            &timeline.segments[..completed],
+            &sweeps,
             steps.last().is_some_and(|s| s.contact == "air"),
         ) else {
             // The failing action can precede the final one. Only diagnose
             // rejected plans, keeping valid replays linear in the route size.
             let index = steps
                 .iter()
-                .position(|step| {
-                    rides::execution_receipts(
-                        self,
-                        origin,
-                        &timeline.segments[..step.through],
-                        step.contact == "air",
-                    )
-                    .is_none()
+                .enumerate()
+                .position(|(i, step)| {
+                    rides::execution_receipts(self, origin, &sweeps[..=i], step.contact == "air")
+                        .is_none()
                 })
                 .unwrap_or(0);
             return Outcome::Rejected {

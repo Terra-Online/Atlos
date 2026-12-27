@@ -244,6 +244,16 @@ test('a single ledge checks ascent and descent at separate limits, including cor
   assert.equal(again.cost, climb.cost);
   input.movement = { ...physical.movement, stepUp: 0.39999, stepDown: 0.4 };
   check(false, true);
+  // A longer approach can touch the rounded rim before the body needs a
+  // vertical correction. That correction alone understates the step.
+  const runUp: Vec3 = [-1, 0.005, 0],
+    landing: Vec3 = [1, 0.405, 0];
+  const [ascending, descending] = prepareMotion(input).execute([
+    step(runUp, landing),
+    step(landing, runUp),
+  ]);
+  assert.deepEqual(ascending, { status: 'rejected', reason: 'step', index: 0 });
+  assert.equal(descending.status, 'valid');
   input.ground.options = {
     ...physical.ground.options,
     walls: [

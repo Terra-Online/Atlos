@@ -99,6 +99,42 @@ function lift() {
   return input;
 }
 
+test('a stair beside a lift needs no moving pose during the vertical step', () => {
+  const input = lift();
+  const stair = (left: number, right: number, y: number) => [
+    [left, y, -2],
+    [left, y, 2],
+    [right, y, 2],
+    [right, y, -2],
+  ];
+  input.collision = {
+    positions: [...stair(-2, 0, 0.5), ...stair(0, 2, 0.75)].flat(),
+    indices: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+  };
+  input.ground = { ...input.ground, surfaces: [], build: { cellHeight: 0.05 } };
+  const position: Vec3 = [-0.5, 0.505, 0],
+    goal: Vec3 = [0.14, 0.755, 0];
+  const request = {
+    query: { starts: [{ id: 'p', position, cost: 0, state: 'available' as const }], goal },
+    plan: {
+      start: 'p',
+      actions: [{ mode: 'walk' as const, to: goal, sprint: false, dash: false }],
+    },
+  };
+  const plain = prepareMotion({ ...input, devices: undefined });
+  const nearby = prepareMotion(input);
+  for (const interaction of [undefined, { radius: 0.08 }]) {
+    const query = { ...request.query, interaction };
+    const [stairs] = plain.execute([{ ...request, query }]);
+    const [nearLift] = nearby.execute([{ ...request, query }]);
+    assert.equal(stairs.status, 'valid');
+    assert.equal(nearLift.status, 'valid');
+    assert.equal(nearLift.cost, stairs.cost);
+    assert.deepEqual(nearLift.supportBoxes, []);
+    if (interaction) assert.ok(Math.abs(nearLift.steps[0].position[0] - 0.06) < 1e-6);
+  }
+});
+
 test('replay charges only the remaining translation from a proved partial lift boarding', () => {
   const input = lift();
   input.collision = {

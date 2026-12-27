@@ -492,22 +492,28 @@ impl World {
         // Ordinary projection measures the displacement to clear feet, even
         // for a physical contact omitted by navigation. Extra settling applies
         // to support heights. An explicit volume always selects its own floor.
+        let mut failure = MotionError::Support;
         if start.ground_range.is_none() {
             let tolerance = ground.options.max_vertical.min(0.5);
             match self.project_range(p, p[1] - tolerance, p[1] + tolerance) {
                 Err(MotionError::Support) => (),
+                Err(MotionError::Collision) => failure = MotionError::Collision,
                 result => return result,
             }
         }
-        let floor = self
-            .nearest_ground(p, min, max)
-            .ok_or(MotionError::Support)?;
-        let (feet, height) = self.supported_feet(floor).ok_or(MotionError::Support)?;
+        let mut floor = self.nearest_ground(p, min, max).ok_or(failure)?;
+        // A navigation vertex names the surface, not an already settled foot.
+        floor[1] += STANDING_OFFSET;
+        let (feet, height) = self.supported_feet(floor).ok_or(failure)?;
+        // A teleport can be authored inside a raised floor. The nearest
+        // navigation face must identify a higher physical support. Never
+        // duck below an obstruction by dropping the original clearance.
         if height < min - 1e-6
             || height > max + 1e-6
+            || (failure == MotionError::Collision && height <= p[1] + 1e-6)
             || (start.ground_range.is_none() && feet[1] > max + 1e-6)
         {
-            return Err(MotionError::Support);
+            return Err(failure);
         }
         self.sweep(feet, feet, 0.).map(|()| feet)
     }
@@ -571,10 +577,13 @@ impl World {
         self.contact(p).ok()
     }
     pub fn contact(&self, p: Point) -> Result<Point, MotionError> {
+        self.floor_contact(p).map(|(feet, _)| feet)
+    }
+    fn floor_contact(&self, p: Point) -> Result<(Point, f64), MotionError> {
         self.contact_coverage(p)?;
-        let (feet, _) = self.supported_feet(p).ok_or(MotionError::Support)?;
+        let (feet, height) = self.supported_feet(p).ok_or(MotionError::Support)?;
         self.sweep(feet, feet, 0.)?;
-        Ok(feet)
+        Ok((feet, height))
     }
     // A landing is an endpoint of a swept trajectory. Only a small contact
     // correction is admissible, independent of the initial support search.
@@ -943,7 +952,9 @@ impl World {
     ) -> Result<(), MotionError> {
         if self.walk_chord(a, b) {
             points.push(b);
-        } else if let Some(corner) = self.step_corner(a, b) {
+        } else if self.blocked(a, b, 0.)
+            && let Some(corner) = self.step_corner(a, b)
+        {
             points.extend([corner, b]);
         } else {
             if horizontal(a, b) <= WALK_SAMPLE_MIN {
@@ -963,7 +974,6 @@ impl World {
     fn step_corner(&self, a: Point, b: Point) -> Option<Point> {
         let rise = b[1] - a[1];
         if rise.abs() <= STEP_EPSILON
-            || !self.blocked(a, b, 0.)
             || !self.support_span_with(
                 [a, b],
                 false,
@@ -985,9 +995,67 @@ impl World {
         };
         (!self.blocked(a, corner, 0.) && !self.blocked(corner, b, 0.)).then_some(corner)
     }
+    fn walk_spacing(&self) -> f64 {
+        (self.physical.ground.options.profile.radius / 4.).max(WALK_SAMPLE_MIN)
+    }
     pub fn walk_to(&self, from: Point, target: Point) -> Result<Segment, MotionError> {
-        let to = self.contact(target)?;
-        let points = self.walk_trace(from, to)?;
+        let (to, top) = self.floor_contact(target)?;
+        if self.navigation_only() {
+            return self
+                .walk_segment(self.walk_trace(from, to)?)
+                .ok_or(MotionError::Step);
+        }
+        if horizontal(from, to) < 1e-9 && (from[1] - to[1]).abs() > 1e-7 {
+            return Err(MotionError::Step);
+        }
+        if self.support_span([from, to], true) && !self.blocked(from, to, 0.) {
+            return self.walk_segment(vec![from, to]).ok_or(MotionError::Step);
+        }
+        // A coarse graph trace can turn a rounded contact into a vertical
+        // step. Replay follows the v1 footprint spacing so the distance and
+        // resource clock depend only on the submitted walk.
+        let count = (distance(from, to) / self.walk_spacing()).ceil().max(1.) as usize;
+        let (_, mut surface) = self.supported_feet(from).ok_or(MotionError::Support)?;
+        let mut points = vec![from];
+        let mut previous = from;
+        for i in 1..=count {
+            let (feet, height) = if i == count {
+                (to, top)
+            } else {
+                self.floor_contact(lerp(from, to, i as f64 / count as f64))?
+            };
+            // The foot sphere can touch the higher surface before a vertical
+            // correction. Check the actual ledge even when its lip is rounded.
+            if !self.step_allowed(height - surface) && !self.support_span([previous, feet], true) {
+                return Err(MotionError::Step);
+            }
+            surface = height;
+            if let Err(error) = self.sweep(previous, feet, 0.) {
+                if error != MotionError::Collision {
+                    return Err(error);
+                }
+                points.push(self.step_corner(previous, feet).ok_or(error)?);
+            }
+            while points.len() > 1 {
+                let a = points[points.len() - 2];
+                let b = points[points.len() - 1];
+                if distance(a, b) + distance(b, feet) - distance(a, feet) >= 1e-10 {
+                    break;
+                }
+                points.pop();
+            }
+            points.push(feet);
+            previous = feet;
+        }
+        if !self.support_span_with(
+            [from, to],
+            false,
+            &self.moving_index,
+            &self.moving,
+            self.support_search,
+        ) {
+            return Err(MotionError::Support);
+        }
         self.walk_segment(points).ok_or(MotionError::Step)
     }
     fn walk_trace(&self, a: Point, b: Point) -> Result<Vec<Point>, MotionError> {

@@ -31,7 +31,7 @@ pub struct FollowingSupport {
     pub max_distance: f64,
     pub assumption: String,
 }
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 pub struct Placement {
     pub device: String,
     pub position: Point,

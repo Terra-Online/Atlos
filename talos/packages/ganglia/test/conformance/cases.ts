@@ -38,6 +38,8 @@ const required: Record<string, { reason: string } | { elapsed: number }> = {
   'within-support-range': { elapsed: 2 / 5 },
   'beyond-support-range': { reason: 'support' },
   'settle-from-teleport': { elapsed: 2 / 5 },
+  'buried-teleport': { elapsed: Math.hypot(2, 0.005) / 5 },
+  'low-riser': { elapsed: 0.4044843941971038 },
   'pickup-then-expiry': { elapsed: 1 / 5 + 2 / 10 + 1 / 5 },
   overrun: { reason: 'after-goal' },
   'outside-run-cap': { reason: 'flight' },
@@ -134,16 +136,28 @@ const floors = (left: number, y: number, right: number): Vec3[] => [
   [right, y, 3],
   [left, y, 3],
 ];
-const shelves = [floors(0, 5, 4), floors(4.5, 0, 10)];
-const ledge = {
+const terrace = (shelves: [Vec3[], Vec3[]]): PhysicalInput => ({
   ...physical,
   ground: {
     ...physical.ground,
     surfaces: shelves.map((vertices, id) => ({ id: String(id), vertices })),
   },
   collision: { positions: shelves.flat(2), indices: [0, 2, 1, 0, 3, 2, 4, 6, 5, 4, 7, 6] },
-};
+});
+const ledge = terrace([floors(0, 5, 4), floors(4.5, 0, 10)]);
+// Only the upper face is navigable. Its voxel height already includes
+// 5 mm of clearance. The lower mesh would put the body through that face.
+const buried = terrace([floors(-2, 0, 2), floors(-2, 0.25, 2)]);
+buried.ground.build = { cellHeight: 0.05 };
+buried.ground.surfaces = [{ id: 'voxel', vertices: floors(-2, 0.255, 2) }];
 export const scenarios = [
+  plan('buried-teleport', point(-1), [{ ...walk(1), to: point(1, 0.255) }], buried),
+  plan(
+    'low-riser',
+    point(-1),
+    [{ ...walk(1), to: point(1, 0.105) }],
+    terrace([floors(-2, 0, 0), floors(0, 0.1, 2)]),
+  ),
   plan(
     'ledge-hit',
     point(3.5, 5.005),
