@@ -53,6 +53,7 @@ export type WorkerRequest =
   | { type: 'cancel'; id: number }
   | { type: 'close' };
 export type WorkerReply =
+  | { type: 'setup-error'; error: string }
   | {
       type: 'ready';
       config: SolverSettings;
@@ -297,6 +298,7 @@ export async function prepareWorkerSolver(options: {
           return;
         }
         try {
+          if (message.type === 'setup-error') throw new Error(message.error);
           if (message.type === 'ready') {
             slot.ready = ready = true;
             if (failure) {

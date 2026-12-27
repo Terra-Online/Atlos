@@ -14,6 +14,7 @@ import {
 import { scenarioInput } from '#@/bench/mechanisms/scenario.ts';
 import { readSuite, resourcePath, type Case } from '#@/bench/mechanisms/suite.ts';
 import { classify } from '#@/bench/outcome.ts';
+import { parseBenchmarkRun } from '#@/bench/reporting/run.ts';
 import { prepareWorkerSolver } from '#@/bench/workers.ts';
 import type { RouteQuery, RouteResult } from '#@/src/solver/contract.ts';
 import { gangliaV1Defaults } from '#@/src/solver/ganglia-v1.ts';
@@ -213,6 +214,37 @@ test('service benchmark reports all selected scenario binding errors before star
       'scenarios',
       'suite.json',
     ]);
+    // The registration exists but the device catalogue cannot be decoded. No solve ran.
+    const failed = spawnSync(
+      globalThis.process.execPath,
+      [
+        fileURLToPath(new URL('../bench/mechanism-benchmark.ts', import.meta.url)),
+        '--suite',
+        suite,
+        '--data-root',
+        directory,
+        '--ids',
+        'valid-query',
+        '--compact',
+        '--output',
+        output,
+      ],
+      { encoding: 'utf8' },
+    );
+    assert.equal(failed.status, 1, failed.stderr);
+    const report = JSON.parse(await readFile(output, 'utf8'));
+    const run = parseBenchmarkRun(report);
+    assert.equal(run.state.kind, 'failed');
+    assert.match(run.scenarios[0].cases[0].preparationError!, /JSON/);
+    assert.deepEqual(run.scenarios[0].cases[0].attempts, []);
+    assert.equal(report.runtime.node, globalThis.process.version);
+    assert.deepEqual(report.summary.counts, { error: 1 });
+    assert.deepEqual(report.summary.unattemptedIds, ['valid-query']);
+    assert.equal(report.summary.groups[report.results[0].group].attempted, 0);
+    assert.deepEqual(
+      (await readdir(directory)).filter((file) => file.startsWith('report')),
+      ['report.json'],
+    );
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

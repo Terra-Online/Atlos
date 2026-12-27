@@ -56,7 +56,13 @@ export function serveWorker(
 ) {
   if (!process.send) throw new Error('Scene entry requires a child process IPC channel');
   const send = (message: WorkerReply) => process.send!(message);
-  process.once('message', async (message: WorkerRequest) => {
+  process.once('message', (message: WorkerRequest) => {
+    start(message).catch((error) => {
+      send({ type: 'setup-error', error: String(error) });
+      process.disconnect();
+    });
+  });
+  async function start(message: WorkerRequest) {
     if (message.type !== 'setup') throw new Error('Scene worker requires setup');
     const setup = message.setup;
     let catalogPhase = setup.catalogPhase ?? 'disabled';
@@ -182,5 +188,5 @@ export function serveWorker(
       memory: workerMemory(),
       catalog: catalogStats(),
     });
-  });
+  }
 }

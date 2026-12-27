@@ -7,8 +7,9 @@ import { execFileSync } from 'node:child_process';
  * bindings before starting workers and owns the report and run artifacts.
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { cpus, release, tmpdir, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -41,13 +42,14 @@ const { values } = parseArgs({
     adapter: { type: 'string', default: 'ganglia-v1-ts' },
     ids: { type: 'string' },
     output: { type: 'string' },
+    compact: { type: 'boolean' },
     'scenario-workers': { type: 'string', default: '1' },
     help: { type: 'boolean' },
   },
 });
 if (values.help) {
   console.log(
-    'Usage: node bench/mechanism-benchmark.ts --output <new-report.json> [--data-root <candidate-input-root>] [--memory-budget-mib <total-loader-budget>] [--adapter ganglia-v1-ts|ganglia-v2] [--ids id,id]. Input roots register one physical pack per scene in input-index.json. Each scenario trains the suite-declared catalog, freezes it, then measures one round without warmup. Deadlines use GANGLIA_BENCHMARK_QUERY_CUTOFF_MS and cooperative cancellation; workers are never replaced.',
+    'Usage: node bench/mechanism-benchmark.ts --output <new-report.json> [--compact] [--data-root <candidate-input-root>] [--memory-budget-mib <total-loader-budget>] [--adapter ganglia-v1-ts|ganglia-v2] [--ids id,id]. Use --compact for comparisons without event logs, route files or optimizer traces. Input roots register one physical pack per scene in input-index.json. Each scenario trains the suite-declared catalog, freezes it, then measures one round without warmup. Deadlines use GANGLIA_BENCHMARK_QUERY_CUTOFF_MS and cooperative cancellation; workers are never replaced.',
   );
 } else {
   if (!values.output) throw new Error('Provide --output for a new mechanism report');
@@ -83,11 +85,10 @@ if (values.help) {
   );
   const output = resolve(values.output);
   mkdirSync(dirname(output), { recursive: true });
-  const artifacts = output + '.artifacts';
-  mkdirSync(artifacts, { recursive: true });
-  const journal = output + '.events.jsonl';
-  writeFileSync(journal, '', { flag: 'wx' });
-  const record = (event: unknown) => appendFileSync(journal, JSON.stringify(event) + '\n');
+  const journal = values.compact ? undefined : output + '.events.jsonl';
+  const record = (event: unknown) => {
+    if (journal) appendFileSync(journal, JSON.stringify(event) + '\n');
+  };
   const config =
     values.adapter === 'ganglia-v2'
       ? gangliaV2Defaults
@@ -153,6 +154,9 @@ if (values.help) {
                     }
                   : {}),
                 physicalInput: 'scene-pack',
+                // Synchronous progress I/O changes dispatch latency. Keep full reports
+                // comparable with historical runs, which always wrote a journal.
+                ...(values.compact ? { eventJournal: false } : {}),
                 memoryBudgetBytes: memoryBudget,
               },
               cases,
@@ -176,10 +180,11 @@ if (values.help) {
     for (const row of report.results) {
       counts[row.status] = (counts[row.status] ?? 0) + 1;
       const group = (groups[row.group] ??= { attempted: 0, success: 0 });
-      group.attempted++;
+      group.attempted += Number(row.serviceMs !== undefined);
       group.success += Number(row.status === 'success');
     }
     const attempts = report.results.filter((row) => typeof row.serviceMs === 'number');
+    const attempted = new Set(attempts.map((row) => row.id));
     return {
       counts,
       groups,
@@ -188,9 +193,7 @@ if (values.help) {
       meanSerialAttemptMs: attempts.length
         ? attempts.reduce((sum, row) => sum + row.serviceMs!, 0) / attempts.length
         : null,
-      unattemptedIds: selected
-        .filter((c) => !report.results.some((r) => r.id === c.id))
-        .map((c) => c.id),
+      unattemptedIds: selected.filter((c) => !attempted.has(c.id)).map((c) => c.id),
     };
   };
   const report = {
@@ -202,6 +205,16 @@ if (values.help) {
       encoding: 'utf8',
     }).trim(),
     sourceSha256: before,
+    runtime: {
+      node: process.version,
+      platform: process.platform,
+      arch: process.arch,
+      release: release(),
+      cpu: cpus()[0]?.model ?? null,
+      logicalCores: cpus().length,
+      memoryBytes: totalmem(),
+      fileCache: null,
+    },
     suiteSha256: createHash('sha256')
       .update(await readFile(values.suite))
       .digest('hex'),
@@ -217,7 +230,7 @@ if (values.help) {
     cancellation: 'cooperative-checkpoints; no worker replacement',
     timing:
       config.algorithm === 'ganglia-v2'
-        ? 'Serial solve attempts include cancellation tails. Scene loading and backbone construction are measured separately. Queries initialize fresh routes and report each optimization round; no runtime warmup.'
+        ? 'Serial solve attempts include cancellation tails. Scene loading and backbone construction are measured separately. Queries initialize fresh routes without runtime warmup.'
         : 'Serial solve attempts include cancellation tails. Preparation is measured separately; no runtime warmup. Scenario groups retain the same trained worker. Training overlaps scored queries and retains physical actions, never query answers.',
     populationTotal: suite.cases.length,
     selectedIds: selected.map((c) => c.id),
@@ -239,6 +252,22 @@ if (values.help) {
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+  const recordFailure = (
+    scenarioId: string,
+    item: (typeof selected)[number],
+    reason: string,
+    phase: string,
+  ) => {
+    // Initialization and training both precede the first measured dispatch.
+    if (phase !== 'measurement') recording.preparationError(scenarioId, item.id, reason);
+    report.results.push({
+      id: item.id,
+      group: item.group,
+      status: 'error',
+      matchesExpectation: false,
+      reason,
+    });
+  };
   const groups: {
     spec: (typeof suite.scenarios)[number];
     binding: Binding;
@@ -254,19 +283,21 @@ if (values.help) {
       for (const item of items) checkSetup(item);
       groups.push({ spec, binding, items });
     } catch (error) {
-      for (const item of items) {
-        recording.preparationError(spec.id, item.id, String(error));
-        report.results.push({
-          id: item.id,
-          group: item.group,
-          status: 'error',
-          matchesExpectation: false,
-          reason: String(error),
-        });
-      }
+      for (const item of items) recordFailure(spec.id, item, String(error), 'preparation');
     }
   }
-  save();
+  // Reserve the report itself so a compact run cannot replace viewer output or vice versa.
+  writeFileSync(output, '', { flag: 'wx' });
+  try {
+    if (journal) writeFileSync(journal, '', { flag: 'wx' });
+  } catch (error) {
+    rmSync(output);
+    throw error;
+  }
+  const artifacts = values.compact
+    ? mkdtempSync(join(tmpdir(), 'ganglia-bindings-'))
+    : output + '.artifacts';
+  if (!values.compact) mkdirSync(artifacts, { recursive: true });
   let ordinal = 0;
   const runGroup = async ({ spec, binding, items }: (typeof groups)[number]) => {
     if (controller.signal.aborted) return;
@@ -285,15 +316,7 @@ if (values.help) {
           return file;
         },
         onInputError(item, error) {
-          const reason = `${error.status}: ${error.reason}`;
-          recording.preparationError(spec.id, item.id, reason);
-          report.results.push({
-            id: item.id,
-            group: item.group,
-            status: 'error',
-            reason,
-            matchesExpectation: false,
-          });
+          recordFailure(spec.id, item, `${error.status}: ${error.reason}`, 'preparation');
           save();
         },
         onResult(_query, result) {
@@ -342,15 +365,17 @@ if (values.help) {
           onResult(item, raw) {
             const original = byId.get(item.id)!;
             const result = raw as WorkerResult;
-            const resultFile = join(artifacts, `${item.id}.json`);
-            writeFileSync(
-              resultFile,
-              JSON.stringify({
-                originalQuery: original.query,
-                query: item.query,
-                result,
-              }),
-            );
+            const resultFile = values.compact ? undefined : join(artifacts, `${item.id}.json`);
+            if (resultFile)
+              writeFileSync(
+                resultFile,
+                JSON.stringify({
+                  originalQuery: original.query,
+                  query: item.query,
+                  result,
+                }),
+              );
+            const v2 = 'v2' in result.diagnostics ? result.diagnostics.v2 : null;
             const row = {
               id: item.id,
               scene: item.scene,
@@ -367,7 +392,18 @@ if (values.help) {
                 classify(result) === 'success' && result.route.status === 'complete'
                   ? result.route.cost
                   : undefined,
-              diagnostics: result.diagnostics,
+              diagnostics: values.compact
+                ? {
+                    truncated: result.diagnostics.truncated,
+                    v2:
+                      v2 && typeof v2 === 'object' && 'initializationMs' in v2
+                        ? { initializationMs: v2.initializationMs }
+                        : undefined,
+                    cancellationMs: result.diagnostics.cancellationMs,
+                    mechanism:
+                      'mechanism' in result.diagnostics ? result.diagnostics.mechanism : undefined,
+                  }
+                : result.diagnostics,
               resultFile,
             };
             recorded.attempt(item, result, row.matchesExpectation);
@@ -392,27 +428,26 @@ if (values.help) {
       controller.abort();
       for (const item of items)
         if (!report.results.some((row) => row.id === item.id))
-          report.results.push({
-            id: item.id,
-            group: item.group,
-            status: 'error',
-            matchesExpectation: false,
-            reason: String(error),
-          });
+          recordFailure(spec.id, item, String(error), servicePhase);
       record({ phase: 'error', ordinal: scenario, error: String(error) });
       save();
     }
   };
   const pending = [...groups];
-  await Promise.all(
-    Array.from({ length: scenarioWorkers }, async () => {
-      while (!controller.signal.aborted) {
-        const items = pending.shift();
-        if (!items) return;
-        await runGroup(items);
-      }
-    }),
-  );
+  try {
+    save();
+    await Promise.all(
+      Array.from({ length: scenarioWorkers }, async () => {
+        while (!controller.signal.aborted) {
+          const items = pending.shift();
+          if (!items) return;
+          await runGroup(items);
+        }
+      }),
+    );
+  } finally {
+    if (values.compact) rmSync(artifacts, { recursive: true, force: true });
+  }
   report.sourceUnchanged = before === (await digest());
   const failure = report.sourceUnchanged
     ? report.executionError
