@@ -178,6 +178,7 @@ pub(crate) struct SphereContact {
     // At a rim the capsule's lowest point lies below the surface it touches.
     pub height: f64,
     pub surface: f64,
+    pub moving: bool,
 }
 
 pub(crate) fn sphere_contact(
@@ -191,6 +192,7 @@ pub(crate) fn sphere_contact(
         return Some(SphereContact {
             height: surface + radius * (normal[1] - 1.),
             surface,
+            moving: false,
         });
     }
     // Outside the face, the highest sphere contact lies on an edge or corner.
@@ -217,6 +219,7 @@ pub(crate) fn sphere_contact(
             (distance_squared <= radius_squared).then(|| SphereContact {
                 height: surface + (radius_squared - distance_squared).sqrt() - radius,
                 surface,
+                moving: false,
             })
         })
         .max_by(|a, b| a.height.total_cmp(&b.height))

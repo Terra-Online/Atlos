@@ -609,7 +609,9 @@ impl World {
         self.support(p).map(|contact| {
             let height = contact.height;
             let gap = p[1] - height;
-            let feet = if (gap > 1e-6 || !self.moving.is_empty() || !self.circular.is_empty())
+            // Preserve an authored pose only on the moving face that supplied
+            // it. An unrelated platform cannot remove static floor clearance.
+            let feet = if (gap > 1e-6 || contact.moving)
                 && (-1e-6..=WALK_CLEARANCE + 1e-6).contains(&gap)
             {
                 p
@@ -666,6 +668,7 @@ impl World {
             return Some(SphereContact {
                 height,
                 surface: height,
+                moving: true,
             });
         }
         let radius = self.physical.ground.options.profile.radius;
@@ -700,9 +703,10 @@ impl World {
                     |normals| normals[i],
                 );
                 if let Some(normal) = normal
-                    && let Some(contact) = sphere_contact(p, triangle, normal, radius)
+                    && let Some(mut contact) = sphere_contact(p, triangle, normal, radius)
                     && (minimum..=maximum).contains(&contact.height)
                 {
+                    contact.moving = moving;
                     let height = contact.height;
                     // Only an existing moving contact selects an alternative
                     // pose. Static feet still use the highest nearby support.

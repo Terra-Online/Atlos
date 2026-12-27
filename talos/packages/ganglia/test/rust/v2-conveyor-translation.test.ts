@@ -53,6 +53,18 @@ function conveyor(wrongBody = false): PhysicalInput {
   };
 }
 
+test('an unrelated moving support cannot cancel static arrival clearance', () => {
+  const position: Vec3 = [-3, -0.0000006, 0];
+  const [result] = prepareMotion({ ...physical, devices: conveyor().devices }).execute([
+    {
+      query: { starts: [{ id: 'p', position, state: 'available', cost: 0 }], goal: [-3, 0.005, 0] },
+      plan: { start: 'p', actions: [] },
+    },
+  ]);
+  assert.equal(result.status, 'valid');
+  assert.deepEqual(result.arrival.position, [-3, 0.005, 0]);
+});
+
 test('replay distinguishes a translated pose from a priced ride on the same source body', () => {
   const request = (from: number, x: number, connection?: string) => {
     const position: Vec3 = [from, 1, 0],
