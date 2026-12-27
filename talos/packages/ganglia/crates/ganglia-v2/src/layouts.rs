@@ -34,19 +34,7 @@ pub fn prepare(world: &World, hints: Vec<Vec<Placement>>) -> Result<Vec<Vec<Plac
                 };
                 let x = support.spawn[0] + dx * radius;
                 let z = support.spawn[2] + dz * radius;
-                let bounds = Bounds {
-                    min: [x - EPS, support.spawn[1] - support.max_distance, z - EPS],
-                    max: [x + EPS, support.spawn[1] + support.max_distance, z + EPS],
-                };
-                let mut heights: Vec<_> = world
-                    .static_triangles(bounds)
-                    .into_iter()
-                    .filter(|t| cross(sub(t[1], t[0]), sub(t[2], t[0]))[1] > EPS)
-                    .filter_map(|t| triangle_height([x, 0., z], t))
-                    .collect();
-                heights.sort_by(|a, b| (a - base).abs().total_cmp(&(b - base).abs()));
-                for floor in heights.into_iter().take(4) {
-                    let position = [x, floor - (base - support.spawn[1]), z];
+                for position in positions(world, support, base, x, z) {
                     let mut proposal = layout.clone();
                     proposal.push(Placement {
                         device: support.id.clone(),
@@ -67,4 +55,31 @@ pub fn prepare(world: &World, hints: Vec<Vec<Placement>>) -> Result<Vec<Vec<Plac
         }
     }
     Ok(result)
+}
+
+/// A candidate rests on an upward collision face under its origin. The
+/// caller checks the entire footprint and every other box in the layout.
+pub(super) fn positions(
+    world: &World,
+    support: &FollowingSupport,
+    base: f64,
+    x: f64,
+    z: f64,
+) -> impl Iterator<Item = Point> {
+    let bounds = Bounds {
+        min: [x - EPS, support.spawn[1] - support.max_distance, z - EPS],
+        max: [x + EPS, support.spawn[1] + support.max_distance, z + EPS],
+    };
+    let mut heights: Vec<_> = world
+        .static_triangles(bounds)
+        .into_iter()
+        .filter(|t| cross(sub(t[1], t[0]), sub(t[2], t[0]))[1] > EPS)
+        .filter_map(|t| triangle_height([x, 0., z], t))
+        .collect();
+    heights.sort_by(|a, b| (a - base).abs().total_cmp(&(b - base).abs()));
+    let offset = base - support.spawn[1];
+    heights
+        .into_iter()
+        .take(4)
+        .map(move |floor| [x, floor - offset, z])
 }

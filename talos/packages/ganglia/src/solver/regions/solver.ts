@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import type { Vec3 } from '#@/src/geometry.ts';
+import { distance } from '#@/src/model/placement.ts';
 import { toRoute, type Execution, type Plan, type Rules } from '#@/src/model/plan.ts';
 import { encode, nativeLibrary } from '#@/src/native.ts';
 import { tileKey, type Tile } from '#@/src/scene-pack.ts';
@@ -25,6 +26,10 @@ interface Search {
   plans: Plan[];
   gaps: { points: [Vec3, Vec3] }[];
   bridges: number;
+  layouts: number;
+  validLayouts: number;
+  roofLaunches: number;
+  roofGoals: number;
   forwardNodes: number;
   ordinaryPath: boolean | null;
   attached: number;
@@ -48,6 +53,7 @@ export const regionalDefaults = {
   maxRegions: 16,
   detourRegions: 8,
   repairPatches: 24,
+  layoutTrials: 24,
   maxExpanded: 60000,
   proposals: 4,
   cacheBytes: 384 * 1024 ** 2,
@@ -79,7 +85,8 @@ export function prepareRegional(
       devices: facts.devices?.devices ?? [],
     }),
   );
-  const model = createExecution(world, index.rules);
+  const supports = facts.devices?.followingSupports ?? [];
+  const model = createExecution(world, index.rules, supports);
   const anchors = new Map(world.anchors.map((a) => [a.id, a]));
   // Charge uncompressed payload bytes. A hot query sees exactly its selected
   // districts, independent of which additional graphs happen to be resident.
@@ -110,6 +117,11 @@ export function prepareRegional(
       ordinaryPath: null as boolean | null,
       patches: 0,
       bridges: 0,
+      layouts: 0,
+      validLayouts: 0,
+      roofLaunches: 0,
+      roofGoals: 0,
+      layoutMs: 0,
       repairMs: 0,
       expanded: 0,
       limitedStages: 0,
@@ -263,6 +275,43 @@ export function prepareRegional(
             if (repaired.bridges) report = repaired;
           } else limited = true;
           stats.repairMs += performance.now() - before;
+        }
+        if (
+          loaded === order.length &&
+          !best &&
+          config.layoutTrials &&
+          report.attached &&
+          !report.connectedStarts &&
+          !report.plans.length &&
+          query.interaction?.airborne
+        ) {
+          const before = performance.now();
+          const boxes = supports.filter(
+            (b) => b.geometryKind === 'box' && distance(b.spawn, query.goal) <= b.maxDistance + 12,
+          );
+          if (boxes.length) {
+            const local = await model.local(
+              [...points, query.goal, ...boxes.map((b) => b.spawn)],
+              signal,
+            );
+            signal?.throwIfAborted();
+            if (local) {
+              const placed = JSON.parse(
+                await network.search(
+                  keys,
+                  encode({ ...request, layouts: config.layoutTrials }),
+                  local.native,
+                ),
+              ) as Search;
+              stats.layouts = placed.layouts;
+              stats.validLayouts = placed.validLayouts;
+              stats.roofLaunches = placed.roofLaunches;
+              stats.roofGoals = placed.roofGoals;
+              limited ||= report.limited || placed.limited;
+              if (placed.roofGoals || placed.plans.length) report = placed;
+            } else limited = true;
+          }
+          stats.layoutMs += performance.now() - before;
         }
         stats.attached = report.attached;
         stats.rejectedStarts = report.rejectedStarts;

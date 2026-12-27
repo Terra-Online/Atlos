@@ -16,10 +16,11 @@ import { createExecution } from '#@/src/solver/regions/execution.ts';
 import { regionalDefaults, type RegionalLimits } from '#@/src/solver/regions/solver.ts';
 
 type Region = Awaited<ReturnType<typeof openMap>>;
-export const strategy = z.enum(['direct', 'expand', 'repair']);
+export const strategy = z.enum(['direct', 'expand', 'repair', 'placement']);
 function limitsFor(name?: z.infer<typeof strategy>): RegionalLimits {
-  if (name === 'direct') return { detourRegions: 0, repairPatches: 0 };
-  if (name === 'expand') return { repairPatches: 0 };
+  if (name === 'direct') return { detourRegions: 0, repairPatches: 0, layoutTrials: 0 };
+  if (name === 'expand') return { repairPatches: 0, layoutTrials: 0 };
+  if (name === 'repair') return { layoutTrials: 0 };
   return {};
 }
 const text = z.string().min(1);
@@ -91,7 +92,7 @@ export async function scoreMap(
     throw new Error('Strategies require a regional index');
   const limits = adapter === 'ganglia-v2' ? limitsFor(options.strategy) : undefined;
   const map = await openMap(options, rules);
-  const model = createExecution(map.world, rules);
+  const model = createExecution(map.world, rules, map.facts.devices?.followingSupports);
   try {
     const { suiteId, cases } = population(
       JSON.parse(await readFile(options.workload, 'utf8')),

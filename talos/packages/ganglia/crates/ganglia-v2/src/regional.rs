@@ -1,5 +1,6 @@
 //! Search across immutable local graphs. Only controls cross the boundary back
 //! to the caller. Estimated durations never authorize or price a route.
+mod placement;
 mod repair;
 use crate::{
     district::{Admission, BASE, Choice, District, Pose, Trace, Transition, transitions},
@@ -43,6 +44,8 @@ pub(super) struct Search {
     probe: usize,
     #[serde(default)]
     gaps: Vec<repair::Gap>,
+    #[serde(default)]
+    layouts: usize,
 }
 
 #[derive(Default, Serialize)]
@@ -51,6 +54,10 @@ pub(super) struct Report {
     plans: Vec<Plan>,
     gaps: Vec<repair::Gap>,
     bridges: usize,
+    layouts: usize,
+    valid_layouts: usize,
+    roof_launches: usize,
+    roof_goals: usize,
     forward_nodes: usize,
     ordinary_path: Option<bool>,
     attached: usize,
@@ -201,7 +208,7 @@ impl<'a> Frontier<'a> {
         }
     }
 
-    fn plan(&self, id: usize, query: &Query, terminal: Option<&Action>) -> Plan {
+    fn plan(&self, id: usize, query: &Query, terminal: &Terminal) -> Plan {
         let mut actions = Vec::new();
         let mut next = Some(id);
         while let Some(i) = next {
@@ -210,10 +217,10 @@ impl<'a> Frontier<'a> {
             next = path.parent;
         }
         actions.reverse();
-        actions.extend(terminal.cloned());
+        actions.extend_from_slice(&terminal.actions);
         Plan {
             start: query.starts[self.paths[id].source].id.clone(),
-            placements: vec![],
+            placements: terminal.placements.clone(),
             actions,
         }
     }
@@ -385,8 +392,10 @@ impl District {
 }
 
 type Seams = HashMap<Key, Vec<Vertex>>;
+#[derive(Default)]
 struct Terminal {
-    action: Option<Action>,
+    actions: Vec<Action>,
+    placements: Vec<Placement>,
     seconds: f64,
     contacts: Option<Vec<Transition>>,
 }
@@ -480,15 +489,12 @@ fn nearby(graphs: &[Arc<District>], position: Point, report: &mut Report) -> Vec
 
 fn connector(world: &crate::world::World, from: Point, to: Point) -> Option<Terminal> {
     if distance(from, to) <= 1e-6 {
-        return Some(Terminal {
-            action: None,
-            seconds: 0.,
-            contacts: None,
-        });
+        return Some(Terminal::default());
     }
     let segment = world.action(from, to)?;
     Some(Terminal {
-        action: Some(crate::plan_action(&segment, BASE)?),
+        actions: vec![crate::plan_action(&segment, BASE)?],
+        placements: vec![],
         seconds: segment.cost(),
         contacts: transitions(world, &segment),
     })
@@ -524,9 +530,9 @@ fn attach_goals(
             {
                 if let Some(action) = crate::plan_action(&segment, BASE) {
                     goals.entry(v).or_default().push(Terminal {
-                        action: Some(action),
+                        actions: vec![action],
                         seconds: segment.cost(),
-                        contacts: None,
+                        ..Terminal::default()
                     });
                 }
             }
@@ -622,17 +628,16 @@ pub(super) fn search<'a>(
                 continue;
             }
             for &node in &target.nodes {
-                goals.entry((block, node)).or_default().push(Terminal {
-                    action: None,
-                    seconds: 0.,
-                    contacts: None,
-                })
+                goals
+                    .entry((block, node))
+                    .or_default()
+                    .push(Terminal::default())
             }
             for (node, action, seconds) in &target.flights {
                 goals.entry((block, *node)).or_default().push(Terminal {
-                    action: Some(action.clone()),
+                    actions: vec![action.clone()],
                     seconds: *seconds,
-                    contacts: None,
+                    ..Terminal::default()
                 })
             }
         }
@@ -738,7 +743,7 @@ pub(super) fn search<'a>(
                     Plan {
                         start: arrival.id.clone(),
                         placements: vec![],
-                        actions: terminal.action.into_iter().collect(),
+                        actions: terminal.actions,
                     },
                 ));
             }
@@ -754,6 +759,20 @@ pub(super) fn search<'a>(
             Admission::Unattached => report.unattached_starts += 1,
             Admission::Missing => report.missing_starts += 1,
         }
+    }
+    if let Some(world) = access
+        && request.layouts > 0
+        && report.attached > 0
+    {
+        placement::attach(
+            graphs,
+            world,
+            query,
+            &mut goals,
+            request.layouts,
+            &mut report,
+            cancelled,
+        )?;
     }
     for endings in goals.values_mut() {
         endings.sort_by(|a, b| a.seconds.total_cmp(&b.seconds));
@@ -845,8 +864,8 @@ pub(super) fn search<'a>(
         if let Some(terminals) = goals.get(&current.vertex) {
             for terminal in terminals {
                 if terminal
-                    .action
-                    .as_ref()
+                    .actions
+                    .first()
                     .is_some_and(|a| matches!(a.takeoff, Some(Takeoff::Sprint)))
                     && !current.clock.sprinting()
                 {
@@ -860,14 +879,14 @@ pub(super) fn search<'a>(
                 }) {
                     continue;
                 }
-                let plan = frontier.plan(id, query, terminal.action.as_ref());
+                let plan = frontier.plan(id, query, terminal);
                 if offer(&mut report, plan)? {
                     return Ok(report);
                 }
             }
             // A standing hit already ends this path. An unproved flight
             // can require leaving for a run-up and revisiting the same port.
-            if terminals.iter().any(|t| t.action.is_none()) {
+            if terminals.iter().any(|t| t.actions.is_empty()) {
                 continue;
             }
         }

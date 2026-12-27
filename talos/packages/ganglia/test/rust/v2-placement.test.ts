@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { buildIndex, openIndex, type DistrictSource } from '#@/bench/regions/index.ts';
 import type { Vec3 } from '#@/src/geometry.ts';
 import { prepareMotion, type Plan } from '#@/src/model/native.ts';
 import { prepareGangliaV2, gangliaV2Defaults } from '#@/src/solver/ganglia-v2-rust.ts';
 import type { FollowingSupport, PhysicalInput } from '#@/src/solver/physical.ts';
+import { prepareRegional } from '#@/src/solver/regions/solver.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 const box = (id: string, x: number, z: number, height: number): FollowingSupport => ({
@@ -47,6 +52,41 @@ const scene = (boxes: FollowingSupport[]): PhysicalInput => ({
   devices: { devices: [], ropes: [], followingSupports: boxes },
 });
 const settings = { ...gangliaV2Defaults, attemptsPerRound: 20, stagnantRounds: 2 };
+
+test('a regional airborne finish can require a single consistent two-box staircase', async (t) => {
+  const input = scene([box('lower', -8, 8, 1.5), box('upper', -12, 8, 3)]);
+  const start = { id: 'player', position: [1, 0, 6] as Vec3, cost: 0, state: 'available' as const };
+  const target = { goal: [8, 4.5, 6] as Vec3, interaction: { airborne: true, radius: 0.3 } };
+  const query = { starts: [start], ...target };
+  const source: DistrictSource = {
+    inputs: { scene: 'staircase' },
+    tiles: [
+      { x: -1, z: 0 },
+      { x: 0, z: 0 },
+    ],
+    anchors: [start],
+    targets: [target],
+    async withWindow(_window, use) {
+      return use(input);
+    },
+  };
+  const root = await mkdtemp(join(tmpdir(), 'ganglia-platform-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'index');
+  await buildIndex(path, source);
+  const solver = prepareRegional(source, await openIndex(path, source), input);
+  t.after(() => solver.close());
+  const result = await solver.solve(query);
+  assert.ok(result.plan, JSON.stringify(result.diagnostics));
+  const [valid, unsupported] = prepareMotion(input).execute([
+    { query, plan: result.plan },
+    { query, plan: { ...result.plan, placements: [] } },
+  ]);
+  assert.equal(valid.status, 'valid');
+  assert.equal(valid.steps.at(-1)?.contact, 'air');
+  assert.deepEqual(valid.supportBoxes.map((b) => b.device).sort(), ['lower', 'upper']);
+  assert.equal(unsupported.status, 'rejected');
+});
 
 test('replay checks one joint layout before arrival and keeps boxes local to that request', () => {
   const model = prepareMotion(scene([box('a', -5, 8, 1.5), box('b', 5, 8, 1.5)]));

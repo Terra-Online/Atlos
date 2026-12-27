@@ -1,10 +1,12 @@
 import type { Vec3 } from '#@/src/geometry.ts';
 import { prepareMotion } from '#@/src/model/native.ts';
+import { shifted, vector } from '#@/src/model/placement.ts';
 import type { Execution, Request, Rules } from '#@/src/model/plan.ts';
+import { supportBounds } from '#@/src/model/supports.ts';
 import type { InteractionGoal } from '#@/src/movement.ts';
 import type { GroundArrival } from '#@/src/route.ts';
 import { tileKey, type Tile } from '#@/src/scene-pack.ts';
-import type { PhysicalInput } from '#@/src/solver/physical.ts';
+import type { FollowingSupport, PhysicalInput } from '#@/src/solver/physical.ts';
 import {
   chordTiles,
   type District,
@@ -53,8 +55,13 @@ function trace({ query, plan }: Request, add: (from: Vec3, to: Vec3) => void) {
   for (const p of plan.placements ?? []) add(p.position, p.position);
 }
 
-export function createExecution(world: Terrain, rules: Rules = 'default') {
+export function createExecution(
+  world: Terrain,
+  rules: Rules = 'default',
+  boxes: readonly FollowingSupport[] = [],
+) {
   const source = new Set(world.tiles.map(tileKey));
+  const supports = new Map(boxes.map((b) => [b.id, b]));
   type Model = ReturnType<typeof prepareMotion>;
   let warm: { key: string; model: Model } | undefined;
 
@@ -87,6 +94,16 @@ export function createExecution(world: Terrain, rules: Rules = 'default') {
     const selection = new Map<string, Tile>();
     try {
       trace(request, (a, b) => collect(selection, a, b, 2));
+      // Placement admission checks both the vacated volume and the whole
+      // new footprint. They can be far from every footstep in the plan.
+      for (const pick of request.plan.placements ?? []) {
+        const box = supports.get(pick.device);
+        if (!box) continue;
+        const { min, max } = supportBounds(box.bodies);
+        const shift = vector((i) => pick.position[i] - box.spawn[i]);
+        collect(selection, min, max, 0.1);
+        collect(selection, shifted(min, shift), shifted(max, shift), 0.1);
+      }
     } catch (error) {
       if (error instanceof WindowCapacity) return 'window-capacity';
       throw error;
