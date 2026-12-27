@@ -70,6 +70,7 @@ export function prepareMotion(physical: PhysicalInput, profile: Rules = 'default
   const model = new library.NativeMotion(...input);
   const supports = physical.devices?.followingSupports;
   return {
+    native: model,
     binding,
     rideEndpoints(connections: readonly string[]): ([Vec3, Vec3] | null)[] {
       const results = JSON.parse(model.rideEndpoints(connections)) as ([Vec3, Vec3] | null)[];

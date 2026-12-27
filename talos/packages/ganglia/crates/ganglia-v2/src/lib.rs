@@ -11,6 +11,8 @@ mod layouts;
 mod native;
 mod optimize;
 mod region_flight;
+#[cfg(feature = "napi")]
+mod regional;
 mod search;
 mod types;
 

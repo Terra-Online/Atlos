@@ -97,6 +97,7 @@ export async function openIndex(
   const inventory = new Map(manifest.regions.map((b) => [tileKey(b), b]));
   return {
     manifest,
+    rules,
     async load(key: Tile, signal?: AbortSignal) {
       const meta = inventory.get(tileKey(key));
       if (!meta) throw new Error('No indexed district ' + tileKey(key));

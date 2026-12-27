@@ -1,5 +1,6 @@
 use crate::{Rules, flight::hit, geometry::*, types::*};
 use serde::Serialize;
+use std::sync::Arc;
 
 const EPSILON: f64 = 1e-9;
 
@@ -10,7 +11,7 @@ pub struct Controls {
     pub allow_dash: bool,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
     pub energy: f64,
@@ -51,8 +52,9 @@ struct Boost {
     usage: BoostUse,
 }
 
+#[derive(Clone)]
 struct BoostClock {
-    sources: Vec<Boost>,
+    sources: Arc<[Boost]>,
     consumed: Vec<bool>,
     active: Option<(BoostUse, f64)>,
     pickups: Vec<Pickup>,
@@ -246,11 +248,18 @@ pub struct Timeline<'a> {
 
 impl<'a> Timeline<'a> {
     pub fn new(physical: &'a Physical, rules: Rules) -> Self {
-        let model = &physical.locomotion;
-        let sources: Vec<_> = physical
+        let devices = physical
             .devices
+            .as_ref()
+            .map_or(&[][..], |facts| facts.devices.as_slice());
+        Self::from_sources(&physical.locomotion, devices, rules)
+    }
+
+    /// A resource schedule needs only movement settings and pickup triggers.
+    /// Geometry and the final execution proof remain with the physical world.
+    pub fn from_sources(model: &'a Locomotion, devices: &[Device], rules: Rules) -> Self {
+        let sources: Arc<[_]> = devices
             .iter()
-            .flat_map(|facts| &facts.devices)
             .filter_map(|device| {
                 Some(Boost {
                     goal: device.goal.clone()?,
@@ -286,6 +295,29 @@ impl<'a> Timeline<'a> {
             segments: Vec::new(),
             elapsed: 0.,
         }
+    }
+
+    /// Branch at an action boundary. Prior playback samples cannot change
+    /// later movement; pickup consumption and the running clock can.
+    pub fn branch(&self) -> Self {
+        Self {
+            model: self.model,
+            boosts: self.boosts.clone(),
+            rules: self.rules,
+            state: self.state.clone(),
+            segments: Vec::new(),
+            elapsed: self.elapsed,
+        }
+    }
+
+    pub fn same_resources(&self, other: &Self) -> bool {
+        self.state == other.state
+            && self.active() == other.active()
+            && self.boosts.consumed == other.boosts.consumed
+    }
+
+    pub fn sprinting(&self) -> bool {
+        self.state.sprinting
     }
 
     /// Expire before applying simultaneous triggers in source order. Consumed

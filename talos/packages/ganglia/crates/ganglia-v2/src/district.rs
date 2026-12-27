@@ -72,6 +72,8 @@ pub(super) struct Link {
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct District {
+    #[serde(skip)]
+    pub reverse: std::sync::OnceLock<Vec<Vec<(u32, f32)>>>,
     pub nodes: Vec<Point>,
     pub outgoing: Vec<Vec<Link>>,
     pub special: Vec<Action>,
@@ -289,6 +291,7 @@ pub(super) fn compile(input: Input, cancelled: Arc<AtomicBool>) -> Result<Distri
     seams.sort_unstable();
     seams.dedup();
     Ok(District {
+        reverse: Default::default(),
         nodes: graph.nodes,
         outgoing,
         special,

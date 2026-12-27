@@ -9,6 +9,7 @@ use napi::{
 };
 use napi_derive::napi;
 use std::{
+    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -16,6 +17,7 @@ use std::{
     time::Instant,
 };
 
+use crate::{district::District, regional};
 use ganglia_model::{Rules, execute::Request, world::World};
 
 fn geometry(
@@ -147,6 +149,98 @@ impl Task for Compile {
     }
 
     fn resolve(&mut self, _env: Env, output: CompiledDistrict) -> Result<CompiledDistrict> {
+        Ok(output)
+    }
+}
+
+#[napi]
+pub struct NativeNetwork {
+    settings: Arc<regional::Settings>,
+    districts: HashMap<String, Arc<District>>,
+    cancelled: Arc<AtomicBool>,
+}
+
+#[napi]
+impl NativeNetwork {
+    #[napi(constructor)]
+    pub fn new(settings: String) -> Result<Self> {
+        let settings = parse(&settings)?;
+        regional::validate(&settings).map_err(napi::Error::from_reason)?;
+        Ok(Self {
+            settings: Arc::new(settings),
+            districts: HashMap::new(),
+            cancelled: Arc::default(),
+        })
+    }
+
+    #[napi]
+    pub fn install(&mut self, key: String, data: Buffer) -> Result<()> {
+        let graph: District =
+            serde_json::from_slice(&data).map_err(|e| napi::Error::from_reason(e.to_string()))?;
+        graph.validate().map_err(napi::Error::from_reason)?;
+        self.districts.insert(key, Arc::new(graph));
+        Ok(())
+    }
+
+    #[napi]
+    pub fn forget(&mut self, key: String) {
+        self.districts.remove(&key);
+    }
+
+    #[napi]
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+    }
+
+    #[napi]
+    pub fn search(
+        &self,
+        keys: Vec<String>,
+        request: String,
+        access: Option<&NativeMotion>,
+    ) -> Result<AsyncTask<RegionalSearch>> {
+        let graphs =
+            keys.into_iter()
+                .map(|key| {
+                    self.districts.get(&key).cloned().ok_or_else(|| {
+                        napi::Error::from_reason(format!("District not loaded: {key}"))
+                    })
+                })
+                .collect::<Result<_>>()?;
+        self.cancelled.store(false, Ordering::Relaxed);
+        Ok(AsyncTask::new(RegionalSearch {
+            settings: self.settings.clone(),
+            graphs,
+            request: parse(&request)?,
+            access: access.map(|motion| motion.world.layout(&[])),
+            cancelled: self.cancelled.clone(),
+        }))
+    }
+}
+
+pub struct RegionalSearch {
+    access: Option<World>,
+    settings: Arc<regional::Settings>,
+    graphs: Vec<Arc<District>>,
+    request: regional::Search,
+    cancelled: Arc<AtomicBool>,
+}
+
+impl Task for RegionalSearch {
+    type Output = String;
+    type JsValue = String;
+    fn compute(&mut self) -> Result<String> {
+        let result = regional::search(
+            &self.graphs,
+            &self.settings,
+            &self.request,
+            self.access.as_ref(),
+            &self.cancelled,
+        )
+        .map_err(napi::Error::from_reason)?;
+        serde_json::to_string(&result).map_err(|e| napi::Error::from_reason(e.to_string()))
+    }
+    fn resolve(&mut self, _env: Env, output: String) -> Result<String> {
         Ok(output)
     }
 }

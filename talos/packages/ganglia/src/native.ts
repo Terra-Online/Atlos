@@ -26,6 +26,16 @@ export interface NativeEngine {
   stats(): string;
 }
 interface Library {
+  NativeNetwork: new (settings: string) => {
+    install(key: string, data: Buffer): void;
+    forget(key: string): void;
+    cancel(): void;
+    search(
+      keys: string[],
+      request: string,
+      access?: InstanceType<Library['NativeMotion']>,
+    ): Promise<string>;
+  };
   DistrictBuilder: new () => {
     cancel(): void;
     compile(...args: NativeInput): Promise<{
