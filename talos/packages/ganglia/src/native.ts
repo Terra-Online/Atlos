@@ -21,7 +21,7 @@ export const encode = (value: unknown) =>
 
 type NativeInput = ReturnType<typeof nativeInput>;
 export interface NativeEngine {
-  solve(query: string): Promise<string>;
+  solve(query: string, candidates?: (result: string | null) => void): Promise<string>;
   cancel(): void;
   stats(): string;
 }

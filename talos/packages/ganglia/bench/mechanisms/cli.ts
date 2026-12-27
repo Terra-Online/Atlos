@@ -398,6 +398,7 @@ if (values.help) {
               reason: result.reason,
               serviceMs: result.diagnostics.solveWallMs,
               timedOut: result.diagnostics.timedOut,
+              delivery: result.diagnostics.delivery,
               partial: !!result.partial,
               cost:
                 classify(result) === 'success' && result.route.status === 'complete'

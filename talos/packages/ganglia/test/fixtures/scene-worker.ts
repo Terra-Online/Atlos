@@ -88,8 +88,15 @@ process.once('message', async (message: WorkerRequest) => {
         memory: workerMemory(),
         detail: 'fixture-search',
       });
-    if (setup.dataRoot === 'first-complete-test' && events) {
+    const withPlan = setup.dataRoot === 'retained-plan-test';
+    if ((setup.dataRoot === 'first-complete-test' || withPlan) && events) {
       const result: RouteResult = {
+        plan: withPlan
+          ? {
+              start: query.starts[0].id,
+              actions: [{ mode: 'walk', to: query.goal, sprint: false, dash: false }],
+            }
+          : undefined,
         route: {
           status: 'complete',
           start: query.starts[0].id,
@@ -102,7 +109,7 @@ process.once('message', async (message: WorkerRequest) => {
           ],
         },
         connections: [],
-        diagnostics: { truncated: false },
+        diagnostics: { truncated: false, ...(withPlan && { mechanism: { exercise: ['early'] } }) },
       };
       for (const partial of [true, false, false])
         send({
@@ -151,7 +158,11 @@ process.once('message', async (message: WorkerRequest) => {
         segments: [],
       },
       connections: [],
-      diagnostics: { truncated: false, candidateAttempts: 1 },
+      diagnostics: {
+        truncated: false,
+        candidateAttempts: 1,
+        ...(withPlan && { mechanism: { exercise: ['late'] } }),
+      },
       reason: String(process.pid),
     };
     const timings = createTimings();

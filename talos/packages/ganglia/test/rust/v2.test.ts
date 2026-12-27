@@ -292,6 +292,56 @@ test('v2 never relies on later optimization to repair an earlier airborne-goal h
   }
 });
 
+test('v2 streams only replayable improvements and drains observers before the next query', async () => {
+  const solver = await prepareGangliaV2(gangliaV2Defaults, wall, []);
+  const model = prepareMotion(wall);
+  const query: RouteQuery = {
+    starts: [
+      { id: 'slow', position: [-4, 0, 0], cost: 5, state: 'available' },
+      { id: 'fast', position: [-4, 0, 0], cost: 0, state: 'available' },
+    ],
+    goal: [4, 0, 0],
+  };
+  try {
+    const costs: number[] = [];
+    const result = await solver.solve(query, {
+      onEvent(event) {
+        if (event.type !== 'candidate') return;
+        const { route, plan } = event.result;
+        assert.equal(route.status, 'complete');
+        assert.ok(plan);
+        const [proof] = model.execute([{ query, plan }]);
+        assert.equal(proof.status, 'valid');
+        assert.equal(proof.cost, route.cost);
+        assert.ok(!costs.length || route.cost < costs.at(-1)!);
+        costs.push(route.cost);
+      },
+    });
+    assert.equal(result.route.status, 'complete');
+    assert.ok(costs.length >= 2 && costs[0] >= 5);
+    assert.equal(costs.at(-1), result.route.cost);
+    assert.ok(result.route.cost < result.diagnostics.v2.initialCost!);
+    const failure = new Error('consumer stopped');
+    let calls = 0;
+    await assert.rejects(
+      solver.solve(query, {
+        onEvent(event) {
+          if (event.type === 'candidate') {
+            calls++;
+            throw failure;
+          }
+        },
+      }),
+      (error) => error === failure,
+    );
+    const next = await solver.solve(query);
+    assert.equal(next.route.status, 'complete');
+    assert.equal(calls, 1);
+  } finally {
+    await solver.close();
+  }
+});
+
 test('v2 observes an abort during native optimization and can accept another query', async () => {
   const solver = await prepareGangliaV2(
     { ...gangliaV2Defaults, attemptsPerRound: 1_000_000 },
@@ -300,7 +350,8 @@ test('v2 observes an abort during native optimization and can accept another que
   );
   const controller = new AbortController();
   const reason = new Error('cancel native optimization');
-  const timer = setTimeout(() => controller.abort(reason), 10);
+  const timer = setTimeout(() => controller.abort(new Error('no incumbent delivered')), 2000);
+  let emitted = 0;
   try {
     await assert.rejects(
       solver.solve(
@@ -308,13 +359,22 @@ test('v2 observes an abort during native optimization and can accept another que
           starts: [{ id: 'player', position: [-2, 0, 0], cost: 0, state: 'available' }],
           goal: [2, 0, 0],
         },
-        { signal: controller.signal },
+        {
+          signal: controller.signal,
+          onEvent(event) {
+            if (event.type !== 'candidate') return;
+            assert.ok(event.optimizing);
+            emitted++;
+            controller.abort(reason);
+          },
+        },
       ),
       (error) => error === reason,
     );
     const next = await solver.solve({ starts: [], goal: [2, 0, 0] });
     assert.equal(next.route.status, 'no-verified-route');
     assert.equal(next.diagnostics.truncated, false);
+    assert.equal(emitted, 1);
   } finally {
     clearTimeout(timer);
     await solver.close();

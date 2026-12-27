@@ -142,6 +142,23 @@ test('single-query events and external abort preserve the same worker for the ne
   }
 });
 
+test('a timed-out incumbent keeps its own exercise evidence when another route arrives late', async () => {
+  const { solver } = await prepare(1, 1, 'retained-plan-test', 100);
+  try {
+    const result = await solver.solve(query('first', 500), {
+      onEvent(event) {
+        if (event.type === 'candidate') event.result.diagnostics = { truncated: false };
+      },
+    });
+    assert.equal(result.reason, 'timeout');
+    assert.equal(result.route.status, 'complete');
+    assert.ok('mechanism' in result.diagnostics);
+    assert.deepEqual(result.diagnostics.mechanism, { exercise: ['early'] });
+  } finally {
+    await solver.close();
+  }
+});
+
 test('a soft deadline waits for the current stage and retains the trained worker', async () => {
   const prepared = await prepare(1, 1, '', 250);
   try {

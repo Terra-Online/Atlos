@@ -131,6 +131,13 @@ impl Engine {
         self.cancelled.store(true, Ordering::Relaxed);
     }
     pub fn solve(&self, query: &str) -> Result<Value, String> {
+        self.solve_with(query, |_| {})
+    }
+    fn solve_with(
+        &self,
+        query: &str,
+        mut publish: impl FnMut(&Candidate),
+    ) -> Result<Value, String> {
         let query: Query = serde_json::from_str(query).map_err(|e| e.to_string())?;
         let inspection = inspect::windows()?;
         let started = Instant::now();
@@ -138,6 +145,8 @@ impl Engine {
         let mut proposals = Proposals {
             query: &query,
             replay: Default::default(),
+            publish: &mut publish,
+            best: f64::INFINITY,
         };
         let mut population = self.initialize(&mut proposals, &mut initialization, &inspection);
         let initialization_ms = started.elapsed().as_secs_f64() * 1000.;

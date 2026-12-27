@@ -24,6 +24,14 @@ export const workerMemory = () => {
   return { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed };
 };
 type Memory = ReturnType<typeof workerMemory>;
+interface Delivery {
+  /** Parent receipt, measured from dispatch. Includes native and worker transport. */
+  firstMs: number;
+  firstCost: number;
+  bestMs: number;
+  bestCost: number;
+  improvements: number;
+}
 export type WorkerResult = RouteResult & {
   diagnostics: RouteResult['diagnostics'] & {
     solveWallMs: number;
@@ -32,6 +40,7 @@ export type WorkerResult = RouteResult & {
     cancellationMs?: number;
     queueMs: number;
     responseMs: number;
+    delivery?: Delivery;
   };
 };
 type RegionFiles = { ground: string; collision: string };
@@ -94,6 +103,7 @@ type Task = {
   enqueued: number;
   workerIndex?: number;
   timer?: ReturnType<typeof setTimeout>;
+  incumbent?: { result: RouteResult; delivery: Delivery };
   interruption?: { reason: string; error?: unknown; startedMs: number };
 };
 type Slot = {
@@ -233,6 +243,7 @@ export async function prepareWorkerSolver(options: {
           : {}),
         queueMs: task.started! - task.enqueued,
         responseMs: performance.now() - task.enqueued,
+        ...(task.incumbent && { delivery: task.incumbent.delivery }),
         timedOut,
         ...(timedOut ? { observedWallMs } : {}),
       },
@@ -353,12 +364,36 @@ export async function prepareWorkerSolver(options: {
           const task = slot.active;
           if (!task || task.message.id !== message.id)
             throw new Error('Unexpected scene worker response');
-          if (!task.interruption && performance.now() - task.started! >= timeoutMs)
-            interrupt(slot, 'timeout');
+          const elapsed = performance.now() - task.started!;
+          if (!task.interruption && elapsed >= timeoutMs) interrupt(slot, 'timeout');
           if (message.type === 'event') {
             if (task.interruption) return;
             try {
               if (message.memory) sample(slot, message.memory);
+              if (message.event.type === 'candidate') {
+                const { result } = message.event;
+                const previous = task.incumbent?.delivery;
+                if (
+                  result.plan &&
+                  !result.partial &&
+                  result.route.status === 'complete' &&
+                  (!previous || result.route.cost < previous.bestCost)
+                ) {
+                  const cost = result.route.cost;
+                  task.incumbent = {
+                    // A consumer is free to annotate the event it receives.
+                    result:
+                      options.onEvent || task.options.onEvent ? structuredClone(result) : result,
+                    delivery: {
+                      firstMs: previous?.firstMs ?? elapsed,
+                      firstCost: previous?.firstCost ?? cost,
+                      bestMs: elapsed,
+                      bestCost: cost,
+                      improvements: previous ? previous.improvements + 1 : 0,
+                    },
+                  };
+                }
+              }
               options.onEvent?.(task.message.query, message.event, message.memory, message.detail);
               task.options.onEvent?.(message.event);
             } catch (error) {
@@ -376,20 +411,21 @@ export async function prepareWorkerSolver(options: {
             }
             const { reason, error } = task.interruption;
             if (error !== undefined) task.reject(error);
-            else
-              publish(
-                task,
-                measured(
-                  // Keep the worker's final diagnostic data without accepting
-                  // a route returned after cancellation or the deadline.
-                  interrupted(
+            else {
+              // A late reply can describe a different route. Keep exercise
+              // evidence paired with the plan delivered before the deadline.
+              const incumbent = reason === 'timeout' ? task.incumbent?.result : undefined;
+              const diagnostics =
+                message.type === 'result' ? message.result.diagnostics : undefined;
+              const result = incumbent
+                ? {
+                    ...incumbent,
                     reason,
-                    message.type === 'result' ? message.result.diagnostics : undefined,
-                  ),
-                  task,
-                  reason === 'timeout',
-                ),
-              );
+                    diagnostics: { ...incumbent.diagnostics, truncated: true },
+                  }
+                : interrupted(reason, diagnostics);
+              publish(task, measured(result, task, reason === 'timeout'));
+            }
           } else if (message.type === 'error')
             publish(task, measured(interrupted('execution-error:' + message.error), task));
           else {
@@ -505,7 +541,9 @@ export async function prepareWorkerSolver(options: {
           type: 'solve',
           id: ++serial,
           query,
-          events: Boolean(solveOptions.onEvent || options.onEvent),
+          events: Boolean(
+            solveOptions.onEvent || options.onEvent || config.algorithm === 'ganglia-v2',
+          ),
           timeoutMs,
         },
         options: solveOptions,

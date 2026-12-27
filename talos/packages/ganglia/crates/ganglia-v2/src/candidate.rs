@@ -46,6 +46,8 @@ impl Replays {
 pub(super) struct Proposals<'a> {
     pub query: &'a Query,
     pub replay: Replays,
+    pub publish: &'a mut dyn FnMut(&Candidate),
+    pub best: f64,
 }
 impl Proposals<'_> {
     fn failed(&mut self, status: Failure, reason: &'static str) {
@@ -264,7 +266,7 @@ impl Engine {
         {
             launch.connection.clone_from(&source.connection);
         }
-        Some(Candidate {
+        let candidate = Candidate {
             layout,
             arrival,
             segments,
@@ -275,7 +277,12 @@ impl Engine {
             boosts,
             support_boxes,
             state,
-        })
+        };
+        if cost < proposals.best {
+            proposals.best = cost;
+            (proposals.publish)(&candidate);
+        }
+        Some(candidate)
     }
 }
 

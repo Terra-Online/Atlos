@@ -3,8 +3,9 @@ use crate::{
     types::{Arrival, Input, Physical, Placement, Point, Surface},
 };
 use napi::{
-    Env, Result, Task,
+    Env, Result, Status, Task,
     bindgen_prelude::{AsyncTask, Float64Array, Uint32Array},
+    threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
 };
 use napi_derive::napi;
 use std::{
@@ -190,26 +191,60 @@ impl NativeEngine {
         self.engine.cancel();
     }
     #[napi]
-    pub fn solve(&self, query: String) -> AsyncTask<Solve> {
+    pub fn solve(&self, query: String, candidates: Option<Candidates>) -> AsyncTask<Solve> {
         // Reset before queueing: an abort received while the job waits for a
         // worker must not be erased when that worker eventually starts.
         self.engine.cancelled.store(false, Ordering::Relaxed);
         AsyncTask::new(Solve {
             engine: self.engine.clone(),
             query,
+            candidates,
         })
     }
 }
+// Only the background Task may block on queue capacity. Limit the number of
+// complete route payloads retained when a JS consumer is slower than refinement.
+type Candidates = ThreadsafeFunction<Option<String>, (), Option<String>, Status, false, false, 8>;
 pub struct Solve {
     engine: Arc<Engine>,
     query: String,
+    candidates: Option<Candidates>,
 }
 impl Task for Solve {
     type Output = String;
     type JsValue = String;
     fn compute(&mut self) -> Result<String> {
-        self.engine
-            .solve(&self.query)
+        let Some(stream) = &self.candidates else {
+            return self
+                .engine
+                .solve(&self.query)
+                .map(|v| v.to_string())
+                .map_err(napi::Error::from_reason);
+        };
+        let send = |value| stream.call(value, ThreadsafeFunctionCallMode::Blocking);
+        let mut status = Status::Ok;
+        let result = self.engine.solve_with(&self.query, |candidate| {
+            if status != Status::Ok || self.engine.cancelled.load(Ordering::Relaxed) {
+                return;
+            }
+            let result = candidate.result(
+                &self.engine.base.physical.locomotion,
+                serde_json::json!({"truncated":false}),
+            );
+            status = send(Some(result.to_string()));
+            if status != Status::Ok {
+                self.engine.cancel();
+            }
+        });
+        // AsyncTask resolution and TSFN callbacks use independent queues.
+        // Mark completion on the same FIFO as candidates before JS reuses the engine.
+        if status == Status::Ok {
+            status = send(None);
+        }
+        if status != Status::Ok {
+            return Err(napi::Error::new(status, "Candidate delivery failed"));
+        }
+        result
             .map(|v| v.to_string())
             .map_err(napi::Error::from_reason)
     }

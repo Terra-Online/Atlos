@@ -51,19 +51,49 @@ export async function prepareGangliaV2(
     const work = tail.then(async () => {
       const active = engine!;
       const abort = () => active.cancel();
+      const observer = options?.onEvent;
+      let drain: () => void;
+      const stream =
+        observer &&
+        new Promise<void>((resolve) => {
+          drain = resolve;
+        });
+      let failure: { error: unknown } | undefined;
+      let finished = false;
+      const deliver = (value: string | null) => {
+        if (value === null) {
+          drain();
+          return;
+        }
+        if (finished || failure || options?.signal?.aborted) return;
+        try {
+          observer!({
+            type: 'candidate',
+            result: JSON.parse(value) as RouteResult,
+            optimizing: true,
+          });
+        } catch (error) {
+          // Never throw across the native callback boundary. Settle the caller
+          // after native work has left the shared engine.
+          failure = { error };
+          abort();
+        }
+      };
       options?.signal?.addEventListener('abort', abort, { once: true });
       try {
         options?.signal?.throwIfAborted();
         options?.onEvent?.({ type: 'progress', phase: 'search' });
         options?.signal?.throwIfAborted();
-        const result = JSON.parse(await active.solve(encode(query))) as V2Result;
+        const result = await active.solve(encode(query), stream ? deliver : undefined);
+        if (stream) await stream;
+        if (failure) throw failure.error;
         options?.signal?.throwIfAborted();
-        options?.onEvent?.({ type: 'candidate', result, optimizing: false });
-        return result;
+        return JSON.parse(result) as V2Result;
       } catch (error) {
         options?.signal?.throwIfAborted();
         throw error;
       } finally {
+        finished = true;
         options?.signal?.removeEventListener('abort', abort);
       }
     });
