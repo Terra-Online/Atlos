@@ -20,6 +20,20 @@ function imageState(marker: IMarkerData): PointImagesState {
         setSelectedImageId: vi.fn(), setRequestedImage: vi.fn(), patchImageById: vi.fn(), applyServerImage: vi.fn(), setViewerOpen: vi.fn() };
 }
 
+it('clears the pending indicator when the server reuses a published image', async () => {
+    const marker = point('published-duplicate');
+    mocks.detail.mockResolvedValue({ images: [], myImages: [] });
+    mocks.upload.mockImplementationOnce((_point, _file, _progress, sent: () => void) => {
+        sent();
+        return Promise.resolve({ id: 'original', markerId: marker.id, status: 'active', filePath: '/image', snapshotId: 's' });
+    });
+    const state = imageState(marker);
+    const { result } = renderHook(() => useUGCUpload(marker, state));
+    await act(async () => { await result.current.uploadFile(new File(['image'], 'image.png')); });
+    expect(result.current.lastSubmission?.id).toBe('original');
+    expect(result.current.uploadSent).toBe(false);
+});
+
 it('preserves in-flight uploads across unmounts, releases expired completed tasks, and isolates accounts', async () => {
     vi.useFakeTimers(); mocks.user = { uid: 'a' }; mocks.detail.mockResolvedValue({});
     let complete!: (value: UGCUploadSubmission) => void;
