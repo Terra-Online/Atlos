@@ -15,6 +15,12 @@
     &:global(.leaflet-container) {
         background-color: var(--map-bg);
     }
+
+    // Composite the assembled level during continuous zoom. Releasing this
+    // hint on zoom end lets the browser rasterize at the final scale.
+    &.zooming :global(.leaflet-tile-container) {
+        will-change: transform;
+    }
 }
 .surfaceLoading {
     position: absolute;

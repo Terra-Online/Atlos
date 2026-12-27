@@ -1,6 +1,6 @@
 /* global window, document, localStorage, MutationObserver, FontFace,
    HTMLImageElement, WebGL2RenderingContext, requestAnimationFrame,
-   location, innerWidth, innerHeight, NodeFilter, getComputedStyle, Element, CanvasRenderingContext2D */
+   location, innerWidth, innerHeight, NodeFilter, getComputedStyle, Element */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -62,11 +62,14 @@ for (const [variant, root] of Object.entries(roots)) {
 }
 const mime = { '.html': 'text/html', '.js': 'application/javascript', '.json': 'application/json', '.css': 'text/css', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 const serverRequests = [];
-let origin;
+let origin, activeVariant;
 const server = createServer(async (req, res) => {
-    const variant = /benchVariant=([^;]+)/.exec(req.headers.cookie || '')?.[1];
-    const root = roots[variant];
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    // WebKit requests the manifest without the fixture cookie. Contexts
+    // are serial, so it still belongs to the currently running build.
+    const variant = /benchVariant=([^;]+)/.exec(req.headers.cookie || '')?.[1]
+        ?? (pathname === '/manifest.json' ? activeVariant : undefined);
+    const root = roots[variant];
     const started = Date.now();
     const record = { variant, pathname, started, status: null, bytes: 0 };
     serverRequests.push(record);
@@ -204,30 +207,39 @@ async function install(context, variant, scenario) {
             visual: [], opaqueTiles: [], longTaskSupported: PerformanceObserver.supportedEntryTypes.includes('longtask') };
         // Observe the existing scene without exporting a product-only debug API.
         // Restore the generic hook as soon as its instance is identified.
+        // Frozen baselines store an onscreen Set. The retained renderer keeps
+        // membership on entries and can present directly without drawImage.
+        const visible = window.__webpVisible = scene => scene.onscreen instanceof Set
+            ? [...scene.onscreen] : scene.ordered.filter(entry => entry.onscreen);
+        const recordPaint = scene => {
+            const record = stats.visual.at(-1);
+            if (record && record.frame === stats.currentFrame) {
+                record.time = performance.now();
+                return;
+            }
+            const entries = visible(scene), now = performance.now();
+            if (!entries.length) return;
+            stats.visual.push({ frame: stats.currentFrame, time: now, total: entries.length,
+                ready: entries.filter(entry => scene.painter.isArtReady(entry.art)).length,
+                revealed: entries.filter(entry => scene.painter.isArtReady(entry.art) && !entry.motion.alpha.active(now)
+                    && !(entry.motion.state?.appearing && now < entry.motion.fadeStart + 150)
+                    && !entry.reveal?.active(now)).length,
+                ids: entries.map(entry => entry.marker._leaflet_id) });
+        };
         const weakSet = WeakMap.prototype.set;
         WeakMap.prototype.set = function(key, value) {
-            if (value?.painter?.assets instanceof Map && value?.onscreen instanceof Set) {
+            if (value?.painter?.assets instanceof Map && typeof value.paintBatch === 'function' && typeof value.paintCanvas === 'function') {
                 window.__webpSurface = value; WeakMap.prototype.set = weakSet;
+                for (const name of ['paintBatch', 'paintCanvas']) {
+                    const paint = value[name];
+                    value[name] = function(...args) {
+                        const result = paint.apply(this, args);
+                        recordPaint(this);
+                        return result;
+                    };
+                }
             }
             return weakSet.call(this, key, value);
-        };
-        const paint = CanvasRenderingContext2D.prototype.drawImage;
-        CanvasRenderingContext2D.prototype.drawImage = function(...args) {
-            const result = paint.apply(this, args), scene = window.__webpSurface;
-            if (this.canvas.classList?.contains('oem-canvas-markers') && scene?.onscreen.size) {
-                let record = stats.visual.at(-1);
-                if (record?.frame !== stats.currentFrame) {
-                    const entries = [...scene.onscreen], now = performance.now();
-                    record = { frame: stats.currentFrame, time: performance.now(), total: entries.length,
-                        ready: entries.filter(entry => scene.painter.isArtReady(entry.art)).length,
-                        revealed: entries.filter(entry => scene.painter.isArtReady(entry.art) && !entry.motion.alpha.active(now)
-                            && !(entry.motion.state?.appearing && now < entry.motion.fadeStart + 150)
-                            && !entry.reveal?.active(now)).length,
-                        ids: entries.map(entry => entry.marker._leaflet_id) };
-                    stats.visual.push(record);
-                } else record.time = performance.now();
-            }
-            return result;
         };
         const originalFetch = window.fetch;
         window.fetch = (input, init) => {
@@ -394,7 +406,8 @@ async function settled(page, region = 'Valley_4', targetZoom) {
         if (!window.__webpBench.camera || performance.now() - window.__webpBench.camera.changedAt < 120) return false;
         if (region === 'Wuling') {
             const scene = window.__webpSurface;
-            if (!scene?.onscreen.size || [...scene.onscreen].some(entry => !scene.painter.isArtReady(entry.art))) return false;
+            const entries = scene && window.__webpVisible(scene);
+            if (!entries?.length || entries.some(entry => !scene.painter.isArtReady(entry.art))) return false;
         }
         const tiles = [...document.querySelectorAll('.leaflet-tile')].filter(el => { const r = el.getBoundingClientRect(); return r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight; });
         return tiles.length > 0 && tiles.every(el => el.classList.contains('leaflet-tile-loaded')) && document.fonts.status === 'loaded'
@@ -530,6 +543,7 @@ try {
         results.engines[engine] = await activeBrowser.version();
         for (const viewport of viewports) for (const scenario of scenarios) for (let round = 0; round < rounds; round++) {
             for (const variant of round % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate']) {
+                activeVariant = variant;
                 const context = await activeBrowser.newContext({ viewport: viewport === 'desktop' ? { width: 1440, height: 900 } : { width: 390, height: 844 }, deviceScaleFactor: 2, locale: values.locale, serviceWorkers: 'block' });
                 await context.addCookies([{ url: origin, name: 'benchVariant', value: variant }]);
                 await install(context, variant, scenario);

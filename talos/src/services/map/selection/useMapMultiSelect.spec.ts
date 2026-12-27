@@ -39,7 +39,7 @@ function fixture() {
     const map = L.map(host, { crs: L.CRS.Simple, zoomAnimation: false }).setView([0, 0], 2);
     let removed = false; map.once('unload', () => { removed = true; });
     const snapshot = useMarkerStore.getState(), prefs = useUiPrefsStore.getState();
-    useMarkerStore.setState({ selectedPoints: [] });
+    useMarkerStore.setState({ selectedPoints: [], temporarySelectedPoints: [] });
     useUiPrefsStore.setState({ prefsHideCompletedMarkers: false });
     cleanups.push(() => { if (!removed) map.remove(); host.remove(); useMarkerStore.setState(snapshot); useUiPrefsStore.setState(prefs); });
     return { host, map };
@@ -47,6 +47,21 @@ function fixture() {
 function point(id: string, pos: [number, number], type = 'visible', subregId = 'fixture'): IMarkerData {
     return { id, type, subregId, pos, x: pos[1], y: 0, z: pos[0], tier: 0 };
 }
+
+it('commits a large full-map selection in dictionary order without spreading IDs into a call', () => {
+    const { map } = fixture();
+    const markerDataDict: Record<string, IMarkerData> = {};
+    for (let i = 0; i < 130_000; i++) {
+        const id = String(i);
+        markerDataDict[id] = point(id, [i % 100, i % 200]);
+    }
+    cleanups.push(registerLassoHandler(map, { markerDataDict, markerDict: {}, getMarkerVersion: () => 1,
+        getActiveFilterKeys: () => ['visible'], isSubregionVisible: () => true }));
+    const collected: string[] = [];
+    map.fire('talos:lassoSelect', { bounds: L.latLngBounds([0, 0], [99, 199]), collected, deselect: false });
+    expect(collected).toHaveLength(130_000);
+    expect(collected.every((id, i) => id === String(i))).toBe(true);
+});
 
 it.each([true, false])('matches inclusive range selection and current visibility after data changes (versioned=%s)', versioned => {
     const { map } = fixture();
@@ -169,6 +184,29 @@ it('preserves handlers that were disabled before the gesture', () => {
     map.dragging.disable(); map.boxZoom.disable();
     send('pointerdown', 50, 50); send('pointerup', 55, 55);
     expect(map.dragging.enabled()).toBe(false); expect(map.boxZoom.enabled()).toBe(false);
+});
+
+it('keeps manual and temporary selections separate through lasso updates and cancellation', () => {
+    const { send, frame, markerDict } = gesture();
+    useMarkerStore.setState({ selectedPoints: ['a'], temporarySelectedPoints: ['b'] });
+    setMarkerState(markerDict.a, { selected: true });
+    setMarkerState(markerDict.b, { selected: true });
+    send('pointerdown', 50, 50); send('pointermove', 700, 500); act(frame);
+    send('pointerup', 700, 500);
+    expect(useMarkerStore.getState().selectedPoints).toEqual(['a', 'b', 'c']);
+    expect(isLassoSelected('a')).toBe(false);
+    expect(isLassoSelected('b')).toBe(true);
+    send('pointerdown', 300, 100, true); send('pointermove', 700, 500, true); act(frame);
+    send('pointerup', 700, 500, true);
+    expect(useMarkerStore.getState().selectedPoints).toEqual(['a']);
+    expect(isLassoSelected('b')).toBe(false);
+    expect(getMarkerState(markerDict.b).selected).toBe(true);
+    expect(getMarkerState(markerDict.c).selected).toBe(false);
+    send('pointerdown', 50, 50); send('pointermove', 700, 500); act(frame);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' })); });
+    expect(getMarkerState(markerDict.a).selected).toBe(true);
+    expect(getMarkerState(markerDict.b).selected).toBe(true);
+    expect(getMarkerState(markerDict.c).selected).toBe(false);
 });
 
 it('cancels pending work on map unload without enabling removed map handlers', () => {

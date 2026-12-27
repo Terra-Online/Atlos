@@ -9,7 +9,7 @@ export interface MarkerArt {
 export interface Sprite { canvas: HTMLCanvasElement; x: number; y: number; width: number; height: number; version?: number; parts?: readonly Sprite[] }
 export interface AnimatedSprite { render(now: number): Sprite }
 export interface PulseLayers { underlay?: Sprite; overlay: Sprite }
-type PaintLayer = 'all' | 'underlay' | 'overlay' | 'body' | 'count';
+type PaintLayer = 'all' | 'underlay' | 'overlay' | 'body' | 'count' | 'withoutImage' | 'aboveImage';
 interface Asset { image: HTMLImageElement; ready: boolean; used: number }
 interface Badge { x: number; y: number; width: number; height: number; baseline: number; version: number }
 const MAX_IDLE_IMAGES = 32;
@@ -157,57 +157,90 @@ export class MarkerPainter {
     if (fill) { ctx.fillStyle = fill; ctx.fill(); }
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
   }
-  paint(ctx: CanvasRenderingContext2D, art: MarkerArt, motion: MarkerMotion, now: number, layer: PaintLayer = 'all'): void {
+  discs(ctx: CanvasRenderingContext2D, bg = WHITE): void {
+    ctx.save(); ctx.shadowColor = '#000'; ctx.shadowBlur = 10 * this.ratio;
+    this.circle(ctx, 14, WHITE);
+    this.circle(ctx, 14, bg);
+    ctx.restore();
+  }
+  private frame(ctx: CanvasRenderingContext2D, bg: string, border: string, progress: number, cached?: HTMLCanvasElement) {
+    // Both official shadowed discs are retained, including their separate shadows.
+    // Canvas shadows use backing pixels, unlike paths transformed by the DPR matrix.
+    if (cached) ctx.drawImage(cached, -32, -32, 64, 64);
+    else this.discs(ctx, bg);
+    ctx.save();
+    if (progress > 0) {
+      ctx.shadowColor = palette.progressShadow;
+      ctx.shadowBlur = this.ratio;
+    }
+    this.circle(ctx, FRAME_OUTLINE_RADIUS, undefined, border,
+      progress > 0 ? INNER_PROGRESS_WIDTH : FRAME_OUTLINE_WIDTH);
+    ctx.restore();
+  }
+  private arrow(ctx: CanvasRenderingContext2D, selected: number, paired: boolean, color: string, shadow?: HTMLCanvasElement) {
+    ctx.save();
+    if (paired) ctx.rotate(-Math.PI / 2 * selected);
+    const bottom = paired ? 0 : 2 * selected;
+    // CSS drop-shadow's blur is a Gaussian sigma; shadowBlur is twice that sigma.
+    if (shadow) {
+      ctx.imageSmoothingQuality = 'low';
+      ctx.drawImage(shadow, -14, 9 + bottom, 28, 26);
+    } else {
+      ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 4 * this.ratio;
+    }
+    ctx.beginPath(); ctx.moveTo(-5, 18 + bottom); ctx.lineTo(5, 18 + bottom); ctx.lineTo(0, 25 + bottom); ctx.closePath();
+    ctx.fillStyle = color; ctx.fill(); ctx.restore();
+  }
+  arrowShadow(): HTMLCanvasElement {
+    const canvas = document.createElement('canvas');
+    canvas.width = 28 * this.ratio; canvas.height = 26 * this.ratio;
+    const ctx = canvas.getContext('2d')!;
+    // Project just the blur onto the canvas. The triangle itself is drawn
+    // from its path at the requested pose, retaining native antialiasing.
+    ctx.setTransform(this.ratio, 0, 0, this.ratio, -canvas.width / 2, -9 * this.ratio);
+    ctx.shadowOffsetX = canvas.width;
+    this.arrow(ctx, 0, false, '#000');
+    return canvas;
+  }
+  /** The packed image atlas uses the same crop, density and smoothing as the authored painter. */
+  paintImage(ctx: CanvasRenderingContext2D, art: MarkerArt): void {
+    const size = art.noFrame ? 50 : 32;
+    ctx.imageSmoothingQuality = 'high';
+    this.image(ctx, art.image, -size / 2, -size / 2, size, size, art.noFrame);
+  }
+  paint(ctx: CanvasRenderingContext2D, art: MarkerArt, motion: MarkerMotion, now: number, layer: PaintLayer = 'all', frame?: { discs: HTMLCanvasElement; shadow: HTMLCanvasElement }, withLabels = true): void {
     const state = motion.state!;
     const progress = art.progress ?? 0;
     ctx.save();
     ctx.imageSmoothingQuality = 'high';
     ctx.translate(0, markerBodyOffset(art));
     if (layer === 'count') { this.paintCount(ctx, art); ctx.restore(); return; }
-    if (!art.noFrame && layer !== 'overlay') {
-      // Both official shadowed discs are retained, including their separate shadows.
-      // Canvas shadows use backing pixels, unlike paths transformed by the DPR matrix.
-      ctx.save(); ctx.shadowColor = '#000'; ctx.shadowBlur = 10 * this.ratio;
-      this.circle(ctx, 14, WHITE);
-      this.circle(ctx, 14, accent(motion.background.value(now)));
-      ctx.restore();
-      ctx.save();
-      if (progress > 0) {
-        ctx.shadowColor = palette.progressShadow;
-        ctx.shadowBlur = this.ratio;
-      }
-      this.circle(ctx, FRAME_OUTLINE_RADIUS, undefined, accent(motion.border.value(now)),
-        progress > 0 ? INNER_PROGRESS_WIDTH : FRAME_OUTLINE_WIDTH);
-      ctx.restore();
+    if (!art.noFrame && layer !== 'overlay' && layer !== 'aboveImage') {
+      this.frame(ctx, accent(motion.background.value(now)), accent(motion.border.value(now)), progress, frame && !motion.background.value(now) ? frame.discs : undefined);
     }
     if (layer === 'underlay') { ctx.restore(); return; }
-    if ((layer === 'all' || layer === 'body') && (!art.noFrame || state.pulsing)) {
+    if ((layer === 'all' || layer === 'body' || layer === 'withoutImage') && (!art.noFrame || state.pulsing)) {
       const pulse = ease(((now - motion.pulseStart) % 1150) / 1150, curves.easeOut);
       const alpha = state.pulsing ? 0.95 * (1 - pulse) : motion.ringAlpha.value(now);
       const radius = (art.noFrame ? 13 : 14) + 1 + (state.pulsing ? 4 + 10 * pulse : motion.ringOffset.value(now));
       if (alpha > 0) this.circle(ctx, radius, undefined, `rgba(248,248,248,${alpha})`);
     }
-    ctx.save();
-    const invert = motion.invert.value(now);
-    const grayscale = motion.grayscale.value(now);
-    ctx.filter = `${grayscale ? `grayscale(${grayscale})` : ''} ${art.noFrame && invert ? `invert(${invert})` : ''}`.trim() || 'none';
-    ctx.globalAlpha *= art.noFrame ? motion.imageAlpha.value(now) : 1;
     const size = art.noFrame ? 50 : 32;
-    this.image(ctx, art.image, -size / 2, -size / 2, size, size, art.noFrame);
-    ctx.restore();
+    if (layer !== 'aboveImage' && layer !== 'withoutImage') {
+      ctx.save();
+      const invert = motion.invert.value(now);
+      const grayscale = motion.grayscale.value(now);
+      ctx.filter = `${grayscale ? `grayscale(${grayscale})` : ''} ${art.noFrame && invert ? `invert(${invert})` : ''}`.trim() || 'none';
+      ctx.globalAlpha *= art.noFrame ? motion.imageAlpha.value(now) : 1;
+      this.paintImage(ctx, art);
+      ctx.restore();
+    }
     if (progress > 0 && art.progressShape !== 'badge') {
       if (art.progressShape === 'diamond') this.paintDiamondProgress(ctx, size, progress);
       else this.paintCircleProgress(ctx, progressRadius(art.noFrame), progress);
     }
     if (!art.noFrame) {
-      ctx.save();
-      const selected = motion.arrow.value(now);
-      if (art.subImage) ctx.rotate(-Math.PI / 2 * selected);
-      const bottom = art.subImage ? 0 : 2 * selected;
-      // CSS drop-shadow's blur is a Gaussian sigma; shadowBlur is twice that sigma.
-      ctx.shadowColor = 'rgba(0,0,0,0.7)'; ctx.shadowBlur = 4 * this.ratio;
-      ctx.beginPath(); ctx.moveTo(-5, 18 + bottom); ctx.lineTo(5, 18 + bottom); ctx.lineTo(0, 25 + bottom); ctx.closePath();
-      ctx.fillStyle = accent(motion.border.value(now)); ctx.fill(); ctx.restore();
+      this.arrow(ctx, motion.arrow.value(now), !!art.subImage, accent(motion.border.value(now)), frame?.shadow);
     }
     if (art.subImage) {
       ctx.save(); ctx.translate(COMPANION_X, 0); ctx.globalAlpha *= motion.subAlpha.value(now);
@@ -218,7 +251,18 @@ export class MarkerPainter {
       };
       decoration(this.selectedDecoration, 25, motion.selectedScale.value(now), motion.selectedDecoration.value(now));
       decoration(this.hoverDecoration, 30, motion.hoverScale.value(now), motion.hoverDecoration.value(now));
-      if (state.offLayer) ctx.filter = 'grayscale(1)';
+      ctx.restore();
+    }
+    if (!withLabels) { ctx.restore(); return; }
+    this.labels(ctx, art, motion, now, layer !== 'body');
+    if (state.focus) { ctx.strokeStyle = '#f8f8f8'; ctx.lineWidth = 2; ctx.strokeRect(-size / 2 - 2, -size / 2 - 2, size + 4, size + 4); }
+    ctx.restore();
+  }
+  /** The companion image and floor label sit above all animated decorations. */
+  labels(ctx: CanvasRenderingContext2D, art: MarkerArt, motion: MarkerMotion, now: number, includeCount = true): void {
+    if (art.subImage) {
+      ctx.save(); ctx.translate(COMPANION_X, 0); ctx.globalAlpha *= motion.subAlpha.value(now);
+      if (motion.state?.offLayer) ctx.filter = 'grayscale(1)';
       this.image(ctx, art.subImage, -COMPANION_SIZE / 2, -COMPANION_SIZE / 2, COMPANION_SIZE, COMPANION_SIZE, true); ctx.restore();
     }
     const tier = this.tierBadge(art);
@@ -232,9 +276,7 @@ export class MarkerPainter {
       ctx.fillStyle = colors?.text ?? (art.tier.startsWith('B') ? lightText : darkText); ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
       ctx.fillText(art.tier, x + width / 2, baseline); ctx.restore();
     }
-    if (layer !== 'body') this.paintCount(ctx, art);
-    if (state.focus) { ctx.strokeStyle = '#f8f8f8'; ctx.lineWidth = 2; ctx.strokeRect(-size / 2 - 2, -size / 2 - 2, size + 4, size + 4); }
-    ctx.restore();
+    if (includeCount) this.paintCount(ctx, art);
   }
   companionBounds(art: MarkerArt) {
     const image = art.subImage && this.assets.get(art.subImage)?.image;

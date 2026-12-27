@@ -1,5 +1,7 @@
 /// <reference lib="es2021.weakref" />
 import type { Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
+import type { MarkerMesh } from './canvasMarkerMesh';
+import { ATLAS_SIZE, spriteAtlas, spriteProgram } from './canvasWebGL';
 
 interface Slot {
   x: number; y: number; width: number; height: number; page: number;
@@ -8,8 +10,8 @@ interface Slot {
 interface Page { x: number; y: number; row: number }
 interface Upload { slot: Slot; x: number; y: number; width: number; height: number }
 interface Sheet { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; x: number; y: number; row: number }
+type Paint = (ctx: CanvasRenderingContext2D, x: number, y: number) => void;
 export interface PaintRect { x: number; y: number; width: number; height: number }
-const ATLAS_SIZE = 1024;
 const MAX_PAGES = 64;
 const STRIDE = 11;
 const vertexSource = `#version 300 es
@@ -68,6 +70,7 @@ export class CanvasSpriteBatch {
   private compositeData = new Float32Array(2 * STRIDE);
   compositions = 0;
   private source: HTMLCanvasElement;
+  private direct = false;
   private paintX = 0;
   private paintY = 0;
   private paintWidth = 0;
@@ -80,13 +83,14 @@ export class CanvasSpriteBatch {
   private count = 0;
   private disposed = false;
   private valid = false;
+  mesh?: MarkerMesh;
   uploads = 0;
   drawCalls = 0;
 
   static create(canvas: HTMLCanvasElement, lost: () => void): CanvasSpriteBatch | undefined {
     if (typeof WebGL2RenderingContext === 'undefined' || typeof WeakRef === 'undefined') return undefined;
     const source = document.createElement('canvas');
-    const gl = source.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
+    const gl = source.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true, stencil: false, preserveDrawingBuffer: true });
     if (!gl) return undefined;
     const output = canvas.getContext('2d');
     if (!output) { gl.getExtension('WEBGL_lose_context')?.loseContext(); return undefined; }
@@ -97,19 +101,9 @@ export class CanvasSpriteBatch {
   static withDepth(gl: WebGL2RenderingContext): CanvasSpriteBatch {
     return new CanvasSpriteBatch(gl);
   }
-  private constructor(private gl: WebGL2RenderingContext, private output?: CanvasRenderingContext2D, private lost?: () => void) {
+  private constructor(readonly gl: WebGL2RenderingContext, private output?: CanvasRenderingContext2D, private lost?: () => void) {
     this.source = gl.canvas as HTMLCanvasElement;
-    const shader = (type: number, source: string) => {
-      const shader = gl.createShader(type)!;
-      gl.shaderSource(shader, source); gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) ?? 'Canvas shader compilation failed');
-      return shader;
-    };
-    const vertex = shader(gl.VERTEX_SHADER, vertexSource), fragment = shader(gl.FRAGMENT_SHADER, fragmentSource);
-    this.program = gl.createProgram()!;
-    gl.attachShader(this.program, vertex); gl.attachShader(this.program, fragment); gl.linkProgram(this.program);
-    gl.deleteShader(vertex); gl.deleteShader(fragment);
-    if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) throw new Error('Canvas shader link failed');
+    this.program = spriteProgram(gl, vertexSource, fragmentSource);
     this.viewport = gl.getUniformLocation(this.program, 'viewport');
     this.origin = gl.getUniformLocation(this.program, 'origin');
     this.flip = gl.getUniformLocation(this.program, 'flip');
@@ -119,12 +113,11 @@ export class CanvasSpriteBatch {
     this.configure(this.compositeVao, this.compositeBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, this.compositeData.byteLength, gl.DYNAMIC_DRAW);
     this.compositeBytes = this.compositeData.byteLength;
-    // A stable drawing buffer avoids GPU reallocations when dirty rectangles change.
-    // Only the damaged rectangle is rendered and copied to the retained 2D image.
+    // A stable drawing buffer avoids GPU reallocations when damage changes.
     this.copyFramebuffer = gl.createFramebuffer()!;
     this.uploadTexture = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.uploadTexture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    this.atlas = this.allocateAtlas(1);
+    this.atlas = spriteAtlas(gl, 1);
     if (output) {
       gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
       gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.DITHER);
@@ -143,18 +136,9 @@ export class CanvasSpriteBatch {
     if (this.disposed) return;
     event.preventDefault(); this.lost?.();
   };
-  private allocateAtlas(depth: number): WebGLTexture {
-    const gl = this.gl, texture = gl.createTexture();
-    if (!texture) throw new Error('Canvas atlas allocation failed');
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, ATLAS_SIZE, ATLAS_SIZE, depth);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    return texture;
-  }
   private growAtlas(): void {
     if (this.atlasDepth >= Math.min(MAX_PAGES, this.gl.getParameter(this.gl.MAX_ARRAY_TEXTURE_LAYERS) as number)) throw new Error('Canvas atlas capacity reached');
-    const gl = this.gl, old = this.atlas, next = this.allocateAtlas(this.atlasDepth * 2);
+    const gl = this.gl, old = this.atlas, next = spriteAtlas(gl, this.atlasDepth * 2);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.copyFramebuffer);
     for (let page = 0; page < this.atlasDepth; page++) {
       gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, old, 0, page);
@@ -164,7 +148,7 @@ export class CanvasSpriteBatch {
     gl.deleteTexture(old); this.atlas = next; this.atlasDepth *= 2;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
-  private slot(sprite: Sprite): Slot {
+  private slot(sprite: Sprite, paint?: Paint): Slot {
     const source = sprite.canvas;
     let slot = this.sources.get(source);
     if (slot?.source.deref() !== source) slot = undefined;
@@ -201,25 +185,29 @@ export class CanvasSpriteBatch {
         this.compose(sprite, slot); slot.version = sprite.version ?? 0; return slot;
       }
       if (sprite.version !== undefined) {
-        this.stage(source, slot); slot.version = sprite.version; return slot;
+        this.stage(source, slot, paint); slot.version = sprite.version; return slot;
       }
-      const gl = this.gl;
-      // DOM premultiplication is supported by 2D uploads. Copy into the array on the GPU,
-      // avoiding CPU readback and preserving alpha-correct bilinear sampling at sprite edges.
-      gl.bindTexture(gl.TEXTURE_2D, this.uploadTexture);
-      this.sizeUpload(source.width, source.height);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.copyFramebuffer);
-      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.uploadTexture, 0);
-      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlas);
-      gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, slot.x, slot.y, slot.page, 0, 0, source.width, source.height);
-      gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      slot.version = sprite.version ?? 0; this.uploads++;
+      this.upload(source, this.atlas, slot.page, slot.x, slot.y);
+      slot.version = sprite.version ?? 0;
     }
     return slot;
+  }
+  upload(source: HTMLCanvasElement, atlas: WebGLTexture, page: number, x = 0, y = 0): void {
+    const gl = this.gl;
+    // DOM premultiplication is supported by 2D uploads. Copy into the array on the GPU,
+    // avoiding CPU readback and preserving alpha-correct bilinear sampling at sprite edges.
+    gl.bindTexture(gl.TEXTURE_2D, this.uploadTexture);
+    this.sizeUpload(source.width, source.height);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.copyFramebuffer);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.uploadTexture, 0);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, atlas);
+    gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, x, y, page, 0, 0, source.width, source.height);
+    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.uploads++;
   }
   private sizeUpload(width: number, height: number): void {
     if (width <= this.uploadWidth && height <= this.uploadHeight) return;
@@ -227,7 +215,7 @@ export class CanvasSpriteBatch {
     this.gl.texImage2D(this.gl.TEXTURE_2D, 0, this.gl.RGBA8, this.uploadWidth, this.uploadHeight, 0,
       this.gl.RGBA, this.gl.UNSIGNED_BYTE, null);
   }
-  private stage(source: HTMLCanvasElement, slot: Slot): void {
+  private stage(source: HTMLCanvasElement, slot: Slot, paint?: Paint): void {
     if (!this.sheet) {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = ATLAS_SIZE;
@@ -240,7 +228,13 @@ export class CanvasSpriteBatch {
     if (sheet.y + height > ATLAS_SIZE || this.pendingUploads.length >= 256) this.flushUploads();
     // Copies retain the whole authored sprite, including its native shadow order.
     // One DOM texture upload serves the sheet; the atlas receives exact GPU copies.
-    sheet.context.drawImage(source, sheet.x, sheet.y);
+    if (paint) {
+      const ctx = sheet.context;
+      ctx.save(); ctx.beginPath(); ctx.rect(sheet.x, sheet.y, width, height); ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      paint(ctx, sheet.x, sheet.y);
+      ctx.restore();
+    } else sheet.context.drawImage(source, sheet.x, sheet.y);
     slot.refs++;
     this.pendingUploads.push({ slot, x: sheet.x, y: sheet.y, width, height });
     sheet.x += width; sheet.row = Math.max(sheet.row, height);
@@ -328,12 +322,29 @@ export class CanvasSpriteBatch {
     }
   }
   release(key: object): void {
+    if (!this.slots.length) return;
     const slot = this.bindings.get(key);
     if (slot) { slot.refs--; this.bindings.delete(key); }
   }
+  dropMesh(): void {
+    this.mesh?.dispose();
+    this.mesh = undefined;
+  }
+  get display(): HTMLCanvasElement { return this.direct ? this.source : this.output!.canvas; }
+  get presenting(): boolean { return this.direct; }
+
+  clearDisplay(): void {
+    const gl = this.gl;
+    if (this.direct) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.disable(gl.SCISSOR_TEST);
+      gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    } else this.output?.clearRect(0, 0, this.width, this.height);
+  }
+
+  get nativeSize(): boolean { return this.source.width === this.width && this.source.height === this.height; }
   /** Repack live slots after a region retires, only if at least half the atlas can be released. */
   compact(): void {
-    if (this.atlasDepth < 2 || this.disposed) return;
+    if (this.atlasDepth < 2 || this.disposed || this.mesh) return;
     this.flushUploads();
     const live = this.slots.flatMap(slot => {
       const source = slot.refs > 0 ? slot.source.deref() : undefined;
@@ -351,7 +362,7 @@ export class CanvasSpriteBatch {
     });
     const depth = 2 ** Math.ceil(Math.log2(pages.length));
     if (depth * 2 > this.atlasDepth) return;
-    const gl = this.gl, old = this.atlas, next = this.allocateAtlas(depth);
+    const gl = this.gl, old = this.atlas, next = spriteAtlas(gl, depth);
     const sources = new WeakMap<HTMLCanvasElement, Slot>();
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.copyFramebuffer);
     for (const placement of placements) {
@@ -374,7 +385,7 @@ export class CanvasSpriteBatch {
       gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW); this.bufferBytes = this.data.byteLength;
     }
   }
-  begin(width: number, height: number, ratio: number, expected: number, dirty?: PaintRect): void {
+  begin(width: number, height: number, ratio: number, expected: number, dirty?: PaintRect, direct = false): void {
     const gl = this.gl;
     this.flushUploads();
     this.count = 0; this.uploads = 0; this.drawCalls = 0; this.compositions = 0; this.ratio = ratio;
@@ -391,6 +402,14 @@ export class CanvasSpriteBatch {
         if (this.source.height !== allocatedHeight) this.source.height = allocatedHeight;
         if (!allocatedWidth || !allocatedHeight || this.source.width !== gl.drawingBufferWidth
           || this.source.height !== gl.drawingBufferHeight) throw new Error('Canvas drawing buffer unavailable');
+      }
+    }
+    const next = direct && this.nativeSize;
+    if (next !== this.direct) {
+      this.direct = next;
+      this.valid = false;
+      if (!next && this.output) {
+        this.output.canvas.width = width; this.output.canvas.height = height;
       }
     }
     const partial = dirty && this.valid;
@@ -412,13 +431,17 @@ export class CanvasSpriteBatch {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.enable(gl.SCISSOR_TEST);
   }
+  bind(key: object, sprite: Sprite, paint?: Paint): Slot {
+    const previous = this.bindings.get(key);
+    if (previous && previous.source.deref() !== sprite.canvas) this.release(key);
+    const slot = this.slot(sprite, paint);
+    if (this.bindings.get(key) !== slot) { slot.refs++; this.bindings.set(key, slot); }
+    return slot;
+  }
   add(key: object, sprite: Sprite, x: number, y: number, alpha: number, depth = 0): void {
     if (this.skip) return;
     if (this.count * STRIDE >= this.data.length) throw new Error('Canvas instance buffer overflow');
-    const previous = this.bindings.get(key);
-    if (previous && previous.source.deref() !== sprite.canvas) this.release(key);
-    const slot = this.slot(sprite);
-    if (this.bindings.get(key) !== slot) { slot.refs++; this.bindings.set(key, slot); }
+    const slot = this.bind(key, sprite);
     const offset = this.count++ * STRIDE, data = this.data;
     data[offset] = x + sprite.x; data[offset + 1] = y + sprite.y; data[offset + 2] = sprite.width; data[offset + 3] = sprite.height;
     data[offset + 4] = slot.x / ATLAS_SIZE; data[offset + 5] = slot.y / ATLAS_SIZE;
@@ -428,10 +451,27 @@ export class CanvasSpriteBatch {
   }
   private drawRect(x: number, y: number, width: number, height: number): void {
     const gl = this.gl;
-    gl.viewport(0, 0, width, height); gl.scissor(0, 0, width, height);
-    gl.uniform2f(this.viewport, width / this.ratio, height / this.ratio);
-    gl.uniform2f(this.origin, x / this.ratio, y / this.ratio);
+    // Keep the full projection and scissor at the actual destination. Clipping
+    // triangles at a translated framebuffer edge perturbs interpolated UVs.
+    // A clamped drawing buffer still needs the smaller per-chunk projection.
+    if (this.output && this.source.width === this.width && this.source.height === this.height) {
+      gl.viewport(0, 0, this.width, this.height);
+      gl.scissor(x, this.height - y - height, width, height);
+      gl.uniform2f(this.viewport, this.width / this.ratio, this.height / this.ratio);
+      gl.uniform2f(this.origin, 0, 0);
+    } else {
+      gl.viewport(0, 0, width, height);
+      gl.scissor(0, 0, width, height);
+      gl.uniform2f(this.viewport, width / this.ratio, height / this.ratio);
+      gl.uniform2f(this.origin, x / this.ratio, y / this.ratio);
+    }
     if (this.output) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
+    if (this.mesh) {
+      const damage = { x, y, width, height };
+      const viewport = this.nativeSize ? { x: 0, y: 0, width: this.width, height: this.height } : damage;
+      this.drawCalls += this.mesh.draw(viewport, damage, this.ratio);
+      gl.useProgram(this.program); gl.bindVertexArray(this.vao);
+    }
     if (this.count) { gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count); this.drawCalls++; }
   }
   private uploadInstances(): void {
@@ -455,8 +495,11 @@ export class CanvasSpriteBatch {
       for (let x = rect.x; x < right; x += this.source.width) {
         const width = Math.min(this.source.width, right - x), dx = x - offsetX;
         this.drawRect(x, y, width, height);
-        ctx.save(); ctx.beginPath(); ctx.rect(dx, dy, width, height); ctx.clip();
-        ctx.drawImage(this.source, 0, this.source.height - height, width, height, dx, dy, width, height);
+        ctx.save(); ctx.beginPath();
+        ctx.rect(dx, dy, width, height);
+        ctx.clip();
+        const native = this.source.width === this.width && this.source.height === this.height;
+        ctx.drawImage(this.source, native ? x : 0, native ? y : this.source.height - height, width, height, dx, dy, width, height);
         ctx.restore();
       }
     }
@@ -469,6 +512,11 @@ export class CanvasSpriteBatch {
       const gl = this.gl;
       gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
       this.drawRect(this.paintX, this.paintY, this.paintWidth, this.paintHeight);
+    } else if (this.direct) {
+      // Keep unchanged pixels in the WebGL drawing buffer. The clipped copy
+      // path remains available for clamped buffers and Canvas2D order replay.
+      this.drawRect(this.paintX, this.paintY, this.paintWidth, this.paintHeight);
+      this.valid = true;
     } else {
       this.present(this.output, { x: this.paintX, y: this.paintY, width: this.paintWidth, height: this.paintHeight });
       this.valid = true;
@@ -492,14 +540,24 @@ export class CanvasSpriteBatch {
   }
   readPixels(x: number, y: number, width: number, height: number): Uint8ClampedArray {
     if (!this.output) throw new Error('Canvas sprite batch has no 2D output');
+    if (this.direct) {
+      // Diagnostics only. Keep the public straight-alpha, top-down convention.
+      const ctx = this.output;
+      if (ctx.canvas.width !== this.width) ctx.canvas.width = this.width;
+      if (ctx.canvas.height !== this.height) ctx.canvas.height = this.height;
+      ctx.save(); ctx.globalCompositeOperation = 'copy'; ctx.drawImage(this.source, 0, 0); ctx.restore();
+    }
     return this.output.getImageData(x, y, width, height).data;
   }
-  get stats() { return { backend: 'webgl2', instances: this.count, drawCalls: this.drawCalls, uploads: this.uploads, compositions: this.compositions,
+  get stats() { return { backend: 'webgl2', direct: this.direct, instances: this.count + (this.mesh?.instances ?? 0),
+    images: this.mesh?.imageCount, drawCalls: this.drawCalls, uploads: this.uploads, compositions: this.compositions,
     presentedPixels: this.skip ? 0 : this.paintWidth * this.paintHeight, viewportPixels: this.width * this.height,
-    atlasPages: this.atlasDepth, atlasBytes: this.atlasDepth * ATLAS_SIZE * ATLAS_SIZE * 4 }; }
+    atlasPages: this.atlasDepth + (this.mesh?.pages ?? 0),
+    atlasBytes: (this.atlasDepth + (this.mesh?.pages ?? 0)) * ATLAS_SIZE * ATLAS_SIZE * 4 }; }
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.dropMesh();
     const gl = this.gl; gl.canvas.removeEventListener('webglcontextlost', this.contextLost);
     gl.deleteTexture(this.atlas); gl.deleteTexture(this.uploadTexture); gl.deleteBuffer(this.buffer); gl.deleteVertexArray(this.vao);
     gl.deleteBuffer(this.compositeBuffer); gl.deleteVertexArray(this.compositeVao);
