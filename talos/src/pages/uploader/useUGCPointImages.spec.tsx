@@ -15,11 +15,59 @@ vi.mock('@/services/ugc/client', () => ({
     resolveUGCUploadTarget: (point: unknown) => point,
 }));
 const point = { id: 'm', type: 'test' } as IMarkerData;
+const photo = (id: string, uid: string | null, secondsAgo: number) => ({
+    markerId: point.id, id, status: 'active',
+    author: uid ? { publicUid: uid, nickname: 'Same nickname' } : null,
+    createdAt: new Date(Date.UTC(2026, 8, 4, 5) - secondsAgo * 1000).toISOString(),
+});
 beforeEach(() => {
     vi.resetAllMocks(); state.user = { uid: 'a' }; state.request = null;
     state.detail.mockResolvedValue({ images: [], myImages: [{ id: 'pending', markerId: 'm', status: 'pending_audit' }] });
 });
 describe('detail image demand', () => {
+    it('finishes a twelve-image sequence crossing the tenth slot in upload order', async () => {
+        const series = Array.from({ length: 12 }, (_, i) => photo('step-' + (12 - i), 'author', 600 + i * 30));
+        state.detail.mockResolvedValue({
+            images: [photo('latest', 'other', 0), ...series, photo('unrelated', 'older', 980)],
+            myImages: [],
+        });
+        const { result } = renderHook(() => useUGCPointImages(point, true));
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        expect(result.current.activeImages.map(image => image.id)).toEqual([
+            'latest', ...series.map(image => image.id).reverse(),
+        ]);
+    });
+
+    it('starts a new sequence after a gap, a different author or a missing identity', async () => {
+        state.detail.mockResolvedValue({
+            images: [
+                photo('second', 'one', 0), photo('first', 'one', 900), photo('old', 'one', 1801),
+                photo('other', 'two', 1802), photo('earlier', 'one', 1803),
+                photo('anonymous', null, 1804), photo('unknown', null, 1805),
+            ],
+            myImages: [],
+        });
+        const { result } = renderHook(() => useUGCPointImages(point, true));
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        expect(result.current.activeImages.map(image => image.id)).toEqual([
+            'first', 'second', 'old', 'other', 'earlier', 'anonymous', 'unknown',
+        ]);
+    });
+
+    it('keeps pending and explicitly linked images accessible within the 24-image cap', async () => {
+        state.request = { markerId: 'm', imageId: 'shared' };
+        state.byId.mockResolvedValue(photo('shared', 'old', 9999));
+        state.detail.mockResolvedValue({
+            images: Array.from({ length: 24 }, (_, i) => photo('part-' + i, 'one', i)),
+            myImages: [{ ...photo('pending', 'a', 100), status: 'pending_audit' }],
+        });
+        const { result } = renderHook(() => useUGCPointImages(point, true));
+        await waitFor(() => expect(result.current.viewerOpen).toBe(true));
+        expect(result.current.activeImages).toHaveLength(24);
+        expect(result.current.activeImages[0].id).toBe('pending');
+        expect(result.current.active?.id).toBe('shared');
+    });
+
     it('loads pending images only when detail becomes visible, without refetching on profile updates', async () => {
         const { result, rerender } = renderHook(({ enabled }) => useUGCPointImages(point, enabled), { initialProps: { enabled: false } });
         expect(state.detail).not.toHaveBeenCalled();

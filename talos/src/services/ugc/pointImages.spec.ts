@@ -6,6 +6,31 @@ let fetcher: ReturnType<typeof vi.fn>;
 beforeEach(() => { vi.resetModules(); fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher); });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 describe('combined detail client', () => {
+    it('reads ten preview candidates and enough detail metadata to complete a series', async () => {
+        const client = await import('./client');
+        const photos = Array.from({ length: 25 }, (_, index) => ({
+            ...image, id: 'photo-' + index, upvoteCount: index === 6 ? 10 : 0,
+        }));
+        fetcher.mockImplementation((url: string) => {
+            const params = new URL(url, 'https://example.test').searchParams;
+            const items = photos.slice(0, Number(params.get('limit')));
+            const body = params.has('includeMine') ? { images: { items }, mine: { items } } : { items };
+            return Promise.resolve(Response.json(body));
+        });
+        const detail = await client.listUGCPointImages('m', 'viewer');
+        const previews = [
+            await client.listPublicUGCImages('m'), await client.listUGCImages('m'),
+            await client.listUGCMyImages('m'),
+        ];
+        for (const list of previews) {
+            expect(list).toHaveLength(10);
+            expect(list[6]).toMatchObject({ id: 'photo-6', upvoteCount: 10 });
+        }
+        for (const list of [detail.images, detail.myImages, (await client.listUGCPointImages('m')).images]) {
+            expect(list).toHaveLength(24);
+        }
+    });
+
     it('shares in-flight reads and drops a removed image on the next detail visit', async () => {
         const { listUGCPointImages } = await import('./client');
         fetcher.mockResolvedValueOnce(Response.json({ images: { items: [image] }, mine: { items: [] } }));
