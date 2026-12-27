@@ -490,6 +490,7 @@ async function sceneFixture(t: TestContext, region = sceneRegion, reducedMotion 
         domElement = window.document.createElement('canvas');
         info = { render: { calls: 1 } };
         shadowMap = {};
+        renderLists = { dispose() {} };
         getPixelRatio() { return 1; }
         getContext() { return { isContextLost: () => false }; }
         setSize(w: number, h: number) {
@@ -1173,6 +1174,42 @@ test('the canvas keeps the last manual view on pagehide after stop and on unmoun
     } finally {
         await act(() => root.unmount());
     }
+});
+
+test('returning from the main map reuses the regional mesh without carrying floor isolation or old gestures', async (t) => {
+    const { host, window, disposeScene, createRegionGraphics, createScene, builtFloor, flush, renderedScene } = await sceneFixture(t);
+    disposeScene();
+    const graphics = createRegionGraphics(host);
+    const canvas = graphics.renderer.domElement;
+    const region = { ...sceneRegion, batches: [sceneRegion.batches[0], { ...sceneRegion.batches[0], id: 0 }] };
+    const open = () => createScene(host, region, () => {}, () => ({ left: 0, bottom: 0 }), false, graphics);
+    const first = open();
+    first.focus(1);
+    flush(80);
+    const base = renderedScene().children.find((object) => object.userData.floor === 0);
+    assert(base instanceof Three.Mesh);
+    assert.equal(base.castShadow, false);
+    const retire = t.mock.method(base.geometry, 'dispose');
+    const count = builtFloor.mock.callCount();
+    first.dispose(true);
+    assert.equal(retire.mock.callCount(), 0);
+    const next = open();
+    try {
+        next.paint();
+        assert.equal(builtFloor.mock.callCount(), count);
+        assert(renderedScene().children.includes(base));
+        assert.equal(base.castShadow, true);
+        assert.equal(base.material.depthWrite, true);
+        canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
+        canvas.dispatchEvent(Object.assign(new window.MouseEvent('pointerdown', { button: 2 }), { pointerId: 2 }));
+        assert.equal(first.isGestureHeld, false);
+        assert.equal(next.isGestureHeld, true);
+    } finally {
+        next.dispose(true);
+        graphics.dispose();
+    }
+    assert.equal(retire.mock.callCount(), 1);
+    assert.equal(canvas.isConnected, false);
 });
 
 test('LayersCanvas keeps graphics across Region switches and releases them when the overview replaces it', async (t) => {

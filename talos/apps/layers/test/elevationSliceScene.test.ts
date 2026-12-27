@@ -52,6 +52,7 @@ async function mountScene(t: TestContext, data = region, landmarkGroup?: Three.G
         info = { render: { calls: 1 } };
         shadowMap = { needsUpdate: false };
         getPixelRatio() { return 1; }
+        getContext() { return { isContextLost: () => false }; }
         setSize(w: number, h: number) { this.domElement.width = w; this.domElement.height = h; }
         render(scene: Three.Scene, camera: Three.OrthographicCamera) {
             scene.updateMatrixWorld();

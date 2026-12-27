@@ -61,6 +61,13 @@ it('prepares Layers on intent and hands the current scope to the page for a mode
     const layer = screen.getByRole('button', { name: 'mapControls.layerPreview' });
     fireEvent.pointerEnter(layer);
     expect(onPrepareLayers).toHaveBeenCalledOnce();
+    expect(onPrepareLayers).toHaveBeenLastCalledWith({ regionKey: 'Valley_4', subregionKey: 'VL_5' });
+    fireEvent.pointerLeave(layer);
+    expect(onPrepareLayers).toHaveBeenLastCalledWith();
+    const press = Object.assign(new MouseEvent('pointerdown', { bubbles: true, button: 0 }), { pointerType: 'touch', isPrimary: true });
+    fireEvent(layer, press);
+    fireEvent(layer, Object.assign(new MouseEvent('pointerout', { bubbles: true }), { pointerType: 'touch' }));
+    expect(onPrepareLayers).toHaveBeenLastCalledWith({ regionKey: 'Valley_4', subregionKey: 'VL_5' }, 'press');
     expect(onSelectView).not.toHaveBeenCalled();
     fireEvent.click(layer);
     expect(onSelectView).toHaveBeenCalledWith('layers', { regionKey: 'Valley_4', subregionKey: 'VL_5' });

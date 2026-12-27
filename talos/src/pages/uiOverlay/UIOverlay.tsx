@@ -64,7 +64,7 @@ interface UIOverlayProps {
     mapLegend?: React.ReactNode;
     compactLayers?: boolean;
     onSelectView?: (view: MapView, scope: MapScope) => void;
-    onPrepareLayers?: () => void;
+    onPrepareLayers?: React.ComponentProps<typeof LayerSwitch>['onPrepareLayers'];
     zoom?: ZoomMap;
     heatmapControls?: Omit<React.ComponentProps<typeof HeatmapControls>, 'visible' | 'mobile'>;
 }

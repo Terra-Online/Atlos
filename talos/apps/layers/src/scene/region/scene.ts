@@ -12,7 +12,7 @@ import { useUiPrefsStore } from '@/store/uiPrefs';
 import type { LayerCamera, LayerSnapshot, LayerView } from '@/store/viewState';
 import type { Sprite } from '@/services/map/core/canvas/canvasMarkerPaint';
 import { CanvasSpriteBatch } from '@/services/map/core/canvas/canvasSpriteBatch';
-import { loadLandmark, type Destination, type FacilityKind, type Position, type Region } from '../../model/region';
+import { loadLandmark, type Destination, type FacilityKind, type Landmark, type Position, type Region } from '../../model/region';
 import { createLandmark } from '../elements/landmarkScene';
 import { createFacilityLayer } from '../elements/facilityScene';
 import { defaultCameraDirection, createFloorGeometry, createFloorMaterial, createFloorSliceMaterials, createFadingFloorMaterial,
@@ -29,7 +29,7 @@ import { createTrackerCamera, trackerZoom, type ManualChannels, type TrackerSamp
 import { createTrackerCursor, trackerIconScale } from '../tracker/trackerCursor';
 import { createTrackerTerrain } from '../tracker/trackerTerrain';
 import { createThemeBlend } from '../shared/themeBlend';
-import { fitRegionCamera, type FramingLayout } from './regionFraming.ts';
+import { fitRegionCamera, prepareRegionFraming, type FramingLayout } from './regionFraming.ts';
 import styles from '../../styles/tokens.module.scss';
 
 interface View {
@@ -72,38 +72,36 @@ const mutedOpacity = 0.13;
 const placeRadius = 60;
 const clickSlop = 6;
 
-export function createRegionGraphics(host: HTMLDivElement) {
+export function createRegionGraphics(host?: HTMLDivElement) {
     const renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    // The development build retains full shader diagnostics. On the release path
+    // reading every info log can drain the GPU queue once per program.
+    if (import.meta.env.PROD) renderer.debug.checkShaderErrors = false;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
     const canvas = renderer.domElement;
     canvas.setAttribute('aria-label', 'Regional 3D map');
     canvas.dataset.mapCanvas = '';
-    host.appendChild(canvas);
+    host?.appendChild(canvas);
     return {
         renderer,
+        scenery: undefined as ReturnType<typeof buildScenery> | undefined,
         sprites: undefined as CanvasSpriteBatch | undefined,
         dispose() {
+            this.scenery?.dispose();
+            this.scenery = undefined;
             this.sprites?.dispose();
             this.sprites = undefined;
             renderer.dispose();
-            renderer.forceContextLoss();
+            if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();
             canvas.remove();
         },
     };
 }
 
-export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: number) => void,
-    getInsets: () => { left: number; bottom: number }, initialDark = host.ownerDocument.documentElement.dataset.theme === 'dark',
-    sharedGraphics?: ReturnType<typeof createRegionGraphics>, prepared?: Map<number, BufferGeometry>,
-    getFramingLayout?: (region: Region) => FramingLayout) {
-    const graphics = sharedGraphics ?? createRegionGraphics(host);
-    const { renderer } = graphics;
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
-    renderer.localClippingEnabled = false;
-    const canvas = renderer.domElement;
-    canvas.style.filter = '';
-
+// Only region assets live across a handoff. Controls, store subscriptions and
+// dynamic overlays always belong to one mounted view.
+function buildScenery(region: Region, dark: boolean, prepared?: Map<number, BufferGeometry>) {
     const scene = new Scene();
     const sky = new HemisphereLight(styles.skyDay, styles.groundDay, 0.94);
     const key = new DirectionalLight(styles.keyDay, 2.36);
@@ -114,22 +112,14 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
 
     const bounds = regionBounds(region);
     const layerFrame = createLayerFrame(bounds, region.level);
-    const { gap, origin, world, worldY, game, gameY } = layerFrame;
-    const lowestY = worldY(bounds.min.y);
+    const { gap, origin, world } = layerFrame;
     const elevationOrigin = gap ? undefined : origin.y;
     const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
-    let landmark: ReturnType<typeof createLandmark> | undefined;
-    const landmarkMeshes: Mesh[] = [];
-    let landmarkRequest: AbortController | undefined;
     const mechanisms = region.mechanisms?.length ? createMechanismLayer(region, world, tierById) : undefined;
     if (mechanisms) scene.add(mechanisms.group);
-    let mechanismPlayback = false;
     const worldBounds = new Box3();
     const floors = new Map<number, Mesh<BufferGeometry, MeshStandardMaterial>>();
     const solidFloor = createFadingFloorMaterial(elevationOrigin);
-    const heatmap = createFloorHeatmap(origin, region.level);
-    let heatmapRaster: Raster | undefined;
-    let heatmapFloor: ReturnType<typeof createFadingFloorMaterial> | undefined;
     const mutedFloor = createFloorMaterial(elevationOrigin, true);
     mutedFloor.opacity = mutedOpacity;
     for (const batch of region.batches) {
@@ -146,6 +136,121 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         scene.add(mesh);
     }
 
+    const facilities = createFacilityLayer(region.connections, world, tierById, heightScale,
+        dark ? styles.bridgeNight : styles.bridgeDay, dark ? 1 : 0);
+    scene.add(facilities.group);
+    const size = worldBounds.getSize(new Vector3());
+    const span = Math.max(size.x, size.z, size.y);
+    if (span > 1000) key.position.setLength(span * 1.85);
+    const shadowExtent = span * 0.8;
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    Object.assign(key.shadow.camera, { left: -shadowExtent, right: shadowExtent, top: shadowExtent,
+        bottom: -shadowExtent, near: 25, far: span * 4 });
+    key.shadow.camera.updateProjectionMatrix();
+    key.shadow.normalBias = 0.36;
+    key.shadow.bias = -0.00006;
+    key.shadow.intensity = 0.76;
+    return {
+        region, scene, layerFrame, lowestY: layerFrame.worldY(bounds.min.y), tierById, worldBounds, span,
+        floors, solidFloor, mutedFloor, facilities, mechanisms, elevationOrigin,
+        shadowsReady: false,
+        landmark: undefined as ReturnType<typeof createLandmark> | undefined,
+        trees: new WeakMap<BufferGeometry, import('three-mesh-bvh').MeshBVH>(),
+        dispose() {
+            this.landmark?.dispose();
+            mechanisms?.dispose();
+            facilities.dispose();
+            for (const mesh of floors.values()) mesh.geometry.dispose();
+            solidFloor.material.dispose();
+            mutedFloor.dispose();
+            key.shadow.dispose();
+        },
+    };
+}
+
+export type RegionGraphics = ReturnType<typeof createRegionGraphics>;
+
+export interface GraphicsCache {
+    take: (region: Region) => RegionGraphics | undefined;
+    canPark: () => boolean;
+    park: (graphics: RegionGraphics) => void;
+}
+
+/** A click can take ownership of the scene between any two preparation steps. */
+export function prepareRegionGraphics(region: Region, landmark: Promise<Landmark | undefined>, signal: AbortSignal) {
+    const graphics = createRegionGraphics();
+    const { renderer } = graphics;
+    const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    async function prepare() {
+        let model: Landmark | undefined;
+        void landmark.then((value) => { model = value; });
+        const scenery = graphics.scenery = buildScenery(region, document.documentElement.dataset.theme === 'dark');
+        const preparing = () => !signal.aborted && graphics.scenery === scenery;
+        const { scene, span, facilities, mechanisms, layerFrame } = scenery;
+        facilities.focus(null);
+        mechanisms?.focus(null);
+
+        await nextTask();
+        if (!preparing()) return;
+        const camera = new OrthographicCamera(-span, span, span, -span, 0.1, span * 4);
+        camera.position.copy(defaultCameraDirection(region.level)).multiplyScalar(span * 2);
+        camera.lookAt(0, 0, 0);
+        renderer.compile(scene, camera);
+
+        await nextTask();
+        if (!preparing()) return;
+        prepareRegionFraming(region, layerFrame.world);
+        if (model) scenery.landmark = createLandmark(model, layerFrame.world([0, 0, 0]), scenery.lowestY);
+
+        await nextTask();
+        if (!preparing()) return;
+        if (scenery.landmark) {
+            scene.add(scenery.landmark.group);
+            renderer.localClippingEnabled = scenery.landmark.hasClipping;
+        }
+        // Preallocate the full-window buffer, leaving larger MSAA allocations to the active view.
+        const ratio = Math.min(devicePixelRatio, 2);
+        if (innerWidth * innerHeight * ratio * ratio <= 4 * 1024 * 1024) {
+            renderer.setDrawingBufferSize(innerWidth, innerHeight, ratio);
+        }
+        renderer.shadowMap.needsUpdate = true;
+        renderer.render(scene, camera);
+        scenery.shadowsReady = true;
+        if (scenery.landmark) scene.remove(scenery.landmark.group);
+        await nextTask();
+        if (!preparing()) return;
+        renderer.resetState();
+        graphics.sprites = CanvasSpriteBatch.withDepth(renderer.getContext() as WebGL2RenderingContext);
+        renderer.resetState();
+    }
+    return { graphics, ready: prepare() };
+}
+
+export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: number) => void,
+    getInsets: () => { left: number; bottom: number }, initialDark = host.ownerDocument.documentElement.dataset.theme === 'dark',
+    sharedGraphics?: RegionGraphics, prepared?: Map<number, BufferGeometry>,
+    getFramingLayout?: (region: Region) => FramingLayout) {
+    const graphics = sharedGraphics ?? createRegionGraphics(host);
+    const { renderer } = graphics;
+    renderer.shadowMap.needsUpdate = !graphics.scenery?.shadowsReady;
+    renderer.localClippingEnabled = false;
+    const canvas = renderer.domElement;
+    canvas.style.filter = '';
+    canvas.style.cursor = '';
+    const retained = graphics.scenery;
+    graphics.scenery = undefined;
+    const scenery = retained ?? buildScenery(region, initialDark, prepared);
+    const { scene, layerFrame, lowestY, tierById, worldBounds, span, floors, solidFloor, mutedFloor,
+        facilities, mechanisms, elevationOrigin } = scenery;
+    const { gap, origin, world, worldY, game, gameY } = layerFrame;
+    let landmark: ReturnType<typeof createLandmark> | undefined;
+    const landmarkMeshes: Mesh[] = [];
+    let landmarkRequest: AbortController | undefined;
+    let mechanismPlayback = false;
+    const heatmap = createFloorHeatmap(origin, region.level);
+    let heatmapRaster: Raster | undefined;
+    let heatmapFloor: ReturnType<typeof createFadingFloorMaterial> | undefined;
     const base = floors.get(0);
     let elevationSlice: ElevationSlice | null = null;
     let basePass: { materials: ReturnType<typeof createFloorSliceMaterials>; overlay: Mesh<BufferGeometry, MeshStandardMaterial> }
@@ -198,9 +303,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const themeBlend = createThemeBlend();
     let dark = initialDark;
     let appliedMix = dark ? 1 : 0;
-    const facilities = createFacilityLayer(region.connections, world, tierById, heightScale,
-        dark ? bridgeNight : bridgeDay, appliedMix);
-    scene.add(facilities.group);
+    if (retained) {
+        facilities.setBridgeColor(dark ? bridgeNight : bridgeDay);
+        facilities.setThemeMix(appliedMix);
+    }
     const updateConnections = (floor: number | null) => {
         mechanisms?.focus(floor, elevationSlice);
         facilities.focus(floor, elevationSlice);
@@ -208,8 +314,10 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     updateConnections(null);
 
     const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 6000);
+    // Submit shader links together before fitting the camera and measuring the HUD.
+    if (!retained && renderer.extensions?.has('KHR_parallel_shader_compile')) renderer.compile(scene, camera);
     const floorMeshes = Array.from(floors.values());
-    const floorQueries = createFloorQueries(floorMeshes);
+    const floorQueries = createFloorQueries(floorMeshes, scenery.trees);
     const terrain = createTerrainOcclusion(camera, floorQueries);
     const floorGeometries = floorMeshes.map(({ geometry }) => geometry);
     const warmFloors = () => floorQueries.warm(floorGeometries);
@@ -232,21 +340,9 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
         controls.maxZoom = Math.max(manualMaxZoom, camera.zoom);
     };
     syncZoomCeiling();
-    const size = worldBounds.getSize(new Vector3());
-    const span = Math.max(size.x, size.z, size.y);
     camera.far = Math.max(camera.far, span * 4);
     const behavior = createBehaviorLayer(world, 2 * anchorClearance / (camera.far - camera.near));
     scene.add(behavior.group);
-    if (span > 1000) key.position.setLength(span * 1.85);
-    const shadowExtent = span * 0.8;
-    key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
-    Object.assign(key.shadow.camera, { left: -shadowExtent, right: shadowExtent, top: shadowExtent,
-        bottom: -shadowExtent, near: 25, far: span * 4 });
-    key.shadow.camera.updateProjectionMatrix();
-    key.shadow.normalBias = 0.36;
-    key.shadow.bias = -0.00006;
-    key.shadow.intensity = 0.76;
     const frameHeight = span * 1.35;
     const direction = defaultCameraDirection(region.level);
     const offset = direction.clone().multiplyScalar(span * 2);
@@ -366,6 +462,13 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             landmark.fade(alpha);
             renderer.localClippingEnabled = alpha > 0 && landmark.hasClipping;
         }
+    };
+    const mountLandmark = (model: ReturnType<typeof createLandmark>) => {
+        landmark = scenery.landmark = model;
+        scene.add(model.group);
+        model.group.traverse((object) => {
+            if (object instanceof Mesh && object.geometry instanceof BufferGeometry) landmarkMeshes.push(object as Mesh);
+        });
     };
     const reveal = (enabled?: boolean) => {
         if (!enabled || reducedMotion.matches) return;
@@ -515,7 +618,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
     const render = (time: number) => {
         cancelTrackerWork();
         const previousRevision = floorQueries.revision;
-        if (revealStart !== undefined || visibility.animating) {
+        const fading = revealStart !== undefined || visibility.animating;
+        if (fading) {
             if (revealStart !== undefined) {
                 detailOpacity = fadeProgress(time - revealStart, 200, reducedMotion.matches);
                 if (detailOpacity === 1) {
@@ -527,7 +631,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             updateDetailOpacity();
         }
         const animatingLandmark = landmark?.update(time, mechanismPlayback && !cancelNavigation);
-        syncFloorQueries();
+        // Camera motion alone cannot change world-space occluders.
+        if (animatingLandmark || fading || cancelNavigation) syncFloorQueries();
         trackerBudget.beginFrame(time);
         occludersDirty ||= previousRevision !== floorQueries.revision;
         frame = 0;
@@ -802,14 +907,17 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             annotationFrame.projection += 1;
         }
         const ratio = Math.min(devicePixelRatio, 2);
-        if (mounted && renderer.getPixelRatio() === ratio &&
-            canvas.width === Math.floor(width * ratio) && canvas.height === Math.floor(height * ratio)) return;
+        const sameSize = renderer.getPixelRatio() === ratio &&
+            canvas.width === Math.floor(width * ratio) && canvas.height === Math.floor(height * ratio);
+        if (mounted && sameSize) return;
         camera.top = frameHeight / 2;
         camera.bottom = -camera.top;
         camera.right = camera.top * width / height;
         camera.left = -camera.right;
-        if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
-        renderer.setSize(width, height, false);
+        if (!sameSize) {
+            if (renderer.getPixelRatio() === ratio) renderer.setSize(width, height, false);
+            else renderer.setDrawingBufferSize(width, height, ratio);
+        }
         behavior.resize(ratio, Number.parseFloat(getComputedStyle(host.ownerDocument.documentElement).fontSize) || 16);
         if (motion?.navigation) motion.to = motion.navigation.fit();
         else refitDefault();
@@ -1296,6 +1404,8 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             const immediate = initial || reducedMotion.matches;
             landmarksVisible = visible;
             visibility.set('wheel', visible, immediate);
+            // A prepared model is already resident. No late arrival to fade in.
+            if (visible && !landmark && scenery.landmark) mountLandmark(scenery.landmark);
             if (landmark) visibility.set('landmark', visible, immediate);
             updateDetailOpacity();
             invalidate();
@@ -1311,16 +1421,11 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 landmarkRequest = request;
                 void loadLandmark(region, request.signal).then((geometry) => {
                     if (!geometry || request.signal.aborted) return;
-                    landmark = createLandmark(geometry, world([0, 0, 0]), lowestY);
+                    mountLandmark(createLandmark(geometry, world([0, 0, 0]), lowestY));
                     visibility.set('landmark', false, true);
                     visibility.set('landmark', true, reducedMotion.matches, initial ? 220 : undefined);
                     updateDetailOpacity();
-                    scene.add(landmark.group);
-                    landmark.group.traverse((object) => {
-                        if (object instanceof Mesh && object.geometry instanceof BufferGeometry) {
-                            landmarkMeshes.push(object as Mesh);
-                        }
-                    });
+                    syncFloorQueries();
                     invalidate();
                 }).catch((error: unknown) => {
                     if (!request.signal.aborted) console.warn('Landmark geometry unavailable:', error);
@@ -1543,7 +1648,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 }
             };
         },
-        dispose() {
+        dispose(retain = false) {
             if (disposed) return;
             disposed = true;
             themeBlend.dispose();
@@ -1582,9 +1687,7 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
             clearPreview();
             floorQueries.dispose();
             landmarkRequest?.abort();
-            landmark?.dispose();
-            mechanisms?.dispose();
-            facilities.dispose();
+            scene.remove(behavior.group, trackerCursor.group);
             behavior.dispose();
             trackerCursor.dispose();
             if (basePass) {
@@ -1593,14 +1696,32 @@ export function createScene(host: HTMLDivElement, region: Region, onFloor: (id: 
                 basePass.materials.dispose();
                 basePass = undefined;
             }
-            for (const mesh of floors.values()) mesh.geometry.dispose();
-            solidFloor.material.dispose();
             heatmap.setRaster(undefined);
             heatmapFloor?.material.dispose();
-            mutedFloor.dispose();
             for (const key of spriteKeys) graphics.sprites?.release(key);
             spriteKeys.clear();
-            key.shadow.dispose();
+            if (retain && sharedGraphics) {
+                scenery.shadowsReady = !renderer.shadowMap.needsUpdate && !elevationSlice && activeFloor === null &&
+                    outgoingOpacity === 1 && !motion?.navigation;
+                if (landmark) {
+                    scene.remove(landmark.group);
+                    landmark.restart();
+                }
+                mechanisms?.restart();
+                mechanisms?.fade(1);
+                facilities.fade(1, new Map());
+                solidFloor.setOpacity(1);
+                mutedFloor.opacity = mutedOpacity;
+                let order = 0;
+                for (const mesh of floors.values()) {
+                    mesh.material = solidFloor.material;
+                    mesh.visible = mesh.castShadow = mesh.receiveShadow = true;
+                    mesh.customDepthMaterial = undefined;
+                    mesh.renderOrder = -1 / ++order;
+                }
+                renderer.renderLists.dispose();
+                graphics.scenery = scenery;
+            } else scenery.dispose();
             if (!sharedGraphics) graphics.dispose();
         },
     };

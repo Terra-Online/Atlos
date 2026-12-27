@@ -4,7 +4,7 @@ import { JSDOM } from 'jsdom';
 import { act, createElement, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { importModule, setGlobal } from './importModule.ts';
-import { indexedLayerDestination, isLayerLevel, connectionKinds, visibleConnections, type Destination, type Floor } from '../src/model/region.ts';
+import { indexedLayerDestination, connectionKinds, visibleConnections, type Destination, type Floor } from '../src/model/region.ts';
 import { locatorMovement, requestLocatorReturnCurrent, useLocatorStore, type LocatorPosition } from '../../../src/store/locator.ts';
 import type { LocatorTarget } from '../src/components/surface/locatorTarget';
 import type { OverviewScene, WorldCanvas } from '../src/components/worldCanvas/WorldCanvas';
@@ -19,7 +19,7 @@ import type { Raster } from '../../../src/services/heatmap/client';
 import { getHeatmapScene } from '../../../src/services/heatmap/scenes.ts';
 
 async function mountSurface(t: TestContext, { position, saved, locatorSync = true, layerMode, scope, pointLevel,
-    realInputs = false, coldManifest = false, memoryEnabled = true, heatmapRaster }: {
+    realInputs = false, coldManifest = false, memoryEnabled = true, heatmapRaster, cached = false }: {
     position?: LocatorPosition;
     saved?: LayerSnapshot;
     locatorSync?: boolean;
@@ -30,6 +30,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     coldManifest?: boolean;
     memoryEnabled?: boolean;
     heatmapRaster?: Raster;
+    cached?: boolean;
 } = {}) {
     const { window } = new JSDOM('<div id="root"></div>');
     const locator = useLocatorStore.getState();
@@ -50,11 +51,12 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
     const index = { VL_5: 'map01_lv005', WL_2: 'map02_lv002', WL_4: 'map02_lv004', WL_11: 'map02_lv011', WL_12: 'map02_lv012' };
     const loadRegionLandmark = t.mock.fn(async (_target: Destination, _signal: AbortSignal) => undefined);
     type LoadedRegion = Destination & { floors: Floor[]; points: Record<string, never> };
-    const loadRegion = t.mock.fn(async (target: Destination, _signal: AbortSignal): Promise<LoadedRegion> =>
+    const makeRegion = (target: Destination) =>
         ({ ...target, floors: [1, 2].map((id) => ({ id, number: id, names: {} })),
             points: target.level === pointLevel
                 ? { [scope?.pointId ?? 'shared']: { floor: 1, position: [0, 0, 0] } } as LoadedRegion['points'] : {},
-            connections: [], elevation: [0, 100], binary: target.level + '.bin', batches: [] }));
+            connections: [], elevation: [0, 100], binary: target.level + '.bin', batches: [] });
+    const loadRegion = t.mock.fn(async (target: Destination, _signal: AbortSignal): Promise<LoadedRegion> => makeRegion(target));
     const resolveLocatorTarget = t.mock.fn(async ({ levelId }: { levelId: string }): Promise<LocatorTarget> => {
         if (levelId.startsWith('base01')) return { kind: 'planar', scope: { regionKey: 'Dijiang', subregionKey: null } };
         if (levelId === 'indie_dg005') return {
@@ -114,6 +116,7 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
         new URL('../src/components/surface/LayerSurface.tsx', import.meta.url), {
             '@/locale': { preloadMapFonts: async () => {} },
             '@/data/marker': { findMarkerById: async () => null,
+                getLoadedSubregionMarkers: () => cached ? [{ id: 'cached' }] : [],
                 loadSubregionMarkers: async () => pointLevel ? [{ id: scope?.pointId ?? 'shared' }] : [] },
             '@/services/map/navigation': { navigateToPlanarPoint,
                 registerSurfacePointNavigation(handler: typeof navigatePoint) { navigatePoint = handler; return () => {}; } },
@@ -141,8 +144,11 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
                     prior?.levelId === 'map02' && prior.subregionKey === to.subregion && prior.sequence + 1 === sequence,
             },
             '../../model/region': {
-                indexedLayerDestination, isLayerLevel, loadRegionLandmark, findLayerPointLevel,
+                indexedLayerDestination, loadRegionLandmark, findLayerPointLevel,
+                peekRegionIndex: () => cached ? index : undefined,
+                peekRegion: (target: Destination) => cached && target.level === index.WL_11 ? makeRegion(target) : undefined,
                 loadRegionIndex: async () => index,
+                loadManifest: async (target: Destination) => ({ ...target, floors: [], connections: [], elevation: [0, 100] }),
                 loadRegion,
             },
             '../regionCanvas/LayersCanvas': { LayersCanvas: (props: typeof canvas) => { canvas = props; return null; } },
@@ -228,6 +234,17 @@ async function mountSurface(t: TestContext, { position, saved, locatorSync = tru
             window.dispatchEvent(new window.StorageEvent('storage', { key: LOCATOR_CONFIG_KEY }));
         } };
 }
+
+test('a warm regional entry commits the exact cached destination and a cold switch still loads the new level', async (t) => {
+    const { canvas, chrome, loadRegion, writeMapHistory } = await mountSurface(t, { cached: true });
+    assert.equal(canvas().region?.level, 'map02_lv011');
+    assert.equal(loadRegion.mock.callCount(), 0);
+    assert.equal(writeMapHistory.mock.calls[0].arguments[1].subregionKey, 'WL_11');
+    const controls = chrome().controls(false) as ReactElement<{ onSelectRegion(region: string, subregion: string): void }>;
+    await act(async () => controls.props.onSelectRegion('Wuling', 'WL_12'));
+    assert.equal(loadRegion.mock.callCount(), 1);
+    assert.equal(canvas().region?.level, 'map02_lv012');
+});
 
 test('switching regions with landmarks hidden skips the destination prefetch', async (t) => {
     const { loadRegionLandmark, legend, chrome } = await mountSurface(t);

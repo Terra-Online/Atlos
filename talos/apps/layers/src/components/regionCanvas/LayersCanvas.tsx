@@ -26,7 +26,7 @@ import useViewState, { type LayerView } from '@/store/viewState';
 import { useHideCompletedMarkers, useTriggerlabelName, useUiPrefsStore } from '@/store/uiPrefs';
 import { localName, type Destination, type Floor, type Portal, type Position, type Region } from '../../model/region';
 import { elevationMatchesAnchor, markerMatchesHeight, resolveElevationSlice, syncMarkerVisibility } from '../../model/elevationCursor';
-import { createRegionGraphics, createScene, type MapScene, type RegionView } from '../../scene/region/scene';
+import { createRegionGraphics, createScene, type GraphicsCache, type MapScene, type RegionView } from '../../scene/region/scene';
 import type { TrackerSample, TrackerView } from '../../scene/tracker/trackerCamera';
 import { createSpatialBehaviorScene } from '../../scene/elements/behaviorScene';
 import { createMarkerOcclusion, markerBounds } from './annotationLayout';
@@ -41,9 +41,10 @@ import labelStyles from '@/services/map/label.module.scss';
 const previewPulseDuration = 3500;
 const markerArt = new Map<string, MarkerArt>();
 
-export function LayersCanvas({ compact, region, arrival, pointId, navigation, locator, view, remembered, reveal, navigating, floor, floorExplicit = true, onFloor, elevation, onElevation, onTravel,
+export function LayersCanvas({ compact, graphicsCache, region, arrival, pointId, navigation, locator, view, remembered, reveal, navigating, floor, floorExplicit = true, onFloor, elevation, onElevation, onTravel,
     trackerSample, trackerView, onTrackerDetach, onSceneReady, error, retry }: {
     compact: boolean;
+    graphicsCache?: GraphicsCache;
     region?: Region;
     arrival?: Position;
     pointId?: string;
@@ -73,7 +74,7 @@ export function LayersCanvas({ compact, region, arrival, pointId, navigation, lo
     const motions = useRef(new WeakMap<HTMLElement, MarkerMotion>());
     const visibilityMotions = useRef(new Map<string, Motion>());
     const graphics = useRef<ReturnType<typeof createRegionGraphics>>(undefined);
-    const activeScene = useRef<{ map: MapScene; refreshLayout: () => void; dispose: () => void }>(undefined);
+    const activeScene = useRef<{ map: MapScene; refreshLayout: () => void; dispose: (retain?: boolean) => void }>(undefined);
     const theme = useTheme();
     const dark = theme === 'dark';
     const tracker = useRef({ dark, view: trackerView, sample: trackerSample });
@@ -189,7 +190,11 @@ export function LayersCanvas({ compact, region, arrival, pointId, navigation, lo
         let prepared: ReturnType<MapScene['takePreparedRegion']>;
         let hudBottom = 0;
         try {
-            graphics.current ??= createRegionGraphics(element);
+            if (!graphics.current) {
+                const cached = graphicsCache?.take(region);
+                if (cached) element.appendChild(cached.renderer.domElement);
+                graphics.current = cached ?? createRegionGraphics(element);
+            }
             prepared = departing?.map.takePreparedRegion(region);
             candidate = createScene(element, region, selectFloor, () => {
                 if (element.closest('[data-map-ui-hidden="true"]')) return { left: 0, bottom: 0 };
@@ -248,22 +253,24 @@ export function LayersCanvas({ compact, region, arrival, pointId, navigation, lo
         });
         window.addEventListener('pagehide', saveView);
         saveView();
-        activeScene.current = { map, refreshLayout, dispose() {
+        activeScene.current = { map, refreshLayout, dispose(retain) {
             stopWatching();
             stopWatchingLayout();
             window.removeEventListener('pagehide', saveView);
             clearTimeout(saveTimer);
             saveView();
-            map.dispose();
+            map.dispose(retain);
             onSceneReady(undefined);
         } };
-    }, [entry, graphicsAttempt]);
+    }, [entry, graphicsAttempt, graphicsCache]);
     useLayoutEffect(() => () => {
-        activeScene.current?.dispose();
+        const retain = Boolean(activeScene.current && graphicsCache?.canPark());
+        activeScene.current?.dispose(retain);
         activeScene.current = undefined;
-        graphics.current?.dispose();
+        if (retain && graphics.current && graphicsCache) graphicsCache.park(graphics.current);
+        else graphics.current?.dispose();
         graphics.current = undefined;
-    }, []);
+    }, [graphicsCache]);
     useLayoutEffect(() => scene?.focus(floor, undefined, floorExplicit), [scene, floor, floorExplicit]);
     useLayoutEffect(() => scene?.setElevationSlice(slice), [scene, slice]);
     useLayoutEffect(() => scene?.setTheme(dark), [scene, dark]);

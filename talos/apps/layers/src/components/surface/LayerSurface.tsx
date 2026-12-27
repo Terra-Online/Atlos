@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { preloadMapFonts } from '@/locale';
-import { findMarkerById, loadSubregionMarkers } from '@/data/marker';
+import { findMarkerById, getLoadedSubregionMarkers, loadSubregionMarkers } from '@/data/marker';
 import { REGION_DICT } from '@/data/map';
 import useRegion from '@/store/region';
 import { useMarkerStore } from '@/store/marker';
@@ -13,7 +13,7 @@ import { getEFTrackerBindingKey, readEFTrackerConf, subscribeEFTrackerConf } fro
 import type { Raster } from '@/services/heatmap/client';
 import { getHeatmapScene, type Scene } from '@/services/heatmap/scenes';
 import { hasLayerPreview, writeMapHistory, type MapScope, type MapView, type PreviewMode } from '@/services/routing/mapView';
-import { findLayerPointLevel, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex, loadRegionLandmark,
+import { findLayerPointLevel, indexedLayerDestination, loadManifest, loadRegion, loadRegionIndex, loadRegionLandmark, peekRegion, peekRegionIndex,
     type Destination, type FacilityKind, type Floor, type Region, type RegionIndex } from '../../model/region';
 import { navigateToPlanarPoint, registerSurfacePointNavigation, type SharedPointTarget } from '@/services/map/navigation';
 import type { ZoomMap } from '@/services/map/types';
@@ -22,7 +22,7 @@ import { MapControls } from '../controls/MapControls';
 import { LayerLegend } from '../legend/LayerLegend';
 import { WorldCanvas, type OverviewScene, type TerrainReturn } from '../worldCanvas/WorldCanvas';
 import { getCachedWorldManifest, loadWorld, type WorldMode, type WorldRegion } from '../../model/world';
-import type { MapScene, RegionView } from '../../scene/region/scene';
+import type { GraphicsCache, MapScene, RegionView } from '../../scene/region/scene';
 import type { TrackerPreferences, TrackerSample, TrackerView } from '../../scene/tracker/trackerCamera';
 import { confirmsOutdoorArrival, resolveLocatorTarget, resolveOutdoorLocatorTarget, resolvePlanarLocatorTarget, sameDestination, sharedOutdoorScene,
     type LocatorTarget } from './locatorTarget';
@@ -44,6 +44,20 @@ type Request = Destination & {
 };
 type RegionEntry = { scope: MapScope; replace?: boolean; returnToRegion?: boolean; returnLevel?: string };
 
+function regionRequest({ scope, replace = false, returnToRegion, returnLevel }: RegionEntry,
+    available: RegionIndex, pointLevel?: string): Request | undefined {
+    const views = useViewState.getState();
+    const recent = pointLevel || returnLevel ? undefined :
+        !scope.subregionKey ? views.getRegionLayerView(scope.regionKey) :
+            replace || returnToRegion ? views.getLayerView(scope.subregionKey) : undefined;
+    const target = indexedLayerDestination(scope, available, REGION_DICT[scope.regionKey].subregions, recent);
+    if (!target) return;
+    const level = pointLevel ?? returnLevel ?? target.level;
+    const indexed = available[target.subregion];
+    return { ...target, level, pointId: pointLevel ? scope.pointId : undefined,
+        rememberMode: !replace, fallbackLevel: !pointLevel && level !== indexed ? indexed : undefined };
+}
+
 function writeLayerLocation(scope: MapScope, mode: PreviewMode, replace = true) {
     useRegion.setState({
         currentRegionKey: scope.regionKey,
@@ -63,6 +77,7 @@ export interface LayerChrome {
 
 interface Props {
     entryScope: MapScope;
+    graphicsCache?: GraphicsCache;
     compact: boolean;
     onSelectView: (view: MapView, scope: MapScope, replace?: boolean) => void;
     onChromeChange: (chrome: LayerChrome | undefined) => void;
@@ -72,13 +87,16 @@ interface Props {
     heatmapRaster?: Raster;
 }
 
-export default function LayerSurface({ entryScope, compact, onSelectView, onChromeChange, resolveRegionView, onRememberMode, onSyncRegionScope, heatmapRaster }: Props) {
+export default function LayerSurface({ entryScope, compact, graphicsCache, onSelectView, onChromeChange, resolveRegionView, onRememberMode, onSyncRegionScope, heatmapRaster }: Props) {
     const initialMode = entryScope.pointId ? 'region' : entryScope.layerMode ?? 'region';
-    const index = useRef<RegionIndex>(undefined);
-    const [availableIndex, setAvailableIndex] = useState<RegionIndex>();
+    const [availableIndex, setAvailableIndex] = useState(peekRegionIndex);
+    const index = useRef(availableIndex);
+    // A point link or an active locator must still resolve its actual level first.
+    const [request, setRequest] = useState<Request | undefined>(() =>
+        initialMode === 'region' && availableIndex && !entryScope.pointId && !useLocatorStore.getState().lastPosition
+            ? regionRequest({ scope: entryScope, replace: true }, availableIndex) : undefined);
     const pendingRegion = useRef<RegionEntry | undefined>(
-        initialMode === 'region' ? { scope: entryScope, replace: true } : undefined);
-    const [request, setRequest] = useState<Request>();
+        initialMode === 'region' && !request ? { scope: entryScope, replace: true } : undefined);
     const [current, setCurrent] = useState<{ region: Region; destination: Destination; pointId?: string; navigation?: SharedPointTarget;
         view?: RegionView; remembered?: LayerView; reveal?: boolean; locator?: boolean }>();
     const transition = useRef<AbortController>(undefined);
@@ -99,7 +117,7 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
         if (scope.regionKey !== scopeRegion.current) onSyncRegionScope?.({ ...scope, layerMode: mode });
         writeLayerLocation(scope, mode, !push);
     }, [onSyncRegionScope]);
-    const [overviewLegendRegion, setOverviewLegendRegion] = useState<Region>();
+    const [overviewLegendRegion, setOverviewLegendRegion] = useState<Omit<Region, 'batches'>>();
     const [{ id: floor, explicit: floorExplicit }, setFloor] = useState<{ id: number | null; explicit: boolean }>({
         id: null, explicit: true,
     });
@@ -446,25 +464,11 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             preferences.current?.binding === binding ? preferences.current.view : undefined),
     }), [follow, centerOnPosition, returnId, viewMode, binding, scene]);
 
-    const openRegion = useCallback(({ scope, replace = false, returnToRegion, returnLevel }: RegionEntry,
-        available: RegionIndex, pointLevel?: string) => {
+    const openRegion = useCallback((entry: RegionEntry, available: RegionIndex, pointLevel?: string) => {
         transition.current?.abort();
-        const views = useViewState.getState();
-        const recent = pointLevel || returnLevel ? undefined :
-            !scope.subregionKey ? views.getRegionLayerView(scope.regionKey) :
-                replace || returnToRegion ? views.getLayerView(scope.subregionKey) : undefined;
-        const recentSubregion = recent && available[recent.subregionKey] ? recent.subregionKey : null;
-        const target = indexedLayerDestination({ ...scope, subregionKey: scope.subregionKey ?? recentSubregion },
-            available, REGION_DICT[scope.regionKey].subregions);
-        if (target) {
-            const rememberedLevel = recent?.regionKey === target.regionKey && recent.subregionKey === target.subregion &&
-                isLayerLevel(recent.level) ? recent.level : undefined;
-            const level = pointLevel ?? returnLevel ?? rememberedLevel ?? target.level;
-            setRequest({ ...target, level, pointId: pointLevel ? scope.pointId : undefined,
-                rememberMode: !replace, fallbackLevel: !pointLevel && level !== target.level ? target.level : undefined });
-            return;
-        }
-        onSelectView('map', scope, replace);
+        const next = regionRequest(entry, available, pointLevel);
+        if (next) setRequest(next);
+        else onSelectView('map', entry.scope, entry.replace ?? false);
     }, [onSelectView]);
 
     useLayoutEffect(() => registerSurfacePointNavigation((target) => {
@@ -524,7 +528,7 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
         if (!target) return;
         const abort = new AbortController();
         // The legend needs the regional metadata, but the overview renders independently.
-        void loadRegion(target, abort.signal).then((loaded) => {
+        void loadManifest(target, abort.signal).then((loaded) => {
             if (!abort.signal.aborted) setOverviewLegendRegion(loaded);
         }).catch((reason: unknown) => {
             if (!abort.signal.aborted) console.warn('Layer legend region unavailable:', reason);
@@ -532,7 +536,7 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
         return () => abort.abort();
     }, [worldRegionKey, region, availableIndex, entryScope, attempt]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!request) return;
         const abort = startTransition();
         setError(undefined);
@@ -542,7 +546,6 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             setRequest((pending) => pending === request ? undefined : pending);
             return () => abort.abort();
         }
-        const markers = loadSubregionMarkers(request.subregion);
         void preloadMapFonts(request.regionKey).catch((reason: unknown) => console.warn('Layer map fonts unavailable:', reason));
         const prepared = worldRef.current?.readyTerrain(request.subregion);
         const canCommitLocator = () => {
@@ -577,7 +580,7 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             abort.signal.addEventListener('abort', finish, { once: true });
             finish();
         });
-        void Promise.all([loadRegion(request, abort.signal, prepared), markers]).then(async ([region, points]) => {
+        const enter = async (region: Region, points: ReturnType<typeof getLoadedSubregionMarkers>) => {
             if (abort.signal.aborted) return;
             let locator = locatorArrival();
             while (locator && !abort.signal.aborted && interacting() && canCommitLocator()) await awaitInteraction();
@@ -661,7 +664,16 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             setCurrent({ region, destination: request, pointId: request.navigation ? undefined : pointId,
                 navigation: locator ? undefined : request.navigation?.target, view, reveal, locator: Boolean(locator),
                 remembered: remembered && { ...remembered, floor: restoredFloor } });
-        }).catch((reason: Error) => {
+        };
+        // Joining a resolved promise would paint an empty surface for another frame.
+        // Only take the synchronous path for a plain, completely loaded initial entry.
+        const cached = !sceneRef.current && !worldRef.current && !request.pointId && !locatorArrival() &&
+            !useLocatorStore.getState().lastPosition ? peekRegion(request) : undefined;
+        const points = cached && getLoadedSubregionMarkers(request.subregion);
+        const loading = cached && points?.length ? enter(cached, points) :
+            Promise.all([loadRegion(request, abort.signal, prepared), loadSubregionMarkers(request.subregion)])
+                .then(([region, markers]) => enter(region, markers));
+        void loading.catch((reason: Error) => {
             if (!abort.signal.aborted) {
                 const locator = locatorArrival();
                 if (discardInvalidLocator(locator)) return;
@@ -829,15 +841,17 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
     const overviewBusy = worldOpen && busy;
     const transitioningTo = pendingMode ?? (busy ? 'region' : undefined);
     const legend = useMemo(() => {
-        if (showLegend && legendRegion) return <LayerLegend region={legendRegion} floor={floor} compact={compact}
+        if (!showLegend || !legendRegion) return;
+        const source = mode === 'region' && region
+            ? { region, elevationCursor: { value: elevation, onChange: selectElevation, onSelectFloor: selectFloor } }
+            : { region: legendRegion };
+        return <LayerLegend {...source} floor={floor} compact={compact}
             playingMechanisms={playingMechanisms} onPlayMechanisms={setPlayingMechanisms}
             showLandmarks={showLandmarks} onShowLandmarks={setShowLandmarks} mode={mode} onMode={selectMode} pendingMode={transitioningTo}
             onDialIntent={mode === 'mesh' && !overviewBusy ? preloadDial : undefined}
-            elevationCursor={mode === 'region' ? { value: elevation, onChange: selectElevation, onSelectFloor: selectFloor } : undefined}
             hidden={hiddenFacilities} onToggleFacility={toggleFacility}
             overview={{ busy: overviewBusy, normalized, regions: overviewItems, hovered: hoveredArea, onNormalize: setNormalized }} />;
-        return undefined;
-    }, [compact, mode, selectMode, transitioningTo, overviewBusy, showLegend, legendRegion, floor, elevation, selectElevation, selectFloor,
+    }, [compact, mode, selectMode, transitioningTo, overviewBusy, showLegend, legendRegion, region, floor, elevation, selectElevation, selectFloor,
         playingMechanisms, showLandmarks, normalized, overviewItems, hoveredArea, hiddenFacilities, toggleFacility]);
 
     const zoom = worldOpen ? worldScene?.zoom : scene?.zoom;
@@ -858,7 +872,7 @@ export default function LayerSurface({ entryScope, compact, onSelectView, onChro
             startRegion={current?.region.subregion ?? entryScope.subregionKey ?? undefined}
             returning={returning} onReturnSettled={finishTerrainReturn} busy={Boolean(request && !error)} error={error}
             onEnter={selectRegion} onScene={setActiveWorld} onRegions={setOverviewRegions} onHover={setHoveredArea} /> :
-        <LayersCanvas compact={compact} region={current?.region} arrival={current?.destination.arrival}
+        <LayersCanvas compact={compact} graphicsCache={graphicsCache} region={current?.region} arrival={current?.destination.arrival}
             pointId={current?.pointId} navigation={current?.navigation} locator={current?.locator}
             view={current?.view} remembered={current?.remembered} reveal={current?.reveal} navigating={navigating} floor={floor} floorExplicit={floorExplicit} onFloor={handleCanvasFloor}
             elevation={elevation} onElevation={selectElevation} onTravel={travel}

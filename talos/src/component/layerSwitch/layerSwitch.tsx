@@ -44,7 +44,7 @@ export const LayerSwitch: React.FC<{
     selection?: { layers: readonly LayerType[]; layer: LayerType; select: (layer: LayerType) => void; onOpen?: () => void };
     viewScope?: MapScope;
     onSelectView?: (view: MapView, scope: MapScope) => void;
-    onPrepareLayers?: () => void;
+    onPrepareLayers?: (scope?: MapScope, action?: 'press') => void;
 }> = ({ isSidebarOpen, selection, viewScope, layerPreview = false, onSelectView, onPrepareLayers }) => {
     const { isMobile } = useDevice();
     const t = useTranslateUI();
@@ -143,10 +143,23 @@ export const LayerSwitch: React.FC<{
                             onPointerEnter={planarIntent ? (event) => {
                                 if (event.pointerType !== 'touch' && event.buttons === 0 &&
                                     window.matchMedia('(any-hover: hover)').matches) preparePlanar();
-                            } : prepare}
+                            } : prepare && ((event) => {
+                                if (event.pointerType !== 'touch' && !event.buttons) prepare(scope);
+                            })}
+                            onPointerDown={prepare && ((event) => {
+                                if (event.isPrimary && event.button === 0) prepare(scope, 'press');
+                            })}
+                            onPointerCancel={prepare && (() => prepare())}
+                            onPointerLeave={prepare && ((event) => {
+                                // Touch sends pointerleave on release, just before the click.
+                                if (event.pointerType !== 'touch') prepare();
+                            })}
                             onFocus={planarIntent ? (event) => {
                                 if (event.currentTarget.matches(':focus-visible')) preparePlanar();
-                            } : prepare}
+                            } : prepare && ((event) => {
+                                if (event.currentTarget.matches(':focus-visible')) prepare(scope);
+                            })}
+                            onBlur={prepare && (() => prepare())}
                             onClick={() => switchView(view)}>
                             <div className={styles.icon}><Icon /></div>
                         </IconButton>

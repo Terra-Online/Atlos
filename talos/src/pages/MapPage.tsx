@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useMemo, useState, useEffect, useRef, StrictMode, type CSSProperties } from 'react';
+import { useCallback, useMemo, useState, useEffect, useRef, StrictMode, type CSSProperties } from 'react';
 import ErrorBoundary from '@/component/shared/ErrorBoundary';
 import { useModuleImport, useRetryImport } from '@/lib/dom/useRetryImport';
 import type L from 'leaflet';
 import { loadPlanar } from '@/pages/map/loadPlanar';
+import { layerWarmup, loadLayers } from '@/pages/map/loadLayers';
 import UIOverlay from '@/pages/uiOverlay/UIOverlay';
 import SideBar from '@/pages/sideBar/sideBar';
 import DomainBanner from '@/pages/domain/domain';
@@ -40,9 +41,6 @@ import { useTranslateUI } from '@/locale';
 import mapStyles from '@/pages/map/Map.module.scss';
 
 const loadUserGuide = () => import('@/pages/userGuide/UserGuide');
-const loadLayerSurface = () => import('../../apps/layers/src/components/surface/LayerSurface');
-const LayerSurface = lazy(loadLayerSurface);
-const prepareLayers = () => { void loadLayerSurface().catch(() => undefined); };
 const LANDSCAPE_LAYERS_MAX_HEIGHT = 500;
 const HEATMAP_VIEWER_ENABLED = import.meta.env.VITE_HEATMAP_VIEWER === '1' || import.meta.env.VITE_HEATMAP_VIEWER === 'true';
 const resolveLayersRegionView = (regionKey: string) => resolveRegionView(regionKey, 'layers');
@@ -70,10 +68,11 @@ declare global {
 
 interface MapPageProps {
     initialLayerScope?: MapScope;
+    initialWarmup?: ReturnType<typeof layerWarmup>;
     initialPlanar?: Awaited<ReturnType<typeof loadPlanar>>;
 }
 
-function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
+function MapPage({ initialLayerScope, initialWarmup, initialPlanar }: MapPageProps) {
     useEffect(() => observeProgressStorage(() => useHistoryStore.getState().clear()), []);
     // Use persisted sidebar open state as the single source of truth
     const isSidebarOpen = useSidebarOpen();
@@ -96,6 +95,14 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
     const heatmap = useHeatmap(heatmapEnabled ? heatmapScenes : noScenes);
     const { value: loadedPlanar, failed } = useModuleImport(loadPlanar, !isLayers && !initialPlanar);
     const planar = initialPlanar ?? loadedPlanar;
+    const [warmup] = useState(() => initialWarmup ?? layerWarmup());
+    const { value: loadedLayers, failed: layersFailed } = useModuleImport(loadLayers, isLayers && !warmup.surface);
+    const layers = warmup.surface ?? loadedLayers;
+    useEffect(() => () => warmup.clear(), [warmup]);
+    const prepareLayers = useCallback((scope?: MapScope, action?: 'press') => {
+        if (!scope) return warmup.hint();
+        warmup.hint({ ...layerEntryScope(scope, mapInstance), layerMode: resolveLayerMode(scope.regionKey) }, action);
+    }, [warmup, mapInstance]);
     const cancelTileWarmup = useRef<() => void>(undefined);
     useEffect(() => () => cancelTileWarmup.current?.(), []);
     const compactLayers = isLayers && (isMobile || (
@@ -107,6 +114,7 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
         cancelTileWarmup.current = undefined;
         if (view === 'layers') {
             const mode = scope.pointId ? 'region' : resolveLayerMode(scope.regionKey, scope.layerMode);
+            if (!syncLayerScope) warmup.select({ ...scope, layerMode: mode });
             useLayerStore.getState().setRegionView(scope.regionKey, view, remember);
             if (remember) useLayerStore.getState().setLayerMode(scope.regionKey, mode);
             const subregionKey = mode === 'region' ? scope.subregionKey : null;
@@ -124,6 +132,7 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
                 setLayerVisit((visit) => visit + 1);
             }
         } else {
+            warmup.leave();
             const { currentRegionKey, currentSubregionKey } = useRegion.getState();
             const { currentActivePoint: point, visibleSubregionKey } = useMarkerStore.getState();
             if (point && (currentRegionKey !== scope.regionKey ||
@@ -143,7 +152,7 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
             }
             setLayerScope(undefined);
         }
-    }, [isLayers, planar]);
+    }, [isLayers, planar, warmup]);
     const syncRegionScope = useCallback((scope: MapScope) => {
         activateView('layers', scope, false, true);
     }, [activateView]);
@@ -351,12 +360,12 @@ function MapPage({ initialLayerScope, initialPlanar }: MapPageProps) {
                 )}
                 {/* Map layer - always fill the entire window */}
                 <ErrorBoundary key={isLayers ? 'layers' : 'map'}>
-                    {layerScope ? <Suspense fallback={<SurfaceLoading />}>
-                        <LayerSurface key={layerVisit} compact={compactLayers}
+                    {layerScope ? layers ?
+                        <layers.LayerSurface key={layerVisit} compact={compactLayers} graphicsCache={warmup.graphics}
                             entryScope={layerScope} onSelectView={selectView} onChromeChange={setLayerChrome}
                             resolveRegionView={resolveLayersRegionView} onRememberMode={rememberLayerMode} onSyncRegionScope={syncRegionScope}
                             heatmapRaster={heatmapEnabled ? heatmap.rasters[0] : undefined} />
-                    </Suspense> : planar ? <planar.Map onMapReady={handleMapReady}
+                        : <SurfaceLoading failed={layersFailed} /> : planar ? <planar.Map onMapReady={handleMapReady}
                         heatmap={HEATMAP_VIEWER_ENABLED ? { enabled: heatmapEnabled, onScenes: setPlanarHeatmapScenes, rasters: heatmap.rasters } : undefined} /> : <SurfaceLoading failed={failed} />}
                 </ErrorBoundary>
                 {/* UI layer - floats over the map */}

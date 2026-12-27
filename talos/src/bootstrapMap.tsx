@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import type { ReactElement } from 'react';
 import './styles/global.scss';
 import { loadPlanar } from './pages/map/loadPlanar';
+import { layerWarmup } from './pages/map/loadLayers';
 import MapPage from './pages/MapPage';
 import ReleaseBanner from './component/banner/releaseBanner';
 
@@ -23,8 +24,7 @@ import { SUBREGION_TO_REGION_MAP } from '@/services/routing/protocol';
 import useRegion from '@/store/region';
 import { resolveLayerMode, resolveRegionView, useLayerStore } from '@/store/layer';
 import { useMarkerStore } from '@/store/marker';
-import useViewState from '@/store/viewState';
-import { defaultDestination, indexedLayerDestination, isLayerLevel, loadRegion, loadRegionIndex } from '../apps/layers/src/model/region';
+import { defaultDestination } from '../apps/layers/src/model/region';
 import { layerEntryScope } from '@/services/map/layerEntry';
 
 export async function bootstrapMap(defaultView: MapView = 'map') {
@@ -74,21 +74,8 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         const mode = liveLayerScope.pointId || (queryScope?.subregionKey && !saved) ? 'region' :
             resolveLayerMode(liveLayerScope.regionKey, liveLayerScope.layerMode);
         const destination = { ...liveLayerScope, ...(mode !== 'region' || liveLayerScope.layerMode ? { layerMode: mode } : {}) };
-        void import('../apps/layers/src/components/surface/LayerSurface').catch(() => undefined);
-        void loadRegionIndex().then(async (available) => {
-            if (liveLayerScope.pointId || mode !== 'region') return;
-            const views = useViewState.getState();
-            const saved = liveLayerScope.subregionKey ? views.getLayerView(liveLayerScope.subregionKey) :
-                views.getRegionLayerView(liveLayerScope.regionKey);
-            const recentSubregion = saved && available[saved.subregionKey] ? saved.subregionKey : null;
-            const target = indexedLayerDestination({ ...liveLayerScope, subregionKey: liveLayerScope.subregionKey ?? recentSubregion },
-                available, REGION_DICT[liveLayerScope.regionKey].subregions);
-            if (!target) return;
-            // The live view must resolve remembered alternate scenes and point links.
-            if (!saved || saved.subregionKey !== target.subregion || !isLayerLevel(saved.level) || saved.level === target.level) {
-                await loadRegion(target);
-            }
-        }).catch(() => undefined);
+        const warmup = layerWarmup();
+        warmup.select(destination);
         useLayerStore.getState().setRegionView(liveLayerScope.regionKey, 'layers',
             (!liveLayerScope.pointId && !saved) || regionViews[liveLayerScope.regionKey] === undefined);
         if (queryScope?.subregionKey && !liveLayerScope.pointId) useLayerStore.getState().setLayerMode(liveLayerScope.regionKey, 'region');
@@ -103,7 +90,7 @@ export async function bootstrapMap(defaultView: MapView = 'map') {
         writeMapHistory('layers', destination);
         await i18nInitPromise;
         await Promise.allSettled([fontLoader(), preloadMapFonts(liveLayerScope.regionKey)]);
-        renderMap(<MapPage initialLayerScope={destination} />);
+        renderMap(<MapPage initialLayerScope={destination} initialWarmup={warmup} />);
         return;
     }
 

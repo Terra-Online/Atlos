@@ -235,14 +235,17 @@ function ElevationTrack({ region, floor, cursor, slice, label, locale }: {
     </div>;
 }
 
+// An overview can use just the manifest. Only a live elevation cursor needs decoded terrain.
+type LegendSource = { region: Region; elevationCursor: ElevationCursor }
+    | { region: Omit<Region, 'batches'>; elevationCursor?: undefined };
+
 export function LayerLegend({ region, floor, compact, playingMechanisms, onPlayMechanisms, showLandmarks, onShowLandmarks,
-    mode, onMode, pendingMode, onDialIntent, hidden, onToggleFacility, overview, elevationCursor }: {
-    region: Region; floor: number | null; compact: boolean;
+    mode, onMode, pendingMode, onDialIntent, hidden, onToggleFacility, overview, elevationCursor }: LegendSource & {
+    floor: number | null; compact: boolean;
     playingMechanisms: boolean; onPlayMechanisms: (playing: boolean) => void;
     showLandmarks: boolean; onShowLandmarks: (show: boolean) => void;
     mode: PreviewMode; onMode: (mode: PreviewMode) => void; pendingMode?: PreviewMode;
     onDialIntent?: () => void;
-    elevationCursor?: ElevationCursor;
     hidden: ReadonlySet<FacilityKind>;
     onToggleFacility: (kind: FacilityKind) => void;
     overview: {
@@ -258,7 +261,9 @@ export function LayerLegend({ region, floor, compact, playingMechanisms, onPlayM
     const overviewRegions = mode !== 'region' && overview.regions.length ? overview.regions : undefined;
     const cursor = mode === 'region' ? elevationCursor : undefined;
     const cursorValue = cursor?.value;
-    const slice = useMemo(() => cursorValue == null ? null : resolveElevationSlice(region, cursorValue), [region, cursorValue]);
+    const cursorRegion = elevationCursor && mode === 'region' ? region : undefined;
+    const slice = useMemo(() => !cursorRegion || cursorValue == null ? null : resolveElevationSlice(cursorRegion, cursorValue),
+        [cursorRegion, cursorValue]);
     const { legendKinds, mushroomTracks, showMechanisms } = useMemo(() => {
         const tierById = new Map(region.floors.map(({ id, number }) => [id, number]));
         const connections = overviewRegions
@@ -337,7 +342,7 @@ export function LayerLegend({ region, floor, compact, playingMechanisms, onPlayM
                     </button>
                 </li>}
             </ul>}
-            {cursor ? <ElevationTrack key={region.level} region={region} floor={floor} cursor={cursor}
+            {cursor && cursorRegion ? <ElevationTrack key={region.level} region={cursorRegion} floor={floor} cursor={cursor}
                 slice={slice} label={elevationLabel} locale={locale} /> : <div className={styles.elevationKey}>
                 <div className={styles.elevationRamp} style={{ backgroundImage: elevationGradient }} />
                 <div className={styles.elevationRange}>
