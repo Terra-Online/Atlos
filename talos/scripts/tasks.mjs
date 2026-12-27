@@ -18,6 +18,7 @@ import {
     collectAppSharedAssets,
     saveSnapshot,
     digest,
+    localSnapshot,
     previousInventory,
     hashFiles,
     verifyReferences,
@@ -327,7 +328,16 @@ const buildSite = async (runner, options, target, inspect) => {
         console.log(`[build] reused verified ${target}/${options.channel} artifact`);
         return;
     }
-    if (!cached) return buildSiteAt(runner, options, target, dir, resources);
+    // Deploy always compiles fresh, but can still overlap the public tree
+    // copy and all app builds without emptying the previous release first.
+    const stageDeploy = options.command === 'deploy' && !options.app;
+    if (!cached && !stageDeploy) return buildSiteAt(runner, options, target, dir, resources);
+    if (runner.dryRun) {
+        const work = path.join(path.dirname(dir), '.atlos-build-XXXXXX');
+        await buildSiteAt(runner, options, target, path.join(work, 'site'), resources, work);
+        console.log(`[build] install staged ${target} site at ${dir}`);
+        return;
+    }
 
     // Stage on the destination filesystem. A failed rebuild preserves the
     // previous verified site, and simultaneous builds never share Vite outputs.
@@ -341,7 +351,7 @@ const buildSite = async (runner, options, target, inspect) => {
     let keepBackup = false;
     try {
         await buildSiteAt(runner, options, target, site, resources, work);
-        await cached.record(site);
+        await cached?.record(site);
         // Overlapping builders can both finish. If another complete site won
         // the rename race, verify its destination again before replacing it.
         for (let attempt = 0; ; attempt++) {
@@ -425,8 +435,10 @@ const buildSiteAt = async (runner, options, target, dir, resources, work) => {
             await finishTasks([buildApp('main').then(seo), ...standalone.map(buildApp)]);
             for (const name of standalone) {
                 const output = path.join(dir, apps[name]);
-                await fs.rm(output, { recursive: true, force: true });
-                await fs.rename(path.join(work, apps[name]), output);
+                await runner.local(`install staged ${name}`, async () => {
+                    await fs.rm(output, { recursive: true, force: true });
+                    await fs.rename(path.join(work, apps[name]), output);
+                });
             }
         } else {
             await buildApp('main');
@@ -568,7 +580,8 @@ const preflight = async (runner, options) => {
     const dir = distPath(runner, options, target);
     const info = await verifyPublish(runner, options, target, dir);
     const origin = await siteUrl(runner, options, target);
-    const files = Object.keys(await verifyReferences(dir, info, origin));
+    const inventory = await verifyReferences(dir, info, origin);
+    const files = Object.keys(inventory);
     for (const [source, snapshot] of [['clips', 'tileCoverage'], ['satellite', 'satelliteCoverage']]) {
         const expected = JSON.parse(await fs.readFile(path.join(runner.root, 'src/data/map', snapshot + '.json'), 'utf8'));
         const paths = files.filter(file => file.startsWith(source + '/')).map(file => file.slice(source.length + 1));
@@ -576,6 +589,28 @@ const preflight = async (runner, options) => {
             throw new Error(`Built ${source} coverage differs from ${snapshot}.json. Check Atlos-assets and rebuild.`);
     }
     console.log(`[preflight] ${target}/${options.channel}: ${files.length} files, ${info.apps.join(', ')}, ${info.resources.assetsHost}`);
+    const saved = await localSnapshot(runner, target, options.channel);
+    const source = site => [site.source || 'unknown', site.sourceDirty && '(dirty)',
+        ...Object.entries(site.appVersions || {}).map(([app, version]) =>
+            `${app}=${version.source}${version.sourceDirty ? ' (dirty)' : ''}`),
+    ].filter(Boolean).join(' ');
+    console.log(`[preflight] candidate ${source(info)}`);
+    if (!saved) return;
+    console.log(`[preflight] local baseline ${saved.id} ${source(saved)}`);
+    if (!saved.files) return;
+    // These indexes are generated at publish time and may not exist yet.
+    const changes = new Map();
+    for (const file of new Set([...files, ...Object.keys(saved.files)])) {
+        if (inventory[file] === saved.files[file] || file === receipt || /^(clips|satellite)\/_index\//.test(file)) continue;
+        const group = file.startsWith('seo/points/') ? 'seo/points' :
+            file.includes('/') ? file.split('/')[0] : 'root';
+        const counts = changes.get(group) || { written: 0, removed: 0 };
+        if (Object.hasOwn(inventory, file)) counts.written++;
+        else counts.removed++;
+        changes.set(group, counts);
+    }
+    console.log('[preflight] artifact changes (+new/modified -removed):',
+        [...changes].map(([group, counts]) => `${group} +${counts.written} -${counts.removed}`).join(', ') || 'none');
 };
 
 const publishTransports = async (runner, options, target, info, changes = '') => {
@@ -600,6 +635,7 @@ const publishTransports = async (runner, options, target, info, changes = '') =>
                     '--skip-build',
                     '--dist-dir',
                     dir,
+                    ...(!options.reconcile ? ['--rsync'] : []),
                     ...(options.only === 'server' ? ['--server-only'] : []),
                 ],
                 env,
@@ -755,6 +791,7 @@ const publish = async (runner, options, target) => {
             dir,
             id,
             files,
+            info,
         );
         runner.signal?.throwIfAborted();
         const now = Date.now();

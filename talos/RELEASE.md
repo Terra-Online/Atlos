@@ -4,6 +4,74 @@ Run commands from `talos/`. Configure both ignored files under `config/`
 using their templates. Local publishing needs existing OSS/R2 credentials,
 Cloudflare authentication, and the `atlos-cn` SSH alias for the server.
 
+## Selective releases
+
+For a request such as “ship this fix to CN”, start with the latest agreed
+`main` and add only the task's intended changes. Keep parallel work separate.
+The Git base and the set of deployed apps are separate decisions.
+
+1. Refresh `origin/main` when using the upstream base. Check `git status -sb`,
+   `git worktree list`, `git rev-list --left-right --count main...origin/main`
+   and `git log --oneline --cherry-pick --right-only main...HEAD`. Inspect the
+   actual diff, including staged, unstaged and new files. Resolve any local
+   and upstream divergence in the candidate without moving anyone's branch.
+2. From the original checkout, read the requested site's
+   `.release-work/<target>-<channel>/published/.atlos-snapshot.json`.
+   It records the last local release ID, source and any per-app revisions.
+   For older receipts read the corresponding `.atlos-build.json` in the
+   copied snapshot or default build. Check for live changes outside `main`,
+   including per-app fixes. If A is already live and B is being prepared,
+   carry A forward until it lands or is deliberately replaced. A separate
+   unfinished C stays out. Compare CN and ORG independently.
+3. Reuse the current source when it matches that selection. Otherwise prepare
+   a build-only worktree from the chosen main commit and cherry-pick the
+   selected commits in dependency order. For a mixed commit or dirty file,
+   apply just the reviewed hunks to that worktree and commit the candidate
+   locally. Review `git diff --stat main HEAD` and the diff from the previous
+   release. Keep the candidate commit reachable for the next release.
+   Use the matching [private inputs](README.md#talos) and run focused checks
+   there. A separate output path alone does not isolate the source.
+4. Build once. Publish from the original asset-complete checkout, using the
+   absolute path to the reviewed artifact. Check any code shipped from outside
+   that directory, such as Pages Functions, against the same selection.
+   Serialize publications to the same
+   site from the first upload through `ready`. If the previous release changed
+   while building, account for its changes before publishing. No branch merge
+   or push is needed.
+
+| Difference from the target release | Smallest applicable operation |
+| --- | --- |
+| Only Intel or user hub, shared inputs unchanged | Build and publish with matching `--app intel` or `--app user-hub` |
+| Main map, Layers, shared data, or several apps | Build the complete selected site and publish its changed resources |
+| Only a Worker or World | Use its own release command from matching source in the original checkout |
+| Existing validated build or interrupted upload | Use `run publish --dist-dir` or repeat the original command with `--resume` |
+
+For a CN code fix with unchanged OG inputs, build in the candidate's
+`talos/`. Use a fresh path if reusing a commit with different build inputs.
+
+```sh
+candidate="$PWD/dist/releases/$(git rev-parse --short HEAD)/oss"
+pnpm build --target cn --dist-dir "$candidate"
+```
+
+Use that absolute path in the original Atlos checkout's `talos/` to compare
+with the local release and publish. If map coverage changed, run preflight
+in the build checkout with its matching coverage files instead.
+
+```sh
+pnpm preflight --target cn --dist-dir "$candidate"
+pnpm run publish --target cn --dist-dir "$candidate" --skip-og --verify-live
+```
+
+Use `--skip-og` only when the selected changes leave OG inputs intact.
+Otherwise generate the matching images with `pnpm og --target cn` in the
+build checkout and set `SEO_OG_OUTPUT_DIR` to its complete absolute
+`seo-og/oss` directory for publication. ORG uses `org` and `seo-og/r2`.
+Standalone apps take the parent of `intel/` or `me/` as `--dist-dir` and use
+their own verification. Reserve `--only` for transport recovery since it
+leaves the release partial. Report the candidate SHA, included and excluded
+changes, each site's result and any live diagnostics separately.
+
 ## Normal release
 
 Build, deploy, publish, package and OG commands default to ORG/R2. Select CN
@@ -24,8 +92,11 @@ pnpm deploy:all --dry-run
 ```
 
 `deploy:all` prepares data and fonts once, generates OG by default,
-then builds/publishes both complete sites in parallel. CN publishes OSS and
-replaces the server's `dist/`. ORG publishes R2 and packages/deploys Pages.
+then builds/publishes both complete sites in parallel. Full deploys compile
+the apps alongside each other and stage the public tree during compilation.
+They retain the previous local build if compilation fails. CN publishes OSS and
+stages a complete server directory with rsync before swapping `dist/`.
+ORG publishes R2 and packages/deploys Pages.
 Only after both sites succeed does it deploy relink. Single-site deployment
 does not deploy shared Workers; search Worker publishing remains explicit.
 
@@ -51,6 +122,10 @@ or a superseding remote publication invalidates recovery. Standalone apps and
 Ordinary releases compare local file hashes against the previous successful
 release. The first publication without a matching inventory performs a full
 scan. Subsequent ones transfer changed files and check removed tile trees.
+On incremental CN publishes, OSS copies the freshly uploaded point HTML to
+its token alias within the bucket. A full scan compares aliases individually.
+Changing either storage publisher invalidates the previous upload policy
+for the first run on each site.
 Use `--reconcile` after out-of-band storage changes, missing remote objects or
 cache policy repairs. It forces listing and comparison, including OG unless
 `--skip-og` was requested. Local file changes, including same-size replacements,
@@ -94,6 +169,10 @@ Preflight reads an existing full site and runs the local publish checks
 for the receipt, resource destination and bundle references. It also compares
 the packaged tiles with this checkout's coverage snapshots. Use the matching
 source revision. No files are written and no remote state is read or changed.
+Preflight prints the candidate source, the last local release when available
+and a change summary when it has an inventory. Counts omit the build receipt
+and generated tile indexes. These local counts describe artifact differences.
+The publisher separately checks remote state before reusing the inventory.
 This does not verify credentials, live services or the authentication backend.
 For existing production builds use `pnpm preflight --target org` or
 `pnpm preflight --target cn`.
@@ -174,7 +253,9 @@ Normal full releases save a hash inventory in
 the existing `dist/r2` or `dist/oss` files for app composition. Keep that
 build intact for standalone app releases. Replacing it with a different build
 (including another channel) invalidates this baseline. Composed app releases
-and custom artifact directories still get an independent copy. Remote state
+and custom artifact directories still get an independent copy. A complete
+`--dist-dir` publication also saves its file inventory, so the next full
+publish can transfer a delta even when the build directory changes. Remote state
 records the ID and content digest under `<resource-prefix>/_release/<target>-<channel>/state.json`.
 The snapshot is local to the publishing checkout: a different host/checkout,
 missing snapshot, changed file, changed destination, source-only build, or
@@ -351,8 +432,18 @@ source artifact.
 
 Server overrides remain `ATLOS_CN_SSH_HOST` and `ATLOS_CN_REMOTE_DIR`.
 The default remote path is `workspace/atlos-assets/_WORK_DIR/Atlos/talos`.
-Keep SSH keys in local SSH configuration. The remote account needs write access,
-Bash and unzip. Existing Pages custom domains, redirects and Access settings
+Keep SSH keys in local SSH configuration. The unified CN workflow uses rsync
+on both hosts over SSH. It compares file contents, hard-links identical files
+from the active tree into a fresh staging directory on the same filesystem
+and transfers changes. Removed paths stay out of the new release. The existing
+legacy Layers JSON, permission normalization and swap rollback still apply.
+Use `--reconcile` for a full storage scan and ZIP transfer. The low-level
+script also defaults to ZIP, and old tile manifests requiring cleanup use ZIP
+automatically, as do clients without rsync. The remote account needs write
+access, Bash, rsync and unzip.
+If using an interface-specific SSH route, use the same route for rsync
+and the final SSH swap. The OSS upload has its own network connection.
+Existing Pages custom domains, redirects and Access settings
 are managed in Cloudflare.
 
 After publishing, inspect the main site, Intel, user hub, one point-share page,

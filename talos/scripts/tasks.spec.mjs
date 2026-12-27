@@ -428,6 +428,21 @@ test('CN retries the server switch without OSS and refuses stale progress', asyn
     assert.ok(f.calls[0].args.includes('--server-only'));
 });
 
+test('a failed CN rebuild preserves the last site for an independent app release', async (t) => {
+    const f = await fixture(t);
+    await runTask(['deploy', '--target', 'cn', '--skip-og'], f);
+    const before = await hashFiles(path.join(f.root, 'dist/oss'));
+    const execute = async (command, args, opts) => {
+        if (opts.env.SEO_PUBLIC_OUT_DIR) throw new Error('point page generation failed');
+        return f.execute(command, args, opts);
+    };
+    f.calls.length = 0;
+    await assert.rejects(runTask(['deploy', '--target', 'cn', '--skip-og'], { ...f, execute }), AggregateError);
+    assert.equal(f.calls.some(isRemote), false);
+    assert.deepEqual(await hashFiles(path.join(f.root, 'dist/oss')), before);
+    await runTask(['deploy', '--target', 'cn', '--app', 'user-hub'], f);
+});
+
 test('a failed ready-state write can finish locally without repeating any upload', async (t) => {
     const f = await fixture(t);
     await runTask(['build'], f);
@@ -473,6 +488,38 @@ test('only a trusted previous full release enables incremental publication', asy
     assert.deepEqual(plans[2].changed, [tile]);
     assert.deepEqual(plans[3].reconcile, ['satellite']);
     assert.deepEqual(plans.slice(4), [null, null]);
+});
+
+test('an independently built candidate remains an incremental and standalone baseline', async (t) => {
+    const f = await fixture(t);
+    const plans = [];
+    const execute = async (command, args, opts) => {
+        if (args.includes('./scripts/publish-oss.js')) {
+            const plan = opts.env.ATLOS_RELEASE_CHANGES;
+            plans.push(plan ? JSON.parse(await fs.readFile(plan)) : null);
+        }
+        await f.execute(command, args, opts);
+    };
+    const candidate = path.join(f.root, 'dist/releases/fix/oss');
+    const site = ['--target', 'cn', '--dist-dir', candidate];
+    await runTask(['build', ...site], f);
+    const publish = (...args) => runTask(['publish', ...site, ...args], { ...f, execute });
+    await publish();
+    await f.write(path.join(candidate, 'robots.txt'), 'new');
+    await publish();
+    assert.deepEqual(plans, [null, { changed: ['robots.txt'], reconcile: [] }]);
+    const server = () => f.calls.filter(({ args }) => args.includes('./scripts/deploy-cn-server.sh')).at(-1);
+    assert.ok(server().args.includes('--rsync'));
+    await publish('--reconcile');
+    assert.equal(plans.at(-1), null);
+    assert.ok(!server().args.includes('--rsync'));
+
+    // Other work may have replaced both the candidate and the default build.
+    await fs.rm(candidate, { recursive: true });
+    await f.write(path.join(f.root, 'dist/oss/robots.txt'), 'unrelated');
+    await runTask(['deploy', '--target', 'cn', '--app', 'intel'], f);
+    assert.ok(server().args.includes('--rsync'));
+    assert.equal(f.live.get('oss-prod').get('robots.txt').toString(), 'new');
 });
 
 test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a normal retry', async (t) => {
@@ -523,6 +570,7 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
                 listV2({ prefix }) { return { objects: listed(prefix) }; }
                 deleteMulti(keys) { for (const key of keys) console.log('DELETE', key); }
                 put(key) { console.log('PUT', key); }
+                copy(key, source) { console.log('COPY', source, key); }
             }
             export default S3Client;
         `);
@@ -551,6 +599,16 @@ test('R2 and OSS publishers defer tile and OG deletes, then reconcile on a norma
         await write(changes, JSON.stringify({ changed: ['satellite/' + tile], reconcile: [] }));
         assert.deepEqual(run({ ATLOS_RELEASE_CHANGES: changes, SEO_SKIP_OG_UPLOAD: '1' })
             .filter(line => line.startsWith('PUT ') || line.startsWith('DELETE ')), ['PUT prod/satellite/' + tile]);
+        if (store === 'oss') {
+            const point = 'seo/points/oss/Ab12345.html';
+            await write(path.join(dist, point), 'point page');
+            await write(changes, JSON.stringify({ changed: [point], reconcile: [] }));
+            const delta = { ATLOS_RELEASE_CHANGES: changes, SEO_SKIP_OG_UPLOAD: '1' };
+            const requests = env => run(env).filter(line => /^(PUT|COPY|DELETE) /.test(line));
+            assert.deepEqual(requests(delta), [`PUT prod/${point}`, `COPY prod/${point} prod/Ab12345/index.html`]);
+            assert.deepEqual(requests({ ...delta, SEO_UPLOAD_POINT_ALIASES: '0' }), [`PUT prod/${point}`]);
+            await fs.unlink(path.join(dist, point));
+        }
         for (const force of ['0', '1']) {
             await enqueueSeoOgPublishChanges(og, { uploadTokens: ['region-WL'], deleteTokens: ['region-ES'] });
             const before = await readSeoOgPublishQueue(og);
@@ -785,7 +843,7 @@ test('CN deploy and offline archives exclude Finder metadata without changing th
     for (const file of finderFiles) assert.equal(await fs.readFile(path.join(dist, file), 'utf8'), 'finder');
 });
 
-test('CN swaps readable static releases from private ZIP modes and leaves non-public files private', async (t) => {
+test('CN swaps readable ZIP and incremental releases and leaves non-public files private', async (t) => {
     const f = await fixture(t);
     const dist = path.join(f.root, 'payload');
     const bin = path.join(f.root, 'bin');
@@ -795,16 +853,17 @@ test('CN swaps readable static releases from private ZIP modes and leaves non-pu
     const live = path.join(remote, 'dist');
     const tools = {
         scp: '#!/bin/sh\nexec /bin/cp "$1" "${2#*:}"\n',
-        ssh: '#!/bin/sh\nshift\numask 077\nexec "$@"\n',
+        // Match SSH's shell parsing for the rsync receiver, keeping both ends local.
+        ssh: '#!/bin/sh\ntest "$1" = test.invalid || exit 1\nshift\numask 077\nexec /bin/sh -c "$*"\n',
     };
     for (const [command, content] of Object.entries(tools)) {
         const file = path.join(bin, command);
         await f.write(file, content);
         await fs.chmod(file, 0o755);
     }
-    const run = () => execFileSync('/bin/bash', [fileURLToPath(new URL('./deploy-cn-server.sh', import.meta.url)),
-        '--skip-build', '--server-only', '--dist-dir', dist, '--host', 'test.invalid', '--remote-dir', remote], {
-        env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+    const run = (...options) => execFileSync('/bin/bash', [fileURLToPath(new URL('./deploy-cn-server.sh', import.meta.url)),
+        '--skip-build', '--server-only', '--dist-dir', dist, '--host', 'test.invalid', '--remote-dir', remote, ...options], {
+        env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, RSYNC_RSH: 'ssh' },
     });
     const mode = async (file) => (await fs.stat(file)).mode & 0o777;
     const assets = ['index.html', 'assets/main.js', 'layer/regions/WL/level.bin',
@@ -831,6 +890,27 @@ test('CN swaps readable static releases from private ZIP modes and leaves non-pu
         for (const file of privateFiles) assert.equal(await mode(path.join(live, file)), 0o600, file);
         assert.equal(await mode(path.join(live, '.vault')), 0o700);
     }
+    const tile = 'clips/WL/1/1_1.webp';
+    const original = await fs.stat(path.join(live, tile));
+    const entry = path.join(dist, 'index.html');
+    const changed = 'same length!';
+    const old = await fs.stat(path.join(live, 'index.html'));
+    assert.equal(old.size, changed.length);
+    await f.write(entry, changed);
+    await fs.utimes(entry, old.atime, old.mtime);
+    await fs.unlink(path.join(dist, 'assets/main.js'));
+    await f.write(path.join(dist, 'assets/new.js'), 'new');
+    await f.write(path.join(dist, 'assets/.DS_Store'));
+    await f.write(path.join(live, 'layer/regions/index.json'), 'legacy');
+    run('--rsync');
+    assert.equal((await fs.stat(path.join(live, tile))).ino, original.ino);
+    assert.equal(await fs.readFile(path.join(live, 'index.html'), 'utf8'), changed);
+    assert.equal(await fs.readFile(path.join(live, 'layer/regions/index.json'), 'utf8'), 'legacy');
+    assert.equal(await mode(path.join(live, 'assets/new.js')), 0o644);
+    assert.equal(await mode(path.join(live, '.atlos-build.json')), 0o600);
+    await assert.rejects(fs.access(path.join(live, 'assets/main.js')), { code: 'ENOENT' });
+    await assert.rejects(fs.access(path.join(live, 'assets/.DS_Store')), { code: 'ENOENT' });
+    await fs.unlink(path.join(live, 'layer/regions/index.json'));
     // Neither a link in the local zip input nor one carried from an old catalog
     // may cross the public swap.
     const link = path.join(dist, 'assets', 'linked.js');
@@ -839,7 +919,7 @@ test('CN swaps readable static releases from private ZIP modes and leaves non-pu
     await fs.unlink(link);
     await fs.symlink(path.join(dist, 'index.html'), path.join(live, 'layer/regions/index.json'));
     assert.throws(run, /Staged CN release contains a link or special file/);
-    assert.equal(await fs.readFile(path.join(live, 'index.html'), 'utf8'), 'next release');
+    assert.equal(await fs.readFile(path.join(live, 'index.html'), 'utf8'), changed);
 });
 
 test('publish-only selects each recovery transport without rebuilding', async (t) => {

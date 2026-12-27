@@ -83,6 +83,16 @@ Commit cleanup should normally be limited to local commits created for the curre
 
 Publishing and deployment must run from the original, asset-complete Atlos checkout, with its private assets, tile directories, generated fonts, and deployment configuration present. **Do not publish or deploy from isolated Git worktrees, temporary checkouts, or separate clones.** Missing local assets must never be treated as an empty dataset for reconciling or deleting remote objects.
 
+### Selecting a release while work runs in parallel
+
+When asked to release, follow [Selective releases](talos/RELEASE.md#selective-releases). Default to the current `main` plus the changes requested from this task, including their dependencies. Select commits or hunks by intent. Leave other branches, experiments and unrelated working changes alone. Shipping a candidate does not require merging branches, moving `main` or pushing.
+
+Compare each requested site's last release with the candidate. Preserve active fixes from earlier releases that have yet to land on `main` unless intentionally superseded or rolled back. If another release wins during preparation, refresh the candidate before uploading. Coordinate same-site publishes one at a time. State the base, included work, exclusions and targets briefly, then proceed under the existing authorization. Ask only when the intended result is genuinely ambiguous.
+
+Use an independent build directory when the checkout is mixed. Build and check the selected source once, then publish those exact files from the original checkout with `pnpm run publish --target … --dist-dir …`. Prefer the smallest release covering the full difference from the live site. Keep unrelated sites and Workers untouched.
+
+### Tool selection
+
 Prefer `rclone` for Cloudflare R2 file management and transfers, reusing existing configuration where available. Before operations that overwrite or delete data, verify the bucket, paths, and affected scope. Prefer the `gh` CLI for GitHub operations involving repository information, issues, pull requests, reviews, or Actions. Use `git` for local version control. Use an alternative only when the preferred tool is unavailable or cannot meet the task's requirements, and explain the reason instead of introducing redundant scripts.
 
 ## Code Review Guidelines

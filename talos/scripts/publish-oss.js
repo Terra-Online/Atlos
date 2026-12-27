@@ -261,9 +261,7 @@ const upload = async (relativePath, retryCount = 0, remoteObjectInfoIndex) => {
 }
 
 const uploadAlias = async (sourceRelativePath, aliasRelativePath, retryCount = 0) => {
-  const cleanPrefix = prefix.replace(/^\/+/, '').replace(/\/+$/, '');
-  const normalizedAliasPath = aliasRelativePath.replace(/\\/g, '/');
-  const objectKey = cleanPrefix ? `${cleanPrefix}/${normalizedAliasPath}` : normalizedAliasPath;
+  const objectKey = toPrefixedObjectKey(prefix, aliasRelativePath);
   const localPath = path.resolve(distDir, sourceRelativePath);
 
   const headers = {
@@ -274,6 +272,12 @@ const uploadAlias = async (sourceRelativePath, aliasRelativePath, retryCount = 0
   };
 
   try {
+    // In a delta every selected point page has just been PUT, with the same
+    // HTML cache policy as its alias. Avoid a HEAD and a second body upload.
+    if (process.env.ATLOS_RELEASE_CHANGES) {
+      await client.copy(objectKey, toPrefixedObjectKey(prefix, sourceRelativePath));
+      return;
+    }
     const payload = await prepareUploadPayload(aliasRelativePath, localPath, fs.statSync(localPath).size);
     if (await shouldSkipUpload(aliasRelativePath, objectKey, localPath, payload)) {
       return;
@@ -313,6 +317,7 @@ const uploadSeoPointAliases = async (localFiles) => {
   });
 
   await Promise.all(workers);
+  console.log(`[publish-oss] processed ${seoPointFiles.length} point aliases.`);
 };
 
 const requestedConcurrency = Number.parseInt(process.env.OSS_UPLOAD_CONCURRENCY || '40', 10);

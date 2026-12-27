@@ -90,13 +90,13 @@ const normalizeLayersHtml = (source) =>
 const json = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 const writeJson = (file, value) =>
     fs.writeFile(file, `${JSON.stringify(value, null, 2)}\n`);
-const snapshotPath = async (runner, target, channel) => {
+const snapshotPath = async (runner, target, channel, create = false) => {
     const parent = path.join(
         runner.root,
         '.release-work',
         `${target}-${channel}`,
     );
-    await fs.mkdir(parent, { recursive: true });
+    if (create) await fs.mkdir(parent, { recursive: true });
     if (
         (await fs.realpath(parent)) !==
         path.join(
@@ -383,16 +383,13 @@ export const composeApp = async (runner, options, target, source, state) => {
         throw new Error(
             'No successful full release baseline. Complete a full publish first.',
         );
-    const published = await snapshotPath(runner, target, options.channel);
-    let saved;
-    try {
-        saved = await json(path.join(published, snapshotReceipt));
-    } catch {
+    const saved = await localSnapshot(runner, target, options.channel);
+    if (!saved) {
         throw new Error(
             'Published snapshot is missing on this host. Complete a full publish first.',
         );
     }
-    const baseline = saved.files ? path.join(runner.root, 'dist', targets[target]) : published;
+    const baseline = saved.directory;
     const baselineFiles = await hashFiles(baseline);
     if (saved.id !== state.id || digest(baselineFiles) !== state.digest)
         throw new Error(
@@ -506,35 +503,58 @@ export const composeApp = async (runner, options, target, source, state) => {
     return work;
 };
 
+export async function localSnapshot(runner, target, channel) {
+    try {
+        const published = await snapshotPath(runner, target, channel);
+        const saved = await json(path.join(published, snapshotReceipt));
+        // Older copies recorded only an id. A full inventory can now
+        // describe either the default dist or a separate copy.
+        const directory = saved.files && !saved.copied
+            ? path.join(runner.root, 'dist', targets[target])
+            : published;
+        // A later build may already have replaced the default dist. Trust
+        // its source for an older inventory only if the receipt still matches.
+        if (!saved.source && saved.files?.[receipt]) {
+            const bytes = await fs.readFile(path.join(directory, receipt)).catch(() => null);
+            if (bytes && sha256(bytes) === saved.files[receipt]) {
+                const { source, sourceDirty, appVersions } = JSON.parse(bytes);
+                return { ...saved, directory, source, sourceDirty, appVersions };
+            }
+        }
+        return { ...saved, directory };
+    } catch (error) {
+        if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    }
+}
+
 // Only trust a local inventory tied to the last successful remote publication.
 // Old snapshots and standalone app releases lack a full object inventory.
 export async function previousInventory(runner, options, target, state) {
     if (state?.status !== 'ready' || options.reconcile || options.app) return;
-    const published = await snapshotPath(runner, target, options.channel);
-    const saved = await json(path.join(published, snapshotReceipt)).catch(error => {
-        if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
-    });
+    const saved = await localSnapshot(runner, target, options.channel);
     if (saved?.files && saved.id === state.id && saved.policy === state.policy &&
         saved.policy === runner.uploadPolicy && digest(saved.files) === state.digest) return saved.files;
 }
 
-export const saveSnapshot = async (runner, options, target, dir, id, files) => {
-    const destination = await snapshotPath(runner, target, options.channel);
+export const saveSnapshot = async (runner, options, target, dir, id, files, info) => {
+    const destination = await snapshotPath(runner, target, options.channel, true);
     const temporary = `${destination}-${randomUUID()}`;
-    await fs.mkdir(path.dirname(destination), { recursive: true });
     // The regular dist is already a complete site. Only materialize an independent
     // copy for composed apps and externally supplied, potentially temporary builds.
     const regular = !options.app && dir === path.join(runner.root, 'dist', targets[target]);
     const fingerprint = digest(files);
     if (regular) {
         await fs.mkdir(temporary);
-        await writeJson(path.join(temporary, snapshotReceipt), { id, files, policy: runner.uploadPolicy });
     } else {
         await fs.cp(dir, temporary, { recursive: true, mode: constants.COPYFILE_FICLONE });
         if (digest(await hashFiles(temporary)) !== fingerprint)
             throw new Error('Release artifact changed while saving its snapshot. Complete a full publish again.');
-        await writeJson(path.join(temporary, snapshotReceipt), { id });
     }
+    await writeJson(path.join(temporary, snapshotReceipt), {
+        id, source: info.source, sourceDirty: info.sourceDirty, appVersions: info.appVersions,
+        ...(!regular && { copied: true }),
+        ...(!options.app && { files, policy: runner.uploadPolicy }),
+    });
     if (
         await fs.stat(destination).then(
             () => true,
