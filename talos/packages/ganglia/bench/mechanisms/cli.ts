@@ -96,7 +96,7 @@ if (values.help) {
   const config =
     values.adapter === 'ganglia-v2'
       ? { ...gangliaV2Defaults, rules }
-      : { ...gangliaV1Defaults, algorithm: values.adapter };
+      : { ...gangliaV1Defaults, algorithm: values.adapter, rules };
   const digest = () =>
     sourceHash(
       root,
@@ -319,7 +319,7 @@ if (values.help) {
         extractor: resolve(values.extractor),
         selected: selectedIds,
         writeBinding(_id, binding) {
-          writeFileSync(file, JSON.stringify({ ...binding, motionRules: rules }));
+          writeFileSync(file, JSON.stringify(binding));
           return file;
         },
         onInputError(item, error) {

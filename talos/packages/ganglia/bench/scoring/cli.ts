@@ -10,6 +10,7 @@ const { values } = parseArgs({
     physical: { type: 'string' },
     workload: { type: 'string' },
     adapter: { type: 'string' },
+    rules: { type: 'string', default: 'v1-reference' },
     reference: { type: 'string' },
     'save-reference': { type: 'string' },
     epsilon: { type: 'string' },
@@ -19,6 +20,7 @@ const { values } = parseArgs({
 });
 const usage = `Usage: pnpm benchmark:score --physical <world.json> --workload <cases.json>
   --adapter ganglia-v1-ts|ganglia-v2 --output <new-report.json>
+  [--rules v1-reference|approach-speed]
   [--reference <frozen.json>] [--save-reference <new-evidence.json>] [--epsilon 0.1]
 The small-scene worker reads a normalized {scene, source, physical: PhysicalInput} snapshot.
 Supply a separate array of {id, query} cases. Build the native library with pnpm rust:v2:build.
@@ -44,6 +46,7 @@ else {
     file,
     workload,
     adapter,
+    rules: z.enum(['v1-reference', 'approach-speed']).parse(values.rules),
     epsilon: z
       .number()
       .nonnegative()

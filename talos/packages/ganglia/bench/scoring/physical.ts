@@ -9,13 +9,14 @@ import { scoreScenario } from '#@/bench/scoring/run.ts';
 import { readWorld } from '#@/bench/scoring/world.ts';
 import { prepareWorkerSolver } from '#@/bench/workers.ts';
 import { readWorkload, sceneSuite } from '#@/bench/workload.ts';
-import { prepareMotion } from '#@/src/model/native.ts';
+import { prepareMotion, type Rules } from '#@/src/model/native.ts';
 import { gangliaV2Defaults } from '#@/src/solver/ganglia-v2.ts';
 
 export async function scorePhysical(options: {
   file: string;
   workload: string;
   adapter: 'ganglia-v1-ts' | 'ganglia-v2';
+  rules?: Rules;
   reference?: unknown;
   epsilon?: number;
 }) {
@@ -29,10 +30,13 @@ export async function scorePhysical(options: {
   if (new Set(requests.map((item) => item.id)).size !== requests.length)
     throw new Error('Duplicate scoring request');
   const [spec] = sceneSuite(scene, requests, []).scenarios;
-  const motion = prepareMotion(physical);
+  const motion = prepareMotion(physical, options.rules);
   const worker = await prepareWorkerSolver({
     count: 1,
-    config: adapter === 'ganglia-v2' ? gangliaV2Defaults : v1.defaults,
+    config: {
+      ...(adapter === 'ganglia-v2' ? gangliaV2Defaults : v1.defaults),
+      rules: motion.binding.rules,
+    },
     entry: new URL('./worker.ts', import.meta.url),
     deferKernel: true,
     dataRoot: file,

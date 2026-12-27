@@ -12,6 +12,7 @@ import type {
 import { sceneIdentity, type SceneMetadata, type CatalogStats } from '#@/bench/adapter.ts';
 import { QUERY_CUTOFF_MS } from '#@/bench/cutoff.ts';
 import { createTimings, mergeTimings, type Timings } from '#@/bench/timings.ts';
+import type { Rules } from '#@/src/model/plan.ts';
 import type { SolverSettings } from '#@/src/solver/contract.ts';
 
 type Control =
@@ -45,7 +46,7 @@ export type WorkerResult = RouteResult & {
 };
 type RegionFiles = { ground: string; collision: string };
 export interface WorkerSetup {
-  config: SolverSettings;
+  config: SolverSettings & { readonly rules?: Rules };
   dataRoot: string;
   extractor: string;
   scene?: string;
@@ -131,7 +132,7 @@ type Slot = {
  * An actual process failure invalidates the run instead of inventing recovery. */
 export async function prepareWorkerSolver(options: {
   count: number;
-  config: SolverSettings;
+  config: WorkerSetup['config'];
   dataRoot: string;
   extractor: string;
   scene?: string;

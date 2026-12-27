@@ -135,6 +135,16 @@ test('real v1 and v2 workers deliver independently playable walks against one fr
     adapter: 'ganglia-v1-ts',
     reference: first.nextReference,
   });
+  await assert.rejects(
+    scorePhysical({
+      file,
+      workload,
+      adapter: 'ganglia-v1-ts',
+      rules: 'approach-speed',
+      reference: first.nextReference,
+    }),
+    /Reference world or model binding mismatch/,
+  );
   assert.match(renderBenchmarkReport(paired.report, second.report), /1\/1 → 1\/1/);
   assert.throws(() => renderBenchmarkReport(first.report, second.report), /incompatible/);
   const drift = structuredClone(paired.report);
