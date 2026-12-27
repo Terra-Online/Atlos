@@ -25,6 +25,7 @@ import {
   type StaticSupportMesh,
   type Tile,
   tileKey,
+  WindowCapacity,
 } from '#@/src/scene-pack.ts';
 
 export type Window = Bounds & { tiles?: readonly Tile[] };
@@ -190,7 +191,7 @@ export async function openSceneLoader(
     if (!window.tiles?.length) {
       const nx = Math.ceil(window.max[0] / span) - Math.floor(window.min[0] / span);
       const nz = Math.ceil(window.max[1] / span) - Math.floor(window.min[1] / span);
-      if (nx * nz > 512) throw new Error('Physical window exceeds the 512 tile limit');
+      if (nx * nz > 512) throw new WindowCapacity('Physical window exceeds the 512 tile limit');
     }
     const tiles = window.tiles?.length ? [...window.tiles] : gridTiles(window, span);
     if (
@@ -279,7 +280,7 @@ export async function openSceneLoader(
       }
       const reserved = retained + held + resident + additional;
       if (reserved > budget)
-        throw new Error(
+        throw new WindowCapacity(
           `Physical window exceeds memory budget: ${scene} ${JSON.stringify(bounds)} needs ${reserved} bytes, budget ${budget}`,
         );
       peak = Math.max(peak, reserved);

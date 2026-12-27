@@ -11,6 +11,9 @@ export const collisionName = 'collision.bin';
 export const groundName = 'ground.bin';
 export const collisionCellSpan = 128;
 
+/** The requested window is valid but exceeds the tile or memory budget. */
+export class WindowCapacity extends Error {}
+
 export type Source = { buildGuid: string; contentHash: string };
 export type Bounds = TileBuildOptions['bounds'];
 export type Tile = { x: number; z: number };

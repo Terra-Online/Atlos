@@ -35,7 +35,7 @@ function limitsFor(name?: z.infer<typeof strategy>): RegionalLimits {
   if (name === 'repair') return { ...off, layoutTrials: 0 };
   if (name === 'placement') return off;
   // Freeze per-strategy budgets for comparisons even if the default changes.
-  const trials = { shortcuts: 32, joins: 16, gaits: 8 };
+  const trials = { shortcuts: 256, joins: 128, gaits: 8 };
   return name === 'improve' ? trials : { ...off, [name]: trials[name] };
 }
 

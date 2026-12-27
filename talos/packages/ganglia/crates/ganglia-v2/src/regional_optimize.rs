@@ -38,16 +38,50 @@ pub(super) struct Request {
 struct Stats {
     attempts: usize,
     accepted: usize,
+    limited: bool,
+}
+
+impl Stats {
+    // A successful last probe can also exhaust the useful work. Only
+    // report truncation when the budget prevents an actual next attempt.
+    fn charge(&mut self, budget: usize) -> bool {
+        if self.attempts == budget {
+            self.limited = true;
+            return false;
+        }
+        self.attempts += 1;
+        true
+    }
+}
+
+#[derive(Default, Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum Verification {
+    #[default]
+    Unverified,
+    Verified {
+        initial_cost: f64,
+        best_cost: f64,
+    },
+}
+
+#[derive(Serialize)]
+struct Failure {
+    reason: &'static str,
+    index: usize,
 }
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Report {
     plans: Vec<Plan>,
+    verification: Verification,
     #[serde(skip_serializing_if = "Option::is_none")]
-    initial_cost: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    best_cost: Option<f64>,
+    error: Option<Failure>,
     shortcuts: Stats,
     joins: Stats,
     gaits: Stats,
@@ -68,7 +102,16 @@ struct Route {
 }
 
 impl Route {
-    fn verified(plan: Plan, outcome: Outcome, incumbent: f64) -> Option<Self> {
+    fn verified(
+        plan: Plan,
+        outcome: Outcome,
+        incumbent: f64,
+        error: &mut Option<Failure>,
+    ) -> Option<Self> {
+        if let Outcome::Error { reason, index } = outcome {
+            *error = Some(Failure { reason, index });
+            return None;
+        }
         let Outcome::Valid {
             arrival,
             cost,
@@ -138,12 +181,13 @@ struct Search<'a> {
     execute: &'a mut dyn FnMut(&Plan) -> Outcome,
     cancelled: &'a AtomicBool,
     improvements: Vec<Plan>,
+    error: Option<Failure>,
     replays: usize,
 }
 
 impl Search<'_> {
     fn stopped(&self) -> bool {
-        self.cancelled.load(Ordering::Relaxed)
+        self.error.is_some() || self.cancelled.load(Ordering::Relaxed)
     }
 
     fn consider(&mut self, mut plan: Plan, stats: &mut Stats) -> bool {
@@ -169,7 +213,7 @@ impl Search<'_> {
         if self.stopped() {
             return false;
         }
-        let Some(route) = Route::verified(plan, proof, self.best.cost) else {
+        let Some(route) = Route::verified(plan, proof, self.best.cost, &mut self.error) else {
             return false;
         };
         stats.accepted += 1;
@@ -277,13 +321,15 @@ impl Search<'_> {
         for level in 0..7 {
             let fraction = 0.5_f64.powi(level);
             for &(i, _) in &order {
-                if stats.attempts == budget || self.stopped() {
+                if self.stopped() {
                     return stats;
                 }
                 let Some((target, _)) = self.best.join_target(i) else {
                     continue;
                 };
-                stats.attempts += 1;
+                if !stats.charge(budget) {
+                    return stats;
+                }
                 let at = self.best.boundaries[i].position;
                 let Some(join) = self.world.project(lerp(at, target, fraction), 0.5) else {
                     continue;
@@ -317,7 +363,7 @@ impl Search<'_> {
         let local = (0..if separate { n } else { 0 }).rev().map(|i| i..i + 1);
         for range in std::iter::once(0..n).chain(local) {
             for (sprint, use_dash) in [(true, true), (true, false), (false, false)] {
-                if self.stopped() || stats.attempts == budget {
+                if self.stopped() {
                     return stats;
                 }
                 if use_dash && !dash {
@@ -332,6 +378,9 @@ impl Search<'_> {
                 }) {
                     continue;
                 }
+                if !stats.charge(budget) {
+                    return stats;
+                }
                 let mut plan = self.best.plan.clone();
                 for action in &mut plan.actions[range.clone()] {
                     if matches!(action.mode, Mode::Walk) {
@@ -339,7 +388,6 @@ impl Search<'_> {
                         action.dash = use_dash;
                     }
                 }
-                stats.attempts += 1;
                 self.consider(plan, &mut stats);
             }
         }
@@ -348,12 +396,13 @@ impl Search<'_> {
 
     fn shortcuts(&mut self, budget: usize) -> Stats {
         let mut stats = Stats::default();
-        'pass: while stats.attempts < budget && !self.stopped() {
-            for (i, j, _) in self.spans(budget - stats.attempts) {
-                if self.stopped() {
+        'pass: while budget > 0 && !self.stopped() {
+            // Include one more span to distinguish a fully explored bend
+            // from a pass cut short by the attempt budget.
+            for (i, j, _) in self.spans(budget - stats.attempts + 1) {
+                if self.stopped() || !stats.charge(budget) {
                     break 'pass;
                 }
-                stats.attempts += 1;
                 if let Some(plan) = self.shortcut(i, j)
                     && self.consider(plan, &mut stats)
                 {
@@ -379,9 +428,15 @@ pub(super) fn refine(
         };
     }
     let mut execute = world.replay(&request.query, rules);
-    let Some(best) = Route::verified(request.plan.clone(), execute(&request.plan), f64::INFINITY)
-    else {
+    let mut error = None;
+    let Some(best) = Route::verified(
+        request.plan.clone(),
+        execute(&request.plan),
+        f64::INFINITY,
+        &mut error,
+    ) else {
         return Report {
+            error,
             replays: 1,
             cancelled: cancelled.load(Ordering::Relaxed),
             ..Report::default()
@@ -396,14 +451,18 @@ pub(super) fn refine(
         execute: &mut execute,
         cancelled,
         improvements: Vec::new(),
+        error: None,
         replays: 1,
     };
     let shortcuts = search.shortcuts(request.shortcuts.min(MAX_ATTEMPTS));
     let joins = search.joins(request.joins.min(MAX_ATTEMPTS));
     let gaits = search.gaits(request.gaits.min(MAX_ATTEMPTS));
     Report {
-        initial_cost: Some(initial_cost),
-        best_cost: Some(search.best.cost),
+        verification: Verification::Verified {
+            initial_cost,
+            best_cost: search.best.cost,
+        },
+        error: search.error,
         plans: search.improvements,
         shortcuts,
         joins,

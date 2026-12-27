@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type { Vec3 } from '#@/src/geometry.ts';
 import { toRoute, type Execution, type Plan, type Rules } from '#@/src/model/plan.ts';
-import { encode, nativeLibrary } from '#@/src/native.ts';
-import { tileKey, type Tile } from '#@/src/scene-pack.ts';
+import { encode, nativeLibrary, type Refinement } from '#@/src/native.ts';
+import { tileKey, WindowCapacity, type Tile } from '#@/src/scene-pack.ts';
 import type {
   PreparedRouteSolver,
   RouteQuery,
@@ -48,21 +48,6 @@ interface Search {
 
 type Offer = RouteResult & { plan: Plan; route: ReturnType<typeof toRoute> };
 
-interface Tally {
-  attempts: number;
-  accepted: number;
-}
-interface Refinement {
-  plans: Plan[];
-  initialCost?: number;
-  bestCost?: number;
-  shortcuts: Tally;
-  joins: Tally;
-  gaits: Tally;
-  replays: number;
-  cancelled: boolean;
-}
-
 export const regionalDefaults = {
   algorithm: 'ganglia-v2',
   batchConcurrency: 1,
@@ -70,8 +55,8 @@ export const regionalDefaults = {
   detourRegions: 8,
   repairPatches: 24,
   layoutTrials: 24,
-  shortcuts: 32,
-  joins: 16,
+  shortcuts: 256,
+  joins: 128,
   gaits: 0,
   maxExpanded: 60000,
   proposals: 4,
@@ -172,6 +157,7 @@ export function prepareRegional(
       reason,
       diagnostics: diagnostics(),
     });
+    let best: Offer | undefined;
     const tried = new Set<string>();
     // Native refinement proves shortcuts against the incumbent's window.
     // Rebuild coverage from each proposed control sequence at delivery, just
@@ -194,6 +180,7 @@ export function prepareRegional(
           }
           motionFailure = outcome;
           if (outcome.status === 'error') {
+            limited = true;
             executionError = outcome.reason;
             break;
           }
@@ -242,7 +229,15 @@ export function prepareRegional(
       ) as Refinement;
       signal?.throwIfAborted();
       stats.refinement = { ...report, ms: performance.now() - before };
-      return (await select(plans.reverse(), best, report.bestCost)) ?? best;
+      const { error, verification } = report;
+      limited ||=
+        report.shortcuts.limited || report.joins.limited || report.gaits.limited || !!error;
+      if (error) motionFailure = { status: 'error', ...error };
+      if (verification.status === 'unverified') {
+        limited = true;
+        return best;
+      }
+      return (await select(plans.reverse(), best, verification.bestCost)) ?? best;
     }
 
     try {
@@ -282,7 +277,6 @@ export function prepareRegional(
         return failure(order.length ? 'search-limit' : 'regional-coverage-limit');
       }
       const keys: string[] = [];
-      let best: Offer | undefined;
       let loaded = 0;
       let stage = 1;
       while (loaded < order.length && stats.expanded < config.maxExpanded) {
@@ -437,7 +431,7 @@ export function prepareRegional(
         }
         signal?.throwIfAborted();
         best = await select(report.plans, best);
-        if (executionError) return failure('execution-error: ' + executionError);
+        if (executionError) break;
         // An early local route is useful immediately. Other unlocked
         // origins may still beat it, including through one-way transfers.
         if (truncated || (best && stats.attached === stats.available)) break;
@@ -447,10 +441,10 @@ export function prepareRegional(
         (stats.attached < stats.available && incomplete) ||
         (!best && (incomplete || loaded < order.length));
       if (best) {
-        const improved = await refine(best);
-        if (executionError) return failure('execution-error: ' + executionError);
-        return { ...improved, diagnostics: diagnostics() };
+        if (!executionError) best = await refine(best);
+        return { ...best, diagnostics: diagnostics() };
       }
+      if (executionError) return failure('execution-error: ' + executionError);
       if (cacheLimit) return failure('regional-cache-limit');
       if (missing) return failure('input-unavailable: ' + missing);
       if (unsupported) return failure('unsupported-setup: ' + unsupported);
@@ -468,6 +462,11 @@ export function prepareRegional(
       return failure(truncated ? 'search-limit' : 'resource-or-conditional-edge');
     } catch (error) {
       signal?.throwIfAborted();
+      if (error instanceof WindowCapacity) {
+        limited = true;
+        stats.failures['window-capacity'] = 1;
+        return best ? { ...best, diagnostics: diagnostics() } : failure('regional-window-limit');
+      }
       throw error;
     } finally {
       signal?.removeEventListener('abort', cancel);

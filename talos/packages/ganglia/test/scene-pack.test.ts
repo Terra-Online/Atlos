@@ -11,6 +11,7 @@ import {
   type CollisionExport,
   type Manifest,
 } from '#@/src/scene-pack.ts';
+import { createExecution } from '#@/src/solver/regions/execution.ts';
 
 const source = { buildGuid: 'build', contentHash: 'content' };
 const settings = {
@@ -105,6 +106,21 @@ test('evicts idle ground blocks under a byte budget and recovers from cancelled 
         loader.withWindow(rightWindow, undefined, () => assert.fail()),
         /memory budget/,
       );
+      // A changed route may need a different window while an earlier
+      // solution is retained. The scorer can still keep that prior answer.
+      const model = createExecution({
+        tiles: [{ x: 3, z: 0 }],
+        withWindow: (window, _use, signal) =>
+          loader.withWindow(window, signal, () => assert.fail()),
+      });
+      const position: [number, number, number] = [130, 0, 8];
+      const [attempt] = await model.execute([
+        {
+          query: { starts: [{ id: 'p', position, cost: 0, state: 'available' }], goal: position },
+          plan: { start: 'p', actions: [] },
+        },
+      ]);
+      assert.deepEqual(attempt, { status: 'missing', reason: 'window-capacity', index: 0 });
       release();
       assert.equal(loader.stats().retainedBytes, first.retainedBytes);
       releaseSecond();

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+import type { Plan } from '#@/src/model/plan.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 
 export function gangliaV2LibraryPath(): string {
@@ -25,6 +26,24 @@ export interface NativeEngine {
   cancel(): void;
   stats(): string;
 }
+interface Tally {
+  attempts: number;
+  accepted: number;
+  limited: boolean;
+}
+export interface Refinement {
+  plans: Plan[];
+  verification:
+    | { status: 'verified'; initialCost: number; bestCost: number }
+    | { status: 'unverified' };
+  error?: { reason: string; index: number };
+  shortcuts: Tally;
+  joins: Tally;
+  gaits: Tally;
+  replays: number;
+  cancelled: boolean;
+}
+
 interface Library {
   NativeNetwork: new (settings: string) => {
     install(key: string, data: Buffer): void;

@@ -3,26 +3,11 @@ import { test } from 'node:test';
 
 import type { Vec3, Wall } from '#@/src/geometry.ts';
 import { prepareMotion, type Action, type Plan, type Request } from '#@/src/model/native.ts';
-import { encode, nativeLibrary } from '#@/src/native.ts';
+import { encode, nativeLibrary, type Refinement } from '#@/src/native.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
 import { physical } from '#@/test/fixtures/v2-scene.ts';
 
 type Budget = { shortcuts?: number; joins?: number; gaits?: number };
-interface Stats {
-  attempts: number;
-  accepted: number;
-}
-interface Report {
-  plans: Plan[];
-  initialCost?: number;
-  bestCost?: number;
-  shortcuts: Stats;
-  joins: Stats;
-  gaits: Stats;
-  replays: number;
-  cancelled: boolean;
-}
-
 const point = (x: number, z = 0): Vec3 => [x, 0.005, z];
 const walk = (from: Vec3, to: Vec3, sprint = true): Action => ({
   mode: 'walk',
@@ -63,15 +48,17 @@ function fixture(input: PhysicalInput = physical) {
   async function refine(request: Request, budget: Budget = {}) {
     return JSON.parse(
       await network.refine(model.native, encode({ ...request, ...budget })),
-    ) as Report;
+    ) as Refinement;
   }
-  function check(request: Request, report: Report) {
+  function check(request: Request, report: Refinement) {
+    assert.equal(report.verification.status, 'verified');
+    assert.equal(report.error, undefined);
     const { query, plan } = request;
     const results = model.execute([request, ...report.plans.map((plan) => ({ query, plan }))]);
     let cost = Infinity;
     for (const [index, result] of results.entries()) {
       assert.equal(result.status, 'valid');
-      if (!index) assert.equal(result.cost, report.initialCost);
+      if (!index) assert.equal(result.cost, report.verification.initialCost);
       else {
         const candidate = report.plans[index - 1];
         assert.equal(candidate.start, plan.start);
@@ -80,7 +67,7 @@ function fixture(input: PhysicalInput = physical) {
       assert.ok(result.cost < cost);
       cost = result.cost;
     }
-    assert.equal(cost, report.bestCost);
+    assert.equal(cost, report.verification.bestCost);
     assert.equal(
       report.plans.length,
       report.shortcuts.accepted + report.joins.accepted + report.gaits.accepted,
@@ -95,8 +82,10 @@ test('one shortcut attempt can remove an entire detour and retains the source pr
   const result = await refine(request, { shortcuts: 1 });
   check(request, result);
   assert.equal(result.shortcuts.attempts, 1);
+  assert.equal(result.shortcuts.limited, false);
   assert.equal(result.plans[0].actions.length, 1);
-  assert.ok(result.bestCost! > 2);
+  assert.equal(result.verification.status, 'verified');
+  assert.ok(result.verification.bestCost > 2);
   assert.deepEqual(await refine(request, { shortcuts: 1 }), result);
 });
 
@@ -179,6 +168,9 @@ test('join adjustment can tighten a bend without clipping through a wall', async
     b = point(0, 4),
     goal = point(4);
   request.plan.actions = [walk(a, b), walk(b, goal)];
+  const capped = await refine(request, { shortcuts: 1, joins: 1 });
+  assert.equal(capped.shortcuts.limited, false);
+  assert.equal(capped.joins.limited, true);
   const result = await refine(request, { shortcuts: 0, joins: 10 });
   check(request, result);
   assert.ok(result.joins.accepted > 0);
@@ -296,6 +288,8 @@ test('a moved box stays in the way during refinement and its placement survives 
   });
   const request = detour();
   request.plan.placements = [{ device: 'crate', position: [0, 0, 0] }];
+  const blocked = await refine(request, { shortcuts: 1 });
+  assert.equal(blocked.shortcuts.limited, true);
   const result = await refine(request, { shortcuts: 8, joins: 12 });
   check(request, result);
   assert.ok(result.plans.length > 0);

@@ -1,6 +1,6 @@
 import type { Vec3 } from '#@/src/geometry.ts';
 import { physicalTileSpan } from '#@/src/model/coverage.ts';
-import { gridTiles, tileKey, type Bounds, type Tile } from '#@/src/scene-pack.ts';
+import { gridTiles, tileKey, WindowCapacity, type Bounds, type Tile } from '#@/src/scene-pack.ts';
 
 export const side = 5;
 export function districtAt([x, , z]: Vec3): Tile {
@@ -23,8 +23,6 @@ export function windowFor(tiles: Tile[]): District['window'] {
     tiles: tiles.sort((a, b) => a.z - b.z || a.x - b.x),
   };
 }
-
-export class WindowCapacity extends Error {}
 
 /** The model checks the full swept AABB, even on a diagonal. The union of
  * per-action rectangles stays sparse across a multi-action trip. */

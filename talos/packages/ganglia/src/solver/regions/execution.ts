@@ -5,14 +5,9 @@ import type { Execution, Request, Rules } from '#@/src/model/plan.ts';
 import { supportBounds } from '#@/src/model/supports.ts';
 import type { InteractionGoal } from '#@/src/movement.ts';
 import type { GroundArrival } from '#@/src/route.ts';
-import { tileKey, type Tile } from '#@/src/scene-pack.ts';
+import { tileKey, WindowCapacity, type Tile } from '#@/src/scene-pack.ts';
 import type { FollowingSupport, PhysicalInput } from '#@/src/solver/physical.ts';
-import {
-  chordTiles,
-  type District,
-  WindowCapacity,
-  windowFor,
-} from '#@/src/solver/regions/grid.ts';
+import { chordTiles, type District, windowFor } from '#@/src/solver/regions/grid.ts';
 
 export interface Terrain {
   tiles: readonly Tile[];
@@ -104,13 +99,14 @@ export function createExecution(
         collect(selection, min, max, 0.1);
         collect(selection, shifted(min, shift), shifted(max, shift), 0.1);
       }
+      if (!selection.size) return 'source-missing';
+      if (selection.size > 512) return 'window-capacity';
+      return (await load(windowFor([...selection.values()]), signal)) ?? 'support';
     } catch (error) {
+      signal?.throwIfAborted();
       if (error instanceof WindowCapacity) return 'window-capacity';
       throw error;
     }
-    if (!selection.size) return 'source-missing';
-    if (selection.size > 512) return 'window-capacity';
-    return (await load(windowFor([...selection.values()]), signal)) ?? 'support';
   }
 
   async function execute(requests: readonly Request[], signal?: AbortSignal): Promise<Execution[]> {
