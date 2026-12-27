@@ -6,6 +6,8 @@ import type { GroundOptions } from '#@/src/route.ts';
 export type PhysicalGround = {
   /** Explicit loaded tiles for sparse physical snapshots; absent on untiled inputs. */
   tiles?: { x: number; z: number }[];
+  /** Source-confirmed holes. Other omitted tiles may still be loaded. */
+  missingTiles?: { x: number; z: number }[];
   surfaces: Surface[];
   options: GroundOptions & { profile: NonNullable<GroundOptions['profile']> };
   build?: Partial<BuildOptions & { tileCells: number }>;

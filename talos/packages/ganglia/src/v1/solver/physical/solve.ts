@@ -29,6 +29,7 @@ import {
 } from '#@/src/v1/solver/physical/moving-route.ts';
 import type { CacheScope, CacheStats } from '#@/src/v1/solver/physical/preparation.ts';
 import {
+  arrivalProjection,
   sourceContact as admitSourceContact,
   proveSourceContact,
 } from '#@/src/v1/solver/physical/source-contact.ts';
@@ -37,7 +38,7 @@ type Devices = ReturnType<typeof prepareDeviceConnections> & {
 };
 
 export type PhysicalQuery = {
-  arrival: GroundArrival & { groundRange?: [number, number] };
+  arrival: GroundArrival;
   target: Vec3;
   interaction?: InteractionGoal;
   walls: Wall[];
@@ -226,46 +227,7 @@ export const solvePhysicalRoute = async (
     if (directCandidate && candidate.route?.status === 'complete') incumbent = candidate;
     await context.emit(candidate, optimizing, diagnostics);
   };
-  // Authored landings may settle down by the player's step distance. A factory
-  // centre is a volume seed instead: its source bounds explicitly constrain the
-  // vertical projection. Neither rule changes general route floor matching.
-  const settling = Math.max(0.5, config.stepDown + (ground.build?.cellHeight ?? 0));
-  const range = request.arrival.groundRange ?? [
-    request.arrival.position[1] - settling,
-    request.arrival.position[1] + 0.5,
-  ];
-  if (
-    !Array.isArray(range) ||
-    range.length !== 2 ||
-    !range.every(Number.isFinite) ||
-    range[0] > range[1]
-  ) {
-    throw new Error('invalid arrival support range');
-  }
-  const maxVertical = Math.max(
-    ...range.map((height) => Math.abs(height - request.arrival.position[1])),
-  );
-  const projectArrival = (surfaces: Surface[]) => {
-    let supportedStart: ReturnType<typeof projectPoint> = null;
-    for (const surface of verticalProjectionCandidates(
-      surfaces,
-      request.arrival.position,
-      maxVertical,
-    )) {
-      const start = projectPoint([surface], request.arrival.position, { maxVertical });
-      if (
-        start &&
-        start.position[1] >= range[0] &&
-        start.position[1] <= range[1] &&
-        (!supportedStart ||
-          Math.abs(start.position[1] - request.arrival.position[1]) <
-            Math.abs(supportedStart.position[1] - request.arrival.position[1]))
-      ) {
-        supportedStart = start;
-      }
-    }
-    return supportedStart;
-  };
+  const { range, projectArrival } = arrivalProjection(input, request.arrival);
   const movingTarget = Boolean(
     deviceInput?.movingSupports?.length &&
     ground.build?.bounds &&

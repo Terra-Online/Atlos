@@ -45,7 +45,15 @@ export interface V2Diagnostics {
   backboneBuildMs: number;
   initializationMs: number;
   initialization: {
-    starts: { id: string; projected: Vec3 | null; attachments: number }[];
+    starts: (
+      | { id: string; projected: Vec3; attachments: number }
+      | {
+          id: string;
+          projected: null;
+          attachments: 0;
+          reason: 'unloaded' | 'source-missing' | 'collision' | 'support' | 'start';
+        }
+    )[];
     goalPositions: number;
     goalAttachments: number;
     reachedNodes: number;

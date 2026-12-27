@@ -37,6 +37,8 @@ export interface ResourceSearch {
 export interface GroundArrival {
   id: string;
   position: Vec3;
+  /** Inclusive world-space support heights for a volume seed such as a base centre. */
+  groundRange?: [number, number];
   cost: number;
   state: 'available' | 'locked' | 'unknown';
 }

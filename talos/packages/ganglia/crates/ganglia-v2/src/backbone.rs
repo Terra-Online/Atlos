@@ -62,11 +62,7 @@ impl Proofs {
     }
 
     fn standing(&self, world: &World, point: Point) -> Option<Point> {
-        let prove = || {
-            world
-                .standing(point)
-                .filter(|&feet| !world.blocked(feet, feet, 0.))
-        };
+        let prove = || world.standing(point);
         let Some(projections) = &self.projections else {
             return prove();
         };
@@ -110,8 +106,21 @@ impl Proofs {
     }
 
     fn walk(&self, world: &World, from: Point, to: Point) -> (Option<Arc<Segment>>, bool) {
+        let ([walk, _], checked) = self.walk_pair(world, from, to);
+        (walk, checked)
+    }
+
+    fn walk_pair(
+        &self,
+        world: &World,
+        from: Point,
+        to: Point,
+    ) -> ([Option<Arc<Segment>>; 2], bool) {
         if self.shards.is_empty() || self.varies(&[from, to]) {
-            return (world.walk(from, to).map(Arc::new), true);
+            return (
+                world.walk_pair(from, to).map(|walk| walk.map(Arc::new)),
+                true,
+            );
         }
         let mut key = [from.map(f64::to_bits), to.map(f64::to_bits)];
         let direction = usize::from(key[0] > key[1]);
@@ -122,35 +131,27 @@ impl Proofs {
         {
             let mut saved = shard.lock().unwrap();
             if let Some(pair) = saved.pairs.get(&key) {
-                let walk = match &pair[direction] {
+                let walks = std::array::from_fn(|i| match &pair[direction ^ i] {
                     Some(Actions::Ordinary(action)) if action.mode == "walk" => {
                         Some(action.clone())
                     }
                     _ => None,
-                };
+                });
                 saved.hits += 1;
-                return (walk, false);
+                return (walks, false);
             }
         }
-        // The swept body and support of a walk are reversible. Always prove
-        // its canonical direction so concurrent rows choose the same trace.
-        let walk = if let Some(walk) =
-            world.walk(key[0].map(f64::from_bits), key[1].map(f64::from_bits))
-        {
-            let reverse = world.walk_segment(walk.points.iter().rev().copied().collect());
-            let pair = [Arc::new(walk), Arc::new(reverse)];
-            let result = pair[direction].clone();
-            shard
-                .lock()
-                .unwrap()
-                .pairs
-                .insert(key, pair.map(|a| Some(Actions::Ordinary(a))));
-            Some(result)
-        } else {
-            shard.lock().unwrap().pairs.entry(key).or_default();
-            None
-        };
-        (walk, true)
+        let mut pair = world
+            .walk_pair(key[0].map(f64::from_bits), key[1].map(f64::from_bits))
+            .map(|walk| walk.map(Arc::new));
+        shard
+            .lock()
+            .unwrap()
+            .pairs
+            .entry(key)
+            .or_insert_with(|| pair.clone().map(|action| action.map(Actions::Ordinary)));
+        pair.swap(0, direction);
+        (pair, true)
     }
 
     fn flying(
@@ -360,7 +361,7 @@ impl Backbone {
                 if spacing_scale > 1. {
                     // Standing preserves XZ. A sample cannot introduce a new
                     // representative if all its possible height bins are full.
-                    let drift = crate::world::STANDING_HEIGHT_DRIFT;
+                    let drift = world.standing_height_drift();
                     let [x, low, z] = key(add(sample, [0., -drift, 0.]), spacing);
                     let high = (sample[1] + drift).floor() as i64;
                     if (low..=high).all(|y| retained.contains_key(&[x, y, z])) {
@@ -462,9 +463,6 @@ impl Backbone {
                 let prove = || {
                     let from = world.standing(from)?;
                     let to = world.standing(to)?;
-                    if world.blocked(from, from, 0.) || world.blocked(to, to, 0.) {
-                        return None;
-                    }
                     let actions = proofs.actions(world, from, to, &boost_uses);
                     if matches!(&actions, Actions::Conditional(flights) if flights.iter().all(Option::is_none))
                     {

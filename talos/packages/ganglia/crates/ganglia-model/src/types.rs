@@ -113,6 +113,8 @@ pub struct Rope {
 pub struct Ground {
     pub surfaces: Vec<Surface>,
     pub tiles: Option<Vec<Tile>>,
+    #[serde(default, rename = "missingTiles")]
+    pub missing_tiles: Vec<Tile>,
     pub options: GroundOptions,
     pub build: Option<Build>,
 }
@@ -122,6 +124,7 @@ pub struct Build {
     pub bounds: Option<CoverageBounds>,
     pub tiles: Option<Vec<Tile>>,
     pub cell_size: Option<f64>,
+    pub cell_height: Option<f64>,
     pub tile_cells: Option<usize>,
 }
 #[derive(Clone, Deserialize)]
@@ -164,6 +167,11 @@ pub struct Movement {
     pub model: Model,
     pub max_slope: f64,
     pub run_air_speed: f64,
+    // A scene without authored step limits grants no vertical step.
+    #[serde(default)]
+    pub step_up: f64,
+    #[serde(default)]
+    pub step_down: f64,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -259,6 +267,8 @@ pub struct Query {
 pub struct Arrival {
     pub id: String,
     pub position: Point,
+    #[serde(rename = "groundRange", skip_serializing_if = "Option::is_none")]
+    pub ground_range: Option<[f64; 2]>,
     pub cost: f64,
     pub state: String,
 }

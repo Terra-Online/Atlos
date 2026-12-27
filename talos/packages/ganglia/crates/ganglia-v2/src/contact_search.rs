@@ -28,9 +28,7 @@ impl Engine {
             if arrival.state != "available" {
                 continue;
             }
-            let Some(start) =
-                world.project(arrival.position, world.physical.ground.options.max_vertical)
-            else {
+            let Ok(start) = world.arrival(arrival) else {
                 continue;
             };
             let mut entries = Vec::<Entry>::new();

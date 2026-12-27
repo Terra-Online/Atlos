@@ -1,4 +1,8 @@
-use crate::{geometry::*, types::*, world::World};
+use crate::{
+    geometry::*,
+    types::*,
+    world::{MotionError, World},
+};
 
 pub struct PreparedFlight {
     pub action: Segment,
@@ -514,10 +518,7 @@ impl World {
         if end[1] >= start[1] - 1e-6 {
             return None;
         }
-        let supported = self.standing(end)?;
-        if distance(supported, end) > 0.025 {
-            return None;
-        }
+        let end = self.landing(end).ok()?;
         let mut model = self.physical.movement.model.clone();
         model.max_horizontal_speed = model
             .max_horizontal_speed
@@ -541,6 +542,7 @@ impl World {
         mode: &'static str,
     ) -> Option<Segment> {
         self.trace_flight(start, end, collection, model, mode)
+            .ok()
             .and_then(|(segment, collected)| (collection.is_none() || collected).then_some(segment))
     }
 
@@ -553,14 +555,12 @@ impl World {
         collection: Option<(&Point, &Interaction)>,
         model: Model,
         mode: &'static str,
-    ) -> Option<(Segment, bool)> {
-        if self.blocked(start, start, 0.) {
-            return None;
-        }
+    ) -> Result<(Segment, bool), MotionError> {
+        self.sweep(start, start, 0.)?;
         let jumping = mode == "jump";
         let peak = start[1] + if jumping { model.max_jump_height } else { 0. };
         if end[1] > peak || (jumping && model.max_jump_height <= 0.) {
-            return None;
+            return Err(MotionError::Flight);
         }
         let mut phases = Vec::new();
         if jumping {
@@ -600,14 +600,18 @@ impl World {
         }
         let duration: f64 = phases.iter().map(|p| p.duration).sum();
         if duration <= 0. || duration > 60. {
-            return None;
+            return Err(MotionError::Flight);
         }
         let span = horizontal(start, end);
         let impulse = if span > duration * model.max_horizontal_speed + 1e-9 {
             if !jumping {
-                return None;
+                return Err(MotionError::Flight);
             }
-            Some(SprintImpulse::limit(&model)?.fit(span, duration)?)
+            Some(
+                SprintImpulse::limit(&model)
+                    .and_then(|impulse| impulse.fit(span, duration))
+                    .ok_or(MotionError::Flight)?,
+            )
         } else {
             None
         };
@@ -634,7 +638,7 @@ impl World {
                 last: bool,
                 points: &mut Vec<Point>,
                 times: &mut Vec<f64>,
-            ) -> Option<bool> {
+            ) -> Result<bool, MotionError> {
                 let mut time = elapsed + to;
                 let fraction = self.impulse.map_or(time / self.duration, |impulse| {
                     impulse.distance(time) / self.span
@@ -671,7 +675,8 @@ impl World {
                                 })
                                 .find(|&(t, p)| {
                                     t > fraction && hit(p, p, *goal, interaction).is_some()
-                                })?;
+                                })
+                                .ok_or(MotionError::Flight)?;
                         }
                         point = clipped;
                         let previous_time = *times.last().unwrap();
@@ -685,19 +690,19 @@ impl World {
                     phase.acceleration.abs()
                 };
                 let inflation = acceleration * (to - from).powi(2) / 8.;
-                if self.world.blocked(previous, point, inflation) {
+                if let Err(error) = self.world.sweep(previous, point, inflation) {
                     if to - from <= 0.025 / 16. {
-                        return None;
+                        return Err(error);
                     }
                     let middle = (from + to) / 2.;
                     if self.advance(phase, elapsed, from, middle, false, points, times)? {
-                        return Some(true);
+                        return Ok(true);
                     }
                     return self.advance(phase, elapsed, middle, to, last, points, times);
                 }
                 points.push(point);
                 times.push(time);
-                Some(hit_goal)
+                Ok(hit_goal)
             }
         }
         let sweep = Sweep {
@@ -730,7 +735,7 @@ impl World {
                 break;
             }
         }
-        Some((
+        Ok((
             Segment {
                 required_gait: None,
                 boost: None,

@@ -33,6 +33,7 @@ const required: Record<string, { reason: string } | { elapsed: number }> = {
   'dash-across-seam': { elapsed: 0.3 + 3 / 7 },
   'within-support-range': { elapsed: 2 / 5 },
   'beyond-support-range': { reason: 'support' },
+  'settle-from-teleport': { elapsed: 2 / 5 },
   'pickup-then-expiry': { elapsed: 1 / 5 + 2 / 10 + 1 / 5 },
   overrun: { reason: 'after-goal' },
   'outside-run-cap': { reason: 'flight' },
@@ -116,6 +117,13 @@ const pad = {
     ],
   },
 };
+// Probe ordinary contact at the walk target, keeping the goal at the actual
+// feet and the start independent of arrival settling.
+function contact(id: string, height: number) {
+  const sample = plan(id, point(-1), [walk(1)]);
+  sample.actions[0].to = point(1, height);
+  return sample;
+}
 export const scenarios = [
   plan('first-air-hit', point(-2), [walk(-1), jump(3)], physical, point(1, 2.005)),
   plan('miss-air-hit', point(-2), [walk(-1), jump(3)], physical, point(1, 2.106)),
@@ -129,8 +137,17 @@ export const scenarios = [
   plan('interrupt-dash', point(-3), [walk(-2, true, true), walk(3)], runner),
   plan('overrun', point(-2), [walk(-1), jump(3), jump(-1)], physical, point(1, 2.005)),
   plan('outside-run-cap', point(-4), [jump(4.5)], athlete, point(0, 2.005)),
-  plan('within-support-range', point(-1, 0.31), [walk(1)]),
-  plan('beyond-support-range', point(-1, 0.311), [walk(1)]),
+  contact('within-support-range', 0.31),
+  contact('beyond-support-range', 0.311),
+  plan('settle-from-teleport', point(-1, 0.64), [walk(1)], {
+    ...physical,
+    movement: { ...physical.movement, stepDown: 0.6 },
+    ground: {
+      ...physical.ground,
+      build: { cellHeight: 0.05 },
+      surfaces: [{ id: 'voxel', vertices: [point(-5, 0.02), [5, 0.02, -5], [5, 0.02, 5]] }],
+    },
+  }),
   plan('pickup-then-expiry', point(-2), [walk(-1), walk(1), walk(2)], pad),
   plan('missed-pad', point(-2), [walk(-1.01), walk(-2.02)], pad),
 ];

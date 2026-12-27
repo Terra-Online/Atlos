@@ -7,6 +7,10 @@ export const routeQuerySchema = z.strictObject({
     z.strictObject({
       id: z.string().min(1),
       position: vec3,
+      groundRange: z
+        .tuple([z.number(), z.number()])
+        .refine(([min, max]) => min <= max)
+        .optional(),
       cost: z.number(),
       state: z.enum(['available', 'locked', 'unknown']),
     }),

@@ -12,7 +12,7 @@ type Complete = Extract<Route, { status: 'complete' }>;
 export interface WindowRequest {
   scene: string;
   source: unknown;
-  arrival: GroundArrival & { groundRange?: [number, number] };
+  arrival: GroundArrival;
   target: Vec3;
   interaction?: InteractionGoal;
   walls: Wall[];

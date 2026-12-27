@@ -46,10 +46,12 @@ fn heading([x, _, z]: Point) -> u8 {
 fn add_walk(world: &World, edges: &mut [Vec<Edge>], from: usize, to: usize, walk: Arc<Segment>) {
     let reverse = world.walk_segment(walk.points.iter().rev().copied().collect());
     edges[from].push(Edge { to, action: walk });
-    edges[to].push(Edge {
-        to: from,
-        action: Arc::new(reverse),
-    });
+    if let Some(reverse) = reverse {
+        edges[to].push(Edge {
+            to: from,
+            action: Arc::new(reverse),
+        });
+    }
 }
 
 fn detours(edges: &[Vec<Edge>], from: usize, limit: f64, speed: f64) -> (HashMap<usize, f64>, f64) {
@@ -122,16 +124,29 @@ pub(super) fn build(
             if bridges::root(&mut parent, from) != bridges::root(&mut parent, to)
                 && tried.insert(pair)
             {
-                batch.push((pair, (None, false)));
+                batch.push((pair, ([None, None], false)));
             }
         }
         parallel_rows(&mut batch, |_, ((from, to), result)| {
-            *result = proofs.walk(world, nodes[*from], nodes[*to]);
+            *result = proofs.walk_pair(world, nodes[*from], nodes[*to]);
         });
         stats.walk_candidates += batch.len();
-        for ((from, to), (walk, checked)) in batch {
+        for ((from, to), ([forward, reverse], checked)) in batch {
             stats.walk_proofs += usize::from(checked);
-            let Some(walk) = walk else { continue };
+            // Only bidirectional proofs can join the walk forest. A one-way
+            // ledge is still a usable edge regardless of the sample order.
+            let (walk, reverse) = match (forward, reverse) {
+                (Some(a), Some(b)) => (a, b),
+                (Some(action), None) => {
+                    edges[from].push(Edge { to, action });
+                    continue;
+                }
+                (None, Some(action)) => {
+                    edges[to].push(Edge { to: from, action });
+                    continue;
+                }
+                (None, None) => continue,
+            };
             let mut a = bridges::root(&mut parent, from);
             let mut b = bridges::root(&mut parent, to);
             if a == b {
@@ -142,7 +157,11 @@ pub(super) fn build(
             }
             parent[b] = a;
             size[a] += size[b];
-            add_walk(world, &mut edges, from, to, walk);
+            edges[from].push(Edge { to, action: walk });
+            edges[to].push(Edge {
+                to: from,
+                action: reverse,
+            });
             stats.walk_pairs += 1;
         }
     }

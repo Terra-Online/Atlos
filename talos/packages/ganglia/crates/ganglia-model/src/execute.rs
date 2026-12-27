@@ -4,7 +4,7 @@ use crate::{
     geometry::distance,
     locomotion::{Controls, State, Timeline},
     types::{Arrival, Point, Query, Segment},
-    world::World,
+    world::{MotionError, World},
 };
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +72,16 @@ pub struct Checkpoint {
     pub remaining: f64,
 }
 
+impl Outcome {
+    fn motion(error: MotionError, index: usize) -> Self {
+        let reason = error.as_str();
+        match error {
+            MotionError::Unloaded | MotionError::SourceMissing => Self::Missing { reason, index },
+            _ => Self::Rejected { reason, index },
+        }
+    }
+}
+
 impl World {
     pub fn execute(&self, request: &Request, rules: Rules) -> Outcome {
         let Request { query, plan } = request;
@@ -82,20 +92,19 @@ impl World {
                 index: 0,
             };
         };
-        if starts.next().is_some() || start.state != "available" || start.cost < 0. {
+        if starts.next().is_some() {
             return Outcome::Rejected {
                 reason: "start",
                 index: 0,
             };
         }
-        let Some(mut position) = self
-            .standing(start.position)
-            .filter(|&p| !self.blocked(p, p, 0.))
-        else {
-            return Outcome::Rejected {
-                reason: "support",
-                index: 0,
-            };
+        let mut position = match self.arrival(start) {
+            Ok(feet) => feet,
+            Err(error) => return Outcome::motion(error, 0),
+        };
+        let arrival = Arrival {
+            position,
+            ..start.clone()
         };
         let mut timeline = Timeline::new(&self.physical, rules);
         let mut steps = Vec::with_capacity(plan.actions.len());
@@ -105,15 +114,10 @@ impl World {
             let collection = air.map(|g| (&query.goal, g));
             let mut airborne = false;
             let segment = match action.mode {
-                Mode::Walk => {
-                    let Some(step) = self.walk(position, action.to) else {
-                        return Outcome::Rejected {
-                            reason: "support",
-                            index,
-                        };
-                    };
-                    step
-                }
+                Mode::Walk => match self.walk_to(position, action.to) {
+                    Ok(step) => step,
+                    Err(error) => return Outcome::motion(error, index),
+                },
                 Mode::Jump => {
                     let mut model = self.physical.movement.model.clone();
                     if !action.sprint {
@@ -124,14 +128,21 @@ impl World {
                             .start_horizontal_speed
                             .map(|v| v.min(model.max_horizontal_speed));
                     }
-                    let Some((mut segment, collected)) =
-                        self.trace_flight(position, action.to, collection, model, "jump")
-                    else {
-                        return Outcome::Rejected {
-                            reason: "flight",
-                            index,
-                        };
+                    // Airborne collection can finish before an unsupported aim.
+                    // A ground landing must sweep to the corrected contact itself.
+                    let aim = if collection.is_some() && last {
+                        action.to
+                    } else {
+                        match self.landing(action.to) {
+                            Ok(feet) => feet,
+                            Err(error) => return Outcome::motion(error, index),
+                        }
                     };
+                    let (mut segment, collected) =
+                        match self.trace_flight(position, aim, collection, model, "jump") {
+                            Ok(result) => result,
+                            Err(error) => return Outcome::motion(error, index),
+                        };
                     airborne = collected;
                     if airborne && !last {
                         return Outcome::Rejected {
@@ -147,16 +158,6 @@ impl World {
                     }
                     if action.sprint {
                         segment.required_gait = Some("sprint");
-                    }
-                    if !airborne
-                        && !self
-                            .standing(segment.end())
-                            .is_some_and(|end| distance(end, segment.end()) <= 0.025)
-                    {
-                        return Outcome::Rejected {
-                            reason: "support",
-                            index,
-                        };
                     }
                     segment
                 }
@@ -199,7 +200,9 @@ impl World {
                 (!g.airborne || steps.last().is_some_and(|s| s.contact == "air"))
                     && hit(position, position, query.goal, g).is_some()
             }
-            None => distance(position, query.goal) <= 1e-6,
+            None => self
+                .project(query.goal, self.physical.ground.options.max_vertical)
+                .is_some_and(|goal| distance(position, goal) <= 1e-6),
         };
         if !reached {
             return Outcome::Rejected {
@@ -208,7 +211,7 @@ impl World {
             };
         }
         Outcome::Valid {
-            arrival: start.clone(),
+            arrival,
             cost: start.cost + timeline.elapsed,
             steps,
             segments: timeline.segments,

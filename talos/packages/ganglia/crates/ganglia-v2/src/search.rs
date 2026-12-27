@@ -126,11 +126,14 @@ impl Engine {
             if arrival.state != "available" || self.cancelled.load(Ordering::Relaxed) {
                 continue;
             }
-            let Some(start) =
-                world.project(arrival.position, world.physical.ground.options.max_vertical)
-            else {
-                origins.push(json!({"id":arrival.id,"projected":null,"attachments":0}));
-                continue;
+            let start = match world.arrival(arrival) {
+                Ok(start) => start,
+                Err(reason) => {
+                    origins.push(
+                        json!({"id":arrival.id,"projected":null,"attachments":0,"reason":reason.as_str()}),
+                    );
+                    continue;
+                }
             };
             projected_starts += 1;
             for &goal in &goals {

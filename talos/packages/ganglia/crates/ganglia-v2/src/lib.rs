@@ -142,9 +142,7 @@ impl Engine {
             .iter()
             .map(|&position| {
                 let world = &worlds[0].0;
-                let feet = world
-                    .standing(position)
-                    .filter(|&p| !world.blocked(p, p, 0.));
+                let feet = world.standing(position);
                 json!({"position":position,"feet":feet})
             })
             .collect();

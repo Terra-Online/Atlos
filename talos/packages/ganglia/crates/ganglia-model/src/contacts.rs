@@ -282,10 +282,10 @@ impl World {
         self.contact_span_with(path, index, triangles)
     }
     fn contact_span_with(&self, path: [Point; 2], index: &Index, triangles: &[[Point; 3]]) -> bool {
-        if self.support_span_with(path, true, index, triangles) {
+        if self.support_span_with(path, true, index, triangles, CONTACT_ENVELOPE) {
             return true;
         }
-        if !self.support_span_with(path, false, index, triangles) {
+        if !self.support_span_with(path, false, index, triangles, CONTACT_ENVELOPE) {
             return false;
         }
         let radius = self.physical.ground.options.profile.radius;
@@ -295,7 +295,7 @@ impl World {
             .max(2.) as usize;
         (0..=count).all(|i| {
             let point = lerp(path[0], path[1], i as f64 / count as f64);
-            let bounds = Bounds::points(&[point]).expand(radius + 0.31);
+            let bounds = Bounds::points(&[point]).expand(radius + self.support_search);
             let mut supported = false;
             for (index, triangles) in [
                 (self.collision_index.as_ref(), self.collision.as_slice()),

@@ -4,6 +4,7 @@ import { createLocomotionRules } from '#@/src/model/locomotion.ts';
 import type { Checkpoint } from '#@/src/model/plan.ts';
 import { createPhysicalWorld } from '#@/src/model/world.ts';
 import type { BoostUse, Segment } from '#@/src/movement.ts';
+import { arrivalProjection } from '#@/src/v1/solver/physical/source-contact.ts';
 import type { Observation, Scenario } from '#@/test/conformance/cases.ts';
 
 // Only the controls exercised by the fixed cases. This calls the TS action
@@ -12,7 +13,18 @@ export function reference({ physical, query, actions }: Scenario): Observation {
   const world = createPhysicalWorld(physical, 'complete').configured();
   const rules = createLocomotionRules(physical.locomotion);
   const start = query.starts[0];
-  const from = world.standing(start.position);
+  const projected = arrivalProjection(physical, start).projectArrival(physical.ground.surfaces);
+  const contact = start.groundRange ? null : world.standing(start.position);
+  // A projected navigation surface has no clearance. The capsule must stand
+  // above the face, even when its height exactly matches collision geometry.
+  const from =
+    contact ??
+    (projected &&
+      world.standing([
+        projected.position[0],
+        projected.position[1] + 0.005,
+        projected.position[2],
+      ]));
   if (!from) return { status: 'rejected', reason: 'support', index: 0 };
   let position = from,
     state = rules.initial(),
@@ -25,7 +37,8 @@ export function reference({ physical, query, actions }: Scenario): Observation {
     const { mode, to, sprint, dash } = action;
     let segment: Segment;
     if (mode === 'walk') {
-      const points = world.walkTrace(position, to);
+      const target = world.standing(to);
+      const points = target && world.walkTrace(position, target);
       if (!points) return { status: 'rejected', reason: 'support', index };
       segment = { mode, points, times: [], ...(boost && expires > elapsed + 1e-9 && { boost }) };
     } else {

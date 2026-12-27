@@ -8,7 +8,7 @@ import type { RouteQuery } from '#@/src/solver/contract.ts';
 export type Rules = 'default' | 'v1-reference' | 'approach-speed';
 export interface Action {
   mode: 'walk' | 'jump' | 'drop' | 'rope' | 'launch' | 'ride';
-  /** Flight aim before any early collection. */
+  /** Requested contact or flight aim before any early collection. */
   to: Vec3;
   sprint: boolean;
   dash: boolean;

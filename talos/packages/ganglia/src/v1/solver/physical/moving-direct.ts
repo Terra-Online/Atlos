@@ -13,6 +13,7 @@ import {
   type SupportBox,
 } from '#@/src/v1/solver/physical/moving-route.ts';
 import type { PhysicalQuery } from '#@/src/v1/solver/physical/solve.ts';
+import { arrivalProjection } from '#@/src/v1/solver/physical/source-contact.ts';
 
 const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((v, i) => v - b[i]));
 
@@ -233,18 +234,15 @@ export function prepareMovingDirect(
     ): { route: Route; connections: GroundConnection[] } {
       if (request.arrival.state !== 'available' || request.interaction?.airborne)
         return { route: { status: 'unmapped' }, connections: [] };
-      const start = request.arrival,
-        settling = Math.max(0.5, input.movement.stepDown + (input.ground.build?.cellHeight ?? 0));
-      const range = start.groundRange ?? [start.position[1] - settling, start.position[1] + 0.5];
+      const start = request.arrival;
+      const { range, maxVertical } = arrivalProjection(input, start);
       let walking: Route = { status: 'unmapped' };
       let localConnections: GroundConnection[] = [];
       for (const [supportIndex, support] of supports.entries()) {
         if (sources && !sources.has(supportIndex)) continue;
         if (support.circular || support.assumption !== 'phase-free-swept-support') continue;
         for (const { surface, box } of walkingPoses(support, start.position, request.target)) {
-          const from = projectPoint([surface], start.position, {
-            maxVertical: Math.max(...range.map((h) => Math.abs(h - start.position[1]))),
-          });
+          const from = projectPoint([surface], start.position, { maxVertical });
           const to = projectPoint([surface], request.target, {
             maxVertical: request.interaction?.maxVertical ?? 0.02,
           });
@@ -301,9 +299,7 @@ export function prepareMovingDirect(
       // The authored initial cap may be below an independently supported source.
       // Board only a proved translating pose inside the original height band,
       // then charge the remaining authored displacement at its original speed.
-      const projected = baseProject(start.position, {
-        maxVertical: Math.max(...range.map((height) => Math.abs(height - start.position[1]))),
-      }).filter(
+      const projected = baseProject(start.position, { maxVertical }).filter(
         ({ position: p }) =>
           p[0] === start.position[0] &&
           p[2] === start.position[2] &&

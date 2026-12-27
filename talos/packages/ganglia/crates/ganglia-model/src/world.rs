@@ -5,8 +5,8 @@ pub use contacts::Contact;
 use std::{collections::HashSet, sync::Arc, thread};
 
 const STANDING_OFFSET: f64 = 0.005;
-const SUPPORT_SEARCH: f64 = 0.31;
-pub const STANDING_HEIGHT_DRIFT: f64 = SUPPORT_SEARCH + crate::circular::CLEARANCE;
+const CONTACT_ENVELOPE: f64 = 0.02;
+const STEP_EPSILON: f64 = 1e-6;
 const WALK_CLEARANCE: f64 = 0.01;
 const WALK_TRACE_TOLERANCE: f64 = 0.025;
 const WALK_SAMPLE_MIN: f64 = 0.025;
@@ -14,6 +14,7 @@ const WALK_SAMPLE_MIN: f64 = 0.025;
 #[derive(Clone)]
 pub struct World {
     pub physical: Arc<Physical>,
+    support_search: f64,
     contacts: Arc<contacts::Catalog>,
     rope_drops: Arc<Vec<RopeDrop>>,
     ground: Arc<Vec<[Point; 3]>>,
@@ -42,6 +43,32 @@ pub struct World {
 struct TileCoverage {
     span: f64,
     tiles: HashSet<(i64, i64)>,
+    missing: HashSet<(i64, i64)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MotionError {
+    Unloaded,
+    SourceMissing,
+    Collision,
+    Support,
+    Start,
+    Flight,
+    Step,
+}
+
+impl MotionError {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unloaded => "unloaded",
+            Self::SourceMissing => "source-missing",
+            Self::Collision => "collision",
+            Self::Support => "support",
+            Self::Start => "start",
+            Self::Flight => "flight",
+            Self::Step => "step",
+        }
+    }
 }
 
 // Exported primitive boxes include their entire solid volume. A triangle-only
@@ -93,8 +120,22 @@ fn static_boxes(collision: &Collision) -> Vec<[Point; 8]> {
 
 impl World {
     pub fn new(mut physical: Physical) -> Result<Self, String> {
+        let cell_height = physical
+            .ground
+            .build
+            .as_ref()
+            .and_then(|build| build.cell_height);
+        if cell_height.is_some_and(|height| height <= 0.)
+            || physical.movement.step_up < 0.
+            || physical.movement.step_down < 0.
+            || physical.movement.max_slope <= 0.
+            || physical.movement.max_slope >= 90.
+        {
+            return Err("Invalid ground movement limits".into());
+        }
         if physical.locomotion.speed <= 0.
             || physical.ground.options.profile.radius < 0.
+            || physical.ground.options.profile.height <= 0.
             || physical.ground.options.profile.height < 2. * physical.ground.options.profile.radius
         {
             return Err("Invalid movement profile".into());
@@ -130,12 +171,26 @@ impl World {
                         "Sparse coverage requires positive cellSize and tileCells".to_string()
                     );
                 }
+                let tiles: HashSet<_> = tiles.iter().map(|t| (t.x, t.z)).collect();
+                let missing = physical
+                    .ground
+                    .missing_tiles
+                    .iter()
+                    .map(|t| (t.x, t.z))
+                    .collect();
+                if !tiles.is_disjoint(&missing) {
+                    return Err("Loaded tile also declared missing".into());
+                }
                 Ok(TileCoverage {
                     span,
-                    tiles: tiles.iter().map(|t| (t.x, t.z)).collect(),
+                    tiles,
+                    missing,
                 })
             })
             .transpose()?;
+        if coverage.is_none() && !physical.ground.missing_tiles.is_empty() {
+            return Err("Source holes require explicit loaded tiles".into());
+        }
         let walls = Walls::new(
             physical
                 .rounded_walls
@@ -271,6 +326,7 @@ impl World {
             };
         let contacts = Arc::new(contacts::Catalog::new(&physical));
         Ok(Self {
+            support_search: (cell_height.unwrap_or(0.1) * 3. + WALK_CLEARANCE).max(0.02),
             contacts,
             rope_drops: Arc::new(RopeDrop::catalog(&physical)),
             physical: Arc::new(physical),
@@ -368,6 +424,9 @@ impl World {
         result
     }
     pub fn coverage_contains(&self, bounds: Bounds) -> bool {
+        self.coverage(bounds).is_ok()
+    }
+    fn coverage(&self, bounds: Bounds) -> Result<(), MotionError> {
         if let Some(window) = self
             .physical
             .ground
@@ -379,7 +438,7 @@ impl World {
                 || bounds.min[2] < window.min[1]
                 || bounds.max[2] > window.max[1])
         {
-            return false;
+            return Err(MotionError::Unloaded);
         }
         if let Some(coverage) = &self.coverage {
             for x in (bounds.min[0] / coverage.span).floor() as i64
@@ -389,46 +448,114 @@ impl World {
                     ..=(bounds.max[2] / coverage.span).floor() as i64
                 {
                     if !coverage.tiles.contains(&(x, z)) {
-                        return false;
+                        return Err(if coverage.missing.contains(&(x, z)) {
+                            MotionError::SourceMissing
+                        } else {
+                            MotionError::Unloaded
+                        });
                     }
                 }
             }
         }
-        true
+        Ok(())
     }
+    fn contact_coverage(&self, point: Point) -> Result<(), MotionError> {
+        self.coverage(Bounds::points(&[point]).expand(self.physical.ground.options.profile.radius))
+    }
+    pub fn standing_height_drift(&self) -> f64 {
+        self.support_search + crate::circular::CLEARANCE
+    }
+
+    // Only arrivals receive a settling allowance. An ordinary contact or
+    // landing cannot borrow a teleport's downward correction.
+    pub fn arrival(&self, start: &Arrival) -> Result<Point, MotionError> {
+        if start.state != "available" || start.cost < 0. {
+            return Err(MotionError::Start);
+        }
+        let p = start.position;
+        self.contact_coverage(p)?;
+        let ground = &self.physical.ground;
+        let [min, max] = start.ground_range.unwrap_or_else(|| {
+            let cell = ground
+                .build
+                .as_ref()
+                .and_then(|b| b.cell_height)
+                .unwrap_or(0.);
+            let down = (self.physical.movement.step_down + cell).max(0.5);
+            [p[1] - down, p[1] + 0.5]
+        });
+        if min > max {
+            return Err(MotionError::Start);
+        }
+        // Ordinary projection measures the displacement to clear feet, even
+        // for a physical contact omitted by navigation. Extra settling applies
+        // to support heights. An explicit volume always selects its own floor.
+        if start.ground_range.is_none() {
+            let tolerance = ground.options.max_vertical.min(0.5);
+            match self.project_range(p, p[1] - tolerance, p[1] + tolerance) {
+                Err(MotionError::Support) => (),
+                result => return result,
+            }
+        }
+        let floor = self
+            .nearest_ground(p, min, max)
+            .ok_or(MotionError::Support)?;
+        let (feet, height) = self.supported_feet(floor).ok_or(MotionError::Support)?;
+        if height < min - 1e-6
+            || height > max + 1e-6
+            || (start.ground_range.is_none() && feet[1] > max + 1e-6)
+        {
+            return Err(MotionError::Support);
+        }
+        self.sweep(feet, feet, 0.).map(|()| feet)
+    }
+
     pub fn project(&self, p: Point, tolerance: f64) -> Option<Point> {
+        self.project_range(p, p[1] - tolerance, p[1] + tolerance)
+            .ok()
+    }
+
+    fn project_range(&self, p: Point, min: f64, max: f64) -> Result<Point, MotionError> {
+        let within = |feet: Point| feet[1] >= min - 1e-6 && feet[1] <= max + 1e-6;
         // Available arrivals and authored device ports can rest on collision
         // faces omitted by the navigation mesh. Prove that contact directly.
-        if let Some(feet) = self.standing(p)
-            && (feet[1] - p[1]).abs() <= tolerance + 1e-6
-            && !self.blocked(feet, feet, 0.)
+        if let Some((feet, _)) = self.supported_feet(p)
+            && within(feet)
         {
-            return Some(feet);
+            return self.sweep(feet, feet, 0.).map(|()| feet);
         }
         // Arrival projection uses its public tolerance, independently of the
         // tighter support envelope used by continuous walking. Navigation can
         // be lower than the physical capsule contact at the same XZ position.
-        if let Some(height) = self.support_height_range(
+        if let Some(contact) = self.support_in(
             p,
-            p[1] - tolerance - STANDING_OFFSET - 1e-9,
-            p[1] + tolerance - STANDING_OFFSET + 1e-9,
+            min - STANDING_OFFSET - 1e-9,
+            max - STANDING_OFFSET + 1e-9,
         ) {
-            let feet = [p[0], height + STANDING_OFFSET, p[2]];
-            if (feet[1] - p[1]).abs() <= tolerance + 1e-6 && !self.blocked(feet, feet, 0.) {
-                return Some(feet);
+            let feet = [p[0], contact.height + STANDING_OFFSET, p[2]];
+            if within(feet) {
+                return self.sweep(feet, feet, 0.).map(|()| feet);
             }
         }
+        let seed = self
+            .nearest_ground(p, min, max)
+            .ok_or(MotionError::Support)?;
+        let feet = self.contact(seed)?;
+        within(feet).then_some(feet).ok_or(MotionError::Support)
+    }
+
+    fn nearest_ground(&self, p: Point, min: f64, max: f64) -> Option<Point> {
         let mut best = None;
-        let mut delta = tolerance + 1e-9;
+        let mut delta = f64::INFINITY;
         self.ground_index.query(
             Bounds {
-                min: [p[0] - 1e-8, p[1] - tolerance, p[2] - 1e-8],
-                max: [p[0] + 1e-8, p[1] + tolerance, p[2] + 1e-8],
+                min: [p[0] - 1e-8, min, p[2] - 1e-8],
+                max: [p[0] + 1e-8, max, p[2] + 1e-8],
             },
             |i| {
                 if let Some(y) = triangle_height(p, self.ground[i]) {
                     let d = (y - p[1]).abs();
-                    if d < delta {
+                    if (min..=max).contains(&y) && d < delta {
                         delta = d;
                         best = Some([p[0], y, p[2]]);
                     }
@@ -436,46 +563,60 @@ impl World {
                 false
             },
         );
-        // Navigation and collision heights can differ. The complete projection,
-        // including standing clearance, must respect the caller's tolerance.
-        best.and_then(|point| self.standing(point))
-            .filter(|point| (point[1] - p[1]).abs() <= tolerance + 1e-6)
+        best
     }
     pub fn standing(&self, p: Point) -> Option<Point> {
-        if let Some(height) = self.circular_height(p) {
-            return Some(if p[1] - height >= STANDING_OFFSET - 1e-6 {
-                p
-            } else {
-                [p[0], height + crate::circular::CLEARANCE, p[2]]
-            });
-        }
-        if self.collision.is_empty()
+        self.contact(p).ok()
+    }
+    pub fn contact(&self, p: Point) -> Result<Point, MotionError> {
+        self.contact_coverage(p)?;
+        let (feet, _) = self.supported_feet(p).ok_or(MotionError::Support)?;
+        self.sweep(feet, feet, 0.)?;
+        Ok(feet)
+    }
+    // A landing is an endpoint of a swept trajectory. Only a small contact
+    // correction is admissible, independent of the initial support search.
+    pub fn landing(&self, p: Point) -> Result<Point, MotionError> {
+        let feet = self.contact(p)?;
+        (distance(feet, p) <= WALK_TRACE_TOLERANCE)
+            .then_some(feet)
+            .ok_or(MotionError::Support)
+    }
+    // A synthetic navigation-only scene has no tile inventory. Once a physical
+    // tile is loaded, an empty collision block means it provides no floor.
+    fn navigation_only(&self) -> bool {
+        self.coverage.is_none()
+            && self.collision.is_empty()
             && self.moving.is_empty()
             && self.circular.is_empty()
             && self.boxes.is_empty()
-        {
-            // A navigation-only hint still needs support; it cannot create a
-            // floating launch platform when collision geometry is absent.
-            let mut feet = None;
-            self.ground_index
-                .query(Bounds::points(&[p]).expand(0.01), |i| {
-                    if let Some(y) = triangle_height(p, self.ground[i])
-                        && (y - p[1]).abs() <= 0.01
-                    {
-                        feet = Some([p[0], y, p[2]]);
-                    }
-                    false
-                });
-            return feet;
+    }
+    // The source band applies to the supporting face, even when we retain
+    // a small existing clearance instead of adding a new standing offset.
+    fn supported_feet(&self, p: Point) -> Option<(Point, f64)> {
+        if let Some(height) = self.circular_height(p) {
+            let feet = if p[1] - height >= STANDING_OFFSET - 1e-6 {
+                p
+            } else {
+                [p[0], height + crate::circular::CLEARANCE, p[2]]
+            };
+            return Some((feet, height));
         }
-        self.support_height(p).map(|height| {
-            if (!self.moving.is_empty() || !self.circular.is_empty())
-                && (-1e-6..=WALK_CLEARANCE + 1e-6).contains(&(p[1] - height))
+        if self.navigation_only() {
+            let feet = self.nearest_ground(p, p[1] - WALK_CLEARANCE, p[1] + WALK_CLEARANCE)?;
+            return Some((feet, feet[1]));
+        }
+        self.support(p).map(|contact| {
+            let height = contact.height;
+            let gap = p[1] - height;
+            let feet = if (gap > 1e-6 || !self.moving.is_empty() || !self.circular.is_empty())
+                && (-1e-6..=WALK_CLEARANCE + 1e-6).contains(&gap)
             {
                 p
             } else {
                 [p[0], height + STANDING_OFFSET, p[2]]
-            }
+            };
+            (feet, contact.surface)
         })
     }
     pub fn moving_standing(&self, support: &MovingSupport, p: Point) -> Option<Point> {
@@ -492,7 +633,7 @@ impl World {
                 let normal = support_normal(triangle, up, true)?;
                 sphere_support(p, triangle, normal, radius)
             })
-            .filter(|height| (height - p[1]).abs() <= 0.31)
+            .filter(|height| (height - p[1]).abs() <= self.support_search)
             .min_by(|a, b| (a - p[1]).abs().total_cmp(&(b - p[1]).abs()))?;
         let feet = if (-1e-6..=WALK_CLEARANCE + 1e-6).contains(&(p[1] - height)) {
             p
@@ -517,17 +658,20 @@ impl World {
             });
         circular
     }
-    fn support_height(&self, p: Point) -> Option<f64> {
-        self.support_height_range(p, p[1] - SUPPORT_SEARCH, p[1] + SUPPORT_SEARCH)
+    fn support(&self, p: Point) -> Option<SphereContact> {
+        self.support_in(p, p[1] - self.support_search, p[1] + self.support_search)
     }
-    fn support_height_range(&self, p: Point, minimum: f64, maximum: f64) -> Option<f64> {
+    fn support_in(&self, p: Point, minimum: f64, maximum: f64) -> Option<SphereContact> {
         if let Some(height) = self.circular_height(p) {
-            return Some(height);
+            return Some(SphereContact {
+                height,
+                surface: height,
+            });
         }
         let radius = self.physical.ground.options.profile.radius;
         let minimum_up = self.physical.movement.max_slope.to_radians().cos();
         let mut best = None;
-        let mut moving_contact: Option<f64> = None;
+        let mut moving_contact: Option<SphereContact> = None;
         let bounds = Bounds {
             min: [p[0] - radius - 1e-8, minimum - radius, p[2] - radius - 1e-8],
             max: [p[0] + radius + 1e-8, maximum + radius, p[2] + radius + 1e-8],
@@ -556,25 +700,26 @@ impl World {
                     |normals| normals[i],
                 );
                 if let Some(normal) = normal
-                    && let Some(height) = sphere_support(p, triangle, normal, radius)
-                    && (minimum..=maximum).contains(&height)
+                    && let Some(contact) = sphere_contact(p, triangle, normal, radius)
+                    && (minimum..=maximum).contains(&contact.height)
                 {
+                    let height = contact.height;
                     // Only an existing moving contact selects an alternative
                     // pose. Static feet still use the highest nearby support.
                     if moving
                         && (-1e-6..=WALK_CLEARANCE + 1e-6).contains(&(p[1] - height))
-                        && moving_contact.is_none_or(|old| height > old)
+                        && moving_contact.is_none_or(|old| height > old.height)
                     {
-                        moving_contact = Some(height);
+                        moving_contact = Some(contact);
                     }
-                    if best.is_none_or(|old: f64| {
+                    if best.is_none_or(|old: SphereContact| {
                         if radius > 0. {
-                            height > old
+                            height > old.height
                         } else {
-                            (height - p[1]).abs() < (old - p[1]).abs()
+                            (height - p[1]).abs() < (old.height - p[1]).abs()
                         }
                     }) {
-                        best = Some(height);
+                        best = Some(contact);
                     }
                 }
                 false
@@ -583,6 +728,9 @@ impl World {
         moving_contact.or(best)
     }
     pub fn blocked(&self, a: Point, b: Point, inflation: f64) -> bool {
+        self.sweep(a, b, inflation).is_err()
+    }
+    pub fn sweep(&self, a: Point, b: Point, inflation: f64) -> Result<(), MotionError> {
         let profile = &self.physical.ground.options.profile;
         let radius = profile.radius + inflation;
         let axis = [
@@ -593,52 +741,25 @@ impl World {
         ];
         let axis_bounds = Bounds::points(&axis);
         let bounds = axis_bounds.expand(radius);
-        if let Some(coverage) = self
-            .physical
-            .ground
-            .build
-            .as_ref()
-            .and_then(|b| b.bounds.as_ref())
-            && (bounds.min[0] < coverage.min[0]
-                || bounds.max[0] > coverage.max[0]
-                || bounds.min[2] < coverage.min[1]
-                || bounds.max[2] > coverage.max[1])
-        {
-            return true;
-        }
-        if let Some(coverage) = &self.coverage {
-            // Loaded empty tiles are usable flight space; omitted tiles make
-            // no collision claim. Include the entire swept body's footprint,
-            // using the same conservative rectangle as snapshot coverage.
-            for x in (bounds.min[0] / coverage.span).floor() as i64
-                ..=(bounds.max[0] / coverage.span).floor() as i64
-            {
-                for z in (bounds.min[2] / coverage.span).floor() as i64
-                    ..=(bounds.max[2] / coverage.span).floor() as i64
-                {
-                    if !coverage.tiles.contains(&(x, z)) {
-                        return true;
-                    }
-                }
-            }
-        }
+        // A loaded empty tile can be clear. An omitted tile cannot certify a sweep.
+        self.coverage(bounds)?;
         if self.static_box_index.query(axis_bounds, |i| {
             axis.iter()
                 .any(|p| crate::placement::contains(self.static_boxes[i], *p))
         }) {
-            return true;
+            return Err(MotionError::Collision);
         }
         if self.box_body_index.query(bounds, |i| {
             axis.iter()
                 .any(|p| crate::placement::contains(self.box_bodies[i], *p))
         }) {
-            return true;
+            return Err(MotionError::Collision);
         }
         if self.walls.blocked(axis, bounds, radius) {
-            return true;
+            return Err(MotionError::Collision);
         }
         let intersects = swept_band([a, b], bounds, radius);
-        [
+        let collision = [
             (&self.collision_index, &self.collision),
             (&self.box_index, &self.boxes),
         ]
@@ -646,7 +767,7 @@ impl World {
         .any(|(index, triangles)| {
             index.query_where(intersects, |i| {
                 let t = triangles[i];
-                let limit = radius - 1e-6;
+                let limit = radius;
                 let normal = cross(sub(t[1], t[0]), sub(t[2], t[0]));
                 let normal_squared = dot(normal, normal);
                 if normal_squared > 1e-20 {
@@ -662,10 +783,21 @@ impl World {
                 triangles_within([axis[0], axis[1], axis[2]], t, limit)
                     || triangles_within([axis[0], axis[2], axis[3]], t, limit)
             })
-        })
+        });
+        if collision {
+            Err(MotionError::Collision)
+        } else {
+            Ok(())
+        }
     }
     fn support_span(&self, path: [Point; 2], faces_only: bool) -> bool {
-        self.support_span_with(path, faces_only, &self.moving_index, &self.moving)
+        self.support_span_with(
+            path,
+            faces_only,
+            &self.moving_index,
+            &self.moving,
+            CONTACT_ENVELOPE,
+        )
     }
     fn support_span_with(
         &self,
@@ -673,12 +805,9 @@ impl World {
         faces_only: bool,
         moving_index: &Index,
         moving: &[[Point; 3]],
+        envelope: f64,
     ) -> bool {
-        const CONTACT_ENVELOPE: f64 = 0.02;
-        let physical = !self.collision.is_empty()
-            || !self.moving.is_empty()
-            || !self.circular.is_empty()
-            || !self.boxes.is_empty();
+        let physical = !self.navigation_only();
         let mut intervals = Vec::new();
         let radius = if physical {
             self.physical.ground.options.profile.radius
@@ -701,10 +830,10 @@ impl World {
             )
         };
         let minimum_up = self.physical.movement.max_slope.to_radians().cos();
-        let mut bounds = Bounds::points(&path).expand(radius + CONTACT_ENVELOPE);
+        let mut bounds = Bounds::points(&path).expand(radius + envelope);
         bounds.min[1] += radius;
         bounds.max[1] += radius;
-        let intersects = swept_band(path, bounds, radius + CONTACT_ENVELOPE);
+        let intersects = swept_band(path, bounds, radius + envelope);
         for (index, triangles, physical, normals) in [
             static_source,
             (moving_index, moving, true, None),
@@ -742,14 +871,7 @@ impl World {
                     false
                 } else {
                     let first = intervals.len();
-                    support_intervals(
-                        path,
-                        triangle,
-                        normal,
-                        radius,
-                        CONTACT_ENVELOPE,
-                        &mut intervals,
-                    );
+                    support_intervals(path, triangle, normal, radius, envelope, &mut intervals);
                     intervals[first..].contains(&[0., 1.])
                 }
             }) {
@@ -774,12 +896,7 @@ impl World {
         if (!faces && !self.support_span([a, b], false)) || self.blocked(a, b, 0.) {
             return false;
         }
-        if faces
-            || (self.collision.is_empty()
-                && self.moving.is_empty()
-                && self.circular.is_empty()
-                && self.boxes.is_empty())
-        {
+        if faces || self.navigation_only() {
             return true;
         }
         // The edge envelope only proves proximity. Follow the standing-height
@@ -789,9 +906,10 @@ impl World {
         let count = (distance(a, b) / spacing).ceil().max(2.) as usize;
         (1..count).all(|i| {
             let point = lerp(a, b, i as f64 / count as f64);
-            let Some(height) = self.support_height(point) else {
+            let Some(contact) = self.support(point) else {
                 return false;
             };
+            let height = contact.height;
             let gap = point[1] - height;
             if (-1e-6..=WALK_CLEARANCE + 1e-6).contains(&gap) {
                 return true;
@@ -800,34 +918,76 @@ impl World {
             (feet[1] - point[1]).abs() <= WALK_TRACE_TOLERANCE && !self.blocked(feet, feet, 0.)
         })
     }
-    fn walk_projection(&self, point: Point) -> Option<Point> {
-        if self.collision.is_empty()
-            && self.moving.is_empty()
-            && self.circular.is_empty()
-            && self.boxes.is_empty()
-        {
-            self.project(point, 0.5)
+    fn walk_projection(&self, point: Point) -> Result<Point, MotionError> {
+        if self.navigation_only() {
+            self.project_range(
+                point,
+                point[1] - self.support_search,
+                point[1] + self.support_search,
+            )
         } else {
-            self.standing(point).or_else(|| self.project(point, 0.5))
+            self.contact(point)
         }
     }
-    fn append_walk_span(&self, a: Point, b: Point, points: &mut Vec<Point>) -> Option<()> {
+    fn append_walk_span(
+        &self,
+        a: Point,
+        b: Point,
+        points: &mut Vec<Point>,
+    ) -> Result<(), MotionError> {
         if self.walk_chord(a, b) {
             points.push(b);
+        } else if let Some(corner) = self.step_corner(a, b) {
+            points.extend([corner, b]);
         } else {
             if horizontal(a, b) <= WALK_SAMPLE_MIN {
-                return None;
+                self.sweep(a, b, 0.)?;
+                return Err(MotionError::Support);
             }
             let middle = self.walk_projection(lerp(a, b, 0.5))?;
             self.append_walk_span(a, middle, points)?;
             self.append_walk_span(middle, b, points)?;
         }
-        Some(())
+        Ok(())
     }
-    pub fn walk(&self, a: Point, b: Point) -> Option<Segment> {
+    fn step_allowed(&self, rise: f64) -> bool {
+        let movement = &self.physical.movement;
+        rise <= movement.step_up + STEP_EPSILON && -rise <= movement.step_down + STEP_EPSILON
+    }
+    fn step_corner(&self, a: Point, b: Point) -> Option<Point> {
+        let rise = b[1] - a[1];
+        if rise.abs() <= STEP_EPSILON
+            || !self.blocked(a, b, 0.)
+            || !self.support_span_with(
+                [a, b],
+                false,
+                &self.moving_index,
+                &self.moving,
+                self.support_search,
+            )
+            || distance(self.standing(a)?, a) > 1e-5
+            || distance(self.standing(b)?, b) > 1e-5
+        {
+            return None;
+        }
+        // Lift on the lower side of the riser. The two body sweeps include
+        // headroom above that side, even when both standing poses are clear.
+        let corner = if rise > 0. {
+            [a[0], b[1], a[2]]
+        } else {
+            [b[0], a[1], b[2]]
+        };
+        (!self.blocked(a, corner, 0.) && !self.blocked(corner, b, 0.)).then_some(corner)
+    }
+    pub fn walk_to(&self, from: Point, target: Point) -> Result<Segment, MotionError> {
+        let to = self.contact(target)?;
+        let points = self.walk_trace(from, to)?;
+        self.walk_segment(points).ok_or(MotionError::Step)
+    }
+    fn walk_trace(&self, a: Point, b: Point) -> Result<Vec<Point>, MotionError> {
         let distance_xz = horizontal(a, b);
         if distance_xz < 1e-9 && (a[1] - b[1]).abs() > 1e-7 {
-            return None;
+            return Err(MotionError::Step);
         }
         let mut points = vec![a];
         if self.walk_chord(a, b) {
@@ -858,11 +1018,39 @@ impl World {
                 self.append_walk_span(*points.last().unwrap(), point, &mut points)?;
             }
         }
-        Some(self.walk_segment(points))
+        Ok(points)
     }
-    pub fn walk_segment(&self, points: Vec<Point>) -> Segment {
+    pub fn walk(&self, a: Point, b: Point) -> Option<Segment> {
+        self.walk_segment(self.walk_trace(a, b).ok()?)
+    }
+    // Geometry is reversible. Check each directed step after projection so a
+    // forbidden riser cannot be subdivided into smaller nominal steps.
+    pub fn walk_pair(&self, a: Point, b: Point) -> [Option<Segment>; 2] {
+        let Ok(points) = self.walk_trace(a, b) else {
+            return [None, None];
+        };
+        let reverse = self.walk_segment(points.iter().rev().copied().collect());
+        [self.walk_segment(points), reverse]
+    }
+    pub fn walk_segment(&self, points: Vec<Point>) -> Option<Segment> {
         let mut times = vec![0.];
-        for pair in points.windows(2) {
+        for (i, pair) in points.windows(2).enumerate() {
+            let rise = pair[1][1] - pair[0][1];
+            if pair[0][0] == pair[1][0] && pair[0][2] == pair[1][2] && rise.abs() > STEP_EPSILON {
+                // A lift changes height at the low end of the step. Check the
+                // two actual surfaces too, so a sample on the rounded capsule
+                // edge cannot split one riser into several smaller steps.
+                let (from, to) = if rise > 0. {
+                    (pair[0], *points.get(i + 2)?)
+                } else {
+                    (*points.get(i.checked_sub(1)?)?, pair[1])
+                };
+                if !self.step_allowed(rise)
+                    || !self.step_allowed(self.support(to)?.surface - self.support(from)?.surface)
+                {
+                    return None;
+                }
+            }
             let length = distance(pair[0], pair[1]);
             // Resource scheduling drops sub-nanometre walk spans. Preserve the
             // same zero-duration representation after support projection rounds.
@@ -873,7 +1061,7 @@ impl World {
             };
             times.push(times.last().unwrap() + duration);
         }
-        Segment {
+        Some(Segment {
             required_gait: None,
             boost: None,
             mode: "walk",
@@ -883,7 +1071,7 @@ impl World {
             flight: None,
             gait: Some("run"),
             traversal: None,
-        }
+        })
     }
     pub fn action(&self, a: Point, b: Point) -> Option<Segment> {
         self.walk(a, b)
@@ -948,9 +1136,7 @@ impl World {
                         })
                     {
                         if let Some(point) = self.standing(point) {
-                            if crate::flight::hit(point, point, query.goal, interaction).is_some()
-                                && !self.blocked(point, point, 0.)
-                            {
+                            if crate::flight::hit(point, point, query.goal, interaction).is_some() {
                                 result.push(point);
                             }
                         }

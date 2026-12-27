@@ -170,9 +170,28 @@ pub fn triangle_height(p: Point, t: [Point; 3]) -> Option<f64> {
 }
 
 pub fn sphere_support(p: Point, triangle: [Point; 3], normal: Point, radius: f64) -> Option<f64> {
+    sphere_contact(p, triangle, normal, radius).map(|contact| contact.height)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SphereContact {
+    // At a rim the capsule's lowest point lies below the surface it touches.
+    pub height: f64,
+    pub surface: f64,
+}
+
+pub(crate) fn sphere_contact(
+    p: Point,
+    triangle: [Point; 3],
+    normal: Point,
+    radius: f64,
+) -> Option<SphereContact> {
     let contact = sub(p, scale(normal, radius));
-    if let Some(height) = triangle_height(contact, triangle) {
-        return Some(height + radius * (normal[1] - 1.));
+    if let Some(surface) = triangle_height(contact, triangle) {
+        return Some(SphereContact {
+            height: surface + radius * (normal[1] - 1.),
+            surface,
+        });
     }
     // Outside the face, the highest sphere contact lies on an edge or corner.
     // The contact height along an edge is concave, so clamp its stationary point
@@ -194,10 +213,13 @@ pub fn sphere_support(p: Point, triangle: [Point; 3], normal: Point, radius: f64
                 + dy * (reach_squared / (length_squared * (length_squared + dy * dy))).sqrt())
             .clamp(0., 1.);
             let distance_squared = (x - fraction * dx).powi(2) + (z - fraction * dz).powi(2);
-            (distance_squared <= radius_squared)
-                .then(|| a[1] + fraction * dy + (radius_squared - distance_squared).sqrt() - radius)
+            let surface = a[1] + fraction * dy;
+            (distance_squared <= radius_squared).then(|| SphereContact {
+                height: surface + (radius_squared - distance_squared).sqrt() - radius,
+                surface,
+            })
         })
-        .max_by(f64::total_cmp)
+        .max_by(|a, b| a.height.total_cmp(&b.height))
 }
 
 pub type Interval = [f64; 2];
@@ -373,7 +395,7 @@ fn edge_interiors_within(a: Point, b: Point, c: Point, d: Point, limit: f64) -> 
         let s = (bb * ee - cc * dd) / den;
         let t = (aa * ee - bb * dd) / den;
         if (0. ..=1.).contains(&s) && (0. ..=1.).contains(&t) {
-            return distance(lerp(a, b, s), lerp(c, d, t)) < limit;
+            return distance(lerp(a, b, s), lerp(c, d, t)) <= limit;
         }
     }
     false
@@ -407,16 +429,13 @@ fn pierces_triangle(a: Point, b: Point, t: [Point; 3]) -> bool {
     false
 }
 pub fn triangles_within(a: [Point; 3], b: [Point; 3], limit: f64) -> bool {
-    if limit <= 0. {
-        return false;
-    }
     // Each vertex and edge pair contributes to the same minimum from either
     // direction. Evaluate it once and stop as soon as the body is obstructed.
     for i in 0..3 {
         if pierces_triangle(a[i], a[(i + 1) % 3], b)
             || pierces_triangle(b[i], b[(i + 1) % 3], a)
-            || point_triangle(a[i], b) < limit
-            || point_triangle(b[i], a) < limit
+            || point_triangle(a[i], b) <= limit
+            || point_triangle(b[i], a) <= limit
         {
             return true;
         }

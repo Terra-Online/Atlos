@@ -3,9 +3,45 @@ import { physicalTileSpan } from '#@/src/model/coverage.ts';
 import { createPhysicalWorld, type PreparedBase } from '#@/src/model/world.ts';
 import type { GroundArrival, Route } from '#@/src/route.ts';
 import type { PhysicalInput } from '#@/src/solver/physical.ts';
+import { verticalProjectionCandidates } from '#@/src/v1/geo/support-projector.ts';
 import { projectPoint } from '#@/src/v1/geo/surfaces.ts';
 
 const distance = (a: Vec3, b: Vec3) => Math.hypot(...a.map((v, i) => v - b[i]));
+
+export function arrivalProjection({ ground, movement }: PhysicalInput, arrival: GroundArrival) {
+  // Authored landings may settle down by the player's step distance. A factory
+  // centre is a volume seed instead: its source bounds explicitly constrain the
+  // vertical projection. Neither rule changes general route floor matching.
+  const settling = Math.max(0.5, movement.stepDown + (ground.build?.cellHeight ?? 0));
+  const range = arrival.groundRange ?? [arrival.position[1] - settling, arrival.position[1] + 0.5];
+  if (
+    !Array.isArray(range) ||
+    range.length !== 2 ||
+    !range.every(Number.isFinite) ||
+    range[0] > range[1]
+  ) {
+    throw new Error('invalid arrival support range');
+  }
+  const maxVertical = Math.max(...range.map((height) => Math.abs(height - arrival.position[1])));
+  const projectArrival = (surfaces: Surface[]) => {
+    let supportedStart: ReturnType<typeof projectPoint> = null;
+    for (const surface of verticalProjectionCandidates(surfaces, arrival.position, maxVertical)) {
+      const start = projectPoint([surface], arrival.position, { maxVertical });
+      if (
+        start &&
+        start.position[1] >= range[0] &&
+        start.position[1] <= range[1] &&
+        (!supportedStart ||
+          Math.abs(start.position[1] - arrival.position[1]) <
+            Math.abs(supportedStart.position[1] - arrival.position[1]))
+      ) {
+        supportedStart = start;
+      }
+    }
+    return supportedStart;
+  };
+  return { range, maxVertical, projectArrival };
+}
 
 /** Admit already supported physical feet missing from the navigation mesh. A
  * contact chart proposes graph endpoints only and never enters collision.
