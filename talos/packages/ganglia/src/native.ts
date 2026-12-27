@@ -26,6 +26,14 @@ export interface NativeEngine {
   stats(): string;
 }
 interface Library {
+  compileDistrict(...args: NativeInput): {
+    data: Buffer;
+    nodes: number;
+    links: number;
+    seams: number;
+    arrivals: number;
+    terminals: number;
+  };
   NativeEngine: new (...args: NativeInput) => NativeEngine;
   NativeMotion: new (...args: NativeInput) => {
     contacts(requests: string, placements?: string): string;

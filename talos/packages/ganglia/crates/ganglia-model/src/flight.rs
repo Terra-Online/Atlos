@@ -13,10 +13,16 @@ pub struct PreparedFlight {
 }
 
 impl PreparedFlight {
+    /// A constant-speed proof can be retained without enumerating every
+    /// possible pickup. Impulse arcs retain their own action instead.
+    pub fn requirement(&self) -> Option<FlightRequirement> {
+        self.constant
+    }
+
     pub fn supports_unboosted(&self) -> bool {
         self.constant
             .as_ref()
-            .is_none_or(|flight| flight.speed <= flight.base_cap + 1e-9)
+            .is_none_or(|flight| flight.permits(None))
     }
 
     pub fn variants<'a>(
@@ -45,7 +51,8 @@ impl PreparedFlight {
     }
 }
 
-struct FlightRequirement {
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
+pub struct FlightRequirement {
     speed: f64,
     duration: f64,
     run: f64,
@@ -57,21 +64,17 @@ impl FlightRequirement {
         &'a self,
         boosts: &'a [BoostUse],
     ) -> impl Iterator<Item = Option<&'a BoostUse>> {
-        (self.speed <= self.base_cap + 1e-9)
-            .then_some(None)
-            .into_iter()
-            .chain(
-                boosts
-                    .iter()
-                    .filter(|usage| {
-                        self.duration <= usage.duration + 1e-9
-                            && self.speed <= self.base_cap * usage.multiplier + 1e-9
-                    })
-                    .map(Some),
-            )
+        std::iter::once(None)
+            .chain(boosts.iter().map(Some))
+            .filter(|boost| self.permits(*boost))
     }
 
-    fn sprints(&self, boost: Option<&BoostUse>) -> bool {
+    pub fn permits(&self, boost: Option<&BoostUse>) -> bool {
+        boost.is_none_or(|usage| self.duration <= usage.duration + 1e-9)
+            && self.speed <= self.base_cap * boost.map_or(1., |usage| usage.multiplier) + 1e-9
+    }
+
+    pub fn sprints(&self, boost: Option<&BoostUse>) -> bool {
         self.speed > self.run * boost.map_or(1., |usage| usage.multiplier) + 1e-9
     }
 

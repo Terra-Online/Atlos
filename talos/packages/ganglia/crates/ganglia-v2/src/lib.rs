@@ -2,6 +2,8 @@ mod backbone;
 mod candidate;
 mod conditional;
 mod contact_search;
+#[cfg(feature = "napi")]
+mod district;
 mod graph;
 mod inspect;
 mod layouts;

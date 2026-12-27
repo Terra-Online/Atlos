@@ -335,16 +335,21 @@ export async function loadPackedScene(options: {
     },
     nativeLibrary: gangliaV2LibraryPath(),
     files,
+    manifest: loader.manifest,
     /** Query-independent physical preparation. The callback must finish copying
      * geometry before its borrowed loader snapshot is released. */
-    async prepareSnapshot<T>(bounds: Window, use: (input: PhysicalInput) => Promise<T>) {
+    async prepareSnapshot<T>(
+      bounds: Window,
+      use: (input: PhysicalInput) => Promise<T>,
+      activeSignal?: AbortSignal,
+    ) {
       const region = fixed ?? loader.describe(bounds);
       const position: Vec3 = [
         (bounds.min[0] + bounds.max[0]) / 2,
         0,
         (bounds.min[1] + bounds.max[1]) / 2,
       ];
-      return withRaw(region, undefined, async (raw) => {
+      return withRaw(region, activeSignal, async (raw) => {
         const prepared = await normalize(raw, region, {
           scene,
           source,

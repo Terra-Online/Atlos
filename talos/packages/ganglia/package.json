@@ -35,6 +35,7 @@
     "benchmark:gameplay": "node bench/gameplay/cli.ts",
     "benchmark:navigation": "node bench/navigation/cli.ts",
     "benchmark:score": "node bench/scoring/cli.ts",
+    "benchmark:index": "node --max-old-space-size=${GANGLIA_BENCHMARK_HEAP_MB:-8192} bench/regions/cli.ts",
     "benchmark:full": "node --max-old-space-size=${GANGLIA_BENCHMARK_HEAP_MB:-6144} bench/cli.ts",
     "benchmark:mechanisms": "node --max-old-space-size=${GANGLIA_BENCHMARK_HEAP_MB:-12288} bench/mechanism-benchmark.ts",
     "rust:v2:build": "node scripts/build-rust.ts",

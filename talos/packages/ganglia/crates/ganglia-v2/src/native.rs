@@ -4,7 +4,7 @@ use crate::{
 };
 use napi::{
     Env, Result, Status, Task,
-    bindgen_prelude::{AsyncTask, Float64Array, Uint32Array},
+    bindgen_prelude::{AsyncTask, Buffer, Float64Array, Uint32Array},
     threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode},
 };
 use napi_derive::napi;
@@ -60,6 +60,49 @@ fn geometry(
 
 fn parse<T: serde::de::DeserializeOwned>(input: &str) -> Result<T> {
     serde_json::from_str(input).map_err(|error| napi::Error::from_reason(error.to_string()))
+}
+
+#[napi(object)]
+pub struct CompiledDistrict {
+    pub data: Buffer,
+    pub nodes: u32,
+    pub links: u32,
+    pub seams: u32,
+    pub arrivals: u32,
+    pub terminals: u32,
+}
+
+#[napi]
+pub fn compile_district(
+    input: String,
+    surface_vertices: Float64Array,
+    surface_ends: Uint32Array,
+    positions: Float64Array,
+    indices: Float64Array,
+) -> Result<CompiledDistrict> {
+    let mut input: crate::district::Input = parse(&input)?;
+    geometry(
+        &mut input.physical,
+        surface_vertices,
+        surface_ends,
+        positions,
+        indices,
+    )?;
+    let graph = crate::district::compile(input).map_err(napi::Error::from_reason)?;
+    Ok(CompiledDistrict {
+        nodes: graph.nodes.len() as u32,
+        links: graph.outgoing.iter().map(|row| row.len() as u32).sum(),
+        seams: graph.seams.len() as u32,
+        arrivals: graph.entrances.iter().filter(|e| e.node.is_some()).count() as u32,
+        terminals: graph
+            .targets
+            .iter()
+            .filter(|t| !t.nodes.is_empty() || !t.flights.is_empty())
+            .count() as u32,
+        data: serde_json::to_vec(&graph)
+            .map_err(|e| napi::Error::from_reason(e.to_string()))?
+            .into(),
+    })
 }
 
 #[napi]

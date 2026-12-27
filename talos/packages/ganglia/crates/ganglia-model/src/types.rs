@@ -247,7 +247,7 @@ pub struct Mark {
     pub position: Point,
     pub interaction: Interaction,
 }
-#[derive(Clone, Deserialize, Default, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Interaction {
     #[serde(default)]
