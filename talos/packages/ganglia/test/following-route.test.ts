@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { createCollisionWorld } from '#@/src/collision.ts';
 import type { GroundArrival, Surface, Vec3 } from '#@/src/index.ts';
 import { createPhysicalWorld } from '#@/src/model/world.ts';
+import { checkpoint } from '#@/src/solver/checkpoint.ts';
 import type { FollowingSupport } from '#@/src/solver/physical.ts';
 import type { JumpRouteOptions } from '#@/src/v1/route/jump-planner.ts';
 import { planFollowingRoute } from '#@/src/v1/solver/physical/following-route.ts';
@@ -96,6 +97,26 @@ const solve = async ({
     jump: options,
   });
 };
+
+test('a cancellation queued during placement stops the search before another layout', async () => {
+  const controller = new AbortController();
+  const surfaces = base();
+  const terrain = geometry(surfaces);
+  let attempted = 0;
+  await assert.rejects(
+    planFollowingRoute([support()], terrain, createCollisionWorld(terrain), starts, [12, 2.5, 0], {
+      surfaces,
+      build,
+      jump,
+      onProgress() {
+        if (++attempted === 1) setTimeout(() => controller.abort(new Error('cancel layout')), 0);
+      },
+      checkpoint: () => checkpoint(controller.signal),
+    }),
+    /cancel layout/,
+  );
+  assert.equal(attempted, 1);
+});
 
 test('one useful assumed placement supports the target without control actions or artificial travel cost', async () => {
   const boxes = [support()],

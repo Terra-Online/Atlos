@@ -772,6 +772,9 @@ export const solvePhysicalRoute = async (
         },
         jump: {
           ...options,
+          // One layout can probe many device entries synchronously. Forward
+          // those boundaries to the host's local deadline check as well.
+          onProgress: progress,
           interaction: request.interaction,
           runAirSpeed,
           maxSlope,
@@ -781,6 +784,7 @@ export const solvePhysicalRoute = async (
           model,
         },
         onProgress: progress,
+        checkpoint: context.checkpoint,
         firstFeasible: context.effort === 'devices',
         onCandidate: async (candidate) => {
           if (candidate.route.status === 'complete')

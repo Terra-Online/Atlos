@@ -155,6 +155,7 @@ export const planFollowingRoute = async (
     build,
     jump,
     onProgress,
+    checkpoint,
     firstFeasible,
     onCandidate,
   }: {
@@ -164,6 +165,7 @@ export const planFollowingRoute = async (
     firstFeasible?: boolean;
     onCandidate?: (value: Result) => Promise<void>;
     onProgress?: (value: Record<string, unknown>) => void;
+    checkpoint?: () => Promise<void>;
   },
 ): Promise<Result> => {
   const validBudget = [jump.maxLinks, jump.maxCandidates].every(
@@ -633,6 +635,9 @@ export const planFollowingRoute = async (
         completed: stepping ? diagnostics.stepPlacements : diagnostics.placements,
         total: stepping ? Math.min(32, maxPlacements) : maxPlacements,
       });
+      // Building a fresh wall-constrained graph per placement can keep the
+      // worker in microtasks long after a cancellation message was queued.
+      await checkpoint?.();
       const selected = layout.map(({ choice, position, floor }) => {
         const delta = vector((axis) => position[axis] - choice.support.spawn[axis]);
         const bodies = choice.support.bodies.map((body) =>
